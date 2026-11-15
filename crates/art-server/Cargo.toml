@@ -1,0 +1,64 @@
+[package]
+name = "art-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The axum service of Art Studio: creating and editing images, the library, models, the queue and MCP"
+
+[dependencies]
+art-engine-api = { path = "../art-engine-api" }
+art-engine-mock = { path = "../art-engine-mock" }
+tempfile = "3"
+trash = "5"
+fluent-templates = "0.15.1"
+dub-core = { git = "https://github.com/timoncool/dub-studio", rev = "78d87e77736c34cfe02235591d6b5096cc3114d2", features = ["ort"] }
+# net: the proxy route every outgoing request of the studios takes
+dub-llm = { git = "https://github.com/timoncool/dub-studio", rev = "78d87e77736c34cfe02235591d6b5096cc3114d2" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+png = "0.18"
+rusqlite = { version = "0.37", features = ["bundled"] }
+axum = { version = "0.8", features = ["multipart"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.7", features = ["cors", "fs"] }
+tokio = { workspace = true }
+futures-util = "0.3"
+async-stream = "0.3"
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { version = "1", features = ["v4"] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+anyhow = { workspace = true }
+mime_guess = "2"
+percent-encoding = "2.3"
+base64 = "0.23"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls", "stream"] }
+ureq = { version = "3.5", features = ["socks-proxy", "platform-verifier"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+tar = "0.4"
+flate2 = "1"
+lzma-rust2 = { version = "0.25", default-features = false, features = ["std", "optimization", "xz"] }
+nvml-wrapper = "0.13"
+sysinfo = "0.40"
+rfd = "0.18"
+blake3 = "1"
+sha2 = "0.11"
+vs-providers = { git = "https://github.com/timoncool/videosos", rev = "03eabb3d4dbcaa345d81ce196e9c8b7ec7264c8a" }
+studio-hub-client = { git = "https://github.com/timoncool/studio-hub-client", rev = "365c2b757bfddd45fff67e7264b41f4f961a0032" }
+regex = "1"
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "tracing", "api-31", "cuda"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_Debug", "Win32_System_JobObjects", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Threading"] }
+
+[target.'cfg(not(windows))'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+dub-llm = { git = "https://github.com/timoncool/dub-studio", rev = "78d87e77736c34cfe02235591d6b5096cc3114d2", features = ["test-support"] }
+art-engine-testkit = { path = "../art-engine-testkit" }
+
+[[example]]
+name = "readme-downloads"
+path = "../../scripts/readme-downloads.rs"

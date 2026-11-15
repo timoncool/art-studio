@@ -1,0 +1,195 @@
+//! Studio Hub in Art Studio: anonymous statistics (only after the first-run screen showed its checkbox, off under
+//! DO_NOT_TRACK or STUDIO_TELEMETRY=0) and the news feed shown on top of the bundled news.
+
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use crate::jobs::{JobCompletion, JobKind, JobStatus};
+
+static HUB: OnceLock<Option<studio_hub_client::Hub>> = OnceLock::new();
+
+/// Whether the hub knows the program id `art`. A report with an id the hub does not know is refused and that day
+/// is lost, so until the id is registered the hub client does not start: nothing goes to the production hub, and
+/// only a hub named in STUDIO_HUB_URL (a test hub) is talked to.
+const ID_REGISTERED: bool = false;
+
+/// Starts the hub once, inside the tokio runtime of the server; a state file that cannot be read leaves the studio
+/// without it, said once.
+pub fn start(repo_root: &Path, _workspace: &Path) {
+    HUB.get_or_init(|| {
+        if !ID_REGISTERED && std::env::var_os("STUDIO_HUB_URL").is_none() {
+            tracing::info!("Studio Hub is off: the program id is not registered with it yet");
+            return None;
+        }
+        let gpu = crate::engines::hw::gpu_report();
+        let name = gpu.name.clone().unwrap_or_default().to_ascii_lowercase();
+        let vendor = if gpu.nvidia {
+            "nvidia"
+        } else if name.contains("amd") || name.contains("radeon") {
+            "amd"
+        } else if name.contains("intel") {
+            "intel"
+        } else if name.is_empty() {
+            "none"
+        } else {
+            "other"
+        };
+        let http = match dub_llm::net::async_builder().build() {
+            Ok(http) => http,
+            Err(e) => {
+                eprintln!("[ERROR] Studio Hub is off for this run, its HTTP client was not built: {e}");
+                return None;
+            }
+        };
+        let os_label = format!(
+            "{} {}",
+            sysinfo::System::name().unwrap_or_else(|_| std::env::consts::OS.to_string()),
+            sysinfo::System::os_version().unwrap_or_default()
+        )
+        .to_ascii_lowercase();
+        let config = studio_hub_client::HubConfig {
+            app: "art".into(),
+            version: crate::app::service::app_version().to_string(),
+            data_dir: repo_root.to_path_buf(),
+            http,
+            os_label,
+            gpu: studio_hub_client::Gpu {
+                vendor: vendor.into(),
+                vram_gb: studio_hub_client::Gpu::vram_bucket(crate::engines::hw::snapshot().total_vram),
+                backend: if gpu.cuda_build.is_some() { "cuda" } else { "cpu" }.into(),
+            },
+            ui_lang: "en".into(),
+            urls: Vec::new(),
+        };
+        match studio_hub_client::Hub::new(config) {
+            Ok(hub) => {
+                hub.spawn();
+                Some(hub)
+            }
+            Err(e) => {
+                eprintln!("[ERROR] Studio Hub is off for this run, its state file cannot be read: {e}");
+                None
+            }
+        }
+    });
+}
+
+/// The day's statistics, sent as the studio closes instead of at its next start; at most a few seconds.
+pub fn flush_on_exit() {
+    let Some(hub) = HUB.get().and_then(Option::as_ref).cloned() else { return };
+    match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+        Ok(runtime) => runtime.block_on(hub.flush(std::time::Duration::from_secs(8))),
+        Err(e) => eprintln!("[ERROR] the statistics were not sent at exit, no runtime: {e}"),
+    }
+}
+
+/// Counts every call of the program's own API by its route template, an agent's calls included; unchanged when the
+/// hub did not start.
+pub fn track(router: axum::Router) -> axum::Router {
+    match HUB.get().and_then(Option::as_ref) {
+        Some(hub) => hub.track(router),
+        None => router,
+    }
+}
+
+/// The hub's routes for the window (`/v1/hub/*`); none when the hub did not start.
+pub fn router<S: Clone + Send + Sync + 'static>() -> axum::Router<S> {
+    HUB.get().and_then(Option::as_ref).map(studio_hub_client::Hub::router).unwrap_or_default()
+}
+
+/// The other programs of timoncool's on this computer and their data folders, to take models from.
+pub fn neighbors() -> Vec<(String, std::path::PathBuf)> {
+    HUB.get().and_then(Option::as_ref).map(|hub| hub.neighbors().into_iter().map(|n| (n.app, n.data_dir)).collect()).unwrap_or_default()
+}
+
+/// A model download finished: the step between installing the studio and the first voicing.
+pub fn setup_ready() {
+    if let Some(hub) = HUB.get().and_then(Option::as_ref) {
+        hub.setup_ready();
+    }
+}
+
+/// A model download failed: its error code (network, disk_space, hash_mismatch...), the components and the host it
+/// failed on. The detail itself is in the window's language and would split one cause into rows per language.
+pub fn setup_failed(code: &str, ids: &[String], detail: &str) {
+    if let Some(hub) = HUB.get().and_then(Option::as_ref) {
+        hub.setup_failed(&setup_failure(code, ids, detail));
+    }
+}
+
+/// Work that had the engine to itself (the job queue runs one job at a time): the seconds of sound it made and the
+/// seconds the engine took, for the speed of each class of card.
+pub(crate) fn worked(kind: &str, media_secs: f64, work: std::time::Duration) {
+    if let Some(hub) = HUB.get().and_then(Option::as_ref) {
+        hub.worked(kind, media_secs, work);
+    }
+}
+
+fn setup_failure(code: &str, ids: &[String], detail: &str) -> String {
+    let host = detail.split("://").nth(1).map(|rest| rest.split(['/', ':', ' ', ')']).next().unwrap_or("")).unwrap_or("");
+    [code, &ids.join(","), host].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" ")
+}
+
+/// A finished job, counted as `<kind>_done`, `<kind>_failed` or `<kind>_cancelled`; a failure keeps its reason,
+/// which the hub client scrubs. Downloads are counted by `setup_ready` and `setup_failed`.
+pub(crate) fn job_ended(completion: &JobCompletion) {
+    record_job(HUB.get().and_then(Option::as_ref), completion);
+}
+
+fn completion_counter(kind: JobKind, status: JobStatus) -> Option<String> {
+    if kind == JobKind::Download {
+        return None;
+    }
+    let outcome = match status {
+        JobStatus::Done => "done",
+        JobStatus::Cancelled => "cancelled",
+        _ => "failed",
+    };
+    Some(format!("{}_{outcome}", kind.as_str()))
+}
+
+fn record_job(hub: Option<&studio_hub_client::Hub>, completion: &JobCompletion) {
+    let Some(hub) = hub else { return };
+    let Some(counter) = completion_counter(completion.kind, completion.status) else { return };
+    hub.count(&counter, 1);
+    if completion.status == JobStatus::Error {
+        hub.failed(completion.kind.as_str(), &crate::i18n::in_english(completion.error.as_deref().unwrap_or("")));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_download_failure_names_its_components_and_host() {
+        let ids = vec!["asr-gguf-nemotron".to_string(), "transcribe-engine".to_string()];
+        let detail = "https://huggingface.co/handy-computer/x/resolve/abc/m.gguf: io: connection reset";
+        assert_eq!(setup_failure("network", &ids, detail), "network asr-gguf-nemotron,transcribe-engine huggingface.co");
+        assert_eq!(setup_failure("disk_space", &[], "нет места на диске"), "disk_space");
+    }
+
+    #[test]
+    fn completion_counters_keep_outcomes_and_leave_downloads_out() {
+        for status in [JobStatus::Done, JobStatus::Error, JobStatus::Cancelled] {
+            assert_eq!(completion_counter(JobKind::Download, status), None);
+        }
+        assert_eq!(completion_counter(JobKind::Image, JobStatus::Done).as_deref(), Some("image_done"));
+        assert_eq!(completion_counter(JobKind::Edit, JobStatus::Error).as_deref(), Some("edit_failed"));
+        assert_eq!(completion_counter(JobKind::Upscale, JobStatus::Cancelled).as_deref(), Some("upscale_cancelled"));
+        assert_eq!(completion_counter(JobKind::Train, JobStatus::Done).as_deref(), Some("train_done"));
+    }
+
+    #[tokio::test]
+    async fn missing_hub_completion_observer_keeps_job_results() {
+        let queue = crate::jobs::JobQueue::with_completion_observer(|completion| record_job(None, completion));
+        for expected in [Ok(serde_json::json!({"done":true})), Err("job error".to_string())] {
+            let answer = expected.clone();
+            let (_, result) = queue
+                .enqueue_awaitable(crate::jobs::JobMeta::new(JobKind::Image, None), Box::new(move |_| answer))
+                .await.unwrap();
+            let actual = tokio::time::timeout(std::time::Duration::from_secs(5), result).await.unwrap().unwrap();
+            assert_eq!(actual, expected);
+        }
+    }
+}

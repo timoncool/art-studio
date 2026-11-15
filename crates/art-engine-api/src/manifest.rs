@@ -1,0 +1,228 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// What an engine is and what it can do on this computer. Data, not code: the window builds its controls from
+/// it and the service checks a request against it before anything runs.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct EngineManifest {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    /// The pinned revision of the engine's source, where it has one.
+    pub pin: Option<String>,
+    pub about: About,
+    pub place: Place,
+    pub backends: Vec<Backend>,
+    pub families: Vec<Family>,
+}
+
+impl EngineManifest {
+    pub fn family(&self, id: &str) -> Option<&Family> {
+        self.families.iter().find(|family| family.id == id)
+    }
+
+    /// The first backend that works on this computer.
+    pub fn usable_backend(&self) -> Option<&Backend> {
+        self.backends.iter().find(|backend| backend.unavailable.is_none())
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct About {
+    pub author: String,
+    pub publisher: String,
+    pub license: String,
+    pub url: String,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    Local,
+    Cloud,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Backend {
+    pub id: BackendId,
+    /// Why this backend does not work on this computer; `None` means it does.
+    pub unavailable: Option<Unavailable>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum BackendId {
+    Cuda13,
+    Cuda12,
+    Vulkan,
+    Metal,
+    Cpu,
+    Remote,
+    /// Pictures computed without a model: the test adapter.
+    Synthetic,
+}
+
+/// A reason as a code the window translates, with the detail the code is about.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Unavailable {
+    pub code: String,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Family {
+    pub id: String,
+    pub name: String,
+    pub caps: Capabilities,
+    pub defaults: Defaults,
+    pub size: SizeRule,
+    pub params: Vec<ParamSpec>,
+}
+
+/// What a model family can do through this engine. The zero value can do nothing: a family's description names
+/// what it can and ends with `..Default::default()`, so a new capability is one line and never on by accident.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Capabilities {
+    pub create: bool,
+    pub refine: bool,
+    pub mask: MaskSupport,
+    pub edit_by_words: bool,
+    /// How many reference pictures a request may carry.
+    pub references: u8,
+    pub control: Vec<ControlKind>,
+    pub lora: bool,
+    pub negative_prompt: bool,
+    pub preview: bool,
+    pub cancel: bool,
+    pub upscale: bool,
+    pub tiled_decode: bool,
+    pub step_cache: bool,
+    pub text_generation: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MaskSupport {
+    /// The family takes no mask: the program redraws a region by cut and stitch over it.
+    #[default]
+    None,
+    Native,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum ControlKind {
+    Depth,
+    Pose,
+    Lines,
+    Edges,
+    Color,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Defaults {
+    pub width: u32,
+    pub height: u32,
+    pub steps: u32,
+    pub guidance: Option<f32>,
+    pub sampler: Option<String>,
+    pub scheduler: Option<String>,
+}
+
+/// The sizes a family accepts.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct SizeRule {
+    pub min_side: u32,
+    pub max_side: u32,
+    /// Both sides are multiples of this.
+    pub multiple: u32,
+    pub max_pixels: u64,
+}
+
+impl SizeRule {
+    /// The nearest accepted size to `width` x `height`, keeping the proportion as closely as the rule allows.
+    pub fn nearest(&self, width: u32, height: u32) -> (u32, u32) {
+        let multiple = self.multiple.max(1);
+        let snap = |side: f64| -> u32 {
+            let snapped = ((side / multiple as f64).round() as u32).max(1) * multiple;
+            snapped.clamp(self.min_side.max(multiple), self.max_side.max(multiple))
+        };
+        let (mut w, mut h) = (width.max(1) as f64, height.max(1) as f64);
+        if self.max_pixels > 0 && w * h > self.max_pixels as f64 {
+            let scale = (self.max_pixels as f64 / (w * h)).sqrt();
+            w *= scale;
+            h *= scale;
+        }
+        let (mut w, mut h) = (snap(w), snap(h));
+        while self.max_pixels > 0 && (w as u64) * (h as u64) > self.max_pixels && (w > multiple || h > multiple) {
+            if w >= h {
+                w -= multiple;
+            } else {
+                h -= multiple;
+            }
+        }
+        (w, h)
+    }
+
+    pub fn accepts(&self, width: u32, height: u32) -> bool {
+        let multiple = self.multiple.max(1);
+        width >= self.min_side
+            && height >= self.min_side
+            && width <= self.max_side
+            && height <= self.max_side
+            && width % multiple == 0
+            && height % multiple == 0
+            && (self.max_pixels == 0 || (width as u64) * (height as u64) <= self.max_pixels)
+    }
+}
+
+/// One setting of a family beyond the normalised ones: the window draws a control for it, the request carries
+/// its value in `raw` under `key`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ParamSpec {
+    pub key: String,
+    pub kind: ParamKind,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub step: Option<f64>,
+    pub default: Value,
+    pub choices: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ParamKind {
+    Int,
+    Float,
+    Bool,
+    Choice,
+    Text,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_capability_nobody_named_is_off() {
+        let caps = Capabilities::default();
+        assert!(!caps.create && !caps.refine && !caps.edit_by_words && !caps.lora && !caps.preview && !caps.cancel && !caps.upscale);
+        assert_eq!(caps.mask, MaskSupport::None);
+        assert_eq!(caps.references, 0);
+        assert!(caps.control.is_empty());
+    }
+
+    #[test]
+    fn the_nearest_size_is_one_the_rule_accepts() {
+        let rule = SizeRule { min_side: 256, max_side: 2048, multiple: 16, max_pixels: 2048 * 2048 };
+        for (width, height) in [(1024, 1024), (1000, 700), (5000, 3000), (10, 10), (2048, 2048), (1921, 1081)] {
+            let (w, h) = rule.nearest(width, height);
+            assert!(rule.accepts(w, h), "{width}x{height} -> {w}x{h}");
+        }
+        assert_eq!(rule.nearest(1024, 1024), (1024, 1024));
+        let tight = SizeRule { min_side: 64, max_side: 4096, multiple: 64, max_pixels: 1024 * 1024 };
+        let (w, h) = tight.nearest(4000, 2000);
+        assert!(tight.accepts(w, h), "{w}x{h}");
+        assert!(w > h);
+    }
+}

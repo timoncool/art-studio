@@ -1,0 +1,116 @@
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::manifest::ControlKind;
+use crate::pixels::Pixels;
+
+/// One picture to make, in the program's own terms. The engine gets ready inputs - pixels and file paths -
+/// and never reads the program's library, catalogue or settings.
+///
+/// `raw` carries the settings only this engine knows, by the keys of its [`crate::ParamSpec`]s: a recipe keeps
+/// both kinds, the normalised ones to search and move between models, the raw ones to repeat a picture exactly.
+#[derive(Clone, Debug)]
+pub struct Request {
+    pub family: String,
+    pub operation: Operation,
+    pub prompt: String,
+    pub negative: Option<String>,
+    pub width: u32,
+    pub height: u32,
+    pub steps: u32,
+    pub seed: u64,
+    pub guidance: Option<f32>,
+    pub sampler: Option<String>,
+    pub scheduler: Option<String>,
+    pub source: Option<Source>,
+    pub mask: Option<Mask>,
+    pub references: Vec<Reference>,
+    pub control: Vec<Control>,
+    pub loras: Vec<Lora>,
+    pub upscale: Option<Upscale>,
+    /// A preview every this many steps; 0 asks for none.
+    pub preview_every: u32,
+    pub raw: Map<String, Value>,
+}
+
+impl Request {
+    pub fn new(family: impl Into<String>, operation: Operation, prompt: impl Into<String>, width: u32, height: u32, steps: u32, seed: u64) -> Self {
+        Request {
+            family: family.into(),
+            operation,
+            prompt: prompt.into(),
+            negative: None,
+            width,
+            height,
+            steps,
+            seed,
+            guidance: None,
+            sampler: None,
+            scheduler: None,
+            source: None,
+            mask: None,
+            references: Vec::new(),
+            control: Vec::new(),
+            loras: Vec::new(),
+            upscale: None,
+            preview_every: 0,
+            raw: Map::new(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum Operation {
+    /// A picture from the prompt alone.
+    Create,
+    /// A picture from `source`, changed by `source.strength`.
+    Refine,
+    /// The masked region of `source` redrawn.
+    Fill,
+    /// `source` changed by the prompt's words, with `references`.
+    Edit,
+    /// `source` enlarged by `upscale`.
+    Upscale,
+}
+
+#[derive(Clone, Debug)]
+pub struct Source {
+    pub image: Pixels,
+    /// 0 keeps the source, 1 ignores it.
+    pub strength: f32,
+}
+
+/// One byte per pixel of the source: 255 is redrawn, 0 is kept.
+#[derive(Clone, Debug)]
+pub struct Mask {
+    pub image: Pixels,
+}
+
+#[derive(Clone, Debug)]
+pub struct Reference {
+    pub image: Pixels,
+    pub weight: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct Control {
+    pub kind: ControlKind,
+    pub image: Pixels,
+    pub strength: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lora {
+    pub path: PathBuf,
+    pub weight: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Upscale {
+    pub factor: u32,
+    /// The upscaler's weights; `None` asks for the engine's plain resampling.
+    pub model: Option<PathBuf>,
+}

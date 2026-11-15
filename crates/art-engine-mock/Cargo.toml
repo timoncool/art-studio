@@ -1,0 +1,13 @@
+[package]
+name = "art-engine-mock"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The test adapter of the engine contract: pictures computed without a model"
+
+[dependencies]
+art-engine-api = { path = "../art-engine-api" }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+art-engine-testkit = { path = "../art-engine-testkit" }

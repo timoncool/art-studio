@@ -1,0 +1,24 @@
+target/
+node_modules/
+dist/
+*.dll
+*.so
+*.dylib
+
+# program data of a local run
+/data/
+/models/
+/logs/
+/secrets/
+_devdata/
+
+# Tauri generated schemas and bundle staging
+desktop/src-tauri/gen/
+desktop/src-tauri/staging/
+release/
+
+# local agent rules and signing keys
+.claude/
+HANDOFF.md
+NEXT_SESSION_PROMPT.md
+*.password

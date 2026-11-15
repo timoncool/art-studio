@@ -1,0 +1,39 @@
+# Driving Art Studio
+
+Art Studio is a desktop studio for creating and editing images on this computer. Its MCP server is the studio
+itself: every tool calls the same route as a control of its window, so an agent can do what a person can.
+
+Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` changes the port).
+
+## Ground rules
+
+- Start with `studio_status`: what runs, what waits, whether the required components are installed.
+- Long work is a job. A tool that starts one answers its `job_id`; wait with `studio_wait`, do not poll.
+- Look ids up (`models_status`, `jobs_list`); do not guess them.
+- Files on this computer are passed by path.
+- Keys are never shown. A key is set with its own tool and only after its service accepted it.
+- Every change an agent makes is written into the activity journal the person reads (`journal_get`).
+- The microphone is the person's: no tool turns it on.
+
+## Tools by area
+
+- The studio: `studio_status`, `studio_wait`, `studio_system`, `studio_paths`, `studio_health`,
+  `studio_timings`, `studio_language_set`, `studio_batch` (several tools in one call).
+- Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
+- Components: `models_status`, `models_download`, `models_cancel_download`, `models_remove`, `models_import`,
+  `models_import_pick`, `models_folder_open`.
+- Settings: `settings_get`, `settings_set`, `engine_presets_get`, `engine_preset_apply`.
+- Network: `proxy_settings_get`, `proxy_settings_set`, `proxy_test`.
+- OpenRouter: `openrouter_status`, `openrouter_set_key`, `openrouter_delete_key`, `openrouter_verify`.
+- Diagnostics: `diagnostics_get`, `diagnostics_report`, `diagnostics_report_reveal`, `diagnostics_logs_reveal`.
+- The journal: `journal_get`, `journal_note`, `journal_clear`, `journal_delete`.
+- Dialogs on the person's screen: `folder_pick`.
+- This connection and the windows: `agent_status`, `windows_watch`, `window_focus`, `window_command_drop`.
+- The window, in front of the person (`ui_*`): `ui_screenshot`, `ui_read_page`, `ui_click`, `ui_type`,
+  `ui_select`, `ui_press_key`, `ui_scroll`, `ui_navigate`, `ui_open_settings`, `ui_open_help`, `ui_notify`,
+  `ui_console`. They need the window open; every other tool works without it.
+
+## Working in the window
+
+Read before acting: `ui_read_page` lists every visible control with a ref; pass the ref to `ui_click`, `ui_type`
+or `ui_select`. `ui_screenshot` shows what the person sees. A control an agent uses is highlighted for them.

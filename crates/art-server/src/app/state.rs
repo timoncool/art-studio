@@ -1,0 +1,72 @@
+use super::{models_root, runtime::UI_LANG_FILE};
+use crate::app::{hub, spa, Downloads};
+use crate::jobs::store as job_store;
+use crate::{i18n, setup, JobQueue};
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::response::Response;
+use std::path::Path;
+use std::path::PathBuf;
+
+#[derive(Clone)]
+pub struct AppState {
+    /// The program's data folder: `ART_STUDIO_ROOT`, else the working directory.
+    pub repo_root: PathBuf,
+    /// The projects: `<root>/data/projects/<pid>/project.json`.
+    pub workspace: PathBuf,
+    pub web_root: Option<PathBuf>,
+    pub jobs: JobQueue,
+    /// `ART_STUDIO_MODELS_ROOT`, else `<root>/models`.
+    pub models_root: PathBuf,
+    /// Component downloads, outside the job queue; their state is in /setup/status.
+    pub downloads: Downloads,
+}
+
+impl AppState {
+    pub fn new(repo_root: impl AsRef<Path>) -> Self {
+        let repo_root = repo_root.as_ref().to_path_buf();
+        let workspace = repo_root.join("data").join("projects");
+        if let Err(e) = std::fs::create_dir_all(&workspace) {
+            tracing::error!("[ERROR] {}: {e}", workspace.display());
+        }
+        // the language the window last showed, so what the studio says before a window opens is in it too
+        match std::fs::read_to_string(repo_root.join(UI_LANG_FILE)) {
+            Ok(code) => {
+                if let Err(e) = i18n::set_language(code.trim()) {
+                    tracing::error!("[ERROR] {UI_LANG_FILE}: {e}");
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => tracing::error!("[ERROR] {UI_LANG_FILE}: {e}"),
+        }
+        let interrupted = job_store::recover(&workspace);
+        if interrupted > 0 {
+            tracing::info!("[jobs] interrupted project jobs: {interrupted} (they can be resumed)");
+        }
+        let web_root = spa::find_web_root(&repo_root);
+        let mroot = models_root(&repo_root);
+        setup::remove_retired(&repo_root, &mroot);
+        let downloads = Downloads::open(&repo_root);
+        AppState {
+            repo_root,
+            workspace,
+            web_root,
+            jobs: JobQueue::with_completion_observer(hub::job_ended),
+            models_root: mroot,
+            downloads,
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(super) fn proj_dir(&self, pid: &str) -> Result<PathBuf, Response> {
+        // the id is checked before it touches the file system: no separators, no `..`
+        if !crate::platform::workspace::is_pid(pid) {
+            return Err((StatusCode::NOT_FOUND, "project not found").into_response());
+        }
+        let d = self.workspace.join(pid);
+        if !d.exists() {
+            return Err((StatusCode::NOT_FOUND, "project not found").into_response());
+        }
+        Ok(d)
+    }
+}

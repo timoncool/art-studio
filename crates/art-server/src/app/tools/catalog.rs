@@ -1,0 +1,488 @@
+use super::*;
+
+pub(super) fn tools() -> &'static [Tool] {
+    static TOOLS: OnceLock<Vec<Tool>> = OnceLock::new();
+    TOOLS.get_or_init(|| {
+        let mut all = vec![
+            // ---------------------------------------------------------------- the studio
+            Tool {
+                name: "studio_status",
+                description: "What the studio is doing now, in one short summary: the jobs running or waiting with their stage and percent, the last finished ones, a models download in progress, and whether the required components are installed. Call it first.",
+                schema: nothing,
+                call: |_| composite("status"),
+            },
+            Tool {
+                name: "studio_wait",
+                description: "Wait for work to finish instead of polling: a job (job_id a tool returned), or until the studio is idle (until: idle) or a models download ends (until: download). It answers when the work ends or after seconds (30 by default, 55 at most) with where the work stands; call it again to keep waiting.",
+                schema: || object(json!({ "job_id": { "type": "string" }, "until": { "type": "string", "enum": ["idle", "download"] }, "seconds": { "type": "integer", "minimum": 1, "maximum": 55 } }), &[]),
+                call: |_| composite("wait"),
+            },
+            Tool {
+                name: "studio_system",
+                description: "The graphics card, its used and free video memory, load, temperature and power, and the computer's and the studio's RAM: check them before a long job.",
+                schema: nothing,
+                call: |_| get("/hw/snapshot".into()),
+            },
+            Tool {
+                name: "studio_paths",
+                description: "Where the studio keeps its data on this computer: data_dir, projects_dir (a folder per project), models_dir.",
+                schema: nothing,
+                call: |_| get("/app/paths".into()),
+            },
+            // ---------------------------------------------------------------- jobs
+            Tool {
+                name: "jobs_list",
+                description: "The studio's jobs, running, waiting and lately finished: id, kind, project, status, stage, message, percent, place in the queue, and the result or the error. pid narrows them to one project.",
+                schema: || object(json!({ "pid": pid() }), &[]),
+                call: |args| get(format!("/jobs{}", query(&[("pid", given(args, "pid"))]))),
+            },
+            Tool {
+                name: "job_get",
+                description: "One job: its status (queued, running, done, error, cancelled), kind, project, stage, message, percent, and its result or its error.",
+                schema: || id_only("job_id", "job id a tool returned"),
+                call: |args| get(format!("/jobs/{}", segment(&text(args, "job_id")?))),
+            },
+            Tool {
+                name: "job_cancel",
+                description: "Cancel a job: a waiting one never starts, a running one stops at its next step and ends as cancelled.",
+                schema: || id_only("job_id", "job id a tool returned"),
+                call: |args| post(format!("/jobs/{}/cancel", segment(&text(args, "job_id")?)), json!({})),
+            },
+            // ---------------------------------------------------------------- components and settings
+            Tool {
+                name: "models_status",
+                description: "Every component the studio downloads or needs from the system: whether it is installed, its size, what is on disk, the video memory it takes, whether it is required, and whether the required set is ready (ready, driver_ok). Download what is missing with models_download.",
+                schema: nothing,
+                call: |_| get("/setup/status".into()),
+            },
+            Tool {
+                name: "models_download",
+                description: "Download components by id (from models_status). It runs in the background beside the jobs, not as a job: studio_wait until download waits for it, models_status shows it. A paused or interrupted download resumes where it stopped.",
+                schema: || object(json!({ "ids": ids("component ids from models_status") }), &["ids"]),
+                call: |args| post("/setup/download".into(), json!({ "ids": args.get("ids").cloned().unwrap_or_default() })),
+            },
+            Tool {
+                name: "models_cancel_download",
+                description: "Pause the running download: what came is kept, and models_download with the same ids continues from there.",
+                schema: nothing,
+                call: |_| post("/setup/cancel".into(), json!({})),
+            },
+            Tool {
+                name: "models_remove",
+                description: "Delete downloaded components by id (from models_status) with what is partly downloaded, to free disk space. Answers what was removed, the bytes freed, the errors and the new status.",
+                schema: || object(json!({ "ids": ids("component ids from models_status") }), &["ids"]),
+                call: |args| post("/setup/remove".into(), json!({ "ids": args.get("ids").cloned().unwrap_or_default() })),
+            },
+            Tool {
+                name: "models_folder_open",
+                description: "Open the models folder in the file manager, for the user; answers its path.",
+                schema: nothing,
+                call: |_| post("/setup/open-models".into(), json!({})),
+            },
+            Tool {
+                name: "models_import",
+                description: "Take model files already on this computer instead of downloading them: every component found in the folder is copied into the studio's models; id limits it to one component. Answers what was imported and the new status.",
+                schema: || object(json!({ "path": { "type": "string", "description": "folder with the model files" }, "id": { "type": "string", "description": "one component id from models_status" } }), &["path"]),
+                call: |args| {
+                    let mut body = json!({ "path": text(args, "path")? });
+                    if let Some(id) = args.get("id").and_then(Value::as_str) {
+                        body["id"] = id.into();
+                    }
+                    post("/setup/import".into(), body)
+                },
+            },
+            Tool {
+                name: "settings_get",
+                description: "The studio's settings as they are now: where the local engine runs (local_backend: auto, gpu, vulkan, cpu), the graphics card (gpu_index), the run mode (run_mode: local, cloud, mixed), the cloud's daily limit, the proxy without its password, and whether an OpenRouter key is set. Secrets are never shown.",
+                schema: nothing,
+                call: |_| get("/engine/settings".into()),
+            },
+            Tool {
+                name: "settings_set",
+                description: "Change one setting to a text value: local_backend=auto|gpu|vulkan|cpu, gpu_index=auto|<number>, run_mode=local|cloud|mixed, cloud_daily_limit_usd=<number, 0 for no limit>. Keys and the proxy have tools of their own. Answers the settings after the change.",
+                schema: || object(json!({ "key": { "type": "string" }, "value": { "type": "string" } }), &["key", "value"]),
+                call: |args| {
+                    let key = text(args, "key")?;
+                    if key == "or_key" {
+                        return Err("The OpenRouter key is set with openrouter_set_key.".into());
+                    }
+                    if key == "proxy_url" {
+                        return Err("The proxy's address is set with proxy_settings_set.".into());
+                    }
+                    let value = match args.get("value") {
+                        Some(Value::String(value)) => value.clone(),
+                        Some(Value::Bool(on)) => (if *on { "1" } else { "0" }).to_string(),
+                        Some(Value::Number(number)) => number.to_string(),
+                        _ => return Err("'value' is required".into()),
+                    };
+                    post("/engine/select".into(), json!({ "key": key, "value": value }))
+                },
+            },
+            Tool {
+                name: "engine_presets_get",
+                description: "The hardware presets (by the card's memory, a card without CUDA, the processor, the cloud, local and cloud together), this computer's card, video memory and RAM, the preset recommended for it with the reason, and the preset the settings are on now (custom when none gives them).",
+                schema: nothing,
+                call: |_| get("/engine/presets".into()),
+            },
+            Tool {
+                name: "engine_preset_apply",
+                description: "Apply a hardware preset (id from engine_presets_get). Answers the settings it changed.",
+                schema: || id_only("id", "preset id from engine_presets_get"),
+                call: |args| post("/engine/preset".into(), json!({ "id": text(args, "id")? })),
+            },
+            Tool {
+                name: "proxy_test",
+                description: "Check, before saving, whether Hugging Face (model downloads) and OpenRouter (the cloud) are reachable: mode custom (default) through the proxy at url, mode system through the system's proxy, mode off directly. kind gives the scheme of an address written without one; password is the proxy's password when the address has a login. Answers ok, hf, openrouter and the errors.",
+                schema: || {
+                    object(
+                        json!({
+                            "mode": { "type": "string", "enum": ["custom", "system", "off"] },
+                            "kind": { "type": "string", "enum": ["http", "https", "socks5", "socks4"] },
+                            "url": { "type": "string" },
+                            "password": { "type": "string" },
+                        }),
+                        &[],
+                    )
+                },
+                call: |args| {
+                    let mut body = json!({ "url": args.get("url").and_then(Value::as_str).unwrap_or_default() });
+                    for field in ["mode", "kind", "password"] {
+                        if let Some(value) = args.get(field).and_then(Value::as_str) {
+                            body[field] = value.into();
+                        }
+                    }
+                    post("/engine/proxy/test".into(), body)
+                },
+            },
+            Tool {
+                name: "proxy_settings_get",
+                description: "The proxy all the studio's traffic goes through (model downloads, the cloud): mode (system, custom - its own address, off - direct), kind, its address without the password, whether a password is stored, and why a saved address cannot be read, if it cannot.",
+                schema: nothing,
+                call: |_| get("/engine/proxy/settings".into()),
+            },
+            Tool {
+                name: "proxy_settings_set",
+                description: "Set the proxy: mode system, custom (the address in url) or off (direct); kind (http, https, socks5, socks4) for an address written without a scheme; url in any seller's notation; password stored apart from the address, null removes it. The route changes at once, without a restart.",
+                schema: || {
+                    object(
+                        json!({
+                            "mode": { "type": "string", "enum": ["system", "custom", "off"] },
+                            "kind": { "type": "string", "enum": ["http", "https", "socks5", "socks4"] },
+                            "url": { "type": "string" },
+                            "password": { "type": ["string", "null"] },
+                        }),
+                        &[],
+                    )
+                },
+                call: |args| send(Method::PUT, "/engine/proxy/settings".into(), body_without(args, &[])),
+            },
+            // ---------------------------------------------------------------- OpenRouter
+            Tool {
+                name: "openrouter_status",
+                description: "Whether an OpenRouter key is set for the cloud and where it comes from (the studio's store or an environment variable). The key itself is never shown.",
+                schema: nothing,
+                call: |_| get("/engine/openrouter/settings".into()),
+            },
+            Tool {
+                name: "openrouter_set_key",
+                description: "Set the OpenRouter key the cloud uses: OpenRouter checks it first and it is stored only if it works. It is never shown back.",
+                schema: || id_only("key", "the OpenRouter API key, sk-or-..."),
+                call: |args| send(Method::PUT, "/engine/openrouter/settings".into(), json!({ "api_key": text(args, "key")? })),
+            },
+            Tool {
+                name: "openrouter_delete_key",
+                description: "Remove the stored OpenRouter key; the cloud stops until a key is set again.",
+                schema: nothing,
+                call: |_| send(Method::DELETE, "/engine/openrouter/settings".into(), json!({})),
+            },
+            Tool {
+                name: "openrouter_verify",
+                description: "Check an OpenRouter key without storing it: whether it works, its label, limit and usage.",
+                schema: || id_only("key", "the OpenRouter API key, sk-or-..."),
+                call: |args| post("/engine/openrouter/verify".into(), json!({ "key": text(args, "key")? })),
+            },
+        ];
+        all.extend(window::tools());
+        all.extend(studio_tools::tools());
+        all.extend(guides::tools());
+        all
+    })
+}
+
+// ---------------------------------------------------------------- annotations
+
+/// MCP tool annotations, from what each tool does.
+pub(crate) fn annotations(name: &str) -> Value {
+    const READS: &[&str] = &[
+        "_get",
+        "_status",
+        "_list",
+        "_catalog",
+        "_files",
+        "_capabilities",
+        "_system",
+        "_frame",
+        "_waveform",
+        "_avatar",
+        "_models",
+        "_voices",
+    ];
+    // a verb that changes something outweighs a noun that reads
+    const CHANGES: &[&str] = &[
+        "import",
+        "delete",
+        "create",
+        "update",
+        "cancel",
+        "select",
+        "download",
+        "apply",
+        "add",
+        "set",
+        "assign",
+        "analyze",
+        "render",
+        "remix",
+        "retranslate",
+        "align",
+        "patch",
+        "put",
+        "rename",
+        "save",
+        "hide",
+        "keep",
+        "reorder",
+        "regen",
+        "enable",
+        "resume",
+        "export",
+        "open",
+        "reveal",
+        "shorten",
+        "pin",
+        "refresh",
+    ];
+    // reads whose names the rules above miss
+    const READ_NAMES: &[&str] = &[
+        "studio_wait",
+        "proxy_test",
+        "openrouter_verify",
+        "ui_screenshot",
+        "ui_read_page",
+        "ui_console",
+        "url_probe",
+        "url_probe_cookies_text",
+        "studio_health",
+        "engine_tags",
+        "voice_sample",
+        "voice_design_sample",
+        "dictionary_try_file",
+        "project_dictionary_counts",
+        "project_unknown_words",
+        "cloud_model_form",
+        "cloud_estimate",
+        "cloud_keys",
+        "cloud_spend",
+        "openai_api_log",
+        "openai_api_models",
+        "listen_audio",
+        "project_queue",
+        "history_list",
+        "speech_live_watch",
+        "job_events",
+        "book_preview",
+        "book_chapter",
+        "project_take_file",
+        "project_take_peaks",
+        "project_media_file",
+        "project_media_peaks",
+        "music_studios",
+        "listen_subtitle_rules",
+        "listen_stats",
+        "listen_record_live",
+        "listen_watch_status",
+        "project_quality",
+        "project_export_file",
+        "agent_status",
+        "windows_watch",
+        "player_state",
+    ];
+    // writes over what was stored, so the earlier content is gone: a client asks first
+    const OVERWRITES: &[&str] = &[
+        "openrouter_set_key",
+        "voice_transcript_set",
+        "cloud_set_key",
+        "openai_api_key_create",
+        "openai_api_log_clear",
+        "journal_clear",
+        "project_queue_clear",
+        "project_queue_remove",
+        "window_command_drop",
+    ];
+    let changes = CHANGES.iter().any(|verb| name.split('_').any(|word| word == *verb));
+    let read_only =
+        READ_NAMES.contains(&name) || !changes && READS.iter().any(|part| name.ends_with(part) || name.contains(&format!("{part}_")));
+    let destructive = name.ends_with("_delete")
+        || name.ends_with("_cancel")
+        || name.contains("_cancel_")
+        || name.ends_with("_delete_key")
+        || OVERWRITES.contains(&name);
+    // what reaches the internet: OpenRouter, Hugging Face, the sites of links and every download
+    let open_world = name.starts_with("google_") && matches!(name, "google_set_key" | "google_models")
+        || name.starts_with("openrouter_") && !matches!(name, "openrouter_status" | "openrouter_delete_key")
+        || matches!(
+            name,
+            "models_download"
+                | "voice_download"
+                | "voices_download_pack"
+                | "voices_catalog"
+                | "proxy_test"
+                | "url_probe"
+                | "url_probe_cookies_text"
+                | "project_create_from_url"
+                | "url_fetch_resume"
+                | "url_tool_update"
+                | "cloud_catalog_refresh"
+                | "cloud_model_form"
+                | "cloud_set_key"
+                | "assistant_chat"
+                | "assistant_models"
+        );
+    let title = name.replace('_', " ");
+    // a one-call tool on a file finds its project again and answers from the finished work
+    let idempotent = read_only || name.ends_with("_set") || name.contains("_select") || name.ends_with("_file");
+    json!({ "title": title, "readOnlyHint": read_only, "destructiveHint": destructive, "idempotentHint": idempotent, "openWorldHint": open_world })
+}
+
+// ---------------------------------------------------------------- arguments
+
+/// A required text argument, or a message saying which is missing.
+pub(super) fn text(args: &Value, name: &str) -> Result<String, String> {
+    args.get(name)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| format!("'{name}' is required"))
+}
+
+/// A path segment, escaped.
+pub(crate) fn segment(value: &str) -> String {
+    value
+        .bytes()
+        .map(|byte| {
+            if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+                (byte as char).to_string()
+            } else {
+                format!("%{byte:02X}")
+            }
+        })
+        .collect()
+}
+
+/// The arguments without the ones that went into the path.
+pub(super) fn body_without(args: &Value, taken: &[&str]) -> Value {
+    let mut body = args.as_object().cloned().unwrap_or_default();
+    for name in taken {
+        body.remove(*name);
+    }
+    Value::Object(body)
+}
+
+pub(super) fn object(properties: Value, required: &[&str]) -> Value {
+    json!({ "type": "object", "properties": properties, "required": required })
+}
+
+pub(super) fn id_only(name: &str, what: &str) -> Value {
+    object(json!({ name: { "type": "string", "description": what } }), &[name])
+}
+
+pub(super) fn nothing() -> Value {
+    json!({ "type": "object", "additionalProperties": false })
+}
+
+pub(super) fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "video".into())
+}
+
+/// The project a tool acts on.
+pub(super) fn pid() -> Value {
+    json!({ "type": "string", "description": "project id (projects_list, project_create)" })
+}
+
+pub(super) fn project_only() -> Value {
+    object(json!({ "pid": pid() }), &["pid"])
+}
+
+/// The route of a project, and what follows it.
+pub(super) fn project_path(args: &Value, rest: &str) -> Result<String, String> {
+    Ok(format!("/projects/{}{rest}", segment(&text(args, "pid")?)))
+}
+
+/// A query string of the arguments given, in this order.
+pub(super) fn query(pairs: &[(&str, Option<String>)]) -> String {
+    let given: Vec<String> = pairs
+        .iter()
+        .filter_map(|(name, value)| value.as_ref().map(|value| format!("{name}={}", segment(value))))
+        .collect();
+    if given.is_empty() {
+        String::new()
+    } else {
+        format!("?{}", given.join("&"))
+    }
+}
+
+/// An argument as a query value: text as it is, a number, or a switch as 1 or 0.
+pub(super) fn given(args: &Value, name: &str) -> Option<String> {
+    match args.get(name)? {
+        Value::String(text) => Some(text.clone()),
+        Value::Bool(on) => Some((if *on { "1" } else { "0" }).into()),
+        Value::Number(number) => Some(number.to_string()),
+        _ => None,
+    }
+}
+
+pub(super) fn ids(what: &str) -> Value {
+    json!({ "type": "array", "items": { "type": "string" }, "description": what })
+}
+
+/// A resource by its uri: its type and its text.
+pub(crate) fn resource(uri: &str) -> Option<(&'static str, String)> {
+    match uri {
+        SKILL_URI => Some(("text/markdown", SKILL.to_string())),
+        _ => uri
+            .strip_prefix(guides::GUIDE_URI)
+            .and_then(guides::guide)
+            .map(|text| ("text/plain", text)),
+    }
+}
+
+/// A moment an agent names, as unix seconds in this computer's time zone:
+/// today, yesterday, a date (its start, or its end for an upper bound) or a date-time.
+pub(super) fn moment(text: &str, end: bool) -> Result<i64, String> {
+    use chrono::{Duration as Days, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
+    let text = text.trim();
+    let day = match text.to_lowercase().as_str() {
+        "today" => Some(Local::now().date_naive()),
+        "yesterday" => Some(Local::now().date_naive() - Days::days(1)),
+        _ => NaiveDate::parse_from_str(text, "%Y-%m-%d").ok(),
+    };
+    let at = match day {
+        Some(day) => day.and_time(if end {
+            NaiveTime::from_hms_opt(23, 59, 59).unwrap_or_default()
+        } else {
+            NaiveTime::MIN
+        }),
+        None => NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S")
+            .or_else(|_| NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M"))
+            .or_else(|_| NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M"))
+            .map_err(|_| format!("'{text}' is not a moment: today, yesterday, 2026-09-26 or 2026-09-26T18:00."))?,
+    };
+    Local
+        .from_local_datetime(&at)
+        .earliest()
+        .map(|at| at.timestamp())
+        .ok_or_else(|| format!("'{text}' does not exist in this time zone."))
+}

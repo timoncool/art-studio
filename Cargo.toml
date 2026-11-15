@@ -1,0 +1,35 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/art-engine-api",
+    "crates/art-engine-mock",
+    "crates/art-engine-testkit",
+    "crates/art-server",
+]
+# The Tauri shell and the LoRA trainer are build units of their own.
+exclude = ["desktop/src-tauri", "trainer"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+anyhow = "1"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 2

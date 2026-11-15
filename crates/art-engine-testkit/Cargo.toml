@@ -1,0 +1,9 @@
+[package]
+name = "art-engine-testkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The contract tests every engine adapter of Art Studio passes"
+
+[dependencies]
+art-engine-api = { path = "../art-engine-api" }
