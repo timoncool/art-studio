@@ -53,7 +53,6 @@
     "label": "Secciones",
     "home": "Inicio",
     "create": "Crear",
-    "edit": "Editar",
     "library": "Biblioteca",
     "models": "Modelos",
     "training": "Entrenamiento",
@@ -120,6 +119,11 @@
     "made": "Creada",
     "again": "Usar su descripción",
     "delete": "Mover a la papelera"
+  },
+  "statusline": {
+    "create": "crear",
+    "palette": "comandos",
+    "help": "ayuda"
   },
   "nav": {
     "more": "Más",

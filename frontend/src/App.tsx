@@ -4,6 +4,7 @@ import { Loader2 } from "lucide-react";
 import { api, SELECTION_CHANGED, slot } from "./lib/api";
 import { SETTINGS_CHANGED } from "./lib/mcpBridge";
 import { useStore } from "./store";
+import { SHORTCUTS } from "./lib/shortcuts";
 import { hubChanged, setTelemetry, showsNow, useHubState, type HubView } from "./lib/studioHub";
 import { HubBars } from "./components/HubBars";
 import HubPopup from "./components/HubPopup";
@@ -131,6 +132,13 @@ export default function App() {
       )}
       <footer className="mono h-6 px-4 flex items-center gap-2 text-[10px] text-[var(--color-muted)] border-t border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">
         <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent)] shrink-0" /><span className="truncate" title={capOffline ? t("status.backendOffline") : capText}>{capOffline ? t("status.backendOffline") : capText}</span>
+        <span className="flex-1" />
+        {stage === "ready" && (
+          <span className="hidden md:inline whitespace-nowrap">
+            {section === "create" && <><b className="font-normal text-[var(--color-text)]">{SHORTCUTS.create}</b> {t("statusline.create")} · </>}
+            <b className="font-normal text-[var(--color-text)]">{SHORTCUTS.palette}</b> {t("statusline.palette")} · <b className="font-normal text-[var(--color-text)]">{SHORTCUTS.help}</b> {t("statusline.help")}
+          </span>
+        )}
       </footer>
       <BridgeHost />
       <Hotkeys />

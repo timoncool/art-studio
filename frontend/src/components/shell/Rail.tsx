@@ -1,10 +1,10 @@
 import type { ComponentType } from "react";
 import { useTranslation } from "react-i18next";
-import { Box, Brush, GraduationCap, House, Images, ListOrdered, Puzzle, Sparkles, Workflow } from "lucide-react";
+import { Box, GraduationCap, House, Images, ListOrdered, Puzzle, Sparkles, Workflow } from "lucide-react";
 import { useStore, type Section } from "../../store";
 
 const ICONS: Record<Section, ComponentType<{ size?: number; strokeWidth?: number }>> = {
-  home: House, create: Sparkles, edit: Brush, library: Images, models: Box, training: GraduationCap, scenarios: Workflow, plugins: Puzzle, queue: ListOrdered,
+  home: House, create: Sparkles, library: Images, models: Box, training: GraduationCap, scenarios: Workflow, plugins: Puzzle, queue: ListOrdered,
 };
 const GROUPS: Section[][] = [["home", "create", "library"], ["models", "training", "scenarios", "plugins"]];
 

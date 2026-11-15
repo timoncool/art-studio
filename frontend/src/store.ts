@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { journalApi, type JournalLine } from "./lib/api";
 
 export type Stage = "boot" | "offline" | "setup" | "ready";
-export const SECTIONS = ["home", "create", "edit", "library", "models", "training", "scenarios", "plugins", "queue"] as const;
+export const SECTIONS = ["home", "create", "library", "models", "training", "scenarios", "plugins", "queue"] as const;
 export type Section = (typeof SECTIONS)[number];
 // строка журнала «что делает приложение»; agent — действие агента по MCP; verb/noun/target — изменение агента, словами окна
 export type Activity = { t: number; text: string; kind: "work" | "done" | "error" | "agent"; verb?: string; noun?: string; target?: string };
@@ -23,7 +23,6 @@ function savedSection(): Section {
 type State = {
   stage: Stage;
   section: Section;
-  fresh: number;                     // растёт на каждое «Новое»: открытый раздел начинает с чистого листа
   progress: { stage: string; msg: string; pct: number | null; since: number; eta: number | null };   // since — начало стадии; eta — сколько секунд осталось по её скорости
   activities: Activity[];            // журнал «что делает приложение» — статус-строка в шапке + разворот в лог; хранится сервером
   /** The window over the page that names the hub's section for notices: settings or news. */
@@ -31,7 +30,6 @@ type State = {
   setOverlay: (overlay: "settings" | "news" | null) => void;
   setStage: (s: Stage) => void;
   setSection: (s: Section) => void;
-  startFresh: () => void;
   setProgress: (stage: string, msg: string, pct?: number | null) => void;
   pushActivity: (text: string, kind?: Activity["kind"]) => void;
   loadJournal: () => Promise<void>;
@@ -57,7 +55,6 @@ function keep(text: string, kind: Activity["kind"]): void {
 export const useStore = create<State>((set) => ({
   stage: "boot",
   section: savedSection(),
-  fresh: 0,
   progress: { stage: "", msg: "", pct: null, since: 0, eta: null },
   activities: [],
   overlay: null,
@@ -67,7 +64,6 @@ export const useStore = create<State>((set) => ({
     try { localStorage.setItem(SECTION_KEY, section); } catch { /* the section is only remembered where storage works */ }
     set({ section });
   },
-  startFresh: () => set((s) => ({ fresh: s.fresh + 1 })),
   setProgress: (stage, msg, pct = null) => set((s) => {
     const restarted = stage !== s.progress.stage || (pct ?? 0) < (s.progress.pct ?? 0);
     const now = Date.now();

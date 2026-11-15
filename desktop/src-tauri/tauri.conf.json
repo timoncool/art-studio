@@ -16,7 +16,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEUzRjI2MThFMEYyMEM3OTUKUldTVnh5QVBqbUh5NDNWWXpXM1JXL3JOYWlMMXV6ZzFaaUN0NWxwUkNCcFVBV0dZbFVNUXBHT3cK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDNGQkE3NzYzQjBCMjJDQTAKUldTZ0xMS3dZM2U2UDRBS1pjR3lEOUJnNXdFUlBKNUx6d1hyMWN4bjJHUFplc2dWdFBsU1VQQkIK",
       "endpoints": [
         "https://github.com/timoncool/art-studio/releases/latest/download/latest.json"
       ],

@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, ChevronDown, HelpCircle, Loader2, MoreHorizontal, Plus, ScrollText, Settings, type LucideIcon } from "lucide-react";
-import { LANGS, setLang, type Lang } from "../../lib/i18n";
+import { Bot, ChevronDown, HelpCircle, Loader2, MoreHorizontal, ScrollText, Settings, type LucideIcon } from "lucide-react";
 import { OPEN_HELP_EVENT, OPEN_SETTINGS_EVENT, SETTINGS_SECTIONS } from "../../lib/settingsNav";
 import { JOURNAL_CHANGED, bridgeError, takeArgs, textArg, useBridgeCommand, useChanged } from "../../lib/mcpBridge";
 import { errorText } from "../../lib/errorText";
 import { useCommands, type Command } from "../../lib/commands";
-import { SHORTCUTS } from "../../lib/shortcuts";
 import { useStore, type Activity } from "../../store";
 import type { JobKind } from "../../lib/api";
 import en from "../../locales/en.json";
@@ -18,16 +16,6 @@ import OpenRouterKey from "../OpenRouterKey";
 import ModelsSection from "../setup/ModelsSection";
 import PresetsSection from "../setup/PresetsSection";
 import HelpModal from "./HelpModal";
-
-function LanguageSwitcher() {
-  const { t, i18n } = useTranslation();
-  return (
-    <select value={i18n.language as Lang} onChange={(e) => setLang(e.target.value as Lang)} aria-label={t("prefs.uiLanguage")}
-      className="bg-[var(--color-surface-2)] border border-[var(--color-border)] rounded-md px-2 py-1 text-sm">
-      {LANGS.map((l) => <option key={l} value={l}>{l.toUpperCase()}</option>)}
-    </select>
-  );
-}
 
 // Статус-строка в шапке: текущее действие приложения + разворот по клику в полный журнал (что делалось).
 function StatusBar() {
@@ -115,7 +103,7 @@ function StatusBar() {
 const settingsRequest = (target: string) => (cur: { request: number } | null) => ({ target, request: (cur?.request ?? 0) + 1 });
 
 /** The header's actions on a narrow screen, in one menu: the bar keeps the logo, the mode and the status. */
-function MoreMenu({ onNew, onHelp, onSettings }: { onNew: () => void; onHelp: () => void; onSettings: () => void }) {
+function MoreMenu({ onHelp, onSettings }: { onHelp: () => void; onSettings: () => void }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -138,10 +126,8 @@ function MoreMenu({ onNew, onHelp, onSettings }: { onNew: () => void; onHelp: ()
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
           <div role="menu" aria-label={t("nav.more")} className="absolute right-0 top-full mt-1 z-50 w-64 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl p-1.5">
-            {item(Plus, t("nav.new"), onNew)}
             {item(HelpCircle, t("help.title"), onHelp)}
             {item(Settings, t("prefs.title"), onSettings)}
-            <div className="px-3 py-2"><LanguageSwitcher /></div>
           </div>
         </>
       )}
@@ -152,7 +138,6 @@ function MoreMenu({ onNew, onHelp, onSettings }: { onNew: () => void; onHelp: ()
 export default function TopBar() {
   const { t } = useTranslation();
   const ready = useStore((s) => s.stage === "ready");
-  const startFresh = useStore((s) => s.startFresh);
   // Открытые настройки: цель «раздел[:часть]» и номер запроса — повторный запрос той же цели снова ведёт к ней.
   const [settings, setSettings] = useState<{ target: string; request: number } | null>(null);
   const [help, setHelp] = useState(false);
@@ -179,37 +164,26 @@ export default function TopBar() {
   });
   useBridgeCommand("open_help", (args) => { takeArgs("ui_open_help", args, []); setHelp(true); return { open: "help" }; });
   const group = t("palette.groups.window");
-  const keys = SHORTCUTS;
   useCommands("topbar", [
-    ...(ready ? [
-      { id: "new", label: t("nav.newTitle", { keys: keys.new }), group, run: startFresh },
-    ] : []),
     { id: "help", label: t("help.title"), group, run: () => setHelp(true) },
     ...SETTINGS_SECTIONS.map((section): Command => ({ id: `settings-${section}`, label: `${t("prefs.title")}: ${t(`prefs.sections.${section}`)}`, group, run: () => openSettingsAt(section) })),
   ]);
   return (
     <header className="flex items-center gap-2 px-3 md:gap-3 md:px-5 h-14 border-b border-[var(--color-border)] bg-[var(--color-surface)]">
       <span className="flex items-center gap-2 font-bold tracking-tight shrink-0">
-        <img src="/favicon.png" alt="" width={40} height={40} />
-        <span className="hidden sm:inline">{t("app.name")}</span>
-        <span className="hidden lg:inline font-normal text-[11px] text-[var(--color-muted)] tracking-normal" title={t("app.name") + " v" + __APP_VERSION__}>v{__APP_VERSION__}</span>
+        <img src="/favicon.png" alt={t("app.name")} width={40} height={40} />
+        <span className="hidden sm:inline" aria-hidden="true">Studio</span>
+        <span className="hidden lg:inline mono font-normal text-[11px] text-[var(--color-muted)] tracking-normal" title={t("app.name") + " v" + __APP_VERSION__}>v{__APP_VERSION__}</span>
       </span>
       <StatusBar />
-      {ready && <MoreMenu onNew={startFresh} onHelp={() => setHelp(true)} onSettings={() => openSettingsAt("models")} />}
+      {ready && <MoreMenu onHelp={() => setHelp(true)} onSettings={() => openSettingsAt("models")} />}
       <div className="hidden md:flex items-center gap-1.5 md:gap-2 shrink-0">
         <div id="dock-slot" className="flex items-center gap-2 shrink-0" />
-        {ready && (
-          <button onClick={startFresh} title={t("nav.newTitle", { keys: keys.new })} aria-label={t("nav.newTitle", { keys: keys.new })}
-            className="inline-flex items-center gap-1 px-2 xl:px-3 py-1.5 rounded-lg bg-[var(--color-surface-2)] border border-[var(--color-border)] text-[12px] font-bold text-[var(--color-text)] hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] transition-colors shadow-sm">
-            <Plus size={13} /><span className="hidden xl:inline">{t("nav.new")}</span>
-          </button>
-        )}
         <WhatsNew />
         <button onClick={() => setHelp(true)} title={t("help.title")} aria-label={t("help.title")}
           className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><HelpCircle size={18} /></button>
         <button onClick={() => openSettingsAt("models")} title={t("prefs.title")} aria-label={t("prefs.title")}
           className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><Settings size={18} /></button>
-        <LanguageSwitcher />
       </div>
       {help && <HelpModal onClose={() => setHelp(false)} />}
       {settings !== null && (

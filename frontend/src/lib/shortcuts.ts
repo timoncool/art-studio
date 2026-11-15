@@ -1,7 +1,7 @@
 /** The window's shortcuts by action. */
 export const SHORTCUTS = {
   palette: "Ctrl+K",
-  new: "Ctrl+N",
+  create: "Ctrl+Enter",
   settings: "Ctrl+,",
   help: "F1",
   fullscreen: "F10",

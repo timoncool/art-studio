@@ -53,7 +53,6 @@
     "label": "Sections",
     "home": "Home",
     "create": "Create",
-    "edit": "Edit",
     "library": "Library",
     "models": "Models",
     "training": "Training",
@@ -120,6 +119,11 @@
     "made": "Made",
     "again": "Use its prompt",
     "delete": "Move to the trash"
+  },
+  "statusline": {
+    "create": "create",
+    "palette": "commands",
+    "help": "help"
   },
   "nav": {
     "more": "More",

@@ -53,7 +53,6 @@
     "label": "Rubriques",
     "home": "Accueil",
     "create": "Création",
-    "edit": "Retouche",
     "library": "Bibliothèque",
     "models": "Modèles",
     "training": "Entraînement",
@@ -120,6 +119,11 @@
     "made": "Créée le",
     "again": "Reprendre sa description",
     "delete": "Mettre à la corbeille"
+  },
+  "statusline": {
+    "create": "créer",
+    "palette": "commandes",
+    "help": "aide"
   },
   "nav": {
     "more": "Plus",

@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { Keyboard, X } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { openHelp, openSettings } from "../../lib/settingsNav";
-import { useStore } from "../../store";
 import { useCommands } from "../../lib/commands";
 import CommandPalette from "./CommandPalette";
 import { SHORTCUTS, matches, typingIn } from "../../lib/shortcuts";
@@ -29,7 +28,6 @@ function ShortcutsHelp({ onClose }: { onClose: () => void }) {
   }, [onClose]);
   const keys = SHORTCUTS;
   const rows: [string, string][] = [
-    [keys.new, t("hotkeys.new")],
     [keys.settings, t("hotkeys.settings")],
     [keys.palette, t("hotkeys.palette")],
     [keys.help, t("hotkeys.helpWindow")],
@@ -73,12 +71,9 @@ export default function Hotkeys() {
       if (matches(e, "fullscreen")) { e.preventDefault(); toggleFullscreen(); return; }
       if (matches(e, "palette") && !modalOpen()) { e.preventDefault(); setPalette(true); return; }
       if (typing(e) || modalOpen()) return;
-      const s = useStore.getState();
       if (matches(e, "help")) { e.preventDefault(); openHelp(); return; }
       if (matches(e, "settings")) { e.preventDefault(); openSettings("models"); return; }
-      if (s.stage !== "ready") { if (matches(e, "shortcuts")) setShown(true); return; }
-      if (matches(e, "new")) { e.preventDefault(); s.startFresh(); }
-      else if (matches(e, "shortcuts")) setShown(true);
+      if (matches(e, "shortcuts")) setShown(true);
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
