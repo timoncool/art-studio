@@ -26,10 +26,12 @@ export function issueReportUrl(version: string, gpu?: { name?: string | null; dr
 export const DONATE = {
   boosty: "https://boosty.to/neuro_art",
   dalink: "https://dalink.to/nerual_dreming",
-  github: REPO,
-  telegram: "https://t.me/nerual_dreming",
-  x: "https://x.com/nerualdreming",
-  crypto: [["BTC", "1E7dHL22RpyhJGVpcvKdbyZgksSYkYeEBC"],
-           ["ETH · ERC20", "0xb5db65adf478983186d4897ba92fe2c25c594a0c"],
-           ["USDT · TRC20", "TQST9Lp2TjK6FiVkn4fwfGUee7NmkxEE7C"]] as const,
 };
+
+/** Where to find the author, the same list in every studio; each link is signed "Network · name". */
+export const AUTHOR_LINKS: { network: "Telegram" | "X" | "GitHub"; name: string; url: string }[] = [
+  { network: "Telegram", name: "@nerual_dreming", url: "https://t.me/nerual_dreming" },
+  { network: "Telegram", name: "@neuroport", url: "https://t.me/neuroport" },
+  { network: "X", name: "@nerualdreming", url: "https://x.com/nerualdreming" },
+  { network: "GitHub", name: "timoncool", url: "https://github.com/timoncool" },
+];

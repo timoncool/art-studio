@@ -108,7 +108,6 @@
     "uiLanguageHint": "工作室的按钮、提示和消息",
     "soundsHint": "任务完成或失败时播放简短提示音",
     "links": "常用链接",
-    "repo": "源代码",
     "issues": "报告问题",
     "releases": "版本发布",
     "license": "许可证 (MIT)",
@@ -203,23 +202,12 @@
   },
   "help": {
     "title": "关于 Art Studio",
-    "intro": "Art Studio 在你的电脑上创作和编辑图片：模型在你的显卡上运行，只有在你开启的地方才会使用云端。",
-    "featuresTitle": "功能",
-    "features": [
-      "智能体（MCP）在你眼前操作工作室",
-      "六种界面语言"
-    ],
-    "sectionsTitle": "区域",
-    "sections": [
-      "设置（⚙）：模型、云端、网络、智能体、统计"
-    ],
+    "authorTitle": "作者",
+    "authorLede": "我开发能在你自己电脑上运行的应用，涵盖音乐、配音、语音等领域。全部源代码开源。",
     "donateTitle": "支持作者",
-    "donateIntro": "我做开源软件和 AI 研究。我创造的大部分东西都是免费的，人人可用。你的捐赠帮助我继续创作和研究，不必担心下一顿饭从哪来 =) 谢谢 🙏",
-    "card": "银行卡 / PayPal",
-    "boostySub": "Boosty 订阅",
-    "copy": "复制地址",
-    "madeBy": "作者",
-    "founder": "创始人"
+    "supportLine": "这里的一切都是免费的。捐赠支付投入其中的时间。",
+    "card": "用银行卡捐助",
+    "boostySub": "在 Boosty 上订阅"
   },
   "common": {
     "cancel": "取消",

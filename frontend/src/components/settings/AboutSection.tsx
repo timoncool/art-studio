@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bug, Check, CodeXml, Copy, ExternalLink, FolderOpen, Scale, Tag } from "lucide-react";
-import { api, type AppPaths, type GpuReport } from "../../lib/api";
-import { DONATE, LINKS, issueReportUrl } from "../../lib/links";
+import { Check, Copy, ExternalLink, FolderOpen, Scale, Tag } from "lucide-react";
+import { api, type AppPaths } from "../../lib/api";
+import { LINKS } from "../../lib/links";
+import AboutBlocks from "../shell/AboutBlocks";
 
 function PathRow({ label, path }: { label: string; path: string }) {
   const { t } = useTranslation();
@@ -33,15 +34,11 @@ function PathRow({ label, path }: { label: string; path: string }) {
   );
 }
 
-// "About": the version, links to the repository, issues and licenses, where the data lives, the author and the support.
+// "About": the studio, the author and the support (shared blocks), the release and license links, where the data lives.
 export default function AboutSection() {
   const { t } = useTranslation();
   const [paths, setPaths] = useState<AppPaths | null>(null);
   const [pathsError, setPathsError] = useState<string | null>(null);
-  const [gpu, setGpu] = useState<GpuReport | null>(null);
-  useEffect(() => {
-    api.setupStatus().then((status) => setGpu(status.gpu), (e: unknown) => console.error("[ERROR] the report link goes without the graphics card:", e));
-  }, []);
   useEffect(() => {
     api.appPaths()
       .then(setPaths)
@@ -52,19 +49,11 @@ export default function AboutSection() {
   const heading = "text-[11px] uppercase tracking-[0.14em] text-[var(--color-muted)] mb-2";
   return (
     <div className="max-w-2xl space-y-6">
-      <div className="flex items-center gap-3">
-        <img src="/favicon.png" alt="" width={36} height={36} className="rounded-lg" />
-        <div>
-          <div className="font-semibold text-[16px]">{t("app.name")} <span className="mono text-[12px] font-normal text-[var(--color-muted)]">v{__APP_VERSION__}</span></div>
-          <div className="text-[13px] text-[var(--color-muted)]">{t("app.tagline")}</div>
-        </div>
-      </div>
+      <AboutBlocks />
 
       <section>
         <h4 className={heading}>{t("prefs.links")}</h4>
         <div className="flex flex-wrap gap-2">
-          <a href={LINKS.repo} target="_blank" rel="noreferrer" className={link}><CodeXml size={13} />{t("prefs.repo")}</a>
-          <a href={issueReportUrl(__APP_VERSION__, gpu)} target="_blank" rel="noreferrer" className={link}><Bug size={13} />{t("prefs.issues")}</a>
           <a href={LINKS.releases} target="_blank" rel="noreferrer" className={link}><Tag size={13} />{t("prefs.releases")}</a>
           <a href={LINKS.license} target="_blank" rel="noreferrer" className={link}><Scale size={13} />{t("prefs.license")}</a>
           <a href={LINKS.modelLicenses} target="_blank" rel="noreferrer" className={link}><ExternalLink size={13} />{t("prefs.modelLicenses")}</a>
@@ -82,19 +71,6 @@ export default function AboutSection() {
             <PathRow label={t("prefs.modelsDir")} path={paths.models_dir} />
           </div>
         )}
-      </section>
-
-      <section>
-        <h4 className={heading}>{t("help.donateTitle")}</h4>
-        <p className="text-[12px] leading-relaxed text-[var(--color-muted)]">
-          {t("help.madeBy")} <a className="text-[var(--color-text)] hover:text-[var(--color-accent)]" href={DONATE.telegram} target="_blank" rel="noreferrer">Nerual Dreming</a> — {t("help.founder")} <a className="text-[var(--color-text)] hover:text-[var(--color-accent)]" href="https://artgeneration.me" target="_blank" rel="noreferrer">ArtGeneration.me</a>
-        </p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          <a href={DONATE.dalink} target="_blank" rel="noreferrer" className={link}>{t("help.card")}</a>
-          <a href={DONATE.boosty} target="_blank" rel="noreferrer" className={link}>{t("help.boostySub")}</a>
-          <a href={DONATE.telegram} target="_blank" rel="noreferrer" className={link}>Telegram</a>
-          <a href={DONATE.x} target="_blank" rel="noreferrer" className={link}>X</a>
-        </div>
       </section>
     </div>
   );

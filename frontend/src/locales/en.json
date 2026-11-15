@@ -108,7 +108,6 @@
     "uiLanguageHint": "Buttons, hints and messages of the studio",
     "soundsHint": "A short sound when a job finishes or fails",
     "links": "Useful links",
-    "repo": "Source code",
     "issues": "Report a problem",
     "releases": "Releases",
     "license": "License (MIT)",
@@ -203,23 +202,12 @@
   },
   "help": {
     "title": "About Art Studio",
-    "intro": "Art Studio creates and edits images on your computer: the models run on your graphics card, and the cloud is used only where you turn it on.",
-    "featuresTitle": "Features",
-    "features": [
-      "An agent (MCP) drives the studio while you watch",
-      "Six interface languages"
-    ],
-    "sectionsTitle": "Sections",
-    "sections": [
-      "Settings (⚙): models, cloud, network, agent, statistics"
-    ],
+    "authorTitle": "Author",
+    "authorLede": "I build apps that run on your own computer: music, dubbing, voice and more. All the source code is open.",
     "donateTitle": "Support the author",
-    "donateIntro": "I build open-source software and do AI research. Most of what I create is free and available to everyone. Your donations help me keep creating and researching without worrying about where the next meal comes from =) Thank you 🙏",
-    "card": "Card / PayPal",
-    "boostySub": "Boosty subscription",
-    "copy": "Copy address",
-    "madeBy": "Built by",
-    "founder": "founder of"
+    "supportLine": "Everything here is free. Donations pay for the time that goes into it.",
+    "card": "Donate by card",
+    "boostySub": "Subscribe on Boosty"
   },
   "common": {
     "cancel": "Cancel",

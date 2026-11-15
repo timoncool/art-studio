@@ -108,7 +108,6 @@
     "uiLanguageHint": "Boutons, astuces et messages du studio",
     "soundsHint": "Un son bref quand une tâche se termine ou échoue",
     "links": "Liens utiles",
-    "repo": "Code source",
     "issues": "Signaler un problème",
     "releases": "Versions publiées",
     "license": "Licence (MIT)",
@@ -203,23 +202,12 @@
   },
   "help": {
     "title": "À propos de Art Studio",
-    "intro": "Art Studio crée et retouche des images sur votre ordinateur : les modèles tournent sur votre carte graphique, et le cloud n'est utilisé que là où vous l'activez.",
-    "featuresTitle": "Fonctions",
-    "features": [
-      "Un agent (MCP) pilote le studio sous vos yeux",
-      "Six langues d'interface"
-    ],
-    "sectionsTitle": "Sections",
-    "sections": [
-      "Paramètres (⚙) : modèles, cloud, réseau, agent, statistiques"
-    ],
+    "authorTitle": "Auteur",
+    "authorLede": "Je crée des applications qui tournent sur votre propre ordinateur : musique, doublage, voix et plus encore. Tout le code source est ouvert.",
     "donateTitle": "Soutenir l'auteur",
-    "donateIntro": "Je fais des logiciels open-source et de la recherche en IA. Presque tout ce que je crée est gratuit et accessible à tous. Vos dons m'aident à continuer de créer et de chercher sans me soucier d'où viendra le prochain repas =) Merci 🙏",
-    "card": "Carte / PayPal",
-    "boostySub": "Abonnement Boosty",
-    "copy": "Copier l'adresse",
-    "madeBy": "Réalisé par",
-    "founder": "fondateur de"
+    "supportLine": "Tout ici est gratuit. Les dons paient le temps qui y est consacré.",
+    "card": "Soutenir par carte",
+    "boostySub": "S'abonner sur Boosty"
   },
   "common": {
     "cancel": "Annuler",
