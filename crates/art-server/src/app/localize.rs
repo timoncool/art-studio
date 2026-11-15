@@ -56,6 +56,28 @@ impl Localize for crate::library::LibraryError {
     }
 }
 
+impl Localize for crate::catalog::CatalogError {
+    fn localize(&self) -> String {
+        use crate::catalog::{source_name, CatalogError};
+        let site = |source: &str| source_name(source).to_string();
+        match self {
+            CatalogError::RateLimited { host, retry_after_seconds } => t!("catalog-rate-limited", host = host.clone(), seconds = *retry_after_seconds),
+            CatalogError::Unreachable { host, .. } => t!("catalog-unreachable", host = host.clone()),
+            CatalogError::NotFound { source, id } => t!("catalog-not-found", site = site(source), id = id.clone()),
+            CatalogError::KeyRequired { source } => t!("catalog-key-required", site = site(source)),
+            CatalogError::KeyRefused { source } => t!("catalog-key-refused", site = site(source)),
+            CatalogError::Gated { url } => t!("catalog-gated", url = url.clone()),
+            CatalogError::BadResponse { source, detail } => t!("catalog-bad-response", site = site(source), detail = detail.clone()),
+            CatalogError::UnsupportedSort { source, sort } => t!("catalog-unsupported-sort", site = site(source), sort = sort.clone()),
+            CatalogError::UnsupportedFilter { source, filter } => t!("catalog-unsupported-filter", site = site(source), filter = filter.clone()),
+            CatalogError::BadQuery { field, detail } => t!("catalog-bad-query", field = field.clone(), detail = detail.clone()),
+            CatalogError::UnknownSource { source } => t!("catalog-unknown-source", site = source.clone()),
+            CatalogError::EnvironmentKey { source, variable } => t!("catalog-environment-key", site = site(source), variable = variable.clone()),
+            CatalogError::KeyStore { detail } => t!("catalog-key-store-failed", detail = detail.clone()),
+        }
+    }
+}
+
 impl Localize for LlmError {
     fn localize(&self) -> String {
         match self {

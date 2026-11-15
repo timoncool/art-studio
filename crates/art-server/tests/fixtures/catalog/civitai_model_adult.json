@@ -1,0 +1,1564 @@
+{
+  "id": 1952560,
+  "name": "Anime Flat Style",
+  "coverImageId": null,
+  "sfwCoverImageId": null,
+  "description": "<p><span style=\"background-color:rgb(22, 22, 24);color:rgb(249, 248, 246);font-family:universalSans, Inter, &quot;Inter Fallback&quot;, Roboto, &quot;Open Sans&quot;, Arial, sans-serif, ui-sans-serif, system-ui, sans-serif, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;, &quot;Segoe UI Symbol&quot;, &quot;Noto Color Emoji&quot;;font-size:14px\">This LoRA is designed to generate vibrant, clean anime artwork featuring bold, flat colors with minimal shading and depth—perfect for a striking, 2D-inspired aesthetic reminiscent of classic cel-shaded animation. It's trained on high-quality datasets to capture smooth gradients and vivid palettes while keeping things simple and eye-catching. Ideal for character designs, scenes, or illustrations that pop without complex details.</span></p>",
+  "allowNoCredit": true,
+  "allowCommercialUse": [
+    "Image",
+    "RentCivit",
+    "Rent",
+    "Sell",
+    "SellMerge"
+  ],
+  "allowDerivatives": true,
+  "allowDifferentLicense": true,
+  "type": "LORA",
+  "minor": false,
+  "sfwOnly": false,
+  "poi": false,
+  "nsfw": true,
+  "nsfwLevel": 60,
+  "availability": "Public",
+  "userId": 99083,
+  "hasActivePaidAccess": false,
+  "hasSfwFace": false,
+  "baseModels": [
+    "MiniMax H3",
+    "MOSS Image",
+    "Qwen 2.1",
+    "Krea 2",
+    "Anima",
+    "LTXV 2.3",
+    "LTXV2",
+    "LTXV",
+    "Qwen",
+    "ZImageTurbo"
+  ],
+  "cosmetic": null,
+  "eventDecoration": null,
+  "supportsGeneration": true,
+  "stats": {
+    "downloadCount": 42643,
+    "thumbsUpCount": 1980,
+    "thumbsDownCount": 1,
+    "commentCount": 50,
+    "tippedAmountCount": 40
+  },
+  "creator": {
+    "username": "Agino",
+    "image": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/e9cc3d9c-a6f9-4e1d-8cef-13997697e6a8/width=96/Agino.jpeg"
+  },
+  "tags": [
+    "anime",
+    "style",
+    "flat color",
+    "zimageturbo",
+    "qwen",
+    "anime screencaps",
+    "ltx-2.3",
+    "anima"
+  ],
+  "modelVersions": [
+    {
+      "id": 3470296,
+      "index": 0,
+      "name": "MINIMAX IMAGe",
+      "baseModel": "MiniMax H3",
+      "baseModelType": "Standard",
+      "createdAt": "2026-11-14T12:09:34.415Z",
+      "publishedAt": "2026-11-14T12:42:28.418Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 60,
+      "description": "<p>image version  of the model   ^^</p>",
+      "covered": true,
+      "coveredNext": true,
+      "stats": {
+        "downloadCount": 329,
+        "thumbsUpCount": 46,
+        "thumbsDownCount": 0
+      },
+      "files": [
+        {
+          "id": 3374401,
+          "sizeKB": 145752.5078125,
+          "name": "Minimax Image - Flat Style.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": null,
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-11-14T12:31:48.032Z",
+          "metadata": {
+            "format": "SafeTensor",
+            "fp": "bf16",
+            "isRequired": false
+          },
+          "hashes": {
+            "AutoV1": "91ACE12F",
+            "AutoV2": "2AC3C2BA3C",
+            "SHA256": "2AC3C2BA3CCAD1CC22DAB7BE5A3F8C9A6A6702A8E472AE22708FEFEA0B00A955",
+            "CRC32": "9852A597",
+            "BLAKE3": "AFD299992CF66DE13778F2482B2B312BBFDC447C282A4C6C701D037E5935438C",
+            "AutoV3": "7A20D75832CB",
+            "SHA256_12": "2AC3C2BA3CCA"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/3470296?fileId=3374401",
+          "primary": true
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/7bb1c5eb-7698-4ee2-b625-2f7ea3da26d3/original=true/148979605.jpeg",
+          "nsfwLevel": 2,
+          "width": 3072,
+          "height": 5472,
+          "hash": "U5DS8v0000_3mQ9]_2Io}r9uNaIU?F57_3IU",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": false,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/93fc9585-ee74-4d3f-a59e-97514198ecbb/original=true/148980322.jpeg",
+          "nsfwLevel": 4,
+          "width": 3072,
+          "height": 5472,
+          "hash": "URPs*LtR.T-;xaW;xuRi?bbIVsV@ozaeIokC",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": false,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/38ca3da8-0136-44a0-baca-4abab709f58a/original=true/148981043.jpeg",
+          "nsfwLevel": 16,
+          "width": 3072,
+          "height": 5472,
+          "hash": "UTJjo9RjE1xb9ZM{t7IpD*IV-pRj~VoLxaWW",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/3470296"
+    },
+    {
+      "id": 3413292,
+      "index": 1,
+      "name": "MOSS Image",
+      "baseModel": "MOSS Image",
+      "baseModelType": "Standard",
+      "createdAt": "2026-10-18T09:20:18.661Z",
+      "publishedAt": "2026-10-18T09:59:38.067Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 60,
+      "description": "<p>flat version of Moss image </p>",
+      "covered": true,
+      "coveredNext": true,
+      "stats": {
+        "downloadCount": 3164,
+        "thumbsUpCount": 202,
+        "thumbsDownCount": 1
+      },
+      "files": [
+        {
+          "id": 3305869,
+          "sizeKB": 71015.171875,
+          "name": "Flat_Anime_Moss-Image-.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": null,
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-10-18T10:13:26.270Z",
+          "metadata": {
+            "format": "SafeTensor",
+            "isRequired": false
+          },
+          "hashes": {
+            "AutoV1": "43206955",
+            "AutoV2": "203D3712E6",
+            "SHA256": "203D3712E6101571A85F257ADAC1D1CEFE16AD59562CB18558A0CA3B87706035",
+            "CRC32": "A733A0ED",
+            "BLAKE3": "D8586CFBCA94DE2A0D992F9C4694E42058E48B796BC3CDACBD4553BC323F870D",
+            "AutoV3": "6B9EFCA0542B",
+            "SHA256_12": "203D3712E610"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/3413292?fileId=3305869",
+          "primary": true
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/c184d2d8-d212-49c7-923e-26ec450e38f1/original=true/146033519.jpeg",
+          "nsfwLevel": 2,
+          "width": 1088,
+          "height": 1920,
+          "hash": "U6C$Ao02oz~VmQ9aEe4:=_EO%eOr%fVv~U4;",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/dc6d4f2f-7a3b-4c34-8cf4-3501b621741b/original=true/146033121.jpeg",
+          "nsfwLevel": 4,
+          "width": 1088,
+          "height": 1920,
+          "hash": "UOFGEiXRYpyBx:Woogs;ylaLX*j=RijYS4ae",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/fd6e2401-4d8b-4558-8f18-9795ebe335b2/original=true/146034413.jpeg",
+          "nsfwLevel": 8,
+          "width": 1088,
+          "height": 1920,
+          "hash": "UBK0gN000K~C0T0JX2rwJC%1bq=|o0IUS~Vt",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/3413292"
+    },
+    {
+      "id": 3361221,
+      "index": 2,
+      "name": "Qwen2.1",
+      "baseModel": "Qwen 2.1",
+      "baseModelType": "Standard",
+      "createdAt": "2026-09-26T20:06:47.585Z",
+      "publishedAt": "2026-09-26T20:32:47.900Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 60,
+      "description": "<p>Not my favorite model for my LoRAs, but I did anyway</p>",
+      "covered": false,
+      "coveredNext": false,
+      "stats": {
+        "downloadCount": 1976,
+        "thumbsUpCount": 109,
+        "thumbsDownCount": 0
+      },
+      "files": [
+        {
+          "id": 3248997,
+          "sizeKB": 155699.6015625,
+          "name": "FlatAnime_Qwen_2.1.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": null,
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-09-26T20:29:28.007Z",
+          "metadata": {
+            "format": "SafeTensor",
+            "fp": "bf16",
+            "isRequired": false
+          },
+          "hashes": {
+            "AutoV1": "3DC9A865",
+            "AutoV2": "60DC37AB59",
+            "SHA256": "60DC37AB59460425A1AB740D033C740239CD958DF87F78565A2A108349EE3BD5",
+            "CRC32": "A9A43427",
+            "BLAKE3": "8D0BCCCD4C837363D5269A7EDFDD3EBBF8921A65BBCC9FD22302B57ACF60099E",
+            "AutoV3": "96E168C5F70C",
+            "SHA256_12": "60DC37AB5946"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/3361221?fileId=3248997",
+          "primary": true
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/42e57d26-2e32-47d3-86ac-8ba675b60fed/original=true/143916980.jpeg",
+          "nsfwLevel": 1,
+          "width": 1760,
+          "height": 2336,
+          "hash": "U9Boz602sl-V}@57%LRQ-79u%LIUxtIV=|M|",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/9c70b877-145d-4881-ad73-a7c76cbc9fda/original=true/143917138.jpeg",
+          "nsfwLevel": 4,
+          "width": 1760,
+          "height": 2336,
+          "hash": "UYNc.:oe_Nt7v{nhM|M{IUMwV?bb.7V?RPRj",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/3361221"
+    },
+    {
+      "id": 3225946,
+      "index": 3,
+      "name": "MINIMAX H3",
+      "baseModel": "MiniMax H3",
+      "baseModelType": "Standard",
+      "createdAt": "2026-08-13T20:29:44.932Z",
+      "publishedAt": "2026-08-13T21:05:17.322Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 60,
+      "description": "<p>This show work with text to video  I don't know how good will be with the other minimax models</p>",
+      "covered": true,
+      "coveredNext": true,
+      "stats": {
+        "downloadCount": 4831,
+        "thumbsUpCount": 272,
+        "thumbsDownCount": 0
+      },
+      "files": [
+        {
+          "id": 3108105,
+          "sizeKB": 151495.3515625,
+          "name": "FlatAnime_MiniMax_H3.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": null,
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-08-14T20:55:20.052Z",
+          "metadata": {
+            "format": "SafeTensor",
+            "fp": "bf16",
+            "isRequired": false
+          },
+          "hashes": {
+            "AutoV1": "66E777EE",
+            "AutoV2": "1BC8333AE4",
+            "SHA256": "1BC8333AE41FA9DF5B69F811F898568D07CC352ED0C3F73C1BCC03896E59C55C",
+            "CRC32": "14A4C250",
+            "BLAKE3": "B29A3D5EF88FA9A69EFB6A9B9BA077F54CB32DE06B05D6136ED096EAA89AF949",
+            "AutoV3": "0EA6BFC78C7C",
+            "SHA256_12": "1BC8333AE41F"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/3225946?fileId=3108105",
+          "primary": true
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/3a443c08-7899-4e8f-8616-5718a3a20a2e/original=true/139626953.mp4",
+          "nsfwLevel": 4,
+          "width": 960,
+          "height": 544,
+          "hash": "UEGkOM01s8Td}89HxtD*_2IV%zm-wIM|xaRj",
+          "type": "video",
+          "minor": false,
+          "poi": false,
+          "hasMeta": false,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/7ec4606b-fafe-4735-8bff-d90848b87ba3/original=true/139627689.mp4",
+          "nsfwLevel": 4,
+          "width": 960,
+          "height": 544,
+          "hash": "UHJGp3oc0Ls.~VWARhNHkabF^bWY5Boe$xt7",
+          "type": "video",
+          "minor": false,
+          "poi": false,
+          "hasMeta": false,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/aa8b92a2-be8d-4497-be33-31800c15710b/original=true/139629013.mp4",
+          "nsfwLevel": 2,
+          "width": 960,
+          "height": 544,
+          "hash": "UDBzRqoz00WWFgj]aJoK00R%~pbbxboLt8bI",
+          "type": "video",
+          "minor": false,
+          "poi": false,
+          "hasMeta": false,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/3225946"
+    },
+    {
+      "id": 3072075,
+      "index": 4,
+      "name": "Krea 2",
+      "baseModel": "Krea 2",
+      "baseModelType": "Standard",
+      "createdAt": "2026-06-26T15:50:31.012Z",
+      "publishedAt": "2026-06-29T16:22:08.492Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 60,
+      "description": "<p>  This will make a flat version of  Krea 2 one of the most annoying models to train, even on a 5090 if you dont have  a lot of RAM</p>",
+      "covered": true,
+      "coveredNext": true,
+      "stats": {
+        "downloadCount": 5824,
+        "thumbsUpCount": 343,
+        "thumbsDownCount": 0
+      },
+      "files": [
+        {
+          "id": 2951102,
+          "sizeKB": 223230.203125,
+          "name": "Flat_anime_Krea_@.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": null,
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-06-26T16:20:27.338Z",
+          "metadata": {
+            "format": "SafeTensor",
+            "fp": "bf16",
+            "isRequired": false
+          },
+          "hashes": {
+            "AutoV1": "57363147",
+            "AutoV2": "BB9537C7E7",
+            "SHA256": "BB9537C7E7540630F3E71D4A98FC20862E4214045D916C02F223BF339FEAB526",
+            "CRC32": "3D5CE8DB",
+            "BLAKE3": "BC3091F51451D8306AE36E5F075FA83FBCD36866299E70E183327E9323D93536",
+            "AutoV3": "93214E88ADD1",
+            "SHA256_12": "BB9537C7E754"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/3072075?fileId=2951102",
+          "primary": true
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/42cf65ae-1955-4a4f-85c9-a6f5ff2a8a6f/original=true/134938794.jpeg",
+          "nsfwLevel": 4,
+          "width": 1080,
+          "height": 1920,
+          "hash": "U9Eeu%0L00~q$8R*V?D%}rEgIpx[DikpkV4:",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/6f754eaf-f956-4442-8b9e-81135b4f5572/original=true/134939349.jpeg",
+          "nsfwLevel": 16,
+          "width": 1080,
+          "height": 1920,
+          "hash": "URGud*IoE*xupyWBNwkCFzs;s:W=$,s;t8t7",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/0d19fa68-3dfa-4750-8cfc-499eb9a70c1e/original=true/134939345.jpeg",
+          "nsfwLevel": 16,
+          "width": 1080,
+          "height": 1920,
+          "hash": "UOJa7oX8?^-p?wX7_3oLkXRj-;WBXSRPNGof",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/3072075"
+    },
+    {
+      "id": 2985705,
+      "index": 5,
+      "name": "Anima-Base",
+      "baseModel": "Anima",
+      "baseModelType": "Standard",
+      "createdAt": "2026-05-28T22:22:29.770Z",
+      "publishedAt": "2026-05-28T22:42:26.196Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 60,
+      "description": "<p>I don't know if this is a lot different since I trained on a preview before, now  I im doing it on a base model, have fun with the lora ^^</p>",
+      "covered": true,
+      "coveredNext": true,
+      "stats": {
+        "downloadCount": 7682,
+        "thumbsUpCount": 549,
+        "thumbsDownCount": 0
+      },
+      "files": [
+        {
+          "id": 2865253,
+          "sizeKB": 89726.171875,
+          "name": "Flar_ANIMA_BASE.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": null,
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-05-28T22:35:20.222Z",
+          "metadata": {
+            "format": "SafeTensor",
+            "isRequired": false
+          },
+          "hashes": {
+            "AutoV1": "0B39AC96",
+            "AutoV2": "4F40E5CF2D",
+            "SHA256": "4F40E5CF2D8C3093F7A5E105A51AFEBC679DFF519743118F897E289275EFFEDE",
+            "CRC32": "405988DF",
+            "BLAKE3": "48240F086846E9F9EC87E92606FC295E073DC3346736B314848671AA626265BA",
+            "AutoV3": "784183695C8B",
+            "SHA256_12": "4F40E5CF2D8C"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/2985705?fileId=2865253",
+          "primary": true
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/530df819-8596-46f6-a61e-b82d9d805a9c/original=true/132149008.jpeg",
+          "nsfwLevel": 4,
+          "width": 768,
+          "height": 1024,
+          "hash": "U9E.X@00^fOZ.j}tGaV@0O$~59f|9cRRrrtR",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/b7b0dd2d-a6c1-43a1-aba8-96117fd7dd3a/original=true/132148974.jpeg",
+          "nsfwLevel": 8,
+          "width": 768,
+          "height": 1024,
+          "hash": "UGHU034;u5$*?Koe%3jGyGS#o#R*1$xuE2tR",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/dd3ed5ac-493b-4d1a-9ffc-90d50aaa855d/original=true/132148721.jpeg",
+          "nsfwLevel": 16,
+          "width": 768,
+          "height": 1024,
+          "hash": "U5JZ[I00Ed~CD%Y4j^#q0x00E1~D02t6D%Na",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/2985705"
+    },
+    {
+      "id": 2951209,
+      "index": 6,
+      "name": "ANIMA",
+      "baseModel": "Anima",
+      "baseModelType": "Standard",
+      "createdAt": "2026-05-16T20:58:05.283Z",
+      "publishedAt": "2026-05-16T21:16:03.604Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 60,
+      "description": "<p>This is just a version of anime  I use different images with Loras to make it more shining</p>",
+      "covered": true,
+      "coveredNext": true,
+      "stats": {
+        "downloadCount": 1571,
+        "thumbsUpCount": 140,
+        "thumbsDownCount": 0
+      },
+      "files": [
+        {
+          "id": 2830518,
+          "sizeKB": 56126.0546875,
+          "name": "Flat_Anima.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": null,
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-05-16T21:12:31.443Z",
+          "metadata": {
+            "format": "SafeTensor",
+            "isRequired": false
+          },
+          "hashes": {
+            "AutoV1": "8019D779",
+            "AutoV2": "9FDF29C33D",
+            "SHA256": "9FDF29C33D2F328314764EA7C518DB76332836800D55AED1D0FFA36FD2B2AEE9",
+            "CRC32": "CAD53473",
+            "BLAKE3": "20EFF28770148F5D7DDF8C3ADB2792A72FB2CA24C0DDB5B70C7E43CBC7E8C2DA",
+            "AutoV3": "C277181C4BD5",
+            "SHA256_12": "9FDF29C33D2F"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/2951209?fileId=2830518",
+          "primary": true
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/acfc2086-fd7a-4484-8b52-03791f0828cf/original=true/130924735.jpeg",
+          "nsfwLevel": 4,
+          "width": 1024,
+          "height": 1024,
+          "hash": "UMFPQv9FyEM{OZ%go0RP~qIAM|RiIptRV@az",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/bb744af0-4b73-487f-8b73-9287169b81b5/original=true/130925421.jpeg",
+          "nsfwLevel": 1,
+          "width": 1920,
+          "height": 1080,
+          "hash": "U4Av,*D5}[00l.^e05?G*HAGJn9tTKIArw-A",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/6e96de9c-aea3-4f9c-8fd8-d02dc3d933b3/original=true/130924624.jpeg",
+          "nsfwLevel": 8,
+          "width": 1024,
+          "height": 1024,
+          "hash": "UGKT[I5s5t~B=4Q-+do}p0^jiIVskEtm^Px]",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/2951209"
+    },
+    {
+      "id": 2809357,
+      "index": 7,
+      "name": "AnimeFlat_ltx-2.3",
+      "baseModel": "LTXV 2.3",
+      "baseModelType": "Standard",
+      "createdAt": "2026-03-28T00:27:09.451Z",
+      "publishedAt": "2026-03-28T02:50:25.273Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 60,
+      "description": "<p>this a new vesion of my flat anime lora from image to video, you can also do text to video its will came out good as long the character is not naked,</p>",
+      "covered": true,
+      "coveredNext": true,
+      "stats": {
+        "downloadCount": 5878,
+        "thumbsUpCount": 406,
+        "thumbsDownCount": 0
+      },
+      "files": [
+        {
+          "id": 2695218,
+          "sizeKB": 658446.84375,
+          "name": "animeflatLTX.2.3.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": "No Pickle imports",
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-03-28T02:40:51.724Z",
+          "metadata": {
+            "format": "SafeTensor"
+          },
+          "hashes": {
+            "AutoV1": "900B6460",
+            "AutoV2": "F2520FCACC",
+            "SHA256": "F2520FCACCEA108773D4E7003FE0465BABC26BEC566DB3C75A0922625B87A932",
+            "CRC32": "3AA679B7",
+            "BLAKE3": "DFABF18BD21BE420EBBD171CC44DAF3A4335C6AB21B0861C4D64C9F9A4DA4D3B",
+            "AutoV3": "BDB47B301317",
+            "SHA256_12": "F2520FCACCEA"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/2809357?fileId=2695218",
+          "primary": true
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ce03dd19-4b67-4268-8403-1b98038ea184/original=true/125585630.mp4",
+          "nsfwLevel": 16,
+          "width": 576,
+          "height": 1024,
+          "hash": "UCIEeK9Z01vz-;%M~VMx9]M{~CIoIoM{9ao}",
+          "type": "video",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/0c40a168-8d42-4c1c-871c-3d720f57da83/original=true/125585787.mp4",
+          "nsfwLevel": 8,
+          "width": 576,
+          "height": 1024,
+          "hash": "U5I;-V~A00?G0000%0IUX,M|^+NH_M%LkCV?",
+          "type": "video",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/7a5b2501-f568-49e8-a3a5-b391d9b61b66/original=true/125585885.mp4",
+          "nsfwLevel": 1,
+          "width": 576,
+          "height": 1024,
+          "hash": "UDIEw,wO0~Ej#e=qt8jb0J-Xxdxb#sxUSts8",
+          "type": "video",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/2809357"
+    },
+    {
+      "id": 2683930,
+      "index": 8,
+      "name": "LTXANIME_Text-Video_S",
+      "baseModel": "LTXV2",
+      "baseModelType": "Standard",
+      "createdAt": "2026-02-12T20:56:21.407Z",
+      "publishedAt": "2026-02-12T21:01:49.908Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 60,
+      "description": "<p>This is a new version that  should give you the character a more shinning looks </p>",
+      "covered": true,
+      "coveredNext": true,
+      "stats": {
+        "downloadCount": 666,
+        "thumbsUpCount": 35,
+        "thumbsDownCount": 0
+      },
+      "files": [
+        {
+          "id": 2570184,
+          "sizeKB": 602489.1875,
+          "name": "LTXANIME_Text-Video_shining.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": "No Pickle imports",
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-02-12T21:00:57.907Z",
+          "metadata": {
+            "format": "SafeTensor"
+          },
+          "hashes": {
+            "AutoV1": "B615109A",
+            "AutoV2": "C083E8E3BA",
+            "SHA256": "C083E8E3BAE571C5D7395CC7B27C829497F3AA1A1980A242C559E90A101D84EA",
+            "CRC32": "A01FD6B0",
+            "BLAKE3": "61A2647A1DEDBCFAC38418CE83A681691D26A8B77A305043D2D6D083B665F823",
+            "AutoV3": "DD6857C2311C",
+            "SHA256_12": "C083E8E3BAE5"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/2683930?fileId=2570184",
+          "primary": true
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/aa9d12af-16ee-4c18-8bc9-095cc81e3bf6/original=true/120860391.mp4",
+          "nsfwLevel": 2,
+          "width": 704,
+          "height": 1280,
+          "hash": "USI}^o-p_Nxa5t9G9aozB?.7RQM{yZadxtV@",
+          "type": "video",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/d769ff5b-3147-41e1-a32c-8e69a2a72c8e/original=true/120860464.mp4",
+          "nsfwLevel": 1,
+          "width": 704,
+          "height": 1280,
+          "hash": "UGE2RdEJ-:nO02RoE2%L0ztSM{NG~UxA?GR,",
+          "type": "video",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/66ebc981-8727-4dda-81da-a0c1b8a5e302/original=true/120860593.mp4",
+          "nsfwLevel": 2,
+          "width": 704,
+          "height": 1280,
+          "hash": "UMHVM54T~W-:00-=D*IURh?bIpog~Wn4rss:",
+          "type": "video",
+          "minor": false,
+          "poi": false,
+          "hasMeta": false,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/2683930"
+    },
+    {
+      "id": 2673247,
+      "index": 9,
+      "name": "LTX-2 Text To Video Mix",
+      "baseModel": "LTXV2",
+      "baseModelType": "Standard",
+      "createdAt": "2026-02-09T03:33:38.148Z",
+      "publishedAt": "2026-02-09T04:11:40.109Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 60,
+      "description": "<p>This should give you a flat anime mix </p>",
+      "covered": true,
+      "coveredNext": true,
+      "stats": {
+        "downloadCount": 444,
+        "thumbsUpCount": 31,
+        "thumbsDownCount": 0
+      },
+      "files": [
+        {
+          "id": 2560029,
+          "sizeKB": 602489.1875,
+          "name": "LTXANIME_Text-Video.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": "No Pickle imports",
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-02-09T03:40:43.166Z",
+          "metadata": {
+            "format": "SafeTensor"
+          },
+          "hashes": {
+            "AutoV1": "A8106012",
+            "AutoV2": "60BE6BC2B5",
+            "SHA256": "60BE6BC2B56AB475010FCCD7A990B2DE58F85A30F2E9230CE2D62A41E4FC4EA0",
+            "CRC32": "E3085206",
+            "BLAKE3": "FC3814509AEABED141D34188F159BF6C3A23E226E0883C9220A20401E80CBADE",
+            "AutoV3": "125A440566D4",
+            "SHA256_12": "60BE6BC2B56A"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/2673247?fileId=2560029",
+          "primary": true
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/7f87a574-4623-4e76-8c41-68356510487b/original=true/120449930.mp4",
+          "nsfwLevel": 1,
+          "width": 704,
+          "height": 1280,
+          "hash": "UBF#]=8^3GKilUo~=_xt00.9:}$fm-s*E+M|",
+          "type": "video",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/85236c74-d35b-46a3-be93-948fe323c99f/original=true/120449904.mp4",
+          "nsfwLevel": 1,
+          "width": 704,
+          "height": 1280,
+          "hash": "UTIh7{~S-:WF03ESRPs,=^s*XSt79t-n$%R%",
+          "type": "video",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/3ead5c81-ea5d-48f9-9450-b11626a2ee18/original=true/120448595.mp4",
+          "nsfwLevel": 1,
+          "width": 704,
+          "height": 1280,
+          "hash": "UCEeSyM}}Sr]IoWC9tNH01tPxtxY0MtOEmX8",
+          "type": "video",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/2673247"
+    },
+    {
+      "id": 2619074,
+      "index": 10,
+      "name": "LTX-2 ITV",
+      "baseModel": "LTXV",
+      "baseModelType": "Standard",
+      "createdAt": "2026-01-22T02:52:26.610Z",
+      "publishedAt": "2026-01-22T03:21:11.581Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 60,
+      "covered": true,
+      "coveredNext": true,
+      "stats": {
+        "downloadCount": 1633,
+        "thumbsUpCount": 115,
+        "thumbsDownCount": 0
+      },
+      "files": [
+        {
+          "id": 2506498,
+          "sizeKB": 301432.234375,
+          "name": "LTX-2Flatanime.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": "No Pickle imports",
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-01-22T03:00:39.360Z",
+          "metadata": {
+            "format": "SafeTensor"
+          },
+          "hashes": {
+            "AutoV1": "C65E2D39",
+            "AutoV2": "149E006EDE",
+            "SHA256": "149E006EDE0DAA5B0A1E65F44601BED462C6A3291BEAB87067CE66E8CD9BF156",
+            "CRC32": "069CEFC5",
+            "BLAKE3": "BDCB61B24112881E6A22A7FAF7A82A6233B733F8322F5F10B012DDE1C3DAAA07",
+            "AutoV3": "245F809F97ED",
+            "SHA256_12": "149E006EDE0D"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/2619074?fileId=2506498",
+          "primary": true
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/443e9316-7be6-4af4-8756-2d0c55859853/original=true/118311462.mp4",
+          "nsfwLevel": 16,
+          "width": 1344,
+          "height": 1920,
+          "hash": "UCI;bf0M00?a0M0K%2of00?G-;9G?H~WxFt7",
+          "type": "video",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/92d9859f-00a7-4962-abfc-67a0f3efcc65/original=true/118311424.mp4",
+          "nsfwLevel": 16,
+          "width": 1920,
+          "height": 1344,
+          "hash": "UMI#DnE3^-n%cFRk^+s=0gsA%Ls:^QMx9aIU",
+          "type": "video",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/fb786316-73a9-465b-9d35-c3270101c20e/original=true/118311512.mp4",
+          "nsfwLevel": 8,
+          "width": 1344,
+          "height": 1920,
+          "hash": "UBLzEe0L5Q~V5O0M4.t6004.n-?G~WIV-X?a",
+          "type": "video",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/2619074"
+    },
+    {
+      "id": 2559263,
+      "index": 11,
+      "name": "QWEN - 2512",
+      "baseModel": "Qwen",
+      "baseModelType": "Standard",
+      "createdAt": "2026-01-02T19:28:31.841Z",
+      "publishedAt": "2026-01-02T19:46:10.989Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 60,
+      "description": "<p>THIS IS AN UPDATE FOR QWEN 2012</p>",
+      "covered": true,
+      "coveredNext": true,
+      "stats": {
+        "downloadCount": 2184,
+        "thumbsUpCount": 141,
+        "thumbsDownCount": 0
+      },
+      "files": [
+        {
+          "id": 2447639,
+          "sizeKB": 288228.671875,
+          "name": "Qwen_2512_FlatColor.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": "No Pickle imports",
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-01-02T19:36:15.593Z",
+          "metadata": {
+            "format": "SafeTensor"
+          },
+          "hashes": {
+            "AutoV1": "D72F1E29",
+            "AutoV2": "DF41BC1C6C",
+            "SHA256": "DF41BC1C6CCAF7D03AD8758C78DFA9A0D479E6DD4D1A05EFBCD384874F377C20",
+            "CRC32": "3BA5E86B",
+            "BLAKE3": "9258ABD1EC1C501E50DDAE78615414864B4D882F660E99E4D19065A83EAF78F3",
+            "AutoV3": "AE92662EBA0D",
+            "SHA256_12": "DF41BC1C6CCA"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/2559263?fileId=2447639",
+          "primary": true
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/e5c2ad78-f06d-4756-852c-295552112c4d/original=true/116081590.mp4",
+          "nsfwLevel": 4,
+          "width": 528,
+          "height": 832,
+          "hash": "U00000fQfQfQfQfQfQfQfQfQfQfQfQfQfQfQ",
+          "type": "video",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/845c2549-9ce6-48ff-b680-3e368a411b02/original=true/116081665.jpeg",
+          "nsfwLevel": 4,
+          "width": 1088,
+          "height": 1920,
+          "hash": "U4JtM4M_00~C00so^,%M00w^N0R$%yo}xGn$",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/2d8aeebd-a9f8-4ea5-bc00-752cbbad06ee/original=true/116081666.jpeg",
+          "nsfwLevel": 4,
+          "width": 1088,
+          "height": 1920,
+          "hash": "U4FPpqD%00?cRMRi00_400niq@x^pdI9Q,oy",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/2559263"
+    },
+    {
+      "id": 2455064,
+      "index": 12,
+      "name": "ZimageTurboClean",
+      "baseModel": "ZImageTurbo",
+      "baseModelType": "Standard",
+      "createdAt": "2025-11-30T16:45:52.434Z",
+      "publishedAt": "2025-11-30T16:49:13.574Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 60,
+      "description": "<p>This version will give a less yellow skin color </p>",
+      "covered": true,
+      "coveredNext": true,
+      "stats": {
+        "downloadCount": 3762,
+        "thumbsUpCount": 265,
+        "thumbsDownCount": 0
+      },
+      "files": [
+        {
+          "id": 2345125,
+          "sizeKB": 83100.375,
+          "name": "Flat_AnimeStyle_Agino_ZImage_Clear.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": "No Pickle imports",
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2025-11-30T16:51:28.972Z",
+          "metadata": {
+            "format": "SafeTensor"
+          },
+          "hashes": {
+            "AutoV1": "F502F9C2",
+            "AutoV2": "BA79F77F7D",
+            "SHA256": "BA79F77F7D2B57AEC7137CC827A18433D4FF151C849317499188B1A011082930",
+            "CRC32": "D44C175B",
+            "BLAKE3": "06DE3A1E1BA91D1537E6A4F017904B2E7345C4E128C116BE2ECEEC60F16C2FB9",
+            "AutoV3": "CE84EC26E353",
+            "SHA256_12": "BA79F77F7D2B"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/2455064?fileId=2345125",
+          "primary": true
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/7c26d2c4-a1fa-45f6-bf0a-8fbf0df3c1a7/original=true/112135581.jpeg",
+          "nsfwLevel": 4,
+          "width": 1088,
+          "height": 1920,
+          "hash": "U5JQTM_200~C00D%0NNd00%1-=9Zpa=|?aIU",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ff4aa612-c386-4084-9cda-b1561a034fec/original=true/112135591.jpeg",
+          "nsfwLevel": 4,
+          "width": 1088,
+          "height": 1920,
+          "hash": "U37e9u%$00IT+]R4Dgxu00R*_NxZ6Qtm*0E1",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/87fc5667-7dca-45f1-a8b5-c6be16ade642/original=true/112135587.jpeg",
+          "nsfwLevel": 4,
+          "width": 1088,
+          "height": 1920,
+          "hash": "UAI5fCt-0B~q00IUkBof00o2slIUq@odXns8",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/2455064"
+    },
+    {
+      "id": 2450734,
+      "index": 13,
+      "name": "ZimageTurbo",
+      "baseModel": "ZImageTurbo",
+      "baseModelType": "Standard",
+      "createdAt": "2025-11-29T15:32:38.865Z",
+      "publishedAt": "2025-11-29T15:40:59.402Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 60,
+      "description": "<p>This LoRA is designed to generate vibrant, clean anime artwork featuring bold, flat colors with minimal shading and depth—perfect for a striking, 2D-inspired aesthetic reminiscent of classic cel-shaded animation. It's trained on high-quality datasets to capture smooth gradients and vivid palettes while keeping things simple and eye-catching. Ideal for character designs, scenes, or illustrations that pop without complex details.</p>",
+      "covered": true,
+      "coveredNext": true,
+      "stats": {
+        "downloadCount": 1028,
+        "thumbsUpCount": 113,
+        "thumbsDownCount": 0
+      },
+      "files": [
+        {
+          "id": 2341893,
+          "sizeKB": 83100.375,
+          "name": "Flat_AnimeStyle_Agino_ZImage.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": "No Pickle imports",
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2025-11-29T15:40:45.820Z",
+          "metadata": {
+            "format": "SafeTensor"
+          },
+          "hashes": {
+            "AutoV1": "B794101D",
+            "AutoV2": "9F15377EBB",
+            "SHA256": "9F15377EBB1EA9F1F7360F4B2B508AE388AFA256AF8AB9D2CD42F811410F6167",
+            "CRC32": "A7393A7D",
+            "BLAKE3": "F65FAEE6101F9D17C1072317C4875824BF0994C9E9A7FE980A8A2058120897DC",
+            "AutoV3": "17CB54DF8C58",
+            "SHA256_12": "9F15377EBB1E"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/2450734?fileId=2341893",
+          "primary": true
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/e894f103-7f93-4e78-be4f-004bb8491132/original=true/111997958.jpeg",
+          "nsfwLevel": 4,
+          "width": 1088,
+          "height": 1920,
+          "hash": "UEHTpn9G00~p5kxuIWE1ITt6-padJBNGw{xu",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/aa266c64-b65d-48be-834a-3de6dc9b899b/original=true/111997959.jpeg",
+          "nsfwLevel": 1,
+          "width": 1088,
+          "height": 1920,
+          "hash": "U9Irg3,[00D4P18w~W.800yX=J0zR.5SU^r?",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/be3cb2a7-4a1b-4f9b-bd12-b7e5feee2ab3/original=true/111997971.jpeg",
+          "nsfwLevel": 8,
+          "width": 1088,
+          "height": 1920,
+          "hash": "U5C6u?S100M{0h?b%MEL0ND*^N~B-W9FMw%L",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/2450734"
+    },
+    {
+      "id": 2218514,
+      "index": 14,
+      "name": "v2",
+      "baseModel": "Qwen",
+      "baseModelType": "Standard",
+      "createdAt": "2025-09-15T14:37:21.289Z",
+      "publishedAt": "2025-09-15T14:51:22.699Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 60,
+      "description": "<p>This is an updated version with a high-resolution picture - </p>",
+      "covered": true,
+      "coveredNext": true,
+      "stats": {
+        "downloadCount": 1284,
+        "thumbsUpCount": 124,
+        "thumbsDownCount": 0
+      },
+      "files": [
+        {
+          "id": 2111531,
+          "sizeKB": 288228.671875,
+          "name": "Flat_AnimeStyle_Agino_V2.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": "No Pickle imports",
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2025-09-15T14:40:50.356Z",
+          "metadata": {
+            "format": "SafeTensor"
+          },
+          "hashes": {
+            "AutoV1": "4E185C79",
+            "AutoV2": "F576D505C8",
+            "SHA256": "F576D505C89131B01F23BCBE34E32443F9DC7999C8B8CD0E37FC01B3118444E2",
+            "CRC32": "4AAB5D09",
+            "BLAKE3": "0CC49E91F59735FA2AACFC82872F8A5F1E78A829270A114EB8D0978E6CFC0881",
+            "AutoV3": "FD8F2B391E64",
+            "SHA256_12": "F576D505C891"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/2218514?fileId=2111531",
+          "primary": true
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/33f88048-de3b-4775-bc38-fc2007683441/original=true/100482791.jpeg",
+          "nsfwLevel": 4,
+          "width": 1088,
+          "height": 1920,
+          "hash": "UAK9_Hs+00~A0K9GSk-:J8-;R7D$AEIoNZ_1",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ef85dcf3-e1ff-4280-a44d-afd1684e86a0/original=true/100482534.jpeg",
+          "nsfwLevel": 16,
+          "width": 1088,
+          "height": 1920,
+          "hash": "UBG8As~p1OIV009a-=-pDONGDiR-}RR*5QRk",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ed4e1ed2-f045-47db-b507-a7c2ac58d017/original=true/100482783.jpeg",
+          "nsfwLevel": 1,
+          "width": 1088,
+          "height": 1920,
+          "hash": "U47UJ3Tz5l.TuiMx4T?b}BMw4o%gFtf5MdxC",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/2218514"
+    },
+    {
+      "id": 2209888,
+      "index": 15,
+      "name": "v1.0",
+      "baseModel": "Qwen",
+      "baseModelType": "Standard",
+      "createdAt": "2025-09-13T02:42:55.926Z",
+      "publishedAt": "2025-09-13T02:54:28.693Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 60,
+      "covered": true,
+      "coveredNext": true,
+      "stats": {
+        "downloadCount": 387,
+        "thumbsUpCount": 40,
+        "thumbsDownCount": 0
+      },
+      "files": [
+        {
+          "id": 2102850,
+          "sizeKB": 288228.671875,
+          "name": "Flat_AnimeStyle_Agino.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": "No Pickle imports",
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2025-09-13T02:45:57.470Z",
+          "metadata": {
+            "format": "SafeTensor"
+          },
+          "hashes": {
+            "AutoV1": "4A5C68C4",
+            "AutoV2": "282FF696C0",
+            "SHA256": "282FF696C053E2A85DCAC2F6DFE735B4D4EACCE6A3EA7B4819234AB331331F88",
+            "CRC32": "48FB36B3",
+            "BLAKE3": "65954F269A11DAC4AC081B57DE5AB223609A4D7A0E213F791A0275B2636955BA",
+            "AutoV3": "058703108CDE",
+            "SHA256_12": "282FF696C053"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/2209888?fileId=2102850",
+          "primary": true
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/d6b57e08-9b5a-4e7c-b840-e3500cbf1be1/original=true/99998833.jpeg",
+          "nsfwLevel": 8,
+          "width": 1088,
+          "height": 1920,
+          "hash": "UBHe5-_31P+@00IU?bog4TI;NaOY{HEM0Kxt",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/4f35b3b7-2697-4300-9474-d7e31da0e569/original=true/99998850.jpeg",
+          "nsfwLevel": 8,
+          "width": 1088,
+          "height": 1920,
+          "hash": "UIGaweIT0K~C0gxasp9v9Z-o?GNG=uS5NMM{",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/a2fee590-43df-4e66-ac1b-2d269a16739c/original=true/99998837.jpeg",
+          "nsfwLevel": 4,
+          "width": 1088,
+          "height": 1920,
+          "hash": "U6KT3orq00=_00aKRq-:0z%K~BIU03tPEL_2",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/2209888"
+    }
+  ]
+}

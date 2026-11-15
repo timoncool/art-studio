@@ -1,0 +1,226 @@
+//! The model families the engine runs, as its own recipes describe them.
+//!
+//! A recipe is a JSON file of stable-diffusion.cpp (`examples/server/recipes`, MIT), copied here unchanged:
+//! which files a family needs, its defaults and what it can do. A family is offered only after it was run
+//! through this adapter on a real card: [`CHECKED`] names those and what was seen working.
+
+use art_engine_api::{Capabilities, Defaults, Family, MaskSupport, Role, SizeRule};
+use serde::Deserialize;
+
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct Recipe {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub size_multiple: Option<u32>,
+    pub slots: Vec<Slot>,
+    #[serde(default)]
+    pub required_any: Vec<Vec<String>>,
+    #[serde(default)]
+    pub defaults: RecipeDefaults,
+    #[serde(default)]
+    pub context: Context,
+    #[serde(default)]
+    pub disabled_features: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct Slot {
+    pub id: String,
+    pub required: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct RecipeDefaults {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub steps: Option<u32>,
+    pub cfg_scale: Option<f32>,
+    pub distilled_guidance: Option<f32>,
+    pub flow_shift: Option<f32>,
+    pub sampling_method: Option<String>,
+    pub scheduler: Option<String>,
+    #[serde(default)]
+    pub custom_sigmas: Vec<f32>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct Context {
+    pub vae_format: Option<String>,
+    pub model_args: Option<String>,
+}
+
+/// What was seen working for a family through this adapter, on top of making a picture from words.
+pub(crate) struct Checked {
+    recipe: &'static str,
+    pub refine: bool,
+    pub mask: bool,
+    pub lora: bool,
+    /// The size step the model's authors require, where it is coarser than the engine's own alignment: the
+    /// engine pads a size the model was not made for and crops the result back.
+    pub size_multiple: Option<u32>,
+    /// How many reference pictures a request may carry (the family changes a picture by words with them), and
+    /// the engine's preset for reading them, where the family needs one.
+    pub references: u8,
+    pub reference_args: Option<&'static str>,
+}
+
+pub(crate) const CHECKED: &[Checked] = &[
+    Checked {
+        recipe: include_str!("../recipes/krea2-turbo.json"),
+        refine: false,
+        mask: false,
+        lora: false,
+        size_multiple: Some(16),
+        references: 0,
+        reference_args: None,
+    },
+    Checked {
+        recipe: include_str!("../recipes/flux3-klein.json"),
+        refine: false,
+        mask: false,
+        lora: false,
+        size_multiple: None,
+        references: 0,
+        reference_args: None,
+    },
+];
+
+/// Recipes run through the real library by the contract test before they are added to [`CHECKED`].
+#[cfg(test)]
+pub(crate) const CANDIDATES: &[Checked] = &[];
+
+/// The sides a picture may have. The engine's own floor and ceiling are wider; these are the sizes the
+/// families of the program are made for.
+const MIN_SIDE: u32 = 256;
+const MAX_SIDE: u32 = 4096;
+const MAX_PIXELS: u64 = 4096 * 4096;
+
+impl Recipe {
+    pub(crate) fn disabled(&self, feature: &str) -> bool {
+        self.disabled_features.iter().any(|disabled| disabled == feature)
+    }
+
+    /// The option key of the context a slot's file goes under.
+    pub(crate) fn key_of(slot: &str) -> Option<&'static str> {
+        Some(match slot {
+            "model" => "model_path",
+            "diffusion_model" => "diffusion_model_path",
+            "high_noise_diffusion_model" => "high_noise_diffusion_model_path",
+            "uncond_diffusion_model" => "uncond_diffusion_model_path",
+            "clip_l" => "clip_l_path",
+            "clip_g" => "clip_g_path",
+            "clip_vision" => "clip_vision_path",
+            "t5xxl" => "t5xxl_path",
+            "llm" => "llm_path",
+            "llm_vision" => "llm_vision_path",
+            "embeddings_connectors" => "embeddings_connectors_path",
+            "vae" => "vae_path",
+            "tae" | "taesd" => "taesd_path",
+            "tokenizer" => "tokenizer",
+            _ => return None,
+        })
+    }
+
+    /// The slot a part goes to when it names none: the one slot of its role.
+    pub(crate) fn slot_of(role: Role) -> Option<&'static str> {
+        Some(match role {
+            Role::Diffusion => "diffusion_model",
+            Role::TextEncoder => "llm",
+            Role::Vae => "vae",
+            Role::PreviewDecoder => "tae",
+            _ => return None,
+        })
+    }
+}
+
+pub(crate) struct Known {
+    pub recipe: Recipe,
+    pub family: Family,
+    pub reference_args: Option<&'static str>,
+}
+
+fn family_of(recipe: &Recipe, checked: &Checked) -> Family {
+    let multiple = checked.size_multiple.or(recipe.size_multiple).unwrap_or(8);
+    Family {
+        id: recipe.id.clone(),
+        name: recipe.name.clone(),
+        caps: Capabilities {
+            create: true,
+            refine: checked.refine && !recipe.disabled("img2img"),
+            mask: if checked.mask && !recipe.disabled("mask_image") { MaskSupport::Native } else { MaskSupport::None },
+            lora: checked.lora,
+            references: checked.references,
+            edit_by_words: checked.references > 0,
+            preview: !recipe.disabled("preview"),
+            cancel: true,
+            ..Default::default()
+        },
+        defaults: Defaults {
+            width: recipe.defaults.width.unwrap_or(1024),
+            height: recipe.defaults.height.unwrap_or(1024),
+            steps: recipe.defaults.steps.unwrap_or(20),
+            guidance: recipe.defaults.cfg_scale,
+            sampler: recipe.defaults.sampling_method.clone(),
+            scheduler: recipe.defaults.scheduler.clone(),
+        },
+        size: SizeRule { min_side: MIN_SIDE, max_side: MAX_SIDE, multiple, max_pixels: MAX_PIXELS },
+        params: Vec::new(),
+    }
+}
+
+fn of(list: &[Checked]) -> Vec<Known> {
+    list.iter()
+        .map(|checked| {
+            let recipe: Recipe = serde_json::from_str(checked.recipe).expect("a recipe of the engine is valid JSON of its schema");
+            let family = family_of(&recipe, checked);
+            Known { recipe, family, reference_args: checked.reference_args }
+        })
+        .collect()
+}
+
+pub(crate) fn known() -> Vec<Known> {
+    of(CHECKED)
+}
+
+/// The checked families and the candidates: what the contract test runs on the real library.
+#[cfg(test)]
+pub(crate) fn with_candidates() -> Vec<Known> {
+    of(CHECKED).into_iter().chain(of(CANDIDATES)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_checked_recipe_reads_and_every_slot_has_its_option_key() {
+        let all = known();
+        assert!(!all.is_empty());
+        for Known { recipe, family, .. } in &all {
+            assert!(family.size.accepts(family.defaults.width, family.defaults.height), "{}", recipe.id);
+            assert!(family.caps.create);
+            for slot in &recipe.slots {
+                assert!(Recipe::key_of(&slot.id).is_some(), "{}: the slot {} has no option key", recipe.id, slot.id);
+            }
+            for group in &recipe.required_any {
+                for slot in group {
+                    assert!(recipe.slots.iter().any(|declared| &declared.id == slot), "{}: {slot} is not a declared slot", recipe.id);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_recipe_file_of_the_folder_reads_by_the_same_schema() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("recipes");
+        let mut seen = 0;
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let recipe: Recipe = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            assert_eq!(path.file_stem().unwrap().to_string_lossy(), recipe.id);
+            seen += 1;
+        }
+        assert!(seen >= CHECKED.len());
+    }
+}

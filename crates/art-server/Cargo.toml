@@ -8,6 +8,7 @@ description = "The axum service of Art Studio: creating and editing images, the 
 [dependencies]
 art-engine-api = { path = "../art-engine-api" }
 art-engine-mock = { path = "../art-engine-mock" }
+art-engine-sdcpp = { path = "../art-engine-sdcpp" }
 tempfile = "3"
 trash = "5"
 fluent-templates = "0.15.1"

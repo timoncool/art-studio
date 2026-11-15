@@ -13,6 +13,8 @@ pub(super) const JOURNAL: &[(&str, &str, &str)] = &[
     ("proxy_settings_set", "update", "proxy"),
     ("openrouter_set_key", "set", "key"),
     ("openrouter_delete_key", "delete", "key"),
+    ("catalog_key_set", "set", "key"),
+    ("catalog_key_delete", "delete", "key"),
     ("job_cancel", "cancel", "job"),
     ("image_create", "create", "image"),
     ("work_delete", "delete", "image"),

@@ -1,3 +1,4 @@
+mod catalog_api;
 mod context;
 mod create_api;
 pub mod diagnostics;

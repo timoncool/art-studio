@@ -1,0 +1,256 @@
+{
+  "items": [
+    {
+      "id": 143917138,
+      "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/9c70b877-145d-4881-ad73-a7c76cbc9fda/original=true/9c70b877-145d-4881-ad73-a7c76cbc9fda.jpeg",
+      "hash": "UYNc.:oe_Nt7v{nhM|M{IUMwV?bb.7V?RPRj",
+      "width": 1760,
+      "height": 2336,
+      "nsfwLevel": "Mature",
+      "type": "image",
+      "nsfw": true,
+      "browsingLevel": 4,
+      "createdAt": "2026-09-26T20:32:47.617Z",
+      "postId": 31261529,
+      "thumbnail": null,
+      "stats": {
+        "cryCount": 0,
+        "laughCount": 0,
+        "likeCount": 17,
+        "dislikeCount": 0,
+        "heartCount": 4,
+        "commentCount": 0
+      },
+      "meta": {
+        "seed": 1025072792743569,
+        "vaes": [
+          "qwen_image_2.1_vae_bf16.safetensors"
+        ],
+        "Model": "Qwen-Image-2.1_int8_convrot",
+        "comfy": "{\"prompt\": {\"13\": {\"inputs\": {\"aspect_ratio\": \"3:4 (Portrait Standard)\", \"megapixels\": 3.9, \"multiple\": 8}, \"class_type\": \"ResolutionSelector\", \"_meta\": {\"title\": \"Resolution Selector\"}}, \"461\": {\"inputs\": {\"filename_prefix\": \"Qwen_image_2.1\", \"format\": \"png\", \"format.bit_depth\": \"8-bit\", \"format.input_color_space\": \"sRGB\", \"images\": [\"473\", 0]}, \"class_type\": \"SaveImageAdvanced\", \"_meta\": {\"title\": \"Save Image (Advanced)\"}}, \"469\": {\"inputs\": {\"prompt\": \"This is a digital anime-style illustration of a cheerful, young female cheerleader with brown, short hair and brown horse-like ears. She has fair skin, rosy cheeks, and is smiling widely with closed eyes. She is wearing a blue and white cheerleading outfit with a deep V-neck, revealing ample cleavage. Her right arm is raised, holding a yellow and pink pom-pom, while her left arm is out of frame. She has a blue headband with a small bow in her hair. The background is plain white, focusing attention on her joyful expression and vibrant outfit. The image is bright and colorful, with a playful and energetic mood.\", \"negative_prompt\": \"\", \"resolution\": 1024, \"clip\": [\"470\", 0]}, \"class_type\": \"TextEncodeQwenImage21\", \"_meta\": {\"title\": \"Text Encode Qwen Image 2.1\"}}, \"470\": {\"inputs\": {\"clip_name\": \"Qwen3vl_8b_int8_convrot-for-(Qwen2.1).safetensors\", \"type\": \"qwen_image\", \"device\": \"default\"}, \"class_type\": \"CLIPLoader\", \"_meta\": {\"title\": \"Load CLIP\"}}, \"471\": {\"inputs\": {\"vae_name\": \"qwen_image_2.1_vae_bf16.safetensors\"}, \"class_type\": \"VAELoader\", \"_meta\": {\"title\": \"Load VAE\"}}, \"472\": {\"inputs\": {\"width\": [\"13\", 0], \"height\": [\"13\", 1], \"batch_size\": 1}, \"class_type\": \"EmptyLatentImage\", \"_meta\": {\"title\": \"Empty Latent Image\"}}, \"473\": {\"inputs\": {\"samples\": [\"474\", 0], \"vae\": [\"471\", 0]}, \"class_type\": \"VAEDecode\", \"_meta\": {\"title\": \"VAE Decode\"}}, \"474\": {\"inputs\": {\"seed\": 1025072792743569, \"steps\": 25, \"cfg\": 1.0, \"sampler_name\": \"euler\", \"scheduler\": \"simple\", \"denoise\": 1.0, \"model\": [\"481\", 0], \"positive\": [\"469\", 0], \"negative\": [\"469\", 1], \"latent_image\": [\"472\", 0]}, \"class_type\": \"KSampler\", \"_meta\": {\"title\": \"KSampler\"}}, \"480\": {\"inputs\": {\"unet_name\": \"Qwen-Image-2.1_int8_convrot.safetensors\", \"weight_dtype\": \"default\"}, \"class_type\": \"UNETLoader\", \"_meta\": {\"title\": \"Load Diffusion Model\"}}, \"481\": {\"inputs\": {\"lora_name\": \"qwen-2.1\\\\FlatAnime_Qwen_2.1.safetensors\", \"strength_model\": 1.0, \"model\": [\"480\", 0]}, \"class_type\": \"LoraLoaderModelOnly\", \"_meta\": {\"title\": \"Load LoRA\"}}}, \"workflow\": {\"id\": \"54bb395d-3e60-4c94-b525-85523901575b\", \"revision\": 0, \"last_node_id\": 481, \"last_link_id\": 696, \"nodes\": [{\"id\": 468, \"type\": \"UNETLoader\", \"pos\": [-370, 2510], \"size\": [510, 90], \"flags\": {\"collapsed\": true}, \"order\": 0, \"mode\": 4, \"inputs\": [], \"outputs\": [{\"name\": \"MODEL\", \"type\": \"MODEL\", \"links\": []}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.36.0\", \"Node name for S&R\": \"UNETLoader\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}, \"models\": [{\"name\": \"qwen_image_2.1_int8_convrot.safetensors\", \"url\": \"https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/diffusion_models/qwen_image_2.1_int8_convrot.safetensors\", \"directory\": \"diffusion_models\"}]}, \"widgets_values\": [\"qwen_image_2.1_int8_convrot.safetensors\", \"default\"], \"widgets_values_named\": {\"unet_name\": \"qwen_image_2.1_int8_convrot.safetensors\", \"weight_dtype\": \"default\"}, \"color\": \"#323\", \"bgcolor\": \"#535\"}, {\"id\": 471, \"type\": \"VAELoader\", \"pos\": [-370, 2820], \"size\": [510, 70], \"flags\": {}, \"order\": 1, \"mode\": 0, \"inputs\": [], \"outputs\": [{\"name\": \"VAE\", \"type\": \"VAE\", \"links\": [682]}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.36.0\", \"Node name for S&R\": \"VAELoader\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}, \"models\": [{\"name\": \"qwen_image_2.1_vae_bf16.safetensors\", \"url\": \"https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/vae/qwen_image_2.1_vae_bf16.safetensors\", \"directory\": \"vae\"}]}, \"widgets_values\": [\"qwen_image_2.1_vae_bf16.safetensors\"], \"widgets_values_named\": {\"vae_name\": \"qwen_image_2.1_vae_bf16.safetensors\"}, \"color\": \"#322\", \"bgcolor\": \"#533\"}, {\"id\": 472, \"type\": \"EmptyLatentImage\", \"pos\": [-40, 2940], \"size\": [300, 120], \"flags\": {\"collapsed\": true}, \"order\": 8, \"mode\": 0, \"inputs\": [{\"name\": \"width\", \"type\": \"INT\", \"widget\": {\"name\": \"width\"}, \"link\": 688}, {\"name\": \"height\", \"type\": \"INT\", \"widget\": {\"name\": \"height\"}, \"link\": 689}], \"outputs\": [{\"name\": \"LATENT\", \"type\": \"LATENT\", \"links\": [686]}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.36.0\", \"Node name for S&R\": \"EmptyLatentImage\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}}, \"widgets_values\": [1024, 1024, 1], \"widgets_values_named\": {\"width\": 1024, \"height\": 1024, \"batch_size\": 1}, \"color\": \"#323\", \"bgcolor\": \"#535\"}, {\"id\": 473, \"type\": \"VAEDecode\", \"pos\": [840, 2480], \"size\": [230, 60], \"flags\": {\"collapsed\": true}, \"order\": 10, \"mode\": 0, \"inputs\": [{\"name\": \"samples\", \"type\": \"LATENT\", \"link\": 684}, {\"name\": \"vae\", \"type\": \"VAE\", \"link\": 682}], \"outputs\": [{\"name\": \"IMAGE\", \"type\": \"IMAGE\", \"links\": [683]}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.36.0\", \"Node name for S&R\": \"VAEDecode\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}}, \"color\": \"#322\", \"bgcolor\": \"#533\"}, {\"id\": 478, \"type\": \"Note\", \"pos\": [-370, 3130], \"size\": [310, 280], \"flags\": {}, \"order\": 2, \"mode\": 0, \"inputs\": [], \"outputs\": [], \"title\": \"Note: size\", \"properties\": {\"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}}, \"widgets_values\": [\"Qwen Image 2.1 has native 2K (2048*2048) support for direct output.\\n\\nDefault (custom_size off): output follows image_1's aspect ratio, scaled to about resolution*resolution (default 1024, multiple of 32). This is not image_1's original pixel size. Set resolution to 0 to keep original sizes (rounded to 32).\\n\\nTurn on custom_size to use the ResolutionSelector width/height as the canvas. Keep it close to the resized image_1 size, or the edit can shift.\\n\"], \"widgets_values_named\": {\"text\": \"Qwen Image 2.1 has native 2K (2048*2048) support for direct output.\\n\\nDefault (custom_size off): output follows image_1's aspect ratio, scaled to about resolution*resolution (default 1024, multiple of 32). This is not image_1's original pixel size. Set resolution to 0 to keep original sizes (rounded to 32).\\n\\nTurn on custom_size to use the ResolutionSelector width/height as the canvas. Keep it close to the resized image_1 size, or the edit can shift.\\n\"}, \"color\": \"#222\", \"bgcolor\": \"#000\"}, {\"id\": 470, \"type\": \"CLIPLoader\", \"pos\": [-370, 2660], \"size\": [510, 120], \"flags\": {}, \"order\": 3, \"mode\": 0, \"inputs\": [], \"outputs\": [{\"name\": \"CLIP\", \"type\": \"CLIP\", \"links\": [681]}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.36.0\", \"Node name for S&R\": \"CLIPLoader\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}, \"models\": [{\"name\": \"qwen3vl_8b_bf16.safetensors\", \"url\": \"https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_bf16.safetensors\", \"directory\": \"text_encoders\"}]}, \"widgets_values\": [\"Qwen3vl_8b_int8_convrot-for-(Qwen2.1).safetensors\", \"qwen_image\", \"default\"], \"widgets_values_named\": {\"clip_name\": \"Qwen3vl_8b_int8_convrot-for-(Qwen2.1).safetensors\", \"type\": \"qwen_image\", \"device\": \"default\"}, \"color\": \"#432\", \"bgcolor\": \"#653\"}, {\"id\": 480, \"type\": \"UNETLoader\", \"pos\": [-396.33681646612763, 2518.485124215416], \"size\": [510, 90], \"flags\": {}, \"order\": 4, \"mode\": 0, \"inputs\": [], \"outputs\": [{\"name\": \"MODEL\", \"type\": \"MODEL\", \"links\": [695]}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.37.0\", \"Node name for S&R\": \"UNETLoader\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}, \"models\": [{\"name\": \"qwen_image_2.1_int8_convrot.safetensors\", \"url\": \"https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/diffusion_models/qwen_image_2.1_int8_convrot.safetensors\", \"directory\": \"diffusion_models\"}]}, \"widgets_values\": [\"Qwen-Image-2.1_int8_convrot.safetensors\", \"default\"], \"widgets_values_named\": {\"unet_name\": \"Qwen-Image-2.1_int8_convrot.safetensors\", \"weight_dtype\": \"default\"}}, {\"id\": 474, \"type\": \"KSampler\", \"pos\": [710, 2530], \"size\": [260, 670], \"flags\": {}, \"order\": 9, \"mode\": 0, \"inputs\": [{\"name\": \"model\", \"type\": \"MODEL\", \"link\": 696}, {\"name\": \"positive\", \"type\": \"CONDITIONING\", \"link\": 685}, {\"name\": \"negative\", \"type\": \"CONDITIONING\", \"link\": 687}, {\"name\": \"latent_image\", \"type\": \"LATENT\", \"link\": 686}], \"outputs\": [{\"name\": \"LATENT\", \"type\": \"LATENT\", \"links\": [684]}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.36.0\", \"Node name for S&R\": \"KSampler\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}}, \"widgets_values\": [1025072792743569, \"randomize\", 25, 1, \"euler\", \"simple\", 1], \"widgets_values_named\": {\"seed\": 1025072792743569, \"control_after_generate\": \"randomize\", \"steps\": 25, \"cfg\": 1, \"sampler_name\": \"euler\", \"scheduler\": \"simple\", \"denoise\": 1}, \"color\": \"#222\", \"bgcolor\": \"#000\"}, {\"id\": 13, \"type\": \"ResolutionSelector\", \"pos\": [-370, 2940], \"size\": [310, 150], \"flags\": {}, \"order\": 5, \"mode\": 0, \"showAdvanced\": true, \"inputs\": [], \"outputs\": [{\"name\": \"width\", \"type\": \"INT\", \"links\": [688]}, {\"name\": \"height\", \"type\": \"INT\", \"links\": [689]}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.36.0\", \"Node name for S&R\": \"ResolutionSelector\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}}, \"widgets_values\": [\"3:4 (Portrait Standard)\", 3.9, 8], \"widgets_values_named\": {\"aspect_ratio\": \"3:4 (Portrait Standard)\", \"megapixels\": 3.9, \"multiple\": 8}, \"color\": \"#233\", \"bgcolor\": \"#355\"}, {\"id\": 481, \"type\": \"LoraLoaderModelOnly\", \"pos\": [73.0488535107882, 2372.843926985532], \"size\": [270, 82], \"flags\": {}, \"order\": 7, \"mode\": 0, \"inputs\": [{\"name\": \"model\", \"type\": \"MODEL\", \"link\": 695}], \"outputs\": [{\"name\": \"MODEL\", \"type\": \"MODEL\", \"links\": [696]}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.37.4\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"input_ue_unconnectable\": {}}, \"Node name for S&R\": \"LoraLoaderModelOnly\"}, \"widgets_values\": [\"qwen-2.1\\\\FlatAnime_Qwen_2.1.safetensors\", 1], \"widgets_values_named\": {\"lora_name\": \"qwen-2.1\\\\FlatAnime_Qwen_2.1.safetensors\", \"strength_model\": 1}}, {\"id\": 461, \"type\": \"SaveImageAdvanced\", \"pos\": [990, 2530], \"size\": [1330, 342], \"flags\": {}, \"order\": 11, \"mode\": 0, \"inputs\": [{\"name\": \"images\", \"type\": \"IMAGE\", \"link\": 683}], \"outputs\": [{\"name\": \"images\", \"type\": \"IMAGE\", \"links\": []}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.36.0\", \"Node name for S&R\": \"SaveImageAdvanced\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}}, \"widgets_values\": [\"Qwen_image_2.1\", \"png\", \"8-bit\", \"sRGB\"], \"widgets_values_named\": {\"filename_prefix\": \"Qwen_image_2.1\", \"format\": \"png\", \"format.bit_depth\": \"8-bit\", \"format.input_color_space\": \"sRGB\"}}, {\"id\": 469, \"type\": \"TextEncodeQwenImage21\", \"pos\": [160, 2530], \"size\": [530, 680], \"flags\": {}, \"order\": 6, \"mode\": 0, \"inputs\": [{\"name\": \"clip\", \"type\": \"CLIP\", \"link\": 681}, {\"name\": \"images.image_1\", \"shape\": 7, \"type\": \"IMAGE\", \"link\": null}, {\"name\": \"vae\", \"shape\": 7, \"type\": \"VAE\", \"link\": null}], \"outputs\": [{\"name\": \"positive\", \"type\": \"CONDITIONING\", \"links\": [685]}, {\"name\": \"negative\", \"type\": \"CONDITIONING\", \"links\": [687]}, {\"name\": \"latent\", \"type\": \"LATENT\", \"links\": []}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.36.0\", \"Node name for S&R\": \"TextEncodeQwenImage21\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}}, \"widgets_values\": [\"This is a digital anime-style illustration of a cheerful, young female cheerleader with brown, short hair and brown horse-like ears. She has fair skin, rosy cheeks, and is smiling widely with closed eyes. She is wearing a blue and white cheerleading outfit with a deep V-neck, revealing ample cleavage. Her right arm is raised, holding a yellow and pink pom-pom, while her left arm is out of frame. She has a blue headband with a small bow in her hair. The background is plain white, focusing attention on her joyful expression and vibrant outfit. The image is bright and colorful, with a playful and energetic mood.\", \"\", 1024], \"widgets_values_named\": {\"prompt\": \"This is a digital anime-style illustration of a cheerful, young female cheerleader with brown, short hair and brown horse-like ears. She has fair skin, rosy cheeks, and is smiling widely with closed eyes. She is wearing a blue and white cheerleading outfit with a deep V-neck, revealing ample cleavage. Her right arm is raised, holding a yellow and pink pom-pom, while her left arm is out of frame. She has a blue headband with a small bow in her hair. The background is plain white, focusing attention on her joyful expression and vibrant outfit. The image is bright and colorful, with a playful and energetic mood.\", \"negative_prompt\": \"\", \"resolution\": 1024}, \"color\": \"#232\", \"bgcolor\": \"#353\"}], \"links\": [[681, 470, 0, 469, 0, \"CLIP\"], [682, 471, 0, 473, 1, \"VAE\"], [684, 474, 0, 473, 0, \"LATENT\"], [685, 469, 0, 474, 1, \"CONDITIONING\"], [686, 472, 0, 474, 3, \"LATENT\"], [687, 469, 1, 474, 2, \"CONDITIONING\"], [688, 13, 0, 472, 0, \"INT\"], [689, 13, 1, 472, 1, \"INT\"], [683, 473, 0, 461, 0, \"IMAGE\"], [695, 480, 0, 481, 0, \"MODEL\"], [696, 481, 0, 474, 0, \"MODEL\"]], \"groups\": [], \"config\": {}, \"extra\": {\"ds\": {\"scale\": 1.4272122857143204, \"offset\": [371.1433141270936, -2377.2142010775096]}, \"frontendVersion\": \"1.52.7\", \"VHS_latentpreview\": false, \"VHS_latentpreviewrate\": 0, \"VHS_MetadataImage\": true, \"VHS_KeepIntermediate\": true, \"ue_links\": [], \"links_added_by_ue\": [], \"pixaromaGroups\": [], \"k2cf_state_id\": \"k2cf_1789114250861_0y0rbv74cdpe\", \"qgn_navigation_groups\": [{\"id\": \"qgn_1770277284510_894tj8nqx\", \"groupName\": \"t2i\", \"shortcutKey\": \"1\", \"zoomScale\": 100, \"order\": 0}], \"qgn_locked\": false}, \"version\": 0.4, \"seed_widgets\": {\"474\": 0}, \"widget_idx_map\": {\"474\": {\"seed\": 0, \"sampler_name\": 4, \"scheduler\": 5}}}}",
+        "steps": 25,
+        "engine": "ComfyUI",
+        "models": [
+          "Qwen-Image-2.1_int8_convrot.safetensors"
+        ],
+        "denoise": 1,
+        "sampler": "Euler",
+        "cfgScale": 1,
+        "scheduler": "simple",
+        "additionalResources": [
+          {
+            "name": "qwen-2.1\\FlatAnime_Qwen_2.1.safetensors",
+            "type": "lora",
+            "strength": 1
+          }
+        ]
+      },
+      "username": "Agino",
+      "baseModel": null,
+      "modelVersionIds": []
+    },
+    {
+      "id": 143916980,
+      "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/42e57d26-2e32-47d3-86ac-8ba675b60fed/original=true/42e57d26-2e32-47d3-86ac-8ba675b60fed.jpeg",
+      "hash": "U9Boz602sl-V}@57%LRQ-79u%LIUxtIV=|M|",
+      "width": 1760,
+      "height": 2336,
+      "nsfwLevel": "None",
+      "type": "image",
+      "nsfw": false,
+      "browsingLevel": 1,
+      "createdAt": "2026-09-26T20:32:47.617Z",
+      "postId": 31261529,
+      "thumbnail": null,
+      "stats": {
+        "cryCount": 0,
+        "laughCount": 0,
+        "likeCount": 12,
+        "dislikeCount": 0,
+        "heartCount": 7,
+        "commentCount": 0
+      },
+      "meta": {
+        "seed": 539408550583089,
+        "vaes": [
+          "qwen_image_2.1_vae_bf16.safetensors"
+        ],
+        "Model": "Qwen-Image-2.1_int8_convrot",
+        "comfy": "{\"prompt\": {\"13\": {\"inputs\": {\"aspect_ratio\": \"3:4 (Portrait Standard)\", \"megapixels\": 3.9, \"multiple\": 8}, \"class_type\": \"ResolutionSelector\", \"_meta\": {\"title\": \"Resolution Selector\"}}, \"461\": {\"inputs\": {\"filename_prefix\": \"Qwen_image_2.1\", \"format\": \"png\", \"format.bit_depth\": \"8-bit\", \"format.input_color_space\": \"sRGB\", \"images\": [\"473\", 0]}, \"class_type\": \"SaveImageAdvanced\", \"_meta\": {\"title\": \"Save Image (Advanced)\"}}, \"469\": {\"inputs\": {\"prompt\": \"digital art, anime style, female knight, white and gold armor, red cape flowing, red-haired, determined expression, holding sword in right hand, dragon in background, dragon with red scales, sharp teeth, fierce eyes, sunlight from top right, dark background, fantasy setting, muscular physique, medium breast size, armored helmet with horns, black underarmor visible, dragon's head partially obscured by knight, dynamic pose, action-oriented, dramatic lighting, detailed textures, knight's armor shiny, red cape billowing, knight's left arm slightly raised, sword with gold hilt, fantasy adventure, epic battle, strong female warrior, mythical creature, heroic theme, intense atmosphere\", \"negative_prompt\": \"\", \"resolution\": 1024, \"clip\": [\"470\", 0]}, \"class_type\": \"TextEncodeQwenImage21\", \"_meta\": {\"title\": \"Text Encode Qwen Image 2.1\"}}, \"470\": {\"inputs\": {\"clip_name\": \"Qwen3vl_8b_int8_convrot-for-(Qwen2.1).safetensors\", \"type\": \"qwen_image\", \"device\": \"default\"}, \"class_type\": \"CLIPLoader\", \"_meta\": {\"title\": \"Load CLIP\"}}, \"471\": {\"inputs\": {\"vae_name\": \"qwen_image_2.1_vae_bf16.safetensors\"}, \"class_type\": \"VAELoader\", \"_meta\": {\"title\": \"Load VAE\"}}, \"472\": {\"inputs\": {\"width\": [\"13\", 0], \"height\": [\"13\", 1], \"batch_size\": 1}, \"class_type\": \"EmptyLatentImage\", \"_meta\": {\"title\": \"Empty Latent Image\"}}, \"473\": {\"inputs\": {\"samples\": [\"474\", 0], \"vae\": [\"471\", 0]}, \"class_type\": \"VAEDecode\", \"_meta\": {\"title\": \"VAE Decode\"}}, \"474\": {\"inputs\": {\"seed\": 539408550583089, \"steps\": 25, \"cfg\": 1.0, \"sampler_name\": \"euler\", \"scheduler\": \"simple\", \"denoise\": 1.0, \"model\": [\"481\", 0], \"positive\": [\"469\", 0], \"negative\": [\"469\", 1], \"latent_image\": [\"472\", 0]}, \"class_type\": \"KSampler\", \"_meta\": {\"title\": \"KSampler\"}}, \"480\": {\"inputs\": {\"unet_name\": \"Qwen-Image-2.1_int8_convrot.safetensors\", \"weight_dtype\": \"default\"}, \"class_type\": \"UNETLoader\", \"_meta\": {\"title\": \"Load Diffusion Model\"}}, \"481\": {\"inputs\": {\"lora_name\": \"qwen-2.1\\\\FlatAnime_Qwen_2.1.safetensors\", \"strength_model\": 0.7, \"model\": [\"480\", 0]}, \"class_type\": \"LoraLoaderModelOnly\", \"_meta\": {\"title\": \"Load LoRA\"}}}, \"workflow\": {\"id\": \"54bb395d-3e60-4c94-b525-85523901575b\", \"revision\": 0, \"last_node_id\": 481, \"last_link_id\": 696, \"nodes\": [{\"id\": 468, \"type\": \"UNETLoader\", \"pos\": [-370, 2510], \"size\": [510, 90], \"flags\": {\"collapsed\": true}, \"order\": 0, \"mode\": 4, \"inputs\": [], \"outputs\": [{\"name\": \"MODEL\", \"type\": \"MODEL\", \"links\": []}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.36.0\", \"Node name for S&R\": \"UNETLoader\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}, \"models\": [{\"name\": \"qwen_image_2.1_int8_convrot.safetensors\", \"url\": \"https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/diffusion_models/qwen_image_2.1_int8_convrot.safetensors\", \"directory\": \"diffusion_models\"}]}, \"widgets_values\": [\"qwen_image_2.1_int8_convrot.safetensors\", \"default\"], \"widgets_values_named\": {\"unet_name\": \"qwen_image_2.1_int8_convrot.safetensors\", \"weight_dtype\": \"default\"}, \"color\": \"#323\", \"bgcolor\": \"#535\"}, {\"id\": 471, \"type\": \"VAELoader\", \"pos\": [-370, 2820], \"size\": [510, 70], \"flags\": {}, \"order\": 1, \"mode\": 0, \"inputs\": [], \"outputs\": [{\"name\": \"VAE\", \"type\": \"VAE\", \"links\": [682]}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.36.0\", \"Node name for S&R\": \"VAELoader\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}, \"models\": [{\"name\": \"qwen_image_2.1_vae_bf16.safetensors\", \"url\": \"https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/vae/qwen_image_2.1_vae_bf16.safetensors\", \"directory\": \"vae\"}]}, \"widgets_values\": [\"qwen_image_2.1_vae_bf16.safetensors\"], \"widgets_values_named\": {\"vae_name\": \"qwen_image_2.1_vae_bf16.safetensors\"}, \"color\": \"#322\", \"bgcolor\": \"#533\"}, {\"id\": 472, \"type\": \"EmptyLatentImage\", \"pos\": [-40, 2940], \"size\": [300, 120], \"flags\": {\"collapsed\": true}, \"order\": 8, \"mode\": 0, \"inputs\": [{\"name\": \"width\", \"type\": \"INT\", \"widget\": {\"name\": \"width\"}, \"link\": 688}, {\"name\": \"height\", \"type\": \"INT\", \"widget\": {\"name\": \"height\"}, \"link\": 689}], \"outputs\": [{\"name\": \"LATENT\", \"type\": \"LATENT\", \"links\": [686]}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.36.0\", \"Node name for S&R\": \"EmptyLatentImage\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}}, \"widgets_values\": [1024, 1024, 1], \"widgets_values_named\": {\"width\": 1024, \"height\": 1024, \"batch_size\": 1}, \"color\": \"#323\", \"bgcolor\": \"#535\"}, {\"id\": 473, \"type\": \"VAEDecode\", \"pos\": [840, 2480], \"size\": [230, 60], \"flags\": {\"collapsed\": true}, \"order\": 10, \"mode\": 0, \"inputs\": [{\"name\": \"samples\", \"type\": \"LATENT\", \"link\": 684}, {\"name\": \"vae\", \"type\": \"VAE\", \"link\": 682}], \"outputs\": [{\"name\": \"IMAGE\", \"type\": \"IMAGE\", \"links\": [683]}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.36.0\", \"Node name for S&R\": \"VAEDecode\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}}, \"color\": \"#322\", \"bgcolor\": \"#533\"}, {\"id\": 478, \"type\": \"Note\", \"pos\": [-370, 3130], \"size\": [310, 280], \"flags\": {}, \"order\": 2, \"mode\": 0, \"inputs\": [], \"outputs\": [], \"title\": \"Note: size\", \"properties\": {\"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}}, \"widgets_values\": [\"Qwen Image 2.1 has native 2K (2048*2048) support for direct output.\\n\\nDefault (custom_size off): output follows image_1's aspect ratio, scaled to about resolution*resolution (default 1024, multiple of 32). This is not image_1's original pixel size. Set resolution to 0 to keep original sizes (rounded to 32).\\n\\nTurn on custom_size to use the ResolutionSelector width/height as the canvas. Keep it close to the resized image_1 size, or the edit can shift.\\n\"], \"widgets_values_named\": {\"text\": \"Qwen Image 2.1 has native 2K (2048*2048) support for direct output.\\n\\nDefault (custom_size off): output follows image_1's aspect ratio, scaled to about resolution*resolution (default 1024, multiple of 32). This is not image_1's original pixel size. Set resolution to 0 to keep original sizes (rounded to 32).\\n\\nTurn on custom_size to use the ResolutionSelector width/height as the canvas. Keep it close to the resized image_1 size, or the edit can shift.\\n\"}, \"color\": \"#222\", \"bgcolor\": \"#000\"}, {\"id\": 470, \"type\": \"CLIPLoader\", \"pos\": [-370, 2660], \"size\": [510, 120], \"flags\": {}, \"order\": 3, \"mode\": 0, \"inputs\": [], \"outputs\": [{\"name\": \"CLIP\", \"type\": \"CLIP\", \"links\": [681]}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.36.0\", \"Node name for S&R\": \"CLIPLoader\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}, \"models\": [{\"name\": \"qwen3vl_8b_bf16.safetensors\", \"url\": \"https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_bf16.safetensors\", \"directory\": \"text_encoders\"}]}, \"widgets_values\": [\"Qwen3vl_8b_int8_convrot-for-(Qwen2.1).safetensors\", \"qwen_image\", \"default\"], \"widgets_values_named\": {\"clip_name\": \"Qwen3vl_8b_int8_convrot-for-(Qwen2.1).safetensors\", \"type\": \"qwen_image\", \"device\": \"default\"}, \"color\": \"#432\", \"bgcolor\": \"#653\"}, {\"id\": 480, \"type\": \"UNETLoader\", \"pos\": [-396.33681646612763, 2518.485124215416], \"size\": [510, 90], \"flags\": {}, \"order\": 4, \"mode\": 0, \"inputs\": [], \"outputs\": [{\"name\": \"MODEL\", \"type\": \"MODEL\", \"links\": [695]}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.37.0\", \"Node name for S&R\": \"UNETLoader\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}, \"models\": [{\"name\": \"qwen_image_2.1_int8_convrot.safetensors\", \"url\": \"https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/diffusion_models/qwen_image_2.1_int8_convrot.safetensors\", \"directory\": \"diffusion_models\"}]}, \"widgets_values\": [\"Qwen-Image-2.1_int8_convrot.safetensors\", \"default\"], \"widgets_values_named\": {\"unet_name\": \"Qwen-Image-2.1_int8_convrot.safetensors\", \"weight_dtype\": \"default\"}}, {\"id\": 13, \"type\": \"ResolutionSelector\", \"pos\": [-370, 2940], \"size\": [310, 150], \"flags\": {}, \"order\": 5, \"mode\": 0, \"showAdvanced\": true, \"inputs\": [], \"outputs\": [{\"name\": \"width\", \"type\": \"INT\", \"links\": [688]}, {\"name\": \"height\", \"type\": \"INT\", \"links\": [689]}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.36.0\", \"Node name for S&R\": \"ResolutionSelector\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}}, \"widgets_values\": [\"3:4 (Portrait Standard)\", 3.9, 8], \"widgets_values_named\": {\"aspect_ratio\": \"3:4 (Portrait Standard)\", \"megapixels\": 3.9, \"multiple\": 8}, \"color\": \"#233\", \"bgcolor\": \"#355\"}, {\"id\": 461, \"type\": \"SaveImageAdvanced\", \"pos\": [990, 2530], \"size\": [1330, 342], \"flags\": {}, \"order\": 11, \"mode\": 0, \"inputs\": [{\"name\": \"images\", \"type\": \"IMAGE\", \"link\": 683}], \"outputs\": [{\"name\": \"images\", \"type\": \"IMAGE\", \"links\": []}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.36.0\", \"Node name for S&R\": \"SaveImageAdvanced\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}}, \"widgets_values\": [\"Qwen_image_2.1\", \"png\", \"8-bit\", \"sRGB\"], \"widgets_values_named\": {\"filename_prefix\": \"Qwen_image_2.1\", \"format\": \"png\", \"format.bit_depth\": \"8-bit\", \"format.input_color_space\": \"sRGB\"}}, {\"id\": 474, \"type\": \"KSampler\", \"pos\": [710, 2530], \"size\": [260, 670], \"flags\": {}, \"order\": 9, \"mode\": 0, \"inputs\": [{\"name\": \"model\", \"type\": \"MODEL\", \"link\": 696}, {\"name\": \"positive\", \"type\": \"CONDITIONING\", \"link\": 685}, {\"name\": \"negative\", \"type\": \"CONDITIONING\", \"link\": 687}, {\"name\": \"latent_image\", \"type\": \"LATENT\", \"link\": 686}], \"outputs\": [{\"name\": \"LATENT\", \"type\": \"LATENT\", \"links\": [684]}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.36.0\", \"Node name for S&R\": \"KSampler\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}}, \"widgets_values\": [539408550583089, \"randomize\", 25, 1, \"euler\", \"simple\", 1], \"widgets_values_named\": {\"seed\": 539408550583089, \"control_after_generate\": \"randomize\", \"steps\": 25, \"cfg\": 1, \"sampler_name\": \"euler\", \"scheduler\": \"simple\", \"denoise\": 1}, \"color\": \"#222\", \"bgcolor\": \"#000\"}, {\"id\": 481, \"type\": \"LoraLoaderModelOnly\", \"pos\": [73.0488535107882, 2372.843926985532], \"size\": [270, 82], \"flags\": {}, \"order\": 7, \"mode\": 0, \"inputs\": [{\"name\": \"model\", \"type\": \"MODEL\", \"link\": 695}], \"outputs\": [{\"name\": \"MODEL\", \"type\": \"MODEL\", \"links\": [696]}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.37.4\", \"Node name for S&R\": \"LoraLoaderModelOnly\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"input_ue_unconnectable\": {}, \"version\": \"7.8\"}}, \"widgets_values\": [\"qwen-2.1\\\\FlatAnime_Qwen_2.1.safetensors\", 0.7], \"widgets_values_named\": {\"lora_name\": \"qwen-2.1\\\\FlatAnime_Qwen_2.1.safetensors\", \"strength_model\": 0.7}}, {\"id\": 469, \"type\": \"TextEncodeQwenImage21\", \"pos\": [160, 2530], \"size\": [530, 680], \"flags\": {}, \"order\": 6, \"mode\": 0, \"inputs\": [{\"name\": \"clip\", \"type\": \"CLIP\", \"link\": 681}, {\"name\": \"images.image_1\", \"shape\": 7, \"type\": \"IMAGE\", \"link\": null}, {\"name\": \"vae\", \"shape\": 7, \"type\": \"VAE\", \"link\": null}], \"outputs\": [{\"name\": \"positive\", \"type\": \"CONDITIONING\", \"links\": [685]}, {\"name\": \"negative\", \"type\": \"CONDITIONING\", \"links\": [687]}, {\"name\": \"latent\", \"type\": \"LATENT\", \"links\": []}], \"properties\": {\"cnr_id\": \"comfy-core\", \"ver\": \"0.36.0\", \"Node name for S&R\": \"TextEncodeQwenImage21\", \"ue_properties\": {\"widget_ue_connectable\": {}, \"version\": \"7.8\", \"input_ue_unconnectable\": {}}}, \"widgets_values\": [\"digital art, anime style, female knight, white and gold armor, red cape flowing, red-haired, determined expression, holding sword in right hand, dragon in background, dragon with red scales, sharp teeth, fierce eyes, sunlight from top right, dark background, fantasy setting, muscular physique, medium breast size, armored helmet with horns, black underarmor visible, dragon's head partially obscured by knight, dynamic pose, action-oriented, dramatic lighting, detailed textures, knight's armor shiny, red cape billowing, knight's left arm slightly raised, sword with gold hilt, fantasy adventure, epic battle, strong female warrior, mythical creature, heroic theme, intense atmosphere\", \"\", 1024], \"widgets_values_named\": {\"prompt\": \"digital art, anime style, female knight, white and gold armor, red cape flowing, red-haired, determined expression, holding sword in right hand, dragon in background, dragon with red scales, sharp teeth, fierce eyes, sunlight from top right, dark background, fantasy setting, muscular physique, medium breast size, armored helmet with horns, black underarmor visible, dragon's head partially obscured by knight, dynamic pose, action-oriented, dramatic lighting, detailed textures, knight's armor shiny, red cape billowing, knight's left arm slightly raised, sword with gold hilt, fantasy adventure, epic battle, strong female warrior, mythical creature, heroic theme, intense atmosphere\", \"negative_prompt\": \"\", \"resolution\": 1024}, \"color\": \"#232\", \"bgcolor\": \"#353\"}], \"links\": [[681, 470, 0, 469, 0, \"CLIP\"], [682, 471, 0, 473, 1, \"VAE\"], [684, 474, 0, 473, 0, \"LATENT\"], [685, 469, 0, 474, 1, \"CONDITIONING\"], [686, 472, 0, 474, 3, \"LATENT\"], [687, 469, 1, 474, 2, \"CONDITIONING\"], [688, 13, 0, 472, 0, \"INT\"], [689, 13, 1, 472, 1, \"INT\"], [683, 473, 0, 461, 0, \"IMAGE\"], [695, 480, 0, 481, 0, \"MODEL\"], [696, 481, 0, 474, 0, \"MODEL\"]], \"groups\": [], \"config\": {}, \"extra\": {\"ds\": {\"scale\": 1.0237196519696714, \"offset\": [1363.8145257194185, -2069.333848147173]}, \"frontendVersion\": \"1.52.7\", \"VHS_latentpreview\": false, \"VHS_latentpreviewrate\": 0, \"VHS_MetadataImage\": true, \"VHS_KeepIntermediate\": true, \"ue_links\": [], \"links_added_by_ue\": [], \"pixaromaGroups\": [], \"k2cf_state_id\": \"k2cf_1789114250861_0y0rbv74cdpe\", \"qgn_navigation_groups\": [{\"id\": \"qgn_1770277284510_894tj8nqx\", \"groupName\": \"t2i\", \"shortcutKey\": \"1\", \"zoomScale\": 100, \"order\": 0}], \"qgn_locked\": false}, \"version\": 0.4, \"seed_widgets\": {\"474\": 0}, \"widget_idx_map\": {\"474\": {\"seed\": 0, \"sampler_name\": 4, \"scheduler\": 5}}}}",
+        "steps": 25,
+        "engine": "ComfyUI",
+        "models": [
+          "Qwen-Image-2.1_int8_convrot.safetensors"
+        ],
+        "denoise": 1,
+        "sampler": "Euler",
+        "cfgScale": 1,
+        "scheduler": "simple",
+        "additionalResources": [
+          {
+            "name": "qwen-2.1\\FlatAnime_Qwen_2.1.safetensors",
+            "type": "lora",
+            "strength": 0.7
+          }
+        ]
+      },
+      "username": "Agino",
+      "baseModel": null,
+      "modelVersionIds": []
+    },
+    {
+      "id": 143975639,
+      "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ace9904d-eccf-4bf9-a20c-6b15a9f2802e/original=true/ace9904d-eccf-4bf9-a20c-6b15a9f2802e.jpeg",
+      "hash": "UUEN6hRk.T%hx^a$bIo~S6afRPozMyV?M{Rk",
+      "width": 928,
+      "height": 1664,
+      "nsfwLevel": "Mature",
+      "type": "image",
+      "nsfw": true,
+      "browsingLevel": 4,
+      "createdAt": "2026-09-27T10:43:52.282Z",
+      "postId": 31273787,
+      "thumbnail": null,
+      "stats": {
+        "cryCount": 0,
+        "laughCount": 0,
+        "likeCount": 3,
+        "dislikeCount": 0,
+        "heartCount": 1,
+        "commentCount": 0
+      },
+      "meta": {
+        "seed": 666096869509545,
+        "Model": "feralFurry_v20",
+        "steps": 30,
+        "width": 928,
+        "hashes": {
+          "model": "3cd56cbb5c",
+          "lora:Nalani_1328768": "1c64cf0f19",
+          "lora:FlatAnime_Qwen_2.1": "60dc37ab59",
+          "lora:Y2KMeshLatexCropTopILL": "216aa36dec",
+          "lora:qwen21_detail_slider_v2": "76833a2d34",
+          "lora:ADetailerXLV1_style-12_1374854": "9881bf2b74",
+          "lora:breasts_slider_qwen-inage2.1_v1": "0aa6f38c3d",
+          "lora:AwesomeArtistV2-ArtStyle_2418483": "528cce17fa",
+          "lora:Goddess_of_Frost_Illustrious_1911652": "570af08e26",
+          "lora:MoreScales-illustrious-000010_1355256": "dfe7480470",
+          "lora:Qwen-Image-2.1-viggle-turbo-4step-lora-r64": "5c494dce66",
+          "lora:breasts_size_slider_illustrious_goofy_967174": "61e2e0e923",
+          "lora:Cleavage slider IXL3_alpha16.0_rank32_full_last_1681458": "133edf3873",
+          "lora:SkindentationIL3.4_alpha16.0_rank32_full_400steps_1198214": "63c3ff9802"
+        },
+        "height": 1664,
+        "prompt": "masterpiece, best quality, amazing quality, newest,\n1girl, solo, adult furry dragon woman, black ice dragon girl, anthro dragon, feminine humanoid dragon, elegant feminine proportions, black scales covering the entire body, detailed layered black scales, glossy obsidian-black scales, subtle icy blue reflections across the scales, frost-covered scale edges, crystalline ice details integrated into her dragon features, elegant dragon horns with frosted tips, pointed dragon ears, long dragon tail covered in black scales with crystalline ice along the edges, clawed hands, beautiful feminine face, crimson red eyes, confident expression, very long flowing crimson red hair reaching below the waist, thick voluminous red hair, detailed individual hair strands, slightly frosted hair tips,\nclose-up portrait,\nthree-quarter rear view,\ndynamic runway pose captured mid-step, one leg crossing elegantly in front of the other, hips subtly swaying, shoulders angled opposite to the hips, one arm moving naturally, the other touching her hair,\nform-fitting velvet cocktail gown, fitted waist and hips, elegant slit, delicate crystalline accessories, high heels,\nancient elven ruins,\nbright winter daylight,\nstrong mountain wind,\nsoft natural daylight,\ndetailed black scales, glossy scale highlights, subtle icy blue reflections, crystalline ice details, detailed red hair, flowing hair movement, natural tail movement, detailed clothing materials, realistic fabric folds, clearly defined clothing silhouette, natural body mechanics, feminine body language, dynamic fashion photography composition, coherent environment, strong depth, detailed fantasy background, polished anime illustration\nscalie,, scales,, cleavage,, Nalani,, DetailerXL,,,, 4w3s0m3-style,, crop top, latex, see-through,, gof,, crystal, blue theme, ice\n<lora:MoreScales-illustrious-000010_1355256:1.0> <lora:SkindentationIL3.4_alpha16.0_rank32_full_400steps_1198214:3.0> <lora:breasts_size_slider_illustrious_goofy_967174:0.95> <lora:Cleavage slider IXL3_alpha16.0_rank32_full_last_1681458:2.0> <lora:Nalani_1328768:0.6> <lora:ADetailerXLV1_style-12_1374854:0.73> <lora:AwesomeArtistV2-ArtStyle_2418483:0.8> <lora:Y2KMeshLatexCropTopILL:0.5> <lora:Goddess_of_Frost_Illustrious_1911652:0.78> <lora:Qwen-Image-2.1-viggle-turbo-4step-lora-r64:0.8> <lora:qwen21_detail_slider_v2:0.8> <lora:FlatAnime_Qwen_2.1:0.5> <lora:breasts_slider_qwen-inage2.1_v1:0.5>",
+        "sampler": "Euler simple",
+        "cfgScale": 4.5,
+        "resources": [
+          {
+            "hash": "dfe7480470",
+            "name": "MoreScales-illustrious-000010_1355256",
+            "type": "lora",
+            "weight": 1
+          },
+          {
+            "hash": "63c3ff9802",
+            "name": "SkindentationIL3.4_alpha16.0_rank32_full_400steps_1198214",
+            "type": "lora",
+            "weight": 3
+          },
+          {
+            "hash": "61e2e0e923",
+            "name": "breasts_size_slider_illustrious_goofy_967174",
+            "type": "lora",
+            "weight": 0.95
+          },
+          {
+            "hash": "1c64cf0f19",
+            "name": "Nalani_1328768",
+            "type": "lora",
+            "weight": 0.6
+          },
+          {
+            "hash": "9881bf2b74",
+            "name": "ADetailerXLV1_style-12_1374854",
+            "type": "lora",
+            "weight": 0.73
+          },
+          {
+            "hash": "528cce17fa",
+            "name": "AwesomeArtistV2-ArtStyle_2418483",
+            "type": "lora",
+            "weight": 0.8
+          },
+          {
+            "hash": "216aa36dec",
+            "name": "Y2KMeshLatexCropTopILL",
+            "type": "lora",
+            "weight": 0.5
+          },
+          {
+            "hash": "570af08e26",
+            "name": "Goddess_of_Frost_Illustrious_1911652",
+            "type": "lora",
+            "weight": 0.78
+          },
+          {
+            "hash": "5c494dce66",
+            "name": "Qwen-Image-2.1-viggle-turbo-4step-lora-r64",
+            "type": "lora",
+            "weight": 0.8
+          },
+          {
+            "hash": "76833a2d34",
+            "name": "qwen21_detail_slider_v2",
+            "type": "lora",
+            "weight": 0.8
+          },
+          {
+            "hash": "60dc37ab59",
+            "name": "FlatAnime_Qwen_2.1",
+            "type": "lora",
+            "weight": 0.5
+          },
+          {
+            "hash": "0aa6f38c3d",
+            "name": "breasts_slider_qwen-inage2.1_v1",
+            "type": "lora",
+            "weight": 0.5
+          },
+          {
+            "hash": "133edf3873",
+            "name": "Cleavage slider IXL3_alpha16.0_rank32_full_last_1681458",
+            "type": "lora"
+          },
+          {
+            "hash": "3cd56cbb5c",
+            "name": "feralFurry_v20",
+            "type": "model"
+          }
+        ],
+        "Model hash": "3cd56cbb5c",
+        "negativePrompt": "low quality, bad anatomy, extra digits, missing digits, extra limbs, missing limbs, White woman. Digital cameras, cameras, Movie camera, Physical camera, Filming camera, male,(worst quality, low quality:1.4),ugly hands,ugly face,signature,((disfigured)),3 girls lowres,normal quality,bad anatomy,extra limbs,long_arms,more than 2 arms, malformed limbs,extra toes,missing toes,mutated toes,bad toes,extra arms,missing arms,bad arms,extra legs,missing legs,bad leg,bad hands,mutated hands,missing fingers,extra fingers,fused fingers,bad fingers,more than 2 nipples,extra arms, multiple breasts,bad drawn tits,bad drawn pussy,bad drawn anus,bad proportions,mutilated,tranny,cropped,blurry,disfigured,ugly,morbid,cloned face,unclear eyes,merge watermark,text,b&w,weird colors,blurry,error,digit,nipples, breasts out,blonde hair,wading, merged bodies,dual wielding, boy,(solo):2, 2 human, nude, pov,  ((2 furry female,  2 furry)), same girl,same person, identical face, consistent identity, recurring character, furry with furry,"
+      },
+      "username": "MisterPunisher007",
+      "baseModel": "Illustrious",
+      "modelVersionIds": [
+        3357878,
+        1427414,
+        1692670,
+        3168799,
+        2530755,
+        2014438,
+        3351025,
+        3361221,
+        1061714,
+        1293895,
+        1473517,
+        1454096
+      ]
+    }
+  ],
+  "metadata": {
+    "nextCursor": "feed:8:143975639",
+    "nextPage": "https://civitai.com/api/v1/images?modelVersionId=3361221&withMeta=true&limit=3&nsfw=X&cursor=feed%3A8%3A143975639"
+  }
+}

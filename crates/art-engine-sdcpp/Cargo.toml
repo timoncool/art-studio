@@ -1,0 +1,16 @@
+[package]
+name = "art-engine-sdcpp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "stable-diffusion.cpp behind the engine contract: the library loaded into the process through its C API"
+
+[dependencies]
+art-engine-api = { path = "../art-engine-api" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+libloading = "0.8"
+
+[dev-dependencies]
+art-engine-testkit = { path = "../art-engine-testkit" }

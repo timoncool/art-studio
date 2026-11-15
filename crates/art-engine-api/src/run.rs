@@ -44,7 +44,11 @@ pub struct ModelSet {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ModelPart {
+    /// What kind of file it is, in the program's terms.
     pub role: Role,
+    /// The engine's own name of the place the file takes, where a family has several files of one role
+    /// (two diffusion models, a projector beside the text encoder).
+    pub slot: String,
     pub path: PathBuf,
 }
 

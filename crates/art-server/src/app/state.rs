@@ -26,6 +26,8 @@ pub struct AppState {
     pub(crate) library: std::sync::Arc<crate::library::Library>,
     /// The latest preview frame of every unit that runs.
     pub(crate) previews: crate::create::Previews,
+    /// The model sites: one client, its politeness per host, and the sites' keys.
+    pub(crate) catalog: std::sync::Arc<crate::catalog::Catalog>,
 }
 
 impl AppState {
@@ -54,9 +56,10 @@ impl AppState {
         setup::remove_retired(&repo_root, &mroot);
         let downloads = Downloads::open(&repo_root);
         AppState {
-            engines: std::sync::Arc::new(crate::engines::Engines::new()),
+            engines: std::sync::Arc::new(crate::engines::Engines::new(&repo_root)),
             library: std::sync::Arc::new(crate::library::Library::new(repo_root.join("data"))),
             previews: crate::create::Previews::default(),
+            catalog: std::sync::Arc::new(crate::catalog::Catalog::new(crate::platform::credentials::secrets_dir())),
             repo_root,
             workspace,
             web_root,

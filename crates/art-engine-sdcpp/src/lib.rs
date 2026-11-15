@@ -1,0 +1,781 @@
+//! stable-diffusion.cpp behind the engine contract.
+//!
+//! The engine's shared library is loaded into the process and driven through its C API: one context is one
+//! loaded model, one call makes one picture. The library has one preview callback for the whole process and a
+//! context makes one picture at a time, which is the service's rule too, so nothing here runs two at once.
+//! What a family needs and defaults to comes from the engine's own recipes ([`recipes`]).
+
+mod library;
+mod recipes;
+
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::os::raw::{c_int, c_void};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
+
+use art_engine_api::{
+    validate, About, Backend, BackendId, CancelFlag, CancelKind, Engine, EngineError, EngineManifest, Fit, Loaded, MemoryBudget, ModelFile,
+    ModelSet, Operation, Output, Pixels, Place, Plan, Progress, Request, Role, Sink, Stage, Timings, Unavailable,
+};
+use library::{Library, Options, ProgressEvent, Tensor};
+use recipes::{Known, Recipe};
+use serde_json::{json, Map, Value};
+
+pub const ENGINE_ID: &str = "sdcpp";
+
+/// The revisions of the engine's source this adapter is written against: the fork's merge of upstream and
+/// that upstream revision. A library of another revision is refused, since option keys may have changed.
+pub const PINS: &[&str] = &["b0d4b74", "532d2c1"];
+
+const GIB: u64 = 1 << 30;
+/// Memory a run takes beyond the weights. Estimates until the measurements of `docs/BENCH.md` replace them.
+const WORK_BASE_BYTES: u64 = GIB;
+const WORK_BYTES_PER_PIXEL: u64 = 1500;
+
+/// One build of the engine on this computer.
+#[derive(Clone, Debug)]
+pub struct Runtime {
+    pub backend: BackendId,
+    /// The folder with the engine's library.
+    pub dir: PathBuf,
+    /// Folders with libraries the engine depends on and does not carry (the CUDA runtime).
+    pub beside: Vec<PathBuf>,
+}
+
+struct ContextPointer(*mut library::Ctx);
+// A context is used by one run at a time (the model's lock) and may be stopped from another thread, which the
+// library allows.
+unsafe impl Send for ContextPointer {}
+
+struct Model {
+    library: Arc<Library>,
+    context: ContextPointer,
+    set: String,
+    family: usize,
+    preview_mode: &'static str,
+    /// The time the load took, reported with the first run after it.
+    load_ms: Option<u64>,
+}
+
+impl Drop for Model {
+    fn drop(&mut self) {
+        unsafe { (self.library.api.sd_ctx_free)(self.context.0) };
+    }
+}
+
+pub struct SdcppEngine {
+    runtimes: Vec<Runtime>,
+    families: Vec<Known>,
+    library: Mutex<Option<Arc<Library>>>,
+    model: Mutex<Option<Model>>,
+    loaded: Mutex<Option<Loaded>>,
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn bad(field: &str, detail: impl Into<String>) -> EngineError {
+    EngineError::BadRequest { field: field.to_string(), detail: detail.into() }
+}
+
+/// The files of a set by the slots of its recipe.
+fn slots(recipe: &Recipe, set: &ModelSet) -> Result<BTreeMap<String, PathBuf>, EngineError> {
+    let mut filled = BTreeMap::new();
+    for part in &set.parts {
+        let slot = match part.slot.as_str() {
+            "" => Recipe::slot_of(part.role).ok_or_else(|| bad("set.parts", format!("a {:?} file names no slot", part.role)))?.to_string(),
+            named => named.to_string(),
+        };
+        if !recipe.slots.iter().any(|declared| declared.id == slot) {
+            return Err(bad("set.parts", format!("{} takes no {slot} file", recipe.id)));
+        }
+        if !part.path.is_file() {
+            return Err(EngineError::MissingFile { path: part.path.display().to_string() });
+        }
+        if filled.insert(slot.clone(), part.path.clone()).is_some() {
+            return Err(bad("set.parts", format!("two files for {slot}")));
+        }
+    }
+    for slot in recipe.slots.iter().filter(|slot| slot.required) {
+        if !filled.contains_key(&slot.id) {
+            return Err(bad("set.parts", format!("{} needs a {} file", recipe.id, slot.id)));
+        }
+    }
+    for group in &recipe.required_any {
+        if !group.iter().any(|slot| filled.contains_key(slot)) {
+            return Err(bad("set.parts", format!("{} needs one of: {}", recipe.id, group.join(", "))));
+        }
+    }
+    Ok(filled)
+}
+
+fn rgb(image: &Pixels) -> Vec<u8> {
+    match image.channels {
+        3 => image.data.clone(),
+        4 => image.data.chunks_exact(4).flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect(),
+        _ => image.data.iter().flat_map(|&grey| [grey, grey, grey]).collect(),
+    }
+}
+
+/// Puts the source back wherever the mask is black: the engine redraws through the model's latent space, which
+/// shifts every pixel a little, and what a mask does not cover has to stay as it was, bit for bit. Pictures of
+/// another size than the result are left alone.
+fn keep_unmasked(image: &mut Pixels, source: &Pixels, mask: &Pixels) {
+    let same = |other: &Pixels| other.width == image.width && other.height == image.height;
+    if image.channels != 3 || mask.channels != 1 || !same(source) || !same(mask) {
+        return;
+    }
+    let source = rgb(source);
+    for (index, covered) in mask.data.iter().enumerate() {
+        if *covered == 0 {
+            image.data[index * 3..index * 3 + 3].copy_from_slice(&source[index * 3..index * 3 + 3]);
+        }
+    }
+}
+
+/// What the engine says it resolved a request to (its `sdcpp.generation/v1` record), fit to be kept with a
+/// picture: the words of the request are left out, they are in the recipe, and a path of this computer is cut
+/// down to its file name.
+fn resolved_settings(record: &str) -> Option<Value> {
+    fn file_names(value: &mut Value) {
+        match value {
+            Value::String(text) => {
+                let rooted = text.starts_with('/') || text.starts_with('\\') || text.as_bytes().get(1) == Some(&b':');
+                if rooted {
+                    if let Some(name) = Path::new(text.as_str()).file_name() {
+                        *text = name.to_string_lossy().into_owned();
+                    }
+                }
+            }
+            Value::Array(items) => items.iter_mut().for_each(file_names),
+            Value::Object(fields) => fields.values_mut().for_each(file_names),
+            _ => {}
+        }
+    }
+    let mut record: Value = serde_json::from_str(record).ok()?;
+    let fields = record.as_object_mut()?;
+    fields.remove("prompt");
+    fields.remove("negative_prompt");
+    file_names(&mut record);
+    Some(record)
+}
+
+/// What a run tells the sink, kept on the stack of the run and reached from the engine's callbacks.
+struct Telling<'a> {
+    library: &'a Library,
+    sink: &'a mut dyn Sink,
+    steps: u32,
+    fraction: f32,
+    stage: Stage,
+    sampling_since: Option<Instant>,
+    sampling_until: Option<Instant>,
+}
+
+impl Telling<'_> {
+    /// Neither the fraction nor the stage goes back: a second pass of the engine reads as more of the same stage.
+    fn tell(&mut self, stage: Stage, step: u32, steps: u32, fraction: f32) {
+        self.fraction = self.fraction.max(fraction.clamp(0.0, 1.0));
+        self.stage = self.stage.max(stage);
+        self.sink.progress(Progress { stage: self.stage, step, steps, fraction: self.fraction });
+    }
+}
+
+extern "C" fn on_progress(event: *const ProgressEvent, data: *mut c_void) {
+    if event.is_null() || data.is_null() {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let telling = unsafe { &mut *(data as *mut Telling) };
+        let event = unsafe { &*event };
+        let stage = unsafe { library::text(event.stage) };
+        let steps = telling.steps;
+        match stage.as_str() {
+            "sampling" => {
+                let now = Instant::now();
+                telling.sampling_since.get_or_insert(now);
+                telling.sampling_until = Some(now);
+                let total = event.total.max(1) as u32;
+                let done = event.completed.clamp(0, total as i64) as u32;
+                telling.tell(Stage::Sampling, done, total, 0.05 + 0.87 * done as f32 / total as f32);
+            }
+            "vae_decode" => telling.tell(Stage::Decoding, steps, steps, 0.94),
+            "upscaling" => telling.tell(Stage::Upscaling, steps, steps, 0.97),
+            _ => telling.tell(Stage::Encoding, 0, steps, 0.03),
+        }
+    }));
+}
+
+extern "C" fn on_preview(_step: c_int, frame_count: c_int, frames: *const *const Tensor, is_noisy: bool, data: *mut c_void) {
+    if frames.is_null() || data.is_null() || frame_count < 1 || is_noisy {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let telling = unsafe { &mut *(data as *mut Telling) };
+        if let Some(image) = unsafe { library::picture_of(telling.library, *frames) } {
+            telling.sink.preview(&image);
+        }
+    }));
+}
+
+/// Takes the preview callback of the process back when the run ends, however it ends.
+struct PreviewRegistration<'a>(&'a Library);
+
+impl Drop for PreviewRegistration<'_> {
+    fn drop(&mut self) {
+        unsafe { (self.0.api.sd_set_preview_callback)(None, c"none".as_ptr(), 1, false, false, std::ptr::null_mut()) };
+    }
+}
+
+struct ProgressRegistration<'a>(&'a Library, *mut library::Ctx);
+
+impl Drop for ProgressRegistration<'_> {
+    fn drop(&mut self) {
+        unsafe { (self.0.api.sd_set_generation_progress_callback)(self.1, None, std::ptr::null_mut()) };
+    }
+}
+
+impl SdcppEngine {
+    /// `runtimes` in the order of preference: the first whose library is on the disk is the one loaded.
+    pub fn new(runtimes: Vec<Runtime>) -> Self {
+        SdcppEngine { runtimes, families: recipes::known(), library: Mutex::new(None), model: Mutex::new(None), loaded: Mutex::new(None) }
+    }
+
+    fn known(&self, family: &str) -> Result<(usize, &Known), EngineError> {
+        self.families
+            .iter()
+            .enumerate()
+            .find(|(_, known)| known.family.id == family)
+            .ok_or_else(|| EngineError::UnknownFamily { family: family.to_string() })
+    }
+
+    fn present(runtime: &Runtime) -> bool {
+        runtime.dir.join(library::FILE).is_file()
+    }
+
+    fn library(&self) -> Result<Arc<Library>, EngineError> {
+        let mut held = locked(&self.library);
+        if let Some(library) = held.as_ref() {
+            return Ok(library.clone());
+        }
+        let runtime = self.runtimes.iter().find(|runtime| Self::present(runtime)).ok_or_else(|| EngineError::Unavailable {
+            code: "engine_library_missing".into(),
+            detail: self.runtimes.first().map(|runtime| runtime.dir.join(library::FILE).display().to_string()).unwrap_or_default(),
+        })?;
+        let library = Library::load(&runtime.dir, &runtime.beside)?;
+        let commit = library.commit();
+        if !PINS.iter().any(|pin| commit.starts_with(pin)) {
+            return Err(EngineError::Unavailable { code: "engine_version_unknown".into(), detail: commit });
+        }
+        tracing::info!(target: "sdcpp", "engine {} ({commit}) from {}; devices: {}", library.version(), runtime.dir.display(), library.devices().join(" | "));
+        let library = Arc::new(library);
+        *held = Some(library.clone());
+        Ok(library)
+    }
+
+    fn weights(files: &BTreeMap<String, PathBuf>) -> u64 {
+        files.values().filter_map(|path| std::fs::metadata(path).ok()).map(|meta| meta.len()).sum()
+    }
+}
+
+impl Engine for SdcppEngine {
+    fn describe(&self) -> EngineManifest {
+        let loaded = locked(&self.library).as_ref().map(|library| library.version());
+        EngineManifest {
+            id: ENGINE_ID.into(),
+            name: "stable-diffusion.cpp".into(),
+            version: loaded.unwrap_or_else(|| PINS[0].to_string()),
+            pin: Some(PINS[0].to_string()),
+            about: About {
+                author: "leejet".into(),
+                publisher: "timoncool".into(),
+                license: "MIT".into(),
+                url: "https://github.com/timoncool/stable-diffusion.cpp".into(),
+            },
+            place: Place::Local,
+            backends: self
+                .runtimes
+                .iter()
+                .map(|runtime| Backend {
+                    id: runtime.backend,
+                    unavailable: (!Self::present(runtime))
+                        .then(|| Unavailable { code: "engine_library_missing".into(), detail: runtime.dir.join(library::FILE).display().to_string() }),
+                })
+                .collect(),
+            families: self.families.iter().map(|known| known.family.clone()).collect(),
+        }
+    }
+
+    fn probe(&self, path: &Path) -> Result<ModelFile, EngineError> {
+        let unreadable = |detail: String| EngineError::UnreadableFile { path: path.display().to_string(), detail };
+        let mut file = std::fs::File::open(path).map_err(|error| unreadable(error.to_string()))?;
+        let bytes = file.metadata().map_err(|error| unreadable(error.to_string()))?.len();
+        let mut head = [0u8; 16];
+        let read = file.read(&mut head).map_err(|error| unreadable(error.to_string()))?;
+        let gguf = read >= 4 && &head[..4] == b"GGUF";
+        // A safetensors file opens with the length of its JSON header and the header's first brace.
+        let safetensors = read >= 9 && head[8] == b'{' && u64::from_le_bytes(head[..8].try_into().expect("eight bytes")) < bytes;
+        if !gguf && !safetensors {
+            return Err(unreadable("neither a GGUF nor a safetensors file".into()));
+        }
+        Ok(ModelFile { family: None, role: Role::Other, quant: None, bytes })
+    }
+
+    fn plan(&self, set: &ModelSet, request: &Request, budget: &MemoryBudget) -> Result<Plan, EngineError> {
+        let (_, known) = self.known(&set.family)?;
+        validate(&known.family, request)?;
+        let files = slots(&known.recipe, set)?;
+        let weights = Self::weights(&files);
+        let work = WORK_BASE_BYTES + request.width as u64 * request.height as u64 * WORK_BYTES_PER_PIXEL;
+        let (fit, vram, strategy) = match budget.vram_bytes {
+            Some(card) if weights + work <= card => (Fit::Fits, weights + work, "the whole model on the card"),
+            Some(card) if work <= card && weights <= budget.ram_bytes => (Fit::WithOffload, card, "weights in memory, fed to the card in parts"),
+            Some(card) => (Fit::DoesNotFit, card.max(work), "weights in memory, fed to the card in parts"),
+            None if weights + work <= budget.ram_bytes => (Fit::Fits, 0, "on the processor"),
+            None => (Fit::DoesNotFit, 0, "on the processor"),
+        };
+        Ok(Plan { fit, vram_bytes: vram, ram_bytes: weights + work, seconds: None, strategy: strategy.into() })
+    }
+
+    fn load(&self, set: &ModelSet, budget: &MemoryBudget) -> Result<(), EngineError> {
+        let (index, known) = self.known(&set.family)?;
+        let mut model = locked(&self.model);
+        if model.as_ref().is_some_and(|model| model.set == set.id) {
+            return Ok(());
+        }
+        *model = None;
+        *locked(&self.loaded) = None;
+        let files = slots(&known.recipe, set)?;
+        let library = self.library()?;
+        let started = Instant::now();
+        let options = Options::context(&library)?;
+        for (slot, path) in &files {
+            options.path(Recipe::key_of(slot).ok_or_else(|| bad("set.parts", format!("the slot {slot} has no place in the engine")))?, path)?;
+        }
+        if let Some(format) = &known.recipe.context.vae_format {
+            options.string("vae_format", format)?;
+        }
+        if let Some(args) = &known.recipe.context.model_args {
+            options.string("model_args", args)?;
+        }
+        let tiny_decoder = files.contains_key("tae") || files.contains_key("taesd");
+        if tiny_decoder && files.contains_key("vae") {
+            options.bool("tae_preview_only", true)?;
+        }
+        // No placement is named: naming one turns the engine's own fitting of weights to the card off.
+        if let Some(card) = budget.vram_bytes {
+            options.string("max_vram", &format!("{:.2}", card as f64 / GIB as f64))?;
+        }
+        library::forget_logged_error();
+        let mut context: *mut library::Ctx = std::ptr::null_mut();
+        let status = unsafe { (library.api.sd_ctx_create)(options.raw(), &mut context) };
+        drop(options);
+        if status != library::STATUS_OK || context.is_null() {
+            let detail = library.last_error();
+            return Err(if status == library::STATUS_OUT_OF_MEMORY {
+                EngineError::OutOfMemory { needed_bytes: Self::weights(&files), budget_bytes: budget.vram_bytes.unwrap_or(budget.ram_bytes) }
+            } else {
+                EngineError::Backend { code: "load_failed".into(), detail }
+            });
+        }
+        *model = Some(Model {
+            library,
+            context: ContextPointer(context),
+            set: set.id.clone(),
+            family: index,
+            preview_mode: if tiny_decoder { "tae" } else { "proj" },
+            load_ms: Some(started.elapsed().as_millis() as u64),
+        });
+        *locked(&self.loaded) = Some(Loaded { set: set.id.clone(), family: set.family.clone(), vram_bytes: None });
+        Ok(())
+    }
+
+    fn unload(&self) {
+        *locked(&self.model) = None;
+        *locked(&self.loaded) = None;
+    }
+
+    fn loaded(&self) -> Option<Loaded> {
+        locked(&self.loaded).clone()
+    }
+
+    fn run(&self, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Output, EngineError> {
+        let (index, known) = self.known(&request.family)?;
+        validate(&known.family, request)?;
+        let mut held = locked(&self.model);
+        let model = held.as_mut().ok_or(EngineError::NotLoaded)?;
+        if model.family != index {
+            return Err(EngineError::NotLoaded);
+        }
+        if cancel.abandoned() {
+            return Err(EngineError::Cancelled);
+        }
+        let library = model.library.clone();
+        let context = model.context.0;
+        let defaults = &known.recipe.defaults;
+        let mut settings = Map::new();
+
+        let options = Options::image(&library)?;
+        options.string("prompt", &request.prompt)?;
+        if let Some(negative) = request.negative.as_deref().filter(|text| !text.is_empty()) {
+            options.string("negative_prompt", negative)?;
+        }
+        options.int("width", request.width as i64)?;
+        options.int("height", request.height as i64)?;
+        options.int("seed", request.seed as i64)?;
+        options.int("batch_count", 1)?;
+        // The engine keeps `steps * strength` last steps of the schedule for a picture made from another one.
+        // The schedule is stretched so that the steps it keeps are the steps asked for: a small strength
+        // still runs them all, only over the quiet end of the noise.
+        let scheduled = match &request.source {
+            Some(source) if source.strength > 0.0 && source.strength < 1.0 => ((request.steps as f32 / source.strength).ceil() as u32).clamp(request.steps, 1000),
+            _ => request.steps,
+        };
+        options.int("sample.steps", scheduled as i64)?;
+        settings.insert("steps".into(), json!(request.steps));
+        if scheduled != request.steps {
+            settings.insert("scheduled_steps".into(), json!(scheduled));
+        }
+        if let Some(sampler) = request.sampler.as_ref().or(defaults.sampling_method.as_ref()) {
+            options.string("sample.method", sampler)?;
+            settings.insert("sampler".into(), json!(sampler));
+        }
+        if let Some(scheduler) = request.scheduler.as_ref().or(defaults.scheduler.as_ref()) {
+            options.string("sample.scheduler", scheduler)?;
+            settings.insert("scheduler".into(), json!(scheduler));
+        }
+        if let Some(guidance) = request.guidance.or(defaults.cfg_scale) {
+            options.float("sample.guidance.txt_cfg", guidance as f64)?;
+            settings.insert("cfg_scale".into(), json!(guidance));
+        }
+        if let Some(distilled) = defaults.distilled_guidance {
+            options.float("sample.guidance.distilled_guidance", distilled as f64)?;
+            settings.insert("distilled_guidance".into(), json!(distilled));
+        }
+        if let Some(shift) = defaults.flow_shift {
+            options.float("sample.flow_shift", shift as f64)?;
+            settings.insert("flow_shift".into(), json!(shift));
+        }
+        // A family's fixed list of noise levels is for a picture from words at its own number of steps: it
+        // cannot be cut by a source's strength or stretched to another count.
+        if request.operation == Operation::Create && defaults.custom_sigmas.len() as u32 == request.steps + 1 {
+            options.floats("sample.sigmas", &defaults.custom_sigmas)?;
+            settings.insert("sigmas".into(), json!(defaults.custom_sigmas));
+        }
+        if let Some(source) = &request.source {
+            if source.image.width != request.width || source.image.height != request.height {
+                return Err(bad("source", "the source is not the size of the request"));
+            }
+            options.picture("init_image", source.image.width, source.image.height, 3, &rgb(&source.image))?;
+            options.float("strength", source.strength as f64)?;
+            settings.insert("strength".into(), json!(source.strength));
+        }
+        if !request.references.is_empty() {
+            let images: Vec<(u32, u32, Vec<u8>)> = request.references.iter().map(|reference| (reference.image.width, reference.image.height, rgb(&reference.image))).collect();
+            options.pictures("ref_images", &images)?;
+            if let Some(args) = self.families[index].reference_args {
+                options.string("ref_image_args", args)?;
+                settings.insert("ref_image_args".into(), json!(args));
+            }
+            settings.insert("references".into(), json!(images.len()));
+        }
+        if !request.loras.is_empty() {
+            // The engine only warns about a LoRA file it cannot find and goes on without it.
+            if let Some(gone) = request.loras.iter().find(|lora| !lora.path.is_file()) {
+                return Err(EngineError::MissingFile { path: gone.path.display().to_string() });
+            }
+            let loras: Vec<(PathBuf, f32)> = request.loras.iter().map(|lora| (lora.path.clone(), lora.weight)).collect();
+            options.loras("loras", &loras)?;
+            let named: Vec<Value> = request
+                .loras
+                .iter()
+                .map(|lora| json!({ "file": lora.path.file_name().map(|name| name.to_string_lossy().into_owned()), "weight": lora.weight }))
+                .collect();
+            settings.insert("loras".into(), Value::Array(named));
+        }
+        if let Some(mask) = &request.mask {
+            options.picture("mask_image", mask.image.width, mask.image.height, 1, &mask.image.data)?;
+        }
+        settings.insert("engine_commit".into(), json!(library.commit()));
+
+        let started = Instant::now();
+        let mut telling = Telling { library: &library, sink, steps: request.steps, fraction: 0.0, stage: Stage::Loading, sampling_since: None, sampling_until: None };
+        let load_ms = model.load_ms.take();
+        // Weights are read from the disk when a run first needs them: the first run after a load is loading.
+        let first = if load_ms.is_some() { Stage::Loading } else { Stage::Encoding };
+        telling.tell(first, 0, request.steps, 0.0);
+
+        let data = &mut telling as *mut Telling as *mut c_void;
+        unsafe { (library.api.sd_cancel_generation)(context, library::CANCEL_RESET) };
+        unsafe { (library.api.sd_set_generation_progress_callback)(context, Some(on_progress), data) };
+        let _progress = ProgressRegistration(&library, context);
+        let _preview = if request.preview_every > 0 {
+            let mode = std::ffi::CString::new(model.preview_mode).expect("a literal");
+            let status = unsafe { (library.api.sd_set_preview_callback)(Some(on_preview), mode.as_ptr(), request.preview_every as c_int, true, false, data) };
+            if status != library::STATUS_OK {
+                return Err(EngineError::Backend { code: "preview".into(), detail: library.last_error() });
+            }
+            Some(PreviewRegistration(&library))
+        } else {
+            None
+        };
+        let stop = library.api.sd_cancel_generation;
+        let stopped = context as usize;
+        let _watch = cancel.watch(move |kind| {
+            if kind == CancelKind::Abandon {
+                unsafe { stop(stopped as *mut library::Ctx, library::CANCEL_ALL) };
+            }
+        });
+
+        library::forget_logged_error();
+        let mut outcome: *mut library::Outcome = std::ptr::null_mut();
+        let status = unsafe { (library.api.sd_generate_image)(context, options.raw(), &mut outcome) };
+        if status != library::STATUS_OK || outcome.is_null() {
+            let detail = library.last_error();
+            return Err(if status == library::STATUS_CANCELLED || cancel.abandoned() {
+                EngineError::Cancelled
+            } else if status == library::STATUS_OUT_OF_MEMORY {
+                EngineError::OutOfMemory { needed_bytes: 0, budget_bytes: 0 }
+            } else {
+                EngineError::Backend { code: "generation_failed".into(), detail }
+            });
+        }
+        let (image, resolved) = unsafe {
+            let made = (library.api.sd_result_get_image_count)(outcome) > 0;
+            let image = if made { library::picture_of(&library, (library.api.sd_result_get_image)(outcome, 0)) } else { None };
+            let resolved = if made { library::text((library.api.sd_result_get_generation_info)(outcome, 0)) } else { String::new() };
+            (library.api.sd_result_free)(outcome);
+            (image, resolved)
+        };
+        if let Some(resolved) = resolved_settings(&resolved) {
+            settings.insert("resolved".into(), resolved);
+        }
+        let mut image = image.ok_or_else(|| EngineError::Backend { code: "generation_failed".into(), detail: "the engine returned no picture".into() })?;
+        if let (Some(source), Some(mask)) = (&request.source, &request.mask) {
+            keep_unmasked(&mut image, &source.image, &mask.image);
+        }
+        let ended = Instant::now();
+        let since = telling.sampling_since.unwrap_or(started);
+        let until = telling.sampling_until.unwrap_or(ended);
+        telling.tell(Stage::Decoding, request.steps, request.steps, 1.0);
+        Ok(Output {
+            image,
+            seed: request.seed,
+            timings: Timings {
+                load_ms: load_ms.unwrap_or(0) + since.duration_since(started).as_millis() as u64,
+                steps_ms: until.duration_since(since).as_millis() as u64,
+                decode_ms: ended.duration_since(until).as_millis() as u64,
+            },
+            peak_vram_bytes: None,
+            settings,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use art_engine_api::ModelPart;
+
+    fn engine_nowhere() -> SdcppEngine {
+        SdcppEngine::new(vec![Runtime { backend: BackendId::Cuda12, dir: PathBuf::from("no-such-folder"), beside: Vec::new() }])
+    }
+
+    #[test]
+    fn an_engine_whose_library_is_not_on_the_disk_says_so_and_loads_nothing() {
+        let engine = engine_nowhere();
+        let manifest = engine.describe();
+        assert_eq!(manifest.id, ENGINE_ID);
+        assert!(manifest.usable_backend().is_none());
+        assert_eq!(manifest.backends[0].unavailable.as_ref().unwrap().code, "engine_library_missing");
+        assert!(manifest.family("krea2-turbo").is_some());
+        assert!(engine.loaded().is_none());
+    }
+
+    #[test]
+    fn a_set_is_checked_against_its_recipe_before_anything_is_loaded() {
+        let engine = engine_nowhere();
+        let dir = std::env::temp_dir().join(format!("art-sdcpp-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str| {
+            let path = dir.join(name);
+            std::fs::write(&path, b"GGUF....").unwrap();
+            path
+        };
+        let part = |role, slot: &str, path: PathBuf| ModelPart { role, slot: slot.into(), path };
+        let request = Request::new("krea2-turbo", Operation::Create, "a cat", 1024, 1024, 8, 1);
+        let budget = MemoryBudget { vram_bytes: Some(24 * GIB), ram_bytes: 64 * GIB };
+        let set = |parts| ModelSet { id: "krea".into(), family: "krea2-turbo".into(), parts };
+
+        let whole = set(vec![part(Role::Diffusion, "", file("dit.gguf")), part(Role::TextEncoder, "", file("llm.gguf")), part(Role::Vae, "", file("vae.safetensors"))]);
+        let plan = engine.plan(&whole, &request, &budget).unwrap();
+        assert_eq!(plan.fit, Fit::Fits);
+        assert!(!plan.strategy.is_empty());
+        let small = MemoryBudget { vram_bytes: Some(GIB / 2), ram_bytes: 64 * GIB };
+        assert_eq!(engine.plan(&whole, &request, &small).unwrap().fit, Fit::DoesNotFit);
+
+        let no_encoder = set(vec![part(Role::Diffusion, "", file("dit.gguf")), part(Role::Vae, "", file("vae.safetensors"))]);
+        assert_eq!(engine.plan(&no_encoder, &request, &budget).unwrap_err().code(), "bad_request");
+        let no_decoder = set(vec![part(Role::Diffusion, "", file("dit.gguf")), part(Role::TextEncoder, "", file("llm.gguf"))]);
+        assert_eq!(engine.plan(&no_decoder, &request, &budget).unwrap_err().code(), "bad_request");
+        let foreign = set(vec![part(Role::Diffusion, "", file("dit.gguf")), part(Role::TextEncoder, "", file("llm.gguf")), part(Role::Vae, "", file("vae.safetensors")), part(Role::Other, "clip_l", file("clip.gguf"))]);
+        assert_eq!(engine.plan(&foreign, &request, &budget).unwrap_err().code(), "bad_request");
+        let gone = set(vec![part(Role::Diffusion, "", dir.join("gone.gguf")), part(Role::TextEncoder, "", file("llm.gguf")), part(Role::Vae, "", file("vae.safetensors"))]);
+        assert_eq!(engine.plan(&gone, &request, &budget).unwrap_err().code(), "missing_file");
+
+        assert_eq!(engine.load(&whole, &budget).unwrap_err().code(), "engine_unavailable");
+        assert!(matches!(engine.run(&request, &CancelFlag::new(), &mut Quiet), Err(EngineError::NotLoaded)));
+        assert_eq!(engine.probe(&file("dit.gguf")).unwrap().role, Role::Other);
+        std::fs::write(dir.join("text.txt"), b"not a model").unwrap();
+        assert_eq!(engine.probe(&dir.join("text.txt")).unwrap_err().code(), "unreadable_file");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_engine_s_record_is_kept_without_the_request_s_words_and_without_paths() {
+        let record = r#"{"schema":"sdcpp.generation/v1","prompt":"a cat","negative_prompt":"","seed":"7","sample_params":{"sample_method":"euler","sample_steps":8},
+            "loras":[{"path":"D:\\models\\loras\\style.safetensors","multiplier":0.8},{"path":"/home/me/loras/face.safetensors","multiplier":1}],"models":{"vae":"wan_2.1_vae.safetensors"}}"#;
+        let kept = resolved_settings(record).unwrap();
+        assert!(kept.get("prompt").is_none() && kept.get("negative_prompt").is_none());
+        assert_eq!(kept["sample_params"]["sample_method"], "euler");
+        assert_eq!(kept["loras"][0]["path"], "style.safetensors");
+        assert_eq!(kept["loras"][1]["path"], "face.safetensors");
+        assert_eq!(kept["models"]["vae"], "wan_2.1_vae.safetensors");
+        assert!(resolved_settings("not json").is_none());
+    }
+
+    struct Quiet;
+
+    impl Sink for Quiet {
+        fn progress(&mut self, _progress: Progress) {}
+        fn preview(&mut self, _image: &Pixels) {}
+    }
+
+    /// The contract on the real library and real weights. `ART_SDCPP_RUNTIME` is the folder of the library
+    /// (`;`-separated folders after it are its runtime's), `ART_SDCPP_MODELS` the folder with the files named
+    /// as the program's manifest names them, `ART_SDCPP_FAMILY` the family to run (Krea 2 Turbo when absent),
+    /// `ART_SDCPP_OUT` a folder to keep the picture in for a look. Heavy: run by hand on the card.
+    #[test]
+    #[ignore]
+    fn the_real_engine_passes_the_contract() {
+        let mut folders = std::env::var("ART_SDCPP_RUNTIME").expect("ART_SDCPP_RUNTIME").split(';').map(PathBuf::from).collect::<Vec<_>>();
+        let dir = folders.remove(0);
+        let models = PathBuf::from(std::env::var("ART_SDCPP_MODELS").expect("ART_SDCPP_MODELS"));
+        let family = std::env::var("ART_SDCPP_FAMILY").unwrap_or_else(|_| "krea2-turbo".into());
+        let mut engine = SdcppEngine::new(vec![Runtime { backend: BackendId::Cuda12, dir, beside: folders }]);
+        engine.families = recipes::with_candidates();
+        let part = |role, name: &str| ModelPart { role, slot: String::new(), path: models.join(name) };
+        let (parts, steps) = match family.as_str() {
+            "krea2-turbo" => (vec![part(Role::Diffusion, "krea2-turbo-Q4_K_M.gguf"), part(Role::TextEncoder, "qwen3-vl-4b-abliterated-Q4_K_M.gguf"), part(Role::Vae, "wan_2.1_vae.safetensors")], 8),
+            "flux3-klein" => (
+                vec![
+                    part(Role::Diffusion, "flux-3-image-klein-Q4_K_M.gguf"),
+                    part(Role::TextEncoder, "qwen3-vl-4b-abliterated-Q4_K_M.gguf"),
+                    part(Role::Vae, "flux2-vae.safetensors"),
+                    part(Role::PreviewDecoder, "taef2.safetensors"),
+                ],
+                16,
+            ),
+            other => panic!("no files are named for {other}"),
+        };
+        let set = ModelSet { id: family.clone(), family: family.clone(), parts };
+        let request = Request::new(family.clone(), Operation::Create, "a red fox in the snow, morning light", 768, 768, steps, 7);
+        if let Ok(out) = std::env::var("ART_SDCPP_OUT") {
+            let budget = MemoryBudget { vram_bytes: None, ram_bytes: u64::MAX };
+            engine.load(&set, &budget).expect("load");
+            let made = engine.run(&request, &CancelFlag::new(), &mut Quiet).expect("run");
+            let name = PathBuf::from(out).join(format!("{family}-{}x{}.ppm", made.image.width, made.image.height));
+            let mut file = format!("P6\n{} {}\n255\n", made.image.width, made.image.height).into_bytes();
+            file.extend_from_slice(&rgb(&made.image));
+            std::fs::write(&name, file).expect("the picture is kept");
+            println!("kept {} ; timings {:?} ; settings {}", name.display(), made.timings, serde_json::Value::Object(made.settings));
+        }
+        art_engine_testkit::check(&engine, &set, &request);
+    }
+
+    #[test]
+    fn what_a_mask_does_not_cover_is_the_source_bit_for_bit() {
+        let source = Pixels::new(2, 1, 4, vec![10, 20, 30, 255, 40, 50, 60, 255]).unwrap();
+        let mask = Pixels::new(2, 1, 1, vec![0, 255]).unwrap();
+        let mut made = Pixels::new(2, 1, 3, vec![1, 2, 3, 4, 5, 6]).unwrap();
+        keep_unmasked(&mut made, &source, &mask);
+        assert_eq!(made.data, [10, 20, 30, 4, 5, 6]);
+        let mut other = Pixels::new(1, 1, 3, vec![7, 8, 9]).unwrap();
+        keep_unmasked(&mut other, &source, &mask);
+        assert_eq!(other.data, [7, 8, 9]);
+    }
+
+    struct Steps(Vec<Progress>);
+
+    impl Sink for Steps {
+        fn progress(&mut self, progress: Progress) {
+            self.0.push(progress);
+        }
+        fn preview(&mut self, _image: &Pixels) {}
+    }
+
+    fn keep(out: &Path, name: &str, image: &Pixels) {
+        let mut file = format!("P6\n{} {}\n255\n", image.width, image.height).into_bytes();
+        file.extend_from_slice(&rgb(image));
+        std::fs::write(out.join(name), file).expect("the picture is kept");
+    }
+
+    /// A picture changed by the real library: redrawn by strength and filled by a mask. The environment is that
+    /// of the contract test; `ART_SDCPP_OUT` is required, the pictures are kept there for a look. Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_changes_a_picture() {
+        let mut folders = std::env::var("ART_SDCPP_RUNTIME").expect("ART_SDCPP_RUNTIME").split(';').map(PathBuf::from).collect::<Vec<_>>();
+        let dir = folders.remove(0);
+        let models = PathBuf::from(std::env::var("ART_SDCPP_MODELS").expect("ART_SDCPP_MODELS"));
+        let out = PathBuf::from(std::env::var("ART_SDCPP_OUT").expect("ART_SDCPP_OUT"));
+        let mut engine = SdcppEngine::new(vec![Runtime { backend: BackendId::Cuda12, dir, beside: folders }]);
+        for known in &mut engine.families {
+            known.family.caps.refine = true;
+            known.family.caps.mask = art_engine_api::MaskSupport::Native;
+        }
+        let part = |role, name: &str| ModelPart { role, slot: String::new(), path: models.join(name) };
+        let set = ModelSet {
+            id: "krea2-turbo".into(),
+            family: "krea2-turbo".into(),
+            parts: vec![part(Role::Diffusion, "krea2-turbo-Q4_K_M.gguf"), part(Role::TextEncoder, "qwen3-vl-4b-abliterated-Q4_K_M.gguf"), part(Role::Vae, "wan_2.1_vae.safetensors")],
+        };
+        engine.load(&set, &MemoryBudget { vram_bytes: None, ram_bytes: u64::MAX }).expect("load");
+        let base = Request::new("krea2-turbo", Operation::Create, "a wooden cabin by a lake, autumn, photograph", 768, 768, 8, 11);
+        let first = engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create").image;
+        keep(&out, "change-0-base.ppm", &first);
+
+        let mut refine = base.clone();
+        refine.operation = Operation::Refine;
+        refine.prompt = "a wooden cabin by a lake, winter, snow, photograph".into();
+        refine.source = Some(art_engine_api::Source { image: first.clone(), strength: 0.5 });
+        let mut steps = Steps(Vec::new());
+        let refined = engine.run(&refine, &CancelFlag::new(), &mut steps).expect("refine").image;
+        keep(&out, "change-1-refined.ppm", &refined);
+        let sampled = steps.0.iter().filter(|progress| progress.stage == Stage::Sampling).map(|progress| progress.steps).max().unwrap_or(0);
+        println!("refine: the engine ran {sampled} steps for 8 asked at strength 0.5");
+        assert_eq!((refined.width, refined.height), (768, 768));
+        assert!(refined != first, "a refined picture differs from its source");
+        assert_eq!(sampled, 8, "a refine runs the steps asked for");
+
+        let mut fill = base.clone();
+        fill.operation = Operation::Fill;
+        fill.prompt = "a red boat on the water".into();
+        fill.source = Some(art_engine_api::Source { image: first.clone(), strength: 1.0 });
+        let mut covered = vec![0u8; 768 * 768];
+        for y in 384..768 {
+            for x in 0..768 {
+                covered[y * 768 + x] = 255;
+            }
+        }
+        fill.mask = Some(art_engine_api::Mask { image: Pixels::new(768, 768, 1, covered).unwrap() });
+        let filled = engine.run(&fill, &CancelFlag::new(), &mut Quiet).expect("fill").image;
+        keep(&out, "change-2-filled.ppm", &filled);
+        let half = 384 * 768 * 3;
+        assert!(filled.data[..half] == rgb(&first)[..half], "what the mask does not cover is the source, bit for bit");
+        assert!(filled.data[half..] != rgb(&first)[half..], "what the mask covers is redrawn");
+    }
+}

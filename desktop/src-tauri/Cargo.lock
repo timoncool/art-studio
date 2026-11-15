@@ -91,12 +91,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "art-engine-sdcpp"
+version = "0.1.0"
+dependencies = [
+ "art-engine-api",
+ "libloading 0.8.9",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "art-server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "art-engine-api",
  "art-engine-mock",
+ "art-engine-sdcpp",
  "async-stream",
  "axum",
  "base64 0.23.1",

@@ -1,0 +1,700 @@
+[
+  {
+    "_id": "6ace2932d08d5b89c851ee1b",
+    "id": "lightx2v/Qwen-Image-2.1-Lightning",
+    "author": "lightx2v",
+    "cardData": {
+      "base_model": "Qwen/Qwen-Image-2.1",
+      "base_model_relation": "adapter",
+      "library_name": "diffusers",
+      "pipeline_tag": "text-to-image",
+      "tags": [
+        "lora",
+        "diffusion",
+        "distillation",
+        "image-generation",
+        "image-editing",
+        "lightx2v"
+      ]
+    },
+    "gated": false,
+    "lastModified": "2026-10-14T06:43:37.000Z",
+    "likes": 116,
+    "private": false,
+    "sha": "6b0a1176327c01522a44276c5da67331a025b6fc",
+    "downloads": 376729,
+    "tags": [
+      "diffusers",
+      "lora",
+      "diffusion",
+      "distillation",
+      "image-generation",
+      "image-editing",
+      "lightx2v",
+      "text-to-image",
+      "base_model:Qwen/Qwen-Image-2.1",
+      "base_model:adapter:Qwen/Qwen-Image-2.1",
+      "region:us"
+    ],
+    "pipeline_tag": "text-to-image",
+    "library_name": "diffusers",
+    "createdAt": "2026-10-13T12:50:58.000Z",
+    "modelId": "lightx2v/Qwen-Image-2.1-Lightning",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "assets/edit/01/base_40step.png"
+      },
+      {
+        "rfilename": "assets/edit/01/input_1.png"
+      },
+      {
+        "rfilename": "assets/edit/01/lightning_4step.png"
+      },
+      {
+        "rfilename": "assets/edit/01/prompt.txt"
+      },
+      {
+        "rfilename": "assets/edit/02/base_40step.png"
+      },
+      {
+        "rfilename": "assets/edit/02/input_1.png"
+      },
+      {
+        "rfilename": "assets/edit/02/input_2.png"
+      },
+      {
+        "rfilename": "assets/edit/02/input_3.png"
+      },
+      {
+        "rfilename": "assets/edit/02/lightning_4step.png"
+      },
+      {
+        "rfilename": "assets/edit/02/prompt.txt"
+      },
+      {
+        "rfilename": "assets/edit/03/base_40step.png"
+      },
+      {
+        "rfilename": "assets/edit/03/input_1.png"
+      },
+      {
+        "rfilename": "assets/edit/03/input_2.png"
+      },
+      {
+        "rfilename": "assets/edit/03/input_3.png"
+      },
+      {
+        "rfilename": "assets/edit/03/lightning_4step.png"
+      },
+      {
+        "rfilename": "assets/edit/03/prompt.txt"
+      },
+      {
+        "rfilename": "assets/edit/04/base_40step.png"
+      },
+      {
+        "rfilename": "assets/edit/04/input_1.png"
+      },
+      {
+        "rfilename": "assets/edit/04/input_2.png"
+      },
+      {
+        "rfilename": "assets/edit/04/input_3.png"
+      },
+      {
+        "rfilename": "assets/edit/04/lightning_4step.png"
+      },
+      {
+        "rfilename": "assets/edit/04/prompt.txt"
+      },
+      {
+        "rfilename": "assets/edit/05/base_40step.png"
+      },
+      {
+        "rfilename": "assets/edit/05/input_1.png"
+      },
+      {
+        "rfilename": "assets/edit/05/input_2.png"
+      },
+      {
+        "rfilename": "assets/edit/05/input_3.png"
+      },
+      {
+        "rfilename": "assets/edit/05/lightning_4step.png"
+      },
+      {
+        "rfilename": "assets/edit/05/prompt.txt"
+      },
+      {
+        "rfilename": "assets/edit/06/base_40step.png"
+      },
+      {
+        "rfilename": "assets/edit/06/input_1.png"
+      },
+      {
+        "rfilename": "assets/edit/06/input_2.png"
+      },
+      {
+        "rfilename": "assets/edit/06/lightning_4step.png"
+      },
+      {
+        "rfilename": "assets/edit/06/prompt.txt"
+      },
+      {
+        "rfilename": "assets/edit/07/base_40step.png"
+      },
+      {
+        "rfilename": "assets/edit/07/input_1.png"
+      },
+      {
+        "rfilename": "assets/edit/07/input_2.png"
+      },
+      {
+        "rfilename": "assets/edit/07/input_3.png"
+      },
+      {
+        "rfilename": "assets/edit/07/lightning_4step.png"
+      },
+      {
+        "rfilename": "assets/edit/07/prompt.txt"
+      },
+      {
+        "rfilename": "assets/edit/08/base_40step.png"
+      },
+      {
+        "rfilename": "assets/edit/08/input_1.png"
+      },
+      {
+        "rfilename": "assets/edit/08/input_2.png"
+      },
+      {
+        "rfilename": "assets/edit/08/input_3.png"
+      },
+      {
+        "rfilename": "assets/edit/08/lightning_4step.png"
+      },
+      {
+        "rfilename": "assets/edit/08/prompt.txt"
+      },
+      {
+        "rfilename": "assets/t2i/01/base_40step.png"
+      },
+      {
+        "rfilename": "assets/t2i/01/lightning_4step.png"
+      },
+      {
+        "rfilename": "assets/t2i/01/prompt.txt"
+      },
+      {
+        "rfilename": "assets/t2i/02/base_40step.png"
+      },
+      {
+        "rfilename": "assets/t2i/02/lightning_4step.png"
+      },
+      {
+        "rfilename": "assets/t2i/02/prompt.txt"
+      },
+      {
+        "rfilename": "assets/t2i/03/base_40step.png"
+      },
+      {
+        "rfilename": "assets/t2i/03/lightning_4step.png"
+      },
+      {
+        "rfilename": "assets/t2i/03/prompt.txt"
+      },
+      {
+        "rfilename": "assets/t2i/04/base_40step.png"
+      },
+      {
+        "rfilename": "assets/t2i/04/lightning_4step.png"
+      },
+      {
+        "rfilename": "assets/t2i/04/prompt.txt"
+      },
+      {
+        "rfilename": "assets/t2i/05/base_40step.png"
+      },
+      {
+        "rfilename": "assets/t2i/05/lightning_4step.png"
+      },
+      {
+        "rfilename": "assets/t2i/05/prompt.txt"
+      },
+      {
+        "rfilename": "pytorch_lora_weights.safetensors"
+      }
+    ]
+  },
+  {
+    "_id": "690dc0e4f2d88fbd705cced6",
+    "id": "Alissonerdx/BFS-Best-Face-Swap",
+    "author": "Alissonerdx",
+    "cardData": {
+      "license": "mit",
+      "base_model": [
+        "Qwen/Qwen-Image-2.1",
+        "Qwen/Qwen-Image-Edit-2511",
+        "black-forest-labs/FLUX.2-klein-9B",
+        "black-forest-labs/FLUX.2-klein-4B",
+        "black-forest-labs/FLUX.2-klein-base-4B",
+        "black-forest-labs/FLUX.2-klein-base-9B",
+        "black-forest-labs/FLUX.2-klein-9b-fp8",
+        "black-forest-labs/FLUX.2-klein-4b-fp8",
+        "krea/Krea-2-Raw"
+      ],
+      "pipeline_tag": "image-to-image",
+      "tags": [
+        "lora",
+        "qwen-image",
+        "qwen-image-2.1",
+        "qwen-image-edit",
+        "face-swap",
+        "head-swap",
+        "body-swap",
+        "selective-body-swap",
+        "image-editing",
+        "comfyui",
+        "bfs"
+      ],
+      "language": [
+        "en"
+      ],
+      "library_name": "diffusers"
+    },
+    "gated": false,
+    "lastModified": "2026-11-04T20:51:47.000Z",
+    "likes": 1579,
+    "private": false,
+    "sha": "2209ae537ac5e883d6ec7db5b7bd6dccf1a0eba7",
+    "downloads": 215625,
+    "tags": [
+      "diffusers",
+      "lora",
+      "qwen-image",
+      "qwen-image-2.1",
+      "qwen-image-edit",
+      "face-swap",
+      "head-swap",
+      "body-swap",
+      "selective-body-swap",
+      "image-editing",
+      "comfyui",
+      "bfs",
+      "image-to-image",
+      "en",
+      "base_model:Qwen/Qwen-Image-2.1",
+      "base_model:adapter:Qwen/Qwen-Image-2.1",
+      "license:mit",
+      "region:us"
+    ],
+    "pipeline_tag": "image-to-image",
+    "library_name": "diffusers",
+    "createdAt": "2025-11-07T09:50:28.000Z",
+    "modelId": "Alissonerdx/BFS-Best-Face-Swap",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "bfs_body_swap_selective_magenta_v1.0_qwen_2.1.safetensors"
+      },
+      {
+        "rfilename": "bfs_body_swap_v1.0_qwen_2.1.safetensors"
+      },
+      {
+        "rfilename": "bfs_body_swap_v1_krea2.safetensors"
+      },
+      {
+        "rfilename": "bfs_face_v1_qwen_image_edit_2509.safetensors"
+      },
+      {
+        "rfilename": "bfs_head_swap_v1.1_krea2.safetensors"
+      },
+      {
+        "rfilename": "bfs_head_swap_v1_ltx2_ic_lora_12000_train_3.safetensors"
+      },
+      {
+        "rfilename": "bfs_head_swap_v1_ltx2_ic_lora_5000.safetensors"
+      },
+      {
+        "rfilename": "bfs_head_swap_v1_ltx2_ic_lora_6000.safetensors"
+      },
+      {
+        "rfilename": "bfs_head_v1.1_alternative_qwen_2.1.safetensors"
+      },
+      {
+        "rfilename": "bfs_head_v1.1_optional_flux-klein_4b.safetensors"
+      },
+      {
+        "rfilename": "bfs_head_v1.1_qwen_2.1.safetensors"
+      },
+      {
+        "rfilename": "bfs_head_v1_flux-klein_4b.safetensors"
+      },
+      {
+        "rfilename": "bfs_head_v1_flux-klein_9b_step3500_rank128.safetensors"
+      },
+      {
+        "rfilename": "bfs_head_v1_flux-klein_9b_step3750_rank64.safetensors"
+      },
+      {
+        "rfilename": "bfs_head_v1_qwen_2.1.safetensors"
+      },
+      {
+        "rfilename": "bfs_head_v1_qwen_image_edit_2509.safetensors"
+      },
+      {
+        "rfilename": "bfs_head_v2_qwen_image_edit_2509.safetensors"
+      },
+      {
+        "rfilename": "bfs_head_v3_qwen_image_edit_2509.safetensors"
+      },
+      {
+        "rfilename": "bfs_head_v4_qwen_image_edit_2509.safetensors"
+      },
+      {
+        "rfilename": "bfs_head_v5_2511_merged_version_rank_16_fp16.safetensors"
+      },
+      {
+        "rfilename": "bfs_head_v5_2511_merged_version_rank_32_fp32.safetensors"
+      },
+      {
+        "rfilename": "bfs_head_v5_2511_original.safetensors"
+      },
+      {
+        "rfilename": "docs/flux-2-klein.md"
+      },
+      {
+        "rfilename": "docs/krea-2.md"
+      },
+      {
+        "rfilename": "docs/ltx-2.md"
+      },
+      {
+        "rfilename": "docs/qwen-image-2.1-body-selective.md"
+      },
+      {
+        "rfilename": "docs/qwen-image-2.1-body.md"
+      },
+      {
+        "rfilename": "docs/qwen-image-2.1.md"
+      },
+      {
+        "rfilename": "docs/qwen-image-edit.md"
+      },
+      {
+        "rfilename": "hf_remote_info.json"
+      },
+      {
+        "rfilename": "hf_upload.err.log"
+      },
+      {
+        "rfilename": "hf_upload.out.log"
+      },
+      {
+        "rfilename": "images/ComfyUI_04745_.png"
+      },
+      {
+        "rfilename": "images/ComfyUI_04755_.png"
+      },
+      {
+        "rfilename": "images/ComfyUI_04759_.png"
+      },
+      {
+        "rfilename": "images/ComfyUI_04761_.png"
+      },
+      {
+        "rfilename": "images/bfs_body_swap_v1_krea2_example_closeup.png"
+      },
+      {
+        "rfilename": "images/bfs_body_swap_v1_krea2_example_kitchen.png"
+      },
+      {
+        "rfilename": "images/bfs_body_swap_v1_krea2_example_outdoors.png"
+      },
+      {
+        "rfilename": "images/bfs_body_swap_v1_krea2_example_restaurant.png"
+      },
+      {
+        "rfilename": "images/bfs_body_swap_v1_krea2_example_seated.png"
+      },
+      {
+        "rfilename": "images/bfs_body_swap_v1_krea2_example_yoga.png"
+      },
+      {
+        "rfilename": "images/bfs_qwen_2.1_1.png"
+      },
+      {
+        "rfilename": "images/bfs_qwen_2.1_2.png"
+      },
+      {
+        "rfilename": "images/bfs_qwen_2.1_3.png"
+      },
+      {
+        "rfilename": "images/bfs_qwen_2.1_4.png"
+      },
+      {
+        "rfilename": "images/bfs_qwen_2.1_5.png"
+      },
+      {
+        "rfilename": "images/bfs_qwen_2.1_6.png"
+      },
+      {
+        "rfilename": "images/bfs_qwen_2.1_7.png"
+      },
+      {
+        "rfilename": "images/bfs_qwen_2.1_8.png"
+      },
+      {
+        "rfilename": "remote_verify/README.md"
+      },
+      {
+        "rfilename": "workflows/Body Swap Krea 2 - V1 Simple Workflow.json"
+      },
+      {
+        "rfilename": "workflows/Body Swap Qwen Image 2.1 - V1.json"
+      },
+      {
+        "rfilename": "workflows/Body Swap Selective Qwen Image 2.1 - V1.0.json"
+      },
+      {
+        "rfilename": "workflows/Head Swap 2511 - V5 Simple Workflow.json"
+      },
+      {
+        "rfilename": "workflows/Head Swap Krea 2 - V1 Simple Workflow.json"
+      },
+      {
+        "rfilename": "workflows/Head Swap V1 Flux 2 Klein 4b_9b (base_distill).json"
+      },
+      {
+        "rfilename": "workflows/Head Swap V1 Qwen 2.1 Workflow.json"
+      },
+      {
+        "rfilename": "workflows/Head Swap V3 Simple Workflow (With Lightining LoRA) .json"
+      },
+      {
+        "rfilename": "workflows/Head Swap V3 Simple Workflow (Without Lightining LoRA).json"
+      },
+      {
+        "rfilename": "workflows/Head Swap V4 Simple Workflow.json"
+      }
+    ]
+  },
+  {
+    "_id": "6ab200c00904bf4177659aa5",
+    "id": "Viggle/Qwen-Image-2.1-viggle-turbo",
+    "author": "Viggle",
+    "cardData": {
+      "license": "other",
+      "license_name": "qwen-research",
+      "license_link": "LICENSE",
+      "base_model": "Qwen/Qwen-Image-2.1",
+      "base_model_relation": "adapter",
+      "library_name": "diffusers",
+      "pipeline_tag": "text-to-image",
+      "tags": [
+        "diffusers",
+        "lora",
+        "text-to-image",
+        "image-to-image",
+        "image-editing",
+        "distillation",
+        "turbo",
+        "few-step",
+        "qwen-image",
+        "comfyui",
+        "gguf",
+        "int8",
+        "fp8",
+        "quantized"
+      ]
+    },
+    "gated": false,
+    "lastModified": "2026-10-01T02:44:17.000Z",
+    "likes": 816,
+    "private": false,
+    "sha": "009a44a895ef85f7e643c80fdca9543795248867",
+    "downloads": 184007,
+    "tags": [
+      "diffusers",
+      "safetensors",
+      "gguf",
+      "lora",
+      "text-to-image",
+      "image-to-image",
+      "image-editing",
+      "distillation",
+      "turbo",
+      "few-step",
+      "qwen-image",
+      "comfyui",
+      "int8",
+      "fp8",
+      "quantized",
+      "base_model:Qwen/Qwen-Image-2.1",
+      "base_model:adapter:Qwen/Qwen-Image-2.1",
+      "license:other",
+      "region:us"
+    ],
+    "pipeline_tag": "text-to-image",
+    "library_name": "diffusers",
+    "createdAt": "2026-09-22T04:14:56.000Z",
+    "modelId": "Viggle/Qwen-Image-2.1-viggle-turbo",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "LICENSE"
+      },
+      {
+        "rfilename": "NOTICE"
+      },
+      {
+        "rfilename": "Qwen-Image-2.1-viggle-turbo-4step-lora-r64.safetensors"
+      },
+      {
+        "rfilename": "Qwen-Image-2.1-viggle-turbo-v0.2-5step-lora-r128.safetensors"
+      },
+      {
+        "rfilename": "Qwen-Image-2.1-viggle-turbo-v0.2-5step-lora-r256.safetensors"
+      },
+      {
+        "rfilename": "Qwen-Image-2.1-viggle-turbo-v0.2.1-6step-Q4_K_M.gguf"
+      },
+      {
+        "rfilename": "Qwen-Image-2.1-viggle-turbo-v0.2.1-6step-Q5_K_M.gguf"
+      },
+      {
+        "rfilename": "Qwen-Image-2.1-viggle-turbo-v0.2.1-6step-Q6_K.gguf"
+      },
+      {
+        "rfilename": "Qwen-Image-2.1-viggle-turbo-v0.2.1-6step-Q8_0.gguf"
+      },
+      {
+        "rfilename": "Qwen-Image-2.1-viggle-turbo-v0.2.1-6step-fp8_e4m3fn.safetensors"
+      },
+      {
+        "rfilename": "Qwen-Image-2.1-viggle-turbo-v0.2.1-6step-int8_convrot.safetensors"
+      },
+      {
+        "rfilename": "Qwen-Image-2.1-viggle-turbo-v0.2.1-6step-lora-r128.safetensors"
+      },
+      {
+        "rfilename": "Qwen-Image-2.1-viggle-turbo-v0.2.1-6step-lora-r256.safetensors"
+      },
+      {
+        "rfilename": "Qwen-Image-2.1-viggle-turbo-v0.3-6step-Q4_K_M.gguf"
+      },
+      {
+        "rfilename": "Qwen-Image-2.1-viggle-turbo-v0.3-6step-Q5_K_M.gguf"
+      },
+      {
+        "rfilename": "Qwen-Image-2.1-viggle-turbo-v0.3-6step-Q6_K.gguf"
+      },
+      {
+        "rfilename": "Qwen-Image-2.1-viggle-turbo-v0.3-6step-Q8_0.gguf"
+      },
+      {
+        "rfilename": "Qwen-Image-2.1-viggle-turbo-v0.3-6step-fp8_e4m3fn.safetensors"
+      },
+      {
+        "rfilename": "Qwen-Image-2.1-viggle-turbo-v0.3-6step-int8_convrot.safetensors"
+      },
+      {
+        "rfilename": "Qwen-Image-2.1-viggle-turbo-v0.3-6step-lora-r128.safetensors"
+      },
+      {
+        "rfilename": "Qwen-Image-2.1-viggle-turbo-v0.3-6step-lora-r256.safetensors"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "assets/viggle_turbo_promo.mp4"
+      },
+      {
+        "rfilename": "comfyui/Qwen-Image-2.1-viggle-turbo-edit.json"
+      },
+      {
+        "rfilename": "comfyui/Qwen-Image-2.1-viggle-turbo-t2i.json"
+      },
+      {
+        "rfilename": "comfyui/Qwen-Image-2.1-viggle-turbo-v0.2.1-6step-gguf-edit.json"
+      },
+      {
+        "rfilename": "comfyui/Qwen-Image-2.1-viggle-turbo-v0.2.1-6step-gguf-t2i.json"
+      },
+      {
+        "rfilename": "comfyui/Qwen-Image-2.1-viggle-turbo-v0.2.1-6step-merged-edit.json"
+      },
+      {
+        "rfilename": "comfyui/Qwen-Image-2.1-viggle-turbo-v0.2.1-6step-merged-t2i.json"
+      },
+      {
+        "rfilename": "comfyui/Qwen-Image-2.1-viggle-turbo-v0.3-6step-gguf-edit.json"
+      },
+      {
+        "rfilename": "comfyui/Qwen-Image-2.1-viggle-turbo-v0.3-6step-gguf-t2i.json"
+      },
+      {
+        "rfilename": "comfyui/Qwen-Image-2.1-viggle-turbo-v0.3-6step-merged-edit.json"
+      },
+      {
+        "rfilename": "comfyui/Qwen-Image-2.1-viggle-turbo-v0.3-6step-merged-t2i.json"
+      },
+      {
+        "rfilename": "comfyui/input/cat.webp"
+      },
+      {
+        "rfilename": "comfyui/input/woman2.webp"
+      },
+      {
+        "rfilename": "comfyui/viggle_turbo.py"
+      },
+      {
+        "rfilename": "peft/adapter_config.json"
+      },
+      {
+        "rfilename": "peft/adapter_model.safetensors"
+      },
+      {
+        "rfilename": "peft_v0.2.1/adapter_config.json"
+      },
+      {
+        "rfilename": "peft_v0.2.1/adapter_model.safetensors"
+      },
+      {
+        "rfilename": "peft_v0.2/adapter_config.json"
+      },
+      {
+        "rfilename": "peft_v0.2/adapter_model.safetensors"
+      },
+      {
+        "rfilename": "peft_v0.3/adapter_config.json"
+      },
+      {
+        "rfilename": "peft_v0.3/adapter_model.safetensors"
+      },
+      {
+        "rfilename": "scheduler/scheduler_config.json"
+      },
+      {
+        "rfilename": "transformer/config.json"
+      },
+      {
+        "rfilename": "transformer/diffusion_pytorch_model.safetensors"
+      }
+    ]
+  }
+]

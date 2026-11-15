@@ -42,6 +42,12 @@ pub(crate) fn budget(manifest: &EngineManifest, freeable: u64) -> MemoryBudget {
     budget_of(card, now.total_ram.saturating_sub(now.used_ram))
 }
 
+/// The card's memory in use now, by every program; 0 where there is no card.
+pub(crate) fn card_used() -> u64 {
+    let now = hw::snapshot();
+    now.total_vram.saturating_sub(now.free_vram)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

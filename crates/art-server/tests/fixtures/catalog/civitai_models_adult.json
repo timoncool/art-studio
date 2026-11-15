@@ -1,0 +1,317 @@
+{
+  "items": [
+    {
+      "id": 1952560,
+      "name": "Anime Flat Style",
+      "coverImageId": null,
+      "sfwCoverImageId": null,
+      "description": "<p><span style=\"background-color:rgb(22, 22, 24);color:rgb(249, 248, 246);font-family:universalSans, Inter, &quot;Inter Fallback&quot;, Roboto, &quot;Open Sans&quot;, Arial, sans-serif, ui-sans-serif, system-ui, sans-serif, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;, &quot;Segoe UI Symbol&quot;, &quot;Noto Color Emoji&quot;;font-size:14px\">This LoRA is designed to generate vibrant, clean anime artwork featuring bold, flat colors with minimal shading and depth—perfect for a striking, 2D-inspired aesthetic reminiscent of classic cel-shaded animation. It's trained on high-quality datasets to capture smooth gradients and vivid palettes while keeping things simple and eye-catching. Ideal for character designs, scenes, or illustrations that pop without complex details.</span></p>",
+      "allowNoCredit": true,
+      "allowCommercialUse": [
+        "Image",
+        "RentCivit",
+        "Rent",
+        "Sell",
+        "SellMerge"
+      ],
+      "allowDerivatives": true,
+      "allowDifferentLicense": true,
+      "type": "LORA",
+      "minor": false,
+      "sfwOnly": false,
+      "poi": false,
+      "nsfw": true,
+      "nsfwLevel": 60,
+      "availability": "Public",
+      "userId": 99083,
+      "hasActivePaidAccess": false,
+      "hasSfwFace": false,
+      "baseModels": [
+        "MiniMax H3",
+        "MOSS Image",
+        "Qwen 2.1",
+        "Krea 2",
+        "Anima",
+        "LTXV 2.3",
+        "LTXV2",
+        "LTXV",
+        "Qwen",
+        "ZImageTurbo"
+      ],
+      "cosmetic": null,
+      "eventDecoration": null,
+      "supportsGeneration": false,
+      "stats": {
+        "downloadCount": 42642,
+        "thumbsUpCount": 1980,
+        "thumbsDownCount": 1,
+        "commentCount": 50,
+        "tippedAmountCount": 40
+      },
+      "creator": {
+        "username": "Agino",
+        "image": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/e9cc3d9c-a6f9-4e1d-8cef-13997697e6a8/width=96/Agino.jpeg"
+      },
+      "tags": [
+        "anime",
+        "style",
+        "flat color",
+        "zimageturbo",
+        "qwen",
+        "anime screencaps",
+        "ltx-2.3",
+        "anima"
+      ],
+      "modelVersions": [
+        {
+          "id": 3361221,
+          "index": 2,
+          "name": "Qwen2.1",
+          "baseModel": "Qwen 2.1",
+          "baseModelType": "Standard",
+          "publishedAt": "2026-09-26T20:32:47.900Z",
+          "flags": 0,
+          "availability": "Public",
+          "nsfwLevel": 60,
+          "description": "<p>Not my favorite model for my LoRAs, but I did anyway</p>",
+          "trainedWords": [],
+          "vaeId": null,
+          "coveredNext": false,
+          "paidAccess": null,
+          "stats": {
+            "downloadCount": 1976,
+            "thumbsUpCount": 109,
+            "thumbsDownCount": 0
+          },
+          "supportsGeneration": false,
+          "files": [
+            {
+              "id": 3248997,
+              "sizeKB": 155699.6015625,
+              "name": "FlatAnime_Qwen_2.1.safetensors",
+              "overrideName": null,
+              "type": "Model",
+              "pickleScanResult": "Success",
+              "pickleScanMessage": null,
+              "virusScanResult": "Success",
+              "virusScanMessage": null,
+              "scannedAt": "2026-09-26T20:29:28.007Z",
+              "metadata": {
+                "format": "SafeTensor",
+                "fp": "bf16",
+                "isRequired": false
+              },
+              "hashes": {
+                "AutoV1": "3DC9A865",
+                "AutoV2": "60DC37AB59",
+                "SHA256": "60DC37AB59460425A1AB740D033C740239CD958DF87F78565A2A108349EE3BD5",
+                "CRC32": "A9A43427",
+                "BLAKE3": "8D0BCCCD4C837363D5269A7EDFDD3EBBF8921A65BBCC9FD22302B57ACF60099E",
+                "AutoV3": "96E168C5F70C",
+                "SHA256_12": "60DC37AB5946"
+              },
+              "downloadUrl": "https://civitai.com/api/download/models/3361221",
+              "primary": true
+            }
+          ],
+          "images": [
+            {
+              "id": 143916980,
+              "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/42e57d26-2e32-47d3-86ac-8ba675b60fed/original=true/143916980.jpeg",
+              "nsfwLevel": 1,
+              "width": 1760,
+              "height": 2336,
+              "hash": "U9Boz602sl-V}@57%LRQ-79u%LIUxtIV=|M|",
+              "type": "image",
+              "minor": false,
+              "poi": false,
+              "hasMeta": true,
+              "hasPositivePrompt": false,
+              "onSite": false,
+              "remixOfId": null
+            },
+            {
+              "id": 143917138,
+              "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/9c70b877-145d-4881-ad73-a7c76cbc9fda/original=true/143917138.jpeg",
+              "nsfwLevel": 4,
+              "width": 1760,
+              "height": 2336,
+              "hash": "UYNc.:oe_Nt7v{nhM|M{IUMwV?bb.7V?RPRj",
+              "type": "image",
+              "minor": false,
+              "poi": false,
+              "hasMeta": true,
+              "hasPositivePrompt": false,
+              "onSite": false,
+              "remixOfId": null
+            }
+          ],
+          "downloadUrl": "https://civitai.com/api/download/models/3361221"
+        }
+      ]
+    },
+    {
+      "id": 2181905,
+      "name": "Thigh Gap (MOSS + QWEN2.1 + KREA 2 + ZiT + Klein 9B)",
+      "coverImageId": null,
+      "sfwCoverImageId": 143901127,
+      "description": "<div data-type=\"blurb\" data-id=\"112\"><h3><span style=\"color:rgb(250, 176, 5)\"><strong>Exclusive LoRAs and premium content: </strong></span><a target=\"_blank\" rel=\"ugc\" href=\"https://ko-fi.com/raymondluxuryyachtrly/shop\"><span style=\"color:rgb(250, 82, 82)\"><strong>RLY Ko-Fi</strong></span></a></h3><p></p></div><p><img src=\"https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/222a39d3-5df3-4d39-bc9d-26d972e5c604/width=525/222a39d3-5df3-4d39-bc9d-26d972e5c604.jpeg\" /></p><p><span style=\"color:rgb(250, 82, 82)\"><strong>Update: </strong></span><span style=\"color:rgb(253, 126, 20)\"><strong>MOSS </strong></span><span style=\"color:rgb(250, 82, 82)\"><strong>version added.</strong></span></p><p>Dat gap. You asked for it, so here it is. Use \"thighgap\" as the trigger word. Adding \"skinny\" helps, of course, but not necessary. Play with the strength (below 1) to adjust the magnitude of the effect.</p><p><span style=\"background-color:rgba(34, 139, 230, 0.15);color:rgb(254, 254, 254);font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;;font-size:16px\">For a discussion of realistic AI image/music/video generation, join us at our new Discord server: </span><a target=\"_blank\" rel=\"ugc\" href=\"https://discord.gg/B6BSCbdAJX\"><u>https://discord.gg/B6BSCbdAJX</u></a></p>",
+      "allowNoCredit": false,
+      "allowCommercialUse": [
+        "Image",
+        "RentCivit",
+        "Rent"
+      ],
+      "allowDerivatives": true,
+      "allowDifferentLicense": false,
+      "type": "LORA",
+      "minor": false,
+      "sfwOnly": false,
+      "poi": false,
+      "nsfw": false,
+      "nsfwLevel": 14,
+      "availability": "Public",
+      "userId": 18016,
+      "hasActivePaidAccess": false,
+      "hasSfwFace": true,
+      "baseModels": [
+        "MOSS Image",
+        "Qwen 2.1",
+        "Krea 2",
+        "Flux.2 Klein 9B",
+        "ZImageTurbo"
+      ],
+      "cosmetic": null,
+      "eventDecoration": null,
+      "supportsGeneration": false,
+      "stats": {
+        "downloadCount": 15901,
+        "thumbsUpCount": 721,
+        "thumbsDownCount": 0,
+        "commentCount": 14,
+        "tippedAmountCount": 0
+      },
+      "creator": {
+        "username": "RaymondLuxuryYacht",
+        "image": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/5c609c40-3ad1-48a4-b16f-74f90d3582cc/width=96/RaymondLuxuryYacht.jpeg"
+      },
+      "tags": [
+        "concept",
+        "nsfw",
+        "photorealistic",
+        "portrait",
+        "woman",
+        "rly",
+        "photography"
+      ],
+      "modelVersions": [
+        {
+          "id": 3360736,
+          "index": 1,
+          "name": "QWEN21-v1.0",
+          "baseModel": "Qwen 2.1",
+          "baseModelType": "Standard",
+          "publishedAt": "2026-09-26T16:40:12.822Z",
+          "flags": 0,
+          "availability": "Public",
+          "nsfwLevel": 14,
+          "description": "<p>Same dataset, updated for Qwen Image 2.1. Adjust the strength as desired to change the magnitude of the effect or to reduce its effect on other LoRAs.</p>",
+          "trainedWords": [
+            "thighgap"
+          ],
+          "vaeId": null,
+          "coveredNext": false,
+          "paidAccess": null,
+          "stats": {
+            "downloadCount": 1585,
+            "thumbsUpCount": 83,
+            "thumbsDownCount": 0
+          },
+          "supportsGeneration": false,
+          "files": [
+            {
+              "id": 3248443,
+              "sizeKB": 155699.6875,
+              "name": "RLY-QWEN21-thighgap-v1-trigger-thighggap.safetensors",
+              "overrideName": null,
+              "type": "Model",
+              "pickleScanResult": "Success",
+              "pickleScanMessage": null,
+              "virusScanResult": "Success",
+              "virusScanMessage": null,
+              "scannedAt": "2026-09-26T16:20:57.294Z",
+              "metadata": {
+                "format": "SafeTensor",
+                "fp": "bf16",
+                "isRequired": false
+              },
+              "hashes": {
+                "AutoV1": "55DC2841",
+                "AutoV2": "894E6103FF",
+                "SHA256": "894E6103FFCDB8A7F1B79A912B42AD90C2068485A9618495370C739E62D1F39F",
+                "CRC32": "2EE2D3FD",
+                "BLAKE3": "D1E415B8180C23A348FE5FCA2B5680D575245B2ED4063315B178CDDDE05DC2B8",
+                "AutoV3": "320D2AC3E66F",
+                "SHA256_12": "894E6103FFCD"
+              },
+              "downloadUrl": "https://civitai.com/api/download/models/3360736",
+              "primary": true
+            }
+          ],
+          "images": [
+            {
+              "id": 143901127,
+              "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ea87c587-28c2-47b5-9b70-6c0481a3c11d/original=true/143901127.jpeg",
+              "nsfwLevel": 2,
+              "width": 896,
+              "height": 1184,
+              "hash": "UeIY2*IU~qIURiofxuxu-;t7t7ofM{j]ofWB",
+              "type": "image",
+              "minor": false,
+              "poi": false,
+              "hasMeta": true,
+              "hasPositivePrompt": true,
+              "onSite": false,
+              "remixOfId": null
+            },
+            {
+              "id": 143900479,
+              "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/0860ae6a-47ba-44a8-8034-3980e36d413b/original=true/143900479.jpeg",
+              "nsfwLevel": 8,
+              "width": 896,
+              "height": 1184,
+              "hash": "UmQ]Wlt7.Txut7ayofayS5j[n$j[t7fQj[WB",
+              "type": "image",
+              "minor": false,
+              "poi": false,
+              "hasMeta": true,
+              "hasPositivePrompt": true,
+              "onSite": false,
+              "remixOfId": null
+            },
+            {
+              "id": 143900440,
+              "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/8503f6b4-f397-4b9d-9c43-28df68c07ed3/original=true/143900440.jpeg",
+              "nsfwLevel": 4,
+              "width": 896,
+              "height": 1184,
+              "hash": "UQOV$5xu?^t7M_WBtSt7^+ayOsxa~CWBR+WB",
+              "type": "image",
+              "minor": false,
+              "poi": false,
+              "hasMeta": true,
+              "hasPositivePrompt": true,
+              "onSite": false,
+              "remixOfId": null
+            }
+          ],
+          "downloadUrl": "https://civitai.com/api/download/models/3360736"
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "nextCursor": "798|41|2182514",
+    "nextPage": "https://civitai.com/api/v1/models?types=LORA&sort=Most%20Downloaded&period=Week&nsfw=true&limit=3&baseModels=Qwen%202.1&cursor=798%7C41%7C2182514"
+  }
+}

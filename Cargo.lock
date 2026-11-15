@@ -77,6 +77,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "art-engine-sdcpp"
+version = "0.1.0"
+dependencies = [
+ "art-engine-api",
+ "art-engine-testkit",
+ "libloading 0.8.9",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "art-engine-testkit"
 version = "0.1.0"
 dependencies = [
@@ -90,6 +102,7 @@ dependencies = [
  "anyhow",
  "art-engine-api",
  "art-engine-mock",
+ "art-engine-sdcpp",
  "art-engine-testkit",
  "async-stream",
  "axum",

@@ -1,0 +1,555 @@
+{
+  "id": 2761113,
+  "name": "Krea 2 Identity Edit",
+  "coverImageId": null,
+  "sfwCoverImageId": null,
+  "description": "<h1 id=\"krea-2-identity-edit-v2-+-general-edit-v2\"><strong>Krea 2 Identity Edit V2 + General Edit V2</strong></h1><p><br />Solo hobby project. If it’s useful to you, tips go to GPU compute: <a target=\"_blank\" rel=\"ugc\" href=\"https://ko-fi.com/conradlocke\">https://ko-fi.com/conradlocke</a> ☕<br /><br />One photo of a person in, that person anywhere out. And plain-language image editing for Krea 2.</p><p>V2 ships as <strong>two LoRAs</strong>:</p><p>🧑 <strong>Krea 2 Identity Edit V2</strong>: put a person from one reference photo into any scene, pose, outfit and lighting. Extremely improved likeness, better sharpness and textures, much more freedom to restage.<br />✂️ <strong>Krea 2 General Edit V2</strong>: say what to change: remove people or objects, recolor, relight, change the season, swap backgrounds, add objects, rewrite sign text, change outfits, restyle, turn an outfit into a flat lay.</p><p><strong>Use one LoRA per task.</strong> Loading both at 1.0 breaks the image (~0.6 each if you want them combined).</p><p><strong>⚠️ Requires the ComfyUI-Krea2Edit nodes (v2.0.0+)</strong>: <a target=\"_blank\" rel=\"ugc\" href=\"https://github.com/lbouaraba/comfyui-krea2edit\">https://github.com/lbouaraba/comfyui-krea2edit</a><br />Stock nodes won’t work; the LoRAs need the nodes’ image conditioning.</p><p><strong>📍 New in the nodes: reference placement.</strong> Choose per reference image whether it’s pinned onto the output layout (<code>aligned</code>) or placed next to it (<code>beside</code>). To put a person into a scene: <strong>scene aligned + person beside</strong> gives the most natural results.</p><p><strong>Recommended settings</strong></p><ul><li><p>Turbo, 8 steps, CFG 1</p></li><li><p>Identity Edit: <code>ref_boost</code> 2, <code>grounding_px</code> 768</p></li><li><p>General Edit: <code>ref_boost</code> 4. For removals use Raw, 20 steps, CFG 3.</p></li><li><p>Generate at ≤2MP</p></li></ul><p><strong>Prompting tips (these matter more than any slider)</strong></p><ul><li><p><strong>Say how much of the person is visible.</strong> “In muddy hiking boots”, “sitting cross-legged on a log” or “full body” gets the whole person; “standing” alone tends to copy the photo’s crop.</p></li><li><p><strong>Describe the outfit concretely, and what’s gone.</strong> “Wearing only a white tank top, bare shoulders” or “remove her coat”.</p></li><li><p><strong>Describe light by where it lands.</strong> “A magenta neon sign paints the left half of her face pink”.</p></li></ul><p><strong>Low-VRAM versions:</strong> <code>_r128</code> (0.9 GB) and <code>_r64</code> (0.46 GB) of both LoRAs.</p><p><strong>License:</strong> free for personal and non-commercial use. <strong>Commercial use needs a license from me, agreed case by case:</strong> <a target=\"_blank\" rel=\"ugc\" href=\"mailto:l.bouaraba@gmail.com\">l.bouaraba@gmail.com</a>. Krea 2 Community License terms apply as well. Full terms are on Hugging Face: <a target=\"_blank\" rel=\"ugc\" href=\"https://huggingface.co/conradlocke/krea2-identity-edit\">https://huggingface.co/conradlocke/krea2-identity-edit</a></p><p><strong>Known limitations:</strong> the Identity LoRA isn’t a general editor (use General Edit for removals and recolors). Clothing from the reference photo can carry over; name the new outfit concretely. Group photos work up to about seven people added one by one.</p><p>All people shown are AI-generated. Please use this responsibly and respect people’s likeness and consent.</p><p>Solo hobby project. If it’s useful to you, tips go to GPU compute: <a target=\"_blank\" rel=\"ugc\" href=\"https://ko-fi.com/conradlocke\">https://ko-fi.com/conradlocke</a> ☕</p><hr /><p><br />#v1.2 — new things</p><p><strong>In the model:</strong></p><ul><li><p>Better likeness</p></li><li><p>Character sheets — use <em>and</em> creation</p></li><li><p>Head/face swap (+ eye/person replace) — <em>thanks to stablellama</em></p></li><li><p>Outpainting</p></li><li><p>Inpainting</p></li><li><p>Try-on</p></li><li><p>Better person removal</p></li><li><p>Higher fidelity + a real high-res pass</p></li></ul><p><strong>In the nodes:</strong></p><ul><li><p><code>ref_boost</code><strong> — reference-fidelity dial</strong> ← don't miss this one, try between 2 and 6</p></li><li><p>Fixed blurry images / <code>fit</code> geometry (also removes the old \"match the aspect ratio\" requirement)</p></li></ul><p>**Settings:** Turbo, 8–12 steps (8 = composition, 12 = face detail, ~10 balanced), CFG 1.0, LoRA strength 1.0. Removals/deletions: Two-ref edits: **scene = image 1, person = image 2.**</p><p>Requires the [ComfyUI-Krea2Edit nodes](<a target=\"_blank\" rel=\"ugc\" href=\"https://github.com/lbouaraba/comfyui-krea2edit\">https://github.com/lbouaraba/comfyui-krea2edit</a>) — see [CHANGELOG](<a target=\"_blank\" rel=\"ugc\" href=\"https://github.com/lbouaraba/comfyui-krea2edit/blob/main/CHANGELOG.md\">https://github.com/lbouaraba/comfyui-krea2edit/blob/main/CHANGELOG.md</a>).<br /><br /><strong>Instruction-based, identity-preserving image editing for Krea 2</strong> (12.9B single-stream MMDiT). Give it an image and a plain-language instruction; it edits while preserving what you didn't ask to change — including the person.</p><p><em>An unofficial community fine-tune of </em><a target=\"_blank\" rel=\"ugc\" href=\"https://huggingface.co/krea/Krea-2-Raw\"><em>Krea 2 Raw</em></a><em>. Not an official Krea product; not affiliated with or endorsed by </em><a target=\"_blank\" rel=\"ugc\" href=\"http://Krea.ai\"><em>Krea.ai</em></a><em>, Inc.</em></p><p><strong>Requires the </strong><a target=\"_blank\" rel=\"ugc\" href=\"https://github.com/lbouaraba/comfyui-krea2edit\"><strong>ComfyUI-Krea2Edit node pack</strong></a> — the LoRA is trained with dual conditioning (in-context VAE tokens + image-grounded Qwen3-VL encoding) that stock nodes don't provide. Two ready-made workflows ship with it.</p><h2 id=\"what-it-does\">What it does</h2><ul><li><p><strong>Person re-staging with likeness:</strong> \"create a photo of this person at a night market\" — same face, same outfit down to individual moles and marks, fully relit to the new scene. New camera angles and poses included.</p></li><li><p><strong>Local edits:</strong> recolor, add/remove/replace objects, attribute and outfit changes, with near-pixel preservation of the rest of the frame.</p></li><li><p><strong>Replace-with-reference:</strong> \"replace the woman with a big orangutan\" — the replace verb is trained, locality holds.</p></li><li><p><strong>Full-image restyles:</strong> global style with preserved composition.</p></li><li><p><strong>Two-input edits (experimental):</strong> scene + person as separate references. Outfits and placement work well; see limitations for faces.</p></li><li><p><strong>Composes with your LoRAs:</strong> character/body/style LoRAs stack on top and steer the prior — something closed editors structurally can't offer.</p></li></ul><h2 id=\"recommended-settings\">Recommended settings</h2><p>Task type Model Steps CFG Most edits (add, recolor, restyle, re-stage) Turbo 8 1.0 Removals / large deletions Raw 20 3.0</p><ul><li><p><strong>Match the output aspect ratio to the source image.</strong> Training pairs are same-size; AR mismatch degrades preservation (edits may apply to only part of the frame).</p></li><li><p><strong>Generate at ≤2MP.</strong> Above that, source content can bleed or subjects duplicate (training was 768/1024-class).</p></li><li><p><code>grounding_px</code><strong> is a real dial</strong> (trained range 512–1536): lower values = stronger edit adherence and more uniform scene changes; higher values = stronger identity/likeness. 768 is a balanced default; try 1024+ for people.</p></li><li><p>At CFG &gt; 1, ground the negative too (empty prompt + same image).</p></li><li><p>LoRA strength 1.0.</p></li></ul><h2 id=\"known-limitations-(honest-list)\">Known limitations (honest list)</h2><ul><li><p><strong>Likeness is texture-faithful, proportion-conservative.</strong> Moles, skin character, hair, and lighting adapt beautifully; strongly distinctive facial <em>geometry</em> (unusual nose, eye spacing, face length) regresses toward typical proportions. People whose identity lives in texture and structure transfer best; geometry-defined faces read as a \"close relative.\"</p></li><li><p><strong>Two-person inputs keep outfits distinct but faces drift toward each other.</strong> Workaround that works today: chain single-ref inserts (place person A, then a second edit pass adding person B from their reference).</p></li><li><p><strong>Removal works but is not yet reliable</strong> — always use the Raw/CFG 3 recipe; expect occasional re-renders instead of deletions.</p></li><li><p><strong>Outfit swaps are hit-or-miss</strong> — changing what a person wears sometimes works cleanly and sometimes doesn't apply; reroll or rephrase.</p></li><li><p><strong>Local edits aren't always perfectly local</strong> — add/remove/replace operations can sometimes alter other parts of the frame or shift the overall color grade. If preservation matters, compare against the source and reroll.</p></li><li><p>Highly unusual visual content (extravagant hairstyles, extreme body types) can drift toward the base prior — a subject LoRA stacked on top fixes this.</p></li></ul><h2 id=\"license\">License</h2><p>The LoRA weights are a <strong>Derivative Model of Krea 2</strong> and are distributed under the <a target=\"_blank\" rel=\"ugc\" href=\"https://huggingface.co/conradlocke/krea2-identity-edit/blob/main/LICENSE.pdf\"><strong>Krea 2 Community License Agreement</strong></a> (see also <code>NOTICE</code>). Key points for users: commercial use is permitted under the license's revenue threshold (§2.3, currently &lt;$1M/yr — above that, contact Krea for an enterprise license); deployments must implement reasonable content moderation (§4.2); AI disclosure obligations apply where required (§4.3). This repository modifies the Krea Model as permitted by §3; it is not endorsed by Krea.</p><p>Research/portfolio release by a self-funded hobbyist.</p><h2 id=\"showcase\">Showcase</h2><p>All reference people below are themselves AI-generated — no real likenesses. Prompts are embedded in each image.</p>",
+  "allowNoCredit": false,
+  "allowCommercialUse": [
+    "RentCivit",
+    "Image",
+    "Rent"
+  ],
+  "allowDerivatives": true,
+  "allowDifferentLicense": true,
+  "type": "LORA",
+  "minor": false,
+  "sfwOnly": false,
+  "poi": false,
+  "nsfw": false,
+  "nsfwLevel": 7,
+  "availability": "Public",
+  "userId": 12628334,
+  "hasActivePaidAccess": false,
+  "hasSfwFace": false,
+  "baseModels": [
+    "Krea 2"
+  ],
+  "cosmetic": null,
+  "eventDecoration": null,
+  "supportsGeneration": true,
+  "stats": {
+    "downloadCount": 38747,
+    "thumbsUpCount": 1584,
+    "thumbsDownCount": 3,
+    "commentCount": 204,
+    "tippedAmountCount": 892325
+  },
+  "creator": {
+    "username": "conrad_locke",
+    "image": null
+  },
+  "tags": [
+    "editing",
+    "tool",
+    "identity",
+    "img2img"
+  ],
+  "modelVersions": [
+    {
+      "id": 3409322,
+      "index": 0,
+      "name": "v2.0",
+      "baseModel": "Krea 2",
+      "baseModelType": "Standard",
+      "createdAt": "2026-10-16T16:06:01.425Z",
+      "publishedAt": "2026-10-16T17:17:24.913Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 7,
+      "description": "<p>Krea 2 Identity Edit V2 is out — now as two LoRAs for Krea 2:</p><p>🧑 Identity Edit V2 — one photo of a person in, that person anywhere out. Extremely improved likeness, better sharpness and textures. </p><p>✂️ General Edit V2 — say what to change: remove, recolor, relight, swap backgrounds, rewrite text, change outfits. </p><p>📍 New in the ComfyUI nodes: reference placement — keep a scene, place the person freely.</p><p>Free on Hugging Face: <a target=\"_blank\" rel=\"ugc\" href=\"https://huggingface.co/conradlocke/krea2-identity-edit\"><u>https://huggingface.co/conradlocke/krea2-identity-edit</u></a> Nodes: <a target=\"_blank\" rel=\"ugc\" href=\"https://github.com/lbouaraba/comfyui-krea2edit\"><u>https://github.com/lbouaraba/comfyui-krea2edit</u></a></p>",
+      "covered": true,
+      "coveredNext": true,
+      "stats": {
+        "downloadCount": 8852,
+        "thumbsUpCount": 498,
+        "thumbsDownCount": 0
+      },
+      "files": [
+        {
+          "id": 3301284,
+          "sizeKB": 1785435.2109375,
+          "name": "krea2_general_edit_v2.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": null,
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-10-16T17:04:08.357Z",
+          "metadata": {
+            "format": "SafeTensor",
+            "fp": "bf16",
+            "isRequired": false
+          },
+          "hashes": {
+            "AutoV1": "DB358D17",
+            "AutoV2": "FB53154774",
+            "SHA256": "FB5315477444C8DF6DEA2AD347A852BD90E97AB0F9109F4100A39714A7A09356",
+            "CRC32": "CFF36808",
+            "BLAKE3": "25A3DA7BE4F5673021E0F6A3FDC4B351961BE4CDFBF5FB26C546EA2A70517F99",
+            "AutoV3": "A90DEFF91060",
+            "SHA256_12": "FB5315477444"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/3409322?fileId=3301284",
+          "primary": true
+        },
+        {
+          "id": 3301281,
+          "sizeKB": 1785435.28125,
+          "name": "krea2_identity_edit_v2.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": null,
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-10-16T17:03:35.964Z",
+          "metadata": {
+            "format": "SafeTensor",
+            "fp": "bf16",
+            "isRequired": false
+          },
+          "hashes": {
+            "AutoV1": "AC8A8090",
+            "AutoV2": "C53843F945",
+            "SHA256": "C53843F9451963A6CB3C22DC4975205056B93A6575FB9347DD2BC6E055EF9877",
+            "CRC32": "416F9719",
+            "BLAKE3": "454C3B0962882771BBC49008798AF0AE032C90A718E17266D9A7D0DB0029F990",
+            "AutoV3": "9DE946C84CF6",
+            "SHA256_12": "C53843F94519"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/3409322?fileId=3301281"
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/bb70db5e-8019-4349-9086-96e266788d1f/original=true/145852396.jpeg",
+          "nsfwLevel": 1,
+          "width": 1536,
+          "height": 2048,
+          "hash": "UPLEA[sq.8%MM|nhx]o2%gt3ogWC~pt8V@WC",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": false,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/773077a8-ac38-4163-b321-ecad3ec350c8/original=true/145857225.mp4",
+          "nsfwLevel": 4,
+          "width": 1920,
+          "height": 1080,
+          "hash": "UwNwQLn%xut7WAjZWVbH~qbHjbof-;ofoLRk",
+          "type": "video",
+          "minor": false,
+          "poi": false,
+          "hasMeta": false,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/eb63fe68-15a7-40ce-8ff0-c3d136fcc63f/original=true/145857039.mp4",
+          "nsfwLevel": 1,
+          "width": 1920,
+          "height": 1080,
+          "hash": "UbNdEyWB_N-;ozazoejZ-;t7IAM|%MoLR*WV",
+          "type": "video",
+          "minor": false,
+          "poi": false,
+          "hasMeta": false,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/3409322"
+    },
+    {
+      "id": 3139172,
+      "index": 1,
+      "name": "v1.2",
+      "baseModel": "Krea 2",
+      "baseModelType": "Standard",
+      "createdAt": "2026-07-17T17:45:23.816Z",
+      "publishedAt": "2026-07-17T18:31:28.141Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 3,
+      "description": "<p>v1.2 — new things</p><p><strong>In the model:</strong></p><ul><li><p>Better likeness</p></li><li><p>Character sheets — use <em>and</em> creation</p></li><li><p>Head/face swap (+ eye/person replace) — <em>thanks to stablellama</em></p></li><li><p>Outpainting</p></li><li><p>Inpainting</p></li><li><p>Try-on</p></li><li><p>Better person removal</p></li><li><p>Higher fidelity + a real high-res pass</p></li></ul><p><strong>In the nodes:</strong></p><ul><li><p><code>ref_boost</code><strong> — reference-fidelity dial</strong> ← don't miss this one, try between 2 and 6</p></li><li><p>Fixed blurry images / <code>fit</code> geometry (also removes the old \"match the aspect ratio\" requirement)</p></li></ul>",
+      "covered": true,
+      "coveredNext": true,
+      "stats": {
+        "downloadCount": 25179,
+        "thumbsUpCount": 1101,
+        "thumbsDownCount": 1
+      },
+      "files": [
+        {
+          "id": 3019297,
+          "sizeKB": 1785406.671875,
+          "name": "krea2_identity_edit_v1_2.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": null,
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-07-17T17:57:33.174Z",
+          "metadata": {
+            "format": "SafeTensor",
+            "fp": "fp16",
+            "isRequired": false
+          },
+          "hashes": {
+            "AutoV1": "18E7CB90",
+            "AutoV2": "6ADF9A69CC",
+            "SHA256": "6ADF9A69CC9502D286DB7B69964D37DA7E9CFE4B05B4D004BC275F087D3FD3CF",
+            "CRC32": "ACF12CEC",
+            "BLAKE3": "49B595A65787AF40CB461096BFC3247B9A7937C2424A21382A0F3F2D7F989516",
+            "AutoV3": "FBEDE9F1BBE9",
+            "SHA256_12": "6ADF9A69CC95"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/3139172?fileId=3019297",
+          "primary": true
+        },
+        {
+          "id": 3025702,
+          "sizeKB": 892734.125,
+          "name": "krea2_identity_edit_v1_2_r128.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": null,
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-07-19T18:15:51.535Z",
+          "metadata": {
+            "format": "SafeTensor",
+            "fp": "fp16",
+            "isRequired": false
+          },
+          "hashes": {
+            "AutoV1": "CAE3CD10",
+            "AutoV2": "F53DB0BB4B",
+            "SHA256": "F53DB0BB4B081D638F196865CBC9F055379704FAFB788336784FC1CCDE18D825",
+            "CRC32": "D69072AB",
+            "BLAKE3": "F3B8F8EB8F188EE38B4C3875ECDD8F2477222366B0D312CEC3E4E838A3B46510",
+            "AutoV3": "664F8B5CFC82",
+            "SHA256_12": "F53DB0BB4B08"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/3139172?fileId=3025702"
+        },
+        {
+          "id": 3025700,
+          "sizeKB": 446397.5078125,
+          "name": "krea2_identity_edit_v1_2_r64.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": null,
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-07-19T18:13:51.317Z",
+          "metadata": {
+            "format": "SafeTensor",
+            "fp": "fp16",
+            "isRequired": false
+          },
+          "hashes": {
+            "AutoV1": "90D361D1",
+            "AutoV2": "F794B47142",
+            "SHA256": "F794B47142555C929CF536A2F1E4F335174B9AEDBB08572B07D45814D4242423",
+            "CRC32": "ECE265E7",
+            "BLAKE3": "4DAA842AA1D87D433894C6FB6FD52D1C860904A0C9B2518331D0D919D9491B44",
+            "AutoV3": "D6AA9981F833",
+            "SHA256_12": "F794B4714255"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/3139172?fileId=3025700"
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/7494bb39-c5ad-4987-8083-90a8f3d3001d/original=true/136998699.jpeg",
+          "nsfwLevel": 1,
+          "width": 900,
+          "height": 1200,
+          "hash": "U5BC=4x-XOrCuibt=^V?XTJBM{E2wKD+Ip=d",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": false,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/6f888e33-1651-4942-a82f-0fad728faa1a/original=true/136998717.jpeg",
+          "nsfwLevel": 2,
+          "width": 1800,
+          "height": 2400,
+          "hash": "U27U0L~U00MyI:M{WstR%LIV9GW;-Uaef5nj",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": false,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/3139172"
+    },
+    {
+      "id": 3112922,
+      "index": 2,
+      "name": "v1.1",
+      "baseModel": "Krea 2",
+      "baseModelType": "Standard",
+      "createdAt": "2026-07-09T11:02:05.176Z",
+      "publishedAt": "2026-07-09T11:17:54.777Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 3,
+      "description": "<p>Krea 2 Identity Edit</p><p><strong>v1.1 (recommended): </strong><code>krea2_identity_edit_v1_1.safetensors</code> — substantially improved face likeness and image fidelity, much stronger edit locality (camera, pose, and untouched elements stay fixed far more reliably), better two-person identity separation, more reliable object remove/replace, better compound outfit-change compliance, corrected reference geometry handling. One honest regression: <em>person</em>-replacement (\"replace the woman with an orangutan\") is currently weaker than v1 — keep v1 for that use case until v1.2. No high-resolution adaptation pass yet: at high resolutions (especially two-person edits) identities can bleed together — prefer ~1–1.5MP and upscale. v1 remains available for workflow reproducibility.</p><p><strong>Instruction-based, identity-preserving image editing for Krea 2</strong> (12.9B single-stream MMDiT). Give it an image and a plain-language instruction; it edits while preserving what you didn't ask to change — including the person.</p><p><em>An unofficial community fine-tune of </em><a target=\"_blank\" rel=\"ugc\" href=\"https://huggingface.co/krea/Krea-2-Raw\"><em>Krea 2 Raw</em></a><em>. Not an official Krea product; not affiliated with or endorsed by </em><a target=\"_blank\" rel=\"ugc\" href=\"http://Krea.ai\"><em>Krea.ai</em></a><em>, Inc.</em></p><p><strong>Requires the </strong><a target=\"_blank\" rel=\"ugc\" href=\"https://github.com/lbouaraba/comfyui-krea2edit\"><strong>ComfyUI-Krea2Edit node pack</strong></a> — the LoRA is trained with dual conditioning (in-context VAE tokens + image-grounded Qwen3-VL encoding) that stock nodes don't provide. Two ready-made workflows ship with it.</p><p> What it does</p><ul><li><p><strong>Person re-staging with likeness:</strong> \"create a photo of this person at a night market\" — same face, same outfit down to individual moles and marks, fully relit to the new scene. New camera angles and poses included.</p></li><li><p><strong>Local edits:</strong> recolor, add/remove/replace objects, attribute and outfit changes, with near-pixel preservation of the rest of the frame.</p></li><li><p><strong>Replace-with-reference:</strong> \"replace the woman with a big orangutan\" — the replace verb is trained, locality holds.</p></li><li><p><strong>Full-image restyles:</strong> global style with preserved composition.</p></li><li><p><strong>Two-input edits:</strong> scene + person as separate references — \"create a photo of this man next to the tractor.\" <strong>Input order matters and is fixed: the scene is always image 1 (</strong><code>source_latent</code><strong>/</strong><code>image</code><strong>), the person is always image 2 (</strong><code>source_latent_b</code><strong>/</strong><code>image_b</code><strong>).</strong> Swapping them sharply degrades results (this matches the training layout).</p></li><li><p><strong>Composes with your LoRAs:</strong> character/body/style LoRAs stack on top and steer the prior — something closed editors structurally can't offer.</p></li></ul><p> Recommended settings</p><p>Task type Model Steps CFG Most edits (add, recolor, restyle, re-stage) Turbo 8–12 1.0 Removals / large deletions Raw 20 3.0</p><ul><li><p><strong>Match the output aspect ratio to the source image.</strong> Training pairs are same-size; AR mismatch degrades preservation (edits may apply to only part of the frame).</p></li><li><p><strong>Generate at ≤2MP</strong> (source bleed / duplication above). <strong>For v1.1 two-person edits, prefer ~1–1.5MP</strong> — at higher resolutions the two identities may blend together; generate lower and upscale instead.</p></li><li><p><strong>Step count is a mild dial too:</strong> fewer steps (8) favor composition adherence, more (12) favor face detail; ~10 is a good balance.</p></li><li><p><code>grounding_px</code><strong> is a real dial.</strong> Lower values = stronger edit adherence and more uniform scene changes; higher = stronger identity/likeness. v1.1's trained range is 384–768 (768 default); 1024 often still works nicely. <strong>If you get duplicated/split compositions (\"double pictures\"), lower </strong><code>grounding_px</code><strong> — running far above the trained range is the most common cause.</strong> (v1's trained range was 512–1536.)</p></li><li><p>At CFG &gt; 1, ground the negative too (empty prompt + same image).</p></li><li><p>LoRA strength 1.0.</p></li></ul><p> Known limitations (honest list)</p><ul><li><p><strong>Likeness is texture-faithful, proportion-conservative.</strong> Moles, skin character, hair, and lighting adapt beautifully; strongly distinctive facial <em>geometry</em> (unusual nose, eye spacing, face length) regresses toward typical proportions. People whose identity lives in texture and structure transfer best; geometry-defined faces read as a \"close relative.\"</p></li><li><p><strong>Two-person inputs keep outfits distinct but faces drift toward each other.</strong> Workaround that works today: chain single-ref inserts (place person A, then a second edit pass adding person B from their reference).</p></li><li><p><strong>Removal works but is not yet reliable</strong> — always use the Raw/CFG 3 recipe; expect occasional re-renders instead of deletions.</p></li><li><p><strong>Outfit swaps are hit-or-miss</strong> — changing what a person wears sometimes works cleanly and sometimes doesn't apply; reroll or rephrase.</p></li><li><p><strong>Local edits aren't always perfectly local</strong> — add/remove/replace operations can sometimes alter other parts of the frame or shift the overall color grade (substantially improved in v1.1). If preservation matters, compare against the source and reroll.</p></li><li><p>Highly unusual visual content (extravagant hairstyles, extreme body types) can drift toward the base prior — a subject LoRA stacked on top fixes this.</p></li></ul><p> License</p><p>The LoRA weights are a <strong>Derivative Model of Krea 2</strong> and are distributed under the <a target=\"_blank\" rel=\"ugc\" href=\"https://huggingface.co/conradlocke/krea2-identity-edit/blob/main/LICENSE.pdf\"><strong>Krea 2 Community License Agreement</strong></a> (see also <code>NOTICE</code>). Key points for users: commercial use is permitted under the license's revenue threshold (§2.3, currently &lt;$1M/yr — above that, contact Krea for an enterprise license); deployments must implement reasonable content moderation (§4.2); AI disclosure obligations apply where required (§4.3). This repository modifies the Krea Model as permitted by §3; it is not endorsed by Krea.</p><p>Research/portfolio release by a self-funded hobbyist.</p>",
+      "covered": true,
+      "coveredNext": true,
+      "stats": {
+        "downloadCount": 3331,
+        "thumbsUpCount": 219,
+        "thumbsDownCount": 2
+      },
+      "files": [
+        {
+          "id": 2993080,
+          "sizeKB": 1785406.671875,
+          "name": "krea2_identity_edit_v1_1.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": null,
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-07-09T11:13:00.185Z",
+          "metadata": {
+            "format": "SafeTensor",
+            "fp": "fp16",
+            "isRequired": false
+          },
+          "hashes": {
+            "AutoV1": "F7676E31",
+            "AutoV2": "89FE1EBDC6",
+            "SHA256": "89FE1EBDC6E9D0399D161103F7696ADFD71CE613696AEAC5962AA7F20E163FF6",
+            "CRC32": "D1CE20EB",
+            "BLAKE3": "EAADE0F3108D0B79C3BCDB430253DE57D832733BCC367BBA455163D9F9A1569F",
+            "AutoV3": "866E462D40AA",
+            "SHA256_12": "89FE1EBDC6E9"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/3112922?fileId=2993080",
+          "primary": true
+        },
+        {
+          "id": 2993527,
+          "sizeKB": 446397.5078125,
+          "name": "krea2_identity_edit_v1_1_r64.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": null,
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-07-09T14:03:12.692Z",
+          "metadata": {
+            "format": "SafeTensor",
+            "fp": "fp16",
+            "isRequired": false
+          },
+          "hashes": {
+            "AutoV1": "3C800997",
+            "AutoV2": "F206845200",
+            "SHA256": "F20684520077D8463DBBC5F892AC319B4CF4307D0299DA2DBF6BF5D69AD0AB1D",
+            "CRC32": "31ECE433",
+            "BLAKE3": "DC3E4A259F2022AD2F58C949FC58C85663C9B401F4AA8AD65C22FE9FD86A9631",
+            "AutoV3": "6EE9558C49F8",
+            "SHA256_12": "F20684520077"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/3112922?fileId=2993527"
+        },
+        {
+          "id": 2993531,
+          "sizeKB": 892734.125,
+          "name": "krea2_identity_edit_v1_1_r128.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": null,
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-07-09T14:04:46.815Z",
+          "metadata": {
+            "format": "SafeTensor",
+            "fp": "fp16",
+            "isRequired": false
+          },
+          "hashes": {
+            "AutoV1": "549AFA70",
+            "AutoV2": "78B403A450",
+            "SHA256": "78B403A45024D51C24B618046EC1176C346416951F8F4C6C707D1B337AE1D40F",
+            "CRC32": "4592F69B",
+            "BLAKE3": "7C4C757164F8F2CFC274A4A3DFF37137F8FC361411CC63D8C5A34E5FB7DC3AF0",
+            "AutoV3": "5DBAF9A39F36",
+            "SHA256_12": "78B403A45024"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/3112922?fileId=2993531"
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/994a23f4-13fe-442e-bad2-591113dce799/original=true/136187939.jpeg",
+          "nsfwLevel": 2,
+          "width": 900,
+          "height": 1200,
+          "hash": "U5B3Tbx-knvfuibt=_V?o~JBIVE2$6D+Ip=d",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": false,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/df8c5c6f-141a-4473-b610-123a86b0ad66/original=true/136188136.jpeg",
+          "nsfwLevel": 1,
+          "width": 1816,
+          "height": 1200,
+          "hash": "U69GN*IU%2oH~BIVt7RjElRQozRQ-:adxtr?",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": false,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/8c70fced-fee4-4b35-b339-442abbb66cae/original=true/136187894.jpeg",
+          "nsfwLevel": 1,
+          "width": 1800,
+          "height": 1200,
+          "hash": "U4AcrIKjEL4U~UR5oJIp.8o#xtIU~p0fxt-V",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": false,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/3112922"
+    },
+    {
+      "id": 3107391,
+      "index": 3,
+      "name": "v1.0",
+      "baseModel": "Krea 2",
+      "baseModelType": "Standard",
+      "createdAt": "2026-07-07T14:34:43.157Z",
+      "publishedAt": "2026-07-07T14:38:19.796Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 3,
+      "description": "",
+      "covered": true,
+      "coveredNext": true,
+      "stats": {
+        "downloadCount": 1385,
+        "thumbsUpCount": 136,
+        "thumbsDownCount": 0
+      },
+      "files": [
+        {
+          "id": 2987365,
+          "sizeKB": 1785407.09375,
+          "name": "krea2_identity_edit_v1.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": null,
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-07-07T14:48:15.661Z",
+          "metadata": {
+            "format": "SafeTensor",
+            "fp": "fp16",
+            "isRequired": false
+          },
+          "hashes": {
+            "AutoV1": "BACCF6A1",
+            "AutoV2": "5BCCB332B6",
+            "SHA256": "5BCCB332B682C4DB7EC176B857B0BD0C3C97EDEED9B4564D9EC8D3A3B4556346",
+            "CRC32": "019C6196",
+            "BLAKE3": "0A33DD68466338164A3C7508D8574D9F31881A824D6A50E932CF6C4AF5FE2C03",
+            "AutoV3": "A74B3ED5C5E2",
+            "SHA256_12": "5BCCB332B682"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/3107391?fileId=2987365",
+          "primary": true
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/90d87dda-4c37-47fb-ae11-3cead51fb781/original=true/136024608.jpeg",
+          "nsfwLevel": 1,
+          "width": 900,
+          "height": 1200,
+          "hash": "U6AJfstfOTv#.mS#$}M{-;Rk$yIowKIVE3#-",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": false,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/bde121f9-5d2e-46e6-a7a3-c3344d6ffd59/original=true/136011473.jpeg",
+          "nsfwLevel": 2,
+          "width": 1797,
+          "height": 1408,
+          "hash": "UEF=aR%MM{_N~WkWbv%h.7s-X9%N~Wr?s:-;",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": false,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/486df6fb-ac8b-4837-a805-bbcab5c4f2ae/original=true/136011478.jpeg",
+          "nsfwLevel": 2,
+          "width": 1706,
+          "height": 1423,
+          "hash": "UOC?TA?boJR*~qx^t7oeyEXTofjZT0NykCoL",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": false,
+          "hasPositivePrompt": false,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/3107391"
+    }
+  ]
+}

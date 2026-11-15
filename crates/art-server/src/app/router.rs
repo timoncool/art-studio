@@ -1,5 +1,5 @@
 use super::{files::*, jobs_api::*, setup_api::*, ui_api::*};
-use crate::app::{create_api, diagnostics, endpoints, guard, hub, journal, secrets_api, service, studio_settings, timings, tools};
+use crate::app::{catalog_api, create_api, diagnostics, endpoints, guard, hub, journal, secrets_api, service, studio_settings, timings, tools};
 use crate::{mcp, AppState};
 use axum::routing::{get, post};
 use axum::Router;
@@ -60,6 +60,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/works/{id}", get(create_api::work_get).patch(create_api::work_mark).delete(create_api::work_delete))
         .route("/works/{id}/file", get(create_api::work_file))
         .route("/works/{id}/thumb", get(create_api::work_thumb))
+        .route("/catalog/sources", get(catalog_api::sources))
+        .route("/catalog/search", get(catalog_api::search))
+        .route("/catalog/entry", get(catalog_api::entry))
+        .route("/catalog/keys", get(catalog_api::keys))
+        .route("/catalog/keys/{source}", axum::routing::put(catalog_api::key_set).delete(catalog_api::key_delete))
         .fallback(spa_fallback)
         .layer(axum::extract::DefaultBodyLimit::disable())
         .layer(axum::middleware::from_fn(tools::track))

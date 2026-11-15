@@ -18,6 +18,8 @@ fn recipe_properties() -> Value {
         "strength": { "type": "number", "minimum": 0, "maximum": 1, "description": "how far from the source: 0 keeps it, 1 ignores it; 0.6 by default" },
         "mask_work": { "type": "string", "description": "for fill: a work of the source's size, white where the picture is redrawn" },
         "mask_input": { "type": "string", "description": "for fill: an input picture (input_add) of the source's size, white where the picture is redrawn" },
+        "reference_works": { "type": "array", "items": { "type": "string" }, "description": "works the model looks at while it follows the words (a person, a thing, a style); only for a model whose caps.references is above 0" },
+        "reference_inputs": { "type": "array", "items": { "type": "string" }, "description": "the same, as input pictures (input_add)" },
         "upscale_factor": { "type": "integer", "minimum": 2, "description": "for upscale: how many times larger" },
         "extend_left": { "type": "integer", "minimum": 0, "description": "for extend: pixels to add on the left; the other sides the same way" },
         "extend_right": { "type": "integer", "minimum": 0 },
@@ -67,6 +69,15 @@ fn recipe(args: &Value) -> Result<Value, String> {
     }
     if !mask.is_empty() {
         recipe.insert("mask".into(), Value::Object(mask));
+    }
+    let mut references = Vec::new();
+    for (key, field) in [("reference_works", "work"), ("reference_inputs", "input")] {
+        for id in args.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+            references.push(json!({ field: id }));
+        }
+    }
+    if !references.is_empty() {
+        recipe.insert("references".into(), Value::Array(references));
     }
     let mut sides = Map::new();
     for side in ["left", "right", "top", "bottom"] {
@@ -188,6 +199,78 @@ pub(super) fn tools() -> Vec<Tool> {
             description: "Move a work to the system trash: its image and its record leave the library, the person can restore the files from the trash.",
             schema: || id_only("id", "work id"),
             call: |args| send(Method::DELETE, format!("/works/{}", segment(&text(args, "id")?)), json!({})),
+        },
+        // ---------------------------------------------------------------- the model catalogue of the sites
+        Tool {
+            name: "catalog_sources",
+            description: "The model sites the catalogue searches (civitai, hf): whether a key is set for each (never the key), what needs a key there, whether the 18+ switch changes the answers, whether one search may name several families, the sort orders and whether a period is understood.",
+            schema: nothing,
+            call: |_| get("/catalog/sources".into()),
+        },
+        Tool {
+            name: "catalog_search",
+            description: "Search a model site: cards with a cover picture, name, author, kind (sub_kind is the site's word: LoCon, DoRA, adapter, quantized), base as the site names it and family as the studio names it (none: the studio has no recipe for that base), adult_level 0-4, downloads, likes, access (open, early_access until, paid, gated) and the page on the site. next is the cursor of the next page. A sort or filter the site does not have is refused with a code, never replaced. Hugging Face takes one family per search and answers LoRAs of a family most downloaded first.",
+            schema: || {
+                object(
+                    json!({
+                        "source": { "type": "string", "enum": ["civitai", "hf"] },
+                        "text": { "type": "string", "description": "words to look for" },
+                        "kind": { "type": "string", "enum": ["checkpoint", "lora", "vae", "upscaler", "embedding", "other"] },
+                        "families": { "type": "array", "items": { "type": "string" }, "description": "family ids of the studio (image_models); empty means every base" },
+                        "sort": { "type": "string", "enum": ["downloads", "newest", "rating", "relevance"], "description": "downloads by default" },
+                        "period": { "type": "string", "enum": ["all_time", "year", "month", "week", "day"] },
+                        "adult": { "type": "boolean", "description": "the 18+ switch: on Civitai it lets adult models in; off by default" },
+                        "cursor": { "type": "string", "description": "next of the previous page" },
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+                    }),
+                    &["source"],
+                )
+            },
+            call: |args| {
+                let families = args.get("families").and_then(Value::as_array).map(|ids| ids.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(","));
+                let fields = ["text", "kind", "sort", "period", "adult", "cursor", "limit"].map(|name| (name, given(args, name)));
+                let mut pairs = vec![("source", Some(text(args, "source")?)), ("family", families.filter(|ids| !ids.is_empty()))];
+                pairs.extend(fields);
+                get(format!("/catalog/search{}", query(&pairs)))
+            },
+        },
+        Tool {
+            name: "catalog_entry",
+            description: "A model's page on a site: the card, its description as plain text, the licence as the site states it (commercial use, derivatives, credit; none where it says nothing), and its versions newest first, each with base and family, date, access, trigger words, files (size and SHA-256 from the site without downloading, format, quantization, the download address, whether the site wants a key for it) and examples (picture or video, prompt, negative, steps, cfg, sampler, seed, size, the LoRAs it names).",
+            schema: || {
+                object(
+                    json!({
+                        "source": { "type": "string", "enum": ["civitai", "hf"] },
+                        "id": { "type": "string", "description": "the card's id: a Civitai model number or a Hugging Face owner/name" },
+                        "adult": { "type": "boolean", "description": "the 18+ switch, as for catalog_search" },
+                    }),
+                    &["source", "id"],
+                )
+            },
+            call: |args| get(format!("/catalog/entry{}", query(&[("source", Some(text(args, "source")?)), ("id", Some(text(args, "id")?)), ("adult", given(args, "adult"))]))),
+        },
+        Tool {
+            name: "catalog_keys",
+            description: "Whether a key is set for each model site and where it comes from (the studio's store or an environment variable). Keys are never shown.",
+            schema: nothing,
+            call: |_| get("/catalog/keys".into()),
+        },
+        Tool {
+            name: "catalog_key_set",
+            description: "Set a model site's key (a Civitai API key or a Hugging Face token): the site checks it first and it is stored only if it works. It is sent only to its own site and never shown back.",
+            schema: || {
+                object(
+                    json!({ "provider": { "type": "string", "enum": ["civitai", "hf"] }, "api_key": { "type": "string" } }),
+                    &["provider", "api_key"],
+                )
+            },
+            call: |args| send(Method::PUT, format!("/catalog/keys/{}", segment(&text(args, "provider")?)), json!({ "key": text(args, "api_key")? })),
+        },
+        Tool {
+            name: "catalog_key_delete",
+            description: "Remove a model site's stored key.",
+            schema: || object(json!({ "provider": { "type": "string", "enum": ["civitai", "hf"] } }), &["provider"]),
+            call: |args| send(Method::DELETE, format!("/catalog/keys/{}", segment(&text(args, "provider")?)), json!({})),
         },
     ]
 }

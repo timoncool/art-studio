@@ -1,6 +1,7 @@
 //! The registered engines and the one owner of the loaded model. Every heavy run of an engine goes through
 //! here: one at a time, with a budget from the arbiter, with whatever else is loaded leaving the card first.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -19,9 +20,47 @@ pub(crate) struct Model {
 struct Held {
     engine: String,
     last_used: Instant,
+    /// The card's memory other programs held when the model was loaded: what is above it during a run is ours.
+    others: u64,
+}
+
+/// The most memory of the card in use while a run goes, sampled from a thread of its own. An engine that
+/// measures its own peak is believed first; this is for the ones that do not.
+struct PeakWatch {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    peak: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+impl PeakWatch {
+    const EVERY: Duration = Duration::from_millis(250);
+
+    fn start() -> Self {
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let peak = std::sync::Arc::new(AtomicU64::new(arbiter::card_used()));
+        let (stopped, seen) = (stop.clone(), peak.clone());
+        let thread = std::thread::spawn(move || {
+            while !stopped.load(Ordering::Relaxed) {
+                seen.fetch_max(arbiter::card_used(), Ordering::Relaxed);
+                std::thread::sleep(Self::EVERY);
+            }
+        });
+        PeakWatch { stop, peak, thread }
+    }
+
+    fn finish(self) -> u64 {
+        use std::sync::atomic::Ordering;
+        self.stop.store(true, Ordering::Relaxed);
+        let _ = self.thread.join();
+        self.peak.fetch_max(arbiter::card_used(), Ordering::Relaxed);
+        self.peak.load(Ordering::Relaxed)
+    }
 }
 
 pub(crate) struct Engines {
+    /// The folder the program keeps its downloads in.
+    root: PathBuf,
     entries: Vec<Entry>,
     /// Held for the whole of a run: two runs never share the card.
     run: Mutex<()>,
@@ -49,8 +88,18 @@ pub(crate) struct Busy;
 
 impl Engines {
     /// The engines of this build, in the order of the registry.
-    pub(crate) fn new() -> Self {
-        Engines { entries: registry::build(), run: Mutex::new(()), held: Mutex::new(None) }
+    pub(crate) fn new(root: &Path) -> Self {
+        Engines { root: root.to_path_buf(), entries: registry::build(root), run: Mutex::new(()), held: Mutex::new(None) }
+    }
+
+    /// Engines with nothing on the disk: the test engine alone can run.
+    #[cfg(test)]
+    pub(crate) fn bare() -> Self {
+        Self::new(Path::new("no-such-root"))
+    }
+
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
     }
 
     pub(crate) fn entries(&self) -> &[Entry] {
@@ -110,18 +159,28 @@ impl Engines {
             other.engine.unload();
             *self.held() = None;
         }
+        let on_card = budget.vram_bytes.is_some();
+        let mut others = self.held().as_ref().map_or(0, |held| held.others);
         if entry.engine.loaded().map(|loaded| loaded.set) != Some(model.set.id.clone()) {
             sink.progress(Progress { stage: Stage::Loading, step: 0, steps: 0, fraction: 0.0 });
             entry.engine.unload();
             *self.held() = None;
+            others = if on_card { arbiter::card_used() } else { 0 };
             entry.engine.load(&model.set, &budget)?;
         }
-        *self.held() = Some(Held { engine: model.engine.clone(), last_used: Instant::now() });
+        *self.held() = Some(Held { engine: model.engine.clone(), last_used: Instant::now(), others });
         // a stop asked for while the model was loading: the steps do not start
         if cancel.requested().is_some() {
             return Err(EngineError::Cancelled);
         }
-        let output = entry.engine.run(request, cancel, sink);
+        let watch = on_card.then(PeakWatch::start);
+        let mut output = entry.engine.run(request, cancel, sink);
+        let peak = watch.map(PeakWatch::finish);
+        if let (Ok(output), Some(peak)) = (output.as_mut(), peak) {
+            if output.peak_vram_bytes.is_none() {
+                output.peak_vram_bytes = Some(peak.saturating_sub(others));
+            }
+        }
         if let Some(held) = self.held().as_mut() {
             held.last_used = Instant::now();
         }
@@ -180,7 +239,7 @@ pub(crate) mod tests {
     }
 
     fn test_model(engines: &Engines) -> Model {
-        let entry = engines.entries().first().expect("the test engine is registered in tests");
+        let entry = engines.entries().iter().find(|entry| entry.id == art_engine_mock::ENGINE_ID).expect("the test engine is registered in tests");
         Model { engine: entry.id.clone(), set: entry.own_sets[0].clone() }
     }
 
@@ -190,7 +249,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_run_loads_the_model_and_leaves_it_loaded_until_it_is_unloaded() {
-        let engines = Engines::new();
+        let engines = Engines::bare();
         let model = test_model(&engines);
         assert!(engines.status().loaded.is_none());
         let output = engines.run(&model, &request(&model), &CancelFlag::new(), &mut Quiet).unwrap();
@@ -205,7 +264,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_card_is_not_freed_under_a_run() {
-        let engines = std::sync::Arc::new(Engines::new());
+        let engines = std::sync::Arc::new(Engines::bare());
         let model = test_model(&engines);
         let mut long = request(&model);
         long.steps = 4000;
@@ -223,7 +282,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_request_the_family_cannot_honour_is_refused_before_anything_runs() {
-        let engines = Engines::new();
+        let engines = Engines::bare();
         let model = test_model(&engines);
         let mut wrong = request(&model);
         wrong.width = 65;
@@ -234,7 +293,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_engine_that_is_not_registered_is_an_error_with_its_name() {
-        let engines = Engines::new();
+        let engines = Engines::bare();
         let model = Model { engine: "nothing".into(), set: test_model(&engines).set };
         let error = engines.run(&model, &request(&model), &CancelFlag::new(), &mut Quiet).unwrap_err();
         assert_eq!(error, EngineError::Unavailable { code: "engine_not_registered".into(), detail: "nothing".into() });
@@ -242,7 +301,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_stop_asked_before_the_run_ends_it_as_cancelled() {
-        let engines = Engines::new();
+        let engines = Engines::bare();
         let model = test_model(&engines);
         let cancel = CancelFlag::new();
         cancel.request(art_engine_api::CancelKind::Abandon);

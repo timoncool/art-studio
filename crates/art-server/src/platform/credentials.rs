@@ -85,6 +85,28 @@ pub(crate) fn proxy_password_in(dir: &Path) -> Option<String> {
     read_secret(dir, PROXY_PASSWORD_FILE)
 }
 
+/// The keys of the model sites of the catalogue: (site id, environment variable, file in the store).
+const SITE_KEYS: &[(&str, &str, &str)] = &[("civitai", "CIVITAI_API_KEY", "civitai-api-key"), ("hf", "HF_TOKEN", "hf-token")];
+
+fn site_names(site: &str) -> Option<(&'static str, &'static str)> {
+    SITE_KEYS.iter().find(|(id, _, _)| *id == site).map(|(_, variable, file)| (*variable, *file))
+}
+
+/// The key of a model site (`civitai`, `hf`): the environment variable wins over the store in `dir`.
+pub(crate) fn site_key_in(dir: Option<&Path>, site: &str) -> Option<(String, CredentialSource)> {
+    let (variable, file) = site_names(site)?;
+    if let Some(key) = env::var(variable).ok().map(|key| key.trim().to_owned()).filter(|key| !key.is_empty()) {
+        return Some((key, CredentialSource::Environment));
+    }
+    Some((read_secret(dir?, file)?, CredentialSource::LocalStore))
+}
+
+/// Some stores the site's key; None or empty removes it. Environment precedence is the caller's.
+pub(crate) fn store_site_key_in(dir: &Path, site: &str, key: Option<&str>) -> Result<bool> {
+    let Some((_, file)) = site_names(site) else { bail!("{site} is not a model site with a key") };
+    write_secret(dir, file, key, "a key must be a single line")
+}
+
 pub fn secrets_dir() -> Option<PathBuf> {
     if let Some(dir) = env::var_os(SECRETS_DIR_ENV_VAR).filter(|dir| !dir.is_empty()) {
         return Some(PathBuf::from(dir));

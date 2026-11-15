@@ -38,6 +38,7 @@ added to the owner's facade.
 | `i18n` | server messages in the six languages (Fluent) | built |
 | `engines` | the engine registry, the owner of the loaded model (`Engines`), the card arbiter, hardware report, presets, the stored selection | built on the test engine; the real engine is stage 2 |
 | `models` | model sets the program can run: the catalogue of families, files on disk and what they are, cards with pictures | cards of the engines' own sets; the catalogue is stage 4 |
+| `catalog` | the model sites (Civitai, Hugging Face): search and a model's page normalised for the window, the sites' keys, politeness per host | search, pages and keys built; installing and the LoRA library are next |
 | `create` | a recipe, its check against the manifest, the task and its units, the run of one unit, preview frames | built |
 | `library` | works: the image file, its sidecar, the SQLite index, thumbnails, lineage, the trash | built: add, get, list, image, thumbnail, trash, rebuild |
 | `edit` | operations on a picture: enlarge, extend, redraw a region (cut, redraw, stitch by the mask) | refine and upscale go through `create`; the canvas is stage 5 |
@@ -49,7 +50,8 @@ added to the owner's facade.
 ### Dependencies between subsystems
 
 ```
-app (HTTP, MCP)  ->  create, edit, library, models, engines, jobs, setup
+app (HTTP, MCP)  ->  create, edit, library, models, engines, jobs, setup, catalog
+catalog          ->  platform (credentials), dub-llm (the proxy route)
 create, edit     ->  engines (host, arbiter), models, library, jobs
 library          ->  platform
 models           ->  engines (registry), setup, platform
@@ -108,8 +110,89 @@ Inside the service:
 - A stop reaches the engine at once: a job's cancellation sets the run's `CancelFlag`, and an adapter whose
   library is stopped from another thread watches the flag (`CancelFlag::watch`).
 
-Adapters: `art-engine-mock` (built), `art-engine-sdcpp` (stable-diffusion.cpp in the process through its C API,
-stage 2), `art-engine-cloud` (providers through `vs-providers`, stage 8).
+Adapters: `art-engine-mock` (the test engine), `art-engine-sdcpp` (stable-diffusion.cpp in the process),
+`art-engine-cloud` (providers through `vs-providers`, stage 8).
+
+### stable-diffusion.cpp (`art-engine-sdcpp`)
+
+- The engine's shared library is loaded with `libloading` from a runtime folder under the root
+  (`models/engine/sd-cuda12`; the CUDA runtime beside it in `models/cuda12-runtime`). `describe` loads nothing:
+  a backend whose library is not on the disk is reported unavailable with `engine_library_missing`.
+- The adapter speaks the opaque C API: an option object per purpose, values set by key, a result read through
+  accessors, a thread-local last error. `library.rs` holds the function table and the `Options` wrapper, where a
+  setter that fails is an error naming the key. The library's commit must be one of `PINS`.
+- A family is one of the engine's recipes (`recipes/*.json`, copied from `examples/server/recipes`): its slots
+  (which files it needs, which are required, which groups need one of), its defaults and its size step.
+  `CHECKED` in `recipes.rs` lists the families run through the adapter on a real card and the operations seen
+  working; only those are described to the program.
+- `load` fills the slots from the set's parts (a part names its slot, or its role names the only slot of that
+  role), passes the card's budget as `max_vram` and names no placement, so the engine's own fitting of weights
+  to the card stays on. `run` makes one picture: progress comes from the context's generation events
+  (`preparing`, `conditioning`, `sampling`, `vae_decode`, `upscaling`), the first run after a load reports
+  `Loading` because weights are read when first needed, previews come from the process-wide preview callback
+  (`tae` when the set has a preview decoder, else `proj`), and a stop is told to the library from the thread
+  that asks for it. A picture made from another one stretches the schedule to `steps / strength`, because the
+  engine keeps only `steps * strength` last steps of it.
+- The record the engine returns with a picture (`sdcpp.generation/v1`, what it resolved the request to) is kept
+  in the work's settings under `resolved`, without the request's words and with paths cut down to file names.
+
+Inside the service a model is a line of the catalogue (`models.rs`): the engine, the family, the files under
+the root by role and the downloads they come from. A card whose files or whose engine library are not on the
+disk says `not_installed` and lists its downloads; the window starts them from the card.
+
+## The catalogue of the sites
+
+`catalog` searches the model sites and reads a model's page for the window: lists with a cover and examples, so a
+model is chosen by its pictures. Installing a file and the local LoRA library are the next parts.
+
+```
+catalog.rs          Catalog: sources(), search(source, query), entry(source, id, adult), keys; the normalised
+                    types (Card, Entry, Version, FileRef, Example, Media, Licence, Access); CatalogError
+catalog/source.rs   trait Source { spec, search, entry, check_key } and registry(): one line per site
+catalog/civitai.rs  Civitai's public REST API (civitai.com/api/v1)
+catalog/hf.rs       the Hugging Face Hub API (huggingface.co/api/models)
+catalog/families.rs how each site names a base -> the program's family (the engine's recipe ids)
+catalog/net.rs      one client (dub-llm's builder, so the proxy applies), politeness per host, the transport trait
+catalog/text.rs     HTML and Markdown to plain text, quantization from a file name
+```
+
+- A site's JSON is parsed into structures private to its adapter and mapped to the normalised types; nothing of
+  it leaves the file. A new site is one more `Source` and one more line of `registry()`.
+- `Spec` says what a site can answer: its sort orders, whether it knows a period, whether one search may name
+  several families, whether the "18+" switch changes its answers. A query outside it is refused with a code
+  (`unsupported_sort`, `unsupported_filter`, `bad_query`) before anything is sent; nothing is replaced silently.
+- **Families.** `families.rs` maps Civitai's `baseModel` values and the original Hugging Face repository of each
+  family (the target of `base_model:` tags) to the program's family ids. A base without a family is kept with
+  `family: null`; the window says "no recipe for this family in the program". Hugging Face searches a family by
+  `base_model:adapter:<repo>` (LoRA), `base_model:quantized:<repo>` (checkpoints: the GGUF quantizations the engine
+  runs) or `base_model:<repo>`, most downloaded first. The Hub has no "or" between filters, so one search there
+  names one family.
+- **Adult content.** Civitai gets `nsfw=true` (the model list) and `nsfw=X` (the examples) only while the window's
+  "18+" switch is on; without it the request is as the API answers by default, and "open on the site" leads to
+  `civitai.red` while it is on. Nothing is filtered on our side. `adult_level` is normalised to 0 none,
+  1 suggestive, 2 mature, 3 explicit, 4 extreme: Civitai's levels are bits (1 PG, 2 PG-13, 4 R, 8 X, 16 XXX,
+  32 blocked) and a model's level is the union of its pictures', so the highest bit set is the level. Hugging
+  Face marks adult repositories only with the tag `not-for-all-audiences`, which becomes 3.
+- **Politeness.** After HTTP 429 nothing is sent to that host until the moment `Retry-After` names (60 s when it
+  names none); a call in that time answers `rate_limited` with the seconds left at once. Requests to one host keep
+  200 ms between them. A request that did not get through, or a 5xx, is `unreachable`: never "not found" and
+  never an empty page.
+- **Keys.** The Civitai API key and the Hugging Face token are optional, kept like the OpenRouter key
+  (`platform::credentials`: the secrets folder, `CIVITAI_API_KEY` and `HF_TOKEN` win over it). A key is checked by
+  its site with one authorised call (`/api/v1/me`, `/api/whoami-v2`) before it is stored, goes only to its own host
+  as `Authorization: Bearer`, never into a URL, and is never answered back.
+- **A model's page.** Civitai: the model, `requireAuth` of the newest version (`/model-versions/mini`: the
+  `needs_key` of its files; other versions say none until asked) and the examples with prompts and parameters
+  posted with that version (`/images?withMeta=true`) after the creator's own pictures. Hugging Face: the
+  repository with file sizes and SHA-256 (`?blobs=true`), its card text (`README.md`, not read for a gated
+  repository, which says `gated` instead), the widget's pictures with their prompts and the other pictures of the
+  repository; file addresses are pinned to the revision. Sizes and hashes come from the sites' metadata without a
+  download; the safetensors header read by a range request (`FileRef.safetensors_header`) is the next part.
+
+Routes: `GET /catalog/sources`, `GET /catalog/search`, `GET /catalog/entry`, `GET /catalog/keys`,
+`PUT|DELETE /catalog/keys/{source}`; tools `catalog_sources`, `catalog_search`, `catalog_entry`, `catalog_keys`,
+`catalog_key_set`, `catalog_key_delete`. A failure answers `{error, detail, details}`: the code, the words in the
+window's language and the fields it acts on (`retry_after_seconds`, `url` of a gated repository).
 
 ## Creating a picture
 

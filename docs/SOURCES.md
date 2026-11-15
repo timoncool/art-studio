@@ -36,7 +36,14 @@ port 8798, program id `art`) and cleared of voicing, recognition, Live and the v
 
 `crates/art-engine-api`, `crates/art-engine-mock`, `crates/art-engine-testkit`, `scripts/make-icon.mjs`,
 `desktop/src-tauri/icons/icon-master.html`, the subsystems `engines` (registry, host, arbiter), `models`,
-`create`, `library`, `edit` of `crates/art-server`.
+`create`, `library`, `edit`, `catalog` of `crates/art-server`.
+
+## The sites' APIs the catalogue follows
+
+| Site | Reference | Checked |
+|---|---|---|
+| Civitai | the Civitai Developer site reference, `developer.civitai.com/site/reference/models` (sort, period, `nsfw`, `query` with cursors), `/site/reference/users` (`GET /api/v1/me` for a key), Bearer keys from `/site/guide/getting-started` | live calls of 15.11.2026; the saved answers are `crates/art-server/tests/fixtures/catalog/civitai_*` |
+| Hugging Face | the Hub API, `huggingface.co/api/models` (`search`, `filter` with `base_model:<relation>:<repo>`, `sort`, `direction`, `limit`, `full`, `cardData`, paging by the `Link` header), `api/models/{repo}?blobs=true`, `api/whoami-v2` | live calls of 15.11.2026; the saved answers are `crates/art-server/tests/fixtures/catalog/hf_*` |
 
 ## Ideas taken, not code
 
@@ -48,3 +55,8 @@ port 8798, program id `art`) and cleared of voicing, recognition, Live and the v
 | The capacity of the card: `min(total - reserve, free + reclaimable - reserve)` | SceneWorks `memory-strategy-contract.md` |
 | An error as a stable code, short words and details | kokon `error.rs` |
 | How stable-diffusion.cpp is loaded, called and stopped in a process | `dungeon-ultimate/crates/du-image` (ours) |
+| Model families: required files, defaults, size step (`art-engine-sdcpp/recipes/*.json`, copied unchanged) | stable-diffusion.cpp `examples/server/recipes` (MIT) |
+| The addresses, sizes and checksums of Krea 2 Turbo, its text encoder and decoder | `dungeon-ultimate/crates/du-server/src/setup.rs` (ours) |
+| Sites of models behind one interface, a registry of them; an anonymous 401 of the Hub read as "missing or private", a gated repository named by `X-Error-Code: GatedRepo` with "accept the terms on its page" | ComfyUI LoRA Manager `model_sources/*`, `civitai_client.py` (GPL-3.0: ideas only) |
+| Civitai's base models from `/api/v1/enums`, not from an error trick; a model's examples with parameters only from the images feed; versions' access by `paidAccess` | CivitAI Browser Neo `PROJECT_LOG.md` (AGPL-3.0: ideas only), Stability Matrix `ICivitApi.cs` (AGPL-3.0: ideas only) |
+| LoRAs of a chosen base from the Hub, most downloaded first, adult ones marked | prisme 2.2.0 (MIT: idea only) |

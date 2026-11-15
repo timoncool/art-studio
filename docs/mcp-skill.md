@@ -24,6 +24,10 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   or a start picture that is not a work).
 - The library: `works_list`, `work_get` (a work's recipe repeats it), `work_image`, `work_mark` (like or
   dislike), `work_delete`.
+- Models on the sites (Civitai, Hugging Face): `catalog_sources` (what each site can answer), `catalog_search`
+  (cards with a cover, base and the studio's family, adult level, access), `catalog_entry` (a model's page:
+  description, licence, versions with files, sizes and hashes, examples with prompts), `catalog_keys`,
+  `catalog_key_set`, `catalog_key_delete` (a site's key, checked by the site before it is stored).
 - Engines: `engines_status`, `engine_unload`.
 - Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
 - Components: `models_status`, `models_download`, `models_cancel_download`, `models_remove`, `models_import`,
@@ -42,6 +46,9 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 ## Making a picture
 
 1. `image_models`: choose a model that can run here; its `caps`, `defaults` and `size` say what a recipe may ask.
+   A model with `unavailable.code` `not_installed` is not on the disk yet: its `components` are the ids to pass
+   to `models_download` (a job; `studio_wait`), after which it can run. Downloads are large: say the size
+   (`models_status`) to the person before starting one they did not ask for.
 2. `image_plan` with the recipe: it answers the defaults it filled and whether the picture fits the memory. A
    refused size comes with the size the model takes instead.
 3. `image_create`: one job per picture. `studio_wait` with a `job_id`; the finished job's result names its work.

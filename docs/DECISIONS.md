@@ -53,3 +53,17 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     lightbox and, later, for the picture in place and a before/after comparison that share a zoom. A ready
     lightbox component was not taken because the viewer carries the facts of a work, its actions and the
     comparison, which would have to be built over such a component anyway.
+18. **The engine adapter speaks stable-diffusion.cpp's opaque C API** (options set by key, results read by
+    accessors; upstream `532d2c1`, 15 Nov 2026). No structure of the library is laid out in Rust, so a field
+    added upstream cannot shift a layout silently; a setter that fails is an error with the key. The library's
+    commit is checked against `PINS` when it is loaded, and another revision is refused.
+19. **The library is built from our fork** (`timoncool/stable-diffusion.cpp`, branch `studio`, upstream merged in)
+    by the fork's own script: one library with ggml inside, no AVX-512, machine code for every CUDA architecture.
+    Upstream's ready builds were not taken for the first engine because none carries the new API yet; when one
+    does, it is compared before another build of ours is made.
+20. **A model family is the engine's own recipe.** `art-engine-sdcpp/recipes/*.json` are copies of
+    `examples/server/recipes` of the engine: the files a family needs, its defaults, its size step. A family is
+    offered only after it ran through the adapter on a real card (`CHECKED`), with the operations seen working;
+    defaults are compared with the model authors' cards before a family is turned on.
+21. **A model of the catalogue names its files as the neighbour names them.** A file Dungeon Ultimate or another
+    studio also downloads has the same address, name, size and checksum, so the shared folder serves one copy.

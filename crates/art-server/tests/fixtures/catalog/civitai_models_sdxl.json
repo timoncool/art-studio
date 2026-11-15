@@ -1,0 +1,234 @@
+{
+  "items": [
+    {
+      "id": 123313,
+      "name": "Art Universe",
+      "coverImageId": null,
+      "sfwCoverImageId": null,
+      "description": "<h2 id=\"welcome-to-art-universe-sdxl\">Welcome to Art Universe SDXL</h2><p><span style=\"color:rgb(232, 234, 237)\">The SDXL version is a big experiment in creating checkpoints for generating creative images.</span></p><p><span style=\"color:rgb(230, 73, 128)\"><strong><u>v. 7.0 SDXL - A revision of the checkpoint. Models 4, 5, and 6 have been reworked, and the cfg generation has been increased to 6-7, up from the previous 4-5.</u></strong></span></p><p><span style=\"color:rgb(232, 234, 237)\"><strong>Friends. The idea for the implementation of Art Universe has come to an end. Perhaps a final checkpoint will be released with the best possible implementation of photorealism. Pay attention to </strong></span><a target=\"_blank\" rel=\"ugc\" href=\"https://civitai.com/models/143386/incredible-world\"><span style=\"color:rgb(76, 110, 245)\"><strong>Incredible World</strong></span></a><span style=\"color:rgb(232, 234, 237)\"><strong> - </strong></span><span style=\"color:rgb(253, 126, 20)\"><strong>this is a related model since they have the same basic checkpoint.</strong></span></p><p><span style=\"color:rgb(250, 82, 82)\"><strong>Special thanks for the opportunity to use LORA from</strong></span><span style=\"color:rgb(253, 126, 20)\"><strong> </strong></span><a target=\"_blank\" rel=\"ugc\" href=\"https://civitai.com/user/Clumsy_Trainer/models\"><span style=\"color:rgb(34, 139, 230)\"><strong>Clumsy_Trainer</strong></span></a><span style=\"color:rgb(253, 126, 20)\"><strong>.</strong></span></p><div data-youtube-video><iframe width=\"640\" height=\"480\" allowfullscreen=\"true\" autoplay=\"false\" disablekbcontrols=\"false\" enableiframeapi=\"false\" endtime=\"0\" ivloadpolicy=\"0\" loop=\"false\" modestbranding=\"false\" origin playlist src=\"https://www.youtube.com/embed/F8qQ2shUHIE\" start=\"0\"></iframe></div><p><img src=\"https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/7c2b7263-af79-4b60-a6a8-c34d1dceb09d/width=525/7c2b7263-af79-4b60-a6a8-c34d1dceb09d.jpeg\" /></p><p>This model was created by mixing several different models with each other, as well as adding about 10 LORA. This is an interesting model for creating images in the style of comics or cartoons.</p><p>The CFG scale must be at most 6 and the sampling steps must be at least 28. I recommend using hires and upscaler. I usually use Clip Skip 1.</p><p>\"Bad-hands-5\" and \"EasyNegative\" are great for embedding negativity.</p><p>I use ADetailer to restore faces.</p><p><strong>This branch of models is a continuation of my work on </strong><a target=\"_blank\" rel=\"ugc\" href=\"https://civitai.com/models/102001\"><strong>UniverseStable</strong></a><strong> models. These were the first models in which I did not adhere to a single style, there are also photorealistic models, magazine photography, artistic retouching, analog photography, a fantasy model, as well as two comic and animation models. I will be glad if you show interest in this work.</strong></p>",
+      "allowNoCredit": false,
+      "allowCommercialUse": [
+        "RentCivit",
+        "Rent",
+        "Image"
+      ],
+      "allowDerivatives": false,
+      "allowDifferentLicense": false,
+      "type": "Checkpoint",
+      "minor": false,
+      "sfwOnly": false,
+      "poi": false,
+      "nsfw": false,
+      "nsfwLevel": 23,
+      "availability": "Public",
+      "userId": 983375,
+      "hasActivePaidAccess": true,
+      "hasSfwFace": false,
+      "baseModels": [
+        "Krea 2 Turbo",
+        "SDXL 1.0",
+        "SD 1.5"
+      ],
+      "cosmetic": null,
+      "eventDecoration": null,
+      "supportsGeneration": true,
+      "stats": {
+        "downloadCount": 52459,
+        "thumbsUpCount": 3344,
+        "thumbsDownCount": 2,
+        "commentCount": 33,
+        "tippedAmountCount": 95524
+      },
+      "creator": {
+        "username": "wildzzz",
+        "image": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/5a6bef57-7b44-4bfb-8caf-5640cee157b1/width=96/wildzzz.jpeg"
+      },
+      "tags": [
+        "realism",
+        "characters",
+        "woman",
+        "girls",
+        "building",
+        "base model",
+        "photo",
+        "photography"
+      ],
+      "modelVersions": [
+        {
+          "id": 2653358,
+          "index": 2,
+          "name": "v8.0 SDXL",
+          "baseModel": "SDXL 1.0",
+          "baseModelType": "Standard",
+          "publishedAt": "2026-02-17T15:46:13.752Z",
+          "flags": 0,
+          "availability": "Public",
+          "nsfwLevel": 1,
+          "description": null,
+          "trainedWords": [],
+          "vaeId": null,
+          "coveredNext": true,
+          "paidAccess": null,
+          "stats": {
+            "downloadCount": 4250,
+            "thumbsUpCount": 290,
+            "thumbsDownCount": 0
+          },
+          "supportsGeneration": false,
+          "files": [
+            {
+              "id": 2541215,
+              "sizeKB": 6775430.376953125,
+              "name": "ArtUniverseSDXL_v8.safetensors",
+              "overrideName": null,
+              "type": "Model",
+              "pickleScanResult": "Success",
+              "pickleScanMessage": "No Pickle imports",
+              "virusScanResult": "Success",
+              "virusScanMessage": null,
+              "scannedAt": "2026-02-02T15:47:47.948Z",
+              "metadata": {
+                "format": "SafeTensor",
+                "size": "full",
+                "fp": "fp16"
+              },
+              "hashes": {
+                "AutoV1": "FFF0C339",
+                "AutoV2": "C97348D630",
+                "SHA256": "C97348D6306BB2A3BE63A50DC83FDF89B2C3CF24C8CCFA9BBBD10D71D62933C6",
+                "CRC32": "7187DC0D",
+                "BLAKE3": "0D867FE2B96F65F28E91E21E43A4650CA6597206A1AF385CD97DC5DF07AA42B7",
+                "AutoV3": "6FD27FF40A0D",
+                "SHA256_12": "C97348D6306B"
+              },
+              "downloadUrl": "https://civitai.com/api/download/models/2653358",
+              "primary": true
+            }
+          ],
+          "images": [
+            {
+              "id": 119700889,
+              "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/b5966ae4-2549-4063-a135-9f6331b91fe7/original=true/119700889.mp4",
+              "nsfwLevel": 1,
+              "width": 464,
+              "height": 688,
+              "hash": "UAKKl}007x,:L}%$_NrryYxGDOXS%#%2RiRj",
+              "type": "video",
+              "minor": false,
+              "poi": false,
+              "hasMeta": false,
+              "hasPositivePrompt": false,
+              "onSite": false,
+              "remixOfId": null
+            },
+            {
+              "id": 119700945,
+              "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/5c51be78-a44b-4120-aaad-7145a199d094/original=true/119700945.jpeg",
+              "nsfwLevel": 1,
+              "width": 904,
+              "height": 1352,
+              "hash": "UEHKC8rEwh}@+}I.$Pn*0fwc-V4:E2Efbven",
+              "type": "image",
+              "minor": false,
+              "poi": false,
+              "hasMeta": true,
+              "hasPositivePrompt": true,
+              "onSite": false,
+              "remixOfId": null
+            }
+          ],
+          "downloadUrl": "https://civitai.com/api/download/models/2653358"
+        },
+        {
+          "id": 2387121,
+          "index": 3,
+          "name": "v7.0 SDXL",
+          "baseModel": "SDXL 1.0",
+          "baseModelType": "Standard",
+          "publishedAt": "2025-11-08T08:36:22.261Z",
+          "flags": 0,
+          "availability": "Public",
+          "nsfwLevel": 1,
+          "description": null,
+          "trainedWords": [],
+          "vaeId": null,
+          "coveredNext": true,
+          "paidAccess": null,
+          "stats": {
+            "downloadCount": 1674,
+            "thumbsUpCount": 133,
+            "thumbsDownCount": 0
+          },
+          "supportsGeneration": false,
+          "files": [
+            {
+              "id": 2277316,
+              "sizeKB": 6775430.376953125,
+              "name": "ArtUniverse_v70_SDXL.fp16.safetensors",
+              "overrideName": null,
+              "type": "Model",
+              "pickleScanResult": "Success",
+              "pickleScanMessage": "No Pickle imports",
+              "virusScanResult": "Success",
+              "virusScanMessage": null,
+              "scannedAt": "2025-11-08T08:45:47.183Z",
+              "metadata": {
+                "format": "SafeTensor",
+                "size": "pruned",
+                "fp": "fp16"
+              },
+              "hashes": {
+                "AutoV1": "FFF0C339",
+                "AutoV2": "AD34B04214",
+                "SHA256": "AD34B042144844E357CF8B61B73DFE84A058A109FA5827FB3FEFC3F022BCD92D",
+                "CRC32": "E500A585",
+                "BLAKE3": "7ECFF83065C54185A9B45B077A5ED7FE7A1760A1FB53A93D7112F24FA2D58D05",
+                "AutoV3": "124A6BF8C506",
+                "SHA256_12": "AD34B0421448"
+              },
+              "downloadUrl": "https://civitai.com/api/download/models/2387121",
+              "primary": true
+            }
+          ],
+          "images": [
+            {
+              "id": 110200257,
+              "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ed165348-4025-4e64-871f-db7828cf4713/original=true/110200257.mp4",
+              "nsfwLevel": 1,
+              "width": 464,
+              "height": 688,
+              "hash": "U00000fQfQfQfQfQfQfQfQfQfQfQfQfQfQfQ",
+              "type": "video",
+              "minor": false,
+              "poi": false,
+              "hasMeta": false,
+              "hasPositivePrompt": false,
+              "onSite": false,
+              "remixOfId": null
+            },
+            {
+              "id": 109392730,
+              "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/fd0cb771-45ab-42f9-80e2-c27c4ebaa262/original=true/109392730.jpeg",
+              "nsfwLevel": 1,
+              "width": 856,
+              "height": 1280,
+              "hash": "U7B.clIo4T-VTyS1+axG0}KO;NNG*JsC9FEf",
+              "type": "image",
+              "minor": false,
+              "poi": false,
+              "hasMeta": true,
+              "hasPositivePrompt": true,
+              "onSite": false,
+              "remixOfId": null
+            }
+          ],
+          "downloadUrl": "https://civitai.com/api/download/models/2387121"
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "nextCursor": "2282|186|2197692",
+    "nextPage": "https://civitai.com/api/v1/models?types=Checkpoint&sort=Most%20Downloaded&period=Month&baseModels=SDXL%201.0&limit=2&cursor=2282%7C186%7C2197692"
+  }
+}

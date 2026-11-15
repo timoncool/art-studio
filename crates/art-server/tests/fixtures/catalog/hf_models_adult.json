@@ -1,0 +1,177 @@
+[
+  {
+    "_id": "6ab55334448d46cb5f77c48c",
+    "id": "f23gg/NSFW-LORA-Qwen-Image-2.1",
+    "author": "f23gg",
+    "cardData": {
+      "tags": [
+        "text-to-image",
+        "lora",
+        "diffusers",
+        "template:diffusion-lora"
+      ],
+      "widget": [
+        {
+          "output": {
+            "url": "https://huggingface.co/f23gg/NSFW-LORA-Qwen-Image-2.1/resolve/main/images/CopyQ.yzlOCU.png"
+          },
+          "text": "-"
+        }
+      ],
+      "base_model": "Qwen/Qwen-Image-2.1",
+      "instance_prompt": null
+    },
+    "gated": false,
+    "lastModified": "2026-09-24T16:43:40.000Z",
+    "likes": 61,
+    "private": false,
+    "sha": "ed1acb15578a4d16d26032e8b8c10ca439843ecf",
+    "downloads": 21920,
+    "tags": [
+      "diffusers",
+      "text-to-image",
+      "lora",
+      "template:diffusion-lora",
+      "base_model:Qwen/Qwen-Image-2.1",
+      "base_model:adapter:Qwen/Qwen-Image-2.1",
+      "region:us",
+      "not-for-all-audiences"
+    ],
+    "pipeline_tag": "text-to-image",
+    "library_name": "diffusers",
+    "createdAt": "2026-09-24T16:43:32.000Z",
+    "modelId": "f23gg/NSFW-LORA-Qwen-Image-2.1",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "NSFW Qwen Lora.safetensors"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "images/CopyQ.yzlOCU.png"
+      }
+    ]
+  },
+  {
+    "_id": "6accf47dee348862579c3d12",
+    "id": "perpetual3x/Qwen-Image-Genitalia-Anatomy-Fix-NSFW-LoRA-v1",
+    "author": "perpetual3x",
+    "cardData": {
+      "language": [
+        "en",
+        "fr",
+        "es"
+      ],
+      "license": "other",
+      "license_name": "non-commercial",
+      "license_link": "LICENSE",
+      "tags": [
+        "text-to-image",
+        "image-to-image",
+        "diffusers",
+        "qwen-image",
+        "qwen-image-2.1",
+        "lora",
+        "adult-anatomy",
+        "nsfw",
+        "not-for-all-audiences"
+      ],
+      "base_model": "Qwen/Qwen-Image-2.1",
+      "pipeline_tag": "text-to-image"
+    },
+    "gated": false,
+    "lastModified": "2026-10-12T15:39:43.000Z",
+    "likes": 37,
+    "private": false,
+    "sha": "e5ae1a51766dc868a1b085694064e925ee22186a",
+    "downloads": 15497,
+    "tags": [
+      "diffusers",
+      "text-to-image",
+      "image-to-image",
+      "qwen-image",
+      "qwen-image-2.1",
+      "lora",
+      "adult-anatomy",
+      "nsfw",
+      "not-for-all-audiences",
+      "en",
+      "fr",
+      "es",
+      "base_model:Qwen/Qwen-Image-2.1",
+      "base_model:adapter:Qwen/Qwen-Image-2.1",
+      "license:other",
+      "region:us"
+    ],
+    "pipeline_tag": "text-to-image",
+    "library_name": "diffusers",
+    "createdAt": "2026-10-12T14:53:49.000Z",
+    "modelId": "perpetual3x/Qwen-Image-Genitalia-Anatomy-Fix-NSFW-LoRA-v1",
+    "siblings": [
+      {
+        "rfilename": ".gitattributes"
+      },
+      {
+        "rfilename": "Genitalia-Anatomy-2.1-v1.safetensors"
+      },
+      {
+        "rfilename": "LICENSE"
+      },
+      {
+        "rfilename": "README.md"
+      },
+      {
+        "rfilename": "assets/cover.png"
+      },
+      {
+        "rfilename": "assets/example01.png"
+      },
+      {
+        "rfilename": "assets/example02.png"
+      },
+      {
+        "rfilename": "assets/example03.png"
+      },
+      {
+        "rfilename": "assets/example04.png"
+      },
+      {
+        "rfilename": "assets/example05.png"
+      },
+      {
+        "rfilename": "assets/example06.png"
+      },
+      {
+        "rfilename": "assets/example07.png"
+      },
+      {
+        "rfilename": "assets/example08.png"
+      },
+      {
+        "rfilename": "assets/example09.png"
+      },
+      {
+        "rfilename": "assets/example10.png"
+      },
+      {
+        "rfilename": "assets/example11.png"
+      },
+      {
+        "rfilename": "assets/example12.png"
+      },
+      {
+        "rfilename": "assets/example13.png"
+      },
+      {
+        "rfilename": "reference_21_viggle.py"
+      },
+      {
+        "rfilename": "reference_21_viggle_low_vram.py"
+      }
+    ]
+  }
+]

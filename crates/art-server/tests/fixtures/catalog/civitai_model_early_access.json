@@ -1,0 +1,155 @@
+{
+  "id": 3054036,
+  "name": "@irokohaku 2024-2026 Style",
+  "coverImageId": null,
+  "sfwCoverImageId": null,
+  "description": "<p>v0.0.0</p><ul><li><p><code>year 2024</code>: 48 images</p></li><li><p><code>year 2025</code>: 42 images</p></li><li><p><code>year 2026</code>: 10 images</p></li></ul><p></p>",
+  "allowNoCredit": true,
+  "allowCommercialUse": [
+    "Image",
+    "RentCivit",
+    "Rent",
+    "Sell",
+    "SellMerge"
+  ],
+  "allowDerivatives": true,
+  "allowDifferentLicense": true,
+  "type": "LORA",
+  "minor": false,
+  "sfwOnly": false,
+  "poi": false,
+  "nsfw": false,
+  "nsfwLevel": 23,
+  "availability": "Public",
+  "userId": 8630677,
+  "hasActivePaidAccess": true,
+  "hasSfwFace": false,
+  "baseModels": [
+    "Anima"
+  ],
+  "cosmetic": null,
+  "eventDecoration": null,
+  "supportsGeneration": true,
+  "stats": {
+    "downloadCount": 1,
+    "thumbsUpCount": 0,
+    "thumbsDownCount": 0,
+    "commentCount": 0,
+    "tippedAmountCount": 0
+  },
+  "creator": {
+    "username": "wraith_executioner_year_2",
+    "image": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/c0d57481-a039-4890-877e-1701c6561d00/width=96/wraith_executioner_year_2.jpeg"
+  },
+  "tags": [
+    "hentai",
+    "style",
+    "😭"
+  ],
+  "modelVersions": [
+    {
+      "id": 3473695,
+      "index": 0,
+      "name": "v0.0.0",
+      "baseModel": "Anima",
+      "baseModelType": "Standard",
+      "createdAt": "2026-11-15T19:19:44.973Z",
+      "publishedAt": "2026-11-15T19:26:25.711Z",
+      "status": "Published",
+      "flags": 0,
+      "availability": "Public",
+      "nsfwLevel": 23,
+      "description": "<p>Initial.</p><p>Anima base-v1.0, LORA, dim32/alpha32, CAME, LR 3e-05, cosine 1000 steps, 100 images (1024²)</p>",
+      "trainedWords": [
+        "@irokohaku"
+      ],
+      "covered": true,
+      "coveredNext": true,
+      "earlyAccessDeadline": "2026-11-18T19:26:25.711Z",
+      "paidAccess": {
+        "permanent": false,
+        "endsAt": "2026-11-18T19:26:25.711Z"
+      },
+      "stats": {
+        "downloadCount": 1,
+        "thumbsUpCount": 0,
+        "thumbsDownCount": 0
+      },
+      "files": [
+        {
+          "id": 3378443,
+          "sizeKB": 89746.125,
+          "name": "@irokohaku_anima_v0.0.0.safetensors",
+          "overrideName": null,
+          "type": "Model",
+          "pickleScanResult": "Success",
+          "pickleScanMessage": null,
+          "virusScanResult": "Success",
+          "virusScanMessage": null,
+          "scannedAt": "2026-11-15T19:23:45.033Z",
+          "metadata": {
+            "format": "SafeTensor",
+            "fp": "fp16",
+            "isRequired": false
+          },
+          "hashes": {
+            "AutoV1": "D9FBCA59",
+            "AutoV2": "3B62AAEFAD",
+            "SHA256": "3B62AAEFAD042FE9474C88051B35E153CB8FD4121BDB0C0AC6D46FD82E91A1DC",
+            "CRC32": "751B553A",
+            "BLAKE3": "905BF465A23D0A0B444C82203677E70BF0FD1F468FE25140815555DFC0295DC8",
+            "AutoV3": "E9B007C8D36E",
+            "SHA256_12": "3B62AAEFAD04"
+          },
+          "downloadUrl": "https://civitai.com/api/download/models/3473695?fileId=3378443",
+          "primary": true
+        }
+      ],
+      "images": [
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/58fb7688-961b-483c-974a-608f968e945d/original=true/149131496.jpeg",
+          "nsfwLevel": 2,
+          "width": 1024,
+          "height": 1536,
+          "hash": "UVJ%,*xEo#xt.8s.j@WB~qWBt8ofOsbFs.WB",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ba3d599c-11af-47ad-8efc-08a6b2c8fc03/original=true/149131479.jpeg",
+          "nsfwLevel": 2,
+          "width": 1024,
+          "height": 1536,
+          "hash": "UPMjt1t8_N-pD%RP?bE1%gM{oJX9~qR+-pxZ",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        },
+        {
+          "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/aaa9a1f4-79bb-484e-b6be-b6f3bb7c17db/original=true/149131489.jpeg",
+          "nsfwLevel": 4,
+          "width": 1024,
+          "height": 1536,
+          "hash": "UBJ@8wAM1O^*%gfT-WVqpei[59=;IH~5N3nK",
+          "type": "image",
+          "minor": false,
+          "poi": false,
+          "hasMeta": true,
+          "hasPositivePrompt": true,
+          "onSite": false,
+          "remixOfId": null
+        }
+      ],
+      "downloadUrl": "https://civitai.com/api/download/models/3473695"
+    }
+  ]
+}

@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use art_engine_api::{validate, EngineError, Family, Mask, Operation, Pixels, Request, Source, Upscale};
+use art_engine_api::{validate, EngineError, Family, Mask, Operation, Pixels, Reference, Request, Source, Upscale};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -105,6 +105,9 @@ pub(crate) struct Recipe {
     pub(crate) upscale: Option<UpscaleAsk>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) extend: Option<Sides>,
+    /// Pictures the model looks at while it follows the words: a person, a thing, a style.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) references: Vec<PictureRef>,
     /// Settings only this model's engine knows, by the keys of its manifest.
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub(crate) raw: Map<String, Value>,
@@ -217,6 +220,7 @@ fn shape(recipe: &Recipe, family: &Family) -> Request {
     });
     request.mask = (recipe.mask.is_some() || extending).then(|| Mask { image: Pixels::filled(1, 1, 1, 0) });
     request.upscale = recipe.upscale.map(|upscale| Upscale { factor: upscale.factor, model: None });
+    request.references = recipe.references.iter().map(|_| Reference { image: Pixels::filled(1, 1, 3, 0), weight: 1.0 }).collect();
     request.preview_every = u32::from(family.caps.preview);
     request.raw = recipe.raw.clone();
     request
@@ -240,6 +244,9 @@ pub(crate) fn prepare(mut recipe: Recipe, library: &Library, engines: &Engines) 
         if size_of(&file_of(library, "mask", mask.work.as_deref(), mask.input.as_deref())?)? != (width, height) {
             return Err(CreateError::MaskSize { width, height });
         }
+    }
+    for reference in &recipe.references {
+        size_of(&file_of(library, "references", reference.work.as_deref(), reference.input.as_deref())?)?;
     }
     match (recipe.operation, recipe.extend, source_size) {
         (Op::Extend, Some(sides), Some((width, height))) => {
@@ -308,6 +315,9 @@ pub(crate) fn request(prepared: &Prepared, library: &Library) -> Result<Request,
     }
     if let (Some(mask), Some(asked)) = (request.mask.as_mut(), &recipe.mask) {
         mask.image = read_pixels(&file_of(library, "mask", asked.work.as_deref(), asked.input.as_deref())?, 1)?;
+    }
+    for (reference, asked) in request.references.iter_mut().zip(&recipe.references) {
+        reference.image = read_pixels(&file_of(library, "references", asked.work.as_deref(), asked.input.as_deref())?, 3)?;
     }
     if let (Op::Extend, Some(sides), Some(source)) = (recipe.operation, recipe.extend, request.source.as_mut()) {
         let (canvas, mask) = extended(&source.image, sides);

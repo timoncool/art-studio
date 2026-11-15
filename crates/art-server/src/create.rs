@@ -316,7 +316,7 @@ mod tests {
     use crate::library::Query;
 
     fn deps(root: &std::path::Path) -> Deps {
-        Deps { jobs: JobQueue::new(), engines: Arc::new(Engines::new()), library: Arc::new(Library::new(root.join("data"))), previews: Previews::default() }
+        Deps { jobs: JobQueue::new(), engines: Arc::new(Engines::bare()), library: Arc::new(Library::new(root.join("data"))), previews: Previews::default() }
     }
 
     fn recipe(json: Value) -> Recipe {
