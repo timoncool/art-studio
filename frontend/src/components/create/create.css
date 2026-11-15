@@ -20,6 +20,8 @@
 
 .cr-grain { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; opacity: 0.9; }
 .cr-frame { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: cr-appear var(--cr-slow) var(--ease-out); }
+.cr-picture-open { position: absolute; inset: 0; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.cr-picture-open:focus-visible { outline-offset: -3px; }
 .cr-picture { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; animation: cr-settle 420ms var(--ease-out); }
 @keyframes cr-appear { from { opacity: 0; } }
 @keyframes cr-settle { from { opacity: 0; transform: scale(1.02); filter: saturate(1.4) contrast(1.15); } }
@@ -72,6 +74,12 @@
 .cr-model:hover:not(:disabled) { background: var(--color-surface-2); }
 .cr-model.on { border-color: var(--color-accent); background: var(--color-surface-2); }
 .cr-model:disabled { opacity: 0.6; cursor: default; }
+.cr-model.dl { justify-content: space-between; }
+.cr-model.dl .cr-model-text { flex: 1; }
+.cr-model.dl .cr-chip { flex: none; }
+.cr-dl-bar { display: block; height: 3px; margin-top: 6px; border-radius: 2px; background: var(--color-surface-2); overflow: hidden; }
+.cr-dl-bar i { display: block; height: 100%; background: var(--color-accent-fill); transition: width var(--cr-base) linear; }
+.cr-models-err { font-size: 12px; color: var(--color-bad); }
 .cr-model-mark { width: 36px; height: 36px; flex: none; border-radius: 8px; background: var(--rainbow-bands); }
 .cr-model-text { display: flex; flex-direction: column; min-width: 0; }
 .cr-model-text b { font-weight: 600; font-size: 14px; }

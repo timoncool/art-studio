@@ -1,9 +1,13 @@
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, ImagePlus, Maximize2, Minus, PanelRightClose, Plus, SlidersHorizontal, Square, Trash2, TriangleAlert } from "lucide-react";
 import { art, ASPECTS, sizeFor, type ModelCard } from "../../lib/art";
+import ModelList from "./ModelList";
 import { useChanged, WORKS_CHANGED } from "../../lib/mcpBridge";
 import Grain from "./Grain";
+import { takePromptFocus } from "./promptFocus";
+import Lightbox from "../viewer/Lightbox";
+import { itemsOfTask } from "../viewer/lightboxLogic";
 import { useCreate, type PlanLine, type TaskView, type UnitView } from "./createStore";
 import "./create.css";
 
@@ -28,6 +32,8 @@ function Hero({ task, unit }: { task: TaskView | null; unit: UnitView | null }) 
   const ratio = unit && unit.size.width > 0 && unit.size.height > 0 ? unit.size.width / unit.size.height : 1;
   const working = unit?.status === "queued" || unit?.status === "running";
   const alternative = unit?.refusal.alternative;
+  const finished = unit?.status === "done" ? unit.work : null;
+  const [viewing, setViewing] = useState<string | null>(null);
   const room = { "--cr-ratio": ratio, "--cr-thumbs": task && task.units.length > 1 ? "108px" : "0px" } as CSSProperties;
   return (
     <div className="cr-hero" style={room}>
@@ -55,7 +61,12 @@ function Hero({ task, unit }: { task: TaskView | null; unit: UnitView | null }) 
           </div>
         </>
       )}
-      {unit?.status === "done" && unit.work && <img key={unit.work} className="cr-picture" src={art.fileUrl(unit.work)} alt={task?.prompt ?? ""} />}
+      {finished && (
+        <button key={finished} type="button" className="cr-picture-open" title={t("viewer.open")} aria-label={t("viewer.open")} onClick={() => setViewing(finished)}>
+          <img className="cr-picture" src={art.fileUrl(finished)} alt={task?.prompt ?? ""} />
+        </button>
+      )}
+      {viewing && task && <Lightbox items={itemsOfTask(task)} currentId={viewing} onChange={setViewing} onClose={() => setViewing(null)} />}
       {unit && (unit.status === "error" || unit.status === "cancelled") && (
         <div className="cr-empty">
           <TriangleAlert size={36} strokeWidth={1.5} />
@@ -134,11 +145,16 @@ function Composer({ model, busyPct }: { model: ModelCard | undefined; busyPct: n
   const panelOpen = useCreate((s) => s.panelOpen);
   const set = useCreate((s) => s.set);
   const submit = useCreate((s) => s.submit);
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (takePromptFocus()) box.current?.focus();
+  }, []);
   const ready = !!model && !model.unavailable && prompt.trim() !== "" && plan.state !== "refused" && !(plan.state === "ok" && plan.fit === "does_not_fit") && !submitting;
   return (
     <div className="cr-composer">
       {busyPct != null && <div className="cr-composer-progress" style={{ width: `${busyPct}%` }} />}
       <textarea
+        ref={box}
         value={prompt}
         placeholder={t("create.placeholder")}
         aria-label={t("create.placeholder")}
@@ -182,17 +198,7 @@ function Panel({ model }: { model: ModelCard | undefined }) {
       </div>
       <div>
         <div className="cr-label">{t("create.model")}</div>
-        <div className="cr-models">
-          {models.map((card) => (
-            <button key={card.id} type="button" className={`cr-model${card.id === model?.id ? " on" : ""}`} disabled={!!card.unavailable} onClick={() => set({ modelId: card.id })}>
-              <span className="cr-model-mark" />
-              <span className="cr-model-text">
-                <b>{card.name}</b>
-                <small className={card.unavailable ? "bad" : ""}>{card.unavailable ? card.unavailable.detail : card.engine_name}</small>
-              </span>
-            </button>
-          ))}
-        </div>
+        <ModelList models={models} current={model?.id} onPick={(id) => set({ modelId: id })} />
       </div>
       <div>
         <div className="cr-label">{t("create.size")}{size && <span className="mono"> · {size.width} × {size.height}</span>}</div>

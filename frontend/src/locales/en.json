@@ -57,7 +57,14 @@
     "useSize": "Create at {{width}} × {{height}}",
     "stop": "Stop",
     "upscale": "Enlarge ×2",
-    "delete": "Move to the trash"
+    "delete": "Move to the trash",
+    "notInstalled": "Not installed",
+    "unavailable": {
+      "engine_library_missing": "The engine library is missing",
+      "engine_library_failed": "The engine library could not be loaded",
+      "engine_version_unknown": "The engine version is not recognized",
+      "other": "Unavailable"
+    }
   },
   "library": {
     "title": "A work of the library",
@@ -73,6 +80,25 @@
     "made": "Made",
     "again": "Use its prompt",
     "delete": "Move to the trash"
+  },
+  "viewer": {
+    "title": "Picture viewer",
+    "open": "Open the picture larger",
+    "previous": "Previous picture",
+    "next": "Next picture",
+    "download": "Download the picture",
+    "zoomOut": "Zoom out",
+    "zoomIn": "Zoom in",
+    "toggleZoom": "Fit to window or actual size",
+    "parameters": "Parameters",
+    "fullscreen": "Full screen",
+    "exitFullscreen": "Exit full screen",
+    "prompt": "Prompt",
+    "goTo": "Picture {{n}} of {{total}}",
+    "failed": "The picture could not be loaded",
+    "guidance": "Guidance",
+    "sampler": "Sampler",
+    "scheduler": "Scheduler"
   },
   "statusline": {
     "create": "create",

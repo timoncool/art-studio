@@ -10,7 +10,7 @@ import GpuNotice from "../GpuNotice";
 import DownloadProgress from "../DownloadProgress";
 import RemoveComponent from "../RemoveComponent";
 import ModelsFolder from "../ModelsFolder";
-import ConfirmDialog from "../ConfirmDialog";
+import DownloadConfirm from "../DownloadConfirm";
 import Hint from "../Hint";
 import { takenFromLabel } from "../../lib/programs";
 
@@ -38,21 +38,9 @@ export default function ModelsSection() {
     setErr(null);
     try { await api.setupDownload(ids); await refreshStatus(); } catch (e) { setupErr(e); }
   };
-  const confirmDownload = () => {
-    if (!asking || !status) return null;
-    const comps = asking.map((id) => status.components.find((c) => c.id === id)).filter((c): c is SetupComponent => !!c);
-    const size = comps.reduce((n, c) => n + Math.max(0, c.size - c.bytesOnDisk), 0);
-    const need = comps.reduce((n, c) => n + c.spaceNeeded, 0);
-    const vram = Math.max(0, ...comps.map((c) => c.vram ?? 0));
-    const fits = status.freeBytes == null || need <= status.freeBytes;
-    const message = [
-      t("settings.dlSize", { size: fmtBytes(size), need: fmtBytes(need) }),
-      status.freeBytes != null ? t(fits ? "settings.dlFree" : "settings.dlNoSpace", { free: fmtBytes(status.freeBytes) }) : "",
-      vram ? t("settings.dlVram", { vram: fmtBytes(vram) }) : "",
-    ].filter(Boolean).join(" ");
-    return <ConfirmDialog title={t("settings.dlTitle", { name: comps.map((c) => c.name).join(", ") })} message={message} confirmLabel={t("setup.downloadOne")}
-      disabled={!fits} onConfirm={() => startDownload(asking)} onCancel={() => setAsking(null)} />;
-  };
+  const confirmDownload = () => asking && status
+    ? <DownloadConfirm ids={asking} status={status} onConfirm={() => startDownload(asking)} onCancel={() => setAsking(null)} />
+    : null;
   const pause = () => { api.setupCancel().then(() => refreshStatus()).catch(setupErr); };
   useChanged(SETTINGS_CHANGED, () => { void loadSettings(); refreshStatus().catch(setupErr); });
   useChanged(SELECTION_CHANGED, () => { void loadSettings(); refreshStatus().catch(setupErr); });

@@ -1,53 +1,36 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Images, Sparkles, Trash2, X } from "lucide-react";
+import { Images, Sparkles, Trash2 } from "lucide-react";
 import { art, type WorkSummary } from "../../lib/art";
 import { useChanged, WORKS_CHANGED } from "../../lib/mcpBridge";
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
+import { askPromptFocus } from "../create/promptFocus";
+import Lightbox from "../viewer/Lightbox";
+import { itemOfWork } from "../viewer/lightboxLogic";
 import "./library.css";
 
 const PAGE = 60;
 
-function Viewer({ work, onClose, onGone }: { work: WorkSummary; onClose: () => void; onGone: (id: string) => void }) {
-  const { t, i18n } = useTranslation();
+function LibraryActions({ work, onGone }: { work: WorkSummary; onGone: (id: string) => void }) {
+  const { t } = useTranslation();
   const setSection = useStore((s) => s.setSection);
   const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  const made = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" }).format(new Date(work.created_at * 1000));
   const again = () => {
     useCreate.getState().set({ prompt: work.prompt });
     if (work.task) useCreate.getState().select(work.task);
+    askPromptFocus();
     setSection("create");
   };
   const remove = () => {
     art.deleteWork(work.id).then(() => onGone(work.id)).catch((error: Error) => setProblem(error.message));
   };
   return (
-    <div className="lb-viewer glass-scrim" role="dialog" aria-modal="true" aria-label={work.prompt || t("library.title")} onClick={onClose}>
-      <div className="lb-view" onClick={(event) => event.stopPropagation()}>
-        <img className="lb-picture" src={art.fileUrl(work.id)} alt={work.prompt} />
-        <aside className="lb-facts">
-          <button type="button" className="lb-icon lb-close" title={t("library.close")} aria-label={t("library.close")} onClick={onClose}><X size={16} /></button>
-          {work.prompt && <p className="lb-prompt">{work.prompt}</p>}
-          <dl>
-            <dt>{t("library.model")}</dt><dd>{work.model}</dd>
-            <dt>{t("library.size")}</dt><dd className="mono">{work.width} × {work.height}</dd>
-            <dt>{t("library.seed")}</dt><dd className="mono">{work.seed}</dd>
-            <dt>{t("library.made")}</dt><dd>{made}</dd>
-          </dl>
-          {problem && <p className="lb-problem">{problem}</p>}
-          <div className="lb-buttons">
-            {work.prompt && <button type="button" className="lb-act" onClick={again}><Sparkles size={16} />{t("library.again")}</button>}
-            <button type="button" className="lb-act" onClick={remove}><Trash2 size={16} />{t("library.delete")}</button>
-          </div>
-        </aside>
-      </div>
-    </div>
+    <>
+      {problem && <p className="lb-problem">{problem}</p>}
+      {work.prompt && <button type="button" className="lb-act" onClick={again}><Sparkles size={16} />{t("library.again")}</button>}
+      <button type="button" className="lb-act" onClick={remove}><Trash2 size={16} />{t("library.delete")}</button>
+    </>
   );
 }
 
@@ -57,7 +40,8 @@ export default function LibraryScreen() {
   const [next, setNext] = useState<number | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [problem, setProblem] = useState("");
-  const [open, setOpen] = useState<WorkSummary | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const items = useMemo(() => works.map(itemOfWork), [works]);
   const first = useCallback(() => {
     art.works({ limit: PAGE })
       .then((page) => { setWorks(page.works); setNext(page.next); setState("ready"); })
@@ -89,13 +73,24 @@ export default function LibraryScreen() {
     <div className="lb-screen">
       <div className="lb-grid">
         {works.map((work) => (
-          <button key={work.id} type="button" className="lb-tile" title={work.prompt} aria-label={work.prompt || t("library.title")} onClick={() => setOpen(work)}>
+          <button key={work.id} type="button" className="lb-tile" title={work.prompt} aria-label={work.prompt || t("library.title")} onClick={() => setOpen(work.id)}>
             <img src={art.thumbUrl(work.id, 384)} alt="" loading="lazy" />
           </button>
         ))}
       </div>
       {next != null && <button type="button" className="lb-act lb-more" onClick={more}>{t("library.more")}</button>}
-      {open && <Viewer work={open} onClose={() => setOpen(null)} onGone={gone} />}
+      {open && (
+        <Lightbox
+          items={items}
+          currentId={open}
+          onChange={setOpen}
+          onClose={() => setOpen(null)}
+          actions={(item) => {
+            const work = works.find((one) => one.id === item.id);
+            return work ? <LibraryActions key={work.id} work={work} onGone={gone} /> : null;
+          }}
+        />
+      )}
     </div>
   );
 }

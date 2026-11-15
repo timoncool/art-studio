@@ -57,7 +57,14 @@
     "useSize": "以 {{width}} × {{height}} 生成",
     "stop": "停止",
     "upscale": "放大 ×2",
-    "delete": "移到回收站"
+    "delete": "移到回收站",
+    "notInstalled": "未安装",
+    "unavailable": {
+      "engine_library_missing": "缺少引擎库",
+      "engine_library_failed": "无法加载引擎库",
+      "engine_version_unknown": "无法识别引擎版本",
+      "other": "不可用"
+    }
   },
   "library": {
     "title": "作品库中的作品",
@@ -73,6 +80,25 @@
     "made": "创建时间",
     "again": "使用它的描述",
     "delete": "移到回收站"
+  },
+  "viewer": {
+    "title": "图片查看器",
+    "open": "放大查看图片",
+    "previous": "上一张图片",
+    "next": "下一张图片",
+    "download": "下载图片",
+    "zoomOut": "缩小",
+    "zoomIn": "放大",
+    "toggleZoom": "适应窗口或实际大小",
+    "parameters": "参数",
+    "fullscreen": "全屏",
+    "exitFullscreen": "退出全屏",
+    "prompt": "提示词",
+    "goTo": "第 {{n}} 张，共 {{total}} 张",
+    "failed": "无法加载图片",
+    "guidance": "引导强度",
+    "sampler": "采样器",
+    "scheduler": "调度器"
   },
   "statusline": {
     "create": "生成",

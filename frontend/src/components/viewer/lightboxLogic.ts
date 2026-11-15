@@ -1,0 +1,133 @@
+import type { WorkSummary } from "../../lib/art";
+import type { TaskView, UnitView } from "../create/createStore";
+
+export const MAX_ZOOM = 8;
+export const NOTCH = 1.2;
+const PINCH_RATE = 0.01;
+const AT_FIT = 1.005;
+const AT_ACTUAL = 0.005;
+
+/** Free space kept around a fitted picture inside the area: the toolbar's row on top, a margin elsewhere. */
+export type Room = { top: number; right: number; bottom: number; left: number };
+const NO_ROOM: Room = { top: 0, right: 0, bottom: 0, left: 0 };
+export const ROOM: Room = { top: 56, right: 24, bottom: 24, left: 24 };
+
+export type KeyAction = "prev" | "next" | "zoomIn" | "zoomOut" | "fit" | "actual" | "fullscreen" | "panel";
+type KeyFields = { key: string; code: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean };
+
+/** The viewer's action for a key event, or null; Shift never matters, Ctrl, Meta and Alt always cancel. */
+export function keyAction(event: KeyFields): KeyAction | null {
+  if (event.ctrlKey || event.metaKey || event.altKey) return null;
+  const { key, code } = event;
+  if (key === "ArrowLeft" || code === "ArrowLeft") return "prev";
+  if (key === "ArrowRight" || code === "ArrowRight") return "next";
+  if (key === "+" || key === "=" || code === "Equal" || code === "NumpadAdd") return "zoomIn";
+  if (key === "-" || key === "_" || code === "Minus" || code === "NumpadSubtract") return "zoomOut";
+  if (key === "0" || code === "Digit0" || code === "Numpad0") return "fit";
+  if (key === "1" || code === "Digit1" || code === "Numpad1") return "actual";
+  if (key === "f" || key === "F" || code === "KeyF") return "fullscreen";
+  if (key === "i" || key === "I" || code === "KeyI") return "panel";
+  return null;
+}
+
+/** What the lightbox shows of a picture; every field but the file and its size may be absent. */
+export type LightboxItem = {
+  id: string;
+  prompt: string;
+  model?: string;
+  width: number;
+  height: number;
+  steps?: number;
+  seed?: number;
+  guidance?: number;
+  sampler?: string;
+  scheduler?: string;
+  /** Unix seconds. */
+  created?: number;
+};
+
+export type FactKey = "model" | "size" | "steps" | "seed" | "guidance" | "sampler" | "scheduler" | "made";
+export type FactRow = { key: FactKey; value: string };
+
+export function itemOfWork(work: WorkSummary): LightboxItem {
+  return { id: work.id, prompt: work.prompt, model: work.model, width: work.width, height: work.height, seed: work.seed, created: work.created_at };
+}
+
+export function itemOfUnit(task: TaskView, unit: UnitView, work: string): LightboxItem {
+  return {
+    id: work, prompt: task.prompt, model: task.model, width: unit.size.width, height: unit.size.height,
+    seed: unit.seed, steps: unit.steps > 0 ? unit.steps : undefined,
+  };
+}
+
+/** The finished pictures of a task, in the order of its units. */
+export function itemsOfTask(task: TaskView): LightboxItem[] {
+  return task.units.flatMap((unit) => (unit.work ? [itemOfUnit(task, unit, unit.work)] : []));
+}
+
+/** Indexes of the pictures before and after `index`; null at the ends or when the index is not a picture. */
+export function neighbours(index: number, count: number): { prev: number | null; next: number | null } {
+  if (index < 0 || index >= count) return { prev: null, next: null };
+  return { prev: index > 0 ? index - 1 : null, next: index < count - 1 ? index + 1 : null };
+}
+
+/** The scale at which the whole picture shows in the area; never above 1, so a small picture is not enlarged. */
+export function fitScale(width: number, height: number, areaWidth: number, areaHeight: number, room: Room = NO_ROOM): number {
+  const innerWidth = areaWidth - room.left - room.right;
+  const innerHeight = areaHeight - room.top - room.bottom;
+  if (!(width > 0 && height > 0 && innerWidth > 0 && innerHeight > 0)) return 1;
+  return Math.min(1, innerWidth / width, innerHeight / height);
+}
+
+const clampZoom = (value: number, fit: number, max: number) => Math.min(max, Math.max(Math.min(fit, max), value));
+
+/** One zoom step in or out (direction 1 or -1), kept between the fitted scale and `max`. */
+export function nextZoom(current: number, direction: 1 | -1, fit: number, max = MAX_ZOOM): number {
+  return clampZoom(direction > 0 ? current * NOTCH : current / NOTCH, fit, max);
+}
+
+/** The scale after a wheel event: a mouse notch (deltaY 100 in pixels) is one step; a touchpad pinch is finer. */
+export function wheelZoom(current: number, deltaY: number, pinch: boolean, fit: number, max = MAX_ZOOM): number {
+  const exponent = pinch ? -deltaY * PINCH_RATE : (-deltaY / 100) * Math.log(NOTCH);
+  return clampZoom(current * Math.exp(exponent), fit, max);
+}
+
+/** Where a double click or the zoom button goes: fitted when the picture is already enlarged, else to real pixels. */
+export function toggleTarget(scale: number, fit: number): "fit" | "actual" {
+  if (scale <= fit * AT_FIT || scale < 1 - AT_ACTUAL) return "actual";
+  return "fit";
+}
+
+/** The offset of the picture along one axis that keeps it inside the area, or centred when it is smaller. */
+export function clampPan(offset: number, scaledSize: number, areaSize: number, before = 0, after = 0): number {
+  const inner = areaSize - before - after;
+  if (scaledSize <= areaSize) {
+    const blend = scaledSize <= inner || areaSize <= inner ? 0 : (scaledSize - inner) / (areaSize - inner);
+    return before * (1 - blend) + (inner - scaledSize) / 2 * (1 - blend) + ((areaSize - scaledSize) / 2) * blend;
+  }
+  return Math.min(0, Math.max(areaSize - scaledSize, offset));
+}
+
+/** The offset along one axis after zooming from `from` to `to` with the point at `cursor` kept under the cursor. */
+export function zoomAround(offset: number, cursor: number, from: number, to: number, size: number, areaSize: number, before = 0, after = 0): number {
+  return clampPan(cursor - (cursor - offset) * (to / from), size * to, areaSize, before, after);
+}
+
+/** The offset along one axis that puts `point` (a position inside the picture, in its own pixels) in the middle. */
+export function centerOn(point: number, scale: number, size: number, areaSize: number, before = 0, after = 0): number {
+  return clampPan(areaSize / 2 - point * scale, size * scale, areaSize, before, after);
+}
+
+/** The facts the panel lists, in order; a fact the picture does not carry has no row. */
+export function factRows(item: LightboxItem, formatDate: (seconds: number) => string): FactRow[] {
+  const rows: FactRow[] = [];
+  if (item.model) rows.push({ key: "model", value: item.model });
+  if (item.width > 0 && item.height > 0) rows.push({ key: "size", value: `${item.width} × ${item.height}` });
+  if (item.steps !== undefined && item.steps > 0) rows.push({ key: "steps", value: String(item.steps) });
+  if (item.seed !== undefined && Number.isFinite(item.seed)) rows.push({ key: "seed", value: String(item.seed) });
+  if (item.guidance !== undefined && Number.isFinite(item.guidance)) rows.push({ key: "guidance", value: String(item.guidance) });
+  if (item.sampler) rows.push({ key: "sampler", value: item.sampler });
+  if (item.scheduler) rows.push({ key: "scheduler", value: item.scheduler });
+  if (item.created !== undefined && Number.isFinite(item.created)) rows.push({ key: "made", value: formatDate(item.created) });
+  return rows;
+}

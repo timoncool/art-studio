@@ -57,7 +57,14 @@
     "useSize": "Crear en {{width}} × {{height}}",
     "stop": "Detener",
     "upscale": "Ampliar ×2",
-    "delete": "Mover a la papelera"
+    "delete": "Mover a la papelera",
+    "notInstalled": "No instalado",
+    "unavailable": {
+      "engine_library_missing": "Falta la biblioteca del motor",
+      "engine_library_failed": "No se pudo cargar la biblioteca del motor",
+      "engine_version_unknown": "No se reconoce la versión del motor",
+      "other": "No disponible"
+    }
   },
   "library": {
     "title": "Obra de la biblioteca",
@@ -73,6 +80,25 @@
     "made": "Creada",
     "again": "Usar su descripción",
     "delete": "Mover a la papelera"
+  },
+  "viewer": {
+    "title": "Visor de imágenes",
+    "open": "Abrir la imagen en grande",
+    "previous": "Imagen anterior",
+    "next": "Imagen siguiente",
+    "download": "Descargar la imagen",
+    "zoomOut": "Alejar",
+    "zoomIn": "Acercar",
+    "toggleZoom": "Ajustar a la ventana o tamaño real",
+    "parameters": "Parámetros",
+    "fullscreen": "Pantalla completa",
+    "exitFullscreen": "Salir de pantalla completa",
+    "prompt": "Descripción",
+    "goTo": "Imagen {{n}} de {{total}}",
+    "failed": "No se pudo cargar la imagen",
+    "guidance": "Guía",
+    "sampler": "Muestreador",
+    "scheduler": "Planificador"
   },
   "statusline": {
     "create": "crear",

@@ -9,6 +9,8 @@ export type SizeRule = { min_side: number; max_side: number; multiple: number; m
 export type ModelCard = {
   id: string; name: string; engine: string; engine_name: string; family: string; place: "local" | "cloud";
   unavailable: { code: string; detail: string } | null;
+  /** Ids of the downloads (components of /setup/status) the model consists of. */
+  components: string[];
   caps: Caps;
   defaults: { width: number; height: number; steps: number; guidance: number | null; sampler: string | null; scheduler: string | null };
   size: SizeRule;
