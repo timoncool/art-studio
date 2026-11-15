@@ -51,12 +51,13 @@
     },
     "operation": {
       "create": "Création",
-      "upscale": "Agrandissement"
+      "upscale": "Agrandissement",
+      "extend": "Extension"
     },
     "cancelled": "Arrêté.",
     "useSize": "Créer en {{width}} × {{height}}",
     "stop": "Arrêter",
-    "upscale": "Agrandir ×2",
+    "upscale": "Agrandir",
     "delete": "Mettre à la corbeille",
     "notInstalled": "Non installé",
     "unavailable": {
@@ -64,6 +65,75 @@
       "engine_library_failed": "La bibliothèque du moteur n'a pas pu être chargée",
       "engine_version_unknown": "La version du moteur n'est pas reconnue",
       "other": "Indisponible"
+    },
+    "soon": "Pas encore connecté",
+    "modelCant": "Le modèle choisi ne sait pas le faire",
+    "tasksToggle": "Afficher ou masquer la liste des tâches",
+    "pictures_one": "{{count}} image",
+    "pictures_many": "{{count}} d'images",
+    "pictures_other": "{{count}} images",
+    "tools": "Outils de sélection",
+    "tool": {
+      "point": "Désigner un objet",
+      "frame": "Cadre",
+      "brush": "Pinceau",
+      "eraser": "Gomme",
+      "text": "Texte"
+    },
+    "like": "J'aime",
+    "dislike": "Je n'aime pas",
+    "extend": "Étendre",
+    "scenario": "Scénario",
+    "compare": "Comparer",
+    "more": "Plus",
+    "again": "Une autre série",
+    "enqueue": "Mettre en file",
+    "chain": {
+      "create": "création",
+      "refine": "affinage",
+      "fill": "remplissage",
+      "edit": "retouche",
+      "upscale": "agrandissement",
+      "extend": "extension"
+    },
+    "fast": "Rapide",
+    "redraw": "En redessinant",
+    "upscaler": "Modèle d'agrandissement",
+    "allSides": "De tous les côtés",
+    "leave": "Annuler",
+    "placeholderUpscale": "Facultatif : ce qu'il faut faire ressortir en redessinant. Vide reprend la description de l'image.",
+    "placeholderExtend": "Que doit-il apparaître autour ? Vide prolonge l'image.",
+    "reference": "Référence",
+    "improve": "Améliorer",
+    "dictation": "Dictée",
+    "openSettings": "Ouvrir les réglages",
+    "dragHint": "tirez sur les bords du cadre",
+    "side": {
+      "left": "Bord gauche",
+      "right": "Bord droit",
+      "top": "Bord supérieur",
+      "bottom": "Bord inférieur"
+    },
+    "layer": {
+      "references": "Références",
+      "style": "Style",
+      "lora": "LoRA",
+      "post": "Post-traitement",
+      "control": "Contrôle",
+      "quality": "Qualité"
+    },
+    "off": "désactivé",
+    "stepsN_one": "{{count}} étape",
+    "stepsN_many": "{{count}} d'étapes",
+    "stepsN_other": "{{count}} étapes",
+    "mp": "{{value}} Mpx",
+    "chooseModel": "Choisir un modèle",
+    "chooseSize": "Choisir une taille",
+    "keys": {
+      "upscale": "agrandir",
+      "extend": "étendre",
+      "cancel": "annuler",
+      "drag": "les bords du cadre se tirent à la souris"
     }
   },
   "library": {

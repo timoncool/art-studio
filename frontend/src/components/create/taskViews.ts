@@ -1,0 +1,57 @@
+import type { ArtJobEvent, Size, Task, WorkSummary } from "../../lib/art";
+import type { Lineage, Marks } from "./createLogic";
+import type { TaskView, UnitView } from "./createStore";
+
+export function fromWorks(works: WorkSummary[]): TaskView[] {
+  const tasks = new Map<string, TaskView>();
+  for (const work of works) {
+    const id = work.task ?? work.id;
+    const task = tasks.get(id) ?? { id, prompt: work.prompt, model: work.model, operation: work.operation, source: work.parent, units: [] };
+    task.units.unshift({
+      jobId: null, index: 0, seed: work.seed, status: "done", position: null, stage: null, step: 0, steps: 0, pct: 100, frame: 0,
+      work: work.id, size: { width: work.width, height: work.height }, error: null, refusal: {},
+    });
+    tasks.set(id, task);
+  }
+  return [...tasks.values()].map((task) => ({ ...task, units: task.units.map((unit, index) => ({ ...unit, index })) }));
+}
+
+/** A task just queued; `expected` is the size of its pictures when the recipe does not name one (an upscale, an extension). */
+export function fromTask(task: Task, expected?: Size): TaskView {
+  const size = { width: task.recipe.width ?? expected?.width ?? 0, height: task.recipe.height ?? expected?.height ?? 0 };
+  return {
+    id: task.id, prompt: task.recipe.prompt ?? "", model: task.recipe.model, operation: task.recipe.operation ?? "create",
+    source: task.recipe.source?.work ?? task.recipe.source?.of ?? null,
+    units: task.units.map((unit) => ({
+      jobId: unit.job_id, index: unit.index, seed: unit.seed, status: "queued", position: null, stage: null, step: 0, steps: 0, pct: 0, frame: 0,
+      work: null, size, error: null, refusal: {},
+    })),
+  };
+}
+
+export function applied(unit: UnitView, event: ArtJobEvent): UnitView {
+  switch (event.type) {
+    case "queued": return { ...unit, status: "queued", position: event.position };
+    case "running": return { ...unit, status: "running", position: null };
+    case "progress":
+      return {
+        ...unit, status: "running", position: null, stage: event.stage ?? unit.stage, step: event.step ?? unit.step,
+        steps: event.steps ?? unit.steps, pct: Math.max(unit.pct, event.pct ?? 0), frame: Math.max(unit.frame, event.preview ?? 0),
+      };
+    case "done": return { ...unit, status: "done", pct: 100, work: event.result.work, seed: event.result.seed, size: { width: event.result.width, height: event.result.height } };
+    case "error": return { ...unit, status: "error", error: event.error, refusal: event.details ?? {} };
+    case "cancelled": return { ...unit, status: "cancelled" };
+  }
+}
+
+export const marksOf = (works: WorkSummary[]): Record<string, Marks> =>
+  Object.fromEntries(works.map((work) => [work.id, { favorite: work.favorite, disliked: !!work.disliked }]));
+
+export const lineageOf = (works: WorkSummary[]): Record<string, Lineage> =>
+  Object.fromEntries(works.map((work) => [work.id, { parent: work.parent, operation: work.operation }]));
+
+/** The task and the picture on screen. */
+export function shownOf(state: { tasks: TaskView[]; activeTask: string | null; activeUnit: number }): { task: TaskView | null; unit: UnitView | null } {
+  const task = state.tasks.find((one) => one.id === state.activeTask) ?? null;
+  return { task, unit: task?.units.find((one) => one.index === state.activeUnit) ?? task?.units[0] ?? null };
+}

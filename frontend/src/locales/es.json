@@ -51,12 +51,13 @@
     },
     "operation": {
       "create": "Creación",
-      "upscale": "Ampliación"
+      "upscale": "Ampliación",
+      "extend": "Extensión"
     },
     "cancelled": "Detenido.",
     "useSize": "Crear en {{width}} × {{height}}",
     "stop": "Detener",
-    "upscale": "Ampliar ×2",
+    "upscale": "Ampliar",
     "delete": "Mover a la papelera",
     "notInstalled": "No instalado",
     "unavailable": {
@@ -64,6 +65,75 @@
       "engine_library_failed": "No se pudo cargar la biblioteca del motor",
       "engine_version_unknown": "No se reconoce la versión del motor",
       "other": "No disponible"
+    },
+    "soon": "Aún no conectado",
+    "modelCant": "El modelo elegido no puede hacerlo",
+    "tasksToggle": "Mostrar u ocultar la lista de tareas",
+    "pictures_one": "{{count}} imagen",
+    "pictures_many": "{{count}} imágenes",
+    "pictures_other": "{{count}} imágenes",
+    "tools": "Herramientas de selección",
+    "tool": {
+      "point": "Señalar un objeto",
+      "frame": "Marco",
+      "brush": "Pincel",
+      "eraser": "Borrador",
+      "text": "Texto"
+    },
+    "like": "Me gusta",
+    "dislike": "No me gusta",
+    "extend": "Extender",
+    "scenario": "Escenario",
+    "compare": "Comparar",
+    "more": "Más",
+    "again": "Otra tanda",
+    "enqueue": "A la cola",
+    "chain": {
+      "create": "creación",
+      "refine": "refinado",
+      "fill": "relleno",
+      "edit": "edición",
+      "upscale": "ampliación",
+      "extend": "extensión"
+    },
+    "fast": "Rápido",
+    "redraw": "Redibujando",
+    "upscaler": "Modelo de ampliación",
+    "allSides": "Por todos los lados",
+    "leave": "Cancelar",
+    "placeholderUpscale": "Opcional: qué resaltar al redibujar. Vacío toma la descripción de la imagen.",
+    "placeholderExtend": "¿Qué debe aparecer alrededor? Vacío continúa la imagen.",
+    "reference": "Referencia",
+    "improve": "Mejorar",
+    "dictation": "Dictado",
+    "openSettings": "Abrir ajustes",
+    "dragHint": "arrastre los bordes del marco",
+    "side": {
+      "left": "Borde izquierdo",
+      "right": "Borde derecho",
+      "top": "Borde superior",
+      "bottom": "Borde inferior"
+    },
+    "layer": {
+      "references": "Referencias",
+      "style": "Estilo",
+      "lora": "LoRA",
+      "post": "Posprocesado",
+      "control": "Control",
+      "quality": "Calidad"
+    },
+    "off": "desactivado",
+    "stepsN_one": "{{count}} paso",
+    "stepsN_many": "{{count}} pasos",
+    "stepsN_other": "{{count}} pasos",
+    "mp": "{{value}} Mpx",
+    "chooseModel": "Elegir un modelo",
+    "chooseSize": "Elegir un tamaño",
+    "keys": {
+      "upscale": "ampliar",
+      "extend": "extender",
+      "cancel": "cancelar",
+      "drag": "los bordes del marco se arrastran con el ratón"
     }
   },
   "library": {

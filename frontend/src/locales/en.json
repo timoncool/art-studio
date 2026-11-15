@@ -51,12 +51,13 @@
     },
     "operation": {
       "create": "Creation",
-      "upscale": "Enlargement"
+      "upscale": "Enlargement",
+      "extend": "Extension"
     },
     "cancelled": "Stopped.",
     "useSize": "Create at {{width}} × {{height}}",
     "stop": "Stop",
-    "upscale": "Enlarge ×2",
+    "upscale": "Enlarge",
     "delete": "Move to the trash",
     "notInstalled": "Not installed",
     "unavailable": {
@@ -64,6 +65,73 @@
       "engine_library_failed": "The engine library could not be loaded",
       "engine_version_unknown": "The engine version is not recognized",
       "other": "Unavailable"
+    },
+    "soon": "Not connected yet",
+    "modelCant": "The chosen model cannot do this",
+    "tasksToggle": "Show or hide the task list",
+    "pictures_one": "{{count}} picture",
+    "pictures_other": "{{count}} pictures",
+    "tools": "Selection tools",
+    "tool": {
+      "point": "Point at an object",
+      "frame": "Frame",
+      "brush": "Brush",
+      "eraser": "Eraser",
+      "text": "Text"
+    },
+    "like": "Like",
+    "dislike": "Dislike",
+    "extend": "Extend",
+    "scenario": "Scenario",
+    "compare": "Compare",
+    "more": "More",
+    "again": "Another batch",
+    "enqueue": "Queue",
+    "chain": {
+      "create": "creation",
+      "refine": "refinement",
+      "fill": "fill",
+      "edit": "edit",
+      "upscale": "enlargement",
+      "extend": "extension"
+    },
+    "fast": "Fast",
+    "redraw": "With redrawing",
+    "upscaler": "Enlarging model",
+    "allSides": "All sides",
+    "leave": "Cancel",
+    "placeholderUpscale": "Optional: what to bring out when redrawing. Empty takes the picture's prompt.",
+    "placeholderExtend": "What should appear around it? Empty continues the picture.",
+    "reference": "Reference",
+    "improve": "Improve",
+    "dictation": "Dictation",
+    "openSettings": "Open settings",
+    "dragHint": "drag the frame's edges",
+    "side": {
+      "left": "Left edge",
+      "right": "Right edge",
+      "top": "Top edge",
+      "bottom": "Bottom edge"
+    },
+    "layer": {
+      "references": "References",
+      "style": "Style",
+      "lora": "LoRA",
+      "post": "Post-processing",
+      "control": "Control",
+      "quality": "Quality"
+    },
+    "off": "off",
+    "stepsN_one": "{{count}} step",
+    "stepsN_other": "{{count}} steps",
+    "mp": "{{value}} MP",
+    "chooseModel": "Choose a model",
+    "chooseSize": "Choose a size",
+    "keys": {
+      "upscale": "enlarge",
+      "extend": "extend",
+      "cancel": "cancel",
+      "drag": "the frame's edges drag with the mouse"
     }
   },
   "library": {

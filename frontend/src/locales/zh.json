@@ -51,12 +51,13 @@
     },
     "operation": {
       "create": "创作",
-      "upscale": "放大"
+      "upscale": "放大",
+      "extend": "扩展"
     },
     "cancelled": "已停止。",
     "useSize": "以 {{width}} × {{height}} 生成",
     "stop": "停止",
-    "upscale": "放大 ×2",
+    "upscale": "放大",
     "delete": "移到回收站",
     "notInstalled": "未安装",
     "unavailable": {
@@ -64,6 +65,71 @@
       "engine_library_failed": "无法加载引擎库",
       "engine_version_unknown": "无法识别引擎版本",
       "other": "不可用"
+    },
+    "soon": "尚未接入",
+    "modelCant": "所选模型不支持此操作",
+    "tasksToggle": "展开或收起任务列表",
+    "pictures_other": "{{count}} 张图片",
+    "tools": "选区工具",
+    "tool": {
+      "point": "点选对象",
+      "frame": "框选",
+      "brush": "画笔",
+      "eraser": "橡皮擦",
+      "text": "文字"
+    },
+    "like": "喜欢",
+    "dislike": "不喜欢",
+    "extend": "扩展",
+    "scenario": "流程",
+    "compare": "对比",
+    "more": "更多",
+    "again": "再来一批",
+    "enqueue": "加入队列",
+    "chain": {
+      "create": "生成",
+      "refine": "细化",
+      "fill": "填充",
+      "edit": "编辑",
+      "upscale": "放大",
+      "extend": "扩展"
+    },
+    "fast": "快速",
+    "redraw": "重绘细节",
+    "upscaler": "放大模型",
+    "allSides": "四周",
+    "leave": "取消",
+    "placeholderUpscale": "可选：重绘时要突出什么。留空则使用图片的提示词。",
+    "placeholderExtend": "周围应出现什么？留空则延续图片。",
+    "reference": "参考图",
+    "improve": "优化",
+    "dictation": "语音输入",
+    "openSettings": "打开设置",
+    "dragHint": "拖动边框的边缘",
+    "side": {
+      "left": "左边缘",
+      "right": "右边缘",
+      "top": "上边缘",
+      "bottom": "下边缘"
+    },
+    "layer": {
+      "references": "参考图",
+      "style": "风格",
+      "lora": "LoRA",
+      "post": "后期处理",
+      "control": "控制",
+      "quality": "质量"
+    },
+    "off": "已关闭",
+    "stepsN_other": "{{count}} 步",
+    "mp": "{{value}} 百万像素",
+    "chooseModel": "选择模型",
+    "chooseSize": "选择尺寸",
+    "keys": {
+      "upscale": "放大",
+      "extend": "扩展",
+      "cancel": "取消",
+      "drag": "可用鼠标拖动边框边缘"
     }
   },
   "library": {

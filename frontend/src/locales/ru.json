@@ -51,12 +51,13 @@
     },
     "operation": {
       "create": "Создание",
-      "upscale": "Увеличение"
+      "upscale": "Увеличение",
+      "extend": "Расширение"
     },
     "cancelled": "Остановлено.",
     "useSize": "Создать в {{width}} × {{height}}",
     "stop": "Остановить",
-    "upscale": "Увеличить ×2",
+    "upscale": "Увеличить",
     "delete": "В корзину",
     "notInstalled": "Не установлена",
     "unavailable": {
@@ -64,6 +65,77 @@
       "engine_library_failed": "Библиотеку движка не удалось загрузить",
       "engine_version_unknown": "Версия движка не распознана",
       "other": "Недоступна"
+    },
+    "soon": "Пока не подключено",
+    "modelCant": "Выбранная модель этого не умеет",
+    "tasksToggle": "Развернуть или свернуть список задач",
+    "pictures_one": "{{count}} картинка",
+    "pictures_few": "{{count}} картинки",
+    "pictures_many": "{{count}} картинок",
+    "pictures_other": "{{count}} картинки",
+    "tools": "Инструменты выделения",
+    "tool": {
+      "point": "Указать объект",
+      "frame": "Рамка",
+      "brush": "Кисть",
+      "eraser": "Ластик",
+      "text": "Текст"
+    },
+    "like": "Нравится",
+    "dislike": "Не нравится",
+    "extend": "Расширить",
+    "scenario": "Сценарий",
+    "compare": "Сравнить",
+    "more": "Ещё",
+    "again": "Ещё партия",
+    "enqueue": "В очередь",
+    "chain": {
+      "create": "создание",
+      "refine": "доработка",
+      "fill": "заливка",
+      "edit": "правка",
+      "upscale": "увеличение",
+      "extend": "расширение"
+    },
+    "fast": "Быстро",
+    "redraw": "С дорисовкой",
+    "upscaler": "Модель увеличения",
+    "allSides": "Со всех сторон",
+    "leave": "Отменить",
+    "placeholderUpscale": "Необязательно: что подчеркнуть при дорисовке. Пусто — возьмём запрос картинки.",
+    "placeholderExtend": "Что должно появиться вокруг? Пусто — продолжим картинку.",
+    "reference": "Референс",
+    "improve": "Улучшить",
+    "dictation": "Диктовка",
+    "openSettings": "Открыть настройки",
+    "dragHint": "тяните за края рамки",
+    "side": {
+      "left": "Левый край",
+      "right": "Правый край",
+      "top": "Верхний край",
+      "bottom": "Нижний край"
+    },
+    "layer": {
+      "references": "Референсы",
+      "style": "Стиль",
+      "lora": "LoRA",
+      "post": "Постобработка",
+      "control": "Управление",
+      "quality": "Качество"
+    },
+    "off": "выключено",
+    "stepsN_one": "{{count}} шаг",
+    "stepsN_few": "{{count}} шага",
+    "stepsN_many": "{{count}} шагов",
+    "stepsN_other": "{{count}} шага",
+    "mp": "{{value}} Мп",
+    "chooseModel": "Выбрать модель",
+    "chooseSize": "Выбрать размер",
+    "keys": {
+      "upscale": "увеличить",
+      "extend": "расширить",
+      "cancel": "отменить",
+      "drag": "края рамки тянутся мышью"
     }
   },
   "library": {

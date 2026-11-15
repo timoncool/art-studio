@@ -27,13 +27,13 @@
   --rainbow: linear-gradient(90deg, var(--color-band-1), var(--color-band-2), var(--color-band-3), var(--color-band-4), var(--color-band-5));
   --rainbow-bands: linear-gradient(180deg, var(--color-band-1) 0 20%, var(--color-band-2) 20% 40%, var(--color-band-3) 40% 60%, var(--color-band-4) 60% 80%, var(--color-band-5) 80% 100%);
 }
-:root { --color-good: #4fd18b; --color-bad: #ff6b6b; --color-glow: #16181d; --scrim: rgba(7, 8, 10, 0.55); --panel-shadow: 0 24px 70px rgba(0, 0, 0, 0.55); color-scheme: dark; }
+:root { --color-good: #4fd18b; --color-bad: #ff6b6b; --color-glow: #16181d; --scrim: rgba(7, 8, 10, 0.55); --panel-shadow: 0 24px 70px rgba(0, 0, 0, 0.55); --hero-shadow: 0 24px 64px rgba(0, 0, 0, 0.6); color-scheme: dark; }
 :root[data-theme="light"] {
   --color-bg: #f3f5f8; --color-surface: #ffffff; --color-surface-2: #edf0f4; --color-overlay: #ffffff;
   --color-border: #d5dbe3; --color-hairline: #0000000d; --color-text: #151b23; --color-muted: #586272;
   --color-accent: #86198f; --color-accent-fill: #a21caf; --color-on-accent: #ffffff; --color-accent-2: #0f766e; --color-warn: #a65300;
   --color-good: #1d8a52; --color-bad: #c8344a;
-  --color-glow: #e3e8ef; --scrim: rgba(20, 26, 36, 0.32); --panel-shadow: 0 24px 60px rgba(15, 23, 42, 0.18); color-scheme: light;
+  --color-glow: #e3e8ef; --scrim: rgba(20, 26, 36, 0.32); --panel-shadow: 0 24px 60px rgba(15, 23, 42, 0.18); --hero-shadow: 0 24px 64px rgba(15, 23, 42, 0.2); color-scheme: light;
 }
 @media (prefers-color-scheme: light) {
   :root[data-theme="system"] {
@@ -41,7 +41,7 @@
     --color-border: #d5dbe3; --color-hairline: #0000000d; --color-text: #151b23; --color-muted: #586272;
     --color-accent: #86198f; --color-accent-fill: #a21caf; --color-on-accent: #ffffff; --color-accent-2: #0f766e; --color-warn: #a65300;
     --color-good: #1d8a52; --color-bad: #c8344a;
-    --color-glow: #e3e8ef; --scrim: rgba(20, 26, 36, 0.32); --panel-shadow: 0 24px 60px rgba(15, 23, 42, 0.18); color-scheme: light;
+    --color-glow: #e3e8ef; --scrim: rgba(20, 26, 36, 0.32); --panel-shadow: 0 24px 60px rgba(15, 23, 42, 0.18); --hero-shadow: 0 24px 64px rgba(15, 23, 42, 0.2); color-scheme: light;
   }
 }
 

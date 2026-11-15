@@ -18,10 +18,10 @@ export const ALLOW: Allow = {
  * spelled the same in the language. "*" applies to every language.
  */
 export const SAME_AS_EN: Record<"*" | "ru" | "zh" | "es" | "pt" | "fr", string[]> = {
-  "*": ["app.name", "journal.line", "journal.quoted", "downloads.speed"],
+  "*": ["app.name", "journal.line", "journal.quoted", "downloads.speed", "create.layer.lora"],
   ru: [],
   zh: ["units.gb", "units.mb", "units.kb", "units.b"],
-  es: ["settings.auto", "setup.error", "units.gb", "units.mb", "units.kb", "units.b", "units.watt", "hwPreset.ram", "journal.kind.proxy"],
+  es: ["settings.auto", "setup.error", "units.gb", "units.mb", "units.kb", "units.b", "units.watt", "hwPreset.ram", "journal.kind.proxy", "create.layer.control"],
   pt: ["settings.auto", "units.gb", "units.mb", "units.kb", "units.b", "units.watt", "hwPreset.ram", "journal.kind.download", "journal.kind.proxy"],
-  fr: ["settings.auto", "units.watt", "bridge.agent", "journal.kind.proxy"],
+  fr: ["settings.auto", "units.watt", "bridge.agent", "journal.kind.proxy", "create.layer.style", "create.operation.extend", "create.chain.extend"],
 };

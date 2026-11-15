@@ -51,12 +51,13 @@
     },
     "operation": {
       "create": "Criação",
-      "upscale": "Ampliação"
+      "upscale": "Ampliação",
+      "extend": "Expansão"
     },
     "cancelled": "Parado.",
     "useSize": "Criar em {{width}} × {{height}}",
     "stop": "Parar",
-    "upscale": "Ampliar ×2",
+    "upscale": "Ampliar",
     "delete": "Mover para a lixeira",
     "notInstalled": "Não instalado",
     "unavailable": {
@@ -64,6 +65,75 @@
       "engine_library_failed": "Não foi possível carregar a biblioteca do motor",
       "engine_version_unknown": "A versão do motor não é reconhecida",
       "other": "Indisponível"
+    },
+    "soon": "Ainda não conectado",
+    "modelCant": "O modelo escolhido não faz isso",
+    "tasksToggle": "Mostrar ou ocultar a lista de tarefas",
+    "pictures_one": "{{count}} imagem",
+    "pictures_many": "{{count}} imagens",
+    "pictures_other": "{{count}} imagens",
+    "tools": "Ferramentas de seleção",
+    "tool": {
+      "point": "Apontar um objeto",
+      "frame": "Moldura",
+      "brush": "Pincel",
+      "eraser": "Borracha",
+      "text": "Texto"
+    },
+    "like": "Gostei",
+    "dislike": "Não gostei",
+    "extend": "Expandir",
+    "scenario": "Cenário",
+    "compare": "Comparar",
+    "more": "Mais",
+    "again": "Outro lote",
+    "enqueue": "Para a fila",
+    "chain": {
+      "create": "criação",
+      "refine": "refinamento",
+      "fill": "preenchimento",
+      "edit": "edição",
+      "upscale": "ampliação",
+      "extend": "expansão"
+    },
+    "fast": "Rápido",
+    "redraw": "Redesenhando",
+    "upscaler": "Modelo de ampliação",
+    "allSides": "Todos os lados",
+    "leave": "Cancelar",
+    "placeholderUpscale": "Opcional: o que realçar ao redesenhar. Vazio usa a descrição da imagem.",
+    "placeholderExtend": "O que deve aparecer em volta? Vazio continua a imagem.",
+    "reference": "Referência",
+    "improve": "Melhorar",
+    "dictation": "Ditado",
+    "openSettings": "Abrir configurações",
+    "dragHint": "arraste as bordas da moldura",
+    "side": {
+      "left": "Borda esquerda",
+      "right": "Borda direita",
+      "top": "Borda superior",
+      "bottom": "Borda inferior"
+    },
+    "layer": {
+      "references": "Referências",
+      "style": "Estilo",
+      "lora": "LoRA",
+      "post": "Pós-processamento",
+      "control": "Controle",
+      "quality": "Qualidade"
+    },
+    "off": "desligado",
+    "stepsN_one": "{{count}} passo",
+    "stepsN_many": "{{count}} passos",
+    "stepsN_other": "{{count}} passos",
+    "mp": "{{value}} Mpx",
+    "chooseModel": "Escolher um modelo",
+    "chooseSize": "Escolher um tamanho",
+    "keys": {
+      "upscale": "ampliar",
+      "extend": "expandir",
+      "cancel": "cancelar",
+      "drag": "as bordas da moldura se arrastam com o mouse"
     }
   },
   "library": {

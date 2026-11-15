@@ -1,0 +1,93 @@
+import type { ModelCard, Sides, Size } from "../../lib/art";
+
+export type Mode = "upscale" | "extend" | null;
+export const EXTEND_ASPECTS = ["16:9", "3:2", "all", "9:16"] as const;
+export type ExtendAspect = (typeof EXTEND_ASPECTS)[number];
+export type Side = keyof Sides;
+export const SIDES: Side[] = ["left", "right", "top", "bottom"];
+export type Lineage = { parent: string | null; operation: string };
+export type Marks = { favorite: boolean; disliked: boolean };
+export const NO_MARKS: Marks = { favorite: false, disliked: false };
+
+export type MainLabel = "go" | "again" | "enqueue" | "upscale" | "extend";
+
+/** The words of the main button: something being made queues the press, then a mode names its own action. */
+export function mainLabel(state: { mode: Mode; busy: boolean; again: boolean }): MainLabel {
+  if (state.busy) return "enqueue";
+  if (state.mode) return state.mode;
+  return state.again ? "again" : "go";
+}
+
+/** Whether the prompt and the settings are those of the task on screen, so a press makes another batch of it. */
+export function sameAsTask(
+  task: { prompt: string; model: string; operation: string; units: { size: Size }[] } | null,
+  wanted: { prompt: string; model: string | null; count: number; size: Size | null },
+): boolean {
+  if (!task || task.operation !== "create" || !wanted.size) return false;
+  const first = task.units[0]?.size;
+  return task.prompt === wanted.prompt.trim() && task.model === wanted.model && task.units.length === wanted.count
+    && !!first && first.width === wanted.size.width && first.height === wanted.size.height;
+}
+
+type Grid = Pick<ModelCard["size"], "multiple" | "max_side">;
+const stepOf = (grid: Grid) => Math.max(1, grid.multiple);
+const snap = (value: number, step: number) => Math.max(0, Math.round(value / step) * step);
+
+/** Splits what is added along one axis between its two sides, each side on the model's grid. */
+function split(extra: number, step: number): [number, number] {
+  const first = Math.floor(extra / step / 2) * step;
+  return [first, extra - first];
+}
+
+/** The pixels an extension adds on each side so the picture takes the chosen proportion, on the model's grid. */
+export function sidesFor(source: Size, aspect: ExtendAspect, grid: Grid): Sides {
+  const step = stepOf(grid);
+  const added = (want: number, base: number) => Math.min(snap(want - base, step), Math.max(0, Math.floor((grid.max_side - base) / step) * step));
+  if (aspect === "all") {
+    const [left, right] = split(added(source.width * 1.5, source.width), step);
+    const [top, bottom] = split(added(source.height * 1.5, source.height), step);
+    return { left, right, top, bottom };
+  }
+  const [across, down] = aspect.split(":").map(Number);
+  const ratio = across / down;
+  if (source.width / source.height < ratio) {
+    const [left, right] = split(added(source.height * ratio, source.width), step);
+    return { left, right, top: 0, bottom: 0 };
+  }
+  const [top, bottom] = split(added(source.width / ratio, source.height), step);
+  return { left: 0, right: 0, top, bottom };
+}
+
+/** The sides after one edge is dragged by `delta` pixels of the picture outward; never below 0 nor past the model's longest side. */
+export function dragSide(sides: Sides, side: Side, delta: number, source: Size, grid: Grid): Sides {
+  const step = stepOf(grid);
+  const across = side === "left" || side === "right";
+  const other = across ? (side === "left" ? sides.right : sides.left) : (side === "top" ? sides.bottom : sides.top);
+  const base = across ? source.width : source.height;
+  const most = Math.max(0, Math.floor((grid.max_side - base - other) / step) * step);
+  return { ...sides, [side]: Math.min(most, snap(sides[side] + delta, step)) };
+}
+
+export const extended = (source: Size, sides: Sides): Size => ({ width: source.width + sides.left + sides.right, height: source.height + sides.top + sides.bottom });
+
+/** How a work came to be, oldest step first, from the parent links the screen knows; a work it does not know is its own operation. */
+export function chainOf(work: string, lineage: Record<string, Lineage>, own: string): string[] {
+  const steps: string[] = [];
+  const seen = new Set<string>();
+  let at: string | null = work;
+  while (at && !seen.has(at) && lineage[at]) {
+    seen.add(at);
+    steps.unshift(lineage[at].operation);
+    at = lineage[at].parent;
+  }
+  return steps.length ? steps : [own];
+}
+
+export type ActionId = "like" | "dislike" | "upscale" | "extend" | "scenario" | "compare" | "more" | "stop";
+
+/** The actions under the picture: Stop while it is being made, the full row for a finished one, none in a mode or after a failure. */
+export function actionsFor(status: string, hasWork: boolean, mode: Mode): ActionId[] {
+  if (status === "queued" || status === "running") return ["stop"];
+  if (mode || status !== "done" || !hasWork) return [];
+  return ["like", "dislike", "upscale", "extend", "scenario", "compare", "more"];
+}

@@ -15,11 +15,13 @@ export type ModelCard = {
   defaults: { width: number; height: number; steps: number; guidance: number | null; sampler: string | null; scheduler: string | null };
   size: SizeRule;
 };
-export type Operation = "create" | "refine" | "fill" | "edit" | "upscale";
+export type Operation = "create" | "refine" | "fill" | "edit" | "upscale" | "extend";
+/** Pixels added on each side of the source by an extension. */
+export type Sides = { left: number; right: number; top: number; bottom: number };
 export type Recipe = {
   model: string; operation?: Operation; prompt?: string; negative?: string;
   width?: number; height?: number; steps?: number; seed?: number; count?: number;
-  source?: { work: string; strength?: number }; upscale?: { factor: number };
+  source?: { work?: string; input?: string; of?: string; strength?: number }; upscale?: { factor: number }; extend?: Sides;
 };
 export type Plan = { fit: "fits" | "with_offload" | "does_not_fit"; vram_bytes: number; ram_bytes: number; seconds: number | null; strategy: string };
 export type Planned = { recipe: Recipe; plan: Plan };
@@ -27,7 +29,7 @@ export type Unit = { index: number; job_id: string; seed: number };
 export type Task = { id: string; recipe: Recipe; units: Unit[] };
 export type WorkSummary = {
   id: string; created_at: number; width: number; height: number; prompt: string; operation: Operation;
-  model: string; seed: number; parent: string | null; task: string | null; favorite: boolean;
+  model: string; seed: number; parent: string | null; task: string | null; favorite: boolean; disliked: boolean;
 };
 export type Size = { width: number; height: number };
 /** What a refusal carries beside its words: the size a model would take instead. */
@@ -77,6 +79,9 @@ export const art = {
     return call<{ works: WorkSummary[]; next: number | null }>(`/works${given.length ? `?${given.join("&")}` : ""}`);
   },
   deleteWork: (id: string) => call<{ deleted: string }>(`/works/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  /** A like takes a dislike away and the other way round; the answer carries both marks as they now are. */
+  markWork: (id: string, marks: { favorite?: boolean; disliked?: boolean }) =>
+    call<{ favorite: boolean; disliked: boolean }>(`/works/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(marks) }),
   cancelJob: (jobId: string) => post<unknown>(`/jobs/${encodeURIComponent(jobId)}/cancel`, {}),
   fileUrl: (id: string) => `${BASE}/works/${encodeURIComponent(id)}/file`,
   thumbUrl: (id: string, width: number) => `${BASE}/works/${encodeURIComponent(id)}/thumb?width=${width}`,

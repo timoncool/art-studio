@@ -7,6 +7,9 @@ export type Section = (typeof SECTIONS)[number];
 // a journal line of what the app does; agent is an agent's action over MCP; verb/noun/target are an agent's change in the window's words
 export type Activity = { t: number; text: string; kind: "work" | "done" | "error" | "agent"; verb?: string; noun?: string; target?: string };
 
+/** One hint of the status line: the keys (absent for a hint without keys) and what they do, already in the window's language. */
+export type StatusKey = { keys?: string; label: string };
+
 const SECTION_KEY = "art-studio:section";
 
 const isSection = (value: string | null): value is Section => SECTIONS.some((s) => s === value);
@@ -28,6 +31,9 @@ type State = {
   /** The window over the page that names the hub's section for notices: settings or news. */
   overlay: "settings" | "news" | null;
   setOverlay: (overlay: "settings" | "news" | null) => void;
+  /** The keys a screen names in the status line for what it is doing now; null shows the window's own. */
+  statusKeys: StatusKey[] | null;
+  setStatusKeys: (keys: StatusKey[] | null) => void;
   setStage: (s: Stage) => void;
   setSection: (s: Section) => void;
   setProgress: (stage: string, msg: string, pct?: number | null) => void;
@@ -59,6 +65,8 @@ export const useStore = create<State>((set) => ({
   activities: [],
   overlay: null,
   setOverlay: (overlay) => set({ overlay }),
+  statusKeys: null,
+  setStatusKeys: (statusKeys) => set({ statusKeys }),
   setStage: (stage) => set({ stage }),
   setSection: (section) => {
     try { localStorage.setItem(SECTION_KEY, section); } catch { /* the section is only remembered where storage works */ }

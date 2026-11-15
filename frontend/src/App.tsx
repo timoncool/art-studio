@@ -85,6 +85,7 @@ export default function App() {
   }, [setStage]);
   // the hub's sections: the open window names its own, else the section maps to one of the hub's
   const overlay = useStore((s) => s.overlay);
+  const statusKeys = useStore((s) => s.statusKeys);
   const progress = useStore((s) => s.progress);
   const view: HubView = overlay ?? (section === "create" ? "create" : section === "library" ? "library" : "tools");
   const busy = progress.pct != null || (!!progress.stage && !["", "done", "error"].includes(progress.stage));
@@ -131,7 +132,14 @@ export default function App() {
       <footer className="mono h-6 px-4 flex items-center gap-2 text-[10px] text-[var(--color-muted)] border-t border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">
         <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent)] shrink-0" /><span className="truncate" title={capOffline ? t("status.backendOffline") : capText}>{capOffline ? t("status.backendOffline") : capText}</span>
         <span className="flex-1" />
-        {stage === "ready" && (
+        {stage === "ready" && statusKeys && (
+          <span className="hidden md:inline whitespace-nowrap">
+            {statusKeys.map((hint, at) => (
+              <span key={at}>{at > 0 && " · "}{hint.keys && <><b className="font-normal text-[var(--color-text)]">{hint.keys}</b> </>}{hint.label}</span>
+            ))}
+          </span>
+        )}
+        {stage === "ready" && !statusKeys && (
           <span className="hidden md:inline whitespace-nowrap">
             {section === "create" && <><b className="font-normal text-[var(--color-text)]">{SHORTCUTS.create}</b> {t("statusline.create")} · </>}
             <b className="font-normal text-[var(--color-text)]">{SHORTCUTS.palette}</b> {t("statusline.palette")} · <b className="font-normal text-[var(--color-text)]">{SHORTCUTS.help}</b> {t("statusline.help")}
