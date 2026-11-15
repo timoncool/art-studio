@@ -82,12 +82,8 @@
     "seed": "Graine",
     "seedNew": "une nouvelle à chaque fois",
     "tasks": "Tâches",
-    "enterPrompt": "saisissez une description",
-    "planning": "vérification…",
-    "fits": "tient en mémoire",
-    "withOffload": "tient avec une partie du modèle hors de la carte",
-    "doesNotFit": "ne tient pas en mémoire",
-    "seconds": "environ {{seconds}} s",
+    "withOffload": "Une partie du modèle restera hors de la carte : ce sera plus lent",
+    "doesNotFit": "Cette image ne tient pas en mémoire",
     "go": "Créer",
     "waiting": "Attend son tour",
     "queued": "Dans la file : {{position}}",
@@ -108,6 +104,21 @@
     "useSize": "Créer en {{width}} × {{height}}",
     "stop": "Arrêter",
     "upscale": "Agrandir ×2",
+    "delete": "Mettre à la corbeille"
+  },
+  "library": {
+    "title": "Œuvre de la bibliothèque",
+    "empty": {
+      "title": "La bibliothèque est vide",
+      "hint": "Chaque image que vous créez est conservée ici."
+    },
+    "more": "Afficher plus",
+    "close": "Fermer",
+    "model": "Modèle",
+    "size": "Taille",
+    "seed": "Graine",
+    "made": "Créée le",
+    "again": "Reprendre sa description",
     "delete": "Mettre à la corbeille"
   },
   "nav": {

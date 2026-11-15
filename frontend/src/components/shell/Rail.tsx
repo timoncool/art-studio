@@ -6,7 +6,7 @@ import { useStore, type Section } from "../../store";
 const ICONS: Record<Section, ComponentType<{ size?: number; strokeWidth?: number }>> = {
   home: House, create: Sparkles, edit: Brush, library: Images, models: Box, training: GraduationCap, scenarios: Workflow, plugins: Puzzle, queue: ListOrdered,
 };
-const GROUPS: Section[][] = [["home", "create", "edit", "library"], ["models", "training", "scenarios", "plugins"]];
+const GROUPS: Section[][] = [["home", "create", "library"], ["models", "training", "scenarios", "plugins"]];
 
 /** The sections of the studio, down the left edge. */
 export default function Rail() {

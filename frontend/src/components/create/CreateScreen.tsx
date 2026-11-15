@@ -117,15 +117,10 @@ function Actions({ task, unit }: { task: TaskView; unit: UnitView }) {
 
 function PlanText({ plan }: { plan: PlanLine }) {
   const { t } = useTranslation();
-  if (plan.state === "idle") return <span className="cr-plan">{t("create.enterPrompt")}</span>;
-  if (plan.state === "asking") return <span className="cr-plan">{t("create.planning")}</span>;
   if (plan.state === "refused") return <span className="cr-plan bad" title={plan.text}>{plan.text}</span>;
-  const fit = plan.fit === "fits" ? t("create.fits") : plan.fit === "with_offload" ? t("create.withOffload") : t("create.doesNotFit");
-  return (
-    <span className={`cr-plan${plan.fit === "does_not_fit" ? " bad" : ""}`}>
-      {plan.width} × {plan.height} · {fit}{plan.seconds != null ? ` · ${t("create.seconds", { seconds: Math.max(1, Math.round(plan.seconds)) })}` : ""}
-    </span>
-  );
+  if (plan.state !== "ok" || plan.fit === "fits") return null;
+  const text = plan.fit === "with_offload" ? t("create.withOffload") : t("create.doesNotFit");
+  return <span className={`cr-plan${plan.fit === "does_not_fit" ? " bad" : ""}`} title={text}>{text}</span>;
 }
 
 function Composer({ model, busyPct }: { model: ModelCard | undefined; busyPct: number | null }) {
@@ -136,6 +131,7 @@ function Composer({ model, busyPct }: { model: ModelCard | undefined; busyPct: n
   const plan = useCreate((s) => s.plan);
   const submitting = useCreate((s) => s.submitting);
   const submitError = useCreate((s) => s.submitError);
+  const panelOpen = useCreate((s) => s.panelOpen);
   const set = useCreate((s) => s.set);
   const submit = useCreate((s) => s.submit);
   const ready = !!model && !model.unavailable && prompt.trim() !== "" && plan.state !== "refused" && !(plan.state === "ok" && plan.fit === "does_not_fit") && !submitting;
@@ -156,8 +152,8 @@ function Composer({ model, busyPct }: { model: ModelCard | undefined; busyPct: n
       />
       {submitError && <div className="cr-failure">{submitError}</div>}
       <div className="cr-row">
-        <button type="button" className="cr-chip" title={t("create.settings")} onClick={() => set({ panelOpen: true })}>
-          <Box size={16} />{model?.name ?? t("create.noModel")}<span className="cr-muted mono">· {aspect} · ×{count}</span>
+        <button type="button" className="cr-chip" title={t("create.settings")} aria-expanded={panelOpen} onClick={() => set({ panelOpen: !panelOpen })}>
+          <Box size={16} />{model?.name ?? t("create.noModel")}<span className="cr-muted mono">· {aspect} · ×{count}</span><SlidersHorizontal size={15} className="cr-muted" />
         </button>
         <span className="cr-grow" />
         <PlanText plan={plan} />
@@ -249,7 +245,6 @@ function Strip({ tasks, active }: { tasks: TaskView[]; active: string | null }) 
 }
 
 export default function CreateScreen() {
-  const { t } = useTranslation();
   const loaded = useCreate((s) => s.loaded);
   const loadError = useCreate((s) => s.loadError);
   const load = useCreate((s) => s.load);
@@ -257,7 +252,6 @@ export default function CreateScreen() {
   const activeTask = useCreate((s) => s.activeTask);
   const activeUnit = useCreate((s) => s.activeUnit);
   const panelOpen = useCreate((s) => s.panelOpen);
-  const set = useCreate((s) => s.set);
   const askPlan = useCreate((s) => s.askPlan);
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
   const planKey = useCreate((s) => [s.modelId, s.prompt.trim(), s.aspect, s.count, s.steps].join("|"));
@@ -279,9 +273,6 @@ export default function CreateScreen() {
     <div className={`cr-screen${panelOpen ? " panel-open" : ""}`}>
       {tasks.length > 0 && <Strip tasks={tasks} active={activeTask} />}
       <section className="cr-center">
-        {!panelOpen && (
-          <button type="button" className="cr-chip cr-edge" onClick={() => set({ panelOpen: true })}><SlidersHorizontal size={16} />{t("create.settings")}</button>
-        )}
         {loadError && <div className="cr-failure">{loadError}</div>}
         <div className="cr-stage">
           <Hero task={task} unit={unit} />

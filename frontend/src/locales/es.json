@@ -82,12 +82,8 @@
     "seed": "Semilla",
     "seedNew": "una nueva cada vez",
     "tasks": "Tareas",
-    "enterPrompt": "escribe una descripción",
-    "planning": "comprobando…",
-    "fits": "cabe en la memoria",
-    "withOffload": "cabe con parte del modelo fuera de la tarjeta",
-    "doesNotFit": "no cabe en la memoria",
-    "seconds": "unos {{seconds}} s",
+    "withOffload": "Parte del modelo quedará fuera de la tarjeta: irá más lento",
+    "doesNotFit": "Esta imagen no cabe en la memoria",
     "go": "Crear",
     "waiting": "Espera su turno",
     "queued": "En la cola: {{position}}",
@@ -108,6 +104,21 @@
     "useSize": "Crear en {{width}} × {{height}}",
     "stop": "Detener",
     "upscale": "Ampliar ×2",
+    "delete": "Mover a la papelera"
+  },
+  "library": {
+    "title": "Obra de la biblioteca",
+    "empty": {
+      "title": "La biblioteca está vacía",
+      "hint": "Aquí se guarda cada imagen que creas."
+    },
+    "more": "Mostrar más",
+    "close": "Cerrar",
+    "model": "Modelo",
+    "size": "Tamaño",
+    "seed": "Semilla",
+    "made": "Creada",
+    "again": "Usar su descripción",
     "delete": "Mover a la papelera"
   },
   "nav": {

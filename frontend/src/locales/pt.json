@@ -82,12 +82,8 @@
     "seed": "Semente",
     "seedNew": "uma nova a cada vez",
     "tasks": "Tarefas",
-    "enterPrompt": "digite uma descrição",
-    "planning": "verificando…",
-    "fits": "cabe na memória",
-    "withOffload": "cabe com parte do modelo fora da placa",
-    "doesNotFit": "não cabe na memória",
-    "seconds": "cerca de {{seconds}} s",
+    "withOffload": "Parte do modelo ficará fora da placa: será mais lento",
+    "doesNotFit": "Esta imagem não cabe na memória",
     "go": "Criar",
     "waiting": "Aguarda a vez",
     "queued": "Na fila: {{position}}",
@@ -108,6 +104,21 @@
     "useSize": "Criar em {{width}} × {{height}}",
     "stop": "Parar",
     "upscale": "Ampliar ×2",
+    "delete": "Mover para a lixeira"
+  },
+  "library": {
+    "title": "Obra da biblioteca",
+    "empty": {
+      "title": "A biblioteca está vazia",
+      "hint": "Cada imagem que você cria fica guardada aqui."
+    },
+    "more": "Mostrar mais",
+    "close": "Fechar",
+    "model": "Modelo",
+    "size": "Tamanho",
+    "seed": "Semente",
+    "made": "Criada em",
+    "again": "Usar a descrição dela",
     "delete": "Mover para a lixeira"
   },
   "nav": {

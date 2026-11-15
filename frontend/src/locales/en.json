@@ -82,12 +82,8 @@
     "seed": "Seed",
     "seedNew": "a new one every time",
     "tasks": "Tasks",
-    "enterPrompt": "enter a prompt",
-    "planning": "checking…",
-    "fits": "fits the memory",
-    "withOffload": "fits with part of the model outside the card",
-    "doesNotFit": "does not fit the memory",
-    "seconds": "about {{seconds}} s",
+    "withOffload": "Part of the model will stay outside the card: it will be slower",
+    "doesNotFit": "This picture does not fit the memory",
     "go": "Create",
     "waiting": "Waiting for its turn",
     "queued": "In the queue: {{position}}",
@@ -108,6 +104,21 @@
     "useSize": "Create at {{width}} × {{height}}",
     "stop": "Stop",
     "upscale": "Enlarge ×2",
+    "delete": "Move to the trash"
+  },
+  "library": {
+    "title": "A work of the library",
+    "empty": {
+      "title": "The library is empty",
+      "hint": "Every picture you make is kept here."
+    },
+    "more": "Show more",
+    "close": "Close",
+    "model": "Model",
+    "size": "Size",
+    "seed": "Seed",
+    "made": "Made",
+    "again": "Use its prompt",
     "delete": "Move to the trash"
   },
   "nav": {

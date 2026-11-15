@@ -82,12 +82,8 @@
     "seed": "种子",
     "seedNew": "每次新的",
     "tasks": "任务",
-    "enterPrompt": "请输入描述",
-    "planning": "检查中…",
-    "fits": "内存足够",
-    "withOffload": "可运行，部分模型放在显卡外",
-    "doesNotFit": "内存不足",
-    "seconds": "约 {{seconds}} 秒",
+    "withOffload": "部分模型会放在显卡外：速度会变慢",
+    "doesNotFit": "内存放不下这张图片",
     "go": "生成",
     "waiting": "等待轮到",
     "queued": "排队中：第 {{position}} 位",
@@ -108,6 +104,21 @@
     "useSize": "以 {{width}} × {{height}} 生成",
     "stop": "停止",
     "upscale": "放大 ×2",
+    "delete": "移到回收站"
+  },
+  "library": {
+    "title": "作品库中的作品",
+    "empty": {
+      "title": "作品库还是空的",
+      "hint": "你生成的每张图片都保存在这里。"
+    },
+    "more": "显示更多",
+    "close": "关闭",
+    "model": "模型",
+    "size": "尺寸",
+    "seed": "种子",
+    "made": "创建时间",
+    "again": "使用它的描述",
     "delete": "移到回收站"
   },
   "nav": {
