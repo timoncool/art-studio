@@ -49,6 +49,67 @@
     "catalogFailed": "Não foi possível carregar a lista de vozes: {{error}}",
     "getFailed": "Não foi possível baixar a voz {{name}}: {{error}}"
   },
+  "rail": {
+    "label": "Seções",
+    "home": "Início",
+    "create": "Criar",
+    "edit": "Editar",
+    "library": "Biblioteca",
+    "models": "Modelos",
+    "training": "Treinamento",
+    "scenarios": "Cenários",
+    "plugins": "Plug-ins",
+    "queue": "Fila",
+    "soon": "Esta seção está em construção."
+  },
+  "create": {
+    "empty": {
+      "title": "A imagem aparecerá aqui",
+      "hint": "Descreva-a abaixo ou pegue um exemplo",
+      "example1": "retrato de uma moça junto à janela, luz da manhã, filme de 35 mm",
+      "example2": "lago de montanha ao amanhecer, névoa sobre a água"
+    },
+    "placeholder": "Descreva a imagem: quem ou o quê, onde, que luz e estilo.",
+    "settings": "Ajustes",
+    "closeSettings": "Ocultar os ajustes",
+    "model": "Modelo",
+    "noModel": "Sem modelo",
+    "size": "Tamanho",
+    "count": "Quantidade",
+    "fewer": "Uma a menos",
+    "more": "Uma a mais",
+    "steps": "Passos",
+    "seed": "Semente",
+    "seedNew": "uma nova a cada vez",
+    "tasks": "Tarefas",
+    "enterPrompt": "digite uma descrição",
+    "planning": "verificando…",
+    "fits": "cabe na memória",
+    "withOffload": "cabe com parte do modelo fora da placa",
+    "doesNotFit": "não cabe na memória",
+    "seconds": "cerca de {{seconds}} s",
+    "go": "Criar",
+    "waiting": "Aguarda a vez",
+    "queued": "Na fila: {{position}}",
+    "step": "Passo {{step}} de {{steps}}",
+    "stage": {
+      "loading": "Carregando o modelo",
+      "encoding": "Lendo a descrição",
+      "sampling": "Desenhando",
+      "decoding": "Revelando a imagem",
+      "upscaling": "Ampliando",
+      "saving": "Salvando"
+    },
+    "operation": {
+      "create": "Criação",
+      "upscale": "Ampliação"
+    },
+    "cancelled": "Parado.",
+    "useSize": "Criar em {{width}} × {{height}}",
+    "stop": "Parar",
+    "upscale": "Ampliar ×2",
+    "delete": "Mover para a lixeira"
+  },
   "nav": {
     "more": "Mais",
     "editorMore": "Ações do projeto",

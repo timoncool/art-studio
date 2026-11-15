@@ -49,6 +49,67 @@
     "catalogFailed": "Couldn't load the voice list: {{error}}",
     "getFailed": "Couldn't download the voice {{name}}: {{error}}"
   },
+  "rail": {
+    "label": "Sections",
+    "home": "Home",
+    "create": "Create",
+    "edit": "Edit",
+    "library": "Library",
+    "models": "Models",
+    "training": "Training",
+    "scenarios": "Scenarios",
+    "plugins": "Plugins",
+    "queue": "Queue",
+    "soon": "This section is being built."
+  },
+  "create": {
+    "empty": {
+      "title": "The picture will appear here",
+      "hint": "Describe it below or take an example",
+      "example1": "portrait of a girl by the window, morning light, 35 mm film",
+      "example2": "mountain lake at dawn, mist over the water"
+    },
+    "placeholder": "Describe the picture: who or what, where, what light and style.",
+    "settings": "Settings",
+    "closeSettings": "Hide the settings",
+    "model": "Model",
+    "noModel": "No model",
+    "size": "Size",
+    "count": "Pictures",
+    "fewer": "One fewer",
+    "more": "One more",
+    "steps": "Steps",
+    "seed": "Seed",
+    "seedNew": "a new one every time",
+    "tasks": "Tasks",
+    "enterPrompt": "enter a prompt",
+    "planning": "checking…",
+    "fits": "fits the memory",
+    "withOffload": "fits with part of the model outside the card",
+    "doesNotFit": "does not fit the memory",
+    "seconds": "about {{seconds}} s",
+    "go": "Create",
+    "waiting": "Waiting for its turn",
+    "queued": "In the queue: {{position}}",
+    "step": "Step {{step}} of {{steps}}",
+    "stage": {
+      "loading": "Loading the model",
+      "encoding": "Reading the prompt",
+      "sampling": "Drawing",
+      "decoding": "Developing the picture",
+      "upscaling": "Enlarging",
+      "saving": "Saving"
+    },
+    "operation": {
+      "create": "Creation",
+      "upscale": "Enlargement"
+    },
+    "cancelled": "Stopped.",
+    "useSize": "Create at {{width}} × {{height}}",
+    "stop": "Stop",
+    "upscale": "Enlarge ×2",
+    "delete": "Move to the trash"
+  },
   "nav": {
     "more": "More",
     "editorMore": "Project actions",

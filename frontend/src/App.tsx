@@ -11,6 +11,8 @@ import ServerOffline from "./components/ServerOffline";
 import ResourceMonitor from "./components/ResourceMonitor";
 import BridgeHost from "./components/BridgeHost";
 import TopBar from "./components/shell/TopBar";
+import Rail from "./components/shell/Rail";
+import CreateScreen from "./components/create/CreateScreen";
 import Hotkeys from "./components/shell/Hotkeys";
 import FirstRun from "./components/setup/FirstRun";
 import { applyUiScale, scaleForKey, setUiScale, storedUiScale, UI_SCALE_EVENT } from "./lib/uiScale";
@@ -111,7 +113,21 @@ export default function App() {
       {stage === "boot" && <div className="flex-1 grid place-items-center"><Loader2 size={22} className="animate-spin text-[var(--color-muted)]" /></div>}
       {stage === "offline" && <ServerOffline />}
       {stage === "setup" && <FirstRun />}
-      {stage === "ready" && <main data-section={section} className="flex-1 min-h-0 flex flex-col" />}
+      {stage === "ready" && (
+        <div className="flex-1 min-h-0 flex">
+          <Rail />
+          <main data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
+            {section === "create" ? <CreateScreen /> : (
+              <div className="flex-1 grid place-items-center text-center text-[var(--color-muted)]">
+                <div>
+                  <div className="text-base font-semibold text-[var(--color-text)]">{t(`rail.${section}`)}</div>
+                  <div className="mt-1 text-sm">{t("rail.soon")}</div>
+                </div>
+              </div>
+            )}
+          </main>
+        </div>
+      )}
       <footer className="mono h-6 px-4 flex items-center gap-2 text-[10px] text-[var(--color-muted)] border-t border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">
         <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent)] shrink-0" /><span className="truncate" title={capOffline ? t("status.backendOffline") : capText}>{capOffline ? t("status.backendOffline") : capText}</span>
       </footer>

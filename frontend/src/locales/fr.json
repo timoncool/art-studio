@@ -49,6 +49,67 @@
     "catalogFailed": "Impossible de charger la liste des voix : {{error}}",
     "getFailed": "Impossible de télécharger la voix {{name}} : {{error}}"
   },
+  "rail": {
+    "label": "Rubriques",
+    "home": "Accueil",
+    "create": "Création",
+    "edit": "Retouche",
+    "library": "Bibliothèque",
+    "models": "Modèles",
+    "training": "Entraînement",
+    "scenarios": "Scénarios",
+    "plugins": "Extensions",
+    "queue": "File",
+    "soon": "Cette rubrique est en cours de construction."
+  },
+  "create": {
+    "empty": {
+      "title": "L'image apparaîtra ici",
+      "hint": "Décrivez-la ci-dessous ou prenez un exemple",
+      "example1": "portrait d'une jeune fille près de la fenêtre, lumière du matin, pellicule 35 mm",
+      "example2": "lac de montagne à l'aube, brume sur l'eau"
+    },
+    "placeholder": "Décrivez l'image : qui ou quoi, où, quelle lumière et quel style.",
+    "settings": "Réglages",
+    "closeSettings": "Masquer les réglages",
+    "model": "Modèle",
+    "noModel": "Aucun modèle",
+    "size": "Taille",
+    "count": "Nombre",
+    "fewer": "Une de moins",
+    "more": "Une de plus",
+    "steps": "Étapes",
+    "seed": "Graine",
+    "seedNew": "une nouvelle à chaque fois",
+    "tasks": "Tâches",
+    "enterPrompt": "saisissez une description",
+    "planning": "vérification…",
+    "fits": "tient en mémoire",
+    "withOffload": "tient avec une partie du modèle hors de la carte",
+    "doesNotFit": "ne tient pas en mémoire",
+    "seconds": "environ {{seconds}} s",
+    "go": "Créer",
+    "waiting": "Attend son tour",
+    "queued": "Dans la file : {{position}}",
+    "step": "Étape {{step}} sur {{steps}}",
+    "stage": {
+      "loading": "Chargement du modèle",
+      "encoding": "Lecture de la description",
+      "sampling": "Dessin en cours",
+      "decoding": "Développement de l'image",
+      "upscaling": "Agrandissement",
+      "saving": "Enregistrement"
+    },
+    "operation": {
+      "create": "Création",
+      "upscale": "Agrandissement"
+    },
+    "cancelled": "Arrêté.",
+    "useSize": "Créer en {{width}} × {{height}}",
+    "stop": "Arrêter",
+    "upscale": "Agrandir ×2",
+    "delete": "Mettre à la corbeille"
+  },
   "nav": {
     "more": "Plus",
     "editorMore": "Actions du projet",

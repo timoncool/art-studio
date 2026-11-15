@@ -49,6 +49,67 @@
     "catalogFailed": "无法加载声音列表：{{error}}",
     "getFailed": "无法下载声音 {{name}}：{{error}}"
   },
+  "rail": {
+    "label": "分区",
+    "home": "首页",
+    "create": "创作",
+    "edit": "编辑",
+    "library": "作品库",
+    "models": "模型",
+    "training": "训练",
+    "scenarios": "流程",
+    "plugins": "插件",
+    "queue": "队列",
+    "soon": "此分区正在制作中。"
+  },
+  "create": {
+    "empty": {
+      "title": "图片会出现在这里",
+      "hint": "在下方描述，或选一个示例",
+      "example1": "窗边女孩的肖像，晨光，35 毫米胶片",
+      "example2": "黎明的高山湖泊，水面薄雾"
+    },
+    "placeholder": "描述图片：谁或什么、在哪里、什么光线和风格。",
+    "settings": "设置",
+    "closeSettings": "收起设置",
+    "model": "模型",
+    "noModel": "没有模型",
+    "size": "尺寸",
+    "count": "数量",
+    "fewer": "减少一张",
+    "more": "增加一张",
+    "steps": "步数",
+    "seed": "种子",
+    "seedNew": "每次新的",
+    "tasks": "任务",
+    "enterPrompt": "请输入描述",
+    "planning": "检查中…",
+    "fits": "内存足够",
+    "withOffload": "可运行，部分模型放在显卡外",
+    "doesNotFit": "内存不足",
+    "seconds": "约 {{seconds}} 秒",
+    "go": "生成",
+    "waiting": "等待轮到",
+    "queued": "排队中：第 {{position}} 位",
+    "step": "第 {{step}} 步，共 {{steps}} 步",
+    "stage": {
+      "loading": "正在加载模型",
+      "encoding": "正在读取描述",
+      "sampling": "正在绘制",
+      "decoding": "正在显影",
+      "upscaling": "正在放大",
+      "saving": "正在保存"
+    },
+    "operation": {
+      "create": "创作",
+      "upscale": "放大"
+    },
+    "cancelled": "已停止。",
+    "useSize": "以 {{width}} × {{height}} 生成",
+    "stop": "停止",
+    "upscale": "放大 ×2",
+    "delete": "移到回收站"
+  },
   "nav": {
     "more": "更多",
     "editorMore": "项目操作",
