@@ -1,51 +1,46 @@
 # Where the code comes from
 
-Art Studio reuses the code of timoncool's other programs. What is shared as a library is a git
-dependency pinned to a revision; what is not a library is a copy, listed here with the commit it was
-taken at, so a fix made there can be carried over here and the other way round.
+Art Studio reuses the code of timoncool's other programs. What is shared as a library is a git dependency
+pinned to a revision; what is not a library is a copy, listed here with the commit it was taken at, so a fix
+made there can be carried over here and the other way round.
 
 ## Git dependencies
 
 | Crate | Repository | Revision |
 |---|---|---|
-| `dub-core`, `dub-asr` (feature `cuda`), `dub-llm`, `dub-translate`, `dub-captions`, `dub-sep`, `dub-faces`, `audiocpp`, `drama` | `timoncool/dub-studio` | `a21ae6cefe1ce86b39e1b3524686b4082c36732c` |
-| `vs-providers` | `timoncool/videosos` | `29b47ce7f0dfcf7601415a099687556e79fe9b43` |
-| `studio-hub-client` | `timoncool/studio-hub` | `e44abf030d5a5acc48ef693a395a04109db8fa16` |
-| `audio-post` (FLAC by libFLAC, MP3 by LAME, resampling) | `timoncool/YuE2-Studio` | `ce206f1ac5089daecead8d5cfccc60f533db78b3` |
+| `dub-core` (feature `ort`), `dub-llm` (the proxy route of outgoing requests) | `timoncool/dub-studio` | `78d87e77736c34cfe02235591d6b5096cc3114d2` |
+| `vs-providers` | `timoncool/videosos` | `03eabb3d4dbcaa345d81ce196e9c8b7ec7264c8a` |
+| `studio-hub-client` | `timoncool/studio-hub-client` | `365c2b757bfddd45fff67e7264b41f4f961a0032` |
 
-## Copies from Dub Studio
+## The base: Speech Studio
 
-Taken from `timoncool/dub-studio` at `11f909a8e798d56f5f43e0b7ae959d77a05a1866`.
+The repository started as a whole copy of `timoncool/speech-studio` at
+`5b9f6a362a9d481d4dd09b88eda260f8f2a6e0b3` (branch `speech-fixes-1022`), renamed (`art-server`, `ART_STUDIO_*`,
+port 8798, program id `art`) and cleared of voicing, recognition, Live and the voice library.
 
 | Here | There | How it differs |
 |---|---|---|
-| `crates/art-server/src/` (`engines/bench.rs`, `integrations/cloud_voices.rs` + `integrations/voice_db.json`, `platform/credentials.rs`, `platform/dll_imports.rs`, `app/downloads.rs`, `app/engine_setup.rs`, `app/asr.rs`, `engines/asr.rs`, `setup/installed.rs`, `setup/selection.rs`, `app/guard.rs`, `engines/hw.rs`, `i18n`, `jobs/store.rs`, `jobs.rs`, `jobs/limiter.rs`, `app/llm_provider.rs`, `app/localize.rs`, `audio/media.rs`, `engines/models.rs`, `integrations/openrouter.rs`, `engines/presets.rs`, `platform/process_group.rs`, `voices/record.rs`, `app/secrets_api.rs`, `app/service.rs`, `app/spa.rs`, `app/studio_settings.rs`, `text/subimport.rs`, `text/tts.rs`, `audio/trim.rs`, `integrations/url_import.rs`, `audio/wavio.rs`, `integrations/ytdlp.rs`) | `crates/dub-server/src/` | names, environment variables (`ART_STUDIO_*`) and port 8798; a link makes a Listening project |
-| `crates/art-server/src/app/{router,bootstrap,state,runtime}.rs`, `app/*_api.rs`, `app/files.rs` | `crates/dub-server/src/lib.rs` | the skeleton router and startup split by responsibility; no dubbing routes; `lib.rs` keeps the desktop embedding exports |
-| `crates/art-server/src/setup.rs` | `crates/dub-server/src/setup.rs` | no casting and OCR components; WeSpeaker is a component of its own; Gemma and llama.cpp are optional |
-| `crates/art-server/src/app/endpoints.rs`, `crates/art-server/src/integrations/google_tts.rs` | same files | only what the skeleton calls; the rest returns with its stage |
-| `crates/art-server/src/app/hub.rs` | `crates/dub-server/src/hub.rs` | app id `speech`, `track` for the router |
-| `crates/art-server/src/mcp.rs`, `app/tools.rs`, `app/tools/window.rs` | `crates/dub-server/src/mcp.rs`, `mcp/window.rs` | Speech and Listening tools; `editor_open`, `editor_state`, `editor_select` instead of Dub's editor |
-| `crates/art-server/locales/` | `crates/dub-server/locales/` | the component texts of voicing and recognition |
-| `desktop/` | `desktop/` | identifier `com.speechstudio.desktop`, its own updater key, empty installer hooks |
-| `frontend/src/components/` (`AgentPanel`, `ConfirmDialog`, `DownloadProgress`, `GoogleTts`, `GpuNotice`, `HubBars`, `HubTelemetryPreview`, `LlmProviders`, `ModelsFolder`, `OpenRouterKey`, `OpenRouterModelSelect`, `ProxySection`, `RemoveComponent`, `ResourceMonitor`, `ServerOffline`, `WhatsNew`, `YtDlpTool`, `settings/*`) | `frontend/src/components/` | `LlmProviders` keeps one stage, the script assistant |
-| `frontend/src/components/setup/` (`FirstRun`, `ModelsSection`, `PresetsSection`), `components/shell/HelpModal`, the status bar of `components/shell/TopBar` | `frontend/src/App.tsx` | moved into files of their own |
-| `frontend/src/lib/` | `frontend/src/lib/` | `useChanged` moved into `mcpBridge.ts` |
-| `scripts/` | `scripts/` | release scripts still to be fitted (stage 7) |
-| `.github/ISSUE_TEMPLATE/`, `issueReportUrl` in `frontend/src/lib/links.ts` | same | Art Studio's name, links and examples |
+| `crates/art-server/src/app/` (`bootstrap`, `router`, `state`, `runtime`, `service`, `spa`, `guard`, `http`, `context`, `events`, `revisions`, `files`, `downloads`, `engine_setup`, `setup_api`, `jobs_api`, `ui_api`, `diagnostics`, `journal`, `timings`, `localize`, `secrets_api`, `endpoints`, `studio_settings`) | `crates/speech-server/src/app/` | only the routes of the shell: no speech, listening, voices, chat, cloud speech, OpenAI-compatible API |
+| `crates/art-server/src/app/hub.rs` | same | app id `art`; the client does not start until the id is registered (`ID_REGISTERED`) |
+| `crates/art-server/src/mcp.rs`, `app/tools.rs`, `app/tools/{catalog, guides, activity, summaries, window, tests}.rs` | same | Art Studio's tools; `app/tools/studio_tools.rs` is rewritten |
+| `crates/art-server/src/jobs.rs`, `jobs/store.rs` | same | job kinds `Image`, `Edit`, `Upscale`, `Caption`, `Train`, `Pipeline`, `Download`; no audio limiter |
+| `crates/art-server/src/setup.rs`, `setup/*` | same | the mechanism only: the manifest holds the driver notice until the engine and the models are added |
+| `crates/art-server/src/engines/hw.rs` | same | unchanged |
+| `crates/art-server/src/engines/presets.rs`, `engines/selection.rs` | same | rewritten: presets by the card's memory, the selection keys of Art Studio |
+| `crates/art-server/src/platform/`, `i18n.rs`, `locales/` | same | the texts of voicing are being removed |
+| `desktop/` | `desktop/` | no global shortcut, autostart or widget window; identifier and updater key of its own |
+| `frontend/` | `frontend/` | the shell of the window (top bar, settings, first run, components, resource monitor, hub bars, what's new, agent panel, window bridge); no speech, listening, talk and voices screens; Art Studio's tokens and icon |
+| `scripts/` | `scripts/` | release scripts still to be fitted |
 
-## Copies from the music studios
+## Written here
 
-| Here | There (`timoncool/YuE2-Studio` at `ce206f1ac5089daecead8d5cfccc60f533db78b3`) | How it differs |
-|---|---|---|
-| `crates/art-server/src/audio/tagging.rs` | `crates/music-server/src/tagging.rs` | without the genre and tempo read from a song's caption |
-| FLAC and MP3 export in `speech/jobs.rs` (`audio_post::encode`, then `tagging::write_tags`) | the song store in `crates/music-server/src/lib.rs` | mono speech goes in as both channels; MP3 at 192 kbps, 44.1 kHz for ACX, else 48 kHz |
+`crates/art-engine-api`, `crates/art-engine-mock`, `crates/art-engine-testkit`, `scripts/make-icon.mjs`,
+`desktop/src-tauri/icons/icon-master.html`, the subsystems `engines` (registry, host, arbiter), `models`,
+`create`, `library`, `edit` of `crates/art-server`.
 
-## Patterns from VideoSOS
+## Ideas taken, not code
 
-| Here | There (`timoncool/videosos` at `29b47ce7f0dfcf7601415a099687556e79fe9b43`) |
+| What | From |
 |---|---|
-| the mode switch of `frontend/src/components/shell/TopBar.tsx` | `frontend/src/features/editor/components/workspace-switcher.tsx` |
-| `crates/art-server/src/app/journal.rs` (a JSONL file instead of SQLite) | `crates/vs-server/src/journal.rs` |
-| `crates/art-server/src/integrations/chat.rs`, `app/chat.rs`, `chat_tools` / `chat_call` / `run_tool` of `app/tools.rs` | `crates/vs-server/src/chat.rs`, `mcp.rs` |
-| `crates/art-server/src/app/tools/assistant.rs` (`assistant_requests_wait`, `assistant_request_answer`) | `crates/vs-server/src/mcp.rs` |
-| `frontend/src/lib/chat.ts`, `frontend/src/components/AssistantPanel.tsx` | `frontend/src/features/studio/services/chat.ts`, `components/chat-panel.tsx` |
+| A capability manifest whose zero value can do nothing; "refuse, do not ignore"; a contract test kit per engine | SceneWorks/inference (Apache-2.0) |
+| One picture per unit of the queue, stopping between pictures | yasdig `src/jobs.rs` (Apache-2.0) |

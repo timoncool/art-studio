@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Art Studio",
-  "version": "0.5.0",
-  "identifier": "com.speechstudio.desktop",
+  "version": "0.1.0",
+  "identifier": "com.artstudio.desktop",
   "build": {
     "frontendDist": "../../frontend/dist",
     "beforeBundleCommand": "echo The installer is built only with npm run bundle, which adds the staging resources of src-tauri/tauri.bundle.conf.json && exit 1"
@@ -48,5 +48,5 @@
       }
     }
   },
-  "mainBinaryName": "Speech-Studio"
+  "mainBinaryName": "Art-Studio"
 }

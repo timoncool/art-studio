@@ -90,22 +90,3 @@ fn a_small_card_gets_the_largest_quant_that_fits_and_no_model_it_cannot_hold() {
     assert!(comps.iter().all(|c| c.fits_vram.is_none()));
 }
 
-#[test]
-#[cfg(not(target_os = "macos"))]
-fn drama_downloads_on_a_6_gb_card_and_not_on_a_4_gb_one() {
-    let drama = || {
-        let mut comps = vec![model("drama3", 0.0, Requirement::Optional)];
-        comps[0].vram = component_status(
-            tempfile::tempdir().unwrap().path(),
-            &manifest().into_iter().find(|c| c.id == "drama3").unwrap(),
-        )
-        .vram;
-        comps
-    };
-    let mut comps = drama();
-    fit_to_vram(&mut comps, 6 * 1024 * 1024 * 1024);
-    assert_eq!(comps[0].fits_vram, Some(true), "its experts live in RAM, the card keeps a cache");
-    let mut comps = drama();
-    fit_to_vram(&mut comps, 4 * 1024 * 1024 * 1024);
-    assert_eq!(comps[0].fits_vram, Some(false));
-}

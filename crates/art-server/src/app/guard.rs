@@ -112,7 +112,7 @@ mod tests {
     #[test]
     fn only_a_local_host_name_is_served() {
         let host = |value: Option<&str>| {
-            let mut builder = Request::builder().uri("/engine/capabilities");
+            let mut builder = Request::builder().uri("/engine/settings");
             if let Some(value) = value {
                 builder = builder.header(header::HOST, value);
             }
@@ -201,7 +201,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("dub-guard-{}-{}", std::process::id(), uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&root).unwrap();
         let app = crate::build_router(crate::AppState::new(&root));
-        for path in ["/engine/capabilities", "/", "/index.html"] {
+        for path in ["/engine/settings", "/", "/index.html"] {
             let foreign = Request::builder()
                 .uri(path)
                 .header(header::HOST, "127.0.0.1:8798")
@@ -212,7 +212,7 @@ mod tests {
             let rebound = Request::builder().uri(path).header(header::HOST, "evil.example:8798").body(Body::empty()).unwrap();
             assert_eq!(app.clone().oneshot(rebound).await.unwrap().status(), StatusCode::FORBIDDEN, "{path}");
         }
-        let agent = Request::builder().uri("/engine/capabilities").header(header::HOST, "127.0.0.1:8798").body(Body::empty()).unwrap();
+        let agent = Request::builder().uri("/engine/settings").header(header::HOST, "127.0.0.1:8798").body(Body::empty()).unwrap();
         assert_eq!(app.oneshot(agent).await.unwrap().status(), StatusCode::OK);
         std::fs::remove_dir_all(&root).unwrap();
     }

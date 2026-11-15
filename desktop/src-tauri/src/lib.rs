@@ -59,51 +59,6 @@ fn open_in_browser(app: &tauri::AppHandle, url: &tauri::Url) {
     }
 }
 
-/// Live as a widget: a bar with no frame, no shadow and no background, kept over every other window; the one already
-/// open is brought forward. Built off the WebView2 callback that asked for it: a window made inside that callback
-/// deadlocks WebView2. The bar's close button goes to `?widget&close`, which closes this window alone: a page closing
-/// itself (`window.close()`) would end the whole app.
-fn open_talk_widget(app: tauri::AppHandle, url: tauri::Url) {
-    tauri::async_runtime::spawn(async move {
-        if let Some(win) = app.get_webview_window("widget") {
-            if let Err(e) = win.show().and_then(|_| win.set_focus()) {
-                eprintln!("[ERROR] виджет Live не вышел на передний план: {e}");
-            }
-            return;
-        }
-        let for_close = app.clone();
-        let built = WebviewWindowBuilder::new(&app, "widget", WebviewUrl::External(url))
-            .title(art_server::i18n::text("talk-widget-title", &[]))
-            .inner_size(468.0, 120.0)
-            .min_inner_size(360.0, 108.0)
-            .transparent(true)
-            .decorations(false)
-            .shadow(false)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .resizable(true)
-            .disable_drag_drop_handler()
-            .on_navigation(move |target| {
-                if !target.query_pairs().any(|(key, _)| key == "close") {
-                    return true;
-                }
-                let app = for_close.clone();
-                tauri::async_runtime::spawn(async move {
-                    if let Some(win) = app.get_webview_window("widget") {
-                        if let Err(e) = win.close() {
-                            eprintln!("[ERROR] виджет Live не закрылся: {e}");
-                        }
-                    }
-                });
-                false
-            })
-            .build();
-        if let Err(e) = built {
-            eprintln!("[ERROR] виджет Live не открылся: {e}");
-        }
-    });
-}
-
 /// tauri-plugin-single-instance называет мьютекс и окно только по identifier, общему у установленной,
 /// портативной и дев-сборок: с ним дев-копия рядом с открытой установленной молча выходила бы, подняв
 /// старое окно. Замок нужен только релизной сборке на порту по умолчанию; дев-сборка и копия с явным
@@ -299,69 +254,6 @@ struct Shell {
     asking: std::sync::atomic::AtomicBool,
 }
 
-/// A call to the studio's own service on 127.0.0.1: the shell needs no HTTP client for two small requests. Answers the
-/// body of a 2xx reply.
-fn local_call(port: u16, method: &str, path: &str, body: &str) -> Result<String, String> {
-    use std::io::{Read, Write};
-    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).map_err(|e| e.to_string())?;
-    stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).map_err(|e| e.to_string())?;
-    let request = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nx-hub-skip: 1\r\nConnection: close\r\n\r\n{body}", body.len());
-    stream.write_all(request.as_bytes()).map_err(|e| e.to_string())?;
-    let mut reply = String::new();
-    stream.read_to_string(&mut reply).map_err(|e| e.to_string())?;
-    let (head, rest) = reply.split_once("\r\n\r\n").unwrap_or((&reply, ""));
-    let status = head.split_whitespace().nth(1).unwrap_or_default();
-    if !status.starts_with('2') {
-        return Err(format!("{method} {path}: {status} {rest}"));
-    }
-    Ok(rest.to_string())
-}
-
-/// Live's hotkey, Ctrl+Shift+Space from any window, as Voicebox and Discord have theirs: a tap turns the conversation's
-/// microphone on or off; held longer than a third of a second, the microphone is open while the keys are down.
-#[derive(Default)]
-struct TalkKey {
-    down: std::sync::Mutex<Option<(std::time::Instant, bool)>>,
-}
-
-const HOLD: std::time::Duration = std::time::Duration::from_millis(330);
-
-fn talk_key(app: &tauri::AppHandle, pressed: bool) {
-    let port = app.state::<Shell>().port.load(std::sync::atomic::Ordering::SeqCst);
-    let key = app.state::<TalkKey>();
-    let mut down = key.down.lock().unwrap_or_else(|p| p.into_inner());
-    let set = |muted: bool| local_call(port, "POST", "/speech/listen/mute", &format!("{{\"muted\":{muted}}}"));
-    if pressed {
-        if down.is_some() {
-            return;
-        }
-        let state = match local_call(port, "GET", "/listen/record/live", "") {
-            Ok(body) => body,
-            Err(e) => return eprintln!("[ERROR] клавиша Live: состояние разговора не прочитано: {e}"),
-        };
-        let parsed: serde_json::Value = serde_json::from_str(&state).unwrap_or_default();
-        if parsed["running"].as_bool() != Some(true) {
-            return;
-        }
-        let was_muted = parsed["muted"].as_bool().unwrap_or(false);
-        if was_muted {
-            if let Err(e) = set(false) {
-                return eprintln!("[ERROR] клавиша Live: микрофон не включился: {e}");
-            }
-        }
-        *down = Some((std::time::Instant::now(), was_muted));
-    } else if let Some((at, was_muted)) = down.take() {
-        let held = at.elapsed() >= HOLD;
-        // a tap leaves the microphone the other way from before; a hold gives it back as it was
-        let mute_now = if was_muted { held } else { !held };
-        if mute_now {
-            if let Err(e) = set(true) {
-                eprintln!("[ERROR] клавиша Live: микрофон не выключился: {e}");
-            }
-        }
-    }
-}
-
 /// Closing the window while tasks run asks first, in the studio's language; with nothing running, or a service that
 /// does not answer, the studio closes.
 fn confirm_close(app: &tauri::AppHandle) {
@@ -389,40 +281,9 @@ fn confirm_close(app: &tauri::AppHandle) {
     }
 }
 
-/// The voice gate's launch-on-login setting and whether it is ready to open Live on an autostart launch (on, with a
-/// voice enrolled). Read straight from the config file and the owner print beside it, so it needs no running server;
-/// their folder is the models root (its env, else `<repo>/models`).
-fn gate_config(repo_root: &std::path::Path) -> (bool, bool) {
-    let models = std::env::var_os("ART_STUDIO_MODELS_ROOT").map(PathBuf::from).unwrap_or_else(|| repo_root.join("models"));
-    let dir = models.join("voice-gate");
-    let cfg: serde_json::Value = std::fs::read(dir.join("config.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(serde_json::Value::Null);
-    let autostart = cfg.get("autostart").and_then(|v| v.as_bool()).unwrap_or(false);
-    let ready = cfg.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false) && dir.join("owner.json").is_file();
-    (autostart, ready)
-}
-
-/// Register or drop launch-on-login to match the voice gate's setting (off by default). Driven from Rust because the
-/// server-served frontend has no Tauri IPC; run at startup and at exit, so a change made during a session is in force
-/// by the next login.
-fn sync_autostart(app: &tauri::AppHandle, repo_root: &std::path::Path) {
-    use tauri_plugin_autostart::ManagerExt;
-    let want = gate_config(repo_root).0;
-    let mgr = app.autolaunch();
-    let is = mgr.is_enabled().unwrap_or(false);
-    if want && !is {
-        if let Err(e) = mgr.enable() {
-            eprintln!("[ERROR] автозапуск не включился: {e}");
-        }
-    } else if !want && is {
-        if let Err(e) = mgr.disable() {
-            eprintln!("[ERROR] автозапуск не выключился: {e}");
-        }
-    }
-}
-
 pub fn run() {
-    // Что бы ни завершило процесс — окно, диспетчер задач, taskkill, падение, — llama-server,
-    // bs_roformer-cli, whisper и ffmpeg уходят вместе с ним.
+    // Whatever ends the process (the window, the task manager, taskkill, a crash), the child programs the
+    // studio started end with it.
     if !art_server::process_group::bind_children_to_this_process() {
         eprintln!("[ERROR] процесс не встал в свой job object: сайдкары гасятся только своими деструкторами");
     }
@@ -439,8 +300,6 @@ pub fn run() {
     setup_server_env(&repo_root);
     // Маршрут прокси до проверки обновлений: сервер ставит его в своём потоке, без гарантии, что раньше.
     art_server::init_proxy_route(&repo_root);
-    // the exit handler re-syncs launch-on-login, so a setting changed during a session is in force by the next login
-    let repo_for_exit = repo_root.clone();
 
     let context = tauri::generate_context!();
     service::set_app_version(context.package_info().version.to_string());
@@ -464,23 +323,7 @@ pub fn run() {
         // left to the webview, a click reaches on_new_window
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(
-            tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| {
-                    let pressed = event.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed;
-                    if let Some(queue) = app.try_state::<std::sync::Mutex<std::sync::mpsc::Sender<bool>>>() {
-                        let _ = queue.lock().unwrap_or_else(|p| p.into_inner()).send(pressed);
-                    }
-                })
-                .build(),
-        )
         .plugin(tauri_plugin_updater::Builder::new().build())
-        // launch-on-login for the voice gate; `--autostarted` lets the app tell it was started that way. Off until the
-        // gate's setting turns it on (synced from Rust in setup and at exit).
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec!["--autostarted"]),
-        ))
         .setup(move |app| {
             // axum-бэкенд поднимается В ЭТОМ ЖЕ процессе на фоновом потоке — ОДИН exe, без art-server.exe-сайдкара.
             // Окно открывается только после ответа /health, чтобы не встать на пустую страницу.
@@ -493,36 +336,12 @@ pub fn run() {
                 }
             };
             app.manage(Shell::default());
-            app.manage(TalkKey::default());
-            let (to_key, keys) = std::sync::mpsc::channel::<bool>();
-            app.manage(std::sync::Mutex::new(to_key));
-            let for_key = app.handle().clone();
-            std::thread::spawn(move || {
-                for pressed in keys {
-                    talk_key(&for_key, pressed);
-                }
-            });
-            {
-                use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
-                let key = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
-                if let Err(e) = app.global_shortcut().register(key) {
-                    eprintln!("[ERROR] клавиша Live Ctrl+Shift+Space занята другой программой: {e}");
-                }
-            }
             app.state::<Shell>().port.store(port, std::sync::atomic::Ordering::SeqCst);
-            // launch-on-login in force per the voice gate's setting; on an autostart launch with the gate on and a
-            // voice enrolled, open Live now so the owner can just start talking
-            sync_autostart(&app.handle(), &repo_root);
-            if std::env::args().any(|a| a == "--autostarted") && gate_config(&repo_root).1 {
-                if let Err(e) = local_call(port, "POST", "/speech/listen", "{}") {
-                    eprintln!("[ERROR] автозапуск: Live не открылся: {e}");
-                }
-            }
             let url = format!("http://127.0.0.1:{port}/");
             // Иконка бандла для GUI-окна: без явной установки окно оставалось пустым в ALT+TAB/панели задач
             // (иконка висела на консольном окне). Ставим её на само GUI-окно.
             let icon = app.default_window_icon().cloned();
-            let (for_tabs, for_links, for_widget) = (app.handle().clone(), app.handle().clone(), app.handle().clone());
+            let (for_tabs, for_links) = (app.handle().clone(), app.handle().clone());
             let win = WebviewWindowBuilder::new(
                 app,
                 "main",
@@ -537,12 +356,7 @@ pub fn run() {
             .disable_drag_drop_handler()
             // WebView2 молча глотает target="_blank" и window.open, если у окна нет обработчика новых окон.
             .on_new_window(move |target, _features| {
-                let own = target.host_str() == Some("127.0.0.1") && target.port() == Some(port);
-                if own && target.query_pairs().any(|(key, _)| key == "widget") {
-                    open_talk_widget(for_widget.clone(), target);
-                } else {
-                    open_in_browser(&for_tabs, &target);
-                }
+                open_in_browser(&for_tabs, &target);
                 tauri::webview::NewWindowResponse::Deny
             })
             .on_navigation(move |target| {
@@ -571,7 +385,6 @@ pub fn run() {
                 std::thread::spawn(move || confirm_close(&app));
             }
             tauri::RunEvent::Exit => {
-                sync_autostart(app, &repo_for_exit);
                 art_server::flush_hub_on_exit();
                 // the servers and engines the studio started end with it, also where no job object ends them (macOS)
                 art_server::process_group::terminate_group_members();

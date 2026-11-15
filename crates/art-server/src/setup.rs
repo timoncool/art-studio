@@ -153,7 +153,98 @@ pub fn manifest() -> Vec<Component> {
     if cfg!(target_os = "macos") {
         all.retain(|c| c.id != "nvidia-driver");
     }
+    #[cfg(test)]
+    all.extend(test_components());
     all
+}
+
+/// Stand-ins the tests of the downloader run on, in the manifest only in a test build: a model of two direct
+/// files, a variant of one file, a runtime that comes as an archive, a component a test keeps claimed, an
+/// archive that puts a library into another component's search folder, and a runtime the installer brings.
+#[cfg(test)]
+fn test_components() -> Vec<Component> {
+    const SMALL: &[FileSpec] = &[
+        FileSpec {
+            url: "https://huggingface.co/timoncool/art-studio-test/resolve/0000000000000000000000000000000000000000/test-small/model.bin",
+            dest_rel: "models/test-small/model.bin",
+            size: 4096,
+            sha256: "1111111111111111111111111111111111111111111111111111111111111111",
+            extract: Extract::None,
+        },
+        FileSpec {
+            url: "https://huggingface.co/timoncool/art-studio-test/resolve/0000000000000000000000000000000000000000/test-small/config.json",
+            dest_rel: "models/test-small/config.json",
+            size: 128,
+            sha256: "2222222222222222222222222222222222222222222222222222222222222222",
+            extract: Extract::None,
+        },
+    ];
+    const VARIANT: &[FileSpec] = &[FileSpec {
+        url: "https://huggingface.co/timoncool/art-studio-test/resolve/0000000000000000000000000000000000000000/test-variant/model.bin",
+        dest_rel: "models/test-variant/model.bin",
+        size: 8192,
+        sha256: "3333333333333333333333333333333333333333333333333333333333333333",
+        extract: Extract::None,
+    }];
+    const RUNTIME: &[FileSpec] = &[FileSpec {
+        url: "https://github.com/timoncool/art-studio/releases/download/test-1.0.0/test-runtime.zip",
+        dest_rel: "models/test-runtime/_runtime.zip",
+        size: 2048,
+        sha256: "4444444444444444444444444444444444444444444444444444444444444444",
+        extract: Extract::Flat,
+    }];
+    const BUSY: &[FileSpec] = &[FileSpec {
+        url: "https://huggingface.co/timoncool/art-studio-test/resolve/0000000000000000000000000000000000000000/test-busy/model.bin",
+        dest_rel: "models/test-busy/model.bin",
+        size: 1024,
+        sha256: "5555555555555555555555555555555555555555555555555555555555555555",
+        extract: Extract::None,
+    }];
+    const PROVIDER: &[FileSpec] = &[FileSpec {
+        url: "https://github.com/timoncool/art-studio/releases/download/test-1.0.0/test-provider.zip",
+        dest_rel: "models/cuda-runtime/_test-provider.zip",
+        size: 1024,
+        sha256: "6666666666666666666666666666666666666666666666666666666666666666",
+        extract: Extract::Flat,
+    }];
+    let component = |id, requirement, size, files, markers| Component {
+        id,
+        name: id.to_string(),
+        purpose: String::new(),
+        requirement,
+        delivery: Delivery::Download,
+        size,
+        files,
+        markers,
+        external_url: None,
+    };
+    vec![
+        component(
+            "test-small",
+            Requirement::Required,
+            4224,
+            SMALL,
+            &[Marker { rel: "models/test-small/model.bin", expect: 4096 }, Marker { rel: "models/test-small/config.json", expect: 128 }],
+        ),
+        component("test-variant", Requirement::Optional, 8192, VARIANT, &[Marker { rel: "models/test-variant/model.bin", expect: 8192 }]),
+        component("test-runtime", Requirement::Required, 2048, RUNTIME, &[Marker { rel: "models/test-runtime/runtime.dll", expect: 0 }]),
+        component("test-busy", Requirement::Optional, 1024, BUSY, &[Marker { rel: "models/test-busy/model.bin", expect: 1024 }]),
+        component("test-provider", Requirement::Required, 1024, PROVIDER, &[Marker { rel: "models/cuda-runtime/cublas64_test.dll", expect: 0 }]),
+        Component {
+            delivery: Delivery::Bundled,
+            ..component(
+                "test-system",
+                Requirement::Required,
+                0,
+                &[],
+                &[
+                    Marker { rel: "models/test-system/first.dll", expect: 0 },
+                    Marker { rel: "models/test-system/second.dll", expect: 0 },
+                    Marker { rel: "models/test-system/third.dll", expect: 0 },
+                ],
+            )
+        },
+    ]
 }
 
 /// A component as the README tables name it: its id, how much it is needed and its files.
@@ -270,9 +361,12 @@ fn marker_ok(repo_root: &Path, m: &Marker) -> bool {
     file_ok(&repo_root.join(m.rel), m.expect)
 }
 
-/// Компоненты, чьи DLL годятся и из системного каталога: VC++ Redistributable кладёт их в System32, а
-/// загрузчик ищет зависимости движков там раньше PATH (где models/higgs-engine).
-const FOUND_IN_SYSTEM_DIR: &[&str] = &["vcruntime"];
+/// Components whose DLLs count from the system folder too: the loader looks there before the engine's own
+/// folder, so a runtime the system already has is not a missing one.
+const FOUND_IN_SYSTEM_DIR: &[&str] = &[
+    #[cfg(test)]
+    "test-system",
+];
 
 /// Маркер-DLL лежит в системном каталоге.
 fn in_system_dir(system: &Path, m: &Marker) -> bool {
@@ -1986,7 +2080,7 @@ mod tests {
     #[test]
     fn completion_and_removal_hooks_keep_the_component_claimed() {
         let root = tempfile::tempdir().unwrap();
-        let c = manifest().into_iter().find(|c| c.id == "onnxruntime").unwrap();
+        let c = manifest().into_iter().find(|c| c.id == "test-runtime").unwrap();
         let ids = vec![c.id.to_string()];
         assert!(c.files.iter().all(|f| f.extract != Extract::None));
         for marker in c.markers {
@@ -2018,7 +2112,7 @@ mod tests {
     #[test]
     fn cancelled_preparation_does_not_publish_completion_or_activate_a_model() {
         let root = tempfile::tempdir().unwrap();
-        let result = fetch_components(root.path(), &["parakeet-ultra".into()], &|| true, &|_| {}, |_| panic!("cancelled"));
+        let result = fetch_components(root.path(), &["test-variant".into()], &|| true, &|_| {}, |_| panic!("cancelled"));
         assert_eq!(result.unwrap_err().code, CANCELLED);
         assert!(!root.path().join("models/active.json").exists());
     }
@@ -2356,23 +2450,6 @@ mod tests {
         manifest().into_iter().find(|c| c.id == id).unwrap_or_else(|| panic!("нет компонента {id}"))
     }
 
-    #[test]
-    fn new_model_components_pinned_and_sized() {
-        for id in ["sortformer", "parakeet-ultra"] {
-            let c = comp(id);
-            let sum: u64 = c.files.iter().map(|f| f.size).sum();
-            assert_eq!(c.size, sum, "{id}: size != сумме файлов");
-            for f in c.files {
-                assert!(f.size > 0, "{id}: {} без размера", f.dest_rel);
-                assert!(!f.url.contains("/resolve/main/"), "{id}: {} не закреплён ревизией", f.url);
-            }
-            for m in c.markers {
-                let f = c.files.iter().find(|f| f.dest_rel == m.rel).expect("маркер без файла");
-                assert_eq!(f.size, m.expect, "{id}: {} маркер != размеру файла", m.rel);
-            }
-        }
-    }
-
     /// Всё, что качает «Первый запуск», закреплено: HF — коммитом в URL, остальное — версией в пути; у каждого
     /// файла точный размер и SHA-256. Движущаяся цель (resolve/main, releases/latest) ломает установку у
     /// пользователей, как только апстрим перезальёт файл.
@@ -2450,9 +2527,9 @@ mod tests {
     fn an_archive_counts_only_with_the_pinned_version_recorded() {
         let root = temp_root("record");
         let all = manifest();
-        let cuda = all.iter().find(|c| c.id == "cuda-runtime").unwrap();
+        let cuda = all.iter().find(|c| c.id == "test-runtime").unwrap();
         let wheel = &cuda.files[0];
-        let dll = root.join("models/higgs-engine/cudart64_13.dll");
+        let dll = root.join("models/test-runtime/runtime.dll");
         sized(&dll, 551_024);
         assert!(!archive_installed(&root, wheel), "DLL без записи — старая установка");
 
@@ -2497,39 +2574,39 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn the_vc_runtime_counts_where_the_loader_finds_it() {
-        let root = temp_root("vcrt");
-        let system = temp_root("vcrt-system");
-        let vc = manifest().into_iter().find(|c| c.id == "vcruntime").unwrap();
+    fn a_bundled_runtime_counts_where_the_loader_finds_it() {
+        let root = temp_root("sysrt");
+        let system = temp_root("sysrt-system");
+        let runtime = comp("test-system");
         let name = |m: &Marker| Path::new(m.rel).file_name().unwrap().to_owned();
 
-        let st = status_with_system_dir(&root, &vc, Some(&system));
+        let st = status_with_system_dir(&root, &runtime, Some(&system));
         assert!(!st.installed);
-        assert_eq!(st.missing.len(), vc.markers.len());
+        assert_eq!(st.missing.len(), runtime.markers.len());
 
-        let (engine, rest) = vc.markers.split_at(2);
+        let (engine, rest) = runtime.markers.split_at(1);
         for m in engine {
             sized(&root.join(m.rel), 10);
         }
         for m in rest {
             sized(&system.join(name(m)), 10);
         }
-        let st = status_with_system_dir(&root, &vc, Some(&system));
+        let st = status_with_system_dir(&root, &runtime, Some(&system));
         assert!(st.installed, "{:?}", st.missing);
         assert_eq!(st.detail.as_deref(), Some("system"));
-        assert!(!status_with_system_dir(&root, &vc, None).installed, "без системного каталога — только комплект");
+        assert!(!status_with_system_dir(&root, &runtime, None).installed, "without the system folder only the bundled set counts");
 
         std::fs::remove_file(system.join(name(&rest[0]))).unwrap();
-        let st = status_with_system_dir(&root, &vc, Some(&system));
+        let st = status_with_system_dir(&root, &runtime, Some(&system));
         assert!(!st.installed);
         assert_eq!(st.missing, vec![rest[0].rel.to_string()]);
 
         for m in rest {
             sized(&root.join(m.rel), 10);
         }
-        let st = status_with_system_dir(&root, &vc, Some(&system));
+        let st = status_with_system_dir(&root, &runtime, Some(&system));
         assert!(st.installed);
-        assert_eq!(st.detail, None, "весь комплект рядом с движком");
+        assert_eq!(st.detail, None, "the whole set is next to the engine");
         std::fs::remove_dir_all(&root).ok();
         std::fs::remove_dir_all(&system).ok();
     }
@@ -2589,22 +2666,22 @@ mod tests {
     fn removal_frees_the_files_and_the_partial_download() {
         let root = temp_root("remove");
         let all = manifest();
-        let tiny = all.iter().find(|c| c.id == "langid").unwrap();
+        let tiny = all.iter().find(|c| c.id == "test-small").unwrap();
         for f in tiny.files {
             sized(&root.join(f.dest_rel), f.size);
         }
-        let leftover = part_path(&root, &all.iter().find(|c| c.id == "roformer-q4").unwrap().files[0],
+        let leftover = part_path(&root, &all.iter().find(|c| c.id == "test-variant").unwrap().files[0],
         );
         sized(&leftover, 1000);
         assert!(component_status(&root, tiny).installed);
 
-        let r = remove_components(&root, &["langid".to_string(), "roformer-q4".to_string()],
+        let r = remove_components(&root, &["test-small".to_string(), "test-variant".to_string()],
         ).unwrap();
-        assert_eq!(r.removed, vec!["langid".to_string(), "roformer-q4".to_string()]);
+        assert_eq!(r.removed, vec!["test-small".to_string(), "test-variant".to_string()]);
         assert_eq!(r.freed_bytes, tiny.size + 1000);
         assert!(r.errors.is_empty(), "{:?}", r.errors);
         assert!(!component_status(&root, tiny).installed);
-        assert!(!root.join("models/langid-voxlingua107").exists(), "пустой каталог модели снят");
+        assert!(!root.join("models/test-small").exists(), "пустой каталог модели снят");
         assert!(root.join("models").is_dir(), "models/ остаётся");
         std::fs::remove_dir_all(&root).ok();
     }
@@ -2612,15 +2689,12 @@ mod tests {
     #[test]
     fn removal_refuses_what_the_app_does_not_install() {
         let root = temp_root("refuse");
-        if cfg!(windows) {
-            assert_eq!(remove_components(&root, &["vcruntime".to_string()]).unwrap_err().code, "not_removable");
-        }
         if !cfg!(target_os = "macos") {
             assert_eq!(remove_components(&root, &["nvidia-driver".to_string()]).unwrap_err().code, "not_removable");
         }
         assert_eq!(remove_components(&root, &["nope".to_string()]).unwrap_err().code, "unknown_component");
-        let _busy = try_claim(&["roformer-q5".to_string()]).unwrap();
-        assert_eq!(remove_components(&root, &["roformer-q5".to_string()]).unwrap_err().code, "busy");
+        let _busy = try_claim(&["test-busy".to_string()]).unwrap();
+        assert_eq!(remove_components(&root, &["test-busy".to_string()]).unwrap_err().code, "busy");
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -2629,15 +2703,15 @@ mod tests {
         let root = temp_root("import-dst");
         let src = temp_root("import-src");
         let all = manifest();
-        let tiny = all.iter().find(|c| c.id == "langid").unwrap();
+        let tiny = all.iter().find(|c| c.id == "test-small").unwrap();
         for f in tiny.files {
             let name = Path::new(f.dest_rel).file_name().unwrap();
             sized(&src.join("nested").join(name), f.size);
         }
         sized(&src.join(".hidden").join("model.bin"), 1);
         sized(&src.join("other").join("config.json"), 7);
-        let r = import_from_dir(&root, &src, Some("langid"), true, false);
-        assert_eq!(r.imported, vec!["langid".to_string()]);
+        let r = import_from_dir(&root, &src, Some("test-small"), true, false);
+        assert_eq!(r.imported, vec!["test-small".to_string()]);
         assert_eq!(r.files, tiny.files.len());
         assert!(r.errors.is_empty(), "{:?}", r.errors);
         assert!(component_status(&root, tiny).installed);
@@ -2647,18 +2721,20 @@ mod tests {
 
     #[test]
     fn claims_keep_one_writer_per_component() {
-        let a = try_claim(&["roformer-q4".to_string()]).unwrap();
-        assert!(try_claim(&["roformer-q4".to_string(), "roformer-q5".to_string()]).is_none());
-        assert!(try_claim(&["roformer-q5".to_string()]).is_some(), "другой компонент качается параллельно");
+        let one = || vec!["claim-one".to_string()];
+        let other = || vec!["claim-other".to_string()];
+        let a = try_claim(&one()).unwrap();
+        assert!(try_claim(&["claim-one".to_string(), "claim-other".to_string()]).is_none());
+        assert!(try_claim(&other()).is_some(), "другой компонент качается параллельно");
         drop(a);
-        assert!(try_claim(&["roformer-q4".to_string()]).is_some());
+        assert!(try_claim(&one()).is_some());
     }
 
     #[test]
     fn a_model_another_program_has_is_linked_in_and_says_where_from() {
         let root = temp_root("neighbor-dst");
         let other = temp_root("neighbor-src");
-        let tiny = manifest().into_iter().find(|c| c.id == "langid").unwrap();
+        let tiny = manifest().into_iter().find(|c| c.id == "test-small").unwrap();
         // the neighbour keeps the model in a folder of the same name, under its own layout
         let in_neighbor = |rel: &str| {
             let rel = Path::new(rel);
@@ -2675,7 +2751,7 @@ mod tests {
         assert!(import_from_neighbors(&root, &[("ace".to_string(), decoy.clone())], false).is_empty());
 
         let took = import_from_neighbors(&root, &[("yue2".to_string(), other.clone())], false);
-        assert!(took.contains(&("langid".to_string(), "yue2".to_string())));
+        assert!(took.contains(&("test-small".to_string(), "yue2".to_string())));
         let status = component_status(&root, &tiny);
         assert!(status.installed);
         assert_eq!(status.taken_from.as_deref(), Some("yue2"));

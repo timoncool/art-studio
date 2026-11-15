@@ -374,14 +374,6 @@ mod tests {
         let bad = apply_proxy_form(&models, &secrets, &json!({ "mode": "custom" }));
         assert_eq!(bad.err().map(|e| e.code), Some("proxy_url_required"));
 
-        std::fs::write(models.join("active.json"), r#"{"proxy_on":"1","proxy_url":"http://carol@legacy.lan:3128"}"#,
-        ).unwrap();
-        apply_proxy_form(&models, &secrets, &json!({ "password": "pw" })).unwrap();
-        let view = proxy_view(&models, &secrets);
-        assert_eq!((view["mode"].as_str(), view["url"].as_str()), (Some("custom"), Some("http://carol@legacy.lan:3128")), "the old switch stays on");
-        let bad = apply_proxy_form(&models, &secrets, &json!({ "url": "" }));
-        assert_eq!(bad.err().map(|e| e.code), Some("proxy_url_required"));
-        assert_eq!(credentials::proxy_password_in(&secrets).as_deref(), Some("pw"), "a refused form changes nothing");
 
         std::fs::write(models.join("active.json"), r#"{"proxy_mode":"custom","proxy_url":"garbage"}"#,
         ).unwrap();
@@ -521,64 +513,38 @@ mod tests {
     async fn no_response_carries_a_secret() {
         let root = scratch("leak-root");
         std::fs::create_dir_all(root.join("models")).unwrap();
-        std::fs::write(
-            root.join("models").join("active.json"),
-            r#"{"or_key":"sk-or-v1-leaktest","proxy_on":"1","proxy_url":"http://alice:hunter2@proxy.lan:3128","bench":"1"}"#,
-        )
-        .unwrap();
         let app = crate::build_router(crate::AppState::new(&root));
+        credentials::store_openrouter_api_key(Some("sk-or-v1-leaktest")).unwrap();
+        let form = json!({ "mode": "custom", "url": "http://alice@proxy.lan:3128", "password": "hunter2" });
+        let (status, saved) = body_text(&app, local("PUT", "/engine/proxy/settings", Some(form))).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
 
         let on_disk = std::fs::read_to_string(root.join("models").join("active.json")).unwrap();
-        assert!(!on_disk.contains("sk-or-v1-leaktest") && !on_disk.contains("hunter2"), "migrated on start: {on_disk}");
+        assert!(!on_disk.contains("sk-or-v1-leaktest") && !on_disk.contains("hunter2"), "secrets are not in active.json: {on_disk}");
 
-        let (status, capabilities) = body_text(&app, local("GET", "/engine/capabilities", None)).await;
+        let (status, settings) = body_text(&app, local("GET", "/engine/settings", None)).await;
         assert_eq!(status, StatusCode::OK);
-        let parsed: Value = serde_json::from_str(&capabilities).unwrap();
+        let parsed: Value = serde_json::from_str(&settings).unwrap();
         assert_eq!(parsed["selection"]["or_key_set"], true);
         assert_eq!(parsed["selection"]["proxy_password_set"], true);
         assert_eq!(parsed["selection"]["proxy_url"], "http://alice@proxy.lan:3128");
 
-        let (status, selected) = body_text(&app, local("POST", "/engine/select", Some(json!({ "key": "bench", "value": "0" })),
-            ),
-        ).await;
-        assert_eq!(status, StatusCode::OK);
-        let (status, by_component) = body_text(&app, local("POST", "/engine/select", Some(json!({ "id": "higgs-q6_k" })),
-            ),
-        ).await;
+        let (status, selected) = body_text(&app, local("POST", "/engine/select", Some(json!({ "key": "local_backend", "value": "cpu" })))).await;
         assert_eq!(status, StatusCode::OK);
         let (_, openrouter) = body_text(&app, local("GET", "/engine/openrouter/settings", None)).await;
         let (_, proxy) = body_text(&app, local("GET", "/engine/proxy/settings", None)).await;
-        let (status, server_key) = body_text(&app, local("PUT", "/engine/server/key", Some(json!({ "api_key": "lm-leaktest" })),
-            ),
-        ).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(serde_json::from_str::<Value>(&server_key).unwrap()["configured"], true);
-        let (_, capabilities_again) = body_text(&app, local("GET", "/engine/capabilities", None)).await;
-        for answer in [&capabilities, &selected, &by_component, &openrouter, &proxy, &server_key, &capabilities_again,
-        ] {
-            assert!(!answer.contains("lm-leaktest"), "{answer}");
+        let (_, settings_again) = body_text(&app, local("GET", "/engine/settings", None)).await;
+        for answer in [&saved, &settings, &selected, &openrouter, &proxy, &settings_again] {
             assert!(!answer.contains("sk-or-v1-leaktest") && !answer.contains("hunter2"), "{answer}");
         }
         assert_eq!(serde_json::from_str::<Value>(&openrouter).unwrap()["configured"], true);
         assert_eq!(serde_json::from_str::<Value>(&proxy).unwrap()["password_set"], true);
 
-        let (status, _) = body_text(&app, local("POST", "/engine/select", Some(json!({ "key": "or_key", "value": "sk-x" })),
-            ),
-        ).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        let (status, _) = body_text(&app, local("POST", "/engine/select", Some(json!({ "key": "proxy_url", "value": "http://a:b@h:1" })),
-            ),
-        ).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        let (status, _) = body_text(&app, local("POST", "/engine/select", Some(json!({ "key": "srv_key", "value": "x" })),
-            ),
-        ).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        let (status, _) = body_text(&app, local("DELETE", "/engine/server/key", None)).await;
-        assert_eq!(status, StatusCode::OK);
-        let (status, empty) = body_text(&app, local("PUT", "/engine/openrouter/settings", Some(json!({ "api_key": " " })),
-            ),
-        ).await;
+        for (key, value) in [("or_key", "sk-x"), ("proxy_url", "http://a:b@h:1"), ("no_such_slot", "x")] {
+            let (status, _) = body_text(&app, local("POST", "/engine/select", Some(json!({ "key": key, "value": value })))).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{key}");
+        }
+        let (status, empty) = body_text(&app, local("PUT", "/engine/openrouter/settings", Some(json!({ "api_key": " " })))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert!(empty.contains("empty_key"));
 

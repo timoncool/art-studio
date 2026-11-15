@@ -1,8 +1,8 @@
 {
   "name": "art-studio-desktop",
-  "version": "0.3.5",
+  "version": "0.1.0",
   "private": true,
-  "description": "Tauri-оболочка Art Studio (поднимает нативный art-server и открывает окно)",
+  "description": "Tauri-оболочка Art Studio, настольной студии создания и правки картинок (поднимает нативный art-server и открывает окно)",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",

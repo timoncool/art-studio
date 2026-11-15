@@ -6,7 +6,7 @@ use tower::ServiceExt;
 
 #[tokio::test]
 async fn assembled_router_keeps_guards_protocols_methods_and_body_limits() {
-    const CHILD: &str = "SPEECH_TEST_ROUTER_CHILD";
+    const CHILD: &str = "ART_TEST_ROUTER_CHILD";
     if std::env::var_os(CHILD).is_none() {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
@@ -15,7 +15,6 @@ async fn assembled_router_keeps_guards_protocols_methods_and_body_limits() {
                 "--nocapture",
             ])
             .env(CHILD, "1")
-            .env("ART_STUDIO_API_TOKEN", "router-contract-token")
             .output()
             .unwrap();
         assert!(
@@ -44,12 +43,11 @@ async fn assembled_router_keeps_guards_protocols_methods_and_body_limits() {
         assert_eq!(response.status(), StatusCode::OK, "{path}");
         let value: Value = serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
         if path == "/setup/status" {
-            assert_eq!(value["ready"], false);
-            assert!(value["components"].as_array().unwrap().len() > 20);
+            assert!(!value["components"].as_array().unwrap().is_empty());
             assert!(value["active"].is_null());
         }
     }
-    let mut foreign = request(Method::GET, "/v1/models", Body::empty());
+    let mut foreign = request(Method::GET, "/health", Body::empty());
     foreign.headers_mut().insert(header::HOST, "evil.example".parse().unwrap());
     assert_eq!(api.clone().oneshot(foreign).await.unwrap().status(), StatusCode::FORBIDDEN);
     let mut origin = request(Method::POST, "/setup/download", Body::from("{}"));
@@ -77,20 +75,6 @@ async fn assembled_router_keeps_guards_protocols_methods_and_body_limits() {
     let response = api.clone().oneshot(preflight).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "http://localhost:5173");
-    let unauthorized = api
-        .clone()
-        .oneshot(request(Method::GET, "/v1/models", Body::empty()))
-        .await
-        .unwrap();
-    assert_eq!(unauthorized.status(), StatusCode::UNAUTHORIZED);
-    let mut authorized = request(Method::GET, "/v1/models", Body::empty());
-    authorized
-        .headers_mut()
-        .insert(header::AUTHORIZATION, "Bearer router-contract-token".parse().unwrap());
-    let response = api.clone().oneshot(authorized).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let value: Value = serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
-    assert_eq!(value["object"], "list");
 
     for (method, params) in [
         (

@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Art Studio hears the microphone only when you start Live, a recording or a voice talk yourself.</string>
+	<string>Art Studio uses the microphone only for voice input of a prompt, and only when you press the button yourself.</string>
 </dict>
 </plist>

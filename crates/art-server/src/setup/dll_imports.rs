@@ -16,8 +16,15 @@ fn search_dirs(root: &Path) -> Vec<PathBuf> {
 const FIXED_ENTRY_POINTS: &[(&str, &str)] = &[];
 
 pub fn entry_points() -> Vec<(&'static str, String)> {
-    FIXED_ENTRY_POINTS.iter().map(|(c, rel)| (*c, rel.to_string())).collect()
+    #[cfg(test)]
+    let fixed = FIXED_ENTRY_POINTS.iter().chain(TEST_ENTRY_POINTS);
+    #[cfg(not(test))]
+    let fixed = FIXED_ENTRY_POINTS.iter();
+    fixed.map(|(c, rel)| (*c, rel.to_string())).collect()
 }
+
+#[cfg(test)]
+const TEST_ENTRY_POINTS: &[(&str, &str)] = &[("test-runtime", "models/test-runtime/runtime.dll")];
 
 /// Имена файлов (в нижнем регистре), которые ставит или приносит манифест в каталоги поиска: прямые файлы,
 /// маркеры (ключевые файлы архивов) и файлы Bundled-компонентов.
@@ -73,8 +80,8 @@ mod tests {
     fn diagnostics_checks_only_the_requested_components() {
         let root = tempfile::tempdir().unwrap();
         assert!(check_components(root.path(), &|_| false, &mut |_, _| {}).unwrap().is_empty());
-        let missing = check_components(root.path(), &|id| id == "ffmpeg", &mut |_, _| {}).unwrap();
-        assert_eq!(missing, ["ffmpeg: no tools/ffmpeg/ffmpeg.exe after installation"]);
+        let missing = check_components(root.path(), &|id| id == "test-runtime", &mut |_, _| {}).unwrap();
+        assert_eq!(missing, ["test-runtime: no models/test-runtime/runtime.dll after installation"]);
     }
 
     #[test]
@@ -82,7 +89,7 @@ mod tests {
         let root = Path::new("R");
         let manifest = setup::manifest();
         let known = manifest_basenames(root, &manifest);
-        let vc = manifest.iter().find(|c| c.id == "vcruntime").unwrap();
+        let vc = manifest.iter().find(|c| c.id == "test-runtime").unwrap();
         for marker in vc.markers {
             let path = root.join(marker.rel);
             let name = path.file_name().unwrap().to_str().unwrap().to_ascii_lowercase();
@@ -97,23 +104,10 @@ mod tests {
         }
     }
 
-    /// Библиотеки, которые точка входа берёт из ЧУЖОГО компонента: (кто грузит, DLL, кто её ставит, грузится ли
-    /// она LoadLibrary'ем во время работы). Таблицу импорта сняли с настоящих архивов
-    /// (scripts/check-dll-imports.ps1, dumpbin /DEPENDENTS); cuDNN и cuFFT CUDA-провайдер onnxruntime грузит сам,
-    /// в таблице импорта их нет.
-    const CROSS_COMPONENT: &[(&str, &str, &str, bool)] = &[
-        ("llama", "cublas64_13.dll", "cuda-runtime", false),
-        ("llama", "cublasLt64_13.dll", "cuda-runtime", false),
-        ("higgs-engine", "cublas64_13.dll", "cuda-runtime", false),
-        ("higgs-engine", "cublasLt64_13.dll", "cuda-runtime", false),
-        ("higgs-engine", "cufft64_12.dll", "cuda-runtime", false),
-        ("bsroformer-engine", "cublas64_13.dll", "cuda-runtime", false),
-        ("bsroformer-engine", "cublasLt64_13.dll", "cuda-runtime", false),
-        ("onnxruntime-gpu", "cublas64_13.dll", "cuda-runtime", false),
-        ("onnxruntime-gpu", "cublasLt64_13.dll", "cuda-runtime", false),
-        ("onnxruntime-gpu", "cufft64_12.dll", "cuda-runtime", true),
-        ("onnxruntime-gpu", "cudnn64_9.dll", "cudnn", true),
-    ];
+    /// Libraries an entry point takes from ANOTHER component: (who loads, the DLL, who installs it, whether it is
+    /// loaded with LoadLibrary at run time). A real engine's rows come from its archives
+    /// (scripts/check-dll-imports.ps1, dumpbin /DEPENDENTS).
+    const CROSS_COMPONENT: &[(&str, &str, &str, bool)] = &[("test-runtime", "cublas64_test.dll", "test-provider", false)];
 
     /// Юнит-тест по манифесту: каждая точка входа — скачиваемый компонент в своём каталоге, а каждая DLL, которую
     /// точка входа берёт из чужого компонента, этим компонентом и ставится (маркер) туда, где ищет загрузчик.

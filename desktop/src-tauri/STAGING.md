@@ -1,4 +1,6 @@
-# Сборка релиза и staging бандла
+# Сборка релиза и staging бандла Арт-студии
+
+Арт-студия (Art Studio) — настольная студия создания и правки картинок.
 
 Релиз собирает один скрипт: `scripts/build-release.ps1` (PowerShell 5.1, файл в UTF-8 с BOM). Версия берётся из
 `desktop/src-tauri/tauri.conf.json` и обязана совпадать с `version` в `desktop/src-tauri/Cargo.toml`.
@@ -29,7 +31,7 @@ scripts\build-release.ps1 -ReleaseNotes "..." -ModelsSource "F:\AI\Art Studio"
    в `desktop/`): NSIS и MSI с подписью
    обновлений из `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Обычная сборка и `tauri dev`
    идут по `tauri.conf.json` и staging не требуют.
-4. `release/<версия>/`: `Speech.Studio_<версия>_x64-setup.exe` и `.sig`, MSI и `.sig`, портативный zip и
+4. `release/<версия>/`: `Art.Studio_<версия>_x64-setup.exe` и `.sig`, MSI и `.sig`, портативный zip и
    `latest.json` (UTF-8 без BOM, `url` с точками вместо пробелов): платформы `windows-x86_64` (NSIS, запасная),
    `windows-x86_64-nsis` и `windows-x86_64-msi` с подписью своего установщика.
 
@@ -39,8 +41,8 @@ scripts\build-release.ps1 -ReleaseNotes "..." -ModelsSource "F:\AI\Art Studio"
 
 ## Раскладка и данные
 
-Установщик и портативный zip кладут ресурсы рядом с `Speech-Studio.exe`. Оболочка
-(`desktop/src-tauri/src/layout.rs`) выбирает каталог данных (`models`, `workspace`, `voices`,
+Установщик и портативный zip кладут ресурсы рядом с `Art-Studio.exe`. Оболочка
+(`desktop/src-tauri/src/layout.rs`) выбирает каталог данных (`models`, `workspace`,
 `tools`, профиль WebView2, `temp`):
 
 - рядом с exe, если туда можно писать (проверяется реальной записью);

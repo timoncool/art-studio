@@ -933,7 +933,7 @@ mod tests {
         }
         let listed = q.list(Some("p1")).await;
         assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0]["kind"], "render");
+        assert_eq!(listed[0]["kind"], "train");
     }
 
     #[tokio::test]

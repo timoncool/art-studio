@@ -580,9 +580,9 @@ mod tests {
                     .patch(move |Segment(pid): Segment<String>| std::future::ready(patch_save(pid)))
                     .put(move |Segment(pid): Segment<String>| std::future::ready(put_save(pid))),
             )
-            .route("/projects/{pid}/synth", post(|| async { Json(json!({ "job_id": "j9" })) }))
+            .route("/projects/{pid}/upscale", post(|| async { Json(json!({ "job_id": "j9" })) }))
             .route("/projects/{pid}/files", get(|| async { Json(json!({ "dir": "x" })) }))
-            .route("/voices/rename", post(|| async { Json(json!({ "voices": [] })) }))
+            .route("/engine/select", post(|| async { Json(json!({ "local_backend": "cpu" })) }))
             .layer(axum::middleware::from_fn(track))
     }
 
@@ -657,19 +657,19 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let router = tracked(folder.path().to_path_buf());
         let mut page = events::subscribe();
-        let started = send(&router, Method::POST, "/projects/jobtest1/synth", &[(AGENT_HEADER, "1")]).await;
+        let started = send(&router, Method::POST, "/projects/jobtest1/upscale", &[(AGENT_HEADER, "1")]).await;
         let answer: Value = serde_json::from_slice(&axum::body::to_bytes(started.into_body(), 1 << 16).await.unwrap()).unwrap();
         assert_eq!(answer["job_id"], "j9", "the answer reaches the caller whole");
         let notice = next_about(&mut page, "jobtest1").await;
-        assert_eq!((notice["changed"].as_str(), notice["kind"].as_str(), notice["job_id"].as_str(), notice["by"].as_str()), (Some("jobs"), Some("synth"), Some("j9"), Some("agent")));
-        send(&router, Method::POST, "/voices/rename", &[(WINDOW_HEADER, "tab-2")]).await;
-        let voices = loop {
+        assert_eq!((notice["changed"].as_str(), notice["kind"].as_str(), notice["job_id"].as_str(), notice["by"].as_str()), (Some("jobs"), Some("upscale"), Some("j9"), Some("agent")));
+        send(&router, Method::POST, "/engine/select", &[(WINDOW_HEADER, "tab-2")]).await;
+        let settings = loop {
             let message = next(&mut page).await;
-            if message["changed"] == "voices" && message["by"] == "window:tab-2" {
+            if message["changed"] == "settings" && message["by"] == "window:tab-2" {
                 break message;
             }
         };
-        assert!(voices["pid"].is_null());
+        assert!(settings["pid"].is_null());
 
         let nobody = folder.path().join("jobtest2");
         std::fs::create_dir_all(&nobody).unwrap();
