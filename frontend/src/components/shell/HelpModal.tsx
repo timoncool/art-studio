@@ -4,7 +4,6 @@ import { Check, Copy, HelpCircle, Star, X } from "lucide-react";
 import { DONATE } from "../../lib/links";
 import { named } from "../../lib/a11y";
 import { useEscapeLayer } from "../../lib/escape";
-import EngineTable from "./EngineTable";
 
 function HelpSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -63,11 +62,6 @@ export default function HelpModal({ onClose }: { onClose: () => void }) {
               <li key={i} className="flex gap-2 text-[13px] leading-relaxed"><Check size={14} className="text-[var(--color-accent)] shrink-0 mt-[3px]" /><span>{f}</span></li>
             ))}
           </ul>
-        </HelpSection>
-
-        <HelpSection title={t("engineTable.title")}>
-          <p className="text-[12px] leading-relaxed text-[var(--color-muted)] mb-2">{t("engineTable.hint")}</p>
-          <EngineTable />
         </HelpSection>
 
         <HelpSection title={t("help.sectionsTitle")}>

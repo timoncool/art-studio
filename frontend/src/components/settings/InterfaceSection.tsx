@@ -1,49 +1,24 @@
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AudioLines, Footprints, Languages, Music, Rocket, Scaling, SunMoon, Volume2 } from "lucide-react";
-import { livePlaybackEnabled, setLivePlaybackEnabled } from "../../lib/livePlayback";
-import { voiceGateApi } from "../../lib/voiceGate";
-import { setSimpleMode, useSimpleMode } from "../../lib/simpleMode";
-import { DUB_LANGS, LANGS, setLang, type Lang } from "../../lib/i18n";
+import { Languages, Music, Scaling, SunMoon } from "lucide-react";
+import { LANGS, LANG_NAMES, setLang, type Lang } from "../../lib/i18n";
 import { playSfx, setSfxEnabled, sfxEnabled } from "../../lib/sfx";
 import SettingSwitch from "./SettingSwitch";
-import ShortcutsSection from "./ShortcutsSection";
 import { THEMES, savedTheme, setTheme, type Theme } from "../../lib/theme";
-import { masterVolume, setMasterVolume, MASTER_VOLUME_EVENT } from "../../lib/masterVolume";
 import { setUiScale, storedUiScale, UI_SCALE_EVENT, UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_STEP } from "../../lib/uiScale";
-
-const langName = (code: Lang) => DUB_LANGS.find((l) => l.code === code)?.name ?? code;
 
 export default function InterfaceSection() {
   const { t, i18n } = useTranslation();
   const [sfx, setSfx] = useState(sfxEnabled());
-  const [live, setLive] = useState(livePlaybackEnabled());
   const [theme, setThemeState] = useState<Theme>(savedTheme());
-  const [volume, setVolume] = useState(Math.round(masterVolume() * 100));
   const [scale, setScale] = useState(storedUiScale());
-  const [autostart, setAutostart] = useState(false);
-  const simple = useSimpleMode();
   const selectId = useId();
   const themeId = useId();
-  const volumeId = useId();
   const scaleId = useId();
   useEffect(() => {
-    voiceGateApi.get().then((g) => setAutostart(g.autostart), () => undefined);
-  }, []);
-  const toggleAutostart = () => {
-    const v = !autostart;
-    setAutostart(v);
-    voiceGateApi.set({ autostart: v }).then((g) => setAutostart(g.autostart), () => setAutostart(!v));
-  };
-  useEffect(() => {
     const onScale = (e: Event) => setScale((e as CustomEvent<number>).detail);
-    const onVolume = (e: Event) => setVolume(Math.round((e as CustomEvent<number>).detail * 100));
     window.addEventListener(UI_SCALE_EVENT, onScale);
-    window.addEventListener(MASTER_VOLUME_EVENT, onVolume);
-    return () => {
-      window.removeEventListener(UI_SCALE_EVENT, onScale);
-      window.removeEventListener(MASTER_VOLUME_EVENT, onVolume);
-    };
+    return () => window.removeEventListener(UI_SCALE_EVENT, onScale);
   }, []);
   return (
     <div className="space-y-3">
@@ -56,7 +31,7 @@ export default function InterfaceSection() {
         </label>
         <select id={selectId} value={i18n.language as Lang} onChange={(e) => setLang(e.target.value as Lang)}
           className="shrink-0 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-md px-2 py-1 text-[12px] focus:border-[var(--color-accent)] focus:outline-none">
-          {LANGS.map((l) => <option key={l} value={l}>{langName(l)}</option>)}
+          {LANGS.map((l) => <option key={l} value={l}>{LANG_NAMES[l]}</option>)}
         </select>
       </div>
       <div className="flex items-center gap-3 px-3 py-2.5">
@@ -81,25 +56,9 @@ export default function InterfaceSection() {
           className="shrink-0 w-32 accent-[var(--color-accent)]" />
         <span className="w-9 text-right mono text-[11px] tabular-nums text-[var(--color-muted)]">{scale}%</span>
       </div>
-      <div className="flex items-center gap-3 px-3 py-2.5">
-        <Volume2 size={15} className="shrink-0 text-[var(--color-accent-2)]" />
-        <label htmlFor={volumeId} className="min-w-0 flex-1">
-          <span className="block text-[13px] font-medium">{t("prefs.volume")}</span>
-          <span className="block text-[11px] leading-snug text-[var(--color-muted)]">{t("prefs.volumeHint")}</span>
-        </label>
-        <input id={volumeId} type="range" min={0} max={100} step={1} value={volume}
-          onChange={(e) => { const v = Number(e.target.value); setVolume(v); setMasterVolume(v / 100); }}
-          className="shrink-0 w-32 accent-[var(--color-accent)]" />
-        <span className="w-9 text-right mono text-[11px] tabular-nums text-[var(--color-muted)]">{volume}%</span>
-      </div>
       <SettingSwitch icon={Music} label={t("settings.sounds")} hint={t("prefs.soundsHint")} on={sfx}
         onToggle={() => { const v = !sfx; setSfx(v); setSfxEnabled(v); if (v) playSfx("notify"); }} />
-      <SettingSwitch icon={AudioLines} label={t("prefs.livePlayback")} hint={t("prefs.livePlaybackHint")} on={live}
-        onToggle={() => { const v = !live; setLive(v); setLivePlaybackEnabled(v); }} />
-      <SettingSwitch icon={Rocket} label={t("voiceGate.autostart")} hint={t("voiceGate.autostartHint")} on={autostart} onToggle={toggleAutostart} />
-      <SettingSwitch icon={Footprints} label={t("simple.title")} hint={t("simple.hint")} on={simple} onToggle={() => setSimpleMode(!simple)} />
     </div>
-    <ShortcutsSection />
     </div>
   );
 }

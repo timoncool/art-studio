@@ -6,7 +6,7 @@ import { openHelp, openSettings } from "../../lib/settingsNav";
 import { useStore } from "../../store";
 import { useCommands } from "../../lib/commands";
 import CommandPalette from "./CommandPalette";
-import { matches, typingIn, useShortcuts } from "../../lib/shortcuts";
+import { SHORTCUTS, matches, typingIn } from "../../lib/shortcuts";
 
 // Фокус в поле ввода или открытая модалка -> горячие клавиши окна не перехватываем.
 function typing(e: KeyboardEvent): boolean {
@@ -27,17 +27,11 @@ function ShortcutsHelp({ onClose }: { onClose: () => void }) {
     const h = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h);
   }, [onClose]);
-  const keys = useShortcuts();
+  const keys = SHORTCUTS;
   const rows: [string, string][] = [
-    [keys.modeSpeech, t("hotkeys.modeSpeech")],
-    [keys.modeListening, t("hotkeys.modeListening")],
-    [keys.modeLive, t("hotkeys.modeLive")],
     [keys.new, t("hotkeys.new")],
     [keys.settings, t("hotkeys.settings")],
     [keys.palette, t("hotkeys.palette")],
-    [keys.search, t("hotkeys.search")],
-    [keys.undo, t("hotkeys.undo")],
-    [keys.redo, t("hotkeys.redo")],
     [keys.help, t("hotkeys.helpWindow")],
     [keys.fullscreen, t("hotkeys.fsWindow")],
     [keys.shortcuts, t("hotkeys.help")],
@@ -64,7 +58,7 @@ function ShortcutsHelp({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** The window's own shortcuts: modes, a fresh start, settings, help, full screen and the `?` list of them all. */
+/** The window's own shortcuts: a fresh start, settings, help, full screen and the `?` list of them all. */
 export default function Hotkeys() {
   const { t } = useTranslation();
   const [shown, setShown] = useState(false);
@@ -83,10 +77,7 @@ export default function Hotkeys() {
       if (matches(e, "help")) { e.preventDefault(); openHelp(); return; }
       if (matches(e, "settings")) { e.preventDefault(); openSettings("models"); return; }
       if (s.stage !== "ready") { if (matches(e, "shortcuts")) setShown(true); return; }
-      if (matches(e, "modeSpeech")) { e.preventDefault(); s.setMode("speech"); }
-      else if (matches(e, "modeListening")) { e.preventDefault(); s.setMode("listening"); }
-      else if (matches(e, "modeLive")) { e.preventDefault(); s.setMode("talk"); }
-      else if (matches(e, "new")) { e.preventDefault(); s.startFresh(); }
+      if (matches(e, "new")) { e.preventDefault(); s.startFresh(); }
       else if (matches(e, "shortcuts")) setShown(true);
     };
     window.addEventListener("keydown", h);

@@ -1,9 +1,9 @@
 // Открыть настройки на нужном разделе из любого места окна: цель — «раздел» или «раздел:часть»
 // (часть — блок раздела, к которому прокрутить, например "cloud:key").
-export const OPEN_SETTINGS_EVENT = "speech:open-settings";
-export const OPEN_HELP_EVENT = "speech:open-help";
+export const OPEN_SETTINGS_EVENT = "art:open-settings";
+export const OPEN_HELP_EVENT = "art:open-help";
 
-export const SETTINGS_SECTIONS = ["models", "cloud", "quality", "network", "interface", "voicegate", "agent", "api", "privacy", "about"] as const;
+export const SETTINGS_SECTIONS = ["models", "cloud", "network", "interface", "agent", "privacy", "quality", "about"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 export type SettingsTarget = { section: SettingsSection; part: string | null };

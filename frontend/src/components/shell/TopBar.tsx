@@ -1,27 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AudioLines, Bot, ChevronDown, Ear, HelpCircle, Loader2, MoreHorizontal, Plus, Radio, ScrollText, Settings, Users, type LucideIcon } from "lucide-react";
+import { Bot, ChevronDown, HelpCircle, Loader2, MoreHorizontal, Plus, ScrollText, Settings, type LucideIcon } from "lucide-react";
 import { LANGS, setLang, type Lang } from "../../lib/i18n";
 import { OPEN_HELP_EVENT, OPEN_SETTINGS_EVENT, SETTINGS_SECTIONS } from "../../lib/settingsNav";
 import { JOURNAL_CHANGED, bridgeError, takeArgs, textArg, useBridgeCommand, useChanged } from "../../lib/mcpBridge";
-import { errorText } from "../../lib/voices";
+import { errorText } from "../../lib/errorText";
 import { useCommands, type Command } from "../../lib/commands";
-import { setSimpleMode, useSimpleMode } from "../../lib/simpleMode";
-import { useShortcuts } from "../../lib/shortcuts";
-import { useStore, type Activity, type Mode } from "../../store";
+import { SHORTCUTS } from "../../lib/shortcuts";
+import { useStore, type Activity } from "../../store";
 import type { JobKind } from "../../lib/api";
 import en from "../../locales/en.json";
 import SettingsModal from "../settings/SettingsModal";
 import WhatsNew from "../WhatsNew";
 import ProxySection from "../ProxySection";
 import AgentPanel from "../AgentPanel";
-import CloudProviders from "../cloud/CloudProviders";
+import OpenRouterKey from "../OpenRouterKey";
 import ModelsSection from "../setup/ModelsSection";
 import PresetsSection from "../setup/PresetsSection";
 import HelpModal from "./HelpModal";
-import MicIndicator from "./MicIndicator";
-import VoiceLibrary from "../voices/VoiceLibrary";
-import AssistantPanel from "../AssistantPanel";
 
 function LanguageSwitcher() {
   const { t, i18n } = useTranslation();
@@ -30,33 +26,6 @@ function LanguageSwitcher() {
       className="bg-[var(--color-surface-2)] border border-[var(--color-border)] rounded-md px-2 py-1 text-sm">
       {LANGS.map((l) => <option key={l} value={l}>{l.toUpperCase()}</option>)}
     </select>
-  );
-}
-
-const MODE_ITEMS: readonly { id: Mode; icon: LucideIcon; label: "modes.speech" | "modes.listening" | "modes.talk"; hint: "modes.speechHint" | "modes.listeningHint" | "modes.talkHint" }[] = [
-  { id: "speech", icon: AudioLines, label: "modes.speech", hint: "modes.speechHint" },
-  { id: "listening", icon: Ear, label: "modes.listening", hint: "modes.listeningHint" },
-  { id: "talk", icon: Radio, label: "modes.talk", hint: "modes.talkHint" },
-];
-
-function ModeSwitcher() {
-  const { t } = useTranslation();
-  const keys = useShortcuts();
-  const mode = useStore((s) => s.mode);
-  const setMode = useStore((s) => s.setMode);
-  return (
-    <div role="tablist" aria-label={t("modes.label")} className="flex items-center gap-0.5 rounded-lg bg-[var(--color-surface-2)] border border-[var(--color-border)] p-0.5">
-      {MODE_ITEMS.map(({ id, icon: Icon, label, hint }) => {
-        const active = mode === id;
-        return (
-          <button key={id} type="button" role="tab" aria-selected={active} onClick={() => setMode(id)} title={t(hint, { keys: id === "speech" ? keys.modeSpeech : id === "listening" ? keys.modeListening : keys.modeLive })} aria-label={t(label)}
-            className={`flex h-7 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium transition-colors ${active ? "bg-[var(--color-surface)] text-[var(--color-text)] shadow-sm" : "text-[var(--color-muted)] hover:text-[var(--color-text)]"}`}>
-            <Icon size={14} className={active ? "text-[var(--color-accent)]" : ""} />
-            <span className="hidden lg:inline">{t(label)}</span>
-          </button>
-        );
-      })}
-    </div>
   );
 }
 
@@ -146,7 +115,7 @@ function StatusBar() {
 const settingsRequest = (target: string) => (cur: { request: number } | null) => ({ target, request: (cur?.request ?? 0) + 1 });
 
 /** The header's actions on a narrow screen, in one menu: the bar keeps the logo, the mode and the status. */
-function MoreMenu({ onVoices, onAssistant, onNew, onHelp, onSettings }: { onVoices: () => void; onAssistant: () => void; onNew: () => void; onHelp: () => void; onSettings: () => void }) {
+function MoreMenu({ onNew, onHelp, onSettings }: { onNew: () => void; onHelp: () => void; onSettings: () => void }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -169,8 +138,6 @@ function MoreMenu({ onVoices, onAssistant, onNew, onHelp, onSettings }: { onVoic
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
           <div role="menu" aria-label={t("nav.more")} className="absolute right-0 top-full mt-1 z-50 w-64 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl p-1.5">
-            {item(Users, t("voices.open"), onVoices)}
-            {item(Bot, t("chat.title"), onAssistant)}
             {item(Plus, t("nav.new"), onNew)}
             {item(HelpCircle, t("help.title"), onHelp)}
             {item(Settings, t("prefs.title"), onSettings)}
@@ -189,11 +156,9 @@ export default function TopBar() {
   // Открытые настройки: цель «раздел[:часть]» и номер запроса — повторный запрос той же цели снова ведёт к ней.
   const [settings, setSettings] = useState<{ target: string; request: number } | null>(null);
   const [help, setHelp] = useState(false);
-  const [voices, setVoices] = useState(false);
   const setOverlay = useStore((s) => s.setOverlay);
   const settingsOpen = settings !== null;
-  useEffect(() => { setOverlay(settingsOpen ? "settings" : voices ? "library" : null); }, [settingsOpen, voices, setOverlay]);
-  const [assistant, setAssistant] = useState(false);
+  useEffect(() => { setOverlay(settingsOpen ? "settings" : null); }, [settingsOpen, setOverlay]);
   const openSettingsAt = (target: string) => setSettings(settingsRequest(target));
   useEffect(() => {
     const open = (e: Event) => setSettings(settingsRequest((e as CustomEvent<string>).detail));
@@ -214,20 +179,12 @@ export default function TopBar() {
   });
   useBridgeCommand("open_help", (args) => { takeArgs("ui_open_help", args, []); setHelp(true); return { open: "help" }; });
   const group = t("palette.groups.window");
-  const keys = useShortcuts();
-  const setMode = useStore((s) => s.setMode);
-  const simple = useSimpleMode();
+  const keys = SHORTCUTS;
   useCommands("topbar", [
     ...(ready ? [
-      { id: "mode-speech", label: t("hotkeys.modeSpeech"), group, run: () => setMode("speech") },
-      { id: "mode-listening", label: t("hotkeys.modeListening"), group, run: () => setMode("listening") },
-      { id: "mode-live", label: t("hotkeys.modeLive"), group, run: () => setMode("talk") },
       { id: "new", label: t("nav.newTitle", { keys: keys.new }), group, run: startFresh },
-      { id: "voices", label: t("voices.title"), group, run: () => setVoices(true) },
-      { id: "assistant", label: t("chat.title"), group, run: () => setAssistant((open) => !open) },
     ] : []),
     { id: "help", label: t("help.title"), group, run: () => setHelp(true) },
-    { id: "simple", label: simple ? t("simple.turnOff") : t("simple.turnOn"), group, run: () => setSimpleMode(!simple) },
     ...SETTINGS_SECTIONS.map((section): Command => ({ id: `settings-${section}`, label: `${t("prefs.title")}: ${t(`prefs.sections.${section}`)}`, group, run: () => openSettingsAt(section) })),
   ]);
   return (
@@ -237,24 +194,10 @@ export default function TopBar() {
         <span className="hidden sm:inline">{t("app.name")}</span>
         <span className="hidden lg:inline font-normal text-[11px] text-[var(--color-muted)] tracking-normal" title={t("app.name") + " v" + __APP_VERSION__}>v{__APP_VERSION__}</span>
       </span>
-      {ready && <ModeSwitcher />}
       <StatusBar />
-      <MicIndicator />
-      {ready && <MoreMenu onVoices={() => setVoices(true)} onAssistant={() => setAssistant((open) => !open)} onNew={startFresh} onHelp={() => setHelp(true)} onSettings={() => openSettingsAt("models")} />}
+      {ready && <MoreMenu onNew={startFresh} onHelp={() => setHelp(true)} onSettings={() => openSettingsAt("models")} />}
       <div className="hidden md:flex items-center gap-1.5 md:gap-2 shrink-0">
         <div id="dock-slot" className="flex items-center gap-2 shrink-0" />
-        {ready && (
-          <button onClick={() => setVoices(true)} title={t("voices.title")} aria-label={t("voices.title")}
-            className="inline-flex items-center gap-1.5 px-2 xl:px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-[12px] font-medium text-[var(--color-text)] hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] transition-colors">
-            <Users size={13} /><span className="hidden xl:inline">{t("voices.open")}</span>
-          </button>
-        )}
-        {ready && (
-          <button onClick={() => setAssistant((open) => !open)} title={t("chat.title")} aria-label={t("chat.title")} aria-pressed={assistant}
-            className={`inline-flex items-center gap-1.5 px-2 xl:px-3 py-1.5 rounded-lg border text-[12px] font-medium transition-colors ${assistant ? "border-[var(--color-accent)] text-[var(--color-accent)]" : "border-[var(--color-border)] text-[var(--color-text)] hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]"}`}>
-            <Bot size={13} /><span className="hidden xl:inline">{t("chat.title")}</span>
-          </button>
-        )}
         {ready && (
           <button onClick={startFresh} title={t("nav.newTitle", { keys: keys.new })} aria-label={t("nav.newTitle", { keys: keys.new })}
             className="inline-flex items-center gap-1 px-2 xl:px-3 py-1.5 rounded-lg bg-[var(--color-surface-2)] border border-[var(--color-border)] text-[12px] font-bold text-[var(--color-text)] hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] transition-colors shadow-sm">
@@ -269,11 +212,9 @@ export default function TopBar() {
         <LanguageSwitcher />
       </div>
       {help && <HelpModal onClose={() => setHelp(false)} />}
-      {voices && <VoiceLibrary onClose={() => setVoices(false)} />}
-      {assistant && <AssistantPanel onClose={() => setAssistant(false)} />}
       {settings !== null && (
         <SettingsModal target={settings.target} request={settings.request} onClose={() => setSettings(null)}
-          panes={{ models: <><PresetsSection /><ModelsSection /></>, cloud: <><ModelsSection part="cloud" /><CloudProviders /></>, network: <ProxySection />, agent: <AgentPanel /> }} />
+          panes={{ models: <><PresetsSection /><ModelsSection /></>, cloud: <div data-settings-part="key" className="max-w-2xl"><OpenRouterKey /></div>, network: <ProxySection />, agent: <AgentPanel /> }} />
       )}
     </header>
   );

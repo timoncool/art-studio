@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
-import { api, SELECTION_CHANGED } from "./lib/api";
+import { api, SELECTION_CHANGED, slot } from "./lib/api";
 import { SETTINGS_CHANGED } from "./lib/mcpBridge";
 import { useStore } from "./store";
 import { hubChanged, setTelemetry, showsNow, useHubState, type HubView } from "./lib/studioHub";
@@ -10,29 +10,19 @@ import HubPopup from "./components/HubPopup";
 import ServerOffline from "./components/ServerOffline";
 import ResourceMonitor from "./components/ResourceMonitor";
 import BridgeHost from "./components/BridgeHost";
-import CloudConsentHost from "./components/CloudConsentHost";
 import TopBar from "./components/shell/TopBar";
 import Hotkeys from "./components/shell/Hotkeys";
 import FirstRun from "./components/setup/FirstRun";
-import ListeningPage from "./components/listening/ListeningPage";
-import SpeechPage from "./components/speech/SpeechPage";
-import TalkPage from "./components/talk/TalkPage";
-import { aloudPlayback, useAloudPlayback } from "./lib/livePlayback";
-import { serveTalkFeed } from "./lib/talkFeed";
 import { applyUiScale, scaleForKey, setUiScale, storedUiScale, UI_SCALE_EVENT } from "./lib/uiScale";
-
-const modelName = (p?: string) => (p ? (p.split(/[\\/]/).pop() || p).replace(/\.(gguf|onnx|bin|pt|safetensors)$/i, "") : "");
 
 export default function App() {
   const { t, i18n } = useTranslation();
   const stage = useStore((s) => s.stage);
-  const mode = useStore((s) => s.mode);
+  const section = useStore((s) => s.section);
   const setStage = useStore((s) => s.setStage);
   // Анонимная статистика включена по умолчанию: на первом запуске решает галочка «Первого запуска», а установка,
   // обновившаяся мимо него, остаётся при умолчании, пока галочку не снимут в Настройках.
   const hub = useHubState(i18n.language);
-  useAloudPlayback();
-  useEffect(serveTalkFeed, []);
   // The interface scale kept from the last session, and Ctrl with plus, minus, nought or the wheel to change it.
   useEffect(() => {
     let scale = storedUiScale();
@@ -68,45 +58,33 @@ export default function App() {
     if (stage === "setup" || !tel || tel.acknowledged || tel.disabledByEnv) return;
     setTelemetry(tel.enabled, true).catch((e: Error) => console.warn("[hub] the statistics default was not saved:", e.message)).finally(hubChanged);
   }, [stage, hub?.telemetry.acknowledged]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const [cap, setCap] = useState<{ device: string; tts: string; rest: string[] } | null>(null);
-  const speechEngine = useStore((s) => s.speechEngine);
+  const [capText, setCapText] = useState("");
   const [capOffline, setCapOffline] = useState(false);
   useEffect(() => {
     if (stage !== "ready") return;
-    const load = () => api.capabilities().then((c) => {
-      const rest = [`ASR ${c.asr_label}`];
-      const llm = modelName(c.models?.llm);
-      if (c.llm_provider === "agent") rest.push(`LLM ${t("providers.agent")}`);
-      else if (c.llm_provider === "openrouter") rest.push(`LLM ${llm ? `${llm} (OpenRouter)` : "OpenRouter"}`);
-      else if (c.llm_provider === "server") rest.push(`LLM ${llm ? `${llm} (${t("providers.server")})` : t("providers.server")}`);
-      else if (llm) rest.push(`LLM ${llm}`);
-      const voice = modelName(c.models?.tts);
-      const cloud = c.tts_provider === "openrouter" ? "OpenRouter" : c.tts_provider === "google" ? "Google" : "";
-      const tts = cloud ? (voice ? `${voice} (${cloud})` : cloud) : voice ? `${c.models?.tts}${c.tts_quant ? ` ${c.tts_quant}` : ""}` : "";
-      setCap({ device: c.device, tts, rest });
+    const load = () => api.engineSettings().then((s) => {
+      setCapText([slot(s.selection, "local_backend") ?? "auto", slot(s.selection, "run_mode") ?? "local"].join(" · "));
       setCapOffline(false);
     }).catch(() => setCapOffline(true));
-    load();
+    void load();
     window.addEventListener(SELECTION_CHANGED, load);
     window.addEventListener(SETTINGS_CHANGED, load);
     return () => {
       window.removeEventListener(SELECTION_CHANGED, load);
       window.removeEventListener(SETTINGS_CHANGED, load);
     };
-  }, [stage, t]);
-  const tts = mode === "speech" && speechEngine ? speechEngine : cap?.tts;
-  const capText = cap ? [cap.device, ...(tts ? [`TTS ${tts}`] : []), ...cap.rest].join(" · ") : "";
+  }, [stage]);
   // Сетевая ошибка (fetch отклонён TypeError) = сервиса нет на порту -> экран «сервер не отвечает»; HTTP-ошибка
-  // значит, что сервис ответил, и ведёт к режимам.
+  // значит, что сервис ответил, и ведёт к окну.
   useEffect(() => {
     api.setupStatus()
       .then((s) => setStage(s.ready ? "ready" : "setup"))
       .catch((e: unknown) => setStage(e instanceof TypeError ? "offline" : "ready"));
   }, [setStage]);
-  // the hub's sections: Speech is where a work is made, Listening and Live are tools, the open window names its own
+  // the hub's sections: the open window names its own, else the section maps to one of the hub's
   const overlay = useStore((s) => s.overlay);
   const progress = useStore((s) => s.progress);
-  const view: HubView = overlay ?? (mode === "speech" ? "create" : "tools");
+  const view: HubView = overlay ?? (section === "create" ? "create" : section === "library" ? "library" : "tools");
   const busy = progress.pct != null || (!!progress.stage && !["", "done", "error"].includes(progress.stage));
   const ready = stage === "ready";
   const [elapsed, setElapsed] = useState(0);
@@ -117,8 +95,8 @@ export default function App() {
     return () => window.clearInterval(tick);
   }, [ready]);
   const [popupClosed, setPopupClosed] = useState<Set<string>>(() => new Set());
-  // a popup waits while something is being made: a job, or the agent's turn said aloud
-  const popup = ready && hub && !busy && !aloudPlayback()?.speaking
+  // a popup waits while something is being made
+  const popup = ready && hub && !busy
     ? hub.items.find((item) => item.kind === "popup" && !popupClosed.has(item.id) && showsNow(item, elapsed, view))
     : undefined;
   const closePopup = (id: string) => {
@@ -133,12 +111,11 @@ export default function App() {
       {stage === "boot" && <div className="flex-1 grid place-items-center"><Loader2 size={22} className="animate-spin text-[var(--color-muted)]" /></div>}
       {stage === "offline" && <ServerOffline />}
       {stage === "setup" && <FirstRun />}
-      {stage === "ready" && <div className="flex-1 min-h-0 flex flex-col lg:[[data-assistant]_&]:pr-[420px]">{mode === "speech" ? <SpeechPage /> : mode === "talk" ? <TalkPage /> : <ListeningPage />}</div>}
+      {stage === "ready" && <main data-section={section} className="flex-1 min-h-0 flex flex-col" />}
       <footer className="mono h-6 px-4 flex items-center gap-2 text-[10px] text-[var(--color-muted)] border-t border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">
         <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent)] shrink-0" /><span className="truncate" title={capOffline ? t("status.backendOffline") : capText}>{capOffline ? t("status.backendOffline") : capText}</span>
       </footer>
       <BridgeHost />
-      <CloudConsentHost />
       <Hotkeys />
       {stage === "ready" && <ResourceMonitor />}
     </div>

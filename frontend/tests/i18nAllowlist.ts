@@ -2,12 +2,11 @@ import type { Allow } from "./scanHardcoded";
 
 export const ALLOW: Allow = {
   tokens: new Set<string>([
-    "OpenRouter", "top-k", "top-p", "GitHub", "Telegram", "Claude Code", "Nerual Dreming", "ArtGeneration.me", "Нейро-Софт",
-    "Parakeet-TDT", "Nemotron 3.5", "Higgs Audio v3", "Hugging Face", "HTTP", "HTTPS", "SOCKS5", "SOCKS4", "CrisperWhisper", "GPU", "VRAM", "RAM", "VRAM ·",
+    "OpenRouter", "GitHub", "Telegram", "X", "Claude Code", "Nerual Dreming", "ArtGeneration.me", "Нейро-Софт",
+    "Hugging Face", "HTTP", "HTTPS", "SOCKS5", "SOCKS4", "GPU", "VRAM", "RAM", "VRAM ·",
     "v",
-    "Content-Type", "Aa",
-    "Bahasa Indonesia", "Bahasa Melayu", "Basa Jawa", "Basa Sunda",
-    "YuE2 Studio", "MiniMax Music3 Studio", "ACE-Step Studio", "Dub Studio", "Art Studio", "Dungeon Ultimate", "Bulka", "VideoSOS",
+    "Content-Type",
+    "YuE2 Studio", "MiniMax Music3 Studio", "ACE-Step Studio", "Dub Studio", "Speech Studio", "Art Studio", "Dungeon Ultimate", "Bulka", "VideoSOS",
   ]),
   cyrillicFiles: new Set(["lib/i18n.ts"]),
   // lib/mcpBridge.ts speaks only to the agent over MCP, in English: none of its text reaches the UI.

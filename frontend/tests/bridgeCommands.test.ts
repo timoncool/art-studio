@@ -60,13 +60,8 @@ describe("the window's MCP tools and the page", () => {
     expect(BUILT_IN_COMMANDS.filter((command) => !asked.has(command))).toEqual([]);
   });
 
-  it("ui_navigate takes the mode it opens", () => {
+  it("ui_navigate takes the section it opens", () => {
     expect(schemaFields(WINDOW_TOOLS, "ui_navigate")).toEqual(["view"]);
   });
-
-  it("the editor's tools take what the page reads", () => {
-    expect(schemaFields(WINDOW_TOOLS, "editor_open")).toEqual(["pid"]);
-    expect(schemaFields(WINDOW_TOOLS, "editor_state")).toEqual([]);
-    expect(schemaFields(WINDOW_TOOLS, "editor_select")).toEqual(["id"]);
-  });
 });
+

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Bug, Check, Copy, FolderOpen, Loader2, Package, RefreshCw } from "lucide-react";
 import { getCoded, postCoded, type GpuReport } from "../../lib/api";
 import { issueReportUrl } from "../../lib/links";
-import { errorText } from "../../lib/voices";
+import { errorText } from "../../lib/errorText";
 
 type Diagnostics = { text: string; report: { gpu: GpuReport } };
 

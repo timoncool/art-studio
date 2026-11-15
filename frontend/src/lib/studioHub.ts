@@ -31,7 +31,7 @@ export interface HubState {
   items: HubItem[];
 }
 
-const CHANGED = "speech:hub-changed";
+const CHANGED = "art:hub-changed";
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(`${BASE}${path}`, init);
@@ -94,7 +94,7 @@ export function hubMediaUrl(image: string): string {
   return /^https?:\/\//.test(image) ? image : `${BASE}/v1/hub/media/${encodeURIComponent(image)}`;
 }
 
-const OPEN_NEWS = "speech:open-news";
+const OPEN_NEWS = "art:open-news";
 /** Opens the news list from anywhere in the window (a hub button's `open: news`). */
 export const openNews = (): void => { window.dispatchEvent(new Event(OPEN_NEWS)); };
 export const onOpenNews = (open: () => void): (() => void) => {

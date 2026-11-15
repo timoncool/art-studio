@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 const layers: { close: () => void }[] = [];
 
 /** Fired when a window opens over the page: what the page plays stops, its controls being under that window. */
-export const LAYER_OPENED = "speech:layer-opened";
+export const LAYER_OPENED = "art:layer-opened";
 
 function onKey(e: KeyboardEvent) {
   if (e.key !== "Escape" || layers.length === 0) return;

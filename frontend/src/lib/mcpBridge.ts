@@ -1,8 +1,7 @@
 /**
  * The page's side of the MCP bridge: an agent connected to the studio's MCP server sees this window and
  * works in it like the user, who watches every step - a picture of the window, its controls, clicks and
- * typing, and the editor's own commands (select a line, edit it, cut and join lines on the timeline, play,
- * restyle, export). The service streams each command here and waits for the answer this page posts back
+ * typing, and the window's own commands (navigate, open settings and help, notify). The service streams each command here and waits for the answer this page posts back
  * by the command's id; the same stream says what changed behind the window, and the screens read it again.
  *
  * Commands that belong to a screen are answered by that screen through `useBridgeCommand` while it is
@@ -42,23 +41,13 @@ const MESSAGES = {
   no_target: () => "Name the control by ref (from ui_read_page) or by its label in text.",
   not_text: () => "That element does not take text.",
   not_list: () => "That element is not a list; use ui_click on its options.",
-  person_only: () => "Only the person turns the microphone on, with their own click in the window; ask them to.",
   no_option: (a: BridgeArgs) => `The list has no option ${JSON.stringify(a.value)}; it has ${a.options}.`,
   hidden: () => "The studio's window is hidden - minimised or covered by other windows - so it draws nothing to copy. Ask the user to bring it to the front, or use ui_read_page, which works either way.",
-  no_screen: (a: BridgeArgs) => `The window cannot do "${a.command}" on the screen it shows now; open the screen it belongs to first (editor_open for a project's editor).`,
+  no_screen: (a: BridgeArgs) => `The window cannot do "${a.command}" on the screen it shows now; open the screen it belongs to first (ui_navigate).`,
   unknown_field: (a: BridgeArgs) => `${a.command} does not take ${a.field}; it takes ${a.known}.`,
   missing: (a: BridgeArgs) => `${a.command} needs ${a.field}.`,
   bad_value: (a: BridgeArgs) => `${a.field} of ${a.command} must be ${a.expected}.`,
-  no_line: (a: BridgeArgs) => `No block or line ${a.id} in the open project; editor_state, project_get or listen_get lists them.`,
-  no_project: (a: BridgeArgs) => `No project ${a.pid}: ${a.reason}. projects_list names them.`,
   failed: (a: BridgeArgs) => `${a.command} failed: ${a.reason}`,
-  no_take: (a: BridgeArgs) => `Block ${a.id} has no take yet: voice it first (project_synth), or play it with on true to voice it and play from it.`,
-  nothing_plays: () => "Nothing plays in this project: player_play a block first.",
-  not_loaded: () => "The recording's sound is not loaded yet; call the tool again.",
-  no_such_take: (a: BridgeArgs) => `Block ${a.id} has no take ${a.take}: editor_state lists its takes.`,
-  listening_take: () => "take is a take of a Speech project's block; a Listening recording has none.",
-  speech_from: () => "from is a moment of a Listening recording; in a Speech project name the block by id.",
-  listening_on: () => "on plays a Speech project from a block on; in a recording play a line (id) or from a moment (from).",
 } as const;
 
 export type BridgeErrorCode = keyof typeof MESSAGES;
@@ -108,7 +97,7 @@ export function failed(command: string, problem: unknown): Error {
 // ---------------------------------------------------------------- showing the user what the agent does
 
 /** Every command the agent runs in the window, for the page to show it (see BridgeHost). */
-export const AGENT_ACTION = "speech:agent-action";
+export const AGENT_ACTION = "art:agent-action";
 
 const FLASH = "mcp-agent-target";
 
@@ -266,7 +255,7 @@ function valueOf(element: Element): string | null {
 
 /**
  * Every visible control, one line each, with the ref the other commands take. The controls of a row of a
- * list (a block of a Speech project, a line of a Listening transcript) read as one line named by the row.
+ * list read as one line named by the row.
  */
 export function readPage(): string {
   const lines: string[] = [];
@@ -388,26 +377,7 @@ function watchConsole(): void {
 }
 
 /** A picture fetched from the studio, at most `maxWidth` wide, as a JPEG the agent sees. */
-export async function pictureOf(url: string, maxWidth: number): Promise<{ image: string; mime: string; width: number; height: number }> {
-  const response = await fetch(url, { cache: "force-cache" });
-  if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
-  const bitmap = await createImageBitmap(await response.blob());
-  const scale = Math.min(1, maxWidth / bitmap.width);
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("the page cannot draw a canvas");
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return { image: canvas.toDataURL("image/jpeg", 0.9).replace(/^data:image\/jpeg;base64,/, ""), mime: "image/jpeg", width: canvas.width, height: canvas.height };
-}
-
 /** The line an agent reads with a frame of the editor. */
-export function frameText(seconds: number, width: number, height: number): string {
-  return `The editor's frame at ${seconds.toFixed(2)} s, ${width}x${height}.`;
-}
-
 const builtIn: Record<string, Handler> = {
   async screenshot(args) {
     takeArgs("ui_screenshot", args, ["max_width"]);
@@ -428,7 +398,6 @@ const builtIn: Record<string, Handler> = {
   async click(args) {
     takeArgs("ui_click", args, ["ref", "text"]);
     const element = find(args);
-    if (element.closest("[data-person-only]")) throw bridgeError("person_only");
     // named before the click: a play button of a row is renamed by its own click
     const name = label(element) || element.tagName.toLowerCase();
     const holder = element.closest("[data-mcp-context], [data-mcp-row]");
@@ -513,17 +482,15 @@ const builtIn: Record<string, Handler> = {
 export const BUILT_IN_COMMANDS = Object.keys(builtIn);
 
 /** Commands that only look: the user is not shown them as the agent's actions. */
-const LOOKING = new Set(["read_page", "console", "editor_state", "player_state"]);
+const LOOKING = new Set(["read_page", "console"]);
 
 // ---------------------------------------------------------------- what changed behind the window
 
-export const PROJECT_CHANGED = "speech:project-changed";
-export const PROJECTS_CHANGED = "speech:projects-changed";
-export const SETTINGS_CHANGED = "speech:settings-changed";
-export const VOICES_CHANGED = "speech:voices-changed";
-export const JOBS_CHANGED = "speech:jobs-changed";
-export const JOURNAL_CHANGED = "speech:journal-changed";
-export const ROLE_CHANGED = "speech:role-changed";
+export const PROJECT_CHANGED = "art:project-changed";
+export const PROJECTS_CHANGED = "art:projects-changed";
+export const SETTINGS_CHANGED = "art:settings-changed";
+export const JOBS_CHANGED = "art:jobs-changed";
+export const JOURNAL_CHANGED = "art:journal-changed";
 
 /** A notice of the studio: what changed, which project, its revision, who changed it, and a job's facts. */
 export type ChangeNotice = { changed: string; pid?: string | null; rev?: number; by?: string; job?: boolean; job_id?: string; kind?: string; project_id?: string | null; deleted?: boolean };
@@ -548,12 +515,10 @@ const EVENTS: Record<string, string[]> = {
   project: [PROJECT_CHANGED],
   projects: [PROJECTS_CHANGED],
   settings: [SETTINGS_CHANGED],
-  voices: [VOICES_CHANGED],
   jobs: [JOBS_CHANGED],
   journal: [JOURNAL_CHANGED],
-  role: [ROLE_CHANGED],
 };
-const EVERYTHING = [PROJECT_CHANGED, PROJECTS_CHANGED, SETTINGS_CHANGED, VOICES_CHANGED, JOURNAL_CHANGED];
+const EVERYTHING = [PROJECT_CHANGED, PROJECTS_CHANGED, SETTINGS_CHANGED, JOURNAL_CHANGED];
 
 function changed(notice: ChangeNotice): void {
   // a job this window started is followed by the window itself; its own list and settings changes it already shows

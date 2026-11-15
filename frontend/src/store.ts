@@ -2,35 +2,35 @@ import { create } from "zustand";
 import { journalApi, type JournalLine } from "./lib/api";
 
 export type Stage = "boot" | "offline" | "setup" | "ready";
-export type Mode = "speech" | "listening" | "talk";
-export const MODES: readonly Mode[] = ["speech", "listening", "talk"];
+export const SECTIONS = ["home", "create", "edit", "library", "models", "training", "scenarios", "plugins", "queue"] as const;
+export type Section = (typeof SECTIONS)[number];
 // строка журнала «что делает приложение»; agent — действие агента по MCP; verb/noun/target — изменение агента, словами окна
 export type Activity = { t: number; text: string; kind: "work" | "done" | "error" | "agent"; verb?: string; noun?: string; target?: string };
 
-const MODE_KEY = "art-studio:mode";
+const SECTION_KEY = "art-studio:section";
 
-function savedMode(): Mode {
+const isSection = (value: string | null): value is Section => SECTIONS.some((s) => s === value);
+
+function savedSection(): Section {
   try {
-    const m = new URLSearchParams(location.search).get("mode") ?? localStorage.getItem(MODE_KEY);
-    return m === "listening" || m === "talk" ? m : "speech";
+    const s = new URLSearchParams(location.search).get("section") ?? localStorage.getItem(SECTION_KEY);
+    return isSection(s) ? s : "create";
   } catch {
-    return "speech";
+    return "create";
   }
 }
 
 type State = {
   stage: Stage;
-  mode: Mode;
-  fresh: number;                     // растёт на каждое «Новое»: открытый режим начинает с чистого листа
+  section: Section;
+  fresh: number;                     // растёт на каждое «Новое»: открытый раздел начинает с чистого листа
   progress: { stage: string; msg: string; pct: number | null; since: number; eta: number | null };   // since — начало стадии; eta — сколько секунд осталось по её скорости
   activities: Activity[];            // журнал «что делает приложение» — статус-строка в шапке + разворот в лог; хранится сервером
-  speechEngine: string | null;       // имя движка открытого проекта Speech: его и показывает подвал
-  setSpeechEngine: (engine: string | null) => void;
-  /** The window over the page that names the hub's section for notices: settings, news or a library. */
-  overlay: "settings" | "news" | "library" | null;
-  setOverlay: (overlay: "settings" | "news" | "library" | null) => void;
+  /** The window over the page that names the hub's section for notices: settings or news. */
+  overlay: "settings" | "news" | null;
+  setOverlay: (overlay: "settings" | "news" | null) => void;
   setStage: (s: Stage) => void;
-  setMode: (m: Mode) => void;
+  setSection: (s: Section) => void;
   startFresh: () => void;
   setProgress: (stage: string, msg: string, pct?: number | null) => void;
   pushActivity: (text: string, kind?: Activity["kind"]) => void;
@@ -56,18 +56,16 @@ function keep(text: string, kind: Activity["kind"]): void {
 
 export const useStore = create<State>((set) => ({
   stage: "boot",
-  mode: savedMode(),
+  section: savedSection(),
   fresh: 0,
   progress: { stage: "", msg: "", pct: null, since: 0, eta: null },
   activities: [],
-  speechEngine: null,
-  setSpeechEngine: (speechEngine) => set({ speechEngine }),
   overlay: null,
   setOverlay: (overlay) => set({ overlay }),
   setStage: (stage) => set({ stage }),
-  setMode: (mode) => {
-    try { localStorage.setItem(MODE_KEY, mode); } catch { /* the mode is only remembered where storage works */ }
-    set({ mode });
+  setSection: (section) => {
+    try { localStorage.setItem(SECTION_KEY, section); } catch { /* the section is only remembered where storage works */ }
+    set({ section });
   },
   startFresh: () => set((s) => ({ fresh: s.fresh + 1 })),
   setProgress: (stage, msg, pct = null) => set((s) => {

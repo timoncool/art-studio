@@ -58,8 +58,6 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 * { box-sizing: border-box; }
-html.talk-widget, html.talk-widget body { background: transparent; color-scheme: normal; }
-html.talk-widget body::after { display: none; }
 ::selection { background: color-mix(in oklab, var(--color-accent) 35%, transparent); color: var(--color-text); }
 
 /* faint grain overlay for studio texture (very subtle) */
@@ -100,12 +98,6 @@ body::after {
 ::-webkit-scrollbar-track { background: transparent; }
 
 @media (prefers-reduced-motion: reduce) { * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
-
-/* Фулскрин области превью (клавиша F): контейнер занимает весь экран, а вложенное медиа
-   (video/img/canvas превью) снимает свои max-h/max-w-ограничения и вписывается целиком.
-   Скоуп ТОЛЬКО .fs-preview: голый :fullscreen матчит и <html> при фулскрине окна (F10) и ломает раскладку. */
-.fs-preview:fullscreen { width: 100vw; height: 100vh; max-height: none !important; background: #000; display: grid; place-items: center; }
-.fs-preview:fullscreen video, .fs-preview:fullscreen img { max-width: 100vw !important; max-height: 100vh !important; width: auto; height: auto; object-fit: contain; }
 
 .mcp-agent-target {
   outline: 2px solid var(--color-accent);

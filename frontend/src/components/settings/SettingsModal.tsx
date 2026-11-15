@@ -1,14 +1,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Boxes, Cloud, Gauge, Globe, Info, Languages, Plug, Terminal, X, type LucideIcon, BarChart3, Fingerprint } from "lucide-react";
+import { Boxes, Cloud, Gauge, Globe, Info, Languages, Plug, X, type LucideIcon, BarChart3 } from "lucide-react";
 import { parseSettingsTarget, type SettingsSection } from "../../lib/settingsNav";
 import { useEscapeLayer } from "../../lib/escape";
-import QualitySection from "./QualitySection";
+import DiagnosticsPanel from "./DiagnosticsPanel";
 import InterfaceSection from "./InterfaceSection";
-import VoiceGateSection from "./VoiceGateSection";
 import AboutSection from "./AboutSection";
 import PrivacySection from "./PrivacySection";
-import ApiSection from "./ApiSection";
 
 // Разделы, которые окно настроек получает от места подключения: их компоненты живут рядом со своим
 // состоянием (модели, облако, сеть). agent появляется, когда передана его панель.
@@ -17,26 +15,22 @@ export type SettingsPanes = { models: ReactNode; cloud: ReactNode; network: Reac
 const SECTIONS: { id: SettingsSection; icon: LucideIcon }[] = [
   { id: "models", icon: Boxes },
   { id: "cloud", icon: Cloud },
-  { id: "quality", icon: Gauge },
   { id: "network", icon: Globe },
   { id: "interface", icon: Languages },
-  { id: "voicegate", icon: Fingerprint },
   { id: "agent", icon: Plug },
-  { id: "api", icon: Terminal },
   { id: "privacy", icon: BarChart3 },
+  { id: "quality", icon: Gauge },
   { id: "about", icon: Info },
 ];
 
 const LABEL = {
   models: ["prefs.sections.models", "prefs.sections.modelsHint"],
   cloud: ["prefs.sections.cloud", "prefs.sections.cloudHint"],
-  quality: ["prefs.sections.quality", "prefs.sections.qualityHint"],
   network: ["prefs.sections.network", "prefs.sections.networkHint"],
   interface: ["prefs.sections.interface", "prefs.sections.interfaceHint"],
-  voicegate: ["prefs.sections.voicegate", "prefs.sections.voicegateHint"],
   agent: ["prefs.sections.agent", "prefs.sections.agentHint"],
-  api: ["prefs.sections.api", "prefs.sections.apiHint"],
   privacy: ["prefs.sections.privacy", "prefs.sections.privacyHint"],
+  quality: ["prefs.sections.quality", "prefs.sections.qualityHint"],
   about: ["prefs.sections.about", "prefs.sections.aboutHint"],
 } as const satisfies Record<SettingsSection, readonly [string, string]>;
 
@@ -119,19 +113,17 @@ export default function SettingsModal({ target, request, panes, onClose }: { tar
           <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
             {section === "models" && panes.models}
             {section === "cloud" && panes.cloud}
-            {section === "quality" && <QualitySection />}
             {section === "network" && panes.network}
             {section === "interface" && <InterfaceSection />}
-            {section === "voicegate" && <VoiceGateSection />}
             {section === "agent" && panes.agent}
-            {section === "api" && <ApiSection />}
             {section === "privacy" && <PrivacySection />}
+            {section === "quality" && <DiagnosticsPanel />}
             {section === "about" && <AboutSection />}
           </div>
 
           <div className="flex justify-end border-t border-[var(--color-border)] px-5 py-3">
             <button type="button" onClick={onClose}
-              className="px-5 py-1.5 rounded-lg bg-[var(--color-accent)] text-[var(--color-on-accent)] text-[13px] font-semibold hover:brightness-105 transition">
+              className="px-5 py-1.5 rounded-lg bg-[var(--color-accent-fill)] text-[var(--color-on-accent)] text-[13px] font-semibold hover:brightness-105 transition">
               {t("prefs.done")}
             </button>
           </div>

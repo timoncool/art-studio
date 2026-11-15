@@ -2,8 +2,6 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Copy } from "lucide-react";
 import { api, type McpStatus } from "../lib/api";
-import { errorText } from "../lib/voices";
-import { ASSISTANT_CHANGED } from "../lib/chat";
 
 // MCP-сервер студии для того, кто подключает агента: подключён ли агент, адрес и что вставить в Claude Code
 // или другой клиент. Сервер работает вместе со студией.
@@ -33,30 +31,6 @@ function CopyField({ label, value, multiline }: { label: string; value: string; 
 }
 
 /** Who answers in the Assistant panel: a model on the OpenRouter key, or the connected agent (nothing is paid). */
-function AssistantChoice() {
-  const { t } = useTranslation();
-  const [who, setWho] = useState<"openrouter" | "agent" | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-  useEffect(() => {
-    api.capabilities().then((c) => setWho(c.selection?.assistant === "agent" ? "agent" : "openrouter"), (e: unknown) => setFailed(errorText(e)));
-  }, []);
-  const choose = (value: "openrouter" | "agent") => {
-    api.setSelection("assistant", value).then(() => { setWho(value); setFailed(null); window.dispatchEvent(new Event(ASSISTANT_CHANGED)); }, (e: unknown) => setFailed(errorText(e)));
-  };
-  return (
-    <fieldset className="px-2.5 py-2 rounded-lg bg-[var(--color-surface-2)] border border-[var(--color-border)] space-y-1.5">
-      <legend className="px-1 text-[12px] font-semibold">{t("chat.who")}</legend>
-      {(["openrouter", "agent"] as const).map((value) => (
-        <label key={value} className="flex items-start gap-2 text-[12px] cursor-pointer">
-          <input type="radio" name="assistant" checked={who === value} disabled={who === null} onChange={() => choose(value)} className="mt-0.5 accent-[var(--color-accent)]" />
-          <span>{t(value === "agent" ? "chat.whoAgent" : "chat.whoModel")}{" "}<span className="block text-[11px] text-[var(--color-muted)]">{t(value === "agent" ? "chat.whoAgentHint" : "chat.whoModelHint")}</span></span>
-        </label>
-      ))}
-      {failed && <p role="alert" className="text-[11px] text-[var(--color-warn)]">{failed}</p>}
-    </fieldset>
-  );
-}
-
 export default function AgentPanel() {
   const { t } = useTranslation();
   const [status, setStatus] = useState<McpStatus | null>(null);
@@ -100,7 +74,6 @@ export default function AgentPanel() {
         <CopyField label="Claude Code" value={`claude mcp add --transport http ${SERVER_NAME} ${url}`} />
         <CopyField label={t("agent.config")} value={config} multiline />
       </div>
-      <AssistantChoice />
     </div>
   );
 }
