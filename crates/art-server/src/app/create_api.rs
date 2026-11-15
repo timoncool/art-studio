@@ -107,6 +107,38 @@ pub(super) async fn job_preview(State(state): State<AppState>, AxPath(job_id): A
     }
 }
 
+/// Takes a picture handed to an operation (a mask, a painted-over copy): the picture itself as the body, or
+/// `{"path": ..}` naming a file of this computer. Answers its id and size.
+pub(super) async fn input_add(State(state): State<AppState>, headers: axum::http::HeaderMap, body: axum::body::Bytes) -> Response {
+    let json = headers.get(header::CONTENT_TYPE).and_then(|kind| kind.to_str().ok()).is_some_and(|kind| kind.starts_with("application/json"));
+    let library = state.library.clone();
+    let kept = tokio::task::spawn_blocking(move || {
+        if !json {
+            return library.add_input(&body);
+        }
+        let asked: Value = serde_json::from_slice(&body).map_err(|error| LibraryError::Image(error.to_string()))?;
+        let path = asked.get("path").and_then(Value::as_str).ok_or_else(|| LibraryError::Image("path: the file to take".into()))?;
+        let bytes = std::fs::read(path).map_err(|error| LibraryError::Io(format!("{path}: {error}")))?;
+        library.add_input(&bytes)
+    })
+    .await;
+    match joined(kept) {
+        Ok(Ok(input)) => Json(input).into_response(),
+        Ok(Err(error @ (LibraryError::Image(_) | LibraryError::NotPicture(_)))) => refuse(StatusCode::BAD_REQUEST, error.code(), error.localize()),
+        Ok(Err(error)) => lost(error),
+        Err(response) => response,
+    }
+}
+
+pub(super) async fn input_file(State(state): State<AppState>, AxPath(id): AxPath<String>, request: Request<Body>) -> Response {
+    let library = state.library.clone();
+    match joined(tokio::task::spawn_blocking(move || library.input(&id)).await) {
+        Ok(Ok(path)) => serve_file_range(&path, request, None).await,
+        Ok(Err(error)) => lost(error),
+        Err(response) => response,
+    }
+}
+
 pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Query<HashMap<String, String>>) -> Response {
     let number = |key: &str| asked.get(key).map(|value| value.parse::<i64>().map_err(|_| refuse(StatusCode::BAD_REQUEST, "bad_request", format!("{key}: a number")))).transpose();
     let (limit, before) = match (number("limit"), number("before")) {
@@ -126,6 +158,29 @@ pub(super) async fn work_get(State(state): State<AppState>, AxPath(id): AxPath<S
     let library = state.library.clone();
     match joined(tokio::task::spawn_blocking(move || library.get(&id)).await) {
         Ok(Ok(shown)) => Json(shown).into_response(),
+        Ok(Err(error)) => lost(error),
+        Err(response) => response,
+    }
+}
+
+/// Marks a work as liked or disliked: `{"favorite": bool}`, `{"disliked": bool}` or both.
+pub(super) async fn work_mark(State(state): State<AppState>, AxPath(id): AxPath<String>, Json(body): Json<Value>) -> Response {
+    let flag = |key: &str| match body.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(on)) => Ok(Some(*on)),
+        Some(_) => Err(refuse(StatusCode::BAD_REQUEST, "bad_request", format!("{key}: true or false"))),
+    };
+    let (favorite, disliked) = match (flag("favorite"), flag("disliked")) {
+        (Ok(favorite), Ok(disliked)) => (favorite, disliked),
+        (Err(response), _) | (_, Err(response)) => return response,
+    };
+    let library = state.library.clone();
+    let marked = id.clone();
+    match joined(tokio::task::spawn_blocking(move || library.mark(&marked, favorite, disliked)).await) {
+        Ok(Ok(shown)) => {
+            super::publish(json!({ "changed": "works", "work": id, "marked": true }));
+            Json(shown).into_response()
+        }
         Ok(Err(error)) => lost(error),
         Err(response) => response,
     }

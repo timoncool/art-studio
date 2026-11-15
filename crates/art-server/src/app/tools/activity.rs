@@ -16,6 +16,7 @@ pub(super) const JOURNAL: &[(&str, &str, &str)] = &[
     ("job_cancel", "cancel", "job"),
     ("image_create", "create", "image"),
     ("work_delete", "delete", "image"),
+    ("work_mark", "update", "image"),
     ("engine_unload", "unload", "model"),
     ("studio_language_set", "update", "setting"),
     ("diagnostics_report", "create", "file"),

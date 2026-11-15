@@ -1,31 +1,18 @@
-//! setup — «первый запуск»: манифест всех внешних компонентов (модели, движки-сайдкары, системные
-//! библиотеки) + диагностика их наличия на диске + закачка одной кнопкой: свести ручную установку к
-//! единственному шагу (драйвер NVIDIA), убрав из README требование ставить CUDA Toolkit, VC++ и
-//! качать веса вручную.
+//! First-run setup: the manifest of every external component (models, engine runtimes, system libraries), a check
+//! of what is on disk, and a one-button download.
 //!
-//! Каждый скачиваемый файл закреплён: HF — коммитом в URL, GitHub/PyPI/NVIDIA — версией в пути, и у каждого
-//! есть точный размер и SHA-256. Файл публикуется только после сверки хэша; архив раскладывается и оставляет
-//! рядом запись `<архив>.json` (sha256 архива + что и какого размера он положил) — по ней «установлено»
-//! значит «установлено ИМЕННО закреплённой версией», а удаление снимает ровно положенные файлы.
+//! Every downloaded file is pinned: Hugging Face by a commit in the URL, GitHub/PyPI/NVIDIA by a version in the path,
+//! each with an exact size and SHA-256. A file is published only after its hash matches; an archive is unpacked and
+//! leaves `<archive>.json` beside it (the archive's sha256 and what it put where), so "installed" means installed
+//! at exactly the pinned version and removal takes away exactly what was put.
 //!
-//! Закачка идёт вне GPU-очереди (фоновый менеджер `downloads`, а on-demand догрузка — внутри джобы), кусками
-//! по Range с докачкой после обрыва/перезапуска; 429/5xx — ожидание, а не ошибка; общий бюджет соединений на
-//! все закачки процесса.
+//! Downloads run outside the GPU queue (the `downloads` manager; an on-demand fetch runs inside a job), in Range
+//! chunks that resume after a break or restart; 429/5xx wait instead of failing; one connection budget is shared
+//! by all downloads of the process.
 //!
-//! Классы источников:
-//!   • модели — прямые файлы HF (higgs-q8_0/*, gemma-4 + mmproj, parakeet-tdt int8, nemotron 3
-//!     diarization, roformer voc_fv6-Q8_0);
-//!   • сайдкары/движки — zip-релизы GitHub (BSRoformer.cpp v0.1.0, llama.cpp b12248 win-cuda-13.5,
-//!     onnxruntime 1.31.1, ffmpeg BtbN, deno 2.9.8) + audiocpp_engine.dll (своя сборка с sm_75, GitHub timoncool/Higgs-Ultimate) + yt-dlp.exe 2026.10.26;
-//!   • CUDA-runtime — PyPI-wheel'ы NVIDIA (cudart 13.4.92 / cublas 13.8.0.4 / cuDNN 9.27.0.42) + redist cuFFT
-//!     12.4.0.43, распаковка *.dll плоско;
-//!   • VC++ runtime + OCR-модели — БАНДЛ (кладутся в релиз рядом с exe, как VC++ в Higgs); не качаются,
-//!     но статус показываем;
-//!   • драйвер NVIDIA — диагностика версии драйвера и compute capability (hw::gpu_report), «скачивание» =
-//!     открыть сайт (кнопка во фронте).
-//!
-//! Сайдкары, движок Higgs и CUDA-библиотеки у каждой платформы свои (модуль `platform`): на Linux это tar-сборки
-//! тех же релизов, колёса manylinux и redist NVIDIA linux-x86_64, а VC++ runtime не нужен.
+//! Delivery classes: direct files, archives (flat, picked or with their subtree), bundled files that ship beside
+//! the exe and are only reported, and external components (the NVIDIA driver: a diagnostic, "download" opens a
+//! site). Runtimes differ per platform (module `platform`).
 
 mod installed;
 mod selection;
@@ -71,7 +58,7 @@ pub enum Extract {
     None,
     /// Все файлы плоско (только имена) в каталог dest_rel-родителя: движки-сайдкары (программа + библиотеки).
     Flat,
-    /// Только ffmpeg и ffprobe, плоско в каталог.
+    /// Only ffmpeg and ffprobe, flat in a folder.
     Pick,
     /// Весь архив с сохранением поддерева: onnxruntime, чтобы `onnxruntime-*/lib/…` лёг ровно там, где его
     /// ищет dub_core::runtime::ensure_ort_dylib.
@@ -285,8 +272,8 @@ pub struct ComponentStatus {
     pub space_needed: u64,
     /// Чего не хватает (пути относительно repo_root).
     pub missing: Vec<String>,
-    /// External — видеокарта, драйвер, CUDA и compute capability; ffmpeg — "PATH", если взят оттуда;
-    /// vcruntime — "system", если часть DLL даёт системный каталог.
+    /// External: the graphics card, driver, CUDA and compute capability; ffmpeg: "PATH" when taken from there;
+    /// vcruntime: "system" when the system folder supplies part of the DLLs.
     pub detail: Option<String>,
     /// URL внешней страницы (драйвер).
     pub external_url: Option<String>,
@@ -495,8 +482,8 @@ fn write_record_of(repo_root: &Path, f: &FileSpec, sha256: &str, written: &[Path
     std::fs::rename(&tmp, &path).map_err(|e| DlError::new("io", t!("common-write", what = path.display().to_string(), error = e.to_string())))
 }
 
-/// ffmpeg и ffprobe доступны в системном PATH? Студия зовёт оба по имени, а ffmpeg без ffprobe рядом
-/// валит анализ на первом же замере длительности.
+/// Are ffmpeg and ffprobe on the system PATH? The studio calls both by name, and ffmpeg without ffprobe beside it
+/// fails the first duration probe.
 pub(crate) fn ffmpeg_on_path() -> bool {
     let names: &[&str] = if cfg!(windows) { &["ffmpeg.exe", "ffprobe.exe"] } else { &["ffmpeg", "ffprobe"] };
     let Some(paths) = std::env::var_os("PATH") else { return false };
@@ -629,10 +616,10 @@ pub fn import_from_dir(repo_root: &Path, src_dir: &Path, only: Option<&str>, cop
     report
 }
 
-/// Недостающие веса из папок соседних программ (YuE2, MiniMax, Dub...) тем же импортом, что и из папки
-/// пользователя: имя файла, точный размер и та же папка модели. При старте — только жёсткие ссылки (место не
-/// тратится); перед закачкой и копией, если программа на другом диске, — это всё равно быстрее сети. Отдаёт
-/// (компонент, программа).
+/// Missing weights from the folders of neighbouring programs (YuE2, MiniMax, ...) by the same import as from the
+/// user's folder: file name, exact size and the same model folder. At startup only hard links (no space is spent);
+/// before a download, and by copy when the program is on another disk, it is still faster than the network. Returns
+/// (component, program).
 pub fn import_from_neighbors(repo_root: &Path, neighbors: &[(String, PathBuf)], copy: bool) -> Vec<(String, String)> {
     let mut took = Vec::new();
     for (app, dir) in neighbors {
@@ -704,11 +691,10 @@ fn import_size_fits(m: &Marker, sz: u64) -> bool {
     m.expect == 0 || sz.abs_diff(m.expect).saturating_mul(100) <= m.expect.saturating_mul(3)
 }
 
-/// Исходный файл для маркера `m` компонента `c` из индекса `map` (basename в нижнем регистре -> файлы).
-/// Кандидат — файл с тем же именем и подходящим размером (точный в приоритете). Каталог-источник
-/// отбрасывается, если в нём лежит одноимённый файл ДРУГОГО маркера той же папки назначения с неподходящим
-/// размером: это файлы другой модели. Так Parakeet и Parakeet Ultra (одинаковые имена, у
-/// encoder-model.onnx.data ещё и одинаковый размер) не смешиваются в одной папке.
+/// The source file for marker `m` of component `c` from the index `map` (lower-case basename -> files).
+/// A candidate is a file with the same name and a fitting size (an exact one first). A source folder is dropped when
+/// it holds a same-named file of ANOTHER marker of the same destination folder with an unfitting size: those are
+/// files of another model, so two variants with equal file names never mix in one folder.
 fn pick_import_source<'a>(
     c: &Component,
     m: &Marker,
@@ -759,10 +745,10 @@ pub struct RemovalReport {
     pub errors: Vec<String>,
 }
 
-/// Удалить скачанные компоненты и освободить место: прямые файлы, всё, что положили их архивы (по записи об
-/// установке — в общих каталогах вроде models/higgs-engine снимается ровно своё), недокачанные .part/.done и
-/// маркеры старой установки без записи. `after_remove` выполняется под тем же claim для каждого компонента,
-/// даже если его файлов уже нет. Идущую закачку этих компонентов не трогаем (отказ «busy»).
+/// Removes downloaded components and frees the space: direct files, everything their archives put (by the install
+/// record: in shared folders only a component's own files go), unfinished .part/.done files and markers of an old
+/// install without a record. `after_remove` runs under the same claim for each component, even when its files are
+/// gone. A running download of these components is left alone (refused as "busy").
 pub(crate) fn remove_files(repo_root: &Path, ids: &[String], after_remove: impl Fn(&str) -> Vec<String>) -> Result<RemovalReport, DlError> {
     let all = manifest();
     let mut targets: Vec<&Component> = Vec::new();
@@ -1851,7 +1837,7 @@ fn archive_format(name: &str) -> ArchiveFormat {
     }
 }
 
-/// Программы, которые Extract::Pick берёт из сборки ffmpeg.
+/// The programs `Extract::Pick` takes from an ffmpeg build.
 #[cfg(windows)]
 const FFMPEG_PICK: &[&str] = &["ffmpeg.exe", "ffprobe.exe"];
 #[cfg(not(windows))]
@@ -1981,9 +1967,8 @@ fn extract_archive(archive: &Path, name: &str, extract: Extract, dir: &Path) -> 
     Ok(written)
 }
 
-/// Как `ldconfig -n`: библиотеке, пришедшей одним полным именем (`libX.so.0.15.1`, `libX.0.15.1.dylib`), без
-/// соседней ссылки по имени, которое просит загрузчик, поставить эту ссылку (CPU-сборка BSRoformer для Linux, его
-/// сборка для macOS).
+/// Like `ldconfig -n`: a library that came under one full name (`libX.so.0.15.1`, `libX.0.15.1.dylib`) without a
+/// neighbouring link under the name the loader asks for gets that link.
 #[cfg(unix)]
 fn add_soname_links(written: &mut Vec<PathBuf>) -> Result<(), String> {
     let mut added = Vec::new();
@@ -2135,7 +2120,7 @@ mod tests {
             std::fs::create_dir_all(root.path().join(rel).join("lib")).unwrap();
             std::fs::write(root.path().join(rel).join("lib").join("x.dll"), b"x").unwrap();
         }
-        let kept = models.join("asr-gguf-parakeet-v3").join("parakeet-tdt-0.6b-v3-Q8_0.gguf");
+        let kept = models.join("model-a").join("model-a-Q8_0.gguf");
         std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
         std::fs::write(&kept, b"x").unwrap();
         let current: Vec<_> = dub_core::runtime::ort_candidates(&models);
@@ -2160,25 +2145,25 @@ mod tests {
     fn a_neighbours_file_is_taken_when_its_checksum_matches() {
         let tmp = tempfile::tempdir().unwrap();
         let shared = tmp.path().join("shared");
-        let dub = tmp.path().join("dub");
-        std::fs::create_dir_all(dub.join("models/same")).unwrap();
+        let neighbor = tmp.path().join("yue2");
+        std::fs::create_dir_all(neighbor.join("models/same")).unwrap();
         std::fs::create_dir_all(&shared).unwrap();
         let bytes = b"model bytes of a neighbour";
-        std::fs::write(dub.join("models/same/weights.bin"), bytes).unwrap();
-        std::fs::write(dub.join("models/same/other.bin"), bytes).unwrap();
-        let studios = serde_json::json!({ "studios": [{ "app": "dub", "version": "1", "data_dir": dub, "seen": 1 }] });
+        std::fs::write(neighbor.join("models/same/weights.bin"), bytes).unwrap();
+        std::fs::write(neighbor.join("models/same/other.bin"), bytes).unwrap();
+        let studios = serde_json::json!({ "studios": [{ "app": "yue2", "version": "1", "data_dir": neighbor, "seen": 1 }] });
         std::fs::write(shared.join("studios.json"), studios.to_string()).unwrap();
         std::env::set_var("TIMONCOOL_SHARED_DIR", &shared);
-        std::fs::create_dir_all(tmp.path().join("speech")).unwrap();
-        studio_hub_client::neighbors::register("speech", "test", &tmp.path().join("speech"));
+        std::fs::create_dir_all(tmp.path().join("art")).unwrap();
+        studio_hub_client::neighbors::register("art", "test", &tmp.path().join("art"));
         let sha: &'static str = Box::leak(<sha2::Sha256 as sha2::Digest>::digest(bytes).iter().map(|b| format!("{b:02x}")).collect::<String>().into_boxed_str());
         let spec = FileSpec { url: "https://example.invalid/weights.bin", dest_rel: "models/same/weights.bin", size: bytes.len() as u64, sha256: sha, extract: Extract::None };
-        let dest = tmp.path().join("speech/models/same/weights.bin");
-        let other = tmp.path().join("speech/models/same/other.bin");
+        let dest = tmp.path().join("art/models/same/weights.bin");
+        let other = tmp.path().join("art/models/same/other.bin");
         let wrong = FileSpec { dest_rel: "models/same/other.bin", sha256: "0000", ..spec };
         assert_eq!(take_from_neighbor(&other, &wrong, &|| false), None, "a wrong checksum is refused");
         assert!(!other.exists() && !PathBuf::from(format!("{}.neighbor", other.display())).exists());
-        assert_eq!(take_from_neighbor(&dest, &spec, &|| false).as_deref(), Some("dub"));
+        assert_eq!(take_from_neighbor(&dest, &spec, &|| false).as_deref(), Some("yue2"));
         assert_eq!(std::fs::read(&dest).unwrap(), bytes);
         std::env::remove_var("TIMONCOOL_SHARED_DIR");
     }
@@ -2226,7 +2211,7 @@ mod tests {
     }
 
     fn temp_root(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("dub-setup-{tag}-{}", uuid::Uuid::new_v4().simple()));
+        let d = std::env::temp_dir().join(format!("art-setup-{tag}-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&d).unwrap();
         d
     }
@@ -2248,10 +2233,10 @@ mod tests {
     #[test]
     fn a_program_marker_is_a_file_under_tools_without_an_extension() {
         assert!(is_program_marker("tools/audiocpp/audiocpp_server"));
-        assert!(is_program_marker("tools/bsroformer/bs_roformer-cli"));
+        assert!(is_program_marker("tools/helper/helper-cli"));
         assert!(!is_program_marker("tools/audiocpp/audiocpp_server.exe"));
-        assert!(!is_program_marker("tools/llama/libggml.so"));
-        assert!(!is_program_marker("models/higgs-engine/libcudart.so.13"));
+        assert!(!is_program_marker("tools/runtime/libggml.so"));
+        assert!(!is_program_marker("models/engine-runtime/libcudart.so.13"));
         assert!(!is_program_marker("models/eng/engine"));
     }
 
@@ -2299,18 +2284,18 @@ mod tests {
     #[test]
     fn an_update_removes_the_files_only_the_earlier_version_had() {
         let root = tempfile::tempdir().unwrap();
-        let dir = root.path().join("models/transcribe-engine");
+        let dir = root.path().join("models/engine-runtime");
         std::fs::create_dir_all(&dir).unwrap();
-        for name in ["transcribe.dll", "ggml.dll", "ggml-base.dll", "transcribe-ggml.dll", "notes.txt"] {
+        for name in ["engine.dll", "ggml.dll", "ggml-base.dll", "engine-ggml.dll", "notes.txt"] {
             std::fs::write(dir.join(name), b"x").unwrap();
         }
-        let recorded = |name: &str| RecordedFile { path: format!("models/transcribe-engine/{name}"), size: 1 };
-        let before = ArchiveRecord { sha256: "old".into(), url: String::new(), files: vec![recorded("transcribe.dll"), recorded("ggml.dll"), recorded("ggml-base.dll")] };
-        let written = vec![dir.join("transcribe.dll"), dir.join("transcribe-ggml.dll")];
+        let recorded = |name: &str| RecordedFile { path: format!("models/engine-runtime/{name}"), size: 1 };
+        let before = ArchiveRecord { sha256: "old".into(), url: String::new(), files: vec![recorded("engine.dll"), recorded("ggml.dll"), recorded("ggml-base.dll")] };
+        let written = vec![dir.join("engine.dll"), dir.join("engine-ggml.dll")];
         remove_left_behind(root.path(), Some(before), &written);
         let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         left.sort();
-        assert_eq!(left, ["notes.txt", "transcribe-ggml.dll", "transcribe.dll"]);
+        assert_eq!(left, ["engine-ggml.dll", "engine.dll", "notes.txt"]);
         remove_left_behind(root.path(), None, &written);
     }
 
@@ -2352,18 +2337,18 @@ mod tests {
         }
     }
 
-    /// Every binary of a program folder (SPEECH_COMPAT_ROOT: a dev root or an installed or unpacked release, read only)
+    /// Every binary of a program folder (ART_COMPAT_ROOT: a dev root or an installed or unpacked release, read only)
     /// against the release checks of dub_core::compat: AVX-512 outside CPUID dispatchers, the Ubuntu 22.04 limits and
     /// RUNPATH of Linux libraries, imports Windows cannot resolve (the folders the studio puts on PATH count), and the
-    /// execute bit of the components' programs. SPEECH_COMPAT_MAPS: link maps of stripped binaries, `name=path` joined by
-    /// `;` (`Speech-Studio.exe=D:/…/art-studio-desktop.map`).
+    /// execute bit of the components' programs. ART_COMPAT_MAPS: link maps of stripped binaries, `name=path` joined by
+    /// `;` (`Art-Studio.exe=D:/…/art-studio-desktop.map`).
     #[test]
     #[ignore]
     fn a_program_folder_passes_the_release_checks() {
-        let Ok(root) = std::env::var("SPEECH_COMPAT_ROOT") else { return };
+        let Ok(root) = std::env::var("ART_COMPAT_ROOT") else { return };
         let root = PathBuf::from(root);
         let mut maps = std::collections::BTreeMap::new();
-        for pair in std::env::var("SPEECH_COMPAT_MAPS").unwrap_or_default().split(';').filter(|p| !p.is_empty()) {
+        for pair in std::env::var("ART_COMPAT_MAPS").unwrap_or_default().split(';').filter(|p| !p.is_empty()) {
             let (name, path) = pair.split_once('=').expect("name=path");
             let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
             maps.insert(name.to_string(), dub_core::compat::Functions::from_link_map(&text));
@@ -2380,12 +2365,12 @@ mod tests {
             .collect();
         let provided: Vec<&str> = from_system.iter().map(String::as_str).collect();
         let how = dub_core::compat::Tree {
-            path_folders: &["tools/ffmpeg", "tools/llama", "models/cuda12-runtime", "models/higgs-engine"],
+            path_folders: &["tools/ffmpeg", "models/cuda12-runtime", "models/engine-runtime"],
             provided: &provided,
             maps,
             vendor_dispatched: VENDOR_DISPATCHED,
             unused: NEVER_LOADED,
-            own_ggml: &["models/transcribe-engine", "models/transcribe-engine-cuda12", "models/transcribe-engine-vulkan", "models/transcribe-engine-cpu"],
+            own_ggml: &["models/engine-runtime"],
         };
         let found = dub_core::compat::check_tree(&root, &how).unwrap();
         let mut lines: Vec<String> = Vec::new();
@@ -2547,8 +2532,7 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
-    /// Движок одним файлом засчитывается по sha256, а не по размеру: прошлая сборка того же размера (transcribe.cpp
-    /// 0.1.1 с AVX-512 против 0.1.3) — «не установлен».
+    /// A program of one file counts by sha256, not by size: an earlier build of the same size is "not installed".
     #[test]
     fn a_program_counts_only_as_the_pinned_build() {
         const ENGINE: FileSpec = FileSpec { url: "https://example.invalid/e.dll", dest_rel: "models/eng/e.dll", size: 3, sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", extract: Extract::None };
@@ -2624,8 +2608,7 @@ mod tests {
     #[test]
     #[ignore]
     fn the_release_staging_carries_every_bundled_file() {
-        let stage = PathBuf::from(std::env::var("SPEECH_RELEASE_STAGING").expect("SPEECH_RELEASE_STAGING = каталог staging или портатива"),
-        );
+        let stage = PathBuf::from(std::env::var("ART_RELEASE_STAGING").expect("ART_RELEASE_STAGING = the staging or portable folder"));
         let absent: Vec<String> = manifest()
             .iter()
             .filter(|c| c.delivery == Delivery::Bundled)
@@ -2854,7 +2837,7 @@ mod tests {
         }
         assert_eq!(archive_format("x/_engine.tar.xz"), ArchiveFormat::TarXz);
         assert_eq!(archive_format("models/runtime/_ort.tgz"), ArchiveFormat::TarGz);
-        assert_eq!(archive_format("tools/whisper/_whisper.zip"), ArchiveFormat::Zip);
+        assert_eq!(archive_format("tools/helper/_helper.zip"), ArchiveFormat::Zip);
         let out = tmp.path().join("out");
         let written = extract_archive(&archive, "pkg.tar.gz", Extract::Libs, &out).unwrap();
         assert_eq!(std::fs::read(out.join(lib.0)).unwrap(), b"real library");
@@ -2871,8 +2854,8 @@ mod tests {
     fn a_library_by_its_full_version_gets_the_name_the_loader_asks_for() {
         assert_eq!(soname_of("libggml-base.so.0.15.1").as_deref(), Some("libggml-base.so.0"));
         assert_eq!(soname_of("libggml-base.0.15.1.dylib").as_deref(), Some("libggml-base.0.dylib"));
-        assert_eq!(soname_of("libllama-common.0.7.0.dylib").as_deref(), Some("libllama-common.0.dylib"));
-        for name in ["libggml.0.dylib", "libqwen.dylib", "libggml.so.0", "libfoo.so", "bs_roformer-cli", "libonnxruntime.dylib"] {
+        assert_eq!(soname_of("libengine-common.0.7.0.dylib").as_deref(), Some("libengine-common.0.dylib"));
+        for name in ["libggml.0.dylib", "libqwen.dylib", "libggml.so.0", "libfoo.so", "helper-cli", "libonnxruntime.dylib"] {
             assert_eq!(soname_of(name), None, "{name}");
         }
     }

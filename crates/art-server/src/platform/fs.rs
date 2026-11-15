@@ -135,10 +135,10 @@ mod tests {
                     path
                 })
             };
-            let json = one("voice.json", b"card");
-            let text = one("voice.txt", b"transcript");
+            let json = one("work.json", b"card");
+            let text = one("work.txt", b"transcript");
             ready.wait();
-            let unpublished = !dir.path().join("voice.json").exists() && !dir.path().join("voice.txt").exists();
+            let unpublished = !dir.path().join("work.json").exists() && !dir.path().join("work.txt").exists();
             release.wait();
             assert_eq!(fs::read(json.join().unwrap()).unwrap(), b"card");
             assert_eq!(fs::read(text.join().unwrap()).unwrap(), b"transcript");

@@ -4,7 +4,7 @@ import { journalApi, type JournalLine } from "./lib/api";
 export type Stage = "boot" | "offline" | "setup" | "ready";
 export const SECTIONS = ["home", "create", "library", "models", "training", "scenarios", "plugins", "queue"] as const;
 export type Section = (typeof SECTIONS)[number];
-// строка журнала «что делает приложение»; agent — действие агента по MCP; verb/noun/target — изменение агента, словами окна
+// a journal line of what the app does; agent is an agent's action over MCP; verb/noun/target are an agent's change in the window's words
 export type Activity = { t: number; text: string; kind: "work" | "done" | "error" | "agent"; verb?: string; noun?: string; target?: string };
 
 const SECTION_KEY = "art-studio:section";
@@ -23,8 +23,8 @@ function savedSection(): Section {
 type State = {
   stage: Stage;
   section: Section;
-  progress: { stage: string; msg: string; pct: number | null; since: number; eta: number | null };   // since — начало стадии; eta — сколько секунд осталось по её скорости
-  activities: Activity[];            // журнал «что делает приложение» — статус-строка в шапке + разворот в лог; хранится сервером
+  progress: { stage: string; msg: string; pct: number | null; since: number; eta: number | null };   // eta is seconds left at the stage's own speed
+  activities: Activity[];            // the journal of what the app does: the header status line, expanding into the log; kept by the server
   /** The window over the page that names the hub's section for notices: settings or news. */
   overlay: "settings" | "news" | null;
   setOverlay: (overlay: "settings" | "news" | null) => void;

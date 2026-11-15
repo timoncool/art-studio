@@ -2,8 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type DownloadJob, type SetupStatus } from "./api";
 import { useStore } from "../store";
 
-// Статус «Первого запуска» с фоновой закачкой: пока закачка идёт, опрашиваем /setup/status раз в секунду
-// (прогресс, скорость, ожидание сервера); onSettled — когда идущая закачка завершилась, встала на паузу или упала.
+// The first-run status with the background download: while it runs, /setup/status is polled every second (progress, speed, the server's wait); onSettled fires when a running download finished, paused or failed.
 export function useSetupStatus(onSettled?: (job: DownloadJob, status: SetupStatus) => void) {
   const [status, setStatus] = useState<SetupStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -15,7 +14,7 @@ export function useSetupStatus(onSettled?: (job: DownloadJob, status: SetupStatu
     setStatus(s);
     setError(null);
     const running = s.active?.status === "downloading";
-    // Закачка идёт мимо очереди джоб: шапка узнаёт о ней отсюда, как о шаге «download».
+    // A download runs outside the job queue: the header learns of it here, as of a "download" step.
     if (running && s.active) {
       const a = s.active;
       useStore.getState().setProgress("download", "", a.total > 0 ? Math.round((a.downloaded / a.total) * 100) : null);
@@ -27,7 +26,7 @@ export function useSetupStatus(onSettled?: (job: DownloadJob, status: SetupStatu
     return s;
   }, []);
   const fail = useCallback((e: unknown) => { setError(e instanceof Error ? e.message : String(e)); }, []);
-  // Ошибка запроса и показывается (error), и отдаётся вызывающему.
+  // A request error is both shown (error) and handed to the caller.
   const refresh = useCallback(() => api.setupStatus().then(apply, (e: unknown) => { fail(e); throw e; }), [apply, fail]);
 
   const downloading = status?.active?.status === "downloading";
@@ -39,7 +38,7 @@ export function useSetupStatus(onSettled?: (job: DownloadJob, status: SetupStatu
     return () => clearInterval(id);
   }, [downloading, apply, fail]);
 
-  // Статус пришёл из ответа другого маршрута (удаление/импорт) — принимаем его без перехода закачки.
+  // The status came from another route's answer (removal / import): accepted without a download transition.
   const adopt = useCallback((s: SetupStatus) => {
     setStatus(s);
     wasRunning.current = s.active?.status === "downloading";

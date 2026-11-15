@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import type { GpuReport } from "./api";
 
-// Текст ошибки закачки по коду сервера (подробность — отдельной строкой для журнала).
+// The text of a download error by the server's code; the detail goes on its own line of the journal.
 export function useDownloadErrorText() {
   const { t } = useTranslation();
   const byCode: Record<string, string> = {
@@ -22,7 +22,7 @@ export function useDownloadErrorText() {
   return (code?: string | null) => (code && byCode[code]) || t("downloads.errGeneric");
 }
 
-// Почему GPU-стадии недоступны (драйвер старше CUDA 13, карта старше Turing, нет NVIDIA) — текстом по коду.
+// Why the GPU stages are unavailable (a driver older than CUDA 13, a card older than Turing, no NVIDIA), as text by the reason code.
 export function useGpuReasonText() {
   const { t } = useTranslation();
   return (gpu: GpuReport): string => {

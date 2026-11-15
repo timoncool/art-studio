@@ -4,14 +4,13 @@ import { pageZoom } from "./uiScale";
 export type Floatable = {
   floating: boolean;
   pos: { x: number; y: number };
-  pop: () => void;   // оторвать в float
-  dock: () => void;  // вернуть в шапку
+  pop: () => void;
+  dock: () => void;
   dragging: boolean;
   onDragStart: (e: React.PointerEvent) => void;
 };
 
-// Держим панель в пределах видимого окна. Защита от x/y за экраном: битый сохранённый pos
-// (например x=innerWidth-360 при innerWidth=0 -> -360) или сжатие окна не должны прятать панель.
+// Keep the panel inside the visible window: a broken saved pos (for example x=innerWidth-360 at innerWidth=0) or a shrunk window must not hide it.
 function clampPos(p: { x: number; y: number }): { x: number; y: number } {
   const vw = (window.innerWidth || 1280) / pageZoom();
   const vh = (window.innerHeight || 800) / pageZoom();
@@ -20,7 +19,7 @@ function clampPos(p: { x: number; y: number }): { x: number; y: number } {
   return { x, y };
 }
 
-// Докнут в шапке ↔ оторван во float и таскается по всему окну. Позиция и режим — в localStorage.
+// Docked in the header or detached into a float panel dragged over the window; the position and mode are kept in localStorage.
 export function useFloatable(key: string, initial: { x: number; y: number }): Floatable {
   const [floating, setFloating] = useState<boolean>(() => localStorage.getItem(`fl:${key}:on`) === "1");
   const [pos, setPos] = useState<{ x: number; y: number }>(() => {
@@ -32,7 +31,7 @@ export function useFloatable(key: string, initial: { x: number; y: number }): Fl
 
   useEffect(() => { localStorage.setItem(`fl:${key}:on`, floating ? "1" : "0"); }, [key, floating]);
   useEffect(() => { localStorage.setItem(`fl:${key}:pos`, JSON.stringify(pos)); }, [key, pos]);
-  // окно уменьшилось/повернулось -> подтянуть панель обратно в видимую область (не оставить за краем).
+  // the window shrank or rotated: pull the panel back into the visible area
   useEffect(() => {
     const onResize = () => setPos((p) => clampPos(p));
     window.addEventListener("resize", onResize);
@@ -63,14 +62,14 @@ export function useFloatable(key: string, initial: { x: number; y: number }): Fl
 
   return {
     floating, pos, dragging,
-    // при отрыве во float всегда подтягиваем в видимую область (страховка от битого сохранённого pos).
+    // on detaching, always pull the panel into the visible area (a guard against a broken saved pos)
     pop: () => { setPos((p) => clampPos(p)); setFloating(true); },
     dock: () => setFloating(false),
     onDragStart,
   };
 }
 
-// Слот в шапке для докнутых баров (порталим сюда).
+// The header slot for docked bars (portaled into).
 export function dockSlot(): HTMLElement | null {
   return typeof document !== "undefined" ? document.getElementById("dock-slot") : null;
 }

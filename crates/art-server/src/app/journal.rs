@@ -63,7 +63,7 @@ fn journal() -> Result<&'static Journal, String> {
     JOURNAL.get().ok_or_else(|| "the journal is not open".to_string())
 }
 
-/// The name of a project (Speech or Listening) the journal names instead of its id.
+/// The name of a project the journal shows instead of its id.
 pub fn project_name(pid: &str) -> Option<String> {
     if pid.is_empty() || !pid.chars().all(|c| c.is_ascii_alphanumeric()) {
         return None;

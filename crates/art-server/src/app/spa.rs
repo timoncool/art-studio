@@ -1,7 +1,5 @@
-//! Раздача собранного SPA (frontend/dist) с fallback на index.html — как хвост app.py.
-//! ОБЯЗАТЕЛЬНАЯ защита от path-traversal: реальный (канонизированный) путь запроса должен лежать
-//! ВНУТРИ web-root, иначе `..%2f`-сегменты вычитали бы произвольные файлы. Точно как чинили в app.py:
-//! `f == web_root or web_root in f.parents`.
+//! Serves the built SPA (frontend/dist) with a fallback to index.html. Path traversal is refused: the canonical
+//! path of a request must lie INSIDE the web root, or `..%2f` segments would read arbitrary files.
 
 use axum::body::Body;
 use axum::http::{header, StatusCode};

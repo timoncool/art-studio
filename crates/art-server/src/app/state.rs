@@ -66,7 +66,6 @@ impl AppState {
         }
     }
 
-    #[allow(dead_code)]
     pub(super) fn proj_dir(&self, pid: &str) -> Result<PathBuf, Response> {
         // the id is checked before it touches the file system: no separators, no `..`
         if !crate::platform::workspace::is_pid(pid) {

@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 
-// Открытые окна в порядке открытия: Escape достаётся только последнему (подтверждение внутри настроек
-// закрывает себя, а не настройки).
+// Open windows in opening order: Escape reaches only the last one (a confirmation inside settings closes itself, not the settings).
 const layers: { close: () => void }[] = [];
 
 /** Fired when a window opens over the page: what the page plays stops, its controls being under that window. */

@@ -9,7 +9,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use super::files;
 use super::work::{LibraryError, Summary, Work};
 
-const SCHEMA: i32 = 1;
+const SCHEMA: i32 = 2;
 pub(super) const FILE: &str = "library.db";
 
 fn failed(error: rusqlite::Error) -> LibraryError {
@@ -50,6 +50,9 @@ fn migrate(conn: &Connection, from: i32) -> Result<(), LibraryError> {
             CREATE INDEX works_project ON works(project);",
         )
         .map_err(failed)?;
+    }
+    if from < 2 {
+        conn.execute_batch("ALTER TABLE works ADD COLUMN disliked INTEGER NOT NULL DEFAULT 0;").map_err(failed)?;
     }
     conn.pragma_update(None, "user_version", SCHEMA).map_err(failed)
 }
@@ -131,8 +134,20 @@ pub(super) fn file_of(conn: &Connection, id: &str) -> Result<Option<String>, Lib
     conn.query_row("SELECT file FROM works WHERE id = ?1", [id], |row| row.get(0)).optional().map_err(failed)
 }
 
-pub(super) fn favorite(conn: &Connection, id: &str) -> Result<bool, LibraryError> {
-    conn.query_row("SELECT favorite FROM works WHERE id = ?1", [id], |row| row.get(0)).map_err(failed)
+/// What the person marked a work with: (liked, disliked).
+pub(super) fn marks(conn: &Connection, id: &str) -> Result<(bool, bool), LibraryError> {
+    conn.query_row("SELECT favorite, disliked FROM works WHERE id = ?1", [id], |row| Ok((row.get(0)?, row.get(1)?))).map_err(failed)
+}
+
+/// Sets the marks that are given and leaves the others. Liking takes a dislike away and the other way round.
+pub(super) fn set_marks(conn: &Connection, id: &str, favorite: Option<bool>, disliked: Option<bool>) -> Result<(), LibraryError> {
+    if let Some(favorite) = favorite {
+        conn.execute("UPDATE works SET favorite = ?2, disliked = CASE WHEN ?2 THEN 0 ELSE disliked END WHERE id = ?1", params![id, favorite]).map_err(failed)?;
+    }
+    if let Some(disliked) = disliked {
+        conn.execute("UPDATE works SET disliked = ?2, favorite = CASE WHEN ?2 THEN 0 ELSE favorite END WHERE id = ?1", params![id, disliked]).map_err(failed)?;
+    }
+    Ok(())
 }
 
 pub(super) fn remove(conn: &Connection, id: &str) -> Result<(), LibraryError> {
@@ -154,7 +169,7 @@ pub(crate) struct Query {
 pub(super) fn list(conn: &Connection, query: &Query) -> Result<(Vec<Summary>, Option<i64>), LibraryError> {
     let mut statement = conn
         .prepare(
-            "SELECT n, id, created_at, width, height, prompt, operation, model, seed, parent, task, project, favorite FROM works
+            "SELECT n, id, created_at, width, height, prompt, operation, model, seed, parent, task, project, favorite, disliked FROM works
              WHERE (?1 IS NULL OR n < ?1) AND (?2 IS NULL OR task = ?2) AND (?3 IS NULL OR project = ?3)
              ORDER BY n DESC LIMIT ?4",
         )
@@ -176,6 +191,7 @@ pub(super) fn list(conn: &Connection, query: &Query) -> Result<(Vec<Summary>, Op
                     task: row.get(10)?,
                     project: row.get(11)?,
                     favorite: row.get(12)?,
+                    disliked: row.get(13)?,
                 },
             ))
         })

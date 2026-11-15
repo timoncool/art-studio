@@ -1,12 +1,5 @@
-use std::path::{Path, PathBuf};
-
 pub(crate) fn is_pid(pid: &str) -> bool {
     !pid.is_empty() && pid.len() <= 40 && pid.chars().all(|c| c.is_ascii_alphanumeric())
-}
-
-/// Untrusted IDs must pass `is_pid` before composing a path; this function does not validate or create files.
-pub(crate) fn project_file(workspace: &Path, pid: &str) -> PathBuf {
-    workspace.join(pid).join("project.json")
 }
 
 #[cfg(test)]
@@ -44,18 +37,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn project_file_keeps_the_legacy_layout_without_io() {
-        let root = tempfile::tempdir().unwrap();
-        let workspace = root.path().join("несуществующая папка");
-        for pid in ["a", "LegacyProjectABC123", &"A9".repeat(20)] {
-            assert_eq!(project_file(&workspace, pid), workspace.join(pid).join("project.json"));
-            assert!(project_file(&workspace, pid).starts_with(&workspace));
-        }
-        assert_eq!(
-            project_file(Path::new("relative workspace"), "Z9"),
-            Path::new("relative workspace/Z9/project.json")
-        );
-        assert!(!workspace.exists());
-    }
 }

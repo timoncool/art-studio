@@ -1,12 +1,10 @@
-// sfx — деликатные синтезированные UI-звуки (Web Audio API, без файлов -> CSP-safe, крошечные).
-// Best-practice звукового UX: коротко (<300мс), мягкая атака/спад, тихо, различимо по событию, с тумблером.
-// Тумблер хранится в localStorage; по умолчанию включено.
+// Short, soft synthesized UI sounds (Web Audio API, no files, so CSP-safe), distinct per event, with a switch kept in localStorage (on by default).
 
 let ctx: AudioContext | null = null;
-const KEY = "dub-sfx";
+const KEY = "art-sfx";
 
 export function sfxEnabled(): boolean {
-  return localStorage.getItem(KEY) !== "0";   // по умолчанию ON
+  return localStorage.getItem(KEY) !== "0";
 }
 export function setSfxEnabled(on: boolean): void {
   localStorage.setItem(KEY, on ? "1" : "0");
@@ -23,7 +21,7 @@ function ac(): AudioContext | null {
   }
 }
 
-// один мягкий тон: синус/треугольник с плавной атакой и экспоненциальным спадом (без щелчков).
+// one soft tone: a sine / triangle with a smooth attack and an exponential decay (no clicks).
 function tone(c: AudioContext, freq: number, start: number, dur: number, gain = 0.11, type: OscillatorType = "sine"): void {
   const t0 = c.currentTime + start;
   const osc = c.createOscillator();
@@ -41,8 +39,7 @@ function tone(c: AudioContext, freq: number, start: number, dur: number, gain = 
 
 export type Sfx = "success" | "notify" | "error";
 
-// success — восходящее E5->B5 (приятное «готово»); notify — один G5 (короткое «сделано»);
-// error — нисходящее G4->D4 треугольником (мягкое, не резкое).
+// success: rising E5->B5; notify: a single G5; error: falling G4->D4 with a triangle (soft, not harsh).
 export function playSfx(kind: Sfx): void {
   if (!sfxEnabled()) return;
   const c = ac();
@@ -58,9 +55,8 @@ export function playSfx(kind: Sfx): void {
   }
 }
 
-// Тактильный «тап» — на мобильных/поддерживающих устройствах; на десктопе (Tauri webview) это no-op
-// (нет виброжелеза). Оставляем guarded-вызов, чтобы работало там, где железо есть.
+// A haptic tap on devices that support it; on the desktop webview this is a no-op, so the call is guarded.
 export function tap(ms = 8): void {
   if (!sfxEnabled()) return;
-  try { navigator.vibrate?.(ms); } catch { /* нет поддержки */ }
+  try { navigator.vibrate?.(ms); } catch { /* the device has no vibration */ }
 }

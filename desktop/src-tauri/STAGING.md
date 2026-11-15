@@ -25,17 +25,17 @@ scripts\build-release.ps1 -ReleaseNotes "..." -ModelsSource "F:\AI\Art Studio"
    затем `cargo test --workspace` и `cargo test --manifest-path desktop/src-tauri/Cargo.toml`. Фронт идёт первым:
    оболочка вшивает `frontend/dist` при компиляции, а `dist` в git не лежит.
 2. Staging в `desktop/src-tauri/staging/` (каталог генерируется, в git не попадает): `frontend/dist` и
-   `models/higgs-engine` (только VC++-рантайм). Сервер встроен в
+   `models/engine` (только VC++-рантайм). Сервер встроен в
    exe оболочки, отдельный `art-server.exe` в бандл не кладётся.
 3. `tauri build --config tauri.bundle.conf.json` (он добавляет `bundle.resources` на staging, то же: `npm run bundle`
-   в `desktop/`): NSIS и MSI с подписью
+   в `desktop/`): NSIS с подписью
    обновлений из `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Обычная сборка и `tauri dev`
    идут по `tauri.conf.json` и staging не требуют.
-4. `release/<версия>/`: `Art.Studio_<версия>_x64-setup.exe` и `.sig`, MSI и `.sig`, портативный zip и
-   `latest.json` (UTF-8 без BOM, `url` с точками вместо пробелов): платформы `windows-x86_64` (NSIS, запасная),
-   `windows-x86_64-nsis` и `windows-x86_64-msi` с подписью своего установщика.
+4. `release/<версия>/`: `Art.Studio_<версия>_x64-setup.exe` и `.sig`, портативный zip
+   `Art-Studio-<версия>-portable-windows-x64.zip`, `latest.json` (UTF-8 без BOM, `url` с точками вместо пробелов):
+   платформы `windows-x86_64` (запасная) и `windows-x86_64-nsis`, обе с подписью установщика, и `SHA256SUMS.txt`.
 
-`models/higgs-engine` в git не лежит (gitignore): источник задаётся `-ModelsSource` (по умолчанию
+`models/engine` в git не лежит (gitignore): источник задаётся `-ModelsSource` (по умолчанию
 корень репозитория). Модели, движки, CUDA и ffmpeg в бандл не входят, их качает «Первый запуск»
 (`crates/art-server/src/setup.rs`, `delivery: Download`).
 
@@ -51,7 +51,7 @@ scripts\build-release.ps1 -ReleaseNotes "..." -ModelsSource "F:\AI\Art Studio"
 
 `TEMP`/`TMP` процесса переводятся в `<каталог данных>\temp`, `WEBVIEW2_USER_DATA_FOLDER` — в
 `<каталог данных>\webview-data` (если не задан). Автообновление ставит на лету только копию из NSIS-установщика и в ту же
-папку (`/D=`); портатив и копия из MSI (msiexec не принимает `/D=`) только открывают страницу релиза.
+папку (`/D=`); портатив только открывает страницу релиза.
 
 ## NSIS
 
@@ -62,10 +62,10 @@ scripts\build-release.ps1 -ReleaseNotes "..." -ModelsSource "F:\AI\Art Studio"
 
 Все пять DLL VC++ runtime (`MSVCP140.dll`, `MSVCP140_1.dll`, `VCOMP140.DLL`, `VCRUNTIME140.dll`,
 `VCRUNTIME140_1.dll`) — из одного VC++ Redistributable (например, `VC/Redist/MSVC/<версия>/x64/Microsoft.VC145.CRT`
-и `.OpenMP` из Build Tools); `MSVCP140_1.dll` нужен onnxruntime 1.31. Без него релиз запирает на «Первом запуске»
+и `.OpenMP` из Build Tools). Без любой из них релиз запирает на «Первом запуске»
 всех, у кого VC++ Redistributable нет в системе: докачать Bundled-компонент нельзя. Комплект staging (и
 распакованного портатива) проверяется по манифесту:
 
 ```bash
-SPEECH_RELEASE_STAGING="$PWD/desktop/src-tauri/staging" cargo test -p art-server --lib setup::tests::the_release_staging_carries_every_bundled_file -- --ignored
+ART_RELEASE_STAGING="$PWD/desktop/src-tauri/staging" cargo test -p art-server --lib setup::tests::the_release_staging_carries_every_bundled_file -- --ignored
 ```

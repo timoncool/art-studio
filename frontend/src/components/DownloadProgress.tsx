@@ -4,7 +4,7 @@ import type { DownloadJob } from "../lib/api";
 import { fmtBytes } from "../lib/format";
 import { useDownloadErrorText } from "../lib/setupText";
 
-// Фоновая закачка: общий прогресс, скорость, ожидание сервера и кнопки паузы / продолжения.
+// The background download: overall progress, speed, the server's wait and the pause / resume buttons.
 export default function DownloadProgress({ job, onPause, onResume }: {
   job: DownloadJob;
   onPause: () => void;

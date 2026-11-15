@@ -3,8 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Check, Copy } from "lucide-react";
 import { api, type McpStatus } from "../lib/api";
 
-// MCP-сервер студии для того, кто подключает агента: подключён ли агент, адрес и что вставить в Claude Code
-// или другой клиент. Сервер работает вместе со студией.
+// The studio's MCP server for whoever connects an agent: whether one is connected, the address and what to paste into Claude Code or another client.
 const SERVER_NAME = "art-studio";
 
 function CopyField({ label, value, multiline }: { label: string; value: string; multiline?: boolean }) {

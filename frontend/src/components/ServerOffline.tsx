@@ -5,9 +5,7 @@ import { api } from "../lib/api";
 
 const RETRY_MS = 2000;
 
-// Сервис студии не отвечает на порту. Это не «движок запускается»: показываем экран только при сетевой
-// ошибке, а не при медленном ответе. Окно само проверяет сервис каждые 2 с и перезагружается, как только
-// он ответил, поэтому после перезапуска студии страница возвращается сама.
+// The studio service does not answer on its port. Not "the engine is starting": shown only on a network error, not on a slow answer. The window checks the service every 2 s and reloads as soon as it answers.
 export default function ServerOffline() {
   const { t } = useTranslation();
   const [seconds, setSeconds] = useState(0);

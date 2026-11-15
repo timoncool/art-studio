@@ -42,13 +42,13 @@ pub struct SetupStatus {
     pub active: Option<super::downloads::DownloadJob>,
 }
 
-/// Запас видеопамяти под рабочий стол и окна поверх оценки модели.
+/// Video memory kept free for the desktop and windows on top of a model's estimate.
 const VRAM_HEADROOM: u64 = 512 * 1024 * 1024;
 
-/// Модели по видеопамяти карты (`total`, байт; 0 — неизвестна): каждой отмечено, влезет ли она, а в группе
-/// квантов одной модели (`higgs`, `higgs-q6_k`, ...) обязательным становится самый большой влезающий вариант.
-/// Группа, где не влезает ничего, готовность не держит: эта стадия идёт на сервере или в облаке. Группу, где
-/// вариант уже скачан, не трогает: выбор сделан.
+/// Marks each model by whether it fits the card's video memory (`total`, bytes; 0 is unknown); in a group of
+/// quantizations of one model (`alpha`, `alpha-q6_k`, ...) the largest fitting variant becomes required.
+/// A group where nothing fits does not hold readiness back: that stage runs on a server or in the cloud. A group
+/// with a downloaded variant is left alone: the choice is made.
 fn fit_to_vram(comps: &mut [ComponentStatus], total: u64) {
     if total == 0 {
         return;
@@ -79,9 +79,8 @@ fn fit_to_vram(comps: &mut [ComponentStatus], total: u64) {
     }
 }
 
-/// Варианты одной модели (`parakeet`, `parakeet-ultra`, ...) взаимозаменяемы: скачанный вариант закрывает
-/// группу, и обязательный по умолчанию больше не держит готовность — иначе выбор юзера на первом запуске
-/// упирается в докачку варианта, который он не выбирал.
+/// Variants of one model (`gamma`, `gamma-ultra`, ...) are interchangeable: a downloaded variant covers the group and
+/// the required default no longer holds readiness back, so the first run never waits for a variant nobody chose.
 fn installed_variant_covers_group(comps: &mut [ComponentStatus]) {
     let group = |id: &str| id.split('-').next().unwrap_or(id).to_string();
     let covered: std::collections::BTreeSet<String> = comps.iter().filter(|c| c.vram > 0 && c.installed).map(|c| group(&c.id)).collect();
@@ -175,15 +174,16 @@ pub fn download_components(repo_root: &Path, ids: &[String], cancel: &dyn Fn() -
     Ok(done)
 }
 
-/// Перед задачей догружаются компоненты, нужные именно ей, если их нет на диске (прогресс — в тот же SSE):
-/// проверка похожести голоса — WeSpeaker, GPU-стадия без CUDA-стека — cuFFT, onnxruntime-GPU, cuDNN.
-/// Докачать в задаче недостающие компоненты из списка (отмена задачи прерывает закачку).
+/// Downloads the listed components that are not on disk; cancelling the job stops the download.
+#[expect(dead_code, reason = "fetches missing components before a job (component fetch stage)")]
 pub(crate) fn ensure_components(repo_root: &Path, ids: &[&str], progress: &setup::ProgressCb) -> Result<(), String> {
     ensure_components_with(repo_root, ids, progress, &download_components)
 }
 
+#[expect(dead_code, reason = "parameter type of ensure_components_with (component fetch stage)")]
 type Download<'a> = dyn Fn(&Path, &[String], &dyn Fn() -> bool, &ProgressCb) -> Result<Value, DlError> + 'a;
 
+#[expect(dead_code, reason = "body of ensure_components (component fetch stage)")]
 fn ensure_components_with(repo_root: &Path, ids: &[&str], progress: &ProgressCb, download: &Download<'_>) -> Result<(), String> {
     let manifest = setup::manifest();
     let need: Vec<String> = ids
@@ -207,6 +207,7 @@ fn ensure_components_with(repo_root: &Path, ids: &[&str], progress: &ProgressCb,
 
 /// Before a job, the components it needs that are not on disk are downloaded inside the job: its progress goes to
 /// the job's own events and cancelling the job stops the download.
+#[expect(dead_code, reason = "fetches missing components before a job (component fetch stage)")]
 pub(crate) fn ensure_job_components(repo_root: &Path, ids: &[&str], progress: &setup::ProgressCb) -> Result<(), String> {
     ensure_components(repo_root, ids, progress)
 }

@@ -2,7 +2,7 @@
 param(
     # Free-text release notes for latest.json (shown by the updater).
     [string]$ReleaseNotes = "",
-    # Folder whose models\ holds the bundled VC++ runtime (models\higgs-engine). It is gitignored, so a
+    # Folder whose models\ holds the bundled VC++ runtime (models\engine). It is gitignored, so a
     # fresh checkout has none: point this at a folder that does, for example the installed application.
     [string]$ModelsSource = "",
     # Check the inputs (version, key, bundled files, tools) and print the plan; build nothing.
@@ -71,9 +71,9 @@ if ([string]::IsNullOrWhiteSpace($ModelsSource)) { $ModelsSource = $repoRoot }
 $modelsRoot = Join-Path $ModelsSource 'models'
 
 $missing = @()
-foreach ($file in $bundledRuntime) { if (-not (Test-Path (Join-Path $modelsRoot "higgs-engine\$file"))) { $missing += "models\higgs-engine\$file" } }
+foreach ($file in $bundledRuntime) { if (-not (Test-Path (Join-Path $modelsRoot "engine\$file"))) { $missing += "models\engine\$file" } }
 if ($missing.Count -gt 0) {
-    Fail ("bundled files are missing under $ModelsSource (and the repository):`n  " + ($missing -join "`n  ") + "`nPass -ModelsSource <folder containing models\higgs-engine>, for example the installed application.")
+    Fail ("bundled files are missing under $ModelsSource (and the repository):`n  " + ($missing -join "`n  ") + "`nPass -ModelsSource <folder containing models\engine>, for example the installed application.")
 }
 
 # Key: environment first, then the key file beside the user's Tauri settings.
@@ -146,18 +146,18 @@ try {
     Invoke-Step 'cargo test (desktop shell)' { cargo test --manifest-path (Join-Path $tauriRoot 'Cargo.toml') }
 
     if (Test-Path $stagingRoot) { Remove-Item -LiteralPath $stagingRoot -Recurse -Force }
-    $stagedHiggs = Join-Path $stagingRoot 'models\higgs-engine'
-        New-Item -ItemType Directory -Force -Path $stagedHiggs | Out-Null
+    $stagedEngine = Join-Path $stagingRoot 'models\engine'
+    New-Item -ItemType Directory -Force -Path $stagedEngine | Out-Null
     # The server is compiled into the desktop executable: no art-server.exe goes into the bundle.
     Copy-Item -LiteralPath (Join-Path $frontendRoot 'dist') -Destination (Join-Path $stagingRoot 'frontend\dist') -Recurse
-    foreach ($file in $bundledRuntime) { Copy-Required (Join-Path $modelsRoot "higgs-engine\$file") $stagedHiggs }
+    foreach ($file in $bundledRuntime) { Copy-Required (Join-Path $modelsRoot "engine\$file") $stagedEngine }
     Write-Host "[OK] bundle staged in $stagingRoot"
-    $env:SPEECH_RELEASE_STAGING = $stagingRoot
+    $env:ART_RELEASE_STAGING = $stagingRoot
     try {
         Invoke-Step 'bundle check against the manifest' { cargo test -p art-server --lib setup::tests::the_release_staging_carries_every_bundled_file -- --ignored }
     }
     finally {
-        Remove-Item Env:SPEECH_RELEASE_STAGING
+        Remove-Item Env:ART_RELEASE_STAGING
     }
 
     if ($StopAfterStaging) {
@@ -194,13 +194,13 @@ try {
     # Portable: the executable, the bundle beside it, and the marker that makes the copy portable.
     $builtExe = Join-Path $targetRoot "release\$binaryName.exe"
     if (-not (Test-Path $builtExe)) { Fail "the built executable is missing: $builtExe" }
-    $portableRoot = Join-Path $releaseDir "Speech-Studio-$Version-portable"
+    $portableRoot = Join-Path $releaseDir "Art-Studio-$Version-portable"
     if (Test-Path $portableRoot) { Remove-Item -LiteralPath $portableRoot -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $portableRoot | Out-Null
     Copy-Item $builtExe (Join-Path $portableRoot "$binaryName.exe") -Force
     Get-ChildItem -LiteralPath $stagingRoot | Copy-Item -Destination $portableRoot -Recurse -Force
     New-Item -ItemType File -Path (Join-Path $portableRoot 'portable.flag') -Force | Out-Null
-    $portableZip = Join-Path $releaseDir "Speech-Studio-$Version-portable-windows-x64.zip"
+    $portableZip = Join-Path $releaseDir "Art-Studio-$Version-portable-windows-x64.zip"
     if (Test-Path $portableZip) { Remove-Item -Force $portableZip }
     # Windows PowerShell 5.1 (Compress-Archive and ZipFile.CreateFromDirectory) writes backslashes
     # into entry names; other unzip tools then extract flat files named "frontend\dist\index.html".

@@ -19,12 +19,12 @@ import { takenFromLabel } from "../../lib/programs";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
-// ── «Первый запуск»: панель автозакачки компонентов (модели/движки/системные библиотеки) ──
-// По умолчанию отмечено всё недостающее скачиваемое, кроме опциональных квантов (их качают вручную).
+// First run: the panel that auto-downloads components (models, engines, system libraries).
+// Everything missing and downloadable is checked by default, except optional quants (those are downloaded by hand).
 const preselect = (s: SetupStatus) =>
   new Set(s.components.filter((c) => c.delivery === "download" && !c.installed && c.requirement !== "optional").map((c) => c.id));
 
-/** Обязательные компоненты, без которых «Первый запуск» не пускает дальше, — по именам, для подсказки. */
+/** Required components without which the first run does not let go further, by name, for the hint. */
 
 function owedNames(s: SetupStatus): string {
   return s.components.filter((c) => c.requirement === "required" && !c.installed && c.delivery !== "external").map((c) => c.name).join(", ");
@@ -32,19 +32,19 @@ function owedNames(s: SetupStatus): string {
 
 export default function FirstRun() {
   const { t } = useTranslation();
-  // Галочка статистики «Первого запуска»: включена, уходит с первой закачкой или «Продолжить» (выбор увиден).
+  // The statistics checkbox of the first run: on, it goes with the first download or with "Continue" (the choice was seen).
   const [telemetryOn, setTelemetryOn] = useState(true);
   const [telemetryPreview, setTelemetryPreview] = useState(false);
   const sendTelemetryChoice = () => setTelemetry(telemetryOn, true).catch((e: Error) => console.warn("[hub] the statistics choice was not saved:", e.message));
   const errText = useDownloadErrorText();
   const setStage = useStore((s) => s.setStage);
-  // Выбор пользователя; null — ещё не трогал, берём преселект из текущего статуса (опрос его не сбрасывает).
+  // The person's choice; null means untouched yet, so the preselect comes from the current status (polling does not reset it).
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  // Закачка идёт фоном на сервере: прогресс — опросом статуса, переживает перезагрузку окна и приложения.
+  // The download runs in the background on the server: progress is polled and survives a reload of the window and of the app.
   const onSettled = (job: DownloadJob, s: SetupStatus) => {
     if (job.status === "completed") useStore.getState().pushActivity(s.ready ? t("setup.ready") : t("setup.owed", { list: owedNames(s) }), "done");
-    if (job.status === "completed" && s.ready) { setStage("ready"); playSfx("success"); }   // всё скачано -> сразу на стартовый экран
+    if (job.status === "completed" && s.ready) { setStage("ready"); playSfx("success"); }
     else if (job.status === "failed") useStore.getState().pushActivity(`${errText(job.errorCode)} · ${job.error ?? ""}`, "error");
   };
   const { status, error: statusErr, refresh, adopt, downloading: busy } = useSetupStatus(onSettled);
@@ -122,8 +122,7 @@ export default function FirstRun() {
           <span className="font-semibold text-[var(--color-accent)]">{t("setup.pickNoteTitle")}</span> {t("setup.pickNote")}
         </div>
 
-        {/* Пресет под железо + ключ OpenRouter: выбрал «Облако» → облачные движки, локальные модели ниже
-            становятся необязательными (не тянешь лишние гигабайты). Refresh обновляет чеклист под выбор. */}
+        {/* The hardware preset and the OpenRouter key: picking "Cloud" makes the cloud engines the choice and the local models below optional. Refresh updates the checklist to the choice. */}
         <div className="mt-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-3 space-y-2">
           <PresetsSection onApplied={() => { setPicked(null); refresh().catch(() => {}); }} />
           <OpenRouterKey onSaved={() => { setPicked(null); refresh().catch(() => {}); }} />

@@ -146,12 +146,12 @@ mod tests {
         }
     }
 
-    /// Проверка настоящих архивов: штатная закачка закреплённых zip/whl в пустой корень SPEECH_DLL_STAGING и обход
-    /// импортов. Тяжёлая (~3 ГБ), запускается скриптом scripts/check-dll-imports.ps1.
+    /// Checks the real archives: the regular download of the pinned zip/whl files into the empty root
+    /// ART_DLL_STAGING, then a walk over their imports. Heavy; run by hand.
     #[test]
     #[ignore]
     fn downloaded_runtime_can_be_loaded() {
-        let root = PathBuf::from(std::env::var("SPEECH_DLL_STAGING").expect("SPEECH_DLL_STAGING = пустой корень для закачки"));
+        let root = PathBuf::from(std::env::var("ART_DLL_STAGING").expect("ART_DLL_STAGING = an empty folder to download into"));
         let mut ids: Vec<String> = entry_points().iter().map(|(c, _)| c.to_string()).collect();
         ids.extend(CROSS_COMPONENT.iter().map(|(_, _, p, _)| p.to_string()));
         ids.sort();

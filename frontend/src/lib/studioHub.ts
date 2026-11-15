@@ -1,4 +1,4 @@
-// Studio Hub в окне: анонимная статистика (выбор и что уходит) и новости хаба поверх вшитых.
+// Studio Hub in the window: anonymous statistics (the choice and what is sent) and the hub's news on top of the bundled ones.
 import { useEffect, useState } from "react";
 import { BASE } from "./api";
 import { openSettings } from "./settingsNav";
@@ -50,7 +50,7 @@ export const refreshHub = () => call<unknown>("/v1/hub/refresh", { method: "POST
 export const reportNotice = (id: string, event: "shown" | "clicked" | "dismissed", button?: string) =>
   call<{ ok: true }>(`/v1/hub/notices/${encodeURIComponent(id)}/${event}${button ? `?button=${encodeURIComponent(button)}` : ""}`, { method: "POST" });
 
-/** Состояние хаба для языка окна: один опрос на окно раз в минуту и после любого изменения выбора. */
+/** The hub state for the window's language: one poll per window a minute and after any change of the choice. */
 const listeners = new Set<(state: HubState) => void>();
 let shared: { lang: string; state: HubState | null; timer: number } | null = null;
 

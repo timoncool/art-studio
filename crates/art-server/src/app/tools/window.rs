@@ -3,7 +3,7 @@
 //! /mcp/window), executes each and posts its answer back by the command's id (POST
 //! /mcp/window/result); the window the person turned to last is the one asked (POST
 //! /mcp/window/focus). The same stream tells every window what changed behind it - a project
-//! saved, the projects, the settings, the voices, a job started - so the page reads it again.
+//! saved, the projects, the settings, the works, a job started - so the page reads it again.
 //!
 //! Every save of a project raises its revision. The page learns the revision of what it shows
 //! from the `x-project-rev` header and sends, with the whole-project PUT of its undo, the revision
@@ -234,7 +234,7 @@ fn project_of(path: &str) -> Option<String> {
 /// Middleware on the studio's API: serves each request in the scope of its author, answers the
 /// whole project with its revision, refuses a whole-project PUT that would lose someone else's
 /// save, and tells the windows what a change made that is not a project's save: the projects, the
-/// settings, the voices, the casting, a job started.
+/// settings, the works, a job started.
 pub(crate) async fn track(request: Request<Body>, next: Next) -> Response {
     let method = request.method().clone();
     let path = request.uri().path().to_string();
@@ -353,8 +353,8 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "ui_navigate",
-            description: "Open a section of the studio in the window: home, create, edit, library, models, training, scenarios, plugins, queue.",
-            schema: || object(json!({ "view": { "type": "string", "enum": ["home", "create", "edit", "library", "models", "training", "scenarios", "plugins", "queue"] } }), &["view"]),
+            description: "Open a section of the studio in the window: home, create, library, models, training, scenarios, plugins, queue. A picture is changed where it is open, in create and in the library.",
+            schema: || object(json!({ "view": { "type": "string", "enum": ["home", "create", "library", "models", "training", "scenarios", "plugins", "queue"] } }), &["view"]),
             call: |args| window("navigate", args, 15),
         },
         Tool {
@@ -501,12 +501,12 @@ mod tests {
         let hello: Value = serde_json::from_str(String::from_utf8_lossy(&first).trim().trim_start_matches("data:").trim()).unwrap();
         let window = hello["window"].as_u64().expect("the first message names the window");
         assert_eq!(open_windows().last(), Some(&window));
-        tell_windows(json!({ "changed": "voices", "by": "agent" }));
+        tell_windows(json!({ "changed": "settings", "by": "agent" }));
         // the bus is the process's: other tests' notices may come first
         let ours = tokio::time::timeout(Duration::from_secs(1), async {
             loop {
                 let next = futures_util::StreamExt::next(&mut stream).await.unwrap().unwrap();
-                if String::from_utf8_lossy(&next).contains("\"changed\":\"voices\"") {
+                if String::from_utf8_lossy(&next).contains("\"changed\":\"settings\"") {
                     break;
                 }
             }

@@ -1,4 +1,4 @@
-//! In-process REST calls and streamed multipart uploads for application tools.
+//! In-process REST calls for application tools.
 
 use super::*;
 
@@ -36,23 +36,6 @@ pub(super) async fn respond(call: Call) -> Result<Response, String> {
         Payload::None | Payload::Stream { body: None, .. } => builder.body(Body::empty()),
         Payload::Window { command, .. } => return Err(format!("{command} is a command of the studio's window, not a route")),
         Payload::Json(body) | Payload::Stream { body: Some(body), .. } => builder.header(header::CONTENT_TYPE, "application/json").body(Body::from(body.to_string())),
-        Payload::Form { fields, files } => {
-            let boundary = format!("studio-mcp-{}", uuid::Uuid::new_v4().simple());
-            let mut parts: Vec<Part> = Vec::new();
-            for (name, value) in fields {
-                parts.push(Part::Text(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n")));
-            }
-            for (name, path, file) in files {
-                if let Err(error) = tokio::fs::metadata(&path).await {
-                    return Err(format!("read {}: {error}", path.display()));
-                }
-                parts.push(Part::Text(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"{}\"\r\nContent-Type: application/octet-stream\r\n\r\n", file.replace('"', "'"))));
-                parts.push(Part::File(path));
-                parts.push(Part::Text("\r\n".into()));
-            }
-            parts.push(Part::Text(format!("--{boundary}--\r\n")));
-            builder.header(header::CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}")).body(Body::from_stream(streamed(parts)))
-        }
     }
     .map_err(|error| error.to_string())?;
     let response = api.oneshot(request).await.map_err(|error| error.to_string())?;
@@ -108,36 +91,3 @@ pub(super) async fn call_route(call: Call) -> Result<(StatusCode, String), Strin
     Ok((reply.status, reply_text(&reply)))
 }
 
-/// A piece of a multipart body: text, or a file read as it is sent.
-pub(super) enum Part {
-    Text(String),
-    File(PathBuf),
-}
-
-/// The parts as a stream, a file a megabyte at a time: a long video is sent
-/// without ever being held in memory whole.
-pub(super) fn streamed(parts: Vec<Part>) -> impl futures_util::Stream<Item = std::io::Result<axum::body::Bytes>> {
-    futures_util::stream::unfold((parts.into_iter(), None::<tokio::fs::File>), |(mut parts, mut open)| async move {
-        loop {
-            if let Some(file) = open.as_mut() {
-                let mut chunk = vec![0u8; 1 << 20];
-                match tokio::io::AsyncReadExt::read(file, &mut chunk).await {
-                    Ok(0) => open = None,
-                    Ok(read) => {
-                        chunk.truncate(read);
-                        return Some((Ok(chunk.into()), (parts, open)));
-                    }
-                    Err(error) => return Some((Err(error), (parts, None))),
-                }
-                continue;
-            }
-            match parts.next()? {
-                Part::Text(text) => return Some((Ok(text.into()), (parts, None))),
-                Part::File(path) => match tokio::fs::File::open(&path).await {
-                    Ok(file) => open = Some(file),
-                    Err(error) => return Some((Err(error), (parts, None))),
-                },
-            }
-        }
-    })
-}

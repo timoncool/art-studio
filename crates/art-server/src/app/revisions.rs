@@ -13,12 +13,15 @@ pub(crate) const PROJECT_CHANGED: &str = "project_changed";
 #[derive(Default)]
 struct Saves {
     rev: u64,
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by project saves (projects stage)"))]
     last: String,
     /// The latest revision saved by anyone other than `last`.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by project saves (projects stage)"))]
     other: u64,
 }
 
 impl Saves {
+    #[cfg_attr(not(test), expect(dead_code, reason = "called by project saves (projects stage)"))]
     fn record(&mut self, actor: &str) -> u64 {
         if self.last != actor {
             self.other = self.rev;
@@ -28,6 +31,7 @@ impl Saves {
         self.rev
     }
 
+    #[cfg_attr(not(test), expect(dead_code, reason = "called by project saves (projects stage)"))]
     fn only_by_since(&self, actor: &str, base: u64) -> bool {
         // A future base never matches; intervening saves must all belong to this actor.
         let others = if self.last == actor { self.other } else { self.rev };
@@ -47,6 +51,7 @@ pub(crate) fn revision(pid: &str) -> u64 {
     revisions().get(pid).map(|saves| saves.rev).unwrap_or(0)
 }
 
+#[cfg_attr(not(test), expect(dead_code, reason = "wraps project writes (projects stage)"))]
 pub(crate) fn save_with_revision(dir: &Path, write: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     let pid = dir.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let context::SaveOrigin { actor, expected, job } = context::save_origin();

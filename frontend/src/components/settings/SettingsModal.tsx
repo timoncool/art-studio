@@ -8,8 +8,7 @@ import InterfaceSection from "./InterfaceSection";
 import AboutSection from "./AboutSection";
 import PrivacySection from "./PrivacySection";
 
-// Разделы, которые окно настроек получает от места подключения: их компоненты живут рядом со своим
-// состоянием (модели, облако, сеть). agent появляется, когда передана его панель.
+// Sections whose content the settings window receives from its caller: those components live next to their own state (models, cloud, network). agent appears when its panel is passed.
 export type SettingsPanes = { models: ReactNode; cloud: ReactNode; network: ReactNode; agent?: ReactNode };
 
 const SECTIONS: { id: SettingsSection; icon: LucideIcon }[] = [
@@ -34,9 +33,7 @@ const LABEL = {
   about: ["prefs.sections.about", "prefs.sections.aboutHint"],
 } as const satisfies Record<SettingsSection, readonly [string, string]>;
 
-// Настройки разделами: навигация слева (на узком окне — ряд чипов), шапка активного раздела, Escape и клик
-// по подложке закрывают. target — «раздел» или «раздел:часть»; часть — блок с data-settings-part, к нему
-// окно прокручивает и ставит фокус. request меняется с каждым новым запросом открыть цель, даже ту же самую.
+// Settings by section: navigation on the left (a row of chips on a narrow window), the header of the active section; Escape and a click on the backdrop close. target is "section" or "section:part"; a part is a block with data-settings-part that the window scrolls to and focuses. request changes with every new ask to open a target, even the same one.
 export default function SettingsModal({ target, request, panes, onClose }: { target: string; request: number; panes: SettingsPanes; onClose: () => void }) {
   const { t } = useTranslation();
   const available = SECTIONS.filter((s) => s.id !== "agent" || panes.agent !== undefined);
@@ -56,7 +53,7 @@ export default function SettingsModal({ target, request, panes, onClose }: { tar
 
   useEscapeLayer(onClose);
 
-  // Раздел может дорисоваться позже (ждёт ответа сервера): ждём появления блока, а не один кадр.
+  // A section may be drawn later (it waits for the server): wait for the block to appear, not for one frame.
   useEffect(() => {
     const root = body.current;
     if (!focus || !root) return;

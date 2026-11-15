@@ -7,13 +7,13 @@ mod recipe;
 
 use std::sync::Arc;
 
-use art_engine_api::{CancelFlag, CancelKind, EngineError, Operation, Pixels, Place, Plan, Progress, Sink, Stage};
+use art_engine_api::{CancelFlag, CancelKind, EngineError, Pixels, Place, Plan, Progress, Sink, Stage};
 use serde::Serialize;
 use serde_json::{json, Value};
 
-pub(crate) use preview::{Frame, Previews};
+pub(crate) use preview::Previews;
 pub(crate) use recipe::Recipe;
-use recipe::{operation_name, prepare, seed_of, Prepared};
+use recipe::{prepare, seed_of, Op, Prepared};
 
 use crate::app::Localize;
 use crate::engines::Engines;
@@ -126,11 +126,11 @@ pub(crate) fn plan(asked: Recipe, library: &Library, engines: &Engines) -> Resul
     Ok(Planned { recipe: prepared.recipe, plan })
 }
 
-fn kind_of(operation: Operation) -> JobKind {
+fn kind_of(operation: Op) -> JobKind {
     match operation {
-        Operation::Create | Operation::Refine => JobKind::Image,
-        Operation::Fill | Operation::Edit => JobKind::Edit,
-        Operation::Upscale => JobKind::Upscale,
+        Op::Create | Op::Refine => JobKind::Image,
+        Op::Fill | Op::Edit | Op::Extend => JobKind::Edit,
+        Op::Upscale => JobKind::Upscale,
     }
 }
 
@@ -152,7 +152,7 @@ pub(crate) async fn submit(deps: &Deps, asked: Recipe) -> Result<Task, CreateErr
             "task": task,
             "index": index,
             "count": count,
-            "operation": operation_name(one.recipe.operation),
+            "operation": one.recipe.operation.name(),
             "model": one.recipe.model,
             "prompt": one.recipe.prompt,
             "width": one.recipe.width,
@@ -264,6 +264,19 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, index: u32, slot: &pre
         Err(error) => return Err(failed(CreateError::Engine(error))),
     };
     saving(json!({ "stage": "saving", "pct": 100, "preview": sink.frame }));
+    crate::app::note_timing(json!({
+        "kind": recipe.operation.name(),
+        "engine": prepared.model.model.engine,
+        "model": recipe.model,
+        "width": output.image.width,
+        "height": output.image.height,
+        "steps": request.steps,
+        "load_ms": output.timings.load_ms,
+        "steps_ms": output.timings.steps_ms,
+        "decode_ms": output.timings.decode_ms,
+        "peak_vram_bytes": output.peak_vram_bytes,
+        "at": crate::platform::time::unix_seconds(),
+    }));
     let mut kept = recipe.clone();
     kept.seed = Some(output.seed);
     let work = deps
@@ -272,7 +285,7 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, index: u32, slot: &pre
             shared_text: shared_text(&kept, &prepared.model.family.name),
             recipe: serde_json::to_value(&kept).map_err(|error| error.to_string())?,
             prompt: kept.prompt.clone(),
-            operation: operation_name(kept.operation).to_string(),
+            operation: kept.operation.name().to_string(),
             origin: Origin {
                 engine: prepared.model.model.engine.clone(),
                 engine_version: prepared.model.engine_version.clone(),
@@ -287,7 +300,7 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, index: u32, slot: &pre
                 settings: output.settings,
             },
             timings: output.timings,
-            parent: kept.source.as_ref().map(|source| Parent { work: source.work.clone(), relation: operation_name(kept.operation).to_string() }),
+            parent: kept.source.as_ref().and_then(|source| source.parent()).map(|work| Parent { work: work.to_string(), relation: kept.operation.name().to_string() }),
             task: Some(task.to_string()),
             project: None,
             image: output.image,
@@ -374,6 +387,62 @@ mod tests {
         let child = deps.library.get(&child).unwrap().work;
         assert_eq!(child.parent, Some(Parent { work: source.clone(), relation: "refine".into() }));
         assert_eq!(child.operation, "refine");
+    }
+
+    #[tokio::test]
+    async fn an_extension_grows_the_picture_and_leaves_what_was_there_bit_for_bit() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        let made = submit(&deps, recipe(json!({ "model": "mock", "prompt": "kite", "width": 96, "height": 64, "steps": 2 }))).await.unwrap();
+        let source = finished(&deps, &made).await[0]["result"]["work"].as_str().unwrap().to_string();
+
+        let asked = recipe(json!({ "model": "mock", "prompt": "more sky", "operation": "extend", "steps": 2, "source": { "work": source }, "extend": { "left": 32, "top": 16 } }));
+        let task = submit(&deps, asked).await.unwrap();
+        assert_eq!((task.recipe.width, task.recipe.height), (Some(128), Some(80)));
+        let wider = finished(&deps, &task).await[0]["result"]["work"].as_str().unwrap().to_string();
+        let (before, after) = (deps.library.pixels(&source).unwrap(), deps.library.pixels(&wider).unwrap());
+        assert_eq!((after.width, after.height), (128, 80));
+        for (x, y) in [(0, 0), (95, 0), (40, 30), (95, 63)] {
+            assert_eq!(after.pixel(x + 32, y + 16), before.pixel(x, y), "the source pixel {x},{y} moved or changed");
+        }
+        assert_eq!(deps.library.get(&wider).unwrap().work.parent, Some(Parent { work: source, relation: "extend".into() }));
+
+        let refused = |json: Value| {
+            let deps = deps.clone();
+            async move { submit(&deps, recipe(json)).await.unwrap_err().code() }
+        };
+        assert_eq!(refused(json!({ "model": "mock", "operation": "extend", "source": { "work": wider.clone() } })).await, "bad_request");
+        assert_eq!(refused(json!({ "model": "mock", "prompt": "x", "extend": { "left": 8 } })).await, "bad_request");
+        assert_eq!(refused(json!({ "model": "mock", "operation": "extend", "source": { "work": wider }, "extend": { "left": 3 } })).await, "geometry_refused");
+    }
+
+    #[tokio::test]
+    async fn a_mask_handed_as_an_input_redraws_only_what_it_covers() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        let made = submit(&deps, recipe(json!({ "model": "mock", "prompt": "kite", "width": 64, "height": 64, "steps": 2 }))).await.unwrap();
+        let source = finished(&deps, &made).await[0]["result"]["work"].as_str().unwrap().to_string();
+        let mut mask = image::GrayImage::new(64, 64);
+        for y in 0..32 {
+            for x in 0..32 {
+                mask.put_pixel(x, y, image::Luma([255]));
+            }
+        }
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageLuma8(mask).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let input = deps.library.add_input(png.get_ref()).unwrap();
+
+        let filled = submit(&deps, recipe(json!({ "model": "mock", "prompt": "a bird", "operation": "fill", "steps": 2, "source": { "work": source }, "mask": { "input": input.id } }))).await.unwrap();
+        let result = finished(&deps, &filled).await[0]["result"]["work"].as_str().unwrap().to_string();
+        let (before, after) = (deps.library.pixels(&source).unwrap(), deps.library.pixels(&result).unwrap());
+        assert_eq!(after.pixel(50, 50), before.pixel(50, 50));
+        assert_eq!(after.pixel(40, 10), before.pixel(40, 10));
+        assert!((0..32).any(|at| after.pixel(at, at) != before.pixel(at, at)), "the masked corner was redrawn");
+
+        let both = submit(&deps, recipe(json!({ "model": "mock", "operation": "fill", "source": { "work": source, "input": input.id }, "mask": { "input": input.id } }))).await.unwrap_err();
+        assert_eq!(both.code(), "bad_request");
+        let unknown = submit(&deps, recipe(json!({ "model": "mock", "operation": "fill", "source": { "work": source }, "mask": { "input": "0".repeat(32) } }))).await.unwrap_err();
+        assert_eq!(unknown.code(), "work_not_found");
     }
 
     #[tokio::test]

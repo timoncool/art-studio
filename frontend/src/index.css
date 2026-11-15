@@ -60,26 +60,20 @@ body {
 * { box-sizing: border-box; }
 ::selection { background: color-mix(in oklab, var(--color-accent) 35%, transparent); color: var(--color-text); }
 
-/* faint grain overlay for studio texture (very subtle) */
 body::after {
   content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 9999; opacity: 0.025;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
-/* timecodes / numeric / labels → console mono */
 .mono, time { font-family: var(--font-mono); font-feature-settings: "tnum"; }
 .tabnum { font-variant-numeric: tabular-nums; }
 
-/* indeterminate export progress bar (no real % from the engine yet — honest "working" motion) */
 @keyframes indet { 0% { transform: translateX(-130%); } 100% { transform: translateX(430%); } }
 .anim-indeterminate { animation: indet 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
 @media (prefers-reduced-motion: reduce) { .anim-indeterminate { animation: none; width: 100% !important; opacity: 0.5; } }
 
-/* motion curves (blueprint named set: out=responses, in=exits, snap=toggles) */
 :root { --ease-out: cubic-bezier(0,0,0.2,1); --ease-in: cubic-bezier(0.4,0,1,1); --ease-snap: cubic-bezier(0.12,0,0.08,1); }
 
-/* floating chrome = GLASS (blueprint: only on floating UI — Cmd-K / modals / menus — NEVER over the playing preview).
-   solid tint scrim + one capped backdrop-filter layer; depth via hairline + drop, not heavy shadow stacks. */
 .glass-scrim { background: var(--scrim); backdrop-filter: blur(3px); }
 .glass-panel {
   background: color-mix(in oklab, var(--color-overlay) 80%, transparent);

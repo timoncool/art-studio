@@ -33,7 +33,7 @@ function PathRow({ label, path }: { label: string; path: string }) {
   );
 }
 
-// «О программе»: версия, ссылки на репозиторий, ишью и лицензии, где лежат данные, автор и поддержка.
+// "About": the version, links to the repository, issues and licenses, where the data lives, the author and the support.
 export default function AboutSection() {
   const { t } = useTranslation();
   const [paths, setPaths] = useState<AppPaths | null>(null);

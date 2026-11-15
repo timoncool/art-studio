@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use art_engine_api::{
     validate, About, Backend, BackendId, CancelFlag, Capabilities, Defaults, Engine, EngineError, EngineManifest, Family, Fit, Loaded,
-    MaskSupport, MemoryBudget, ModelFile, ModelSet, Operation, Output, ParamKind, ParamSpec, Pixels, Place, Plan, Progress, Request, Sink,
+    MaskSupport, MemoryBudget, ModelFile, ModelSet, Operation, Output, ParamKind, ParamSpec, Place, Plan, Progress, Request, Sink,
     SizeRule, Stage, Timings,
 };
 use serde_json::{json, Map};
@@ -225,6 +225,7 @@ fn preview_size(width: u32, height: u32) -> (u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use art_engine_api::Pixels;
 
     #[test]
     fn the_test_engine_keeps_the_contract() {

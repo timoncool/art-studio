@@ -1,6 +1,6 @@
-//! Кто может управлять студией: только её окно и агенты этого компьютера. Проверка стоит на всём роутере
-//! (API, SPA и всё, что появится), а не на отдельных ручках: простые запросы без preflight (multipart,
-//! form-POST) выполняются при любом CORS, браузер лишь не отдаёт ответ странице.
+//! Who may control the studio: only its window and the agents of this computer. The check sits on the whole router,
+//! not on single routes: simple requests without a preflight (multipart, form POST) run under any CORS, the browser
+//! merely withholds the answer from the page.
 
 use axum::extract::Request;
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
@@ -198,7 +198,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_real_router_is_guarded_for_api_and_spa() {
-        let root = std::env::temp_dir().join(format!("dub-guard-{}-{}", std::process::id(), uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!("art-guard-{}-{}", std::process::id(), uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&root).unwrap();
         let app = crate::build_router(crate::AppState::new(&root));
         for path in ["/engine/settings", "/", "/index.html"] {

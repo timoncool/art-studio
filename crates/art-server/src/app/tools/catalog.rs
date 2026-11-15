@@ -263,10 +263,12 @@ pub(crate) fn annotations(name: &str) -> Value {
         "pin",
         "refresh",
         "unload",
+        "mark",
     ];
     // reads whose names the rules above miss
     const READ_NAMES: &[&str] = &[
         "image_plan",
+        "input_image",
         "work_image",
         "job_preview",
         "studio_wait",
@@ -275,55 +277,13 @@ pub(crate) fn annotations(name: &str) -> Value {
         "ui_screenshot",
         "ui_read_page",
         "ui_console",
-        "url_probe",
-        "url_probe_cookies_text",
         "studio_health",
-        "engine_tags",
-        "voice_sample",
-        "voice_design_sample",
-        "dictionary_try_file",
-        "project_dictionary_counts",
-        "project_unknown_words",
-        "cloud_model_form",
-        "cloud_estimate",
-        "cloud_keys",
-        "cloud_spend",
-        "openai_api_log",
-        "openai_api_models",
-        "listen_audio",
-        "project_queue",
-        "history_list",
-        "speech_live_watch",
         "job_events",
-        "book_preview",
-        "book_chapter",
-        "project_take_file",
-        "project_take_peaks",
-        "project_media_file",
-        "project_media_peaks",
-        "music_studios",
-        "listen_subtitle_rules",
-        "listen_stats",
-        "listen_record_live",
-        "listen_watch_status",
-        "project_quality",
-        "project_export_file",
         "agent_status",
         "windows_watch",
-        "player_state",
     ];
     // writes over what was stored, so the earlier content is gone: a client asks first
-    const OVERWRITES: &[&str] = &[
-        "openrouter_set_key",
-        "voice_transcript_set",
-        "cloud_set_key",
-        "openai_api_key_create",
-        "openai_api_log_clear",
-        "journal_clear",
-        "project_queue_clear",
-        "project_queue_remove",
-        "window_command_drop",
-    ];
+    const OVERWRITES: &[&str] = &["openrouter_set_key", "journal_clear", "window_command_drop"];
     let changes = CHANGES.iter().any(|verb| name.split('_').any(|word| word == *verb));
     let read_only =
         READ_NAMES.contains(&name) || !changes && READS.iter().any(|part| name.ends_with(part) || name.contains(&format!("{part}_")));
@@ -332,30 +292,11 @@ pub(crate) fn annotations(name: &str) -> Value {
         || name.contains("_cancel_")
         || name.ends_with("_delete_key")
         || OVERWRITES.contains(&name);
-    // what reaches the internet: OpenRouter, Hugging Face, the sites of links and every download
-    let open_world = name.starts_with("google_") && matches!(name, "google_set_key" | "google_models")
-        || name.starts_with("openrouter_") && !matches!(name, "openrouter_status" | "openrouter_delete_key")
-        || matches!(
-            name,
-            "models_download"
-                | "voice_download"
-                | "voices_download_pack"
-                | "voices_catalog"
-                | "proxy_test"
-                | "url_probe"
-                | "url_probe_cookies_text"
-                | "project_create_from_url"
-                | "url_fetch_resume"
-                | "url_tool_update"
-                | "cloud_catalog_refresh"
-                | "cloud_model_form"
-                | "cloud_set_key"
-                | "assistant_chat"
-                | "assistant_models"
-        );
+    // what reaches the internet: OpenRouter and every download
+    let open_world = name.starts_with("openrouter_") && !matches!(name, "openrouter_status" | "openrouter_delete_key")
+        || matches!(name, "models_download" | "proxy_test");
     let title = name.replace('_', " ");
-    // a one-call tool on a file finds its project again and answers from the finished work
-    let idempotent = read_only || name.ends_with("_set") || name.contains("_select") || name.ends_with("_file");
+    let idempotent = read_only || name.ends_with("_set") || name.contains("_select");
     json!({ "title": title, "readOnlyHint": read_only, "destructiveHint": destructive, "idempotentHint": idempotent, "openWorldHint": open_world })
 }
 
@@ -406,24 +347,9 @@ pub(super) fn nothing() -> Value {
     json!({ "type": "object", "additionalProperties": false })
 }
 
-pub(super) fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "video".into())
-}
-
 /// The project a tool acts on.
 pub(super) fn pid() -> Value {
     json!({ "type": "string", "description": "project id (projects_list, project_create)" })
-}
-
-pub(super) fn project_only() -> Value {
-    object(json!({ "pid": pid() }), &["pid"])
-}
-
-/// The route of a project, and what follows it.
-pub(super) fn project_path(args: &Value, rest: &str) -> Result<String, String> {
-    Ok(format!("/projects/{}{rest}", segment(&text(args, "pid")?)))
 }
 
 /// A query string of the arguments given, in this order.
@@ -464,30 +390,3 @@ pub(crate) fn resource(uri: &str) -> Option<(&'static str, String)> {
     }
 }
 
-/// A moment an agent names, as unix seconds in this computer's time zone:
-/// today, yesterday, a date (its start, or its end for an upper bound) or a date-time.
-pub(super) fn moment(text: &str, end: bool) -> Result<i64, String> {
-    use chrono::{Duration as Days, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
-    let text = text.trim();
-    let day = match text.to_lowercase().as_str() {
-        "today" => Some(Local::now().date_naive()),
-        "yesterday" => Some(Local::now().date_naive() - Days::days(1)),
-        _ => NaiveDate::parse_from_str(text, "%Y-%m-%d").ok(),
-    };
-    let at = match day {
-        Some(day) => day.and_time(if end {
-            NaiveTime::from_hms_opt(23, 59, 59).unwrap_or_default()
-        } else {
-            NaiveTime::MIN
-        }),
-        None => NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S")
-            .or_else(|_| NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M"))
-            .or_else(|_| NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M"))
-            .map_err(|_| format!("'{text}' is not a moment: today, yesterday, 2026-09-26 or 2026-09-26T18:00."))?,
-    };
-    Local
-        .from_local_datetime(&at)
-        .earliest()
-        .map(|at| at.timestamp())
-        .ok_or_else(|| format!("'{text}' does not exist in this time zone."))
-}

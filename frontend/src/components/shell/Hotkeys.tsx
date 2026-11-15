@@ -7,14 +7,14 @@ import { useCommands } from "../../lib/commands";
 import CommandPalette from "./CommandPalette";
 import { SHORTCUTS, matches, typingIn } from "../../lib/shortcuts";
 
-// Фокус в поле ввода или открытая модалка -> горячие клавиши окна не перехватываем.
+// Focus in an input or an open modal: the window's hotkeys are not intercepted.
 function typing(e: KeyboardEvent): boolean {
   return typingIn(e.target) || e.target instanceof HTMLSelectElement;
 }
 
 const modalOpen = () => document.querySelector('[aria-modal="true"]') !== null;
 
-// Полноэкранное окно через браузерный Fullscreen API: окно грузится с http://127.0.0.1, IPC Tauri здесь не нужен.
+// Fullscreen through the browser Fullscreen API: the window loads from http://127.0.0.1, so Tauri IPC is not needed here.
 function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen().catch((e: unknown) => console.warn("[hotkeys] fullscreen exit:", e));
   else document.documentElement.requestFullscreen().catch((e: unknown) => console.warn("[hotkeys] fullscreen:", e));

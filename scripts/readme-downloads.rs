@@ -1,6 +1,5 @@
 //! Checks (default) or rewrites (`--write`) the download tables of README.md and its five translations against what
-//! the app downloads on Windows: `art_server::windows_downloads`, which reads manifest() of setup.rs and the pins of
-//! the Dub crates. A table sits between `<!-- downloads:start -->` and `<!-- downloads:end -->`.
+//! the app downloads on Windows: `art_server::windows_downloads`, which reads manifest() of setup.rs. A table sits between `<!-- downloads:start -->` and `<!-- downloads:end -->`.
 //!
 //!     cargo run -p art-server --example readme-downloads [-- --write]
 
@@ -25,10 +24,17 @@ fn main() {
 
     for (lang, file) in FILES {
         let path = root.join(file);
-        let raw = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{file}: {e}"));
+        let raw = match std::fs::read_to_string(&path) {
+            Ok(raw) => raw,
+            Err(e) => {
+                eprintln!("[ERROR] {file}: cannot read {}: {e}", path.display());
+                failed = true;
+                continue;
+            }
+        };
         let crlf = raw.contains("\r\n");
         let text = raw.replace("\r\n", "\n");
-        let (Some(a), Some(b)) = (text.find(START), text.find(END)) else {
+        let Some((a, b)) = text.find(START).and_then(|a| text[a..].find(END).map(|b| (a, a + b))) else {
             eprintln!("[ERROR] {file}: no {START} ... {END} block");
             failed = true;
             continue;
@@ -77,8 +83,13 @@ fn main() {
         let fresh = format!("\n{}\n", rows.join("\n"));
         if write {
             let out = format!("{}{fresh}{}", &text[..a], &text[b..]);
-            std::fs::write(&path, if crlf { out.replace('\n', "\r\n") } else { out }).unwrap_or_else(|e| panic!("{file}: {e}"));
-            println!("[OK] {file}: table written");
+            match std::fs::write(&path, if crlf { out.replace('\n', "\r\n") } else { out }) {
+                Ok(()) => println!("[OK] {file}: table written"),
+                Err(e) => {
+                    eprintln!("[ERROR] {file}: cannot write {}: {e}", path.display());
+                    failed = true;
+                }
+            }
             continue;
         }
         let have = &text[a..b];
@@ -186,68 +197,12 @@ fn text_of(lang: &str) -> Text {
 
 #[cfg(windows)]
 fn name_of(id: &str) -> Option<&'static str> {
-    Some(match id {
-        "higgs" => "Higgs Audio v3 Q8_0",
-        "higgs-engine" => "audio.cpp server, CUDA 13 (Higgs, Audio8, Supertonic, Parakeet, Nemotron, CrisperWhisper, diarization)",
-        "audiocpp-cuda12" => "audio.cpp server, CUDA 12.9 (cards and drivers CUDA 13 left)",
-        "audiocpp-vulkan" => "audio.cpp server, Vulkan",
-        "audiocpp-cpu" => "audio.cpp server, CPU",
-        "gemma" => "Gemma-4 12B QAT q4_0 + vision",
-        "gemma-q5_0" => "Gemma-4 12B Q5_K_M + vision",
-        "gemma-q6_k" => "Gemma-4 12B Q6_K + vision",
-        "gemma-q8_0" => "Gemma-4 12B Q8_0 + vision",
-        "parakeet" => "Parakeet-TDT 0.6B v3 Q8_0",
-        "higgs-q6_k" => "Higgs Audio v3 Q6_K",
-        "higgs-q4_k_m" => "Higgs Audio v3 Q4_K_M",
-        "parakeet-ultra" => "Parakeet Ultra 0.6B Q8_0 (Moondream, transcribe.cpp)",
-        "crisperwhisper-turbo" => "CrisperWhisper 2.0 turbo (audio.cpp)",
-        "sortformer" => "Nemotron 3 Diarization",
-        "roformer" => "Mel-Band Roformer voc_fv6 Q8_0",
-        "roformer-q5" => "Mel-Band Roformer voc_fv6 Q5_0",
-        "roformer-q4" => "Mel-Band Roformer voc_fv6 Q4_0",
-        "bsroformer-engine" => "BSRoformer.cpp (CUDA 13)",
-        "bsroformer-engine-cuda12" => "BSRoformer.cpp (CUDA 12.9)",
-        "bsroformer-engine-vulkan" => "BSRoformer.cpp (Vulkan)",
-        "bsroformer-engine-cpu" => "BSRoformer.cpp (CPU)",
-        "llama" => "llama.cpp server (CUDA 13)",
-        "llama-cuda12" => "llama.cpp server (CUDA 12.4)",
-        "llama-vulkan" => "llama.cpp server (Vulkan)",
-        "llama-cpu" => "llama.cpp server (CPU)",
-        "onnxruntime" => "ONNX Runtime",
-        "onnxruntime-gpu" => "ONNX Runtime GPU (CUDA)",
-        "ffmpeg" => "FFmpeg (static build)",
-        "ytdlp" => "yt-dlp + deno",
-        "cuda-runtime" => "CUDA 13 runtime (cudart, cuBLAS, cuFFT)",
-        "cuda12-runtime" => "CUDA 12.9 runtime (cudart, cuBLAS, cuFFT)",
-        "cudnn" => "cuDNN 9",
-        "drama3" => "Fish Audio Drama 3 Q4 + drama_engine (6 GB+ GPU, 32 GB RAM under 24 GB)",
-        "audio8" => "Audio8 TTS Realistic-Air Q8_0",
-        "supertonic3" => "Supertonic 3 int8",
-        "qwen3-tts-engine" => "Qwen3-TTS engine (qwen.dll) and codec",
-        "qwen3-tts-cuda13" => "Qwen3-TTS CUDA 13 module",
-        "qwen3-tts-cuda12" => "Qwen3-TTS CUDA 12.9 module",
-        "qwen3-tts-vulkan" => "Qwen3-TTS Vulkan module",
-        "qwen3-tts" => "Qwen3-TTS 1.7B Q4_K_M (CustomVoice + Base)",
-        "qwen3-tts-q8_0" => "Qwen3-TTS 1.7B Q8_0 (CustomVoice + Base)",
-        "qwen3-tts-ru-stress" => "Qwen3-TTS Russian stress LoRA",
-        "qwen3-tts-design" => "Qwen3-TTS VoiceDesign Q4_K_M",
-        "qwen3-tts-design-q8_0" => "Qwen3-TTS VoiceDesign Q8_0",
-        "ruaccent" => "RUAccent (stress, «ё», homographs)",
-        "ruaccent-omograph-big" => "RUAccent big_poetry homographs int8",
-        "transcribe-engine" => "transcribe.cpp engine (CUDA 13)",
-        "transcribe-engine-cpu" => "transcribe.cpp engine (CPU)",
-        "transcribe-engine-vulkan" => "transcribe.cpp engine (Vulkan)",
-        "asr-gguf-nemotron" => "Nemotron 3.5 ASR 0.6B Q8_0 (NVIDIA)",
-        "wespeaker" => "WeSpeaker ResNet34-LM (voice similarity)",
-        "silero-vad" => "Silero VAD v6.2",
-        "langid" => "VoxLingua107 language identification Q8_0",
-        "dpdfnet" => "DPDFNet 48 kHz (noise suppression)",
-        "voice-gate" => "Voice gate (ReDimNet2-B3)",
-        "wake-word" => "Wake word (PhoneticXeus int8)",
-        "smart-turn" => "Smart Turn v3.2 (end of phrase in Live)",
-        _ => return None,
-    })
+    NAMES.iter().find(|(known, _)| *known == id).map(|(_, name)| *name)
 }
+
+/// Display names of the Download components of manifest(); the manifest has none yet.
+#[cfg(windows)]
+const NAMES: [(&str, &str); 0] = [];
 
 #[cfg(windows)]
 fn human(bytes: u64) -> String {

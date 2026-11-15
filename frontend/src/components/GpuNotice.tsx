@@ -3,7 +3,7 @@ import { ExternalLink, TriangleAlert } from "lucide-react";
 import type { GpuReport } from "../lib/api";
 import { useGpuReasonText } from "../lib/setupText";
 
-// Предупреждение «Первого запуска» и менеджера моделей: локальные стадии на этой карте пойдут на CPU.
+// The warning of the first run and the model manager: local stages on this card will go to the CPU.
 export default function GpuNotice({ gpu, driverUrl }: { gpu: GpuReport; driverUrl?: string | null }) {
   const { t } = useTranslation();
   const reasonText = useGpuReasonText();

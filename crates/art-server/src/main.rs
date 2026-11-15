@@ -1,5 +1,5 @@
-//! Точка входа art-server: поднимает axum на 127.0.0.1:8798 (порт env ART_STUDIO_PORT).
-//! Корень репо резолвится из env ART_STUDIO_ROOT, иначе — рабочий каталог процесса.
+//! Entry point of art-server: serves axum on 127.0.0.1:8798 (port from ART_STUDIO_PORT).
+//! The root folder is ART_STUDIO_ROOT, otherwise the process's working directory.
 
 use art_server::service::{self, Claim};
 use art_server::{augment_path_for_tools, init_proxy_route, serve, AppState};
@@ -8,7 +8,7 @@ use std::time::Duration;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    // Рецепт «taskkill //IM art-server.exe //F» не должен оставлять сирот (llama-server, ffmpeg, roformer).
+    // Killing art-server.exe must leave no orphaned helper processes behind.
     let bound = art_server::process_group::bind_children_to_this_process();
 
     art_server::diagnostics::init_logging();
@@ -34,8 +34,7 @@ async fn main() -> anyhow::Result<()> {
         Err(busy) => return Err(busy.into()),
     };
 
-    // Прописать в PATH каталоги скачанных бинарей (ffmpeg/llama/higgs-engine) до старта — чтобы после
-    // автозакачки они находились без рестарта процесса.
+    // The folders of downloaded binaries go on PATH before startup, so a download finds them without a restart.
     art_server::apply_gpu_choice(&repo_root);
     augment_path_for_tools(&repo_root);
     init_proxy_route(&repo_root);

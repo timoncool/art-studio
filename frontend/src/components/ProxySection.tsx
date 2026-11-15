@@ -10,8 +10,7 @@ const KINDS: { id: ProxyKind; label: string }[] = [
   { id: "socks4", label: "SOCKS4" },
 ];
 
-// Схема, которую сервер ставит адресу без схемы (dub_llm::net::ProxyKind::scheme). У адреса со схемой тип
-// задаёт схема: выбор типа переписывает её, а при загрузке тип читается из неё.
+// The scheme the server gives an address without one; for an address with a scheme the scheme sets the type: choosing a type rewrites it, loading reads the type from it.
 const SCHEME: Record<ProxyKind, string> = { http: "http", https: "https", socks5: "socks5h", socks4: "socks4a" };
 const SCHEME_RE = /^([a-z0-9]+):\/\//i;
 const kindOfUrl = (address: string): ProxyKind | null => {
@@ -27,10 +26,7 @@ const tabCls = (on: boolean) =>
 const fieldCls = "flex-1 min-w-0 px-2 py-1 rounded-md bg-[var(--color-surface)] border border-[var(--color-border)] text-[12px] mono focus:border-[var(--color-accent)] outline-none disabled:opacity-60";
 const buttonCls = "px-3 py-1 rounded-md bg-[var(--color-surface)] border border-[var(--color-border)] text-[12px] hover:border-[var(--color-accent)] disabled:opacity-40";
 
-// Прокси для всего, что приложение берёт из интернета (закачка моделей, OpenRouter): как в Windows, свой или без
-// прокси. Смена действует сразу, без перезапуска; свой перевод и локальный сервер в сети — всегда напрямую.
-// Сервер отдаёт адрес без пароля и флаг «пароль задан»: пустое поле пароля при сохранении значит «оставить
-// сохранённый». Адрес принимается в любой записи продавца прокси (host:port:логин:пароль и т.п.).
+// The proxy for everything the app takes from the internet (model downloads, OpenRouter): as in Windows, its own or none. A change applies at once; a local server on the network always bypasses it. The server returns the address without the password and a "password set" flag: an empty password field on save means "keep the saved one". Any vendor notation of an address is accepted (host:port:user:password and so on).
 export default function ProxySection() {
   const { t } = useTranslation();
   const [loaded, setLoaded] = useState(false);
@@ -64,7 +60,7 @@ export default function ProxySection() {
     catch (e) { setMsg({ ok: false, text: failure(e) }); }
     setBusy(null);
   };
-  // «Как в Windows» и «Без прокси» сохраняются сразу; «Свой» — когда есть адрес (кнопкой «Сохранить»).
+  // "As in Windows" and "No proxy" are saved at once; "My own" is saved once there is an address (with the Save button).
   const pickMode = (next: ProxyMode) => {
     setProbe(null); setMsg(null);
     if (next === "custom") { setMode(next); if (url.trim()) save({ mode: next, kind }); return; }

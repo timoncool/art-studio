@@ -22,8 +22,7 @@ mod summaries;
 mod window;
 
 use activity::*;
-#[allow(unused_imports)]
-pub(crate) use activity::{agent_present, name_agent, seen, status};
+pub(crate) use activity::{name_agent, seen, status};
 use catalog::*;
 pub(crate) use catalog::{annotations, resource};
 use routing::*;
@@ -54,11 +53,6 @@ pub(crate) const LIMIT: usize = 60_000;
 enum Payload {
     None,
     Json(Value),
-    /// Multipart form fields and files, as the page uploads them.
-    Form {
-        fields: Vec<(String, String)>,
-        files: Vec<(String, PathBuf, String)>,
-    },
     /// A command for the studio's window: what is on screen and its controls. Answered by
     /// the page itself.
     Window {
@@ -104,11 +98,6 @@ fn get(path: String) -> Result<Call, String> {
         path,
         payload: Payload::None,
     })
-}
-
-/// Whether a request is an agent's tool call rather than the person's own control in a window.
-pub(crate) fn by_agent(headers: &axum::http::HeaderMap) -> bool {
-    headers.contains_key(window::AGENT_HEADER)
 }
 
 fn post(path: String, body: Value) -> Result<Call, String> {

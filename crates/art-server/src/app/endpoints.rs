@@ -108,12 +108,11 @@ pub async fn preset_apply(State(st): State<AppState>, Json(body): Json<Value>) -
 }
 
 // ─── POST /engine/select ────────────────────────────────────────────────────
-// Выбрать активный вариант модели (квант) для движка. Тело: {"id":"higgs-q6_k"} — id компонента из
-// манифеста настроек. Пишем models/active.json; резолв при следующей генерации подхватит выбор без
-// рестарта. Это ФАКТИЧЕСКИЙ свап-слот (в отличие от set_opts, который остался эхо-совместимостью).
+// Selects the active variant (quantization) of a model for an engine. Body: {"id":"model-a-q6_k"}, a component id of
+// the settings manifest. Writes models/active.json; the next creation picks the choice up without a restart.
 pub async fn select_model(State(st): State<AppState>, Json(body): Json<Value>) -> Response {
-    // Форма 1: {"key":"asr_engine","value":"whisper"} — прямая установка слота (движок/модель/квант ASR
-    // и т.п.) из настроек, без скачивания. Ключ валидируем по белому списку.
+    // Form 1: {"key":"<slot>","value":"<choice>"} sets a slot (engine, model, quantization) from the settings without
+    // a download. The key is checked against an allow-list.
     if let (Some(key), Some(val)) =
         (body.get("key").and_then(Value::as_str), body.get("value").and_then(Value::as_str))
     {
@@ -131,8 +130,8 @@ pub async fn select_model(State(st): State<AppState>, Json(body): Json<Value>) -
         }
         return Json(crate::engines::selection::public_selection(&st.models_root)).into_response();
     }
-    // Форма 2: {"id":"crisperwhisper-turbo"} — id компонента манифеста -> набор слотов (активация при скачивании
-    // и переключение варианта). Пустой набор -> неизвестный компонент.
+    // Form 2: {"id":"model-a"}, a manifest component id, maps to a set of slots (activation on download and variant
+    // switch). An empty set means an unknown component.
     let id = body.get("id").and_then(Value::as_str).unwrap_or("");
     let pairs = crate::setup::component_selection(id);
     if pairs.is_empty() {

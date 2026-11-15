@@ -1,4 +1,4 @@
-//! Diagnostics (Higgs-Ultimate, rusvoice doctor): the version, the system, the graphics card against CUDA 13, ffmpeg,
+//! Diagnostics: the version, the system, the graphics card against CUDA 13, ffmpeg,
 //! every component and whether it is on disk, what the engines' DLLs are missing, and the server's latest log lines -
 //! as text to copy, and as a bug-report pack (`<root>/reports/*.zip`: the diagnostics, the activity journal and the log).
 //! Keys never get in: they are not in the report, and anything in the log that looks like one is masked.
@@ -373,7 +373,7 @@ mod tests {
         assert_eq!(masked("key sk-or-v1-abcdef1234567890 used"), "key [key] used");
         assert_eq!(masked("Authorization: Bearer abcdefghijklmnop"), "Authorization: [key]");
         assert_eq!(masked("AIzaSyA1234567890abcdefghijk ok"), "[key] ok");
-        assert_eq!(masked("block 12 voiced in 3.2 s"), "block 12 voiced in 3.2 s");
+        assert_eq!(masked("job 12 finished in 3.2 s"), "job 12 finished in 3.2 s");
     }
 
     #[test]
@@ -395,8 +395,8 @@ mod tests {
         let report = json!({ "version": "1.0.0", "os": "Windows 11", "gpu": { "name": "RTX 4090", "driverVersion": "581.29", "cudaDriver": "13.0", "compute": "8.9", "cuda13Ok": true },
             "memory": { "vram_total": 24_000_000_000u64, "vram_free": 20_000_000_000u64, "ram_total": 64_000_000_000u64, "ram_used": 10_000_000_000u64 },
             "ffmpeg_on_path": true, "models_dir": "D:/m", "free_bytes": 100_000_000_000u64, "ready": true,
-            "components": [{ "id": "higgs", "installed": true }, { "id": "drama3", "installed": false }], "dll_missing": [] });
+            "components": [{ "id": "model-a", "installed": true }, { "id": "model-b", "installed": false }], "dll_missing": [] });
         let t = text(&report, &["a log line".into()]);
-        assert!(t.contains("RTX 4090") && t.contains("[OK] higgs") && t.contains("[--] drama3") && t.contains("nothing missing") && t.contains("a log line"));
+        assert!(t.contains("RTX 4090") && t.contains("[OK] model-a") && t.contains("[--] model-b") && t.contains("nothing missing") && t.contains("a log line"));
     }
 }

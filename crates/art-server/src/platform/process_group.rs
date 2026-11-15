@@ -1,10 +1,9 @@
-//! Всё, что запускает студия, умирает вместе со студией.
+//! Everything the studio launches dies with the studio.
 //!
-//! Деструкторы сайдкаров (llama-server, bs_roformer-cli, whisper, ffmpeg) не
-//! срабатывают, когда процесс снимают диспетчером задач, `taskkill /F`, падением или закрытием окна
-//! при живом рабочем потоке. Единственный честный ответ Windows — job object с
-//! `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`: процесс кладёт в него себя, все дети наследуют job при
-//! создании, и когда процесс заканчивается как угодно, ядро закрывает последний хендл и гасит всю группу.
+//! Destructors of helper processes do not run when the process is killed by the task manager, `taskkill /F`, a crash
+//! or a closed window with a live worker thread. On Windows the answer is a job object with
+//! `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`: the process puts itself in it, children inherit the job at creation, and
+//! when the process ends in any way the kernel closes the last handle and kills the whole group.
 
 use std::process::Command;
 
@@ -101,7 +100,7 @@ pub fn release_children() -> bool {
     }
 }
 
-/// Гасит все процессы группы, кроме этого (сайдкары: llama-server, ffmpeg, bs_roformer-cli, whisper).
+/// Kills every process of the group except this one (the helper processes).
 #[cfg(windows)]
 pub fn terminate_group_members() {
     let Some(&job) = JOB.get() else { return };
@@ -207,8 +206,8 @@ mod tests {
         OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
     };
 
-    const OWNER_ENV: &str = "DUB_PROCESS_GROUP_OWNER";
-    const TERMINATOR_ENV: &str = "DUB_PROCESS_GROUP_TERMINATOR";
+    const OWNER_ENV: &str = "ART_PROCESS_GROUP_OWNER";
+    const TERMINATOR_ENV: &str = "ART_PROCESS_GROUP_TERMINATOR";
 
     fn long_child(detached: bool) -> Child {
         let mut cmd = Command::new("ping");

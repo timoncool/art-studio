@@ -45,15 +45,15 @@ if [ "${1:-}" = "--inside" ]; then
   deb="$(find /cache/target/release/bundle/deb -name "*_${version}_amd64.deb" | head -n 1)"
   appimage="$(find /cache/target/release/bundle/appimage -name "*_${version}_amd64.AppImage" | head -n 1)"
   [ -f "$deb" ] && [ -f "$appimage" ] || { echo "[ERROR] no ${version} package in the bundle folder"; exit 1; }
-  cp "$deb" "/out/Speech-Studio-${version}-linux-amd64-experimental.deb"
-  cp "$appimage" "/out/Speech-Studio-${version}-linux-x86_64-experimental.AppImage"
+  cp "$deb" "/out/Art-Studio-${version}-linux-amd64-experimental.deb"
+  cp "$appimage" "/out/Art-Studio-${version}-linux-x86_64-experimental.AppImage"
   ls -la /out/*.deb /out/*.AppImage
   echo "[OK] Art Studio ${version} for Linux"
   exit 0
 fi
 
 out="${1:?output folder}"
-cache="${2:-$HOME/speech-linux2204-cache}"
+cache="${2:-$HOME/art-linux2204-cache}"
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$out" "$cache"
 cp "$repo/scripts/build-linux-docker.sh" "$out/.build-linux-docker.sh"

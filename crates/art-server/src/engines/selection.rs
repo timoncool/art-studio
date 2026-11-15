@@ -109,10 +109,6 @@ pub fn local_backend(mroot: &Path) -> &'static str {
     }
 }
 
-pub fn openrouter_key() -> Option<String> {
-    crate::platform::credentials::openrouter_api_key().map(|(key, _)| key)
-}
-
 pub fn proxy_mode(sel: &Value) -> dub_llm::net::ProxyMode {
     use dub_llm::net::ProxyMode;
     match pick(sel, "proxy_mode") {
@@ -192,15 +188,6 @@ pub fn proxy_with_password(url: &str, password: Option<&str>) -> String {
             format!("{head}{user}:{}@{tail}", dub_llm::net::encode_userinfo(password))
         }
         _ => url.to_string(),
-    }
-}
-
-/// A numeric slot, stored as a string or as a number.
-pub fn sel_num(mroot: &Path, key: &str) -> Option<f64> {
-    match load_selection(mroot).get(key) {
-        Some(Value::Number(n)) => n.as_f64(),
-        Some(Value::String(s)) => s.trim().parse::<f64>().ok(),
-        _ => None,
     }
 }
 

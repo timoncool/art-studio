@@ -18,7 +18,8 @@ use std::convert::Infallible;
 #[cfg(test)]
 mod tests;
 
-/// Ответ на неудачную постановку джобы: 409 с id уже идущей джобы того же класса или 500.
+/// The answer to a failed enqueue: 409 with the id of the running job of the same class, or 500.
+#[expect(dead_code, reason = "answers a refused enqueue in job routes (queue stage)")]
 pub(crate) fn enqueue_error(e: jobs::EnqueueError) -> Response {
     match e {
         jobs::EnqueueError::Conflict { job_id, kind } => (
@@ -49,8 +50,8 @@ pub(super) async fn jobs_list(State(st): State<AppState>, Query(q): Query<HashMa
                 Ok(d) => d,
                 Err(resp) => return resp,
             };
-            match job_store::read(&dir) {
-                Ok(rec) => serde_json::to_value(rec).unwrap_or(Value::Null),
+            match job_store::read(&dir).and_then(|record| serde_json::to_value(record).map_err(|error| error.to_string())) {
+                Ok(record) => record,
                 Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
             }
         }

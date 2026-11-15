@@ -104,28 +104,13 @@ pub fn set_ort_dylib_env(repo_root: &Path) {
 }
 
 /// The ONNX Runtime build the process loads from `candidates` (the GPU build first, as `ort_candidates` gives them)
-/// that are on disk: the GPU build only where CUDA works (`cuda`), the processor build otherwise — the small models
-/// (stresses, the voice gate, denoising) need no card, and a GPU build on a machine without working CUDA is where it
-/// fails to load; the GPU build when it is the only one there.
+/// that are on disk: the GPU build only where CUDA works (`cuda`), the processor build otherwise: the small
+/// helper models need no card, and a GPU build on a machine without working CUDA fails to load; the GPU build when it
+/// is the only one there.
 fn pick_ort(candidates: &[std::path::PathBuf], cuda: bool) -> Option<std::path::PathBuf> {
     let present: Vec<&std::path::PathBuf> = candidates.iter().filter(|c| c.is_file()).collect();
     let preferred = if cuda { present.first() } else { present.last() };
     preferred.map(|c| (*c).clone())
-}
-
-/// A session builder in the process's one ONNX Runtime environment (`dub_core::runtime::ort_env`, telemetry off); a
-/// runtime that is not downloaded or cannot be loaded is told with its file and what to do.
-pub(crate) fn ort_session() -> Result<ort::session::builder::SessionBuilder, String> {
-    let env = dub_core::runtime::ort_env().map_err(|e| ort_failure(&e))?;
-    ort::session::Session::builder(&env).map_err(|e| ort_failure(&e.to_string()))
-}
-
-fn ort_failure(error: &str) -> String {
-    if !error.contains("failed to load from") {
-        return t!("onnx-runtime", error = error.to_string());
-    }
-    let file = std::env::var("ORT_DYLIB_PATH").unwrap_or_default();
-    t!("onnx-runtime-load", file = file, error = error.to_string())
 }
 
 #[cfg(test)]
@@ -149,27 +134,6 @@ mod tests {
         assert_eq!(super::pick_ort(&candidates, false).as_ref(), left, "the only build there");
     }
 
-    /// A runtime that does not load is named by its file with what to do; another error of it is told as it is.
-    #[test]
-    fn a_runtime_that_does_not_load_is_named_with_what_to_do() {
-        let told = super::ort_failure("ONNX Runtime C:\\s\\onnxruntime.dll: failed to load from `C:\\s\\onnxruntime.dll`: LoadLibraryExW failed (source 1114)");
-        assert!(told.contains("Visual C++") && told.contains("1114"), "{told}");
-        assert!(!super::ort_failure("model is broken").contains("Visual C++"));
-    }
-
-    /// The error ort itself gives for a file that does not load, as dub_core::runtime::ort_env passes it on, is told
-    /// with what to do.
-    #[test]
-    fn the_load_error_of_ort_is_told_with_what_to_do() {
-        let dir = tempfile::tempdir().unwrap();
-        let fake = dir.path().join(dub_core::runtime::ORT_LIBRARY);
-        std::fs::write(&fake, b"not a library").unwrap();
-        let error = match ort::init_from(&fake) {
-            Ok(_) => panic!("a file that is no library loaded"),
-            Err(e) => format!("ONNX Runtime {}: {e}", fake.display()),
-        };
-        assert!(super::ort_failure(&error).contains("Visual C++"), "{error}");
-    }
 }
 
 /// ONNX Runtime just downloaded: the path on the build `pick_ort` takes, while the process has not loaded one yet (ort

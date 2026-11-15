@@ -1,4 +1,4 @@
-// Внешние ссылки студии: репозиторий, ишью, лицензии, автор и поддержка.
+// External links of the studio: the repository, issues, licenses, the author and the support.
 const REPO = "https://github.com/timoncool/art-studio";
 
 export const LINKS = {

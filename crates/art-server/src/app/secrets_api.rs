@@ -1,6 +1,5 @@
-//! Ручки секретов: ключ OpenRouter, ключ локального сервера и прокси (адрес без пароля). Сами значения наружу
-//! не уходят никогда — только «задан ли» и источник. Ошибки — JSON `{error: <код>, detail}`: текст для окна
-//! выбирает фронт по коду.
+//! Secret routes: the OpenRouter key and the proxy (the address without its password). The values never leave: only
+//! whether one is set and its source. Errors are JSON `{error: <code>, detail}`; the window picks its text by code.
 
 use std::path::Path;
 
@@ -288,7 +287,7 @@ mod tests {
     use tower::ServiceExt;
 
     fn scratch(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("dub-secrets-api-{tag}-{}-{}", std::process::id(), uuid::Uuid::new_v4().simple()));
+        let dir = std::env::temp_dir().join(format!("art-secrets-api-{tag}-{}-{}", std::process::id(), uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }

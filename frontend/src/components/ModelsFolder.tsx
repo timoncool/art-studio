@@ -5,7 +5,7 @@ import { api, SetupError, type SetupStatus } from "../lib/api";
 import { fmtBytes } from "../lib/format";
 import { useDownloadErrorText } from "../lib/setupText";
 
-// Где лежат модели, сколько там свободно и сколько нужно под выбранное; открыть папку в проводнике.
+// Where the models live, how much space is free and how much the selection needs; opens the folder in the file manager.
 export default function ModelsFolder({ status, need = 0 }: { status: SetupStatus; need?: number }) {
   const { t } = useTranslation();
   const errText = useDownloadErrorText();

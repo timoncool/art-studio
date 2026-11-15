@@ -1,5 +1,5 @@
-//! Монитор ресурсов: снимок GPU (NVML) + RAM (sysinfo). Отдаётся по GET /hw/snapshot, фронт опрашивает
-//! раз в секунду. NVML/System держим в ленивых статиках — не тащим в AppState.
+//! Resource monitor: a snapshot of the GPU (NVML) and RAM (sysinfo), served by GET /hw/snapshot, which the window
+//! polls once a second. NVML and System live in lazy statics, not in AppState.
 
 use std::sync::{Mutex, OnceLock};
 
@@ -90,13 +90,6 @@ pub fn snapshot() -> HardwareSnapshot {
     snap
 }
 
-/// Оперативная память машины, байт (sysinfo).
-pub fn total_ram() -> u64 {
-    let mut sg = sysinfo().lock().unwrap();
-    sg.refresh_memory();
-    sg.total_memory()
-}
-
 /// Видеопамять карты, на которой считает CUDA, байт (NVML); 0 — карты нет или NVML не ответил.
 pub fn total_vram() -> u64 {
     let pci = gpu_report().pci_bus_id;
@@ -110,22 +103,19 @@ pub fn total_vram() -> u64 {
         .map_or(0, |m| m.total)
 }
 
-// ── Видеокарта против требований CUDA 13 ─────────────────────────────────────
-//
-// Весь GPU-стек (llama.cpp, Higgs, onnxruntime CUDA-EP, BSRoformer) собран под CUDA 13: ему нужен драйвер,
-// поддерживающий CUDA 13 (ветка 580+, «minor version compatibility» NVIDIA), и карта не старше Turing
-// (compute capability 7.5: CUDA 13 убрала Maxwell, Pascal и Volta). Решение берётся у самого драйвера CUDA
-// (nvcuda.dll: cuDriverGetVersion и атрибуты устройства 0 — той карты, что возьмут движки); NVML — только
-// имя карты и версия драйвера для показа.
+// The graphics card against the CUDA 13 requirements: the GPU stack is built for CUDA 13, so it needs a driver
+// that supports it (branch 580+) and a card no older than Turing (compute capability 7.5). The verdict comes from
+// the CUDA driver itself (nvcuda.dll: cuDriverGetVersion and the attributes of device 0, the card the engines
+// take); NVML only supplies the card name and driver version for display.
 
 /// Bytes in the gigabyte memory is counted in: a "24 GB" card has 24 × 2³⁰ bytes, not 24 × 10⁹.
 pub const GIB: f64 = (1u64 << 30) as f64;
 
-/// Первый драйвер ветки CUDA 13 (Windows и Linux).
+/// The first driver of the CUDA 13 branch (Windows and Linux).
 pub const CUDA13_DRIVER: u32 = 580;
-/// Самая старая архитектура: CUDA 13 собирает от Turing, движок Higgs собран под неё на обеих платформах.
+/// The oldest architecture: CUDA 13 builds from Turing, and the engines are built for it on both platforms.
 pub const CUDA13_OLDEST: (u32, u32) = (7, 5);
-/// cuDriverGetVersion драйвера, поддерживающего CUDA 13.0 (1000 * major + 10 * minor).
+/// cuDriverGetVersion of a driver that supports CUDA 13.0 (1000 * major + 10 * minor).
 const CUDA13_DRIVER_API: u32 = 13_000;
 pub const CUDA12_OLDEST: (u32, u32) = (5, 2);
 const CUDA12_DRIVER_API: u32 = 12_000;

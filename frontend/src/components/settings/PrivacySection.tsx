@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { hubChanged, refreshHub, resetInstall, setTelemetry, useHubState } from "../../lib/studioHub";
 import HubTelemetryPreview from "../HubTelemetryPreview";
 
-// «Анонимная статистика»: галочка, что уходит, новый id установки и откуда пришли новости.
+// "Anonymous statistics": the checkbox, what is sent, a new install id and where the news came from.
 export default function PrivacySection() {
   const { t, i18n } = useTranslation();
   const hub = useHubState(i18n.language);

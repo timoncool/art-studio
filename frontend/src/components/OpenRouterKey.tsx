@@ -3,8 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Eye, EyeOff, Trash2 } from "lucide-react";
 import { api, ApiError, type OpenRouterSettings } from "../lib/api";
 
-// Ключ OpenRouter (настройки и первый запуск). Сервер ключ не отдаёт: поле всегда пустое, сохранённый
-// ключ виден только по плейсхолдеру. onSaved — после сохранения или удаления.
+// The OpenRouter key (settings and first run). The server never returns it: the field is always empty and a saved key shows only as the placeholder. onSaved runs after a save or a removal.
 export default function OpenRouterKey({ onSaved }: { onSaved?: () => void }) {
   const { t } = useTranslation();
   const [key, setKey] = useState("");

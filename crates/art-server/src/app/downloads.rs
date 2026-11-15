@@ -1,8 +1,7 @@
-//! Фоновая закачка компонентов («Первый запуск» и менеджер моделей): своим потоком, мимо GPU-очереди джоб,
-//! так что 12 ГБ кванта не держат превью-кадры, анализ и рендер, а закачка не стоит за идущим рендером.
-//! Состояние видно в GET /setup/status (`active`) без SSE, сохраняется в models/.setup-download.json и
-//! переживает перезапуск: оборванная закачка показывается «прервано» и докачивается с места (Range + манифест
-//! чанков), пауза — то же самое по кнопке.
+//! Background download of components (first run and the model manager): on its own thread, outside the GPU job
+//! queue, so a large model never blocks creations and a download never waits behind a running job. The state is
+//! visible in GET /setup/status (`active`), kept in models/.setup-download.json and survives a restart: a broken
+//! download shows as interrupted and resumes where it stopped (Range + chunk manifest); pause is the same by button.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -317,7 +316,7 @@ mod tests {
     fn job(status: DownloadStatus) -> DownloadJob {
         DownloadJob {
             id: "x".into(),
-            ids: vec!["gemma-q8_0".into()],
+            ids: vec!["model-a-q8_0".into()],
             status,
             phase: "download".into(),
             downloaded: 5,
@@ -347,15 +346,15 @@ mod tests {
 
     #[test]
     fn state_survives_a_restart_and_removal_forgets_it() {
-        let root = std::env::temp_dir().join(format!("dub-dl-{}", uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!("art-dl-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(root.join("models")).unwrap();
         persist(&root.join("models/.setup-download.json"), &PersistentState { active: Some(job(DownloadStatus::Downloading)) }).unwrap();
         let d = Downloads::open(&root);
         assert_eq!(d.active().unwrap().status, DownloadStatus::Interrupted);
         assert!(!d.pause(), "пауза без идущей закачки ничего не делает");
-        d.forget_covering(&["langid".into()]);
+        d.forget_covering(&["model-b".into()]);
         assert!(d.active().is_some(), "чужие компоненты не забываются");
-        d.forget_covering(&["gemma-q8_0".into()]);
+        d.forget_covering(&["model-a-q8_0".into()]);
         assert!(d.active().is_none());
         assert!(Downloads::open(&root).active().is_none(), "забытое не возвращается после перезапуска");
         std::fs::remove_dir_all(&root).ok();
@@ -363,7 +362,7 @@ mod tests {
 
     #[test]
     fn pause_is_immediate_and_a_late_result_of_an_old_job_is_ignored() {
-        let root = std::env::temp_dir().join(format!("dub-dl-{}", uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!("art-dl-{}", uuid::Uuid::new_v4().simple()));
         let d = Downloads::open(&root);
         let flag = Arc::new(AtomicBool::new(false));
         *lock(&d.inner.pause) = flag.clone();
@@ -383,7 +382,7 @@ mod tests {
 
     #[test]
     fn unknown_ids_are_refused_before_anything_starts() {
-        let root = std::env::temp_dir().join(format!("dub-dl-{}", uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!("art-dl-{}", uuid::Uuid::new_v4().simple()));
         let d = Downloads::open(&root);
         assert_eq!(d.start(vec!["vcruntime".into(), "nope".into()]).unwrap_err().code, "nothing_to_download");
         assert!(d.active().is_none());

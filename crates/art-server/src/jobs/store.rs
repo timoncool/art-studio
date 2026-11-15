@@ -1,7 +1,7 @@
-//! Персистентная запись о последней джобе проекта: `workspace/<pid>/job.json`. Пишется ДО постановки в
-//! очередь (джоба, которую нельзя сохранить, не запускается), стадия обновляется по ходу, терминал —
-//! в конце. После рестарта незавершённая запись становится `interrupted`; POST /projects/{pid}/resume
-//! ставит тот же вид с теми же аргументами на тот же проект (его кэши стадий и озвучки переиспользуются).
+//! The persistent record of a project's latest job: `workspace/<pid>/job.json`. Written BEFORE the job is queued (a
+//! job that cannot be saved does not run), the stage is updated along the way and the terminal state at the end.
+//! After a restart an unfinished record becomes `interrupted`; POST /projects/{pid}/resume queues the same kind with
+//! the same arguments on the same project.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -24,7 +24,7 @@ pub struct JobError {
 }
 
 impl JobError {
-    /// Код по сообщению тела джобы. Префикс ENGINE_STUCK ставит render::voice_clone_guarded.
+    /// The code for a job body's message; the ENGINE_STUCK prefix marks an engine that stopped answering.
     pub fn from_message(msg: &str) -> Self {
         let code = if msg.starts_with("ENGINE_STUCK") { "engine_stuck" } else { "failed" };
         JobError { code: code.into(), text: msg.to_string() }
@@ -176,7 +176,7 @@ mod tests {
     use serde_json::json;
 
     fn tmp_dir(tag: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("dub_jobstore_{tag}_{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("art_jobstore_{tag}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -194,7 +194,7 @@ mod tests {
         write_queued(&running, "render", &json!({}), "j1").unwrap();
         update(&running, |r| {
             r.state = STATE_RUNNING.into();
-            r.stage = "tts".into();
+            r.stage = "render".into();
         })
         .unwrap();
         write_queued(&done, "analyze", &json!({"tgt_lang":"ru"}), "j2").unwrap();
@@ -204,7 +204,7 @@ mod tests {
         assert_eq!(recover(&ws), 2);
         let r = read(&running).unwrap().unwrap();
         assert_eq!(r.state, STATE_INTERRUPTED);
-        assert_eq!(r.stage, "tts");
+        assert_eq!(r.stage, "render");
         assert_eq!(r.error.unwrap().code, "interrupted");
         assert!(read(&running).unwrap().map(|r| r.resumable()).unwrap());
         assert_eq!(read(&done).unwrap().unwrap().state, STATE_DONE);
@@ -248,10 +248,10 @@ mod tests {
     fn older_job_does_not_overwrite_newer_record() {
         let d = tmp_dir("owned");
         write_queued(&d, "analyze", &json!({}), "old").unwrap();
-        write_queued(&d, "dub_audio", &json!({}), "new").unwrap();
+        write_queued(&d, "image", &json!({}), "new").unwrap();
         update_owned(&d, "old", |r| r.state = STATE_DONE.into()).unwrap();
         let r = read(&d).unwrap().unwrap();
-        assert_eq!((r.kind.as_str(), r.state.as_str()), ("dub_audio", STATE_QUEUED));
+        assert_eq!((r.kind.as_str(), r.state.as_str()), ("image", STATE_QUEUED));
         update_owned(&d, "new", |r| r.state = STATE_RUNNING.into()).unwrap();
         assert_eq!(read(&d).unwrap().unwrap().state, STATE_RUNNING);
         let _ = std::fs::remove_dir_all(&d);

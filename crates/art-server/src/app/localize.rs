@@ -51,6 +51,7 @@ impl Localize for crate::library::LibraryError {
             LibraryError::NotFound(id) => t!("library-work-not-found", id = id.clone()),
             LibraryError::FileMissing(file) => t!("library-work-file-missing", file = file.clone()),
             LibraryError::Io(detail) | LibraryError::Index(detail) | LibraryError::Image(detail) => t!("library-failed", detail = detail.clone()),
+            LibraryError::NotPicture(_) => t!("library-not-picture"),
         }
     }
 }

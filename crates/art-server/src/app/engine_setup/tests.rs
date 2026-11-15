@@ -22,12 +22,12 @@ fn model(id: &str, gb: f64, requirement: Requirement) -> ComponentStatus {
 
 fn models() -> Vec<ComponentStatus> {
     vec![
-        model("higgs", 5.6, Requirement::Required),
-        model("higgs-q6_k", 5.1, Requirement::Optional),
-        model("higgs-q4_k_m", 4.2, Requirement::Optional),
-        model("gemma", 8.5, Requirement::Required),
-        model("gemma-q8_0", 14.0, Requirement::Optional),
-        model("higgs-engine", 0.0, Requirement::Required),
+        model("alpha", 5.6, Requirement::Required),
+        model("alpha-q6_k", 5.1, Requirement::Optional),
+        model("alpha-q4_k_m", 4.2, Requirement::Optional),
+        model("beta", 8.5, Requirement::Required),
+        model("beta-q8_0", 14.0, Requirement::Optional),
+        model("alpha-engine", 0.0, Requirement::Required),
     ]
 }
 
@@ -42,16 +42,16 @@ fn required(comps: &[ComponentStatus]) -> Vec<&str> {
 #[test]
 fn a_downloaded_variant_stands_for_its_model_on_the_first_run() {
     let mut comps = vec![
-        model("parakeet", 1.1, Requirement::Required),
-        model("parakeet-ultra", 0.7, Requirement::Optional),
-        model("gemma", 8.5, Requirement::Required),
-        model("higgs-engine", 0.0, Requirement::Required),
+        model("gamma", 1.1, Requirement::Required),
+        model("gamma-ultra", 0.7, Requirement::Optional),
+        model("beta", 8.5, Requirement::Required),
+        model("alpha-engine", 0.0, Requirement::Required),
     ];
     comps[1].installed = true;
     installed_variant_covers_group(&mut comps);
     assert_eq!(
         required(&comps),
-        ["gemma", "higgs-engine"],
+        ["beta", "alpha-engine"],
         "ultra was picked, the int8 default is no longer owed"
     );
 
@@ -59,7 +59,7 @@ fn a_downloaded_variant_stands_for_its_model_on_the_first_run() {
     installed_variant_covers_group(&mut comps);
     assert_eq!(
         required(&comps),
-        ["higgs", "gemma", "higgs-engine"],
+        ["alpha", "beta", "alpha-engine"],
         "nothing downloaded keeps every default"
     );
 }
@@ -68,7 +68,7 @@ fn a_downloaded_variant_stands_for_its_model_on_the_first_run() {
 fn a_small_card_gets_the_largest_quant_that_fits_and_no_model_it_cannot_hold() {
     let mut comps = models();
     fit_to_vram(&mut comps, 6 * 1024 * 1024 * 1024);
-    assert_eq!(required(&comps), ["higgs-q6_k", "higgs-engine"]);
+    assert_eq!(required(&comps), ["alpha-q6_k", "alpha-engine"]);
     assert_eq!(comps[0].fits_vram, Some(false));
     assert_eq!(comps[1].fits_vram, Some(true));
     assert_eq!(comps[3].fits_vram, Some(false));
@@ -76,17 +76,17 @@ fn a_small_card_gets_the_largest_quant_that_fits_and_no_model_it_cannot_hold() {
 
     let mut comps = models();
     fit_to_vram(&mut comps, 24 * 1024 * 1024 * 1024);
-    assert_eq!(required(&comps), ["higgs", "gemma", "higgs-engine"]);
+    assert_eq!(required(&comps), ["alpha", "beta", "alpha-engine"]);
     assert!(comps.iter().filter(|c| c.vram > 0).all(|c| c.fits_vram == Some(true)));
 
     let mut comps = models();
     comps[0].installed = true;
     fit_to_vram(&mut comps, 6 * 1024 * 1024 * 1024);
-    assert_eq!(required(&comps), ["higgs", "higgs-engine"]);
+    assert_eq!(required(&comps), ["alpha", "alpha-engine"]);
 
     let mut comps = models();
     fit_to_vram(&mut comps, 0);
-    assert_eq!(required(&comps), ["higgs", "gemma", "higgs-engine"]);
+    assert_eq!(required(&comps), ["alpha", "beta", "alpha-engine"]);
     assert!(comps.iter().all(|c| c.fits_vram.is_none()));
 }
 

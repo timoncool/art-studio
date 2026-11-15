@@ -1,5 +1,4 @@
-// Открыть настройки на нужном разделе из любого места окна: цель — «раздел» или «раздел:часть»
-// (часть — блок раздела, к которому прокрутить, например "cloud:key").
+// Opens settings at a section from anywhere in the window: the target is "section" or "section:part" (a part is a block of the section to scroll to, for example "cloud:key").
 export const OPEN_SETTINGS_EVENT = "art:open-settings";
 export const OPEN_HELP_EVENT = "art:open-help";
 
@@ -12,7 +11,7 @@ export function openSettings(target: string): void {
   window.dispatchEvent(new CustomEvent<string>(OPEN_SETTINGS_EVENT, { detail: target }));
 }
 
-// Цель, которую окно настроек умеет открыть: раздел из `available`, иначе null (не молча первый раздел).
+// A target the settings window can open: a section of `available`, otherwise null (never silently the first section).
 export function parseSettingsTarget(target: string | null | undefined, available: readonly SettingsSection[]): SettingsTarget | null {
   const [page, part] = (target ?? "").split(":");
   const section = available.find((s) => s === page);

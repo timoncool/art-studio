@@ -91,7 +91,7 @@ pub(super) fn status_with_system_dir(repo_root: &Path, c: &Component, system: Op
             (gpu.cuda13_ok, gpu.summary())
         }
         _ if c.id == "ffmpeg" && !missing.is_empty() && ffmpeg_on_path() => {
-            // ffmpeg из PATH годится пайплайну (Command::new("ffmpeg") его найдёт) — закачку не навязываем.
+            // An ffmpeg on PATH serves the pipeline (`Command::new("ffmpeg")` finds it), so no download is forced.
             missing.clear();
             space_needed = 0;
             (true, Some("PATH".to_string()))

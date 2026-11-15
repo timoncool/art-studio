@@ -161,15 +161,55 @@ mod tests {
         assert!(missing.is_empty(), "keys missing from catalogues: {missing:?}");
     }
 
+    /// Prefixes of keys built at run time; none today, every key is a literal in the source.
+    const DYNAMIC_KEYS: &[&str] = &[];
+
+    /// No catalogue keeps a message that nothing asks for, so a removed feature leaves no text behind.
+    #[test]
+    fn no_catalogue_keeps_a_message_the_code_never_asks_for() {
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let pattern = regex::Regex::new(r#"\b(?:t!|(?:i18n::)?(?:tr|text))\(\s*"([a-z0-9-]+)""#).unwrap();
+        let mut asked = std::collections::BTreeSet::new();
+        let mut stack = vec![manifest.join(".."), manifest.join("../../desktop/src-tauri/src")];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    if path.file_name().is_some_and(|name| name != "target") {
+                        stack.push(path);
+                    }
+                } else if path.extension().is_some_and(|extension| extension == "rs") && path.file_name().is_some_and(|name| name != "i18n.rs") {
+                    for found in pattern.captures_iter(&std::fs::read_to_string(&path).unwrap()) {
+                        asked.insert(found[1].to_string());
+                    }
+                }
+            }
+        }
+        assert!(asked.len() > 100, "the calls were not found: {}", asked.len());
+        let defined = regex::Regex::new(r"(?m)^([a-z0-9-]+)\s*=").unwrap();
+        let catalogues = manifest.join("locales");
+        let mut unused = Vec::new();
+        for code in LANGUAGES {
+            for entry in std::fs::read_dir(catalogues.join(code)).unwrap().flatten() {
+                for found in defined.captures_iter(&std::fs::read_to_string(entry.path()).unwrap()) {
+                    let key = &found[1];
+                    if !asked.contains(key) && !DYNAMIC_KEYS.iter().any(|prefix| key.starts_with(prefix)) {
+                        unused.push(format!("{code}: {key}"));
+                    }
+                }
+            }
+        }
+        assert!(unused.is_empty(), "messages nothing asks for: {unused:?}");
+    }
 
     /// An error the window showed in Russian reaches the hub in English, the cause inside it too.
     #[test]
     fn a_failure_said_in_the_window_language_is_counted_in_english() {
         let _lang = test_language("ru");
-        let inner = crate::t!("common-read", path = "a.wav", error = "denied");
-        let outer = crate::t!("cloud-tts-failed", error = inner.clone());
+        let inner = crate::t!("engine-missing-file", path = "a.png");
+        let outer = crate::t!("library-failed", detail = inner.clone());
         set_language("en").unwrap();
-        let want = crate::t!("cloud-tts-failed", error = crate::t!("common-read", path = "a.wav", error = "denied"));
+        let want = crate::t!("library-failed", detail = crate::t!("engine-missing-file", path = "a.png"));
         set_language("ru").unwrap();
         assert_ne!(outer, want);
         assert_eq!(in_english(&outer), want);
@@ -320,10 +360,11 @@ mod tests {
     #[test]
     fn the_language_follows_the_window_and_counts_in_russian() {
         let _language = test_language("ru");
-        assert_eq!(t!("asr-windowed", speakers = 2), "транскрипция по окнам на GPU (2 спикера)");
-        assert_eq!(t!("asr-windowed", speakers = 5), "транскрипция по окнам на GPU (5 спикеров)");
+        assert!(t!("llm-cut-short", model = "m", max_tokens = 2).contains("лимит 2 токена (finish_reason"));
+        assert!(t!("llm-cut-short", model = "m", max_tokens = 5).contains("лимит 5 токенов (finish_reason"));
+        assert!(t!("llm-cut-short", model = "m", max_tokens = 21).contains("лимит 21 токен (finish_reason"));
         set_language("en").unwrap();
-        assert_eq!(t!("asr-windowed", speakers = 1), "transcribing in windows on the GPU (1 speaker)");
+        assert!(t!("llm-cut-short", model = "m", max_tokens = 1).contains("limit of 1 token (finish_reason"));
         assert!(set_language("xx").is_err());
     }
 }

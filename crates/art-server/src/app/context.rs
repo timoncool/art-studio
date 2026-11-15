@@ -23,7 +23,9 @@ impl Outcome {
 #[derive(Clone)]
 pub(crate) struct RequestContext {
     actor: String,
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by project saves (projects stage)"))]
     expected: Option<u64>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by project saves (projects stage)"))]
     job: bool,
     outcome: Outcome,
 }
@@ -49,12 +51,14 @@ impl RequestContext {
 
 tokio::task_local! { static CURRENT: RequestContext; }
 
+#[cfg_attr(not(test), expect(dead_code, reason = "built by project saves (projects stage)"))]
 pub(crate) struct SaveOrigin {
     pub actor: String,
     pub expected: Option<u64>,
     pub job: bool,
 }
 
+#[cfg_attr(not(test), expect(dead_code, reason = "called by project saves (projects stage)"))]
 pub(crate) fn save_origin() -> SaveOrigin {
     CURRENT
         .try_with(|context| SaveOrigin {
@@ -75,14 +79,17 @@ pub(crate) fn current_actor() -> String {
         .unwrap_or_else(|_| "studio".into())
 }
 
+#[cfg_attr(not(test), expect(dead_code, reason = "called by project saves (projects stage)"))]
 pub(crate) fn record_save(revision: u64) {
     let _ = CURRENT.try_with(|context| context.outcome.saved.store(revision, Ordering::Relaxed));
 }
 
+#[cfg_attr(not(test), expect(dead_code, reason = "called by project saves (projects stage)"))]
 pub(crate) fn record_conflict() {
     let _ = CURRENT.try_with(|context| context.outcome.conflict.store(true, Ordering::Relaxed));
 }
 
+#[cfg_attr(not(test), expect(dead_code, reason = "carries the request into blocking project saves (projects stage)"))]
 pub(crate) fn carry<T>(work: impl FnOnce() -> T + Send + 'static) -> impl FnOnce() -> T + Send + 'static {
     let captured = CURRENT.try_with(Clone::clone).ok();
     move || match captured {

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { telemetryPreview } from "../lib/studioHub";
 
-// «Что отправляется»: ровно тот отчёт, который студия отправила бы сегодня.
+// "What is sent": exactly the report the studio would send today.
 export default function HubTelemetryPreview({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const [report, setReport] = useState<string | null>(null);

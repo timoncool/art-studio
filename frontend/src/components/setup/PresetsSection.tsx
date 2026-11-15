@@ -3,8 +3,7 @@ import { useTranslation } from "react-i18next";
 import { api, SELECTION_CHANGED } from "../../lib/api";
 import { SETTINGS_CHANGED, useChanged } from "../../lib/mcpBridge";
 
-// Пресет под железо: автоопределение GPU/VRAM -> рекомендованные кванты, но юзер применяет любой сам.
-// Облачный пресет включает OpenRouter на все стадии — работает даже на слабом ПК без своей GPU.
+// The hardware preset: GPU / VRAM detection gives the recommended quants, but the person may apply any preset. The cloud preset turns OpenRouter on for all stages, so it works on a weak PC without its own GPU.
 export default function PresetsSection({ onApplied }: { onApplied?: () => void }) {
   const { t } = useTranslation();
   const [data, setData] = useState<Awaited<ReturnType<typeof api.hwPresets>> | null>(null);

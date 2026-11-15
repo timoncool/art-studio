@@ -1,13 +1,8 @@
-//! Очередь джоб: ОДИН воркер обрабатывает GPU-задачи строго последовательно (GPU не трогается
-//! конкурентно — как в backend/app.py). Прогресс стримится по SSE; последнее событие хранится на джобе
-//! и отдаётся первым позднему подписчику. Завершённые джобы остаются в истории (TTL + ограниченный
-//! хвост), поэтому результат не теряется, если его первым прочитал кто-то другой.
-//!
-//! События: {"type":"queued","position":n}, {"type":"running"}, {"type":"progress",...},
-//! {"type":"done","result":...}, {"type":"error","error":"..."}, {"type":"cancelled"}.
-//!
-//! Отмена выполняемой джобы кооперативная: тело проверяет флаг (`check_cancelled`) между стадиями и
-//! сегментами, а дочерние процессы джобы (учтённые через `dub_core::proc`) убиваются сразу.
+//! The job queue: ONE worker runs jobs strictly in queue order, so the graphics card is never used concurrently.
+//! Progress and the final outcome are server-sent events: `queued` (with its position), `running`, `progress`, `done`,
+//! `error` and `cancelled`. The latest event is kept on the job for a late subscriber, and finished jobs stay in the
+//! history for a while. Cancelling is cooperative (a body checks `check_cancelled` between stages); a job's child
+//! processes are killed at once.
 
 pub(crate) mod store;
 
@@ -22,10 +17,10 @@ use tokio::sync::{broadcast, oneshot, Mutex};
 
 use crate::jobs::store as job_store;
 
-/// Функция джобы: получает колбэк прогресса (msg + произвольные поля), возвращает JSON-результат.
+/// A job body: takes the progress callback (msg plus any fields) and returns a JSON result.
 pub type JobFn = Box<dyn FnOnce(ProgressFn) -> Result<Value, String> + Send + 'static>;
 
-/// Колбэк прогресса, передаваемый в тело джобы. Кладёт {"type":"progress", ...} в SSE-канал.
+/// The progress callback given to a job body; it puts {"type":"progress", ...} on the SSE channel.
 pub type ProgressFn = Arc<dyn Fn(Value) + Send + Sync + 'static>;
 
 /// Сколько завершённая джоба живёт в истории.
@@ -385,6 +380,7 @@ pub fn current() -> Option<Arc<JobCtl>> {
     CURRENT.with(|c| c.borrow().clone())
 }
 
+#[cfg_attr(not(test), expect(dead_code, reason = "cancellation check inside job bodies (queue stage)"))]
 pub fn cancelled() -> bool {
     current().is_some_and(|c| c.is_cancelled())
 }
@@ -409,7 +405,8 @@ pub fn on_cancel(told: impl Fn() + Send + Sync + 'static) {
     }
 }
 
-/// Точка кооперативной отмены: Err(CANCELLED), если джобу этого потока отменили.
+/// Cooperative cancellation point: Err(CANCELLED) when this thread's job was cancelled.
+#[cfg_attr(not(test), expect(dead_code, reason = "cancellation check inside job bodies (queue stage)"))]
 pub fn check_cancelled() -> Result<(), String> {
     if cancelled() {
         Err(CANCELLED.to_string())
@@ -878,7 +875,7 @@ mod tests {
     /// Джоба, которая ждёт сигнала (или отмены) — держит воркер занятым.
     fn gated(rx: mpsc::Receiver<()>) -> JobFn {
         Box::new(move |p: ProgressFn| {
-            p(json!({ "stage": "tts", "msg": "сегмент 1" }));
+            p(json!({ "stage": "render", "msg": "step 1" }));
             loop {
                 if rx.recv_timeout(Duration::from_millis(20)).is_ok() {
                     return Ok(json!({ "ok": true }));
@@ -1070,7 +1067,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         let first = first.expect("поздний подписчик не получил прогресс");
-        assert_eq!(first["stage"], "tts");
+        assert_eq!(first["stage"], "render");
         tx.send(()).unwrap();
         until_status(&q, &id, "done").await;
         // Два подписчика подряд после терминала — оба видят результат (история, а не удаление).

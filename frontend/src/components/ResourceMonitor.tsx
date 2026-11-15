@@ -13,7 +13,7 @@ function heat(pct: number): string {
   return "var(--color-accent, #22d3ee)";
 }
 
-/// Светящаяся точка-индикатор (цвет по нагрузке). Общий элемент чипа и шапки float-панели.
+/// A glowing indicator dot coloured by load; shared by the chip and the header of the float panel.
 function Dot({ pct }: { pct: number }) {
   const c = heat(pct);
   return <span className="w-1.5 h-1.5 rounded-full" style={{ background: c, boxShadow: `0 0 8px ${c}` }} />;
@@ -46,7 +46,7 @@ export default function ResourceMonitor() {
   const fl = useFloatable("monitor", { x: window.innerWidth - 268, y: 64 });
   const timer = useRef<number | null>(null);
 
-  useEffect(() => { const frame = requestAnimationFrame(() => force((n) => n + 1)); return () => cancelAnimationFrame(frame); }, []); // дождаться #dock-slot
+  useEffect(() => { const frame = requestAnimationFrame(() => force((n) => n + 1)); return () => cancelAnimationFrame(frame); }, []); // wait for #dock-slot
   useEffect(() => {
     let alive = true;
     const poll = async () => {
@@ -66,7 +66,7 @@ export default function ResourceMonitor() {
   const hasGpu = !!hw.gpuName;
   const lead = hasGpu ? hw.gpuUtilization : ramPct;
 
-  // компактный чип в шапке (докнутый режим)
+  // the compact chip in the header (docked mode)
   if (!fl.floating) {
     const slot = dockSlot();
     if (!slot) return null;
@@ -82,7 +82,7 @@ export default function ResourceMonitor() {
     );
   }
 
-  // оторванная драг-панель
+  // the detached drag panel
   return (
     <div className="fixed z-50 select-none w-[248px]" style={{ left: fl.pos.x, top: fl.pos.y }}>
       <div className="rounded-xl glass-panel overflow-hidden">

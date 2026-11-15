@@ -17,7 +17,7 @@ import ModelsSection from "../setup/ModelsSection";
 import PresetsSection from "../setup/PresetsSection";
 import HelpModal from "./HelpModal";
 
-// Статус-строка в шапке: текущее действие приложения + разворот по клику в полный журнал (что делалось).
+// The status line in the header: the app's current action, expanding on click into the full journal.
 function StatusBar() {
   const { t } = useTranslation();
   const activities = useStore((s) => s.activities);
@@ -138,7 +138,7 @@ function MoreMenu({ onHelp, onSettings }: { onHelp: () => void; onSettings: () =
 export default function TopBar() {
   const { t } = useTranslation();
   const ready = useStore((s) => s.stage === "ready");
-  // Открытые настройки: цель «раздел[:часть]» и номер запроса — повторный запрос той же цели снова ведёт к ней.
+  // The open settings: the target "section[:part]" and a request number, so asking for the same target again leads to it again.
   const [settings, setSettings] = useState<{ target: string; request: number } | null>(null);
   const [help, setHelp] = useState(false);
   const setOverlay = useStore((s) => s.setOverlay);

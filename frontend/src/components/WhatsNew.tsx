@@ -25,7 +25,7 @@ interface ChangelogRelease { heading: string; unreleased: boolean; version: stri
 
 const BUNDLED = newsData as NewsItem[];
 
-// Новости хаба — сверху: новая доходит до студии без релиза; вшитые с тем же id не повторяются.
+// Hub news go first: a new item reaches the studio without a release; bundled items with the same id are not repeated.
 function useNews(lang: string): NewsItem[] {
   const hub: HubState | null = useHubState(lang);
   const fromHub: NewsItem[] = (hub?.items ?? [])

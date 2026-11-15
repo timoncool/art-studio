@@ -31,7 +31,6 @@ function CryptoRow({ coin, addr }: { coin: string; addr: string }) {
 export default function HelpModal({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   useEscapeLayer(onClose);
-  const how = t("help.how", { returnObjects: true }) as unknown as string[];
   const features = t("help.features", { returnObjects: true }) as unknown as string[];
   const sections = t("help.sections", { returnObjects: true }) as unknown as string[];
   const pay = "flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-[var(--color-surface-2)] border border-[var(--color-border)] text-[13px] font-medium text-[var(--color-text)] hover:border-[var(--color-accent)] transition-colors";
@@ -44,17 +43,6 @@ export default function HelpModal({ onClose }: { onClose: () => void }) {
           <button onClick={onClose} {...named(t("a11y.close"))} className="text-[var(--color-muted)] hover:text-[var(--color-text)]"><X size={16} /></button>
         </div>
         <p className="text-[13px] leading-relaxed text-[var(--color-muted)]">{t("help.intro")}</p>
-
-        <HelpSection title={t("help.howTitle")}>
-          <ol className="space-y-1.5">
-            {how.map((s, i) => (
-              <li key={i} className="flex gap-2.5 text-[13px]">
-                <span className="grid place-items-center w-5 h-5 shrink-0 rounded-full bg-[var(--color-surface-2)] text-[var(--color-accent)] text-[11px] font-semibold">{i + 1}</span>
-                <span className="leading-relaxed">{s}</span>
-              </li>
-            ))}
-          </ol>
-        </HelpSection>
 
         <HelpSection title={t("help.featuresTitle")}>
           <ul className="grid sm:grid-cols-2 gap-x-4 gap-y-1.5">

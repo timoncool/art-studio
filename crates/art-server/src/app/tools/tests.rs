@@ -1,6 +1,6 @@
 use super::*;
 
-// ---------------------------------------------------------------- every route is a tool (as in Dub Studio)
+// ---------------------------------------------------------------- every route is a tool
 
 /// The routes of build_router: (METHOD, path pattern).
 fn router_routes() -> Vec<(String, String)> {

@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { Loader2, type LucideIcon } from "lucide-react";
 
-// Строка таблицы настроек: иконка, название, пояснение и тумблер (role="switch").
+// A settings table row: icon, title, explanation and a switch (role="switch").
 export default function SettingSwitch({ icon: Icon, label, hint, tip, on, busy = false, disabled = false, onToggle }: {
   icon: LucideIcon; label: string; hint: string; tip?: string; on: boolean; busy?: boolean; disabled?: boolean; onToggle: () => void;
 }) {

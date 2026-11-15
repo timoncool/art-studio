@@ -15,17 +15,17 @@ export const LANG_NAMES: Record<Lang, string> = { en: "English", ru: "Русск
 
 const isLang = (v: string): v is Lang => (LANGS as readonly string[]).includes(v);
 const detect = (): Lang => {
-  try {                                                     // ?lang=xx — глубокая ссылка на язык (и для скринов)
+  try {                                                     // ?lang=xx is a deep link to a language
     const q = new URLSearchParams(location.search).get("lang");
     if (q && isLang(q)) return q;
-  } catch { /* нет URL/DOM */ }
+  } catch { /* no URL or DOM */ }
   const stored = localStorage.getItem("lang");
   if (stored && isLang(stored)) return stored;
   const nav = (navigator.language || "en").slice(0, 2).toLowerCase();
   return isLang(nav) ? nav : "en";
 };
 
-// Обёртку namespace { t: ... } применяем один раз ко всем бандлам (а не 6 раз вручную).
+// The namespace wrapper { t: ... } is applied once to all bundles.
 const BUNDLES = { en, ru, zh, es, pt, fr };
 const resources = Object.fromEntries(Object.entries(BUNDLES).map(([k, v]) => [k, { t: v }]));
 

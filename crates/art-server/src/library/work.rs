@@ -81,6 +81,7 @@ pub(crate) struct Summary {
     pub(crate) task: Option<String>,
     pub(crate) project: Option<String>,
     pub(crate) favorite: bool,
+    pub(crate) disliked: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -91,6 +92,8 @@ pub(crate) enum LibraryError {
     Io(String),
     Index(String),
     Image(String),
+    /// What was handed over is not a PNG, JPEG or WebP picture.
+    NotPicture(String),
 }
 
 impl LibraryError {
@@ -101,6 +104,7 @@ impl LibraryError {
             LibraryError::Io(_) => "library_io",
             LibraryError::Index(_) => "library_index",
             LibraryError::Image(_) => "library_image",
+            LibraryError::NotPicture(_) => "not_a_picture",
         }
     }
 
@@ -110,7 +114,8 @@ impl LibraryError {
             | LibraryError::FileMissing(detail)
             | LibraryError::Io(detail)
             | LibraryError::Index(detail)
-            | LibraryError::Image(detail) => detail,
+            | LibraryError::Image(detail)
+            | LibraryError::NotPicture(detail) => detail,
         }
     }
 }

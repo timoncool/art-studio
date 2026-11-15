@@ -14,7 +14,7 @@ import ConfirmDialog from "../ConfirmDialog";
 import Hint from "../Hint";
 import { takenFromLabel } from "../../lib/programs";
 
-// Модели и компоненты в настройках: список из /setup/status с кнопками скачки/докачки и прогрессом.
+// Models and components in settings: the list from /setup/status with download / resume buttons and progress.
 
 export default function ModelsSection() {
   const { t } = useTranslation();

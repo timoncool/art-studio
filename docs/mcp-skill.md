@@ -20,8 +20,10 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - The studio: `studio_status`, `studio_wait`, `studio_system`, `studio_paths`, `studio_health`,
   `studio_timings`, `studio_language_set`, `studio_batch` (several tools in one call).
 - Pictures: `image_models` (what can make them), `image_plan` (check a picture before making it),
-  `image_create` (queue it), `job_preview` (the frame of one being made).
-- The library: `works_list`, `work_get` (a work's recipe repeats it), `work_image`, `work_delete`.
+  `image_create` (queue it), `job_preview` (the frame of one being made), `input_add` and `input_image` (a mask
+  or a start picture that is not a work).
+- The library: `works_list`, `work_get` (a work's recipe repeats it), `work_image`, `work_mark` (like or
+  dislike), `work_delete`.
 - Engines: `engines_status`, `engine_unload`.
 - Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
 - Components: `models_status`, `models_download`, `models_cancel_download`, `models_remove`, `models_import`,
@@ -44,7 +46,9 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
    refused size comes with the size the model takes instead.
 3. `image_create`: one job per picture. `studio_wait` with a `job_id`; the finished job's result names its work.
 4. `work_image` to see it. To change it, `image_create` again with `source_work` and an operation: `refine`
-   redraws it by `strength`, `upscale` enlarges it. Every result is a new work; nothing is overwritten.
+   redraws it by `strength`, `fill` redraws what a mask covers (`mask_input` from `input_add`), `extend` adds new
+   edges (`extend_left` and the other sides, in pixels), `upscale` enlarges it. Every result is a new work;
+   nothing is overwritten, and what a mask does not cover stays as it was, bit for bit.
 
 ## Working in the window
 

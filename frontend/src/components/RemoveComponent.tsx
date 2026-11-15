@@ -6,7 +6,7 @@ import { fmtBytes } from "../lib/format";
 import ConfirmDialog from "./ConfirmDialog";
 import { useDownloadErrorText } from "../lib/setupText";
 
-// Удалить скачанный компонент (и недокачанный остаток) с подтверждением, сколько места освободится.
+// Removes a downloaded component (and a partial leftover) after confirming how much space it frees.
 export default function RemoveComponent({ c, disabled, onDone, onError }: {
   c: SetupComponent;
   disabled?: boolean;
@@ -17,8 +17,7 @@ export default function RemoveComponent({ c, disabled, onDone, onError }: {
   const errText = useDownloadErrorText();
   const [open, setOpen] = useState(false);
   if (c.delivery !== "download" || c.bytesOnDisk <= 0) return null;
-  // Ошибка удаления остаётся в окне подтверждения (ConfirmDialog показывает её сам); частичные отказы
-  // по файлам уходят вызывающему, окно при этом закрывается.
+  // A removal error stays in the confirm dialog (ConfirmDialog shows it itself); per-file partial failures go to the caller and the dialog closes.
   const confirm = async () => {
     try {
       const r = await api.setupRemove([c.id]);

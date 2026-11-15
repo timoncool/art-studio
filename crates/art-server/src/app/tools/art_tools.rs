@@ -11,11 +11,18 @@ fn recipe_properties() -> Value {
         "model": { "type": "string", "description": "a model id from image_models" },
         "prompt": { "type": "string", "description": "what the picture shows" },
         "negative": { "type": "string", "description": "what it must not show; only for a model whose caps say negative_prompt" },
-        "operation": { "type": "string", "enum": ["create", "refine", "fill", "edit", "upscale"], "description": "create (default) makes a picture from the prompt; the others change the picture source_work names" },
-        "source_work": { "type": "string", "description": "the work to start from (works_list): required by every operation but create" },
+        "operation": { "type": "string", "enum": ["create", "refine", "fill", "edit", "upscale", "extend"], "description": "create (default) makes a picture from the prompt; the others change a source picture: refine redraws it by strength, fill redraws what the mask covers, upscale enlarges it, extend adds new edges around it" },
+        "source_work": { "type": "string", "description": "the work to start from (works_list): every operation but create needs source_work or source_input" },
+        "source_input": { "type": "string", "description": "an input picture to start from instead of a work (input_add)" },
+        "source_of": { "type": "string", "description": "with source_input: the work that input was made from, kept as the parent of the result" },
         "strength": { "type": "number", "minimum": 0, "maximum": 1, "description": "how far from the source: 0 keeps it, 1 ignores it; 0.6 by default" },
         "mask_work": { "type": "string", "description": "for fill: a work of the source's size, white where the picture is redrawn" },
+        "mask_input": { "type": "string", "description": "for fill: an input picture (input_add) of the source's size, white where the picture is redrawn" },
         "upscale_factor": { "type": "integer", "minimum": 2, "description": "for upscale: how many times larger" },
+        "extend_left": { "type": "integer", "minimum": 0, "description": "for extend: pixels to add on the left; the other sides the same way" },
+        "extend_right": { "type": "integer", "minimum": 0 },
+        "extend_top": { "type": "integer", "minimum": 0 },
+        "extend_bottom": { "type": "integer", "minimum": 0 },
         "width": { "type": "integer", "description": "the model's own default when absent; the source's size when there is a source" },
         "height": { "type": "integer" },
         "steps": { "type": "integer", "minimum": 1 },
@@ -40,15 +47,35 @@ fn recipe(args: &Value) -> Result<Value, String> {
     if let Some(raw) = args.get("raw").filter(|raw| raw.as_object().is_some_and(|raw| !raw.is_empty())) {
         recipe.insert("raw".into(), raw.clone());
     }
-    if let Some(work) = given(args, "source_work") {
-        let mut source = json!({ "work": work });
-        if let Some(strength) = args.get("strength").filter(|strength| strength.is_number()) {
-            source["strength"] = strength.clone();
+    let mut source = Map::new();
+    for (key, field) in [("source_work", "work"), ("source_input", "input"), ("source_of", "of")] {
+        if let Some(value) = given(args, key) {
+            source.insert(field.into(), json!(value));
         }
-        recipe.insert("source".into(), source);
     }
-    if let Some(work) = given(args, "mask_work") {
-        recipe.insert("mask".into(), json!({ "work": work }));
+    if !source.is_empty() {
+        if let Some(strength) = args.get("strength").filter(|strength| strength.is_number()) {
+            source.insert("strength".into(), strength.clone());
+        }
+        recipe.insert("source".into(), Value::Object(source));
+    }
+    let mut mask = Map::new();
+    for (key, field) in [("mask_work", "work"), ("mask_input", "input")] {
+        if let Some(value) = given(args, key) {
+            mask.insert(field.into(), json!(value));
+        }
+    }
+    if !mask.is_empty() {
+        recipe.insert("mask".into(), Value::Object(mask));
+    }
+    let mut sides = Map::new();
+    for side in ["left", "right", "top", "bottom"] {
+        if let Some(pixels) = args.get(format!("extend_{side}")).filter(|pixels| pixels.is_number()) {
+            sides.insert(side.into(), pixels.clone());
+        }
+    }
+    if !sides.is_empty() {
+        recipe.insert("extend".into(), Value::Object(sides));
     }
     if let Some(factor) = args.get("upscale_factor").filter(|factor| factor.is_number()) {
         recipe.insert("upscale".into(), json!({ "factor": factor }));
@@ -96,6 +123,18 @@ pub(super) fn tools() -> Vec<Tool> {
             schema: || id_only("job_id", "job id image_create returned"),
             call: |args| get(format!("/jobs/{}/preview", segment(&text(args, "job_id")?))),
         },
+        Tool {
+            name: "input_add",
+            description: "Hand the studio a picture for an operation without making it a work: a mask (white where a fill redraws) or a picture to start from. path names a PNG, JPEG or WebP file on this computer; answers its id (for mask_input or source_input of image_create) and size. The same file handed twice is one input.",
+            schema: || id_only("path", "the picture file on this computer"),
+            call: |args| post("/inputs".into(), json!({ "path": text(args, "path")? })),
+        },
+        Tool {
+            name: "input_image",
+            description: "An input picture (its id from input_add) as an image to look at.",
+            schema: || id_only("id", "input id"),
+            call: |args| get(format!("/inputs/{}", segment(&text(args, "id")?))),
+        },
         // ---------------------------------------------------------------- the library
         Tool {
             name: "works_list",
@@ -128,6 +167,20 @@ pub(super) fn tools() -> Vec<Tool> {
                     Some("full") => get(format!("/works/{id}/file")),
                     _ => get(format!("/works/{id}/thumb{}", query(&[("width", given(args, "width"))]))),
                 }
+            },
+        },
+        Tool {
+            name: "work_mark",
+            description: "Mark a work as the person would: favorite true likes it, disliked true dislikes it, false takes a mark away. A like takes a dislike away and the other way round. Answers the work with its marks.",
+            schema: || object(json!({ "id": { "type": "string", "description": "work id" }, "favorite": { "type": "boolean" }, "disliked": { "type": "boolean" } }), &["id"]),
+            call: |args| {
+                let mut marks = Map::new();
+                for key in ["favorite", "disliked"] {
+                    if let Some(on) = args.get(key).filter(|on| on.is_boolean()) {
+                        marks.insert(key.into(), on.clone());
+                    }
+                }
+                send(Method::PATCH, format!("/works/{}", segment(&text(args, "id")?)), Value::Object(marks))
             },
         },
         Tool {

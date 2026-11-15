@@ -3,9 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Loader2, TriangleAlert } from "lucide-react";
 import { useEscapeLayer } from "../lib/escape";
 
-// Подтверждение необратимого действия вместо window.confirm: своё окно в стиле студии, Escape и клик по
-// подложке отменяют, Enter подтверждает. onConfirm может быть асинхронным: пока он идёт, окно ждёт, а его
-// ошибка показывается здесь же, и окно остаётся открытым.
+// Confirms an irreversible action in the studio's own dialog: Escape and a click on the backdrop cancel, Enter confirms; an async onConfirm keeps the dialog open, and its error is shown inside it.
 export default function ConfirmDialog({ title, message, confirmLabel, danger = false, disabled = false, onConfirm, onCancel }: {
   title: string;
   message: string;

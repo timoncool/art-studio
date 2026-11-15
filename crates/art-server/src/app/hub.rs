@@ -1,26 +1,17 @@
 //! Studio Hub in Art Studio: anonymous statistics (only after the first-run screen showed its checkbox, off under
 //! DO_NOT_TRACK or STUDIO_TELEMETRY=0) and the news feed shown on top of the bundled news.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::OnceLock;
 
 use crate::jobs::{JobCompletion, JobKind, JobStatus};
 
 static HUB: OnceLock<Option<studio_hub_client::Hub>> = OnceLock::new();
 
-/// Whether the hub knows the program id `art`. A report with an id the hub does not know is refused and that day
-/// is lost, so until the id is registered the hub client does not start: nothing goes to the production hub, and
-/// only a hub named in STUDIO_HUB_URL (a test hub) is talked to.
-const ID_REGISTERED: bool = false;
-
 /// Starts the hub once, inside the tokio runtime of the server; a state file that cannot be read leaves the studio
 /// without it, said once.
 pub fn start(repo_root: &Path, _workspace: &Path) {
     HUB.get_or_init(|| {
-        if !ID_REGISTERED && std::env::var_os("STUDIO_HUB_URL").is_none() {
-            tracing::info!("Studio Hub is off: the program id is not registered with it yet");
-            return None;
-        }
         let gpu = crate::engines::hw::gpu_report();
         let name = gpu.name.clone().unwrap_or_default().to_ascii_lowercase();
         let vendor = if gpu.nvidia {
@@ -102,7 +93,7 @@ pub fn neighbors() -> Vec<(String, std::path::PathBuf)> {
     HUB.get().and_then(Option::as_ref).map(|hub| hub.neighbors().into_iter().map(|n| (n.app, n.data_dir)).collect()).unwrap_or_default()
 }
 
-/// A model download finished: the step between installing the studio and the first voicing.
+/// A model download finished: the step between installing the studio and the first creation.
 pub fn setup_ready() {
     if let Some(hub) = HUB.get().and_then(Option::as_ref) {
         hub.setup_ready();
@@ -117,8 +108,9 @@ pub fn setup_failed(code: &str, ids: &[String], detail: &str) {
     }
 }
 
-/// Work that had the engine to itself (the job queue runs one job at a time): the seconds of sound it made and the
+/// Work that had the engine to itself (the job queue runs one job at a time): the seconds of output it made and the
 /// seconds the engine took, for the speed of each class of card.
+#[expect(dead_code, reason = "reports job timings to the hub (hub counters stage)")]
 pub(crate) fn worked(kind: &str, media_secs: f64, work: std::time::Duration) {
     if let Some(hub) = HUB.get().and_then(Option::as_ref) {
         hub.worked(kind, media_secs, work);
@@ -163,10 +155,10 @@ mod tests {
 
     #[test]
     fn a_download_failure_names_its_components_and_host() {
-        let ids = vec!["asr-gguf-nemotron".to_string(), "transcribe-engine".to_string()];
-        let detail = "https://huggingface.co/handy-computer/x/resolve/abc/m.gguf: io: connection reset";
-        assert_eq!(setup_failure("network", &ids, detail), "network asr-gguf-nemotron,transcribe-engine huggingface.co");
-        assert_eq!(setup_failure("disk_space", &[], "нет места на диске"), "disk_space");
+        let ids = vec!["model-a".to_string(), "engine-runtime".to_string()];
+        let detail = "https://huggingface.co/owner/x/resolve/abc/m.gguf: io: connection reset";
+        assert_eq!(setup_failure("network", &ids, detail), "network model-a,engine-runtime huggingface.co");
+        assert_eq!(setup_failure("disk_space", &[], "not enough disk space"), "disk_space");
     }
 
     #[test]

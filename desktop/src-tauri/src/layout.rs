@@ -1,11 +1,10 @@
-//! Раскладка каталогов оболочки: откуда читаются ресурсы установки и где лежат изменяемые данные
-//! (модели, workspace, библиотека кастинга, профиль WebView2, временные файлы).
+//! Shell directory layout: where the install resources are read from and where the mutable data lives
+//! (models, workspace, WebView2 profile, temp files).
 //!
-//! Данные живут рядом с exe всегда, когда туда можно писать (модели весят десятки ГБ, и тот, кто
-//! поставил студию в F:\AI, не ждёт их на диске C:). Запасной путь %LOCALAPPDATA%\Art Studio нужен
-//! только там, где каталог установки недоступен для записи (MSI в Program Files, общий ресурс
-//! только для чтения). Портативная копия (маркер `portable.flag` рядом с exe) запасного пути не имеет:
-//! ей нечем заменить свою папку, поэтому недоступная для записи папка — явная ошибка.
+//! Data lives next to the exe whenever it is writable (models weigh tens of GB, and whoever installed
+//! the studio into F:\AI does not expect them on C:). The fallback %LOCALAPPDATA%\Art Studio is for
+//! install folders that are not writable (Program Files, a read-only share). A portable copy (the
+//! `portable.flag` marker next to the exe) has no fallback: an unwritable folder is an explicit error.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,10 +12,10 @@ use std::path::{Path, PathBuf};
 pub const DATA_DIRECTORY_NAME: &str = "Art Studio";
 pub const PORTABLE_MARKER: &str = "portable.flag";
 
-/// Ресурсы бандла (`bundle.resources` в tauri.bundle.conf.json): установщик кладёт их рядом с exe.
-/// Когда данные уезжают в запасной каталог, сервер ищет их там же, где и скачанные модели, поэтому
-/// поставляемые файлы копируются туда.
-const BUNDLED_RESOURCES: [&str; 2] = ["frontend/dist", "models/higgs-engine"];
+/// Bundle resources (`bundle.resources` in tauri.bundle.conf.json): the installer puts them next to the exe.
+/// When the data moves to the fallback folder the server looks for them beside the downloaded models,
+/// so the shipped files are copied there.
+const BUNDLED_RESOURCES: [&str; 2] = ["frontend/dist", "models/engine"];
 
 pub struct Layout {
     /// Корень, который получает `art_server::serve_blocking`: ресурсы, models/, workspace/ и остальные данные.
@@ -327,21 +326,21 @@ mod tests {
         let base = scratch("stage");
         let exe = base.join("exe");
         let data = base.join("data");
-        fs::create_dir_all(exe.join("models/higgs-engine")).unwrap();
+        fs::create_dir_all(exe.join("models/engine")).unwrap();
         fs::create_dir_all(exe.join("frontend/dist")).unwrap();
-        fs::write(exe.join("models/higgs-engine/VCRUNTIME140.dll"), b"one").unwrap();
+        fs::write(exe.join("models/engine/VCRUNTIME140.dll"), b"one").unwrap();
         fs::write(exe.join("frontend/dist/index.html"), b"page").unwrap();
 
         stage_bundled_resources(&exe, &data).unwrap();
-        assert_eq!(fs::read(data.join("models/higgs-engine/VCRUNTIME140.dll")).unwrap(), b"one");
+        assert_eq!(fs::read(data.join("models/engine/VCRUNTIME140.dll")).unwrap(), b"one");
         assert_eq!(fs::read(data.join("frontend/dist/index.html")).unwrap(), b"page");
 
         // downloaded file next to bundled ones survives
-        fs::write(data.join("models/higgs-engine/higgs.dll"), b"downloaded").unwrap();
-        fs::write(exe.join("models/higgs-engine/VCRUNTIME140.dll"), b"second").unwrap();
+        fs::write(data.join("models/engine/engine.dll"), b"downloaded").unwrap();
+        fs::write(exe.join("models/engine/VCRUNTIME140.dll"), b"second").unwrap();
         stage_bundled_resources(&exe, &data).unwrap();
-        assert_eq!(fs::read(data.join("models/higgs-engine/VCRUNTIME140.dll")).unwrap(), b"second");
-        assert_eq!(fs::read(data.join("models/higgs-engine/higgs.dll")).unwrap(), b"downloaded");
+        assert_eq!(fs::read(data.join("models/engine/VCRUNTIME140.dll")).unwrap(), b"second");
+        assert_eq!(fs::read(data.join("models/engine/engine.dll")).unwrap(), b"downloaded");
         let _ = fs::remove_dir_all(&base);
     }
 }

@@ -8,15 +8,15 @@ import { useStore, SECTIONS, type Section } from "../store";
 import { playSfx } from "../lib/sfx";
 import { AGENT_ACTION, JOBS_CHANGED, bridgeError, isMine, label, takeArgs, textArg, useBridgeCommand, type BridgeArgs, type ChangeNotice } from "../lib/mcpBridge";
 
-// Команды агента, которые пользователь видит подписью «Агент: …» (что только смотрит — не показываем).
+// Agent commands the person sees as an "Agent: ..." caption; commands that only look are not shown.
 const SHOWN = ["screenshot", "click", "type", "select", "press_key", "scroll", "navigate", "open_settings", "open_help"] as const;
 type Shown = (typeof SHOWN)[number];
 
 function actionLabel(t: TFunction<"t">, command: string, args: BridgeArgs): string | null {
   if (!(SHOWN as readonly string[]).includes(command)) return null;
   if (command === "navigate") {
-    const view = args.view;
-    return typeof view === "string" && (SECTIONS as readonly string[]).includes(view) ? t("bridge.do.navigate", { name: view }) : null;
+    const section = SECTIONS.find((candidate) => candidate === args.view);
+    return section ? t("bridge.do.navigate", { name: t(`rail.${section}`) }) : null;
   }
   const target = typeof args.ref === "string" ? document.querySelector(`[data-mcp-ref="${CSS.escape(args.ref)}"]`) : null;
   const name = target ? label(target) : typeof args.text === "string" ? args.text : "";
@@ -25,7 +25,7 @@ function actionLabel(t: TFunction<"t">, command: string, args: BridgeArgs): stri
   return t(`bridge.do.${command as Shown}`, { name });
 }
 
-// Продолжение джобы не знает заранее, какую джобу продолжит.
+// A resumed job does not say in advance which job it resumes.
 const jobLabel = (t: TFunction<"t">, kind: string | undefined): string =>
   kind === "resume" ? t("bridge.job.resume") : kind !== undefined && kind in en.jobs.kind ? t(`jobs.kind.${kind as JobKind}`) : t("bridge.job.other");
 
@@ -44,8 +44,7 @@ async function follow(t: TFunction<"t">, notice: ChangeNotice & { job_id: string
   }
 }
 
-// Окно для агента на уровне приложения: режимы, сообщения пользователю, подпись к каждому действию агента и
-// прогресс джоб, которые агент запустил мимо окна.
+// The app-level window for the agent: modes, messages to the person, a caption for every agent action and the progress of jobs the agent started outside the window.
 export default function BridgeHost() {
   const { t } = useTranslation();
   const [shown, setShown] = useState<{ key: number; text: string; tone: "agent" | "info" | "success" | "error" } | null>(null);

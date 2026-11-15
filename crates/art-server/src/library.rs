@@ -3,17 +3,20 @@
 
 mod files;
 mod index;
+mod inputs;
 mod work;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
+#[cfg(test)]
 use art_engine_api::Pixels;
 use rusqlite::Connection;
 use serde::Serialize;
 
 pub(crate) use files::read_pixels;
 pub(crate) use index::Query;
+pub(crate) use inputs::Input;
 pub(crate) use work::{LibraryError, NewWork, Origin, Parent, Summary, Work};
 
 /// The widths a thumbnail is kept at; a request gets the first that is not smaller than it asked for.
@@ -30,6 +33,7 @@ pub(crate) struct Shown {
     #[serde(flatten)]
     pub(crate) work: Work,
     pub(crate) favorite: bool,
+    pub(crate) disliked: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -111,7 +115,29 @@ impl Library {
         let guard = self.index()?;
         let conn = guard.as_ref().expect("opened above");
         let image = self.image_of(conn, id)?;
-        Ok(Shown { work: files::read_sidecar(&files::sidecar_of(&image))?, favorite: index::favorite(conn, id)? })
+        let (favorite, disliked) = index::marks(conn, id)?;
+        Ok(Shown { work: files::read_sidecar(&files::sidecar_of(&image))?, favorite, disliked })
+    }
+
+    /// Keeps a picture handed to an operation: a mask, a painted-over copy.
+    pub(crate) fn add_input(&self, bytes: &[u8]) -> Result<Input, LibraryError> {
+        inputs::put(&self.data.join("inputs"), bytes)
+    }
+
+    /// The file of an input picture.
+    pub(crate) fn input(&self, id: &str) -> Result<PathBuf, LibraryError> {
+        inputs::path(&self.data.join("inputs"), id)
+    }
+
+    /// Marks a work as liked or disliked; a mark that is not given stays as it was.
+    pub(crate) fn mark(&self, id: &str, favorite: Option<bool>, disliked: Option<bool>) -> Result<Shown, LibraryError> {
+        {
+            let guard = self.index()?;
+            let conn = guard.as_ref().expect("opened above");
+            index::file_of(conn, id)?.ok_or_else(|| LibraryError::NotFound(id.to_string()))?;
+            index::set_marks(conn, id, favorite, disliked)?;
+        }
+        self.get(id)
     }
 
     pub(crate) fn list(&self, query: &Query) -> Result<Page, LibraryError> {
@@ -121,6 +147,7 @@ impl Library {
     }
 
     /// The pixels of a work, as an engine takes a source picture.
+    #[cfg(test)]
     pub(crate) fn pixels(&self, id: &str) -> Result<Pixels, LibraryError> {
         read_pixels(&self.image(id)?, 3)
     }
@@ -272,5 +299,47 @@ pub(crate) mod tests {
         assert!(thumb.ends_with(format!("{}-192.webp", work.id)));
         assert_eq!(image::image_dimensions(&thumb).unwrap(), (16, 8), "a picture smaller than the thumbnail is not enlarged");
         assert_eq!(library.thumb(&work.id, 150).unwrap(), thumb);
+    }
+
+    #[test]
+    fn a_like_and_a_dislike_never_stand_together_and_survive_a_rescan() {
+        let root = tempfile::tempdir().unwrap();
+        let library = Library::new(root.path().join("data"));
+        let work = library.add(new_work("kite", 3)).unwrap();
+        assert_eq!((library.get(&work.id).unwrap().favorite, library.get(&work.id).unwrap().disliked), (false, false));
+        assert!(library.mark(&work.id, Some(true), None).unwrap().favorite);
+        let turned = library.mark(&work.id, None, Some(true)).unwrap();
+        assert_eq!((turned.favorite, turned.disliked), (false, true));
+        let back = library.mark(&work.id, Some(true), None).unwrap();
+        assert_eq!((back.favorite, back.disliked), (true, false));
+        {
+            let guard = library.index().unwrap();
+            index::rescan(guard.as_ref().unwrap(), &library.works()).unwrap();
+        }
+        assert!(library.list(&Query { limit: 1, ..Default::default() }).unwrap().works[0].favorite);
+        assert_eq!(library.mark("nothing", Some(true), None).unwrap_err().code(), "work_not_found");
+    }
+
+    #[test]
+    fn an_index_of_an_older_schema_is_copied_and_then_migrated() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        {
+            let old = rusqlite::Connection::open(data.join(index::FILE)).unwrap();
+            old.execute_batch(
+                "CREATE TABLE works (n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL,
+                    file TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, prompt TEXT NOT NULL, operation TEXT NOT NULL,
+                    model TEXT NOT NULL, seed INTEGER NOT NULL, parent TEXT, task TEXT, project TEXT, favorite INTEGER NOT NULL DEFAULT 0);
+                 INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed, favorite)
+                    VALUES ('w1', 1, 'day/0001-kite.png', 8, 8, 'kite', 'create', 'mock', 5, 1);
+                 PRAGMA user_version = 1;",
+            )
+            .unwrap();
+        }
+        let library = Library::new(data.clone());
+        let page = library.list(&Query { limit: 9, ..Default::default() }).unwrap();
+        assert_eq!((page.works[0].id.as_str(), page.works[0].favorite, page.works[0].disliked), ("w1", true, false));
+        assert!(data.join(format!("{}.schema-1.bak", index::FILE)).is_file(), "the older database is kept beside the migrated one");
     }
 }

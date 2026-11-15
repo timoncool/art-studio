@@ -24,8 +24,7 @@ export default function App() {
   const stage = useStore((s) => s.stage);
   const section = useStore((s) => s.section);
   const setStage = useStore((s) => s.setStage);
-  // Анонимная статистика включена по умолчанию: на первом запуске решает галочка «Первого запуска», а установка,
-  // обновившаяся мимо него, остаётся при умолчании, пока галочку не снимут в Настройках.
+  // Anonymous statistics are on by default: the first-run checkbox decides on a first start, an install updated past it keeps the default until the box is cleared in Settings.
   const hub = useHubState(i18n.language);
   // The interface scale kept from the last session, and Ctrl with plus, minus, nought or the wheel to change it.
   useEffect(() => {
@@ -78,8 +77,7 @@ export default function App() {
       window.removeEventListener(SETTINGS_CHANGED, load);
     };
   }, [stage]);
-  // Сетевая ошибка (fetch отклонён TypeError) = сервиса нет на порту -> экран «сервер не отвечает»; HTTP-ошибка
-  // значит, что сервис ответил, и ведёт к окну.
+  // A network error (fetch rejected with TypeError) means no service on the port: the offline screen; an HTTP error means the service answered and leads to the window.
   useEffect(() => {
     api.setupStatus()
       .then((s) => setStage(s.ready ? "ready" : "setup"))

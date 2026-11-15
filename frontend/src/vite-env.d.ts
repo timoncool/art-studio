@@ -1,4 +1,4 @@
 /// <reference types="vite/client" />
 
-// Версия приложения, прокинутая vite define из tauri.conf.json (см. vite.config.ts).
+// The app version, passed by vite define from tauri.conf.json (see vite.config.ts).
 declare const __APP_VERSION__: string;

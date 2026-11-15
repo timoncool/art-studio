@@ -1,7 +1,6 @@
-//! Адрес сервиса и его опознание. Порт фиксированный (семейство студий: YuE2 8791, ACE 8792,
-//! MiniMax 8765, Dub 8793, Speech 8798), чтобы origin окна, а с ним localStorage, и адрес для агентов не менялись
-//! между запусками. `/health` называет, чей сервис отвечает на порту: второй запуск переиспользует
-//! уже работающую Art Studio, а чужой процесс на порту превращается в понятную ошибку, а не в зависание.
+//! The service address and its recognition. The port is fixed so the window's origin (and its localStorage) and the
+//! agents' address never change between runs. `/health` names who answers on the port: a second start reuses a
+//! running Art Studio, and a foreign process on the port becomes a clear error instead of a hang.
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
@@ -100,13 +99,13 @@ pub struct Running {
     pub port: Option<u16>,
 }
 
-/// Кто держит порт.
+/// Who holds the port.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Occupant {
-    /// Соединение не принимается.
+    /// No connection is accepted.
     Nobody,
-    DubStudio(Running),
-    /// Порт принимает соединения, но это не Art Studio; строка — что именно ответило.
+    ArtStudio(Running),
+    /// The port accepts connections but it is not Art Studio; the string says what answered.
     Other(String),
 }
 
@@ -155,14 +154,14 @@ fn classify_response(raw: &[u8]) -> Occupant {
         })
     });
     if chunked {
-        return Occupant::Other(t!("service-health-not-dub-studio"));
+        return Occupant::Other(t!("service-health-not-art-studio"));
     }
     let Ok(v) = serde_json::from_str::<Value>(body.trim()) else {
         return Occupant::Other(t!("service-health-not-json"));
     };
     match v.get("app").and_then(Value::as_str) {
         Some(APP_ID) => match serde_json::from_value::<Running>(v) {
-            Ok(r) => Occupant::DubStudio(r),
+            Ok(r) => Occupant::ArtStudio(r),
             Err(e) => Occupant::Other(t!("service-health-no-fields", app = APP_ID, error = e.to_string())),
         },
         Some(other) => Occupant::Other(t!("service-other-app", app = other.to_string())),
@@ -192,7 +191,7 @@ impl std::fmt::Display for PortBusy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let who = match &self.occupant {
             Occupant::Nobody => t!("service-port-reserved", command = "netsh interface ipv4 show excludedportrange protocol=tcp"),
-            Occupant::DubStudio(r) => t!("service-port-dub-studio", version = r.version.clone(), executable = r.service_executable.clone()),
+            Occupant::ArtStudio(r) => t!("service-port-art-studio", version = r.version.clone(), executable = r.service_executable.clone()),
             Occupant::Other(what) => t!("service-port-other", what = what.clone()),
         };
         f.write_str(&t!(
@@ -226,7 +225,7 @@ pub fn claim_port(port: u16, patience: Duration) -> Result<Claim, PortBusy> {
             Err(e) => e,
         };
         let occupant = probe(port, PROBE_TIMEOUT);
-        if let Occupant::DubStudio(r) = occupant {
+        if let Occupant::ArtStudio(r) = occupant {
             return Ok(Claim::AlreadyRunning(r));
         }
         if started.elapsed() >= patience {
@@ -240,7 +239,7 @@ pub fn claim_port(port: u16, patience: Duration) -> Result<Claim, PortBusy> {
 pub fn wait_until_serving(port: u16, timeout: Duration) -> bool {
     let started = Instant::now();
     while started.elapsed() < timeout {
-        if matches!(probe(port, PROBE_TIMEOUT), Occupant::DubStudio(_)) {
+        if matches!(probe(port, PROBE_TIMEOUT), Occupant::ArtStudio(_)) {
             return true;
         }
         std::thread::sleep(Duration::from_millis(120));
@@ -265,11 +264,6 @@ pub fn jobs_in_progress(port: u16, timeout: Duration) -> Option<usize> {
 
 pub(crate) fn record_port(port: u16) {
     let _ = LISTEN_PORT.set(port);
-}
-
-/// The port this server listens on, once it does.
-pub(crate) fn bound_port() -> Option<u16> {
-    LISTEN_PORT.get().copied()
 }
 
 #[cfg(test)]
@@ -331,7 +325,7 @@ mod tests {
         )
     }
 
-    fn dub_body(version: &str) -> String {
+    fn art_body(version: &str) -> String {
         json!({"status":"ok","app":"art-studio","version":version,
                "service_executable":"C:\\Art Studio\\Art Studio.exe","repo_root":"C:\\Art Studio","port":8798})
         .to_string()
@@ -343,10 +337,10 @@ mod tests {
     }
 
     #[test]
-    fn probe_tells_dub_studio_from_others_and_from_nobody() {
-        let dub = fake_server(Some(http("200 OK", &dub_body("3.2.0"))));
-        match probe(dub, PROBE_TIMEOUT) {
-            Occupant::DubStudio(r) => {
+    fn probe_tells_art_studio_from_others_and_from_nobody() {
+        let art = fake_server(Some(http("200 OK", &art_body("3.2.0"))));
+        match probe(art, PROBE_TIMEOUT) {
+            Occupant::ArtStudio(r) => {
                 assert_eq!(r.version, "3.2.0");
                 assert_eq!(r.port, Some(8798));
             }
@@ -372,8 +366,8 @@ mod tests {
     }
 
     #[test]
-    fn claim_reuses_a_running_dub_studio() {
-        let port = fake_server(Some(http("200 OK", &dub_body("3.2.0"))));
+    fn claim_reuses_a_running_art_studio() {
+        let port = fake_server(Some(http("200 OK", &art_body("3.2.0"))));
         match claim_port(port, Duration::from_secs(5)) {
             Ok(Claim::AlreadyRunning(r)) => assert_eq!(r.version, "3.2.0"),
             other => panic!("ожидалось переиспользование: {other:?}"),
@@ -419,13 +413,13 @@ mod tests {
 
     #[test]
     fn health_body_is_what_probe_recognises() {
-        let root = Path::new("C:\\data\\dub");
+        let root = Path::new("C:\\data\\art");
         let body = health_json(root).unwrap();
         assert_eq!(body["app"], APP_ID);
         assert_eq!(body["status"], "ok");
         assert_eq!(body["repo_root"], root.display().to_string());
         assert!(body["service_executable"].as_str().is_some_and(|s| !s.is_empty()));
         let port = fake_server(Some(http("200 OK", &body.to_string())));
-        assert!(matches!(probe(port, PROBE_TIMEOUT), Occupant::DubStudio(r) if r.version == app_version()));
+        assert!(matches!(probe(port, PROBE_TIMEOUT), Occupant::ArtStudio(r) if r.version == app_version()));
     }
 }

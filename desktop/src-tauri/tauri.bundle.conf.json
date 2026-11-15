@@ -6,7 +6,7 @@
     "active": true,
     "resources": {
       "staging/frontend/dist": "frontend/dist",
-      "staging/models/higgs-engine": "models/higgs-engine"
+      "staging/models/engine": "models/engine"
     }
   }
 }
