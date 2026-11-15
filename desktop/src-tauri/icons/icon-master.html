@@ -123,12 +123,6 @@ function draw() {
   ctx.shadowBlur = 36;
   ctx.shadowOffsetY = 14;
   ctx.drawImage(art, 0, 0);
-  ctx.shadowColor = 'transparent';
-  ctx.beginPath();
-  ctx.roundRect(5, 5, S - 10, S - 10, 227);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
-  ctx.lineWidth = 10;
-  ctx.stroke();
   ctx.restore();
   // the pixels as the canvas holds them, for scripts/make-icon.mjs: a screenshot would blend the tile's edge
   // with the page behind it
