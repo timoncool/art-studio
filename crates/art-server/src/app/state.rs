@@ -20,6 +20,12 @@ pub struct AppState {
     pub models_root: PathBuf,
     /// Component downloads, outside the job queue; their state is in /setup/status.
     pub downloads: Downloads,
+    /// The image engines of this build and the owner of the loaded model.
+    pub(crate) engines: std::sync::Arc<crate::engines::Engines>,
+    /// The works: `<root>/data/works`, their index and thumbnails.
+    pub(crate) library: std::sync::Arc<crate::library::Library>,
+    /// The latest preview frame of every unit that runs.
+    pub(crate) previews: crate::create::Previews,
 }
 
 impl AppState {
@@ -48,6 +54,9 @@ impl AppState {
         setup::remove_retired(&repo_root, &mroot);
         let downloads = Downloads::open(&repo_root);
         AppState {
+            engines: std::sync::Arc::new(crate::engines::Engines::new()),
+            library: std::sync::Arc::new(crate::library::Library::new(repo_root.join("data"))),
+            previews: crate::create::Previews::default(),
             repo_root,
             workspace,
             web_root,

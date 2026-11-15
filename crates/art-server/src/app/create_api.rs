@@ -1,0 +1,174 @@
+//! HTTP adapters of creating pictures, the engines and the library.
+
+use std::collections::HashMap;
+
+use axum::body::Body;
+use axum::extract::{Path as AxPath, Query, State};
+use axum::http::{header, Request, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::{json, Value};
+
+use super::http::{joined, refuse};
+use super::{serve_file_range, Localize};
+use crate::create::{self, CreateError, Recipe};
+use crate::engines::Busy;
+use crate::library::{self, LibraryError};
+use crate::{models, AppState};
+
+fn deps(state: &AppState) -> create::Deps {
+    create::Deps { jobs: state.jobs.clone(), engines: state.engines.clone(), library: state.library.clone(), previews: state.previews.clone() }
+}
+
+/// A refusal as the window reads it: the code, the words in its language, and what it can offer instead.
+fn refused(error: &CreateError) -> Response {
+    let status = match error {
+        CreateError::Library(LibraryError::NotFound(_)) | CreateError::UnknownModel(_) => StatusCode::NOT_FOUND,
+        other if other.is_refusal() => StatusCode::BAD_REQUEST,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    let mut body = error.details();
+    body["error"] = body["code"].take();
+    body["detail"] = json!(error.localize());
+    if let Some(fields) = body.as_object_mut() {
+        fields.remove("code");
+    }
+    (status, Json(body)).into_response()
+}
+
+fn lost(error: LibraryError) -> Response {
+    refused(&CreateError::Library(error))
+}
+
+fn recipe_of(body: Value) -> Result<Recipe, Response> {
+    serde_json::from_value(body).map_err(|error| refuse(StatusCode::BAD_REQUEST, "bad_recipe", error.to_string()))
+}
+
+/// Every registered engine as it describes itself on this computer, and the model that is loaded now.
+pub(super) async fn engines_get(State(state): State<AppState>) -> Response {
+    let engines = state.engines.clone();
+    let answer = tokio::task::spawn_blocking(move || {
+        let manifests: Vec<_> = engines.entries().iter().map(|entry| entry.engine.describe()).collect();
+        json!({ "engines": manifests, "loaded": engines.status() })
+    })
+    .await;
+    match joined(answer) {
+        Ok(answer) => Json(answer).into_response(),
+        Err(response) => response,
+    }
+}
+
+pub(super) async fn engines_unload(State(state): State<AppState>) -> Response {
+    let engines = state.engines.clone();
+    match joined(tokio::task::spawn_blocking(move || engines.unload()).await) {
+        Ok(Ok(unloaded)) => Json(json!({ "unloaded": unloaded })).into_response(),
+        Ok(Err(Busy)) => refuse(StatusCode::CONFLICT, "engines_busy", t!("engines-busy")),
+        Err(response) => response,
+    }
+}
+
+pub(super) async fn models_get(State(state): State<AppState>) -> Response {
+    let engines = state.engines.clone();
+    match joined(tokio::task::spawn_blocking(move || models::cards(&engines)).await) {
+        Ok(cards) => Json(json!({ "models": cards })).into_response(),
+        Err(response) => response,
+    }
+}
+
+pub(super) async fn task_create(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    let recipe = match recipe_of(body) {
+        Ok(recipe) => recipe,
+        Err(response) => return response,
+    };
+    match create::submit(&deps(&state), recipe).await {
+        Ok(task) => Json(task).into_response(),
+        Err(error) => refused(&error),
+    }
+}
+
+pub(super) async fn task_plan(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    let recipe = match recipe_of(body) {
+        Ok(recipe) => recipe,
+        Err(response) => return response,
+    };
+    let (library, engines) = (state.library.clone(), state.engines.clone());
+    match joined(tokio::task::spawn_blocking(move || create::plan(recipe, &library, &engines)).await) {
+        Ok(Ok(planned)) => Json(planned).into_response(),
+        Ok(Err(error)) => refused(&error),
+        Err(response) => response,
+    }
+}
+
+/// The latest preview frame of a unit that runs; 404 before the first frame and after the unit ended.
+pub(super) async fn job_preview(State(state): State<AppState>, AxPath(job_id): AxPath<String>) -> Response {
+    match state.previews.latest(&job_id) {
+        Some(frame) => ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")], frame.jpeg).into_response(),
+        None => refuse(StatusCode::NOT_FOUND, "no_preview", job_id),
+    }
+}
+
+pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Query<HashMap<String, String>>) -> Response {
+    let number = |key: &str| asked.get(key).map(|value| value.parse::<i64>().map_err(|_| refuse(StatusCode::BAD_REQUEST, "bad_request", format!("{key}: a number")))).transpose();
+    let (limit, before) = match (number("limit"), number("before")) {
+        (Ok(limit), Ok(before)) => (limit.unwrap_or(60).clamp(1, 200) as u32, before),
+        (Err(response), _) | (_, Err(response)) => return response,
+    };
+    let query = library::Query { limit, before, task: asked.get("task").cloned(), project: asked.get("project").cloned() };
+    let library = state.library.clone();
+    match joined(tokio::task::spawn_blocking(move || library.list(&query)).await) {
+        Ok(Ok(page)) => Json(page).into_response(),
+        Ok(Err(error)) => lost(error),
+        Err(response) => response,
+    }
+}
+
+pub(super) async fn work_get(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Response {
+    let library = state.library.clone();
+    match joined(tokio::task::spawn_blocking(move || library.get(&id)).await) {
+        Ok(Ok(shown)) => Json(shown).into_response(),
+        Ok(Err(error)) => lost(error),
+        Err(response) => response,
+    }
+}
+
+pub(super) async fn work_file(State(state): State<AppState>, AxPath(id): AxPath<String>, request: Request<Body>) -> Response {
+    let library = state.library.clone();
+    match joined(tokio::task::spawn_blocking(move || library.image(&id)).await) {
+        Ok(Ok(path)) => serve_file_range(&path, request, None).await,
+        Ok(Err(error)) => lost(error),
+        Err(response) => response,
+    }
+}
+
+pub(super) async fn work_thumb(
+    State(state): State<AppState>,
+    AxPath(id): AxPath<String>,
+    Query(asked): Query<HashMap<String, String>>,
+    request: Request<Body>,
+) -> Response {
+    let width = match asked.get("width").map(|width| width.parse::<u32>()) {
+        None => 384,
+        Some(Ok(width)) => width,
+        Some(Err(_)) => return refuse(StatusCode::BAD_REQUEST, "bad_request", "width: a number"),
+    };
+    let library = state.library.clone();
+    match joined(tokio::task::spawn_blocking(move || library.thumb(&id, width)).await) {
+        Ok(Ok(path)) => serve_file_range(&path, request, None).await,
+        Ok(Err(error)) => lost(error),
+        Err(response) => response,
+    }
+}
+
+/// Moves a work to the system trash.
+pub(super) async fn work_delete(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Response {
+    let library = state.library.clone();
+    let gone = id.clone();
+    match joined(tokio::task::spawn_blocking(move || library.trash(&gone)).await) {
+        Ok(Ok(())) => {
+            super::publish(json!({ "changed": "works", "work": id, "deleted": true }));
+            Json(json!({ "deleted": id })).into_response()
+        }
+        Ok(Err(error)) => lost(error),
+        Err(response) => response,
+    }
+}

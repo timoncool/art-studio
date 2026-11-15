@@ -1890,7 +1890,8 @@
       "set": "Salvamento",
       "refresh": "Atualização",
       "cancel": "Cancelamento",
-      "resume": "Retomada"
+      "resume": "Retomada",
+      "unload": "Liberação de memória"
     },
     "kind": {
       "project": "projeto",
@@ -1908,7 +1909,8 @@
       "key": "chave",
       "catalog": "catálogo",
       "tool": "ferramenta",
-      "job": "tarefa"
+      "job": "tarefa",
+      "image": "imagem"
     },
     "quoted": "“{{name}}”"
   },

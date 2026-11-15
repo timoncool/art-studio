@@ -81,12 +81,13 @@ pub fn picture(seed: u64, prompt: &str, width: u32, height: u32, octaves: u32) -
     Pixels { width, height, channels: 3, data }
 }
 
-/// `target` as it looks `done` of the way through sampling: the rest is grain.
+/// `target` as it looks `done` of the way through sampling: the rest is coloured grain, a value of its own for
+/// every channel of every pixel.
 pub fn unfinished(target: &Pixels, seed: u64, done: f32) -> Pixels {
     let keep = done.clamp(0.0, 1.0);
     let mut out = target.clone();
     for (at, byte) in out.data.iter_mut().enumerate() {
-        let grain = (mix(seed ^ (at as u64 / 3)) >> 56) as f32;
+        let grain = (mix(seed ^ at as u64) >> 56) as f32;
         *byte = (*byte as f32 * keep + grain * (1.0 - keep)) as u8;
     }
     out

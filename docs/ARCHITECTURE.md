@@ -36,11 +36,11 @@ added to the owner's facade.
 | `setup` | the download manifest, downloads in parts with SHA-256, install records, neighbours' models, cleanup | built, the manifest is nearly empty |
 | `platform` | atomic files, processes and their group, libraries, paths, credentials | built |
 | `i18n` | server messages in the six languages (Fluent) | built |
-| `engines` | the engine registry, the owner of the loaded model, the card arbiter, hardware report, presets, the stored selection | registry, host and arbiter are the next step |
-| `models` | model sets the program can run: the catalogue of families, files on disk and what they are, cards with pictures | next step |
-| `create` | a recipe, its check against the manifest, the task and its units, the run of one unit | next step |
-| `library` | works: the image file, its sidecar, the SQLite index, thumbnails, lineage, the trash | next step |
-| `edit` | operations on a picture: enlarge, extend, redraw a region (cut, redraw, stitch by the mask) | after `create` |
+| `engines` | the engine registry, the owner of the loaded model (`Engines`), the card arbiter, hardware report, presets, the stored selection | built on the test engine; the real engine is stage 2 |
+| `models` | model sets the program can run: the catalogue of families, files on disk and what they are, cards with pictures | cards of the engines' own sets; the catalogue is stage 4 |
+| `create` | a recipe, its check against the manifest, the task and its units, the run of one unit, preview frames | built |
+| `library` | works: the image file, its sidecar, the SQLite index, thumbnails, lineage, the trash | built: add, get, list, image, thumbnail, trash, rebuild |
+| `edit` | operations on a picture: enlarge, extend, redraw a region (cut, redraw, stitch by the mask) | refine and upscale go through `create`; the canvas is stage 5 |
 | `vision` | helper models: selection of an object, background, depth and pose, detectors, classifier, captions | later |
 | `training` | datasets, captions, the LoRA trainer as a child program | later |
 | `pipelines` | scenarios and batches over the same queue | later |
@@ -97,12 +97,16 @@ Inside the service:
 
 - `engines::registry` lists the adapters explicitly and in a stable order. The test adapter is registered in
   debug builds and under `ART_STUDIO_MOCK_ENGINE=1`.
-- `engines::host` is the one owner of the loaded model. It takes a model set and a request, asks the arbiter for
-  a budget, unloads what is loaded when it is another set, loads, runs, and unloads after idling. Only one run
-  goes at a time; the queue's worker is its only heavy caller.
-- `engines::arbiter` turns the card's free memory into a `MemoryBudget`: free memory minus 2 GiB (1.5 GiB for the
-  screen and other programs, 0.5 GiB for the engine's peaks). What changes the picture (a smaller size, tiles of
-  the decoder) is never applied silently: it comes back as an error with the alternative.
+- `engines::Engines` holds the registered engines and is the one owner of the loaded model; the application
+  state keeps one. It takes a model set and a request, asks the arbiter for a budget, unloads what is loaded
+  when it is another set, loads, runs, and unloads after ten minutes without work. Only one run goes at a time:
+  the engine's library has one progress callback and one context, so this is its rule as much as ours.
+- `engines::arbiter` turns the card's memory into a `MemoryBudget`:
+  `min(total - reserve, free + what the program itself frees - reserve)`, the reserve being 2 GiB (1.5 GiB for
+  the screen and other programs, 0.5 GiB for the engine's peaks). What changes the picture (a smaller size,
+  tiles of the decoder) is never applied silently: it comes back as an error with the alternative.
+- A stop reaches the engine at once: a job's cancellation sets the run's `CancelFlag`, and an adapter whose
+  library is stopped from another thread watches the flag (`CancelFlag::watch`).
 
 Adapters: `art-engine-mock` (built), `art-engine-sdcpp` (stable-diffusion.cpp in the process through its C API,
 stage 2), `art-engine-cloud` (providers through `vs-providers`, stage 8).
@@ -125,7 +129,13 @@ window / agent
   means a new one per picture), count, the inputs by reference (a work of the library or a file) and `raw`. It
   is stored with the work and is enough to repeat it.
 - A **task** is one press of the button; it becomes one **unit** per picture so the queue can stop between
-  pictures, reorder and resume. Units of a task share its id.
+  pictures, reorder and resume. Units of a task share its id. The worker reads the head of the queue again after
+  every unit, and a picture made from another one (refine, fill, edit, upscale) is put ahead of the pictures
+  that wait in turn: a change to the picture in hand never stands behind a batch.
+- A failed unit says why in the window's language and carries details beside the words: a stable code and what
+  the window can offer instead (the size a model would take).
+- The image file carries two text chunks before its pixels: `parameters` in A1111's layout, which Civitai,
+  A1111 and Forge read a shared picture by, and `art-studio`, the recipe itself.
 - The preview appears from coloured grain: the first frames an engine sends are noise, and the window draws the
   grain itself until the first frame arrives.
 

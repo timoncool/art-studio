@@ -1890,7 +1890,8 @@
       "set": "Enregistrement de la clé",
       "refresh": "Actualisation",
       "cancel": "Annulation",
-      "resume": "Reprise"
+      "resume": "Reprise",
+      "unload": "Libération de la mémoire"
     },
     "kind": {
       "project": "projet",
@@ -1908,7 +1909,8 @@
       "key": "clé",
       "catalog": "catalogue",
       "tool": "outil",
-      "job": "tâche"
+      "job": "tâche",
+      "image": "image"
     },
     "quoted": "« {{name}} »"
   },

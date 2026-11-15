@@ -1,5 +1,5 @@
 use super::{files::*, jobs_api::*, setup_api::*, ui_api::*};
-use crate::app::{diagnostics, endpoints, guard, hub, journal, secrets_api, service, studio_settings, timings, tools};
+use crate::app::{create_api, diagnostics, endpoints, guard, hub, journal, secrets_api, service, studio_settings, timings, tools};
 use crate::{mcp, AppState};
 use axum::routing::{get, post};
 use axum::Router;
@@ -48,6 +48,16 @@ pub fn build_router(state: AppState) -> Router {
         .route("/jobs/{job_id}", get(job_get))
         .route("/jobs/{job_id}/cancel", post(job_cancel))
         .route("/jobs/{job_id}/events", get(job_events))
+        .route("/jobs/{job_id}/preview", get(create_api::job_preview))
+        .route("/engines", get(create_api::engines_get))
+        .route("/engines/unload", post(create_api::engines_unload))
+        .route("/models", get(create_api::models_get))
+        .route("/tasks", post(create_api::task_create))
+        .route("/tasks/plan", post(create_api::task_plan))
+        .route("/works", get(create_api::works_list))
+        .route("/works/{id}", get(create_api::work_get).delete(create_api::work_delete))
+        .route("/works/{id}/file", get(create_api::work_file))
+        .route("/works/{id}/thumb", get(create_api::work_thumb))
         .fallback(spa_fallback)
         .layer(axum::extract::DefaultBodyLimit::disable())
         .layer(axum::middleware::from_fn(tools::track))

@@ -1890,7 +1890,8 @@
       "set": "Saved",
       "refresh": "Refreshed",
       "cancel": "Cancelled",
-      "resume": "Resumed"
+      "resume": "Resumed",
+      "unload": "Unloaded"
     },
     "kind": {
       "project": "project",
@@ -1908,7 +1909,8 @@
       "key": "key",
       "catalog": "catalog",
       "tool": "tool",
-      "job": "job"
+      "job": "job",
+      "image": "picture"
     },
     "quoted": "“{{name}}”"
   },

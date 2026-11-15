@@ -105,16 +105,30 @@ pub struct JobMeta {
     pub kind: JobKind,
     pub pid: Option<String>,
     pub store: Option<(PathBuf, Value)>,
+    /// What the job is, for the lists that show it: shown as `info` of its snapshot.
+    pub info: Option<Value>,
+    /// Runs before the jobs that wait in turn: a change to the picture in hand does not stand behind a batch.
+    pub ahead: bool,
 }
 
 impl JobMeta {
     pub fn new(kind: JobKind, pid: Option<&str>) -> Self {
-        JobMeta { kind, pid: pid.map(str::to_string), store: None }
+        JobMeta { kind, pid: pid.map(str::to_string), store: None, info: None, ahead: false }
     }
 
     /// Джоба проекта с записью workspace/<pid>/job.json (переживает рестарт, её можно продолжить).
     pub fn persistent(kind: JobKind, pid: &str, dir: PathBuf, args: Value) -> Self {
-        JobMeta { kind, pid: Some(pid.to_string()), store: Some((dir, args)) }
+        JobMeta { kind, pid: Some(pid.to_string()), store: Some((dir, args)), info: None, ahead: false }
+    }
+
+    pub fn ahead(mut self) -> Self {
+        self.ahead = true;
+        self
+    }
+
+    pub fn with_info(mut self, info: Value) -> Self {
+        self.info = Some(info);
+        self
     }
 }
 
@@ -183,6 +197,10 @@ fn notify_completion(observer: Option<&CompletionObserver>, completion: &JobComp
 /// последнее событие, SSE-канал и запись стадии в job.json.
 pub struct JobCtl {
     cancel: AtomicBool,
+    /// What a failing body tells beside its message: a stable code and what the window can offer instead.
+    failure: std::sync::Mutex<Option<Value>>,
+    /// Called once when the job is cancelled: how a body that waits inside an engine learns of it at once.
+    on_cancel: std::sync::Mutex<Vec<Box<dyn Fn() + Send + Sync>>>,
     children: std::sync::Mutex<HashSet<u32>>,
     last: std::sync::Mutex<Option<Value>>,
     tx: broadcast::Sender<Value>,
@@ -203,6 +221,8 @@ impl JobCtl {
         let (tx, _rx) = broadcast::channel(256);
         JobCtl {
             cancel: AtomicBool::new(false),
+            failure: std::sync::Mutex::new(None),
+            on_cancel: std::sync::Mutex::new(Vec::new()),
             children: std::sync::Mutex::new(HashSet::new()),
             last: std::sync::Mutex::new(None),
             tx,
@@ -217,7 +237,11 @@ impl JobCtl {
 
     /// Взвести отмену и убить дочерние процессы джобы.
     fn request_cancel(&self) {
-        self.cancel.store(true, Ordering::SeqCst);
+        if !self.cancel.swap(true, Ordering::SeqCst) {
+            for told in self.on_cancel.lock().unwrap_or_else(|p| p.into_inner()).iter() {
+                told();
+            }
+        }
         let pids: Vec<u32> = self.children.lock().unwrap_or_else(|p| p.into_inner()).iter().copied().collect();
         for pid in pids {
             kill_pid(pid);
@@ -365,6 +389,26 @@ pub fn cancelled() -> bool {
     current().is_some_and(|c| c.is_cancelled())
 }
 
+/// The details of the failure the body of this thread's job is about to return: `{"code": ..}` and whatever
+/// the window needs to offer a way out. They reach the job's `error` event and snapshot as `details`.
+pub fn fail_details(details: Value) {
+    if let Some(ctl) = current() {
+        *ctl.failure.lock().unwrap_or_else(|p| p.into_inner()) = Some(details);
+    }
+}
+
+/// Calls `told` when the job of this thread is cancelled, at once if it already is. Outside a job it is never
+/// called.
+pub fn on_cancel(told: impl Fn() + Send + Sync + 'static) {
+    let Some(ctl) = current() else { return };
+    let mut waiting = ctl.on_cancel.lock().unwrap_or_else(|p| p.into_inner());
+    if ctl.is_cancelled() {
+        told();
+    } else {
+        waiting.push(Box::new(told));
+    }
+}
+
 /// Точка кооперативной отмены: Err(CANCELLED), если джобу этого потока отменили.
 pub fn check_cancelled() -> Result<(), String> {
     if cancelled() {
@@ -395,6 +439,8 @@ fn carry_current() -> Box<dyn FnOnce() -> Box<dyn std::any::Any> + Send> {
 struct Job {
     kind: JobKind,
     pid: Option<String>,
+    info: Option<Value>,
+    ahead: bool,
     created_at: u64,
     started_at: Option<u64>,
     finished_at: Option<u64>,
@@ -402,12 +448,15 @@ struct Job {
     status: JobStatus,
     result: Option<Value>,
     error: Option<String>,
+    error_details: Option<Value>,
     ctl: Arc<JobCtl>,
     result_sender: Option<oneshot::Sender<Result<Value, String>>>, // разбудить ожидающего preview/original
 }
 
 #[derive(Default)]
 struct Inner {
+    /// The bodies of the jobs that wait, taken by the worker when their turn comes.
+    bodies: HashMap<String, JobFn>,
     jobs: HashMap<String, Job>,
     queue: VecDeque<String>,
     running: Option<String>,
@@ -478,11 +527,17 @@ impl Inner {
         if j.status == JobStatus::Queued {
             v["position"] = json!(self.position(id));
         }
+        if let Some(info) = &j.info {
+            v["info"] = info.clone();
+        }
         if let Some(r) = &j.result {
             v["result"] = r.clone();
         }
         if let Some(e) = &j.error {
             v["error"] = json!(e);
+        }
+        if let Some(details) = &j.error_details {
+            v["error_details"] = details.clone();
         }
         Some(v)
     }
@@ -491,7 +546,13 @@ impl Inner {
         let j = self.jobs.get(id)?;
         match j.status {
             JobStatus::Done => Some(json!({ "type": "done", "result": j.result })),
-            JobStatus::Error => Some(json!({ "type": "error", "error": j.error.clone().unwrap_or_default() })),
+            JobStatus::Error => {
+                let mut ev = json!({ "type": "error", "error": j.error.clone().unwrap_or_default() });
+                if let Some(details) = &j.error_details {
+                    ev["details"] = details.clone();
+                }
+                Some(ev)
+            }
             JobStatus::Cancelled => Some(json!({ "type": "cancelled" })),
             _ => None,
         }
@@ -509,7 +570,7 @@ pub struct Subscription {
 #[derive(Clone)]
 pub struct JobQueue {
     inner: Arc<Mutex<Inner>>,
-    submit_tx: tokio::sync::mpsc::UnboundedSender<(String, JobFn)>,
+    wake: Arc<tokio::sync::Notify>,
 }
 
 impl JobQueue {
@@ -529,26 +590,38 @@ impl JobQueue {
         dub_core::proc::set_hook(child_hook);
         dub_core::proc::set_carry(carry_current);
         let inner: Arc<Mutex<Inner>> = Arc::new(Mutex::new(Inner::default()));
-        let (submit_tx, mut submit_rx) = tokio::sync::mpsc::unbounded_channel::<(String, JobFn)>();
+        let wake = Arc::new(tokio::sync::Notify::new());
 
         let worker_inner = inner.clone();
+        let worker_wake = wake.clone();
         tokio::spawn(async move {
-            while let Some((job_id, fn_)) = submit_rx.recv().await {
-                let (ctl, kind) = {
+            loop {
+                // The head of the queue is read again after every job: what was put ahead meanwhile runs next.
+                let next = {
                     let mut g = worker_inner.lock().await;
-                    g.queue.retain(|x| x != &job_id);
-                    let picked = match g.jobs.get_mut(&job_id) {
-                        Some(j) if j.status == JobStatus::Queued => {
-                            j.status = JobStatus::Running;
-                            j.started_at = Some(now_ms());
-                            Some((j.ctl.clone(), j.kind))
+                    let mut next = None;
+                    while let Some(job_id) = g.queue.pop_front() {
+                        let body = g.bodies.remove(&job_id);
+                        let picked = match g.jobs.get_mut(&job_id) {
+                            Some(j) if j.status == JobStatus::Queued => {
+                                j.status = JobStatus::Running;
+                                j.started_at = Some(now_ms());
+                                Some((j.ctl.clone(), j.kind))
+                            }
+                            _ => None, // отменена в очереди или удалена
+                        };
+                        if let (Some((ctl, kind)), Some(body)) = (picked, body) {
+                            g.running = Some(job_id.clone());
+                            g.announce_positions();
+                            next = Some((job_id, body, ctl, kind));
+                            break;
                         }
-                        _ => None, // отменена в очереди или удалена
-                    };
-                    let Some(picked) = picked else { continue };
-                    g.running = Some(job_id.clone());
-                    g.announce_positions();
-                    picked
+                    }
+                    next
+                };
+                let Some((job_id, fn_, ctl, kind)) = next else {
+                    worker_wake.notified().await;
+                    continue;
                 };
                 ctl.mark_running();
 
@@ -581,7 +654,12 @@ impl JobQueue {
                                 Err(e) => {
                                     tracing::warn!("[ERROR] job {job_id} ({kind:?}) failed: {e}");
                                     j.error = Some(e.clone());
-                                    (JobStatus::Error, Some(e.clone()), json!({ "type": "error", "error": e }))
+                                    j.error_details = ctl.failure.lock().unwrap_or_else(|p| p.into_inner()).take();
+                                    let mut ev = json!({ "type": "error", "error": e });
+                                    if let Some(details) = &j.error_details {
+                                        ev["details"] = details.clone();
+                                    }
+                                    (JobStatus::Error, Some(e.clone()), ev)
                                 }
                             }
                         };
@@ -611,13 +689,14 @@ impl JobQueue {
             }
         });
 
-        JobQueue { inner, submit_tx }
+        JobQueue { inner, wake }
     }
 
     async fn insert(
         &self,
         meta: JobMeta,
         result_sender: Option<oneshot::Sender<Result<Value, String>>>,
+        body: JobFn,
     ) -> Result<String, EnqueueError> {
         let mut g = self.inner.lock().await;
         g.prune();
@@ -641,6 +720,8 @@ impl JobQueue {
             Job {
                 kind: meta.kind,
                 pid: meta.pid,
+                info: meta.info,
+                ahead: meta.ahead,
                 created_at: now_ms(),
                 started_at: None,
                 finished_at: None,
@@ -648,23 +729,32 @@ impl JobQueue {
                 status: JobStatus::Queued,
                 result: None,
                 error: None,
+                error_details: None,
                 ctl: ctl.clone(),
                 result_sender,
             },
         );
-        g.queue.push_back(job_id.clone());
-        if let Some(pos) = g.position(&job_id) {
-            ctl.publish_last(json!({ "type": "queued", "position": pos }));
+        g.bodies.insert(job_id.clone(), body);
+        if meta.ahead {
+            // after the jobs put ahead before it, so two presses run in the order they were pressed
+            let at = g.queue.iter().take_while(|id| g.jobs.get(*id).is_some_and(|j| j.ahead)).count();
+            g.queue.insert(at, job_id.clone());
+            g.announce_positions();
+        } else {
+            g.queue.push_back(job_id.clone());
+            if let Some(pos) = g.position(&job_id) {
+                ctl.publish_last(json!({ "type": "queued", "position": pos }));
+            }
         }
+        drop(g);
+        self.wake.notify_one();
         Ok(job_id)
     }
 
     /// Поставить джобу в очередь; вернуть job_id. Персистентная джоба сначала пишет job.json. Её сохранения
     /// проекта — автора запроса, который её поставил (app::context::carry_job).
     pub async fn enqueue(&self, meta: JobMeta, fn_: JobFn) -> Result<String, EnqueueError> {
-        let job_id = self.insert(meta, None).await?;
-        let _ = self.submit_tx.send((job_id.clone(), Box::new(crate::app::carry_job(fn_))));
-        Ok(job_id)
+        self.insert(meta, None, Box::new(crate::app::carry_job(fn_))).await
     }
 
     /// Поставить джобу и получить oneshot-приёмник результата (для синхронного ожидания preview/original).
@@ -674,8 +764,7 @@ impl JobQueue {
         fn_: JobFn,
     ) -> Result<(String, oneshot::Receiver<Result<Value, String>>), EnqueueError> {
         let (res_tx, res_rx) = oneshot::channel();
-        let job_id = self.insert(meta, Some(res_tx)).await?;
-        let _ = self.submit_tx.send((job_id.clone(), Box::new(crate::app::carry_job(fn_))));
+        let job_id = self.insert(meta, Some(res_tx), Box::new(crate::app::carry_job(fn_))).await?;
         Ok((job_id, res_rx))
     }
 
@@ -759,6 +848,7 @@ impl JobQueue {
             _ => return Err(CancelError::Finished),
         }
         g.queue.retain(|x| x != job_id);
+        g.bodies.remove(job_id);
         g.announce_positions();
         Ok(json!({ "id": job_id, "status": "cancelled" }))
     }
@@ -857,6 +947,64 @@ mod tests {
         assert!(!ran.load(Ordering::SeqCst));
         assert_eq!(q.snapshot(&second).await.unwrap()["status"], "cancelled");
         assert_eq!(q.cancel(&second).await, Err(CancelError::Finished));
+    }
+
+    #[tokio::test]
+    async fn a_job_put_ahead_runs_before_the_jobs_that_wait_in_turn_and_after_those_put_ahead_before_it() {
+        let q = JobQueue::new();
+        let (tx, rx) = mpsc::channel();
+        let first = q.enqueue(JobMeta::new(JobKind::Image, None), gated(rx)).await.unwrap();
+        until_status(&q, &first, "running").await;
+        let order = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let noting = |name: &'static str| -> JobFn {
+            let order = order.clone();
+            Box::new(move |_| {
+                order.lock().unwrap().push(name);
+                Ok(json!(name))
+            })
+        };
+        let batch_one = q.enqueue(JobMeta::new(JobKind::Image, None), noting("batch 1")).await.unwrap();
+        let batch_two = q.enqueue(JobMeta::new(JobKind::Image, None), noting("batch 2")).await.unwrap();
+        let edit_one = q.enqueue(JobMeta::new(JobKind::Edit, None).ahead(), noting("edit 1")).await.unwrap();
+        let edit_two = q.enqueue(JobMeta::new(JobKind::Edit, None).ahead(), noting("edit 2")).await.unwrap();
+        let place = |id: String| {
+            let q = q.clone();
+            async move { q.snapshot(&id).await.unwrap()["position"].clone() }
+        };
+        assert_eq!([place(edit_one).await, place(edit_two).await, place(batch_one).await], [json!(1), json!(2), json!(3)]);
+        tx.send(()).unwrap();
+        until_status(&q, &batch_two, "done").await;
+        assert_eq!(*order.lock().unwrap(), ["edit 1", "edit 2", "batch 1", "batch 2"]);
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_job_tells_its_body_at_once_and_a_failure_carries_its_details() {
+        let q = JobQueue::new();
+        let told = Arc::new(AtomicBool::new(false));
+        let hears = told.clone();
+        let waiting: JobFn = Box::new(move |_| {
+            on_cancel(move || hears.store(true, Ordering::SeqCst));
+            loop {
+                check_cancelled()?;
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        let job = q.enqueue(JobMeta::new(JobKind::Image, None).with_info(json!({ "prompt": "kite" })), waiting).await.unwrap();
+        until_status(&q, &job, "running").await;
+        assert_eq!(q.snapshot(&job).await.unwrap()["info"]["prompt"], "kite");
+        q.cancel(&job).await.unwrap();
+        assert!(told.load(Ordering::SeqCst), "the body is told inside the cancel call");
+        until_status(&q, &job, "cancelled").await;
+
+        let failing: JobFn = Box::new(|_| {
+            fail_details(json!({ "code": "geometry_refused", "alternative": { "width": 64, "height": 64 } }));
+            Err("the size does not suit the model".into())
+        });
+        let job = q.enqueue(JobMeta::new(JobKind::Image, None), failing).await.unwrap();
+        until_status(&q, &job, "error").await;
+        let ended = q.snapshot(&job).await.unwrap();
+        assert_eq!(ended["error_details"]["alternative"]["width"], 64);
+        assert_eq!(q.subscribe(&job).await.unwrap().first.unwrap()["details"]["code"], "geometry_refused");
     }
 
     #[tokio::test]

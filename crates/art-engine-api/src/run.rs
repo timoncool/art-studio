@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -135,9 +135,18 @@ pub enum CancelKind {
     AfterCurrent,
 }
 
-/// The cancellation of one run, shared between the caller and the engine.
-#[derive(Clone, Debug, Default)]
-pub struct CancelFlag(Arc<AtomicU8>);
+type Told = Box<dyn Fn(CancelKind) + Send + Sync>;
+
+#[derive(Default)]
+struct CancelState {
+    asked: AtomicU8,
+    told: Mutex<Option<Told>>,
+}
+
+/// The cancellation of one run, shared between the caller and the engine. An engine either polls it between
+/// its steps or, where its library is stopped from another thread, watches it.
+#[derive(Clone, Default)]
+pub struct CancelFlag(Arc<CancelState>);
 
 impl CancelFlag {
     pub fn new() -> Self {
@@ -149,11 +158,15 @@ impl CancelFlag {
             CancelKind::Abandon => 2,
             CancelKind::AfterCurrent => 1,
         };
-        self.0.fetch_max(value, Ordering::SeqCst);
+        if self.0.asked.fetch_max(value, Ordering::SeqCst) < value {
+            if let Some(told) = self.0.told.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref() {
+                told(kind);
+            }
+        }
     }
 
     pub fn requested(&self) -> Option<CancelKind> {
-        match self.0.load(Ordering::SeqCst) {
+        match self.0.asked.load(Ordering::SeqCst) {
             0 => None,
             1 => Some(CancelKind::AfterCurrent),
             _ => Some(CancelKind::Abandon),
@@ -162,6 +175,32 @@ impl CancelFlag {
 
     pub fn abandoned(&self) -> bool {
         self.requested() == Some(CancelKind::Abandon)
+    }
+
+    /// Calls `told` from the thread that asks for a stop, at once if one was already asked for, until the
+    /// returned guard is dropped. A stop asked for while the watch is being set may reach `told` twice.
+    pub fn watch(&self, told: impl Fn(CancelKind) + Send + Sync + 'static) -> Watch {
+        let mut slot = self.0.told.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(kind) = self.requested() {
+            told(kind);
+        }
+        *slot = Some(Box::new(told));
+        Watch(self.clone())
+    }
+}
+
+impl std::fmt::Debug for CancelFlag {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "CancelFlag({:?})", self.requested())
+    }
+}
+
+/// Keeps a [`CancelFlag::watch`] alive: after the drop nothing is told.
+pub struct Watch(CancelFlag);
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        *self.0 .0.told.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     }
 }
 
@@ -180,4 +219,43 @@ pub struct Output {
     pub peak_vram_bytes: Option<u64>,
     /// The settings the engine really used, by its own keys, without any path of this computer.
     pub settings: Map<String, Value>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn heard() -> (Arc<Mutex<Vec<CancelKind>>>, impl Fn(CancelKind) + Send + Sync + 'static) {
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let into = heard.clone();
+        (heard, move |kind| into.lock().unwrap().push(kind))
+    }
+
+    #[test]
+    fn a_stronger_stop_replaces_a_weaker_one_and_never_the_other_way() {
+        let cancel = CancelFlag::new();
+        assert_eq!(cancel.requested(), None);
+        cancel.request(CancelKind::AfterCurrent);
+        assert_eq!(cancel.requested(), Some(CancelKind::AfterCurrent));
+        cancel.request(CancelKind::Abandon);
+        cancel.request(CancelKind::AfterCurrent);
+        assert!(cancel.abandoned());
+    }
+
+    #[test]
+    fn a_watch_is_told_of_a_stop_at_once_and_of_nothing_after_its_drop() {
+        let cancel = CancelFlag::new();
+        let (first, told) = heard();
+        let watch = cancel.watch(told);
+        cancel.clone().request(CancelKind::AfterCurrent);
+        cancel.request(CancelKind::AfterCurrent);
+        assert_eq!(*first.lock().unwrap(), [CancelKind::AfterCurrent]);
+        drop(watch);
+        cancel.request(CancelKind::Abandon);
+        assert_eq!(first.lock().unwrap().len(), 1);
+
+        let (late, told) = heard();
+        let _watch = cancel.watch(told);
+        assert_eq!(*late.lock().unwrap(), [CancelKind::Abandon]);
+    }
 }

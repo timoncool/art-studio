@@ -3,9 +3,12 @@
 #[macro_use]
 pub mod i18n;
 mod app;
+mod create;
 mod engines;
 mod jobs;
+mod library;
 mod mcp;
+mod models;
 mod platform;
 mod setup;
 

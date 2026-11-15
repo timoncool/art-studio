@@ -203,6 +203,7 @@ pub(super) fn tools() -> &'static [Tool] {
             },
         ];
         all.extend(window::tools());
+        all.extend(art_tools::tools());
         all.extend(studio_tools::tools());
         all.extend(guides::tools());
         all
@@ -261,9 +262,13 @@ pub(crate) fn annotations(name: &str) -> Value {
         "shorten",
         "pin",
         "refresh",
+        "unload",
     ];
     // reads whose names the rules above miss
     const READ_NAMES: &[&str] = &[
+        "image_plan",
+        "work_image",
+        "job_preview",
         "studio_wait",
         "proxy_test",
         "openrouter_verify",

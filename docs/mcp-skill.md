@@ -19,6 +19,10 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 
 - The studio: `studio_status`, `studio_wait`, `studio_system`, `studio_paths`, `studio_health`,
   `studio_timings`, `studio_language_set`, `studio_batch` (several tools in one call).
+- Pictures: `image_models` (what can make them), `image_plan` (check a picture before making it),
+  `image_create` (queue it), `job_preview` (the frame of one being made).
+- The library: `works_list`, `work_get` (a work's recipe repeats it), `work_image`, `work_delete`.
+- Engines: `engines_status`, `engine_unload`.
 - Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
 - Components: `models_status`, `models_download`, `models_cancel_download`, `models_remove`, `models_import`,
   `models_import_pick`, `models_folder_open`.
@@ -32,6 +36,15 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - The window, in front of the person (`ui_*`): `ui_screenshot`, `ui_read_page`, `ui_click`, `ui_type`,
   `ui_select`, `ui_press_key`, `ui_scroll`, `ui_navigate`, `ui_open_settings`, `ui_open_help`, `ui_notify`,
   `ui_console`. They need the window open; every other tool works without it.
+
+## Making a picture
+
+1. `image_models`: choose a model that can run here; its `caps`, `defaults` and `size` say what a recipe may ask.
+2. `image_plan` with the recipe: it answers the defaults it filled and whether the picture fits the memory. A
+   refused size comes with the size the model takes instead.
+3. `image_create`: one job per picture. `studio_wait` with a `job_id`; the finished job's result names its work.
+4. `work_image` to see it. To change it, `image_create` again with `source_work` and an operation: `refine`
+   redraws it by `strength`, `upscale` enlarges it. Every result is a new work; nothing is overwritten.
 
 ## Working in the window
 

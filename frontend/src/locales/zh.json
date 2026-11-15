@@ -1890,7 +1890,8 @@
       "set": "保存",
       "refresh": "刷新",
       "cancel": "取消",
-      "resume": "继续"
+      "resume": "继续",
+      "unload": "卸载"
     },
     "kind": {
       "project": "项目",
@@ -1908,7 +1909,8 @@
       "key": "密钥",
       "catalog": "目录",
       "tool": "工具",
-      "job": "任务"
+      "job": "任务",
+      "image": "图片"
     },
     "quoted": "“{{name}}”"
   },

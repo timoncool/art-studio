@@ -14,6 +14,9 @@ pub(super) const JOURNAL: &[(&str, &str, &str)] = &[
     ("openrouter_set_key", "set", "key"),
     ("openrouter_delete_key", "delete", "key"),
     ("job_cancel", "cancel", "job"),
+    ("image_create", "create", "image"),
+    ("work_delete", "delete", "image"),
+    ("engine_unload", "unload", "model"),
     ("studio_language_set", "update", "setting"),
     ("diagnostics_report", "create", "file"),
 ];
@@ -21,7 +24,7 @@ pub(super) const JOURNAL: &[(&str, &str, &str)] = &[
 /// The name a journal line gives what a tool changed: a name the agent passed, else the project's name, else the id it
 /// named. Taken before the call, while a project about to be deleted still has its name.
 pub(super) fn journal_target(args: &Value) -> String {
-    const NAMED: &[&str] = &["name", "new_name", "title", "voice", "model"];
+    const NAMED: &[&str] = &["name", "new_name", "title", "prompt", "model"];
     const IDS: &[&str] = &["id", "key", "provider", "path", "pid", "project_id", "job_id", "fetch_id"];
     let text = |key: &&str| {
         args.get(*key)

@@ -43,4 +43,8 @@ port 8798, program id `art`) and cleared of voicing, recognition, Live and the v
 | What | From |
 |---|---|
 | A capability manifest whose zero value can do nothing; "refuse, do not ignore"; a contract test kit per engine | SceneWorks/inference (Apache-2.0) |
-| One picture per unit of the queue, stopping between pictures | yasdig `src/jobs.rs` (Apache-2.0) |
+| One picture per unit of the queue, the head read again after every unit, a change to a picture ahead of a batch | yasdig `src/jobs.rs` (Apache-2.0) |
+| Two text chunks in a picture, before its pixels: A1111's `parameters` and the program's own record without paths | yasdig `src/pngmeta.rs` (Apache-2.0) |
+| The capacity of the card: `min(total - reserve, free + reclaimable - reserve)` | SceneWorks `memory-strategy-contract.md` |
+| An error as a stable code, short words and details | kokon `error.rs` |
+| How stable-diffusion.cpp is loaded, called and stopped in a process | `dungeon-ultimate/crates/du-image` (ours) |

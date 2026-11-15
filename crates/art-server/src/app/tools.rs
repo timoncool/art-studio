@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 
 mod activity;
+mod art_tools;
 mod catalog;
 pub(crate) mod guides;
 mod routing;

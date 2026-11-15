@@ -13,6 +13,48 @@ fn shown(path: &std::path::Path) -> String {
     path.display().to_string()
 }
 
+fn gigabytes(bytes: u64) -> String {
+    format!("{:.1}", bytes as f64 / (1u64 << 30) as f64)
+}
+
+impl Localize for art_engine_api::EngineError {
+    fn localize(&self) -> String {
+        use art_engine_api::EngineError;
+        match self {
+            EngineError::Unsupported { feature, .. } => t!("engine-unsupported", feature = feature.clone()),
+            EngineError::UnknownFamily { family } => t!("engine-unknown-family", family = family.clone()),
+            EngineError::GeometryRefused { requested, alternative, .. } => t!(
+                "engine-geometry-refused",
+                width = requested.width.to_string(),
+                height = requested.height.to_string(),
+                alt_width = alternative.width.to_string(),
+                alt_height = alternative.height.to_string()
+            ),
+            EngineError::BadRequest { field, detail } => t!("engine-bad-request", field = field.clone(), detail = detail.clone()),
+            EngineError::NotLoaded => t!("engine-not-loaded"),
+            EngineError::MissingFile { path } => t!("engine-missing-file", path = path.clone()),
+            EngineError::UnreadableFile { path, detail } => t!("engine-unreadable-file", path = path.clone(), detail = detail.clone()),
+            EngineError::OutOfMemory { needed_bytes, budget_bytes } => {
+                t!("engine-out-of-memory", needed = gigabytes(*needed_bytes), budget = gigabytes(*budget_bytes))
+            }
+            EngineError::Cancelled => crate::jobs::CANCELLED.to_string(),
+            EngineError::Unavailable { code, detail } => t!("engine-unavailable", detail = format!("{code}: {detail}")),
+            EngineError::Backend { code, detail } => t!("engine-failed", detail = format!("{code}: {detail}")),
+        }
+    }
+}
+
+impl Localize for crate::library::LibraryError {
+    fn localize(&self) -> String {
+        use crate::library::LibraryError;
+        match self {
+            LibraryError::NotFound(id) => t!("library-work-not-found", id = id.clone()),
+            LibraryError::FileMissing(file) => t!("library-work-file-missing", file = file.clone()),
+            LibraryError::Io(detail) | LibraryError::Index(detail) | LibraryError::Image(detail) => t!("library-failed", detail = detail.clone()),
+        }
+    }
+}
+
 impl Localize for LlmError {
     fn localize(&self) -> String {
         match self {
