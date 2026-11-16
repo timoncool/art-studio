@@ -21,6 +21,8 @@ pub use selection::component_selection;
 use installed::{archive_installed, file_installed, is_program};
 #[cfg(windows)]
 pub(crate) mod dll_imports;
+#[cfg(test)]
+pub(crate) mod testserver;
 
 use std::fs::File;
 use std::io::Read;
@@ -48,6 +50,59 @@ pub struct FileSpec {
     /// их манифесты.
     pub sha256: &'static str,
     pub extract: Extract,
+}
+
+
+/// The owned twin of `FileSpec`: a file the same machinery fetches that is not a manifest component (a file of
+/// the model sites). Its strings are owned, and what the site did not state is absent instead of pinned.
+#[derive(Clone, Debug, PartialEq, Serialize, serde::Deserialize)]
+pub(crate) struct LooseFile {
+    /// Names the file in a job's parts and keeps two downloads off one destination.
+    pub(crate) id: String,
+    pub(crate) url: String,
+    /// Relative to the root, with `/`.
+    pub(crate) dest_rel: String,
+    pub(crate) size: Option<u64>,
+    pub(crate) sha256: Option<String>,
+    /// The site whose key the download may carry. The key itself is never kept with the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) key_of: Option<String>,
+    /// What the caller finishes the install with; nothing here reads it.
+    #[serde(default)]
+    pub(crate) meta: Value,
+}
+
+/// A loose file on disk after its download.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Fetched {
+    pub(crate) path: PathBuf,
+    pub(crate) sha256: String,
+    pub(crate) bytes: u64,
+}
+
+/// One file as the download machinery takes it: a pinned manifest file or a loose one, borrowed.
+#[derive(Clone, Copy)]
+struct Wanted<'a> {
+    url: &'a str,
+    dest_rel: &'a str,
+    size: Option<u64>,
+    sha256: Option<&'a str>,
+    extract: Extract,
+    bearer: Option<&'a str>,
+    /// The manifest file behind it: archives and install records exist only for these.
+    pinned: Option<&'a FileSpec>,
+}
+
+impl<'a> From<&'a FileSpec> for Wanted<'a> {
+    fn from(f: &'a FileSpec) -> Self {
+        Wanted { url: f.url, dest_rel: f.dest_rel, size: Some(f.size), sha256: Some(f.sha256), extract: f.extract, bearer: None, pinned: Some(f) }
+    }
+}
+
+impl LooseFile {
+    fn wanted<'a>(&'a self, bearer: Option<&'a str>) -> Wanted<'a> {
+        Wanted { url: &self.url, dest_rel: &self.dest_rel, size: self.size, sha256: self.sha256.as_deref(), extract: Extract::None, bearer, pinned: None }
+    }
 }
 
 /// Что делать со скачанным файлом. Архив — zip/wheel, tar.gz или tar.xz (формат по имени в dest_rel), после
@@ -531,10 +586,15 @@ fn download_dir(repo_root: &Path) -> PathBuf {
 
 /// Куда качается файл до проверки: прямой — рядом с финальным (публикация = rename на том же томе), архив —
 /// в каталог закачек.
+
 fn part_path(repo_root: &Path, f: &FileSpec) -> PathBuf {
-    match f.extract {
-        Extract::None => with_suffix(&repo_root.join(f.dest_rel), ".part"),
-        _ => download_dir(repo_root).join(format!("{}.part", f.dest_rel.replace('/', "_"))),
+    part_of(repo_root, f.dest_rel, f.extract)
+}
+
+fn part_of(repo_root: &Path, dest_rel: &str, extract: Extract) -> PathBuf {
+    match extract {
+        Extract::None => with_suffix(&repo_root.join(dest_rel), ".part"),
+        _ => download_dir(repo_root).join(format!("{}.part", dest_rel.replace('/', "_"))),
     }
 }
 
@@ -1201,13 +1261,18 @@ type Resp = ureq::http::Response<ureq::Body>;
 
 /// Один GET со слотом из общего бюджета. 429/5xx — не ошибка, а очередь: ждём, сколько попросил сервер, не
 /// тратя попыток; слот на время ожидания отпускается. Вернувшийся слот держать до конца чтения тела.
-fn send(agent: &ureq::Agent, url: &str, range: Option<(u64, u64)>, stop: &dyn Fn() -> bool,
+
+fn send(agent: &ureq::Agent, url: &str, bearer: Option<&str>, range: Option<(u64, u64)>, stop: &dyn Fn() -> bool,
 ) -> Result<(Resp, SlotGuard), DlError> {
     let mut waited = 0u64;
     loop {
         wait_for_server(stop)?;
         let slot = acquire_slot(stop)?;
         let mut req = agent.get(url);
+        // the agent drops the header when the site redirects to its storage, so a key reaches only its own host
+        if let Some(key) = bearer {
+            req = req.header("Authorization", &format!("Bearer {key}"));
+        }
         if let Some((a, b)) = range {
             // Заглохшее соединение (Xet под нагрузкой) иначе висит вечно: кусок — не дольше 10 минут, потом повтор.
             req = req
@@ -1243,7 +1308,7 @@ fn send(agent: &ureq::Agent, url: &str, range: Option<(u64, u64)>, stop: &dyn Fn
 
 /// Построить ureq-агента для закачки. Статусы 4xx/5xx читаем сами (429 и заголовки ожидания). Прокси из
 /// active.json — все запросы через него; иначе Config::default берёт HTTP(S)_PROXY из env.
-fn dl_agent() -> Result<ureq::Agent, DlError> {
+pub(crate) fn dl_agent() -> Result<ureq::Agent, DlError> {
     let mut cfg = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(30)))
@@ -1257,6 +1322,13 @@ fn dl_agent() -> Result<ureq::Agent, DlError> {
         cfg = cfg.proxy(Some(dl_proxy(&url).map_err(|e| DlError::new("proxy", e))?));
     }
     Ok(cfg.build().into())
+}
+
+
+/// An agent that goes straight to the address, for the loopback server of the tests.
+#[cfg(test)]
+pub(crate) fn direct_agent() -> ureq::Agent {
+    ureq::Agent::config_builder().http_status_as_error(false).timeout_connect(Some(Duration::from_secs(5))).proxy(None).build().into()
 }
 
 /// ureq-прокси из адреса маршрута. Строителю ureq логин и пароль отдаются раскодированными: он сам кодирует их в
@@ -1304,10 +1376,11 @@ fn dl_proxy(url: &reqwest::Url) -> Result<ureq::Proxy, String> {
 
 /// Размер файла + поддержка byte-range: 1-байтовый ranged-пробник. HF CDN (в т.ч. Xet-CAS) отдаёт 206 +
 /// content-range на ureq-запрос (reqwest/curl-UA CAS душит 403). Сетевой сбой — повтор с паузой.
-fn probe(agent: &ureq::Agent, url: &str, stop: &dyn Fn() -> bool) -> Result<(u64, bool), DlError> {
+
+fn probe(agent: &ureq::Agent, url: &str, bearer: Option<&str>, stop: &dyn Fn() -> bool) -> Result<(u64, bool), DlError> {
     let mut last = String::new();
     for attempt in 0..RETRIES {
-        match probe_once(agent, url, stop) {
+        match probe_once(agent, url, bearer, stop) {
             Ok(v) => return Ok(v),
             Err(e) if e.code != "network" => return Err(e),
             Err(e) => last = e.detail,
@@ -1318,9 +1391,9 @@ fn probe(agent: &ureq::Agent, url: &str, stop: &dyn Fn() -> bool) -> Result<(u64
     ))
 }
 
-fn probe_once(agent: &ureq::Agent, url: &str, stop: &dyn Fn() -> bool,
+fn probe_once(agent: &ureq::Agent, url: &str, bearer: Option<&str>, stop: &dyn Fn() -> bool,
 ) -> Result<(u64, bool), DlError> {
-    let (resp, _slot) = send(agent, url, Some((0, 0)), stop)?;
+    let (resp, _slot) = send(agent, url, bearer, Some((0, 0)), stop)?;
     let status = resp.status().as_u16();
     let header_num = |name: &str, last_part: bool| {
         header_str(resp.headers(), name)
@@ -1362,6 +1435,7 @@ fn write_at(f: &File, buf: &[u8], off: u64) -> std::io::Result<usize> {
 fn download_range(
     agent: &ureq::Agent,
     url: &str,
+    bearer: Option<&str>,
     file: &Arc<File>,
     start: u64,
     end: u64,
@@ -1377,7 +1451,7 @@ fn download_range(
             return Err(cancelled());
         }
         let mut got = 0u64;
-        let res = download_range_once(agent, url, file, start, end, downloaded, &stop, &mut got);
+        let res = download_range_once(agent, url, bearer, file, start, end, downloaded, &stop, &mut got);
         match res {
             Ok(()) if got == want => {
                 // Сначала данные чанка на диск, потом отметка в манифесте: иначе при потере питания манифест
@@ -1411,6 +1485,7 @@ fn download_range(
 fn download_range_once(
     agent: &ureq::Agent,
     url: &str,
+    bearer: Option<&str>,
     file: &Arc<File>,
     start: u64,
     end: u64,
@@ -1418,7 +1493,7 @@ fn download_range_once(
     stop: &dyn Fn() -> bool,
     got: &mut u64,
 ) -> Result<(), DlError> {
-    let (resp, _slot) = send(agent, url, Some((start, end)), stop)?;
+    let (resp, _slot) = send(agent, url, bearer, Some((start, end)), stop)?;
     let status = resp.status().as_u16();
     if status != 206 {
         return Err(DlError::new("http_status", t!("setup-range-status", start = start, end = end, status = status),
@@ -1454,6 +1529,7 @@ fn download_range_once(
 fn download_whole(
     agent: &ureq::Agent,
     url: &str,
+    bearer: Option<&str>,
     dest: &Path,
     downloaded: &Arc<AtomicU64>,
     abort: &Arc<AtomicBool>,
@@ -1464,7 +1540,7 @@ fn download_whole(
     for attempt in 0..RETRIES {
         let mut got = 0u64;
         let res = (|| -> Result<(), DlError> {
-            let (resp, _slot) = send(agent, url, None, &stop)?;
+            let (resp, _slot) = send(agent, url, bearer, None, &stop)?;
             let status = resp.status().as_u16();
             if !(200..300).contains(&status) {
                 return Err(DlError::new("http_status", t!("setup-http-status", url = url.to_string(), status = status),
@@ -1543,13 +1619,14 @@ fn discard_part(part: &Path) {
 }
 
 /// Ход проверки SHA-256: `done` из `total` байт проверяемых файлов, имя того, что проверяется сейчас.
-fn verify_progress(progress: &ProgressCb, f: &FileSpec, done: u64, total: u64) {
+
+fn verify_progress(progress: &ProgressCb, file: &str, done: u64, total: u64) {
     let pct = if total > 0 { (done as f64 / total as f64 * 100.0).min(100.0) } else { 0.0 };
     progress(json!({
         "stage": "download",
         "phase": "verify",
-        "file": f.dest_rel,
-        "msg": t!("setup-verifying", file = f.dest_rel),
+        "file": file,
+        "msg": t!("setup-verifying", file = file.to_string()),
         "downloaded": done,
         "total": total,
         "speed_bps": 0,
@@ -1560,60 +1637,56 @@ fn verify_progress(progress: &ProgressCb, f: &FileSpec, done: u64, total: u64) {
 /// Проверить скачанный .part (размер и SHA-256 против закреплённых) и опубликовать: прямой файл — rename в
 /// финал, архив — распаковка + запись об установке. Несовпадение — .part удаляется, следующая попытка с нуля.
 /// `checked` — сколько байт из `check_total` уже проверено до этого файла: полоса идёт по проверке, а не стоит на 100 %.
-fn publish(repo_root: &Path, f: &FileSpec, part: &Path, cancel: &dyn Fn() -> bool, progress: &ProgressCb, checked: u64, check_total: u64,
-) -> Result<(), DlError> {
+/// A size or a hash the file's source did not state is not compared. Answers the SHA-256 the file has.
+fn publish(repo_root: &Path, f: Wanted, part: &Path, cancel: &dyn Fn() -> bool, progress: &ProgressCb, checked: u64, check_total: u64,
+) -> Result<String, DlError> {
     let size = file_len(part);
-    if size != f.size {
+    if let Some(want) = f.size.filter(|want| *want != size) {
         discard_part(part);
         return Err(DlError::new(
             "size_mismatch",
-            t!("setup-size-mismatch", file = f.dest_rel, got = size, want = f.size),
+            t!("setup-size-mismatch", file = f.dest_rel.to_string(), got = size, want = want),
         ));
     }
-    let hashed = |n: u64| verify_progress(progress, f, checked + n, check_total);
+    let hashed = |n: u64| verify_progress(progress, f.dest_rel, checked + n, check_total);
     let hash = sha256_file_with(part, cancel, &hashed).map_err(|e| DlError::new("io", t!("common-read", path = part.display().to_string(), error = e.to_string())))?;
     let Some(hash) = hash else { return Err(cancelled());
     };
-    if hash != f.sha256 {
+    if let Some(want) = f.sha256.filter(|want| *want != hash) {
         discard_part(part);
         return Err(DlError::new(
             "hash_mismatch",
-            t!("setup-hash-mismatch", file = f.dest_rel, got = hash.clone(), want = f.sha256),
+            t!("setup-hash-mismatch", file = f.dest_rel.to_string(), got = hash.clone(), want = want.to_string()),
         ));
     }
     let dest = repo_root.join(f.dest_rel);
-    let dir = dest.parent().unwrap_or(repo_root);
-    if f.extract != Extract::None {
-        progress(json!({ "stage": "download", "phase": "extract", "file": f.dest_rel, "msg": t!("setup-unpacking", file = f.dest_rel) }),
-        );
-    }
-    let before = read_record(repo_root, f);
-    let written = match f.extract {
-        Extract::None => {
-            std::fs::rename(part, &dest).map_err(|e| {
-                DlError::new("io", t!("setup-rename", path = dest.display().to_string(), error = e.to_string()))
+    let Some(archive) = f.pinned.filter(|_| f.extract != Extract::None) else {
+        std::fs::rename(part, &dest).map_err(|e| {
+            DlError::new("io", t!("setup-rename", path = dest.display().to_string(), error = e.to_string()))
+        })?;
+        // Прямой файл под tools/ — программа (yt-dlp): на Linux ей нужен бит запуска.
+        #[cfg(unix)]
+        if f.dest_rel.starts_with("tools/") {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755)).map_err(|e| {
+                DlError::new("io", t!("setup-finalize", path = dest.display().to_string(), error = e.to_string()))
             })?;
-            // Прямой файл под tools/ — программа (yt-dlp): на Linux ей нужен бит запуска.
-            #[cfg(unix)]
-            if f.dest_rel.starts_with("tools/") {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755)).map_err(|e| {
-                    DlError::new("io", t!("setup-finalize", path = dest.display().to_string(), error = e.to_string()))
-                })?;
-            }
-            let _ = std::fs::remove_file(done_manifest_path(part));
-            if is_program(f) {
-                write_record(repo_root, f, &[dest])?;
-            }
-            return Ok(());
         }
-        extract => extract_archive(part, f.dest_rel, extract, dir),
+        let _ = std::fs::remove_file(done_manifest_path(part));
+        if let Some(program) = f.pinned.filter(|spec| is_program(spec)) {
+            write_record(repo_root, program, &[dest])?;
+        }
+        return Ok(hash);
     };
-    let written = written.map_err(|e| DlError::new("extract", e))?;
+    let dir = dest.parent().unwrap_or(repo_root);
+    progress(json!({ "stage": "download", "phase": "extract", "file": f.dest_rel, "msg": t!("setup-unpacking", file = f.dest_rel.to_string()) }),
+    );
+    let before = read_record(repo_root, archive);
+    let written = extract_archive(part, f.dest_rel, f.extract, dir).map_err(|e| DlError::new("extract", e))?;
     remove_left_behind(repo_root, before, &written);
-    write_record(repo_root, f, &written)?;
+    write_record(repo_root, archive, &written)?;
     discard_part(part);
-    Ok(())
+    Ok(hash)
 }
 
 /// An archive unpacked over its earlier version leaves that version's files the new one does not have (a library
@@ -1672,11 +1745,6 @@ pub(crate) fn fetch_components<T>(
     let agent = dl_agent()?;
 
     // Что качать: прямые файлы не той версии/размера и архивы без записи об установке закреплённой версии.
-    struct Planned<'a> {
-        ci: usize,
-        f: &'a FileSpec,
-        part: PathBuf,
-    }
     let mut planned: Vec<Planned> = Vec::new();
     for (ci, c) in selected.iter().enumerate() {
         for f in c.files {
@@ -1686,7 +1754,7 @@ pub(crate) fn fetch_components<T>(
             if f.extract == Extract::None {
                 let dest = repo_root.join(f.dest_rel);
                 if file_ok(&dest, f.size) {
-                    let hashed = |n: u64| verify_progress(progress, f, n, f.size);
+                    let hashed = |n: u64| verify_progress(progress, f.dest_rel, n, f.size);
                     let hash = sha256_file_with(&dest, cancel, &hashed).map_err(|e| {
                         DlError::new("io", t!("common-read", path = dest.display().to_string(), error = e.to_string()))
                     })?;
@@ -1717,16 +1785,111 @@ pub(crate) fn fetch_components<T>(
             if planned.iter().any(|p| p.f.dest_rel == f.dest_rel) {
                 continue;
             }
-            planned.push(Planned { ci, f, part: part_path(repo_root, f),
+            planned.push(Planned { ci, f: f.into(), part: part_path(repo_root, f),
             });
         }
     }
-    if planned.is_empty() {
-        #[cfg(unix)]
-        make_programs_executable(repo_root, &selected);
-        return Ok(completed(&selected));
+    if !planned.is_empty() {
+        let part_ids: Vec<&str> = selected.iter().map(|c| c.id).collect();
+        fetch_planned(repo_root, &agent, &planned, &part_ids, cancel, progress)?;
     }
-    let need: u64 = planned.iter().map(|p| file_space_needed(repo_root, p.f)).sum();
+    #[cfg(unix)]
+    make_programs_executable(repo_root, &selected);
+    Ok(completed(&selected))
+}
+
+/// Loose files through the machinery of the components: the same claims, connection budget, Range chunks with
+/// their resume manifest, waiting on 429/5xx, size and SHA-256 checks. A file already at its destination is
+/// hashed and kept; a different file standing there is refused, never replaced.
+pub(crate) fn fetch_files(
+    repo_root: &Path,
+    agent: &ureq::Agent,
+    files: &[LooseFile],
+    bearer: &dyn Fn(&LooseFile) -> Option<String>,
+    cancel: &dyn Fn() -> bool,
+    progress: &ProgressCb,
+) -> Result<Vec<Fetched>, DlError> {
+    if files.is_empty() {
+        return Err(DlError::new("nothing_to_download", t!("downloads-nothing-to-download")));
+    }
+    let ids: Vec<String> = files.iter().map(|f| f.id.clone()).collect();
+    let _claim = claim(&ids, cancel, &|| progress(json!({ "stage": "download", "phase": "waiting", "msg": t!("setup-waiting-other") })))?;
+    let keys: Vec<Option<String>> = files.iter().map(bearer).collect();
+    let mut hashes: Vec<Option<String>> = vec![None; files.len()];
+    let mut planned: Vec<Planned> = Vec::new();
+    for (at, f) in files.iter().enumerate() {
+        if cancel() {
+            return Err(cancelled());
+        }
+        let dest = repo_root.join(&f.dest_rel);
+        if dest.exists() {
+            let size = file_len(&dest);
+            let hashed = |n: u64| verify_progress(progress, &f.dest_rel, n, size);
+            let hash = sha256_file_with(&dest, cancel, &hashed)
+                .map_err(|e| DlError::new("io", t!("common-read", path = dest.display().to_string(), error = e.to_string())))?
+                .ok_or_else(cancelled)?;
+            if f.size.is_some_and(|want| want != size) || f.sha256.as_deref().is_some_and(|want| want != hash) {
+                return Err(DlError::new("destination_taken", t!("downloads-destination-taken", path = dest.display().to_string())));
+            }
+            hashes[at] = Some(hash);
+            continue;
+        }
+        planned.push(Planned { ci: at, f: f.wanted(keys[at].as_deref()), part: part_of(repo_root, &f.dest_rel, Extract::None) });
+    }
+    if !planned.is_empty() {
+        let part_ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let fetched = fetch_planned(repo_root, agent, &planned, &part_ids, cancel, progress)?;
+        for (p, hash) in planned.iter().zip(fetched) {
+            hashes[p.ci] = Some(hash);
+        }
+    }
+    Ok(files
+        .iter()
+        .zip(hashes)
+        .map(|(f, hash)| {
+            let path = repo_root.join(&f.dest_rel);
+            Fetched { bytes: file_len(&path), path, sha256: hash.expect("every file was hashed or fetched above") }
+        })
+        .collect())
+}
+
+/// The space loose files still need, checked before their download starts: what their `.part` has not taken yet.
+pub(crate) fn check_space_files(repo_root: &Path, files: &[LooseFile]) -> Result<(), DlError> {
+    ensure_space(repo_root, files.iter().map(|f| loose_space_needed(repo_root, &f.dest_rel, f.size)).sum())
+}
+
+fn loose_space_needed(repo_root: &Path, dest_rel: &str, size: Option<u64>) -> u64 {
+    let size = size.unwrap_or(0);
+    if repo_root.join(dest_rel).exists() {
+        return 0;
+    }
+    size - file_len(&part_of(repo_root, dest_rel, Extract::None)).min(size)
+}
+
+/// A file to download, the part of the job it counts in, and where it lies until it is verified.
+struct Planned<'a> {
+    ci: usize,
+    f: Wanted<'a>,
+    part: PathBuf,
+}
+
+/// Downloads, verifies and publishes the planned files; `part_ids[ci]` names a part in the progress. Answers
+/// the SHA-256 of every file, in the order planned.
+fn fetch_planned(
+    repo_root: &Path,
+    agent: &ureq::Agent,
+    planned: &[Planned],
+    part_ids: &[&str],
+    cancel: &dyn Fn() -> bool,
+    progress: &ProgressCb,
+) -> Result<Vec<String>, DlError> {
+    let need: u64 = planned
+        .iter()
+        .map(|p| match p.f.pinned {
+            Some(spec) => file_space_needed(repo_root, spec),
+            None => loose_space_needed(repo_root, p.f.dest_rel, p.f.size),
+        })
+        .sum();
     ensure_space(repo_root, need)?;
     std::fs::create_dir_all(download_dir(repo_root))
         .map_err(|e| {
@@ -1737,35 +1900,35 @@ pub(crate) fn fetch_components<T>(
     progress(json!({ "msg": t!("setup-downloading"), "stage": "download", "phase": "download", "downloaded": 0, "total": 0 }));
 
     // Чанки всех файлов в ОДНУ очередь; счётчик прогресса — на КАЖДЫЙ компонент (comp_done[ci]).
-    enum Task {
+    enum Task<'a> {
         // done — манифест завершённых чанков (дозапись offset при успехе) для РЕЗЮМА при следующем запуске.
-        Range { file: Arc<File>, url: &'static str, start: u64, end: u64, ci: usize, done: Arc<Mutex<File>>,
+        Range { file: Arc<File>, url: &'a str, bearer: Option<&'a str>, start: u64, end: u64, ci: usize, done: Arc<Mutex<File>>,
         },
-        Whole { url: &'static str, dest: PathBuf, ci: usize,
+        Whole { url: &'a str, bearer: Option<&'a str>, dest: PathBuf, ci: usize,
         },
     }
-    let ncomp = selected.len();
+    let ncomp = part_ids.len();
     let comp_done: Vec<Arc<AtomicU64>> = (0..ncomp).map(|_| Arc::new(AtomicU64::new(0))).collect();
     let mut comp_total = vec![0u64; ncomp];
     let mut tasks: Vec<Task> = Vec::new();
     let mut open_files: Vec<Arc<File>> = Vec::new(); // держим хендлы живыми до конца пула
-    for p in &planned {
+    for p in planned {
         if cancel() {
             return Err(cancelled());
         }
         if let Some(parent) = p.part.parent() {
             std::fs::create_dir_all(parent).map_err(|e| DlError::new("io", t!("setup-create", path = parent.display().to_string(), error = e.to_string())))?;
         }
-        let (total, ranged) = probe(&agent, p.f.url, cancel)?;
-        if total != 0 && total != p.f.size {
+        let (total, ranged) = probe(agent, p.f.url, p.f.bearer, cancel)?;
+        if let Some(want) = p.f.size.filter(|want| total != 0 && total != *want) {
             return Err(DlError::new(
                 "size_mismatch",
-                t!("setup-source-changed", url = p.f.url, got = total, want = p.f.size),
+                t!("setup-source-changed", url = p.f.url.to_string(), got = total, want = want),
             ));
         }
-        comp_total[p.ci] += p.f.size;
+        comp_total[p.ci] += p.f.size.unwrap_or(total);
         if !(ranged && total > 0) {
-            tasks.push(Task::Whole { url: p.f.url, dest: p.part.clone(), ci: p.ci,
+            tasks.push(Task::Whole { url: p.f.url, bearer: p.f.bearer, dest: p.part.clone(), ci: p.ci,
             });
             continue;
         }
@@ -1804,7 +1967,7 @@ pub(crate) fn fetch_components<T>(
             if completed.contains(&start) {
                 comp_done[p.ci].fetch_add(end - start + 1, Ordering::Relaxed);
             } else {
-                tasks.push(Task::Range { file: file.clone(), url: p.f.url, start, end, ci: p.ci, done: done.clone(),
+                tasks.push(Task::Range { file: file.clone(), url: p.f.url, bearer: p.f.bearer, start, end, ci: p.ci, done: done.clone(),
                 });
             }
             start += CHUNK;
@@ -1832,11 +1995,11 @@ pub(crate) fn fetch_components<T>(
                     let Some(task) = lock(&queue).pop_front() else { break;
                     };
                     let res = match &task {
-                        Task::Range { file, url, start, end, ci, done,
-                        } => download_range(&agent, url, file, *start, *end, &comp_done[*ci], &abort, done,
+                        Task::Range { file, url, bearer, start, end, ci, done,
+                        } => download_range(&agent, url, *bearer, file, *start, *end, &comp_done[*ci], &abort, done,
                         ),
-                        Task::Whole { url, dest, ci } => {
-                            download_whole(&agent, url, dest, &comp_done[*ci], &abort)
+                        Task::Whole { url, bearer, dest, ci } => {
+                            download_whole(&agent, url, *bearer, dest, &comp_done[*ci], &abort)
                         }
                     };
                     if let Err(e) = res {
@@ -1874,7 +2037,7 @@ pub(crate) fn fetch_components<T>(
                 .map(|i| {
                     let d = comp_done[i].load(Ordering::Relaxed).min(comp_total[i]);
                     let p = (d as f64 / comp_total[i] as f64 * 100.0).min(100.0);
-                    json!({ "component": selected[i].id, "pct": p, "done": d, "total": comp_total[i] })
+                    json!({ "component": part_ids[i], "pct": p, "done": d, "total": comp_total[i] })
                 })
                 .collect();
             progress(json!({
@@ -1908,13 +2071,15 @@ pub(crate) fn fetch_components<T>(
 
     // Проверка и публикация каждого файла; удачные публикуются, даже если соседний не сошёлся.
     let mut first_err: Option<DlError> = None;
-    let check_total: u64 = planned.iter().map(|p| p.f.size).sum();
+    let sizes: Vec<u64> = planned.iter().map(|p| p.f.size.unwrap_or_else(|| file_len(&p.part))).collect();
+    let check_total: u64 = sizes.iter().sum();
     let mut checked = 0u64;
-    for p in &planned {
+    let mut hashes = Vec::with_capacity(planned.len());
+    for (p, size) in planned.iter().zip(&sizes) {
         let result = publish(repo_root, p.f, &p.part, cancel, progress, checked, check_total);
-        checked += p.f.size;
+        checked += size;
         match result {
-            Ok(()) => {}
+            Ok(hash) => hashes.push(hash),
             Err(e) if e.code == CANCELLED => return Err(e),
             Err(e) => {
                 tracing::warn!("download {}: {}", p.f.dest_rel, e.detail);
@@ -1922,12 +2087,10 @@ pub(crate) fn fetch_components<T>(
             }
         }
     }
-    if let Some(e) = first_err {
-        return Err(e);
+    match first_err {
+        Some(e) => Err(e),
+        None => Ok(hashes),
     }
-    #[cfg(unix)]
-    make_programs_executable(repo_root, &selected);
-    Ok(completed(&selected))
 }
 
 /// A marker naming a program: a file under tools/ without an extension, as Linux and macOS name programs.
@@ -2913,6 +3076,78 @@ mod tests {
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         std::fs::remove_dir_all(&root).ok();
+    }
+
+
+    fn sha_of(bytes: &[u8]) -> String {
+        <sha2::Sha256 as sha2::Digest>::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    fn loose(id: &str, url: &str, dest_rel: &str, size: Option<u64>, sha256: Option<String>) -> LooseFile {
+        LooseFile { id: id.into(), url: url.into(), dest_rel: dest_rel.into(), size, sha256, key_of: None, meta: Value::Null }
+    }
+
+    #[test]
+    fn a_file_outside_the_manifest_goes_through_the_same_download_and_checks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let body: Vec<u8> = (0..70_000u32).map(|n| (n % 251) as u8).collect();
+        let served = testserver::serve(body.clone(), true);
+        let agent = direct_agent();
+        let file = loose("assets-a", &served.url, "models/lora/other/a.safetensors", Some(body.len() as u64), Some(sha_of(&body)));
+        let events = Mutex::new(Vec::new());
+        let progress = |event: Value| events.lock().unwrap().push(event);
+        let fetched = fetch_files(tmp.path(), &agent, std::slice::from_ref(&file), &|_| Some("site-key".into()), &|| false, &progress).unwrap();
+        let dest = tmp.path().join("models/lora/other/a.safetensors");
+        assert_eq!(fetched, vec![Fetched { path: dest.clone(), sha256: sha_of(&body), bytes: body.len() as u64 }]);
+        assert_eq!(std::fs::read(&dest).unwrap(), body);
+        assert!(!with_suffix(&dest, ".part").exists() && !with_suffix(&dest, ".part.done").exists(), "nothing of the download is left beside the file");
+        let heads = served.heads();
+        assert!(heads.iter().all(|head| head.contains("authorization: bearer site-key")), "{heads:?}");
+        assert!(heads.iter().any(|head| head.contains("range: bytes=0-69999")), "the file came in a Range chunk: {heads:?}");
+        let events = events.lock().unwrap();
+        assert!(events.iter().any(|event| event["parts"][0]["component"] == "assets-a"), "a part is named by the file's id");
+        assert!(events.iter().any(|event| event["phase"] == "verify"));
+
+        let sent = served.heads().len();
+        let again = fetch_files(tmp.path(), &agent, std::slice::from_ref(&file), &|_| None, &|| false, &|_| {}).unwrap();
+        assert_eq!(again[0].sha256, sha_of(&body));
+        assert_eq!(served.heads().len(), sent, "a file already at its destination is hashed, not fetched again");
+    }
+
+    #[test]
+    fn a_loose_file_that_is_not_what_the_site_stated_is_not_published() {
+        let tmp = tempfile::tempdir().unwrap();
+        let body = b"not the stated bytes".to_vec();
+        let served = testserver::serve(body.clone(), true);
+        let agent = direct_agent();
+        let wrong_hash = loose("assets-b", &served.url, "models/lora/other/b.safetensors", Some(body.len() as u64), Some("0".repeat(64)));
+        let error = fetch_files(tmp.path(), &agent, &[wrong_hash], &|_| None, &|| false, &|_| {}).unwrap_err();
+        assert_eq!(error.code, "hash_mismatch");
+        let wrong_size = loose("assets-b", &served.url, "models/lora/other/b.safetensors", Some(7), Some(sha_of(&body)));
+        let error = fetch_files(tmp.path(), &agent, &[wrong_size], &|_| None, &|| false, &|_| {}).unwrap_err();
+        assert_eq!(error.code, "size_mismatch");
+        let dir = tmp.path().join("models/lora/other");
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "neither the file nor its part is left");
+
+        std::fs::write(dir.join("b.safetensors"), b"someone else's file").unwrap();
+        let stated = loose("assets-b", &served.url, "models/lora/other/b.safetensors", Some(body.len() as u64), Some(sha_of(&body)));
+        let error = fetch_files(tmp.path(), &agent, &[stated], &|_| None, &|| false, &|_| {}).unwrap_err();
+        assert_eq!(error.code, "destination_taken");
+        assert_eq!(std::fs::read(dir.join("b.safetensors")).unwrap(), b"someone else's file");
+        assert_eq!(fetch_files(tmp.path(), &agent, &[], &|_| None, &|| false, &|_| {}).unwrap_err().code, "nothing_to_download");
+    }
+
+    #[test]
+    fn a_file_the_site_stated_nothing_about_is_hashed_after_the_download() {
+        let tmp = tempfile::tempdir().unwrap();
+        let body: Vec<u8> = (0..9_000u32).map(|n| (n % 13) as u8).collect();
+        for (ranged, name) in [(true, "c.safetensors"), (false, "d.safetensors")] {
+            let served = testserver::serve(body.clone(), ranged);
+            let file = loose(name, &served.url, &format!("models/lora/other/{name}"), None, None);
+            let fetched = fetch_files(tmp.path(), &direct_agent(), &[file], &|_| None, &|| false, &|_| {}).unwrap();
+            assert_eq!((fetched[0].sha256.clone(), fetched[0].bytes), (sha_of(&body), body.len() as u64), "ranged: {ranged}");
+            assert!(served.heads().iter().all(|head| !head.contains("authorization")), "no key, no header");
+        }
     }
 
     #[test]

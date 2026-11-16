@@ -11,7 +11,7 @@ use crate::catalog::{CatalogError, Kind, Period, Query, Sort};
 use crate::AppState;
 
 /// A failure as the window reads it: the code, the words in its language and the details it acts on.
-fn failed(error: &CatalogError) -> Response {
+pub(super) fn failed(error: &CatalogError) -> Response {
     let status = match error {
         CatalogError::RateLimited { .. } => StatusCode::TOO_MANY_REQUESTS,
         CatalogError::Unreachable { .. } | CatalogError::BadResponse { .. } => StatusCode::BAD_GATEWAY,
@@ -29,11 +29,11 @@ fn failed(error: &CatalogError) -> Response {
     }
 }
 
-fn bad(field: &str, detail: impl Into<String>) -> CatalogError {
+pub(super) fn bad(field: &str, detail: impl Into<String>) -> CatalogError {
     CatalogError::BadQuery { field: field.into(), detail: detail.into() }
 }
 
-fn switch(field: &str, value: &str) -> Result<bool, CatalogError> {
+pub(super) fn switch(field: &str, value: &str) -> Result<bool, CatalogError> {
     match value {
         "1" | "true" => Ok(true),
         "0" | "false" | "" => Ok(false),
@@ -77,10 +77,15 @@ pub(super) async fn search(State(state): State<AppState>, AxQuery(pairs): AxQuer
         Ok(parsed) => parsed,
         Err(error) => return failed(&error),
     };
-    match state.catalog.search(&source, &query).await {
-        Ok(page) => Json(page).into_response(),
-        Err(error) => failed(&error),
+    let mut page = match state.catalog.search(&source, &query).await {
+        Ok(page) => page,
+        Err(error) => return failed(&error),
+    };
+    match super::assets_api::installed(&state).await {
+        Ok(installed) => page.mark_installed(&installed),
+        Err(response) => return response,
     }
+    Json(page).into_response()
 }
 
 pub(super) async fn entry(State(state): State<AppState>, AxQuery(pairs): AxQuery<Vec<(String, String)>>) -> Response {
@@ -92,10 +97,15 @@ pub(super) async fn entry(State(state): State<AppState>, AxQuery(pairs): AxQuery
         Ok(adult) => adult.unwrap_or(false),
         Err(error) => return failed(&error),
     };
-    match state.catalog.entry(&source, &id, adult).await {
-        Ok(entry) => Json(entry).into_response(),
-        Err(error) => failed(&error),
+    let mut entry = match state.catalog.entry(&source, &id, adult).await {
+        Ok(entry) => entry,
+        Err(error) => return failed(&error),
+    };
+    match super::assets_api::installed(&state).await {
+        Ok(installed) => entry.mark_installed(&installed),
+        Err(response) => return response,
     }
+    Json(entry).into_response()
 }
 
 pub(super) async fn keys(State(state): State<AppState>) -> Json<Value> {

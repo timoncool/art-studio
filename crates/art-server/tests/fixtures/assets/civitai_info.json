@@ -1,0 +1,13 @@
+{
+  "id": 3473695,
+  "modelId": 3054036,
+  "name": "v1.0",
+  "baseModel": "Krea 2 Turbo",
+  "trainedWords": ["inkwash style", "sumi-e"],
+  "description": "<p>Ink wash strokes.</p>",
+  "model": { "name": "Ink Wash", "type": "LORA", "nsfw": false },
+  "files": [
+    { "name": "ink_wash.safetensors", "sizeKB": 1.5, "hashes": { "SHA256": "AB12CD34EF56AB12CD34EF56AB12CD34EF56AB12CD34EF56AB12CD34EF56AB12", "AutoV2": "AB12CD34EF" } }
+  ],
+  "images": []
+}

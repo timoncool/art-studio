@@ -1,6 +1,7 @@
 //! The model catalogue of the sites: searching Civitai and Hugging Face and reading a model's page, normalised
 //! for the window. A site is one implementation of `source::Source` and one line of `source::registry`; nothing
-//! of a site's own JSON leaves its adapter. Installing files and the local library are not here.
+//! of a site's own JSON leaves its adapter. A file of a page is picked here and its first bytes and pictures are
+//! fetched here; the download itself is the downloader's and the installed files are `assets`.
 
 mod civitai;
 mod families;
@@ -12,6 +13,7 @@ mod text;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
@@ -19,6 +21,7 @@ use crate::platform::credentials::{self, CredentialSource};
 
 #[cfg(test)]
 pub(crate) use net::{Fake, Reply};
+pub(crate) use families::{is_family, of_civitai as family_of_civitai_base};
 pub(crate) use net::Transport;
 use source::{Ctx, Source};
 
@@ -204,9 +207,14 @@ pub(crate) struct Card {
     pub(crate) access: Option<Access>,
     /// The page on the site.
     pub(crate) url: String,
+    /// The asset this card is on this computer; filled by `mark_installed`, none from a site.
+    pub(crate) installed: Option<String>,
+    /// SHA-256 of the files the site listed with the card, to find it among the installed; not answered.
+    #[serde(skip)]
+    pub(crate) hashes: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Licence {
     pub(crate) name: Option<String>,
     pub(crate) url: Option<String>,
@@ -237,8 +245,10 @@ pub(crate) struct FileRef {
     /// What the site says before a download; none when it was not asked for this version.
     pub(crate) needs_key: Option<bool>,
     /// The safetensors header read by a range request of the first kilobytes (base, trigger words, kind of
-    /// LoRA before the download): filled by the download part, always none here.
+    /// LoRA before the download): none in a page, `GET /catalog/peek` reads it for one file.
     pub(crate) safetensors_header: Option<Map<String, Value>>,
+    /// The asset with this SHA-256 on this computer; filled by `mark_installed`.
+    pub(crate) installed: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -261,6 +271,8 @@ pub(crate) struct Version {
     pub(crate) triggers: Vec<String>,
     pub(crate) files: Vec<FileRef>,
     pub(crate) examples: Vec<Example>,
+    /// The asset one of this version's files is on this computer; filled by `mark_installed`.
+    pub(crate) installed: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -272,6 +284,59 @@ pub(crate) struct Entry {
     pub(crate) licence: Licence,
     /// Newest first.
     pub(crate) versions: Vec<Version>,
+}
+
+
+/// What the installed assets are asked about a card: by the hash of a file, or by the page it came from when the
+/// site listed no hash with the card.
+pub(crate) trait Installed {
+    fn by_sha256(&self, sha256: &str) -> Option<String>;
+    fn by_page(&self, source: &str, entry: &str) -> Option<String>;
+}
+
+impl Card {
+    pub(crate) fn mark_installed(&mut self, installed: &dyn Installed) {
+        self.installed = self.hashes.iter().find_map(|hash| installed.by_sha256(hash)).or_else(|| installed.by_page(self.source, &self.id));
+    }
+}
+
+impl Page {
+    pub(crate) fn mark_installed(&mut self, installed: &dyn Installed) {
+        for card in &mut self.items {
+            card.mark_installed(installed);
+        }
+    }
+}
+
+impl Entry {
+    /// A file is installed by its SHA-256, a version by any of its files, the card by any of its versions.
+    pub(crate) fn mark_installed(&mut self, installed: &dyn Installed) {
+        for version in &mut self.versions {
+            for file in &mut version.files {
+                file.installed = file.sha256.as_deref().and_then(|hash| installed.by_sha256(hash));
+            }
+            version.installed = version.files.iter().find_map(|file| file.installed.clone());
+        }
+        self.card.installed = self.versions.iter().find_map(|version| version.installed.clone()).or_else(|| installed.by_page(self.card.source, &self.card.id));
+    }
+}
+
+/// One file of a model's page, with the page it is on.
+#[derive(Debug, Clone)]
+pub(crate) struct Picked {
+    pub(crate) entry: Entry,
+    version: usize,
+    file: usize,
+}
+
+impl Picked {
+    pub(crate) fn version(&self) -> &Version {
+        &self.entry.versions[self.version]
+    }
+
+    pub(crate) fn file(&self) -> &FileRef {
+        &self.version().files[self.file]
+    }
 }
 
 // ---------------------------------------------------------------- errors
@@ -432,6 +497,53 @@ impl Catalog {
     pub(crate) async fn entry(&self, source: &str, id: &str, adult: bool) -> Result<Entry, CatalogError> {
         let site = self.source(source)?;
         site.entry(&self.ctx(source), id.trim(), adult).await
+    }
+
+
+    /// One file of a model's page by what the page names it with: the version's id and the file's name.
+    pub(crate) async fn pick(&self, source: &str, entry: &str, version: &str, file: &str, adult: bool) -> Result<Picked, CatalogError> {
+        let id = entry.trim();
+        let entry = self.entry(source, id, adult).await?;
+        let missing = || CatalogError::NotFound { source: source.to_string(), id: format!("{id} / {version} / {file}") };
+        let version_at = entry.versions.iter().position(|one| one.id == version).ok_or_else(missing)?;
+        let file_at = entry.versions[version_at].files.iter().position(|one| one.name == file).ok_or_else(missing)?;
+        Ok(Picked { entry, version: version_at, file: file_at })
+    }
+
+    /// The key a download of `url` may carry: the site's stored key, only when the address is on the site's own
+    /// host.
+    pub(crate) fn download_key(&self, source: &str, url: &str) -> Option<String> {
+        let host = self.source(source).ok()?.spec().key_host;
+        let address = Url::parse(url).ok()?;
+        (address.host_str() == Some(host)).then(|| self.key(source)).flatten().map(|(key, _)| key)
+    }
+
+    /// The first bytes of a file at its download address with one `Range` request: read until `enough` says so
+    /// and never past `most`.
+    pub(crate) async fn prefix(&self, source: &str, url: &str, most: u64, enough: fn(&[u8]) -> bool) -> Result<Vec<u8>, CatalogError> {
+        let host = self.source(source)?.spec().key_host;
+        let address = Url::parse(url).map_err(|error| CatalogError::BadResponse { source: source.to_string(), detail: format!("{url}: {error}") })?;
+        let key = self.key(source).map(|(key, _)| key);
+        let span = net::Span { first: 0, last: most.max(1) - 1, enough };
+        let reply = self.net.get_span(address, net::Auth { host, key: key.as_deref() }, span).await?;
+        match reply.status {
+            200 | 206 => Ok(reply.body),
+            401 | 403 if key.is_some() => Err(CatalogError::KeyRefused { source: source.to_string() }),
+            401 | 403 => Err(CatalogError::KeyRequired { source: source.to_string() }),
+            404 => Err(CatalogError::NotFound { source: source.to_string(), id: url.to_string() }),
+            status => Err(CatalogError::BadResponse { source: source.to_string(), detail: format!("HTTP {status}: {}", reply.excerpt()) }),
+        }
+    }
+
+    /// A picture of a site (a cover, an example) under the same politeness per host. No key goes with it.
+    pub(crate) async fn picture(&self, url: &str) -> Result<Vec<u8>, CatalogError> {
+        let address = Url::parse(url).map_err(|error| CatalogError::BadResponse { source: "picture".into(), detail: format!("{url}: {error}") })?;
+        let host = address.host_str().unwrap_or_default().to_string();
+        let reply = self.net.get(address, net::Auth { host: "", key: None }).await?;
+        match reply.status {
+            200..=299 => Ok(reply.body),
+            status => Err(CatalogError::BadResponse { source: host, detail: format!("HTTP {status}") }),
+        }
     }
 
     pub(crate) fn keys(&self) -> Vec<KeyState> {

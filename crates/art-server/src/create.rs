@@ -13,9 +13,10 @@ use serde_json::{json, Value};
 
 pub(crate) use preview::Previews;
 pub(crate) use recipe::Recipe;
-use recipe::{prepare, seed_of, Op, Prepared};
+use recipe::{prepare, seed_of, LoraNote, Op, Prepared};
 
 use crate::app::Localize;
+use crate::assets::{AssetError, Assets};
 use crate::engines::Engines;
 use crate::jobs::{self, JobKind, JobMeta, JobQueue, ProgressFn};
 use crate::library::{Library, LibraryError, NewWork, Origin, Parent};
@@ -27,8 +28,15 @@ pub(crate) enum CreateError {
     /// A `raw` key the model's manifest does not name.
     UnknownSetting(String),
     MaskSize { width: u32, height: u32 },
+    /// The recipe names a LoRA that is not among the assets: the picture is never made without it.
+    LoraNotInstalled(String),
+    /// The LoRA's family is known and is not the model's.
+    LoraWrongFamily { asset: String, name: String, lora_family: String, model_family: String },
+    /// The model's family takes no LoRAs.
+    LoraUnsupported { family: String },
     Engine(EngineError),
     Library(LibraryError),
+    Assets(AssetError),
     Queue(String),
 }
 
@@ -45,18 +53,33 @@ impl CreateError {
             CreateError::BadCount => "bad_count",
             CreateError::UnknownSetting(_) => "unknown_setting",
             CreateError::MaskSize { .. } => "mask_size",
+            CreateError::LoraNotInstalled(_) => "lora_not_installed",
+            CreateError::LoraWrongFamily { .. } => "lora_wrong_family",
+            CreateError::LoraUnsupported { .. } => "lora_unsupported",
             CreateError::Engine(error) => error.code(),
             CreateError::Library(error) => error.code(),
+            CreateError::Assets(error) => error.code(),
             CreateError::Queue(_) => "queue",
         }
     }
 
-    /// The code and what the window needs to offer a way out: the size a model would take instead.
+    /// The code and what the window needs to offer a way out: the size a model would take instead, the
+    /// families of a LoRA and of the model that do not match.
     pub(crate) fn details(&self) -> Value {
         let mut details = json!({ "code": self.code() });
-        if let CreateError::Engine(EngineError::GeometryRefused { requested, alternative, .. }) = self {
-            details["requested"] = json!(requested);
-            details["alternative"] = json!(alternative);
+        match self {
+            CreateError::Engine(EngineError::GeometryRefused { requested, alternative, .. }) => {
+                details["requested"] = json!(requested);
+                details["alternative"] = json!(alternative);
+            }
+            CreateError::LoraNotInstalled(asset) => details["asset"] = json!(asset),
+            CreateError::LoraWrongFamily { asset, lora_family, model_family, .. } => {
+                details["asset"] = json!(asset);
+                details["lora_family"] = json!(lora_family);
+                details["model_family"] = json!(model_family);
+            }
+            CreateError::LoraUnsupported { family } => details["model_family"] = json!(family),
+            _ => {}
         }
         details
     }
@@ -65,12 +88,13 @@ impl CreateError {
     pub(crate) fn is_refusal(&self) -> bool {
         match self {
             CreateError::UnknownModel(_) | CreateError::BadCount | CreateError::UnknownSetting(_) | CreateError::MaskSize { .. } => true,
+            CreateError::LoraNotInstalled(_) | CreateError::LoraWrongFamily { .. } | CreateError::LoraUnsupported { .. } => true,
             CreateError::Engine(error) => matches!(
                 error,
                 EngineError::Unsupported { .. } | EngineError::UnknownFamily { .. } | EngineError::GeometryRefused { .. } | EngineError::BadRequest { .. }
             ),
             CreateError::Library(error) => matches!(error, LibraryError::NotFound(_)),
-            CreateError::Queue(_) => false,
+            CreateError::Assets(_) | CreateError::Queue(_) => false,
         }
     }
 }
@@ -82,8 +106,14 @@ impl Localize for CreateError {
             CreateError::BadCount => t!("create-bad-count", max = recipe::MAX_COUNT.to_string()),
             CreateError::UnknownSetting(key) => t!("create-bad-raw", key = key.clone()),
             CreateError::MaskSize { width, height } => t!("create-mask-size", width = width.to_string(), height = height.to_string()),
+            CreateError::LoraNotInstalled(asset) => t!("create-lora-not-installed", asset = asset.clone()),
+            CreateError::LoraWrongFamily { name, lora_family, model_family, .. } => {
+                t!("create-lora-wrong-family", name = name.clone(), lora_family = lora_family.clone(), model_family = model_family.clone())
+            }
+            CreateError::LoraUnsupported { family } => t!("create-lora-unsupported", family = family.clone()),
             CreateError::Engine(error) => error.localize(),
             CreateError::Library(error) => error.localize(),
+            CreateError::Assets(error) => error.localize(),
             CreateError::Queue(detail) => detail.clone(),
         }
     }
@@ -95,6 +125,7 @@ pub(crate) struct Deps {
     pub(crate) jobs: JobQueue,
     pub(crate) engines: Arc<Engines>,
     pub(crate) library: Arc<Library>,
+    pub(crate) assets: Arc<Assets>,
     pub(crate) previews: Previews,
 }
 
@@ -117,13 +148,16 @@ pub(crate) struct Unit {
 pub(crate) struct Planned {
     pub(crate) recipe: Recipe,
     pub(crate) plan: Plan,
+    /// The recipe's LoRAs as they were found; one whose family is not known says so.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) loras: Vec<LoraNote>,
 }
 
 /// Memory and time of a recipe before anything is queued or loaded.
-pub(crate) fn plan(asked: Recipe, library: &Library, engines: &Engines) -> Result<Planned, CreateError> {
-    let prepared = prepare(asked, library, engines)?;
+pub(crate) fn plan(asked: Recipe, library: &Library, engines: &Engines, assets: &Assets) -> Result<Planned, CreateError> {
+    let prepared = prepare(asked, library, engines, assets)?;
     let plan = engines.plan(&prepared.model.model, &recipe::planned(&prepared))?;
-    Ok(Planned { recipe: prepared.recipe, plan })
+    Ok(Planned { recipe: prepared.recipe, plan, loras: prepared.lora_notes })
 }
 
 fn kind_of(operation: Op) -> JobKind {
@@ -137,8 +171,8 @@ fn kind_of(operation: Op) -> JobKind {
 /// Checks a recipe and queues its pictures. A picture made from another one goes ahead of the pictures that
 /// wait in turn.
 pub(crate) async fn submit(deps: &Deps, asked: Recipe) -> Result<Task, CreateError> {
-    let (library, engines) = (deps.library.clone(), deps.engines.clone());
-    let prepared = tokio::task::spawn_blocking(move || prepare(asked, &library, &engines)).await.map_err(|error| CreateError::Queue(error.to_string()))??;
+    let (library, engines, assets) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone());
+    let prepared = tokio::task::spawn_blocking(move || prepare(asked, &library, &engines, &assets)).await.map_err(|error| CreateError::Queue(error.to_string()))??;
     let task = crate::platform::ids::new_id();
     let first = prepared.recipe.seed.expect("a prepared recipe has its seed");
     let count = prepared.recipe.count;
@@ -316,7 +350,7 @@ mod tests {
     use crate::library::Query;
 
     fn deps(root: &std::path::Path) -> Deps {
-        Deps { jobs: JobQueue::new(), engines: Arc::new(Engines::bare()), library: Arc::new(Library::new(root.join("data"))), previews: Previews::default() }
+        Deps { jobs: JobQueue::new(), engines: Arc::new(Engines::bare()), library: Arc::new(Library::new(root.join("data"))), assets: Arc::new(Assets::new(root)), previews: Previews::default() }
     }
 
     fn recipe(json: Value) -> Recipe {

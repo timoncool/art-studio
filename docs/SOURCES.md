@@ -36,7 +36,8 @@ port 8798, program id `art`) and cleared of voicing, recognition, Live and the v
 
 `crates/art-engine-api`, `crates/art-engine-mock`, `crates/art-engine-testkit`, `scripts/make-icon.mjs`,
 `desktop/src-tauri/icons/icon-master.html`, the subsystems `engines` (registry, host, arbiter), `models`,
-`create`, `library`, `edit`, `catalog` of `crates/art-server`.
+`create`, `library`, `edit`, `catalog`, `assets` of `crates/art-server`; in `setup.rs` the loose files of the
+downloader (`LooseFile`, `fetch_files`, `fetch_planned`) and `setup/testserver.rs`.
 
 ## The sites' APIs the catalogue follows
 
@@ -60,3 +61,10 @@ port 8798, program id `art`) and cleared of voicing, recognition, Live and the v
 | Sites of models behind one interface, a registry of them; an anonymous 401 of the Hub read as "missing or private", a gated repository named by `X-Error-Code: GatedRepo` with "accept the terms on its page" | ComfyUI LoRA Manager `model_sources/*`, `civitai_client.py` (GPL-3.0: ideas only) |
 | Civitai's base models from `/api/v1/enums`, not from an error trick; a model's examples with parameters only from the images feed; versions' access by `paidAccess` | CivitAI Browser Neo `PROJECT_LOG.md` (AGPL-3.0: ideas only), Stability Matrix `ICivitApi.cs` (AGPL-3.0: ideas only) |
 | LoRAs of a chosen base from the Hub, most downloaded first, adult ones marked | prisme 2.2.0 (MIT: idea only) |
+| The fields read from other managers' sidecars: `.civitai.info` (the site's answer for a version), `.metadata.json` (`model_name`, `base_model`, `sha256`, `civitai.*`), `.cm-info.json` (`ModelName`, `BaseModel`, `TrainedWords`, `Hashes`, `Source`); those files are only read | Civitai Helper (no licence stated), ComfyUI LoRA Manager `docs/metadata-json-schema.md` (GPL-3.0), Stability Matrix `ConnectedModelInfo.cs` (AGPL-3.0): the file layouts only, no code |
+| Trigger words from three places without duplicates; example pictures kept locally by the file's SHA-256, a picture that fails does not fail the install; deletion to the system's bin | ComfyUI LoRA Manager (GPL-3.0: ideas only) |
+## File formats read
+
+| Format | Reference | Checked |
+|---|---|---|
+| The safetensors header: 8 bytes of length (little-endian), then JSON with `__metadata__` | the safetensors format description (`huggingface/safetensors`, README "Format"); the trainer's keys `ss_base_model_version`, `ss_network_module`, `ss_tag_frequency` are kohya-ss sd-scripts', `modelspec.*` is the Stability AI ModelSpec | files built in the tests; a live Range request of a site's download address is not checked by a test |

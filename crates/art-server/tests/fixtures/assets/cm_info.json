@@ -1,0 +1,17 @@
+{
+  "ModelId": 424242,
+  "ModelName": "Neon Sign",
+  "ModelDescription": "Glowing tubes.",
+  "Nsfw": false,
+  "Tags": ["style", "neon"],
+  "ModelType": "LORA",
+  "VersionId": 525252,
+  "VersionName": "v3",
+  "AuthorUsername": "someone",
+  "BaseModel": "Krea 2",
+  "RemoteFileName": "neon_sign.safetensors",
+  "ImportedAt": "2026-10-01T10:00:00+00:00",
+  "Hashes": { "SHA256": "1111111111111111111111111111111122222222222222222222222222222222", "BLAKE3": "33" },
+  "TrainedWords": ["neon sign"],
+  "Source": "Civitai"
+}

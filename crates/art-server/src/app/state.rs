@@ -28,6 +28,8 @@ pub struct AppState {
     pub(crate) previews: crate::create::Previews,
     /// The model sites: one client, its politeness per host, and the sites' keys.
     pub(crate) catalog: std::sync::Arc<crate::catalog::Catalog>,
+    /// The model files a person added: LoRAs and the other kinds under `<root>/models/<kind>`.
+    pub(crate) assets: std::sync::Arc<crate::assets::Assets>,
 }
 
 impl AppState {
@@ -55,11 +57,15 @@ impl AppState {
         let mroot = models_root(&repo_root);
         setup::remove_retired(&repo_root, &mroot);
         let downloads = Downloads::open(&repo_root);
+        let catalog = std::sync::Arc::new(crate::catalog::Catalog::new(crate::platform::credentials::secrets_dir()));
+        let assets = std::sync::Arc::new(crate::assets::Assets::new(&repo_root));
+        downloads.set_file_hooks(super::assets_api::installer(&catalog, &assets));
         AppState {
             engines: std::sync::Arc::new(crate::engines::Engines::new(&repo_root)),
             library: std::sync::Arc::new(crate::library::Library::new(repo_root.join("data"))),
             previews: crate::create::Previews::default(),
-            catalog: std::sync::Arc::new(crate::catalog::Catalog::new(crate::platform::credentials::secrets_dir())),
+            catalog,
+            assets,
             repo_root,
             workspace,
             web_root,
@@ -67,6 +73,20 @@ impl AppState {
             models_root: mroot,
             downloads,
         }
+    }
+
+    /// Another catalogue (a test's, with saved answers) for the routes and for what finishes an install.
+    #[cfg(test)]
+    pub(crate) fn set_catalog(&mut self, catalog: crate::catalog::Catalog) {
+        self.catalog = std::sync::Arc::new(catalog);
+        self.downloads.set_file_hooks(super::assets_api::installer(&self.catalog, &self.assets));
+    }
+
+    /// Other assets (a test's, with a bin of its own) for the routes and for what finishes an install.
+    #[cfg(test)]
+    pub(crate) fn set_assets(&mut self, assets: crate::assets::Assets) {
+        self.assets = std::sync::Arc::new(assets);
+        self.downloads.set_file_hooks(super::assets_api::installer(&self.catalog, &self.assets));
     }
 
     pub(super) fn proj_dir(&self, pid: &str) -> Result<PathBuf, Response> {

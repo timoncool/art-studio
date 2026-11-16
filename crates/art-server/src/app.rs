@@ -1,3 +1,4 @@
+mod assets_api;
 mod catalog_api;
 mod context;
 mod create_api;

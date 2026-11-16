@@ -1,5 +1,5 @@
 use super::{files::*, jobs_api::*, setup_api::*, ui_api::*};
-use crate::app::{catalog_api, create_api, diagnostics, endpoints, guard, hub, journal, secrets_api, service, studio_settings, timings, tools};
+use crate::app::{assets_api, catalog_api, create_api, diagnostics, endpoints, guard, hub, journal, secrets_api, service, studio_settings, timings, tools};
 use crate::{mcp, AppState};
 use axum::routing::{get, post};
 use axum::Router;
@@ -65,6 +65,13 @@ pub fn build_router(state: AppState) -> Router {
         .route("/catalog/entry", get(catalog_api::entry))
         .route("/catalog/keys", get(catalog_api::keys))
         .route("/catalog/keys/{source}", axum::routing::put(catalog_api::key_set).delete(catalog_api::key_delete))
+        .route("/catalog/install", post(assets_api::install))
+        .route("/catalog/peek", get(assets_api::peek))
+        .route("/assets", get(assets_api::list))
+        .route("/assets/scan", post(assets_api::scan))
+        .route("/assets/{id}", get(assets_api::get).delete(assets_api::delete))
+        .route("/assets/{id}/cover", get(assets_api::cover))
+        .route("/assets/{id}/examples/{n}", get(assets_api::example))
         .fallback(spa_fallback)
         .layer(axum::extract::DefaultBodyLimit::disable())
         .layer(axum::middleware::from_fn(tools::track))

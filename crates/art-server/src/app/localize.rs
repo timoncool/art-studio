@@ -78,6 +78,22 @@ impl Localize for crate::catalog::CatalogError {
     }
 }
 
+
+impl Localize for crate::assets::AssetError {
+    fn localize(&self) -> String {
+        use crate::assets::AssetError;
+        match self {
+            AssetError::NotFound(id) => t!("assets-not-found", id = id.clone()),
+            AssetError::NoPicture { .. } => t!("assets-no-picture"),
+            AssetError::Unverified { file, missing } => t!("assets-unverified", file = file.clone(), missing = missing.join(", ")),
+            AssetError::NotSafetensors(detail) => t!("assets-not-safetensors", detail = detail.clone()),
+            AssetError::HeaderTooLarge { header_bytes } => t!("assets-header-too-large", megabytes = header_bytes >> 20),
+            AssetError::Io(detail) => t!("assets-failed", detail = detail.clone()),
+            AssetError::Bin(detail) => t!("assets-bin-failed", detail = detail.clone()),
+        }
+    }
+}
+
 impl Localize for LlmError {
     fn localize(&self) -> String {
         match self {
