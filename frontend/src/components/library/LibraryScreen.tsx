@@ -17,8 +17,14 @@ function LibraryActions({ work, onGone }: { work: WorkSummary; onGone: (id: stri
   const setSection = useStore((s) => s.setSection);
   const [problem, setProblem] = useState<string | null>(null);
   const again = () => {
-    useCreate.getState().set({ prompt: work.prompt });
-    if (work.task) useCreate.getState().select(work.task);
+    const form = useCreate.getState();
+    if (work.task && form.tasks.some((task) => task.id === work.task)) {
+      form.select(work.task);
+      void form.recall(work.task);
+    } else {
+      form.set({ prompt: work.prompt });
+      if (work.task) form.select(work.task);
+    }
     askPromptFocus();
     setSection("create");
   };

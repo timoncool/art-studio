@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { art, ArtError, followJob, sizeFor, type Aspect, type ModelCard, type Recipe, type Refusal, type Sides, type Size } from "../../lib/art";
-import { NO_MARKS, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode } from "./createLogic";
+import { NO_MARKS, recalled, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, marksOf, shownOf } from "./taskViews";
 
 export type UnitView = {
@@ -21,7 +21,7 @@ export type UnitView = {
   refusal: Refusal;
 };
 /** `source` is the work the task's pictures were made from, null for a picture made from words. */
-export type TaskView = { id: string; prompt: string; model: string; operation: string; source?: string | null; units: UnitView[] };
+export type TaskView = { id: string; prompt: string; model: string; operation: string; source?: string | null; units: UnitView[]; recipe?: Recipe };
 export type PlanLine =
   | { state: "idle" }
   | { state: "asking" }
@@ -70,6 +70,8 @@ type State = {
   toggleTasks: () => void;
   mark: (work: string, kind: keyof Marks) => Promise<void>;
   select: (task: string, unit?: number) => void;
+  /** Gives the form the prompt and the settings a past task was made with; the seed stays the person's. */
+  recall: (task: string) => Promise<void>;
   stop: (task: string, unit: number) => Promise<void>;
   remove: (task: string, unit: number) => Promise<void>;
 };
@@ -122,6 +124,12 @@ export const useCreate = create<State>((set, get) => {
   };
   const modelOf = (state: State) => state.models.find((card) => card.id === state.modelId);
   let planAsk = 0;
+  let recallAsk = 0;
+  const recallFrom = (task: TaskView, recipe: Recipe | null) => {
+    const given = recalled(task, recipe, get().models);
+    if (given) set(given);
+    return given !== null;
+  };
   return {
     models: [], loaded: false, loadError: null, modelId: null, prompt: "", aspect: "1:1", count: 1, steps: "", seed: "",
     tasks: [], activeTask: null, activeUnit: 0, plan: { state: "idle" }, submitting: false, submitError: null, panelOpen: false,
@@ -220,6 +228,22 @@ export const useCreate = create<State>((set, get) => {
       }
     },
     select: (task, unit = 0) => set({ activeTask: task, activeUnit: unit, mode: null, modePrompt: "" }),
+    recall: async (id) => {
+      const task = get().tasks.find((one) => one.id === id);
+      if (!task) return;
+      const mine = ++recallAsk;
+      if (!recallFrom(task, task.recipe ?? null) || task.recipe) return;
+      const work = task.units.find((unit) => unit.work)?.work;
+      if (!work) return;
+      try {
+        const { recipe } = await art.work(work);
+        set((state) => ({ tasks: state.tasks.map((one) => (one.id === id ? { ...one, recipe } : one)) }));
+        const now = get().tasks.find((one) => one.id === id);
+        if (now && mine === recallAsk && get().activeTask === id) recallFrom(now, recipe);
+      } catch (problem) {
+        set({ submitError: message(problem) });
+      }
+    },
     stop: async (taskId, index) => {
       const unit = get().tasks.find((task) => task.id === taskId)?.units.find((one) => one.index === index);
       if (unit?.jobId) await art.cancelJob(unit.jobId);

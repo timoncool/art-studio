@@ -7,6 +7,7 @@ import { useCreate, type TaskView } from "./createStore";
 export default function Strip({ tasks, active }: { tasks: TaskView[]; active: string | null }) {
   const { t } = useTranslation();
   const select = useCreate((s) => s.select);
+  const recall = useCreate((s) => s.recall);
   const tasksOpen = useCreate((s) => s.tasksOpen);
   const toggleTasks = useCreate((s) => s.toggleTasks);
   const models = useCreate((s) => s.models);
@@ -26,7 +27,7 @@ export default function Strip({ tasks, active }: { tasks: TaskView[]; active: st
           const working = task.units.some((unit) => unit.status === "queued" || unit.status === "running");
           const title = task.prompt || t(`create.operation.${task.operation === "upscale" || task.operation === "extend" ? task.operation : "create"}`);
           return (
-            <button key={task.id} type="button" className="cr-tr" title={title} aria-label={title} aria-current={task.id === active} onClick={() => select(task.id)}>
+            <button key={task.id} type="button" className="cr-tr" title={title} aria-label={title} aria-current={task.id === active} onClick={() => { select(task.id); void recall(task.id); }}>
               <span className={`cr-tk${task.id === active ? " on" : ""}${working && !shown ? " wait" : ""}`}>
                 {shown?.work && <img src={art.thumbUrl(shown.work, 192)} alt="" />}
                 <span className="cr-n mono">{task.units.length}</span>

@@ -31,6 +31,13 @@ export type WorkSummary = {
   id: string; created_at: number; width: number; height: number; prompt: string; operation: Operation;
   model: string; seed: number; parent: string | null; task: string | null; favorite: boolean; disliked: boolean;
 };
+/** A whole work as its sidecar keeps it; the recipe is the prepared one, with every field the model needs filled. */
+export type Work = {
+  id: string; created_at: number; file: string; width: number; height: number; recipe: Recipe; prompt: string; operation: string;
+  origin: { engine: string; engine_version: string; model: string; family: string; place: string; seed: number; settings: Record<string, unknown> };
+  timings: { load_ms: number; steps_ms: number; decode_ms: number };
+  parent?: { work: string; relation: string }; task?: string; project?: string; favorite: boolean; disliked: boolean;
+};
 export type Size = { width: number; height: number };
 /** What a refusal carries beside its words: the size a model would take instead. */
 export type Refusal = { requested?: Size; alternative?: Size };
@@ -78,6 +85,7 @@ export const art = {
     const given = Object.entries(query).filter(([, value]) => value != null).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
     return call<{ works: WorkSummary[]; next: number | null }>(`/works${given.length ? `?${given.join("&")}` : ""}`);
   },
+  work: (id: string) => call<Work>(`/works/${encodeURIComponent(id)}`),
   deleteWork: (id: string) => call<{ deleted: string }>(`/works/${encodeURIComponent(id)}`, { method: "DELETE" }),
   /** A like takes a dislike away and the other way round; the answer carries both marks as they now are. */
   markWork: (id: string, marks: { favorite?: boolean; disliked?: boolean }) =>
