@@ -534,5 +534,127 @@
     "groups": {
       "window": "Window"
     }
+  },
+  "models": {
+    "title": "Models",
+    "sources": "Where the models come from",
+    "mine": "Mine",
+    "search": "Find or add",
+    "searchHint": "A word filters the list. A link to a model page of Civitai or Hugging Face, or an owner/name id, opens that model.",
+    "kindFilter": "Kind",
+    "kinds": {
+      "all": "All",
+      "checkpoint": "Models",
+      "lora": "LoRA",
+      "vae": "VAE",
+      "upscaler": "Upscalers"
+    },
+    "kind": {
+      "checkpoint": "Model",
+      "lora": "LoRA",
+      "vae": "VAE",
+      "upscaler": "Upscaler",
+      "embedding": "Embedding",
+      "other": "Other"
+    },
+    "base": "Base model",
+    "anyBase": "Any base",
+    "sortLabel": "Order",
+    "sort": {
+      "downloads": "Most downloaded",
+      "newest": "Newest",
+      "rating": "Best rated",
+      "relevance": "Most relevant"
+    },
+    "periodLabel": "Period",
+    "period": {
+      "all_time": "All time",
+      "year": "Year",
+      "month": "Month",
+      "week": "Week",
+      "day": "Day"
+    },
+    "adultHint": "Show adult content without blur",
+    "tileSize": "Tile size",
+    "downloads": "Downloads",
+    "likes": "Likes",
+    "access": {
+      "early": "Early access until {{date}}",
+      "earlyOpen": "Early access",
+      "paid": "Paid",
+      "gated": "Gated: its terms are accepted on the site first"
+    },
+    "noRecipe": "No recipe for this family: the studio cannot run it yet",
+    "loading": "Loading",
+    "loadingMore": "More is loading",
+    "end": "Nothing more",
+    "empty": {
+      "title": "Nothing found",
+      "hint": "Change the filters or choose any base."
+    },
+    "mineNoMatch": "No set of the studio has this word in its name.",
+    "error": {
+      "offline": "The studio's service did not answer. Check that it is running and try again.",
+      "wait": "A retry is possible in {{seconds}} s.",
+      "retry": "Try again"
+    },
+    "openSite": "Open on the site",
+    "toCreate": "To the generator",
+    "needs": "Needs: {{list}}",
+    "needsKey": "Needs a key of the site",
+    "page": {
+      "previous": "Previous model",
+      "next": "Next model",
+      "description": "Description",
+      "more": "More",
+      "less": "Less",
+      "examples": "Examples",
+      "noExamples": "The site shows no examples for this version.",
+      "download": "Download",
+      "triggers": "Trigger words",
+      "allToPrompt": "All into the prompt",
+      "addedToPrompt": "Added to the prompt",
+      "versions": "Versions",
+      "licence": "License",
+      "missing": "What is missing",
+      "noVersions": "The site lists no version of this model."
+    },
+    "mark": {
+      "inLibrary": "In the library",
+      "newer": "Newer"
+    },
+    "licence": {
+      "commercialYes": "Commercial use is allowed",
+      "commercialNo": "No commercial use",
+      "derivativesYes": "Derivatives are allowed",
+      "derivativesNo": "No derivatives",
+      "creditYes": "Credit is required",
+      "creditNo": "No credit is required",
+      "unknown": "The site does not state the license."
+    },
+    "keys": {
+      "title": "{{site}} key",
+      "open": "Set the {{site}} key",
+      "for": {
+        "download": "{{site}} gives some files only to a signed-in account: with the key the studio can download them.",
+        "gated": "A gated repository opens after its terms are accepted on {{site}}: with the token of that account the studio can read it.",
+        "private": "A private repository of {{site}} is read with the token of an account that has access to it.",
+        "other": "{{site}} gives some things only with a key."
+      },
+      "field": "Key",
+      "placeholder": "Paste the key",
+      "savedPlaceholder": "A key is saved: paste a new one to replace it",
+      "fromEnv": "The key comes from the environment variable {{name}}: change it there.",
+      "save": "Check and save",
+      "delete": "Remove",
+      "saved": "The key works and is saved",
+      "removed": "The key is removed"
+    },
+    "keysLine": {
+      "search": "search",
+      "move": "between tiles",
+      "open": "open",
+      "close": "close"
+    }
   }
 }

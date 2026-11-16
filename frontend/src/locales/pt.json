@@ -536,5 +536,127 @@
     "groups": {
       "window": "Janela"
     }
+  },
+  "models": {
+    "title": "Modelos",
+    "sources": "De onde vêm os modelos",
+    "mine": "Meus",
+    "search": "Encontrar ou adicionar",
+    "searchHint": "Uma palavra filtra a lista. Um link para a página de um modelo no Civitai ou no Hugging Face, ou um id owner/name, abre esse modelo.",
+    "kindFilter": "Tipo",
+    "kinds": {
+      "all": "Todos",
+      "checkpoint": "Modelos",
+      "lora": "LoRA",
+      "vae": "VAE",
+      "upscaler": "Ampliadores"
+    },
+    "kind": {
+      "checkpoint": "Modelo",
+      "lora": "LoRA",
+      "vae": "VAE",
+      "upscaler": "Ampliador",
+      "embedding": "Incorporação",
+      "other": "Outro"
+    },
+    "base": "Modelo base",
+    "anyBase": "Qualquer base",
+    "sortLabel": "Ordem",
+    "sort": {
+      "downloads": "Mais baixados",
+      "newest": "Mais recentes",
+      "rating": "Mais bem avaliados",
+      "relevance": "Mais relevantes"
+    },
+    "periodLabel": "Período",
+    "period": {
+      "all_time": "Todo o período",
+      "year": "Ano",
+      "month": "Mês",
+      "week": "Semana",
+      "day": "Dia"
+    },
+    "adultHint": "Mostrar conteúdo adulto sem desfoque",
+    "tileSize": "Tamanho dos cartões",
+    "downloads": "Transferências",
+    "likes": "Curtidas",
+    "access": {
+      "early": "Acesso antecipado até {{date}}",
+      "earlyOpen": "Acesso antecipado",
+      "paid": "Pago",
+      "gated": "Mediante pedido: primeiro aceitam-se os termos no site"
+    },
+    "noRecipe": "Não há receita para esta família: o estúdio ainda não consegue executá-la",
+    "loading": "Carregando",
+    "loadingMore": "Carregando mais",
+    "end": "Não há mais nada",
+    "empty": {
+      "title": "Nada encontrado",
+      "hint": "Mude os filtros ou escolha qualquer base."
+    },
+    "mineNoMatch": "Nenhum conjunto do estúdio tem esta palavra no nome.",
+    "error": {
+      "offline": "O serviço do estúdio não respondeu. Verifique se ele está em execução e tente de novo.",
+      "wait": "Será possível tentar de novo em {{seconds}} s.",
+      "retry": "Tentar de novo"
+    },
+    "openSite": "Abrir no site",
+    "toCreate": "Para o gerador",
+    "needs": "Precisa de: {{list}}",
+    "needsKey": "Precisa de uma chave do site",
+    "page": {
+      "previous": "Modelo anterior",
+      "next": "Próximo modelo",
+      "description": "Descrição",
+      "more": "Mais",
+      "less": "Menos",
+      "examples": "Exemplos",
+      "noExamples": "O site não mostra exemplos desta versão.",
+      "download": "Baixar",
+      "triggers": "Palavras de ativação",
+      "allToPrompt": "Todas para o prompt",
+      "addedToPrompt": "Adicionado ao prompt",
+      "versions": "Versões",
+      "licence": "Licença",
+      "missing": "O que falta",
+      "noVersions": "O site não mostra nenhuma versão deste modelo."
+    },
+    "mark": {
+      "inLibrary": "Na biblioteca",
+      "newer": "Mais nova"
+    },
+    "licence": {
+      "commercialYes": "O uso comercial é permitido",
+      "commercialNo": "Sem uso comercial",
+      "derivativesYes": "Obras derivadas são permitidas",
+      "derivativesNo": "Sem obras derivadas",
+      "creditYes": "É preciso citar o autor",
+      "creditNo": "Não é preciso citar o autor",
+      "unknown": "O site não informa a licença."
+    },
+    "keys": {
+      "title": "Chave do {{site}}",
+      "open": "Definir a chave do {{site}}",
+      "for": {
+        "download": "O {{site}} entrega alguns arquivos só a uma conta conectada: com a chave o estúdio poderá baixá-los.",
+        "gated": "Um repositório mediante pedido abre depois de aceitos os seus termos no {{site}}: com o token dessa conta o estúdio poderá lê-lo.",
+        "private": "Um repositório privado do {{site}} é lido com o token de uma conta que tenha acesso a ele.",
+        "other": "O {{site}} entrega algumas coisas só com uma chave."
+      },
+      "field": "Chave",
+      "placeholder": "Cole a chave",
+      "savedPlaceholder": "Há uma chave salva: cole uma nova para substituí-la",
+      "fromEnv": "A chave vem da variável de ambiente {{name}}: altere-a lá.",
+      "save": "Verificar e salvar",
+      "delete": "Remover",
+      "saved": "A chave funciona e está salva",
+      "removed": "A chave foi removida"
+    },
+    "keysLine": {
+      "search": "buscar",
+      "move": "entre cartões",
+      "open": "abrir",
+      "close": "fechar"
+    }
   }
 }

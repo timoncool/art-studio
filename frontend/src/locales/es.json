@@ -536,5 +536,127 @@
     "groups": {
       "window": "Ventana"
     }
+  },
+  "models": {
+    "title": "Modelos",
+    "sources": "De dónde vienen los modelos",
+    "mine": "Míos",
+    "search": "Buscar o añadir",
+    "searchHint": "Una palabra filtra la lista. Un enlace a la página de un modelo de Civitai o Hugging Face, o un id owner/name, abre ese modelo.",
+    "kindFilter": "Tipo",
+    "kinds": {
+      "all": "Todos",
+      "checkpoint": "Modelos",
+      "lora": "LoRA",
+      "vae": "VAE",
+      "upscaler": "Escaladores"
+    },
+    "kind": {
+      "checkpoint": "Modelo",
+      "lora": "LoRA",
+      "vae": "VAE",
+      "upscaler": "Escalador",
+      "embedding": "Incrustación",
+      "other": "Otro"
+    },
+    "base": "Modelo base",
+    "anyBase": "Cualquier base",
+    "sortLabel": "Orden",
+    "sort": {
+      "downloads": "Más descargados",
+      "newest": "Más recientes",
+      "rating": "Mejor valorados",
+      "relevance": "Más relevantes"
+    },
+    "periodLabel": "Periodo",
+    "period": {
+      "all_time": "Todo el tiempo",
+      "year": "Año",
+      "month": "Mes",
+      "week": "Semana",
+      "day": "Día"
+    },
+    "adultHint": "Mostrar contenido para adultos sin desenfoque",
+    "tileSize": "Tamaño de las tarjetas",
+    "downloads": "Descargas",
+    "likes": "Me gusta",
+    "access": {
+      "early": "Acceso anticipado hasta el {{date}}",
+      "earlyOpen": "Acceso anticipado",
+      "paid": "De pago",
+      "gated": "Con solicitud: antes se aceptan sus condiciones en el sitio"
+    },
+    "noRecipe": "No hay receta para esta familia: el estudio aún no puede ejecutarla",
+    "loading": "Cargando",
+    "loadingMore": "Cargando más",
+    "end": "No hay nada más",
+    "empty": {
+      "title": "No se encontró nada",
+      "hint": "Cambia los filtros o elige cualquier base."
+    },
+    "mineNoMatch": "Ningún conjunto del estudio tiene esta palabra en su nombre.",
+    "error": {
+      "offline": "El servicio del estudio no respondió. Comprueba que está en marcha y vuelve a intentarlo.",
+      "wait": "Se podrá reintentar en {{seconds}} s.",
+      "retry": "Reintentar"
+    },
+    "openSite": "Abrir en el sitio",
+    "toCreate": "Al generador",
+    "needs": "Necesita: {{list}}",
+    "needsKey": "Necesita una clave del sitio",
+    "page": {
+      "previous": "Modelo anterior",
+      "next": "Modelo siguiente",
+      "description": "Descripción",
+      "more": "Más",
+      "less": "Menos",
+      "examples": "Ejemplos",
+      "noExamples": "El sitio no muestra ejemplos de esta versión.",
+      "download": "Descarga",
+      "triggers": "Palabras activadoras",
+      "allToPrompt": "Todas al prompt",
+      "addedToPrompt": "Añadido al prompt",
+      "versions": "Versiones",
+      "licence": "Licencia",
+      "missing": "Qué falta",
+      "noVersions": "El sitio no muestra ninguna versión de este modelo."
+    },
+    "mark": {
+      "inLibrary": "En la biblioteca",
+      "newer": "Más nueva"
+    },
+    "licence": {
+      "commercialYes": "Se permite el uso comercial",
+      "commercialNo": "Sin uso comercial",
+      "derivativesYes": "Se permiten obras derivadas",
+      "derivativesNo": "Sin obras derivadas",
+      "creditYes": "Hay que citar al autor",
+      "creditNo": "No hace falta citar al autor",
+      "unknown": "El sitio no indica la licencia."
+    },
+    "keys": {
+      "title": "Clave de {{site}}",
+      "open": "Poner la clave de {{site}}",
+      "for": {
+        "download": "{{site}} entrega algunos archivos solo a una cuenta con sesión iniciada: con la clave el estudio podrá descargarlos.",
+        "gated": "Un repositorio con solicitud se abre tras aceptar sus condiciones en {{site}}: con el token de esa cuenta el estudio podrá leerlo.",
+        "private": "Un repositorio privado de {{site}} se lee con el token de una cuenta que tenga acceso a él.",
+        "other": "{{site}} entrega algunas cosas solo con una clave."
+      },
+      "field": "Clave",
+      "placeholder": "Pega la clave",
+      "savedPlaceholder": "Hay una clave guardada: pega una nueva para sustituirla",
+      "fromEnv": "La clave viene de la variable de entorno {{name}}: cámbiala allí.",
+      "save": "Comprobar y guardar",
+      "delete": "Quitar",
+      "saved": "La clave funciona y está guardada",
+      "removed": "La clave se ha quitado"
+    },
+    "keysLine": {
+      "search": "buscar",
+      "move": "entre tarjetas",
+      "open": "abrir",
+      "close": "cerrar"
+    }
   }
 }

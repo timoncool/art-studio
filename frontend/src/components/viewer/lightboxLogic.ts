@@ -44,6 +44,8 @@ export type LightboxItem = {
   scheduler?: string;
   /** Unix seconds. */
   created?: number;
+  /** A picture that is not a work of the library: its address on a site, and a smaller copy for the strip. */
+  remote?: { file: string; thumb: string };
 };
 
 export type FactKey = "model" | "size" | "steps" | "seed" | "guidance" | "sampler" | "scheduler" | "made";
