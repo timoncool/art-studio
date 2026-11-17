@@ -25,6 +25,18 @@ pub(super) const JOURNAL: &[(&str, &str, &str)] = &[
     ("engine_unload", "unload", "model"),
     ("studio_language_set", "update", "setting"),
     ("diagnostics_report", "create", "file"),
+    ("project_create", "create", "project"),
+    ("project_update", "update", "project"),
+    ("project_rename", "update", "project"),
+    ("project_pin", "update", "project"),
+    ("project_delete", "delete", "project"),
+    ("project_restore", "update", "project"),
+    ("project_duplicate", "create", "project"),
+    ("project_import", "create", "project"),
+    ("project_export", "create", "file"),
+    ("project_board_create", "create", "board"),
+    ("project_board_update", "update", "board"),
+    ("project_board_delete", "delete", "board"),
 ];
 
 /// The name a journal line gives what a tool changed: a name the agent passed, else the project's name, else the id it

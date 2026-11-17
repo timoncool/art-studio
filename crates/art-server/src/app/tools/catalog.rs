@@ -204,6 +204,7 @@ pub(super) fn tools() -> &'static [Tool] {
         ];
         all.extend(window::tools());
         all.extend(art_tools::tools());
+        all.extend(project_tools::tools());
         all.extend(studio_tools::tools());
         all.extend(guides::tools());
         all
@@ -264,6 +265,7 @@ pub(crate) fn annotations(name: &str) -> Value {
         "refresh",
         "unload",
         "mark",
+        "restore",
     ];
     // reads whose names the rules above miss
     const READ_NAMES: &[&str] = &[
@@ -287,6 +289,7 @@ pub(crate) fn annotations(name: &str) -> Value {
         "catalog_keys",
         "catalog_peek",
         "asset_image",
+        "prompt_history",
     ];
     // writes over what was stored, so the earlier content is gone: a client asks first
     const OVERWRITES: &[&str] = &["openrouter_set_key", "journal_clear", "window_command_drop"];

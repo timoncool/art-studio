@@ -4,7 +4,6 @@ use crate::jobs::store as job_store;
 use crate::{i18n, setup, JobQueue};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::response::Response;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -30,6 +29,8 @@ pub struct AppState {
     pub(crate) catalog: std::sync::Arc<crate::catalog::Catalog>,
     /// The model files a person added: LoRAs and the other kinds under `<root>/models/<kind>`.
     pub(crate) assets: std::sync::Arc<crate::assets::Assets>,
+    /// The projects and the history of prompts.
+    pub(crate) projects: std::sync::Arc<crate::projects::Projects>,
 }
 
 impl AppState {
@@ -60,7 +61,13 @@ impl AppState {
         let catalog = std::sync::Arc::new(crate::catalog::Catalog::new(crate::platform::credentials::secrets_dir()));
         let assets = std::sync::Arc::new(crate::assets::Assets::new(&repo_root));
         downloads.set_file_hooks(super::assets_api::installer(&catalog, &assets));
+        let projects = std::sync::Arc::new(crate::projects::Projects::new(&repo_root.join("data")));
+        let broken = projects.open();
+        if broken > 0 {
+            tracing::error!("[ERROR] projects that do not open: {broken}; the list shows why");
+        }
         AppState {
+            projects,
             engines: std::sync::Arc::new(crate::engines::Engines::new(&repo_root)),
             library: std::sync::Arc::new(crate::library::Library::new(repo_root.join("data"))),
             previews: crate::create::Previews::default(),
@@ -82,6 +89,12 @@ impl AppState {
         self.downloads.set_file_hooks(super::assets_api::installer(&self.catalog, &self.assets));
     }
 
+    /// Other projects (a test's, with a bin of its own) for the routes.
+    #[cfg(test)]
+    pub(crate) fn set_projects(&mut self, projects: crate::projects::Projects) {
+        self.projects = std::sync::Arc::new(projects);
+    }
+
     /// Other assets (a test's, with a bin of its own) for the routes and for what finishes an install.
     #[cfg(test)]
     pub(crate) fn set_assets(&mut self, assets: crate::assets::Assets) {
@@ -89,14 +102,14 @@ impl AppState {
         self.downloads.set_file_hooks(super::assets_api::installer(&self.catalog, &self.assets));
     }
 
-    pub(super) fn proj_dir(&self, pid: &str) -> Result<PathBuf, Response> {
+    pub(super) fn proj_dir(&self, pid: &str) -> Result<PathBuf, super::fail::Fail> {
         // the id is checked before it touches the file system: no separators, no `..`
         if !crate::platform::workspace::is_pid(pid) {
-            return Err((StatusCode::NOT_FOUND, "project not found").into_response());
+            return Err(super::fail::Fail::of((StatusCode::NOT_FOUND, "project not found").into_response()));
         }
         let d = self.workspace.join(pid);
         if !d.exists() {
-            return Err((StatusCode::NOT_FOUND, "project not found").into_response());
+            return Err(super::fail::Fail::of((StatusCode::NOT_FOUND, "project not found").into_response()));
         }
         Ok(d)
     }

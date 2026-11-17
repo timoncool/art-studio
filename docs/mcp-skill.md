@@ -33,6 +33,14 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Installed model files (LoRAs first; checkpoints, VAEs, upscalers and embeddings the same way): `assets_list`,
   `asset_get`, `asset_image` (the cover or an example kept on this computer), `asset_delete` (to the system's
   recycle bin), `assets_scan` (take the files put into the folders by hand).
+- Projects: `projects_list` (search, sort, groups pinned / today / week / earlier, `continue`), `project_create`,
+  `project_get`, `project_open` (stamps the time, keeps the revision), `project_update` (the project's own settings
+  and name, saved with a revision), `project_rename`, `project_pin`, `project_delete` (to the recycle bin; the
+  pictures stay), `project_restore`, `project_duplicate` (a copy with copies of its pictures), `project_export` (the
+  project and its pictures into one zip file at a full path) and `project_import` (a new project from such a file;
+  a file that is not one is refused and nothing is made), `project_board_create`, `project_board_update` (rename, add, remove, order)
+  and `project_board_delete`; `prompt_history` (the latest 100 prompts, of all work or of one project, with a
+  search).
 - Engines: `engines_status`, `engine_unload`.
 - Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
 - Components: `models_status`, `models_download`, `models_cancel_download`, `models_remove`, `models_import`,
@@ -61,6 +69,21 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
    redraws it by `strength`, `fill` redraws what a mask covers (`mask_input` from `input_add`), `extend` adds new
    edges (`extend_left` and the other sides, in pixels), `upscale` enlarges it. Every result is a new work;
    nothing is overwritten, and what a mask does not cover stays as it was, bit for bit.
+
+## Projects
+
+A project is a folder with the form values it overrides (`settings`), its prompt history and its boards (named,
+ordered lists of works). A work exists without one. Pass `project` to `image_create` to make the pictures the
+project's works: they get its id, the prompt goes into its history and into the history of all work (the answer
+says `history_error` when a history could not be written; the pictures are made anyway).
+
+- Every save of a project (`project_update`, `project_rename`, `project_pin`, the board tools) raises its
+  `revision` and records who saved (`author`: `window:<tab>`, `agent` or `api`). The window saves with the revision
+  it read; when someone else saved after it, the save is refused with 409 `project_changed`, naming the current
+  `revision` and `changed_by`: read the project again before changing it. An agent has no such precondition.
+- A project whose file does not open is listed with `broken` (a code and what to do); it never stops the others.
+  `project_get` refuses it with the same code. `project_delete` still takes it to the bin.
+- `project_delete` refuses a project whose pictures are being made (`project_busy`).
 
 ## Installing a model file and using a LoRA
 

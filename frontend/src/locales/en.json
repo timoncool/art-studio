@@ -513,7 +513,9 @@
       "proxy": "proxy",
       "key": "key",
       "job": "job",
-      "image": "picture"
+      "image": "picture",
+      "project": "project",
+      "board": "board"
     },
     "quoted": "“{{name}}”"
   },
