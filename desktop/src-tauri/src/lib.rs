@@ -247,37 +247,73 @@ fn hide_console_window() {
     }
 }
 
-/// The port of the studio's own service and whether the close question is on screen.
+/// The DOM event the window answers by showing the task that runs: `RETURN_TO_TASK` of `frontend/src/lib/frame.ts`.
+const RETURN_TO_TASK: &str = "art:return-to-task";
+
+/// The port of the studio's own service and whether a close of the window is being decided.
 #[derive(Default)]
 struct Shell {
     port: std::sync::atomic::AtomicU16,
     asking: std::sync::atomic::AtomicBool,
 }
 
-/// Closing the window while tasks run asks first, in the studio's language; with nothing running, or a service that
-/// does not answer, the studio closes.
-fn confirm_close(app: &tauri::AppHandle) {
+/// Closing the window while tasks run hides it instead: the work goes on, and the second launch brings the window
+/// back to it. With nothing running the studio closes. A service that does not answer cannot say whether work runs:
+/// the studio closes and says so in the log, since a hidden window would then have no end to wait for.
+fn close_or_hide(app: &tauri::AppHandle) {
     use std::sync::atomic::Ordering;
-    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
     let shell = app.state::<Shell>();
     if shell.asking.swap(true, Ordering::SeqCst) {
         return;
     }
-    let running = service::jobs_in_progress(shell.port.load(Ordering::SeqCst), Duration::from_secs(2)).unwrap_or(0);
-    let close = running == 0
-        || app
-            .dialog()
-            .message(art_server::i18n::text("quit-running", &[("n", running.to_string())]))
-            .title(art_server::i18n::text("quit-title", &[]))
-            .kind(MessageDialogKind::Warning)
-            .buttons(MessageDialogButtons::OkCancelCustom(
-                art_server::i18n::text("quit-button-close", &[]),
-                art_server::i18n::text("quit-button-stay", &[]),
-            ))
-            .blocking_show();
+    let port = shell.port.load(Ordering::SeqCst);
+    let running = service::jobs_in_progress(port, Duration::from_secs(2));
     shell.asking.store(false, Ordering::SeqCst);
-    if close {
-        app.exit(0);
+    match running {
+        Some(0) => app.exit(0),
+        Some(_) => match app.get_webview_window("main") {
+            Some(win) => match win.hide() {
+                Ok(()) => {
+                    let app = app.clone();
+                    std::thread::spawn(move || close_when_work_ends(&app, port));
+                }
+                Err(e) => eprintln!("[ERROR] the window of Art Studio could not be hidden, it stays open: {e}"),
+            },
+            None => app.exit(0),
+        },
+        None => {
+            eprintln!("[ERROR] the service did not say whether tasks run (port {port}); the studio closes");
+            app.exit(0);
+        }
+    }
+}
+
+/// While the window stays hidden, the studio ends once the queue is empty. A window shown again by the second launch
+/// is the person's again, and nothing is ended for them.
+fn close_when_work_ends(app: &tauri::AppHandle, port: u16) {
+    loop {
+        std::thread::sleep(Duration::from_secs(2));
+        let Some(win) = app.get_webview_window("main") else { return };
+        match win.is_visible() {
+            Ok(true) => return,
+            Ok(false) => {}
+            Err(e) => {
+                eprintln!("[ERROR] whether the window of Art Studio is hidden could not be read: {e}");
+                return;
+            }
+        }
+        match service::jobs_in_progress(port, Duration::from_secs(2)) {
+            Some(0) => {
+                app.exit(0);
+                return;
+            }
+            Some(_) => {}
+            None => {
+                eprintln!("[ERROR] the service stopped answering while the window was hidden (port {port}); the studio closes");
+                app.exit(0);
+                return;
+            }
+        }
     }
 }
 
@@ -314,6 +350,10 @@ pub fn run() {
                 let shown = win.unminimize().and_then(|_| win.show()).and_then(|_| win.set_focus());
                 if let Err(e) = shown {
                     eprintln!("[ERROR] повторный запуск: окно Art Studio не вышло на передний план: {e}");
+                }
+                // the page runs on http://127.0.0.1 without IPC, so the host speaks to it by a DOM event
+                if let Err(e) = win.eval(format!("window.dispatchEvent(new Event({RETURN_TO_TASK:?}))")) {
+                    eprintln!("[ERROR] повторный запуск: окно не перешло к идущей задаче: {e}");
                 }
             }
         }));
@@ -382,7 +422,7 @@ pub fn run() {
             tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } if label == "main" => {
                 api.prevent_close();
                 let app = app.clone();
-                std::thread::spawn(move || confirm_close(&app));
+                std::thread::spawn(move || close_or_hide(&app));
             }
             tauri::RunEvent::Exit => {
                 art_server::flush_hub_on_exit();
