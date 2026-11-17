@@ -306,7 +306,7 @@
     "size": "Taille",
     "count": "Nombre",
     "fewer": "Une de moins",
-    "more": "Une de plus",
+    "oneMore": "Une de plus",
     "steps": "Étapes",
     "seed": "Graine",
     "seedNew": "une nouvelle à chaque fois",

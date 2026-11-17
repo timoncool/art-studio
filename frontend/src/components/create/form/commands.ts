@@ -60,7 +60,7 @@ export function useFormCommands(model: ModelCard | undefined, open: { sizes: () 
       run: () => { set({ panelOpen: true }); useModelPick.getState().setView("grid"); useModelPick.getState().pin(card.id); open.models(); },
     })),
     { id: "create.model.examples.hide", label: t("create.pick.hideExamples"), group, run: () => useModelPick.getState().pin(null), disabled: pinnedModel === null },
-    { id: "create.count.more", label: t("create.more"), group, run: () => stepCount(1), disabled: count >= MAX_COUNT },
+    { id: "create.count.more", label: t("create.oneMore"), group, run: () => stepCount(1), disabled: count >= MAX_COUNT },
     { id: "create.count.fewer", label: t("create.fewer"), group, run: () => stepCount(-1), disabled: count <= 1 },
     { id: "create.size.open", label: t("create.chooseSize"), group, run: () => { set({ panelOpen: true }); open.sizes(); }, disabled: !model },
     ...aspects.map((ratio) => ({ id: `create.aspect.${ratio}`, label: t("create.form.command.aspect", { name: ratio }), group, run: () => chooseAspect(ratio) })),

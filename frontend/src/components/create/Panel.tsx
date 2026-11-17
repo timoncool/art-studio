@@ -118,7 +118,7 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
               <div className="cr-stepper mono">
                 <button type="button" aria-label={t("create.fewer")} disabled={count <= 1} onClick={() => set({ count: count - 1 })}><Minus size={15} /></button>
                 <span>{count}</span>
-                <button type="button" aria-label={t("create.more")} disabled={count >= MAX_COUNT} onClick={() => set({ count: Math.min(MAX_COUNT, count + 1) })}><Plus size={15} /></button>
+                <button type="button" aria-label={t("create.oneMore")} disabled={count >= MAX_COUNT} onClick={() => set({ count: Math.min(MAX_COUNT, count + 1) })}><Plus size={15} /></button>
               </div>
             </div>
           </div>
