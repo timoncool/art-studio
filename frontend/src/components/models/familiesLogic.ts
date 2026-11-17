@@ -86,6 +86,8 @@ export function engineNeed(family: FamilyView, cards: CardParts[], components: S
     .map((component) => ({ id: component.id, name: component.name, size: component.size }));
 }
 
+export const engineBytes = (need: EngineNeed): number => need.reduce((n, part) => n + part.size, 0);
+
 /** What a consent asks for: the builds of the families once each, as the service counts them. */
 export function mergeEngines(needs: EngineNeed[]): EngineNeed {
   const merged: EngineNeed = [];
@@ -101,9 +103,9 @@ export const isEmpty = (consent: Pick<Consent, "files">): boolean => consent.fil
 
 export function consentFor(overview: Pick<Overview, "free_bytes">, ask: InstallAsk, name: string, files: PartFile[], engine: EngineNeed = [], update = false): Consent {
   const wanted = ask.only ? files.filter((file) => ask.only?.includes(file.id)) : files;
-  const fetched = wanted.filter((file) => file.presence === "missing" || (update && file.presence === "outdated"));
+  const fetched = wanted.filter((file, at) => (file.presence === "missing" || (update && file.presence === "outdated")) && wanted.findIndex((other) => other.id === file.id) === at);
   const builds = ask.only ? [] : engine;
-  const bytes = sumBytes(fetched) + builds.reduce((n, part) => n + part.size, 0);
+  const bytes = sumBytes(fetched) + engineBytes(builds);
   const free = overview.free_bytes;
   return { ask, name, bytes, free, fits: free === null || bytes <= free, files: [...builds.map((part) => part.name), ...fetched.map((file) => file.name)] };
 }
@@ -141,7 +143,8 @@ export function consentOfUpdate(overview: Overview, last: Consent, engine: Engin
   const set = overview.sets.find((one) => one.id === ask.set);
   const family = familyOf(overview, ask.family);
   if (ask.family ? !family : !set) return null;
-  const files = family ? wantedOf(family, ask.quant ?? null).files : set ? membersOf(overview, set).flatMap((member) => member.files) : [];
+  const listed = family ? wantedOf(family, ask.quant ?? null).files : set ? membersOf(overview, set).flatMap((member) => member.files) : [];
+  const files = listed.filter((one, at) => listed.findIndex((other) => other.id === one.id) === at);
   return consentFor(overview, ask, last.name, files, engine, true);
 }
 
@@ -150,11 +153,8 @@ export function usableCard<Card extends Pick<ModelCard, "family" | "unavailable"
   return cards.find((card) => card.family === family.id && !card.unavailable) ?? null;
 }
 
-/** The values "Apply settings" gives the Create form for a family: its own steps, guidance and sampler, empty where it names none. */
-export function settingsOf(family: Pick<FamilyView, "defaults">): { steps: string; guidance: string; sampler: string } {
-  const { steps, guidance, sampler } = family.defaults;
-  return { steps: steps === null ? "" : String(steps), guidance: guidance === null ? "" : String(guidance), sampler: sampler ?? "" };
-}
+/** What "Apply settings" gives the Create form: empty values, which ask for the chosen model's own steps, guidance and sampler (decision 43). */
+export const OWN_SETTINGS = { steps: "", guidance: "", sampler: "" } as const;
 
 /** The files an install of `variant` puts on disk: its own files and the parts the program's pick shares with it. */
 export function filesWith(family: FamilyView, variant: Variant): PartFile[] {

@@ -1,7 +1,7 @@
 import type { ModelCard, Recipe } from "../../../../lib/art";
 import { fmtBytes } from "../../../../lib/format";
 import { isNotInstalled } from "../../modelDownload";
-import { familyOf, stopsOf, wantedOf } from "../../../models/familiesLogic";
+import { engineBytes, engineNeed, familyOf, stopsOf, wantedOf } from "../../../models/familiesLogic";
 import { useFamilies } from "../../../models/familiesStore";
 import { touchSections, type Problem, type Section, type Words } from "../../sections";
 import Body from "./Body";
@@ -12,7 +12,7 @@ useFamilies.subscribe((state, before) => {
 
 /** A model that is not installed is the case this section speaks for: its missing required part is named here; any other reason it cannot run is the launch's own. */
 function problems(model: ModelCard | undefined): Problem[] {
-  const { overview } = useFamilies.getState();
+  const { overview, cards, components } = useFamilies.getState();
   const family = model && (!model.unavailable || isNotInstalled(model)) ? familyOf(overview, model.family) : null;
   if (!overview || !family) return [];
   return stopsOf(family).map((stop) => ({
@@ -20,7 +20,7 @@ function problems(model: ModelCard | undefined): Problem[] {
     blocks: true,
     words: { key: "create.parts.problem", values: { text: stop.text } },
     fix: {
-      words: { key: "create.parts.fix", values: { size: fmtBytes(stop.ids.length === 0 ? family.missing_bytes : family.missing.filter((file) => stop.ids.includes(file.id)).reduce((n, file) => n + file.bytes, 0)) } },
+      words: { key: "create.parts.fix", values: { size: fmtBytes(stop.ids.length === 0 ? family.missing_bytes + engineBytes(engineNeed(family, cards, components)) : family.missing.filter((file) => stop.ids.includes(file.id)).reduce((n, file) => n + file.bytes, 0)) } },
       run: () => useFamilies.getState().askFamily(family.id, stop.ids.length === 0 ? undefined : stop.ids, true),
     },
   }));

@@ -5,7 +5,7 @@ import { named } from "../../lib/a11y";
 import { fmtBytes } from "../../lib/format";
 import type { FamilyView, Overview, SetView } from "../../lib/families";
 import { applySettings } from "./applySettings";
-import { chosenVariant, countOf, criteriaOf, formatText, leastGb, membersOf, quantMark, recommendedIn, slotChoices, usableCard, wantedOf } from "./familiesLogic";
+import { chosenVariant, countOf, criteriaOf, engineBytes, engineNeed, engineOf, formatText, leastGb, membersOf, quantMark, recommendedIn, slotChoices, usableCard, wantedOf } from "./familiesLogic";
 import { useFamilies } from "./familiesStore";
 import { CompatPlate, FitBadge, PartsList } from "./FamilyBits";
 import Failure from "./Failure";
@@ -97,6 +97,7 @@ function FamilyCard({ overview, family }: { overview: Overview; family: FamilyVi
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const chosen = useFamilies((s) => s.quants[family.id] ?? null);
+  const engine = useFamilies((s) => engineBytes(engineNeed(family, s.cards, s.components)));
   const wanted = wantedOf(family, chosen);
   const fit = wanted.variant?.fit ?? family.pick?.fit ?? null;
   const missing = wanted.missing.length;
@@ -114,7 +115,7 @@ function FamilyCard({ overview, family }: { overview: Overview; family: FamilyVi
         <span className="md-grow" />
         {missing > 0 && (
           <button type="button" className="md-btn main" onClick={() => useFamilies.getState().askFamily(family.id)}>
-            <Download size={14} />{t("models.families.getAll", { size: fmtBytes(wanted.missingBytes) })}
+            <Download size={14} />{t("models.families.getAll", { size: fmtBytes(wanted.missingBytes + engine) })}
           </button>
         )}
       </header>
@@ -124,8 +125,9 @@ function FamilyCard({ overview, family }: { overview: Overview; family: FamilyVi
   );
 }
 
-function SetHead({ set }: { set: SetView }) {
+function SetHead({ overview, set }: { overview: Overview; set: SetView }) {
   const { t } = useTranslation();
+  const engine = useFamilies((s) => engineBytes(engineOf(overview, { set: set.id }, s.cards, s.components)));
   return (
     <div className="fm-sethead">
       <div className="fm-row">
@@ -137,7 +139,7 @@ function SetHead({ set }: { set: SetView }) {
         <span className="md-grow" />
         {!set.complete && set.missing.length > 0 && (
           <button type="button" className="md-btn main" onClick={() => useFamilies.getState().askSet(set.id)}>
-            <Download size={14} />{t("models.families.installSet", { name: set.name, size: fmtBytes(set.missing_bytes) })}
+            <Download size={14} />{t("models.families.installSet", { name: set.name, size: fmtBytes(set.missing_bytes + engine) })}
           </button>
         )}
       </div>
@@ -181,7 +183,7 @@ export default function FamilyBlock({ recommendedOnly = false }: { recommendedOn
           ))}
         </div>
       )}
-      <SetHead set={set} />
+      <SetHead overview={overview} set={set} />
       <div className="fm-cards">
         {membersOf(overview, set).map((family) => <FamilyCard key={family.id} overview={overview} family={family} />)}
       </div>

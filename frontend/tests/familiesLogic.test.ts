@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FamilyView, Overview, PartFile, SetView, Variant } from "../src/lib/families";
-import { absent, chosenVariant, compatMark, consentFor, consentOfFamily, consentOfUpdate, countOf, criteriaOf, engineNeed, familyOf, filesWith, fitMark, isEmpty, leastGb, mergeEngines, quantAsk, quantMark, recommendedIn, settingsOf, slotChoices, stopsOf, usableCard, wantedOf } from "../src/components/models/familiesLogic";
+import { absent, chosenVariant, compatMark, consentFor, consentOfFamily, consentOfUpdate, countOf, criteriaOf, engineNeed, familyOf, filesWith, fitMark, isEmpty, leastGb, mergeEngines, quantAsk, OWN_SETTINGS, quantMark, recommendedIn, slotChoices, stopsOf, usableCard, wantedOf } from "../src/components/models/familiesLogic";
 import en from "../src/locales/en.json";
 
 const GIB = 1024 ** 3;
@@ -182,8 +182,8 @@ describe("the update of earlier revisions", () => {
 });
 
 describe("applying the settings of a family", () => {
-  it("gives the form the family's own values and finds a model that can run", () => {
-    expect(settingsOf(family())).toEqual({ steps: "8", guidance: "", sampler: "" });
+  it("asks the form for the model's own values and finds a model that can run", () => {
+    expect(OWN_SETTINGS).toEqual({ steps: "", guidance: "", sampler: "" });
     const cards = [{ family: "fam", unavailable: { code: "not_installed", detail: "" } }, { family: "fam", unavailable: null }];
     expect(usableCard(family(), cards)).toBe(cards[1]);
     expect(usableCard(family(), [cards[0]])).toBeNull();
