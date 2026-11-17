@@ -14,7 +14,7 @@ const POLL_MS = 5000;
 const DOT: Record<ChipTone, string> = { plain: "bg-[var(--color-accent)]", work: "bg-[var(--color-accent)]", warn: "bg-[var(--color-warn)]", bad: "bg-[var(--color-bad)]" };
 const TEXT: Record<ChipTone, string> = { plain: "", work: "text-[var(--color-text)]", warn: "text-[var(--color-warn)]", bad: "text-[var(--color-bad)]" };
 const TITLE: Partial<Record<ChipId, ParseKeys<"t">>> = {
-  connection: "frame.chip.offlineTitle", device: "frame.chip.deviceTitle", model: "frame.chip.modelTitle", queue: "frame.chip.queueTitle", notices: "frame.chip.noticesTitle",
+  connection: "frame.chip.offlineTitle", device: "frame.chip.deviceTitle", runMode: "frame.chip.runModeTitle", model: "frame.chip.modelTitle", queue: "frame.chip.queueTitle", notices: "frame.chip.noticesTitle",
 };
 
 type Read = { online: boolean; engines: EnginesStatus | null; queue: QueueState | null };
@@ -32,10 +32,16 @@ async function readFacts(): Promise<Read | "offline" | null> {
   }
 }
 
-/** Where pictures are counted, as the settings say; null while no device is chosen. */
-async function readDevice(): Promise<string | null | undefined> {
+type Setup = { device: string; runMode: string };
+/** What the service does with a slot nobody chose: `selection::local_backend` takes an absent device as "auto", and
+ * nothing goes to the cloud unless the run mode says so. */
+const UNSET: Setup = { device: "auto", runMode: "local" };
+
+/** Where pictures are counted and the run mode, as the engine settings say. */
+async function readDevice(): Promise<Setup | undefined> {
   try {
-    return slot((await api.engineSettings()).selection, "local_backend") ?? null;
+    const { selection } = await api.engineSettings();
+    return { device: slot(selection, "local_backend") ?? UNSET.device, runMode: slot(selection, "run_mode") ?? UNSET.runMode };
   } catch (problem) {
     if (!(problem instanceof TypeError)) console.error("[ERROR] the device of the status line could not be read:", problem);
     return undefined;
@@ -47,7 +53,7 @@ async function readDevice(): Promise<string | null | undefined> {
 export default function StatusChips() {
   const { t } = useTranslation();
   const [read, setRead] = useState<Read>({ online: true, engines: null, queue: null });
-  const [device, setDevice] = useState<string | null>(null);
+  const [setup, setSetup] = useState<Setup | null>(null);
   const models = useCreate((s) => s.models);
   const seenAt = useFrame((s) => s.journalSeenAt);
   const unseenErrors = useStore((s) => s.activities.filter((line) => line.kind === "error" && line.t > seenAt).length);
@@ -57,7 +63,7 @@ export default function StatusChips() {
     else if (next) setRead(next);
   }), []);
   // The settings are read when they change, not on the clock: the hub counts a read of them as a use of the program.
-  const loadDevice = useCallback(() => readDevice().then((next) => { if (next !== undefined) setDevice(next); }), []);
+  const loadDevice = useCallback(() => readDevice().then((next) => { if (next !== undefined) setSetup(next); }), []);
   useEffect(() => {
     void load();
     void loadDevice();
@@ -76,7 +82,8 @@ export default function StatusChips() {
   const card = held ? models.find((model) => model.id === held.set) ?? models.find((model) => model.family === held.family) : undefined;
   const chips = chipsOf({
     online: read.online,
-    device,
+    device: setup?.device ?? null,
+    runMode: setup?.runMode ?? null,
     loaded: held ? { name: card?.name ?? held.set, vramBytes: held.vram_bytes } : null,
     queue: read.queue,
     unseenErrors,

@@ -4,13 +4,25 @@ import { COMPACT_BELOW, RAIL_ICONS_BELOW, TIGHT_BELOW, headerLevel, inMenu, plac
 import { HELP_TOPICS, searchHelp } from "../src/lib/helpTopics";
 import en from "../src/locales/en.json";
 
-const quiet: StatusFacts = { online: true, device: "cuda", loaded: null, queue: { waiting: 0, paused: false }, unseenErrors: 0 };
+const quiet: StatusFacts = { online: true, device: "gpu", runMode: "local", loaded: null, queue: { waiting: 0, paused: false }, unseenErrors: 0 };
 const ids = (facts: StatusFacts) => chipsOf(facts).map((chip) => chip.id);
 
 describe("the chips of the status line", () => {
-  it("say only the device when nothing is going on", () => {
-    expect(chipsOf(quiet)).toEqual([{ id: "device", tone: "plain", name: "cuda" }]);
-    expect(chipsOf({ ...quiet, device: null })).toEqual([]);
+  it("say only the device when nothing is going on, the automatic choice too", () => {
+    expect(chipsOf(quiet)).toEqual([{ id: "device", tone: "plain", name: "GPU (CUDA)" }]);
+    expect(chipsOf({ ...quiet, device: "auto" })).toEqual([{ id: "device", tone: "plain", key: "settings.auto" }]);
+    expect(chipsOf({ ...quiet, device: "vulkan" })[0]).toEqual({ id: "device", tone: "plain", name: "Vulkan" });
+    expect(chipsOf({ ...quiet, device: "cpu" })[0]).toEqual({ id: "device", tone: "plain", name: "CPU" });
+    expect(chipsOf({ ...quiet, device: null, runMode: null })).toEqual([]);
+  });
+
+  it("say the run mode beside the device when pictures may go to the cloud", () => {
+    expect(chipsOf({ ...quiet, device: "auto", runMode: "cloud" })).toEqual([
+      { id: "device", tone: "plain", key: "settings.auto" }, { id: "runMode", tone: "plain", key: "frame.chip.cloud" },
+    ]);
+    expect(chipsOf({ ...quiet, runMode: "mixed" })[1]).toEqual({ id: "runMode", tone: "plain", key: "frame.chip.mixed" });
+    expect(ids({ ...quiet, runMode: "local" })).toEqual(["device"]);
+    expect(en.frame.chip.cloud).toBe("cloud");
   });
 
   it("say a lost connection and nothing else", () => {
@@ -40,9 +52,9 @@ describe("the chips of the status line", () => {
     expect(chipsOf({ ...quiet, autosave: "saved" }).at(-1)?.key).toBe("frame.chip.saved");
   });
 
-  it("keep one order: device, model, queue, gallery, autosave, notices", () => {
-    expect(ids({ online: true, device: "cuda", loaded: { name: "m", vramBytes: null }, queue: { waiting: 1, paused: false }, unseenErrors: 1, autosave: "saved", gallery: 0 }))
-      .toEqual(["device", "model", "queue", "gallery", "autosave", "notices"]);
+  it("keep one order: device, run mode, model, queue, gallery, autosave, notices", () => {
+    expect(ids({ online: true, device: "gpu", runMode: "cloud", loaded: { name: "m", vramBytes: null }, queue: { waiting: 1, paused: false }, unseenErrors: 1, autosave: "saved", gallery: 0 }))
+      .toEqual(["device", "runMode", "model", "queue", "gallery", "autosave", "notices"]);
   });
 });
 

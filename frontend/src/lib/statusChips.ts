@@ -4,8 +4,10 @@ import type { ParseKeys } from "i18next";
 export type StatusFacts = {
   /** Whether the service answers. */
   online: boolean;
-  /** Where the pictures are counted (the engine's device), as the service names it. */
+  /** Where the pictures are counted, as the engine settings choose it (`auto`, `gpu`, `vulkan`, `cpu`); null until read. */
   device: string | null;
+  /** The run mode of the settings (`local`, `cloud`, `mixed`); null until read. Only a mode other than local gets a chip. */
+  runMode: string | null;
   /** The model held in memory and the card memory it takes. */
   loaded: { name: string; vramBytes: number | null } | null;
   queue: { waiting: number; paused: boolean } | null;
@@ -17,7 +19,7 @@ export type StatusFacts = {
 };
 
 export type ChipTone = "plain" | "work" | "warn" | "bad";
-export type ChipId = "connection" | "device" | "model" | "queue" | "gallery" | "autosave" | "notices";
+export type ChipId = "connection" | "device" | "runMode" | "model" | "queue" | "gallery" | "autosave" | "notices";
 /** Where a click on the chip leads; absent: the chip only tells. */
 export type ChipAction = "queue" | "journal" | "library";
 /** A chip says either the window's words (`key`) or a name the service gave (`name`); `gb` is the card memory to add
@@ -29,13 +31,15 @@ export type Chip = {
 };
 
 const GIB = 1024 ** 3;
+const DEVICE_NAMES: Record<string, string> = { gpu: "GPU (CUDA)", vulkan: "Vulkan", cpu: "CPU" };
 
 /** The chips of the status line, left to right. Nothing is said about what is normal: a lost connection, a waiting
  * queue, a failed save and unseen errors get a chip, their quiet states do not. */
 export function chipsOf(facts: StatusFacts): Chip[] {
   if (!facts.online) return [{ id: "connection", tone: "bad", key: "frame.chip.offline" }];
   const chips: Chip[] = [];
-  if (facts.device) chips.push({ id: "device", tone: "plain", name: facts.device });
+  if (facts.device) chips.push(deviceChip(facts.device));
+  if (facts.runMode && facts.runMode !== "local") chips.push(runModeChip(facts.runMode));
   if (facts.loaded) {
     const { name, vramBytes } = facts.loaded;
     chips.push(vramBytes === null ? { id: "model", tone: "plain", name } : { id: "model", tone: "plain", name, gb: (vramBytes / GIB).toFixed(1) });
@@ -48,4 +52,16 @@ export function chipsOf(facts: StatusFacts): Chip[] {
   else if (facts.autosave === "saved") chips.push({ id: "autosave", tone: "plain", key: "frame.chip.saved" });
   if (facts.unseenErrors > 0) chips.push({ id: "notices", tone: "warn", key: "frame.chip.notices", values: { count: facts.unseenErrors }, action: "journal" });
   return chips;
+}
+
+/** The device as the engine settings name it (`ModelsSection`): "auto" in the window's words, the rest by name. */
+function deviceChip(device: string): Chip {
+  if (device === "auto") return { id: "device", tone: "plain", key: "settings.auto" };
+  return { id: "device", tone: "plain", name: Object.hasOwn(DEVICE_NAMES, device) ? DEVICE_NAMES[device] : device };
+}
+
+function runModeChip(mode: string): Chip {
+  if (mode === "cloud") return { id: "runMode", tone: "plain", key: "frame.chip.cloud" };
+  if (mode === "mixed") return { id: "runMode", tone: "plain", key: "frame.chip.mixed" };
+  return { id: "runMode", tone: "plain", name: mode };
 }

@@ -5,8 +5,8 @@ import { createInstance } from "i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../src/locales/en.json";
 
-type Answers = { loaded: unknown; queue: unknown; down: boolean; broken: boolean };
-const answers: Answers = { loaded: null, queue: { paused: false, running: null, cancelling: false, waiting: 0, removed: 0 }, down: false, broken: false };
+type Answers = { selection: Record<string, string>; loaded: unknown; queue: unknown; down: boolean; broken: boolean };
+const answers: Answers = { selection: { local_backend: "gpu" }, loaded: null, queue: { paused: false, running: null, cancelling: false, waiting: 0, removed: 0 }, down: false, broken: false };
 const asked: string[] = [];
 
 vi.stubGlobal("fetch", async (input: string) => {
@@ -15,7 +15,7 @@ vi.stubGlobal("fetch", async (input: string) => {
   if (answers.down) throw new TypeError("Failed to fetch");
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
   if (answers.broken && path === "/queue") return json({ error: "boom", detail: "the queue is broken" }, 500);
-  if (path === "/engine/settings") return json({ selection: { local_backend: "cuda" }, choices: { local_backend: [], run_mode: [] }, version: "0" });
+  if (path === "/engine/settings") return json({ selection: answers.selection, choices: { local_backend: [], run_mode: [] }, version: "0" });
   if (path === "/engines") return json({ engines: [], loaded: { busy: false, loaded: answers.loaded } });
   if (path === "/queue") return json(answers.queue);
   return new Promise<Response>(() => {});
@@ -43,7 +43,7 @@ async function mount() {
 const chips = () => Array.from(document.querySelectorAll("[data-chip]")).map((chip) => `${chip.getAttribute("data-chip")}: ${chip.textContent}`);
 
 beforeEach(() => {
-  Object.assign(answers, { loaded: null, queue: { paused: false, running: null, cancelling: false, waiting: 0, removed: 0 }, down: false, broken: false });
+  Object.assign(answers, { selection: { local_backend: "gpu" }, loaded: null, queue: { paused: false, running: null, cancelling: false, waiting: 0, removed: 0 }, down: false, broken: false });
   asked.length = 0;
   useStore.setState({ activities: [], section: "create" });
 });
@@ -56,15 +56,31 @@ afterEach(() => {
 describe("the status line from the service's answers", () => {
   it("says only the device while nothing is loaded and nothing waits", async () => {
     await mount();
-    expect(chips()).toEqual(["device: cuda"]);
+    expect(chips()).toEqual(["device: GPU (CUDA)"]);
     expect(asked).toEqual(expect.arrayContaining(["/engine/settings", "/engines", "/queue"]));
+  });
+
+  it("says the automatic device on a fresh install, where nothing is chosen yet", async () => {
+    answers.selection = {};
+    await mount();
+    expect(chips()).toEqual(["device: Auto"]);
+  });
+
+  it("says the cloud run mode beside the device", async () => {
+    answers.selection = { local_backend: "auto", run_mode: "cloud" };
+    await mount();
+    expect(chips()).toEqual(["device: Auto", "runMode: cloud"]);
+    answers.selection = { local_backend: "cpu", run_mode: "mixed" };
+    await act(async () => { window.dispatchEvent(new CustomEvent("art:selection-changed")); });
+    await settle();
+    expect(chips()).toEqual(["device: CPU", "runMode: local + cloud"]);
   });
 
   it("names the model in memory with its card memory, and the queue that waits", async () => {
     answers.loaded = { engine: "sdcpp", set: "flux3-klein-q4", family: "flux3", vram_bytes: 6.5 * 1024 ** 3, idle_seconds: 4 };
     answers.queue = { paused: false, running: "j1", cancelling: false, waiting: 3, removed: 0 };
     await mount();
-    expect(chips()).toEqual(["device: cuda", "model: flux3-klein-q4 · 6.5 GB", "queue: queue 3"]);
+    expect(chips()).toEqual(["device: GPU (CUDA)", "model: flux3-klein-q4 · 6.5 GB", "queue: queue 3"]);
   });
 
   it("leads from the queue chip to the queue", async () => {
@@ -96,7 +112,7 @@ describe("the status line from the service's answers", () => {
     answers.broken = true;
     await act(async () => { window.dispatchEvent(new CustomEvent("art:jobs-changed", { detail: { changed: "jobs" } })); });
     await settle();
-    expect(chips()).toEqual(["device: cuda"]);
+    expect(chips()).toEqual(["device: GPU (CUDA)"]);
     expect(logged).toHaveBeenCalled();
   });
 });
