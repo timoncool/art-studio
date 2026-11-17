@@ -27,7 +27,8 @@ struct Held {
     engine: String,
     last_used: Instant,
     /// The card's memory other programs held when the model was loaded: what is above it during a run is ours.
-    others: u64,
+    /// None for a model loaded without a card.
+    others: Option<u64>,
 }
 
 /// The most memory of the card in use while a run goes, sampled from a thread of its own. An engine that
@@ -281,7 +282,7 @@ impl Engines {
     /// The measured seconds of a picture of the model `set` at its default size, where it was run here.
     pub(crate) fn measured_seconds(&self, set: &ModelSet, pixels: u64, steps: u32) -> Option<f32> {
         let (entries, bytes) = (self.calibration.entries(), files_bytes(set));
-        let of = |offload: bool| entries.iter().find(|entry| entry.key.set == set.id && entry.key.files_bytes == bytes && entry.key.offload == offload).and_then(|entry| entry.seconds(pixels, steps));
+        let of = |offload: bool| entries.iter().find(|entry| entry.key.set == set.id && entry.key.files_bytes == bytes && entry.key.offload == offload).and_then(|entry| entry.seconds(pixels, steps, false));
         of(false).or_else(|| of(true))
     }
 
@@ -317,7 +318,7 @@ impl Engines {
     /// context and buffers live on the card too, so the card's use above what others held at the load counts
     /// where it is more.
     fn freeable(&self, machine: &Machine) -> u64 {
-        let others = self.held().as_ref().map(|held| held.others);
+        let others = self.held().as_ref().and_then(|held| held.others);
         let measured = others.map_or(0, |others| arbiter::card_used(machine).saturating_sub(others));
         self.model_bytes().max(measured) + self.helper_bytes()
     }
@@ -357,6 +358,7 @@ impl Engines {
         let pixels = request.width as u64 * request.height as u64;
         let driver = (self.driver)();
         let measured = self.calibration.entry(&Self::key(checked, model, plan.fit != Fit::Fits));
+        let cold = checked.entry.engine.loaded().map(|loaded| loaded.set) != Some(model.set.id.clone());
         let mut time_source = if plan.seconds.is_some() { "engine" } else { "unknown" };
         let mut time_stale = false;
         let mut peak_overrun_bytes = None;
@@ -365,7 +367,7 @@ impl Engines {
                 peak_overrun_bytes = measured.overrun_bytes();
                 plan.vram_bytes += peak_overrun_bytes.unwrap_or(0);
             }
-            if let Some(seconds) = measured.seconds(pixels, request.steps) {
+            if let Some(seconds) = measured.seconds(pixels, request.steps, cold) {
                 plan.seconds = Some(seconds);
                 time_source = "measured";
                 time_stale = measured.driver != driver;
@@ -380,7 +382,7 @@ impl Engines {
                 }
             }
         }
-        let offload_seconds = self.calibration.entry(&Self::key(checked, model, true)).and_then(|entry| entry.seconds(pixels, request.steps));
+        let offload_seconds = self.calibration.entry(&Self::key(checked, model, true)).and_then(|entry| entry.seconds(pixels, request.steps, cold));
         let planned = |width: u32, height: u32, budget: &MemoryBudget| {
             let mut other = request.clone();
             (other.width, other.height) = (width, height);
@@ -505,7 +507,7 @@ impl Engines {
             *self.held() = None;
         }
         let has_card = budget.vram_bytes.is_some();
-        let mut others = self.held().as_ref().map_or(0, |held| held.others);
+        let mut others = self.held().as_ref().and_then(|held| held.others);
         let loaded_now = entry.engine.loaded().map(|loaded| loaded.set) != Some(model.set.id.clone());
         if loaded_now {
             sink.progress(Progress { stage: Stage::Loading, step: 0, steps: 0, fraction: 0.0 });
@@ -528,7 +530,7 @@ impl Engines {
                     return Err(EngineError::OutOfMemory { needed_bytes: problem.needed_bytes, budget_bytes: problem.budget_bytes });
                 }
             }
-            others = if has_card { arbiter::card_used(&machine) } else { 0 };
+            others = has_card.then(|| arbiter::card_used(&machine));
             entry.engine.load(&model.set, &budget)?;
         }
         *self.held() = Some(Held { engine: model.engine.clone(), last_used: Instant::now(), others });
@@ -541,7 +543,7 @@ impl Engines {
         let peak = watch.map(PeakWatch::finish);
         if let Ok(output) = output.as_mut() {
             if let (None, Some(peak)) = (output.peak_vram_bytes, peak) {
-                output.peak_vram_bytes = Some(peak.saturating_sub(others));
+                output.peak_vram_bytes = Some(peak.saturating_sub(others.unwrap_or(0)));
             }
             let free_at_peak = peak.and_then(|peak| machine.cards.first().map(|card| card.total.saturating_sub(peak)));
             self.measured(&checked, model, request, &advised, output, Ran { free_at_peak, cold: loaded_now });
@@ -711,7 +713,7 @@ impl Engines {
                 (other.width, other.height) = (width, height);
                 checked.entry.engine.plan(&model.set, &other, budget).ok()
             };
-            let offload_seconds = self.calibration.entry(&Self::key(&checked, model, true)).and_then(|entry| entry.seconds(request.width as u64 * request.height as u64, request.steps));
+            let offload_seconds = self.calibration.entry(&Self::key(&checked, model, true)).and_then(|entry| entry.seconds(request.width as u64 * request.height as u64, request.steps, false));
             let asked = Asked { family: &checked.family, request, budget, rules: &rules, planned: &planned, offload_seconds };
             vec![advice::after_failure(stage, *needed_bytes, *budget_bytes, budget.vram_bytes.is_some(), &asked)]
         };
@@ -1004,6 +1006,15 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_model_held_on_the_processor_frees_nothing_of_the_card() {
+        let bench = bench_with(4 * GIB, Rules::default(), vec![FakeMachine::card(24 * GIB, 20 * GIB)], |_| {});
+        let processor = test_model(&bench.engines);
+        bench.engines.run(&processor, &request(&processor), &CancelFlag::new(), &mut Quiet).unwrap();
+        let advised = bench.engines.plan(&bench.model, &megapixel(&bench.model)).unwrap();
+        assert_eq!(advised.memory.card_budget_bytes, Some(18 * GIB), "what other programs hold is not the program's to free");
+    }
+
+    #[test]
     fn without_the_limit_the_same_model_fits_and_nothing_is_asked() {
         let bench = bench(12 * GIB, Rules::default());
         let request = megapixel(&bench.model);
@@ -1199,7 +1210,7 @@ pub(crate) mod tests {
         assert!(planned.problems.is_empty(), "{:?}", planned.problems);
         let mut failed = Vec::new();
         let first = engines.run(&model, &request, &CancelFlag::new(), &mut Quiet).expect("with swapping the picture is made");
-        let others = engines.held().as_ref().map(|held| held.others).unwrap_or(0);
+        let others = engines.held().as_ref().and_then(|held| held.others).expect("the model was loaded on the card");
         let peak = first.peak_vram_bytes.expect("the peak of the card is measured");
         println!("first: others {} MiB, plan {} MiB, peak {} MiB, timings {:?}, strategy {}", others >> 20, planned.plan.vram_bytes >> 20, peak >> 20, first.timings, planned.plan.strategy);
         assert_eq!((first.image.width, first.image.height), (768, 768));
