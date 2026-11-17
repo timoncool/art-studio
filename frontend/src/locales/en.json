@@ -17,7 +17,11 @@
   },
   "prompts": {
     "cancel": "Cancel",
-    "fault": { "at": "Line {{line}}, column {{column}}" },
+    "fault": {
+      "at": "Line {{line}}, column {{column}}",
+      "in_negative": "The error is in the Avoid text, not in the prompt: open Avoid and fix it there.",
+      "in_style": "The error is in a chosen style, not in the prompt: open the styles and change or take off that style."
+    },
     "fix": {
       "syntax": "Fix the marked place in the prompt: close the bracket, or write the character with a backslash to keep it as text.",
       "wildcard": "Make the list in the lists editor, or change the name in the prompt to one that exists.",
@@ -26,11 +30,17 @@
       "size": "Make the prompt or the lists it uses shorter, or take out the lists that call each other.",
       "model": "Choose a model that is installed.",
       "other": "Try again; if it stays, look in the journal for the cause.",
-      "styleRemove": "Take the style off"
+      "styleRemove": "Take the style off",
+      "recheck": "Check again",
+      "useRandom": "Make pictures from a random sample"
     },
     "problem": {
       "styleMissing": "The style {{name}} is not in the studio any more.",
-      "syntax": "The prompt cannot be written: {{detail}}"
+      "syntax": "The prompt cannot be written: {{detail}}",
+      "syntaxNegative": "The Avoid text cannot be written: {{detail}}",
+      "syntaxStyle": "A chosen style cannot be written: {{detail}}",
+      "unchecked": "The prompt could not be checked ({{detail}}). The launch will check it again.",
+      "tooMany": "All combinations would make {{total}} pictures; one launch makes up to {{max}}."
     },
     "variants": {
       "mode": "How the texts are chosen",
@@ -38,7 +48,11 @@
       "random": "Random sample",
       "again": "Another draw",
       "more": "Show {{n}} more",
-      "total": "The prompt makes {{total}} different texts.",
+      "total_one": "The prompt makes {{total}} different text.",
+      "total_other": "The prompt makes {{total}} different texts.",
+      "launchMode": "When pictures are made",
+      "launchAll": "All combinations",
+      "launchAllHint": "One picture is made for each text; pictures in all: {{total}}.",
       "totalCapped": "The prompt makes more than {{total}} different texts.",
       "one": "The prompt makes one text.",
       "loading": "Counting the texts...",
@@ -94,6 +108,20 @@
       "fromPictureNone": "Open a picture first.",
       "fromPictureName": "Style of {{id}}",
       "fromPictureDone": "The style {{name}} is made and put on.",
+      "renderAll": "Make all pictures again ({{n}})",
+      "subject": "Subject of the pictures",
+      "subjectPlaceholder": "The same subject for every picture; empty uses the studio's own",
+      "export_csv": "Export csv",
+      "export_json": "Export json",
+      "exported": "Styles saved to a file: {{n}}",
+      "paramsTitle": "Settings the style sets",
+      "param_width": "Width",
+      "param_height": "Height",
+      "param_steps": "Steps",
+      "param_guidance": "Guidance",
+      "param_sampler": "Sampler",
+      "param_scheduler": "Scheduler",
+      "paramBad": "{{name}} must be a number.",
       "clear": "Take all off",
       "importPlaceholder": "Path of a csv or json file of styles",
       "import": "Import",
@@ -150,7 +178,9 @@
       "fix_value": "A value must not start with # or //; those lines are comments.",
       "fix_syntax": "Fix the marked value: close the bracket, or write the character with a backslash.",
       "fix_import": "Check the path and the file: txt has one value per line; yaml and json hold a list, or names with lists.",
-      "fix_failed": "Try again; if it stays, look in the journal for the cause."
+      "fix_failed": "Try again; if it stays, look in the journal for the cause.",
+      "exists": "The list {{name}} already exists; saving would replace it.",
+      "openExisting": "Open that list"
     }
   },
   "lora": {

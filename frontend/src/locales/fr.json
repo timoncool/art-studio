@@ -17,7 +17,11 @@
   },
   "prompts": {
     "cancel": "Annuler",
-    "fault": { "at": "Ligne {{line}}, colonne {{column}}" },
+    "fault": {
+      "at": "Ligne {{line}}, colonne {{column}}",
+      "in_negative": "L'erreur est dans le texte de « À éviter », pas dans le prompt : ouvrez « À éviter » et corrigez-la là.",
+      "in_style": "L'erreur est dans un style choisi, pas dans le prompt : ouvrez les styles et modifiez ou retirez ce style."
+    },
     "fix": {
       "syntax": "Corrigez l'endroit marqué dans le prompt : fermez l'accolade, ou écrivez le caractère avec une barre oblique inverse pour qu'il reste du texte.",
       "wildcard": "Créez la liste dans l'éditeur de listes, ou remplacez le nom dans le prompt par un nom qui existe.",
@@ -26,11 +30,17 @@
       "size": "Raccourcissez le prompt ou les listes qu'il utilise, et retirez les listes qui s'appellent entre elles.",
       "model": "Choisissez un modèle installé.",
       "other": "Réessayez ; si cela persiste, cherchez la cause dans le journal.",
-      "styleRemove": "Retirer le style"
+      "styleRemove": "Retirer le style",
+      "recheck": "Vérifier à nouveau",
+      "useRandom": "Créer les images à partir d'un échantillon aléatoire"
     },
     "problem": {
       "styleMissing": "Le style {{name}} n'est plus dans le studio.",
-      "syntax": "Le prompt ne peut pas être écrit : {{detail}}"
+      "syntax": "Le prompt ne peut pas être écrit : {{detail}}",
+      "syntaxNegative": "Le texte de « À éviter » ne peut pas être écrit : {{detail}}",
+      "syntaxStyle": "Un style choisi ne peut pas être écrit : {{detail}}",
+      "unchecked": "Le prompt n'a pas pu être vérifié ({{detail}}). Le lancement le vérifiera de nouveau.",
+      "tooMany": "Toutes les combinaisons feraient {{total}} images ; un lancement en fait au plus {{max}}."
     },
     "variants": {
       "mode": "Comment les textes sont choisis",
@@ -38,7 +48,12 @@
       "random": "Échantillon aléatoire",
       "again": "Autre tirage",
       "more": "Afficher {{n}} de plus",
-      "total": "Le prompt donne {{total}} textes différents.",
+      "total_one": "Le prompt donne {{total}} texte différent.",
+      "total_many": "Le prompt donne {{total}} de textes différents.",
+      "total_other": "Le prompt donne {{total}} textes différents.",
+      "launchMode": "Comment les images sont créées",
+      "launchAll": "Toutes les combinaisons",
+      "launchAllHint": "Une image est créée pour chaque texte ; images au total : {{total}}.",
       "totalCapped": "Le prompt donne plus de {{total}} textes différents.",
       "one": "Le prompt donne un seul texte.",
       "loading": "Comptage des textes...",
@@ -94,6 +109,20 @@
       "fromPictureNone": "Ouvrez d'abord une image.",
       "fromPictureName": "Style de {{id}}",
       "fromPictureDone": "Le style {{name}} est créé et activé.",
+      "renderAll": "Refaire toutes les images ({{n}})",
+      "subject": "Sujet des images",
+      "subjectPlaceholder": "Le même sujet pour toutes ; vide, celui du studio",
+      "export_csv": "Exporter en csv",
+      "export_json": "Exporter en json",
+      "exported": "Styles enregistrés dans un fichier : {{n}}",
+      "paramsTitle": "Réglages fixés par le style",
+      "param_width": "Largeur",
+      "param_height": "Hauteur",
+      "param_steps": "Étapes",
+      "param_guidance": "Guidage",
+      "param_sampler": "Échantillonneur",
+      "param_scheduler": "Planificateur",
+      "paramBad": "{{name}} doit être un nombre.",
       "clear": "Tout retirer",
       "importPlaceholder": "Chemin d'un fichier csv ou json de styles",
       "import": "Importer",
@@ -150,7 +179,9 @@
       "fix_value": "Une valeur ne doit pas commencer par # ni par // ; ces lignes sont des commentaires.",
       "fix_syntax": "Corrigez la valeur marquée : fermez l'accolade ou écrivez le caractère avec une barre oblique inverse.",
       "fix_import": "Vérifiez le chemin et le fichier : txt a une valeur par ligne ; yaml et json contiennent une liste ou des noms avec des listes.",
-      "fix_failed": "Réessayez ; si cela persiste, cherchez la cause dans le journal."
+      "fix_failed": "Réessayez ; si cela persiste, cherchez la cause dans le journal.",
+      "exists": "La liste {{name}} existe déjà ; l'enregistrer la remplacerait.",
+      "openExisting": "Ouvrir cette liste"
     }
   },
   "lora": {

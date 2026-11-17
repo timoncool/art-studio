@@ -8,7 +8,7 @@ export default function FaultNote({ fault }: { fault: Fault }) {
     <div className="pf-fail pf-fault" role="alert">
       <span>{fault.detail}</span>
       {fault.line !== null && fault.column !== null && <span className="mono">{t("prompts.fault.at", { line: fault.line, column: fault.column })}</span>}
-      <span className="pf-why">{t(`prompts.fix.${fixOf(fault.code)}`)}</span>
+      <span className="pf-why">{fault.field === "prompt" ? t(`prompts.fix.${fixOf(fault.code)}`) : t(`prompts.fault.in_${fault.field}`)}</span>
     </div>
   );
 }

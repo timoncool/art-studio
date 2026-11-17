@@ -35,7 +35,12 @@ export function wildcardHint(code: string): "name" | "empty" | "value" | "syntax
 export type Removed = { id: number; items: { name: string; values: string[] }[] };
 
 type State = {
+  /** The lists the search shows. */
   names: { name: string; count: number }[];
+  /** Every list there is, whatever the search says: what the prompt field offers after `__`. */
+  known: { name: string; count: number }[];
+  /** The name of an existing list a new one was about to replace. */
+  exists: string | null;
   total: number;
   text: string;
   phase: "idle" | "loading" | "ready" | "error";
@@ -70,15 +75,17 @@ let removals = 0;
 let searching: ReturnType<typeof setTimeout> | undefined;
 
 export const useWildcards = create<State>((set, get) => ({
-  names: [], total: 0, text: "", phase: "idle", error: null, open: false, editing: null, draft: { name: "", text: "" }, saving: false, saveError: null,
+  names: [], known: [], exists: null, total: 0, text: "", phase: "idle", error: null, open: false, editing: null, draft: { name: "", text: "" }, saving: false, saveError: null,
   selected: [], removed: null, report: null, importError: null,
   load: async () => {
     const mine = (reading += 1);
     if (get().phase !== "ready") set({ phase: "loading", error: null });
     try {
-      const answer = await art.wildcards({ text: get().text.trim() || undefined, limit: 2000 });
+      const text = get().text.trim();
+      const everything = await art.wildcards({ limit: 2000 });
+      const answer = text === "" ? everything : await art.wildcards({ text, limit: 2000 });
       if (mine !== reading) return;
-      set((state) => ({ names: answer.wildcards, total: answer.total, phase: "ready", error: null, selected: selectionOf(state.selected, answer.wildcards.map((one) => one.name)) }));
+      set((state) => ({ names: answer.wildcards, known: everything.wildcards, total: answer.total, phase: "ready", error: null, selected: selectionOf(state.selected, answer.wildcards.map((one) => one.name)) }));
     } catch (problem) {
       if (mine !== reading) return;
       set({ phase: "error", error: faultOf(problem) });
@@ -94,21 +101,33 @@ export const useWildcards = create<State>((set, get) => ({
     if (open) void get().load();
   },
   edit: async (name) => {
-    set({ editing: name, saveError: null, draft: { name, text: "" } });
+    set({ editing: name, saveError: null, exists: null, draft: { name, text: "" } });
     try {
       const file = await art.wildcard(name);
       if (get().editing === name) set({ draft: { name: file.name, text: file.values.join("\n") } });
     } catch (problem) {
-      set({ saveError: faultOf(problem) });
+      if (get().editing === name) set({ saveError: faultOf(problem) });
     }
   },
-  create: () => set({ editing: "", saveError: null, draft: { name: "", text: "" } }),
-  setDraft: (draft) => set((state) => ({ draft: { ...state.draft, ...draft } })),
+  create: () => set({ editing: "", saveError: null, exists: null, draft: { name: "", text: "" } }),
+  setDraft: (draft) => set((state) => ({ draft: { ...state.draft, ...draft }, exists: null })),
   save: async () => {
-    const { draft } = get();
-    set({ saving: true, saveError: null });
+    const { draft, editing } = get();
+    const name = draft.name.trim();
+    set({ saving: true, saveError: null, exists: null });
     try {
-      const saved = await art.putWildcard(draft.name.trim(), valuesOf(draft.text));
+      if (editing === "") {
+        const taken = await art.wildcard(name).then(() => true, (problem: unknown) => {
+          const fault = faultOf(problem);
+          if (fault.code === "wildcard_not_found") return false;
+          throw problem;
+        });
+        if (taken) {
+          set({ saving: false, exists: name });
+          return;
+        }
+      }
+      const saved = await art.putWildcard(name, valuesOf(draft.text));
       set({ saving: false, editing: saved.name });
       await get().load();
     } catch (problem) {

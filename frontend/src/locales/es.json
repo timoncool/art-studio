@@ -17,7 +17,11 @@
   },
   "prompts": {
     "cancel": "Cancelar",
-    "fault": { "at": "Línea {{line}}, columna {{column}}" },
+    "fault": {
+      "at": "Línea {{line}}, columna {{column}}",
+      "in_negative": "El error está en el texto de «Evitar», no en el prompt: abre «Evitar» y corrígelo allí.",
+      "in_style": "El error está en un estilo elegido, no en el prompt: abre los estilos y cambia o quita ese estilo."
+    },
     "fix": {
       "syntax": "Corrige el lugar marcado en el prompt: cierra el paréntesis o escribe el carácter con una barra invertida para que quede como texto.",
       "wildcard": "Crea la lista en el editor de listas o cambia el nombre del prompt por uno que exista.",
@@ -26,11 +30,17 @@
       "size": "Acorta el prompt o las listas que usa, y quita las listas que se llaman entre sí.",
       "model": "Elige un modelo que esté instalado.",
       "other": "Inténtalo de nuevo; si sigue igual, busca la causa en el diario.",
-      "styleRemove": "Quitar el estilo"
+      "styleRemove": "Quitar el estilo",
+      "recheck": "Comprobar de nuevo",
+      "useRandom": "Crear imágenes con una muestra aleatoria"
     },
     "problem": {
       "styleMissing": "El estilo {{name}} ya no está en el estudio.",
-      "syntax": "No se puede escribir el prompt: {{detail}}"
+      "syntax": "No se puede escribir el prompt: {{detail}}",
+      "syntaxNegative": "No se puede escribir el texto de «Evitar»: {{detail}}",
+      "syntaxStyle": "No se puede escribir un estilo elegido: {{detail}}",
+      "unchecked": "No se pudo comprobar el prompt ({{detail}}). El lanzamiento lo comprobará de nuevo.",
+      "tooMany": "Todas las combinaciones darían {{total}} imágenes; un lanzamiento hace hasta {{max}}."
     },
     "variants": {
       "mode": "Cómo se eligen los textos",
@@ -38,7 +48,12 @@
       "random": "Muestra aleatoria",
       "again": "Otro sorteo",
       "more": "Mostrar {{n}} más",
-      "total": "El prompt da {{total}} textos distintos.",
+      "total_one": "El prompt da {{total}} texto distinto.",
+      "total_many": "El prompt da {{total}} de textos distintos.",
+      "total_other": "El prompt da {{total}} textos distintos.",
+      "launchMode": "Cómo se crean las imágenes",
+      "launchAll": "Todas las combinaciones",
+      "launchAllHint": "Se crea una imagen por cada texto; imágenes en total: {{total}}.",
       "totalCapped": "El prompt da más de {{total}} textos distintos.",
       "one": "El prompt da un solo texto.",
       "loading": "Contando los textos...",
@@ -94,6 +109,20 @@
       "fromPictureNone": "Abre primero una imagen.",
       "fromPictureName": "Estilo de {{id}}",
       "fromPictureDone": "El estilo {{name}} está creado y puesto.",
+      "renderAll": "Rehacer todas las imágenes ({{n}})",
+      "subject": "Sujeto de las imágenes",
+      "subjectPlaceholder": "El mismo sujeto para todas; vacío usa el del estudio",
+      "export_csv": "Exportar csv",
+      "export_json": "Exportar json",
+      "exported": "Estilos guardados en un archivo: {{n}}",
+      "paramsTitle": "Ajustes que fija el estilo",
+      "param_width": "Anchura",
+      "param_height": "Altura",
+      "param_steps": "Pasos",
+      "param_guidance": "Guía",
+      "param_sampler": "Muestreador",
+      "param_scheduler": "Planificador",
+      "paramBad": "{{name}} debe ser un número.",
       "clear": "Quitar todos",
       "importPlaceholder": "Ruta de un archivo csv o json de estilos",
       "import": "Importar",
@@ -150,7 +179,9 @@
       "fix_value": "Un valor no puede empezar por # ni por //; esas líneas son comentarios.",
       "fix_syntax": "Corrige el valor marcado: cierra el paréntesis o escribe el carácter con una barra invertida.",
       "fix_import": "Revisa la ruta y el archivo: txt lleva un valor por línea; yaml y json contienen una lista o nombres con listas.",
-      "fix_failed": "Inténtalo de nuevo; si sigue igual, busca la causa en el diario."
+      "fix_failed": "Inténtalo de nuevo; si sigue igual, busca la causa en el diario.",
+      "exists": "La lista {{name}} ya existe; al guardar se reemplazaría.",
+      "openExisting": "Abrir esa lista"
     }
   },
   "lora": {

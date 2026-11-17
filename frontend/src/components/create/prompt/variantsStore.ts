@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { art, type PromptAsk, type VariantList } from "../../../lib/art";
 import { touchSections } from "../sections";
-import { faultOf, usesSyntax, type Fault } from "./faults";
+import { faultOf, inField, refusesText, usesSyntax, type Fault } from "./faults";
 
 export type VariantMode = "all" | "random";
 export const PAGE = 20;
@@ -15,15 +15,24 @@ type State = {
   total: number;
   capped: boolean;
   list: VariantList["variants"];
+  /** The service refused the text. */
   fault: Fault | null;
+  /** The ask itself failed (no network, the program failing): the text is not judged and the launch is not blocked. */
+  failure: Fault | null;
   open: boolean;
+  /** How the list in the panel is made. */
   mode: VariantMode;
+  /** How the pictures of a launch are made: each from its seed, or one for every way the prompt can be written. */
+  launch: VariantMode;
   shown: number;
   seed: number;
   /** Asks the service about the text after a pause in typing; a text with no syntax and no styles is one text and is not asked. */
   check: (ask: PromptAsk | null) => void;
+  /** Asks again about the same text, as after a failure. */
+  retry: () => void;
   setOpen: (open: boolean) => void;
   setMode: (mode: VariantMode) => void;
+  setLaunch: (launch: VariantMode) => void;
   more: () => void;
   again: () => void;
 };
@@ -32,7 +41,39 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let turn = 0;
 
 const same = (a: PromptAsk | null, b: PromptAsk | null) => JSON.stringify(a) === JSON.stringify(b);
-const blank = { phase: "idle" as const, total: 1, capped: false, list: [], fault: null };
+const blank = { phase: "idle" as const, total: 1, capped: false, list: [], fault: null, failure: null };
+
+const refusalOf = async (ask: PromptAsk): Promise<Fault | null> => {
+  try {
+    await art.variants({ ...ask, mode: "all", first: 1 });
+    return null;
+  } catch (problem) {
+    const fault = faultOf(problem);
+    if (!refusesText(fault)) throw problem;
+    return fault;
+  }
+};
+
+/** Whose fault a refusal is: the typed prompt on its own is asked first, then with its styles; the negative part and the styles are separate texts, so a place they name is not a place of the prompt field. */
+async function locate(asked: PromptAsk, fault: Fault): Promise<Fault> {
+  const styles = asked.styles ?? [];
+  if (!asked.negative && styles.length === 0) return fault;
+  const alone = await refusalOf({ prompt: asked.prompt, model: asked.model });
+  if (alone) return alone;
+  if (asked.negative && (styles.length === 0 || !(await refusalOf({ prompt: asked.prompt, styles, model: asked.model })))) return inField(fault, "negative");
+  return inField(fault, "style");
+}
+
+/** The most pictures one launch makes (`MAX_COUNT` of the service). */
+export const MOST_PICTURES = 64;
+
+export type LaunchPlan = { ways: "all"; pictures: number } | null;
+
+/** What the launch makes in the mode "all combinations": a picture for every way the text is written. Null while the mode is random, the text is one text, or the answer is not in. */
+export function launchPlanOf(state: Pick<State, "launch" | "asked" | "phase" | "total" | "fault">): LaunchPlan {
+  if (state.launch !== "all" || !state.asked || state.phase !== "ready" || state.fault || state.total <= 1) return null;
+  return { ways: "all", pictures: state.total };
+}
 
 export const useVariants = create<State>((set, get) => {
   const run = async () => {
@@ -48,10 +89,22 @@ export const useVariants = create<State>((set, get) => {
       if (mine !== turn) return;
       const answer = counted ?? listed;
       if (!answer) return;
-      set({ phase: "ready", total: answer.total, capped: answer.capped, list: listed ? listed.variants : [], fault: null });
+      set({ phase: "ready", total: answer.total, capped: answer.capped, list: listed ? listed.variants : [], fault: null, failure: null });
     } catch (problem) {
+      const first = faultOf(problem);
+      let fault: Fault | null = null;
+      let failure: Fault | null = null;
+      if (refusesText(first)) {
+        try {
+          fault = await locate(asked, first);
+        } catch (second) {
+          failure = faultOf(second);
+        }
+      } else {
+        failure = first;
+      }
       if (mine !== turn) return;
-      set({ phase: "error", total: 0, capped: false, list: [], fault: faultOf(problem) });
+      set({ phase: "error", total: 1, capped: false, list: [], fault, failure });
     }
     touchSections();
   };
@@ -68,12 +121,13 @@ export const useVariants = create<State>((set, get) => {
     else timer = setTimeout(() => void run(), DELAY_MS);
   };
   return {
-    asked: null, ...blank, open: false, mode: "all", shown: PAGE, seed: 1,
+    asked: null, ...blank, open: false, mode: "all", launch: "random", shown: PAGE, seed: 1,
     check: (ask) => {
       if (same(get().asked, ask)) return;
       set({ asked: ask });
       settle(false);
     },
+    retry: () => settle(true),
     setOpen: (open) => {
       set({ open, ...(open ? { shown: PAGE, seed: Math.floor(Math.random() * 2 ** 31) } : {}) });
       settle(true);
@@ -81,6 +135,10 @@ export const useVariants = create<State>((set, get) => {
     setMode: (mode) => {
       set({ mode, shown: PAGE });
       settle(true);
+    },
+    setLaunch: (launch) => {
+      set({ launch });
+      touchSections();
     },
     more: () => {
       set({ shown: Math.min(MOST, get().shown + PAGE) });

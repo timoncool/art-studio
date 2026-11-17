@@ -313,7 +313,12 @@ function reusable(recipe: Recipe): Recipe {
 
 /** "More like this" and "N variants with other seeds": the picture's own recipe with new seeds; typed words stand in for its prompt. */
 export function withNewSeeds(work: Pick<Work, "recipe">, count: number, prompt = ""): Recipe {
-  return { ...reusable(work.recipe), count, ...(prompt ? { prompt } : {}) };
+  const made = { ...reusable(work.recipe), count };
+  delete made.variants;
+  if (!prompt) return made;
+  // a recipe that keeps its template is final: new words must be written out and styled again, so the template goes
+  delete made.template;
+  return { ...made, prompt };
 }
 
 /** "Repeat exactly": the picture's recipe with the picture's own seed, once. */

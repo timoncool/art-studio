@@ -7,16 +7,25 @@ const SYNTAX = /[{}$\\]|__/;
 export const usesSyntax = (text: string, styles: readonly string[]): boolean => styles.length > 0 || SYNTAX.test(text);
 
 /** Why a text could not be written: the service's code and words, and where in the typed text it went wrong when it says. */
-export type Fault = { code: string; detail: string; position: number | null; line: number | null; column: number | null };
+export type Fault = { code: string; detail: string; position: number | null; line: number | null; column: number | null; field: "prompt" | "negative" | "style" };
 
 export function faultOf(problem: unknown): Fault {
   if (problem instanceof Error && problem.name === "ArtError") {
     const refusal = problem as ArtError;
     const { position, line, column } = refusal.details;
-    return { code: refusal.code, detail: refusal.message, position: position ?? null, line: line ?? null, column: column ?? null };
+    return { code: refusal.code, detail: refusal.message, position: position ?? null, line: line ?? null, column: column ?? null, field: "prompt" };
   }
-  return { code: "failed", detail: problem instanceof Error ? problem.message : String(problem), position: null, line: null, column: null };
+  return { code: "failed", detail: problem instanceof Error ? problem.message : String(problem), position: null, line: null, column: null, field: "prompt" };
 }
+
+/** The same fault told to belong to a field other than the prompt: it has no place in the typed prompt. */
+export const inField = (fault: Fault, field: Fault["field"]): Fault => (field === "prompt" ? fault : { ...fault, field, position: null, line: null, column: null });
+
+/** A refusal of what was written, as against a failure to ask at all (no network, the program failing, an unknown model). */
+export const refusesText = (fault: Fault): boolean => {
+  const fix = fixOf(fault.code);
+  return fix !== "other" && fix !== "model";
+};
 
 /** The UTF-16 index of a character counted the way the service counts, in code points. */
 export function utf16At(text: string, offset: number): number {

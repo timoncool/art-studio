@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { art, type PromptStyle } from "../../../../lib/art";
 import FaultNote from "../../prompt/FaultNote";
 import { faultOf, type Fault } from "../../prompt/faults";
+import { PARAM_FIELDS, paramTexts, paramsOf, type ParamId, type ParamTexts } from "./logic";
 import { useStyle } from "./store";
 
 /** A style made or changed by hand: its name, its text with `{prompt}` where the prompt goes, its negative part. A style that ships with the program is not edited. */
@@ -11,6 +12,8 @@ export default function Editor({ style, onDone }: { style: PromptStyle | null; o
   const [name, setName] = useState(style?.name ?? "");
   const [prompt, setPrompt] = useState(style?.prompt ?? "");
   const [negative, setNegative] = useState(style?.negative ?? "");
+  const [texts, setTexts] = useState<ParamTexts>(() => paramTexts(style?.params));
+  const [bad, setBad] = useState<ParamId | null>(null);
   const [fault, setFault] = useState<Fault | null>(null);
   const [asked, setAsked] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -27,14 +30,19 @@ export default function Editor({ style, onDone }: { style: PromptStyle | null; o
       setBusy(false);
     }
   };
-  const save = () => run(async () => {
-    if (style) {
-      await art.updateStyle(style.id, { name: name.trim(), prompt, negative: negative.trim() === "" ? null : negative });
-    } else {
-      const made = await art.createStyle({ name: name.trim(), prompt, negative: negative.trim() === "" ? undefined : negative });
-      useStyle.getState().toggle(made.id);
-    }
-  });
+  const save = () => {
+    const { params, bad } = paramsOf(texts);
+    setBad(bad);
+    if (bad) return Promise.resolve();
+    return run(async () => {
+      if (style) {
+        await art.updateStyle(style.id, { name: name.trim(), prompt, negative: negative.trim() === "" ? null : negative, params });
+      } else {
+        const made = await art.createStyle({ name: name.trim(), prompt, negative: negative.trim() === "" ? undefined : negative, params });
+        useStyle.getState().toggle(made.id);
+      }
+    });
+  };
   const remove = () => run(async () => {
     if (!style) return;
     await art.deleteStyle(style.id);
@@ -47,6 +55,16 @@ export default function Editor({ style, onDone }: { style: PromptStyle | null; o
       <label>{t("prompts.style.text")}<textarea className="cr-input st-text mono" value={prompt} placeholder={t("prompts.style.textPlaceholder")} onChange={(event) => setPrompt(event.target.value)} /></label>
       <label>{t("prompts.style.negative")}<textarea className="cr-input st-text mono" value={negative} onChange={(event) => setNegative(event.target.value)} /></label>
       <small className="st-muted">{t("prompts.style.slotHint")}</small>
+      <fieldset className="st-params">
+        <legend>{t("prompts.style.paramsTitle")}</legend>
+        {PARAM_FIELDS.map(({ id, number }) => (
+          <label key={id}>{t(`prompts.style.param_${id}`)}
+            <input className="cr-input mono" value={texts[id]} inputMode={number ? "decimal" : "text"} aria-invalid={bad === id}
+              onChange={(event) => { setTexts({ ...texts, [id]: event.target.value }); setBad(null); }} />
+          </label>
+        ))}
+      </fieldset>
+      {bad && <div className="pf-fail" role="alert"><span>{t("prompts.style.paramBad", { name: t(`prompts.style.param_${bad}`) })}</span></div>}
       {fault && <FaultNote fault={fault} />}
       <div className="st-acts">
         <button type="submit" className="cr-main" disabled={busy || name.trim() === ""}>{t("prompts.style.save")}</button>

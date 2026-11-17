@@ -29,3 +29,5 @@
 .st-editor label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--color-muted); }
 .st-text { height: 72px; padding: 8px 10px; resize: vertical; font-size: 13px; }
 .st-danger { color: var(--color-bad); }
+.st-subject { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--color-muted); }
+.st-params { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }

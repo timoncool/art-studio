@@ -13,7 +13,7 @@ vi.mock("../src/lib/art", async (original) => {
 beforeEach(() => {
   for (const call of [art.wildcards, art.wildcard, art.putWildcard, art.deleteWildcards, art.importWildcards]) vi.mocked(call).mockReset();
   vi.mocked(art.wildcards).mockResolvedValue({ wildcards: [{ name: "animal", count: 2 }, { name: "color", count: 3 }], total: 2 });
-  useWildcards.setState({ names: [], selected: [], removed: null, editing: null, draft: { name: "", text: "" }, report: null, importError: null, saveError: null, phase: "idle", text: "" });
+  useWildcards.setState({ names: [], known: [], exists: null, selected: [], removed: null, editing: null, draft: { name: "", text: "" }, report: null, importError: null, saveError: null, phase: "idle", text: "" });
 });
 
 describe("the values of a wildcard as written", () => {
@@ -46,6 +46,7 @@ describe("the wildcards editor", () => {
 
   it("saves a list under the name typed and shows a refusal in the service's words", async () => {
     useWildcards.setState({ editing: "", draft: { name: " animal ", text: "cat\ndog\n" } });
+    vi.mocked(art.wildcard).mockRejectedValue(new ArtError("wildcard_not_found", "no list", {}));
     vi.mocked(art.putWildcard).mockResolvedValueOnce({ name: "animal", count: 2, created: true });
     await useWildcards.getState().save();
     expect(art.putWildcard).toHaveBeenCalledWith("animal", ["cat", "dog"]);
@@ -53,6 +54,32 @@ describe("the wildcards editor", () => {
     vi.mocked(art.putWildcard).mockRejectedValueOnce(new ArtError("wildcard_empty", "The list animal has no values.", {}));
     await useWildcards.getState().save();
     expect(useWildcards.getState().saveError).toMatchObject({ code: "wildcard_empty", detail: "The list animal has no values." });
+  });
+
+  it("does not replace an existing list under the name of a new one", async () => {
+    useWildcards.setState({ editing: "", draft: { name: "animal", text: "fox" } });
+    vi.mocked(art.wildcard).mockResolvedValue({ name: "animal", values: ["cat", "dog"] });
+    await useWildcards.getState().save();
+    expect(art.putWildcard).not.toHaveBeenCalled();
+    expect(useWildcards.getState()).toMatchObject({ exists: "animal", saving: false, editing: "" });
+    await useWildcards.getState().edit("animal");
+    expect(useWildcards.getState()).toMatchObject({ exists: null, editing: "animal", draft: { name: "animal", text: "cat\ndog" } });
+  });
+
+  it("does not take a failure to look the name up for a free name", async () => {
+    useWildcards.setState({ editing: "", draft: { name: "animal", text: "fox" } });
+    vi.mocked(art.wildcard).mockRejectedValue(new TypeError("Failed to fetch"));
+    await useWildcards.getState().save();
+    expect(art.putWildcard).not.toHaveBeenCalled();
+    expect(useWildcards.getState().saveError).toMatchObject({ code: "failed" });
+  });
+
+  it("keeps every list for the field's suggestions while the search narrows the panel", async () => {
+    vi.mocked(art.wildcards).mockImplementation(async (query) => (query?.text ? { wildcards: [{ name: "animal", count: 2 }], total: 1 } : { wildcards: [{ name: "animal", count: 2 }, { name: "color", count: 3 }], total: 2 }));
+    useWildcards.setState({ text: "ani" });
+    await useWildcards.getState().load();
+    expect(useWildcards.getState().names.map((one) => one.name)).toEqual(["animal"]);
+    expect(useWildcards.getState().known.map((one) => one.name)).toEqual(["animal", "color"]);
   });
 
   it("deletes the selected lists in bulk and puts them back with Undo", async () => {

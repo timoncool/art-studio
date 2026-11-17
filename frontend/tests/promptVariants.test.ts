@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { art, ArtError } from "../src/lib/art";
-import { useVariants } from "../src/components/create/prompt/variantsStore";
-import { problemsOf } from "../src/components/create/sections";
+import { launchPlanOf, useVariants } from "../src/components/create/prompt/variantsStore";
+import { contributed, problemsOf } from "../src/components/create/sections";
+import type { ModelCard } from "../src/lib/art";
+
+const model = { id: "m1" } as ModelCard;
 
 vi.mock("../src/lib/art", async (original) => {
   const real = await original<typeof import("../src/lib/art")>();
@@ -13,7 +16,7 @@ const answer = (total: number, capped = false) => ({ total, capped, variants: [{
 beforeEach(() => {
   vi.useFakeTimers();
   vi.mocked(art.variants).mockReset();
-  useVariants.setState({ asked: null, phase: "idle", total: 1, capped: false, list: [], fault: null, open: false, mode: "all", shown: 20 });
+  useVariants.setState({ asked: null, phase: "idle", total: 1, capped: false, list: [], fault: null, failure: null, open: false, mode: "all", launch: "random", shown: 20 });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -65,6 +68,82 @@ describe("the variants of the prompt", () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(vi.mocked(art.variants).mock.calls.at(-1)?.[0]).toMatchObject({ mode: "random", count: 20 });
     expect(vi.mocked(art.variants).mock.calls.at(-1)?.[0].seed).toBeTypeOf("number");
+  });
+
+  it("does not block the launch when the ask itself fails, and asks again on retry", async () => {
+    vi.mocked(art.variants).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    useVariants.getState().check({ prompt: "a {red|blue} kite" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(useVariants.getState()).toMatchObject({ phase: "error", fault: null, failure: { detail: "Failed to fetch" } });
+    const found = problemsOf(undefined);
+    expect(found.find((one) => one.id === "prompt.syntax")).toBeUndefined();
+    expect(found.find((one) => one.id === "prompt.unchecked")).toMatchObject({ blocks: false, words: { key: "prompts.problem.unchecked" } });
+    vi.mocked(art.variants).mockResolvedValue(answer(2));
+    found.find((one) => one.id === "prompt.unchecked")?.fix?.run();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(useVariants.getState()).toMatchObject({ phase: "ready", total: 2, failure: null });
+  });
+
+  it("does not take an unknown model or a failing program for a fault of the text", async () => {
+    vi.mocked(art.variants).mockRejectedValue(new ArtError("unknown_model", "no such model", {}));
+    useVariants.getState().check({ prompt: "a {red|blue} kite", model: "gone" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(useVariants.getState()).toMatchObject({ fault: null, failure: { code: "unknown_model" } });
+    expect(problemsOf(undefined).some((one) => one.blocks && one.id.startsWith("prompt."))).toBe(false);
+  });
+
+  it("puts a fault of the Avoid text in that field, with no place in the prompt", async () => {
+    const unclosed = new ArtError("prompt_unclosed", "The brace is not closed", {}, { position: 8, line: 1, column: 9 });
+    vi.mocked(art.variants).mockImplementation(async (ask) => {
+      if (ask.negative) throw unclosed;
+      return answer(2);
+    });
+    useVariants.getState().check({ prompt: "a {red|blue} kite", negative: "blurry, {bad" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(useVariants.getState().fault).toMatchObject({ code: "prompt_unclosed", field: "negative", position: null, line: null });
+    expect(problemsOf(undefined).find((one) => one.id === "prompt.syntax")).toMatchObject({ blocks: true, words: { key: "prompts.problem.syntaxNegative" } });
+  });
+
+  it("puts a fault of a style in the style, and keeps the place of a fault that is in the prompt itself", async () => {
+    const unclosed = new ArtError("prompt_unclosed", "The brace is not closed", {}, { position: 7, line: 1, column: 8 });
+    vi.mocked(art.variants).mockImplementation(async (ask) => {
+      if ((ask.styles ?? []).length > 0) throw unclosed;
+      return answer(2);
+    });
+    useVariants.getState().check({ prompt: "a {red|blue} kite", styles: ["ink"] });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(useVariants.getState().fault).toMatchObject({ field: "style", position: null });
+    vi.mocked(art.variants).mockReset();
+    vi.mocked(art.variants).mockRejectedValue(unclosed);
+    useVariants.getState().check({ prompt: "a {red|blue kite", negative: "blurry", styles: ["ink"] });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(useVariants.getState().fault).toMatchObject({ field: "prompt", position: 7, line: 1, column: 8 });
+  });
+
+  it("makes a picture for every way when the launch is set to all combinations, and leaves random as it is", async () => {
+    vi.mocked(art.variants).mockResolvedValue(answer(4));
+    useVariants.getState().check({ prompt: "a {red|blue|green|pink} kite" });
+    await vi.advanceTimersByTimeAsync(1000);
+    const base = { model: "m1", prompt: "a {red|blue|green|pink} kite", count: 2 };
+    expect(contributed(base, model)).toEqual(base);
+    useVariants.getState().setLaunch("all");
+    expect(contributed(base, model)).toEqual({ ...base, variants: "all", count: 4 });
+    expect(launchPlanOf(useVariants.getState())).toEqual({ ways: "all", pictures: 4 });
+    useVariants.getState().check(null);
+    expect(launchPlanOf(useVariants.getState())).toBeNull();
+    expect(contributed(base, model)).toEqual(base);
+  });
+
+  it("stops an all-combinations launch that would make more pictures than one launch can", async () => {
+    vi.mocked(art.variants).mockResolvedValue(answer(100));
+    useVariants.getState().check({ prompt: "{a|b} {c|d} {e|f}" });
+    useVariants.getState().setLaunch("all");
+    await vi.advanceTimersByTimeAsync(1000);
+    const found = problemsOf(undefined).find((one) => one.id === "prompt.tooMany");
+    expect(found).toMatchObject({ blocks: true, words: { key: "prompts.problem.tooMany", values: { total: 100, max: 64 } } });
+    found?.fix?.run();
+    expect(useVariants.getState().launch).toBe("random");
+    expect(problemsOf(undefined).some((one) => one.id === "prompt.tooMany")).toBe(false);
   });
 
   it("forgets the answer when the text stops needing one", async () => {

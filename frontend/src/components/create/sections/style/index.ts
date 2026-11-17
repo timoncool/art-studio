@@ -1,5 +1,5 @@
 import type { Problem, Section } from "../../sections";
-import { useVariants } from "../../prompt/variantsStore";
+import { MOST_PICTURES, launchPlanOf, useVariants } from "../../prompt/variantsStore";
 import Body from "./Body";
 import { missingOf, namesOf } from "./logic";
 import { useStyle } from "./store";
@@ -15,8 +15,25 @@ function problems(): Problem[] {
       });
     }
   }
-  const { fault } = useVariants.getState();
-  if (fault) found.push({ id: "prompt.syntax", blocks: true, words: { key: "prompts.problem.syntax", values: { detail: fault.detail } } });
+  const variants = useVariants.getState();
+  const { fault, failure } = variants;
+  if (fault) {
+    const key = fault.field === "negative" ? "prompts.problem.syntaxNegative" : fault.field === "style" ? "prompts.problem.syntaxStyle" : "prompts.problem.syntax";
+    found.push({ id: "prompt.syntax", blocks: true, words: { key, values: { detail: fault.detail } } });
+  }
+  if (failure) {
+    found.push({
+      id: "prompt.unchecked", blocks: false, words: { key: "prompts.problem.unchecked", values: { detail: failure.detail } },
+      fix: { words: { key: "prompts.fix.recheck" }, run: () => useVariants.getState().retry() },
+    });
+  }
+  const plan = launchPlanOf(variants);
+  if (plan && (variants.capped || plan.pictures > MOST_PICTURES)) {
+    found.push({
+      id: "prompt.tooMany", blocks: true, words: { key: "prompts.problem.tooMany", values: { total: variants.capped ? `${variants.total}+` : variants.total, max: MOST_PICTURES } },
+      fix: { words: { key: "prompts.fix.useRandom" }, run: () => useVariants.getState().setLaunch("random") },
+    });
+  }
   return found;
 }
 
@@ -25,7 +42,9 @@ export const section: Section = {
   order: 20,
   contribute: (recipe) => {
     const { chosen } = useStyle.getState();
-    return chosen.length === 0 ? recipe : { ...recipe, styles: chosen };
+    const plan = launchPlanOf(useVariants.getState());
+    const styled = chosen.length === 0 ? recipe : { ...recipe, styles: chosen };
+    return plan ? { ...styled, variants: plan.ways, count: plan.pictures } : styled;
   },
   summary: () => {
     const { chosen, list } = useStyle.getState();
@@ -33,6 +52,9 @@ export const section: Section = {
   },
   changed: () => useStyle.getState().chosen.length > 0,
   problems,
-  recall: (recipe) => useStyle.getState().recall(recipe),
+  recall: (recipe) => {
+    useStyle.getState().recall(recipe);
+    useVariants.getState().setLaunch(recipe.variants ?? "random");
+  },
   Body,
 };

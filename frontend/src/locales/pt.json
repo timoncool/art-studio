@@ -17,7 +17,11 @@
   },
   "prompts": {
     "cancel": "Cancelar",
-    "fault": { "at": "Linha {{line}}, coluna {{column}}" },
+    "fault": {
+      "at": "Linha {{line}}, coluna {{column}}",
+      "in_negative": "O erro está no texto de «Evitar», não no prompt: abra «Evitar» e corrija lá.",
+      "in_style": "O erro está em um estilo escolhido, não no prompt: abra os estilos e altere ou tire esse estilo."
+    },
     "fix": {
       "syntax": "Corrija o local marcado no prompt: feche a chave ou escreva o caractere com uma barra invertida para que continue como texto.",
       "wildcard": "Crie a lista no editor de listas ou troque o nome no prompt por um que exista.",
@@ -26,11 +30,17 @@
       "size": "Encurte o prompt ou as listas que ele usa e retire as listas que chamam umas às outras.",
       "model": "Escolha um modelo instalado.",
       "other": "Tente de novo; se continuar, procure a causa no diário.",
-      "styleRemove": "Tirar o estilo"
+      "styleRemove": "Tirar o estilo",
+      "recheck": "Verificar de novo",
+      "useRandom": "Criar as imagens a partir de uma amostra aleatória"
     },
     "problem": {
       "styleMissing": "O estilo {{name}} não está mais no estúdio.",
-      "syntax": "Não é possível escrever o prompt: {{detail}}"
+      "syntax": "Não é possível escrever o prompt: {{detail}}",
+      "syntaxNegative": "Não é possível escrever o texto de «Evitar»: {{detail}}",
+      "syntaxStyle": "Não é possível escrever um estilo escolhido: {{detail}}",
+      "unchecked": "Não foi possível verificar o prompt ({{detail}}). O lançamento vai verificá-lo de novo.",
+      "tooMany": "Todas as combinações gerariam {{total}} imagens; um lançamento faz no máximo {{max}}."
     },
     "variants": {
       "mode": "Como os textos são escolhidos",
@@ -38,7 +48,12 @@
       "random": "Amostra aleatória",
       "again": "Outro sorteio",
       "more": "Mostrar mais {{n}}",
-      "total": "O prompt gera {{total}} textos diferentes.",
+      "total_one": "O prompt gera {{total}} texto diferente.",
+      "total_many": "O prompt gera {{total}} de textos diferentes.",
+      "total_other": "O prompt gera {{total}} textos diferentes.",
+      "launchMode": "Como as imagens são criadas",
+      "launchAll": "Todas as combinações",
+      "launchAllHint": "Uma imagem é criada para cada texto; imagens no total: {{total}}.",
       "totalCapped": "O prompt gera mais de {{total}} textos diferentes.",
       "one": "O prompt gera um só texto.",
       "loading": "Contando os textos...",
@@ -94,6 +109,20 @@
       "fromPictureNone": "Abra uma imagem primeiro.",
       "fromPictureName": "Estilo de {{id}}",
       "fromPictureDone": "O estilo {{name}} foi criado e ativado.",
+      "renderAll": "Refazer todas as imagens ({{n}})",
+      "subject": "Assunto das imagens",
+      "subjectPlaceholder": "O mesmo assunto para todas; vazio usa o do estúdio",
+      "export_csv": "Exportar csv",
+      "export_json": "Exportar json",
+      "exported": "Estilos salvos em um arquivo: {{n}}",
+      "paramsTitle": "Ajustes que o estilo define",
+      "param_width": "Largura",
+      "param_height": "Altura",
+      "param_steps": "Passos",
+      "param_guidance": "Orientação",
+      "param_sampler": "Amostrador",
+      "param_scheduler": "Agendador",
+      "paramBad": "{{name}} precisa ser um número.",
       "clear": "Tirar todos",
       "importPlaceholder": "Caminho de um arquivo csv ou json de estilos",
       "import": "Importar",
@@ -150,7 +179,9 @@
       "fix_value": "Um valor não pode começar com # nem com //; essas linhas são comentários.",
       "fix_syntax": "Corrija o valor marcado: feche a chave ou escreva o caractere com uma barra invertida.",
       "fix_import": "Confira o caminho e o arquivo: txt tem um valor por linha; yaml e json contêm uma lista ou nomes com listas.",
-      "fix_failed": "Tente de novo; se continuar, procure a causa no diário."
+      "fix_failed": "Tente de novo; se continuar, procure a causa no diário.",
+      "exists": "A lista {{name}} já existe; salvar a substituiria.",
+      "openExisting": "Abrir essa lista"
     }
   },
   "lora": {

@@ -13,6 +13,11 @@ type State = {
   picker: boolean;
   /** Why the last "render previews" stopped, in the service's words. */
   renderError: string | null;
+  /** True from the press of "make pictures" until every style is queued; a second press in that time does nothing. */
+  queuing: boolean;
+  /** What the covers show, in words; empty is the studio's own subject. */
+  subject: string;
+  setSubject: (subject: string) => void;
   load: () => Promise<void>;
   toggle: (id: string) => void;
   move: (id: string, step: -1 | 1) => void;
@@ -29,7 +34,7 @@ let askedAgain = false;
 const message = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
 
 export const useStyle = create<State>((set, get) => ({
-  chosen: [], list: [], phase: "idle", error: null, picker: false, renderError: null,
+  chosen: [], list: [], phase: "idle", error: null, picker: false, renderError: null, queuing: false, subject: "",
   load: async () => {
     if (reading) {
       askedAgain = true;
@@ -57,18 +62,25 @@ export const useStyle = create<State>((set, get) => ({
   recall: (recipe) => set({ chosen: recipe.styles ?? [] }),
   open: () => set({ picker: true }),
   close: () => set({ picker: false }),
+  setSubject: (subject) => set({ subject }),
   render: async (modelId, all = false) => {
-    set({ renderError: null });
-    const wanted = all ? get().list : toRender(get().list, modelId);
-    for (const style of wanted) {
-      try {
-        await art.previewStyle(style.id, { model: modelId });
-      } catch (problem) {
-        set({ renderError: message(problem) });
-        break;
+    if (get().queuing) return;
+    set({ queuing: true, renderError: null });
+    try {
+      const subject = get().subject.trim() || undefined;
+      const wanted = all ? get().list : toRender(get().list, modelId, subject);
+      for (const style of wanted) {
+        try {
+          await art.previewStyle(style.id, { model: modelId, subject });
+        } catch (problem) {
+          set({ renderError: message(problem) });
+          break;
+        }
       }
+      await get().load();
+    } finally {
+      set({ queuing: false });
     }
-    await get().load();
   },
 }));
 

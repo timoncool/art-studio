@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ArtError } from "../src/lib/art";
-import { countBadge, errorRange, faultOf, fixOf, marked, slices, styleWords, usesSyntax, utf16At } from "../src/components/create/prompt/faults";
+import { countBadge, errorRange, faultOf, fixOf, inField, marked, refusesText, slices, styleWords, usesSyntax, utf16At } from "../src/components/create/prompt/faults";
 
 describe("when the service has anything to check", () => {
   it("asks only for a text with syntax or with styles", () => {
@@ -17,11 +17,21 @@ describe("when the service has anything to check", () => {
 describe("a refusal of the text", () => {
   it("keeps the position the service names", () => {
     const refusal = new ArtError("prompt_unclosed", "The brace is not closed", {}, { position: 7, line: 1, column: 8 });
-    expect(faultOf(refusal)).toEqual({ code: "prompt_unclosed", detail: "The brace is not closed", position: 7, line: 1, column: 8 });
+    expect(faultOf(refusal)).toEqual({ code: "prompt_unclosed", detail: "The brace is not closed", position: 7, line: 1, column: 8, field: "prompt" });
   });
   it("has no position for a fault inside a wildcard or a style, and none for a failure that is not a refusal", () => {
     expect(faultOf(new ArtError("wildcard_syntax", "in list color", {}, { name: "color" }))).toMatchObject({ position: null, line: null });
-    expect(faultOf(new TypeError("Failed to fetch"))).toEqual({ code: "failed", detail: "Failed to fetch", position: null, line: null, column: null });
+    expect(faultOf(new TypeError("Failed to fetch"))).toEqual({ code: "failed", detail: "Failed to fetch", position: null, line: null, column: null, field: "prompt" });
+  });
+  it("takes a fault of another field out of the prompt field, and tells a refusal of the text from a failure to ask", () => {
+    const refusal = faultOf(new ArtError("prompt_unclosed", "open", {}, { position: 3, line: 1, column: 4 }));
+    expect(inField(refusal, "negative")).toMatchObject({ field: "negative", position: null, line: null, column: null });
+    expect(inField(refusal, "prompt")).toBe(refusal);
+    expect(refusesText(refusal)).toBe(true);
+    expect(refusesText(faultOf(new ArtError("wildcard_unknown", "no list", {})))).toBe(true);
+    expect(refusesText(faultOf(new ArtError("unknown_model", "no model", {})))).toBe(false);
+    expect(refusesText(faultOf(new ArtError("prompts_failed", "disk", {})))).toBe(false);
+    expect(refusesText(faultOf(new TypeError("Failed to fetch")))).toBe(false);
   });
   it("says what to do by the code", () => {
     expect(fixOf("prompt_unclosed")).toBe("syntax");

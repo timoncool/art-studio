@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import type { ModelCard, PromptStyle } from "../src/lib/art";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { art, type ModelCard, type PromptStyle } from "../src/lib/art";
 import { contributed, problemsOf, recallSections, SECTIONS } from "../src/components/create/sections";
-import { coverState, listed, missingOf, moved, namesOf, toRender, toggled } from "../src/components/create/sections/style/logic";
+import { coverState, listed, missingOf, moved, namesOf, paramTexts, paramsOf, toRender, toggled } from "../src/components/create/sections/style/logic";
 import { useStyle } from "../src/components/create/sections/style/store";
 
 const style = (id: string, more: Partial<PromptStyle> = {}): PromptStyle => ({ id, name: id.toUpperCase(), prompt: `${id} words`, builtin: false, favorite: false, has_cover: false, ...more });
@@ -83,5 +83,45 @@ describe("the Style section of the form", () => {
   it("does not call a style missing while the list is not read yet", () => {
     useStyle.setState({ chosen: ["gone"], phase: "loading" });
     expect(problemsOf(model, section ? [section] : [])).toEqual([]);
+  });
+});
+
+describe("making the pictures of the styles", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("queues each style once however many times it is pressed while it queues", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const queued = vi.spyOn(art, "previewStyle").mockImplementation(async (id) => { await gate; return { style: id, task: {} as never }; });
+    vi.spyOn(art, "styles").mockResolvedValue([style("ink"), style("gold"), style("neon")]);
+    const first = useStyle.getState().render("m1");
+    expect(useStyle.getState().queuing).toBe(true);
+    await useStyle.getState().render("m1");
+    release();
+    await first;
+    expect(queued).toHaveBeenCalledTimes(3);
+    expect(useStyle.getState().queuing).toBe(false);
+  });
+
+  it("sends the subject the person typed and makes the covers of another subject again", async () => {
+    const queued = vi.spyOn(art, "previewStyle").mockResolvedValue({ style: "x", task: {} as never });
+    vi.spyOn(art, "styles").mockResolvedValue([]);
+    useStyle.setState({ subject: "  a lighthouse ", list: [style("ink", { has_cover: true, cover: { model: "m1", subject: "a lighthouse" } }), style("gold", { has_cover: true, cover: { model: "m1", subject: "a fox" } })] });
+    await useStyle.getState().render("m1");
+    expect(queued).toHaveBeenCalledTimes(1);
+    expect(queued).toHaveBeenCalledWith("gold", { model: "m1", subject: "a lighthouse" });
+    queued.mockClear();
+    useStyle.setState({ list: [style("ink", { has_cover: true, cover: { model: "m1", subject: "a lighthouse" } }), style("gold")] });
+    await useStyle.getState().render("m1", true);
+    expect(queued).toHaveBeenCalledTimes(2);
+    useStyle.setState({ subject: "" });
+  });
+});
+
+describe("the settings a style carries", () => {
+  it("reads them into fields and writes back only the filled ones as numbers or words", () => {
+    expect(paramTexts({ width: 1024, sampler: "euler" })).toEqual({ width: "1024", height: "", steps: "", guidance: "", sampler: "euler", scheduler: "" });
+    expect(paramsOf({ ...paramTexts(undefined), width: " 1024 ", guidance: "3.5", scheduler: "karras" })).toEqual({ params: { width: 1024, guidance: 3.5, scheduler: "karras" }, bad: null });
+    expect(paramsOf({ ...paramTexts(undefined), steps: "many" }).bad).toBe("steps");
   });
 });

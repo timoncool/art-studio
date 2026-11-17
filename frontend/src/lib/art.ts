@@ -43,6 +43,8 @@ export type Recipe = {
   references?: PictureRef[]; loras?: LoraRef[]; raw?: Record<string, unknown>;
   /** Ids of styles that wrap the prompt when the pictures are queued, the first innermost. */
   styles?: string[];
+  /** `random` writes each picture's text from its seed, `all` takes the ways the prompt can be written in order; the service default is `random`. */
+  variants?: "random" | "all";
   /** What was typed when it is not the text that ran; a recipe that has it is final and repeated as it is. */
   template?: string;
 };
@@ -152,9 +154,10 @@ export const art = {
   importWildcards: (path: string, conflict: ImportConflict) => post<WildcardImport>("/prompts/wildcards/import", { path, conflict }),
   styles: (query: { text?: string; favorites?: boolean } = {}) =>
     call<{ styles: PromptStyle[] }>(`/prompts/styles${queryOf({ text: query.text, favorites: query.favorites ? "1" : undefined })}`).then((answer) => answer.styles),
-  createStyle: (style: { name: string; prompt?: string; negative?: string; from_work?: string }) => post<PromptStyle>("/prompts/styles", style),
+  createStyle: (style: { name: string; prompt?: string; negative?: string; params?: Record<string, unknown>; from_work?: string }) => post<PromptStyle>("/prompts/styles", style),
+  exportStyles: (format: "csv" | "json") => call<{ format: "csv" | "json"; count: number; text: string }>(`/prompts/styles/export${queryOf({ format })}`),
   importStyles: (path: string) => post<{ created: string[]; skipped: string[]; failed: { name: string; code: string; detail: string }[] }>("/prompts/styles/import", { path }),
-  updateStyle: (id: string, patch: { name?: string; prompt?: string; negative?: string | null; favorite?: boolean }) =>
+  updateStyle: (id: string, patch: { name?: string; prompt?: string; negative?: string | null; params?: Record<string, unknown>; favorite?: boolean }) =>
     call<PromptStyle>(`/prompts/styles/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }),
   deleteStyle: (id: string) => call<{ deleted: string }>(`/prompts/styles/${encodeURIComponent(id)}`, { method: "DELETE" }),
   /** The cover of a style; the note it was made with keeps the address new when the cover is made again. */

@@ -372,6 +372,16 @@ describe("launches from a finished picture", () => {
     expect(recipe.seed).toBe(100);
     expect(withNewSeeds(work, 2, "a lake at dusk").prompt).toBe("a lake at dusk");
   });
+  it("drops the template and the launch mode when typed words replace the prompt, so the new words are written out and styled again", () => {
+    const kept: Pick<Work, "recipe"> = { recipe: { ...recipe, prompt: "a red kite", template: "a {red|blue} kite", styles: ["ink"], variants: "all" } };
+    const typed = withNewSeeds(kept, 2, "a {cat|dog}");
+    expect(typed).toMatchObject({ prompt: "a {cat|dog}", styles: ["ink"], count: 2 });
+    expect("template" in typed).toBe(false);
+    expect("variants" in typed).toBe(false);
+    const same = withNewSeeds(kept, 2);
+    expect(same).toMatchObject({ prompt: "a red kite", template: "a {red|blue} kite" });
+    expect("variants" in same).toBe(false);
+  });
   it("refines from the picture at its own size with the given strength", () => {
     const refined = refineRecipe({ model: "m1", prompt: "x", width: 1024, height: 1024, count: 2, steps: 30 }, { work: "w1" }, 0.3, "a lake at dusk");
     expect(refined).toEqual({ model: "m1", operation: "refine", prompt: "a lake at dusk", count: 2, steps: 30, source: { work: "w1", strength: 0.3 } });

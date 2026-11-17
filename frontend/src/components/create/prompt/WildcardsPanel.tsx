@@ -58,7 +58,7 @@ function Importer() {
 
 function Editor() {
   const { t } = useTranslation();
-  const { editing, draft, saving } = useWildcards();
+  const { editing, draft, saving, exists } = useWildcards();
   if (editing === null) return <p className="st-muted wc-pick">{t("prompts.wildcards.pickOne")}</p>;
   const fresh = editing === "";
   return (
@@ -70,10 +70,16 @@ function Editor() {
       <label>{t("prompts.wildcards.values")}
         <textarea className="cr-input mono wc-values" value={draft.text} spellCheck={false} onChange={(event) => useWildcards.getState().setDraft({ text: event.target.value })} />
       </label>
-      <small className="st-muted">{t("prompts.wildcards.valuesHint", { n: valuesOf(draft.text).length, name: draft.name.trim() === "" ? "name" : draft.name.trim() })}</small>
+      <small className="st-muted">{t("prompts.wildcards.valuesHint", { n: valuesOf(draft.text).length, name: draft.name.trim() === "" ? t("prompts.wildcards.name").toLowerCase() : draft.name.trim() })}</small>
+      {exists !== null && (
+        <div className="pf-fail" role="alert">
+          <span>{t("prompts.wildcards.exists", { name: exists })}</span>
+          <button type="button" className="cr-chip cr-small" onClick={() => void useWildcards.getState().edit(exists)}>{t("prompts.wildcards.openExisting")}</button>
+        </div>
+      )}
       <div className="st-acts">
         <button type="submit" className="cr-main" disabled={saving || draft.name.trim() === ""}>{t("prompts.wildcards.save")}</button>
-        <button type="button" className="cr-chip" onClick={() => useWildcards.setState({ editing: null, saveError: null })}>{t("prompts.cancel")}</button>
+        <button type="button" className="cr-chip" onClick={() => useWildcards.setState({ editing: null, saveError: null, exists: null })}>{t("prompts.cancel")}</button>
       </div>
     </form>
   );

@@ -6,6 +6,7 @@ import { useCreate } from "./createStore";
 import { useSize } from "./form/hooks";
 import { buttonMenu, estimateOf, ownsRecipe, routeOf, span, type MenuEntry } from "./launch";
 import { fourVariants, openVariations, refineShown, shownWork } from "./launchActions";
+import { launchPlanOf, useVariants } from "./prompt/variantsStore";
 import { shownOf } from "./taskViews";
 import { useNow, type Launch } from "./useLaunch";
 
@@ -145,7 +146,9 @@ export function RouteLine({ model, busy }: { model: ModelCard | undefined; busy:
   const { t } = useTranslation();
   const mode = useCreate((s) => s.mode);
   const size = useSize(model);
-  const count = useCreate((s) => s.count);
+  const typedCount = useCreate((s) => s.count);
+  const everyWay = useVariants((s) => launchPlanOf(s)?.pictures ?? null);
+  const count = everyWay ?? typedCount;
   const plan = useCreate((s) => s.plan);
   const factor = useCreate((s) => s.factor);
   const sides = useCreate((s) => s.sides);

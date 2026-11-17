@@ -26,10 +26,11 @@ export function coverState(style: PromptStyle, modelId: string | undefined): Cov
 }
 
 /** The styles a "render previews" press makes pictures for: those with none, or with one of another model, that are not being made. */
-export function toRender(styles: PromptStyle[], modelId: string | undefined): PromptStyle[] {
+export function toRender(styles: PromptStyle[], modelId: string | undefined, subject?: string): PromptStyle[] {
   return styles.filter((style) => {
     const state = coverState(style, modelId);
-    return state === "none" || state === "failed" || state === "other_model";
+    if (state === "none" || state === "failed" || state === "other_model") return true;
+    return state === "ready" && subject !== undefined && style.cover?.subject !== subject;
   });
 }
 
@@ -46,3 +47,38 @@ export const missingOf = (chosen: string[], styles: PromptStyle[]): string[] => 
 
 /** The names of the chosen styles in their order; an id the service does not list stays as it is. */
 export const namesOf = (chosen: string[], styles: PromptStyle[]): string[] => chosen.map((id) => styles.find((style) => style.id === id)?.name ?? id);
+
+/** The settings a style may carry, with the kind each takes (the keys the service accepts). */
+export const PARAM_FIELDS = [
+  { id: "width", number: true }, { id: "height", number: true }, { id: "steps", number: true },
+  { id: "guidance", number: true }, { id: "sampler", number: false }, { id: "scheduler", number: false },
+] as const;
+export type ParamId = (typeof PARAM_FIELDS)[number]["id"];
+export type ParamTexts = Record<ParamId, string>;
+
+/** The fields as the person typed them, from a style's params. */
+export function paramTexts(params: Record<string, unknown> | undefined): ParamTexts {
+  const texts = { width: "", height: "", steps: "", guidance: "", sampler: "", scheduler: "" };
+  for (const { id } of PARAM_FIELDS) {
+    const value = params?.[id];
+    if (value !== undefined && value !== null) texts[id] = String(value);
+  }
+  return texts;
+}
+
+/** The params a style is saved with: a blank field is left out; a number field that is not a number is returned as `bad`. */
+export function paramsOf(texts: ParamTexts): { params: Record<string, unknown>; bad: ParamId | null } {
+  const params: Record<string, unknown> = {};
+  for (const { id, number } of PARAM_FIELDS) {
+    const text = texts[id].trim();
+    if (text === "") continue;
+    if (!number) {
+      params[id] = text;
+      continue;
+    }
+    const value = Number(text);
+    if (!Number.isFinite(value)) return { params, bad: id };
+    params[id] = value;
+  }
+  return { params, bad: null };
+}
