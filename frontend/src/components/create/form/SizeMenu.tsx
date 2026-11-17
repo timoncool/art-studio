@@ -2,11 +2,12 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowLeftRight, Check, Lock, LockOpen, Plus, X } from "lucide-react";
 import type { ModelCard, Size } from "../../../lib/art";
+import Hint from "../../Hint";
 import { useCreate } from "../createStore";
 import { chooseAspect, chooseBudget, resetSize, swapSides, type SizeReset } from "./actions";
 import { useSize } from "./hooks";
 import { useKept } from "./kept";
-import { accepts, budgetsFor, canonicalSizes, MAX_OWN_ASPECTS, megapixels, nearest, size2k, sizeNow, typedSide, type OwnAspectProblem } from "./size";
+import { accepts, budgetsFor, canonicalSizes, MAX_OWN_ASPECTS, megapixels, nearest, reduced, size2k, sizeNow, typedSide, type OwnAspectProblem } from "./size";
 
 const ASPECT_NAMES = { "1:1": "square", "4:3": "classic", "3:4": "classicTall", "3:2": "photo", "2:3": "photoTall", "16:9": "wide", "9:16": "tall" } as const;
 const RESETS: SizeReset[] = ["optimal", "model", "square"];
@@ -41,7 +42,8 @@ function ExactSize({ model, size }: { model: ModelCard; size: Size }) {
     const value = Number(draft.text);
     setDraft(null);
     if (draft.text.trim() === "" || !Number.isInteger(value) || value <= 0 || value === size[draft.side]) return;
-    setForm({ exactSize: typedSide(model.size, size, draft.side, value, lock) });
+    const typed = typedSide(model.size, size, draft.side, value, lock);
+    setForm(lock ? { exactSize: typed } : { exactSize: typed, aspect: reduced(typed) });
   };
   const side = (which: keyof Size, label: string) => (
     <input
@@ -91,7 +93,7 @@ function OwnAspects() {
   };
   return (
     <div>
-      <div className="cr-label">{t("create.form.ownAspect", { n: aspects.length, max: MAX_OWN_ASPECTS })}</div>
+      <div className="cr-label">{t("create.form.ownAspect", { n: aspects.length, max: MAX_OWN_ASPECTS })} <Hint text={t("create.form.hint.ownAspect", { max: MAX_OWN_ASPECTS })} /></div>
       <div className="cr-own">
         <input className="cr-input" value={name} maxLength={40} placeholder={t("create.form.ownName")} aria-label={t("create.form.ownName")} onChange={(event) => setName(event.target.value)} />
         <input className="cr-input cr-num mono" value={ratio} maxLength={11} placeholder="21:9" aria-label={t("create.form.ownRatio")} title={t("create.form.ownRatio")} onChange={(event) => setRatio(event.target.value.replace(/[^\d:.]/g, ""))} onKeyDown={(event) => { if (event.key === "Enter") add(); }} />
@@ -115,7 +117,7 @@ export default function SizeMenu({ model }: { model: ModelCard }) {
   return (
     <div className="cr-size-menu">
       <div>
-        <div className="cr-label">{t("create.form.aspects")}</div>
+        <div className="cr-label">{t("create.form.aspects")} <Hint text={t("create.form.hint.aspects")} /></div>
         <div className="cr-aspect-grid">
           {canonicalSizes(model).map((one) => {
             const name = one.aspect in ASPECT_NAMES ? t(`create.form.aspect.${ASPECT_NAMES[one.aspect as keyof typeof ASPECT_NAMES]}`) : t("create.form.aspect.model");
@@ -134,7 +136,7 @@ export default function SizeMenu({ model }: { model: ModelCard }) {
         </div>
       </div>
       <div>
-        <div className="cr-label">{t("create.form.megapixels")}</div>
+        <div className="cr-label">{t("create.form.megapixels")} <Hint text={t("create.form.hint.megapixels")} /></div>
         <div className="cr-seg cr-budgets">
           <button type="button" className={budget === null && !exactSize ? "on" : ""} aria-pressed={budget === null && !exactSize} title={t("create.form.budgetModel")} onClick={() => chooseBudget(null)}>{t("create.form.budgetOwn")}</button>
           {budgetsFor(model).map((value) => (
@@ -145,7 +147,7 @@ export default function SizeMenu({ model }: { model: ModelCard }) {
         {!native2k && <div className="cr-note">{t("create.form.no2k")}</div>}
       </div>
       <div>
-        <div className="cr-label">{t("create.form.exact")}</div>
+        <div className="cr-label">{t("create.form.exact")} <Hint text={t("create.form.hint.exact", { min: model.size.min_side, max: model.size.max_side })} /></div>
         <ExactSize model={model} size={size} />
         <div className="cr-note">{t("create.form.sizeMultiple", { multiple: Math.max(1, model.size.multiple), min: model.size.min_side, max: model.size.max_side })}</div>
       </div>

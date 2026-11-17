@@ -3,7 +3,7 @@ import { art, ArtError, followJob, type ModelCard, type Recipe, type Refusal, ty
 import { contributed, recallSections, touchSections } from "./sections";
 import { formFrom, useKept } from "./form/kept";
 import type { SeedMode } from "./form/seed";
-import { settingsPart } from "./form/settings";
+import { NO_SETTINGS, settingsPart } from "./form/settings";
 import { sizeNow, type Budget } from "./form/size";
 import { NO_MARKS, recalled, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, marksOf, shownOf } from "./taskViews";
@@ -194,8 +194,15 @@ export const useCreate = create<State>((set, get) => {
         set({ loaded: true, loadError: message(problem) });
       }
     },
-    set: (patch) => set("aspect" in patch || "modelId" in patch ? { ...patch, exactSize: null, ...("modelId" in patch ? { negative: "" } : {}) } : patch),
+    set: (patch) => set((state) => {
+      if (!("aspect" in patch || "modelId" in patch)) return patch;
+      if (!("modelId" in patch)) return { ...patch, exactSize: null };
+      // another model starts from its own defaults: what was typed for the last one is not carried over
+      const other = patch.modelId !== state.modelId ? { ...NO_SETTINGS, budget: null } : {};
+      return { ...other, ...patch, exactSize: null, negative: "" };
+    }),
     fill: (example) => set((state) => ({
+      ...(example.modelId && example.modelId !== state.modelId ? { ...NO_SETTINGS, budget: null } : {}),
       modelId: example.modelId ?? state.modelId, prompt: example.prompt, negative: example.negative, exactSize: example.size,
       steps: example.steps === null ? "" : String(example.steps), seed: example.seed === null ? "" : String(example.seed),
       mode: null, modePrompt: "",

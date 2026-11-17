@@ -240,9 +240,9 @@ describe("the form in the store", () => {
   beforeEach(() => {
     useCreate.setState({
       models: [model, small, plain], modelId: "m", prompt: "a cat", negative: "", aspect: "1:1", budget: null, exactSize: null, count: 1,
-      steps: "", guidance: "", sampler: "", scheduler: "", raw: {}, seed: "", seedMode: "random", loop: false, tasks: [], submitting: false, submitError: null, mode: null,
+      steps: "", guidance: "", sampler: "", scheduler: "", raw: {}, seed: "", seedMode: "random", loop: false, tasks: [], submitting: false, submitError: null, mode: null, panelOpen: false,
     });
-    useKept.setState({ defaults: {}, presets: [], aspects: [], undo: null });
+    useKept.setState({ defaults: {}, presets: [], aspects: [], undo: null, notice: null });
   });
 
   it("builds the recipe from the size choice and the differences of the settings", () => {
@@ -299,10 +299,10 @@ describe("the form in the store", () => {
     setField("steps", 30);
     useCreate.getState().set({ count: 4 });
     chooseSeedMode("locked", 5);
-    expect(savePreset("Wide", false)).toBe(true);
+    expect(savePreset("Wide", false)).toBeNull();
     const kept = form();
     useCreate.getState().set({ modelId: "small", prompt: "a dog", count: 1 });
-    useCreate.getState().setForm({ aspect: "1:1", budget: null, steps: "", seed: "", seedMode: "random" });
+    useCreate.getState().setForm({ aspect: "1:1", seed: "", seedMode: "random" });
     useCreate.setState({ negative: "blur" });
     const changed = form();
     expect(applyPreset(useKept.getState().presets[0])).toBe(true);
@@ -313,8 +313,10 @@ describe("the form in the store", () => {
   });
 
   it("keeps the prompt in a preset only when asked, and refuses a preset whose model is gone", () => {
-    expect(savePreset("  ", false)).toBe(false);
+    expect(savePreset("  ", false)).toBe("name");
+    expect(useKept.getState().notice).toEqual({ key: "create.form.presetNeedsName", values: undefined });
     savePreset("With words", true);
+    expect(useKept.getState().notice).toBeNull();
     savePreset("Bare", false);
     const [withWords, bare] = useKept.getState().presets;
     expect(withWords.recipe.prompt).toBe("a cat");
@@ -323,6 +325,57 @@ describe("the form in the store", () => {
     applyPreset(withWords);
     expect(form().prompt).toBe("a cat");
     expect(applyPreset({ ...bare, recipe: { ...bare.recipe, model: "gone" } })).toBe(false);
+  });
+
+  it("says why a preset was not applied or saved, and opens the panel to show it", () => {
+    savePreset("Bare", false);
+    const [bare] = useKept.getState().presets;
+    expect(useCreate.getState().panelOpen).toBe(false);
+    expect(applyPreset({ ...bare, recipe: { ...bare.recipe, model: "gone" } })).toBe(false);
+    expect(useKept.getState().notice).toEqual({ key: "create.form.presetNoModel", values: { name: "Bare" } });
+    expect(useCreate.getState().panelOpen).toBe(true);
+    expect(form().modelId).toBe("m");
+    expect(applyPreset(bare)).toBe(true);
+    expect(useKept.getState().notice).toBeNull();
+    useCreate.setState({ modelId: null });
+    expect(savePreset("No model", false)).toBe("model");
+    expect(useKept.getState().notice).toEqual({ key: "create.form.presetNeedsModel", values: undefined });
+    expect(useKept.getState().presets.map((one) => one.name)).toEqual(["Bare"]);
+    useKept.getState().say(null);
+    expect(useKept.getState().notice).toBeNull();
+  });
+
+  it("starts another model from its own defaults: nothing typed for the last one is sent to it", () => {
+    const turbo = card("turbo", { defaults: { width: 1024, height: 1024, steps: 8, guidance: 1, sampler: "euler", scheduler: null } });
+    useCreate.setState({ models: [model, turbo] });
+    setField("guidance", 9);
+    setField("sampler", "heun");
+    setField("scheduler", "karras");
+    setField("raw.detail", 6);
+    chooseQuality("quality");
+    expect(form()).toMatchObject({ steps: "30", guidance: "9", budget: 1.5 });
+    useKept.getState().keepDefault(turbo, "steps", 6);
+    useCreate.getState().set({ modelId: "turbo" });
+    expect(form()).toMatchObject({ modelId: "turbo", steps: "", guidance: "", sampler: "", scheduler: "", raw: {}, budget: null });
+    const recipe = formRecipe(useCreate.getState(), turbo);
+    expect(recipe).toMatchObject({ model: "turbo", width: 1024, height: 1024, steps: 6 });
+    for (const field of ["guidance", "sampler", "scheduler", "raw"] as const) expect(recipe[field], field).toBeUndefined();
+    setField("steps", 12);
+    useCreate.getState().set({ modelId: "turbo" });
+    expect(form().steps).toBe("12");
+    useCreate.getState().set({ aspect: "16:9" });
+    expect(form().steps).toBe("12");
+  });
+
+  it("fills the form from a model's example without the settings typed for another model", () => {
+    setField("guidance", 9);
+    setField("raw.detail", 6);
+    useCreate.getState().setForm({ budget: 2 });
+    useCreate.getState().fill({ modelId: "small", prompt: "an owl", negative: "", size: null, steps: 12, seed: null });
+    expect(form()).toMatchObject({ modelId: "small", prompt: "an owl", steps: "12", guidance: "", raw: {}, budget: null });
+    setField("guidance", 5);
+    useCreate.getState().fill({ modelId: null, prompt: "a fox", negative: "", size: null, steps: null, seed: null });
+    expect(form()).toMatchObject({ modelId: "small", guidance: "5" });
   });
 
   it("replaces a preset of the same name, deletes one and gives it back", () => {
@@ -377,17 +430,46 @@ describe("the form in the store", () => {
     expect(prompts).toEqual(["a cat", "a dog"]);
     finish("error");
     expect(useCreate.getState().loop).toBe(false);
+    expect(useKept.getState().notice).toEqual({ key: "create.form.loopStopped", values: undefined });
+    expect(useCreate.getState().panelOpen).toBe(true);
     finish("done");
     await Promise.resolve();
     expect(press).toHaveBeenCalledTimes(2);
     stop();
   });
 
-  it("ends the loop when a launch is refused", async () => {
+  it("does not turn the loop on without a prompt or a model, and says what is missing", () => {
+    const press = vi.fn(async () => true);
+    useCreate.setState({ press, prompt: "  " });
+    const stop = followLaunches();
+    setLoop(true);
+    expect(useCreate.getState().loop).toBe(false);
+    expect(useKept.getState().notice).toEqual({ key: "create.form.loopNeedsPrompt", values: undefined });
+    expect(useCreate.getState().panelOpen).toBe(true);
+    useCreate.setState({ prompt: "a cat", modelId: null });
+    setLoop(true);
+    expect(useCreate.getState().loop).toBe(false);
+    expect(useKept.getState().notice).toEqual({ key: "create.form.loopNeedsModel", values: undefined });
+    expect(press).not.toHaveBeenCalled();
+    setLoop(false);
+    expect(useKept.getState().notice).toBeNull();
+    stop();
+  });
+
+  it("ends the loop when a launch does not start or is refused, with the reason", async () => {
     useCreate.setState({ press: vi.fn(async () => false) });
     const stop = followLaunches();
     setLoop(true);
     await vi.waitFor(() => expect(useCreate.getState().loop).toBe(false));
+    expect(useKept.getState().notice).toEqual({ key: "create.form.loopNotStarted", values: undefined });
+    useCreate.setState({ press: vi.fn(async () => { useCreate.setState({ submitError: "The model is not installed" }); return true; }) });
+    setLoop(true);
+    await vi.waitFor(() => expect(useCreate.getState().loop).toBe(false));
+    expect(useKept.getState().notice).toEqual({ key: "create.form.loopRefused", values: { reason: "The model is not installed" } });
+    useCreate.setState({ submitError: null, press: vi.fn(async () => { useCreate.setState({ prompt: "" }); return false; }) });
+    setLoop(true);
+    await vi.waitFor(() => expect(useCreate.getState().loop).toBe(false));
+    expect(useKept.getState().notice).toEqual({ key: "create.form.loopNeedsPrompt", values: undefined });
     stop();
   });
 });

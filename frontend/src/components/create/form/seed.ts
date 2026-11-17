@@ -37,7 +37,9 @@ export const randomSeed = (random: () => number = Math.random): number => Math.f
 export type SeedOwner = { units: { seed: number; work: string | null }[] };
 
 /** The seeds of the newest finished pictures, each once, with the picture that shows it. */
-export function recentSeeds(tasks: SeedOwner[], limit = 8): { seed: number; work: string }[] {
+export const RECENT_SEEDS = 8;
+
+export function recentSeeds(tasks: SeedOwner[], limit = RECENT_SEEDS): { seed: number; work: string }[] {
   const seen = new Set<number>();
   const found: { seed: number; work: string }[] = [];
   for (const task of tasks) {

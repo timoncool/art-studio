@@ -33,6 +33,9 @@ type KeptState = {
   presets: Preset[];
   aspects: OwnAspect[];
   undo: Undo | null;
+  /** Why something the person asked for was not done and what to do; stays until dismissed or the next try. */
+  notice: Words | null;
+  say: (notice: Words | null) => void;
   keepDefault: (model: ModelCard, field: FieldId, value: unknown) => void;
   followDefault: (model: ModelCard, field: FieldId) => void;
   savePreset: (preset: Preset) => void;
@@ -58,7 +61,8 @@ export const useKept = create<KeptState>((set, get) => {
     touchSections();
   };
   return {
-    defaults: {}, presets: [], aspects: [], undo: null,
+    defaults: {}, presets: [], aspects: [], undo: null, notice: null,
+    say: (notice) => set({ notice }),
     keepDefault: (model, field, value) => putDefaults(model, keepDefault(get().defaults[model.id], model, field, value)),
     followDefault: (model, field) => putDefaults(model, dropDefault(get().defaults[model.id], field)),
     savePreset: (preset) => set({ presets: withPreset(get().presets, preset) }),

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ModelCard } from "../../../lib/art";
+import Hint from "../../Hint";
 import { setField } from "./actions";
 import { useField } from "./hooks";
 import { useKept } from "./kept";
@@ -34,7 +35,7 @@ export function FieldDot({ model, field }: { model: ModelCard; field: FieldId })
 type Mark = { value: number; label: string };
 
 /** A slider with its number beside it, the mark of the model's recommended value and the dot of a change. */
-export function RangeField({ model, field, label, min, max, step, marks }: { model: ModelCard; field: FieldId; label: string; min: number; max: number; step: number; marks?: Mark[] }) {
+export function RangeField({ model, field, label, hint, min, max, step, marks }: { model: ModelCard; field: FieldId; label: string; hint?: string; min: number; max: number; step: number; marks?: Mark[] }) {
   const { t } = useTranslation();
   const { value, recommended, put } = useField(model, field);
   const shown = typeof value === "number" ? value : min;
@@ -49,6 +50,7 @@ export function RangeField({ model, field, label, min, max, step, marks }: { mod
     <div className="cr-field">
       <div className="cr-field-head">
         <span className="cr-label">{label}</span>
+        {hint && <Hint text={hint} />}
         <FieldDot model={model} field={field} />
         <span className="cr-grow" />
         <input className="cr-input cr-num mono" type="number" min={min} step={step} value={shown} aria-label={label} onChange={(event) => typed(event.target.value)} />
@@ -73,13 +75,14 @@ export function RangeField({ model, field, label, min, max, step, marks }: { mod
 }
 
 /** A list of names with the dot of a change; `own` words the entry that leaves the choice to the engine. */
-export function ChoiceField({ model, field, label, names, own }: { model: ModelCard; field: FieldId; label: string; names: string[]; own?: string }) {
+export function ChoiceField({ model, field, label, hint, names, own }: { model: ModelCard; field: FieldId; label: string; hint?: string; names: string[]; own?: string }) {
   const { t } = useTranslation();
   const { value, recommended, put } = useField(model, field);
   return (
     <div className="cr-field">
       <div className="cr-field-head">
         <span className="cr-label">{label}</span>
+        {hint && <Hint text={hint} />}
         <FieldDot model={model} field={field} />
       </div>
       <select className="cr-input mono" value={typeof value === "string" ? value : ""} aria-label={label} onChange={(event) => put(event.target.value === "" ? undefined : event.target.value)}>

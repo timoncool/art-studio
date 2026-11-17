@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Dices, Lock, Scaling } from "lucide-react";
 import { art, type ModelCard, type ParamSpec } from "../../../lib/art";
+import Hint from "../../Hint";
 import { useCreate } from "../createStore";
 import { shownOf } from "../taskViews";
 import { chooseQuality, chooseSeedMode, resetSettings, setLoop, takeSeed } from "./actions";
@@ -9,7 +10,7 @@ import { ChoiceField, FieldDot, RangeField } from "./Fields";
 import { useField, useSettings } from "./hooks";
 import { useKept } from "./kept";
 import { fitting, SAMPLERS, SCHEDULERS } from "./sampling";
-import { modeOf, nextSeeds, recentSeeds, SEED_MODES } from "./seed";
+import { modeOf, nextSeeds, RECENT_SEEDS, recentSeeds, SEED_MODES } from "./seed";
 import { changedFields, fieldsOf, GUIDANCE_MARKS, guidanceWord, isTuned, QUALITIES, qualityNow, qualityOf, valueOf, type FieldId } from "./settings";
 import { megapixels, sizeAt } from "./size";
 
@@ -60,6 +61,7 @@ export function QualityRow({ model }: { model: ModelCard | undefined }) {
   return (
     <Row name={t("create.layer.quality")} summary={now ? `${t(`create.form.quality.${now}`)} · ${stepsText}` : stepsText} changed={changed.some((field) => SETTING_FIELDS.includes(field))}>
       <div>
+        <div className="cr-label">{t("create.layer.quality")} <Hint text={t("create.form.hint.quality", { steps: model.defaults.steps })} /></div>
         <div className="cr-seg cr-wide-seg">
           {QUALITIES.map((quality) => (
             <button key={quality} type="button" className={now === quality ? "on" : ""} aria-pressed={now === quality} title={numbers(quality)} onClick={() => chooseQuality(quality)}>{t(`create.form.quality.${quality}`)}</button>
@@ -67,18 +69,18 @@ export function QualityRow({ model }: { model: ModelCard | undefined }) {
         </div>
         <div className="cr-note mono">{numbers(now ?? "balanced")}</div>
       </div>
-      <RangeField model={model} field="steps" label={t("create.steps")} min={1} max={Math.max(50, model.defaults.steps * 3)} step={1} />
+      <RangeField model={model} field="steps" label={t("create.steps")} hint={t("create.form.hint.steps", { value: model.defaults.steps })} min={1} max={Math.max(50, model.defaults.steps * 3)} step={1} />
       {fields.includes("guidance") && (
         <RangeField
-          model={model} field="guidance" min={1} max={20} step={0.5}
+          model={model} field="guidance" min={1} max={20} step={0.5} hint={t("create.form.hint.guidance", { value: model.defaults.guidance ?? "" })}
           label={typeof guidance === "number" ? t("create.form.guidanceIs", { word: t(`create.form.guidanceWord.${guidanceWord(guidance)}`) }) : t("create.form.guidance")}
           marks={GUIDANCE_MARKS.map((mark) => ({ value: mark.value, label: t(`create.form.guidanceWord.${mark.word}`) }))}
         />
       )}
       {fields.includes("sampler") && (
         <div className="cr-pair">
-          <ChoiceField model={model} field="sampler" label={t("create.form.sampler")} names={fitting(SAMPLERS, model.prediction, [model.defaults.sampler, settings.sampler])} />
-          <ChoiceField model={model} field="scheduler" label={t("create.form.scheduler")} own={t("create.form.engineOwn")} names={fitting(SCHEDULERS, model.prediction, [model.defaults.scheduler, settings.scheduler])} />
+          <ChoiceField model={model} field="sampler" label={t("create.form.sampler")} hint={t("create.form.hint.sampler", { name: model.defaults.sampler ?? "" })} names={fitting(SAMPLERS, model.prediction, [model.defaults.sampler, settings.sampler])} />
+          <ChoiceField model={model} field="scheduler" label={t("create.form.scheduler")} hint={t("create.form.hint.scheduler")} own={t("create.form.engineOwn")} names={fitting(SCHEDULERS, model.prediction, [model.defaults.scheduler, settings.scheduler])} />
         </div>
       )}
       <div className="cr-resets">
@@ -109,18 +111,21 @@ export function SeedRow({ onResize }: { onResize: () => void }) {
   };
   return (
     <Row name={t("create.seed")} summary={summary} changed={mode !== "random"}>
-      <div className="cr-seg cr-wide-seg">
-        {SEED_MODES.map((one) => (
-          <button key={one} type="button" className={mode === one ? "on" : ""} aria-pressed={mode === one} aria-label={t(`create.form.seedMode.${one}`)} title={t(`create.form.seedHint.${one}`)} onClick={() => chooseSeedMode(one)}>
-            {one === "random" && <Dices size={14} />}{one === "locked" && <Lock size={14} />}{one === "up" ? "+1" : one === "down" ? "−1" : t(`create.form.seedMode.${one}`)}
-          </button>
-        ))}
+      <div>
+        <div className="cr-label">{t("create.seed")} <Hint text={t("create.form.hint.seed")} /></div>
+        <div className="cr-seg cr-wide-seg">
+          {SEED_MODES.map((one) => (
+            <button key={one} type="button" className={mode === one ? "on" : ""} aria-pressed={mode === one} aria-label={t(`create.form.seedMode.${one}`)} title={t(`create.form.seedHint.${one}`)} onClick={() => chooseSeedMode(one)}>
+              {one === "random" && <Dices size={14} />}{one === "locked" && <Lock size={14} />}{one === "up" ? "+1" : one === "down" ? "−1" : t(`create.form.seedMode.${one}`)}
+            </button>
+          ))}
+        </div>
       </div>
       <input className="cr-input mono" inputMode="numeric" value={seed} placeholder={t("create.seedNew")} aria-label={t("create.seed")} onChange={(event) => typed(event.target.value)} />
       <div className="cr-note mono">{next ? t("create.form.seedNext", { seeds: next.slice(0, 4).join(", ") + (next.length > 4 ? " …" : "") }) : t("create.form.seedNextNew")}</div>
       {recent.length > 0 && (
         <div>
-          <div className="cr-label">{t("create.form.seedRecent")}</div>
+          <div className="cr-label">{t("create.form.seedRecent")} <Hint text={t("create.form.hint.seedRecent", { max: RECENT_SEEDS })} /></div>
           <div className="cr-seeds">
             {recent.map((one) => (
               <button key={one.seed} type="button" className={String(one.seed) === seed ? "on" : ""} title={t("create.form.seedUse", { seed: one.seed })} aria-label={t("create.form.seedUse", { seed: one.seed })} onClick={() => takeSeed(one.seed)}>
@@ -187,6 +192,7 @@ export function AdvancedRow({ model }: { model: ModelCard | undefined }) {
   const changed = changedFields(settings, model, kept).filter((field) => field.startsWith("raw.")).length;
   return (
     <Row name={t("create.form.advanced")} summary={changed > 0 ? t("create.form.changedN", { n: changed }) : t("create.form.asModel")} changed={changed > 0}>
+      <div className="cr-label">{t("create.form.advanced")} <Hint text={t("create.form.hint.advanced")} /></div>
       {model.params.map((param) => <Param key={param.key} model={model} param={param} />)}
     </Row>
   );
@@ -198,9 +204,12 @@ export function LoopRow() {
   const loop = useCreate((s) => s.loop);
   const mode = useCreate((s) => s.mode);
   return (
-    <button type="button" className="cr-layer" role="switch" aria-checked={loop} disabled={!!mode && !loop} title={t("create.form.loopHint")} onClick={() => setLoop(!loop)}>
-      <span className="cr-l"><span className={`cr-tg${loop ? " on" : ""}`} aria-hidden="true" />{t("create.form.loop")}</span>
-      <span className="cr-lv">{loop ? t("create.form.loopStop") : t("create.off")}</span>
-    </button>
+    <div className="cr-loop">
+      <button type="button" className="cr-layer" role="switch" aria-checked={loop} disabled={!!mode && !loop} onClick={() => setLoop(!loop)}>
+        <span className="cr-l"><span className={`cr-tg${loop ? " on" : ""}`} aria-hidden="true" />{t("create.form.loop")}</span>
+        <span className="cr-lv">{loop ? t("create.form.loopStop") : t("create.off")}</span>
+      </button>
+      <Hint text={t("create.form.loopHint")} />
+    </div>
   );
 }

@@ -1,6 +1,6 @@
 import type { ModelCard, Recipe } from "../../../lib/art";
 import { formRecipe, useCreate } from "../createStore";
-import { recallSections } from "../sections";
+import { recallSections, type Words } from "../sections";
 import { shownOf } from "../taskViews";
 import { formFrom, presetOf, useKept, type Preset } from "./kept";
 import { modeOf, randomSeed, seedAfter, seedNumber, type SeedMode } from "./seed";
@@ -18,6 +18,12 @@ const settingsNow = (): Settings => {
 };
 
 /** Types a value into a field; undefined puts it back on its default. */
+/** Says in the panel why something was not done and what to do; the panel is inert while closed, so it opens. */
+function tell(key: Words["key"], values?: Words["values"]): void {
+  useKept.getState().say({ key, values });
+  useCreate.setState({ panelOpen: true });
+}
+
 export function setField(field: FieldId, value: unknown): void {
   useCreate.getState().setForm(withField(settingsNow(), field, value));
 }
@@ -101,18 +107,33 @@ function applyRecipe(recipe: Recipe, seedMode: SeedMode, words: { prompt: string
   return true;
 }
 
-export function savePreset(name: string, withPrompt: boolean): boolean {
+export type PresetProblem = "name" | "model";
+
+/** Keeps the form under a name; a refusal is said in the panel and returned. */
+export function savePreset(name: string, withPrompt: boolean): PresetProblem | null {
+  useKept.getState().say(null);
+  if (!name.trim()) {
+    tell("create.form.presetNeedsName");
+    return "name";
+  }
   const now = snapshot();
-  if (!now || !name.trim()) return false;
+  if (!now) {
+    tell("create.form.presetNeedsModel");
+    return "model";
+  }
   useKept.getState().savePreset(presetOf(crypto.randomUUID(), name, { ...now.recipe, prompt: now.prompt, negative: now.negative || undefined }, withPrompt, now.seedMode));
-  return true;
+  return null;
 }
 
 /** Applies a preset; false when its model is not among the models. The state before can be taken back. */
 export function applyPreset(preset: Preset): boolean {
   const before = snapshot();
   const words = preset.withPrompt ? { prompt: preset.recipe.prompt ?? "", negative: preset.recipe.negative ?? "" } : null;
-  if (!applyRecipe(preset.recipe, preset.seedMode, words)) return false;
+  useKept.getState().say(null);
+  if (!applyRecipe(preset.recipe, preset.seedMode, words)) {
+    tell("create.form.presetNoModel", { name: preset.name });
+    return false;
+  }
   if (before) {
     useKept.getState().offerUndo({
       words: { key: "create.form.presetApplied", values: { name: preset.name } },
@@ -124,7 +145,22 @@ export function applyPreset(preset: Preset): boolean {
 
 /** Starts or stops "until I stop"; starting makes the first picture at once when nothing is being made. */
 export function setLoop(on: boolean): void {
+  useKept.getState().say(null);
+  const missing = on ? loopNeeds() : null;
+  if (missing) return tell(missing);
   useCreate.getState().setForm({ loop: on });
+}
+
+/** What the loop lacks to start a picture from the form; null when a launch can be made. */
+function loopNeeds(): "create.form.loopNeedsModel" | "create.form.loopNeedsPrompt" | null {
+  if (!modelNow()) return "create.form.loopNeedsModel";
+  return useCreate.getState().prompt.trim() ? null : "create.form.loopNeedsPrompt";
+}
+
+/** Switches the loop off by itself and says why. */
+function endLoop(key: Words["key"], values?: Words["values"]): void {
+  useCreate.getState().setForm({ loop: false });
+  tell(key, values);
 }
 
 type Watched = ReturnType<typeof useCreate.getState>;
@@ -146,7 +182,9 @@ export function followLaunches(): () => void {
       const started = await useCreate.getState().press();
       const state = useCreate.getState();
       const head = state.tasks[0]?.id ?? null;
-      if (!started || state.submitError || head === before) state.setForm({ loop: false });
+      if (!started) endLoop(loopNeeds() ?? "create.form.loopNotStarted");
+      else if (state.submitError) endLoop("create.form.loopRefused", { reason: state.submitError });
+      else if (head === before) endLoop("create.form.loopNotStarted");
       else loopTask = head;
     } finally {
       pressing = false;
@@ -161,7 +199,7 @@ export function followLaunches(): () => void {
       return;
     }
     if (!task.units.every((unit) => ended(unit.status))) return;
-    if (task.units.some((unit) => unit.status !== "done")) return state.setForm({ loop: false });
+    if (task.units.some((unit) => unit.status !== "done")) return endLoop("create.form.loopStopped");
     void next();
   };
   return useCreate.subscribe((state, before) => {

@@ -3,13 +3,14 @@ import { useTranslation } from "react-i18next";
 import { ChevronDown, Minus, PanelRightClose, Plus } from "lucide-react";
 import { art, type ModelCard } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
+import Hint from "../Hint";
 import ModelList from "./ModelList";
 import { MAX_COUNT } from "./createLogic";
 import { useCreate } from "./createStore";
 import { applyPreset, chooseAspect, chooseBudget, chooseQuality, chooseSeedMode, followLaunches, resetSettings, resetSize, setLoop, swapSides } from "./form/actions";
 import { useSize } from "./form/hooks";
 import { useKept } from "./form/kept";
-import { Presets, PresetsButton, UndoNote } from "./form/Presets";
+import { FormNotice, Presets, PresetsButton, UndoNote } from "./form/Presets";
 import { AdvancedRow, LoopRow, QualityRow, SeedRow } from "./form/Rows";
 import { SEED_MODES } from "./form/seed";
 import { isTuned, QUALITIES } from "./form/settings";
@@ -81,7 +82,7 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
     { id: "create.settings.reset", label: t("create.form.resetAll"), group, run: resetSettings, disabled: !model },
     { id: "create.loop", label: t(loop ? "create.form.command.loopOff" : "create.form.command.loopOn"), group, run: () => setLoop(!loop) },
     { id: "create.presets", label: t("create.form.presets"), group, run: () => { set({ panelOpen: true }); setPresetsOpen(true); } },
-    ...(model ? [...canonicalSizes(model).map((one) => one.aspect), ...ownAspects.map((one) => one.ratio)] : []).map((ratio) => ({ id: `create.aspect.${ratio}`, label: t("create.form.command.aspect", { name: ratio }), group, run: () => chooseAspect(ratio) })),
+    ...[...new Set(model ? [...canonicalSizes(model).map((one) => one.aspect), ...ownAspects.map((one) => one.ratio)] : [])].map((ratio) => ({ id: `create.aspect.${ratio}`, label: t("create.form.command.aspect", { name: ratio }), group, run: () => chooseAspect(ratio) })),
     ...(model ? budgetsFor(model) : []).map((value) => ({ id: `create.budget.${value}`, label: t("create.form.command.budget", { value }), group, run: () => chooseBudget(value) })),
     { id: "create.budget.own", label: t("create.form.budgetModel"), group, run: () => chooseBudget(null), disabled: !model },
     { id: "create.budget.2k", label: t("create.form.command.native2k"), group, run: () => chooseBudget("2k"), disabled: !model || !size2k(model.size, aspect) },
@@ -97,9 +98,10 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
           <button type="button" className="cr-icon" title={t("create.closeSettings")} aria-label={t("create.closeSettings")} onClick={() => set({ panelOpen: false })}><PanelRightClose size={16} /></button>
         </div>
         <UndoNote />
+        <FormNotice />
         {presetsOpen && <Presets onApplied={() => setPresetsOpen(false)} />}
         <div>
-          <div className="cr-label">{t("create.model")}</div>
+          <div className="cr-label">{t("create.model")}{model && <> <Hint text={t("create.form.hint.model", { width: model.defaults.width, height: model.defaults.height, steps: model.defaults.steps })} /></>}</div>
           <button type="button" className="cr-chip cr-model-card" aria-label={t("create.chooseModel")} aria-expanded={listOpen} onClick={() => setListOpen(!listOpen)}>
             <span className="cr-model-who">
               <Cover model={model} />
@@ -116,13 +118,13 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
         <div className="cr-size-block">
           <div className="cr-pair cr-size-count">
             <div>
-              <div className="cr-label">{t("create.size")}</div>
+              <div className="cr-label">{t("create.size")}{model && <> <Hint text={t("create.form.hint.size", { width: model.defaults.width, height: model.defaults.height })} /></>}</div>
               <button type="button" className="cr-chip cr-wide" aria-label={t("create.chooseSize")} aria-expanded={sizesOpen} disabled={!model} title={size ? `${size.width} × ${size.height}` : undefined} onClick={() => setSizesOpen(!sizesOpen)}>
                 <span className="mono">{exact && size ? `${size.width} × ${size.height}` : <>{aspect}{size && <> · {t("create.mp", { value: megapixels(size) })}</>}</>}</span><ChevronDown size={16} />
               </button>
             </div>
             <div>
-              <div className="cr-label">{t("create.count")}</div>
+              <div className="cr-label">{t("create.count")} <Hint text={t("create.form.hint.count", { max: MAX_COUNT })} /></div>
               <div className="cr-stepper mono">
                 <button type="button" aria-label={t("create.fewer")} disabled={count <= 1} onClick={() => set({ count: count - 1 })}><Minus size={15} /></button>
                 <span>{count}</span>

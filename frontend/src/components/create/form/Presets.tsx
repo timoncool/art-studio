@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bookmark, Trash2, Undo2 } from "lucide-react";
+import { Bookmark, Trash2, Undo2, X } from "lucide-react";
+import Hint from "../../Hint";
 import { applyPreset, savePreset } from "./actions";
 import { useKept } from "./kept";
 
@@ -18,6 +19,21 @@ export function UndoNote() {
   );
 }
 
+
+/** Why something asked of the form was not done and what to do about it; stays until hidden or the next try. */
+export function FormNotice() {
+  const { t } = useTranslation();
+  const notice = useKept((s) => s.notice);
+  const say = useKept((s) => s.say);
+  if (!notice) return null;
+  return (
+    <div className="cr-undo cr-notice" role="alert">
+      <span>{t(notice.key, notice.values ?? {})}</span>
+      <button type="button" className="cr-icon cr-icon-s" title={t("create.form.noticeClose")} aria-label={t("create.form.noticeClose")} onClick={() => say(null)}><X size={15} /></button>
+    </div>
+  );
+}
+
 /** The button of the panel's head that opens the named presets. */
 export function PresetsButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   const { t } = useTranslation();
@@ -31,27 +47,25 @@ export function Presets({ onApplied }: { onApplied: () => void }) {
   const deletePreset = useKept((s) => s.deletePreset);
   const [name, setName] = useState("");
   const [withPrompt, setWithPrompt] = useState(false);
-  const [missing, setMissing] = useState<string | null>(null);
   const save = () => {
-    if (savePreset(name, withPrompt)) setName("");
+    if (savePreset(name, withPrompt) === null) setName("");
   };
   return (
     <div className="cr-presets">
-      <div className="cr-label">{t("create.form.presets")}</div>
+      <div className="cr-label">{t("create.form.presets")} <Hint text={t("create.form.hint.presets")} /></div>
       {presets.length === 0 && <div className="cr-note">{t("create.form.presetsEmpty")}</div>}
       {presets.map((preset) => (
         <div key={preset.id} className="cr-preset">
-          <button type="button" className="cr-chip cr-wide" title={t("create.form.presetApply", { name: preset.name })} onClick={() => { if (applyPreset(preset)) { setMissing(null); onApplied(); } else setMissing(preset.name); }}>
+          <button type="button" className="cr-chip cr-wide" title={t("create.form.presetApply", { name: preset.name })} onClick={() => { if (applyPreset(preset)) onApplied(); }}>
             <span>{preset.name}</span>
             {preset.withPrompt && <small className="cr-muted">{t("create.form.presetHasPrompt")}</small>}
           </button>
           <button type="button" className="cr-icon cr-icon-s" title={t("create.form.presetDelete", { name: preset.name })} aria-label={t("create.form.presetDelete", { name: preset.name })} onClick={() => deletePreset(preset.id)}><Trash2 size={15} /></button>
         </div>
       ))}
-      {missing && <div className="cr-note warn" role="status">{t("create.form.presetNoModel", { name: missing })}</div>}
       <div className="cr-own">
         <input className="cr-input" value={name} maxLength={60} placeholder={t("create.form.presetName")} aria-label={t("create.form.presetName")} onChange={(event) => setName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") save(); }} />
-        <button type="button" className="cr-chip cr-small" disabled={name.trim() === ""} onClick={save}>{t("create.form.presetSave")}</button>
+        <button type="button" className="cr-chip cr-small" onClick={save}>{t("create.form.presetSave")}</button>
       </div>
       <label className="cr-check"><input type="checkbox" checked={withPrompt} onChange={(event) => setWithPrompt(event.target.checked)} />{t("create.form.presetWithPrompt")}</label>
     </div>
