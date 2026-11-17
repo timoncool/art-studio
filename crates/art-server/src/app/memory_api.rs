@@ -151,7 +151,9 @@ mod tests {
         let (_, memory) = call(&app, "GET", "/memory", None).await;
         assert_eq!(memory["last_run"]["peak_within"], true, "the peak is within the plan and 10 %: {memory}");
         let (planned_bytes, peak) = (memory["last_run"]["planned_vram_bytes"].as_u64().unwrap(), memory["last_run"]["peak_vram_bytes"].as_u64().unwrap());
-        assert!(peak as f64 <= planned_bytes as f64 * 1.1 && planned_bytes == 6 * GIB, "{peak} against {planned_bytes}");
+        assert_eq!(replanned["peak_overrun_source"], "recorded", "{replanned}");
+        let overrun = replanned["peak_overrun_bytes"].as_u64().unwrap();
+        assert!(peak as f64 <= planned_bytes as f64 * 1.1 && planned_bytes == 6 * GIB + overrun, "{peak} against {planned_bytes}");
 
         // the second picture is planned with the time the first one took and stays within 25 % of it
         let (_, timed) = call(&app, "POST", "/tasks/plan", Some(recipe.clone())).await;

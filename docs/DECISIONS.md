@@ -275,3 +275,10 @@ task is made whole again, a picture that was already made included. A task the s
     CUDA context. Krea 2 Turbo's `work_bytes` becomes 2.0 GB; Klein keeps 1.5 GB. Larger sizes are not
     extrapolated from this: a model's plans at other sizes come from its own runs (the calibration store,
     `memory_calibrate`), and until those exist the family figure is the estimate.
+45. **A plan with the weights partly off the card counts what the engine takes above its budget.** sd.cpp fits its
+    weights to the `max_vram` it is given, and its CUDA context and the buffers of a run come on top. Measured on
+    the RTX 4090 (CUDA 12 build, Krea 2 Turbo Q4_K_M, 768², 8 GB limit setting, NVML sampling): 418 MiB and
+    389 MiB over the plan in two first runs. A model not yet run with its weights off the card is planned with
+    420 MiB and 5 % (441 MiB, `peak_overrun_source: "recorded"`); once one such run of it is measured, its own
+    overrun replaces the figure (`"measured"`). The figure is applied to every engine that computes on a card;
+    Vulkan and Metal were not measured.

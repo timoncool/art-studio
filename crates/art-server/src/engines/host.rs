@@ -157,6 +157,9 @@ pub(crate) struct Advised {
     /// With weights off the card: how far earlier runs peaked over the budget the engine fits its weights to,
     /// already counted in `plan.vram_bytes`.
     pub(crate) peak_overrun_bytes: Option<u64>,
+    /// `measured` when earlier runs of the model gave the overrun, `recorded` when it is the figure of
+    /// decision 45 for a model not yet run with its weights off the card.
+    pub(crate) peak_overrun_source: Option<&'static str>,
     /// Where the model and its work lie: the card, the computer's memory, the disk. None on
     /// the processor and for a plan that does not run.
     pub(crate) weights_layout: Option<layout::Layout>,
@@ -171,6 +174,10 @@ pub(crate) struct Calibrated {
     pub(crate) runs: Vec<Sample>,
     pub(crate) driver: Option<String>,
 }
+
+/// The card's memory an engine that computes on the card takes above the budget it fits its weights to (its
+/// context and the buffers of a run), with 5 %: decision 45, measured on sd.cpp CUDA 12.
+const RECORDED_OVERRUN_BYTES: u64 = 441 << 20;
 
 const FREE_WAIT: Duration = Duration::from_secs(5);
 const FREE_POLL: Duration = Duration::from_millis(50);
@@ -362,11 +369,17 @@ impl Engines {
         let mut time_source = if plan.seconds.is_some() { "engine" } else { "unknown" };
         let mut time_stale = false;
         let mut peak_overrun_bytes = None;
+        let mut peak_overrun_source = None;
+        if plan.fit == Fit::WithOffload && budget.vram_bytes.is_some() {
+            let measured_overrun = measured.as_ref().and_then(calibration::Entry::overrun_bytes);
+            (peak_overrun_bytes, peak_overrun_source) = match measured_overrun {
+                Some(over) => (Some(over), Some("measured")),
+                None if arbiter::computes_on_a_card(&checked.manifest) => (Some(RECORDED_OVERRUN_BYTES), Some("recorded")),
+                None => (None, None),
+            };
+            plan.vram_bytes += peak_overrun_bytes.unwrap_or(0);
+        }
         if let Some(measured) = &measured {
-            if plan.fit == Fit::WithOffload {
-                peak_overrun_bytes = measured.overrun_bytes();
-                plan.vram_bytes += peak_overrun_bytes.unwrap_or(0);
-            }
             if let Some(seconds) = measured.seconds(pixels, request.steps, cold) {
                 plan.seconds = Some(seconds);
                 time_source = "measured";
@@ -404,8 +417,9 @@ impl Engines {
         // the engine computes on one card: a second card holds nothing of the model
         let weights_layout = budget.vram_bytes.filter(|_| problems.iter().all(|problem| !problem.blocks)).and_then(|_| {
             // the plan names the whole of the model with its work and what of it the card takes
-            let places = layout::Places { card: plan.vram_bytes, ram: budget.ram_bytes.min(machine.free_ram), second_card: 0 };
-            match layout::spread(plan.ram_bytes.max(plan.vram_bytes), places, rules.mode) {
+            let weights_on_card = plan.vram_bytes - peak_overrun_bytes.unwrap_or(0);
+            let places = layout::Places { card: weights_on_card, ram: budget.ram_bytes.min(machine.free_ram), second_card: 0 };
+            match layout::spread(plan.ram_bytes.max(weights_on_card), places, rules.mode) {
                 Ok(layout) => Some(layout),
                 Err(error) => {
                     tracing::error!("[ERROR] {}: the plan says it runs and its weights do not lie under memory_mode {}: {error:?}", model.set.id, rules.mode.name());
@@ -414,7 +428,7 @@ impl Engines {
             }
         });
         let full_weights = (rules.weights == rules::Weights::Full).then(|| Self::full_weights_of(model, budget)).flatten();
-        Ok(Advised { plan, problems, memory, time_source, time_stale, peak_overrun_bytes, weights_layout, full_weights })
+        Ok(Advised { plan, problems, memory, time_source, time_stale, peak_overrun_bytes, peak_overrun_source, weights_layout, full_weights })
     }
 
     /// How the full weights of the model lie on the card, where its diffusion file lists its tensors
@@ -959,7 +973,8 @@ pub(crate) mod tests {
         bench.rules.lock().unwrap().mode = Mode::Ram;
         let first = bench.engines.plan(&bench.model, &request).unwrap();
         assert!(first.problems.is_empty(), "the person chose: {:?}", first.problems);
-        assert_eq!((first.plan.fit, first.plan.vram_bytes), (Fit::WithOffload, 6 * GIB));
+        assert_eq!((first.plan.fit, first.plan.vram_bytes), (Fit::WithOffload, 6 * GIB + RECORDED_OVERRUN_BYTES));
+        assert_eq!(first.peak_overrun_source, Some("recorded"));
         let layout = first.weights_layout.unwrap();
         assert_eq!((layout.card_bytes, layout.ram_bytes, layout.disk_bytes), (6 * GIB, 7 * GIB, 0));
 
@@ -992,12 +1007,15 @@ pub(crate) mod tests {
         let bench = bench_with(12 * GIB, Rules { mode: Mode::Ram, ..eight_gigabytes() }, vec![FakeMachine::card(24 * GIB, 24 * GIB)], |engine| engine.beside_budget = GIB / 2);
         let request = megapixel(&bench.model);
         let first = bench.engines.plan(&bench.model, &request).unwrap();
-        assert_eq!((first.plan.vram_bytes, first.peak_overrun_bytes), (6 * GIB, None));
+        // a model never run with its weights off the card is planned with the recorded overrun
+        assert_eq!((first.plan.vram_bytes, first.peak_overrun_bytes, first.peak_overrun_source), (6 * GIB + RECORDED_OVERRUN_BYTES, Some(RECORDED_OVERRUN_BYTES), Some("recorded")));
         bench.engines.run(&bench.model, &request, &CancelFlag::new(), &mut Quiet).unwrap();
         assert_eq!(bench.engines.memory()["last_run"]["peak_within"], true, "half a gigabyte over six is within 10 %");
 
+        // the measured overrun replaces the recorded one, it is not added to it
         let second = bench.engines.plan(&bench.model, &request).unwrap();
         let over = second.peak_overrun_bytes.expect("the measured overrun");
+        assert_eq!(second.peak_overrun_source, Some("measured"));
         assert!(over >= GIB / 2 && second.plan.vram_bytes == 6 * GIB + over, "{over} {}", second.plan.vram_bytes);
         let peak = bench.engines.run(&bench.model, &request, &CancelFlag::new(), &mut Quiet).unwrap().peak_vram_bytes.unwrap();
         assert!(peak <= second.plan.vram_bytes, "the plan names the peak: {peak} against {}", second.plan.vram_bytes);
@@ -1212,7 +1230,16 @@ pub(crate) mod tests {
         let first = engines.run(&model, &request, &CancelFlag::new(), &mut Quiet).expect("with swapping the picture is made");
         let others = engines.held().as_ref().and_then(|held| held.others).expect("the model was loaded on the card");
         let peak = first.peak_vram_bytes.expect("the peak of the card is measured");
-        println!("first: others {} MiB, plan {} MiB, peak {} MiB, timings {:?}, strategy {}", others >> 20, planned.plan.vram_bytes >> 20, peak >> 20, first.timings, planned.plan.strategy);
+        println!(
+            "first: others {} MiB, plan {} MiB (overrun {:?} MiB, {:?}), peak {} MiB, timings {:?}, strategy {}",
+            others >> 20,
+            planned.plan.vram_bytes >> 20,
+            planned.peak_overrun_bytes.map(|bytes| bytes >> 20),
+            planned.peak_overrun_source,
+            peak >> 20,
+            first.timings,
+            planned.plan.strategy
+        );
         assert_eq!((first.image.width, first.image.height), (768, 768));
         if !calibration::peak_within(planned.plan.vram_bytes, peak) {
             failed.push(format!("first peak {} MiB against the plan's {} MiB", peak >> 20, planned.plan.vram_bytes >> 20));
