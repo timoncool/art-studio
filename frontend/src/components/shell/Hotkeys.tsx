@@ -32,6 +32,9 @@ const OVER_MODAL: ReadonlySet<string> = new Set(["palette", "fullscreen", "scale
 
 const SCALE: ReadonlySet<string> = new Set(["scale-up", "scale-down", "scale-reset"]);
 
+// Over the palette too, the browser's own action of these keys is held back; their handlers decide whether to act.
+const PRINT_KEPT: ReadonlySet<string> = new Set(["projects"]);
+
 // Held down, only the scale keeps going; the rest act once per press.
 const REPEATING: ReadonlySet<string> = new Set(["scale-up", "scale-down"]);
 
@@ -42,7 +45,7 @@ function SectionKey({ section }: { section: Section }) {
 }
 
 function openSwitcher() {
-  if (!modalOpen()) useProjects.getState().set({ switcher: true });
+  if (!modalOpen() && !isPaletteOpen() && useStore.getState().stage === "ready") useProjects.getState().set({ switcher: true });
 }
 
 /** The window's shortcuts: one handler picks the action of a key by the area that has the focus; the `?` list and the palette read the same table. */
@@ -59,7 +62,7 @@ export default function Hotkeys() {
   useKeyAction("help", openHelp);
   useKeyAction("fullscreen", toggleFullscreen);
   useKeyAction("shortcuts", () => setShown(true));
-  useKeyAction("projects", ready ? openSwitcher : null);
+  useKeyAction("projects", openSwitcher);
   useCommands("hotkeys", [
     { id: "fullscreen", label: t("hotkeys.fsWindow"), group, run: toggleFullscreen },
     { id: "shortcuts", label: t("hotkeys.title"), group, run: () => setShown(true) },
@@ -85,7 +88,7 @@ export default function Hotkeys() {
       const area = areaAt(e.target instanceof Element ? e.target : null, useStore.getState().section);
       const def = resolveKey(combo, { area, typing: typing(e) }, currentOverrides(), hasHandler);
       if (!def) return;
-      if (isPaletteOpen() && !SCALE.has(def.id)) return;
+      if (isPaletteOpen() && !SCALE.has(def.id) && !PRINT_KEPT.has(def.id)) return;
       if (!OVER_MODAL.has(def.id) && modalOpen()) return;
       e.preventDefault();
       if (e.repeat && !REPEATING.has(def.id)) return;

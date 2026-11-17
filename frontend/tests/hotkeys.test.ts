@@ -67,6 +67,20 @@ describe("the window's hotkeys", () => {
     expect(document.querySelector('[role="listbox"]')).not.toBeNull();
   });
 
+  it("opens the project switcher on Ctrl+P from a field, and never lets the browser print on it", async () => {
+    const { useProjects } = await import("../src/components/projects/projectStore");
+    useProjects.setState({ switcher: false });
+    const input = field();
+    const event = new KeyboardEvent("keydown", { key: "p", code: "KeyP", ctrlKey: true, bubbles: true, cancelable: true });
+    await act(async () => { input.dispatchEvent(event); });
+    expect([event.defaultPrevented, useProjects.getState().switcher]).toEqual([true, true]);
+    useProjects.setState({ switcher: false });
+    useStore.setState({ stage: "boot" });
+    const early = new KeyboardEvent("keydown", { key: "p", code: "KeyP", ctrlKey: true, bubbles: true, cancelable: true });
+    await act(async () => { window.dispatchEvent(early); });
+    expect([early.defaultPrevented, useProjects.getState().switcher]).toEqual([true, false]);
+  });
+
   it("closes the palette on the same key", async () => {
     await press("k", "KeyK", { ctrlKey: true });
     expect(document.querySelector('[role="listbox"]')).not.toBeNull();
