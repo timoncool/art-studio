@@ -28,6 +28,12 @@ pub trait Engine: Send + Sync {
 
     fn unload(&self);
 
+    /// Whether the engine's native library is mapped into the process for the rest of the run: `unload` does not
+    /// release it, and its files cannot be replaced while it is.
+    fn library_in_use(&self) -> bool {
+        false
+    }
+
     fn loaded(&self) -> Option<Loaded>;
 
     /// Makes one picture. Progress never goes back; a cancelled run ends with [`EngineError::Cancelled`].

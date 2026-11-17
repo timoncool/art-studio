@@ -166,6 +166,7 @@ async fn check_once(app: tauri::AppHandle, found: Arc<Mutex<Option<tauri_plugin_
         Ok(updater) => updater,
         Err(e) => {
             eprintln!("[ERROR] проверка обновления не началась: {e}");
+            art_server::updates::report_check_failed(&e.to_string());
             return;
         }
     };
@@ -177,17 +178,17 @@ async fn check_once(app: tauri::AppHandle, found: Arc<Mutex<Option<tauri_plugin_
         Ok(None) => art_server::updates::none_found(),
         Err(e) => {
             eprintln!("[ERROR] проверка обновления не ответила: {e}");
-            art_server::updates::none_found();
+            art_server::updates::report_check_failed(&e.to_string());
         }
     }
 }
 
-/// Ставит найденное обновление по нажатию кнопки в окне. Копия, которая не умеет обновлять себя на месте
-/// (портатив, MSI), открывает страницу выпуска.
+/// Installs the found update when the window asks. A copy that cannot update itself in place (portable, MSI)
+/// opens the release page instead.
 async fn install_found(app: tauri::AppHandle, found: Arc<Mutex<Option<tauri_plugin_updater::Update>>>, install_in_place: bool) {
     let update = found.lock().unwrap_or_else(|p| p.into_inner()).clone();
     let Some(update) = update else {
-        art_server::updates::report_failure("no update was found yet");
+        art_server::updates::report_failure("no_update_found", "");
         return;
     };
     if !install_in_place {
@@ -206,7 +207,7 @@ async fn install_found(app: tauri::AppHandle, found: Arc<Mutex<Option<tauri_plug
         .await;
     match result {
         Ok(()) => app.restart(), // Windows: инсталлятор сам закроет приложение; на прочих ОС перезапустим
-        Err(e) => art_server::updates::report_failure(&art_server::i18n::text("update-failed", &[("error", e.to_string())])),
+        Err(e) => art_server::updates::report_failure("install_failed", &e.to_string()),
     }
 }
 

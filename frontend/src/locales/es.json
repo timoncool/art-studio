@@ -16,6 +16,8 @@
       "open": "Abrir la página de la versión",
       "later": "Más tarde",
       "failed": "La actualización no se instaló: {{detail}}",
+      "notFound": "Todavía no hay ninguna actualización que instalar. Busque actualizaciones primero y luego instale.",
+      "checkFailed": "No se pudo buscar actualizaciones: {{detail}}. Revise la conexión y el proxy en Ajustes y busque de nuevo.",
       "engine": "Nueva versión del motor: {{name}}",
       "engineSize": "{{size}} por descargar",
       "download": "Descargar"

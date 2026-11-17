@@ -89,7 +89,9 @@ pub fn refusal(repo_root: &Path) -> Result<Option<String>, String> {
         return Ok(None);
     }
     if let Ok(code) = std::fs::read_to_string(repo_root.join(crate::app::UI_LANG_FILE)) {
-        let _ = crate::i18n::set_language(code.trim());
+        if let Err(e) = crate::i18n::set_language(code.trim()) {
+            tracing::warn!("the saved window language is not used for the launch notice: {e}");
+        }
     }
     Ok(Some(match verdict.place {
         Place::Archive => t!("launch-archive", path = verdict.path),

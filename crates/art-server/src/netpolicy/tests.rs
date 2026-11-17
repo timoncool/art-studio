@@ -86,3 +86,23 @@ fn the_report_names_what_is_missing_and_leaves_the_optional_out() {
     assert_eq!((report.total_bytes, report.optional_absent), (1100, 1));
     assert_eq!(report.missing[0].files, ["models/engine/file.bin"]);
 }
+
+#[test]
+fn a_download_that_runs_when_the_mode_is_switched_on_stops_with_the_code_offline() {
+    let _held = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let root = tempfile::tempdir().unwrap();
+    let models_root = crate::app::models_root(root.path());
+    std::fs::create_dir_all(&models_root).unwrap();
+    let body: Vec<u8> = (0..3_000_000u32).map(|n| (n % 251) as u8).collect();
+    let served = testserver::serve(body.clone(), true);
+    let file = loose(&served.url, "models/lora/other/running.safetensors", &body);
+    let switch = |_: Value| {
+        set_selection(&models_root, OFFLINE_KEY, "on").unwrap();
+        follow(&models_root);
+    };
+    let stopped = crate::setup::fetch_files(root.path(), &crate::setup::direct_agent(), std::slice::from_ref(&file), &|_| None, &|| false, &switch).unwrap_err();
+    assert_eq!(stopped.code, "offline");
+    assert!(!root.path().join("models/lora/other/running.safetensors").exists());
+    set_selection(&models_root, OFFLINE_KEY, "off").unwrap();
+    follow(&models_root);
+}

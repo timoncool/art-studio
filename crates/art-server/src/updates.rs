@@ -32,7 +32,11 @@ pub struct Offer {
 pub enum Progress {
     Idle,
     Downloading { done: u64, total: Option<u64> },
-    Failed { detail: String },
+    /// The installation did not happen: `code` is `install_failed` (the detail is the installer's own words) or
+    /// `no_update_found`.
+    Failed { code: String, detail: String },
+    /// The check for a newer version could not be made: the answer "nothing newer" is not known.
+    CheckFailed { detail: String },
 }
 
 type Hook = Arc<dyn Fn() + Send + Sync>;
@@ -65,6 +69,16 @@ pub fn none_found() {
     let mut live = live();
     live.offer = None;
     live.checked = true;
+    if matches!(live.progress, Some(Progress::CheckFailed { .. })) {
+        live.progress = None;
+    }
+}
+
+/// The shell tells that its check could not be made, and why.
+pub fn report_check_failed(detail: &str) {
+    let mut live = live();
+    live.checked = false;
+    live.progress = Some(Progress::CheckFailed { detail: detail.to_string() });
 }
 
 /// The shell gives the two things only it can do: ask the updater, and install what it found.
@@ -80,8 +94,8 @@ pub fn report_progress(done: u64, total: Option<u64>) {
 }
 
 /// The shell tells that the installation did not happen, and why.
-pub fn report_failure(detail: &str) {
-    live().progress = Some(Progress::Failed { detail: detail.to_string() });
+pub fn report_failure(code: &str, detail: &str) {
+    live().progress = Some(Progress::Failed { code: code.to_string(), detail: detail.to_string() });
 }
 
 pub(crate) fn current_offer() -> Option<Offer> {

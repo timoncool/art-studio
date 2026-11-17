@@ -92,6 +92,27 @@ async fn a_held_build_is_not_updated_and_a_free_one_is_refused_offline_and_when_
 }
 
 #[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn a_build_whose_library_is_loaded_is_not_updated_and_nothing_is_touched() {
+    let _language = crate::i18n::test_language("en");
+    let root = tempfile::tempdir().unwrap();
+    let mut state = crate::AppState::new(root.path());
+    let engine = art_engine_mock::MockEngine::new(std::time::Duration::from_millis(1));
+    art_engine_api::Engine::load(&engine, &art_engine_mock::MockEngine::set(), &art_engine_api::MemoryBudget { vram_bytes: None, ram_bytes: 1 << 30 }).unwrap();
+    let entry = crate::engines::Entry { id: art_engine_sdcpp::ENGINE_ID.into(), engine: std::sync::Arc::new(engine), own_sets: Vec::new() };
+    state.engines = std::sync::Arc::new(crate::engines::Engines::new(root.path()).with_replaced(entry));
+    let dir = root.path().join(builds::build_of("sd-engine-vulkan").unwrap().dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("engine.txt"), "old").unwrap();
+    let app = crate::build_router(state);
+    let (status, refused) = call(&app, local("POST", "/engines/components/update", Some(json!({ "id": "sd-engine-vulkan" })))).await;
+    assert_eq!((status, refused["code"].as_str()), (StatusCode::CONFLICT, Some("engine_in_use")), "{refused}");
+    assert!(refused["detail"].as_str().unwrap().contains("Close the studio"));
+    assert_eq!(std::fs::read_to_string(dir.join("engine.txt")).unwrap(), "old");
+    assert!(!dir.with_extension("previous").exists());
+}
+
+#[tokio::test]
 async fn going_back_needs_a_kept_build_and_is_done_at_the_next_start() {
     let root = tempfile::tempdir().unwrap();
     let app = crate::build_router(crate::AppState::new(root.path()));

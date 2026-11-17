@@ -356,6 +356,7 @@ impl Downloads {
                 DlError::new("http_status", details["cause"].as_str().unwrap_or(&error.detail).to_string()).with(serde_json::json!({ "status": details["status"], "url": details["url"] }))
             };
             let Some(at) = files.iter().position(|file| Some(&file.id) == id.as_ref()) else { return Err(refused(&error)) };
+            crate::netpolicy::ensure_online(&crate::app::models_root(&self.inner.repo_root))?;
             match hooks.as_ref().and_then(|hooks| hooks.renewed(&files[at])).filter(|url| url != &files[at].url) {
                 Some(url) => {
                     tracing::info!("the address of {} expired; the site gave a new one and the download goes on", files[at].dest_rel);

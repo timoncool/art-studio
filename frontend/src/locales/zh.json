@@ -16,6 +16,8 @@
       "open": "打开发布页面",
       "later": "稍后",
       "failed": "更新未安装：{{detail}}",
+      "notFound": "目前没有可安装的更新。请先检查更新，再安装。",
+      "checkFailed": "无法检查更新：{{detail}}。请在设置中检查网络连接和代理，然后重新检查。",
       "engine": "引擎有新版本：{{name}}",
       "engineSize": "需下载 {{size}}",
       "download": "下载"

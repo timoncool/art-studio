@@ -159,6 +159,9 @@ pub(super) async fn update(State(st): State<AppState>, Json(body): Json<Value>) 
     let Some(component) = crate::setup::manifest().into_iter().find(|c| c.id == build.component) else {
         return refused(StatusCode::NOT_FOUND, "unknown_build", t!("engines-unknown-build", id = build.component.to_string()));
     };
+    if st.engines.entries().iter().any(|entry| entry.id == build.engine && entry.engine.library_in_use()) {
+        return refused(StatusCode::CONFLICT, "engine_in_use", t!("engines-in-use"));
+    }
     let url = component.files.first().map(|file| file.url).unwrap_or_default();
     if let Err(asked) = compat::update_allowed(url) {
         return refused(StatusCode::CONFLICT, "engine_incompatible", t!("engines-incompatible", commit = asked));

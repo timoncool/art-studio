@@ -5,6 +5,7 @@ updates-unknown-offer = Il n'y a aucune offre de mise à jour { $id } à reporte
 launch-temp = Art Studio s'exécute depuis un dossier temporaire ({ $path }). Le système vide ces dossiers et votre travail ainsi que les mises à jour seraient perdus. Déplacez le programme dans un dossier à lui, puis relancez-le.
 launch-archive = Art Studio s'exécute depuis une archive ({ $path }). Ce qui y est ouvert vit dans un dossier temporaire qui sera supprimé. Extrayez toute l'archive dans un dossier à elle et lancez le programme à partir de là.
 engines-unknown-build = Aucune version du moteur ne s'appelle { $id }.
+engines-in-use = La bibliothèque du moteur est utilisée par cette exécution du studio, et les fichiers d'un programme en marche ne peuvent pas être remplacés. Fermez le studio, relancez-le et mettez à jour avant la première image.
 engines-held = La version { $id } est figée là où elle est, donc elle n'est pas mise à jour. Autorisez d'abord de nouveau les mises à jour.
 engines-incompatible = Cette version du programme n'est pas écrite pour la révision { $commit } du moteur, elle n'est donc pas prise. Attendez une version du programme qui la connaisse.
 engines-no-earlier-build = Aucune version antérieure de { $id } n'est conservée : une mise à jour conserve la version qu'elle remplace, et aucune n'a remplacé celle-ci.

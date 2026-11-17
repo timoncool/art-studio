@@ -5,6 +5,7 @@ updates-unknown-offer = There is no update offer { $id } to put off.
 launch-temp = Art Studio runs from a temporary folder ({ $path }). The system clears such folders, and your work and the updates would be lost. Move the program to a folder of its own, then start it again.
 launch-archive = Art Studio runs from inside an archive ({ $path }). What is opened there lives in a temporary folder that is deleted. Extract the whole archive to a folder of its own and start the program from there.
 engines-unknown-build = No engine build is called { $id }.
+engines-in-use = The engine's library is in use by this run of the studio, and a running program cannot have its files replaced. Close the studio, start it again and update before the first picture.
 engines-held = The build { $id } is held where it is, so no update of it is made. Let updates come again first.
 engines-incompatible = This version of the program is not written for the engine revision { $commit }, so it is not taken. Wait for a version of the program that knows it.
 engines-no-earlier-build = No earlier build of { $id } is kept: an update keeps the build it replaces, and none has replaced this one.

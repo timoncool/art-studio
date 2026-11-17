@@ -118,7 +118,6 @@ quit-running = The studio is still working: { $n } task(s) queued or running. Cl
 quit-button-close = Close
 quit-button-stay = Keep open
 update-open-failed = Could not open { $url }: { $error }
-update-failed = The update did not install: { $error }
 update-reason-newer = A newer version
 preset-art-gpu24-title = Graphics card, 24 GB and more
 preset-art-gpu16-title = Graphics card, 16 GB

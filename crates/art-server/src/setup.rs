@@ -1863,9 +1863,37 @@ struct Planned<'a> {
     part: PathBuf,
 }
 
+/// [`fetch_planned_run`] that also stops, with the code `offline`, when the mode without the network is switched on
+/// while it runs; what was read stays in `.part` for the next round.
+fn fetch_planned(
+    repo_root: &Path,
+    agent: &ureq::Agent,
+    planned: &[Planned],
+    part_ids: &[&str],
+    cancel: &dyn Fn() -> bool,
+    progress: &ProgressCb,
+) -> Result<Vec<String>, DlError> {
+    let models_root = crate::app::models_root(repo_root);
+    let went_offline = AtomicBool::new(false);
+    let guarded = || {
+        if cancel() {
+            return true;
+        }
+        if crate::netpolicy::following() && crate::netpolicy::offline(&models_root) {
+            went_offline.store(true, Ordering::SeqCst);
+            return true;
+        }
+        false
+    };
+    match fetch_planned_run(repo_root, agent, planned, part_ids, &guarded, progress) {
+        Err(error) if error.code == CANCELLED && went_offline.load(Ordering::SeqCst) && !cancel() => Err(DlError::new("offline", t!("network-offline"))),
+        other => other,
+    }
+}
+
 /// Downloads, verifies and publishes the planned files; `part_ids[ci]` names a part in the progress. Answers
 /// the SHA-256 of every file, in the order planned.
-fn fetch_planned(
+fn fetch_planned_run(
     repo_root: &Path,
     agent: &ureq::Agent,
     planned: &[Planned],

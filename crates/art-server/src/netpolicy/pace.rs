@@ -26,8 +26,8 @@ impl Bucket {
         self.limit.load(Ordering::Relaxed)
     }
 
-    /// How long a caller that just read `bytes` waits before it reads on. A caller is never made to wait for
-    /// time booked more than a second ahead of the others: the line is not a queue of hours.
+    /// How long a caller that just read `bytes` waits before it reads on: the time still booked by the others
+    /// plus the cost of its own block. The wait is not capped.
     pub(crate) fn reserve_at(&self, bytes: u64, now: Instant) -> Duration {
         let limit = self.limit();
         if limit == 0 || bytes == 0 {

@@ -121,7 +121,6 @@ quit-running = Студия ещё работает: задач в очеред�
 quit-button-close = Закрыть
 quit-button-stay = Не закрывать
 update-open-failed = Не удалось открыть { $url }: { $error }
-update-failed = Не удалось обновить: { $error }
 update-reason-newer = Новая версия
 preset-art-gpu24-title = Видеокарта, 24 ГБ и больше
 preset-art-gpu16-title = Видеокарта, 16 ГБ

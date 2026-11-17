@@ -12,7 +12,13 @@ import { useStore } from "../../store";
 
 const CRASH_SEEN = "art-crash-seen";
 
-const crashSeen = (): string | null => sessionStorage.getItem(CRASH_SEEN);
+const crashSeen = (): string | null => {
+  try {
+    return sessionStorage.getItem(CRASH_SEEN);
+  } catch {
+    return null;
+  }
+};
 
 const button = "shrink-0 px-2.5 py-1 rounded-md border border-[var(--color-border)] text-[12px] hover:border-[var(--color-accent)] disabled:opacity-40";
 
@@ -56,7 +62,7 @@ export default function ShellNotices() {
   const engines = (view?.engines ?? []).filter((offer) => !offer.postponed);
   const progress = view?.progress;
   const unread = [updates.error, crash.error].filter((e): e is string => e !== null);
-  if (!program && engines.length === 0 && !view?.whats_new && !showCrash && !problem && unread.length === 0 && progress?.state !== "failed") return null;
+  if (!program && engines.length === 0 && !view?.whats_new && !showCrash && !problem && unread.length === 0 && progress?.state !== "failed" && progress?.state !== "check_failed") return null;
 
   const strip = "flex items-center gap-3 px-4 py-1.5 border-b border-[var(--color-border)] bg-[var(--color-surface)] text-[12px]";
   return (
@@ -81,7 +87,13 @@ export default function ShellNotices() {
       {progress?.state === "failed" && (
         <div role="alert" className={strip}>
           <TriangleAlert size={14} className="shrink-0 text-[var(--color-warn)]" />
-          <span className="min-w-0 flex-1 break-words">{t("shell.update.failed", { detail: progress.detail })}</span>
+          <span className="min-w-0 flex-1 break-words">{progress.code === "no_update_found" ? t("shell.update.notFound") : t("shell.update.failed", { detail: progress.detail })}</span>
+        </div>
+      )}
+      {progress?.state === "check_failed" && (
+        <div role="alert" className={strip}>
+          <TriangleAlert size={14} className="shrink-0 text-[var(--color-warn)]" />
+          <span className="min-w-0 flex-1 break-words">{t("shell.update.checkFailed", { detail: progress.detail })}</span>
         </div>
       )}
       {engines.map((offer) => (

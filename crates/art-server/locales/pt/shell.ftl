@@ -5,6 +5,7 @@ updates-unknown-offer = Não há nenhuma oferta de atualização { $id } para ad
 launch-temp = O Art Studio está rodando de uma pasta temporária ({ $path }). O sistema limpa essas pastas e o seu trabalho e as atualizações seriam perdidos. Mova o programa para uma pasta própria e inicie-o de novo.
 launch-archive = O Art Studio está rodando de dentro de um arquivo compactado ({ $path }). O que se abre ali fica numa pasta temporária que é apagada. Extraia o arquivo inteiro para uma pasta própria e inicie o programa de lá.
 engines-unknown-build = Nenhuma versão do motor se chama { $id }.
+engines-in-use = A biblioteca do motor está em uso nesta execução do estúdio e os arquivos de um programa em execução não podem ser substituídos. Feche o estúdio, abra-o de novo e atualize antes da primeira imagem.
 engines-held = A versão { $id } está fixada onde está, então não é atualizada. Permita as atualizações de novo primeiro.
 engines-incompatible = Esta versão do programa não foi escrita para a revisão { $commit } do motor, então ela não é aceita. Espere por uma versão do programa que a conheça.
 engines-no-earlier-build = Nenhuma versão anterior de { $id } foi guardada: uma atualização guarda a versão que substitui, e nenhuma substituiu esta.

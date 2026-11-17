@@ -5,6 +5,7 @@ updates-unknown-offer = 没有可推迟的更新项 { $id }。
 launch-temp = Art Studio 正从临时文件夹（{ $path }）运行。系统会清理这类文件夹，您的作品和更新都会丢失。请把程序移到它自己的文件夹，然后重新启动。
 launch-archive = Art Studio 正从压缩包内部（{ $path }）运行。在那里打开的内容位于会被删除的临时文件夹中。请把整个压缩包解压到它自己的文件夹，再从那里启动程序。
 engines-unknown-build = 没有名为 { $id } 的引擎版本。
+engines-in-use = 本次运行的工作室正在使用引擎库，而运行中程序的文件无法被替换。请关闭工作室，重新启动，并在生成第一张图片之前更新。
 engines-held = 版本 { $id } 已固定在当前位置，因此不会更新。请先重新允许更新。
 engines-incompatible = 此版本的程序不是为引擎修订 { $commit } 编写的，因此不予采用。请等待认识它的程序版本。
 engines-no-earlier-build = 没有保留 { $id } 的更早版本：更新会保留被替换的版本，而这一版本还没有被替换过。

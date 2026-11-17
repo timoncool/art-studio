@@ -113,29 +113,6 @@ fn pick_ort(candidates: &[std::path::PathBuf], cuda: bool) -> Option<std::path::
     preferred.map(|c| (*c).clone())
 }
 
-#[cfg(test)]
-mod tests {
-    /// Without working CUDA the processor build of ONNX Runtime is loaded, with it the GPU build as before; one build
-    /// on disk is loaded whatever it is, none is none.
-    #[test]
-    fn the_processor_build_is_loaded_where_cuda_does_not_work() {
-        let dir = tempfile::tempdir().unwrap();
-        let candidates = dub_core::runtime::ort_candidates(dir.path());
-        assert_eq!(super::pick_ort(&candidates, false), None);
-        for c in &candidates {
-            std::fs::create_dir_all(c.parent().unwrap()).unwrap();
-            std::fs::write(c, b"MZ").unwrap();
-        }
-        assert_eq!(super::pick_ort(&candidates, true).as_ref(), candidates.first(), "CUDA works: the GPU build");
-        assert_eq!(super::pick_ort(&candidates, false).as_ref(), candidates.last(), "no CUDA: the processor build");
-        std::fs::remove_file(candidates.last().unwrap()).unwrap();
-        // a platform with one build of ONNX Runtime (a Mac) has none left; where there are two, the GPU build is
-        let left = (candidates.len() > 1).then(|| candidates.first()).flatten();
-        assert_eq!(super::pick_ort(&candidates, false).as_ref(), left, "the only build there");
-    }
-
-}
-
 /// ONNX Runtime just downloaded: the path on the build `pick_ort` takes, while the process has not loaded one yet (ort
 /// loads it at the first session; a build loaded before is replaced only by a restart).
 pub(crate) fn point_ort(repo_root: &Path) {
@@ -156,3 +133,25 @@ pub fn init_proxy_route(repo_root: &Path) {
 static ORT_PATH_OURS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub(crate) const UI_LANG_FILE: &str = "ui-lang.txt";
+
+#[cfg(test)]
+mod tests {
+    /// Without working CUDA the processor build of ONNX Runtime is loaded, with it the GPU build as before; one build
+    /// on disk is loaded whatever it is, none is none.
+    #[test]
+    fn the_processor_build_is_loaded_where_cuda_does_not_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let candidates = dub_core::runtime::ort_candidates(dir.path());
+        assert_eq!(super::pick_ort(&candidates, false), None);
+        for c in &candidates {
+            std::fs::create_dir_all(c.parent().unwrap()).unwrap();
+            std::fs::write(c, b"MZ").unwrap();
+        }
+        assert_eq!(super::pick_ort(&candidates, true).as_ref(), candidates.first(), "CUDA works: the GPU build");
+        assert_eq!(super::pick_ort(&candidates, false).as_ref(), candidates.last(), "no CUDA: the processor build");
+        std::fs::remove_file(candidates.last().unwrap()).unwrap();
+        // a platform with one build of ONNX Runtime (a Mac) has none left; where there are two, the GPU build is
+        let left = (candidates.len() > 1).then(|| candidates.first()).flatten();
+        assert_eq!(super::pick_ort(&candidates, false).as_ref(), left, "the only build there");
+    }
+}

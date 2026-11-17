@@ -35,7 +35,9 @@ async fn until_task(app: &axum::Router, id: &str, status: &str) -> Value {
 }
 
 #[tokio::test]
+#[allow(clippy::await_holding_lock)]
 async fn the_queue_is_paused_ordered_stopped_and_cleared_through_its_routes() {
+    let _language = crate::i18n::test_language("en");
     let root = tempfile::tempdir().unwrap();
     let app = crate::build_router(crate::AppState::new(root.path()));
 

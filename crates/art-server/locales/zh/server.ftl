@@ -109,7 +109,6 @@ quit-running = 工作室仍在工作：排队或进行中的任务有 { $n } 个
 quit-button-close = 关闭
 quit-button-stay = 不关闭
 update-open-failed = 无法打开 { $url }：{ $error }
-update-failed = 更新未能安装：{ $error }
 update-reason-newer = 新版本
 preset-art-gpu24-title = 显卡，24 GB 及以上
 preset-art-gpu16-title = 显卡，16 GB

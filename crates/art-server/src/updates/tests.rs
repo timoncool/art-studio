@@ -83,6 +83,11 @@ fn installing_needs_an_offer_and_a_shell() {
     assert_eq!((checked.load(std::sync::atomic::Ordering::SeqCst), installed.load(std::sync::atomic::Ordering::SeqCst)), (1, 1));
     report_progress(5, Some(10));
     assert_eq!(live().progress, Some(Progress::Downloading { done: 5, total: Some(10) }));
-    report_failure("signature");
-    assert_eq!(live().progress, Some(Progress::Failed { detail: "signature".into() }));
+    report_failure("install_failed", "signature");
+    assert_eq!(live().progress, Some(Progress::Failed { code: "install_failed".into(), detail: "signature".into() }));
+    report_check_failed("dns");
+    assert_eq!(live().progress, Some(Progress::CheckFailed { detail: "dns".into() }));
+    assert!(!live().checked, "a failed check is not an answer");
+    none_found();
+    assert_eq!(live().progress, None);
 }

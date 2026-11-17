@@ -10,9 +10,7 @@ use std::path::Path;
 
 pub(crate) use missing::report;
 pub(crate) use pace::{apply_limit, reserve};
-pub(crate) use resolver::{follow, Offline};
-#[cfg(test)]
-pub(crate) use resolver::following;
+pub(crate) use resolver::{follow, following, Offline};
 
 /// The mode the clients follow and the limit of the downloads are the process's: a test that sets them holds this.
 #[cfg(test)]

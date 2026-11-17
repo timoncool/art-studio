@@ -17,10 +17,7 @@ export default function ServiceWatch() {
         misses = next.misses;
         if (next.lost) setStage("offline");
       };
-      fetch(`${BASE}/health`, { cache: "no-store", headers: { "x-hub-skip": "1" } }).then(() => settle(true), (e: unknown) => {
-        if (!(e instanceof TypeError)) throw e;
-        settle(false);
-      });
+      fetch(`${BASE}/health`, { cache: "no-store", headers: { "x-hub-skip": "1" } }).then(() => settle(true), () => settle(false));
     };
     const timer = window.setInterval(ask, WATCH_EVERY_MS);
     return () => window.clearInterval(timer);

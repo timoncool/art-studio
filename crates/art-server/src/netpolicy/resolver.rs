@@ -14,7 +14,6 @@ pub(crate) fn follow(models_root: &std::path::Path) {
 }
 
 /// Whether the clients built with [`Offline`] are told to find no address now.
-#[cfg(test)]
 pub(crate) fn following() -> bool {
     OFFLINE.load(Ordering::SeqCst)
 }

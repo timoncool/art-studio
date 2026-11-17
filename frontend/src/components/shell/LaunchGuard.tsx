@@ -10,7 +10,7 @@ export default function LaunchGuard() {
   const { t } = useTranslation();
   const [verdict, setVerdict] = useState<LaunchVerdict | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const check = () => launchPlace().then((v) => { setVerdict(v); setProblem(null); }, (e: unknown) => { if (!(e instanceof TypeError)) setProblem(errorText(e)); });
+  const check = () => launchPlace().then((v) => { setVerdict(v); setProblem(null); }, (e: unknown) => { setProblem(errorText(e)); });
   useEffect(() => { void check(); }, []);
   if (problem) return <p role="alert" className="mono px-4 py-1 text-[11px] text-[var(--color-warn)] break-words">{problem}</p>;
   if (!verdict || verdict.place === "normal") return null;

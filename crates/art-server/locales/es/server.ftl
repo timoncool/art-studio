@@ -118,7 +118,6 @@ quit-running = El estudio sigue trabajando: { $n } tarea(s) en cola o en curso. 
 quit-button-close = Cerrar
 quit-button-stay = No cerrar
 update-open-failed = No se pudo abrir { $url }: { $error }
-update-failed = La actualización no se instaló: { $error }
 update-reason-newer = Una versión más reciente
 preset-art-gpu24-title = Tarjeta gráfica, 24 GB o más
 preset-art-gpu16-title = Tarjeta gráfica, 16 GB

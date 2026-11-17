@@ -139,7 +139,7 @@ export function MachineCheck() {
           if (job.status === "error") setProblem(job.error ?? job.stage ?? "error");
         }
         if (!now.running) { stop(); setStarted(false); setStage(null); shellChanged(); }
-      }, (e: unknown) => { stop(); setStarted(false); setProblem(errorText(e)); });
+      }).catch((e: unknown) => { stop(); setStarted(false); setProblem(errorText(e)); });
     }, 1500);
   };
   useEffect(() => {

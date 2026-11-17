@@ -16,6 +16,8 @@
       "open": "Open the release page",
       "later": "Later",
       "failed": "The update was not installed: {{detail}}",
+      "notFound": "There is no update to install yet. Check for updates first, then install.",
+      "checkFailed": "The check for updates could not be made: {{detail}}. Check the connection and the proxy in Settings, then check again.",
       "engine": "New build of the engine: {{name}}",
       "engineSize": "{{size}} to download",
       "download": "Download"

@@ -398,6 +398,10 @@ impl Engine for SdcppEngine {
         *locked(&self.loaded) = None;
     }
 
+    fn library_in_use(&self) -> bool {
+        locked(&self.library).is_some()
+    }
+
     fn loaded(&self) -> Option<Loaded> {
         locked(&self.loaded).clone()
     }

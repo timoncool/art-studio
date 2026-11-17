@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { BASE, coded, getCoded, postCoded, sendCoded } from "./api";
+import { BASE, coded, postCoded, sendCoded } from "./api";
 
 /** A read the window makes by itself to keep a screen current: the hub counts it as no feature. */
 const polled = <T>(path: string): Promise<T> => fetch(`${BASE}${path}`, { headers: { "x-hub-skip": "1" } }).then(coded<T>);
@@ -10,12 +10,12 @@ export const shellChanged = (): void => { window.dispatchEvent(new Event(SHELL_C
 
 export type MissingFile = { component: string; name: string; requirement: string; files: string[]; bytes: number };
 export type NetworkReport = { offline: boolean; limit_kbps: number; missing: MissingFile[]; total_bytes: number; optional_absent: number };
-export const networkReport = () => getCoded<NetworkReport>("/network");
+export const networkReport = () => polled<NetworkReport>("/network");
 
 export type LaunchVerdict = { place: "normal" | "temp" | "archive"; path: string };
 export const launchPlace = () => polled<LaunchVerdict>("/launch");
 
-export type UpdateProgress = { state: "idle" } | { state: "downloading"; done: number; total: number | null } | { state: "failed"; detail: string };
+export type UpdateProgress = { state: "idle" } | { state: "downloading"; done: number; total: number | null } | { state: "failed"; code: string; detail: string } | { state: "check_failed"; detail: string };
 export type ProgramOffer = { version: string; notes: string | null; in_place: boolean; postponed: boolean };
 export type EngineOffer = { id: string; name: string; reason: string; bytes: number; postponed: boolean };
 export type UpdatesView = { current: string; checked: boolean; program: ProgramOffer | null; engines: EngineOffer[]; whats_new: string | null; progress: UpdateProgress };
@@ -46,7 +46,7 @@ export type CompatRow = { engine: string; commit: string; role: "shipped" | "ups
 export type EnginesView = {
   engines: EngineView[]; cpu: { ok: boolean; missing: string[]; required: string[] }; compat: CompatRow[]; program: string; restart_needed: boolean;
 };
-export const enginesView = () => getCoded<EnginesView>("/engines/components");
+export const enginesView = () => polled<EnginesView>("/engines/components");
 export const holdEngine = (id: string, held: boolean) => postCoded<unknown>("/engines/pin", { id, held });
 export const updateEngine = (id: string) => postCoded<unknown>("/engines/components/update", { id });
 export const rollbackEngine = (id: string) => postCoded<{ restart_needed: boolean }>("/engines/rollback", { id });
@@ -56,11 +56,11 @@ export const setEngineFolder = (engine: string, backend: string | null, folder: 
 export type CheckRun = { path: string | null; width: number; height: number; steps: number; load_ms: number; steps_ms: number; decode_ms: number; ms_per_step: number; peak_vram_bytes: number | null };
 export type CheckResult = { model: string; family: string; engine: string; runs: CheckRun[]; switched_off: Record<string, unknown>; failure: { code: string; text: string } | null };
 export type CheckReport = { at: number; program: string; results: CheckResult[]; text: string };
-export const machineReport = () => getCoded<{ report: CheckReport | null; running: boolean }>("/machine/check");
+export const machineReport = () => polled<{ report: CheckReport | null; running: boolean }>("/machine/check");
 export const startMachineCheck = () => postCoded<{ job_id: string }>("/machine/check", {});
 
 export type Outgoing = { report: unknown; new_fields: boolean; started: boolean };
-export const hubOutgoing = () => getCoded<Outgoing>("/hub/outgoing");
+export const hubOutgoing = () => polled<Outgoing>("/hub/outgoing");
 
 /** A value read from the service that is read again when the shell's settings change; `error` is its words. */
 export function useShell<T>(read: () => Promise<T>, everyMs: number | null = null): { value: T | null; error: string | null; reload: () => void } {

@@ -106,6 +106,14 @@ impl Engines {
         engines
     }
 
+    /// The same engines with the one of `entry`'s id swapped for `entry`.
+    #[cfg(test)]
+    pub(crate) fn with_replaced(mut self, entry: Entry) -> Self {
+        let slot = self.entries.iter_mut().find(|e| e.id == entry.id).expect("an engine of that id");
+        *slot = entry;
+        self
+    }
+
     pub(crate) fn root(&self) -> &Path {
         &self.root
     }
