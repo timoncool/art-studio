@@ -76,8 +76,21 @@ describe("the studio's card memory peak of a run", () => {
     expect(wantsTimings(peak, false)).toBe(true);
     peak = nextPeak(peak, false, 1006, [earlier, { at: 1005, peak_vram_bytes: 12 }]);
     expect(peak).toEqual({ running: false, since: 1000, bytes: 12, idleReads: 2 });
+    peak = nextPeak(peak, false, 1007, null);
     expect(nextPeak(peak, true, 1020, [earlier, { at: 1005, peak_vram_bytes: 12 }])).toEqual({ running: true, since: 1020, bytes: null, idleReads: 0 });
     expect(wantsTimings(null, false)).toBe(false);
+  });
+
+  it("keeps one run across the moment the engines are idle between the pictures of a batch", async () => {
+    const { nextPeak } = await import("../src/lib/runPeak");
+    const steps = [earlier, { at: 1003, peak_vram_bytes: 14 }];
+    let peak = nextPeak(null, true, 1000, [earlier]);
+    peak = nextPeak(peak, true, 1003, steps);
+    peak = nextPeak(peak, false, 1004, steps);
+    peak = nextPeak(peak, true, 1005, steps);
+    expect(peak).toEqual({ running: true, since: 1000, bytes: 14, idleReads: 0 });
+    peak = nextPeak(peak, true, 1009, [...steps, { at: 1008, peak_vram_bytes: 11 }]);
+    expect(peak).toEqual({ running: true, since: 1000, bytes: 14, idleReads: 0 });
   });
 
   it("stops asking the service a few readings after a run ended and keeps the peak it found", async () => {

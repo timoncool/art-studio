@@ -28,10 +28,12 @@ export function wantsTimings(peak: RunPeak, busy: boolean): boolean {
 }
 
 /** Folds one reading of the monitor into the peak: a run that starts (at `now`, unix seconds) begins a new peak; the
- * run going on, and the last one once it ended, take the highest peak of their finished pictures. `steps` is null
+ * run going on, and the last one once it ended, take the highest peak of their finished pictures. The engines are
+ * idle for a moment between the pictures of a batch (saving one, preparing the next), so busy again within
+ * `SETTLE_READS` readings goes on with the same run. `steps` is null
  * when the timings were not read for this reading: the peak stays as it was. */
 export function nextPeak(peak: RunPeak, busy: boolean, now: number, steps: TimingStep[] | null): RunPeak {
-  if (busy && !peak?.running) {
+  if (busy && (!peak || (!peak.running && peak.idleReads >= SETTLE_READS))) {
     const since = Math.floor(now);
     return { running: true, since, bytes: steps ? peakSince(steps, since) : null, idleReads: 0 };
   }
