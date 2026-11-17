@@ -23,7 +23,7 @@ fn failed(error: &TaskError) -> Response {
     }
     let status = match error {
         TaskError::NotFound(_) | TaskError::Queue(QueueError::NotFound(_)) => StatusCode::NOT_FOUND,
-        TaskError::BadPatch(_) => StatusCode::BAD_REQUEST,
+        TaskError::BadPatch(_) | TaskError::File(_) => StatusCode::BAD_REQUEST,
         _ => StatusCode::CONFLICT,
     };
     refuse(status, error.code(), error.localize())
@@ -167,4 +167,25 @@ pub(super) async fn task_continue(State(st): State<AppState>, AxPath(id): AxPath
 
 pub(super) async fn task_discard(State(st): State<AppState>, AxPath(id): AxPath<String>) -> Response {
     answered(create::discard_task(&deps(&st), &id).await)
+}
+
+fn file_of(body: &Value) -> Result<std::path::PathBuf, Box<Response>> {
+    match body["path"].as_str().map(std::path::Path::new) {
+        Some(path) if path.is_absolute() => Ok(path.to_path_buf()),
+        _ => Err(Box::new(refuse(StatusCode::BAD_REQUEST, "bad_request", t!("queue-bad-path")))),
+    }
+}
+
+pub(super) async fn queue_save(State(st): State<AppState>, Json(body): Json<Value>) -> Response {
+    match file_of(&body) {
+        Ok(path) => answered(create::save_queue(&deps(&st), &path).await),
+        Err(response) => *response,
+    }
+}
+
+pub(super) async fn queue_load(State(st): State<AppState>, Json(body): Json<Value>) -> Response {
+    match file_of(&body) {
+        Ok(path) => answered(create::load_queue(&deps(&st), &path).await),
+        Err(response) => *response,
+    }
 }

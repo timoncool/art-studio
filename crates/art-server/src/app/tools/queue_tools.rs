@@ -49,6 +49,18 @@ pub(super) fn tools() -> Vec<Tool> {
             call: |_| post("/queue/cancel".into(), json!({})),
         },
         Tool {
+            name: "queue_save",
+            description: "Save the tasks that wait in the queue to a file to run later: each task's recipe with its seeds. The queue is not changed. Refused when no task waits or when the file already exists (nothing is overwritten). A task that was partly made is saved whole.",
+            schema: || id_only("path", "full path of the new file on this computer"),
+            call: |args| post("/queue/save".into(), json!({ "path": text(args, "path")? })),
+        },
+        Tool {
+            name: "queue_load",
+            description: "Queue the tasks of a file queue_save wrote, each as a new task with its saved recipe and seeds. Answers queued (the new tasks, as image_create does) and refused (index in the file, code, detail) for a task the studio cannot make now, for example a model that is gone.",
+            schema: || id_only("path", "full path of the queue file"),
+            call: |args| post("/queue/load".into(), json!({ "path": text(args, "path")? })),
+        },
+        Tool {
             name: "jobs_clear",
             description: "Empty the history of the queue: the finished jobs and the records of the tasks that are all over leave the lists. Waiting and running jobs and tasks that can still be continued stay; the works stay in the library.",
             schema: nothing,

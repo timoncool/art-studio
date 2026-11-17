@@ -36,7 +36,8 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Engines: `engines_status`, `engine_unload`.
 - Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
 - The queue: `queue_status`, `queue_pause` (finish the picture in hand, take no new one), `queue_resume`,
-  `queue_cancel_all`, `jobs_clear` (empty the history), `job_move`, `job_remove` and `job_restore` (take a waiting
+  `queue_cancel_all`, `queue_save` and `queue_load` (the waiting tasks to a file and back, to run later),
+  `jobs_clear` (empty the history), `job_move`, `job_remove` and `job_restore` (take a waiting
   job out and put it back where it stood).
 - Tasks (one press of the button, a unit per picture): `tasks_list`, `task_get`, `task_stop` (after the picture in
   hand, or now), `task_move`, `task_remove`, `task_restore`, `task_repeat` (the same recipe and seeds),

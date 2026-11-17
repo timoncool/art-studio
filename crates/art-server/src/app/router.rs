@@ -57,6 +57,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/queue/pause", post(queue_api::queue_pause))
         .route("/queue/resume", post(queue_api::queue_resume))
         .route("/queue/cancel", post(queue_api::queue_cancel))
+        .route("/queue/save", post(queue_api::queue_save))
+        .route("/queue/load", post(queue_api::queue_load))
         .route("/tasks/{id}", get(queue_api::task_get))
         .route("/tasks/{id}/stop", post(queue_api::task_stop))
         .route("/tasks/{id}/move", post(queue_api::task_move))

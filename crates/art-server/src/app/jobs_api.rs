@@ -48,7 +48,7 @@ pub(super) async fn jobs_list(State(st): State<AppState>, Query(q): Query<HashMa
         Some(pid) => {
             let dir = match st.proj_dir(pid) {
                 Ok(d) => d,
-                Err(resp) => return resp,
+                Err(resp) => return *resp,
             };
             match job_store::read(&dir).and_then(|record| serde_json::to_value(record).map_err(|error| error.to_string())) {
                 Ok(record) => record,

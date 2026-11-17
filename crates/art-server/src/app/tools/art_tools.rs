@@ -140,7 +140,7 @@ pub(super) fn tools() -> Vec<Tool> {
             },
             call: |args| {
                 let mut body = recipe(args)?;
-                if let Some(first) = args.get("first").filter(|first| first.is_boolean()) {
+                if let Some(first) = args.get("first").filter(|first| !first.is_null()) {
                     body["first"] = first.clone();
                 }
                 post("/tasks".into(), body)

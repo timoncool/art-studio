@@ -88,3 +88,8 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     A task that can still be continued (interrupted) is never removed.
 26. **A task is put first with `first: true`** (on `POST /tasks` and `image_create`), after the window's words
     "first in the queue"; the queue's own word for what it does is "ahead".
+27. **The queue is saved to a file by recipes, not by records.** `POST /queue/save` writes the recipe (seeds
+included) and the `first` flag of every task that still has a waiting picture, in the order the queue runs them,
+to a new file (an existing file is never overwritten); `POST /queue/load` queues each as a new task, so a saved
+task is made whole again, a picture that was already made included. A task the studio cannot make now is named in
+`refused`; the others are queued. This is the file part of rows H13 and R13; scheduling is not part of it.

@@ -269,6 +269,37 @@ impl Tasks {
         }
     }
 
+    /// Moves every unit that is in `from` to `to` in one step under the lock and returns the task as it was seen
+    /// with the units taken. Of two calls that overlap, the second finds nothing: a unit is taken once.
+    pub(super) fn claim(&self, task: &str, from: &str, to: &str) -> Result<(Batch, Vec<UnitRec>), TaskError> {
+        let taken = {
+            let mut all = self.lock();
+            let batch = all.get_mut(task).ok_or_else(|| TaskError::NotFound(task.to_string()))?;
+            let seen = batch.clone();
+            let mut before = Vec::new();
+            for unit in batch.units.iter_mut().filter(|unit| unit.state == from) {
+                before.push(unit.clone());
+                unit.state = to.to_string();
+                unit.work = None;
+                unit.error = None;
+            }
+            (seen, before)
+        };
+        if !taken.1.is_empty() {
+            if let Err(error) = self.persist(task) {
+                tracing::error!("[ERROR] {error}");
+            }
+        }
+        Ok(taken)
+    }
+
+    /// Puts units taken by `claim` back as they were.
+    pub(super) fn give_back(&self, task: &str, units: &[UnitRec]) {
+        for before in units {
+            self.set_unit(task, before.index, |unit| *unit = before.clone());
+        }
+    }
+
     pub(super) fn discard(&self, task: &str) {
         let _writing = self.shared.files.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         self.lock().remove(task);
@@ -320,6 +351,8 @@ pub(crate) enum TaskError {
     /// What the order was about found nothing to act on.
     Nothing(&'static str),
     BadPatch(String),
+    /// A queue file that could not be written or read: the localized reason.
+    File(String),
     Queue(QueueError),
     Create(CreateError),
 }
@@ -336,6 +369,7 @@ impl TaskError {
             TaskError::NotFound(_) | TaskError::Queue(QueueError::NotFound(_)) => "not_found",
             TaskError::Nothing(_) | TaskError::Queue(QueueError::Nothing) => "nothing_to_do",
             TaskError::BadPatch(_) => "bad_patch",
+            TaskError::File(_) => "queue_file",
             TaskError::Queue(QueueError::NotWaiting(_)) => "not_waiting",
             TaskError::Queue(QueueError::NotRemoved(_)) => "not_removed",
             TaskError::Create(error) => error.code(),
@@ -355,10 +389,12 @@ impl Localize for TaskError {
                 "restore" => t!("queue-nothing-restore"),
                 "retry" => t!("queue-nothing-retry"),
                 "continue" => t!("queue-nothing-continue"),
+                "save" => t!("queue-nothing-save"),
                 _ => t!("queue-nothing-discard"),
             },
             TaskError::Queue(QueueError::Nothing) => t!("queue-nothing-stop"),
             TaskError::BadPatch(detail) => t!("queue-bad-patch", detail = detail.clone()),
+            TaskError::File(message) => message.clone(),
             TaskError::Queue(QueueError::NotWaiting(id)) => t!("queue-not-waiting", id = id.clone()),
             TaskError::Queue(QueueError::NotRemoved(id)) => t!("queue-not-removed", id = id.clone()),
             TaskError::Create(error) => error.localize(),
@@ -410,24 +446,28 @@ pub(super) async fn enqueue_unit(deps: &Deps, task: &str, prepared: &Prepared, i
     Ok(job_id)
 }
 
-async fn requeue(deps: &Deps, batch: &Batch, which: &[u32]) -> Result<(), TaskError> {
+async fn requeue(deps: &Deps, id: &str, from: &str, what: &'static str) -> Result<(), TaskError> {
+    let (batch, taken) = deps.tasks.claim(id, from, "queued")?;
+    if taken.is_empty() {
+        return Err(TaskError::Nothing(what));
+    }
     let (library, engines, assets, recipe) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone(), batch.recipe.clone());
-    let prepared = tokio::task::spawn_blocking(move || prepare(recipe, &library, &engines, &assets))
-        .await
-        .map_err(|error| CreateError::Queue(error.to_string()))??;
-    for &index in which {
-        let Some(unit) = batch.units.iter().find(|unit| unit.index == index) else { continue };
-        let before = unit.clone();
-        // the state is set before the job is queued: a job can end before its id is known here
-        deps.tasks.set_unit(&batch.id, index, |unit| {
-            unit.state = "queued".into();
-            unit.work = None;
-            unit.error = None;
-        });
-        match enqueue_unit(deps, &batch.id, &prepared, index, unit.seed, batch.ahead).await {
-            Ok(job_id) => deps.tasks.set_unit(&batch.id, index, |unit| unit.job_id = job_id),
+    let prepared = match tokio::task::spawn_blocking(move || prepare(recipe, &library, &engines, &assets)).await {
+        Ok(Ok(prepared)) => prepared,
+        Ok(Err(error)) => {
+            deps.tasks.give_back(id, &taken);
+            return Err(error.into());
+        }
+        Err(error) => {
+            deps.tasks.give_back(id, &taken);
+            return Err(CreateError::Queue(error.to_string()).into());
+        }
+    };
+    for (position, unit) in taken.iter().enumerate() {
+        match enqueue_unit(deps, id, &prepared, unit.index, unit.seed, batch.ahead).await {
+            Ok(job_id) => deps.tasks.set_unit(id, unit.index, |rec| rec.job_id = job_id),
             Err(error) => {
-                deps.tasks.set_unit(&batch.id, index, |unit| *unit = before);
+                deps.tasks.give_back(id, &taken[position..]);
                 return Err(error.into());
             }
         }
@@ -435,7 +475,7 @@ async fn requeue(deps: &Deps, batch: &Batch, which: &[u32]) -> Result<(), TaskEr
     Ok(())
 }
 
-/// The units of the given state, as the task keeps them now.
+#[cfg(test)]
 fn indexes_in(batch: &Batch, state: &str) -> Vec<u32> {
     batch.units.iter().filter(|unit| unit.state == state).map(|unit| unit.index).collect()
 }
@@ -444,50 +484,105 @@ fn known(deps: &Deps, id: &str) -> Result<Batch, TaskError> {
     deps.tasks.get(id).ok_or_else(|| TaskError::NotFound(id.to_string()))
 }
 
-/// Queues again the pictures of a task that failed; the pictures that were made are not made again.
 pub(crate) async fn retry(deps: &Deps, id: &str) -> Result<Value, TaskError> {
-    let batch = known(deps, id)?;
-    let failed = indexes_in(&batch, "error");
-    if failed.is_empty() {
-        return Err(TaskError::Nothing("retry"));
-    }
-    requeue(deps, &batch, &failed).await?;
+    requeue(deps, id, "error", "retry").await?;
     view_of(deps, id).await
 }
 
-/// Queues again the pictures a restart interrupted; the pictures that were made are not made again.
 pub(crate) async fn resume(deps: &Deps, id: &str) -> Result<Value, TaskError> {
-    let batch = known(deps, id)?;
-    let interrupted = indexes_in(&batch, "interrupted");
-    if interrupted.is_empty() {
-        return Err(TaskError::Nothing("continue"));
-    }
-    requeue(deps, &batch, &interrupted).await?;
+    requeue(deps, id, "interrupted", "continue").await?;
     view_of(deps, id).await
 }
 
-/// Gives up the pictures a restart interrupted: they end as cancelled and stay in the history.
 pub(crate) async fn discard(deps: &Deps, id: &str) -> Result<Value, TaskError> {
-    let batch = known(deps, id)?;
-    let interrupted = indexes_in(&batch, "interrupted");
-    if interrupted.is_empty() {
+    let (_, taken) = deps.tasks.claim(id, "interrupted", "cancelled")?;
+    if taken.is_empty() {
         return Err(TaskError::Nothing("discard"));
     }
-    for index in interrupted {
-        let dir = deps.tasks.unit_dir(id, index);
-        match job_store::read(&dir) {
-            Ok(Some(_)) => {
-                if let Err(error) = job_store::update(&dir, |record| record.state = job_store::STATE_CANCELLED.into()) {
-                    return Err(TaskError::Create(CreateError::Queue(error)));
-                }
-            }
-            Ok(None) => {}
-            Err(error) => return Err(TaskError::Create(CreateError::Queue(error))),
+    for (position, unit) in taken.iter().enumerate() {
+        let dir = deps.tasks.unit_dir(id, unit.index);
+        let written = match job_store::read(&dir) {
+            Ok(Some(_)) => job_store::update(&dir, |record| record.state = job_store::STATE_CANCELLED.into()),
+            Ok(None) => Ok(()),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = written {
+            deps.tasks.give_back(id, &taken[position..]);
+            return Err(TaskError::Create(CreateError::Queue(error)));
         }
-        deps.tasks.set_unit(id, index, |unit| unit.state = "cancelled".into());
     }
     crate::app::publish(json!({ "changed": "queue", "why": "discarded", "task": id }));
     view_of(deps, id).await
+}
+
+const QUEUE_FILE: &str = "art-studio-queue";
+
+/// Writes the recipes of the tasks that still wait (with their seeds) to a file `load_queue` can read later. The
+/// queue itself is not changed; a task is saved whole.
+pub(crate) async fn save_queue(deps: &Deps, path: &Path) -> Result<Value, TaskError> {
+    let waiting: Vec<Batch> = deps.tasks.newest_first().into_iter().filter(|batch| batch.units.iter().any(|unit| unit.state == "queued")).collect();
+    if waiting.is_empty() {
+        return Err(TaskError::Nothing("save"));
+    }
+    // the order the queue runs them in; a task whose pictures were taken out of the queue goes last
+    let mut ordered = Vec::with_capacity(waiting.len());
+    for batch in waiting {
+        let waiting_unit = batch.units.iter().find(|unit| unit.state == "queued");
+        let position = match waiting_unit {
+            Some(unit) => deps.jobs.snapshot(&unit.job_id).await.and_then(|job| job["position"].as_u64()),
+            None => None,
+        };
+        ordered.push((position.unwrap_or(u64::MAX), batch));
+    }
+    ordered.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.created_at.cmp(&b.1.created_at)));
+    let waiting: Vec<Batch> = ordered.into_iter().map(|(_, batch)| batch).collect();
+    let file = json!({
+        "format": QUEUE_FILE,
+        "version": 1,
+        "tasks": waiting.iter().map(|batch| json!({ "recipe": batch.recipe, "first": batch.ahead })).collect::<Vec<_>>(),
+    });
+    let text = serde_json::to_vec_pretty(&file).map_err(|error| TaskError::File(t!("queue-file-write", path = path.display().to_string(), error = error.to_string())))?;
+    let target = path.to_path_buf();
+    let written = tokio::task::spawn_blocking(move || {
+        use std::io::Write;
+        let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(&target)?;
+        out.write_all(&text)?;
+        out.sync_all()
+    })
+    .await
+    .map_err(|error| TaskError::File(t!("queue-file-write", path = path.display().to_string(), error = error.to_string())))?;
+    match written {
+        Ok(()) => Ok(json!({ "path": path.display().to_string(), "tasks": waiting.len() })),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Err(TaskError::File(t!("queue-file-exists", path = path.display().to_string()))),
+        Err(error) => Err(TaskError::File(t!("queue-file-write", path = path.display().to_string(), error = error.to_string()))),
+    }
+}
+
+/// Queues the tasks of a file `save_queue` wrote, each as a new task with its saved recipe and seeds. A task the
+/// studio cannot make now is named in `refused` with its reason; the others are queued.
+pub(crate) async fn load_queue(deps: &Deps, path: &Path) -> Result<Value, TaskError> {
+    let shown = path.display().to_string();
+    let bytes = tokio::fs::read(path).await.map_err(|error| TaskError::File(t!("queue-file-read", path = shown.clone(), error = error.to_string())))?;
+    let bad = |detail: String| TaskError::File(t!("queue-file-bad", path = shown.clone(), detail = detail));
+    let file: Value = serde_json::from_slice(&bytes).map_err(|error| bad(error.to_string()))?;
+    if file["format"] != QUEUE_FILE || file["version"] != 1 {
+        return Err(bad(format!("format {QUEUE_FILE}, version 1")));
+    }
+    let entries = file["tasks"].as_array().ok_or_else(|| bad("tasks".into()))?;
+    let mut recipes = Vec::with_capacity(entries.len());
+    for (position, entry) in entries.iter().enumerate() {
+        let recipe: Recipe = serde_json::from_value(entry["recipe"].clone()).map_err(|error| bad(format!("tasks[{position}].recipe: {error}")))?;
+        let first = entry["first"].as_bool().ok_or_else(|| bad(format!("tasks[{position}].first")))?;
+        recipes.push((recipe, first));
+    }
+    let (mut queued, mut refused) = (Vec::new(), Vec::new());
+    for (position, (recipe, first)) in recipes.into_iter().enumerate() {
+        match super::submit(deps, recipe, first).await {
+            Ok(task) => queued.push(serde_json::to_value(task).map_err(|error| bad(error.to_string()))?),
+            Err(error) => refused.push(json!({ "index": position, "code": error.code(), "detail": error.localize() })),
+        }
+    }
+    Ok(json!({ "queued": queued, "refused": refused }))
 }
 
 /// The same task again, seeds included: the recipe as it was kept.

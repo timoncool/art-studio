@@ -261,3 +261,16 @@ fn a_journal_line_never_carries_a_key() {
     assert_eq!(journal_subject("catalog_key_set", &json!({ "provider": "civitai", "api_key": secret })), "civitai");
     assert_eq!(journal_subject("settings_set", &json!({ "key": "run_mode", "value": "local" })), "run_mode");
 }
+
+#[test]
+fn image_create_hands_first_to_the_route_as_it_was_given() {
+    let tool = tools().iter().find(|tool| tool.name == "image_create").unwrap();
+    for first in [json!("true"), json!(1), json!(true)] {
+        let call = (tool.call)(&json!({ "model": "mock", "first": first })).unwrap();
+        let Payload::Json(body) = call.payload else { panic!("a task is made with a JSON body") };
+        assert_eq!(body["first"], first);
+    }
+    let call = (tool.call)(&json!({ "model": "mock", "first": null })).unwrap();
+    let Payload::Json(body) = call.payload else { panic!("a task is made with a JSON body") };
+    assert!(body.get("first").is_none());
+}

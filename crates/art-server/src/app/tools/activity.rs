@@ -33,6 +33,7 @@ pub(super) const JOURNAL: &[(&str, &str, &str)] = &[
     ("task_continue", "create", "image"),
     ("task_discard", "cancel", "job"),
     ("jobs_clear", "delete", "job"),
+    ("queue_load", "create", "image"),
     ("task_repeat", "create", "image"),
     ("task_duplicate", "create", "image"),
     ("image_create", "create", "image"),

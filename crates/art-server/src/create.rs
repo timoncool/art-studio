@@ -17,7 +17,7 @@ pub(crate) use recipe::Recipe;
 use recipe::{prepare, seed_of, LoraNote, Op, Prepared};
 pub(crate) use tasks::{
     clear_finished as clear_history, discard as discard_task, duplicate as duplicate_task, list as list_tasks, move_task, remove_task, repeat as repeat_task,
-    restore_task, resume as resume_task, retry as retry_task, stop as stop_task, view_of as task_view, TaskError, Tasks,
+    restore_task, load_queue, save_queue, resume as resume_task, retry as retry_task, stop as stop_task, view_of as task_view, TaskError, Tasks,
 };
 
 use crate::app::Localize;
@@ -643,6 +643,66 @@ mod tests {
         assert_eq!(discard_task(&after, &task.id).await.unwrap_err().code(), "nothing_to_do");
         assert_eq!(resume_task(&after, &task.id).await.unwrap_err().code(), "nothing_to_do");
         assert_eq!(works_of(&after, &task.id).await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn two_orders_that_overlap_queue_each_interrupted_picture_once() {
+        let root = tempfile::tempdir().unwrap();
+        let before = deps(root.path());
+        before.jobs.set_paused(true).await;
+        let task = submit(&before, recipe(json!({ "model": "mock", "prompt": "twice", "width": 64, "height": 64, "steps": 5, "seed": 60, "count": 4 }))).await.unwrap();
+        before.jobs.remove_waiting(&crate::jobs::Target::Jobs(task.units.iter().map(|unit| unit.job_id.clone()).collect())).await.unwrap();
+        before.jobs.set_paused(false).await;
+
+        let after = deps(root.path());
+        assert_eq!(task_view(&after, &task.id).await.unwrap()["counts"]["interrupted"], 4);
+        let (first, second) = tokio::join!(resume_task(&after, &task.id), resume_task(&after, &task.id));
+        let outcomes = [first.map(|_| ()).map_err(|error| error.code()), second.map(|_| ()).map_err(|error| error.code())];
+        assert_eq!(outcomes.iter().filter(|outcome| outcome.is_ok()).count(), 1, "{outcomes:?}");
+        assert!(outcomes.contains(&Err("nothing_to_do")), "{outcomes:?}");
+        for index in 0..4 {
+            until_unit(&after, &task.id, index, "done").await;
+        }
+        assert_eq!(works_of(&after, &task.id).await.len(), 4);
+        for index in 0..4 {
+            let record = crate::jobs::store::read(&after.tasks.unit_dir(&task.id, index)).unwrap().unwrap();
+            assert_eq!((record.state.as_str(), record.resumes), ("done", 1));
+        }
+
+        let again = deps(root.path());
+        let (kept, given_up) = tokio::join!(retry_task(&again, &task.id), discard_task(&again, &task.id));
+        assert_eq!(kept.unwrap_err().code(), "nothing_to_do");
+        assert_eq!(given_up.unwrap_err().code(), "nothing_to_do");
+    }
+
+    #[tokio::test]
+    async fn the_waiting_tasks_are_saved_to_a_file_and_queued_again_from_it() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        let file = root.path().join("queue.json");
+        assert_eq!(save_queue(&deps, &file).await.unwrap_err().code(), "nothing_to_do");
+        deps.jobs.set_paused(true).await;
+        let one = submit(&deps, recipe(json!({ "model": "mock", "prompt": "one", "width": 64, "height": 64, "steps": 2, "seed": 70, "count": 2 }))).await.unwrap();
+        let two = super::submit(&deps, recipe(json!({ "model": "mock", "prompt": "two", "width": 64, "height": 64, "steps": 2, "seed": 80 })), true).await.unwrap();
+        let saved = save_queue(&deps, &file).await.unwrap();
+        assert_eq!(saved["tasks"], 2);
+        assert_eq!(save_queue(&deps, &file).await.unwrap_err().code(), "queue_file");
+
+        let later = tempfile::tempdir().unwrap();
+        let fresh = super::tests::deps(later.path());
+        let loaded = load_queue(&fresh, &file).await.unwrap();
+        assert_eq!(loaded["refused"].as_array().unwrap().len(), 0);
+        let queued = loaded["queued"].as_array().unwrap();
+        assert_eq!(queued.len(), 2);
+        // the task made first runs first, so it is first in the file
+        assert_eq!((queued[0]["units"][0]["seed"].as_u64(), queued[1]["units"][1]["seed"].as_u64()), (Some(80), Some(71)));
+        assert_ne!(queued[0]["id"], json!(two.id));
+        assert_ne!(queued[1]["id"], json!(one.id));
+        assert_eq!(task_view(&fresh, queued[0]["id"].as_str().unwrap()).await.unwrap()["recipe"]["prompt"], "two");
+
+        std::fs::write(root.path().join("bad.json"), b"{\"format\":\"other\"}").unwrap();
+        assert_eq!(load_queue(&fresh, &root.path().join("bad.json")).await.unwrap_err().code(), "queue_file");
+        assert_eq!(load_queue(&fresh, &root.path().join("missing.json")).await.unwrap_err().code(), "queue_file");
     }
 
     #[tokio::test]
