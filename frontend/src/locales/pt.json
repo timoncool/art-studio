@@ -171,8 +171,6 @@
       "photoFailed": "Não foi possível ler a imagem ({{detail}}). Escolha outro arquivo.",
       "fourLights": "O mesmo quadro com quatro luzes",
       "fourLightsWhy": "Cria quatro imagens a partir deste prompt com a mesma semente, cada uma com outra luz (hora dourada, janela, neon, contraluz). Precisa de um modelo e de um prompt.",
-      "lightsNoModel": "Escolha primeiro um modelo carregado.",
-      "lightsUnavailable": "Este modelo não pode ser usado agora: {{detail}}",
       "lightsNotQueued": "As quatro imagens não foram colocadas na fila: a ficha do modelo não está carregada.",
       "opt": {
         "wideAngle": "Grande angular",

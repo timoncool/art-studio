@@ -4,7 +4,7 @@ import { mainLabel } from "../src/components/create/createLogic";
 import { useCreate, type PlanLine, type TaskView, type UnitView } from "../src/components/create/createStore";
 import {
   blocking, buttonMenu, clock, endedSince, exactRecipe, headerStatus, keptStrength, launchKey, launchProblems, leftOf, outcomeOf, paceAfter, progressLine, refineRecipe,
-  remaining, repeatedSettings, routeOf, span, stageKey, startOnStage, typedStrength, withNewSeeds, type Fixes, type LaunchState,
+  remaining, repeatedSettings, routeOf, span, stageKey, startOnStage, typedStrength, withNewSeeds, wordsStops, type Fixes, type LaunchState,
 } from "../src/components/create/launch";
 import { fourVariants, repeatExactly } from "../src/components/create/launchActions";
 import type { Problem } from "../src/components/create/sections";
@@ -506,5 +506,32 @@ describe("the start picture on the stage", () => {
     expect(startOnStage(start, unit({ status: "queued" }))).toBeNull();
     expect(startOnStage(start, unit({ status: "done", work: "w1" }))).toBeNull();
     expect(startOnStage(null, null)).toBeNull();
+  });
+});
+
+describe("the four lights share the main button's gate", () => {
+  const section: Problem = { id: "refs-at-zero", words: { key: "create.refs.cut" }, blocks: true };
+  const note: Problem = { id: "lora-note", words: { key: "lora.notice.off" }, blocks: false };
+  const words = (change: Partial<Parameters<typeof wordsStops>[0]> = {}) => ({ model: m1, prompt: "a lake", plan: fits, sections: [] as Problem[], ...change });
+
+  it("lets a form through that the main button lets through", () => {
+    expect(wordsStops(words())).toEqual([]);
+    expect(ids(blocking(launchProblems(form(), fixes)))).toEqual([]);
+  });
+
+  it("is stopped by every reason that stops the main button, a blocking section problem included", () => {
+    const cases: Partial<Parameters<typeof wordsStops>[0]>[] = [
+      { model: undefined }, { model: card("gone", { unavailable: { code: "no_vram", detail: "x" } as ModelCard["unavailable"] }) }, { prompt: "  " },
+      { plan: { state: "refused", text: "no", refusal: {} } }, { plan: { ...fits, fit: "does_not_fit" } }, { sections: [section] },
+    ];
+    for (const change of cases) {
+      const gate = ids(blocking(launchProblems(form({ mode: null, ...change }), fixes)));
+      expect(ids(wordsStops(words(change))), JSON.stringify(change)).toEqual(gate);
+      expect(gate.length, JSON.stringify(change)).toBeGreaterThan(0);
+    }
+  });
+
+  it("is not stopped by a section's note that does not block", () => {
+    expect(wordsStops(words({ sections: [note] }))).toEqual([]);
   });
 });

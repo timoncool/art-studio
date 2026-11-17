@@ -104,6 +104,12 @@ export const startOnStage = <Start,>(start: Start | null, unit: object | null): 
 
 export const blocking = (problems: Problem[]): Problem[] => problems.filter((problem) => problem.blocks);
 
+const NO_FIXES: Fixes = { openPanel: () => {}, openModels: () => {}, focusPrompt: () => {}, useSize: () => {}, pickStart: () => {} };
+
+/** What stops a launch from words, as the main button reads it; the camera card's "four lights" is stopped by exactly these. */
+export const wordsStops = (form: { model: ModelCard | undefined; prompt: string; plan: PlanLine; sections: Problem[] }): Problem[] =>
+  blocking(launchProblems({ ...form, mode: null, variation: "slight", sides: { left: 0, right: 0, top: 0, bottom: 0 }, hasStart: false }, NO_FIXES));
+
 export type Route = {
   model: string | null;
   size: Size | null;
