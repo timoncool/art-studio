@@ -3,11 +3,12 @@
 
 use std::path::PathBuf;
 
-use art_engine_api::{validate, EngineError, Family, Mask, Operation, Pixels, Reference, Request, Source, Upscale};
+use art_engine_api::{validate, EngineError, Family, Lora, Mask, Operation, Pixels, Reference, Request, Source, Upscale};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::CreateError;
+use crate::assets::{AssetError, Assets};
 use crate::engines::Engines;
 use crate::library::{read_pixels, Library};
 use crate::models::{self, Resolved};
@@ -17,6 +18,8 @@ pub(crate) const MAX_COUNT: u32 = 64;
 /// Seeds stay whole numbers a window's script holds exactly.
 const SEED_SPACE: u64 = 1 << 53;
 const DEFAULT_STRENGTH: f32 = 0.6;
+const DEFAULT_LORA_WEIGHT: f32 = 0.75;
+const LORA_WEIGHTS: std::ops::RangeInclusive<f32> = -4.0..=4.0;
 
 /// What the program does with a picture. `Extend` is the program's own: the source is put on a larger canvas
 /// and the engine fills the new edges.
@@ -108,9 +111,34 @@ pub(crate) struct Recipe {
     /// Pictures the model looks at while it follows the words: a person, a thing, a style.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) references: Vec<PictureRef>,
+    /// LoRAs by the ids of their assets, never by a path: a recipe repeated without one of them is refused.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) loras: Vec<LoraRef>,
     /// Settings only this model's engine knows, by the keys of its manifest.
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub(crate) raw: Map<String, Value>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LoraRef {
+    /// The asset's id.
+    pub(crate) asset: String,
+    /// From -4 to 4; absent is 0.75.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) weight: Option<f32>,
+}
+
+/// A LoRA of a prepared recipe as the plan's answer shows it.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub(crate) struct LoraNote {
+    pub(crate) asset: String,
+    pub(crate) name: String,
+    pub(crate) weight: f32,
+    /// The LoRA's family; none when nothing says which model it was trained for.
+    pub(crate) family: Option<String>,
+    /// False for a LoRA allowed without knowing its family: it may not fit the model.
+    pub(crate) family_known: bool,
 }
 
 /// A picture of the library: a work, or an input handed to the operation. Exactly one of them.
@@ -170,6 +198,9 @@ pub(crate) struct Sides {
 pub(crate) struct Prepared {
     pub(crate) recipe: Recipe,
     pub(crate) model: Resolved,
+    /// The files of the recipe's LoRAs with their weights, in the recipe's order.
+    pub(crate) loras: Vec<Lora>,
+    pub(crate) lora_notes: Vec<LoraNote>,
 }
 
 fn bad(field: &str, detail: &str) -> CreateError {
@@ -199,7 +230,7 @@ fn size_of(path: &std::path::Path) -> Result<(u32, u32), CreateError> {
 
 /// The request as the engine will get it, with one-pixel stand-ins for the pictures: enough to check every
 /// field against the family without reading a file.
-fn shape(recipe: &Recipe, family: &Family) -> Request {
+fn shape(recipe: &Recipe, family: &Family, loras: &[Lora]) -> Request {
     let mut request = Request::new(
         family.id.clone(),
         recipe.operation.of_engine(),
@@ -221,14 +252,40 @@ fn shape(recipe: &Recipe, family: &Family) -> Request {
     request.mask = (recipe.mask.is_some() || extending).then(|| Mask { image: Pixels::filled(1, 1, 1, 0) });
     request.upscale = recipe.upscale.map(|upscale| Upscale { factor: upscale.factor, model: None });
     request.references = recipe.references.iter().map(|_| Reference { image: Pixels::filled(1, 1, 3, 0), weight: 1.0 }).collect();
+    request.loras = loras.to_vec();
     request.preview_every = u32::from(family.caps.preview);
     request.raw = recipe.raw.clone();
     request
 }
 
+/// The files of the recipe's LoRAs; a weight left out is filled.
+fn loras_of(recipe: &mut Recipe, assets: &Assets) -> Result<(Vec<Lora>, Vec<LoraNote>), CreateError> {
+    let (mut files, mut notes) = (Vec::new(), Vec::new());
+    for asked in &mut recipe.loras {
+        let weight = *asked.weight.get_or_insert(DEFAULT_LORA_WEIGHT);
+        if !LORA_WEIGHTS.contains(&weight) {
+            return Err(bad("loras", "a weight from -4 to 4"));
+        }
+        let asset = assets.get(&asked.asset).map_err(|error| match error {
+            AssetError::NotFound(id) => CreateError::LoraNotInstalled(id),
+            other => CreateError::Assets(other),
+        })?;
+        if asset.kind != crate::catalog::Kind::Lora {
+            return Err(bad("loras", "the asset is not a LoRA"));
+        }
+        files.push(Lora { path: assets.file(&asset), weight });
+        notes.push(LoraNote { asset: asset.id, name: asset.name, weight, family_known: asset.family.is_some(), family: asset.family });
+    }
+    Ok((files, notes))
+}
+
 /// Checks a recipe against its model and fills what it left out. Nothing is loaded and no picture is read.
-pub(crate) fn prepare(mut recipe: Recipe, library: &Library, engines: &Engines) -> Result<Prepared, CreateError> {
+pub(crate) fn prepare(recipe: Recipe, library: &Library, engines: &Engines, assets: &Assets) -> Result<Prepared, CreateError> {
     let model = models::resolve(engines, &recipe.model).ok_or_else(|| CreateError::UnknownModel(recipe.model.clone()))?;
+    prepare_for(recipe, model, library, assets)
+}
+
+fn prepare_for(mut recipe: Recipe, model: Resolved, library: &Library, assets: &Assets) -> Result<Prepared, CreateError> {
     let family = &model.family;
     if !(1..=MAX_COUNT).contains(&recipe.count) {
         return Err(CreateError::BadCount);
@@ -275,13 +332,21 @@ pub(crate) fn prepare(mut recipe: Recipe, library: &Library, engines: &Engines) 
         source.strength.get_or_insert(DEFAULT_STRENGTH);
     }
     recipe.seed = Some(recipe.seed.map_or_else(new_seed, |seed| seed % SEED_SPACE));
-    validate(family, &shape(&recipe, family))?;
-    Ok(Prepared { recipe, model })
+    let (loras, lora_notes) = loras_of(&mut recipe, assets)?;
+    validate(family, &shape(&recipe, family, &loras)).map_err(|error| match error {
+        EngineError::Unsupported { family, feature } if feature == "lora" => CreateError::LoraUnsupported { family },
+        other => CreateError::Engine(other),
+    })?;
+    // a LoRA whose family nothing names is let through and marked in its note
+    if let Some((note, lora_family)) = lora_notes.iter().find_map(|note| Some((note, note.family.clone().filter(|lora_family| *lora_family != family.id)?))) {
+        return Err(CreateError::LoraWrongFamily { asset: note.asset.clone(), name: note.name.clone(), lora_family, model_family: family.id.clone() });
+    }
+    Ok(Prepared { recipe, model, loras, lora_notes })
 }
 
 /// The request of a prepared recipe with the same stand-ins: what a plan is asked with.
 pub(crate) fn planned(prepared: &Prepared) -> Request {
-    shape(&prepared.recipe, &prepared.model.family)
+    shape(&prepared.recipe, &prepared.model.family, &prepared.loras)
 }
 
 /// The source on a canvas larger by `sides`, the new edges filled with the nearest pixel of the source, and the
@@ -309,7 +374,11 @@ fn extended(source: &Pixels, sides: Sides) -> (Pixels, Pixels) {
 /// The request of a prepared recipe with its pictures read from the library.
 pub(crate) fn request(prepared: &Prepared, library: &Library) -> Result<Request, CreateError> {
     let recipe = &prepared.recipe;
-    let mut request = shape(recipe, &prepared.model.family);
+    // a LoRA deleted while the picture waited in the queue: the picture is not made without it
+    if let Some((asked, _)) = recipe.loras.iter().zip(&prepared.loras).find(|(_, lora)| !lora.path.is_file()) {
+        return Err(CreateError::LoraNotInstalled(asked.asset.clone()));
+    }
+    let mut request = shape(recipe, &prepared.model.family, &prepared.loras);
     if let (Some(source), Some(asked)) = (request.source.as_mut(), &recipe.source) {
         source.image = read_pixels(&file_of(library, "source", asked.work.as_deref(), asked.input.as_deref())?, 3)?;
     }
@@ -351,5 +420,61 @@ mod tests {
         assert_eq!(row(0), [255, 255, 255, 255, 255]);
         assert_eq!(row(1), [255, 0, 0, 255, 255]);
         assert_eq!(row(2), [255, 0, 0, 255, 255]);
+    }
+
+
+    #[test]
+    fn a_lora_of_a_recipe_becomes_its_file_or_is_refused_by_code() {
+        use serde_json::json;
+        let root = tempfile::tempdir().unwrap();
+        let (library, engines, assets) = (Library::new(root.path().join("data")), Engines::bare(), Assets::new(root.path()));
+        for (rel, mark) in [("models/lora/krea2-turbo/known.safetensors", "known"), ("models/lora/other/unknown.safetensors", "unknown")] {
+            let path = root.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, crate::assets::tests::tiny_safetensors(json!({ "made_for": mark }))).unwrap();
+        }
+        assets.scan().unwrap();
+        let listed = assets.scan().unwrap().assets;
+        let id_of = |name: &str| listed.iter().find(|asset| asset.file.ends_with(name)).unwrap().id.clone();
+        let (known, unknown) = (id_of("known.safetensors"), id_of("unknown.safetensors"));
+        let ask = |loras: Value| -> Recipe { serde_json::from_value(json!({ "model": "mock", "prompt": "a kite", "loras": loras })).unwrap() };
+        let mut model = models::resolve(&engines, "mock").unwrap();
+        let own_family = model.family.id.clone();
+
+        let refused = prepare_for(ask(json!([{ "asset": known }])), model.clone(), &library, &assets).unwrap_err();
+        assert_eq!(refused, CreateError::LoraUnsupported { family: own_family.clone() }, "the engine contract's refusal, by its own code");
+        assert_eq!((refused.code(), refused.is_refusal()), ("lora_unsupported", true));
+
+        model.family.caps.lora = true;
+        for missing in ["0".repeat(32), "not an id".to_string()] {
+            let refused = prepare_for(ask(json!([{ "asset": missing }])), model.clone(), &library, &assets).unwrap_err();
+            assert_eq!((refused.code(), refused.details()["asset"].as_str()), ("lora_not_installed", Some(missing.as_str())));
+        }
+        let refused = prepare_for(ask(json!([{ "asset": unknown }, { "asset": known }])), model.clone(), &library, &assets).unwrap_err();
+        assert_eq!(refused.code(), "lora_wrong_family");
+        assert_eq!((refused.details()["lora_family"].as_str(), refused.details()["model_family"].as_str(), refused.details()["asset"].as_str()), (Some("krea2-turbo"), Some(own_family.as_str()), Some(known.as_str())));
+        for weight in [4.5, -4.01] {
+            assert_eq!(prepare_for(ask(json!([{ "asset": unknown, "weight": weight }])), model.clone(), &library, &assets).unwrap_err().code(), "bad_request");
+        }
+
+        // a LoRA whose family nothing names is let through and says so
+        let prepared = prepare_for(ask(json!([{ "asset": unknown }])), model.clone(), &library, &assets).unwrap();
+        assert_eq!(prepared.recipe.loras, [LoraRef { asset: unknown.clone(), weight: Some(0.75) }], "the weight left out is 0.75");
+        assert_eq!(prepared.lora_notes[0], LoraNote { asset: unknown.clone(), name: "unknown".into(), weight: 0.75, family: None, family_known: false });
+        assert_eq!(planned(&prepared).loras, [Lora { path: root.path().join("models/lora/other/unknown.safetensors"), weight: 0.75 }]);
+
+        // the model of the LoRA's own family takes both, in the recipe's order, with the weights asked
+        model.family.id = "krea2-turbo".into();
+        let prepared = prepare_for(ask(json!([{ "asset": known, "weight": -1.5 }, { "asset": unknown, "weight": 4.0 }])), model, &library, &assets).unwrap();
+        let sent = request(&prepared, &library).unwrap().loras;
+        assert_eq!(sent.iter().map(|lora| (lora.path.file_name().unwrap().to_string_lossy().into_owned(), lora.weight)).collect::<Vec<_>>(), [("known.safetensors".to_string(), -1.5), ("unknown.safetensors".to_string(), 4.0)]);
+        assert!(prepared.lora_notes[0].family_known && !prepared.lora_notes[1].family_known);
+        let kept = serde_json::to_value(&prepared.recipe).unwrap();
+        assert_eq!(kept["loras"], json!([{ "asset": known, "weight": -1.5 }, { "asset": unknown, "weight": 4.0 }]), "a work keeps ids and weights, never a path");
+        assert_eq!(serde_json::from_value::<Recipe>(kept).unwrap(), prepared.recipe);
+
+        // deleted while the picture waited: it is not made without the LoRA
+        std::fs::remove_file(root.path().join("models/lora/krea2-turbo/known.safetensors")).unwrap();
+        assert_eq!(request(&prepared, &library).unwrap_err(), CreateError::LoraNotInstalled(known));
     }
 }

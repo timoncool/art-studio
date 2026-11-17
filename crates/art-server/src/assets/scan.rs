@@ -1,0 +1,175 @@
+//! Finding the model files under `models/<kind>/` and knowing each by its SHA-256. A hash is computed once and
+//! kept by (path, length, modification time) in `models/.assets.json`. A file put into a folder by hand is taken
+//! only when its length is the same in two sweeps in a row: one that is still being copied is not hashed.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::safetensors::{self, Facts, HeaderError};
+use super::{layout, sidecar};
+use crate::catalog::Kind;
+
+const CACHE: &str = ".assets.json";
+const HEADER_FILES: [&str; 2] = ["safetensors", "sft"];
+
+/// What is known about a file as long as its length and modification time stay.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Known {
+    pub(crate) bytes: u64,
+    /// Unix seconds.
+    pub(crate) modified: u64,
+    pub(crate) sha256: String,
+    pub(crate) header: Option<Facts>,
+    /// Why the header of a safetensors file could not be read.
+    pub(crate) header_error: Option<String>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Stored {
+    files: BTreeMap<String, Known>,
+}
+
+pub(crate) struct Found {
+    /// Under the root, with `/`.
+    pub(crate) rel: String,
+    pub(crate) path: PathBuf,
+    pub(crate) kind: Kind,
+    /// The folder under the kind's folder, when it is a family of the program.
+    pub(crate) folder_family: Option<String>,
+    pub(crate) known: Known,
+}
+
+pub(crate) struct Index {
+    cache: PathBuf,
+    loaded: bool,
+    known: BTreeMap<String, Known>,
+    /// The length each not yet hashed file had at the last sweep.
+    seen: HashMap<String, u64>,
+}
+
+fn walk(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(format!("{}: {error}", dir.display())),
+    };
+    for entry in entries {
+        let path = entry.map_err(|error| format!("{}: {error}", dir.display()))?.path();
+        if path.is_dir() {
+            walk(&path, files)?;
+        } else if layout::is_model_file(&path) {
+            files.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn stamp(path: &Path) -> Result<(u64, u64), String> {
+    let meta = std::fs::metadata(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let modified = meta.modified().map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok((meta.len(), modified.duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs())))
+}
+
+fn header_of(path: &Path) -> (Option<Facts>, Option<String>) {
+    let reads_header = path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| HEADER_FILES.contains(&extension.to_ascii_lowercase().as_str()));
+    if !reads_header {
+        return (None, None);
+    }
+    match safetensors::metadata_of(path) {
+        Ok(metadata) => (Some(safetensors::facts(&metadata)), None),
+        Err(HeaderError::NotSafetensors(detail)) => (None, Some(format!("{}: not a safetensors file: {detail}", path.display()))),
+        Err(HeaderError::TooLarge { header_bytes }) => (None, Some(format!("{}: a header of {header_bytes} bytes is not a safetensors header", path.display()))),
+        Err(HeaderError::Io(detail)) => (None, Some(detail)),
+    }
+}
+
+impl Index {
+    pub(crate) fn new(root: &Path) -> Self {
+        Index { cache: root.join("models").join(CACHE), loaded: false, known: BTreeMap::new(), seen: HashMap::new() }
+    }
+
+    fn load(&mut self) -> Result<(), String> {
+        if self.loaded {
+            return Ok(());
+        }
+        match std::fs::read_to_string(&self.cache) {
+            Ok(text) => {
+                let stored: Stored = serde_json::from_str(&text).map_err(|error| format!("{}: {error}", self.cache.display()))?;
+                self.known = stored.files;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("{}: {error}", self.cache.display())),
+        }
+        self.loaded = true;
+        Ok(())
+    }
+
+    fn save(&self) -> Result<(), String> {
+        let body = serde_json::to_vec(&Stored { files: self.known.clone() }).map_err(|error| error.to_string())?;
+        if let Some(parent) = self.cache.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+        }
+        crate::platform::fs::write_atomic(&self.cache, &body)
+    }
+
+    /// Every model file under the kinds' folders that is known by its hash, and the files not taken yet (their
+    /// paths under the root). A folder that cannot be read fails the sweep: nothing is forgotten on a guess.
+    pub(crate) fn sweep(&mut self, root: &Path) -> Result<(Vec<Found>, Vec<String>), String> {
+        self.load()?;
+        let mut files: Vec<(Kind, PathBuf, PathBuf)> = Vec::new();
+        for (kind, folder) in layout::kinds() {
+            let top = root.join("models").join(folder);
+            let mut inside = Vec::new();
+            walk(&top, &mut inside)?;
+            files.extend(inside.into_iter().map(|path| (kind, top.clone(), path)));
+        }
+        files.sort_by(|a, b| a.2.cmp(&b.2));
+        let (mut found, mut pending, mut live, mut changed) = (Vec::new(), Vec::new(), HashSet::new(), false);
+        for (kind, top, path) in files {
+            let (bytes, modified) = stamp(&path)?;
+            let rel = layout::relative(root, &path);
+            live.insert(rel.clone());
+            let known = match self.known.get(&rel).filter(|known| known.bytes == bytes && known.modified == modified) {
+                Some(known) => known.clone(),
+                None => {
+                    // a file the studio installed is known from its sidecar; a hand-put one waits for a steady length
+                    let installed = sidecar::read(&path).ok().flatten().filter(|sidecar| sidecar.bytes == bytes).map(|sidecar| sidecar.sha256);
+                    let sha256 = match installed {
+                        Some(sha256) => sha256,
+                        None if self.seen.get(&rel) == Some(&bytes) => crate::setup::sha256_file(&path, &|| false)
+                            .map_err(|error| format!("{}: {error}", path.display()))?
+                            .expect("a hash that nothing stops ends"),
+                        None => {
+                            self.seen.insert(rel.clone(), bytes);
+                            pending.push(rel);
+                            continue;
+                        }
+                    };
+                    let (header, header_error) = header_of(&path);
+                    let known = Known { bytes, modified, sha256, header, header_error };
+                    self.known.insert(rel.clone(), known.clone());
+                    changed = true;
+                    known
+                }
+            };
+            self.seen.remove(&rel);
+            let folder_family = path
+                .strip_prefix(&top)
+                .ok()
+                .filter(|inside| inside.components().count() > 1)
+                .and_then(|inside| inside.components().next())
+                .map(|first| first.as_os_str().to_string_lossy().into_owned())
+                .filter(|name| crate::catalog::is_family(name));
+            found.push(Found { rel, path, kind, folder_family, known });
+        }
+        let before = self.known.len();
+        self.known.retain(|rel, _| live.contains(rel));
+        self.seen.retain(|rel, _| live.contains(rel));
+        if changed || self.known.len() != before {
+            self.save()?;
+        }
+        Ok((found, pending))
+    }
+}

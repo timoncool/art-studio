@@ -27,7 +27,12 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Models on the sites (Civitai, Hugging Face): `catalog_sources` (what each site can answer), `catalog_search`
   (cards with a cover, base and the studio's family, adult level, access), `catalog_entry` (a model's page:
   description, licence, versions with files, sizes and hashes, examples with prompts), `catalog_keys`,
-  `catalog_key_set`, `catalog_key_delete` (a site's key, checked by the site before it is stored).
+  `catalog_key_set`, `catalog_key_delete` (a site's key, checked by the site before it is stored),
+  `catalog_peek` (what a safetensors file's header says before it is downloaded: base, kind, trigger words),
+  `catalog_install` (download one file of a page and install it).
+- Installed model files (LoRAs first; checkpoints, VAEs, upscalers and embeddings the same way): `assets_list`,
+  `asset_get`, `asset_image` (the cover or an example kept on this computer), `asset_delete` (to the system's
+  recycle bin), `assets_scan` (take the files put into the folders by hand).
 - Engines: `engines_status`, `engine_unload`.
 - Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
 - Components: `models_status`, `models_download`, `models_cancel_download`, `models_remove`, `models_import`,
@@ -56,6 +61,30 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
    redraws it by `strength`, `fill` redraws what a mask covers (`mask_input` from `input_add`), `extend` adds new
    edges (`extend_left` and the other sides, in pixels), `upscale` enlarges it. Every result is a new work;
    nothing is overwritten, and what a mask does not cover stays as it was, bit for bit.
+
+## Installing a model file and using a LoRA
+
+1. `catalog_search`, then `catalog_entry`: a version's `id` and a file's `name` name the file. `installed` on a
+   card, a version or a file is the id of the asset it already is here (matched by SHA-256).
+2. `catalog_peek` (safetensors only) reads the file's header with one request of its first bytes: the base the
+   trainer wrote, the kind, and trigger words marked `site` or `header`. Use it to see a wrong base before
+   downloading.
+3. `catalog_install`: the file is downloaded by the studio's one downloader into
+   `models/<kind>/<family or other>/<file name>` (a name another file holds gets `-2`, `-3`), checked against the
+   size and SHA-256 the site stated, and becomes an asset with a sidecar `<file name>.art.json`, its cover and
+   examples. It answers `download` (the job `models_status` shows as `active`): `studio_wait` with
+   `until: download`, `models_cancel_download` pauses it, `models_download` with the job's `ids` continues it,
+   after a restart too. `installed` instead of `download` means the file is here already. A file the site
+   stated no size or hash for is refused with `unverified_file`; ask the person, and only with their yes pass
+   `accept_unverified: true` (its SHA-256 is then computed after the download and recorded).
+4. `assets_list` (`kind: lora`, `family` of the model): the asset's `id` goes into a recipe's `loras` as
+   `{asset, weight}` (weight from -4 to 4, 0.75 when absent). `image_plan` answers the LoRAs it found; one with
+   `family_known: false` is allowed but may not fit the model. Refusals: `lora_not_installed` (no such asset: a
+   work's recipe repeated after its LoRA was deleted is refused, never run without it), `lora_wrong_family` (the
+   details carry `lora_family` and `model_family`), `lora_unsupported` (the model's `caps.lora` is false).
+5. A file put into `models/lora/<family>/` by hand is taken by `assets_scan` once its length is the same in two
+   scans. Sidecars of other managers beside it (`.civitai.info`, `.metadata.json`, `.cm-info.json`) are read,
+   never written.
 
 ## Working in the window
 

@@ -33,6 +33,11 @@ fn recipe_properties() -> Value {
         "guidance": { "type": "number" },
         "sampler": { "type": "string" },
         "scheduler": { "type": "string" },
+        "loras": {
+            "type": "array",
+            "items": { "type": "object", "properties": { "asset": { "type": "string", "description": "a LoRA's id from assets_list" }, "weight": { "type": "number", "minimum": -4, "maximum": 4, "description": "0.75 when absent" } }, "required": ["asset"] },
+            "description": "LoRAs added to the model, only for a model whose caps.lora is true: refused when one is not installed (lora_not_installed), is of another family (lora_wrong_family) or the model takes none (lora_unsupported)",
+        },
         "raw": { "type": "object", "description": "settings only this model has, by the keys of its params in image_models" },
     })
 }
@@ -48,6 +53,9 @@ fn recipe(args: &Value) -> Result<Value, String> {
     }
     if let Some(raw) = args.get("raw").filter(|raw| raw.as_object().is_some_and(|raw| !raw.is_empty())) {
         recipe.insert("raw".into(), raw.clone());
+    }
+    if let Some(loras) = args.get("loras").filter(|loras| loras.as_array().is_some_and(|loras| !loras.is_empty())) {
+        recipe.insert("loras".into(), loras.clone());
     }
     let mut source = Map::new();
     for (key, field) in [("source_work", "work"), ("source_input", "input"), ("source_of", "of")] {
@@ -248,6 +256,109 @@ pub(super) fn tools() -> Vec<Tool> {
                 )
             },
             call: |args| get(format!("/catalog/entry{}", query(&[("source", Some(text(args, "source")?)), ("id", Some(text(args, "id")?)), ("adult", given(args, "adult"))]))),
+        },
+        Tool {
+            name: "catalog_peek",
+            description: "What a safetensors file of a model's page says about itself before it is downloaded, read from its header with one request of its first bytes: the base the trainer wrote (base) beside the site's (site_base) and the studio's family, the kind (a LoRA when the trainer named a network), the trigger words from the site and from the header's most frequent training tags, each marked with where it came from, and the header's facts. version and file are the id of a version and the name of a file from catalog_entry.",
+            schema: || {
+                object(
+                    json!({
+                        "source": { "type": "string", "enum": ["civitai", "hf"] },
+                        "entry": { "type": "string", "description": "the card's id" },
+                        "version": { "type": "string", "description": "a version's id from catalog_entry" },
+                        "name": { "type": "string", "description": "a file's name from that version" },
+                        "adult": { "type": "boolean", "description": "the 18+ switch, as for catalog_entry" },
+                    }),
+                    &["source", "entry", "version", "name"],
+                )
+            },
+            call: |args| {
+                let pairs = [("source", Some(text(args, "source")?)), ("entry", Some(text(args, "entry")?)), ("version", Some(text(args, "version")?)), ("file", Some(text(args, "name")?)), ("adult", given(args, "adult"))];
+                get(format!("/catalog/peek{}", query(&pairs)))
+            },
+        },
+        Tool {
+            name: "catalog_install",
+            description: "Download one file of a model's page and install it: it goes to models/<kind>/<family or other>/<file name> through the studio's downloader (answers download, the same job models_status shows as active; studio_wait until download waits for it, models_cancel_download pauses it, models_download with the job's ids continues it), is checked against the size and SHA-256 the site stated, and becomes an asset with its sidecar, cover and examples. Answers installed with the asset's id when the file is here already. A file the site stated no size or hash for is refused (unverified_file) unless accept_unverified is true: then its SHA-256 is computed after the download and recorded.",
+            schema: || {
+                object(
+                    json!({
+                        "source": { "type": "string", "enum": ["civitai", "hf"] },
+                        "entry": { "type": "string", "description": "the card's id" },
+                        "version": { "type": "string", "description": "a version's id from catalog_entry" },
+                        "name": { "type": "string", "description": "a file's name from that version" },
+                        "accept_unverified": { "type": "boolean", "description": "the person confirmed a file without a stated size or hash" },
+                        "adult": { "type": "boolean", "description": "the 18+ switch, as for catalog_entry" },
+                    }),
+                    &["source", "entry", "version", "name"],
+                )
+            },
+            call: |args| {
+                let mut body = json!({ "source": text(args, "source")?, "entry": text(args, "entry")?, "version": text(args, "version")?, "file": text(args, "name")? });
+                for flag in ["accept_unverified", "adult"] {
+                    if let Some(on) = args.get(flag).filter(|on| on.is_boolean()) {
+                        body[flag] = on.clone();
+                    }
+                }
+                post("/catalog/install".into(), body)
+            },
+        },
+        // ---------------------------------------------------------------- the installed model files
+        Tool {
+            name: "assets_list",
+            description: "The model files a person added (LoRAs first; checkpoints, VAEs, upscalers and embeddings the same way), after a look through their folders: id (what a recipe's loras take), name, kind, family (none: not known, such a LoRA is offered to every model), base, file, size, SHA-256, where it came from, trigger words each marked site, sidecar or header, the licence as the site stated it, whether it has a cover, its examples with prompts, and what could not be read about it. kind, family and text narrow them.",
+            schema: || {
+                object(
+                    json!({
+                        "kind": { "type": "string", "enum": ["lora", "checkpoint", "vae", "upscaler", "embedding", "other"] },
+                        "family": { "type": "string", "description": "a family id of the studio (image_models)" },
+                        "text": { "type": "string", "description": "words in the name, the file or the trigger words" },
+                    }),
+                    &[],
+                )
+            },
+            call: |args| get(format!("/assets{}", query(&[("kind", given(args, "kind")), ("family", given(args, "family")), ("text", given(args, "text"))]))),
+        },
+        Tool {
+            name: "asset_get",
+            description: "One installed model file in full, as assets_list shows it.",
+            schema: || id_only("id", "asset id (assets_list)"),
+            call: |args| get(format!("/assets/{}", segment(&text(args, "id")?))),
+        },
+        Tool {
+            name: "asset_image",
+            description: "A picture of an installed model file as an image to look at: its cover, or example n of its examples (asset_get lists them with their prompts). size thumb (default) is quick to read, full is the picture as it was kept.",
+            schema: || {
+                object(
+                    json!({
+                        "id": { "type": "string", "description": "asset id" },
+                        "picture": { "type": "string", "enum": ["cover", "example"], "description": "cover by default" },
+                        "n": { "type": "integer", "minimum": 1, "description": "which example, for picture example" },
+                        "size": { "type": "string", "enum": ["thumb", "full"] },
+                    }),
+                    &["id"],
+                )
+            },
+            call: |args| {
+                let id = segment(&text(args, "id")?);
+                let size = query(&[("size", given(args, "size"))]);
+                match given(args, "picture").as_deref() {
+                    Some("example") => get(format!("/assets/{id}/examples/{}{size}", args.get("n").and_then(Value::as_u64).ok_or("'n' is required for picture example")?)),
+                    _ => get(format!("/assets/{id}/cover{size}")),
+                }
+            },
+        },
+        Tool {
+            name: "asset_delete",
+            description: "Move an installed model file to the system's recycle bin with its sidecar and its pictures; the person can restore them from there. Answers the bytes freed and what went. A recipe that names a deleted LoRA is refused, never run without it.",
+            schema: || id_only("id", "asset id"),
+            call: |args| send(Method::DELETE, format!("/assets/{}", segment(&text(args, "id")?)), json!({})),
+        },
+        Tool {
+            name: "assets_scan",
+            description: "Look through the folders of model files now (models/lora, models/checkpoint, models/vae, models/upscaler, models/embedding, models/other): a file put there by hand becomes an asset once its length is the same in two scans, so a file still being copied is not taken; pending lists the files that wait for the next scan. Sidecars other managers left (.civitai.info, .metadata.json, .cm-info.json) are read, never written.",
+            schema: nothing,
+            call: |_| post("/assets/scan".into(), json!({})),
         },
         Tool {
             name: "catalog_keys",

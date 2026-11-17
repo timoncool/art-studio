@@ -1,0 +1,335 @@
+//! HTTP adapters of installing a file of the catalogue and of the assets: what a header says before a download,
+//! the download job, the installed files with their pictures, a scan of the folders, deletion to the bin.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::extract::{Path as AxPath, Query, State};
+use axum::http::{Request, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::{json, Value};
+
+use super::catalog_api::{bad, failed as site_failed, switch};
+use super::downloads::FileHooks;
+use super::http::joined;
+use super::setup_api::dl_error_response;
+use super::{serve_file_range, Downloads, Localize};
+use crate::assets::{self, AssetError, Assets, Filter, Install, InstalledIndex, Origin, Picture, Pictures, Place};
+use crate::catalog::{Catalog, CatalogError, Example, FileFormat, Kind, MediaKind, Picked};
+use crate::setup::{DlError, Fetched, LooseFile};
+use crate::AppState;
+
+/// Examples of a version kept with an installed file.
+const KEPT_EXAMPLES: usize = 8;
+
+fn failed(error: &AssetError) -> Response {
+    let status = match error {
+        AssetError::NotFound(_) | AssetError::NoPicture { .. } => StatusCode::NOT_FOUND,
+        AssetError::Unverified { .. } => StatusCode::CONFLICT,
+        AssetError::NotSafetensors(_) | AssetError::HeaderTooLarge { .. } => StatusCode::UNPROCESSABLE_ENTITY,
+        AssetError::Io(_) | AssetError::Bin(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    (status, Json(json!({ "error": error.code(), "detail": error.localize(), "details": error.details() }))).into_response()
+}
+
+/// The pictures of a site through the catalogue's client, for the download thread, which has no runtime.
+struct SitePictures<'a> {
+    catalog: &'a Catalog,
+    runtime: tokio::runtime::Runtime,
+}
+
+impl Pictures for SitePictures<'_> {
+    fn get(&self, url: &str) -> Result<Vec<u8>, String> {
+        self.runtime.block_on(self.catalog.picture(url)).map_err(|error| error.to_string())
+    }
+}
+
+/// What turns a downloaded file of the catalogue into an asset.
+struct Installer {
+    catalog: Arc<Catalog>,
+    assets: Arc<Assets>,
+}
+
+impl FileHooks for Installer {
+    fn bearer(&self, file: &LooseFile) -> Option<String> {
+        self.catalog.download_key(file.key_of.as_deref()?, &file.url)
+    }
+
+    fn fetched(&self, file: &LooseFile, fetched: &Fetched) -> Result<(), DlError> {
+        let install: Install = serde_json::from_value(file.meta.clone()).map_err(|error| DlError::new("install_record", t!("downloads-install-record", error = error.to_string())))?;
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|error| DlError::new("io", t!("downloads-thread-failed", error = error.to_string())))?;
+        let pictures = SitePictures { catalog: &self.catalog, runtime };
+        let asset = self.assets.finish_install(&install, &fetched.path, &fetched.sha256, fetched.bytes, &pictures).map_err(|error| DlError::new(error.code(), error.localize()))?;
+        super::publish(json!({ "changed": "assets", "asset": asset.id }));
+        Ok(())
+    }
+}
+
+pub(super) fn installer(catalog: &Arc<Catalog>, assets: &Arc<Assets>) -> Arc<dyn FileHooks> {
+    Arc::new(Installer { catalog: catalog.clone(), assets: assets.clone() })
+}
+
+/// The installed assets as the catalogue's cards are marked with.
+pub(super) async fn installed(state: &AppState) -> Result<InstalledIndex, Response> {
+    let assets = state.assets.clone();
+    joined(tokio::task::spawn_blocking(move || assets.installed()).await)?.map_err(|error| failed(&error))
+}
+
+/// `source`, `entry`, `version`, `file` and the "18+" switch of an install or a peek.
+struct Asked {
+    source: String,
+    entry: String,
+    version: String,
+    file: String,
+    adult: bool,
+}
+
+fn asked(field: impl Fn(&str) -> Option<String>, adult: bool) -> Result<Asked, CatalogError> {
+    let need = |name: &str| field(name).map(|value| value.trim().to_string()).filter(|value| !value.is_empty()).ok_or_else(|| bad(name, "source, entry, version and file are required"));
+    Ok(Asked { source: need("source")?, entry: need("entry")?, version: need("version")?, file: need("file")?, adult })
+}
+
+fn picture(example: &Example) -> Option<Picture> {
+    (example.media.kind == MediaKind::Image).then(|| Picture {
+        url: example.media.url.clone(),
+        prompt: example.prompt.clone(),
+        negative: example.negative.clone(),
+        params: example.params.clone(),
+        width: example.media.width,
+        height: example.media.height,
+        adult_level: example.media.adult_level,
+    })
+}
+
+enum Planned {
+    Installed(String),
+    Download { label: String, file: Box<LooseFile> },
+}
+
+/// Where the picked file goes and what is kept about it. A file the site stated no size or hash for is refused
+/// unless the person confirmed it.
+fn plan(assets: &Assets, source: &str, picked: &Picked, accept_unverified: bool) -> Result<Planned, AssetError> {
+    let (entry, version, file) = (&picked.entry, picked.version(), picked.file());
+    let missing: Vec<&'static str> = [("size", file.bytes == 0), ("sha256", file.sha256.is_none())].into_iter().filter(|(_, absent)| *absent).map(|(what, _)| what).collect();
+    if !missing.is_empty() && !accept_unverified {
+        return Err(AssetError::Unverified { file: file.name.clone(), missing });
+    }
+    let family = version.family.clone().or_else(|| entry.card.family.clone());
+    let dest_rel = match assets.place(entry.card.kind, family.as_deref(), &file.name, file.sha256.as_deref())? {
+        Place::Installed(id) => return Ok(Planned::Installed(id)),
+        Place::Free(dest_rel) => dest_rel,
+    };
+    let shown: Vec<Picture> = version.examples.iter().filter_map(picture).collect();
+    let cover = entry.card.cover.as_ref().filter(|cover| cover.kind == MediaKind::Image).map(|cover| Picture {
+        url: cover.url.clone(),
+        prompt: None,
+        negative: None,
+        params: Default::default(),
+        width: cover.width,
+        height: cover.height,
+        adult_level: cover.adult_level,
+    });
+    let install = Install {
+        name: entry.card.name.clone(),
+        description: entry.description.clone(),
+        kind: entry.card.kind,
+        sub_kind: entry.card.sub_kind.clone(),
+        base: version.base.clone().or_else(|| entry.card.base.clone()),
+        family,
+        origin: Origin { source: source.to_string(), entry: entry.card.id.clone(), version: version.id.clone(), file: file.name.clone(), url: entry.card.url.clone() },
+        triggers: version.triggers.clone(),
+        licence: Some(entry.licence.clone()),
+        verified: file.sha256.is_some(),
+        cover: cover.or_else(|| shown.first().cloned()),
+        examples: shown.into_iter().take(KEPT_EXAMPLES).collect(),
+    };
+    let meta = serde_json::to_value(&install).map_err(|error| AssetError::Io(error.to_string()))?;
+    Ok(Planned::Download {
+        label: entry.card.name.clone(),
+        file: Box::new(LooseFile {
+            id: format!("catalog:{source}:{}:{}:{}", entry.card.id, version.id, file.name),
+            url: file.url.clone(),
+            dest_rel,
+            size: (file.bytes > 0).then_some(file.bytes),
+            sha256: file.sha256.clone(),
+            key_of: Some(source.to_string()),
+            meta,
+        }),
+    })
+}
+
+enum Refused {
+    Asset(AssetError),
+    Download(DlError),
+}
+
+fn start(assets: &Assets, downloads: &Downloads, source: &str, picked: &Picked, accept_unverified: bool) -> Result<Value, Refused> {
+    match plan(assets, source, picked, accept_unverified).map_err(Refused::Asset)? {
+        Planned::Installed(id) => Ok(json!({ "installed": id })),
+        Planned::Download { label, file } => {
+            let dest = file.dest_rel.clone();
+            let job = downloads.start_files(label, vec![*file]).map_err(Refused::Download)?;
+            Ok(json!({ "download": job, "file": dest }))
+        }
+    }
+}
+
+/// `{source, entry, version, file, accept_unverified?, adult?}`: starts the download of one file of a model's page
+/// as a job of the downloader and answers it; `{installed}` when the file is an asset already.
+pub(super) async fn install(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    let flag = |name: &str| match body.get(name) {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(on)) => Ok(*on),
+        Some(_) => Err(bad(name, "true or false")),
+    };
+    let parsed = flag("adult").and_then(|adult| Ok((asked(|name| body.get(name).and_then(Value::as_str).map(str::to_string), adult)?, flag("accept_unverified")?)));
+    let (asked, accept_unverified) = match parsed {
+        Ok(parsed) => parsed,
+        Err(error) => return site_failed(&error),
+    };
+    let picked = match state.catalog.pick(&asked.source, &asked.entry, &asked.version, &asked.file, asked.adult).await {
+        Ok(picked) => picked,
+        Err(error) => return site_failed(&error),
+    };
+    let (assets, downloads) = (state.assets.clone(), state.downloads.clone());
+    match joined(tokio::task::spawn_blocking(move || start(&assets, &downloads, &asked.source, &picked, accept_unverified)).await) {
+        Ok(Ok(answer)) => Json(answer).into_response(),
+        Ok(Err(Refused::Asset(error))) => failed(&error),
+        Ok(Err(Refused::Download(error))) => dl_error_response(error),
+        Err(response) => response,
+    }
+}
+
+/// `?source=&entry=&version=&file=&adult=`: what the header of a safetensors file says before the download, read
+/// with one Range request of its download address.
+pub(super) async fn peek(State(state): State<AppState>, Query(pairs): Query<HashMap<String, String>>) -> Response {
+    let adult = pairs.get("adult").map(|value| switch("adult", value)).transpose();
+    let asked = match adult.and_then(|adult| asked(|name| pairs.get(name).cloned(), adult.unwrap_or(false))) {
+        Ok(asked) => asked,
+        Err(error) => return site_failed(&error),
+    };
+    let picked = match state.catalog.pick(&asked.source, &asked.entry, &asked.version, &asked.file, asked.adult).await {
+        Ok(picked) => picked,
+        Err(error) => return site_failed(&error),
+    };
+    let (version, file) = (picked.version(), picked.file());
+    if file.format != FileFormat::Safetensors {
+        return failed(&AssetError::NotSafetensors(file.name.clone()));
+    }
+    let bytes = match state.catalog.prefix(&asked.source, &file.url, assets::MOST_HEADER + 8, assets::header_complete).await {
+        Ok(bytes) => bytes,
+        Err(error) => return site_failed(&error),
+    };
+    let seen = match assets::peek(&bytes, &version.triggers) {
+        Ok(seen) => seen,
+        Err(error) => return failed(&error),
+    };
+    let kind = seen.header.kind.unwrap_or(picked.entry.card.kind);
+    Json(json!({
+        "source": asked.source,
+        "entry": picked.entry.card.id,
+        "version": version.id,
+        "file": file.name,
+        "bytes": file.bytes,
+        "sha256": file.sha256,
+        "kind": kind,
+        "base": seen.header.base,
+        "site_base": version.base,
+        "family": version.family,
+        "triggers": seen.triggers,
+        "header": seen.header,
+        "metadata": seen.metadata,
+    }))
+    .into_response()
+}
+
+/// `?kind=&family=&text=`: the assets, after a look through their folders.
+pub(super) async fn list(State(state): State<AppState>, Query(pairs): Query<HashMap<String, String>>) -> Response {
+    let given = |name: &str| pairs.get(name).map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
+    let kind = match given("kind").map(|word| Kind::parse(&word).ok_or_else(|| bad("kind", "checkpoint, lora, vae, upscaler, embedding or other"))).transpose() {
+        Ok(kind) => kind,
+        Err(error) => return site_failed(&error),
+    };
+    let filter = Filter { kind, family: given("family"), text: given("text") };
+    let assets = state.assets.clone();
+    match joined(tokio::task::spawn_blocking(move || assets.list(&filter)).await) {
+        Ok(Ok(found)) => Json(json!({ "assets": found })).into_response(),
+        Ok(Err(error)) => failed(&error),
+        Err(response) => response,
+    }
+}
+
+pub(super) async fn get(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Response {
+    let assets = state.assets.clone();
+    match joined(tokio::task::spawn_blocking(move || assets.get(&id)).await) {
+        Ok(Ok(asset)) => Json(asset).into_response(),
+        Ok(Err(error)) => failed(&error),
+        Err(response) => response,
+    }
+}
+
+/// `size=thumb` (default) is a small copy, `size=full` the picture as it was kept.
+fn thumb(pairs: &HashMap<String, String>) -> Result<bool, Response> {
+    match pairs.get("size").map(String::as_str) {
+        None | Some("thumb") => Ok(true),
+        Some("full") => Ok(false),
+        Some(_) => Err(site_failed(&bad("size", "thumb or full"))),
+    }
+}
+
+async fn served(found: Result<Result<std::path::PathBuf, AssetError>, tokio::task::JoinError>, request: Request<Body>) -> Response {
+    match joined(found) {
+        Ok(Ok(path)) => serve_file_range(&path, request, None).await,
+        Ok(Err(error)) => failed(&error),
+        Err(response) => response,
+    }
+}
+
+pub(super) async fn cover(State(state): State<AppState>, AxPath(id): AxPath<String>, Query(pairs): Query<HashMap<String, String>>, request: Request<Body>) -> Response {
+    let small = match thumb(&pairs) {
+        Ok(small) => small,
+        Err(response) => return response,
+    };
+    let assets = state.assets.clone();
+    served(tokio::task::spawn_blocking(move || assets.cover(&id, small)).await, request).await
+}
+
+pub(super) async fn example(State(state): State<AppState>, AxPath((id, n)): AxPath<(String, u32)>, Query(pairs): Query<HashMap<String, String>>, request: Request<Body>) -> Response {
+    let small = match thumb(&pairs) {
+        Ok(small) => small,
+        Err(response) => return response,
+    };
+    let assets = state.assets.clone();
+    served(tokio::task::spawn_blocking(move || assets.example(&id, n, small)).await, request).await
+}
+
+/// Moves an asset to the system's recycle bin with its sidecar and pictures.
+pub(super) async fn delete(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Response {
+    let assets = state.assets.clone();
+    match joined(tokio::task::spawn_blocking(move || assets.delete(&id)).await) {
+        Ok(Ok(deleted)) => {
+            super::publish(json!({ "changed": "assets", "asset": deleted.id, "deleted": true }));
+            Json(deleted).into_response()
+        }
+        Ok(Err(error)) => failed(&error),
+        Err(response) => response,
+    }
+}
+
+/// Looks through the folders now: files put there by hand become assets once their length stopped changing.
+pub(super) async fn scan(State(state): State<AppState>) -> Response {
+    let assets = state.assets.clone();
+    match joined(tokio::task::spawn_blocking(move || assets.scan()).await) {
+        Ok(Ok(found)) => {
+            super::publish(json!({ "changed": "assets" }));
+            Json(found).into_response()
+        }
+        Ok(Err(error)) => failed(&error),
+        Err(response) => response,
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,354 @@
+use super::*;
+
+/// A safetensors file of one four-byte tensor with `metadata` as its `__metadata__`.
+pub(crate) fn tiny_safetensors(metadata: Value) -> Vec<u8> {
+    let header = json!({ "__metadata__": metadata, "w": { "dtype": "F32", "shape": [1], "data_offsets": [0, 4] } }).to_string();
+    let mut bytes = (header.len() as u64).to_le_bytes().to_vec();
+    bytes.extend_from_slice(header.as_bytes());
+    bytes.extend_from_slice(&[1, 2, 3, 4]);
+    bytes
+}
+
+pub(crate) fn trained() -> Value {
+    json!({
+        "ss_base_model_version": "krea2_turbo",
+        "ss_network_module": "networks.lora",
+        "ss_tag_frequency": "{\"10_ink\": {\"inkwash style\": 40, \"mountain\": 12, \"river\": 12}, \"5_more\": {\"mountain\": 9, \"Sumi-E\": 3}}",
+        "modelspec.title": "Ink Wash",
+        "modelspec.architecture": "krea-2/lora",
+    })
+}
+
+pub(crate) fn png(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(image::RgbImage::new(width, height)).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    bytes.into_inner()
+}
+
+fn sha_of(bytes: &[u8]) -> String {
+    <sha2::Sha256 as sha2::Digest>::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn put(root: &Path, rel: &str, bytes: &[u8]) -> PathBuf {
+    let path = root.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+/// Two scans: a file put by hand is taken by the second.
+fn settled(assets: &Assets) -> Scan {
+    assets.scan().unwrap();
+    assets.scan().unwrap()
+}
+
+/// Moves what is discarded into a folder of its own, or refuses.
+pub(crate) struct FakeBin {
+    pub(crate) dir: PathBuf,
+    pub(crate) refuses: bool,
+    pub(crate) took: Mutex<Vec<PathBuf>>,
+}
+
+impl Bin for FakeBin {
+    fn discard(&self, paths: &[PathBuf]) -> Result<(), String> {
+        if self.refuses {
+            return Err("the bin is full".into());
+        }
+        std::fs::create_dir_all(&self.dir).unwrap();
+        for (at, path) in paths.iter().enumerate() {
+            std::fs::rename(path, self.dir.join(at.to_string())).unwrap();
+            self.took.lock().unwrap().push(path.clone());
+        }
+        Ok(())
+    }
+}
+
+struct FakePictures;
+
+impl Pictures for FakePictures {
+    fn get(&self, url: &str) -> Result<Vec<u8>, String> {
+        match url {
+            url if url.ends_with("gone.png") => Err("HTTP 404".into()),
+            url if url.ends_with("page.html") => Ok(b"<html>".to_vec()),
+            _ => Ok(png(800, 400)),
+        }
+    }
+}
+
+fn picture(url: &str, prompt: Option<&str>) -> Picture {
+    Picture { url: url.into(), prompt: prompt.map(str::to_string), negative: None, params: Map::new(), width: Some(800), height: Some(400), adult_level: 0 }
+}
+
+fn install(name: &str, family: Option<&str>) -> Install {
+    Install {
+        name: name.into(),
+        description: Some("Ink strokes.".into()),
+        kind: Kind::Lora,
+        sub_kind: Some("LORA".into()),
+        base: Some("Krea 2 Turbo".into()),
+        family: family.map(str::to_string),
+        origin: Origin { source: "civitai".into(), entry: "3054036".into(), version: "3473695".into(), file: "ink_wash.safetensors".into(), url: "https://civitai.com/models/3054036".into() },
+        triggers: vec!["inkwash style".into()],
+        licence: Some(Licence { name: None, url: None, commercial: Some(true), derivatives: Some(false), credit_required: Some(true) }),
+        verified: true,
+        cover: Some(picture("https://image.civitai.com/a/cover.png", None)),
+        examples: vec![picture("https://image.civitai.com/a/one.png", Some("an ink mountain")), picture("https://image.civitai.com/a/gone.png", None), picture("https://image.civitai.com/a/page.html", None)],
+    }
+}
+
+#[test]
+fn assets_lie_by_kind_and_family_and_a_taken_name_gets_a_number() {
+    assert_eq!(layout::dest_rel(Kind::Lora, Some("krea2-turbo"), "ink.safetensors", 1), "models/lora/krea2-turbo/ink.safetensors");
+    assert_eq!(layout::dest_rel(Kind::Lora, None, "ink.safetensors", 1), "models/lora/other/ink.safetensors");
+    assert_eq!(layout::dest_rel(Kind::Checkpoint, Some("flux3-klein"), "m.Q4_K_M.gguf", 3), "models/checkpoint/flux3-klein/m.Q4_K_M-3.gguf");
+    assert_eq!(layout::dest_rel(Kind::Embedding, None, "noext", 2), "models/embedding/other/noext-2");
+    assert_eq!(layout::file_name("loras/sub\\ink: wash?.safetensors"), "ink_ wash_.safetensors", "a site's folders and what a name cannot hold are dropped");
+    assert_eq!(layout::file_name(" .. "), "model");
+
+    let root = tempfile::tempdir().unwrap();
+    let assets = Assets::new(root.path());
+    let place = |sha256: Option<&str>| assets.place(Kind::Lora, Some("krea2-turbo"), "ink.safetensors", sha256).unwrap();
+    assert_eq!(place(None), Place::Free("models/lora/krea2-turbo/ink.safetensors".into()));
+    let there = tiny_safetensors(json!({}));
+    put(root.path(), "models/lora/krea2-turbo/ink.safetensors", &there);
+    assert_eq!(place(Some(&"0".repeat(64))), Place::Free("models/lora/krea2-turbo/ink-2.safetensors".into()), "another file holds the name, even before it is hashed");
+    settled(&assets);
+    assert_eq!(place(Some(&"0".repeat(64))), Place::Free("models/lora/krea2-turbo/ink-2.safetensors".into()));
+    assert_eq!(place(None), Place::Free("models/lora/krea2-turbo/ink-2.safetensors".into()));
+    assert_eq!(place(Some(&sha_of(&there).to_uppercase())), Place::Installed(sha_of(&there)[..32].to_string()), "the same content is installed already");
+    put(root.path(), "models/lora/krea2-turbo/ink-2.safetensors", b"x");
+    assert_eq!(place(None), Place::Free("models/lora/krea2-turbo/ink-3.safetensors".into()));
+}
+
+#[test]
+fn our_sidecar_comes_back_as_it_was_written() {
+    let root = tempfile::tempdir().unwrap();
+    let file = put(root.path(), "models/lora/other/a.safetensors", b"x");
+    assert_eq!(sidecar::read(&file).unwrap(), None);
+    let written = sidecar::Sidecar {
+        schema: sidecar::Sidecar::schema(),
+        name: "Ink Wash".into(),
+        description: Some("Strokes.".into()),
+        kind: Kind::Lora,
+        sub_kind: Some("LoCon".into()),
+        base: Some("Krea 2 Turbo".into()),
+        family: Some("krea2-turbo".into()),
+        sha256: "ab".repeat(32),
+        bytes: 1,
+        verified: false,
+        origin: Some(Origin { source: "hf".into(), entry: "a/b".into(), version: "0123".into(), file: "a.safetensors".into(), url: "https://huggingface.co/a/b".into() }),
+        triggers: vec!["inkwash style".into()],
+        licence: Some(Licence { name: Some("apache-2.0".into()), url: None, commercial: None, derivatives: None, credit_required: None }),
+        installed_at: 1_763_300_000,
+    };
+    sidecar::write(&file, &written).unwrap();
+    assert!(root.path().join("models/lora/other/a.safetensors.art.json").is_file());
+    assert_eq!(sidecar::read(&file).unwrap(), Some(written));
+    std::fs::write(sidecar::path_of(&file), b"{ not json").unwrap();
+    assert!(sidecar::read(&file).is_err(), "a sidecar that cannot be read is not the same as none");
+}
+
+#[test]
+fn the_sidecars_of_other_managers_are_read_and_never_written() {
+    let root = tempfile::tempdir().unwrap();
+    let cases = [
+        ("ink_wash.civitai.info", include_str!("../../tests/fixtures/assets/civitai_info.json"), "civitai.info"),
+        ("paper_cut.metadata.json", include_str!("../../tests/fixtures/assets/metadata_json.json"), "metadata.json"),
+        ("neon_sign.cm-info.json", include_str!("../../tests/fixtures/assets/cm_info.json"), "cm-info.json"),
+    ];
+    let mut read = Vec::new();
+    for (name, body, format) in cases {
+        let stem = name.split('.').next().unwrap();
+        let file = put(root.path(), &format!("models/lora/other/{stem}.safetensors"), &tiny_safetensors(json!({ "made_for": stem })));
+        let beside = put(root.path(), &format!("models/lora/other/{name}"), body.as_bytes());
+        let foreign = sidecar::foreign(&file).unwrap().unwrap();
+        assert_eq!(foreign.format, format);
+        assert_eq!(std::fs::read_to_string(&beside).unwrap(), body, "{name} is untouched");
+        read.push(foreign);
+    }
+    let (info, manager, matrix) = (&read[0], &read[1], &read[2]);
+    assert_eq!((info.name.as_deref(), info.base.as_deref(), info.sub_kind.as_deref()), (Some("Ink Wash"), Some("Krea 2 Turbo"), Some("LORA")));
+    assert_eq!(info.triggers, ["inkwash style", "sumi-e"]);
+    assert_eq!(info.sha256.as_deref(), Some("ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12"));
+    let origin = info.origin.as_ref().unwrap();
+    assert_eq!((origin.source.as_str(), origin.entry.as_str(), origin.version.as_str(), origin.url.as_str()), ("civitai", "3054036", "3473695", "https://civitai.com/models/3054036"));
+    assert_eq!((manager.name.as_deref(), manager.base.as_deref(), manager.sub_kind.as_deref(), manager.description.as_deref()), (Some("Paper Cut"), Some("Flux.3 Klein"), Some("LoCon"), Some("Layered paper.")));
+    assert_eq!(manager.triggers, ["papercut", "layered paper"]);
+    assert_eq!(manager.origin.as_ref().unwrap().version, "777002");
+    assert_eq!((matrix.name.as_deref(), matrix.base.as_deref()), (Some("Neon Sign"), Some("Krea 2")));
+    assert_eq!((matrix.triggers.clone(), matrix.origin.as_ref().unwrap().entry.as_str()), (vec!["neon sign".to_string()], "424242"));
+
+    let assets = Assets::new(root.path());
+    let listed = settled(&assets).assets;
+    let by_name = |name: &str| listed.iter().find(|asset| asset.name == name).unwrap_or_else(|| panic!("{name} of {listed:?}"));
+    assert_eq!((by_name("Ink Wash").sidecar, by_name("Ink Wash").family.as_deref()), (Some("civitai.info"), Some("krea2-turbo")), "the site's base word becomes the program's family");
+    assert_eq!(by_name("Paper Cut").family.as_deref(), Some("flux3-klein"));
+    assert_eq!(by_name("Neon Sign").triggers, [Trigger { word: "neon sign".into(), from: "sidecar" }]);
+    let names: Vec<String> = std::fs::read_dir(root.path().join("models/lora/other")).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert!(names.iter().all(|name| !name.ends_with(".art.json")), "reading a foreign sidecar writes nothing beside it: {names:?}");
+
+    let empty = put(root.path(), "models/lora/other/unknown.safetensors", b"y");
+    put(root.path(), "models/lora/other/unknown.civitai.info", b"{}");
+    assert_eq!(sidecar::foreign(&empty).unwrap(), None, "an empty info is what a manager leaves for a file its site does not know");
+    put(root.path(), "models/lora/other/unknown.cm-info.json", b"[1]");
+    assert!(sidecar::foreign(&empty).is_err());
+}
+
+#[test]
+fn the_header_of_a_safetensors_file_is_read_without_its_weights() {
+    let bytes = tiny_safetensors(trained());
+    let header_end = 8 + u64::from_le_bytes(bytes[..8].try_into().unwrap()) as usize;
+    assert!(!safetensors::complete(&bytes[..7]) && !safetensors::complete(&bytes[..header_end - 1]) && safetensors::complete(&bytes[..header_end]));
+    let facts = safetensors::facts(&safetensors::metadata(&bytes[..header_end]).unwrap());
+    assert_eq!((facts.base.as_deref(), facts.network.as_deref(), facts.kind), (Some("krea2_turbo"), Some("networks.lora"), Some(Kind::Lora)));
+    let tags: Vec<(&str, u64)> = facts.tags.iter().map(|tag| (tag.word.as_str(), tag.count)).collect();
+    assert_eq!(tags, [("inkwash style", 40), ("mountain", 21), ("river", 12), ("Sumi-E", 3)], "the folders are summed, most frequent first");
+    assert_eq!(facts.modelspec["title"], "Ink Wash");
+
+    let root = tempfile::tempdir().unwrap();
+    let mut large = bytes.clone();
+    large.extend(std::iter::repeat_n(0u8, 300_000));
+    let file = put(root.path(), "a.safetensors", &large);
+    assert_eq!(safetensors::facts(&safetensors::metadata_of(&file).unwrap()), facts);
+    assert_eq!(safetensors::metadata(&tiny_safetensors(Value::Null)).unwrap(), Map::new(), "a file without metadata has none");
+
+    assert!(matches!(safetensors::metadata(b"abc"), Err(HeaderError::NotSafetensors(_))));
+    assert!(matches!(safetensors::metadata(&bytes[..header_end - 3]), Err(HeaderError::NotSafetensors(_))));
+    let mut not_json = 5u64.to_le_bytes().to_vec();
+    not_json.extend_from_slice(b"GGUF!");
+    assert!(matches!(safetensors::metadata(&not_json), Err(HeaderError::NotSafetensors(_))));
+    let huge = u64::MAX.to_le_bytes();
+    assert!(safetensors::complete(&huge), "a length no header has ends the reading");
+    assert_eq!(safetensors::metadata(&huge), Err(HeaderError::TooLarge { header_bytes: u64::MAX }));
+    assert_eq!(peek(&huge, &[]).unwrap_err().code(), "header_too_large");
+    assert_eq!(peek(b"GGUF", &[]).unwrap_err().code(), "not_safetensors");
+    assert!(matches!(safetensors::metadata_of(&put(root.path(), "short.safetensors", b"abc")), Err(HeaderError::NotSafetensors(_))));
+}
+
+#[test]
+fn trigger_words_come_from_the_site_the_sidecar_and_the_header_each_once() {
+    let words = |list: &[&str]| list.iter().map(|word| word.to_string()).collect::<Vec<_>>();
+    let merged = merge_triggers(&words(&["inkwash style", " Sumi-e "]), &words(&["sumi-E", "brush"]), &words(&["INKWASH STYLE", "mountain", ""]));
+    let shown: Vec<(&str, &str)> = merged.iter().map(|trigger| (trigger.word.as_str(), trigger.from)).collect();
+    assert_eq!(shown, [("inkwash style", "site"), ("Sumi-e", "site"), ("brush", "sidecar"), ("mountain", "header")]);
+
+    let seen = peek(&tiny_safetensors(trained()), &words(&["Mountain"])).unwrap();
+    let shown: Vec<(&str, &str)> = seen.triggers.iter().map(|trigger| (trigger.word.as_str(), trigger.from)).collect();
+    assert_eq!(shown, [("Mountain", "site"), ("inkwash style", "header"), ("river", "header"), ("Sumi-E", "header")]);
+    assert_eq!(seen.metadata["ss_network_module"], "networks.lora");
+
+    // an asset: our sidecar holds the site's words, the header adds its tags
+    let root = tempfile::tempdir().unwrap();
+    let bytes = tiny_safetensors(trained());
+    let file = put(root.path(), "models/lora/krea2-turbo/ink.safetensors", &bytes);
+    let assets = Assets::new(root.path());
+    let mut plain = install("Ink Wash", Some("krea2-turbo"));
+    (plain.cover, plain.examples) = (None, Vec::new());
+    let asset = assets.finish_install(&plain, &file, &sha_of(&bytes), bytes.len() as u64, &FakePictures).unwrap();
+    let shown: Vec<(&str, &str)> = asset.triggers.iter().map(|trigger| (trigger.word.as_str(), trigger.from)).collect();
+    assert_eq!(shown, [("inkwash style", "site"), ("mountain", "header"), ("river", "header"), ("Sumi-E", "header")]);
+}
+
+#[test]
+fn a_file_put_by_hand_is_an_asset_once_it_stopped_growing_and_is_hashed_once() {
+    let root = tempfile::tempdir().unwrap();
+    let assets = Assets::new(root.path());
+    assert!(assets.scan().unwrap().assets.is_empty(), "no folders yet is no assets, not a failure");
+    let rel = "models/lora/krea2-turbo/by_hand.safetensors";
+    let mut bytes = tiny_safetensors(trained());
+    let file = put(root.path(), rel, &bytes[..40]);
+    put(root.path(), "models/lora/krea2-turbo/notes.txt", b"not a model");
+    put(root.path(), "models/image/component.safetensors", b"a manifest component is not an asset");
+    let first = assets.scan().unwrap();
+    assert_eq!((first.assets.len(), first.pending.clone()), (0, vec![rel.to_string()]));
+    std::fs::write(&file, &bytes).unwrap();
+    let second = assets.scan().unwrap();
+    assert_eq!((second.assets.len(), second.pending.clone()), (0, vec![rel.to_string()]), "its length changed between the scans: still being copied");
+    let third = assets.list(&Filter::default()).unwrap();
+    assert_eq!(third.len(), 1);
+    let asset = &third[0];
+    assert_eq!((asset.id.as_str(), asset.sha256.as_str()), (&sha_of(&bytes)[..32], sha_of(&bytes).as_str()));
+    assert_eq!((asset.kind, asset.family.as_deref(), asset.name.as_str(), asset.file.as_str()), (Kind::Lora, Some("krea2-turbo"), "Ink Wash", rel));
+    assert_eq!((asset.base.as_deref(), asset.sidecar, asset.verified), (Some("krea2_turbo"), None, false));
+    assert!(assets.get(&asset.id).is_ok());
+    assert_eq!(assets.get("nothing").unwrap_err().code(), "asset_not_found");
+
+    // the hash is kept by path, length and time: a new Assets reads it from the cache, with the file's content replaced behind it
+    let cache = std::fs::read_to_string(root.path().join("models/.assets.json")).unwrap();
+    assert!(cache.contains(&sha_of(&bytes)));
+    let modified = std::fs::metadata(&file).unwrap().modified().unwrap();
+    bytes.reverse();
+    std::fs::write(&file, &bytes).unwrap();
+    std::fs::File::options().write(true).open(&file).unwrap().set_modified(modified).unwrap();
+    let reopened = Assets::new(root.path());
+    assert_eq!(reopened.scan().unwrap().assets[0].id, asset.id, "nothing was hashed again");
+
+    let filtered = |filter: Filter| assets.list(&filter).unwrap().len();
+    assert_eq!(filtered(Filter { kind: Some(Kind::Checkpoint), ..Default::default() }), 0);
+    assert_eq!(filtered(Filter { family: Some("flux3-klein".into()), ..Default::default() }), 0);
+    assert_eq!(filtered(Filter { kind: Some(Kind::Lora), family: Some("krea2-turbo".into()), text: Some("MOUNTAIN".into()) }), 1);
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(assets.get(&asset.id).unwrap_err().code(), "asset_not_found", "a file deleted behind the program is gone at once");
+}
+
+#[test]
+fn an_install_writes_the_sidecar_and_keeps_the_pictures_that_came() {
+    let root = tempfile::tempdir().unwrap();
+    let bytes = tiny_safetensors(trained());
+    let file = put(root.path(), "models/lora/krea2-turbo/ink_wash.safetensors", &bytes);
+    let assets = Assets::new(root.path());
+    let asset = assets.finish_install(&install("Ink Wash", Some("krea2-turbo")), &file, &sha_of(&bytes), bytes.len() as u64, &FakePictures).unwrap();
+    assert_eq!((asset.sidecar, asset.verified, asset.family.as_deref(), asset.sub_kind.as_deref()), (Some("art.json"), true, Some("krea2-turbo"), Some("LORA")));
+    assert!(asset.installed_at.is_some() && asset.licence.as_ref().unwrap().commercial == Some(true));
+    assert_eq!(asset.origin.as_ref().unwrap().version, "3473695");
+    assert!(asset.cover);
+    assert_eq!(asset.examples.len(), 1);
+    assert_eq!((asset.examples[0].n, asset.examples[0].file.as_str(), asset.examples[0].picture.prompt.as_deref()), (1, "ex-1.png", Some("an ink mountain")));
+    assert_eq!(asset.problems.len(), 2, "the pictures that did not come are named: {:?}", asset.problems);
+    let dir = root.path().join("models/.previews").join(&asset.id);
+    let kept: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("examples.json")).unwrap()).unwrap();
+    assert_eq!((kept["cover"].as_str(), kept["examples"][0]["prompt"].as_str(), kept["failed"].as_array().unwrap().len()), (Some("cover.png"), Some("an ink mountain"), 2));
+
+    assert_eq!(assets.cover(&asset.id, false).unwrap(), dir.join("cover.png"));
+    let thumb = assets.cover(&asset.id, true).unwrap();
+    assert_eq!(image::image_dimensions(&thumb).unwrap(), (384, 192));
+    assert_eq!(assets.example(&asset.id, 1, false).unwrap(), dir.join("ex-1.png"));
+    assert_eq!(assets.example(&asset.id, 2, false).unwrap_err().code(), "asset_no_picture");
+
+    let installed = assets.installed().unwrap();
+    assert_eq!(installed.by_sha256(&sha_of(&bytes).to_uppercase()), Some(asset.id.clone()));
+    assert_eq!(installed.by_page("civitai", "3054036"), Some(asset.id.clone()));
+    assert_eq!((installed.by_sha256(&"0".repeat(64)), installed.by_page("hf", "3054036")), (None, None));
+
+    // a file with a picture another manager left beside it shows that picture
+    let other = tiny_safetensors(json!({ "x": "1" }));
+    put(root.path(), "models/lora/other/neon.safetensors", &other);
+    put(root.path(), "models/lora/other/neon.preview.png", &png(16, 16));
+    let neon = settled(&assets).assets.into_iter().find(|one| one.file.ends_with("neon.safetensors")).unwrap();
+    assert!(neon.cover && neon.examples.is_empty());
+    assert!(assets.cover(&neon.id, false).unwrap().ends_with("neon.preview.png"));
+}
+
+#[test]
+fn a_deleted_asset_goes_to_the_bin_with_its_sidecar_and_pictures() {
+    let root = tempfile::tempdir().unwrap();
+    let bytes = tiny_safetensors(trained());
+    let file = put(root.path(), "models/lora/krea2-turbo/ink_wash.safetensors", &bytes);
+    put(root.path(), "models/lora/krea2-turbo/ink_wash.civitai.info", b"{}");
+    let refusing = Assets::with_bin(root.path(), Arc::new(FakeBin { dir: root.path().join("bin"), refuses: true, took: Mutex::new(Vec::new()) }));
+    let asset = refusing.finish_install(&install("Ink Wash", Some("krea2-turbo")), &file, &sha_of(&bytes), bytes.len() as u64, &FakePictures).unwrap();
+    assert_eq!(refusing.delete(&asset.id).unwrap_err(), AssetError::Bin("the bin is full".into()));
+    assert!(file.is_file() && refusing.get(&asset.id).is_ok(), "nothing is deleted another way when the bin refuses");
+
+    let bin = Arc::new(FakeBin { dir: root.path().join("bin"), refuses: false, took: Mutex::new(Vec::new()) });
+    let assets = Assets::with_bin(root.path(), bin.clone());
+    let deleted = assets.delete(&asset.id).unwrap();
+    assert_eq!((deleted.freed_bytes, deleted.name.as_str()), (bytes.len() as u64, "Ink Wash"));
+    assert_eq!(deleted.files, ["models/lora/krea2-turbo/ink_wash.safetensors".to_string(), "models/lora/krea2-turbo/ink_wash.safetensors.art.json".to_string(), format!("models/.previews/{}", asset.id)]);
+    assert_eq!(bin.took.lock().unwrap().len(), 3);
+    assert!(!file.exists() && !sidecar::path_of(&file).exists() && !root.path().join("models/.previews").join(&asset.id).exists());
+    assert!(root.path().join("models/lora/krea2-turbo/ink_wash.civitai.info").is_file(), "another manager's sidecar is not ours to move");
+    assert_eq!(assets.get(&asset.id).unwrap_err().code(), "asset_not_found");
+    assert_eq!(assets.delete(&asset.id).unwrap_err().code(), "asset_not_found");
+    assert!(assets.list(&Filter::default()).unwrap().is_empty());
+}

@@ -21,6 +21,17 @@ pub(crate) struct Request {
     pub(crate) url: Url,
     /// `Authorization: Bearer`, only ever for the host the key belongs to.
     pub(crate) bearer: Option<String>,
+    /// The beginning of a file instead of the whole of it.
+    pub(crate) span: Option<Span>,
+}
+
+/// A range of a file's bytes asked with one `Range` request. The transport stops reading as soon as `enough`
+/// says so, so a server that ignores `Range` does not make us read a model.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Span {
+    pub(crate) first: u64,
+    pub(crate) last: u64,
+    pub(crate) enough: fn(&[u8]) -> bool,
 }
 
 /// What came back, with the headers the catalogue reads.
@@ -75,11 +86,28 @@ impl Transport for Http {
             if let Some(key) = request.bearer {
                 builder = builder.bearer_auth(key);
             }
-            let response = builder.send().await.map_err(|error| dub_llm::net::why(&error))?;
+            if let Some(span) = request.span {
+                builder = builder.header("Range", format!("bytes={}-{}", span.first, span.last));
+            }
+            let mut response = builder.send().await.map_err(|error| dub_llm::net::why(&error))?;
             let header = |name: &str| response.headers().get(name).and_then(|value| value.to_str().ok()).map(str::to_string);
             let (retry_after, link, error_code) = (header("retry-after"), header("link"), header("x-error-code"));
             let status = response.status().as_u16();
-            let body = response.bytes().await.map_err(|error| dub_llm::net::why(&error))?.to_vec();
+            let body = match request.span {
+                None => response.bytes().await.map_err(|error| dub_llm::net::why(&error))?.to_vec(),
+                Some(span) => {
+                    let most = (span.last - span.first + 1) as usize;
+                    let mut body = Vec::new();
+                    while body.len() < most && !(span.enough)(&body) {
+                        match response.chunk().await.map_err(|error| dub_llm::net::why(&error))? {
+                            Some(chunk) => body.extend_from_slice(&chunk),
+                            None => break,
+                        }
+                    }
+                    body.truncate(most);
+                    body
+                }
+            };
             Ok(Reply { status, retry_after, link, error_code, body })
         })
     }
@@ -168,6 +196,15 @@ impl Net {
     /// One GET under the host's politeness. A 429 blocks the host and answers `RateLimited`; any other status
     /// is the caller's to read.
     pub(crate) async fn get(&self, url: Url, auth: Auth<'_>) -> Result<Reply, CatalogError> {
+        self.send(url, auth, None).await
+    }
+
+    /// The beginning of a file with one `Range` request, under the same politeness.
+    pub(crate) async fn get_span(&self, url: Url, auth: Auth<'_>, span: Span) -> Result<Reply, CatalogError> {
+        self.send(url, auth, Some(span)).await
+    }
+
+    async fn send(&self, url: Url, auth: Auth<'_>, span: Option<Span>) -> Result<Reply, CatalogError> {
         let host = url.host_str().unwrap_or_default().to_string();
         let wait = self.gate().admit(&host, Instant::now()).map_err(|seconds| CatalogError::RateLimited { host: host.clone(), retry_after_seconds: seconds })?;
         if !wait.is_zero() {
@@ -177,7 +214,7 @@ impl Net {
             }
         }
         let bearer = auth.key.filter(|_| auth.host == host).map(str::to_string);
-        let reply = self.transport.get(Request { url, bearer }).await.map_err(|detail| CatalogError::Unreachable { host: host.clone(), detail })?;
+        let reply = self.transport.get(Request { url, bearer, span }).await.map_err(|detail| CatalogError::Unreachable { host: host.clone(), detail })?;
         if reply.status == 429 {
             let wait = retry_after(reply.retry_after.as_deref(), chrono::Utc::now());
             let seconds = self.gate().refuse(&host, Instant::now(), wait);
@@ -196,6 +233,8 @@ impl Net {
 pub(crate) struct Fake {
     routes: Mutex<Vec<(String, std::collections::VecDeque<Result<Reply, String>>)>>,
     pub(crate) seen: Mutex<Vec<(String, Option<String>)>>,
+    /// The byte range each request asked for, beside `seen`.
+    pub(crate) spans: Mutex<Vec<Option<(u64, u64)>>>,
 }
 
 #[cfg(test)]
@@ -204,6 +243,7 @@ impl Fake {
         Arc::new(Fake {
             routes: Mutex::new(routes.into_iter().map(|(needle, answers)| (needle.to_string(), answers.into())).collect()),
             seen: Mutex::new(Vec::new()),
+            spans: Mutex::new(Vec::new()),
         })
     }
 
@@ -217,6 +257,7 @@ impl Transport for Fake {
     fn get(&self, request: Request) -> BoxFuture<'static, Result<Reply, String>> {
         let url = request.url.to_string();
         self.seen.lock().unwrap().push((url.clone(), request.bearer.clone()));
+        self.spans.lock().unwrap().push(request.span.map(|span| (span.first, span.last)));
         let mut routes = self.routes.lock().unwrap();
         let answer = match routes.iter_mut().find(|(needle, _)| url.contains(needle.as_str())) {
             Some((_, answers)) if answers.len() > 1 => answers.pop_front().unwrap(),

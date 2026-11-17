@@ -12,6 +12,8 @@ pub(crate) struct Spec {
     pub(crate) name: &'static str,
     pub(crate) needs_key_for: &'static [&'static str],
     pub(crate) environment_variable: &'static str,
+    /// The one host the site's key is sent to.
+    pub(crate) key_host: &'static str,
     pub(crate) adult_toggle: bool,
     pub(crate) many_families: bool,
     pub(crate) sorts: &'static [Sort],

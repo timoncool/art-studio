@@ -31,6 +31,7 @@ static SPEC: Spec = Spec {
     name: "Hugging Face",
     needs_key_for: &["gated", "private"],
     environment_variable: "HF_TOKEN",
+    key_host: HOST,
     adult_toggle: false,
     many_families: false,
     sorts: &[Sort::Downloads, Sort::Newest],
@@ -184,6 +185,8 @@ fn card(model: &Model) -> Card {
         updated: model.last_modified.clone(),
         access: Some(access(model)),
         url: format!("{SITE}/{}", model.id),
+        installed: None,
+        hashes: model.siblings.iter().flatten().filter_map(|sibling| sibling.lfs.as_ref()).map(|lfs| lfs.sha256.to_ascii_lowercase()).collect(),
     }
 }
 
@@ -225,6 +228,7 @@ fn entry(model: Model, readme: Option<String>) -> Result<Entry, CatalogError> {
             url: resolve(&model.id, &revision, &sibling.rfilename),
             needs_key: Some(gated),
             safetensors_header: None,
+            installed: None,
         });
     }
     let version = Version {
@@ -237,6 +241,7 @@ fn entry(model: Model, readme: Option<String>) -> Result<Entry, CatalogError> {
         triggers: triggers(&model),
         files,
         examples: examples(&model),
+        installed: None,
     };
     Ok(Entry { description: readme.as_deref().and_then(text::markdown_to_text), licence: licence(&model), versions: vec![version], card })
 }

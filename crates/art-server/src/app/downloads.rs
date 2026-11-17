@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::setup::{self, DlError};
+use crate::setup::{self, DlError, Fetched, LooseFile};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -39,6 +39,9 @@ pub struct DownloadJob {
     pub id: String,
     /// Компоненты этой закачки (их же шлёт кнопка «Продолжить»).
     pub ids: Vec<String>,
+    /// What a download of files outside the manifest fetches, as a person reads it; absent for components.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     pub status: DownloadStatus,
     /// Что делается сейчас: waiting (эти компоненты качает кто-то ещё) | verify (SHA-256) | download | extract.
     pub phase: String,
@@ -59,6 +62,23 @@ pub struct DownloadJob {
 #[derive(Default, Serialize, Deserialize)]
 struct PersistentState {
     active: Option<DownloadJob>,
+    /// The files of `active` when it fetches files outside the manifest: what "continue" resumes after a pause
+    /// or a restart. Empty for a download of components.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    files: Vec<LooseFile>,
+}
+
+/// What the owner of loose files does around their download.
+pub(crate) trait FileHooks: Send + Sync {
+    /// The key the download of `file` carries; none when its site has none stored.
+    fn bearer(&self, file: &LooseFile) -> Option<String>;
+    /// Runs on the download thread once `file` is on disk and verified; its failure fails the job.
+    fn fetched(&self, file: &LooseFile, fetched: &Fetched) -> Result<(), DlError>;
+}
+
+enum Work {
+    Components(Vec<String>),
+    Files(Vec<LooseFile>),
 }
 
 struct Inner {
@@ -69,6 +89,7 @@ struct Inner {
     /// не оживает от старта следующей.
     pause: Mutex<Arc<AtomicBool>>,
     last_persist: Mutex<Instant>,
+    hooks: Mutex<Option<Arc<dyn FileHooks>>>,
 }
 
 #[derive(Clone)]
@@ -129,6 +150,7 @@ impl Downloads {
                 state: Mutex::new(state),
                 pause: Mutex::new(Arc::new(AtomicBool::new(false))),
                 last_persist: Mutex::new(Instant::now()),
+                hooks: Mutex::new(None),
             }),
         }
     }
@@ -145,8 +167,12 @@ impl Downloads {
     }
 
     /// Запустить закачку компонентов своим потоком. Вторая, пока идёт первая, — отказ «busy»; нехватка места
-    /// на томе моделей — отказ «disk_space» до первого байта.
+    /// на томе моделей — отказ «disk_space» до первого байта. The ids of a stopped download of files outside the
+    /// manifest continue that download: "continue" sends a job's ids whatever it fetches.
     pub fn start(&self, ids: Vec<String>) -> Result<DownloadJob, DlError> {
+        if let Some((label, files)) = self.stopped_files(&ids) {
+            return self.start_files(label, files);
+        }
         let known: Vec<String> = setup::manifest()
             .iter()
             .filter(|c| c.delivery == setup::Delivery::Download && ids.iter().any(|x| x == c.id))
@@ -155,17 +181,49 @@ impl Downloads {
         if known.is_empty() {
             return Err(DlError::new("nothing_to_download", t!("downloads-nothing-to-download")));
         }
-        let mut state = lock(&self.inner.state);
+        let state = lock(&self.inner.state);
         if state.active.as_ref().is_some_and(|j| j.status == DownloadStatus::Downloading) {
             return Err(DlError::new("busy", t!("downloads-busy")));
         }
         setup::check_space(&self.inner.repo_root, &known)?;
+        self.begin(state, known.clone(), None, Vec::new(), Work::Components(known))
+    }
+
+    /// Starts a download of files that are not manifest components, through the same thread, state, pause and
+    /// resume as components. `label` is what the job is called where it shows.
+    pub(crate) fn start_files(&self, label: String, files: Vec<LooseFile>) -> Result<DownloadJob, DlError> {
+        if files.is_empty() {
+            return Err(DlError::new("nothing_to_download", t!("downloads-nothing-to-download")));
+        }
+        let state = lock(&self.inner.state);
+        if state.active.as_ref().is_some_and(|j| j.status == DownloadStatus::Downloading) {
+            return Err(DlError::new("busy", t!("downloads-busy")));
+        }
+        setup::check_space_files(&self.inner.repo_root, &files)?;
+        let ids = files.iter().map(|file| file.id.clone()).collect();
+        self.begin(state, ids, Some(label), files.clone(), Work::Files(files))
+    }
+
+    pub(crate) fn set_file_hooks(&self, hooks: Arc<dyn FileHooks>) {
+        *lock(&self.inner.hooks) = Some(hooks);
+    }
+
+    /// The files of the stopped download that `ids` name, with its label.
+    fn stopped_files(&self, ids: &[String]) -> Option<(String, Vec<LooseFile>)> {
+        let state = lock(&self.inner.state);
+        let job = state.active.as_ref().filter(|job| job.status != DownloadStatus::Downloading && !state.files.is_empty())?;
+        let same = job.ids.len() == ids.len() && job.ids.iter().all(|id| ids.contains(id));
+        same.then(|| (job.label.clone().unwrap_or_default(), state.files.clone()))
+    }
+
+    fn begin(&self, mut state: MutexGuard<'_, PersistentState>, ids: Vec<String>, label: Option<String>, files: Vec<LooseFile>, work: Work) -> Result<DownloadJob, DlError> {
         let pause = Arc::new(AtomicBool::new(false));
         *lock(&self.inner.pause) = pause.clone();
         let now = now_s();
         let job = DownloadJob {
             id: uuid::Uuid::new_v4().simple().to_string(),
-            ids: known.clone(),
+            ids,
+            label,
             status: DownloadStatus::Downloading,
             phase: String::new(),
             downloaded: 0,
@@ -179,13 +237,14 @@ impl Downloads {
             updated_at: now,
         };
         state.active = Some(job.clone());
+        state.files = files;
         self.save(&state);
         drop(state);
         let me = self.clone();
         let id = job.id.clone();
         std::thread::Builder::new()
             .name("setup-download".into())
-            .spawn(move || me.run(&id, known, pause))
+            .spawn(move || me.run(&id, work, pause))
             .map_err(|e| {
                 let mut state = lock(&self.inner.state);
                 if let Some(j) = state.active.as_mut() {
@@ -199,28 +258,34 @@ impl Downloads {
         Ok(job)
     }
 
-    fn run(&self, id: &str, ids: Vec<String>, pause: Arc<AtomicBool>) {
+    fn run(&self, id: &str, work: Work, pause: Arc<AtomicBool>) {
         let stop = move || pause.load(Ordering::SeqCst);
         let on_progress = |ev: Value| self.apply_progress(id, &ev);
         // what another program has is taken first, by copy too when it sits on another drive: still faster than the network
         // a panic in the download must end the job as failed: a thread gone silently leaves it «downloading» for good
-        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            setup::import_from_neighbors(&self.inner.repo_root, &crate::app::hub::neighbors(), true);
-            super::engine_setup::download_components(&self.inner.repo_root, &ids, &stop, &on_progress)
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match &work {
+            Work::Components(ids) => {
+                setup::import_from_neighbors(&self.inner.repo_root, &crate::app::hub::neighbors(), true);
+                super::engine_setup::download_components(&self.inner.repo_root, ids, &stop, &on_progress).map(|_| ())
+            }
+            Work::Files(files) => self.fetch_files(files, &stop, &on_progress),
         }))
         .unwrap_or_else(|panic| {
             let why = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
             tracing::error!("[ERROR] the download thread panicked: {why}");
             Err(setup::DlError::new("panic", t!("downloads-panicked", error = why)))
         });
+        // the hub counts components of the manifest; a file of a model site is not one of them
+        let components = matches!(work, Work::Components(_));
         let mut state = lock(&self.inner.state);
+        let mut completed = false;
         // Закачку уже сменила следующая — итог этой никому не нужен.
         if let Some(job) = state.active.as_mut().filter(|j| j.id == id) {
             job.speed_bps = 0;
             job.waiting_s = 0;
             job.updated_at = now_s();
             match res {
-                Ok(_) => {
+                Ok(()) => {
                     job.status = DownloadStatus::Completed;
                     job.phase.clear();
                     job.downloaded = job.total;
@@ -233,17 +298,40 @@ impl Downloads {
                 }
                 Err(e) => {
                     tracing::warn!("download {:?}: {} ({})", job.ids, e.detail, e.code);
-                    crate::app::hub::setup_failed(e.code, &job.ids, &e.detail);
+                    if components {
+                        crate::app::hub::setup_failed(e.code, &job.ids, &e.detail);
+                    }
                     job.status = DownloadStatus::Failed;
                     job.error_code = Some(e.code.to_string());
                     job.error = Some(e.detail);
                 }
             }
-            if job.status == DownloadStatus::Completed {
+            completed = job.status == DownloadStatus::Completed;
+            if completed && components {
                 crate::app::hub::setup_ready();
             }
         }
+        if completed {
+            state.files.clear();
+        }
         self.save(&state);
+    }
+
+    fn fetch_files(&self, files: &[LooseFile], stop: &dyn Fn() -> bool, progress: &setup::ProgressCb) -> Result<(), DlError> {
+        let hooks = lock(&self.inner.hooks).clone();
+        let bearer = |file: &LooseFile| hooks.as_ref().and_then(|hooks| hooks.bearer(file));
+        #[cfg(not(test))]
+        let agent = setup::dl_agent()?;
+        #[cfg(test)]
+        let agent = setup::direct_agent();
+        let fetched = setup::fetch_files(&self.inner.repo_root, &agent, files, &bearer, stop, progress)?;
+        if let Some(hooks) = &hooks {
+            progress(serde_json::json!({ "phase": "metadata" }));
+            for (file, fetched) in files.iter().zip(&fetched) {
+                hooks.fetched(file, fetched)?;
+            }
+        }
+        Ok(())
     }
 
     fn apply_progress(&self, id: &str, ev: &Value) {
@@ -317,6 +405,7 @@ mod tests {
         DownloadJob {
             id: "x".into(),
             ids: vec!["model-a-q8_0".into()],
+            label: None,
             status,
             phase: "download".into(),
             downloaded: 5,
@@ -333,14 +422,14 @@ mod tests {
 
     #[test]
     fn a_download_running_at_exit_comes_back_as_interrupted() {
-        let mut st = PersistentState { active: Some(job(DownloadStatus::Downloading)) };
+        let mut st = PersistentState { active: Some(job(DownloadStatus::Downloading)), ..Default::default() };
         assert!(recover_interrupted(&mut st));
         let j = st.active.unwrap();
         assert_eq!(j.status, DownloadStatus::Interrupted);
         assert_eq!(j.error_code.as_deref(), Some("interrupted"));
         assert_eq!((j.speed_bps, j.waiting_s, j.downloaded), (0, 0, 5), "скачанное не обнуляется");
 
-        let mut done = PersistentState { active: Some(job(DownloadStatus::Completed)) };
+        let mut done = PersistentState { active: Some(job(DownloadStatus::Completed)), ..Default::default() };
         assert!(!recover_interrupted(&mut done));
     }
 
@@ -348,7 +437,7 @@ mod tests {
     fn state_survives_a_restart_and_removal_forgets_it() {
         let root = std::env::temp_dir().join(format!("art-dl-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(root.join("models")).unwrap();
-        persist(&root.join("models/.setup-download.json"), &PersistentState { active: Some(job(DownloadStatus::Downloading)) }).unwrap();
+        persist(&root.join("models/.setup-download.json"), &PersistentState { active: Some(job(DownloadStatus::Downloading)), ..Default::default() }).unwrap();
         let d = Downloads::open(&root);
         assert_eq!(d.active().unwrap().status, DownloadStatus::Interrupted);
         assert!(!d.pause(), "пауза без идущей закачки ничего не делает");
@@ -387,5 +476,79 @@ mod tests {
         assert_eq!(d.start(vec!["vcruntime".into(), "nope".into()]).unwrap_err().code, "nothing_to_download");
         assert!(d.active().is_none());
         std::fs::remove_dir_all(&root).ok();
+    }
+
+
+    struct Seen(Mutex<Vec<(String, String)>>);
+
+    impl FileHooks for Seen {
+        fn bearer(&self, _file: &LooseFile) -> Option<String> {
+            Some("the-key".into())
+        }
+
+        fn fetched(&self, file: &LooseFile, fetched: &Fetched) -> Result<(), DlError> {
+            lock(&self.0).push((file.id.clone(), fetched.sha256.clone()));
+            Ok(())
+        }
+    }
+
+    fn ended(d: &Downloads) -> DownloadJob {
+        for _ in 0..600 {
+            let job = d.active().expect("a job");
+            if job.status != DownloadStatus::Downloading {
+                return job;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("the download did not end");
+    }
+
+    fn sha_of(bytes: &[u8]) -> String {
+        <sha2::Sha256 as sha2::Digest>::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    #[test]
+    fn files_outside_the_manifest_are_a_job_like_any_other_and_resume_by_their_ids() {
+        let root = tempfile::tempdir().unwrap();
+        let body: Vec<u8> = (0..40_000u32).map(|n| (n % 7) as u8).collect();
+        let served = setup::testserver::serve(body.clone(), true);
+        let file = |name: &str| LooseFile {
+            id: format!("catalog:{name}"),
+            url: served.url.clone(),
+            dest_rel: format!("models/lora/other/{name}"),
+            size: Some(body.len() as u64),
+            sha256: Some(sha_of(&body)),
+            key_of: Some("civitai".into()),
+            meta: serde_json::json!({ "name": name }),
+        };
+        let d = Downloads::open(root.path());
+        let seen = Arc::new(Seen(Mutex::new(Vec::new())));
+        d.set_file_hooks(seen.clone());
+        let started = d.start_files("First LoRA".into(), vec![file("one.safetensors")]).unwrap();
+        assert_eq!((started.ids.clone(), started.label.as_deref()), (vec!["catalog:one.safetensors".to_string()], Some("First LoRA")));
+        let job = ended(&d);
+        assert_eq!((job.status, job.error.clone()), (DownloadStatus::Completed, None));
+        assert_eq!(job.parts[0].id, "catalog:one.safetensors");
+        assert_eq!(std::fs::read(root.path().join("models/lora/other/one.safetensors")).unwrap(), body);
+        assert_eq!(*lock(&seen.0), vec![("catalog:one.safetensors".to_string(), sha_of(&body))]);
+        assert!(served.heads().iter().all(|head| head.contains("authorization: bearer the-key")));
+        let kept = std::fs::read_to_string(root.path().join("models/.setup-download.json")).unwrap();
+        assert!(!kept.contains("the-key"), "a key is never written with the job");
+        assert!(!kept.contains("\"files\""), "a finished download keeps no files to resume");
+
+        // a download that was running when the app closed: its files are in the state file, and its ids continue it
+        let mut interrupted = job.clone();
+        interrupted.ids = vec!["catalog:two.safetensors".into()];
+        interrupted.status = DownloadStatus::Downloading;
+        persist(&root.path().join("models/.setup-download.json"), &PersistentState { active: Some(interrupted), files: vec![file("two.safetensors")] }).unwrap();
+        let reopened = Downloads::open(root.path());
+        reopened.set_file_hooks(seen.clone());
+        assert_eq!(reopened.active().unwrap().status, DownloadStatus::Interrupted);
+        assert_eq!(reopened.start(vec!["something-else".into()]).unwrap_err().code, "nothing_to_download");
+        let resumed = reopened.start(vec!["catalog:two.safetensors".into()]).unwrap();
+        assert_eq!(resumed.label.as_deref(), Some("First LoRA"));
+        assert_eq!(ended(&reopened).status, DownloadStatus::Completed);
+        assert_eq!(lock(&seen.0).len(), 2);
+        assert_eq!(d.start_files("nothing".into(), Vec::new()).unwrap_err().code, "nothing_to_download");
     }
 }

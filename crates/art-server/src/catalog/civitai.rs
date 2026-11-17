@@ -28,6 +28,7 @@ static SPEC: Spec = Spec {
     name: "Civitai",
     needs_key_for: &["download"],
     environment_variable: "CIVITAI_API_KEY",
+    key_host: HOST,
     adult_toggle: true,
     many_families: true,
     sorts: &[Sort::Downloads, Sort::Newest, Sort::Rating],
@@ -273,6 +274,14 @@ fn card(model: &Model, adult: bool) -> Card {
         updated: newest.and_then(|version| version.published_at.clone()),
         access: newest.map(access),
         url: page_url(model.id, adult),
+        installed: None,
+        hashes: model
+            .model_versions
+            .iter()
+            .flat_map(|version| &version.files)
+            .filter_map(|file| file.hashes.as_ref()?.get("SHA256"))
+            .map(|hash| hash.to_ascii_lowercase())
+            .collect(),
     }
 }
 
@@ -288,6 +297,7 @@ fn file(file: &File, needs_key: Option<bool>) -> FileRef {
         url: file.download_url.clone(),
         needs_key,
         safetensors_header: None,
+        installed: None,
     }
 }
 
@@ -383,6 +393,7 @@ fn entry(model: Model, mini: Option<Mini>, feed: Option<Feed>, adult: bool) -> E
                 triggers: version.trained_words.clone().unwrap_or_default(),
                 files: version.files.iter().map(|one| file(one, needs_key)).collect(),
                 examples,
+                installed: None,
             }
         })
         .collect();

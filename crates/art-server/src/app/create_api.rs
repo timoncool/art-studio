@@ -17,13 +17,13 @@ use crate::library::{self, LibraryError};
 use crate::{models, AppState};
 
 fn deps(state: &AppState) -> create::Deps {
-    create::Deps { jobs: state.jobs.clone(), engines: state.engines.clone(), library: state.library.clone(), previews: state.previews.clone() }
+    create::Deps { jobs: state.jobs.clone(), engines: state.engines.clone(), library: state.library.clone(), assets: state.assets.clone(), previews: state.previews.clone() }
 }
 
 /// A refusal as the window reads it: the code, the words in its language, and what it can offer instead.
 fn refused(error: &CreateError) -> Response {
     let status = match error {
-        CreateError::Library(LibraryError::NotFound(_)) | CreateError::UnknownModel(_) => StatusCode::NOT_FOUND,
+        CreateError::Library(LibraryError::NotFound(_)) | CreateError::UnknownModel(_) | CreateError::LoraNotInstalled(_) => StatusCode::NOT_FOUND,
         other if other.is_refusal() => StatusCode::BAD_REQUEST,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
@@ -91,8 +91,8 @@ pub(super) async fn task_plan(State(state): State<AppState>, Json(body): Json<Va
         Ok(recipe) => recipe,
         Err(response) => return response,
     };
-    let (library, engines) = (state.library.clone(), state.engines.clone());
-    match joined(tokio::task::spawn_blocking(move || create::plan(recipe, &library, &engines)).await) {
+    let (library, engines, assets) = (state.library.clone(), state.engines.clone(), state.assets.clone());
+    match joined(tokio::task::spawn_blocking(move || create::plan(recipe, &library, &engines, &assets)).await) {
         Ok(Ok(planned)) => Json(planned).into_response(),
         Ok(Err(error)) => refused(&error),
         Err(response) => response,

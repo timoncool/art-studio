@@ -33,12 +33,13 @@ added to the owner's facade.
 |---|---|---|
 | `app` | state, router, HTTP adapters, MCP tools, the hub, diagnostics, the journal, the guard, settings | built |
 | `jobs` | the queue: one worker, order, cooperative cancellation, events, `job.json` of resumable work | built |
-| `setup` | the download manifest, downloads in parts with SHA-256, install records, neighbours' models, cleanup | built, the manifest is nearly empty |
+| `setup` | the download manifest, downloads in parts with SHA-256 (manifest components and loose files of the sites alike), install records, neighbours' models, cleanup | built, the manifest is nearly empty |
 | `platform` | atomic files, processes and their group, libraries, paths, credentials | built |
 | `i18n` | server messages in the six languages (Fluent) | built |
 | `engines` | the engine registry, the owner of the loaded model (`Engines`), the card arbiter, hardware report, presets, the stored selection | built on the test engine; the real engine is stage 2 |
 | `models` | model sets the program can run: the catalogue of families, files on disk and what they are, cards with pictures | cards of the engines' own sets; the catalogue is stage 4 |
-| `catalog` | the model sites (Civitai, Hugging Face): search and a model's page normalised for the window, the sites' keys, politeness per host | search, pages and keys built; installing and the LoRA library are next |
+| `catalog` | the model sites (Civitai, Hugging Face): search and a model's page normalised for the window, the sites' keys, politeness per host, a file's first bytes and a page's pictures | built |
+| `assets` | the model files a person added that are not manifest components (LoRAs first; checkpoints, VAEs, upscalers, embeddings in the same shape): the folder rule, sidecars, pictures kept locally, the safetensors header, the scan of the folders, deletion to the bin | built; the window's screens are not |
 | `create` | a recipe, its check against the manifest, the task and its units, the run of one unit, preview frames | built |
 | `library` | works: the image file, its sidecar, the SQLite index, thumbnails, lineage, the trash | built: add, get, list, image, thumbnail, trash, rebuild |
 | `edit` | operations on a picture: enlarge, extend, redraw a region (cut, redraw, stitch by the mask) | refine and upscale go through `create`; the canvas is stage 5 |
@@ -50,9 +51,10 @@ added to the owner's facade.
 ### Dependencies between subsystems
 
 ```
-app (HTTP, MCP)  ->  create, edit, library, models, engines, jobs, setup, catalog
+app (HTTP, MCP)  ->  create, edit, library, models, engines, jobs, setup, catalog, assets
 catalog          ->  platform (credentials), dub-llm (the proxy route)
-create, edit     ->  engines (host, arbiter), models, library, jobs
+assets           ->  catalog (the normalised types, the family table), setup (the file hash), platform
+create, edit     ->  engines (host, arbiter), models, library, assets, jobs
 library          ->  platform
 models           ->  engines (registry), setup, platform
 engines          ->  art-engine-api, adapters (only in registry.rs), platform
@@ -143,7 +145,9 @@ disk says `not_installed` and lists its downloads; the window starts them from t
 ## The catalogue of the sites
 
 `catalog` searches the model sites and reads a model's page for the window: lists with a cover and examples, so a
-model is chosen by its pictures. Installing a file and the local LoRA library are the next parts.
+model is chosen by its pictures. It also picks one file of a page (`pick`), reads the first bytes of a file at its
+download address (`prefix`) and fetches a page's pictures (`picture`); the download of the file is the
+downloader's, and the installed files are `assets` (below).
 
 ```
 catalog.rs          Catalog: sources(), search(source, query), entry(source, id, adult), keys; the normalised
@@ -187,12 +191,77 @@ catalog/text.rs     HTML and Markdown to plain text, quantization from a file na
   repository with file sizes and SHA-256 (`?blobs=true`), its card text (`README.md`, not read for a gated
   repository, which says `gated` instead), the widget's pictures with their prompts and the other pictures of the
   repository; file addresses are pinned to the revision. Sizes and hashes come from the sites' metadata without a
-  download; the safetensors header read by a range request (`FileRef.safetensors_header`) is the next part.
+  download; the safetensors header is read for one file by `GET /catalog/peek`.
+- **Installed.** A card, a version and a file of an answer carry `installed`: the id of the asset with the same
+  SHA-256 (a card the site listed no hashes with is found by the page the asset came from). The route marks them
+  from `assets`; `catalog` itself does not know the assets.
 
 Routes: `GET /catalog/sources`, `GET /catalog/search`, `GET /catalog/entry`, `GET /catalog/keys`,
-`PUT|DELETE /catalog/keys/{source}`; tools `catalog_sources`, `catalog_search`, `catalog_entry`, `catalog_keys`,
-`catalog_key_set`, `catalog_key_delete`. A failure answers `{error, detail, details}`: the code, the words in the
-window's language and the fields it acts on (`retry_after_seconds`, `url` of a gated repository).
+`PUT|DELETE /catalog/keys/{source}`, `GET /catalog/peek`, `POST /catalog/install`; tools `catalog_sources`,
+`catalog_search`, `catalog_entry`, `catalog_keys`, `catalog_key_set`, `catalog_key_delete`, `catalog_peek`,
+`catalog_install`. A failure answers `{error, detail, details}`: the code, the words in the window's language and
+the fields it acts on (`retry_after_seconds`, `url` of a gated repository).
+
+## Installing from the catalogue and the assets
+
+```
+window / agent
+  GET  /catalog/peek              catalog.pick -> catalog.prefix (one Range request) -> assets::peek
+  POST /catalog/install           catalog.pick -> assets.place -> Downloads::start_files (a download job)
+    download thread               setup::fetch_files: the machinery of the components
+      FileHooks::bearer           the site's key, only for the site's own host
+      FileHooks::fetched          assets.finish_install: the sidecar, then the pictures through catalog.picture
+  GET  /assets, /assets/{id}      assets.list / get (a look through the folders first)
+  POST /tasks {recipe.loras}      create::prepare -> assets.get -> Request.loras
+```
+
+- **One downloader.** A file of a site goes through the same code as a manifest component: `setup::fetch_files`
+  plans its files and hands them to `fetch_planned`, which `fetch_components` uses too (claims, the connection
+  budget, Range chunks with their resume manifest, waiting on 429/5xx, size and SHA-256, publishing by rename).
+  `FileSpec` stays the pinned manifest file with `'static` strings; `LooseFile` is its owned twin (what the site
+  did not state is `None`), and both convert into the borrowed `Wanted` the machinery takes. `Downloads` runs
+  either as the same job: `start(ids)` for components, `start_files(label, files)` for loose files. The files of
+  a loose job are kept in `models/.setup-download.json` beside the job, so "continue" (`POST /setup/download`
+  with the job's ids) resumes it after a pause or a restart; a key is never written there, it is asked again
+  when the download starts.
+- **Unverified files.** A file the site stated no size or no SHA-256 for is refused before anything is sent
+  (`unverified_file`, with what is missing) unless the request says `accept_unverified: true`; then what was
+  stated is still checked and the SHA-256 is computed after the download and recorded with `verified: false`.
+- **The folder rule.** `models/<kind>/<family or "other">/<file name>`, the kind's folder being `lora`,
+  `checkpoint`, `vae`, `upscaler`, `embedding` or `other`. A name another file holds gets `-2`, `-3` before the
+  extension; a file whose stated hash is an asset's is "installed already" and nothing is downloaded.
+- **An asset** is a model file under one of those folders, known by the first 32 hex digits of its SHA-256. The
+  hash of a file put there by hand is computed once and kept by (path, length, modification time) in
+  `models/.assets.json`; such a file is taken only when its length is the same in two scans in a row, so one
+  that is still being copied is neither hashed nor listed (`pending` of a scan names it). A file the studio
+  installed is known at once from its sidecar.
+- **Sidecars.** Ours is `<file name>.art.json` beside the file: the site and the ids the page names the file
+  with (entry, version, the file's name), the page, SHA-256, bytes, kind and the site's word for it, the site's
+  base and our family, trigger words, the licence as the site stated it, name, description, when it was
+  installed, and whether the hash was the site's. When ours is absent, `<stem>.metadata.json` (ComfyUI LoRA
+  Manager), `<stem>.cm-info.json` (Stability Matrix) and `<stem>.civitai.info` (Civitai Helper) are read, in that
+  order; they are never written, moved or deleted.
+- **Pictures** are kept by content: `models/.previews/<id>/cover.<ext>`, `ex-<n>.<ext>` and `examples.json` with
+  each example's prompt and parameters and the pictures that did not come. They are fetched after the file
+  through the catalogue's client (the same politeness per host); a picture that fails is written into
+  `examples.json` (`failed`) and shown among the asset's `problems`, the install does not fail. A picture
+  another manager left beside a file (`<stem>.preview.png`, `<stem>.png`, also jpg, jpeg, webp) is its cover
+  when no cover was kept.
+- **The header.** `assets/safetensors.rs` reads 8 bytes of length and the JSON header, never the weights: from
+  the file on disk, and from the first bytes of a download, which the transport stops reading as soon as the
+  header is whole. `__metadata__` gives `ss_base_model_version` (else `modelspec.architecture`),
+  `ss_network_module`, `ss_tag_frequency` (the folders summed, most frequent first) and `modelspec.*`.
+- **Trigger words** come from the site, another manager's sidecar and the header's most frequent training tags,
+  in that order, each once whatever its case, each marked `site`, `sidecar` or `header`.
+- **Family.** Our sidecar's, else the family of the base a foreign sidecar names in Civitai's words, else the
+  folder under the kind's folder when it is a family id; none otherwise. The header's base is shown as `base`
+  but names no family: trainers write it in their own words.
+- **Deletion** goes to the system's recycle bin (`trash`, as works do) with our sidecar and the pictures, through
+  the `Bin` trait a test replaces. When the bin refuses, nothing is deleted another way.
+
+Routes: `GET /assets?kind=&family=&text=`, `GET /assets/{id}`, `GET /assets/{id}/cover`,
+`GET /assets/{id}/examples/{n}` (`size=thumb|full`), `DELETE /assets/{id}`, `POST /assets/scan`; tools
+`assets_list`, `asset_get`, `asset_image`, `asset_delete`, `assets_scan`.
 
 ## Creating a picture
 
@@ -211,6 +280,13 @@ window / agent
 - A **recipe** is what a person asked for: the model set, the operation, the prompt, size, steps, seed (absent
   means a new one per picture), count, the inputs by reference (a work of the library or a file) and `raw`. It
   is stored with the work and is enough to repeat it.
+- **LoRAs** are in a recipe as `loras: [{asset, weight}]`: the asset's id, never a path, and a weight from -4 to
+  4 (0.75 when absent). `prepare` finds each file and passes them as `Request.loras`. It refuses with
+  `lora_not_installed` (no such asset: a recipe repeated after its LoRA was deleted is never run without it, and a
+  LoRA deleted while the picture waited fails the unit the same way), `lora_unsupported` (the family's `caps.lora`
+  is false: the engine contract's refusal under its own code) and `lora_wrong_family` (the LoRA's family is known
+  and is not the model's; the details carry both). A LoRA whose family nothing names is let through, and the
+  plan's answer (`loras[].family_known: false`) says so.
 - A **task** is one press of the button; it becomes one **unit** per picture so the queue can stop between
   pictures, reorder and resume. Units of a task share its id. The worker reads the head of the queue again after
   every unit, and a picture made from another one (refine, fill, edit, upscale) is put ahead of the pictures
@@ -230,6 +306,10 @@ overrides it.
 ```
 <root>/
   models/                    components and model files; active.json (the stored selection)
+    <kind>/<family>/         the assets: lora, checkpoint, vae, upscaler, embedding, other; <file>.art.json beside
+    .previews/<id>/          an asset's cover, examples and examples.json
+    .assets.json             the hashes of the assets by path, length and time
+    .setup-download.json     the download job, and the files of a job that is not manifest components
   data/
     works/<yyyy-mm-dd>/      <n>-<slug>.png and <n>-<slug>.json: a work and its sidecar
     library.db               the index; rebuilt from the sidecars when lost
