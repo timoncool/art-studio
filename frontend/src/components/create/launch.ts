@@ -1,6 +1,6 @@
 import type { ParseKeys } from "i18next";
 import type { ModelCard, Operation, Recipe, Sides, Size, Work } from "../../lib/art";
-import type { Mode } from "./createLogic";
+import { typedOf, type Mode } from "./createLogic";
 import type { PlanLine, TaskView, UnitView } from "./createStore";
 import { settingsFrom, type Kept, type Settings } from "./form/settings";
 import { isNotInstalled, unavailableKey } from "./modelDownload";
@@ -308,7 +308,12 @@ function reusable(recipe: Recipe): Recipe {
 
 /** "More like this" and "N variants with other seeds": the picture's own recipe with new seeds; typed words stand in for its prompt. */
 export function withNewSeeds(work: Pick<Work, "recipe">, count: number, prompt = ""): Recipe {
-  return { ...reusable(work.recipe), count, ...(prompt ? { prompt } : {}) };
+  const made = { ...reusable(work.recipe), count };
+  delete made.variants;
+  if (!prompt) return made;
+  // a recipe that keeps its template is final: new words must be written out and styled again, so the template goes
+  delete made.template;
+  return { ...made, prompt };
 }
 
 /** "Repeat exactly": the picture's recipe with the picture's own seed, once. */
@@ -330,7 +335,7 @@ export function repeatedSettings(work: Pick<Work, "recipe" | "origin" | "prompt"
   const settings = usable ? settingsFrom(work.recipe, usable, form.kept?.[usable.id]) : {};
   return {
     patch: {
-      prompt: work.recipe.prompt ?? work.prompt, negative: work.recipe.negative ?? "", ...settings, seed: String(work.origin.seed),
+      prompt: typedOf(work.recipe, work.prompt), negative: work.recipe.negative ?? "", ...settings, seed: String(work.origin.seed),
       ...(usable ? { modelId: usable.id } : {}),
     },
     missingModel: usable ? null : card?.name ?? work.origin.model ?? work.recipe.model,

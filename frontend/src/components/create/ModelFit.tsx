@@ -11,7 +11,7 @@ import { useCreate } from "./createStore";
 import { InstallBar } from "./ModelInstall";
 import type { ModelInstall } from "./useModelInstall";
 
-// "everything" is what the bridge sends after a reconnect; the other names it routes here (queue, styles, wildcards) do not touch the files.
+// "everything" is what the bridge sends after a reconnect; a kind the bridge does not know also lands here and does not touch the files.
 const RELOADS = ["assets", "families", "everything"];
 
 export default function ModelFit({ model, install }: { model: ModelCard | undefined; install: ModelInstall }) {

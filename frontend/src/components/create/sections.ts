@@ -28,8 +28,8 @@ export type Section = {
   id: SectionId;
   /** Place in the panel: a lower number stands higher. */
   order: number;
-  /** Adds the section's part to the recipe being sent; a section that is off returns the recipe as it came. */
-  contribute: (recipe: Recipe, model: ModelCard) => Recipe;
+  /** Adds the section's part to the recipe being sent; a section that is off returns the recipe as it came. `typed` is the prompt before any section rewrote it. */
+  contribute: (recipe: Recipe, model: ModelCard, typed?: string) => Recipe;
   /** The line of the closed section; null while the section is off. */
   summary: (model: ModelCard | undefined) => Words | null;
   /** True while the section differs from its defaults: the form marks it with a dot. */
@@ -55,7 +55,8 @@ export const useSections = create<{ revision: number }>(() => ({ revision: 0 }))
 export const touchSections = () => useSections.setState((state) => ({ revision: state.revision + 1 }));
 
 export function contributed(recipe: Recipe, model: ModelCard, sections: Section[] = SECTIONS): Recipe {
-  return sections.reduce((made, section) => section.contribute(made, model), recipe);
+  const typed = recipe.prompt ?? "";
+  return sections.reduce((made, section) => section.contribute(made, model, typed), recipe);
 }
 
 export function problemsOf(model: ModelCard | undefined, sections: Section[] = SECTIONS): Problem[] {

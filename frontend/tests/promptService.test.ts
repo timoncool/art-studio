@@ -25,11 +25,11 @@ describe("the prompt clients of the studio", () => {
     service((url) => json(url.includes("/prompts/random") ? { language: "ru", prompts: ["a"], syntax: [] } : url.includes("/prompts/wildcards") ? { wildcards: [{ name: "colors", count: 3 }], total: 1 } : { total: 2, capped: false, variants: [] }));
     expect((await art.randomPrompts({ count: 4, lang: "ru" })).prompts).toEqual(["a"]);
     expect(asked[0].url).toMatch(/\/prompts\/random\?count=4&lang=ru$/);
-    await art.composePrompt({ prompt: "{a|b}", seed: 3 });
+    await art.compose({ prompt: "{a|b}", seed: 3 });
     expect(asked[1].url).toMatch(/\/prompts\/compose$/);
     expect(asked[1].init.method).toBe("POST");
     expect(JSON.parse(asked[1].init.body as string)).toEqual({ prompt: "{a|b}", seed: 3 });
-    await art.promptVariants({ prompt: "{a|b}", first: 5 });
+    await art.variants({ prompt: "{a|b}", first: 5 });
     expect(asked[2].url).toMatch(/\/prompts\/variants$/);
     expect((await art.wildcards({ text: "col", limit: 10 })).wildcards).toEqual([{ name: "colors", count: 3 }]);
     expect(asked[3].url).toMatch(/\/prompts\/wildcards\?text=col&limit=10$/);
