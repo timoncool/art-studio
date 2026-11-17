@@ -79,6 +79,9 @@
       "photoFailed": "L'image n'a pas pu être lue ({{detail}}). Choisissez un autre fichier.",
       "fourLights": "Le même cadre sous quatre lumières",
       "fourLightsWhy": "Crée quatre images à partir de ce prompt sur une même graine, chacune avec une autre lumière (heure dorée, fenêtre, néon, contre-jour). Il faut un modèle et un prompt.",
+      "lightsNoModel": "Choisissez d'abord un modèle chargé.",
+      "lightsUnavailable": "Ce modèle est inutilisable pour l'instant : {{detail}}",
+      "lightsNotQueued": "Les quatre images n'ont pas été mises en file : la fiche du modèle n'est pas chargée.",
       "opt": {
         "wideAngle": "Grand-angle",
         "prime": "Focale fixe",

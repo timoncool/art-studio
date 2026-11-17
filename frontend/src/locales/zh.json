@@ -79,6 +79,9 @@
       "photoFailed": "无法读取这张图片（{{detail}}）。请选择另一个文件。",
       "fourLights": "同一画面，四种光线",
       "fourLightsWhy": "用同一个种子根据此提示词生成四张图片，每张光线不同（黄金时刻、窗光、霓虹、轮廓光）。需要模型和提示词。",
+      "lightsNoModel": "请先选择一个已加载的模型。",
+      "lightsUnavailable": "此模型目前无法使用：{{detail}}",
+      "lightsNotQueued": "四张图片未加入队列：模型卡片尚未加载。",
       "opt": {
         "wideAngle": "广角",
         "prime": "定焦",

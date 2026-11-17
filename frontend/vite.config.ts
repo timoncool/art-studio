@@ -16,7 +16,4 @@ export default defineConfig({
     fs: { allow: [searchForWorkspaceRoot(process.cwd()), fileURLToPath(new URL("../CHANGELOG.md", import.meta.url))] },
   },
   define: { __APP_VERSION__: JSON.stringify(appVersion) },
-  build: {
-    rolldownOptions: { output: { codeSplitting: { groups: [{ name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ }, { name: "vendor", test: /node_modules/ }] } } },
-  },
 });

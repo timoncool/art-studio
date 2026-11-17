@@ -51,3 +51,53 @@ describe("press sends the prompt without its comments", () => {
     expect(sent[0].prompt).toBe("the first picture");
   });
 });
+
+describe("four lights on one seed (queueSameSeed)", () => {
+  let sent: Recipe[];
+  let failAt: number;
+  beforeEach(() => {
+    sent = [];
+    failAt = -1;
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      if (sent.length === failAt) {
+        sent.push(JSON.parse(String(init.body)) as Recipe);
+        return new Response(JSON.stringify({ code: "refused", detail: "no room" }), { status: 500 });
+      }
+      const recipe = JSON.parse(String(init.body)) as Recipe;
+      sent.push(recipe);
+      return new Response(JSON.stringify({ id: `n${sent.length}`, recipe, units: [] }), { status: 200 });
+    });
+    useCreate.setState(useCreate.getInitialState(), true);
+    useCreate.setState({ models: [card("m", false)], modelId: "m", count: 4 });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const prompts = ["a // note\nfox", "b", "c", "d"];
+
+  it("sends one recipe per prompt, count 1, the person's seed, comments cut", async () => {
+    useCreate.setState({ seed: "42" });
+    expect(await useCreate.getState().queueSameSeed(prompts)).toBe(true);
+    expect(sent.map((recipe) => recipe.prompt)).toEqual(["a\nfox", "b", "c", "d"]);
+    expect(sent.every((recipe) => recipe.seed === 42 && recipe.count === 1)).toBe(true);
+  });
+
+  it("draws one seed for all pictures when the seed field is empty", async () => {
+    expect(await useCreate.getState().queueSameSeed(prompts)).toBe(true);
+    expect(sent).toHaveLength(4);
+    expect(typeof sent[0].seed).toBe("number");
+    expect(new Set(sent.map((recipe) => recipe.seed)).size).toBe(1);
+  });
+
+  it("stops at the first failure and keeps its error", async () => {
+    failAt = 1;
+    expect(await useCreate.getState().queueSameSeed(prompts)).toBe(false);
+    expect(sent).toHaveLength(2);
+    expect(useCreate.getState().submitError).not.toBeNull();
+  });
+
+  it("returns false without sending when the model card is missing", async () => {
+    useCreate.setState({ modelId: "gone" });
+    expect(await useCreate.getState().queueSameSeed(prompts)).toBe(false);
+    expect(sent).toHaveLength(0);
+  });
+});

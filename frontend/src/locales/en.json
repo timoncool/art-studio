@@ -79,6 +79,9 @@
       "photoFailed": "The picture could not be read ({{detail}}). Choose another file.",
       "fourLights": "Same frame, four lights",
       "fourLightsWhy": "Makes four pictures from this prompt on one seed, each with a different light (golden hour, window, neon, rim). Needs a model and a prompt.",
+      "lightsNoModel": "Pick a model that is loaded first.",
+      "lightsUnavailable": "This model cannot be used now: {{detail}}",
+      "lightsNotQueued": "The four pictures were not queued: the model card is not loaded.",
       "opt": {
         "wideAngle": "Wide-angle",
         "prime": "Prime",

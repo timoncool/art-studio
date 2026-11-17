@@ -2,12 +2,24 @@ import { useEffect, useRef, useState } from "react";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Aperture, Images } from "lucide-react";
-import { useCreate } from "../createStore";
+import type { TFunction } from "i18next";
+import type { ModelCard } from "../../../lib/art";
+import { useCreate, type PlanLine } from "../createStore";
 import { GROUPS, applyFrame, lightVariants, optionsOf, readFrame, type Group, type Option } from "./frame";
 import { stripComments } from "./syntax";
 import { nearestPalette } from "./palette";
 
 const SAMPLE = 48;
+
+/** The reasons that stop the main button also stop the four lights; null means the button may be used. */
+function lightsBlock(t: TFunction, model: ModelCard | undefined, plan: PlanLine, hasPrompt: boolean): string | null {
+  if (!model) return t("create.frame.lightsNoModel");
+  if (model.unavailable) return t("create.frame.lightsUnavailable", { detail: model.unavailable.detail });
+  if (plan.state === "refused") return plan.text;
+  if (plan.state === "ok" && plan.fit === "does_not_fit") return t("create.doesNotFit");
+  if (!hasPrompt) return t("create.frame.fourLightsWhy");
+  return null;
+}
 
 async function pixelsOf(file: File): Promise<Uint8ClampedArray> {
   const bitmap = await createImageBitmap(file);
@@ -31,8 +43,16 @@ export default function FrameCard({ value, onChange }: { value: string; onChange
   const latest = useRef(value);
   useEffect(() => { latest.current = value; }, [value]);
   const submitting = useCreate((s) => s.submitting);
-  const canLights = useCreate((s) => s.modelId !== null && stripComments(s.prompt).trim() !== "");
+  const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
+  const plan = useCreate((s) => s.plan);
+  const hasPrompt = useCreate((s) => stripComments(s.prompt).trim() !== "");
   const queueSameSeed = useCreate((s) => s.queueSameSeed);
+  const lightsReason = lightsBlock(t, model, plan, hasPrompt);
+  const fourLights = async () => {
+    setFailure(null);
+    if (await queueSameSeed(lightVariants(latest.current))) return;
+    if (!useCreate.getState().submitError) setFailure(t("create.frame.lightsNotQueued"));
+  };
   const choose = (group: Group, id: string | null) => {
     const current = latest.current;
     onChange(applyFrame(current, { ...readFrame(current), [group]: id }));
@@ -78,7 +98,7 @@ export default function FrameCard({ value, onChange }: { value: string; onChange
         <div className="pf-palette-tools">
           <button type="button" className="cr-chip cr-small" onClick={() => photo.current?.click()}><Images size={14} />{t("create.frame.fromPhoto")}</button>
           <input ref={photo} type="file" accept="image/*" hidden onChange={(event) => { void fromPhoto(event.target.files?.[0]); event.target.value = ""; }} />
-          <button type="button" className="cr-chip cr-small" disabled={!canLights || submitting} title={t("create.frame.fourLightsWhy")} onClick={() => void queueSameSeed(lightVariants(value))}><Aperture size={14} />{t("create.frame.fourLights")}</button>
+          <button type="button" className="cr-chip cr-small" disabled={lightsReason !== null || submitting} title={lightsReason ?? t("create.frame.fourLightsWhy")} onClick={() => void fourLights()}><Aperture size={14} />{t("create.frame.fourLights")}</button>
         </div>
         {failure && <span className="pf-fail" role="alert">{failure}</span>}
       </div>
