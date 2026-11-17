@@ -17,6 +17,9 @@ import CreateScreen from "./components/create/CreateScreen";
 import LaunchWatch from "./components/create/LaunchWatch";
 import LibraryScreen from "./components/library/LibraryScreen";
 import ModelsScreen from "./components/models/ModelsScreen";
+import QueueScreen from "./components/queue/QueueScreen";
+import QueueMark from "./components/queue/QueueMark";
+import QueueWatch from "./components/queue/QueueWatch";
 import Hotkeys from "./components/shell/Hotkeys";
 import FirstRun from "./components/setup/FirstRun";
 import { applyUiScale, scaleForKey, setUiScale, storedUiScale, UI_SCALE_EVENT } from "./lib/uiScale";
@@ -120,7 +123,7 @@ export default function App() {
         <div className="flex-1 min-h-0 flex">
           <Rail />
           <main data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
-            {section === "create" ? <CreateScreen /> : section === "library" ? <LibraryScreen /> : section === "models" ? <ModelsScreen /> : (
+            {section === "create" ? <CreateScreen /> : section === "library" ? <LibraryScreen /> : section === "models" ? <ModelsScreen /> : section === "queue" ? <QueueScreen /> : (
               <div className="flex-1 grid place-items-center text-center text-[var(--color-muted)]">
                 <div>
                   <div className="text-base font-semibold text-[var(--color-text)]">{t(`rail.${section}`)}</div>
@@ -134,6 +137,7 @@ export default function App() {
       <footer className="mono h-6 px-4 flex items-center gap-2 text-[10px] text-[var(--color-muted)] border-t border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">
         <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent)] shrink-0" /><span className="truncate" title={capOffline ? t("status.backendOffline") : capText}>{capOffline ? t("status.backendOffline") : capText}</span>
         <span className="flex-1" />
+        {stage === "ready" && <QueueMark />}
         {stage === "ready" && statusKeys && (
           <span className="hidden md:inline whitespace-nowrap">
             {statusKeys.map((hint, at) => (
@@ -150,6 +154,7 @@ export default function App() {
       </footer>
       <BridgeHost />
       <LaunchWatch />
+      {stage === "ready" && <QueueWatch />}
       <Hotkeys />
       {stage === "ready" && <ResourceMonitor />}
     </div>

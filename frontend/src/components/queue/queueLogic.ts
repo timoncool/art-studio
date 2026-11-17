@@ -1,0 +1,219 @@
+import type { ParseKeys } from "i18next";
+import type { QueueJob, QueuePlace, QueueState, QueueTask, QueueTaskStatus, QueueUnit, Recipe } from "../../lib/art";
+import { remaining } from "../create/launch";
+import type { Words } from "../create/sections";
+
+export type RowState = "running" | "waiting" | "removed" | "interrupted" | "broken" | "done" | "failed" | "cancelled";
+
+export type QueueRow = {
+  id: string;
+  state: RowState;
+  /** What a stop asked for is on its way: the service says so for a stop "now", the window remembers a stop "after the current picture". */
+  stopping: "now" | "after_current" | null;
+  /** 1-based place among the waiting tasks that can be moved; null for the others. */
+  place: number | null;
+  count: number;
+  made: number;
+  failed: number;
+  waiting: number;
+  interrupted: number;
+  operation: string;
+  prompt: string;
+  model: string;
+  units: QueueUnit[];
+  current: QueueUnit | null;
+  /** Seconds left of the picture in hand as the service counted them when it said so. */
+  eta: number | null;
+  createdAt: number;
+  /** The stable code and the service's words of what went wrong: the first failed picture, or the record that cannot be read. */
+  problem: { code: string; text: string } | null;
+  recipe: Recipe | null;
+  /** A picture of the task the library holds: the one "open the result" shows. */
+  firstWork: string | null;
+};
+
+const STATES: Record<QueueTaskStatus, RowState> = {
+  running: "running", queued: "waiting", removed: "removed", interrupted: "interrupted", failed: "failed", cancelled: "cancelled", done: "done", broken: "broken",
+};
+
+const waits = (unit: QueueUnit) => unit.status === "queued" && typeof unit.position === "number";
+const firstPlace = (task: QueueTask): number => Math.min(Number.POSITIVE_INFINITY, ...task.units.filter(waits).map((unit) => unit.position as number));
+
+/** The waiting tasks that can be moved, in the order the queue runs them. */
+export function movable(tasks: QueueTask[]): QueueTask[] {
+  return tasks.filter((task) => task.status === "queued").sort((a, b) => firstPlace(a) - firstPlace(b));
+}
+
+function problemOf(task: QueueTask): QueueRow["problem"] {
+  if (task.status === "broken") return { code: task.code ?? "task_broken", text: task.error_text ?? "" };
+  const failed = task.units.find((unit) => unit.status === "error");
+  return failed ? { code: failed.error ?? "error", text: failed.error_text ?? "" } : null;
+}
+
+const GROUP: Record<RowState, number> = { running: 0, waiting: 1, interrupted: 2, broken: 2, removed: 3, done: 4, failed: 4, cancelled: 4 };
+
+/** The rows of the screen: what is made now, what waits in the order of the queue, what needs a decision, what was taken out, then what is over, newest first. */
+export function rowsOf(tasks: QueueTask[], asked: Record<string, "now" | "after_current"> = {}): QueueRow[] {
+  const order = movable(tasks).map((task) => task.id);
+  const rows = tasks.map((task): QueueRow => {
+    const state = STATES[task.status];
+    const count = (n: QueueUnit["status"]) => task.units.filter((unit) => unit.status === n).length;
+    const current = task.units.find((unit) => unit.status === "running") ?? null;
+    const recipe = task.recipe ?? null;
+    return {
+      id: task.id, state,
+      stopping: state === "running" || state === "waiting" ? (task.stopping ? "now" : asked[task.id] ?? null) : null,
+      place: state === "waiting" ? order.indexOf(task.id) + 1 : null,
+      count: Math.max(task.count, task.units.length), made: count("done"), failed: count("error"), waiting: task.units.filter(waits).length, interrupted: count("interrupted"),
+      operation: recipe?.operation ?? "create", prompt: recipe?.prompt ?? "", model: recipe?.model ?? "",
+      units: task.units, current, eta: current?.eta_s ?? task.eta_s ?? null, createdAt: task.created_at ?? 0,
+      problem: problemOf(task), recipe, firstWork: task.units.find((unit) => unit.work)?.work ?? null,
+    };
+  });
+  return rows
+    .map((row, at) => ({ row, at }))
+    .sort((a, b) => GROUP[a.row.state] - GROUP[b.row.state] || (a.row.place ?? 0) - (b.row.place ?? 0) || b.row.createdAt - a.row.createdAt || a.at - b.at)
+    .map(({ row }) => row);
+}
+
+export type Counts = { running: number; waiting: number; interrupted: number; removed: number; finished: number };
+
+export function countsOf(rows: QueueRow[]): Counts {
+  const of = (...states: RowState[]) => rows.filter((row) => states.includes(row.state)).length;
+  return { running: of("running"), waiting: of("waiting"), interrupted: of("interrupted", "broken"), removed: of("removed"), finished: of("done", "failed", "cancelled") };
+}
+
+/** The number on the rail and in the status line: the tasks that are made or wait. */
+export const activeCount = (counts: Counts): number => counts.running + counts.waiting;
+
+/** The place a task is moved to, counted among the other waiting tasks: 0 is the first of them. */
+export type Slot = number;
+
+/**
+ * What the service must be told to put a task at `slot` among the other waiting tasks. The service counts waiting pictures, not tasks:
+ * the number is how many other pictures stand before the task. The pictures of the task in hand stay in front of every slot, so a
+ * task is never put inside the picture run that is already going. Null when the task already stands there.
+ */
+export function placeFor(tasks: QueueTask[], id: string, slot: Slot): QueuePlace | null {
+  const order = movable(tasks);
+  const at = order.findIndex((task) => task.id === id);
+  if (at < 0) return null;
+  const others = order.filter((task) => task.id !== id);
+  const wanted = Math.min(Math.max(slot, 0), others.length);
+  if (wanted === at) return null;
+  const line = tasks
+    .filter((task) => task.id !== id)
+    .flatMap((task) => task.units.filter(waits).map((unit) => ({ task: task.id, running: task.status === "running", position: unit.position as number })))
+    .sort((a, b) => a.position - b.position);
+  const lastOf = (match: (entry: (typeof line)[number]) => boolean) => line.reduce((last, entry, index) => (match(entry) ? index : last), -1);
+  if (wanted === 0) return lastOf((entry) => entry.running) + 1;
+  return lastOf((entry) => entry.task === others[wanted - 1].id) + 1;
+}
+
+export type Action = "stopAfter" | "stopNow" | "cancel" | "up" | "down" | "top" | "remove" | "restore" | "repeat" | "duplicate" | "open" | "retry" | "continue" | "discard";
+
+/** What can be done with a row now; an action that cannot be done is not offered. */
+export function actionsOf(row: QueueRow, waiting: number): Action[] {
+  const made = row.made > 0 && row.firstWork !== null;
+  const again: Action[] = row.recipe ? (row.operation === "create" ? ["repeat", "duplicate"] : ["repeat"]) : [];
+  switch (row.state) {
+    case "running": return row.stopping === "now" ? [] : row.stopping === "after_current" ? ["stopNow"] : ["stopAfter", "stopNow"];
+    case "waiting": {
+      const place = row.place ?? 1;
+      return [
+        "cancel",
+        ...(place > 1 ? (["up", "top"] as const) : []),
+        ...(place < waiting ? (["down"] as const) : []),
+        "remove",
+      ];
+    }
+    case "removed": return ["restore", "cancel"];
+    case "interrupted": return ["continue", "discard"];
+    case "broken": return ["discard"];
+    case "failed": return [...(row.failed > 0 ? ["retry" as const] : []), ...again, ...(made ? ["open" as const] : [])];
+    case "done":
+    case "cancelled": return [...again, ...(made ? ["open" as const] : [])];
+  }
+}
+
+/** The line of a task being made: "picture 2 of 4 · step 6 of 9 · ~12 s left", or the phase it is in. */
+export type Live = { jobId: string; stage: string | null; step: number; steps: number; eta: number | null; etaAt: number; stageAt: number };
+
+const PHASES = {
+  preparing: "queue.phase.preparing", waiting_card: "queue.phase.waiting_card", starting_engine: "queue.phase.starting_engine", loading: "queue.phase.loading",
+  encoding: "queue.phase.encoding", sampling: "queue.phase.sampling", decoding: "queue.phase.decoding", upscaling: "queue.phase.upscaling", saving: "queue.phase.saving",
+} as const satisfies Record<string, ParseKeys>;
+
+/** The words of a phase: a picture that runs and has named no phase yet is starting; a phase the window does not know is "working", not hidden. */
+export function phaseKey(stage: string | null | undefined): ParseKeys {
+  if (!stage) return "queue.phase.starting";
+  return stage in PHASES ? PHASES[stage as keyof typeof PHASES] : "queue.phase.working";
+}
+
+/** Seconds left of the picture in hand, counted down from when the service said so; null once the estimate is outlived or while nothing measures it. */
+export function secondsLeft(row: QueueRow, live: Live | null, now: number): number | null {
+  const own = live && row.current && live.jobId === row.current.job_id ? { eta: live.eta, at: live.etaAt } : null;
+  const eta = own ? own.eta : row.eta;
+  if (eta == null) return null;
+  const left = eta - (own ? Math.max(0, now - own.at) / 1000 : 0);
+  return left > 0 ? left : null;
+}
+
+export function runningLine(row: QueueRow, live: Live | null, now: number): Words[] {
+  const mine = live && row.current && live.jobId === row.current.job_id ? live : null;
+  const parts: Words[] = [];
+  if (row.count > 1 && row.current) parts.push({ key: "create.launch.pictureOf", values: { index: row.current.index + 1, total: row.count } });
+  const stage = mine ? mine.stage : row.current?.stage ?? null;
+  if (stage === "sampling" && mine && mine.steps > 0) parts.push({ key: "create.launch.stepOfLong", values: { step: mine.step, steps: mine.steps } });
+  else parts.push({ key: phaseKey(stage) });
+  const left = secondsLeft(row, mine, now);
+  if (left !== null) parts.push(remaining(left));
+  return parts;
+}
+
+/** What the header of a batch row says: "37 of 120 · 2 failed". */
+export const batchOf = (row: QueueRow): { made: number; count: number; failed: number } => ({ made: row.made, count: row.count, failed: row.failed });
+
+export const UNDO_MS = 8000;
+
+export type Undo = { task: string; until: number };
+
+/** The removals that can still be taken back. */
+export const livingUndo = (list: Undo[], now: number): Undo[] => list.filter((one) => one.until > now);
+
+export const LONG_RUN_MS = 60_000;
+
+/** Whether the task ran for longer than a minute by the queue's own clock: from the first picture's start to the last one's end. */
+export function ranLong(jobs: QueueJob[], task: string): boolean {
+  const mine = jobs.filter((job) => job.task === task);
+  const starts = mine.map((job) => job.started_at).filter((at): at is number => typeof at === "number");
+  const ends = mine.map((job) => job.finished_at).filter((at): at is number => typeof at === "number");
+  if (starts.length === 0 || ends.length === 0) return false;
+  return Math.max(...ends) - Math.min(...starts) >= LONG_RUN_MS;
+}
+
+export type Ended = { id: string; outcome: "done" | "failed" };
+
+const OVER = new Set<QueueTaskStatus>(["done", "failed"]);
+const ACTIVE = new Set<QueueTaskStatus>(["running", "queued", "removed"]);
+
+/** The tasks that ended well or badly since the last look; a stop by the person is neither, and the first look names none. */
+export function endedBetween(before: Map<string, QueueTaskStatus> | null, tasks: QueueTask[]): Ended[] {
+  if (!before) return [];
+  return tasks
+    .filter((task) => OVER.has(task.status) && (before.get(task.id) === undefined || ACTIVE.has(before.get(task.id) as QueueTaskStatus)))
+    .map((task) => ({ id: task.id, outcome: task.status === "done" ? "done" : "failed" }));
+}
+
+export const statusesOf = (tasks: QueueTask[]): Map<string, QueueTaskStatus> => new Map(tasks.map((task) => [task.id, task.status]));
+
+/** The queue's header numbers; `today` counts the pictures of the library made since midnight. */
+export type Header = { running: number; waiting: number; today: number; paused: boolean };
+export const headerOf = (counts: Counts, queue: QueueState | null, today: number): Header => ({ running: counts.running, waiting: counts.waiting, today, paused: queue?.paused ?? false });
+
+/** The first second of the local day. */
+export function startOfDay(now: number): number {
+  const day = new Date(now);
+  day.setHours(0, 0, 0, 0);
+  return Math.floor(day.getTime() / 1000);
+}

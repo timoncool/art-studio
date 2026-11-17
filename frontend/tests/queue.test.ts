@@ -1,0 +1,344 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { art, type QueueTask, type QueueUnit, type Recipe } from "../src/lib/art";
+import {
+  actionsOf, activeCount, countsOf, endedBetween, livingUndo, movable, phaseKey, placeFor, ranLong, rowsOf, runningLine, secondsLeft, statusesOf, UNDO_MS,
+} from "../src/components/queue/queueLogic";
+import { useQueue } from "../src/components/queue/queueStore";
+import { useCreate } from "../src/components/create/createStore";
+
+const recipe = (change: Partial<Recipe> = {}): Recipe => ({ model: "m1", prompt: "a lake", ...change });
+const unit = (index: number, status: QueueUnit["status"], change: Partial<QueueUnit> = {}): QueueUnit => ({ index, seed: index, job_id: `j${index}`, status, work: null, error: null, ...change });
+const task = (id: string, status: QueueTask["status"], units: QueueUnit[], change: Partial<QueueTask> = {}): QueueTask => ({
+  id, status, count: units.length, units, created_at: 100, recipe: recipe(), ...change,
+});
+const waiting = (id: string, positions: number[]) => task(id, "queued", positions.map((position, index) => unit(index, "queued", { job_id: `${id}-${index}`, position })));
+const ids = (tasks: QueueTask[]) => rowsOf(tasks).map((row) => row.id);
+
+describe("the rows of the queue", () => {
+  it("takes every state of the service as a row state", () => {
+    const rows = rowsOf([
+      task("run", "running", [unit(0, "running", { stage: "sampling", eta_s: 12 }), unit(1, "queued", { position: 1 })], { count: 2 }),
+      waiting("wait", [2]),
+      task("gone", "removed", [unit(0, "removed")]),
+      task("cut", "interrupted", [unit(0, "done", { work: "w1" }), unit(1, "interrupted")], { count: 2 }),
+      task("done", "done", [unit(0, "done", { work: "w2" })]),
+      task("bad", "failed", [unit(0, "error", { error: "engine_stalled", error_text: "No answer" })]),
+      task("stop", "cancelled", [unit(0, "cancelled")]),
+      { id: "broken", status: "broken", count: 0, units: [], code: "task_broken", error_text: "Cannot read" },
+    ]);
+    expect(Object.fromEntries(rows.map((row) => [row.id, row.state]))).toEqual({
+      run: "running", wait: "waiting", gone: "removed", cut: "interrupted", done: "done", bad: "failed", stop: "cancelled", broken: "broken",
+    });
+    expect(rows.find((row) => row.id === "bad")?.problem).toEqual({ code: "engine_stalled", text: "No answer" });
+    expect(rows.find((row) => row.id === "broken")?.problem).toEqual({ code: "task_broken", text: "Cannot read" });
+  });
+
+  it("puts what is made first, then the waiting in the queue's order, then what needs a decision, then what is over, newest first", () => {
+    const tasks = [
+      task("old", "done", [unit(0, "done")], { created_at: 10 }),
+      waiting("second", [3]),
+      task("new", "done", [unit(0, "done")], { created_at: 50 }),
+      waiting("first", [1]),
+      task("cut", "interrupted", [unit(0, "interrupted")]),
+      task("run", "running", [unit(0, "running")]),
+    ];
+    expect(ids(tasks)).toEqual(["run", "first", "second", "cut", "new", "old"]);
+    expect(rowsOf(tasks).filter((row) => row.state === "waiting").map((row) => row.place)).toEqual([1, 2]);
+  });
+
+  it("counts the pictures of a batch: made, failed and waiting", () => {
+    const [row] = rowsOf([task("b", "running", [unit(0, "done"), unit(1, "error"), unit(2, "running"), unit(3, "queued", { position: 1 })])]);
+    expect([row.count, row.made, row.failed, row.waiting]).toEqual([4, 1, 1, 1]);
+  });
+
+  it("says a stop is on its way from the service's word or from the window's own ask", () => {
+    const running = task("r", "running", [unit(0, "running")]);
+    expect(rowsOf([running], { r: "after_current" })[0].stopping).toBe("after_current");
+    expect(rowsOf([{ ...running, stopping: true }])[0].stopping).toBe("now");
+    expect(rowsOf([task("d", "done", [unit(0, "done")])], { d: "now" })[0].stopping).toBeNull();
+  });
+});
+
+describe("the counter", () => {
+  it("counts the tasks made and waiting, and the ones that need a decision apart", () => {
+    const counts = countsOf(rowsOf([
+      task("r", "running", [unit(0, "running")]), waiting("a", [1]), waiting("b", [2]),
+      task("cut", "interrupted", [unit(0, "interrupted")]), task("done", "done", [unit(0, "done")]), task("gone", "removed", [unit(0, "removed")]),
+    ]));
+    expect(counts).toEqual({ running: 1, waiting: 2, interrupted: 1, removed: 1, finished: 1 });
+    expect(activeCount(counts)).toBe(3);
+  });
+});
+
+describe("the order", () => {
+  const line = [waiting("a", [1, 2]), waiting("b", [3]), waiting("c", [4, 5, 6])];
+
+  it("lists the waiting tasks by the place of their first picture", () => {
+    expect(movable([line[2], line[0], line[1]]).map((one) => one.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("turns a place among tasks into the number of pictures that stand before it", () => {
+    expect(placeFor(line, "c", 0)).toBe(0);
+    expect(placeFor(line, "c", 1)).toBe(2);
+    expect(placeFor(line, "a", 1)).toBe(1);
+    expect(placeFor(line, "a", 2)).toBe(4);
+    expect(placeFor(line, "b", 2)).toBe(5);
+  });
+
+  it("does nothing for the place the task already holds and keeps a place inside the line", () => {
+    expect(placeFor(line, "b", 1)).toBeNull();
+    expect(placeFor(line, "a", 0)).toBeNull();
+    expect(placeFor(line, "a", 9)).toBe(4);
+    expect(placeFor(line, "a", -3)).toBeNull();
+    expect(placeFor(line, "nobody", 0)).toBeNull();
+  });
+
+  it("never puts a task inside the pictures of the task in hand", () => {
+    const tasks = [task("run", "running", [unit(0, "running"), unit(1, "queued", { position: 1 }), unit(2, "queued", { position: 2 })]), waiting("a", [3]), waiting("b", [4])];
+    expect(placeFor(tasks, "b", 0)).toBe(2);
+    expect(placeFor(tasks, "a", 1)).toBe(3);
+  });
+
+  it("leaves a task that was taken out of the queue where it is", () => {
+    expect(placeFor([...line, task("gone", "removed", [unit(0, "removed")])], "gone", 0)).toBeNull();
+  });
+});
+
+describe("what a row offers", () => {
+  const offered = (t: QueueTask, others = 3) => actionsOf(rowsOf([t])[0], others);
+
+  it("offers two stops while a picture is made and one after the first is asked", () => {
+    const running = task("r", "running", [unit(0, "running")]);
+    expect(offered(running)).toEqual(["stopAfter", "stopNow"]);
+    expect(actionsOf(rowsOf([running], { r: "after_current" })[0], 0)).toEqual(["stopNow"]);
+    expect(actionsOf(rowsOf([{ ...running, stopping: true }])[0], 0)).toEqual([]);
+  });
+
+  it("offers order moves to a waiting task only where they lead somewhere", () => {
+    const rows = rowsOf([waiting("a", [1]), waiting("b", [2]), waiting("c", [3])]);
+    expect(actionsOf(rows[0], 3)).toEqual(["cancel", "down", "remove"]);
+    expect(actionsOf(rows[1], 3)).toEqual(["cancel", "up", "top", "down", "remove"]);
+    expect(actionsOf(rows[2], 3)).toEqual(["cancel", "up", "top", "remove"]);
+  });
+
+  it("offers Continue and Discard to what a restart interrupted, and only Discard to a record that cannot be read", () => {
+    expect(offered(task("cut", "interrupted", [unit(0, "interrupted")]))).toEqual(["continue", "discard"]);
+    expect(actionsOf(rowsOf([{ id: "x", status: "broken", count: 0, units: [] }])[0], 0)).toEqual(["discard"]);
+  });
+
+  it("offers Put back to a removed task and repeat and duplicate to a finished one", () => {
+    expect(offered(task("g", "removed", [unit(0, "removed")]))).toEqual(["restore", "cancel"]);
+    expect(offered(task("d", "done", [unit(0, "done", { work: "w" })]))).toEqual(["repeat", "duplicate", "open"]);
+    expect(offered(task("f", "failed", [unit(0, "error")]))).toEqual(["retry", "repeat", "duplicate"]);
+  });
+
+  it("does not offer duplication for what is not made from words", () => {
+    expect(offered(task("u", "done", [unit(0, "done", { work: "w" })], { recipe: recipe({ operation: "upscale" }) }))).toEqual(["repeat", "open"]);
+  });
+});
+
+describe("the line of a task being made", () => {
+  const running = rowsOf([task("r", "running", [unit(0, "done"), unit(1, "running", { job_id: "jr", stage: "sampling", eta_s: 30 })], { count: 4 })])[0];
+  const live = { jobId: "jr", stage: "sampling", step: 6, steps: 9, eta: 12, etaAt: 1000, stageAt: 1000 };
+
+  it("names the picture, the step and the rounded time left, counted down from the moment the service said it", () => {
+    expect(runningLine(running, live, 1000).map((part) => part.key)).toEqual(["create.launch.pictureOf", "create.launch.stepOfLong", "create.launch.leftSeconds"]);
+    expect(secondsLeft(running, live, 1000)).toBe(12);
+    expect(secondsLeft(running, live, 6000)).toBe(7);
+  });
+
+  it("shows no estimate once it is outlived, so no countdown stands still", () => {
+    expect(secondsLeft(running, live, 14000)).toBeNull();
+    expect(runningLine(running, live, 14000).map((part) => part.key)).not.toContain("create.launch.leftSeconds");
+  });
+
+  it("names the phase from the first moment, also before any step", () => {
+    const early = rowsOf([task("r", "running", [unit(0, "running")])])[0];
+    expect(runningLine(early, null, 0).map((part) => part.key)).toEqual(["queue.phase.starting"]);
+    expect(phaseKey("starting_engine")).toBe("queue.phase.starting_engine");
+    expect(phaseKey("waiting_card")).toBe("queue.phase.waiting_card");
+    expect(phaseKey("something_new")).toBe("queue.phase.working");
+  });
+
+  it("takes the service's count for a picture the stream has not reached", () => {
+    expect(secondsLeft(running, null, 5)).toBe(30);
+    expect(secondsLeft(running, { ...live, jobId: "other" }, 5)).toBe(30);
+  });
+});
+
+describe("the end of a long task", () => {
+  it("is a task that ran for a minute by the queue's clock", () => {
+    const jobs = [
+      { id: "a", task: "t", status: "done", started_at: 1_000, finished_at: 40_000 },
+      { id: "b", task: "t", status: "done", started_at: 40_000, finished_at: 61_000 },
+      { id: "c", task: "other", status: "done", started_at: 0, finished_at: 5_000 },
+    ];
+    expect(ranLong(jobs, "t")).toBe(true);
+    expect(ranLong(jobs, "other")).toBe(false);
+    expect(ranLong(jobs, "missing")).toBe(false);
+    expect(ranLong([{ id: "x", task: "t", status: "running", started_at: 1 }], "t")).toBe(false);
+  });
+
+  it("names a task that ended well or badly since the last look, not a stop and not the first look", () => {
+    const before = statusesOf([task("a", "running", [unit(0, "running")]), task("b", "queued", [unit(0, "queued")]), task("c", "running", [unit(0, "running")]), task("old", "done", [unit(0, "done")])]);
+    const now = [task("a", "done", [unit(0, "done")]), task("b", "failed", [unit(0, "error")]), task("c", "cancelled", [unit(0, "cancelled")]), task("old", "done", [unit(0, "done")])];
+    expect(endedBetween(before, now)).toEqual([{ id: "a", outcome: "done" }, { id: "b", outcome: "failed" }]);
+    expect(endedBetween(null, now)).toEqual([]);
+  });
+});
+
+describe("the undo of a removal", () => {
+  it("lasts at least six seconds", () => {
+    expect(UNDO_MS).toBeGreaterThanOrEqual(6000);
+    const list = [{ task: "a", until: 1000 }, { task: "b", until: 9000 }];
+    expect(livingUndo(list, 500).map((one) => one.task)).toEqual(["a", "b"]);
+    expect(livingUndo(list, 1000).map((one) => one.task)).toEqual(["b"]);
+    expect(livingUndo(list, 9000)).toEqual([]);
+  });
+});
+
+describe("the orders of the window", () => {
+  const answer = (tasks: QueueTask[]) => ({ tasks, queue: { paused: false, running: null, cancelling: false, waiting: 0, removed: 0 } });
+  let calls: [string, ...unknown[]][];
+
+  beforeEach(() => {
+    calls = [];
+    vi.stubGlobal("EventSource", class { onmessage = null; close() {} });
+    useQueue.setState({ tasks: [], asked: {}, undo: [], selected: null, problem: null, loaded: false, live: null });
+    vi.spyOn(art, "works").mockResolvedValue({ works: [], next: null });
+    vi.spyOn(art, "queueJobs").mockResolvedValue([]);
+    const note = (name: string) => (...args: unknown[]) => { calls.push([name, ...args]); return Promise.resolve({} as never); };
+    vi.spyOn(art, "taskMove").mockImplementation(note("move"));
+    vi.spyOn(art, "taskRemove").mockImplementation(note("remove"));
+    vi.spyOn(art, "taskRestore").mockImplementation(note("restore"));
+    vi.spyOn(art, "taskContinue").mockImplementation(note("continue"));
+    vi.spyOn(art, "taskDiscard").mockImplementation(note("discard"));
+    vi.spyOn(art, "taskStop").mockImplementation(note("stop"));
+    vi.spyOn(art, "queuePause").mockImplementation(note("pause"));
+  });
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  const given = async (tasks: QueueTask[]) => {
+    vi.spyOn(art, "queueTasks").mockResolvedValue(answer(tasks));
+    await useQueue.getState().load();
+  };
+
+  it("sends an arrow or a drop as a number of pictures", async () => {
+    await given([waiting("a", [1, 2]), waiting("b", [3]), waiting("c", [4])]);
+    await useQueue.getState().move("c", 1);
+    await useQueue.getState().move("a", 2);
+    await useQueue.getState().top("b");
+    expect(calls).toEqual([["move", "c", 2], ["move", "a", 2], ["move", "b", "top"]]);
+  });
+
+  it("sends nothing for a drop where the task already stands", async () => {
+    await given([waiting("a", [1]), waiting("b", [2])]);
+    await useQueue.getState().move("b", 1);
+    expect(calls).toEqual([]);
+  });
+
+  it("keeps a removal to undo and takes it off the list when it is put back", async () => {
+    await given([waiting("a", [1]), waiting("b", [2])]);
+    await useQueue.getState().remove("a");
+    expect(calls).toEqual([["remove", "a"]]);
+    expect(useQueue.getState().undo.map((one) => one.task)).toEqual(["a"]);
+    expect(useQueue.getState().undo[0].until - Date.now()).toBeGreaterThan(6000);
+    await useQueue.getState().restore("a");
+    expect(calls[1]).toEqual(["restore", "a"]);
+    expect(useQueue.getState().undo).toEqual([]);
+  });
+
+  it("does not keep an undo for a removal the service refused", async () => {
+    await given([waiting("a", [1])]);
+    vi.spyOn(art, "taskRemove").mockRejectedValue(new Error("not waiting"));
+    await useQueue.getState().remove("a");
+    expect(useQueue.getState().undo).toEqual([]);
+    expect(useQueue.getState().problem).toBe("not waiting");
+  });
+
+  it("continues or discards what a restart interrupted", async () => {
+    await given([task("cut", "interrupted", [unit(0, "interrupted")])]);
+    await useQueue.getState().resumeTask("cut");
+    await useQueue.getState().discard("cut");
+    expect(calls).toEqual([["continue", "cut"], ["discard", "cut"]]);
+  });
+
+  it("remembers a stop after the current picture until the task is over", async () => {
+    await given([task("r", "running", [unit(0, "running")])]);
+    await useQueue.getState().stop("r", "after_current");
+    expect(calls).toEqual([["stop", "r", "after_current"]]);
+    expect(useQueue.getState().asked).toEqual({ r: "after_current" });
+    await given([task("r", "done", [unit(0, "done")])]);
+    expect(useQueue.getState().asked).toEqual({});
+  });
+
+  it("shows the service's words when an order is refused", async () => {
+    await given([waiting("a", [1])]);
+    vi.spyOn(art, "queuePause").mockRejectedValue(new Error("no answer from the service"));
+    await useQueue.getState().pause();
+    expect(useQueue.getState().problem).toBe("no answer from the service");
+  });
+
+  it("counts the pictures made today from the library", async () => {
+    const midnight = new Date();
+    midnight.setHours(0, 0, 0, 0);
+    const since = Math.floor(midnight.getTime() / 1000);
+    const work = (id: string, created_at: number) => ({ id, created_at, width: 1, height: 1, prompt: "", operation: "create", model: "m", seed: 1, parent: null, task: null, favorite: false, disliked: false }) as never;
+    vi.spyOn(art, "works").mockResolvedValue({ works: [work("a", since + 5), work("b", since + 1), work("c", since - 10)], next: null });
+    await given([]);
+    await vi.waitFor(() => expect(useQueue.getState().today).toBe(2));
+  });
+
+  describe("the notice at the end of a task", () => {
+    const shown: { title: string; options?: NotificationOptions }[] = [];
+    class FakeNotification {
+      static permission: NotificationPermission = "granted";
+      constructor(title: string, options?: NotificationOptions) { shown.push({ title, options }); }
+    }
+    const long = (id: string) => [{ id: `${id}-0`, task: id, status: "done", started_at: 1_000, finished_at: 90_000 }];
+    const ending = async (id: string, status: QueueTask["status"], jobs: ReturnType<typeof long>) => {
+      await given([task(id, "running", [unit(0, "running")])]);
+      vi.spyOn(art, "queueJobs").mockResolvedValue(jobs);
+      await given([task(id, status, [unit(0, status === "done" ? "done" : "error")])]);
+      if (status !== "cancelled") await vi.waitFor(() => expect(art.queueJobs).toHaveBeenCalled());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    beforeEach(() => {
+      shown.length = 0;
+      FakeNotification.permission = "granted";
+      vi.stubGlobal("Notification", FakeNotification);
+      vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    });
+
+    it("is a system notification for a task that ran longer than a minute", async () => {
+      await ending("long1", "done", long("long1"));
+      expect(shown).toHaveLength(1);
+      expect(shown[0].options).toEqual({ body: "a lake", tag: "long1" });
+    });
+
+    it("is none for a short task, while the window has the focus, or without the permission", async () => {
+      await ending("short1", "done", [{ id: "s", task: "short1", status: "done", started_at: 1_000, finished_at: 9_000 }]);
+      expect(shown).toHaveLength(0);
+      vi.spyOn(document, "hasFocus").mockReturnValue(true);
+      await ending("long2", "done", long("long2"));
+      expect(shown).toHaveLength(0);
+      vi.spyOn(document, "hasFocus").mockReturnValue(false);
+      FakeNotification.permission = "denied";
+      await ending("long3", "done", long("long3"));
+      expect(shown).toHaveLength(0);
+    });
+
+    it("is none after the person's own stop", async () => {
+      await ending("long4", "cancelled", long("long4"));
+      expect(shown).toHaveLength(0);
+    });
+  });
+
+  it("gives the form the recipe of a duplicated task", async () => {
+    await given([task("d", "done", [unit(0, "done", { work: "w" })], { recipe: recipe({ prompt: "a pier at dusk", count: 3 }) })]);
+    const recall = vi.spyOn(useCreate.getState(), "recallRecipe").mockReturnValue(true);
+    useCreate.setState({ recallRecipe: recall });
+    expect(useQueue.getState().duplicate("d")).toBe(true);
+    expect(recall).toHaveBeenCalledWith(expect.objectContaining({ prompt: "a pier at dusk" }));
+  });
+});

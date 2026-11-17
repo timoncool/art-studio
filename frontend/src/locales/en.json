@@ -15,6 +15,124 @@
     "queue": "Queue",
     "soon": "This section is being built."
   },
+  "queue": {
+    "title": "Queue",
+    "now": "Now {{n}}",
+    "waiting": "Waiting {{n}}",
+    "today": "Made today {{n}}",
+    "paused": "Paused",
+    "pausedWhy": "The queue is paused: the picture in hand is finished and nothing new is taken. Resume to go on.",
+    "pause": "Pause",
+    "resume": "Resume",
+    "clearFinished": "Clear finished",
+    "loading": "Reading the queue…",
+    "empty": "Nothing in the queue",
+    "emptyHint": "Pictures you create wait and are made here. Press Create to add one.",
+    "openCreate": "Open Create",
+    "openScreen": "Open the section",
+    "openPanel": "Open the queue",
+    "closePanel": "Close the queue",
+    "rail": "{{n}} in the queue",
+    "problem": "The queue could not be read or changed: {{text}} Check that the studio service is running and try again.",
+    "stop": "Stop",
+    "stopping": "Stopping…",
+    "stoppingAfter": "Stopping after this picture…",
+    "details": "Details",
+    "hide": "Hide",
+    "batch": "{{made}} of {{total}}",
+    "batchFailed": "{{failed}} failed",
+    "notMade": "Not made: {{text}} ({{code}}).",
+    "codeOf": "Code: {{code}}.",
+    "brokenText": "The record of this task cannot be read. {{text}}",
+    "interrupted": "Interrupted by a restart: {{made}} made, {{left}} not made",
+    "unit": "Picture {{index}}",
+    "removed": "Taken out of the queue: “{{name}}”",
+    "undo": "Undo",
+    "state": {
+      "running": "Being made",
+      "waiting": "Waiting · {{place}}",
+      "removed": "Taken out of the queue",
+      "interrupted": "Interrupted",
+      "broken": "Record unreadable",
+      "done": "Done",
+      "failed": "Failed",
+      "cancelled": "Stopped"
+    },
+    "unitState": {
+      "queued": "Waiting",
+      "running": "Being made",
+      "done": "Done",
+      "error": "Failed",
+      "cancelled": "Stopped",
+      "interrupted": "Interrupted",
+      "removed": "Taken out"
+    },
+    "operation": {
+      "create": "Creation",
+      "refine": "Refinement",
+      "fill": "Fill",
+      "edit": "Edit",
+      "upscale": "Enlargement",
+      "extend": "Extension"
+    },
+    "phase": {
+      "starting": "Starting the engine",
+      "working": "Working",
+      "preparing": "Preparing",
+      "waiting_card": "Waiting for the graphics card",
+      "starting_engine": "Starting the engine",
+      "loading": "Loading the model",
+      "encoding": "Reading the prompt",
+      "sampling": "Drawing",
+      "decoding": "Developing the picture",
+      "upscaling": "Enlarging",
+      "saving": "Saving"
+    },
+    "fix": {
+      "generic": "Retry the task. If it fails again, check on the Models screen that its model is installed and that the disk has free space.",
+      "engine_stalled": "The engine stopped answering and was stopped. Retry the task; if it happens again, restart the studio.",
+      "broken": "Discard it to remove it from the list."
+    },
+    "action": {
+      "stopAfter": "After this picture",
+      "stopNow": "Now",
+      "cancel": "Stop",
+      "up": "Move up",
+      "down": "Move down",
+      "top": "Move to the front",
+      "remove": "Take out",
+      "restore": "Put back",
+      "repeat": "Repeat",
+      "duplicate": "Duplicate with changes",
+      "open": "Open the result",
+      "retry": "Retry the failed",
+      "continue": "Continue",
+      "discard": "Discard"
+    },
+    "command": {
+      "open_screen": "Open the queue section",
+      "stopAll": "Stop the queue after the current picture",
+      "stopAfter": "Queue: stop the task in hand after this picture",
+      "stopNow": "Queue: stop the task in hand now",
+      "cancel": "Queue: stop the chosen task",
+      "up": "Queue: move the chosen task up",
+      "down": "Queue: move the chosen task down",
+      "top": "Queue: move the chosen task to the front",
+      "remove": "Queue: take the chosen task out",
+      "restore": "Queue: put the chosen task back",
+      "repeat": "Queue: repeat the chosen task",
+      "duplicate": "Queue: duplicate the chosen task with changes",
+      "open": "Queue: open the result of the chosen task",
+      "retry": "Queue: retry the failed pictures of the chosen task",
+      "continue": "Queue: continue the chosen task",
+      "discard": "Queue: discard the chosen task"
+    },
+    "status": {
+      "idle": "Queue empty",
+      "busy": "Queue: {{running}} now · {{waiting}} waiting",
+      "interrupted": "{{n}} to continue"
+    }
+  },
   "lora": {
     "summary": "{{number}} · {{list}}",
     "add": "Add LoRA",
@@ -1211,7 +1329,8 @@
     "groups": {
       "window": "Window",
       "models": "Models",
-      "create": "Create"
+      "create": "Create",
+      "queue": "Queue"
     }
   },
   "models": {

@@ -9,7 +9,7 @@ import { NO_SETTINGS, settingsPart } from "./form/settings";
 import { sizeNow, type Budget } from "./form/size";
 import { avoidState } from "./prompt/avoid";
 import { stripComments } from "./prompt/syntax";
-import { NO_MARKS, modelCan, recalled, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallPart } from "./createLogic";
+import { NO_MARKS, modelCan, recalled, recalledOfRecipe, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallPart } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, marksOf, shownOf } from "./taskViews";
 
 export type UnitView = {
@@ -132,6 +132,8 @@ type State = {
   select: (task: string, unit?: number) => void;
   /** Gives the form the prompt and the settings a past task was made with; the seed stays the person's. */
   recall: (task: string) => Promise<void>;
+  /** Gives the form the prompt and the settings of a task's recipe, LoRAs and references included; false when the recipe is not a creation from words. */
+  recallRecipe: (recipe: Recipe) => boolean;
   /** Gives the form one part of the settings a picture was made with; false when the picture has no such part. */
   recallWork: (work: Work, part: RecallPart) => boolean;
   stop: (task: string, unit: number) => Promise<void>;
@@ -393,6 +395,12 @@ export const useCreate = create<State>((set, get) => {
       } catch (problem) {
         set({ submitError: message(problem) });
       }
+    },
+    recallRecipe: (recipe) => {
+      const given = recalledOfRecipe(recipe, get().models);
+      if (!given) return false;
+      take(given, recipe);
+      return true;
     },
     recallWork: (work, part) => {
       const given = recalledOfWork(work, part, get().models);

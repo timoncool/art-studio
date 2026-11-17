@@ -69,6 +69,15 @@ export function recalled(task: TaskView, recipe: Recipe | null, models: ModelCar
   return formOf(recipe, { prompt: task.prompt, model: task.model, size: task.units[0]?.size, units: task.units.length }, models);
 }
 
+/** What a task's recipe gives back to the form when the task is not on this screen (made by an agent, or before a restart); null for a task that is not made from words. The seed stays the person's. */
+export function recalledOfRecipe(recipe: Recipe, models: ModelCard[]): Recalled | null {
+  if ((recipe.operation ?? "create") !== "create") return null;
+  const size = recipe.width != null && recipe.height != null ? { width: recipe.width, height: recipe.height } : undefined;
+  const given = formOf(recipe, { prompt: recipe.prompt ?? "", model: recipe.model, size, units: recipe.count ?? 1 }, models);
+  if (!given.aspect && size) given.exactSize = size;
+  return given;
+}
+
 export type RecallPart = "all" | "noSeed" | "prompt" | "seed" | "size";
 
 /** What one picture gives back to the form for a repeat command; null when it has no such part to give. */

@@ -15,6 +15,124 @@
     "queue": "Fila",
     "soon": "Esta seção está em construção."
   },
+  "queue": {
+    "title": "Fila",
+    "now": "Agora {{n}}",
+    "waiting": "Em espera {{n}}",
+    "today": "Feitas hoje {{n}}",
+    "paused": "Em pausa",
+    "pausedWhy": "A fila está em pausa: a imagem em andamento termina e nenhuma nova é tomada. Toque em «Retomar a fila» para seguir.",
+    "pause": "Pausar",
+    "resume": "Retomar a fila",
+    "clearFinished": "Limpar o concluído",
+    "loading": "Lendo a fila…",
+    "empty": "Nada na fila",
+    "emptyHint": "As imagens que você cria esperam e são feitas aqui. Toque em «Criar» para adicionar a primeira.",
+    "openCreate": "Abrir Criar",
+    "openScreen": "Abrir a seção",
+    "openPanel": "Abrir a fila",
+    "closePanel": "Fechar a fila",
+    "rail": "{{n}} na fila",
+    "problem": "Não foi possível ler ou alterar a fila: {{text}} Verifique se o serviço do estúdio está em execução e tente de novo.",
+    "stop": "Parar",
+    "stopping": "Parando…",
+    "stoppingAfter": "Vai parar depois desta imagem…",
+    "details": "Detalhes",
+    "hide": "Ocultar",
+    "batch": "{{made}} de {{total}}",
+    "batchFailed": "{{failed}} com erro",
+    "notMade": "Não feita: {{text}} ({{code}}).",
+    "codeOf": "Código: {{code}}.",
+    "brokenText": "O registro desta tarefa não pode ser lido. {{text}}",
+    "interrupted": "Interrompida por uma reinicialização: {{made}} feitas, {{left}} não feitas",
+    "unit": "Imagem {{index}}",
+    "removed": "Retirada da fila: «{{name}}»",
+    "undo": "Desfazer",
+    "state": {
+      "running": "Sendo feita",
+      "waiting": "Em espera · {{place}}",
+      "removed": "Retirada da fila",
+      "interrupted": "Interrompida",
+      "broken": "Registro ilegível",
+      "done": "Concluída",
+      "failed": "Com erro",
+      "cancelled": "Parada"
+    },
+    "unitState": {
+      "queued": "Em espera",
+      "running": "Sendo feita",
+      "done": "Concluída",
+      "error": "Com erro",
+      "cancelled": "Parada",
+      "interrupted": "Interrompida",
+      "removed": "Retirada"
+    },
+    "operation": {
+      "create": "Criação",
+      "refine": "Refinamento",
+      "fill": "Preenchimento",
+      "edit": "Edição",
+      "upscale": "Ampliação",
+      "extend": "Extensão"
+    },
+    "phase": {
+      "starting": "Iniciando o motor",
+      "working": "Trabalhando",
+      "preparing": "Preparando",
+      "waiting_card": "Esperando a placa de vídeo",
+      "starting_engine": "Iniciando o motor",
+      "loading": "Carregando o modelo",
+      "encoding": "Lendo o prompt",
+      "sampling": "Desenhando",
+      "decoding": "Revelando a imagem",
+      "upscaling": "Ampliando",
+      "saving": "Salvando"
+    },
+    "fix": {
+      "generic": "Repita a tarefa. Se falhar de novo, verifique na tela Modelos se o modelo dela está instalado e se o disco tem espaço livre.",
+      "engine_stalled": "O motor parou de responder e foi parado. Repita a tarefa; se acontecer de novo, reinicie o estúdio.",
+      "broken": "Descarte-a para tirá-la da lista."
+    },
+    "action": {
+      "stopAfter": "Depois desta imagem",
+      "stopNow": "Agora",
+      "cancel": "Parar",
+      "up": "Subir",
+      "down": "Descer",
+      "top": "Para o início",
+      "remove": "Retirar",
+      "restore": "Devolver",
+      "repeat": "Repetir",
+      "duplicate": "Duplicar com alterações",
+      "open": "Abrir o resultado",
+      "retry": "Repetir as que falharam",
+      "continue": "Continuar",
+      "discard": "Descartar"
+    },
+    "command": {
+      "open_screen": "Abrir a seção Fila",
+      "stopAll": "Parar a fila depois da imagem em andamento",
+      "stopAfter": "Fila: parar a tarefa em andamento depois desta imagem",
+      "stopNow": "Fila: parar a tarefa em andamento agora",
+      "cancel": "Fila: parar a tarefa escolhida",
+      "up": "Fila: subir a tarefa escolhida",
+      "down": "Fila: descer a tarefa escolhida",
+      "top": "Fila: pôr a tarefa escolhida no início",
+      "remove": "Fila: retirar a tarefa escolhida",
+      "restore": "Fila: devolver a tarefa escolhida",
+      "repeat": "Fila: repetir a tarefa escolhida",
+      "duplicate": "Fila: duplicar a tarefa escolhida com alterações",
+      "open": "Fila: abrir o resultado da tarefa escolhida",
+      "retry": "Fila: repetir as imagens com falha da tarefa escolhida",
+      "continue": "Fila: continuar a tarefa escolhida",
+      "discard": "Fila: descartar a tarefa escolhida"
+    },
+    "status": {
+      "idle": "Fila vazia",
+      "busy": "Fila: {{running}} agora · {{waiting}} em espera",
+      "interrupted": "{{n}} para continuar"
+    }
+  },
   "lora": {
     "summary": "{{number}} · {{list}}",
     "add": "Adicionar LoRA",
@@ -1221,7 +1339,8 @@
     "groups": {
       "window": "Janela",
       "models": "Modelos",
-      "create": "Criar"
+      "create": "Criar",
+      "queue": "Fila"
     }
   },
   "models": {

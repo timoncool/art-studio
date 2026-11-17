@@ -15,6 +15,124 @@
     "queue": "File",
     "soon": "Cette rubrique est en cours de construction."
   },
+  "queue": {
+    "title": "File d’attente",
+    "now": "En cours {{n}}",
+    "waiting": "En attente {{n}}",
+    "today": "Faites aujourd’hui {{n}}",
+    "paused": "En pause",
+    "pausedWhy": "La file est en pause : l’image en cours se termine et aucune nouvelle n’est prise. Appuyez sur « Reprendre la file » pour continuer.",
+    "pause": "Mettre en pause",
+    "resume": "Reprendre la file",
+    "clearFinished": "Effacer le terminé",
+    "loading": "Lecture de la file…",
+    "empty": "Rien dans la file",
+    "emptyHint": "Les images que vous créez attendent et se font ici. Appuyez sur « Créer » pour ajouter la première.",
+    "openCreate": "Ouvrir Créer",
+    "openScreen": "Ouvrir la section",
+    "openPanel": "Ouvrir la file",
+    "closePanel": "Fermer la file",
+    "rail": "{{n}} dans la file",
+    "problem": "La file n’a pas pu être lue ou modifiée : {{text}} Vérifiez que le service du studio tourne, puis réessayez.",
+    "stop": "Arrêter",
+    "stopping": "Arrêt en cours…",
+    "stoppingAfter": "S’arrêtera après cette image…",
+    "details": "Détails",
+    "hide": "Masquer",
+    "batch": "{{made}} sur {{total}}",
+    "batchFailed": "{{failed}} en erreur",
+    "notMade": "Non faite : {{text}} ({{code}}).",
+    "codeOf": "Code : {{code}}.",
+    "brokenText": "L’enregistrement de cette tâche est illisible. {{text}}",
+    "interrupted": "Interrompue par un redémarrage : {{made}} faites, {{left}} non faites",
+    "unit": "Image {{index}}",
+    "removed": "Retirée de la file : « {{name}} »",
+    "undo": "Annuler",
+    "state": {
+      "running": "En cours de création",
+      "waiting": "En attente · {{place}}",
+      "removed": "Retirée de la file",
+      "interrupted": "Interrompue",
+      "broken": "Enregistrement illisible",
+      "done": "Terminée",
+      "failed": "En erreur",
+      "cancelled": "Arrêtée"
+    },
+    "unitState": {
+      "queued": "En attente",
+      "running": "En cours de création",
+      "done": "Terminée",
+      "error": "En erreur",
+      "cancelled": "Arrêtée",
+      "interrupted": "Interrompue",
+      "removed": "Retirée"
+    },
+    "operation": {
+      "create": "Création",
+      "refine": "Retouche",
+      "fill": "Remplissage",
+      "edit": "Modification",
+      "upscale": "Agrandissement",
+      "extend": "Extension"
+    },
+    "phase": {
+      "starting": "Démarrage du moteur",
+      "working": "Travail en cours",
+      "preparing": "Préparation",
+      "waiting_card": "Attente de la carte graphique",
+      "starting_engine": "Démarrage du moteur",
+      "loading": "Chargement du modèle",
+      "encoding": "Lecture de la requête",
+      "sampling": "Dessin",
+      "decoding": "Développement de l’image",
+      "upscaling": "Agrandissement",
+      "saving": "Enregistrement"
+    },
+    "fix": {
+      "generic": "Relancez la tâche. Si elle échoue encore, vérifiez sur l’écran Modèles que son modèle est installé et que le disque a de la place.",
+      "engine_stalled": "Le moteur ne répondait plus et a été arrêté. Relancez la tâche ; si cela se reproduit, redémarrez le studio.",
+      "broken": "Abandonnez-la pour la retirer de la liste."
+    },
+    "action": {
+      "stopAfter": "Après cette image",
+      "stopNow": "Maintenant",
+      "cancel": "Arrêter",
+      "up": "Monter",
+      "down": "Descendre",
+      "top": "En tête",
+      "remove": "Retirer",
+      "restore": "Remettre",
+      "repeat": "Répéter",
+      "duplicate": "Dupliquer avec changements",
+      "open": "Ouvrir le résultat",
+      "retry": "Réessayer les échecs",
+      "continue": "Continuer",
+      "discard": "Abandonner"
+    },
+    "command": {
+      "open_screen": "Ouvrir la section File d’attente",
+      "stopAll": "Arrêter la file après l’image en cours",
+      "stopAfter": "File : arrêter la tâche en cours après cette image",
+      "stopNow": "File : arrêter la tâche en cours maintenant",
+      "cancel": "File : arrêter la tâche choisie",
+      "up": "File : monter la tâche choisie",
+      "down": "File : descendre la tâche choisie",
+      "top": "File : mettre la tâche choisie en tête",
+      "remove": "File : retirer la tâche choisie",
+      "restore": "File : remettre la tâche choisie",
+      "repeat": "File : répéter la tâche choisie",
+      "duplicate": "File : dupliquer la tâche choisie avec changements",
+      "open": "File : ouvrir le résultat de la tâche choisie",
+      "retry": "File : réessayer les images en échec de la tâche choisie",
+      "continue": "File : continuer la tâche choisie",
+      "discard": "File : abandonner la tâche choisie"
+    },
+    "status": {
+      "idle": "File vide",
+      "busy": "File : {{running}} en cours · {{waiting}} en attente",
+      "interrupted": "{{n}} à continuer"
+    }
+  },
   "lora": {
     "summary": "{{number}} · {{list}}",
     "add": "Ajouter une LoRA",
@@ -1221,7 +1339,8 @@
     "groups": {
       "window": "Fenêtre",
       "models": "Modèles",
-      "create": "Créer"
+      "create": "Créer",
+      "queue": "File d’attente"
     }
   },
   "models": {

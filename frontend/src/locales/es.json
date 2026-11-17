@@ -15,6 +15,124 @@
     "queue": "Cola",
     "soon": "Esta sección está en construcción."
   },
+  "queue": {
+    "title": "Cola",
+    "now": "Ahora {{n}}",
+    "waiting": "En espera {{n}}",
+    "today": "Hechas hoy {{n}}",
+    "paused": "En pausa",
+    "pausedWhy": "La cola está en pausa: la imagen en curso termina y no se toma ninguna nueva. Pulsa «Reanudar la cola» para seguir.",
+    "pause": "Pausar",
+    "resume": "Reanudar la cola",
+    "clearFinished": "Limpiar lo terminado",
+    "loading": "Leyendo la cola…",
+    "empty": "No hay nada en la cola",
+    "emptyHint": "Las imágenes que crees esperan y se hacen aquí. Pulsa «Crear» para añadir la primera.",
+    "openCreate": "Abrir Crear",
+    "openScreen": "Abrir la sección",
+    "openPanel": "Abrir la cola",
+    "closePanel": "Cerrar la cola",
+    "rail": "{{n}} en la cola",
+    "problem": "No se pudo leer o cambiar la cola: {{text}} Comprueba que el servicio del estudio está en marcha y vuelve a intentarlo.",
+    "stop": "Detener",
+    "stopping": "Deteniendo…",
+    "stoppingAfter": "Se detendrá tras esta imagen…",
+    "details": "Detalles",
+    "hide": "Ocultar",
+    "batch": "{{made}} de {{total}}",
+    "batchFailed": "{{failed}} con error",
+    "notMade": "No se hizo: {{text}} ({{code}}).",
+    "codeOf": "Código: {{code}}.",
+    "brokenText": "No se puede leer el registro de esta tarea. {{text}}",
+    "interrupted": "Interrumpida por un reinicio: {{made}} hechas, {{left}} sin hacer",
+    "unit": "Imagen {{index}}",
+    "removed": "Sacada de la cola: «{{name}}»",
+    "undo": "Deshacer",
+    "state": {
+      "running": "Haciéndose",
+      "waiting": "En espera · {{place}}",
+      "removed": "Sacada de la cola",
+      "interrupted": "Interrumpida",
+      "broken": "Registro ilegible",
+      "done": "Lista",
+      "failed": "Con error",
+      "cancelled": "Detenida"
+    },
+    "unitState": {
+      "queued": "En espera",
+      "running": "Haciéndose",
+      "done": "Lista",
+      "error": "Con error",
+      "cancelled": "Detenida",
+      "interrupted": "Interrumpida",
+      "removed": "Sacada"
+    },
+    "operation": {
+      "create": "Creación",
+      "refine": "Retoque",
+      "fill": "Relleno",
+      "edit": "Edición",
+      "upscale": "Ampliación",
+      "extend": "Extensión"
+    },
+    "phase": {
+      "starting": "Iniciando el motor",
+      "working": "Trabajando",
+      "preparing": "Preparando",
+      "waiting_card": "Esperando la tarjeta gráfica",
+      "starting_engine": "Iniciando el motor",
+      "loading": "Cargando el modelo",
+      "encoding": "Leyendo el prompt",
+      "sampling": "Dibujando",
+      "decoding": "Revelando la imagen",
+      "upscaling": "Ampliando",
+      "saving": "Guardando"
+    },
+    "fix": {
+      "generic": "Repite la tarea. Si vuelve a fallar, comprueba en la pantalla Modelos que su modelo está instalado y que el disco tiene espacio libre.",
+      "engine_stalled": "El motor dejó de responder y se detuvo. Repite la tarea; si vuelve a pasar, reinicia el estudio.",
+      "broken": "Descártala para quitarla de la lista."
+    },
+    "action": {
+      "stopAfter": "Tras esta imagen",
+      "stopNow": "Ahora",
+      "cancel": "Detener",
+      "up": "Subir",
+      "down": "Bajar",
+      "top": "Al principio",
+      "remove": "Sacar",
+      "restore": "Devolver",
+      "repeat": "Repetir",
+      "duplicate": "Duplicar con cambios",
+      "open": "Abrir el resultado",
+      "retry": "Reintentar las fallidas",
+      "continue": "Continuar",
+      "discard": "Descartar"
+    },
+    "command": {
+      "open_screen": "Abrir la sección Cola",
+      "stopAll": "Detener la cola tras la imagen en curso",
+      "stopAfter": "Cola: detener la tarea en curso tras esta imagen",
+      "stopNow": "Cola: detener la tarea en curso ahora",
+      "cancel": "Cola: detener la tarea elegida",
+      "up": "Cola: subir la tarea elegida",
+      "down": "Cola: bajar la tarea elegida",
+      "top": "Cola: poner la tarea elegida al principio",
+      "remove": "Cola: sacar la tarea elegida",
+      "restore": "Cola: devolver la tarea elegida",
+      "repeat": "Cola: repetir la tarea elegida",
+      "duplicate": "Cola: duplicar la tarea elegida con cambios",
+      "open": "Cola: abrir el resultado de la tarea elegida",
+      "retry": "Cola: reintentar las imágenes fallidas de la tarea elegida",
+      "continue": "Cola: continuar la tarea elegida",
+      "discard": "Cola: descartar la tarea elegida"
+    },
+    "status": {
+      "idle": "Cola vacía",
+      "busy": "Cola: {{running}} ahora · {{waiting}} en espera",
+      "interrupted": "{{n}} por continuar"
+    }
+  },
   "lora": {
     "summary": "{{number}} · {{list}}",
     "add": "Añadir LoRA",
@@ -1221,7 +1339,8 @@
     "groups": {
       "window": "Ventana",
       "models": "Modelos",
-      "create": "Crear"
+      "create": "Crear",
+      "queue": "Cola"
     }
   },
   "models": {
