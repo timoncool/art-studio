@@ -43,7 +43,7 @@ export default function KeysList({ onClose }: { onClose: () => void }) {
               <h3 className="px-3 pt-2 pb-1 text-[11px] uppercase tracking-wide text-[var(--color-muted)]">{t(`keys.area.${area}`)}</h3>
               {rows.map(({ def, name, keys }) => (
                 <div key={def.id} className="flex items-center justify-between gap-3 px-3 py-1.5 rounded-lg hover:bg-[var(--color-surface-2)] transition-colors">
-                  <span className="text-[13px] text-[var(--color-text)]">{name}</span>
+                  <span className="text-[13px] text-[var(--color-text)]">{name}{!def.live && <span className="ml-2 text-[10px] text-[var(--color-muted)]">{t("keys.later")}</span>}</span>
                   <span className="flex flex-wrap justify-end gap-1 shrink-0">
                     {keys.length === 0 && <span className="text-[11px] text-[var(--color-muted)]">{t("keys.noKey")}</span>}
                     {keys.map((key) => <kbd key={key} className="mono text-[11px] px-2 py-0.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border)] text-[var(--color-muted)]">{key}</kbd>)}

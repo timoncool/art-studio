@@ -6,7 +6,8 @@ const PLACES: Record<string, string> = { Comma: ",", Period: ".", Slash: "/", Se
  * gives the same combo; other characters as typed, their Shift already in them. Only modifiers held: null. */
 export function comboOf(e: KeyboardEvent): string | null {
   if (MODIFIERS.has(e.key)) return null;
-  const letter = /^Key([A-Z])$/.exec(e.code)?.[1] ?? /^Digit(\d)$/.exec(e.code)?.[1];
+  const digit = e.shiftKey && !/^\d$/.test(e.key) ? undefined : /^Digit(\d)$/.exec(e.code)?.[1];
+  const letter = /^Key([A-Z])$/.exec(e.code)?.[1] ?? digit;
   const typed = e.key.length === 1 && e.key.charCodeAt(0) > 127 ? PLACES[e.code] ?? e.key : e.key;
   const name = letter ?? (typed === " " ? "Space" : typed);
   const parts: string[] = [];

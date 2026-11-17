@@ -16,6 +16,10 @@ describe("comboOf", () => {
     expect(comboOf(press(",", "Comma", { ctrlKey: true }))).toBe("Ctrl+,");
     expect(comboOf(press("б", "Comma", { ctrlKey: true }))).toBe("Ctrl+,");
   });
+  it("names a symbol on a digit key as the symbol typed, not as Shift and the digit", () => {
+    expect(comboOf(press("@", "Digit2", { shiftKey: true }))).toBe("@");
+    expect(comboOf(press("2", "Digit2", { shiftKey: true, ctrlKey: true }))).toBe("Ctrl+Shift+2");
+  });
   it("names other keys and waits while only modifiers are held", () => {
     expect(comboOf(press("F1", "F1"))).toBe("F1");
     expect(comboOf(press("F10", "F10", { shiftKey: true }))).toBe("Shift+F10");

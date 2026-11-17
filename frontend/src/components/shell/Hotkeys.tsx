@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { openHelp, openSettings, OPEN_KEYS_EVENT } from "../../lib/settingsNav";
 import { useCommands } from "../../lib/commands";
 import { modalOpen } from "../../lib/modal";
-import { areaAt } from "../../lib/keyArea";
+import { areaAt, useFocusArea } from "../../lib/keyArea";
 import { resolveKey } from "../../lib/keymap";
 import { currentOverrides, hasHandler, isPaletteOpen, isRecording, keysOf, runHandler, setPaletteOpen, useKeyAction } from "../../lib/keyStore";
 import { comboOf, typingIn } from "../../lib/shortcuts";
@@ -42,6 +42,7 @@ export default function Hotkeys() {
   const [palette, setPalette] = useState(false);
   const setSection = useStore((s) => s.setSection);
   const group = t("palette.groups.window");
+  useFocusArea();
   useKeyAction("palette", () => setPalette(true));
   useKeyAction("settings", () => openSettings("models"));
   useKeyAction("help", openHelp);

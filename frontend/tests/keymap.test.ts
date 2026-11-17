@@ -1,7 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { areaOf, markActive } from "../src/lib/keyArea";
 import { ACTIONS, AREAS, actionsIn, areasOf, conflictsOf, filterCommands, isPlainKey, keysIn, parseOverrides, resolveKey, showKey, type AreaId } from "../src/lib/keymap";
 
 import en from "../src/locales/en.json";
+
+vi.mock("../src/lib/api", () => ({ api: {} }));
 
 const keysById = (id: string) => ACTIONS.find((def) => def.id === id)?.keys;
 const all = () => true;
@@ -72,6 +75,79 @@ describe("the default table is section 18", () => {
     for (const def of ACTIONS.filter((one) => one.area === "everywhere" && one.id !== "shortcuts")) {
       for (const key of def.keys) expect(isPlainKey(key), `${def.id} ${key}`).toBe(false);
     }
+  });
+});
+
+describe("the table by area, whole", () => {
+  const own = (area: AreaId) => ACTIONS.filter((def) => def.area === area).flatMap((def) => def.keys).sort();
+  const arrows = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+  const expected: Record<AreaId, string[]> = {
+    everywhere: [..."12345678"].map((n) => `Ctrl+${n}`).concat(["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Ctrl+K", "Ctrl+P", "Ctrl+,", "F1", "F11", "Ctrl+Z", "Ctrl+Shift+Z", "F10", "?"]),
+    feed: ["Ctrl+Enter", "Ctrl+Shift+Enter", "Ctrl+Alt+Enter", "Shift+X", "Alt+A", "/", ...arrows, "Space", "Enter", "I", "E", "U", "V", "Delete", "Ctrl+V"],
+    prompt: ["Ctrl+Enter", "Alt+ArrowUp", "Alt+ArrowDown", "Alt+L", "@", "Ctrl+Shift+M", "Ctrl+V"],
+    viewer: ["Escape", "ArrowLeft", "ArrowRight", "1", "F", "+", "-", "C", "\\", "T", "S", "E", "U", "V", "Ctrl+I", "Shift+A", "Shift+R", "Shift+P", "Shift+S", "Shift+D"],
+    canvas: [..."VHSMLWBEGUTIJKOYCAFP", "Shift+C", "Shift+R", "X", "D", "[", "]", "Space", "\\", "Z", "Q", "Ctrl+T", "Ctrl+J", "Ctrl+G", "Ctrl+E", "Ctrl+A", "Ctrl+D", "Ctrl+Shift+I",
+      "Shift+N", "Shift+B", "Ctrl+V", "Ctrl+0", "Ctrl+Alt+0", "Ctrl+I", "Ctrl+Enter", "Ctrl+Alt+Enter", "Enter", "Tab", "Escape"],
+    pose: ["1", "2", "3", "Ctrl+Shift+F", "Enter", "Escape"],
+    library: ["F", "1", "2", "3", "4", "5", "0", "N", "X", "B"],
+    models: ["/", ...arrows, "Space", "Enter", "Ctrl+Enter", "Delete"],
+    scenarios: ["ArrowUp", "ArrowDown", "Alt+ArrowUp", "Alt+ArrowDown", "Shift+Enter", "Ctrl+Enter", "Delete"],
+    training: ["Ctrl+Enter", "Shift+X", "Ctrl+S"],
+    queue: ["ArrowUp", "ArrowDown", "Alt+ArrowUp", "Alt+ArrowDown", "Shift+X", "Enter"],
+  };
+  for (const area of AREAS) {
+    it(`${area} has exactly the keys of its row`, () => {
+      expect(own(area)).toEqual([...expected[area]].sort());
+    });
+  }
+
+  it("holds only keys the window can read from a press", () => {
+    const named = /^(Arrow(Up|Down|Left|Right)|Enter|Escape|Delete|Tab|Space|F\d{1,2})$/;
+    for (const def of ACTIONS) {
+      for (const key of def.keys) {
+        const parts = key.split("+");
+        const token = key.endsWith("++") ? "+" : key === "+" ? "+" : parts[parts.length - 1] === "" ? "+" : parts[parts.length - 1];
+        const mods = key === "+" ? [] : parts.slice(0, -1);
+        expect(mods.every((mod, at) => ["Ctrl", "Alt", "Shift"].indexOf(mod) >= 0 && (at === 0 || ["Ctrl", "Alt", "Shift"].indexOf(mods[at - 1]) < ["Ctrl", "Alt", "Shift"].indexOf(mod))), `${def.id} ${key}`).toBe(true);
+        expect(named.test(token) || token.length === 1, `${def.id} ${key}`).toBe(true);
+        if (token.length === 1 && /[A-Za-z]/.test(token)) expect(token, `${def.id} ${key}`).toBe(token.toUpperCase());
+      }
+    }
+  });
+});
+
+describe("the area that has the focus", () => {
+  const make = (html: string) => {
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    document.body.append(root);
+    return root;
+  };
+  afterEach(() => { document.body.innerHTML = ""; });
+
+  it("follows the marked area, then the known parts, then the screen", () => {
+    const root = make('<div data-key-area="canvas"><button id="a"></button></div><div class="cr-composer"><textarea id="b"></textarea></div><ul class="cr-task-list"><li id="c" tabindex="0"></li></ul><i id="d"></i>');
+    expect(areaOf(root.querySelector("#a"), "create").area).toBe("canvas");
+    expect(areaOf(root.querySelector("#b"), "create").area).toBe("prompt");
+    expect(areaOf(root.querySelector("#c"), "models").area).toBe("feed");
+    expect(areaOf(root.querySelector("#d"), "models")).toEqual({ area: "models", element: null });
+    expect(areaOf(null, "home").area).toBe("everywhere");
+    expect(areaOf(root.querySelector("#a"), "create").element).toBe(root.querySelector("[data-key-area]"));
+  });
+
+  it("is the viewer while it is open, whatever has the focus", () => {
+    const root = make('<div class="lx-overlay"></div><div class="cr-composer"><textarea id="b"></textarea></div>');
+    expect(areaOf(root.querySelector("#b"), "create")).toEqual({ area: "viewer", element: root.querySelector(".lx-overlay") });
+  });
+
+  it("marks one element at a time", () => {
+    const root = make('<p id="x"></p><p id="y"></p>');
+    markActive(root.querySelector("#x"));
+    markActive(root.querySelector("#y"));
+    expect(root.querySelector("#x")?.hasAttribute("data-key-active")).toBe(false);
+    expect(root.querySelector("#y")?.hasAttribute("data-key-active")).toBe(true);
+    markActive(null);
+    expect(document.querySelector("[data-key-active]")).toBeNull();
   });
 });
 

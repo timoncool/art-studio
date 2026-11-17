@@ -13,7 +13,7 @@ export default function KeysChip() {
   const { t } = useTranslation();
   const { overrides } = useKeymap();
   const area = useFocusArea();
-  const own = actionsIn(area).filter((def) => def.area !== "everywhere" && keysIn(def, overrides).length > 0).slice(0, SHOWN);
+  const own = actionsIn(area).filter((def) => def.area === area && def.live && keysIn(def, overrides).length > 0).slice(0, SHOWN);
   const fallback = ["palette", "help"].flatMap((id) => actionOf(id) ?? []);
   const items = (own.length > 0 ? own : fallback).map((def) => ({ id: def.id, key: showKey(keysIn(def, overrides)[0] ?? ""), name: actionName(t, def.id) }));
   return (
