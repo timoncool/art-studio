@@ -59,7 +59,7 @@ export function budgetFor(model: ModelCard | undefined, budget: Budget): Budget 
  * The lines of a switch: the settings that went back to the new model's defaults (and the size when the model could not
  * keep it), and the settings that came back from what the person set for the model earlier. A value that stayed says nothing.
  */
-export function settingsLines(before: Settings, after: Settings, size: { before: Budget; after: Budget }, names: { from: string; to: string }): SwitchLine[] {
+export function settingsLines(before: Settings, after: Settings, size: { before: Budget; after: Budget; lost?: { width: number; height: number } | null }, names: { from: string; to: string }): SwitchLine[] {
   const toDefault: Label[] = [];
   const restored: Label[] = [];
   for (const field of FIELDS) {
@@ -73,6 +73,7 @@ export function settingsLines(before: Settings, after: Settings, size: { before:
   }
   const lines: SwitchLine[] = [];
   if (size.before !== size.after) lines.push({ key: "create.switch.size", values: { model: names.to } });
+  if (size.lost) lines.push({ key: "create.switch.exactSize", values: { model: names.to, width: size.lost.width, height: size.lost.height } });
   if (toDefault.length > 0) lines.push({ key: "create.switch.defaults", values: { model: names.to, previous: names.from }, fields: toDefault });
   if (restored.length > 0) lines.push({ key: "create.switch.restored", values: { model: names.to }, fields: restored });
   return lines;

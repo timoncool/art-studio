@@ -30,7 +30,6 @@ export const withPreset = (list: Preset[], preset: Preset): Preset[] => [...list
 /** The list with a deleted item back where it stood. */
 const putBack = <T>(list: T[], item: T, at: number): T[] => [...list.slice(0, at), item, ...list.slice(at)];
 
-
 type KeptState = {
   /** The person's defaults by model id; a model with nothing kept has no entry. */
   defaults: Record<string, Kept>;

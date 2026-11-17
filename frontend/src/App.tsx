@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { api, SELECTION_CHANGED, slot } from "./lib/api";
@@ -18,8 +18,9 @@ import LaunchWatch from "./components/create/LaunchWatch";
 import LibraryScreen from "./components/library/LibraryScreen";
 import ModelsScreen from "./components/models/ModelsScreen";
 import Hotkeys from "./components/shell/Hotkeys";
-import FirstRun from "./components/setup/FirstRun";
 import { applyUiScale, scaleForKey, setUiScale, storedUiScale, UI_SCALE_EVENT } from "./lib/uiScale";
+
+const FirstRun = lazy(() => import("./components/setup/FirstRun"));
 
 export default function App() {
   const { t, i18n } = useTranslation();
@@ -115,7 +116,7 @@ export default function App() {
       <TopBar />
       {stage === "boot" && <div className="flex-1 grid place-items-center"><Loader2 size={22} className="animate-spin text-[var(--color-muted)]" /></div>}
       {stage === "offline" && <ServerOffline />}
-      {stage === "setup" && <FirstRun />}
+      {stage === "setup" && <Suspense fallback={null}><FirstRun /></Suspense>}
       {stage === "ready" && (
         <div className="flex-1 min-h-0 flex">
           <Rail />

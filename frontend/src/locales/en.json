@@ -489,6 +489,7 @@
       "defaults": "{{names}}: back to the defaults of {{model}}. What you set for {{previous}} returns with it.",
       "restored": "{{names}}: what you set for {{model}} earlier.",
       "size": "The size preset was dropped: {{model}} cannot hold it.",
+      "exactSize": "The size {{width}} × {{height}} was dropped: {{model}} cannot hold it.",
       "undo": "Undo the model switch"
     },
     "form": {

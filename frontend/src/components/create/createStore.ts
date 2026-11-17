@@ -214,6 +214,7 @@ export const useCreate = create<State>((set, get) => {
       return false;
     }
   };
+  let recallAsk = 0;
   const modelOf = (state: State) => state.models.find((card) => card.id === state.modelId);
   const switchModel = (before: State, patch: Partial<State>, quiet: boolean) => {
     const kept = useKept.getState();
@@ -230,9 +231,11 @@ export const useCreate = create<State>((set, get) => {
     // a value the patch itself wrote (an example's steps) is not one the switch changed
     const written: Settings = { ...settingsOf(now) };
     for (const field of ["steps", "guidance", "sampler", "scheduler", "raw"] as const) if (field in patch) Object.assign(written, { [field]: before[field] });
-    const own = settingsLines(settingsOf(before), written, { before: before.budget, after: "budget" in patch ? before.budget : now.budget }, { from: named(before.modelId), to: named(now.modelId) });
+    const lost = !("exactSize" in patch) && !("aspect" in patch) && now.exactSize === null ? before.exactSize : null;
+    const own = settingsLines(settingsOf(before), written, { before: before.budget, after: "budget" in patch ? before.budget : now.budget, lost }, { from: named(before.modelId), to: named(now.modelId) });
     const wrote = Object.fromEntries(Object.keys(patch).map((key) => [key, before[key as keyof State]]));
     const back = () => {
+      recallAsk += 1;
       useKept.setState({ typed: typedBefore });
       set({ ...wrote, ...settingsOf(before), budget: before.budget, exactSize: before.exactSize, modelId: before.modelId });
       touchSections();
@@ -240,7 +243,6 @@ export const useCreate = create<State>((set, get) => {
     useSwitchNotice.getState().show([...own, ...sections.flatMap((change) => change.lines)], [...sections.map((change) => change.undo), back]);
   };
   let planAsk = 0;
-  let recallAsk = 0;
   const take = (given: Recalled, recipe: Recipe | null) => {
     get().moveTo({ ...given, ...(given.aspect ? { exactSize: null } : {}), mode: null, modePrompt: "" }, recipe !== null);
     const card = get().models.find((one) => one.id === given.modelId);
@@ -421,13 +423,14 @@ export const useCreate = create<State>((set, get) => {
       if (!task) return;
       const mine = ++recallAsk;
       if (!recallFrom(task, task.recipe ?? null) || task.recipe) return;
+      const movedTo = get().modelId;
       const work = task.units.find((unit) => unit.work)?.work;
       if (!work) return;
       try {
         const { recipe } = await art.work(work);
         set((state) => ({ tasks: state.tasks.map((one) => (one.id === id ? { ...one, recipe } : one)) }));
         const now = get().tasks.find((one) => one.id === id);
-        if (now && mine === recallAsk && get().activeTask === id) recallFrom(now, recipe);
+        if (now && mine === recallAsk && get().activeTask === id && get().modelId === movedTo) recallFrom(now, recipe);
       } catch (problem) {
         set({ submitError: message(problem) });
       }

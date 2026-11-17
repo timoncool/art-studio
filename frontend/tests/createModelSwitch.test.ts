@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { repeatSettings } from "../src/components/create/launchActions";
-import type { Asset, ModelCard } from "../src/lib/art";
+import { art, type Asset, type ModelCard, type Recipe } from "../src/lib/art";
 import { useCreate } from "../src/components/create/createStore";
 import { applyPreset } from "../src/components/create/form/actions";
 import { presetOf, useKept } from "../src/components/create/form/kept";
@@ -61,6 +61,19 @@ describe("switching the model in the Create form", () => {
   it("drops an exact size the new model refuses and keeps the rest", () => {
     useCreate.getState().set({ modelId: "coarse" });
     expect(useCreate.getState()).toMatchObject({ modelId: "coarse", negative: "blurry", prompt: "a cat", exactSize: null });
+  });
+
+  it("tells the dropped exact size in the notice, and Undo gives back the size and the model", () => {
+    useCreate.getState().set({ modelId: "coarse" });
+    expect(useSwitchNotice.getState().notice?.lines).toEqual([{ key: "create.switch.exactSize", values: { model: "COARSE", width: 640, height: 480 } }]);
+    useSwitchNotice.getState().undo();
+    expect(useCreate.getState()).toMatchObject({ modelId: "fine", exactSize: { width: 640, height: 480 } });
+  });
+
+  it("says nothing about the size when the patch itself names the size or the proportion", () => {
+    useCreate.getState().set({ modelId: "coarse", aspect: "1:1" });
+    expect(useCreate.getState().exactSize).toBeNull();
+    expect(useSwitchNotice.getState().notice).toBeNull();
   });
 
   it("drops the exact size when the aspect changes", () => {
@@ -215,6 +228,22 @@ describe("callers that bring their own settings", () => {
     expect(useSwitchNotice.getState().notice).not.toBeNull();
     useCreate.getState().moveTo({ modelId: "roomy" }, true);
     expect(useSwitchNotice.getState().notice).toBeNull();
+  });
+
+  it("Undo of a recall switch is not undone by the recipe that arrives later", async () => {
+    let arrive: (answer: { recipe: Recipe }) => void = () => {};
+    vi.spyOn(art, "work").mockReturnValue(new Promise((resolve) => { arrive = resolve as typeof arrive; }));
+    const unit = { index: 0, work: "w-1", status: "done", size: { width: 1024, height: 1024 } };
+    useCreate.setState({ steps: "30", activeTask: "t1", tasks: [{ id: "t1", prompt: "an owl", model: "turbo", operation: "create", units: [unit] }] as never });
+    const pending = useCreate.getState().recall("t1");
+    expect(useCreate.getState().modelId).toBe("turbo");
+    expect(useSwitchNotice.getState().notice).not.toBeNull();
+    useSwitchNotice.getState().undo();
+    arrive({ recipe: { model: "turbo", prompt: "an owl", steps: 8, guidance: 1 } });
+    await pending;
+    expect(useCreate.getState()).toMatchObject({ modelId: "fine", steps: "30", prompt: "a cat" });
+    expect(useSwitchNotice.getState().notice).toBeNull();
+    vi.restoreAllMocks();
   });
 
   it("a recall that is not followed by a recipe tells what it changed", () => {

@@ -492,6 +492,7 @@
       "defaults": "{{names}}: vuelven a los valores de {{model}}. Lo que fijaste para {{previous}} vuelve con él.",
       "restored": "{{names}}: lo que fijaste antes para {{model}}.",
       "size": "Se descartó el tamaño: {{model}} no lo admite.",
+      "exactSize": "Se descartó el tamaño {{width}} × {{height}}: {{model}} no lo admite.",
       "undo": "Deshacer el cambio de modelo"
     },
     "form": {
