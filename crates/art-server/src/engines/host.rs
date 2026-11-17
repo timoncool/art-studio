@@ -255,12 +255,22 @@ impl Engines {
 
     /// The whole memory of the card a model is judged against before it is installed; 0 without a card.
     pub(crate) fn card_for_fit(&self) -> u64 {
+        self.card_under(self.rules())
+    }
+
+    /// The card the installed quantization of a model is chosen by. The memory limit of the settings is left
+    /// out: a limit makes a model stop with its ways out, it never swaps the quantization in use for a smaller one.
+    pub(crate) fn card_for_choice(&self) -> u64 {
+        self.card_under(Rules { limit_bytes: None, ..self.rules() })
+    }
+
+    fn card_under(&self, rules: Rules) -> u64 {
         let mut machine = self.probe.now(true);
         // a card that shares the computer's memory counts once an engine build computes on it
         if !self.entries.iter().any(|entry| arbiter::computes_on_a_card(&entry.engine.describe())) {
             machine.cards.retain(|card| !card.shared);
         }
-        arbiter::card_for_fit(&machine, &self.rules())
+        arbiter::card_for_fit(&machine, &rules)
     }
 
     /// The measured seconds of a picture of the model `set` at its default size, where it was run here.
@@ -941,6 +951,15 @@ pub(crate) mod tests {
         let output = bench.engines.run(&bench.model, &request, &CancelFlag::new(), &mut Quiet).unwrap();
         assert_eq!(output.peak_vram_bytes, Some(13 * GIB));
         assert_eq!(bench.engines.status().loaded.unwrap().vram_bytes, Some(12 * GIB));
+    }
+
+    #[test]
+    fn the_limit_never_changes_the_card_the_installed_quantization_is_chosen_by() {
+        let bench = bench(12 * GIB, eight_gigabytes());
+        assert_eq!(bench.engines.card_for_fit(), 8 * GIB, "what may be downloaded is judged under the limit");
+        assert_eq!(bench.engines.card_for_choice(), 24 * GIB, "the quantization on disk is not lowered by the limit");
+        *bench.rules.lock().unwrap() = Rules::default();
+        assert_eq!(bench.engines.card_for_choice(), bench.engines.card_for_fit());
     }
 
     #[test]

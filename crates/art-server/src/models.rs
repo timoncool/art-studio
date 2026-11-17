@@ -149,7 +149,7 @@ fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, root: &Pat
 }
 
 fn all(engines: &Engines) -> Vec<(Card, Resolved)> {
-    let (root, doc, vram) = (engines.root(), families::doc(), engines.card_for_fit());
+    let (root, doc, vram) = (engines.root(), families::doc(), engines.card_for_choice());
     doc.families.iter().filter_map(|listed| of_listed(doc, listed, engines, root, vram)).chain(engines.entries().iter().flat_map(of_entry)).collect()
 }
 
