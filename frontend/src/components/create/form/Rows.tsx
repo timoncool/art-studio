@@ -5,7 +5,7 @@ import { art, type ModelCard, type ParamSpec } from "../../../lib/art";
 import Hint from "../../Hint";
 import { useCreate } from "../createStore";
 import { shownOf } from "../taskViews";
-import { chooseQuality, chooseSeedMode, followAllDefault, makeAllDefault, resetSettings, setLoop, takeSeed } from "./actions";
+import { chooseQuality, chooseSeedMode, followAllDefault, lockShownSeed, makeAllDefault, resetSettings, setLoop, takeSeed } from "./actions";
 import { ChoiceField, FieldDot, RangeField } from "./Fields";
 import { useField, useSettings, useSize } from "./hooks";
 import { useKept } from "./kept";
@@ -105,10 +105,12 @@ export function SeedRow({ onResize }: { onResize: () => void }) {
   const next = nextSeeds(kept, seed, count);
   const recent = recentSeeds(tasks);
   const summary = mode === "random" ? t("create.form.seedMode.random") : `${t(`create.form.seedMode.${mode}`)} · ${seed}`;
-  const [refused, setRefused] = useState<string | null>(null);
+  // the refusal is said while the seed is still the one it left in place
+  const [refusal, setRefused] = useState<{ text: string; kept: string } | null>(null);
+  const refused = refusal && refusal.kept === seed ? refusal.text : null;
   const typed = (text: string) => {
     const got = seedTyped(text);
-    if ("refused" in got) return setRefused(got.refused);
+    if ("refused" in got) return setRefused({ text: got.refused, kept: seed });
     setRefused(null);
     setForm(got.seed === "" ? { seed: "", seedMode: "random" } : { seed: got.seed, seedMode: mode === "random" ? "locked" : mode });
   };
@@ -140,7 +142,7 @@ export function SeedRow({ onResize }: { onResize: () => void }) {
           </div>
         </div>
       )}
-      <button type="button" className="cr-chip cr-small" disabled={!shown?.work} title={t("create.form.seedOtherSizeHint")} onClick={() => { if (shown) { chooseSeedMode("locked", shown.seed); onResize(); } }}><Scaling size={14} />{t("create.form.seedOtherSize")}</button>
+      <button type="button" className="cr-chip cr-small" disabled={!shown?.work} title={t("create.form.seedOtherSizeHint")} onClick={() => { if (lockShownSeed()) onResize(); }}><Scaling size={14} />{t("create.form.seedOtherSize")}</button>
     </Row>
   );
 }

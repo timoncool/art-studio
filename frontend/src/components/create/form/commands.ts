@@ -6,7 +6,7 @@ import { useCreate } from "../createStore";
 import { shownOf } from "../taskViews";
 import {
   applyPreset, chooseAspect, chooseBudget, chooseQuality, chooseSeedMode, fixSize, followAllDefault, followDefault, makeAllDefault, makeDefault,
-  resetSettings, resetSize, setField, setLoop, swapSides, takeSeed, toggleSizeLock, type SizeReset,
+  lockShownSeed, resetSettings, resetSize, setField, setLoop, stepCount, swapSides, takeSeed, toggleSizeLock, type SizeReset,
 } from "./actions";
 import { useSettings, useSize } from "./hooks";
 import { useKept } from "./kept";
@@ -29,8 +29,9 @@ export function useFormCommands(model: ModelCard | undefined, open: { sizes: () 
   const lock = useCreate((s) => s.sizeLock);
   const count = useCreate((s) => s.count);
   const loop = useCreate((s) => s.loop);
-  const tasks = useCreate((s) => s.tasks);
-  const shown = useCreate((s) => shownOf(s).unit);
+  const recentText = useCreate((s) => recentSeeds(s.tasks).map((one) => one.seed).join(","));
+  const recent = recentText === "" ? [] : recentText.split(",").map(Number);
+  const shown = useCreate((s) => !!shownOf(s).unit?.work);
   const set = useCreate((s) => s.set);
   const settings = useSettings();
   const size = useSize(model);
@@ -48,8 +49,8 @@ export function useFormCommands(model: ModelCard | undefined, open: { sizes: () 
   const fixed = model && exactSize && !accepts(model.size, exactSize) ? nearest(model.size, exactSize) : null;
   const commands: Command[] = [
     ...models.map((card) => ({ id: `create.model.${card.id}`, label: t("create.form.command.model", { name: card.name }), group, run: () => set({ modelId: card.id }), disabled: card.id === model?.id })),
-    { id: "create.count.more", label: t("create.more"), group, run: () => set({ count: Math.min(MAX_COUNT, count + 1) }), disabled: count >= MAX_COUNT },
-    { id: "create.count.fewer", label: t("create.fewer"), group, run: () => set({ count: Math.max(1, count - 1) }), disabled: count <= 1 },
+    { id: "create.count.more", label: t("create.more"), group, run: () => stepCount(1), disabled: count >= MAX_COUNT },
+    { id: "create.count.fewer", label: t("create.fewer"), group, run: () => stepCount(-1), disabled: count <= 1 },
     { id: "create.size.open", label: t("create.chooseSize"), group, run: () => { set({ panelOpen: true }); open.sizes(); }, disabled: !model },
     ...aspects.map((ratio) => ({ id: `create.aspect.${ratio}`, label: t("create.form.command.aspect", { name: ratio }), group, run: () => chooseAspect(ratio) })),
     ...ownAspects.map((one) => ({ id: `create.aspect.remove.${one.ratio}`, label: t("create.form.ownRemove", { name: one.name }), group, run: () => { set({ panelOpen: true }); useKept.getState().removeAspect(one.ratio); } })),
@@ -72,13 +73,13 @@ export function useFormCommands(model: ModelCard | undefined, open: { sizes: () 
     { id: "create.settings.keep", label: t("create.form.makeAllDefault"), group, run: () => { set({ panelOpen: true }); makeAllDefault(); }, disabled: changed.length === 0 },
     { id: "create.settings.follow", label: t("create.form.followAllDefault"), group, run: followAllDefault, disabled: !isTuned(kept) },
     ...SEED_MODES.map((mode) => ({ id: `create.seed.${mode}`, label: t("create.form.command.seed", { name: t(`create.form.seedMode.${mode}`) }), group, run: () => chooseSeedMode(mode) })),
-    ...recentSeeds(tasks).map((one) => ({ id: `create.seed.use.${one.seed}`, label: t("create.form.seedUse", { seed: one.seed }), group, run: () => takeSeed(one.seed) })),
-    { id: "create.seed.otherSize", label: t("create.form.seedOtherSize"), group, run: () => { if (shown) { chooseSeedMode("locked", shown.seed); set({ panelOpen: true }); open.sizes(); } }, disabled: !shown?.work },
+    ...recent.map((seed) => ({ id: `create.seed.use.${seed}`, label: t("create.form.seedUse", { seed }), group, run: () => takeSeed(seed) })),
+    { id: "create.seed.otherSize", label: t("create.form.seedOtherSize"), group, run: () => { if (lockShownSeed()) { set({ panelOpen: true }); open.sizes(); } }, disabled: !shown },
     { id: "create.loop", label: t(loop ? "create.form.command.loopOff" : "create.form.command.loopOn"), group, run: () => setLoop(!loop) },
     { id: "create.presets", label: t("create.form.presets"), group, run: () => { set({ panelOpen: true }); open.presets(); } },
     ...presets.map((preset) => ({ id: `create.preset.${preset.id}`, label: t("create.form.presetApply", { name: preset.name }), group, run: () => { applyPreset(preset); } })),
     ...presets.map((preset) => ({ id: `create.preset.delete.${preset.id}`, label: t("create.form.presetDelete", { name: preset.name }), group, run: () => { set({ panelOpen: true }); useKept.getState().deletePreset(preset.id); } })),
-    { id: "create.form.undo", label: undo ? `${t("create.form.undo")}: ${t(undo.words.key, undo.words.values ?? {})}` : t("create.form.undo"), group, run: () => useKept.getState().takeBack(), disabled: !undo },
+    { id: "create.form.undo", label: t("create.form.undo"), group, run: () => useKept.getState().takeBack(), disabled: !undo },
   ];
   useCommands("create-form", commands);
 }

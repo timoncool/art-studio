@@ -1,8 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, Minus, PanelRightClose, Plus } from "lucide-react";
 import { art, type ModelCard } from "../../lib/art";
-import { useEscapeLayer } from "../../lib/escape";
 import Hint from "../Hint";
 import ModelList from "./ModelList";
 import { MAX_COUNT } from "./createLogic";
@@ -70,10 +69,14 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
     };
   }, []);
   useFormCommands(model, { sizes: () => setSizesOpen(true), presets: () => setPresetsOpen(true) });
-  useEscapeLayer(() => setSizesOpen(false), open && sizesOpen, false);
-  useEscapeLayer(() => setPresetsOpen(false), open && presetsOpen, false);
+  const onEscape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || (!presetsOpen && !sizesOpen)) return;
+    event.stopPropagation();
+    if (presetsOpen) setPresetsOpen(false);
+    else setSizesOpen(false);
+  };
   return (
-    <aside className="cr-panel" aria-label={t("create.settings")} aria-hidden={!open} inert={!open}>
+    <aside className="cr-panel" aria-label={t("create.settings")} aria-hidden={!open} inert={!open} onKeyDown={onEscape}>
       <div className="cr-pin">
         <div className="cr-panel-head">
           <span className="cr-kick">{t("create.settings")}</span>

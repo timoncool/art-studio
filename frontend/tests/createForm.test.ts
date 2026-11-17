@@ -3,7 +3,7 @@ import type { ModelCard } from "../src/lib/art";
 import { formRecipe, useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
 import {
   applyPreset, chooseAspect, chooseQuality, chooseSeedMode, fixSize, followAllDefault, followDefault, followLaunches, makeAllDefault, makeDefault, resetSettings, resetSize,
-  savePreset, setField, setLoop, swapSides, takeSeed, toggleSizeLock,
+  lockShownSeed, savePreset, setField, setLoop, stepCount, swapSides, takeSeed, toggleSizeLock,
 } from "../src/components/create/form/actions";
 import { formFrom, presetOf, useKept, withPreset } from "../src/components/create/form/kept";
 import { fitting, SAMPLERS, SCHEDULERS } from "../src/components/create/form/sampling";
@@ -360,6 +360,16 @@ describe("the form in the store", () => {
     const fixed = useCreate.getState().exactSize;
     fixSize();
     expect(useCreate.getState().exactSize).toBe(fixed);
+  });
+
+  it("steps the count within its limits and locks the seed of the shown picture only when there is one", () => {
+    stepCount(-1);
+    expect(useCreate.getState().count).toBe(1);
+    stepCount(1);
+    stepCount(1);
+    expect(useCreate.getState().count).toBe(3);
+    expect(lockShownSeed()).toBe(false);
+    expect(form()).toMatchObject({ seed: "", seedMode: "random" });
   });
 
   it("gives a deleted preset back where it stood", () => {

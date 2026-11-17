@@ -1,4 +1,5 @@
 import type { ModelCard, Recipe } from "../../../lib/art";
+import { MAX_COUNT } from "../createLogic";
 import { formRecipe, useCreate } from "../createStore";
 import { recallSections, type Words } from "../sections";
 import { shownOf } from "../taskViews";
@@ -119,6 +120,20 @@ export function takeSeed(seed: number): void {
   const state = useCreate.getState();
   const mode = modeOf(state.seedMode, state.seed);
   state.setForm({ seed: String(seed), seedMode: mode === "random" ? "locked" : mode });
+}
+
+/** Locks the seed of the picture on screen, to make it again in another size; false when no picture is shown. */
+export function lockShownSeed(): boolean {
+  const unit = shownOf(useCreate.getState()).unit;
+  if (!unit?.work) return false;
+  chooseSeedMode("locked", unit.seed);
+  return true;
+}
+
+/** One picture more or fewer per task, within the limits. */
+export function stepCount(by: 1 | -1): void {
+  const state = useCreate.getState();
+  state.set({ count: Math.min(MAX_COUNT, Math.max(1, state.count + by)) });
 }
 
 /** Every setting and the size back on the defaults, with a way back. */
