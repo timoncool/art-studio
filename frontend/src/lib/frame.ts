@@ -50,6 +50,12 @@ type State = {
   /** Counts the asks to open the journal of the header, so asking twice opens it twice. */
   journalAsked: number;
   askJournal: () => void;
+  /** When the journal was last looked at: its errors after this moment are the unseen ones. */
+  journalSeenAt: number;
+  markJournalSeen: () => void;
+  /** The width of the window's header in CSS pixels, which the interface scale narrows; null until it is measured. */
+  width: number | null;
+  setWidth: (width: number) => void;
 };
 
 export const useFrame = create<State>((set) => ({
@@ -74,4 +80,8 @@ export const useFrame = create<State>((set) => ({
   },
   journalAsked: 0,
   askJournal: () => set((s) => ({ journalAsked: s.journalAsked + 1 })),
+  journalSeenAt: Date.now(),
+  markJournalSeen: () => set({ journalSeenAt: Date.now() }),
+  width: null,
+  setWidth: (width) => set((s) => (s.width === width ? {} : { width })),
 }));

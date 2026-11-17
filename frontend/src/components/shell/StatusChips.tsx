@@ -1,0 +1,95 @@
+import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { ParseKeys } from "i18next";
+import { api, SELECTION_CHANGED, slot } from "../../lib/api";
+import { frameApi, type EnginesStatus, type QueueState } from "../../lib/art";
+import { useFrame } from "../../lib/frame";
+import { JOBS_CHANGED, SETTINGS_CHANGED, useChanged } from "../../lib/mcpBridge";
+import { chipsOf, type Chip, type ChipAction, type ChipId, type ChipTone } from "../../lib/statusChips";
+import { useStore } from "../../store";
+import { useCreate } from "../create/createStore";
+
+const POLL_MS = 5000;
+
+const DOT: Record<ChipTone, string> = { plain: "bg-[var(--color-accent)]", work: "bg-[var(--color-accent)]", warn: "bg-[var(--color-warn)]", bad: "bg-[var(--color-bad)]" };
+const TEXT: Record<ChipTone, string> = { plain: "", work: "text-[var(--color-text)]", warn: "text-[var(--color-warn)]", bad: "text-[var(--color-bad)]" };
+const TITLE: Partial<Record<ChipId, ParseKeys<"t">>> = {
+  connection: "frame.chip.offlineTitle", device: "frame.chip.deviceTitle", model: "frame.chip.modelTitle", queue: "frame.chip.queueTitle", notices: "frame.chip.noticesTitle",
+};
+
+type Read = { online: boolean; device: string | null; engines: EnginesStatus | null; queue: QueueState | null };
+
+/** What the service says now. A request that never reached it is a lost connection; an answer with an error is the
+ * service speaking, and the status line keeps what it showed. */
+async function readFacts(): Promise<Read | "offline" | null> {
+  try {
+    const [settings, engines, queue] = await Promise.all([api.engineSettings(), frameApi.engines(), frameApi.queue()]);
+    return { online: true, device: slot(settings.selection, "local_backend") ?? null, engines, queue };
+  } catch (problem) {
+    if (problem instanceof TypeError) return "offline";
+    console.error("[ERROR] the status line could not be read:", problem);
+    return null;
+  }
+}
+
+/** The left part of the status line: where pictures are counted, the model held in memory, and a chip for each thing
+ * that is not quiet (a lost connection, a waiting or paused queue, unseen errors). */
+export default function StatusChips() {
+  const { t } = useTranslation();
+  const [read, setRead] = useState<Read>({ online: true, device: null, engines: null, queue: null });
+  const models = useCreate((s) => s.models);
+  const seenAt = useFrame((s) => s.journalSeenAt);
+  const unseenErrors = useStore((s) => s.activities.filter((line) => line.kind === "error" && line.t > seenAt).length);
+
+  const load = useCallback(() => readFacts().then((next) => {
+    if (next === "offline") setRead((before) => ({ ...before, online: false }));
+    else if (next) setRead(next);
+  }), []);
+  useEffect(() => {
+    void load();
+    const tick = window.setInterval(() => void load(), POLL_MS);
+    const again = () => void load();
+    window.addEventListener(SELECTION_CHANGED, again);
+    return () => {
+      window.clearInterval(tick);
+      window.removeEventListener(SELECTION_CHANGED, again);
+    };
+  }, [load]);
+  useChanged(JOBS_CHANGED, () => void load());
+  useChanged(SETTINGS_CHANGED, () => void load());
+
+  const held = read.engines?.loaded ?? null;
+  const card = held ? models.find((model) => model.id === held.set) ?? models.find((model) => model.family === held.family) : undefined;
+  const chips = chipsOf({
+    online: read.online,
+    device: read.device,
+    loaded: held ? { name: card?.name ?? held.set, vramBytes: held.vram_bytes } : null,
+    queue: read.queue,
+    unseenErrors,
+  });
+  const act = (action: ChipAction) => {
+    if (action === "journal") useFrame.getState().askJournal();
+    else useStore.getState().setSection(action);
+  };
+  const words = (chip: Chip) => {
+    const said = chip.key ? t(chip.key, chip.values ?? {}) : chip.name ?? "";
+    return chip.gb ? `${said} · ${chip.gb} ${t("units.gb")}` : said;
+  };
+  return (
+    <div role="status" aria-label={t("frame.chip.label")} className="flex min-w-0 items-center gap-3">
+      {chips.map((chip, at) => {
+        const title = TITLE[chip.id];
+        const body = (
+          <>
+            {(at === 0 || chip.tone !== "plain") && <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[chip.tone]}`} />}
+            <span className="truncate">{words(chip)}</span>
+          </>
+        );
+        const look = `inline-flex min-w-0 items-center gap-1.5 ${TEXT[chip.tone]}`;
+        return chip.action
+          ? <button key={chip.id} type="button" data-chip={chip.id} title={title && t(title)} onClick={() => act(chip.action!)} className={`${look} shrink-0 rounded hover:text-[var(--color-text)]`}>{body}</button>
+          : <span key={chip.id} data-chip={chip.id} title={title && t(title)} className={`${look} ${chip.id === "model" ? "" : "shrink-0"}`}>{body}</span>;
+      })}
+    </div>
+  );
+}

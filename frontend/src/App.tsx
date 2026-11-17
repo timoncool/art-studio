@@ -1,9 +1,14 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
-import { api, SELECTION_CHANGED, slot } from "./lib/api";
-import { SETTINGS_CHANGED } from "./lib/mcpBridge";
+import { api } from "./lib/api";
+import { followTheme } from "./lib/accent";
+import { applyHints, useFrame } from "./lib/frame";
 import { useStore } from "./store";
+import HelpPanel from "./components/shell/HelpPanel";
+import StatusChips from "./components/shell/StatusChips";
+import UndoHost from "./components/shell/UndoHost";
+import { useFramePanels } from "./components/shell/framePanels";
 import { SHORTCUTS } from "./lib/shortcuts";
 import { hubChanged, setTelemetry, showsNow, useHubState, type HubView } from "./lib/studioHub";
 import { HubBars } from "./components/HubBars";
@@ -63,22 +68,11 @@ export default function App() {
     if (stage === "setup" || !tel || tel.acknowledged || tel.disabledByEnv) return;
     setTelemetry(tel.enabled, true).catch((e: Error) => console.warn("[hub] the statistics default was not saved:", e.message)).finally(hubChanged);
   }, [stage, hub?.telemetry.acknowledged]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const [capText, setCapText] = useState("");
-  const [capOffline, setCapOffline] = useState(false);
+  useFramePanels();
   useEffect(() => {
-    if (stage !== "ready") return;
-    const load = () => api.engineSettings().then((s) => {
-      setCapText([slot(s.selection, "local_backend") ?? "auto", slot(s.selection, "run_mode") ?? "local"].join(" · "));
-      setCapOffline(false);
-    }).catch(() => setCapOffline(true));
-    void load();
-    window.addEventListener(SELECTION_CHANGED, load);
-    window.addEventListener(SETTINGS_CHANGED, load);
-    return () => {
-      window.removeEventListener(SELECTION_CHANGED, load);
-      window.removeEventListener(SETTINGS_CHANGED, load);
-    };
-  }, [stage]);
+    applyHints(useFrame.getState().hints);
+    return followTheme();
+  }, []);
   // A network error (fetch rejected with TypeError) means no service on the port: the offline screen; an HTTP error means the service answered and leads to the window.
   useEffect(() => {
     api.setupStatus()
@@ -129,10 +123,11 @@ export default function App() {
               </div>
             )}
           </main>
+          <HelpPanel />
         </div>
       )}
       <footer className="mono h-6 px-4 flex items-center gap-2 text-[10px] text-[var(--color-muted)] border-t border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">
-        <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent)] shrink-0" /><span className="truncate" title={capOffline ? t("status.backendOffline") : capText}>{capOffline ? t("status.backendOffline") : capText}</span>
+        {stage === "ready" && <StatusChips />}
         <span className="flex-1" />
         {stage === "ready" && statusKeys && (
           <span className="hidden md:inline whitespace-nowrap">
@@ -149,6 +144,7 @@ export default function App() {
         )}
       </footer>
       <BridgeHost />
+      <UndoHost />
       <LaunchWatch />
       <Hotkeys />
       {stage === "ready" && <ResourceMonitor />}

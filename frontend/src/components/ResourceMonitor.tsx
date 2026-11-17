@@ -4,6 +4,8 @@ import { createPortal } from "react-dom";
 import { Move, PictureInPicture2, Minimize2 } from "lucide-react";
 import { api, type HwSnapshot } from "../lib/api";
 import { useFloatable, dockSlot } from "../lib/useFloatable";
+import { useFrame } from "../lib/frame";
+import { COMPACT_BELOW, headerLevel, placeOf } from "../lib/headerLevels";
 
 const gb = (n: number) => n / 1024 ** 3;
 
@@ -45,6 +47,7 @@ export default function ResourceMonitor() {
   const [, force] = useState(0);
   const fl = useFloatable("monitor", { x: window.innerWidth - 268, y: 64 });
   const timer = useRef<number | null>(null);
+  const words = useFrame((s) => placeOf(headerLevel(s.width ?? COMPACT_BELOW), "monitor") === "words");
 
   useEffect(() => { const frame = requestAnimationFrame(() => force((n) => n + 1)); return () => cancelAnimationFrame(frame); }, []); // wait for #dock-slot
   useEffect(() => {
@@ -75,7 +78,7 @@ export default function ResourceMonitor() {
         className="inline-flex shrink-0 whitespace-nowrap items-center gap-2 px-2.5 h-8 rounded-md bg-[var(--color-surface-2)] border border-[var(--color-border)] hover:border-[var(--color-accent)] transition-colors">
         <Dot pct={lead} />
         {hasGpu && <span className="mono text-[11px] tabular-nums">{Math.round(hw.gpuUtilization)}%</span>}
-        <span className="mono text-[10px] text-[var(--color-muted)] tabular-nums hidden lg:inline">{hasGpu ? `${fmtGb(hw.usedVram)}/${fmtGb(hw.totalVram)}` : `RAM ${Math.round(ramPct)}%`}</span>
+        {words && <span className="mono text-[10px] text-[var(--color-muted)] tabular-nums">{hasGpu ? `${fmtGb(hw.usedVram)}/${fmtGb(hw.totalVram)}` : `RAM ${Math.round(ramPct)}%`}</span>}
         <PictureInPicture2 size={13} className="text-[var(--color-muted)]" />
       </button>,
       slot,

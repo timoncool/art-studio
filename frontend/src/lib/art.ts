@@ -148,6 +148,20 @@ export function followJob(jobId: string, on: (event: ArtJobEvent) => void): () =
   return () => source.close();
 }
 
+
+/** What the engines hold: whether a run is going and the model kept in memory, with the card memory the engine says it takes. */
+export type EnginesStatus = { busy: boolean; loaded: { engine: string; set: string; family: string; vram_bytes: number | null; idle_seconds: number } | null };
+/** The queue as a whole: paused or not, the job that runs and how many wait. */
+export type QueueState = { paused: boolean; running: string | null; cancelling: boolean; waiting: number; removed: number };
+
+const POLLED = { headers: { "x-hub-skip": "1" } };
+
+/** What the window's frame reads by itself to keep the status line current. */
+export const frameApi = {
+  engines: () => call<{ loaded: EnginesStatus }>("/engines", POLLED).then((answer) => answer.loaded),
+  queue: () => call<QueueState>("/queue", POLLED),
+};
+
 export const ASPECTS = ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"] as const;
 export type Aspect = (typeof ASPECTS)[number];
 

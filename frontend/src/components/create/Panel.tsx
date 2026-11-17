@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ChevronDown, Minus, PanelRightClose, Plus } from "lucide-react";
 import { art, type ModelCard } from "../../lib/art";
 import Hint from "../Hint";
+import { PanelHelp } from "../shell/HelpPanel";
 import ModelPicker from "./ModelPicker";
 import { MAX_COUNT } from "./createLogic";
 import { useCreate } from "./createStore";
@@ -83,6 +84,7 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
         <div className="cr-panel-head">
           <span className="cr-kick">{t("create.settings")}</span>
           <span className="cr-grow" />
+          <PanelHelp topic="start" />
           <PresetsButton open={presetsOpen} onToggle={() => setPresetsOpen(!presetsOpen)} />
           <button type="button" className="cr-icon" title={t("create.closeSettings")} aria-label={t("create.closeSettings")} onClick={() => set({ panelOpen: false })}><PanelRightClose size={16} /></button>
         </div>

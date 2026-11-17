@@ -27,6 +27,9 @@ export type HelpTopicId = (typeof HELP_TOPICS)[number]["id"];
 /** The one computer this version was checked on. A machine is added here when a check on it is recorded. */
 export const CHECKED_ON = { gpu: "NVIDIA GeForce RTX 4090", gb: 24, os: "Windows 11" } as const;
 
+/** The first NVIDIA driver the fastest build of the engine runs on: `CUDA13_DRIVER` of the service's `engines/hw.rs`. */
+export const NVIDIA_DRIVER_FLOOR = 580;
+
 /** A topic as a person reads it, for the search. */
 export type HelpEntry = { id: string; title: string; text: string };
 

@@ -194,3 +194,15 @@ export function registerPanel(port: PanelPort): () => void {
     tell();
   };
 }
+
+
+/** Switches to the layout of a slot (1 is the studio's own): what Alt+1…4 run. False when the slot is empty. */
+export function applyLayoutSlot(slot: number): boolean {
+  const id = slotId(useLayouts.getState().kept, slot);
+  if (!id) return false;
+  useLayouts.getState().apply(id);
+  return true;
+}
+
+/** The keys of a slot, as SCREENS section 18 gives them. */
+export const slotKeys = (slot: number): string => `Alt+${slot}`;
