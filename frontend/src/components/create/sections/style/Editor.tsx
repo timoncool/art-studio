@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { art, type PromptStyle } from "../../../../lib/art";
 import ConfirmDialog from "../../../ConfirmDialog";
@@ -78,9 +79,10 @@ export default function Editor({ style, onDone }: { style: PromptStyle | null; o
           <button type="button" className="cr-chip st-danger" disabled={busy} onClick={() => setAsked(true)}>{t("prompts.style.delete")}</button>
         )}
       </div>
-      {style && asked && (
+      {style && asked && createPortal(
         <ConfirmDialog danger title={t("prompts.style.deleteTitle", { name: style.name })} message={t("prompts.style.deleteLoses")} confirmLabel={t("prompts.style.deleteConfirm")}
-          onConfirm={() => { setAsked(false); return remove(); }} onCancel={() => setAsked(false)} />
+          onConfirm={() => { setAsked(false); return remove(); }} onCancel={() => setAsked(false)} />,
+        document.body,
       )}
     </form>
   );

@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { art, type PromptStyle } from "../src/lib/art";
 import { useAway, useUnsavedDraft } from "../src/components/create/prompt/useAway";
+import { useWildcards } from "../src/components/create/prompt/wildcards";
 import Editor from "../src/components/create/sections/style/Editor";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -67,6 +68,17 @@ describe("what closes a panel", () => {
   });
 });
 
+describe("the lists editor draft", () => {
+  it("survives closing the panel and is dropped once it is saved or untouched", () => {
+    useWildcards.setState({ open: true, editing: "", draft: { name: "animal", text: "cat" }, saved: { name: "", text: "" } });
+    useWildcards.getState().setOpen(false);
+    expect(useWildcards.getState()).toMatchObject({ open: false, editing: "", draft: { name: "animal", text: "cat" } });
+    useWildcards.setState({ saved: { name: "animal", text: "cat" } });
+    useWildcards.getState().setOpen(false);
+    expect(useWildcards.getState().editing).toBeNull();
+  });
+});
+
 describe("deleting an own style", () => {
   let host: HTMLDivElement;
   let root: Root;
@@ -97,6 +109,14 @@ describe("deleting an own style", () => {
     expect(art.deleteStyle).not.toHaveBeenCalled();
     const cancel = [...dialog.querySelectorAll("button")].find((one) => one.textContent === "Cancel")!;
     act(() => { cancel.click(); });
+    expect(document.querySelector("[role=alertdialog]")).toBeNull();
+    expect(art.deleteStyle).not.toHaveBeenCalled();
+  });
+
+  it("takes Escape for the dialog and leaves the style alone", () => {
+    act(() => { danger().click(); });
+    const confirm = [...document.querySelectorAll("[role=alertdialog] button")].find((one) => one.textContent === "Delete the style")!;
+    act(() => { confirm.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     expect(document.querySelector("[role=alertdialog]")).toBeNull();
     expect(art.deleteStyle).not.toHaveBeenCalled();
   });

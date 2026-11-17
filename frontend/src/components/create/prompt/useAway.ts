@@ -1,5 +1,6 @@
 import { useEffect, type RefObject } from "react";
 
+// One panel with a draft is open at a time, so a shared count is enough.
 let unsaved = 0;
 
 /** While `dirty`, a panel that holds an unsaved draft is not closed by Escape or by a press outside it; its own close and cancel buttons still are. */
@@ -22,15 +23,18 @@ export function useAway(anchor: RefObject<HTMLElement | null>, selector: string,
       onClose();
     };
     const key = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || !inside(event.target) || unsaved > 0) return;
+      if (event.key !== "Escape" || event.defaultPrevented || !inside(event.target)) return;
+      if (event.target instanceof Element && event.target.closest("[role=listbox]")) return;
+      event.stopPropagation();
+      if (unsaved > 0) return;
       onClose();
       anchor.current?.focus();
     };
     document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", key);
+    document.addEventListener("keydown", key, true);
     return () => {
       document.removeEventListener("mousedown", away);
-      document.removeEventListener("keydown", key);
+      document.removeEventListener("keydown", key, true);
     };
   }, [anchor, selector, onClose]);
 }

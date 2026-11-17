@@ -100,7 +100,9 @@ export const useWildcards = create<State>((set, get) => ({
     searching = setTimeout(() => void get().load(), 250);
   },
   setOpen: (open) => {
-    set({ open, ...(open ? {} : { editing: null }) });
+    const { editing, draft, saved } = get();
+    const unsaved = editing !== null && (draft.name !== saved.name || draft.text !== saved.text);
+    set({ open, ...(open || unsaved ? {} : { editing: null }) });
     if (open) void get().load();
   },
   edit: async (name) => {
