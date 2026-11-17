@@ -150,7 +150,7 @@ describe("what is installed", () => {
   const card = (installed: string | null = null) => ({ source: "civitai", id: "5", installed });
   const owned = (id: string, sha256: string, origin: { entry: string; version: string } | null, family: string | null = null) =>
     ({ id, sha256, family, base: null, origin: origin ? { source: "civitai", file: "f", url: "u", ...origin } : null });
-  const listed = (id: string, hashes: string[] = [], base: string | null = null) => ({ version: id, base, hashes, quants: [] });
+  const listed = (id: string, hashes: string[] = [], family: string | null = null, base: string | null = null) => ({ version: id, family, base, hashes, quants: [] });
 
   it("trusts a card's own mark only until the library is read", () => {
     expect(cardAsset(card("a"), null)).toBe("a");
@@ -204,6 +204,15 @@ describe("what is installed", () => {
     expect(tileMark(card("a"), [owned("a", "zz", { entry: "5", version: "7" }, null)], page)).toBe("outdated");
   });
 
+  it("compares the site's words for the base only where no family is known, and only for a file that came from the page", () => {
+    const page = [listed("10", ["ff"], null, "Pony"), listed("8", ["aa"], null, "SDXL 1.0")];
+    const worded = (origin: { entry: string; version: string } | null, base: string) => [{ ...owned("a", "zz", origin), base }];
+    expect(tileMark(card("a"), worded({ entry: "5", version: "7" }, "SDXL 1.0"), page)).toBe("outdated");
+    expect(tileMark(card("a"), worded({ entry: "5", version: "7" }, "Illustrious"), page)).toBe("otherBase");
+    expect(tileMark(card("a"), worded(null, "sd_xl_base_1.0"), page)).toBe("outdated");
+    expect(tileMark(card("a"), [owned("a", "aa", null)], page)).toBe("otherBase");
+  });
+
   it("reads the versions of a page: the id, the base, the hashes and the quants each one's files state", () => {
     expect(lineageOf([])).toEqual([]);
     const versions = [
@@ -211,7 +220,7 @@ describe("what is installed", () => {
       { id: "8", family: null, base: "Pony", files: [{ sha256: "cd", quant: null }] },
     ] as Version[];
     expect(lineageOf(versions)).toEqual([
-      { version: "9", base: "flux", hashes: ["ab", "ef"], quants: ["Q4_K_M", "FP8"] }, { version: "8", base: "Pony", hashes: ["cd"], quants: [] },
+      { version: "9", family: "flux", base: "Flux.1 D", hashes: ["ab", "ef"], quants: ["Q4_K_M", "FP8"] }, { version: "8", family: null, base: "Pony", hashes: ["cd"], quants: [] },
     ]);
     expect(tileQuants(lineageOf(versions))).toEqual(["Q4_K_M", "FP8"]);
     expect(tileQuants(undefined)).toEqual([]);
@@ -445,29 +454,29 @@ describe("the downloads", () => {
   });
 
   it("makes the queue's row of a failed download: with the question it was started from, or with what its id says", () => {
-    const failed = { ids: [FILE], label: "Model · lora.safetensors", total: 100, errorCode: "http_status", error: " 403 Forbidden " };
+    const failed = { ids: [FILE], label: "Model · lora.safetensors", total: 100, downloaded: 40, errorCode: "http_status", error: " 403 Forbidden " };
     expect(failedRow(failed, undefined)).toEqual({
       ask: { source: "hf", entry: "owner/name", version: "main", file: "lora.safetensors", adult: false, accept_unverified: false },
-      name: "Model · lora.safetensors", bytes: 100, url: null, ran: true,
+      name: "Model · lora.safetensors", bytes: 100, url: null, ran: true, part: 40,
       problem: { code: "http_status", text: "403 Forbidden", seconds: null, keyOf: null, url: null },
     });
-    const had = { ask: { source: "hf", entry: "owner/name", version: "main", file: "lora.safetensors", adult: true, accept_unverified: true }, name: "Mine", bytes: 90, url: "https://site/model", problem: null, ran: false };
-    expect(failedRow({ ...failed, error: null, errorCode: null }, had)).toEqual({ ...had, ran: true, problem: { code: null, text: null, seconds: null, keyOf: null, url: "https://site/model" } });
+    const had = { ask: { source: "hf", entry: "owner/name", version: "main", file: "lora.safetensors", adult: true, accept_unverified: true }, name: "Mine", bytes: 90, url: "https://site/model", problem: null, ran: false, part: 0 };
+    expect(failedRow({ ...failed, error: null, errorCode: null }, had)).toEqual({ ...had, ran: true, part: 40, problem: { code: null, text: null, seconds: null, keyOf: null, url: "https://site/model" } });
     expect(failedRow({ ...failed, ids: ["krea2"] }, undefined)).toBeNull();
     expect(failedRow({ ...failed, label: null }, undefined)?.name).toBe("lora.safetensors");
   });
 
   it("puts a row in place of the row of the same file, or at the end of the queue", () => {
-    const row = (file: string, name: string) => ({ ask: { source: "hf", entry: "o/n", version: "main", file, adult: false, accept_unverified: false }, name, bytes: 1, url: null, problem: null, ran: false });
+    const row = (file: string, name: string) => ({ ask: { source: "hf", entry: "o/n", version: "main", file, adult: false, accept_unverified: false }, name, bytes: 1, url: null, problem: null, ran: false, part: 0 });
     expect(withRow([row("a", "A"), row("b", "B")], row("a", "A2")).map((one) => one.name)).toEqual(["A2", "B"]);
     expect(withRow([row("a", "A")], row("c", "C")).map((one) => one.name)).toEqual(["A", "C"]);
   });
 
   it("reads the queue kept across a restart and leaves out what is not a row of it", () => {
     const ask = { source: "hf", entry: "o/n", version: "main", file: "a.safetensors", adult: true, accept_unverified: false };
-    const good = { ask, name: "A", bytes: 5, url: "https://site/a", ran: true, problem: { code: "network", text: "reset", seconds: null, keyOf: null, url: null } };
+    const good = { ask, name: "A", bytes: 5, url: "https://site/a", ran: true, part: 3, problem: { code: "network", text: "reset", seconds: null, keyOf: null, url: null } };
     const kept = JSON.parse(JSON.stringify([good, { ask, name: "B", bytes: 0 }, { ask: { ...ask, file: "" }, name: "C", bytes: 1 }, { name: "D", bytes: 1 }, "text", null, { ask, name: "E", bytes: -1 }])) as unknown;
-    expect(keptQueue(kept)).toEqual([good, { ask, name: "B", bytes: 0, url: null, ran: false, problem: null }]);
+    expect(keptQueue(kept)).toEqual([good, { ask, name: "B", bytes: 0, url: null, ran: false, part: 0, problem: null }]);
     expect(keptQueue({ waiting: [] })).toEqual([]);
     expect(keptQueue(null)).toEqual([]);
   });

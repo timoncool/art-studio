@@ -173,11 +173,14 @@ export function gridTakes(key: string, active: Element | null, screen: Element |
   return key === "ArrowDown" || !active.closest('[role="tab"]');
 }
 
-/** The base a version or a file is for: the program's family, else the site's word. Null when neither is known. */
-const baseOf = (one: { family: string | null; base: string | null }): string | null => one.family ?? one.base;
+/** What a version or a file is for: the program's family of its base, and the site's word for the base. */
+type Based = { family: string | null; base: string | null };
 
-/** Whether two bases are one. A base that is not known is taken for the same: nothing says an update would leave it. */
-const sameBase = (a: string | null, b: string | null): boolean => a === null || b === null || a === b;
+/**
+ * Whether two bases are one: by the families when both are known, else by the site's words when both are known.
+ * Where nothing can be compared they are taken for the same: nothing says an update would leave the base.
+ */
+const sameBase = (a: Based, b: Based): boolean => (a.family && b.family ? a.family === b.family : a.base && b.base ? a.base === b.base : true);
 
 export type VersionMark = {
   inLibrary: boolean;
@@ -191,7 +194,7 @@ export type VersionMark = {
 export function versionMarks(versions: Pick<Version, "installed" | "family" | "base">[]): VersionMark[] {
   return versions.map((version, at) => {
     const older = version.installed ? [] : versions.slice(at + 1).filter((one) => one.installed);
-    const newer = older.some((one) => sameBase(baseOf(one), baseOf(version)));
+    const newer = older.some((one) => sameBase(one, version));
     return { inLibrary: !!version.installed, newer, otherBase: older.length > 0 && !newer };
   });
 }
@@ -214,11 +217,11 @@ export function cardAsset(card: Pick<Card, "source" | "id" | "installed">, owned
 }
 
 /** The versions of a model as its page named them, newest first: each one's id, its base and the hashes and quants of its files. */
-export type Lineage = { version: string; base: string | null; hashes: string[]; quants: string[] }[];
+export type Lineage = (Based & { version: string; hashes: string[]; quants: string[] })[];
 
 export function lineageOf(versions: Pick<Version, "id" | "family" | "base" | "files">[]): Lineage {
   return versions.map((version) => ({
-    version: version.id, base: baseOf(version),
+    version: version.id, family: version.family, base: version.base,
     hashes: version.files.flatMap((file) => (file.sha256 ? [file.sha256.toLowerCase()] : [])),
     quants: version.files.flatMap((file, at, all) => (file.quant && all.findIndex((one) => one.quant === file.quant) === at ? [file.quant] : [])),
   }));
@@ -227,8 +230,9 @@ export function lineageOf(versions: Pick<Version, "id" | "family" | "base" | "fi
 /**
  * The frame of a tile: the model is in the library; with its page read (`lineage`), whether a newer version exists for the base of
  * the installed file ("outdated") or only for another base ("otherBase"). The installed file is the anchor: its version is found
- * by its hash, else by the version its origin names, and its base is that version's, else the file's own. A file that came without
- * its page, on a page that states no hashes, cannot be placed: the frame stays "installed".
+ * by its hash, else by the version its origin names, and its base is that version's, else the file's own: its family, and the base's
+ * word only of a file that came from this page, since the word of another file may be its trainer's, not the site's. A file that
+ * came without its page, on a page that states no hashes, cannot be placed: the frame stays "installed".
  */
 export function tileMark(card: Pick<Card, "source" | "id" | "installed">, owned: Owned, lineage: Lineage | undefined): TileMark | null {
   if (!cardAsset(card, owned)) return null;
@@ -241,8 +245,8 @@ export function tileMark(card: Pick<Card, "source" | "id" | "installed">, owned:
     if (at < 0 && !fromPage && !stated) return [];
     // A file of a version the page no longer lists is older than every listed one.
     const newer = lineage.slice(0, at < 0 ? lineage.length : at);
-    const base = at >= 0 && lineage[at].base !== null ? lineage[at].base : baseOf(asset);
-    return [{ base, newer: newer.length, stale: newer.some((one) => sameBase(one.base, base)) }];
+    const base: Based = at >= 0 ? lineage[at] : { family: asset.family, base: fromPage ? asset.base : null };
+    return [{ base, newer: newer.length, stale: newer.some((one) => sameBase(one, base)) }];
   });
   if (placed.length === 0) return "installed";
   if (placed.some((one) => one.stale && !placed.some((other) => !other.stale && sameBase(other.base, one.base)))) return "outdated";
@@ -449,18 +453,18 @@ export function askOfJob(id: string): Pick<FileAsk, "source" | "entry" | "versio
 /**
  * A file of the queue. The downloader fetches one download at a time, so the others wait. With `problem` the file needs a person:
  * the service refused to start it, or (`ran`) its download started and failed, and `problem.code` is the downloader's code.
- * `url` is the model's page on its site, when the window knew it.
+ * `url` is the model's page on its site, when the window knew it; `part` is how many bytes of the file a failed download left on the disk.
  */
-export type Waiting = { ask: FileAsk; name: string; bytes: number; url: string | null; problem: FailureView | null; ran: boolean };
+export type Waiting = { ask: FileAsk; name: string; bytes: number; url: string | null; problem: FailureView | null; ran: boolean; part: number };
 
 /** The queue's row for a download of a site's file that failed while it ran; `had` is the row the window started it from, when it did. */
-export function failedRow(job: Pick<DownloadJob, "ids" | "label" | "total" | "errorCode" | "error">, had: Waiting | undefined): Waiting | null {
+export function failedRow(job: Pick<DownloadJob, "ids" | "label" | "total" | "downloaded" | "errorCode" | "error">, had: Waiting | undefined): Waiting | null {
   const found = askOfJob(job.ids[0] ?? "");
   if (!found) return null;
   const url = had ? had.url : null;
   return {
     ask: had ? had.ask : { ...found, adult: false, accept_unverified: false },
-    name: had?.name ?? job.label ?? found.file, bytes: had ? had.bytes : job.total, url, ran: true,
+    name: had?.name ?? job.label ?? found.file, bytes: had ? had.bytes : job.total, url, ran: true, part: job.downloaded,
     problem: { code: job.errorCode ?? null, text: job.error?.trim() || null, seconds: null, keyOf: null, url },
   };
 }
@@ -477,14 +481,14 @@ export function keptQueue(kept: unknown): Waiting[] {
   const word = (value: unknown): value is string => typeof value === "string" && value !== "";
   return kept.flatMap((one: unknown): Waiting[] => {
     if (!one || typeof one !== "object") return [];
-    const { ask, name, bytes, url, problem, ran } = one as Record<string, unknown>;
+    const { ask, name, bytes, url, problem, ran, part } = one as Record<string, unknown>;
     if (!ask || typeof ask !== "object" || !word(name) || typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) return [];
     const { source, entry, version, file, adult, accept_unverified } = ask as Record<string, unknown>;
     if (!word(source) || !word(entry) || !word(version) || !word(file)) return [];
     const why = problem && typeof problem === "object" ? (problem as Record<string, unknown>) : null;
     return [{
       ask: { source, entry, version, file, adult: adult === true, accept_unverified: accept_unverified === true },
-      name, bytes, url: word(url) ? url : null, ran: ran === true,
+      name, bytes, url: word(url) ? url : null, ran: ran === true, part: typeof part === "number" && Number.isFinite(part) && part > 0 ? part : 0,
       problem: why && {
         code: word(why.code) ? why.code : null, text: word(why.text) ? why.text : null, seconds: null,
         keyOf: word(why.keyOf) ? why.keyOf : null, url: word(why.url) ? why.url : null,

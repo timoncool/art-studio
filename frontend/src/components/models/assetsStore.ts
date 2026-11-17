@@ -102,7 +102,7 @@ type State = {
   pump: (job: DownloadJob | null) => Promise<boolean>;
 };
 
-type Seen = Pick<DownloadJob, "id" | "ids" | "status" | "label" | "total" | "errorCode" | "error">;
+type Seen = Pick<DownloadJob, "id" | "ids" | "status" | "label" | "total" | "downloaded" | "errorCode" | "error">;
 
 const same = (a: FileAsk, b: FileAsk) => fileJobId(a) === fileJobId(b);
 
@@ -195,15 +195,16 @@ export const useAssets = create<State>((set, get) => {
       if (due.length === 0) return;
       const ids = new Set(due.map((one) => one.asset.id));
       set((state) => ({ staged: state.staged.filter((one) => !ids.has(one.asset.id)) }));
-      // Every request is issued before the first answer is awaited: a window that is being closed sends only what was started at once.
-      const sent = due.map(({ asset }) => catalog.deleteAsset(asset.id, leaving).then(
+      const send = ({ asset }: Staged) => catalog.deleteAsset(asset.id, leaving).then(
         () => set((state) => ({ assets: state.assets.filter((one) => one.id !== asset.id) })),
         (problem: unknown) => set({ deleteProblem: failureView(problem) }),
-      ));
-      await Promise.all(sent);
+      );
+      // A window that is being closed sends only the requests issued at once, so then every one is issued before any answer is awaited.
+      if (leaving) await Promise.all(due.map(send));
+      else for (const one of due) await send(one);
     },
     enqueue: (ask, name, bytes, url) => {
-      set((state) => (state.waiting.some((one) => same(one.ask, ask)) ? state : { waiting: [...state.waiting, { ask, name, bytes, url, problem: null, ran: false }] }));
+      set((state) => (state.waiting.some((one) => same(one.ask, ask)) ? state : { waiting: [...state.waiting, { ask, name, bytes, url, problem: null, ran: false, part: 0 }] }));
       void get().drive();
     },
     drop: (ask) => set((state) => {

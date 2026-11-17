@@ -16,7 +16,7 @@ const { useAssets } = await import("../src/components/models/assetsStore");
 const ask = (file: string): FileAsk => ({ source: "civitai", entry: "5", version: "9", file, adult: false, accept_unverified: false });
 const job = (status: DownloadJob["status"]) => ({ id: "j1", ids: ["x"], status }) as DownloadJob;
 const fileJob = (id: string, file: string, status: DownloadJob["status"], patch: Partial<DownloadJob> = {}) =>
-  ({ id, ids: [`catalog:civitai:5:9:${file}`], status, label: null, total: 100, errorCode: null, error: null, ...patch }) as DownloadJob;
+  ({ id, ids: [`catalog:civitai:5:9:${file}`], status, label: null, total: 100, downloaded: 0, errorCode: null, error: null, ...patch }) as DownloadJob;
 const QUEUE_KEY = "art-studio:models-queue";
 const asset = (id: string) => ({ id, name: id, bytes: 10 }) as Asset;
 
@@ -153,11 +153,11 @@ describe("a download that failed while it ran", () => {
     useAssets.getState().enqueue(ask("b.safetensors"), "B", 50, null);
     await vi.advanceTimersByTimeAsync(0);
     expect(install).toHaveBeenCalledTimes(1);
-    setupStatus.mockResolvedValue({ active: fileJob("r1", "a.safetensors", "failed", { errorCode: "http_status", error: "403 Forbidden" }) });
+    setupStatus.mockResolvedValue({ active: fileJob("r1", "a.safetensors", "failed", { errorCode: "http_status", error: "403 Forbidden", downloaded: 40 }) });
     install.mockResolvedValueOnce({ download: fileJob("r2", "b.safetensors", "downloading"), file: "g" });
     await vi.advanceTimersByTimeAsync(2000);
     expect(install).toHaveBeenLastCalledWith(ask("b.safetensors"));
-    expect(useAssets.getState().waiting).toEqual([{ ask: ask("a.safetensors"), name: "A", bytes: 100, url: "https://site/5", ran: true, problem: { ...refusal, url: "https://site/5" } }]);
+    expect(useAssets.getState().waiting).toEqual([{ ask: ask("a.safetensors"), name: "A", bytes: 100, url: "https://site/5", ran: true, part: 40, problem: { ...refusal, url: "https://site/5" } }]);
   });
 
   it("is counted with the refused files, and Retry the failed starts every one of them again", async () => {
@@ -170,7 +170,7 @@ describe("a download that failed while it ran", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(install).toHaveBeenCalledTimes(1);
     expect(install).toHaveBeenCalledWith(ask("c.safetensors"));
-    expect(useAssets.getState().waiting).toEqual([{ ask: ask("d.safetensors"), name: "D", bytes: 100, url: null, ran: false, problem: null }]);
+    expect(useAssets.getState().waiting).toEqual([{ ask: ask("d.safetensors"), name: "D", bytes: 100, url: null, ran: false, part: 0, problem: null }]);
   });
 
   it("is made a row once: reading the state again adds none, and a row a person removed stays removed", () => {
@@ -184,7 +184,7 @@ describe("a download that failed while it ran", () => {
   });
 
   it("takes the place of the row of the same file when that file waits again", () => {
-    useAssets.setState({ waiting: [{ ask: ask("a.safetensors"), name: "A", bytes: 100, url: null, problem: null, ran: false }] });
+    useAssets.setState({ waiting: [{ ask: ask("a.safetensors"), name: "A", bytes: 100, url: null, problem: null, ran: false, part: 0 }] });
     useAssets.getState().seen(fileJob("u1", "a.safetensors", "failed", { errorCode: "network", error: "reset" }));
     expect(useAssets.getState().waiting.map((one) => [one.name, one.ran])).toEqual([["A", true]]);
   });
@@ -207,7 +207,7 @@ describe("the queue across a restart of the window", () => {
   });
 
   it("comes back when the window starts again, runs on, and does not bring back the row of a failed download a person removed", async () => {
-    const row = { ask: ask("a.safetensors"), name: "A", bytes: 100, url: null, problem: null, ran: false };
+    const row = { ask: ask("a.safetensors"), name: "A", bytes: 100, url: null, problem: null, ran: false, part: 0 };
     localStorage.setItem(QUEUE_KEY, JSON.stringify({ waiting: [row, "rubbish"], moved: "x1" }));
     let answer: (status: unknown) => void = () => undefined;
     setupStatus.mockReturnValue(new Promise((resolve) => { answer = resolve; }));

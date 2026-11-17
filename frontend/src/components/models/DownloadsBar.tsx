@@ -11,6 +11,9 @@ import { useAssets } from "./assetsStore";
 import { downloadsSum, shownJob, wantsKey } from "./modelsLogic";
 import { useModels } from "./modelsStore";
 
+/** A removal that leaves a part of a file on the disk, while it is being confirmed. */
+type Dropping = { title: string; label: string; size: number; run: () => void };
+
 const PHASES = { waiting: "downloads.phaseWaiting", verify: "downloads.phaseVerify", download: "downloads.phaseDownload", extract: "downloads.phaseExtract", "": "downloads.phaseStarting" } as const;
 
 /**
@@ -26,7 +29,7 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
   const placed = useAssets((s) => s.placed);
   const driveProblem = useAssets((s) => s.driveProblem);
   const sources = useModels((s) => s.sources);
-  const [dropping, setDropping] = useState<DownloadJob | null>(null);
+  const [dropping, setDropping] = useState<Dropping | null>(null);
   const job = shownJob(install.status?.active, aside);
   const free = install.status ? install.status.freeBytes : null;
   const sum = downloadsSum(job, waiting, free);
@@ -39,8 +42,12 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
   const drop = (one: DownloadJob) => {
     if (one.status === "downloading") install.pause();
     useAssets.getState().setAside(one.id);
-    setDropping(null);
   };
+  /** Runs a removal at once, or after a confirmation when it leaves `size` bytes of an unfinished file on the disk. */
+  const removing = (title: string, label: string, size: number, run: () => void) => (size > 0 ? setDropping({ title, label, size, run }) : run());
+  const dropTitle = (name: string) => t("models.bar.dropTitle", { name });
+  const parts = waiting.reduce((sum, one) => sum + one.part, 0);
+  const clear = () => waiting.forEach((one) => useAssets.getState().drop(one.ask));
   const state = !job ? ""
     : running ? t(PHASES[job.phase])
     : job.status === "paused" ? t("downloads.paused")
@@ -73,7 +80,7 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
           {sum.free === null ? t("downloads.freeUnknown") : sum.short > 0 ? t("downloads.noSpace", { need: fmtBytes(sum.left), free: fmtBytes(sum.free) }) : t("downloads.free", { size: fmtBytes(sum.free) })}
         </span>
         {refused > 0 && <button type="button" className="md-btn" onClick={() => useAssets.getState().retryFailed()}><RotateCw size={14} />{t("models.alert.retryFailed", { count: refused })}</button>}
-        {waiting.length > 1 && <button type="button" className="md-btn" onClick={() => waiting.forEach((one) => useAssets.getState().drop(one.ask))}>{t("models.bar.clear", { count: waiting.length })}</button>}
+        {waiting.length > 1 && <button type="button" className="md-btn" onClick={() => removing(t("models.bar.clear", { count: waiting.length }), t("models.bar.clear", { count: waiting.length }), parts, clear)}>{t("models.bar.clear", { count: waiting.length })}</button>}
       </div>}
       <ul className="md-bar-rows">
         {job && (
@@ -95,7 +102,7 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
               : <button type="button" className="md-btn" onClick={() => { void install.start(job.ids); }}>
                   {job.status === "failed" ? <RotateCw size={14} /> : <Play size={14} />}{job.status === "failed" ? t("models.error.retry") : t("downloads.resume")}
                 </button>}
-            <button type="button" className="md-icon" {...named(t("models.bar.drop"))} onClick={() => (job.downloaded > 0 ? setDropping(job) : drop(job))}><X size={16} /></button>
+            <button type="button" className="md-icon" {...named(t("models.bar.drop"))} onClick={() => removing(dropTitle(job.label ?? t("models.bar.program")), t("models.bar.drop"), job.downloaded, () => drop(job))}><X size={16} /></button>
           </li>
         )}
         {waiting.map((one) => {
@@ -118,14 +125,14 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
               {problem && <button type="button" className="md-btn" onClick={() => { void useModels.getState().open({ source: one.ask.source, id: one.ask.entry }); }}><FileSearch size={14} />{t("models.own.page")}</button>}
               {link && <a className="md-btn" href={link} target="_blank" rel="noreferrer"><ExternalLink size={14} />{t("models.openSite")}</a>}
               {problem && <button type="button" className="md-btn" onClick={() => useAssets.getState().retry(one.ask)}><RotateCw size={14} />{t("models.error.retry")}</button>}
-              <button type="button" className="md-icon" {...named(t("models.bar.drop"))} onClick={() => useAssets.getState().drop(one.ask)}><X size={16} /></button>
+              <button type="button" className="md-icon" {...named(t("models.bar.drop"))} onClick={() => removing(dropTitle(one.name), t("models.bar.drop"), one.part, () => useAssets.getState().drop(one.ask))}><X size={16} /></button>
             </li>
           );
         })}
       </ul>
       {dropping && (
-        <ConfirmDialog danger title={t("models.bar.dropTitle", { name: dropping.label ?? t("models.bar.program") })} message={t("models.bar.dropPart", { size: fmtBytes(dropping.downloaded) })}
-          confirmLabel={t("models.bar.drop")} onConfirm={() => drop(dropping)} onCancel={() => setDropping(null)} />
+        <ConfirmDialog danger title={dropping.title} message={t("models.bar.dropPart", { size: fmtBytes(dropping.size) })}
+          confirmLabel={dropping.label} onConfirm={() => { dropping.run(); setDropping(null); }} onCancel={() => setDropping(null)} />
       )}
     </section>
   );
