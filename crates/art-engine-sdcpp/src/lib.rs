@@ -239,22 +239,25 @@ fn resolved_settings(record: &str) -> Option<Value> {
 }
 
 /// Adds to each LoRA of the settings how many of its tensors the engine placed on the model, from the engine's
-/// own count; a LoRA of which it placed none changed nothing, and that is an error, never a picture.
+/// own count; a LoRA of which it placed none changed nothing, and that is an error, never a picture. With LoRAs
+/// applied at run time the engine counts every file that gave any module a tensor on every run, so a file it
+/// does not count gave none.
+
 fn tell_lora_counts(request: &Request, settings: &mut Map<String, Value>) -> Result<(), EngineError> {
     let counts = library::lora_counts();
     let same_file = |left: &Path, right: &Path| left.file_name().map(|name| name.to_ascii_lowercase()) == right.file_name().map(|name| name.to_ascii_lowercase());
-    let told: Vec<Option<(u64, u64)>> = request
+    let told: Vec<(u64, u64)> = request
         .loras
         .iter()
-        .map(|lora| counts.iter().find(|(path, _, _)| same_file(Path::new(path), &lora.path)).map(|(_, applied, total)| (*applied, *total)))
+        .map(|lora| counts.iter().find(|(path, _, _)| same_file(Path::new(path), &lora.path)).map_or((0, 0), |(_, applied, total)| (*applied, *total)))
         .collect();
-    if let Some(index) = told.iter().position(|count| matches!(count, Some((0, _)))) {
+    if let Some(index) = told.iter().position(|(applied, _)| *applied == 0) {
         return Err(EngineError::LoraNotApplied { path: request.loras[index].path.display().to_string() });
     }
     if let Some(Value::Array(named)) = settings.get_mut("loras") {
-        for (entry, count) in named.iter_mut().zip(&told) {
-            entry["tensors_applied"] = json!(count.map(|(applied, _)| applied));
-            entry["tensors_total"] = json!(count.map(|(_, total)| total));
+        for (entry, (applied, total)) in named.iter_mut().zip(&told) {
+            entry["tensors_applied"] = json!(applied);
+            entry["tensors_total"] = json!(total);
         }
     }
     Ok(())
@@ -592,6 +595,9 @@ impl Engine for SdcppEngine {
         // Fast attention and direct convolution are chosen by the engine for each module of the model.
         options.string("flash_attn_mode", "auto")?;
         options.string("conv_direct_mode", "auto")?;
+        // At run time the engine counts every LoRA's placed tensors on each run (`lora_stat`); merged into the
+        // weights it counts only when it merges, so a missing count would not mean "nothing placed".
+        options.string("lora_apply_mode", "at_runtime")?;
         library::forget_logged_error();
         let mut context: *mut library::Ctx = std::ptr::null_mut();
         let status = unsafe { (library.api.sd_ctx_create)(options.raw(), &mut context) };
@@ -1465,7 +1471,7 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
             keep(&real.out, &format!("klein-lora-1-weight-{weight}.ppm"), &shaped.image);
             let changed = difference(&shaped.image);
             let named = shaped.settings["resolved"]["loras"].as_array().expect("the engine's record lists its LoRAs");
-            println!("klein lora at {weight}: mean absolute difference {changed:.2}; resolved {named:?}");
+            println!("klein lora at {weight}: mean absolute difference {changed:.2}; resolved {named:?}; tensors applied {} of {}", shaped.settings["loras"][0]["tensors_applied"], shaped.settings["loras"][0]["tensors_total"]);
             assert!(named.iter().any(|named| named["multiplier"].as_f64().is_some_and(|multiplier| (multiplier - weight as f64).abs() < 1e-3)), "the LoRA at {weight}: {named:?}");
             assert!(changed > 3.0, "the LoRA at {weight} must change the picture visibly: {changed:.2}");
             looks_like_a_picture(&shaped.image).unwrap_or_else(|why| panic!("the LoRA at {weight}: {why}"));
@@ -1474,42 +1480,78 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
         assert!(seen[0] > seen[1], "a LoRA at 1 changes the picture more than at 0.6: {seen:?}");
     }
 
-    /// LoRA files of Klein in the two other key styles, by the real library: `ART_SDCPP_LORA_KLEIN_COMFY` (keys
-    /// `diffusion_model.content_mode_blocks...`, the ComfyUI style) must be placed, and the engine's own count
-    /// says how many of its tensors; `ART_SDCPP_LORA_KLEIN_BARE` (keys `mode_blocks...` with no prefix) is refused
-    /// by the first gate, and with the gate off the engine's count of applied tensors makes the run an error.
-    /// Heavy.
+    /// LoRA files of Klein in other key styles, by the real library. `ART_SDCPP_LORA_KLEIN_COMFY` (ai-toolkit keys
+    /// `diffusion_model.content_mode_blocks...`, the ComfyUI style) and `ART_SDCPP_LORA_KLEIN_BARE` (PEFT keys
+    /// `mode_blocks...` with no prefix) are placed, change the picture, and the engine's own count of applied
+    /// tensors is kept in the settings. A file with the keys of a UNet LoRA is refused by the first gate (plan and
+    /// run), and with the gate off the engine places none of it, which makes the run an error. Heavy.
     #[test]
     #[ignore]
     fn the_real_engine_counts_the_tensors_of_loras_in_other_key_styles() {
         let real = Real::of("flux3-klein");
-        let comfy = PathBuf::from(std::env::var("ART_SDCPP_LORA_KLEIN_COMFY").expect("ART_SDCPP_LORA_KLEIN_COMFY"));
-        let bare = PathBuf::from(std::env::var("ART_SDCPP_LORA_KLEIN_BARE").expect("ART_SDCPP_LORA_KLEIN_BARE"));
         let base = Request::new(real.family.clone(), Operation::Create, "the words FONT BOX written on a wooden sign, photograph", 768, 768, real.steps, 11);
         let plain = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create").image;
         keep(&real.out, "klein-keys-0-plain.ppm", &plain);
 
-        let mut with = base.clone();
-        with.loras = vec![art_engine_api::Lora { path: comfy.clone(), weight: 1.0 }];
-        let shaped = real.engine.run(&with, &CancelFlag::new(), &mut Quiet).expect("a ComfyUI-style LoRA is placed");
-        keep(&real.out, "klein-keys-1-comfy.ppm", &shaped.image);
-        let told = &shaped.settings["loras"][0];
-        println!("comfy-style LoRA: tensors applied {} of {}", told["tensors_applied"], told["tensors_total"]);
-        assert!(told["tensors_applied"].as_u64().is_some_and(|applied| applied > 0), "the engine told no count: {told}");
-        looks_like_a_picture(&shaped.image).expect("the picture with the ComfyUI-style LoRA");
+        for (variable, name) in [("ART_SDCPP_LORA_KLEIN_COMFY", "comfy"), ("ART_SDCPP_LORA_KLEIN_BARE", "bare")] {
+            let file = PathBuf::from(std::env::var(variable).unwrap_or_else(|_| panic!("{variable}")));
+            let mut with = base.clone();
+            with.loras = vec![art_engine_api::Lora { path: file, weight: 1.0 }];
+            let shaped = real.engine.run(&with, &CancelFlag::new(), &mut Quiet).unwrap_or_else(|error| panic!("the {name} LoRA is placed: {error}"));
+            keep(&real.out, &format!("klein-keys-1-{name}.ppm"), &shaped.image);
+            let told = &shaped.settings["loras"][0];
+            let changed = rgb(&plain).iter().zip(rgb(&shaped.image).iter()).map(|(a, b)| (*a as f32 - *b as f32).abs()).sum::<f32>() / rgb(&plain).len() as f32;
+            println!("{name} LoRA: tensors applied {} of {}, mean absolute difference {changed:.2}", told["tensors_applied"], told["tensors_total"]);
+            assert!(told["tensors_applied"].as_u64().is_some_and(|applied| applied > 0), "the engine told no count: {told}");
+            assert!(changed > 3.0, "the placed LoRA must change the picture visibly: {changed:.2}");
+            looks_like_a_picture(&shaped.image).unwrap_or_else(|why| panic!("the picture with the {name} LoRA: {why}"));
+        }
 
+        let folder = std::env::temp_dir().join(format!("art-lora-unet-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let unet = folder.join("unet-style.safetensors");
+        let header = r#"{"lora_unet_down_blocks_0_attentions_0_proj_in.lora_down.weight":{"dtype":"F16","shape":[4,4],"data_offsets":[0,32]},"lora_unet_down_blocks_0_attentions_0_proj_in.lora_up.weight":{"dtype":"F16","shape":[4,4],"data_offsets":[32,64]}}"#;
+        let mut bytes = (header.len() as u64).to_le_bytes().to_vec();
+        bytes.extend_from_slice(header.as_bytes());
+        bytes.extend(std::iter::repeat_n(0u8, 64));
+        std::fs::write(&unet, bytes).unwrap();
         let mut refused = base.clone();
-        refused.loras = vec![art_engine_api::Lora { path: bare.clone(), weight: 1.0 }];
-        let error = real.engine.run(&refused, &CancelFlag::new(), &mut Quiet).expect_err("keys with no prefix are refused before the run");
-        println!("bare keys, gate on: {error}");
+        refused.loras = vec![art_engine_api::Lora { path: unet.clone(), weight: 1.0 }];
+        let error = real.engine.run(&refused, &CancelFlag::new(), &mut Quiet).expect_err("a UNet LoRA is refused before the run");
+        println!("unet keys, gate on: {error}");
         assert_eq!(error.code(), "lora_not_matching");
         assert_eq!(real.engine.plan(&ModelSet { id: real.family.clone(), family: real.family.clone(), parts: Vec::new() }, &refused, &MemoryBudget { vram_bytes: None, ram_bytes: u64::MAX }).map(|_| ()).unwrap_err().code(), "lora_not_matching");
 
         lora_keys::tests::OFF.store(true, std::sync::atomic::Ordering::SeqCst);
         let outcome = real.engine.run(&refused, &CancelFlag::new(), &mut Quiet);
         lora_keys::tests::OFF.store(false, std::sync::atomic::Ordering::SeqCst);
-        println!("bare keys, gate off: {outcome:?}", outcome = outcome.as_ref().map(|output| output.settings["loras"].clone()));
+        println!("unet keys, gate off: {outcome:?}", outcome = outcome.as_ref().map(|output| output.settings["loras"].clone()));
+        std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(outcome.expect_err("the engine places none of the tensors").code(), "lora_not_applied");
+    }
+
+
+    /// A LoRA of Krea 2 as Civitai hands it out (`ART_SDCPP_LORA_CIVITAI`, the "[KREA 2] Detail Slider", ComfyUI
+    /// keys `diffusion_model.blocks...`): the engine places its tensors, says how many, and the picture changes.
+    /// Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_applies_a_civitai_lora_on_krea() {
+        let real = Real::of("krea2-turbo");
+        let file = PathBuf::from(std::env::var("ART_SDCPP_LORA_CIVITAI").expect("ART_SDCPP_LORA_CIVITAI"));
+        let base = Request::new(real.family.clone(), Operation::Create, "an old fisherman mending a net on a pier, photograph", 768, 768, real.steps, 11);
+        let plain = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create").image;
+        keep(&real.out, "krea-civitai-0-plain.ppm", &plain);
+        let mut with = base.clone();
+        with.loras = vec![art_engine_api::Lora { path: file, weight: 2.0 }];
+        let shaped = real.engine.run(&with, &CancelFlag::new(), &mut Quiet).expect("the Civitai LoRA is placed");
+        keep(&real.out, "krea-civitai-1-slider-2.ppm", &shaped.image);
+        let told = &shaped.settings["loras"][0];
+        let changed = rgb(&plain).iter().zip(rgb(&shaped.image).iter()).map(|(a, b)| (*a as f32 - *b as f32).abs()).sum::<f32>() / rgb(&plain).len() as f32;
+        println!("civitai LoRA: tensors applied {} of {}, mean absolute difference {changed:.2}", told["tensors_applied"], told["tensors_total"]);
+        assert!(told["tensors_applied"].as_u64().is_some_and(|applied| applied > 0), "the engine told no count: {told}");
+        assert!(changed > 1.0, "the placed LoRA must change the picture: {changed:.2}");
+        looks_like_a_picture(&shaped.image).expect("the picture with the Civitai LoRA");
     }
 
     /// The engine's own upscaler through `SdcppEngine::upscale`: `ART_SDCPP_UPSCALER` is an ESRGAN file. The size
