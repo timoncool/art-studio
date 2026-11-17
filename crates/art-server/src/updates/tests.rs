@@ -70,13 +70,14 @@ fn the_view_offers_only_a_newer_version_and_marks_what_is_postponed() {
 #[test]
 fn installing_needs_an_offer_and_a_shell() {
     let _alone = alone();
-    assert!(!request_check(), "no shell, nobody to ask");
+    assert_eq!(request_check(), None, "no shell, nobody to ask");
+    assert_eq!(live().asked, Check::default(), "no shell, no round");
     assert!(!request_install());
     let installed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let checked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let (i, c) = (installed.clone(), checked.clone());
     set_hooks(move || { c.fetch_add(1, std::sync::atomic::Ordering::SeqCst); }, move || { i.fetch_add(1, std::sync::atomic::Ordering::SeqCst); });
-    assert!(request_check());
+    assert_eq!(request_check(), Some(1));
     assert!(!request_install(), "nothing was offered");
     offer("2.0.0", None, false);
     assert!(request_install());
@@ -90,4 +91,45 @@ fn installing_needs_an_offer_and_a_shell() {
     assert!(!live().checked, "a failed check is not an answer");
     none_found();
     assert_eq!(live().progress, None);
+}
+
+#[test]
+fn an_asked_check_is_checking_before_the_shell_runs_and_each_answer_ends_its_round() {
+    let _alone = alone();
+    let seen_by_hook = Arc::new(Mutex::new(Vec::new()));
+    let seen = seen_by_hook.clone();
+    set_hooks(move || seen.lock().unwrap().push(live().asked), || {});
+
+    assert_eq!(request_check(), Some(1));
+    assert_eq!(seen_by_hook.lock().unwrap().as_slice(), &[Check { round: 1, state: CheckState::Checking }], "the shell sees the round already running");
+    none_found();
+    assert_eq!(view("1.0.0", &Stored::default(), vec![], 0).check, Check { round: 1, state: CheckState::Done });
+
+    assert_eq!(request_check(), Some(2));
+    offer("2.0.0", None, true);
+    assert_eq!(live().asked, Check { round: 2, state: CheckState::Done });
+
+    assert_eq!(request_check(), Some(3));
+    report_check_failed("dns");
+    assert_eq!(live().asked, Check { round: 3, state: CheckState::Failed });
+    none_found();
+    assert_eq!(live().asked, Check { round: 3, state: CheckState::Failed }, "an answer after the round ended does not rewrite it");
+}
+
+#[test]
+fn a_check_skipped_offline_ends_only_an_asked_round() {
+    let _alone = alone();
+    check_skipped_offline();
+    let (asked, progress) = {
+        let live = live();
+        (live.asked, live.progress.clone())
+    };
+    assert_eq!((asked, progress), (Check::default(), None), "the shell's own check at start shows nothing");
+
+    set_hooks(|| {}, || {});
+    assert_eq!(request_check(), Some(1));
+    check_skipped_offline();
+    assert_eq!(live().asked, Check { round: 1, state: CheckState::Failed });
+    let progress = live().progress.clone();
+    assert!(matches!(progress, Some(Progress::CheckFailed { ref detail }) if !detail.is_empty()), "{progress:?}");
 }

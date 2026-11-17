@@ -18,6 +18,8 @@
       "failed": "A atualização não foi instalada: {{detail}}",
       "notFound": "Ainda não há atualização para instalar. Procure atualizações primeiro e depois instale.",
       "checkFailed": "Não foi possível procurar atualizações: {{detail}}. Verifique a conexão e o proxy nas configurações e procure de novo.",
+      "checking": "Procurando uma versão mais recente do estúdio…",
+      "latest": "Você tem a versão mais recente, {{version}}.",
       "engine": "Nova versão do motor: {{name}}",
       "engineSize": "{{size}} para baixar",
       "download": "Baixar"

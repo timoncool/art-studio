@@ -18,6 +18,8 @@
       "failed": "The update was not installed: {{detail}}",
       "notFound": "There is no update to install yet. Check for updates first, then install.",
       "checkFailed": "The check for updates could not be made: {{detail}}. Check the connection and the proxy in Settings, then check again.",
+      "checking": "Checking for a newer version of the studio…",
+      "latest": "You have the latest version, {{version}}.",
       "engine": "New build of the engine: {{name}}",
       "engineSize": "{{size}} to download",
       "download": "Download"

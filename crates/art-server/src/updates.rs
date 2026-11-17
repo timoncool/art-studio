@@ -39,6 +39,25 @@ pub enum Progress {
     CheckFailed { detail: String },
 }
 
+/// How a check asked through the service stands.
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckState {
+    #[default]
+    Idle,
+    Checking,
+    /// The check ended with an answer: an offer or nothing newer.
+    Done,
+    Failed,
+}
+
+/// The last check asked through the service: `round` grows with every ask, so an answer can be told from an older one.
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq, Default)]
+pub struct Check {
+    pub round: u64,
+    pub state: CheckState,
+}
+
 type Hook = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Default)]
@@ -48,9 +67,24 @@ struct Live {
     check: Option<Hook>,
     install: Option<Hook>,
     checked: bool,
+    asked: Check,
 }
 
-static LIVE: Mutex<Live> = Mutex::new(Live { offer: None, progress: None, check: None, install: None, checked: false });
+static LIVE: Mutex<Live> = Mutex::new(Live {
+    offer: None,
+    progress: None,
+    check: None,
+    install: None,
+    checked: false,
+    asked: Check { round: 0, state: CheckState::Idle },
+});
+
+/// Ends the asked check with `state` when one is running; a check the shell makes by itself has no round.
+fn end_asked(live: &mut Live, state: CheckState) {
+    if live.asked.state == CheckState::Checking {
+        live.asked.state = state;
+    }
+}
 
 fn live() -> std::sync::MutexGuard<'static, Live> {
     LIVE.lock().unwrap_or_else(|p| p.into_inner())
@@ -62,6 +96,7 @@ pub fn offer(version: &str, notes: Option<String>, in_place: bool) {
     live.offer = Some(Offer { version: version.to_string(), notes, in_place });
     live.checked = true;
     live.progress = None;
+    end_asked(&mut live, CheckState::Done);
 }
 
 /// The shell tells that its check ended with nothing newer.
@@ -72,6 +107,7 @@ pub fn none_found() {
     if matches!(live.progress, Some(Progress::CheckFailed { .. })) {
         live.progress = None;
     }
+    end_asked(&mut live, CheckState::Done);
 }
 
 /// The shell tells that its check could not be made, and why.
@@ -79,6 +115,17 @@ pub fn report_check_failed(detail: &str) {
     let mut live = live();
     live.checked = false;
     live.progress = Some(Progress::CheckFailed { detail: detail.to_string() });
+    end_asked(&mut live, CheckState::Failed);
+}
+
+/// The shell skipped its check because the mode without the network is on. A check asked through the service ends
+/// as failed with the words of that mode; the shell's own check at start leaves nothing to show.
+pub fn check_skipped_offline() {
+    let mut live = live();
+    if live.asked.state == CheckState::Checking {
+        live.progress = Some(Progress::CheckFailed { detail: crate::i18n::text("network-offline", &[]) });
+        live.asked.state = CheckState::Failed;
+    }
 }
 
 /// The shell gives the two things only it can do: ask the updater, and install what it found.
@@ -102,10 +149,17 @@ pub(crate) fn current_offer() -> Option<Offer> {
     live().offer.clone()
 }
 
-/// Asks the shell to check now; `false` when there is no shell to ask (the service on its own).
-pub(crate) fn request_check() -> bool {
-    let hook = live().check.clone();
-    hook.map(|hook| hook()).is_some()
+/// Asks the shell to check now and gives the round of this ask; `None` when there is no shell to ask (the service
+/// on its own). The round is marked as checking before the shell is asked, so its answer cannot come first.
+pub(crate) fn request_check() -> Option<u64> {
+    let (hook, round) = {
+        let mut live = live();
+        let hook = live.check.clone()?;
+        live.asked = Check { round: live.asked.round + 1, state: CheckState::Checking };
+        (hook, live.asked.round)
+    };
+    hook();
+    Some(round)
 }
 
 /// Asks the shell to install the offered update; `false` when there is none or no shell.
@@ -138,6 +192,7 @@ pub struct EngineOffer {
 pub struct View {
     pub current: String,
     pub checked: bool,
+    pub check: Check,
     pub program: Option<ProgramView>,
     pub engines: Vec<EngineOffer>,
     /// The version whose news is shown once; absent when the person has seen it.
@@ -156,11 +211,14 @@ pub struct ProgramView {
 /// what the shell told and what was stored.
 pub(crate) fn view(current: &str, stored: &Stored, engines: Vec<(String, String, String, u64)>, now: i64) -> View {
     let offered = current_offer().filter(|offer| is_newer(&offer.version, current));
-    let live_progress = live().progress.clone();
-    let checked = live().checked;
+    let (live_progress, checked, check) = {
+        let live = live();
+        (live.progress.clone(), live.checked, live.asked)
+    };
     View {
         current: current.to_string(),
         checked,
+        check,
         program: offered.map(|offer| ProgramView { postponed: stored.is_postponed(PROGRAM, now), offer }),
         engines: engines.into_iter().map(|(id, name, reason, bytes)| EngineOffer { postponed: stored.is_postponed(&id, now), id, name, reason, bytes }).collect(),
         whats_new: stored.whats_new(current),

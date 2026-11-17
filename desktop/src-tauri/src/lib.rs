@@ -138,6 +138,7 @@ async fn check_once(app: tauri::AppHandle, found: Arc<Mutex<Option<tauri_plugin_
     use tauri_plugin_updater::UpdaterExt;
     if art_server::network_offline(&root) {
         eprintln!("[OK] проверка обновления пропущена: включён режим без сети");
+        art_server::updates::check_skipped_offline();
         return;
     }
     // Прокси из настроек: GitHub, откуда обновления, — среди сайтов, ради которых прокси и ставят.

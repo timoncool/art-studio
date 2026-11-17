@@ -19,9 +19,23 @@ export const launchPlace = () => polled<LaunchVerdict>("/launch");
 export type UpdateProgress = { state: "idle" } | { state: "downloading"; done: number; total: number | null } | { state: "failed"; code: string; detail: string } | { state: "check_failed"; detail: string };
 export type ProgramOffer = { version: string; notes: string | null; in_place: boolean; postponed: boolean };
 export type EngineOffer = { id: string; name: string; reason: string; bytes: number; postponed: boolean };
-export type UpdatesView = { current: string; checked: boolean; program: ProgramOffer | null; engines: EngineOffer[]; whats_new: string | null; progress: UpdateProgress };
+export type UpdateCheck = { round: number; state: "idle" | "checking" | "done" | "failed" };
+export type UpdatesView = { current: string; checked: boolean; check: UpdateCheck; program: ProgramOffer | null; engines: EngineOffer[]; whats_new: string | null; progress: UpdateProgress };
 export const updatesView = () => polled<UpdatesView>("/updates");
-export const checkUpdates = () => postCoded<{ checking: boolean }>("/updates/check", {});
+export const checkUpdates = () => postCoded<{ checking: boolean; round: number }>("/updates/check", {});
+
+/** What the window says about a check for updates: `asked` is the round this window asked, `null` when none. A check
+ * an agent asked shows as running too; only the window's own round ends in "latest" or "found", never an older one. */
+export function checkOutcome(asked: number | null, view: UpdatesView | null): "checking" | "latest" | "found" | "failed" | null {
+  if (view === null) return asked === null ? null : "checking";
+  if (view.check.state === "checking") return "checking";
+  if (asked === null) return null;
+  if (view.check.round < asked) return "checking";
+  if (view.check.round > asked) return null;
+  if (view.check.state === "failed") return "failed";
+  if (view.check.state === "done") return view.program ? "found" : "latest";
+  return null;
+}
 export const installUpdate = () => postCoded<{ installing: boolean }>("/updates/install", {});
 export const postponeUpdate = (id: string) => postCoded<unknown>("/updates/postpone", { id });
 export const seenNews = () => postCoded<unknown>("/updates/seen", {});

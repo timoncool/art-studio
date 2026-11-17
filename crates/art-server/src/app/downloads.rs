@@ -4,7 +4,7 @@
 //! download shows as interrupted and resumes where it stopped (Range + chunk manifest); pause is the same by button.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -99,8 +99,9 @@ struct Inner {
     last_persist: Mutex<Instant>,
     hooks: Mutex<Option<Arc<dyn FileHooks>>>,
     gate: Mutex<Option<Gate>>,
-    /// Download threads still alive: a paused job's thread may still be publishing what it finished.
-    threads: AtomicUsize,
+    /// Download threads still alive, by job id, with the ids they fetch: a paused job's thread may still be
+    /// publishing what it finished after another job became the active one.
+    alive: Mutex<Vec<(String, Vec<String>)>>,
 }
 
 /// What stands between a request for components and the start of their download: it is given the ids and the start
@@ -167,7 +168,7 @@ impl Downloads {
                 last_persist: Mutex::new(Instant::now()),
                 hooks: Mutex::new(None),
                 gate: Mutex::new(None),
-                threads: AtomicUsize::new(0),
+                alive: Mutex::new(Vec::new()),
             }),
         }
     }
@@ -176,14 +177,19 @@ impl Downloads {
         lock(&self.inner.state).active.clone()
     }
 
-    /// The first of `components` that the current download is fetching now: its job is downloading, or a thread of
-    /// it is still alive after a pause and may yet publish. A paused, interrupted, failed or completed job holds
-    /// nothing: continuing it is a new start and passes the gate again.
+    /// The first of `components` that a download is fetching now: the active job is downloading it, or a thread
+    /// of an earlier job that fetches it is still alive after a pause and may yet publish, whatever job is active
+    /// since. A paused, interrupted, failed or completed job whose thread ended holds nothing: continuing it is a
+    /// new start and passes the gate again.
     pub(crate) fn downloading_among(&self, components: &[&str]) -> Option<String> {
         let state = lock(&self.inner.state);
-        let alive = self.inner.threads.load(Ordering::SeqCst) > 0;
-        let job = state.active.as_ref().filter(|job| job.status == DownloadStatus::Downloading || alive)?;
-        job.ids.iter().find(|id| components.contains(&id.as_str())).cloned()
+        let running = state.active.as_ref().filter(|job| job.status == DownloadStatus::Downloading).map(|job| job.ids.clone());
+        let alive = lock(&self.inner.alive);
+        running.into_iter().flatten().chain(alive.iter().flat_map(|(_, ids)| ids.iter().cloned())).find(|id| components.contains(&id.as_str()))
+    }
+
+    fn thread_ended(&self, job_id: &str) {
+        lock(&self.inner.alive).retain(|(id, _)| id != job_id);
     }
 
     fn save(&self, state: &PersistentState) {
@@ -292,15 +298,15 @@ impl Downloads {
         drop(state);
         let me = self.clone();
         let id = job.id.clone();
-        self.inner.threads.fetch_add(1, Ordering::SeqCst);
+        lock(&self.inner.alive).push((job.id.clone(), job.ids.clone()));
         std::thread::Builder::new()
             .name("setup-download".into())
             .spawn(move || {
                 me.run(&id, work, pause);
-                me.inner.threads.fetch_sub(1, Ordering::SeqCst);
+                me.thread_ended(&id);
             })
             .map_err(|e| {
-                self.inner.threads.fetch_sub(1, Ordering::SeqCst);
+                self.thread_ended(&job.id);
                 let mut state = lock(&self.inner.state);
                 if let Some(j) = state.active.as_mut() {
                     j.status = DownloadStatus::Failed;
@@ -568,10 +574,21 @@ mod tests {
             assert_eq!(d.downloading_among(&["other", "model-a-q8_0"]).is_some(), held, "{status:?}");
             assert_eq!(d.downloading_among(&["other"]), None);
         }
-        lock(&d.inner.state).active = Some(job(DownloadStatus::Paused));
-        d.inner.threads.fetch_add(1, Ordering::SeqCst);
+        let paused = job(DownloadStatus::Paused);
+        lock(&d.inner.state).active = Some(paused.clone());
+        lock(&d.inner.alive).push((paused.id.clone(), paused.ids.clone()));
         assert_eq!(d.downloading_among(&["model-a-q8_0"]).as_deref(), Some("model-a-q8_0"), "a paused job whose thread may still publish holds");
-        d.inner.threads.fetch_sub(1, Ordering::SeqCst);
+
+        let mut next = job(DownloadStatus::Downloading);
+        next.id = "next".into();
+        next.ids = vec!["model-b".into()];
+        lock(&d.inner.state).active = Some(next);
+        assert_eq!(d.downloading_among(&["model-a-q8_0"]).as_deref(), Some("model-a-q8_0"), "another job started after the pause does not free the build the old thread still publishes");
+        assert_eq!(d.downloading_among(&["model-b"]).as_deref(), Some("model-b"));
+        lock(&d.inner.state).active = None;
+        assert_eq!(d.downloading_among(&["model-a-q8_0"]).as_deref(), Some("model-a-q8_0"), "a job forgotten while its thread lives still holds");
+
+        d.thread_ended(&paused.id);
         assert_eq!(d.downloading_among(&["model-a-q8_0"]), None);
         std::fs::remove_dir_all(&root).ok();
     }

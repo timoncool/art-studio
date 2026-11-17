@@ -353,3 +353,13 @@ task is made whole again, a picture that was already made included. A task the s
     nothing until it is continued, and continuing is a new start through the gate of 55, so a library mapped in
     the meantime refuses it with `engine_in_use`. Blocking during a pause protected nothing and, in the mode without
     the network (where continuing is refused), left no way to make a local picture.
+62. **A live download thread holds the ids it fetches, not the active job's.** `Downloads` keeps each live thread
+    with its job id and component ids; `downloading_among` names an id of the active job while it downloads and an
+    id of any live thread. A build paused while it is extracting stays held after another download becomes the
+    active job or the job is forgotten, until its thread ends.
+63. **A check for updates asked through the service has a round.** `POST /updates/check` answers `round`;
+    `GET /updates` gives `check: { round, state }` (`checking`, `done`, `failed`). The round is marked checking
+    before the shell is asked, and any answer of the shell (offer, nothing newer, failure) ends it; a check the
+    shell skips in the mode without the network ends an asked round as failed with the words of that mode and
+    leaves the shell's own check at start silent. The window shows "checking" while its round runs and "You have
+    the latest version" when its round ends with nothing newer; an offer it found is shown even if postponed.

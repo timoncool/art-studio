@@ -88,3 +88,27 @@ async fn the_check_in_the_mode_without_the_network_asks_nobody() {
     assert_eq!(status, StatusCode::ACCEPTED);
     assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn a_check_asked_by_the_window_is_shown_running_and_then_ended_with_its_round() {
+    let _alone = updates::test_alone();
+    let root = tempfile::tempdir().unwrap();
+    let app = crate::build_router(crate::AppState::new(root.path()));
+    updates::set_hooks(|| {}, || {});
+
+    let (status, asked) = call(&app, local("POST", "/updates/check", None)).await;
+    assert_eq!((status, asked["round"].as_u64()), (StatusCode::ACCEPTED, Some(1)), "{asked}");
+    let (_, view) = call(&app, local("GET", "/updates", None)).await;
+    assert_eq!(view["check"], json!({ "round": 1, "state": "checking" }), "{view}");
+
+    updates::none_found();
+    let (_, view) = call(&app, local("GET", "/updates", None)).await;
+    assert_eq!(view["check"], json!({ "round": 1, "state": "done" }), "{view}");
+    assert!(view["program"].is_null(), "{view}");
+
+    let (_, asked) = call(&app, local("POST", "/updates/check", None)).await;
+    assert_eq!(asked["round"].as_u64(), Some(2), "a new ask is a new round: {asked}");
+    let (_, view) = call(&app, local("GET", "/updates", None)).await;
+    assert_eq!(view["check"]["state"], "checking", "{view}");
+}

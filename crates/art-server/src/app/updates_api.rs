@@ -36,12 +36,12 @@ pub(super) async fn get(State(st): State<AppState>) -> Response {
     }
 }
 
-/// POST /updates/check: asks the updater of the shell now; the answer shows in GET /updates.
+/// POST /updates/check: asks the updater of the shell now; GET /updates shows `check` of the returned round.
 pub(super) async fn check() -> Response {
-    if !updates::request_check() {
+    let Some(round) = updates::request_check() else {
         return refused(StatusCode::NOT_IMPLEMENTED, "no_shell", t!("updates-no-shell"));
-    }
-    (StatusCode::ACCEPTED, Json(json!({ "checking": true }))).into_response()
+    };
+    (StatusCode::ACCEPTED, Json(json!({ "checking": true, "round": round }))).into_response()
 }
 
 /// POST /updates/install: installs the offered update of the program through the shell.

@@ -73,11 +73,20 @@ pub fn system_temp_dirs() -> Vec<PathBuf> {
     all
 }
 
-/// Where this process was started from.
+/// Where this process was started from. The program's path and the temporary folders are compared in one form
+/// (canonical), so a path that cannot be made canonical is an error; a temporary folder that does not exist holds
+/// nothing and is left out.
 pub fn verdict() -> Result<Verdict, String> {
     let exe = std::env::current_exe().map_err(|e| format!("the program's own path is unknown: {e}"))?;
-    let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
-    let temps: Vec<PathBuf> = system_temp_dirs().into_iter().map(|path| std::fs::canonicalize(&path).unwrap_or(path)).collect();
+    let exe = std::fs::canonicalize(&exe).map_err(|e| format!("the program's own path {} cannot be read: {e}", exe.display()))?;
+    let mut temps = Vec::new();
+    for path in system_temp_dirs() {
+        match std::fs::canonicalize(&path) {
+            Ok(path) => temps.push(path),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("the temporary folder {} cannot be read: {e}", path.display())),
+        }
+    }
     Ok(Verdict { place: classify(&exe, &temps), path: exe.display().to_string() })
 }
 
