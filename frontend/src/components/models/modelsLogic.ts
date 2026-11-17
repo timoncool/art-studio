@@ -51,6 +51,11 @@ export function isLink(text: string): boolean {
   return address(text.trim()) !== null;
 }
 
+/** Whether a field's new text is an address that came at once (pasted, dropped, set by an agent), not one being typed letter by letter. */
+export function linkArrived(before: string, after: string): boolean {
+  return after.length - before.length > 1 && isLink(after);
+}
+
 /** The families a source can be asked for at once: all of the chosen ones, or one where a search names one base. */
 export function familiesFor(source: Pick<SourceInfo, "many_families">, chosen: string[]): string[] {
   return source.many_families ? chosen : chosen.slice(0, 1);
@@ -157,12 +162,14 @@ export function stepIndex(index: number, key: string, columns: number, count: nu
 
 /**
  * Whether a key pressed outside the grid goes to the grid's first tile. With the focus on nothing, the arrows and Enter do.
- * From a button, only the arrows do, since Enter presses that button, and a tab keeps its own left and right. A field, a list and a slider keep every key.
+ * From a button of the screen, only the arrows do, since Enter presses that button, and a tab keeps its own left and right.
+ * A field, a list, a slider, a dialog and everything outside the screen keep every key.
  */
-export function gridTakes(key: string, active: Element | null, body: Element | null): boolean {
+export function gridTakes(key: string, active: Element | null, screen: Element | null, body: Element | null): boolean {
   const arrow = key.startsWith("Arrow");
   if (!active || active.tagName === "BODY" || active === body) return arrow || key === "Enter";
-  if (!arrow || active.closest("[data-tile], input, select, textarea, [contenteditable]")) return false;
+  if (!arrow || !screen?.contains(active)) return false;
+  if (active.closest('[data-tile], input, select, textarea, [contenteditable], [role="dialog"], [role="alertdialog"]')) return false;
   return key === "ArrowDown" || !active.closest('[role="tab"]');
 }
 

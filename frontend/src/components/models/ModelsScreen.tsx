@@ -19,7 +19,7 @@ import MineGrid from "./MineGrid";
 import ModelPage from "./ModelPage";
 import ModelTile from "./ModelTile";
 import SetTiles from "./SetTiles";
-import { gridTakes, isLink, KINDS, matchesWord, PERIODS, primaryFile, programFamilies, recognise, shownCards, siteFamilies, stepIndex, TILE_MAX, TILE_MIN, wantsKey } from "./modelsLogic";
+import { gridTakes, KINDS, linkArrived, matchesWord, PERIODS, primaryFile, programFamilies, recognise, shownCards, siteFamilies, stepIndex, TILE_MAX, TILE_MIN, wantsKey } from "./modelsLogic";
 import { MINE, useModels } from "./modelsStore";
 import "./models.css";
 
@@ -83,6 +83,7 @@ export default function ModelsScreen() {
   const assetShown = assets.find((asset) => asset.id === openedAsset);
   const search = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLDivElement>(null);
+  const screen = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
   const active = install.status?.active;
   const refresh = useRef(install.refresh);
@@ -98,7 +99,8 @@ export default function ModelsScreen() {
     return () => { window.removeEventListener("pagehide", flush); flush(); };
   }, []);
   useChanged(ASSETS_CHANGED, settled);
-  useEffect(() => { if (starts > 0) void refresh.current(); }, [starts]);
+  // A failed read is already shown by the hook that owns the status.
+  useEffect(() => { if (starts > 0) refresh.current().catch(() => undefined); }, [starts]);
 
   const setStatusKeys = useStore((s) => s.setStatusKeys);
   useEffect(() => {
@@ -116,7 +118,7 @@ export default function ModelsScreen() {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || typingIn(event.target)) return;
       const now = useModels.getState();
-      if (now.opened || now.keysOf || useAssets.getState().opened || document.querySelector(".md-dialog")) return;
+      if (now.opened || now.keysOf || useAssets.getState().opened || document.querySelector('.md-dialog, [aria-modal="true"]')) return;
       if (event.key === "/" || event.code === "Slash") {
         event.preventDefault();
         search.current?.focus();
@@ -124,7 +126,7 @@ export default function ModelsScreen() {
         return;
       }
       const first = body.current?.querySelector<HTMLElement>("[data-tile]");
-      if (!first || !gridTakes(event.key, document.activeElement, body.current)) return;
+      if (!first || !gridTakes(event.key, document.activeElement, screen.current, body.current)) return;
       event.preventDefault();
       first.focus();
       if (event.key === "Enter") first.click();
@@ -177,7 +179,7 @@ export default function ModelsScreen() {
   ]);
 
   return (
-    <div className="md-screen" style={{ "--md-tile": `${tile}px` } as CSSProperties}>
+    <div ref={screen} className="md-screen" style={{ "--md-tile": `${tile}px` } as CSSProperties}>
       <InstallConfirm install={install} />
       <header className="md-head">
         <div className="md-row">
@@ -200,7 +202,7 @@ export default function ModelsScreen() {
             <input ref={search} type="search" value={text} placeholder={t("models.search")} aria-label={t("models.search")} spellCheck={false}
               onChange={(event) => {
                 // A whole address put into the field opens its model; the field keeps what it held.
-                if (isLink(event.target.value) && openFound(event.target.value)) return;
+                if (linkArrived(text, event.target.value) && openFound(event.target.value)) return;
                 act.setText(event.target.value);
               }}
               onPaste={(event) => { if (openFound(event.clipboardData.getData("text"))) event.preventDefault(); }}

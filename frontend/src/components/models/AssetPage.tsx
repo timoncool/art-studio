@@ -61,7 +61,7 @@ export default function AssetPage({ asset, families }: { asset: Asset; families:
   return (
     <>
       <div className="md-scrim" onClick={close} />
-      <aside ref={sheet} className="md-sheet" role="dialog" aria-modal="true" aria-label={asset.name} tabIndex={-1}>
+      <aside ref={sheet} className="md-sheet" role="dialog" aria-label={asset.name} tabIndex={-1}>
         <header className="md-sheet-head">
           <div className="md-sheet-title">
             <b>{asset.name}</b>

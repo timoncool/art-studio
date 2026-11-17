@@ -4,7 +4,7 @@ import type { DownloadJob } from "../src/lib/api";
 import { CatalogFailure, type Asset, type Example, type Kind, type SourceInfo } from "../src/lib/catalog";
 import {
   baseWord, blurRadius, clampTile, columnsFor, coverWork, dateWord, DELETE_ARM_MS, deleteArmsIn, downloaderFree, downloadsSum, dueDeletes, exampleLoras, exampleRecipe, failureView,
-  familiesFor, fileJobId, filtersFor, gridTakes, installCheck, isLink, keptFilters, loraCard, shownCards, matchesWord, PAGE_SIZE, plainText, primaryFile, programFamilies, recognise, rowsShown, searchQuery, setFor,
+  familiesFor, fileJobId, filtersFor, gridTakes, installCheck, isLink, keptFilters, linkArrived, loraCard, shownCards, matchesWord, PAGE_SIZE, plainText, primaryFile, programFamilies, recognise, rowsShown, searchQuery, setFor,
   shownAssets, siteFamilies, sizeAccepted, stepIndex, TILE_DEFAULT, TILE_MAX, TILE_MIN, tileMark, toggleFamily, UNDO_MS, versionMarks, wantsKey, withTriggers,
 } from "../src/components/models/modelsLogic";
 
@@ -207,39 +207,65 @@ describe("the filters a person left", () => {
 });
 
 describe("the keys of the grid before a tile has the focus", () => {
-  const element = (html: string): Element => {
+  const screen = document.createElement("div");
+  const body = document.createElement("div");
+  screen.append(body);
+  const inside = (html: string): Element => {
     const box = document.createElement("div");
     box.innerHTML = html;
+    screen.append(box);
     return box.querySelector("[data-at]") as Element;
   };
 
   it("takes the arrows and Enter when the focus is on nothing", () => {
-    const body = document.createElement("div");
     for (const key of ["ArrowDown", "ArrowLeft", "Enter"]) {
-      expect(gridTakes(key, null, body), key).toBe(true);
-      expect(gridTakes(key, document.body, body), key).toBe(true);
-      expect(gridTakes(key, body, body), key).toBe(true);
+      expect(gridTakes(key, null, screen, body), key).toBe(true);
+      expect(gridTakes(key, document.body, screen, body), key).toBe(true);
+      expect(gridTakes(key, body, screen, body), key).toBe(true);
     }
-    expect(gridTakes("a", document.body, body)).toBe(false);
+    expect(gridTakes("a", document.body, screen, body)).toBe(false);
   });
 
-  it("takes the arrows from a button but leaves it its Enter, and leaves a tab its left and right", () => {
-    const button = element("<button data-at></button>");
-    expect(gridTakes("ArrowRight", button, null)).toBe(true);
-    expect(gridTakes("Enter", button, null)).toBe(false);
-    const tab = element('<button role="tab" data-at></button>');
-    expect(gridTakes("ArrowDown", tab, null)).toBe(true);
-    expect(gridTakes("ArrowRight", tab, null)).toBe(false);
+  it("takes the arrows from a button of the screen but leaves it its Enter, and leaves a tab its left and right", () => {
+    const button = inside("<button data-at></button>");
+    expect(gridTakes("ArrowRight", button, screen, body)).toBe(true);
+    expect(gridTakes("Enter", button, screen, body)).toBe(false);
+    const tab = inside('<button role="tab" data-at></button>');
+    expect(gridTakes("ArrowDown", tab, screen, body)).toBe(true);
+    expect(gridTakes("ArrowRight", tab, screen, body)).toBe(false);
   });
 
   it("leaves every key to a field, a list, a slider and a tile", () => {
     for (const html of ['<input data-at type="range">', "<select data-at></select>", "<textarea data-at></textarea>", '<button data-tile="x" data-at></button>', '<div data-tile="x"><button data-at></button></div>']) {
-      expect(gridTakes("ArrowDown", element(html), null), html).toBe(false);
+      expect(gridTakes("ArrowDown", inside(html), screen, body), html).toBe(false);
     }
+  });
+
+  it("takes nothing from a button outside the screen or inside a dialog", () => {
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    expect(gridTakes("ArrowDown", outside, screen, body)).toBe(false);
+    expect(gridTakes("ArrowDown", inside('<div role="alertdialog"><button data-at></button></div>'), screen, body)).toBe(false);
+    expect(gridTakes("ArrowDown", inside('<aside role="dialog"><button data-at></button></aside>'), screen, body)).toBe(false);
+    expect(gridTakes("ArrowDown", outside, null, body)).toBe(false);
+    outside.remove();
   });
 });
 
 describe("a pasted address", () => {
+  it("opens a link that came at once and never one that is being typed", () => {
+    const link = "civitai.com/models/12345";
+    let before = "";
+    for (const letter of link) {
+      expect(linkArrived(before, before + letter), before + letter).toBe(false);
+      before += letter;
+    }
+    expect(linkArrived("", link)).toBe(true);
+    expect(linkArrived("cat", "https://huggingface.co/owner/name")).toBe(true);
+    expect(linkArrived("", "owner/name")).toBe(false);
+    expect(linkArrived("", "two words")).toBe(false);
+  });
+
   it("tells an address from a word and from an id being typed", () => {
     expect(isLink(" https://civitai.com/models/5 ")).toBe(true);
     expect(isLink("huggingface.co/owner/name")).toBe(true);
