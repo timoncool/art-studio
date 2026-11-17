@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Columns2, Contrast, SplitSquareHorizontal, X } from "lucide-react";
+import { Columns2, Contrast, Pause, Play, SplitSquareHorizontal, X } from "lucide-react";
 import { fileOf, fitScale, ROOM, type LightboxItem } from "./lightboxLogic";
 import { COMPARE_MODES, differenceOf, DIFFERENCE_GAIN, dividerAt, FLICKER_MS, moveDivider, reasonOf, sameShape, ViewerError, type CompareMode } from "./viewerLogic";
 
@@ -36,6 +36,7 @@ function Difference({ base, other, box }: { base: LightboxItem; other: LightboxI
   const baseUrl = fileOf(base);
   const otherUrl = fileOf(other);
   const key = `${baseUrl}|${otherUrl}`;
+  const remote = !!(base.remote || other.remote);
   const [done, setDone] = useState<Outcome | null>(null);
   useEffect(() => {
     let current = true;
@@ -61,11 +62,11 @@ function Difference({ base, other, box }: { base: LightboxItem; other: LightboxI
       })
       .catch((error: unknown) => {
         if (!current) return;
-        const reason = reasonOf(error, t);
+        const reason = reasonOf(error instanceof TypeError && remote ? new ViewerError("viewer.error.crossOrigin") : error, t);
         setDone({ key, failed: error instanceof ViewerError && error.key === SHAPE ? reason : t("viewer.compare.failed", { reason }) });
       });
     return () => { current = false; };
-  }, [baseUrl, otherUrl, key, t]);
+  }, [baseUrl, otherUrl, key, remote, t]);
   const state = done && done.key === key ? done : null;
   const failed = state && "failed" in state;
   return (
@@ -129,15 +130,28 @@ function Curtain({ base, other, box, onBroken }: Pair) {
 function Flicker({ base, other, box, onBroken }: Pair) {
   const { t } = useTranslation();
   const [second, setSecond] = useState(false);
+  const [paused, setPaused] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   useEffect(() => {
+    if (paused) return;
     const timer = window.setInterval(() => setSecond((shown) => !shown), FLICKER_MS);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [paused]);
+  const label = paused ? t("viewer.compare.resume") : t("viewer.compare.pause");
   return (
     <div className="lx-cmp-frame" style={{ width: box.w, height: box.h }}>
       <img src={fileOf(base)} alt="" draggable={false} referrerPolicy="no-referrer" onError={() => onBroken("base")} />
       <img src={fileOf(other)} alt="" draggable={false} referrerPolicy="no-referrer" style={{ opacity: second ? 1 : 0 }} onError={() => onBroken("other")} />
-      <p className="lx-cmp-note" role="status">{second ? t("viewer.compare.other") : t("viewer.compare.this")}</p>
+      <div className="lx-cmp-note lx-cmp-flick">
+        <button type="button" className="lx-btn" title={label} aria-label={label} aria-pressed={paused} onClick={() => setPaused((was) => !was)}>{paused ? <Play size={16} /> : <Pause size={16} />}</button>
+        {paused ? (
+          <>
+            <button type="button" className="lx-link" aria-pressed={!second} onClick={() => setSecond(false)}>{t("viewer.compare.this")}</button>
+            <button type="button" className="lx-link" aria-pressed={second} onClick={() => setSecond(true)}>{t("viewer.compare.other")}</button>
+          </>
+        ) : (
+          <span aria-hidden="true">{second ? t("viewer.compare.other") : t("viewer.compare.this")}</span>
+        )}
+      </div>
     </div>
   );
 }

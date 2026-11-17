@@ -81,6 +81,8 @@
 .lx-cmp-pick select { height: 32px; border-radius: 6px; padding: 0 8px; background: var(--color-surface-2); color: var(--color-text); border: 1px solid var(--color-border); }
 .lx-cmp-note { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); margin: 0; padding: 4px 10px; border-radius: 8px; background: rgba(0, 0, 0, 0.7); font-size: 13px; }
 .lx-cmp-note.bad, .lx-note.bad { color: var(--color-bad); }
+.lx-cmp-flick { display: flex; align-items: center; gap: 8px; }
+.lx-cmp-flick .lx-link[aria-pressed="true"] { font-weight: 600; text-decoration: underline; }
 .lx-cmp-empty { margin: 0; max-width: 360px; text-align: center; font-size: 14px; color: rgba(255, 255, 255, 0.85); }
 .lx-handle { position: absolute; top: 0; bottom: 0; width: 44px; margin-left: -22px; display: flex; align-items: center; justify-content: center; cursor: ew-resize; touch-action: none; }
 .lx-handle::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: rgba(255, 255, 255, 0.9); }

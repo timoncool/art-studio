@@ -39,7 +39,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener("keydown", h);
   }, []);
   return (
-    <div className="fixed inset-0 z-[70] flex items-start justify-center bg-black/40 px-4 pt-[12vh]" onClick={onClose}>
+    <div className="fixed inset-0 z-[80] flex items-start justify-center bg-black/40 px-4 pt-[12vh]" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label={t("palette.title")} onClick={(e) => e.stopPropagation()}
         className="w-[min(94vw,560px)] rounded-xl glass-panel anim-pop overflow-hidden">
         <div className="flex items-center gap-2 px-3 py-2.5 border-b border-[var(--color-border)]">

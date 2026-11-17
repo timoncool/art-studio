@@ -24,21 +24,26 @@ const OWN = "art-studio";
 
 function CopyButton({ text, label }: { text: string; label: string }) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 1500);
+    if (state !== "copied") return;
+    const timer = window.setTimeout(() => setState("idle"), 1500);
     return () => window.clearTimeout(timer);
-  }, [copied]);
+  }, [state]);
   const copy = () => {
-    navigator.clipboard.writeText(text).then(() => setCopied(true)).catch((error: unknown) => console.warn("[lightbox] copy:", error));
+    navigator.clipboard.writeText(text).then(() => setState("copied")).catch((error: unknown) => {
+      console.warn("[lightbox] copy:", error);
+      setState("failed");
+    });
   };
   return (
     <>
       <button type="button" className="lx-mini" title={label} aria-label={label} onClick={copy}>
-        {copied ? <Check size={15} /> : <Copy size={15} />}
+        {state === "copied" ? <Check size={15} /> : <Copy size={15} />}
       </button>
-      <span className="lx-sr" role="status">{copied ? t("agent.copied") : ""}</span>
+      <span className={state === "failed" ? "lx-note bad" : "lx-sr"} role={state === "failed" ? "alert" : "status"}>
+        {state === "copied" ? t("agent.copied") : state === "failed" ? t("viewer.file.copyFailed") : ""}
+      </span>
     </>
   );
 }
@@ -74,7 +79,12 @@ function FileSettings({ id }: { id: string }) {
     <details className="lx-file" onToggle={(event) => { if (event.currentTarget.open && state.kind === "idle") load(); }}>
       <summary className="lx-label">{t("viewer.file.title")}</summary>
       {state.kind === "reading" && <p className="lx-note">{t("viewer.file.reading")}</p>}
-      {state.kind === "failed" && <p className="lx-note bad" role="alert">{t("viewer.file.failed", { reason: state.text })}</p>}
+      {state.kind === "failed" && (
+        <div className="lx-note bad" role="alert">
+          <p>{t("viewer.file.failed", { reason: state.text })}</p>
+          <button type="button" className="lx-link" onClick={load}><RefreshCw size={14} />{t("viewer.info.retry")}</button>
+        </div>
+      )}
       {state.kind === "done" && (
         <>
           {state.a1111 === null && state.own === null && <p className="lx-note">{t("viewer.file.none")}</p>}

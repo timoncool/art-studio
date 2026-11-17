@@ -4,8 +4,17 @@ import { modelCan, type RecallPart } from "../create/createLogic";
 import { useCreate } from "../create/createStore";
 import type { ViewerSteps } from "./Lightbox";
 
-/** Puts the settings of a work, or one part of them, into the Create form; false when the work has no such part. */
-export const repeatSettings = (work: Work, part: RecallPart): boolean => useCreate.getState().recallWork(work, part);
+/** Puts the settings of a work, or one part of them, into the Create form; the key of the reason when it cannot. Reads the model list first when Create has not loaded it, because the model is part of the settings. */
+export async function repeatSettings(work: Work, part: RecallPart): Promise<ParseKeys | null> {
+  if (part === "all" || part === "noSeed") {
+    const form = useCreate.getState();
+    if (!form.loaded || form.loadError !== null) await form.load();
+    const now = useCreate.getState();
+    if (now.loadError !== null) return "viewer.steps.modelsFailed";
+    if (!now.models.some((card) => card.id === work.recipe.model)) return "viewer.steps.modelMissing";
+  }
+  return useCreate.getState().recallWork(work, part) ? null : "viewer.steps.cannotRepeat";
+}
 
 /** The next steps the Create screen offers in the viewer. */
 export const CREATE_STEPS: ViewerSteps = {

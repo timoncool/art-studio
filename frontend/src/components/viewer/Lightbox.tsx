@@ -223,7 +223,8 @@ export type ViewerSteps = {
   upscale?: (item: LightboxItem) => ParseKeys | null;
   /** The reason the step cannot run on this picture now, null when it can; the button and the command show it. */
   upscaleWhy?: (item: LightboxItem) => ParseKeys | null;
-  repeat?: (work: Work, part: RecallPart) => boolean;
+  /** Repeats the settings; the key of the reason when it cannot, null when done. */
+  repeat?: (work: Work, part: RecallPart) => Promise<ParseKeys | null>;
 };
 
 export type LightboxProps = {
@@ -286,6 +287,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   }, []);
   useEscapeLayer(() => {
     if (document.fullscreenElement === root.current) toggleFull();
+    else if (compare) setCompare(false);
     else onClose();
   });
 
@@ -339,11 +341,13 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   const go = (to: number | null) => {
     if (to !== null) onChange(items[to].id);
   };
-  const repeat = (part: RecallPart) => {
+  const repeatWhy = t(info.error === null ? "viewer.steps.repeatWait" : "viewer.steps.repeatFailed");
+  const repeat = async (part: RecallPart) => {
     setMenu(false);
     if (!steps?.repeat) return setSay(t("viewer.steps.cannotRepeat"));
-    if (!info.work) return setSay(t(info.error === null ? "viewer.steps.repeatWait" : "viewer.steps.repeatFailed"));
-    setSay(steps.repeat(info.work, part) ? t("viewer.steps.repeated") : t("viewer.steps.cannotRepeat"));
+    if (!info.work) return setSay(repeatWhy);
+    const reason = await steps.repeat(info.work, part);
+    setSay(t(reason ?? "viewer.steps.repeated"));
   };
   const upscaleWhy = item && steps?.upscaleWhy ? steps.upscaleWhy(item) : null;
   const upscale = () => {
@@ -377,7 +381,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
         case "upscale": upscale(); break;
         default: {
           const found = REPEATS.find((one) => one.action === action);
-          if (found && steps?.repeat) repeat(found.part);
+          if (found && steps?.repeat) void repeat(found.part);
         }
       }
     };
@@ -395,7 +399,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
     { id: "viewer.strip", label: t("viewer.strip.toggle"), group: t("viewer.title"), run: () => setStrip((shown) => !shown) },
     { id: "viewer.panel", label: t("viewer.parameters"), group: t("viewer.title"), run: () => setPanel((shown) => !shown) },
     { id: "viewer.upscale", label: t("create.upscale"), group: t("viewer.title"), run: upscale, disabled: !steps?.upscale || !!upscaleWhy },
-    ...REPEATS.map((one) => ({ id: `viewer.${one.action}`, label: t(one.label), group: t("viewer.title"), run: () => repeat(one.part), disabled: !canRepeat })),
+    ...REPEATS.map((one) => ({ id: `viewer.${one.action}`, label: t(one.label), group: t("viewer.title"), run: () => void repeat(one.part), disabled: !canRepeat })),
   ]);
 
   if (!item) return null;
@@ -418,11 +422,11 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
               <button type="button" className="lx-step" aria-disabled="true" title={t("viewer.steps.referenceSoon")} onClick={refuse(t("viewer.steps.referenceSoon"))}><ImageIcon size={16} /><span>{t("viewer.steps.asReference")}</span></button>
               <button type="button" className="lx-step" aria-disabled="true" title={t("viewer.steps.stage6")} onClick={refuse(t("viewer.steps.stage6"))}><Expand size={16} /><span>{t("viewer.steps.asControl")}</span></button>
               <div className="lx-menu-wrap" ref={menuBox}>
-                <button type="button" className="lx-step" aria-haspopup="menu" aria-expanded={menu} aria-disabled={!canRepeat} title={canRepeat ? undefined : t("viewer.steps.repeatWait")} onClick={canRepeat ? () => setMenu((open) => !open) : refuse(t("viewer.steps.repeatWait"))}><Repeat2 size={16} /><span>{t("viewer.steps.repeat")}</span></button>
+                <button type="button" className="lx-step" aria-haspopup="menu" aria-expanded={menu} aria-disabled={!canRepeat} title={canRepeat ? undefined : repeatWhy} onClick={canRepeat ? () => setMenu((open) => !open) : refuse(repeatWhy)}><Repeat2 size={16} /><span>{t("viewer.steps.repeat")}</span></button>
                 {menu && (
                   <div className="lx-menu" role="menu">
                     {REPEATS.map((one) => (
-                      <button key={one.part} type="button" role="menuitem" onClick={() => repeat(one.part)}><Sparkles size={14} /><span>{t(one.label)}</span><kbd>{one.keys}</kbd></button>
+                      <button key={one.part} type="button" role="menuitem" onClick={() => void repeat(one.part)}><Sparkles size={14} /><span>{t(one.label)}</span><kbd>{one.keys}</kbd></button>
                     ))}
                   </div>
                 )}
