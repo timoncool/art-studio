@@ -1,6 +1,7 @@
 import { act, createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useCreate } from "../src/components/create/createStore";
 import MemorySection from "../src/components/settings/MemorySection";
 import MemoryPin from "../src/components/shell/MemoryPin";
 import { failureOf } from "../src/components/shell/memoryPinLogic";
@@ -66,6 +67,19 @@ describe("the loaded model in the header", () => {
     expect(command?.label).toContain("Krea 2 Turbo");
     await act(async () => command?.run());
     expect(calibrate).toHaveBeenCalledWith("krea");
+  });
+
+  it("with no model loaded, offers the model the Create form has chosen", async () => {
+    const idle = { ...memory, status: { busy: false, loaded: null } } as MemoryStatus;
+    vi.spyOn(art, "memory").mockResolvedValue(idle);
+    const calibrate = vi.spyOn(art, "calibrate").mockResolvedValue(idle);
+    useCreate.setState({ models: [{ ...krea, place: "local", unavailable: null }], modelId: "krea" });
+    await shown();
+    const command = palette.commands.find((one) => one.id === "memory-calibrate-loaded");
+    expect(command?.label).toContain("Krea 2 Turbo");
+    await act(async () => command?.run());
+    expect(calibrate).toHaveBeenCalledWith("krea");
+    useCreate.setState(useCreate.getInitialState(), true);
   });
 
   it("says why a calibration failed, with its code and a button that tries again", async () => {

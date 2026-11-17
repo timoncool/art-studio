@@ -223,6 +223,7 @@ assets-failed = Les fichiers de modèles n'ont pas pu être lus : { $detail }
 assets-bin-failed = Le fichier n'a pas pu être déplacé vers la corbeille et est resté à sa place : { $detail }
 engines-busy = Une image est en cours de création. Le modèle pourra quitter la mémoire une fois qu'elle sera prête.
 memory-calibration-cancelled = L'étalonnage a été arrêté avant que ses trois images soient faites. Les mesures précédentes du modèle sont gardées ; relancez-le pour mesurer.
+memory-calibration-paused = La file est en pause : l'étalonnage attendrait sans fin. Reprenez la file, puis étalonnez.
 memory-calibration-lost = La tâche d'étalonnage { $job } s'est terminée sans réponse. Regardez la tâche dans la file et relancez l'étalonnage.
 memory-problem-larger = Le modèle ne tient pas sur la carte : il lui faut { $needed } Go, la carte en a { $budget } pour lui.
 memory-problem-ram = Le modèle ne tient pas dans la mémoire de l'ordinateur : il lui faut { $needed } Go, { $budget } Go sont libres.

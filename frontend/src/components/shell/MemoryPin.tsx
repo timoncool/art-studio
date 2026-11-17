@@ -4,6 +4,7 @@ import { AlertTriangle, Pin, PinOff } from "lucide-react";
 import { api, SELECTION_CHANGED } from "../../lib/api";
 import { art, type MemoryStatus } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
+import { useCreate } from "../create/createStore";
 import { MODES } from "../settings/memoryLogic";
 import { failureOf, loadedLine, quantCommands, type Failure } from "./memoryPinLogic";
 
@@ -42,11 +43,13 @@ export default function MemoryPin() {
     art.calibrate(model).then((answer) => { setMemory(answer); setFailed(null); }, (problem: unknown) => setFailed({ ...failureOf(problem), key: "memory.calibrateFailed", again: () => calibrate(model) })).finally(() => setCalibrating(false));
   };
   const loadedName = loaded ? names[loaded.set] ?? loaded.set : null;
+  const formModel = useCreate((s) => s.models.find((model) => model.id === s.modelId));
+  const target = loaded && loadedName ? { id: loaded.set, name: loadedName } : formModel && formModel.place === "local" && !formModel.unavailable ? { id: formModel.id, name: formModel.name } : null;
   useCommands("memory", memory ? [
     ...MODES.map((mode) => ({ id: `memory-mode-${mode}`, label: `${t("prefs.memory.mode")}: ${t(`prefs.memory.modes.${mode}`)}`, group: t("prefs.memory.title"), run: () => change("memory_mode", mode) })),
     { id: "memory-pin", label: memory.rules.pin ? t("prefs.memory.unpin") : t("prefs.memory.pinNow"), group: t("prefs.memory.title"), run: () => change("pin_model", memory.rules.pin ? "off" : "on") },
     ...quantCommands(memory.quants).map((command) => ({ id: command.id, label: t("memory.quantAuto", { model: command.model, quant: command.quant }), group: t("prefs.memory.title"), run: () => change(command.setting.key, command.setting.value) })),
-    ...(loaded && loadedName ? [{ id: "memory-calibrate-loaded", label: t("memory.calibrateLoaded", { model: loadedName }), group: t("prefs.memory.title"), disabled: calibrating, run: () => calibrate(loaded.set) }] : []),
+    ...(target ? [{ id: "memory-calibrate-loaded", label: t("memory.calibrateLoaded", { model: target.name }), group: t("prefs.memory.title"), disabled: calibrating, run: () => calibrate(target.id) }] : []),
   ] : []);
   if (unread) {
     const said = `${t("memory.readFailed", { reason: unread.reason })} (${unread.code})`;

@@ -38,6 +38,9 @@ pub(super) async fn calibrate(State(state): State<AppState>, Json(body): Json<Va
         Ok(None) => return refuse(StatusCode::NOT_FOUND, "unknown_model", t!("create-unknown-model", model = id)),
         Err(response) => return response,
     };
+    if state.jobs.state().await["paused"] == true {
+        return refuse(StatusCode::CONFLICT, "queue_paused", t!("memory-calibration-paused"));
+    }
     let engines = state.engines.clone();
     let failure: Arc<Mutex<Option<Value>>> = Arc::new(Mutex::new(None));
     let failed = failure.clone();
@@ -237,5 +240,11 @@ mod tests {
         assert_eq!((status, unknown["error"].as_str()), (404, Some("unknown_model")));
         let (status, empty) = call(&app, "POST", "/memory/calibrate", Some(json!({}))).await;
         assert_eq!((status, empty["error"].as_str()), (400, Some("bad_request")));
+
+        // a paused queue would hold the calibration without end: it is refused at once
+        let (status, _) = call(&app, "POST", "/queue/pause", None).await;
+        assert_eq!(status, 200);
+        let (status, paused) = call(&app, "POST", "/memory/calibrate", Some(json!({ "model": "mock" }))).await;
+        assert_eq!((status, paused["error"].as_str()), (409, Some("queue_paused")), "{paused}");
     }
 }

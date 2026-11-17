@@ -223,6 +223,7 @@ assets-failed = No se pudieron leer los archivos de modelos: { $detail }
 assets-bin-failed = El archivo no se pudo mover a la papelera y se quedó donde estaba: { $detail }
 engines-busy = Ahora se está creando una imagen. El modelo podrá salir de la memoria cuando termine.
 memory-calibration-cancelled = La calibración se detuvo antes de hacer sus tres imágenes. Se conservan las medidas anteriores del modelo; iníciela de nuevo para medir.
+memory-calibration-paused = La cola está en pausa, así que la calibración esperaría sin fin. Reanude la cola y luego calibre.
 memory-calibration-lost = La tarea de calibración { $job } terminó sin respuesta. Revise la tarea en la cola e inicie la calibración de nuevo.
 memory-problem-larger = El modelo no cabe en la tarjeta: ocupa { $needed } GB y la tarjeta tiene { $budget } GB para él.
 memory-problem-ram = El modelo no cabe en la memoria del equipo: ocupa { $needed } GB y hay { $budget } GB libres.

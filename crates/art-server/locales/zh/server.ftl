@@ -214,6 +214,7 @@ assets-failed = 无法读取模型文件：{ $detail }
 assets-bin-failed = 无法将文件移入回收站，文件保留在原处：{ $detail }
 engines-busy = 正在生成图片。完成后才能从内存中卸载模型。
 memory-calibration-cancelled = 校准在三张图片完成前被停止。模型之前的测量已保留；要测量请重新开始校准。
+memory-calibration-paused = 队列已暂停，校准会一直等待。请先恢复队列，再开始校准。
 memory-calibration-lost = 校准任务 { $job } 结束时没有给出结果。请在队列中查看该任务，然后重新开始校准。
 memory-problem-larger = 模型装不进显卡：它需要 { $needed } GB，显卡可给它 { $budget } GB。
 memory-problem-ram = 模型装不进电脑内存：它需要 { $needed } GB，空闲 { $budget } GB。

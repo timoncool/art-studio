@@ -223,6 +223,7 @@ assets-failed = The model files could not be read: { $detail }
 assets-bin-failed = The file could not be moved to the recycle bin and was left where it is: { $detail }
 engines-busy = A picture is being made now. The model can leave the memory when it is done.
 memory-calibration-cancelled = The calibration was stopped before its three pictures were made. The earlier measures of the model are kept; start it again to measure.
+memory-calibration-paused = The queue is paused, so the calibration would wait without end. Resume the queue, then calibrate.
 memory-calibration-lost = The calibration job { $job } ended without an answer. Look at the job in the queue and start the calibration again.
 memory-problem-larger = The model does not fit the card: it takes { $needed } GB, the card has { $budget } GB for it.
 memory-problem-ram = The model does not fit the computer's memory: it takes { $needed } GB, { $budget } GB are free.
