@@ -11,7 +11,7 @@ import { fmtBytes } from "../../lib/format";
 import { useAssets } from "./assetsStore";
 import Cover from "./Cover";
 import Failure from "./Failure";
-import { ASSET_SORTS, baseWord, blurRadius, columnsFor, exampleRecipe, KINDS, loraSyntax, menuAt, rowsShown, shownAssets, stepIndex, tilesInFrame, toggled, type Family, type Frame, type MenuAt } from "./modelsLogic";
+import { ASSET_SORTS, baseWord, MINE_KEYS, MINE_LOOSE, blurRadius, columnsFor, exampleRecipe, KINDS, loraSyntax, menuAt, rowsShown, shownAssets, stepIndex, tilesInFrame, toggled, type Family, type Frame, type MenuAt } from "./modelsLogic";
 import { useModels } from "./modelsStore";
 import TileMenu, { type MenuItem } from "./TileMenu";
 import { addToPrompt, sendToCreate } from "./toCreate";
@@ -20,10 +20,6 @@ const GAP = 12;
 const DRAG_MIN = 4;
 const TILE_RATIO = 1.5;
 const SKELETONS = 8;
-
-const ARROWS = [MODELS_ARROWS.up, MODELS_ARROWS.down, MODELS_ARROWS.left, MODELS_ARROWS.right];
-const MINE_KEYS: readonly string[] = ["models-select-all", "models-delete", "models-open", "models-mark", "models-several", ...ARROWS];
-const MINE_LOOSE: readonly string[] = ["models-delete", "models-mark", ...ARROWS];
 
 function arrowOfAction(id: string): string {
   if (id === MODELS_ARROWS.up) return "ArrowUp";

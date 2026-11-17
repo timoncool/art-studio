@@ -14,6 +14,7 @@ const { default: Hotkeys } = await import("../src/components/shell/Hotkeys");
 const { default: ModelTile } = await import("../src/components/models/ModelTile");
 const { usePicks } = await import("../src/components/models/picksStore");
 const { feedKey } = await import("../src/components/create/feedLogic");
+const { MINE_KEYS, MINE_LOOSE } = await import("../src/components/models/modelsLogic");
 const { keysOf, pickKey, resetAllKeys, setKeys, setRecording } = await import("../src/lib/keyStore");
 const { plainEverywhere, mustAction } = await import("../src/lib/keymap");
 const { useStore } = await import("../src/store");
@@ -155,12 +156,11 @@ describe("an exact key of any action wins over Shift taken off (item 2)", () => 
 
   it("My models: Several on Shift+Space is Several, not a tick", () => {
     setKeys("models-several", ["Shift+Space"]);
-    const ids = ["models-select-all", "models-delete", "models-mark", "models-several"];
-    const loose = ["models-delete", "models-mark"];
-    expect(pickKey(press(" ", "Space", { shiftKey: true }), ids, loose)).toEqual({ id: "models-several", extend: false });
-    expect(pickKey(press(" ", "Space"), ids, loose)).toEqual({ id: "models-mark", extend: false });
+    expect(pickKey(press(" ", "Space", { shiftKey: true }), MINE_KEYS, MINE_LOOSE)).toEqual({ id: "models-several", extend: false });
+    expect(pickKey(press(" ", "Space"), MINE_KEYS, MINE_LOOSE)).toEqual({ id: "models-mark", extend: false });
+    expect(pickKey(press("ArrowDown", "ArrowDown", { shiftKey: true }), MINE_KEYS, MINE_LOOSE)).toEqual({ id: "models-down", extend: true });
     setKeys("models-several", ["B"]);
-    expect(pickKey(press(" ", "Space", { shiftKey: true }), ids, loose)).toEqual({ id: "models-mark", extend: true });
+    expect(pickKey(press(" ", "Space", { shiftKey: true }), MINE_KEYS, MINE_LOOSE)).toEqual({ id: "models-mark", extend: true });
   });
 
   it("a model tile runs one action per press: open on Shift+Space opens and does not tick", async () => {
