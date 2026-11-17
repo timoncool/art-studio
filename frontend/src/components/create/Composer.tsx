@@ -5,6 +5,8 @@ import { sizeFor, type ModelCard } from "../../lib/art";
 import { EXTEND_ASPECTS, mainLabel, sameAsTask, type MainLabel } from "./createLogic";
 import { useCreate, type PlanLine, type TaskView } from "./createStore";
 import { takePromptFocus } from "./promptFocus";
+import PromptBlock from "./prompt/PromptBlock";
+import { stripComments } from "./prompt/syntax";
 
 const LABEL_KEYS = { go: "create.go", again: "create.again", enqueue: "create.enqueue", upscale: "create.upscale", extend: "create.extend" } as const satisfies Record<MainLabel, string>;
 
@@ -97,13 +99,13 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
     if (mode) box.current?.focus();
   }, [mode]);
   const size = model ? sizeFor(model, aspect) : null;
-  const again = sameAsTask(task, { prompt, model: model?.id ?? null, count, size });
+  const again = sameAsTask(task, { prompt: stripComments(prompt), model: model?.id ?? null, count, size });
   const label = t(LABEL_KEYS[mainLabel({ mode, busy, again })]);
   const [shown, swapping] = useSwap(label);
   const blocked = mode
     ? submitting || !model || (mode === "extend" && sides.left + sides.right + sides.top + sides.bottom === 0)
     : !model || !!model.unavailable || plan.state === "refused" || (plan.state === "ok" && plan.fit === "does_not_fit") || submitting;
-  const empty = !mode && prompt.trim() === "";
+  const empty = !mode && stripComments(prompt).trim() === "";
   const go = () => {
     if (blocked) return;
     if (empty) {
@@ -139,12 +141,13 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
     <div className={`cr-composer${shaking ? " shake" : ""}${mode ? " editing" : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setShaking(false); }}>
       {busyPct != null && <div className="cr-composer-progress" style={{ width: `${busyPct}%` }} />}
       <ModeRow />
-      <textarea
-        ref={box}
+      <PromptBlock
+        boxRef={box}
+        model={model}
+        mode={!!mode}
         value={mode ? modePrompt : prompt}
         placeholder={placeholder}
-        aria-label={placeholder}
-        onChange={(event) => set(mode ? { modePrompt: event.target.value } : { prompt: event.target.value })}
+        onChange={(text) => set(mode ? { modePrompt: text } : { prompt: text })}
       />
       {submitError && <div className="cr-failure">{submitError}</div>}
       <div className="cr-row">

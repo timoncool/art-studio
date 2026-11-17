@@ -18,10 +18,10 @@ export const ALLOW: Allow = {
  * spelled the same in the language. "*" applies to every language.
  */
 export const SAME_AS_EN: Record<"*" | "ru" | "zh" | "es" | "pt" | "fr", string[]> = {
-  "*": ["app.name", "journal.line", "journal.quoted", "downloads.speed", "create.layer.lora", "models.kinds.lora", "models.kinds.vae", "models.kind.lora", "models.kind.vae"],
+  "*": ["app.name", "journal.line", "journal.quoted", "downloads.speed", "create.layer.lora", "models.kinds.lora", "models.kinds.vae", "models.kind.lora", "models.kind.vae", "create.guide.minimaxH3.ex1", "create.guide.minimaxH3.ex2"],
   ru: [],
   zh: ["units.gb", "units.mb", "units.kb", "units.b"],
-  es: ["settings.auto", "setup.error", "units.gb", "units.mb", "units.kb", "units.b", "units.watt", "hwPreset.ram", "journal.kind.proxy", "create.layer.control"],
-  pt: ["settings.auto", "units.gb", "units.mb", "units.kb", "units.b", "units.watt", "hwPreset.ram", "journal.kind.download", "journal.kind.proxy"],
-  fr: ["settings.auto", "units.watt", "bridge.agent", "journal.kind.proxy", "create.layer.style", "create.operation.extend", "create.chain.extend", "models.page.description", "models.page.versions"],
+  es: ["settings.auto", "setup.error", "units.gb", "units.mb", "units.kb", "units.b", "units.watt", "hwPreset.ram", "journal.kind.proxy", "create.layer.control", "create.prompt.group", "create.prompt.viewText", "create.frame.opt.macro"],
+  pt: ["settings.auto", "units.gb", "units.mb", "units.kb", "units.b", "units.watt", "hwPreset.ram", "journal.kind.download", "journal.kind.proxy", "create.prompt.group", "create.prompt.kindTag", "create.frame.opt.macro", "create.frame.opt.tiltShift"],
+  fr: ["settings.auto", "units.watt", "bridge.agent", "journal.kind.proxy", "create.layer.style", "create.operation.extend", "create.chain.extend", "models.page.description", "models.page.versions", "create.prompt.group", "create.prompt.styles", "create.prompt.suggestions", "create.prompt.kindTag", "create.frame.opt.macro"],
 };

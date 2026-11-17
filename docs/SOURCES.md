@@ -68,3 +68,11 @@ downloader (`LooseFile`, `fetch_files`, `fetch_planned`) and `setup/testserver.r
 | Format | Reference | Checked |
 |---|---|---|
 | The safetensors header: 8 bytes of length (little-endian), then JSON with `__metadata__` | the safetensors format description (`huggingface/safetensors`, README "Format"); the trainer's keys `ss_base_model_version`, `ss_network_module`, `ss_tag_frequency` are kohya-ss sd-scripts', `modelspec.*` is the Stability AI ModelSpec | files built in the tests; a live Range request of a site's download address is not checked by a test |
+
+## Prompt field texts and data
+
+| What | Source | Checked |
+|---|---|---|
+| Prompt guides of `create.guide.*` (FLUX.3 Image Klein, Qwen-Image 2.1, Krea 2, Ideogram 4.0, Fibo 2.0, MiniMax H3-Image): the shape of each model's prompt, the RGBA wording of Qwen-Image, quotation marks for words in Krea 2, JSON captions of Ideogram 4.0 and Fibo 2.0, `<Picture N>` references of MiniMax H3-Image, which models take a negative prompt. The texts are our own | the authors' repositories as read into `notes/model-defaults.md` of the studio's design folder (`QwenLM/Qwen-Image-2.1`, `krea-ai/krea-2` `prompting.md`, `black-forest-labs/flux-3-image-klein`, `ideogram-oss/ideogram4`, diffusers `bria_fibo2.md`, the MiniMax H3-Image engine document) | read from the notes only; the authors' files were not opened again |
+| Camera card phrases `src/data/frame-options.json` (camera, lens, focal length, aperture, framing, light, film names) | written for the studio; camera and film names are the makers' product names | no test needs a source |
+| Tag dictionaries for autocomplete: `src/data/tags/*.json`, each an array of `[name, count]` pairs of booru tag names | none bundled yet; the planned source is the Danbooru tag list as published with `DominikDoom/a1111-sd-webui-tagcomplete` (MIT) | not bundled, no file under 2 MB was taken |

@@ -16,6 +16,140 @@
     "soon": "Esta sección está en construcción."
   },
   "create": {
+    "prompt": {
+      "group": "Prompt",
+      "view": "Vista del prompt",
+      "viewText": "Prompt",
+      "viewFrame": "Plano",
+      "styles": "Estilos",
+      "variants": "Variantes",
+      "triggers": "Disparadores",
+      "describe": "Describir una imagen",
+      "history": "Historial",
+      "soonFor": "{{name}}: aún no conectado",
+      "dice": "Un prompt listo al azar",
+      "diceFailed": "No se pudo obtener un prompt ({{detail}}). Pulsa el dado para intentarlo de nuevo.",
+      "clear": "Borrar el prompt",
+      "guide": "Guía de prompts",
+      "guideOf": "Cómo escribir prompts para {{model}}",
+      "useExample": "Usar",
+      "suggestions": "Sugerencias",
+      "kindTag": "etiqueta",
+      "kindWildcard": "lista",
+      "avoid": "Evitar",
+      "avoidPlaceholder": "Lo que no debe aparecer en la imagen",
+      "avoidNoModel": "Elige primero un modelo.",
+      "avoidUnused": "Este modelo no usa prompt negativo.",
+      "avoidKept": "El texto se conserva, pero no se envía.",
+      "avoidFilled": "Con texto"
+    },
+    "examples": {
+      "e1": "retrato de un viejo pescador, rostro curtido, luz suave de día nublado, 85 mm",
+      "e2": "un rincón de lectura acogedor junto a una ventana con lluvia, lámpara cálida, acuarela",
+      "e3": "zorro rojo en nieve fresca al amanecer, poca profundidad de campo",
+      "e4": "mercado nocturno futurista, letreros de neón bajo la lluvia, plano general cinematográfico",
+      "e5": "bodegón de peras maduras sobre un mantel de lino, luz de ventana, óleo",
+      "e6": "faro sobre un acantilado en plena tormenta, nubes dramáticas, larga exposición",
+      "e7": "astronauta cuidando un invernadero en Marte, luz de la hora dorada",
+      "e8": "primer plano de un colibrí junto a una flor, objetivo macro, rocío de la mañana"
+    },
+    "frame": {
+      "title": "Tarjeta de plano",
+      "none": "Ninguno",
+      "hint": "La tarjeta escribe sus palabras al final del prompt y las lee de vuelta desde él.",
+      "group": {
+        "camera": "Cámara",
+        "lens": "Objetivo",
+        "focal": "Distancia focal",
+        "aperture": "Apertura",
+        "framing": "Encuadre",
+        "light": "Luz",
+        "film": "Película"
+      },
+      "opt": {
+        "wideAngle": "Gran angular",
+        "prime": "Focal fija",
+        "telephoto": "Teleobjetivo",
+        "macro": "Macro",
+        "fisheye": "Ojo de pez",
+        "anamorphic": "Anamórfico",
+        "tiltShift": "Descentrable",
+        "extremeCloseUp": "Primerísimo primer plano",
+        "closeUp": "Primer plano",
+        "mediumShot": "Plano medio",
+        "fullBody": "Cuerpo entero",
+        "wideShot": "Plano general",
+        "aerial": "Vista aérea",
+        "lowAngle": "Contrapicado",
+        "highAngle": "Picado",
+        "goldenHour": "Hora dorada",
+        "window": "Luz suave de ventana",
+        "softbox": "Softbox de estudio",
+        "neon": "Neón",
+        "overcast": "Luz de día nublado",
+        "rim": "Luz de contorno",
+        "candle": "Luz de vela",
+        "moon": "Luz de luna"
+      }
+    },
+    "guide": {
+      "none": "Todavía no hay guía de prompts para este modelo.",
+      "part": {
+        "what": "Para qué sirve",
+        "form": "La forma del prompt",
+        "build": "Cómo armarlo",
+        "avoid": "Qué evitar",
+        "examples": "Ejemplos"
+      },
+      "flux3": {
+        "what": "FLUX.3 Image Klein de Black Forest Labs: imágenes y ediciones rápidas a partir de una descripción sencilla.",
+        "form": "Una descripción detallada en frases normales. Los autores entrenaron el modelo con descripciones escritas por su propio ampliador de prompts, así que un prompt con esa forma funciona mejor; el botón Mejorar hará esa reescritura cuando esté conectado.",
+        "build": "Empieza por quién o qué hay en la imagen, luego el lugar, los detalles, el estilo, la cámara y la luz. Escribe frases completas, no una lista de etiquetas.",
+        "avoid": "Este modelo no admite prompt negativo, por eso el campo Evitar está gris. Describe lo que quieres en lugar de lo que no quieres.",
+        "ex1": "Una mujer con impermeable amarillo espera en una parada de tranvía en una tarde de lluvia. Detrás de ella brillan cálidos escaparates y el adoquín mojado refleja la luz. A la altura de los ojos, objetivo de 50 mm.",
+        "ex2": "Una tetera de cerámica con el esmalte azul desportillado sobre una mesa de madera junto a una ventana. El sol de la mañana ilumina el vapor que sale del pico. Plano cercano, sombras suaves, colores apagados."
+      },
+      "qwen": {
+        "what": "Qwen-Image 2.1 del equipo Qwen: imágenes de hasta unos 2048 píxeles por lado.",
+        "form": "Lenguaje natural. Para una imagen con fondo transparente los autores dan una fórmula fija: \"This is an RGBA image with transparency. {tu descripción}. The image has alpha channel and the background is transparent.\"",
+        "build": "Nombra el sujeto, luego la escena que lo rodea, el estilo y la luz.",
+        "avoid": "Por defecto el modelo funciona sin guía (CFG 1) e ignora el prompt negativo, así que Evitar está gris donde no tiene efecto.",
+        "ex1": "Un gato dormido sobre una pila de libros viejos en una biblioteca soleada, polvo flotando en la luz, pintura al óleo suave.",
+        "ex2": "Foto de producto de un frasco de perfume de cristal sobre fondo blanco, sombra suave, enfoque nítido."
+      },
+      "krea2": {
+        "what": "Krea 2: Turbo hace imágenes rápido, Raw da más control.",
+        "form": "Lenguaje natural; las descripciones largas están bien. Pon entre comillas las palabras que deben aparecer en la imagen (guía de prompts de los autores).",
+        "build": "Describe el sujeto, luego el entorno, el ambiente, el estilo, el objetivo y la luz.",
+        "avoid": "Turbo funciona sin guía y no admite prompt negativo. Raw sí lo usa, así que allí Evitar está abierto.",
+        "ex1": "Un letrero de neón sobre un callejón lluvioso que dice \"OPEN LATE\", un ciclista solitario pasa debajo, colores cinematográficos.",
+        "ex2": "Un invernadero lleno de helechos altos, la luz cae en haces nítidos, un banco de madera en primer plano, fotografía de 35 mm."
+      },
+      "ideogram4": {
+        "what": "Ideogram 4.0 como modelo abierto; sus pesos son solo para uso no comercial.",
+        "form": "El modelo se entrenó con descripciones estructuradas en JSON. Una descripción sencilla la amplía primero el paso de los autores; hasta que Mejorar esté conectado, da una descripción sencilla y detallada.",
+        "build": "Nombra el sujeto, la composición, el texto que debe aparecer, el estilo y la luz, cada uno en su propia frase.",
+        "avoid": "El modelo no admite prompt negativo: en su lugar hace una segunda pasada con texto vacío, por eso Evitar está gris.",
+        "ex1": "Un cartel para una noche de jazz. Un saxofonista de perfil a la izquierda, el título \"BLUE HOUR\" en letras grandes arriba, azul profundo y naranja, ilustración plana.",
+        "ex2": "Un letrero de madera que dice \"Fresh Bread\" sobre la puerta de una panadería, luz de la mañana, una fotografía."
+      },
+      "fibo2": {
+        "what": "Fibo 2.0 de Bria; sus pesos tienen licencia CC BY-NC, solo para uso no comercial.",
+        "form": "El modelo lee una descripción estructurada en JSON. Una descripción sencilla es una entrada más débil hasta que el estudio pueda convertir el texto en esa descripción (Mejorar, aún no conectado).",
+        "build": "Di quién o qué hay, dónde, con qué objetos y luz y en qué estilo, en puntos separados y no en una sola frase larga.",
+        "avoid": "No hay negativo de texto: para la guía el propio motor pone una descripción vacía (todas las claves en blanco), por eso Evitar está gris.",
+        "ex1": "Un faro alto sobre un acantilado verde, una pequeña barca roja abajo, cielo despejado de mañana, ilustración plana.",
+        "ex2": "Una mesa de cocina con un cuenco de limones y una jarra azul, luz de ventana desde la izquierda, bodegón."
+      },
+      "minimaxH3": {
+        "what": "MiniMax H3-Image: imágenes a partir de una descripción y hasta 16 imágenes de referencia.",
+        "form": "Escribe en inglés una descripción detallada de toda la imagen. Llama a las imágenes de referencia <Picture 1>, <Picture 2> en el orden en que se dieron.",
+        "build": "Describe por completo el sujeto, el entorno, el estilo y la luz, y luego di qué tomar de cada imagen de referencia.",
+        "avoid": "El modelo no acepta prompt negativo, por eso Evitar está gris.",
+        "ex1": "A mountain village at dusk with lit windows, a river in the foreground, painted in soft watercolours.",
+        "ex2": "A woman in the dress from <Picture 1> stands in the room shown in <Picture 2>, warm evening light."
+      }
+    },
     "empty": {
       "title": "Aquí aparecerá la imagen",
       "hint": "Descríbela abajo o toma un ejemplo",

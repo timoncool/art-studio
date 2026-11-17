@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { art, ArtError, followJob, sizeFor, type Aspect, type ModelCard, type Recipe, type Refusal, type Sides, type Size } from "../../lib/art";
 import { contributed, recallSections } from "./sections";
+import { avoidState } from "./prompt/avoid";
+import { stripComments } from "./prompt/syntax";
 import { NO_MARKS, recalled, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, marksOf, shownOf } from "./taskViews";
 
@@ -65,7 +67,7 @@ type State = {
   /** The work open in the viewer. */
   viewing: string | null;
   load: () => Promise<void>;
-  set: (patch: Partial<Pick<State, "modelId" | "prompt" | "aspect" | "count" | "steps" | "seed" | "panelOpen" | "modePrompt" | "factor" | "sides" | "viewing">>) => void;
+  set: (patch: Partial<Pick<State, "modelId" | "prompt" | "aspect" | "count" | "steps" | "seed" | "negative" | "panelOpen" | "modePrompt" | "factor" | "sides" | "viewing">>) => void;
   /** Takes an example's recipe from the Models screen: the prompt and the settings it carries replace the screen's. */
   fill: (example: { modelId: string | null; prompt: string; negative: string; size: Size | null; steps: number | null; seed: number | null }) => void;
   askPlan: () => Promise<void>;
@@ -96,10 +98,11 @@ const whole = (text: string): number | undefined => {
 
 function recipeOf(state: State, size?: { width: number; height: number }): Recipe | null {
   const model = state.models.find((card) => card.id === state.modelId);
-  if (!model || !state.prompt.trim()) return null;
+  const prompt = stripComments(state.prompt).trim();
+  if (!model || !prompt) return null;
   const { width, height } = size ?? state.exactSize ?? sizeFor(model, state.aspect);
-  const negative = model.caps.negative_prompt && state.negative ? state.negative : undefined;
-  const base: Recipe = { model: model.id, prompt: state.prompt.trim(), negative, width, height, count: state.count, steps: whole(state.steps) || undefined, seed: whole(state.seed) };
+  const negative = avoidState(model).usable && state.negative.trim() ? state.negative.trim() : undefined;
+  const base: Recipe = { model: model.id, prompt, negative, width, height, count: state.count, steps: whole(state.steps) || undefined, seed: whole(state.seed) };
   return contributed(base, model);
 }
 
@@ -164,7 +167,7 @@ export const useCreate = create<State>((set, get) => {
         set({ loaded: true, loadError: message(problem) });
       }
     },
-    set: (patch) => set("aspect" in patch || "modelId" in patch ? { ...patch, exactSize: null, ...("modelId" in patch ? { negative: "" } : {}) } : patch),
+    set: (patch) => set("aspect" in patch || "modelId" in patch ? { ...patch, exactSize: null } : patch),
     fill: (example) => set((state) => ({
       modelId: example.modelId ?? state.modelId, prompt: example.prompt, negative: example.negative, exactSize: example.size,
       steps: example.steps === null ? "" : String(example.steps), seed: example.seed === null ? "" : String(example.seed),

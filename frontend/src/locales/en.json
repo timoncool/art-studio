@@ -16,6 +16,140 @@
     "soon": "This section is being built."
   },
   "create": {
+    "prompt": {
+      "group": "Prompt",
+      "view": "Prompt view",
+      "viewText": "Prompt",
+      "viewFrame": "Frame",
+      "styles": "Styles",
+      "variants": "Variants",
+      "triggers": "Triggers",
+      "describe": "Describe a picture",
+      "history": "History",
+      "soonFor": "{{name}}: not connected yet",
+      "dice": "A random ready prompt",
+      "diceFailed": "Could not get a prompt ({{detail}}). Press the dice to try again.",
+      "clear": "Clear the prompt",
+      "guide": "Prompt guide",
+      "guideOf": "Writing prompts for {{model}}",
+      "useExample": "Use",
+      "suggestions": "Suggestions",
+      "kindTag": "tag",
+      "kindWildcard": "list",
+      "avoid": "Avoid",
+      "avoidPlaceholder": "What must not be in the picture",
+      "avoidNoModel": "Pick a model first.",
+      "avoidUnused": "This model does not use a negative prompt.",
+      "avoidKept": "The text is kept but not sent.",
+      "avoidFilled": "Filled in"
+    },
+    "examples": {
+      "e1": "portrait of an old fisherman, weathered face, soft overcast light, 85 mm",
+      "e2": "a cozy reading nook by a rainy window, warm lamp, watercolor",
+      "e3": "red fox in fresh snow at dawn, shallow depth of field",
+      "e4": "futuristic night market, neon signs in the rain, cinematic wide shot",
+      "e5": "still life of ripe pears on a linen cloth, window light, oil painting",
+      "e6": "lighthouse on a cliff in a storm, dramatic clouds, long exposure",
+      "e7": "astronaut tending a greenhouse on Mars, golden hour light",
+      "e8": "close-up of a hummingbird at a flower, macro lens, morning dew"
+    },
+    "frame": {
+      "title": "Frame card",
+      "none": "None",
+      "hint": "The card writes its words at the end of the prompt and reads them back from it.",
+      "group": {
+        "camera": "Camera",
+        "lens": "Lens",
+        "focal": "Focal length",
+        "aperture": "Aperture",
+        "framing": "Framing",
+        "light": "Light",
+        "film": "Film"
+      },
+      "opt": {
+        "wideAngle": "Wide-angle",
+        "prime": "Prime",
+        "telephoto": "Telephoto",
+        "macro": "Macro",
+        "fisheye": "Fisheye",
+        "anamorphic": "Anamorphic",
+        "tiltShift": "Tilt-shift",
+        "extremeCloseUp": "Extreme close-up",
+        "closeUp": "Close-up",
+        "mediumShot": "Medium shot",
+        "fullBody": "Full body",
+        "wideShot": "Wide shot",
+        "aerial": "Aerial view",
+        "lowAngle": "Low angle",
+        "highAngle": "High angle",
+        "goldenHour": "Golden hour",
+        "window": "Soft window light",
+        "softbox": "Studio softbox",
+        "neon": "Neon",
+        "overcast": "Overcast daylight",
+        "rim": "Rim light",
+        "candle": "Candlelight",
+        "moon": "Moonlight"
+      }
+    },
+    "guide": {
+      "none": "There is no prompt guide for this model yet.",
+      "part": {
+        "what": "What it is for",
+        "form": "The shape of the prompt",
+        "build": "How to build one",
+        "avoid": "What to avoid",
+        "examples": "Examples"
+      },
+      "flux3": {
+        "what": "FLUX.3 Image Klein by Black Forest Labs: quick pictures and picture edits from a plain description.",
+        "form": "One detailed description in plain sentences. The authors trained the model on captions written by their own prompt upsampler, so a prompt of that shape works best; the Improve button will do that rewriting once it is connected.",
+        "build": "Start with who or what is in the picture, then the place, the details, the style, the camera and the light. Write full sentences, not a list of tags.",
+        "avoid": "This model takes no negative prompt, so the Avoid field stays grey. Describe what you want instead of what you do not.",
+        "ex1": "A woman in a yellow raincoat stands at a tram stop on a rainy evening. Warm shop windows glow behind her and wet cobblestones reflect the light. Shot at eye level on a 50 mm lens.",
+        "ex2": "A ceramic teapot with a chipped blue glaze sits on a wooden table by a window. Morning sun lights the steam rising from the spout. Close view, soft shadows, muted colours."
+      },
+      "qwen": {
+        "what": "Qwen-Image 2.1 by the Qwen team: pictures up to about 2048 pixels on a side.",
+        "form": "Natural language. For a picture on a transparent background the authors give a fixed wording: \"This is an RGBA image with transparency. {your description}. The image has alpha channel and the background is transparent.\"",
+        "build": "Name the subject, then the scene around it, the style and the light.",
+        "avoid": "By default the model runs without guidance (CFG 1) and ignores a negative prompt, so Avoid is grey where it has no effect.",
+        "ex1": "A cat asleep on a stack of old books in a sunlit library, dust floating in the light, painted in soft oils.",
+        "ex2": "A product photo of a glass perfume bottle on a white background, soft shadow, sharp focus."
+      },
+      "krea2": {
+        "what": "Krea 2: Turbo makes pictures fast, Raw gives you more control.",
+        "form": "Natural language; long descriptions are fine. Put words that must appear in the picture in quotation marks (the authors' prompting guide).",
+        "build": "Describe the subject, then the setting, the mood, the style, the lens and the light.",
+        "avoid": "Turbo runs without guidance and takes no negative prompt. Raw uses one, so Avoid is open there.",
+        "ex1": "A neon sign over a rainy alley that reads \"OPEN LATE\", a lone cyclist passing under it, cinematic colours.",
+        "ex2": "A greenhouse full of tall ferns, light falling in sharp beams, a wooden bench in the foreground, 35 mm photograph."
+      },
+      "ideogram4": {
+        "what": "Ideogram 4.0 as an open model; its weights are for non-commercial use.",
+        "form": "The model is trained on structured JSON captions. A plain description is first expanded by the authors' prompt step; until the studio's Improve is connected, give a plain, detailed description.",
+        "build": "Name the subject, the layout, any text that must appear, the style and the light, each in its own sentence.",
+        "avoid": "The model takes no negative prompt: it runs a second pass with empty text instead, so Avoid stays grey.",
+        "ex1": "A poster for a jazz night. A saxophonist in profile on the left, the title \"BLUE HOUR\" in large letters at the top, deep blue and orange colours, flat illustration.",
+        "ex2": "A wooden shop sign reading \"Fresh Bread\" above a bakery door, morning light, a photograph."
+      },
+      "fibo2": {
+        "what": "Fibo 2.0 by Bria; its weights are under CC BY-NC, for non-commercial use.",
+        "form": "The model reads a structured JSON caption. A plain description is the weaker input until the studio can turn text into that caption (Improve, not connected yet).",
+        "build": "Say who or what is there, where, with which objects and light, and in which style, as separate points rather than one long sentence.",
+        "avoid": "There is no text negative: for guidance the engine itself puts in an empty caption (every key blank), so Avoid stays grey.",
+        "ex1": "A tall lighthouse on a green cliff, a small red boat below, clear morning sky, flat illustration.",
+        "ex2": "A kitchen table with a bowl of lemons and a blue jug, window light from the left, still life."
+      },
+      "minimaxH3": {
+        "what": "MiniMax H3-Image: pictures from a description and up to 16 reference pictures.",
+        "form": "Write a detailed description of the whole picture in English. Refer to the reference pictures as <Picture 1>, <Picture 2> in the order they were given.",
+        "build": "Describe the subject, the setting, the style and the light in full, then say what to take from each reference picture.",
+        "avoid": "The model does not accept a negative prompt, so Avoid stays grey.",
+        "ex1": "A mountain village at dusk with lit windows, a river in the foreground, painted in soft watercolours.",
+        "ex2": "A woman in the dress from <Picture 1> stands in the room shown in <Picture 2>, warm evening light."
+      }
+    },
     "empty": {
       "title": "The picture will appear here",
       "hint": "Describe it below or take an example",
