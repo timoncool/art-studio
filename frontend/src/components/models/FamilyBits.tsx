@@ -5,7 +5,7 @@ import { fmtBytes } from "../../lib/format";
 import type { Fit, CompatState, PartFile } from "../../lib/families";
 import ConfirmDialog from "../ConfirmDialog";
 import Failure from "./Failure";
-import { compatMark, fitMark, isEmpty, partLines, withCode, type Consent } from "./familiesLogic";
+import { compatMark, fitMark, isEmpty, partLines, type Consent } from "./familiesLogic";
 import { useFamilies } from "./familiesStore";
 import "./models.css";
 import "./families.css";
@@ -67,7 +67,7 @@ export function InstallTrouble() {
   return (
     <div className="md-note bad" role="alert">
       <p>{problem.text ?? t(problem.code ? "models.error.noReason" : "models.error.offline")}{problem.code && <> <span className="mono">({problem.code})</span></>}</p>
-      {problem.text && <p>{t("models.error.next")}</p>}
+      {problem.code && <p>{t("models.error.next")}</p>}
       <p>
         <button type="button" className="md-btn" onClick={() => useFamilies.getState().retryInstall()}><RotateCw size={14} />{t("models.error.retry")}</button>
         <button type="button" className="md-btn" onClick={() => useFamilies.getState().clearInstallProblem()}>{t("models.families.dismiss")}</button>
@@ -100,7 +100,7 @@ export function CatalogueState() {
   const { t } = useTranslation();
   const phase = useFamilies((s) => s.phase);
   const problem = useFamilies((s) => s.problem);
-  if (phase === "failed" && problem) return <Failure row view={withCode(problem)} onRetry={() => { void useFamilies.getState().load(); }} />;
+  if (phase === "failed" && problem) return <Failure row view={problem} onRetry={() => { void useFamilies.getState().load(); }} />;
   if (phase === "idle" || phase === "loading") return <p className="md-quiet" role="status"><Loader2 size={14} className="animate-spin" /> {t("create.parts.loading")}</p>;
   return null;
 }

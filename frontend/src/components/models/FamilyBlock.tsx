@@ -5,7 +5,7 @@ import { named } from "../../lib/a11y";
 import { fmtBytes } from "../../lib/format";
 import type { FamilyView, Overview, SetView } from "../../lib/families";
 import { applySettings } from "./applySettings";
-import { chosenVariant, countOf, withCode, criteriaOf, engineBytes, engineNeed, engineOf, formatText, leastGb, membersOf, quantMark, recommendedIn, slotChoices, usableCard, wantedOf } from "./familiesLogic";
+import { chosenVariant, countOf, criteriaOf, engineBytes, engineNeed, engineOf, formatText, leastGb, membersOf, quantMark, recommendedIn, slotChoices, usableCard, wantedOf } from "./familiesLogic";
 import { useFamilies } from "./familiesStore";
 import { CompatPlate, FitBadge, PartsList } from "./FamilyBits";
 import Failure from "./Failure";
@@ -173,7 +173,7 @@ export default function FamilyBlock({ recommendedOnly = false }: { recommendedOn
   const refreshing = useFamilies((s) => s.refreshing);
   const [picked, setPicked] = useState<string | null>(null);
   useEffect(() => { void useFamilies.getState().load(); }, []);
-  const failure = problem ? <Failure row view={withCode(problem)} onRetry={() => { void useFamilies.getState().load(); }} /> : null;
+  const failure = problem ? <Failure row view={problem} onRetry={() => { void useFamilies.getState().load(); }} /> : null;
   if (phase === "failed" && failure) return failure;
   if (!overview) return <div className="md-rowline" role="status">{t("models.loading")}</div>;
   if (overview.sets.length === 0) return <p className="md-quiet">{t("models.families.none")}</p>;

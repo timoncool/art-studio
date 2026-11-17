@@ -1355,7 +1355,7 @@
     "error": {
       "offline": "The studio's service did not answer. Check that it is running and try again.",
       "noReason": "The studio's service refused without giving a reason.",
-      "next": "Try again. If it keeps failing, the code in brackets names the cause in the program's journal.",
+      "next": "Try again. If it keeps failing, restart the program and try once more.",
       "wait": "A retry is possible in {{seconds}} s.",
       "retry": "Try again"
     },

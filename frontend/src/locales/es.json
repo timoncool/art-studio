@@ -1372,7 +1372,7 @@
     "error": {
       "offline": "El servicio del estudio no respondió. Comprueba que está en marcha y vuelve a intentarlo.",
       "noReason": "El servicio del estudio se negó sin dar un motivo.",
-      "next": "Vuelve a intentarlo. Si sigue fallando, el código entre paréntesis indica la causa en el registro del programa.",
+      "next": "Vuelve a intentarlo. Si sigue fallando, reinicia el programa e inténtalo otra vez.",
       "wait": "Se podrá reintentar en {{seconds}} s.",
       "retry": "Reintentar"
     },

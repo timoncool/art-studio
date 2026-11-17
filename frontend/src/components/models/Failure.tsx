@@ -22,8 +22,8 @@ export default function Failure({ view, onRetry, row = false }: { view: FailureV
     <div className={`md-failure${row ? " row" : ""}`} role="alert">
       <TriangleAlert size={row ? 16 : 28} strokeWidth={1.5} />
       <div className="md-failure-text">
-        <p>{view.text ?? (view.code ? <>{t("models.error.noReason")} <span className="mono">({view.code})</span></> : t("models.error.offline"))}</p>
-        {view.text && !waiting && !keyed && !view.url && <p>{t("models.error.next")}</p>}
+        <p>{view.text ?? t(view.code ? "models.error.noReason" : "models.error.offline")}{view.code && <> <span className="mono">({view.code})</span></>}</p>
+        {view.code && !waiting && !keyed && !view.url && <p>{t("models.error.next")}</p>}
         {waiting && <p className="mono">{t("models.error.wait", { seconds: left })}</p>}
       </div>
       <div className="md-acts">

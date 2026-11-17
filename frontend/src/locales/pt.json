@@ -1372,7 +1372,7 @@
     "error": {
       "offline": "O serviço do estúdio não respondeu. Verifique se ele está em execução e tente de novo.",
       "noReason": "O serviço do estúdio recusou sem dar um motivo.",
-      "next": "Tente de novo. Se continuar falhando, o código entre parênteses indica a causa no registro do programa.",
+      "next": "Tente de novo. Se continuar falhando, reinicie o programa e tente mais uma vez.",
       "wait": "Será possível tentar de novo em {{seconds}} s.",
       "retry": "Tentar de novo"
     },

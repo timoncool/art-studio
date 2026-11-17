@@ -1372,7 +1372,7 @@
     "error": {
       "offline": "Le service du studio n'a pas répondu. Vérifiez qu'il tourne et réessayez.",
       "noReason": "Le service du studio a refusé sans donner de raison.",
-      "next": "Réessayez. Si l'échec se répète, le code entre parenthèses indique la cause dans le journal du programme.",
+      "next": "Réessayez. Si l'échec se répète, redémarrez le programme et réessayez.",
       "wait": "Il sera possible de réessayer dans {{seconds}} s.",
       "retry": "Réessayer"
     },

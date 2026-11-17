@@ -6,7 +6,7 @@ import { useCreate } from "../src/components/create/createStore";
 import { section } from "../src/components/create/sections/parts";
 import Body from "../src/components/create/sections/parts/Body";
 import type { ModelInstall } from "../src/components/create/useModelInstall";
-import { InstallTrouble } from "../src/components/models/FamilyBits";
+import { CatalogueState, InstallTrouble } from "../src/components/models/FamilyBits";
 import type { Consent } from "../src/components/models/familiesLogic";
 import { useFamilies } from "../src/components/models/familiesStore";
 import type { ModelCard } from "../src/lib/art";
@@ -121,6 +121,7 @@ describe("an install that failed", () => {
     expect(note?.textContent).toContain(en.models.error.noReason);
     expect(note?.textContent).toContain("(engine_busy)");
     expect(note?.textContent).not.toContain(en.models.error.offline);
+    expect(note?.textContent).toContain(en.models.error.next);
 
     const retry = [...note!.querySelectorAll("button")].find((one) => one.textContent === en.models.error.retry);
     act(() => { retry!.click(); });
@@ -134,5 +135,14 @@ describe("an install that failed", () => {
     const note = host.querySelector("[role='alert']");
     expect(note?.textContent).toContain("The disk is full.");
     expect(note?.textContent).toContain(en.models.error.next);
+  });
+
+  it("puts the code of a failed catalogue in brackets once, with what to do and Retry", async () => {
+    await act(async () => { root.render(createElement(CatalogueState)); });
+    act(() => { useFamilies.setState({ phase: "failed", problem: { code: "catalog_broken", text: "The catalogue is damaged.", seconds: null, keyOf: null, url: null } }); });
+    const note = host.querySelector("[role='alert']");
+    expect(note?.textContent?.split("(catalog_broken)").length).toBe(2);
+    expect(note?.textContent).toContain(en.models.error.next);
+    expect([...note!.querySelectorAll("button")].some((one) => one.textContent === en.models.error.retry)).toBe(true);
   });
 });
