@@ -2,6 +2,7 @@ import type { ParseKeys } from "i18next";
 import type { ModelCard, Operation, Recipe, Sides, Size, Work } from "../../lib/art";
 import type { Mode } from "./createLogic";
 import type { PlanLine, TaskView, UnitView } from "./createStore";
+import { isNotInstalled, unavailableKey } from "./modelDownload";
 import type { Problem, Words } from "./sections";
 
 export const VARIATIONS = ["slight", "strong", "alike"] as const;
@@ -43,8 +44,10 @@ export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
   const anotherModel = { words: { key: "create.launch.fix.anotherModel" } satisfies Words, run: fixes.openPanel };
   if (!model) {
     add("no-model", { key: "create.launch.problem.noModel" }, { words: { key: "create.launch.fix.chooseModel" }, run: fixes.openPanel });
-  } else if (model.unavailable) {
+  } else if (isNotInstalled(model)) {
     add("model-unavailable", { key: "create.launch.problem.notInstalled", values: { name: model.name } }, { words: { key: "create.launch.fix.openModels" }, run: fixes.openModels });
+  } else if (model.unavailable) {
+    add("model-unavailable", { key: unavailableKey(model.unavailable.code) }, anotherModel);
   } else {
     const name = model.name;
     if (reworks(state) && !model.caps.refine) add("cannot-refine", { key: "create.launch.problem.cantRefine", values: { name } }, anotherModel);
@@ -56,6 +59,8 @@ export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
   if (mode === "extend" && state.sides.left + state.sides.right + state.sides.top + state.sides.bottom === 0) add("no-sides", { key: "create.launch.problem.noSides" });
   if (!mode) {
     if (state.prompt.trim() === "") add("empty-prompt", { key: "create.launch.problem.emptyPrompt" }, { words: { key: "create.launch.fix.writePrompt" }, run: fixes.focusPrompt });
+    // a model that cannot run is refused by the plan too: that is one reason, not two
+    if (!model || model.unavailable) return [...found, ...state.sections];
     if (plan.state === "refused") {
       const size = plan.refusal.alternative;
       add("refused", { key: "create.launch.problem.refused", values: { text: plan.text } },

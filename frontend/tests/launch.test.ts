@@ -71,6 +71,15 @@ describe("launchProblems", () => {
     expect(calls).toEqual(["size 1024x768"]);
     expect(launchProblems(form({ plan: { state: "refused", text: "no", refusal: {} } }), fixes)[0].fix).toBeUndefined();
   });
+  it("counts a model that cannot run once, though the plan refuses it too, and words a broken engine as what it is", () => {
+    const refusal: PlanLine = { state: "refused", text: "the model is not installed", refusal: {} };
+    expect(ids(launchProblems(form({ model: card("m2", { unavailable: { code: "not_installed", detail: "" } }), plan: refusal }), fixes))).toEqual(["model-unavailable"]);
+    expect(ids(launchProblems(form({ model: undefined, plan: refusal }), fixes))).toEqual(["no-model"]);
+    const broken = launchProblems(form({ model: card("m2", { unavailable: { code: "engine_library_missing", detail: "" } }) }), fixes);
+    expect(broken.map((problem) => problem.words)).toEqual([{ key: "create.unavailable.engine_library_missing" }]);
+    broken[0].fix?.run();
+    expect(calls).toEqual(["panel"]);
+  });
   it("adds the sections' problems after the form's own and counts only those that block", () => {
     const sections: Problem[] = [
       { id: "lora-family", words: { key: "create.off" }, blocks: true },

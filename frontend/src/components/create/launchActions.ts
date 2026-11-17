@@ -57,7 +57,11 @@ export function openVariations(kind?: Variation): void {
 /** Makes a variation of the picture on screen at once. */
 export async function varyNow(kind: Variation, options: { ahead?: boolean } = {}): Promise<void> {
   openVariations(kind);
-  if (useCreate.getState().mode === "vary") await useCreate.getState().press(options);
+  const state = useCreate.getState();
+  const model = state.models.find((card) => card.id === state.modelId);
+  // a redrawn variation the form's model cannot make stays open, so the main button names the reason
+  if (state.mode !== "vary" || (kind !== "alike" && (!model || !!model.unavailable || !model.caps.refine))) return;
+  await state.press(options);
 }
 
 /** Opens the refinement of the picture on screen. */
