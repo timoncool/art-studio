@@ -12,7 +12,8 @@ use std::path::Path;
 #[cfg(test)]
 mod tests;
 
-/// Ответ на отказ закачки/удаления: HTTP-статус по коду + {code, detail}.
+/// Ответ на отказ закачки/удаления: HTTP-статус по коду + {code, detail} and the machine fields of the refusal
+/// (`details`) where it has them.
 pub(super) fn dl_error_response(e: setup::DlError) -> Response {
     let status = match e.code {
         "busy" => StatusCode::CONFLICT,
@@ -20,7 +21,11 @@ pub(super) fn dl_error_response(e: setup::DlError) -> Response {
         "nothing_to_download" | "unknown_component" | "not_removable" | "no_ids" => StatusCode::BAD_REQUEST,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
-    (status, Json(json!({ "code": e.code, "detail": e.detail }))).into_response()
+    let mut body = json!({ "code": e.code, "detail": e.detail });
+    if let Some(details) = e.details {
+        body["details"] = details;
+    }
+    (status, Json(body)).into_response()
 }
 
 pub(super) fn join_failure(e: tokio::task::JoinError) -> Response {

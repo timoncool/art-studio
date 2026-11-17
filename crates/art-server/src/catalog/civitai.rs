@@ -437,7 +437,7 @@ pub(crate) fn search_url(query: &Query) -> Result<Url, CatalogError> {
     if let Some(kind) = query.kind {
         params.extend(types(kind).iter().map(|word| ("types", word.to_string())));
     }
-    let bases: Vec<&str> = query.families.iter().filter_map(|id| families::family(id)).flat_map(|family| family.civitai.iter().copied()).collect();
+    let bases: Vec<&str> = query.families.iter().filter_map(|id| families::family(id)).flat_map(|family| family.civitai).collect();
     if !query.families.is_empty() && bases.is_empty() {
         return Err(CatalogError::UnsupportedFilter { source: ID.into(), filter: format!("family {}", query.families.join(",")) });
     }

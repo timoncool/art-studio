@@ -1,0 +1,83 @@
+use axum::body::Body;
+use axum::http::{header, Request, StatusCode};
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+use crate::engines::selection::set_selection;
+use crate::setup::testserver;
+
+fn local(method: &str, uri: &str, body: Option<Value>) -> Request<Body> {
+    let builder = Request::builder().method(method).uri(uri).header(header::HOST, "127.0.0.1:8798");
+    match body {
+        Some(body) => builder.header(header::CONTENT_TYPE, "application/json").body(Body::from(body.to_string())).unwrap(),
+        None => builder.body(Body::empty()).unwrap(),
+    }
+}
+
+async fn call(app: &axum::Router, request: Request<Body>) -> (StatusCode, Value) {
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap_or_else(|error| panic!("{error}: {}", String::from_utf8_lossy(&bytes))))
+}
+
+#[tokio::test]
+async fn the_catalogue_is_answered_with_what_is_on_disk_and_an_install_is_refused_honestly() {
+    let root = tempfile::tempdir().unwrap();
+    let state = crate::AppState::new(root.path());
+    let (models_root, downloads) = (state.models_root.clone(), state.downloads.clone());
+    let app = crate::build_router(state);
+
+    let (status, catalogue) = call(&app, local("GET", "/families", None)).await;
+    assert_eq!(status, StatusCode::OK, "{catalogue}");
+    assert_eq!((catalogue["schema_version"].as_u64(), catalogue["offline"].as_bool(), catalogue["url"].as_str()), (Some(1), Some(false), Some(crate::families::DEFAULT_URL)));
+    let family = |id: &str| catalogue["families"].as_array().unwrap().iter().find(|family| family["id"] == id).unwrap_or_else(|| panic!("no {id}")).clone();
+    // what works is what the engines of this build offer, not what the document lists
+    assert_eq!(family("flux3-klein")["compat"]["state"], "works");
+    assert_eq!((family("ideogram4")["compat"]["state"].as_str(), family("ideogram4")["compat"]["reason"].as_str()), (Some("installs_wont_run"), Some("family_not_enabled")));
+    assert_eq!(family("krea2-raw")["compat"]["reason"], "no_set");
+    let klein = family("flux3-klein");
+    assert_eq!((klein["files_on_disk"].as_u64(), klein["files_total"].as_u64(), klein["complete"].as_bool()), (Some(0), Some(5), Some(false)));
+    assert_eq!(klein["blocking"].as_array().unwrap().len(), 3, "the model, its encoder and a decoder: {}", klein["blocking"]);
+    assert!(klein["pick"]["text"].as_str().is_some_and(|words| !words.is_empty() && !words.starts_with("families-")));
+    assert_eq!(catalogue["sets"].as_array().unwrap().len(), 6);
+    assert!(catalogue["recommended_set"].is_string());
+    assert!(catalogue["formats"].as_array().unwrap().iter().all(|format| format["text"].as_str().is_some_and(|words| !words.starts_with("families-"))));
+
+    let install = |body: Value| local("POST", "/families/install", Some(body));
+    let (status, refused) = call(&app, install(json!({ "family": "no-such" }))).await;
+    assert_eq!((status, refused["error"].as_str()), (StatusCode::NOT_FOUND, Some("unknown_family")), "{refused}");
+    let (status, refused) = call(&app, install(json!({ "set": "no-such" }))).await;
+    assert_eq!((status, refused["error"].as_str()), (StatusCode::NOT_FOUND, Some("unknown_family")), "{refused}");
+    let (status, refused) = call(&app, install(json!({}))).await;
+    assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some("unknown_family")), "{refused}");
+    let (status, refused) = call(&app, install(json!({ "family": "flux3-klein", "quant": "Q2_K" }))).await;
+    assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some("unknown_quant")), "{refused}");
+    let (status, refused) = call(&app, install(json!({ "family": "krea2-raw" }))).await;
+    assert_eq!((status, refused["error"].as_str()), (StatusCode::CONFLICT, Some("nothing_listed")), "{refused}");
+    let (status, refused) = call(&app, install(json!({ "set": "qwen-image-21", "quant": "Q8_0" }))).await;
+    assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some("unknown_quant")), "a set has no quantization of its own: {refused}");
+
+    // without the network nothing is downloaded and nothing is asked
+    set_selection(&models_root, "offline", "on").unwrap();
+    let served = testserver::serve(b"{}".to_vec(), false);
+    set_selection(&models_root, "families_url", &served.url).unwrap();
+    let (status, refused) = call(&app, install(json!({ "family": "flux3-klein" }))).await;
+    assert_eq!((status, refused["error"].as_str()), (StatusCode::CONFLICT, Some("offline")), "{refused}");
+    let (status, refused) = call(&app, local("POST", "/families/refresh", None)).await;
+    assert_eq!((status, refused["error"].as_str()), (StatusCode::CONFLICT, Some("offline")), "{refused}");
+    assert!(served.heads().is_empty(), "the server saw {:?}", served.heads());
+    assert!(downloads.active().is_none(), "nothing started");
+
+    // with it, a document that does not pass the checks is refused with its code and the catalogue stays
+    set_selection(&models_root, "offline", "off").unwrap();
+    let (status, refused) = call(&app, local("POST", "/families/refresh", None)).await;
+    assert_eq!((status, refused["error"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("schema_version")), "{refused}");
+    assert_eq!(served.heads().len(), 1);
+    let same = testserver::serve(serde_json::to_vec(crate::families::doc()).unwrap(), false);
+    set_selection(&models_root, "families_url", &same.url).unwrap();
+    let (status, taken) = call(&app, local("POST", "/families/refresh", None)).await;
+    assert_eq!((status, taken["taken"].as_str(), taken["revision"].as_u64()), (StatusCode::OK, Some("same"), Some(crate::families::doc().revision)), "{taken}");
+    let (_, catalogue) = call(&app, local("GET", "/families", None)).await;
+    assert_eq!(catalogue["url"].as_str(), Some(same.url.as_str()));
+}

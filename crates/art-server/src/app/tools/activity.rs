@@ -16,6 +16,7 @@ pub(super) const JOURNAL: &[(&str, &str, &str)] = &[
     ("catalog_key_set", "set", "key"),
     ("catalog_key_delete", "delete", "key"),
     ("catalog_install", "download", "model"),
+    ("families_install", "download", "model"),
     ("asset_delete", "delete", "model"),
     ("assets_scan", "update", "model"),
     ("job_cancel", "cancel", "job"),

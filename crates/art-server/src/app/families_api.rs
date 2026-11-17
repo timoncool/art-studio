@@ -1,0 +1,210 @@
+//! HTTP adapters of the catalogue of families: what the catalogue offers and what of it is on this computer, an
+//! install of everything a model or a set is missing, and a refresh of the catalogue from the network.
+
+use std::path::Path;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::{json, Value};
+
+use super::http::{joined, refuse};
+use super::setup_api::dl_error_response;
+use super::Downloads;
+use crate::engines::Engines;
+use crate::families::{self, Folder, PartFile, Refused, Runs};
+use crate::setup::DlError;
+use crate::AppState;
+
+/// What the engines of this build run, read from their manifests.
+pub(super) struct EngineRuns {
+    /// A family an engine offers, with whether it takes LoRAs there.
+    families: Vec<(String, bool)>,
+}
+
+impl EngineRuns {
+    pub(super) fn of(engines: &Engines) -> Self {
+        EngineRuns { families: engines.entries().iter().flat_map(|entry| entry.engine.describe().families).map(|family| (family.id, family.caps.lora)).collect() }
+    }
+}
+
+impl Runs for EngineRuns {
+    fn family(&self, family: &str) -> bool {
+        self.families.iter().any(|(id, _)| id == family)
+    }
+
+    fn lora(&self, family: &str) -> bool {
+        self.families.iter().any(|(id, lora)| id == family && *lora)
+    }
+}
+
+fn overview(state: &AppState) -> Value {
+    let network = families::network(&state.models_root);
+    let store = families::store();
+    let view = families::overview(store.current(), store.refreshes(), crate::engines::hw::total_vram(), &Folder(&state.repo_root), &EngineRuns::of(&state.engines));
+    let mut answer = serde_json::to_value(view).unwrap_or(Value::Null);
+    answer["free_bytes"] = json!(crate::setup::free_bytes(&state.models_root));
+    answer["url"] = json!(network.url);
+    answer["offline"] = json!(network.offline);
+    answer
+}
+
+/// GET /families — the catalogue: every family with its quantizations, parts, files on disk and missing, the
+/// quantization for this card with the reason, the sets with "N of M files", the weight formats in plain words.
+pub(super) async fn list(State(state): State<AppState>) -> Response {
+    match joined(tokio::task::spawn_blocking(move || overview(&state)).await) {
+        Ok(answer) => Json(answer).into_response(),
+        Err(response) => response,
+    }
+}
+
+enum Failure {
+    Refused(StatusCode, &'static str, String),
+    Download(DlError),
+}
+
+fn refused(status: StatusCode, code: &'static str, detail: String) -> Failure {
+    Failure::Refused(status, code, detail)
+}
+
+/// What an install names: a family and a set may share an id, so the request says which it means.
+#[derive(Clone, Copy)]
+enum Target<'a> {
+    Family(&'a str),
+    Set(&'a str),
+}
+
+/// The families of a target; none when the catalogue has no such family or set.
+fn members(target: Target<'_>) -> Option<Vec<&'static families::Family>> {
+    let doc = families::doc();
+    match target {
+        Target::Family(id) => doc.family(id).map(|family| vec![family]),
+        Target::Set(id) => doc.set(id).map(|set| set.families.iter().filter_map(|id| doc.family(id)).collect()),
+    }
+}
+
+/// The files an install of `target` puts on disk, for this card or, for a family, for the named quantization.
+fn wanted(target: Target<'_>, quant: Option<&str>, root: &Path) -> Result<Vec<PartFile>, Failure> {
+    let doc = families::doc();
+    let unknown_quant = |name: &str| refused(StatusCode::BAD_REQUEST, "unknown_quant", t!("families-unknown-quant", family = name.to_string(), quant = quant.unwrap_or_default().to_string()));
+    let members = match (target, members(target)) {
+        (Target::Family(id) | Target::Set(id), None) => return Err(refused(StatusCode::NOT_FOUND, "unknown_family", t!("families-unknown", id = id.to_string()))),
+        (Target::Set(id), Some(_)) if quant.is_some() => return Err(unknown_quant(id)),
+        (_, Some(members)) => members,
+    };
+    let (disk, vram) = (Folder(root), crate::engines::hw::total_vram());
+    let mut lists = Vec::new();
+    for family in members {
+        if family.variants.is_empty() {
+            return Err(refused(StatusCode::CONFLICT, "nothing_listed", t!("families-nothing-listed", family = family.name.clone())));
+        }
+        let picked = families::pick(doc, family, vram, &disk, quant).ok_or_else(|| unknown_quant(&family.name))?;
+        lists.push(families::files_of(doc, family, &picked.chosen, &disk));
+    }
+    Ok(families::union(lists))
+}
+
+/// The engine builds the models of `target` run on that are not on disk: a model is installed with what runs
+/// it.
+fn engine_builds(target: Target<'_>, root: &Path) -> Vec<String> {
+    let manifest = crate::setup::manifest();
+    let mut ids: Vec<String> = Vec::new();
+    for id in members(target).unwrap_or_default().into_iter().flat_map(|family| crate::models::engine_downloads(&family.engine)) {
+        let missing = manifest.iter().find(|component| component.id == id).is_some_and(|component| !crate::setup::component_status(root, component).installed);
+        if missing && !ids.iter().any(|known| known == id) {
+            ids.push(id.to_string());
+        }
+    }
+    ids
+}
+
+fn install_now(root: &Path, models_root: &Path, downloads: &Downloads, body: &Value) -> Result<Value, Failure> {
+    let text = |name: &str| body.get(name).and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty());
+    let Some(target) = text("family").map(Target::Family).or_else(|| text("set").map(Target::Set)) else {
+        return Err(refused(StatusCode::BAD_REQUEST, "unknown_family", t!("families-unknown", id = String::new())));
+    };
+    let only: Option<Vec<String>> = body.get("only").and_then(Value::as_array).map(|ids| ids.iter().filter_map(Value::as_str).map(str::to_string).collect());
+    let update = body.get("update").and_then(Value::as_bool).unwrap_or(false);
+    if families::network(models_root).offline {
+        return Err(refused(StatusCode::CONFLICT, "offline", t!("families-offline")));
+    }
+    let files = wanted(target, text("quant"), root)?;
+    let plan = families::plan(&files, only.as_deref(), update);
+    let outdated = json!({ "files": plan.outdated, "text": (!plan.outdated.is_empty()).then(|| t!("families-update-needs-consent", files = plan.outdated.join(", "))) });
+    let mut ids = if only.is_some() { Vec::new() } else { engine_builds(target, root) };
+    ids.extend(plan.ids.iter().cloned());
+    if ids.is_empty() {
+        return Ok(json!({ "installed": true, "outdated": outdated }));
+    }
+    if update {
+        // the earlier revision leaves through the recycle bin before its place is taken
+        let replaced: Vec<std::path::PathBuf> = files.iter().filter(|file| file.presence == families::Presence::Outdated && plan.ids.contains(&file.id)).map(|file| root.join(&file.file)).collect();
+        if !replaced.is_empty() {
+            trash::delete_all(&replaced).map_err(|error| refused(StatusCode::INTERNAL_SERVER_ERROR, "bin_failed", t!("assets-bin-failed", detail = error.to_string())))?;
+        }
+    }
+    let job = downloads.start(ids.clone()).map_err(Failure::Download)?;
+    Ok(json!({ "download": job, "ids": ids, "bytes": plan.bytes, "free_bytes": crate::setup::free_bytes(models_root), "outdated": outdated }))
+}
+
+/// POST /families/install `{family | set, quant?, only?, update?}` — downloads everything the model or the set
+/// is missing as one job of the downloader: `{download, ids, bytes, free_bytes}`; `{installed: true}` when
+/// nothing is missing. `only` narrows it to the named downloads (one missing part); `update` also replaces the
+/// files that are an earlier revision, which without it are only listed in `outdated`.
+pub(super) async fn install(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    let answer = tokio::task::spawn_blocking(move || install_now(&state.repo_root, &state.models_root, &state.downloads, &body)).await;
+    match joined(answer) {
+        Ok(Ok(answer)) => Json(answer).into_response(),
+        Ok(Err(Failure::Refused(status, code, detail))) => refuse(status, code, detail),
+        Ok(Err(Failure::Download(error))) => dl_error_response(error),
+        Err(response) => response,
+    }
+}
+
+fn not_taken(refused: &Refused) -> Response {
+    let (status, detail) = match refused.code {
+        "offline" => (StatusCode::CONFLICT, t!("families-offline")),
+        "unreachable" => (StatusCode::BAD_GATEWAY, t!("families-refused", code = refused.code.to_string(), detail = refused.detail.clone())),
+        _ => (StatusCode::UNPROCESSABLE_ENTITY, t!("families-refused", code = refused.code.to_string(), detail = refused.detail.clone())),
+    };
+    (status, Json(json!({ "error": refused.code, "detail": detail, "details": { "code": refused.code, "cause": refused.detail } }))).into_response()
+}
+
+/// POST /families/refresh — fetches the catalogue from the address of the settings now: `{taken, revision}`. A
+/// document that is not acceptable is refused with its code and the catalogue in use stays.
+pub(super) async fn refresh(State(state): State<AppState>) -> Response {
+    let models_root = state.models_root.clone();
+    match joined(tokio::task::spawn_blocking(move || families::refresh(&models_root)).await) {
+        Ok(Ok(taken)) => {
+            super::publish(json!({ "changed": "families" }));
+            Json(json!({ "taken": taken, "revision": families::doc().revision })).into_response()
+        }
+        Ok(Err(refused)) => not_taken(&refused),
+        Err(response) => response,
+    }
+}
+
+/// How often the catalogue is refreshed while the program runs.
+const REFRESH_EVERY: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
+
+/// Refreshes the catalogue at start and every few hours. Without the network nothing is asked.
+pub(super) fn keep_fresh(models_root: std::path::PathBuf) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(REFRESH_EVERY);
+        loop {
+            tick.tick().await;
+            let models_root = models_root.clone();
+            match tokio::task::spawn_blocking(move || families::refresh(&models_root)).await {
+                Ok(Ok(families::Taken::Newer)) => {
+                    super::publish(json!({ "changed": "families" }));
+                }
+                Ok(_) => {}
+                Err(error) => tracing::error!("[ERROR] the refresh of the catalogue failed: {error}"),
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests;

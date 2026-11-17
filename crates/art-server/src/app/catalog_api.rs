@@ -85,7 +85,33 @@ pub(super) async fn search(State(state): State<AppState>, AxQuery(pairs): AxQuer
         Ok(installed) => page.mark_installed(&installed),
         Err(response) => return response,
     }
-    Json(page).into_response()
+    let (runs, doc) = (super::families_api::EngineRuns::of(&state.engines), crate::families::doc());
+    let mut answer = serde_json::to_value(&page).unwrap_or(Value::Null);
+    for (at, card) in page.items.iter().enumerate() {
+        answer["items"][at]["mark"] = json!(card.installed.is_some().then_some("installed"));
+        answer["items"][at]["compat"] = json!(crate::families::kind_compat(doc, card.kind, card.family.as_deref(), &runs));
+    }
+    Json(answer).into_response()
+}
+
+/// A model's page with what the program adds to it: the marks of its versions against the files on this
+/// computer (`mark`, `update`, a `mark` of every version) and, for the card and every file, whether it works
+/// here (`compat`).
+pub(super) fn entry_answer(state: &AppState, entry: &crate::catalog::Entry) -> Value {
+    let (runs, doc) = (super::families_api::EngineRuns::of(&state.engines), crate::families::doc());
+    let updates = entry.updates();
+    let mut answer = serde_json::to_value(entry).unwrap_or(Value::Null);
+    answer["mark"] = json!(updates.mark);
+    answer["update"] = json!(updates.update);
+    answer["compat"] = json!(crate::families::kind_compat(doc, entry.card.kind, entry.card.family.as_deref(), &runs));
+    for (at, version) in entry.versions.iter().enumerate() {
+        answer["versions"][at]["mark"] = json!(updates.versions[at].1);
+        let family = version.family.as_deref().or(entry.card.family.as_deref());
+        for (nth, file) in version.files.iter().enumerate() {
+            answer["versions"][at]["files"][nth]["compat"] = json!(crate::families::file_compat(doc, &file.name, entry.card.kind, family, &runs));
+        }
+    }
+    answer
 }
 
 pub(super) async fn entry(State(state): State<AppState>, AxQuery(pairs): AxQuery<Vec<(String, String)>>) -> Response {
@@ -105,7 +131,7 @@ pub(super) async fn entry(State(state): State<AppState>, AxQuery(pairs): AxQuery
         Ok(installed) => entry.mark_installed(&installed),
         Err(response) => return response,
     }
-    Json(entry).into_response()
+    Json(entry_answer(&state, &entry)).into_response()
 }
 
 pub(super) async fn keys(State(state): State<AppState>) -> Json<Value> {

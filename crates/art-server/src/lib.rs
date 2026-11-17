@@ -7,6 +7,7 @@ mod assets;
 mod catalog;
 mod create;
 mod engines;
+mod families;
 mod jobs;
 mod library;
 mod mcp;

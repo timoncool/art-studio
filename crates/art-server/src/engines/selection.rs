@@ -78,7 +78,7 @@ fn pick<'a>(sel: &'a Value, key: &str) -> Option<&'a str> {
 /// The slots `POST /engine/select {key, value}` may set. The proxy changes only through its own form, where the
 /// password goes to the secret store and the route is rebuilt at once.
 pub fn is_selection_key(key: &str) -> bool {
-    matches!(key, "local_backend" | "gpu_index" | "run_mode" | "cloud_daily_limit_usd")
+    matches!(key, "local_backend" | "gpu_index" | "run_mode" | "cloud_daily_limit_usd" | "offline" | "families_url")
 }
 
 /// Whether `value` is one the slot takes.
@@ -88,6 +88,9 @@ pub fn is_selection_value(key: &str, value: &str) -> bool {
         "gpu_index" => value == "auto" || value.parse::<u32>().is_ok_and(|i| i < 64),
         "run_mode" => matches!(value, "local" | "cloud" | "mixed"),
         "cloud_daily_limit_usd" => value.parse::<f64>().is_ok_and(|v| (0.0..=10_000.0).contains(&v)),
+        "offline" => matches!(value, "on" | "off"),
+        // where the catalogue of families is refreshed from: `default` or an address of the person's own
+        "families_url" => value == "default" || reqwest::Url::parse(value).is_ok_and(|url| matches!(url.scheme(), "https" | "http") && url.host_str().is_some()),
         _ => false,
     }
 }

@@ -30,9 +30,17 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   `catalog_key_set`, `catalog_key_delete` (a site's key, checked by the site before it is stored),
   `catalog_peek` (what a safetensors file's header says before it is downloaded: base, kind, trigger words),
   `catalog_install` (download one file of a page and install it).
+- The catalogue of families (the models the studio offers, as data refreshed without a release):
+  `families_list` (every family with its quantizations, the memory each takes and whether it fits this card, the
+  one picked for the card and why, its parts, "N of M files on disk", the missing parts by name and size, whether
+  it works here in three honest states; the sets and the one recommended for this card; weight formats in plain
+  words), `families_install` (download everything a model or a set is missing, or one missing part; an outdated
+  file is replaced only with `update`), `families_refresh` (fetch the catalogue now; nothing is asked in the
+  mode without the network, setting `offline`).
 - Installed model files (LoRAs first; checkpoints, VAEs, upscalers and embeddings the same way): `assets_list`,
-  `asset_get`, `asset_image` (the cover or an example kept on this computer), `asset_delete` (to the system's
-  recycle bin), `assets_scan` (take the files put into the folders by hand).
+  `asset_get`, `asset_image` (the cover or an example kept on this computer), `asset_updates` (the versions on
+  the file's site marked installed, newer or newer on another base; an update never jumps to another base),
+  `asset_delete` (to the system's recycle bin), `assets_scan` (take the files put into the folders by hand).
 - Engines: `engines_status`, `engine_unload`.
 - Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
 - Components: `models_status`, `models_download`, `models_cancel_download`, `models_remove`, `models_import`,

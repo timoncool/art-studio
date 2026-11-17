@@ -4,7 +4,7 @@
 use axum::http::Method;
 use serde_json::{json, Map, Value};
 
-use super::{get, given, id_only, nothing, object, post, query, segment, send, text, Tool};
+use super::{get, given, id_only, ids, nothing, object, post, query, segment, send, text, Tool};
 
 fn recipe_properties() -> Value {
     json!({
@@ -303,7 +303,54 @@ pub(super) fn tools() -> Vec<Tool> {
                 post("/catalog/install".into(), body)
             },
         },
+        // ---------------------------------------------------------------- the catalogue of families
+        Tool {
+            name: "families_list",
+            description: "The catalogue of model families the studio offers, as data refreshed from the network without a release (revision, origin shipped or fetched, when it was last checked and why a fetched one was refused). Each family: whether it works here in three honest states (compat: works, installs_wont_run with the reason, not_supported), licence and access, defaults and the starting LoRA weight, its quantizations with size, the memory each takes on the card and whether it fits (fits, fits_with_swap, does_not_fit, no_card), which one is installed and which one is picked for this card with the reason (pick), its slots with the files that fit each, the files an install fetches with 'N of M on disk' (files_on_disk, files_total), the missing parts by name and size (missing, missing_bytes) and the slots without which it does not run (blocking). Each set: its models, what it is for, N of M files, whether it is the one recommended for this card. formats says each weight format in plain words; free_bytes is the free space for models.",
+            schema: nothing,
+            call: |_| get("/families".into()),
+        },
+        Tool {
+            name: "families_install",
+            description: "Download everything a model or a set of the catalogue is missing as one download of the studio (answers download, ids, bytes and free_bytes; studio_wait until download waits for it, models_cancel_download pauses it, models_download with the same ids continues it). family is a family's id from families_list, set a set's id: name one of them. Without quant the quantization picked for this card is taken, and one already on disk is never swapped. only narrows the download to the named files of missing (one missing part). A file on disk that is an earlier revision is only listed in outdated; update true replaces it, the old file going to the recycle bin first. Answers installed true when nothing is missing. Refused with disk_space (details: need_bytes, free_bytes) when the disk is too full, and with offline in the mode without the network.",
+            schema: || {
+                object(
+                    json!({
+                        "family": { "type": "string", "description": "a family id from families_list" },
+                        "set": { "type": "string", "description": "a set id from families_list, instead of family" },
+                        "quant": { "type": "string", "description": "a quantization of the family (families_list variants); only with family" },
+                        "only": ids("ids of the files to fetch, from missing of families_list"),
+                        "update": { "type": "boolean", "description": "the person agreed to replace the outdated files" },
+                    }),
+                    &[],
+                )
+            },
+            call: |args| {
+                let mut body = json!({});
+                for name in ["family", "set", "quant", "only", "update"] {
+                    if let Some(value) = args.get(name).filter(|value| !value.is_null()) {
+                        body[name] = value.clone();
+                    }
+                }
+                if body.get("family").is_none() && body.get("set").is_none() {
+                    return Err("'family' or 'set' is required".into());
+                }
+                post("/families/install".into(), body)
+            },
+        },
+        Tool {
+            name: "families_refresh",
+            description: "Fetch the catalogue of families from the network now (the address is the setting families_url, default: the catalogue on the program's repository): answers taken (newer, same or older) and the revision in use. A document that does not pass the checks is refused with its code and the catalogue in use stays. In the mode without the network (setting offline=on) nothing is asked.",
+            schema: nothing,
+            call: |_| post("/families/refresh".into(), json!({})),
+        },
         // ---------------------------------------------------------------- the installed model files
+        Tool {
+            name: "asset_updates",
+            description: "Ask the site an installed model file came from for its versions and mark them against the file on disk (the anchor is the file's SHA-256): mark is installed, outdated (a newer version of the same base exists; update names it) or newer_other_base (newer versions exist only for another base, so nothing is offered: an update never jumps to another base). Each version is marked installed, newer, newer_other_base or older. Nothing is downloaded: install the named version with catalog_install.",
+            schema: || object(json!({ "id": { "type": "string", "description": "asset id (assets_list)" }, "adult": { "type": "boolean", "description": "the 18+ switch, as for catalog_entry" } }), &["id"]),
+            call: |args| get(format!("/assets/{}/updates{}", segment(&text(args, "id")?), query(&[("adult", given(args, "adult"))]))),
+        },
         Tool {
             name: "assets_list",
             description: "The model files a person added (LoRAs first; checkpoints, VAEs, upscalers and embeddings the same way), after a look through their folders: id (what a recipe's loras take), name, kind, family (none: not known, such a LoRA is offered to every model), base, file, size, SHA-256, where it came from, trigger words each marked site, sidecar or header, the licence as the site stated it, whether it has a cover, its examples with prompts, and what could not be read about it. kind, family and text narrow them.",

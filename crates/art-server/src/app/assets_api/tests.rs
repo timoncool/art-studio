@@ -6,6 +6,7 @@ use tower::ServiceExt;
 
 use super::*;
 use crate::app::downloads::DownloadStatus;
+use crate::app::Downloads;
 use crate::assets::tests::{png, tiny_safetensors, trained, FakeBin};
 use crate::catalog::{Fake, Reply};
 use crate::setup::testserver;
@@ -196,4 +197,93 @@ async fn a_file_of_the_catalogue_is_peeked_installed_shown_used_and_deleted() {
     assert_eq!((status, refused["error"].as_str()), (StatusCode::NOT_FOUND, Some("lora_not_installed")), "a recipe with a deleted LoRA is refused, not run without it");
     let (_, entry) = call(&app, local("GET", "/catalog/entry?source=civitai&id=9001", None)).await;
     assert_eq!(entry["versions"][0]["files"][0]["installed"], Value::Null);
+}
+
+
+#[tokio::test]
+async fn versions_are_marked_against_the_installed_file_and_several_files_install_as_one_job() {
+    let root = tempfile::tempdir().unwrap();
+    let secrets = tempfile::tempdir().unwrap();
+    let lora = |n: u32| tiny_safetensors(json!({ "ss_network_module": "networks.lora", "n": n.to_string() }));
+    let (one, two, alt, klein) = (lora(1), lora(2), lora(3), lora(4));
+    let served: Vec<testserver::Served> = [&one, &two, &alt, &klein].into_iter().map(|bytes| testserver::serve(bytes.clone(), true)).collect();
+    let file = |name: &str, at: usize, bytes: &[u8]| json!({ "name": name, "sizeKB": bytes.len() as f64 / 1024.0, "metadata": { "format": "SafeTensor" }, "hashes": { "SHA256": sha_of(bytes).to_uppercase() }, "downloadUrl": served[at].url });
+    let version = |id: u32, name: &str, base: &str, files: Value| json!({ "id": id, "name": name, "baseModel": base, "publishedAt": "2026-11-01T00:00:00.000Z", "availability": "Public", "trainedWords": [], "files": files, "images": [] });
+    // newest first: a version for another base, a newer one of the same base, and the one that gets installed
+    let page = json!({
+        "id": 9001, "name": "Ink Wash", "description": "<p>Ink strokes.</p>", "type": "LORA", "nsfwLevel": 1,
+        "allowNoCredit": true, "allowCommercialUse": ["Image"], "allowDerivatives": true,
+        "stats": { "downloadCount": 5, "thumbsUpCount": 2 }, "creator": { "username": "ann" },
+        "modelVersions": [
+            version(9300, "v3 for Klein", "Flux.3 Klein", json!([file("ink_klein.safetensors", 3, &klein)])),
+            version(9200, "v2", "Krea 2 Turbo", json!([file("ink_v2.safetensors", 1, &two), file("ink_v2_alt.safetensors", 2, &alt)])),
+            version(9100, "v1", "Krea 2 Turbo", json!([file("ink_v1.safetensors", 0, &one), { "name": "ink-00001-of-00002.gguf", "sizeKB": 1.0, "hashes": { "SHA256": "AB".repeat(32) }, "downloadUrl": served[0].url }])),
+        ],
+    });
+    let fake = Fake::new(vec![
+        ("/api/v1/models/9001", vec![Ok(Reply::ok(&page.to_string()))]),
+        ("/api/v1/model-versions/mini/", vec![Ok(Reply::ok("{\"requireAuth\":false}"))]),
+        ("/api/v1/images?modelVersionId=", vec![Ok(Reply::ok("{\"items\":[]}"))]),
+    ]);
+    let mut state = crate::AppState::new(root.path());
+    state.set_catalog(Catalog::with_transport(fake, Some(secrets.path().to_path_buf())));
+    state.set_assets(Assets::with_bin(root.path(), Arc::new(FakeBin { dir: root.path().join("bin"), refuses: false, took: Mutex::new(Vec::new()) })));
+    let downloads = state.downloads.clone();
+    let app = crate::build_router(state);
+    let install = |version: &str, files: Value| {
+        let mut body = json!({ "source": "civitai", "entry": "9001", "version": version });
+        let field = if files.is_array() { "files" } else { "file" };
+        body[field] = files;
+        local("POST", "/catalog/install", Some(body))
+    };
+    let marks = |entry: &Value| entry["versions"].as_array().unwrap().iter().map(|version| version["mark"].as_str().map(str::to_string)).collect::<Vec<_>>();
+    let word = |mark: &str| Some(mark.to_string());
+
+    // nothing installed: no marks; a model cut into parts is not supported and its install is refused
+    let (_, entry) = call(&app, local("GET", "/catalog/entry?source=civitai&id=9001", None)).await;
+    assert_eq!((entry["mark"].clone(), entry["update"].clone(), marks(&entry)), (Value::Null, Value::Null, vec![None, None, None]), "{entry}");
+    assert_eq!(entry["versions"][2]["files"][1]["compat"]["state"], "not_supported");
+    assert_eq!(entry["versions"][2]["files"][1]["compat"]["reason"], "multipart_gguf");
+    assert_eq!(entry["versions"][2]["files"][0]["compat"]["state"], "installs_wont_run", "the engine of this build takes no LoRA for Krea 2 yet: {}", entry["versions"][2]["files"][0]["compat"]);
+    assert!(entry["compat"]["text"].as_str().is_some_and(|words| !words.is_empty() && !words.starts_with("families-")));
+    let (status, refused) = call(&app, install("9100", json!("ink-00001-of-00002.gguf"))).await;
+    assert_eq!((status, refused["error"].as_str(), refused["details"]["reason"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("not_supported"), Some("multipart_gguf")), "{refused}");
+    assert!(downloads.active().is_none(), "nothing started");
+
+    // the oldest version is installed: a newer one of the same base is the update, the one for another base is not
+    let (status, started) = call(&app, install("9100", json!("ink_v1.safetensors"))).await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    assert_eq!((started["bytes"].as_u64(), started["free_bytes"].is_u64(), started["unsized"].clone()), (Some(one.len() as u64), true, json!([])));
+    assert_eq!(finished(&downloads).await.status, DownloadStatus::Completed);
+    let (_, entry) = call(&app, local("GET", "/catalog/entry?source=civitai&id=9001", None)).await;
+    assert_eq!((entry["mark"].as_str(), entry["update"].as_str()), (Some("outdated"), Some("9200")), "{entry}");
+    assert_eq!(marks(&entry), [word("newer_other_base"), word("newer"), word("installed")]);
+    let (_, listed) = call(&app, local("GET", "/assets", None)).await;
+    let id = listed["assets"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(listed["assets"][0]["compat"]["reason"], "lora_not_enabled");
+    let (status, updates) = call(&app, local("GET", &format!("/assets/{id}/updates"), None)).await;
+    assert_eq!(status, StatusCode::OK, "{updates}");
+    assert_eq!((updates["mark"].as_str(), updates["update"].as_str(), marks(&updates)), (Some("outdated"), Some("9200"), vec![word("newer_other_base"), word("newer"), word("installed")]));
+
+    // the two files of the newer version come as one job, with the sum of their bytes
+    let (status, started) = call(&app, install("9200", json!(["ink_v2.safetensors", "ink_v2_alt.safetensors"]))).await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    assert_eq!(started["files"], json!(["models/lora/krea2-turbo/ink_v2.safetensors", "models/lora/krea2-turbo/ink_v2_alt.safetensors"]));
+    assert_eq!((started["bytes"].as_u64(), started["download"]["ids"].as_array().unwrap().len()), (Some((two.len() + alt.len()) as u64), 2));
+    assert_eq!(finished(&downloads).await.status, DownloadStatus::Completed);
+    let (_, listed) = call(&app, local("GET", "/assets", None)).await;
+    assert_eq!(listed["assets"].as_array().unwrap().len(), 3, "the old version stays beside the new one: nothing is replaced silently");
+    let (_, updates) = call(&app, local("GET", &format!("/assets/{id}/updates"), None)).await;
+    assert_eq!((updates["mark"].as_str(), updates["update"].clone()), (Some("newer_other_base"), Value::Null), "an update never jumps to another base: {updates}");
+    assert_eq!(marks(&updates), [word("newer_other_base"), word("installed"), word("installed")]);
+    let (status, again) = call(&app, install("9200", json!(["ink_v2.safetensors", "ink_v2_alt.safetensors"]))).await;
+    assert_eq!((status, again["installed"].as_array().map(Vec::len)), (StatusCode::OK, Some(2)), "{again}");
+
+    // a file put by hand came from no site
+    let by_hand = lora(9);
+    std::fs::write(root.path().join("models/lora/krea2-turbo/by_hand.safetensors"), &by_hand).unwrap();
+    call(&app, local("POST", "/assets/scan", None)).await;
+    call(&app, local("POST", "/assets/scan", None)).await;
+    let (status, refused) = call(&app, local("GET", &format!("/assets/{}/updates", &sha_of(&by_hand)[..32]), None)).await;
+    assert_eq!((status, refused["error"].as_str()), (StatusCode::CONFLICT, Some("no_origin")), "{refused}");
 }

@@ -21,7 +21,7 @@ use crate::platform::credentials::{self, CredentialSource};
 
 #[cfg(test)]
 pub(crate) use net::{Fake, Reply};
-pub(crate) use families::{is_family, of_civitai as family_of_civitai_base};
+pub(crate) use families::is_family;
 pub(crate) use net::Transport;
 use source::{Ctx, Source};
 
@@ -321,6 +321,50 @@ impl Entry {
     }
 }
 
+
+/// A model's versions against the one on this computer. The anchor is the newest version one of whose files
+/// is installed (told by the file's SHA-256); an update is only ever a version of the anchor's base.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub(crate) struct Updates {
+    /// `installed`, `outdated` (a newer version of the same base exists) or `newer_other_base` (newer versions
+    /// exist, none of the same base); none when no version is installed.
+    pub(crate) mark: Option<&'static str>,
+    /// The newest version of the installed one's base, when it is newer than the installed one.
+    pub(crate) update: Option<String>,
+    /// Every version, newest first, with `installed`, `newer`, `newer_other_base` or `older`; none when no
+    /// version is installed.
+    pub(crate) versions: Vec<(String, Option<&'static str>)>,
+}
+
+impl Entry {
+    /// Reads the marks after `mark_installed`.
+    pub(crate) fn updates(&self) -> Updates {
+        let Some(anchor) = self.versions.iter().position(|version| version.installed.is_some()) else {
+            let mark = self.card.installed.is_some().then_some("installed");
+            return Updates { mark, update: None, versions: self.versions.iter().map(|version| (version.id.clone(), None)).collect() };
+        };
+        let installed = &self.versions[anchor];
+        let same_base = |version: &Version| match (&version.family, &installed.family) {
+            (Some(family), Some(other)) => family == other,
+            _ => version.base.as_deref().map(str::to_lowercase) == installed.base.as_deref().map(str::to_lowercase),
+        };
+        let mark = |at: usize, version: &Version| match () {
+            _ if version.installed.is_some() => "installed",
+            _ if at > anchor => "older",
+            _ if same_base(version) => "newer",
+            _ => "newer_other_base",
+        };
+        let versions: Vec<(String, Option<&'static str>)> = self.versions.iter().enumerate().map(|(at, version)| (version.id.clone(), Some(mark(at, version)))).collect();
+        let update = versions.iter().find(|(_, mark)| *mark == Some("newer")).map(|(id, _)| id.clone());
+        let mark = match () {
+            _ if update.is_some() => "outdated",
+            _ if versions.iter().any(|(_, mark)| *mark == Some("newer_other_base")) => "newer_other_base",
+            _ => "installed",
+        };
+        Updates { mark: Some(mark), update, versions }
+    }
+}
+
 /// One file of a model's page, with the page it is on.
 #[derive(Debug, Clone)]
 pub(crate) struct Picked {
@@ -502,12 +546,23 @@ impl Catalog {
 
     /// One file of a model's page by what the page names it with: the version's id and the file's name.
     pub(crate) async fn pick(&self, source: &str, entry: &str, version: &str, file: &str, adult: bool) -> Result<Picked, CatalogError> {
+        let mut picked = self.picks(source, entry, version, &[file.to_string()], adult).await?;
+        Ok(picked.remove(0))
+    }
+
+    /// Several files of one version, read with one look at the model's page; in the order asked.
+    pub(crate) async fn picks(&self, source: &str, entry: &str, version: &str, files: &[String], adult: bool) -> Result<Vec<Picked>, CatalogError> {
         let id = entry.trim();
         let entry = self.entry(source, id, adult).await?;
-        let missing = || CatalogError::NotFound { source: source.to_string(), id: format!("{id} / {version} / {file}") };
-        let version_at = entry.versions.iter().position(|one| one.id == version).ok_or_else(missing)?;
-        let file_at = entry.versions[version_at].files.iter().position(|one| one.name == file).ok_or_else(missing)?;
-        Ok(Picked { entry, version: version_at, file: file_at })
+        let missing = |file: &str| CatalogError::NotFound { source: source.to_string(), id: format!("{id} / {version} / {file}") };
+        let version_at = entry.versions.iter().position(|one| one.id == version).ok_or_else(|| missing(files.first().map_or("", String::as_str)))?;
+        files
+            .iter()
+            .map(|file| {
+                let file_at = entry.versions[version_at].files.iter().position(|one| &one.name == file).ok_or_else(|| missing(file))?;
+                Ok(Picked { entry: entry.clone(), version: version_at, file: file_at })
+            })
+            .collect()
     }
 
     /// The key a download of `url` may carry: the site's stored key, only when the address is on the site's own

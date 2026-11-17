@@ -1,6 +1,6 @@
 //! The models the program can make pictures with: each is a set of files and the engine that runs it, shown as
-//! a card. A set comes from the catalogue below (files the downloads put on the disk) or from the engine
-//! itself (the test engine, which has no files).
+//! a card. A set comes from the catalogue of families (`families`: files the downloads put on the disk) or from
+//! the engine itself (the test engine, which has no files).
 
 use std::path::Path;
 
@@ -8,6 +8,7 @@ use art_engine_api::{Capabilities, Defaults, EngineManifest, Family, ModelPart, 
 use serde::Serialize;
 
 use crate::engines::{Engines, Entry, Model};
+use crate::families::{self, Doc, PartFile, PartRole, Presence};
 
 /// A model as the window shows it and as a recipe names it (`id`).
 #[derive(Clone, Debug, Serialize)]
@@ -37,47 +38,22 @@ pub(crate) struct Resolved {
     pub(crate) engine_version: String,
 }
 
-/// A model of the catalogue: its files under the root, as the downloads name them, and the downloads it
-/// consists of. A file another program of the studios already has keeps that program's name and place.
-struct Listed {
-    id: &'static str,
-    name: &'static str,
-    engine: &'static str,
-    family: &'static str,
-    /// The role of a file, the engine's slot when the role alone does not name it, the path under the root.
-    parts: &'static [(Role, &'static str, &'static str)],
-    components: &'static [&'static str],
+/// A file's role as the engine contract names it; the engine's own slot goes with the part.
+fn engine_role(role: PartRole) -> Role {
+    match role {
+        PartRole::Diffusion | PartRole::UncondDiffusion => Role::Diffusion,
+        PartRole::TextEncoder => Role::TextEncoder,
+        PartRole::Vae => Role::Vae,
+        PartRole::PreviewDecoder => Role::PreviewDecoder,
+        PartRole::Lora => Role::Lora,
+        PartRole::Projector | PartRole::Connector => Role::Other,
+    }
 }
-
-const CATALOGUE: &[Listed] = &[Listed {
-    id: "krea2-turbo",
-    name: "Krea 2 Turbo",
-    engine: art_engine_sdcpp::ENGINE_ID,
-    family: "krea2-turbo",
-    parts: &[
-        (Role::Diffusion, "", "models/image/krea2-turbo-Q4_K_M.gguf"),
-        (Role::TextEncoder, "", "models/image/qwen3-vl-4b-abliterated-Q4_K_M.gguf"),
-        (Role::Vae, "", "models/image/wan_2.1_vae.safetensors"),
-    ],
-    components: &["image-krea2-turbo", "image-encoder-qwen3-vl-4b", "image-vae-wan21"],
-}, Listed {
-    id: "flux3-klein",
-    name: "FLUX.3 Image Klein",
-    engine: art_engine_sdcpp::ENGINE_ID,
-    family: "flux3-klein",
-    parts: &[
-        (Role::Diffusion, "", "models/image/flux-3-image-klein-Q4_K_M.gguf"),
-        (Role::TextEncoder, "", "models/image/qwen3-vl-4b-abliterated-Q4_K_M.gguf"),
-        (Role::Vae, "", "models/image/flux2-vae.safetensors"),
-        (Role::PreviewDecoder, "", "models/image/taef2.safetensors"),
-    ],
-    components: &["image-flux3-klein", "image-encoder-qwen3-vl-4b", "image-vae-flux2", "image-tae-flux2"],
-}];
 
 /// The downloads of the engine build a listed model runs on at this computer, ahead of the model's own. The
 /// CUDA build is taken when the manifest of downloads has it and the computer has a card it runs on; else the
 /// Vulkan build, which runs on any card with a driver.
-fn engine_downloads(engine: &str) -> Vec<&'static str> {
+pub(crate) fn engine_downloads(engine: &str) -> Vec<&'static str> {
     if engine != art_engine_sdcpp::ENGINE_ID {
         return Vec::new();
     }
@@ -130,11 +106,20 @@ fn of_entry(entry: &Entry) -> Vec<(Card, Resolved)> {
         .collect()
 }
 
-fn of_listed(listed: &Listed, engines: &Engines, root: &Path) -> Option<(Card, Resolved)> {
+/// A family of the catalogue as a model: the quantization on disk, else the one chosen for a card of `vram`
+/// bytes, with a file for each slot. None when no engine of this build offers the family or it lists no files.
+fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, root: &Path, vram: u64) -> Option<(Card, Resolved)> {
     let entry = engines.entries().iter().find(|entry| entry.id == listed.engine)?;
     let manifest = entry.engine.describe();
-    let family = manifest.family(listed.family)?;
-    let mut missing: Vec<String> = listed.parts.iter().filter(|(_, _, file)| !root.join(file).is_file()).map(|(_, _, file)| file.to_string()).collect();
+    let family = manifest.family(&listed.id)?;
+    let disk = families::Folder(root);
+    let picked = families::pick(doc, listed, vram, &disk, None)?;
+    // a file of the set that takes no slot of the engine is not a part of the model
+    let files: Vec<PartFile> = families::files_of(doc, listed, &picked.chosen, &disk).into_iter().filter(|file| file.slot.is_some()).collect();
+    let mut missing: Vec<String> = families::blocking(listed, &files)
+        .iter()
+        .filter_map(|slot| files.iter().find(|file| file.slot.as_deref() == Some(slot)).map(|file| file.file.clone()))
+        .collect();
     // The engine's library is a download of the model like its weights: without it the model is not installed.
     let engine = engine_unavailable(&manifest);
     if let Some(reason) = engine.as_ref().filter(|reason| reason.code == "engine_library_missing") {
@@ -142,18 +127,22 @@ fn of_listed(listed: &Listed, engines: &Engines, root: &Path) -> Option<(Card, R
     }
     let unavailable = if missing.is_empty() { engine } else { Some(Unavailable { code: "not_installed".into(), detail: missing.join(", ") }) };
     let set = ModelSet {
-        id: listed.id.to_string(),
-        family: listed.family.to_string(),
-        parts: listed.parts.iter().map(|(role, slot, file)| ModelPart { role: *role, slot: slot.to_string(), path: root.join(file) }).collect(),
+        id: listed.id.clone(),
+        family: listed.id.clone(),
+        parts: files
+            .iter()
+            .filter(|file| file.presence != Presence::Missing)
+            .map(|file| ModelPart { role: engine_role(file.role), slot: file.slot.clone().unwrap_or_default(), path: root.join(&file.file) })
+            .collect(),
     };
-    let mut components = engine_downloads(listed.engine);
-    components.extend_from_slice(listed.components);
-    Some((card(listed.id, listed.name, &manifest, family, unavailable, &components), resolved(&manifest, family, set)))
+    let mut components = engine_downloads(&listed.engine);
+    components.extend(files.iter().map(|file| file.id.as_str()));
+    Some((card(&listed.id, &listed.name, &manifest, family, unavailable, &components), resolved(&manifest, family, set)))
 }
 
 fn all(engines: &Engines) -> Vec<(Card, Resolved)> {
-    let root = engines.root();
-    CATALOGUE.iter().filter_map(|listed| of_listed(listed, engines, root)).chain(engines.entries().iter().flat_map(of_entry)).collect()
+    let (root, doc, vram) = (engines.root(), families::doc(), crate::engines::hw::total_vram());
+    doc.families.iter().filter_map(|listed| of_listed(doc, listed, engines, root, vram)).chain(engines.entries().iter().flat_map(of_entry)).collect()
 }
 
 pub(crate) fn cards(engines: &Engines) -> Vec<Card> {
@@ -195,18 +184,42 @@ mod tests {
     fn the_catalogue_names_engines_families_and_downloads_that_exist() {
         let engines = Engines::bare();
         let downloads: Vec<&str> = crate::setup::manifest().iter().map(|component| component.id).collect();
-        let mut seen = std::collections::HashSet::new();
-        for listed in CATALOGUE {
-            assert!(seen.insert(listed.id), "{} is listed twice", listed.id);
-            assert!(of_listed(listed, &engines, engines.root()).is_some(), "{}: no engine {} or no family {}", listed.id, listed.engine, listed.family);
-            for component in listed.components {
-                assert!(downloads.contains(component), "{}: {component} is not in the manifest of downloads", listed.id);
-            }
-            if cfg!(windows) {
-                for component in engine_downloads(listed.engine) {
-                    assert!(downloads.contains(&component), "{}: {component} is not in the manifest of downloads", listed.id);
-                }
+        let doc = families::doc();
+        for id in ["krea2-turbo", "flux3-klein"] {
+            let listed = doc.family(id).unwrap();
+            let (card, _) = of_listed(doc, listed, &engines, engines.root(), 0).unwrap_or_else(|| panic!("{id}: no engine {} offers it", listed.engine));
+            for component in &card.components {
+                assert!(!cfg!(windows) && component.starts_with("sd-engine") || downloads.contains(&component.as_str()), "{id}: {component} is not in the manifest of downloads");
             }
         }
+        for file in &doc.files {
+            assert!(downloads.contains(&file.id.as_str()), "{} is not in the manifest of downloads", file.id);
+        }
+    }
+
+    #[test]
+    fn a_model_keeps_running_on_a_file_a_newer_catalogue_calls_outdated() {
+        let engines = Engines::bare();
+        let root = tempfile::tempdir().unwrap();
+        let mut doc = families::doc().clone();
+        let listed = doc.family("krea2-turbo").unwrap().clone();
+        let small = |doc: &mut Doc, id: &str, bytes: u64| doc.files.iter_mut().find(|file| file.id == id).unwrap().bytes = bytes;
+        for (id, bytes) in [("image-krea2-turbo", 7), ("image-encoder-qwen3-vl-4b", 5), ("image-vae-wan21", 3)] {
+            small(&mut doc, id, bytes);
+            let dest = root.path().join(&doc.file(id).unwrap().dest);
+            std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+            std::fs::write(dest, vec![0u8; bytes as usize]).unwrap();
+        }
+        let parts = |doc: &Doc| of_listed(doc, &listed, &engines, root.path(), 0).unwrap().1.model.set.parts.len();
+        assert_eq!(parts(&doc), 3);
+        // the next revision of the catalogue pins another build of the model: the file on disk is still the model
+        small(&mut doc, "image-krea2-turbo", 9);
+        let (card, resolved) = of_listed(&doc, &listed, &engines, root.path(), 0).unwrap();
+        assert_eq!(resolved.model.set.parts.len(), 3);
+        assert!(card.unavailable.as_ref().is_none_or(|reason| !reason.detail.contains("krea2-turbo-Q4_K_M.gguf")), "{:?}", card.unavailable);
+        // a model whose file is not there at all still says so
+        std::fs::remove_file(root.path().join("models/image/krea2-turbo-Q4_K_M.gguf")).unwrap();
+        let (card, _) = of_listed(&doc, &listed, &engines, root.path(), 0).unwrap();
+        assert!(card.unavailable.is_some_and(|reason| reason.code == "not_installed" && reason.detail.contains("krea2-turbo-Q4_K_M.gguf")));
     }
 }

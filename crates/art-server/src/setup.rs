@@ -201,9 +201,11 @@ pub fn manifest() -> Vec<Component> {
     all
 }
 
-/// The files pictures are made with: the engine's runtime and the model sets of the catalogue (`models.rs`).
-/// A file another program of the studios also downloads has the same address, name, size and checksum there
-/// (Dungeon Ultimate's `setup.rs`, the CUDA 12 runtime of the audio.cpp server), so one copy serves both.
+/// The files pictures are made with: the engine's runtime, and every file of the catalogue of families
+/// (`families`), one record each. A file another program of the studios also downloads has the same address,
+/// name, size and checksum there (Dungeon Ultimate's `setup.rs`, the CUDA 12 runtime of the audio.cpp server),
+/// so one copy serves both.
+
 fn picture_components() -> Vec<Component> {
     const CUDA12_RUNTIME: &[FileSpec] = &[FileSpec {
         url: "https://files.pythonhosted.org/packages/20/e2/fc9a0e985249d873150276d5afb02e39a66817fedbf1a385724393e505ed/nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl",
@@ -211,27 +213,6 @@ fn picture_components() -> Vec<Component> {
         size: 553_162_896,
         sha256: "623f43027d40d44ceadf0043f002bd25cf353e8f13ce90b9a87057019f560661",
         extract: Extract::Libs,
-    }];
-    const KREA2_TURBO: &[FileSpec] = &[FileSpec {
-        url: "https://huggingface.co/realrebelai/KREA-2_GGUFs/resolve/9721c3ec932c43dff6dbb5793a816d9ad105277f/TURBO/Krea-2-Turbo-Q4_K_M.gguf",
-        dest_rel: "models/image/krea2-turbo-Q4_K_M.gguf",
-        size: 7_216_993_376,
-        sha256: "273a98be1afe317bc7228403b6434647eaf866cebe6aff1980c401b950473807",
-        extract: Extract::None,
-    }];
-    const QWEN3_VL_4B: &[FileSpec] = &[FileSpec {
-        url: "https://huggingface.co/noctrex/Huihui-Qwen3-VL-4B-Instruct-abliterated-GGUF/resolve/0e204140ef43727fb4ee4d4bbd88c948c64719df/Huihui-Qwen3-VL-4B-Instruct-abliterated-Q4_K_M.gguf",
-        dest_rel: "models/image/qwen3-vl-4b-abliterated-Q4_K_M.gguf",
-        size: 2_497_282_240,
-        sha256: "9789bbc02e77bf3b9cfe7b54a6b212a1e8904ffc77df61243353a05fcb203167",
-        extract: Extract::None,
-    }];
-    const WAN21_VAE: &[FileSpec] = &[FileSpec {
-        url: "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/123acf1cc74bccbb9bfff8ac1ee72edc08c2341d/split_files/vae/wan_2.1_vae.safetensors",
-        dest_rel: "models/image/wan_2.1_vae.safetensors",
-        size: 253_815_318,
-        sha256: "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b",
-        extract: Extract::None,
     }];
     // The engine's own builds are assets of the fork's release `engine-<commit>`: the commit is one of the
     // adapter's pins (`art_engine_sdcpp::PINS`).
@@ -241,27 +222,6 @@ fn picture_components() -> Vec<Component> {
         size: 28_436_792,
         sha256: "fe01ff0de3da7bfe9a81804f48685079c294891ca33d3905a60ea2029049dea6",
         extract: Extract::Flat,
-    }];
-    const FLUX3_KLEIN: &[FileSpec] = &[FileSpec {
-        url: "https://huggingface.co/unsloth/flux-3-image-klein-GGUF/resolve/12ef13ce920d53f45fe805093910c899668b9e76/flux-3-image-klein-Q4_K_M.gguf",
-        dest_rel: "models/image/flux-3-image-klein-Q4_K_M.gguf",
-        size: 3_666_908_064,
-        sha256: "a0fe17e27da7660832a3ae3fe35b9c5cd0d81566a4ea5ec7bb4a26421d4f8542",
-        extract: Extract::None,
-    }];
-    const FLUX2_VAE: &[FileSpec] = &[FileSpec {
-        url: "https://huggingface.co/Comfy-Org/flux2-klein/resolve/5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/split_files/vae/flux2-vae.safetensors",
-        dest_rel: "models/image/flux2-vae.safetensors",
-        size: 336_211_292,
-        sha256: "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
-        extract: Extract::None,
-    }];
-    const FLUX2_TAE: &[FileSpec] = &[FileSpec {
-        url: "https://huggingface.co/madebyollin/taef2/resolve/bd244ebfe4398c84fbf312a2f1c868c676b500e3/taef2.safetensors",
-        dest_rel: "models/image/taef2.safetensors",
-        size: 10_723_524,
-        sha256: "701d31c0ecbef3b609fe236e2e3a65ffb17f3a94237acdd771e8ea3194df557a",
-        extract: Extract::None,
     }];
     let downloaded = |id: &'static str, name: String, purpose: String, files: &'static [FileSpec], markers: &'static [Marker]| Component {
         id,
@@ -274,50 +234,12 @@ fn picture_components() -> Vec<Component> {
         markers,
         external_url: None,
     };
-    let mut all = vec![
-        downloaded(
-            "image-krea2-turbo",
-            t!("setup-comp-image-krea2-turbo-name"),
-            t!("setup-comp-image-krea2-turbo-purpose"),
-            KREA2_TURBO,
-            &[Marker { rel: "models/image/krea2-turbo-Q4_K_M.gguf", expect: 7_216_993_376 }],
-        ),
-        downloaded(
-            "image-encoder-qwen3-vl-4b",
-            t!("setup-comp-image-encoder-qwen3-vl-4b-name"),
-            t!("setup-comp-image-encoder-qwen3-vl-4b-purpose"),
-            QWEN3_VL_4B,
-            &[Marker { rel: "models/image/qwen3-vl-4b-abliterated-Q4_K_M.gguf", expect: 2_497_282_240 }],
-        ),
-        downloaded(
-            "image-vae-wan21",
-            t!("setup-comp-image-vae-wan21-name"),
-            t!("setup-comp-image-vae-wan21-purpose"),
-            WAN21_VAE,
-            &[Marker { rel: "models/image/wan_2.1_vae.safetensors", expect: 253_815_318 }],
-        ),
-        downloaded(
-            "image-flux3-klein",
-            t!("setup-comp-image-flux3-klein-name"),
-            t!("setup-comp-image-flux3-klein-purpose"),
-            FLUX3_KLEIN,
-            &[Marker { rel: "models/image/flux-3-image-klein-Q4_K_M.gguf", expect: 3_666_908_064 }],
-        ),
-        downloaded(
-            "image-vae-flux2",
-            t!("setup-comp-image-vae-flux2-name"),
-            t!("setup-comp-image-vae-flux2-purpose"),
-            FLUX2_VAE,
-            &[Marker { rel: "models/image/flux2-vae.safetensors", expect: 336_211_292 }],
-        ),
-        downloaded(
-            "image-tae-flux2",
-            t!("setup-comp-image-tae-flux2-name"),
-            t!("setup-comp-image-tae-flux2-purpose"),
-            FLUX2_TAE,
-            &[Marker { rel: "models/image/taef2.safetensors", expect: 10_723_524 }],
-        ),
-    ];
+    let catalogue = crate::families::current();
+    let mut all: Vec<Component> = catalogue
+        .downloads
+        .iter()
+        .map(|download| downloaded(download.id, download.name.to_string(), crate::families::purpose(download.role, &catalogue.doc.users(download.id)), download.files, download.markers))
+        .collect();
     if cfg!(windows) {
         all.push(downloaded(
             "sd-engine-vulkan",
@@ -867,7 +789,8 @@ fn ensure_space(repo_root: &Path, need: u64) -> Result<(), DlError> {
         Some(free) if free < need => Err(DlError::new(
             "disk_space",
             t!("setup-disk-space", need = format!("{:.1}", need as f64 / 1e9), free = format!("{:.1}", free as f64 / 1e9), path = models.display().to_string()),
-        )),
+        )
+        .with(json!({ "need_bytes": need, "free_bytes": free, "path": models.display().to_string() }))),
         _ => Ok(()),
     }
 }
@@ -1041,14 +964,25 @@ pub type ProgressCb<'a> = dyn Fn(Value) + 'a;
 pub struct DlError {
     pub code: &'static str,
     pub detail: String,
+    /// What a program acts on beside the words: the bytes needed and free of `disk_space`, the status and the
+    /// address of `http_status` and `link_expired`.
+    pub details: Option<Value>,
 }
 
 impl DlError {
     pub fn new(code: &'static str, detail: impl Into<String>) -> Self {
-        DlError { code, detail: detail.into(),
-        }
+        DlError { code, detail: detail.into(), details: None }
+    }
+
+    pub(crate) fn with(mut self, details: Value) -> Self {
+        self.details = Some(details);
+        self
     }
 }
+
+/// A file outside the manifest whose address stopped answering (403 or 410, as a signed link of a model site
+/// does when it runs out): the site is asked for the address again and the download goes on.
+pub(crate) const LINK_EXPIRED: &str = "link_expired";
 
 impl std::fmt::Display for DlError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1410,8 +1344,7 @@ fn probe_once(agent: &ureq::Agent, url: &str, bearer: Option<&str>, stop: &dyn F
         }
     }
     if !(200..300).contains(&status) {
-        return Err(DlError::new("http_status", t!("setup-http-status", url = url.to_string(), status = status),
-        ));
+        return Err(DlError::new("http_status", t!("setup-http-status", url = url.to_string(), status = status)).with(json!({ "status": status, "url": url })));
     }
     Ok((header_num("content-length", false), false))
 }
@@ -1496,8 +1429,7 @@ fn download_range_once(
     let (resp, _slot) = send(agent, url, bearer, Some((start, end)), stop)?;
     let status = resp.status().as_u16();
     if status != 206 {
-        return Err(DlError::new("http_status", t!("setup-range-status", start = start, end = end, status = status),
-        ));
+        return Err(DlError::new("http_status", t!("setup-range-status", start = start, end = end, status = status)).with(json!({ "status": status, "url": url })));
     }
     let mut reader = resp.into_body().into_reader();
     let mut buf = vec![0u8; 262_144];
@@ -1543,8 +1475,7 @@ fn download_whole(
             let (resp, _slot) = send(agent, url, bearer, None, &stop)?;
             let status = resp.status().as_u16();
             if !(200..300).contains(&status) {
-                return Err(DlError::new("http_status", t!("setup-http-status", url = url.to_string(), status = status),
-                ));
+                return Err(DlError::new("http_status", t!("setup-http-status", url = url.to_string(), status = status)).with(json!({ "status": status, "url": url })));
             }
             let mut reader = resp.into_body().into_reader();
             let mut file = File::create(dest).map_err(|e| DlError::new("io", t!("setup-create", path = dest.display().to_string(), error = e.to_string())))?;
@@ -1838,7 +1769,7 @@ pub(crate) fn fetch_files(
     }
     if !planned.is_empty() {
         let part_ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-        let fetched = fetch_planned(repo_root, agent, &planned, &part_ids, cancel, progress)?;
+        let fetched = fetch_planned(repo_root, agent, &planned, &part_ids, cancel, progress).map_err(|error| expired(error, files))?;
         for (p, hash) in planned.iter().zip(fetched) {
             hashes[p.ci] = Some(hash);
         }
@@ -1851,6 +1782,19 @@ pub(crate) fn fetch_files(
             Fetched { bytes: file_len(&path), path, sha256: hash.expect("every file was hashed or fetched above") }
         })
         .collect())
+}
+
+/// A refusal of a loose file's address with 403 or 410 as `LINK_EXPIRED`, naming the file; any other failure as
+/// it is.
+fn expired(error: DlError, files: &[LooseFile]) -> DlError {
+    let status = error.details.as_ref().and_then(|details| details.get("status")).and_then(Value::as_u64);
+    let url = error.details.as_ref().and_then(|details| details.get("url")).and_then(Value::as_str);
+    match (error.code, status, url.and_then(|url| files.iter().find(|file| file.url == url))) {
+        ("http_status", Some(403 | 410), Some(file)) => {
+            DlError::new(LINK_EXPIRED, t!("downloads-link-expired", file = file.dest_rel.clone())).with(json!({ "status": status, "url": file.url, "id": file.id }))
+        }
+        _ => error,
+    }
 }
 
 /// The space loose files still need, checked before their download starts: what their `.part` has not taken yet.

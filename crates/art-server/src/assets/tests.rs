@@ -352,3 +352,36 @@ fn a_deleted_asset_goes_to_the_bin_with_its_sidecar_and_pictures() {
     assert_eq!(assets.delete(&asset.id).unwrap_err().code(), "asset_not_found");
     assert!(assets.list(&Filter::default()).unwrap().is_empty());
 }
+
+
+/// A safetensors file of one tensor named `tensor`, with `metadata` as its `__metadata__`.
+fn named_tensor(tensor: &str, metadata: Value) -> Vec<u8> {
+    let header = json!({ "__metadata__": metadata, tensor: { "dtype": "F32", "shape": [1], "data_offsets": [0, 4] } }).to_string();
+    let mut bytes = (header.len() as u64).to_le_bytes().to_vec();
+    bytes.extend_from_slice(header.as_bytes());
+    bytes.extend_from_slice(&[1, 2, 3, 4]);
+    bytes
+}
+
+#[test]
+fn a_file_put_by_hand_is_bound_to_its_family_by_its_tensors_and_by_the_base_its_header_names() {
+    let root = tempfile::tempdir().unwrap();
+    let assets = Assets::new(root.path());
+    // the header names a base the way trainers do: the catalogue's aliases bind it
+    put(root.path(), "models/lora/other/by_header.safetensors", &named_tensor("w", json!({ "ss_base_model_version": "flux3", "ss_network_module": "networks.lora" })));
+    // the header lies about the base; the names of the tensors are FLUX.3's
+    put(
+        root.path(),
+        "models/lora/other/by_tensors.safetensors",
+        &named_tensor("lora_unet_txt_mode_blocks_0_q_proj.lora_down.weight", json!({ "ss_base_model_version": "sdxl_base_v1-0", "ss_network_module": "networks.lora" })),
+    );
+    // a base the program has no family for stays without one
+    put(root.path(), "models/lora/other/stranger.safetensors", &named_tensor("lora_unet_down_blocks_0.lora_down.weight", json!({ "ss_base_model_version": "sdxl_base_v1-0", "ss_network_module": "networks.lora" })));
+    let found = settled(&assets).assets;
+    let family = |name: &str| found.iter().find(|asset| asset.file.ends_with(name)).unwrap_or_else(|| panic!("no {name}")).family.clone();
+    assert_eq!(family("by_header.safetensors").as_deref(), Some("flux3-klein"));
+    assert_eq!(family("by_tensors.safetensors").as_deref(), Some("flux3-klein"));
+    assert_eq!(family("stranger.safetensors"), None);
+    let base = found.iter().find(|asset| asset.file.ends_with("by_tensors.safetensors")).unwrap().base.clone();
+    assert_eq!(base.as_deref(), Some("sdxl_base_v1-0"), "the header's word is shown as it is");
+}

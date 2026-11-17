@@ -15,7 +15,7 @@ use super::catalog_api::{bad, failed as site_failed, switch};
 use super::downloads::FileHooks;
 use super::http::joined;
 use super::setup_api::dl_error_response;
-use super::{serve_file_range, Downloads, Localize};
+use super::{serve_file_range, Localize};
 use crate::assets::{self, AssetError, Assets, Filter, Install, InstalledIndex, Origin, Picture, Pictures, Place};
 use crate::catalog::{Catalog, CatalogError, Example, FileFormat, Kind, MediaKind, Picked};
 use crate::setup::{DlError, Fetched, LooseFile};
@@ -64,6 +64,20 @@ impl FileHooks for Installer {
         let asset = self.assets.finish_install(&install, &fetched.path, &fetched.sha256, fetched.bytes, &pictures).map_err(|error| DlError::new(error.code(), error.localize()))?;
         super::publish(json!({ "changed": "assets", "asset": asset.id }));
         Ok(())
+    }
+
+    /// The file's page is read again and the address it gives now is taken: a signed link of a site is good
+    /// for a while only.
+    fn renewed(&self, file: &LooseFile) -> Option<String> {
+        let origin = serde_json::from_value::<Install>(file.meta.clone()).ok()?.origin;
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
+        match runtime.block_on(self.catalog.pick(&origin.source, &origin.entry, &origin.version, &origin.file, true)) {
+            Ok(picked) => Some(picked.file().url.clone()),
+            Err(error) => {
+                tracing::warn!("[ERROR] the address of {} was not given again: {error}", file.dest_rel);
+                None
+            }
+        }
     }
 }
 
@@ -163,43 +177,142 @@ fn plan(assets: &Assets, source: &str, picked: &Picked, accept_unverified: bool)
 enum Refused {
     Asset(AssetError),
     Download(DlError),
+    /// A file the program does not support: its name and why.
+    Unsupported(String, crate::families::State, &'static str, String),
 }
 
-fn start(assets: &Assets, downloads: &Downloads, source: &str, picked: &Picked, accept_unverified: bool) -> Result<Value, Refused> {
-    match plan(assets, source, picked, accept_unverified).map_err(Refused::Asset)? {
-        Planned::Installed(id) => Ok(json!({ "installed": id })),
-        Planned::Download { label, file } => {
-            let dest = file.dest_rel.clone();
-            let job = downloads.start_files(label, vec![*file]).map_err(Refused::Download)?;
-            Ok(json!({ "download": job, "file": dest }))
+/// What an install of files of one version starts: the job with the bytes it fetches, or the assets the files
+/// are already.
+fn start(state: &AppState, source: &str, picked: &[Picked], accept_unverified: bool) -> Result<Value, Refused> {
+    let (runs, doc) = (super::families_api::EngineRuns::of(&state.engines), crate::families::doc());
+    let (mut installed, mut files, mut label) = (Vec::new(), Vec::new(), String::new());
+    for one in picked {
+        let family = one.version().family.as_deref().or(one.entry.card.family.as_deref());
+        let compat = crate::families::file_compat(doc, &one.file().name, one.entry.card.kind, family, &runs);
+        if compat.state == crate::families::State::NotSupported {
+            return Err(Refused::Unsupported(one.file().name.clone(), compat.state, compat.reason, compat.text));
+        }
+        match plan(&state.assets, source, one, accept_unverified).map_err(Refused::Asset)? {
+            Planned::Installed(id) => installed.push(id),
+            Planned::Download { label: name, file } => {
+                label = name;
+                files.push(*file);
+            }
         }
     }
+    if files.is_empty() {
+        return Ok(match picked.len() {
+            1 => json!({ "installed": installed[0] }),
+            _ => json!({ "installed": installed }),
+        });
+    }
+    let places: Vec<String> = files.iter().map(|file| file.dest_rel.clone()).collect();
+    let bytes: u64 = files.iter().filter_map(|file| file.size).sum();
+    // a file the site stated no size for is not counted in the sum: the answer names it
+    let unsized_files: Vec<&str> = files.iter().filter(|file| file.size.is_none()).map(|file| file.dest_rel.as_str()).collect();
+    let mut answer = json!({ "bytes": bytes, "free_bytes": crate::setup::free_bytes(&state.models_root), "unsized": unsized_files });
+    let job = state.downloads.start_files(label, files.clone()).map_err(Refused::Download)?;
+    answer["download"] = json!(job);
+    match picked.len() {
+        1 => answer["file"] = json!(places[0]),
+        _ => {
+            answer["files"] = json!(places);
+            answer["installed"] = json!(installed);
+        }
+    }
+    Ok(answer)
 }
 
-/// `{source, entry, version, file, accept_unverified?, adult?}`: starts the download of one file of a model's page
-/// as a job of the downloader and answers it; `{installed}` when the file is an asset already.
+/// `{source, entry, version, file | files, accept_unverified?, adult?}`: starts the download of one file of a
+/// model's page, or of several files of one version, as one job of the downloader and answers it with the sum
+/// of the bytes it fetches and the free space; `{installed}` when the file is an asset already. Before the first
+/// byte the sum is checked against the free space (`disk_space` with the bytes needed and free), and a file the
+/// program does not support is refused with the reason (`not_supported`).
 pub(super) async fn install(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
     let flag = |name: &str| match body.get(name) {
         None | Some(Value::Null) => Ok(false),
         Some(Value::Bool(on)) => Ok(*on),
         Some(_) => Err(bad(name, "true or false")),
     };
-    let parsed = flag("adult").and_then(|adult| Ok((asked(|name| body.get(name).and_then(Value::as_str).map(str::to_string), adult)?, flag("accept_unverified")?)));
+    let several: Option<Vec<String>> = body.get("files").and_then(Value::as_array).map(|names| names.iter().filter_map(Value::as_str).map(|name| name.trim().to_string()).filter(|name| !name.is_empty()).collect());
+    let first = several.as_ref().and_then(|names| names.first().cloned());
+    let field = |name: &str| match (name, &first) {
+        ("file", Some(first)) => Some(first.clone()),
+        _ => body.get(name).and_then(Value::as_str).map(str::to_string),
+    };
+    let parsed = flag("adult").and_then(|adult| Ok((asked(field, adult)?, flag("accept_unverified")?)));
     let (asked, accept_unverified) = match parsed {
         Ok(parsed) => parsed,
         Err(error) => return site_failed(&error),
     };
-    let picked = match state.catalog.pick(&asked.source, &asked.entry, &asked.version, &asked.file, asked.adult).await {
+    let names = several.unwrap_or_else(|| vec![asked.file.clone()]);
+    let picked = match state.catalog.picks(&asked.source, &asked.entry, &asked.version, &names, asked.adult).await {
         Ok(picked) => picked,
         Err(error) => return site_failed(&error),
     };
-    let (assets, downloads) = (state.assets.clone(), state.downloads.clone());
-    match joined(tokio::task::spawn_blocking(move || start(&assets, &downloads, &asked.source, &picked, accept_unverified)).await) {
+    match joined(tokio::task::spawn_blocking(move || start(&state, &asked.source, &picked, accept_unverified)).await) {
         Ok(Ok(answer)) => Json(answer).into_response(),
         Ok(Err(Refused::Asset(error))) => failed(&error),
         Ok(Err(Refused::Download(error))) => dl_error_response(error),
+        Ok(Err(Refused::Unsupported(file, state, reason, text))) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({ "error": "not_supported", "detail": t!("families-not-supported", file = file.clone(), reason = text), "details": { "code": "not_supported", "file": file, "state": state, "reason": reason } })),
+        )
+            .into_response(),
         Err(response) => response,
     }
+}
+
+/// An asset as it is answered: with whether it works here (`compat`).
+fn asset_answer(state: &AppState, asset: &assets::Asset) -> Value {
+    let runs = super::families_api::EngineRuns::of(&state.engines);
+    with_compat(asset, &runs)
+}
+
+fn with_compat(asset: &assets::Asset, runs: &dyn crate::families::Runs) -> Value {
+    let name = asset.file.rsplit('/').next().unwrap_or(&asset.file);
+    let mut answer = serde_json::to_value(asset).unwrap_or(Value::Null);
+    answer["compat"] = json!(crate::families::file_compat(crate::families::doc(), name, asset.kind, asset.family.as_deref(), runs));
+    answer
+}
+
+fn assets_answer(state: &AppState, found: &[assets::Asset]) -> Vec<Value> {
+    let runs = super::families_api::EngineRuns::of(&state.engines);
+    found.iter().map(|asset| with_compat(asset, &runs)).collect()
+}
+
+/// `GET /assets/{id}/updates?adult=`: the versions of the model an installed file came from, asked from its
+/// site and marked against the file on disk. An update is only ever a version of the same base.
+pub(super) async fn updates(State(state): State<AppState>, AxPath(id): AxPath<String>, Query(pairs): Query<HashMap<String, String>>) -> Response {
+    let adult = match pairs.get("adult").map(|value| switch("adult", value)).transpose() {
+        Ok(adult) => adult.unwrap_or(false),
+        Err(error) => return site_failed(&error),
+    };
+    let assets = state.assets.clone();
+    let asset = match joined(tokio::task::spawn_blocking(move || assets.get(&id)).await) {
+        Ok(Ok(asset)) => asset,
+        Ok(Err(error)) => return failed(&error),
+        Err(response) => return response,
+    };
+    let Some(origin) = asset.origin.clone() else {
+        return (StatusCode::CONFLICT, Json(json!({ "error": "no_origin", "detail": t!("assets-no-origin"), "details": { "code": "no_origin", "id": asset.id } }))).into_response();
+    };
+    let mut entry = match state.catalog.entry(&origin.source, &origin.entry, adult).await {
+        Ok(entry) => entry,
+        Err(error) => return site_failed(&error),
+    };
+    match installed(&state).await {
+        Ok(installed) => entry.mark_installed(&installed),
+        Err(response) => return response,
+    }
+    let marks = entry.updates();
+    let versions: Vec<Value> = entry
+        .versions
+        .iter()
+        .zip(&marks.versions)
+        .map(|(version, (_, mark))| json!({ "id": version.id, "name": version.name, "base": version.base, "family": version.family, "published": version.published, "access": version.access, "mark": mark, "installed": version.installed }))
+        .collect();
+    Json(json!({ "asset": asset.id, "source": origin.source, "entry": origin.entry, "mark": marks.mark, "update": marks.update, "versions": versions })).into_response()
 }
 
 /// `?source=&entry=&version=&file=&adult=`: what the header of a safetensors file says before the download, read
@@ -255,7 +368,7 @@ pub(super) async fn list(State(state): State<AppState>, Query(pairs): Query<Hash
     let filter = Filter { kind, family: given("family"), text: given("text") };
     let assets = state.assets.clone();
     match joined(tokio::task::spawn_blocking(move || assets.list(&filter)).await) {
-        Ok(Ok(found)) => Json(json!({ "assets": found })).into_response(),
+        Ok(Ok(found)) => Json(json!({ "assets": assets_answer(&state, &found) })).into_response(),
         Ok(Err(error)) => failed(&error),
         Err(response) => response,
     }
@@ -264,7 +377,7 @@ pub(super) async fn list(State(state): State<AppState>, Query(pairs): Query<Hash
 pub(super) async fn get(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Response {
     let assets = state.assets.clone();
     match joined(tokio::task::spawn_blocking(move || assets.get(&id)).await) {
-        Ok(Ok(asset)) => Json(asset).into_response(),
+        Ok(Ok(asset)) => Json(asset_answer(&state, &asset)).into_response(),
         Ok(Err(error)) => failed(&error),
         Err(response) => response,
     }
@@ -324,7 +437,7 @@ pub(super) async fn scan(State(state): State<AppState>) -> Response {
     match joined(tokio::task::spawn_blocking(move || assets.scan()).await) {
         Ok(Ok(found)) => {
             super::publish(json!({ "changed": "assets" }));
-            Json(found).into_response()
+            Json(json!({ "assets": assets_answer(&state, &found.assets), "pending": found.pending })).into_response()
         }
         Ok(Err(error)) => failed(&error),
         Err(response) => response,

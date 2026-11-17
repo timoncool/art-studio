@@ -1,5 +1,5 @@
 use super::{files::*, jobs_api::*, setup_api::*, ui_api::*};
-use crate::app::{assets_api, catalog_api, create_api, diagnostics, endpoints, guard, hub, journal, secrets_api, service, studio_settings, timings, tools};
+use crate::app::{assets_api, catalog_api, create_api, diagnostics, endpoints, families_api, guard, hub, journal, secrets_api, service, studio_settings, timings, tools};
 use crate::{mcp, AppState};
 use axum::routing::{get, post};
 use axum::Router;
@@ -71,6 +71,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/assets/scan", post(assets_api::scan))
         .route("/assets/{id}", get(assets_api::get).delete(assets_api::delete))
         .route("/assets/{id}/cover", get(assets_api::cover))
+        .route("/assets/{id}/updates", get(assets_api::updates))
+        .route("/families", get(families_api::list))
+        .route("/families/install", post(families_api::install))
+        .route("/families/refresh", post(families_api::refresh))
         .route("/assets/{id}/examples/{n}", get(assets_api::example))
         .fallback(spa_fallback)
         .layer(axum::extract::DefaultBodyLimit::disable())

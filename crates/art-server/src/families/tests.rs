@@ -1,0 +1,370 @@
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use super::compat::{of_family, of_file};
+use super::doc::{self, Doc};
+use super::sets::{self, Disk, Fit, Presence};
+use super::store::{self, Origin, Store, Taken};
+use super::*;
+use crate::catalog::Kind;
+
+const GIB: u64 = 1 << 30;
+
+fn shipped() -> Doc {
+    doc().clone()
+}
+
+fn text(doc: &Doc) -> String {
+    serde_json::to_string(doc).unwrap()
+}
+
+/// A data folder told by a table of lengths.
+#[derive(Default)]
+struct Lengths(HashMap<String, u64>);
+
+impl Disk for Lengths {
+    fn len(&self, dest: &str) -> Option<u64> {
+        self.0.get(dest).copied()
+    }
+}
+
+impl Lengths {
+    fn with(doc: &Doc, ids: &[&str]) -> Lengths {
+        Lengths(ids.iter().map(|id| doc.file(id).unwrap()).map(|file| (file.dest.clone(), file.bytes)).collect())
+    }
+}
+
+/// Engines that run the named families, and LoRAs on those of `loras`.
+struct Engines(&'static [&'static str], &'static [&'static str]);
+
+impl Runs for Engines {
+    fn family(&self, family: &str) -> bool {
+        self.0.contains(&family)
+    }
+
+    fn lora(&self, family: &str) -> bool {
+        self.1.contains(&family)
+    }
+}
+
+#[test]
+fn the_shipped_catalogue_names_every_file_with_its_revision_size_and_hash() {
+    let doc = shipped();
+    assert_eq!(doc.schema_version, doc::SCHEMA_VERSION);
+    assert_eq!(doc.sets.len(), 6, "the six sets of the spec");
+    for file in &doc.files {
+        assert!(!doc.users(&file.id).is_empty(), "{} belongs to no family", file.id);
+    }
+    for family in doc.families.iter().filter(|family| !family.variants.is_empty()) {
+        assert!(family.slots.iter().any(|slot| slot.required), "{}", family.id);
+        assert!(doc.sets.iter().any(|set| set.families.contains(&family.id)) || family.can.iter().any(|can| can == "training_base"), "{} is in no set", family.id);
+    }
+}
+
+#[test]
+fn files_a_neighbour_program_has_keep_its_name_size_and_hash() {
+    // Dungeon Ultimate's `du-server/src/setup.rs`: the same four values, or the neighbour's file is not taken
+    let doc = shipped();
+    let pinned = |id: &str| {
+        let file = doc.file(id).unwrap();
+        (file.dest.as_str(), file.bytes, file.sha256.as_str(), file.url.as_str())
+    };
+    assert_eq!(
+        pinned("image-krea2-turbo"),
+        (
+            "models/image/krea2-turbo-Q4_K_M.gguf",
+            7_216_993_376,
+            "273a98be1afe317bc7228403b6434647eaf866cebe6aff1980c401b950473807",
+            "https://huggingface.co/realrebelai/KREA-2_GGUFs/resolve/9721c3ec932c43dff6dbb5793a816d9ad105277f/TURBO/Krea-2-Turbo-Q4_K_M.gguf"
+        )
+    );
+    assert_eq!(
+        pinned("image-encoder-qwen3-vl-4b"),
+        (
+            "models/image/qwen3-vl-4b-abliterated-Q4_K_M.gguf",
+            2_497_282_240,
+            "9789bbc02e77bf3b9cfe7b54a6b212a1e8904ffc77df61243353a05fcb203167",
+            "https://huggingface.co/noctrex/Huihui-Qwen3-VL-4B-Instruct-abliterated-GGUF/resolve/0e204140ef43727fb4ee4d4bbd88c948c64719df/Huihui-Qwen3-VL-4B-Instruct-abliterated-Q4_K_M.gguf"
+        )
+    );
+    assert_eq!(
+        pinned("image-vae-wan21"),
+        (
+            "models/image/wan_2.1_vae.safetensors",
+            253_815_318,
+            "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b",
+            "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/123acf1cc74bccbb9bfff8ac1ee72edc08c2341d/split_files/vae/wan_2.1_vae.safetensors"
+        )
+    );
+    assert_eq!(
+        pinned("image-lora-krea2-identity-edit"),
+        (
+            "models/image/krea2-identity-edit-r128.safetensors",
+            914_159_744,
+            "f53db0bb4b081d638f196865cbc9f055379704fafb788336784fc1ccde18d825",
+            "https://huggingface.co/conradlocke/krea2-identity-edit/resolve/89e9e7a09ee2e5c9331e952063d79b1b8a703280/krea2_identity_edit_v1_2_r128.safetensors"
+        )
+    );
+}
+
+#[test]
+fn a_document_that_could_write_outside_the_models_or_is_not_pinned_is_refused() {
+    let good = shipped();
+    assert!(doc::parse(&text(&good)).is_ok());
+    let refused = |change: &dyn Fn(&mut Doc)| {
+        let mut doc = good.clone();
+        change(&mut doc);
+        doc::parse(&text(&doc)).unwrap_err().code
+    };
+    assert_eq!(refused(&|doc| doc.schema_version = 2), "schema_version");
+    assert_eq!(refused(&|doc| doc.revision = 0), "bad_document");
+    assert_eq!(refused(&|doc| doc.files[0].url = doc.files[0].url.replace("bd53e520a64472adaff780da0b2f2d7eb1605e30", "main")), "file_unpinned");
+    assert_eq!(refused(&|doc| doc.files[0].url = doc.files[0].url.replace("https://", "http://")), "file_unpinned");
+    assert_eq!(refused(&|doc| doc.files[0].bytes = 0), "file_without_size");
+    assert_eq!(refused(&|doc| doc.files[0].sha256 = "abc".into()), "file_without_sha256");
+    assert_eq!(refused(&|doc| doc.files[0].sha256 = doc.files[0].sha256.to_uppercase()), "file_without_sha256");
+    for dest in ["../models/image/a.gguf", "models/image/../../a.gguf", "C:/models/image/a.gguf", "/models/image/a.gguf", "models/engine/sd-vulkan/stable-diffusion.dll", "models/image/a.exe", "models/image/.hidden.gguf", "models\\image\\a.gguf", "tools/a.gguf"] {
+        assert_eq!(refused(&|doc| doc.files[0].dest = dest.into()), "bad_destination", "{dest}");
+    }
+    assert_eq!(refused(&|doc| doc.files[1].id = doc.files[0].id.clone()), "file_twice");
+    assert_eq!(refused(&|doc| doc.files[1].dest = doc.files[0].dest.to_uppercase().replace("MODELS/IMAGE", "models/image").replace(".GGUF", ".gguf")), "destination_twice");
+    assert_eq!(refused(&|doc| doc.families[0].variants[0].files.insert("diffusion_model".into(), "nope".into()).map(|_| ()).unwrap()), "unknown_file");
+    assert_eq!(refused(&|doc| doc.families[0].variants[0].files.clear()), "variant_slots");
+    assert_eq!(refused(&|doc| doc.sets[0].families.push("nope".into())), "unknown_family");
+    assert_eq!(doc::parse("{").unwrap_err().code, "bad_json");
+    assert_eq!(doc::parse("{\"schema_version\":1}").unwrap_err().code, "bad_document");
+}
+
+#[test]
+fn a_base_is_bound_to_its_family_by_the_names_headers_and_sites_use() {
+    let doc = shipped();
+    let family = |base: &str| doc.family_of_base(base).map(|family| family.id.as_str());
+    assert_eq!(family("flux3"), Some("flux3-klein"));
+    assert_eq!(family("FLUX.3"), Some("flux3-klein"));
+    assert_eq!(family("Flux.3 Klein"), Some("flux3-klein"));
+    assert_eq!(family("black-forest-labs/flux-3-image-klein-base"), Some("flux3-klein-base"));
+    assert_eq!(family("Qwen 2.1"), Some("qwen-image-21"));
+    assert_eq!(family("krea2"), Some("krea2-turbo"));
+    assert_eq!(family("sdxl_base_v1-0"), None);
+    assert_eq!(family(""), None);
+    let tensors = |names: &[&str]| doc.family_of_tensors(names.iter().copied()).map(|family| family.id.as_str());
+    assert_eq!(tensors(&["lora_unet_txt_mode_blocks_0_q_proj.lora_down.weight"]), Some("flux3-klein"));
+    assert_eq!(tensors(&["transformer_blocks.3.img_mlp.gate_up.lora_A.weight"]), Some("qwen-image-21"));
+    assert_eq!(tensors(&["token_refiner.refiner_blocks.0.lora_A.weight"]), Some("minimax-h3-image"));
+    assert_eq!(tensors(&["txt_in.individual_token_refiner.blocks.0.lora_A.weight"]), None, "Hunyuan's refiner is not H3's");
+    assert_eq!(tensors(&["blocks.4.attn.wq.lora_down.weight"]), Some("krea2-turbo"));
+    assert_eq!(tensors(&["lora_unet_down_blocks_0_attentions_0.lora_down.weight"]), None);
+}
+
+fn picked(doc: &Doc, family: &str, gigabytes: u64, disk: &dyn Disk) -> (String, String, &'static str, Fit) {
+    let family = doc.family(family).unwrap();
+    let pick = sets::pick(doc, family, gigabytes * GIB, disk, None).unwrap();
+    let encoder = pick.chosen.parts.iter().find(|(slot, _)| slot.slot == "llm").map(|(_, file)| file.quant.clone().unwrap()).unwrap();
+    (pick.chosen.variant.quant.clone(), encoder, pick.reason, pick.fit)
+}
+
+#[test]
+fn the_quantization_for_a_card_is_the_largest_that_fits_and_never_replaces_one_on_disk() {
+    let doc = shipped();
+    let empty = Lengths::default();
+    let klein = |gigabytes| picked(&doc, "flux3-klein", gigabytes, &empty);
+    // FLUX.3 Klein, the light set: nothing of it fits 6 GB whole, 8 GB takes it with the encoder leaving first
+    assert_eq!(klein(0), ("Q4_K_M".into(), "Q4_K_M".into(), "smallest_no_card", Fit::NoCard));
+    assert_eq!(klein(6), ("Q4_K_M".into(), "Q4_K_M".into(), "smallest_nothing_fits", Fit::DoesNotFit));
+    assert_eq!(klein(8), ("UD-Q5_K_XL".into(), "Q8_0".into(), "largest_with_swap", Fit::FitsWithSwap));
+    assert_eq!(klein(12), ("Q8_0".into(), "Q4_K_M".into(), "largest_that_fits", Fit::Fits));
+    assert_eq!(klein(24), ("Q8_0".into(), "Q8_0".into(), "largest_that_fits", Fit::Fits));
+    // Qwen-Image 2.1 Turbo, the main set: "12 GB and more, 8 GB with swapping" of the spec
+    let qwen = |gigabytes| picked(&doc, "qwen-image-21-turbo", gigabytes, &empty);
+    assert_eq!(qwen(6), ("Q4_K_S".into(), "Q4_K_M".into(), "smallest_nothing_fits", Fit::DoesNotFit));
+    assert_eq!(qwen(8), ("Q4_K_M".into(), "Q4_K_M".into(), "largest_with_swap", Fit::FitsWithSwap));
+    assert_eq!(qwen(12), ("Q8_0".into(), "Q8_0".into(), "largest_with_swap", Fit::FitsWithSwap));
+    assert_eq!(qwen(24), ("Q8_0".into(), "Q8_0".into(), "largest_that_fits", Fit::Fits));
+    let minimax = |gigabytes| picked(&doc, "minimax-h3-image", gigabytes, &empty);
+    assert_eq!(minimax(12).3, Fit::DoesNotFit);
+    assert_eq!(minimax(24), ("Q5_K_M".into(), "Q4_K_M".into(), "largest_with_swap", Fit::FitsWithSwap));
+    // what is on disk is the choice, whatever the card
+    let small = Lengths::with(&doc, &["image-flux3-klein", "image-encoder-qwen3-vl-4b"]);
+    assert_eq!(picked(&doc, "flux3-klein", 24, &small), ("Q4_K_M".into(), "Q4_K_M".into(), "installed", Fit::Fits));
+    let family = doc.family("flux3-klein").unwrap();
+    assert_eq!(sets::pick(&doc, family, 24 * GIB, &small, Some("Q8_0")).unwrap().chosen.variant.quant, "Q8_0", "a person names another one");
+    assert!(sets::pick(&doc, family, 24 * GIB, &small, Some("Q2_K")).is_none());
+    assert!(sets::pick(&doc, doc.family("krea2-raw").unwrap(), 24 * GIB, &empty, None).is_none());
+}
+
+#[test]
+fn a_model_counts_its_files_on_disk_and_names_the_missing_parts() {
+    let doc = shipped();
+    let runs = Engines(&["flux3-klein", "krea2-turbo"], &[]);
+    let disk = Lengths::with(&doc, &["image-flux3-klein", "image-encoder-qwen3-vl-4b"]);
+    let klein = super::view::family(&doc, doc.family("flux3-klein").unwrap(), 8 * GIB, &disk, &runs);
+    assert_eq!((klein.files_on_disk, klein.files_total, klein.complete), (2, 5, false));
+    let missing: Vec<(&str, u64)> = klein.missing.iter().map(|file| (file.id.as_str(), file.bytes)).collect();
+    assert_eq!(missing, [("image-vae-flux2", 336_211_292), ("image-tae-flux2", 10_723_524), ("image-projector-qwen3-vl-4b", 836_180_576)]);
+    assert_eq!(klein.missing_bytes, 336_211_292 + 10_723_524 + 836_180_576);
+    assert_eq!(klein.blocking.len(), 1, "one decoder of the two is needed");
+    assert_eq!(klein.blocking[0].slot, "vae");
+    assert!(klein.blocking[0].text.contains("FLUX.3 Image Klein"));
+    assert_eq!(klein.pick.as_ref().unwrap().reason, "installed");
+    assert!(klein.variants.iter().any(|variant| variant.quant == "Q4_K_M" && variant.installed && variant.picked));
+    assert!(klein.variants.iter().any(|variant| variant.quant == "Q8_0" && !variant.installed && variant.format == "q8"));
+
+    // the preview decoder alone fills the group: nothing blocks, two files are still to fetch
+    let mut with_tae = Lengths::with(&doc, &["image-flux3-klein", "image-encoder-qwen3-vl-4b", "image-tae-flux2"]);
+    let klein = super::view::family(&doc, doc.family("flux3-klein").unwrap(), 8 * GIB, &with_tae, &runs);
+    assert!(klein.blocking.is_empty());
+    assert_eq!((klein.files_on_disk, klein.files_total), (3, 5));
+
+    // a file of another length at a known place is a stranger; of an earlier revision, an outdated one
+    with_tae.0.insert("models/image/flux2-vae.safetensors".into(), 12);
+    let vae = |disk: &Lengths, doc: &Doc| sets::presence(doc.file("image-vae-flux2").unwrap(), disk);
+    assert_eq!(vae(&with_tae, &doc), Presence::Unrecognised);
+    let mut next = doc.clone();
+    next.files.iter_mut().find(|file| file.id == "image-vae-flux2").unwrap().replaces.push(doc::Earlier { bytes: 12, sha256: "0".repeat(64) });
+    assert_eq!(vae(&with_tae, &next), Presence::Outdated);
+
+    let nothing = Lengths::default();
+    let overview = overview(store().current(), Default::default(), 8 * GIB, &nothing, &runs);
+    assert_eq!(overview.recommended_set.as_deref(), Some("flux3-klein"));
+    let set = |id: &str| overview.sets.iter().find(|set| set.id == id).unwrap();
+    assert!(set("flux3-klein").recommended && !set("qwen-image-21").recommended);
+    assert_eq!((set("flux3-klein").files_on_disk, set("flux3-klein").files_total, set("flux3-klein").complete), (0, 5, false));
+    // the two models of the main set share the encoder, its projector and both decoders
+    assert_eq!(set("qwen-image-21").files_total, 6);
+    assert_eq!(set("krea2-turbo").missing.iter().map(|file| file.id.as_str()).collect::<Vec<_>>(), ["image-krea2-turbo", "image-encoder-qwen3-vl-4b", "image-vae-wan21", "image-projector-qwen3-vl-4b", "image-lora-krea2-identity-edit"]);
+    assert_eq!(overview.formats.len(), 5);
+    for gigabytes in [0, 6, 8] {
+        assert_eq!(sets::recommended(&doc, gigabytes * GIB).unwrap().id, "flux3-klein", "{gigabytes} GB");
+    }
+    for gigabytes in [12, 16, 24] {
+        assert_eq!(sets::recommended(&doc, gigabytes * GIB).unwrap().id, "qwen-image-21", "{gigabytes} GB");
+    }
+}
+
+#[test]
+fn an_install_fetches_what_is_missing_and_an_outdated_file_only_with_consent() {
+    let doc = shipped();
+    let family = doc.family("krea2-turbo").unwrap();
+    let mut disk = Lengths::with(&doc, &["image-encoder-qwen3-vl-4b"]);
+    let files = |doc: &Doc, disk: &Lengths| {
+        let family = doc.family("krea2-turbo").unwrap();
+        files_of(doc, family, &sets::pick(doc, family, 0, disk, None).unwrap().chosen, disk)
+    };
+    let all = plan(&files(&doc, &disk), None, false);
+    assert_eq!(all.ids, ["image-krea2-turbo", "image-vae-wan21", "image-projector-qwen3-vl-4b", "image-lora-krea2-identity-edit"]);
+    assert_eq!(all.bytes, 7_216_993_376 + 253_815_318 + 836_180_576 + 914_159_744);
+    let one = plan(&files(&doc, &disk), Some(&["image-vae-wan21".to_string()]), false);
+    assert_eq!((one.ids.as_slice(), one.bytes), (["image-vae-wan21".to_string()].as_slice(), 253_815_318));
+
+    let mut next = doc.clone();
+    next.files.iter_mut().find(|file| file.id == "image-vae-wan21").unwrap().replaces.push(doc::Earlier { bytes: 99, sha256: "0".repeat(64) });
+    disk.0.insert("models/image/wan_2.1_vae.safetensors".into(), 99);
+    let kept = plan(&files(&next, &disk), None, false);
+    assert!(!kept.ids.contains(&"image-vae-wan21".to_string()), "an outdated file is not replaced on its own");
+    assert_eq!(kept.outdated, ["models/image/wan_2.1_vae.safetensors"]);
+    let updated = plan(&files(&next, &disk), None, true);
+    assert!(updated.ids.contains(&"image-vae-wan21".to_string()));
+    assert_eq!(family.extras.len(), 2);
+}
+
+#[test]
+fn compatibility_has_three_honest_states() {
+    let doc = shipped();
+    let runs = Engines(&["flux3-klein", "krea2-turbo"], &["krea2-turbo"]);
+    let of = |name: &str, kind, family: Option<&str>| {
+        let compat = of_file(&doc, name, kind, family, &runs);
+        (compat.state, compat.reason)
+    };
+    assert_eq!(of("style.safetensors", Kind::Lora, Some("krea2-turbo")), (State::Works, "works"));
+    assert_eq!(of("style.safetensors", Kind::Lora, Some("flux3-klein")), (State::InstallsWontRun, "lora_not_enabled"));
+    assert_eq!(of("style.safetensors", Kind::Lora, Some("qwen-image-21")), (State::InstallsWontRun, "family_not_enabled"));
+    assert_eq!(of("sdxl_style.safetensors", Kind::Lora, None), (State::InstallsWontRun, "no_recipe"));
+    assert_eq!(of("sdxl_style.safetensors", Kind::Lora, Some("sdxl")), (State::InstallsWontRun, "no_recipe"));
+    assert_eq!(of("model-00001-of-00003.gguf", Kind::Checkpoint, Some("flux3-klein")), (State::NotSupported, "multipart_gguf"));
+    assert_eq!(of("model.ckpt", Kind::Checkpoint, Some("flux3-klein")), (State::NotSupported, "format"));
+    assert_eq!(of("model-Q4_K_M.gguf", Kind::Checkpoint, Some("flux3-klein")), (State::InstallsWontRun, "own_files_not_used"));
+    assert_eq!(of("4x.pth", Kind::Upscaler, None), (State::InstallsWontRun, "own_files_not_used"));
+    let family = |id: &str| {
+        let compat = of_family(doc.family(id).unwrap(), &runs);
+        (compat.state, compat.reason)
+    };
+    assert_eq!(family("flux3-klein"), (State::Works, "works"));
+    assert_eq!(family("ideogram4"), (State::InstallsWontRun, "family_not_enabled"));
+    assert_eq!(family("krea2-raw"), (State::InstallsWontRun, "no_set"));
+    assert!(of_file(&doc, "a.safetensors", Kind::Lora, None, &runs).text.contains("recipe"));
+}
+
+fn newer(doc: &Doc, change: impl FnOnce(&mut Doc)) -> String {
+    let mut next = doc.clone();
+    next.revision += 1;
+    change(&mut next);
+    text(&next)
+}
+
+#[test]
+fn a_fetched_catalogue_is_taken_when_it_is_newer_and_a_bad_one_changes_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path());
+    let first = store.current().doc.clone();
+    assert_eq!(store.current().origin, Origin::Shipped);
+
+    let served = crate::setup::testserver::serve(newer(&first, |doc| doc.files[0].bytes += 1).into_bytes(), false);
+    let agent = crate::setup::direct_agent();
+    let fetch = |url: &str| store::get(&agent, url);
+    assert_eq!(store.refresh(&served.url, false, &fetch), Ok(Taken::Newer));
+    let second = store.current();
+    assert_eq!((second.doc.revision, second.origin), (first.revision + 1, Origin::Fetched));
+    assert_eq!(second.doc.files[0].replaces, [doc::Earlier { bytes: first.files[0].bytes, sha256: first.files[0].sha256.clone() }], "the earlier pin is kept, though the file's hash is the same here");
+    assert_eq!(store.refresh(&served.url, false, &fetch), Ok(Taken::Same));
+    assert!(store.refreshes().checked_at.is_some() && store.refreshes().refused.is_none());
+
+    // a document that is not acceptable: the one in use stays, in memory and on disk
+    let bad = crate::setup::testserver::serve(newer(second.doc, |doc| doc.files[0].url = "https://huggingface.co/a/b/resolve/main/x.gguf".into()).into_bytes(), false);
+    assert_eq!(store.refresh(&bad.url, false, &fetch).unwrap_err().code, "file_unpinned");
+    assert_eq!(store.refreshes().refused.unwrap().code, "file_unpinned");
+    let garbage = crate::setup::testserver::serve(b"<html>not found</html>".to_vec(), false);
+    assert_eq!(store.refresh(&garbage.url, false, &fetch).unwrap_err().code, "bad_json");
+    assert_eq!(store.refresh("http://127.0.0.1:9/families.json", false, &fetch).unwrap_err().code, "unreachable");
+    assert_eq!(store.current().doc.revision, first.revision + 1);
+    let older = crate::setup::testserver::serve(text(&first).into_bytes(), false);
+    assert_eq!(store.refresh(&older.url, false, &fetch), Ok(Taken::Older));
+
+    // the kept copy is the one in use after a restart, and a kept copy that is not newer than the shipped one is not
+    let reopened = Store::open(root.path());
+    assert_eq!((reopened.current().doc.revision, reopened.current().origin), (first.revision + 1, Origin::Fetched));
+    std::fs::write(root.path().join("data/catalog/families.json"), text(&first)).unwrap();
+    assert_eq!(Store::open(root.path()).current().origin, Origin::Shipped);
+    std::fs::write(root.path().join("data/catalog/families.json"), "{").unwrap();
+    assert_eq!(Store::open(root.path()).current().origin, Origin::Shipped);
+}
+
+#[test]
+fn without_the_network_no_request_is_made() {
+    let store = Store::shipped();
+    let served = crate::setup::testserver::serve(newer(store.current().doc, |_| {}).into_bytes(), false);
+    let asked = AtomicUsize::new(0);
+    let agent = crate::setup::direct_agent();
+    let fetch = |url: &str| {
+        asked.fetch_add(1, Ordering::SeqCst);
+        store::get(&agent, url)
+    };
+    assert_eq!(store.refresh(&served.url, true, &fetch).unwrap_err().code, "offline");
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    assert!(served.heads().is_empty(), "the server saw {:?}", served.heads());
+    assert_eq!(store.current().origin, Origin::Shipped);
+    assert_eq!(store.refresh(&served.url, false, &fetch), Ok(Taken::Newer));
+    assert_eq!(served.heads().len(), 1);
+}
+
+#[test]
+fn the_settings_name_the_address_and_the_offline_mode() {
+    let root = tempfile::tempdir().unwrap();
+    let net = network(root.path());
+    assert_eq!((net.url.as_str(), net.offline), (DEFAULT_URL, false));
+    crate::engines::selection::set_selection(root.path(), "offline", "on").unwrap();
+    crate::engines::selection::set_selection(root.path(), "families_url", "https://example.org/families.json").unwrap();
+    let net = network(root.path());
+    assert_eq!((net.url.as_str(), net.offline), ("https://example.org/families.json", true));
+    crate::engines::selection::set_selection(root.path(), "families_url", "default").unwrap();
+    assert_eq!(network(root.path()).url, DEFAULT_URL);
+}

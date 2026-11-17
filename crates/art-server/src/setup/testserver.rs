@@ -21,7 +21,13 @@ fn header<'a>(head: &'a str, name: &str) -> Option<&'a str> {
     head.lines().find_map(|line| line.strip_prefix(name)).map(str::trim)
 }
 
-fn answer(mut stream: TcpStream, body: &[u8], ranged: bool, heads: &Mutex<Vec<String>>) -> std::io::Result<()> {
+/// A link that runs out: requests whose path has `/signed/` are answered until `alive` of them were, then 403.
+#[derive(Clone, Copy)]
+struct Expiry {
+    alive: usize,
+}
+
+fn answer(mut stream: TcpStream, body: &[u8], ranged: bool, heads: &Mutex<Vec<String>>, expiry: Option<Expiry>) -> std::io::Result<()> {
     let mut head = Vec::new();
     let mut byte = [0u8; 1];
     while !head.ends_with(b"\r\n\r\n") {
@@ -31,7 +37,18 @@ fn answer(mut stream: TcpStream, body: &[u8], ranged: bool, heads: &Mutex<Vec<St
         head.push(byte[0]);
     }
     let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
-    heads.lock().unwrap().push(head.clone());
+    let signed_before = {
+        let mut heads = heads.lock().unwrap();
+        let before = heads.iter().filter(|head| head.contains("/signed/")).count();
+        heads.push(head.clone());
+        before
+    };
+    if expiry.is_some_and(|expiry| head.lines().next().is_some_and(|line| line.contains("/signed/")) && signed_before >= expiry.alive) {
+        // the refusal comes after the requests that were let through have been served whole, so a test knows
+        // which chunks the download kept
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        return stream.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    }
     let span = header(&head, "range: bytes=").filter(|_| ranged).and_then(|span| {
         let (first, last) = span.split_once('-')?;
         Some((first.parse::<usize>().ok()?, last.parse::<usize>().ok()?.min(body.len().saturating_sub(1))))
@@ -49,8 +66,7 @@ fn answer(mut stream: TcpStream, body: &[u8], ranged: bool, heads: &Mutex<Vec<St
     }
 }
 
-/// Serves `body` on a free loopback port until the test process ends.
-pub(crate) fn serve(body: Vec<u8>, ranged: bool) -> Served {
+fn serve_with(body: Vec<u8>, ranged: bool, expiry: Option<Expiry>) -> Served {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/file.safetensors", listener.local_addr().unwrap());
     let heads = Arc::new(Mutex::new(Vec::new()));
@@ -59,9 +75,20 @@ pub(crate) fn serve(body: Vec<u8>, ranged: bool) -> Served {
         for stream in listener.incoming().flatten() {
             let (body, seen) = (body.clone(), seen.clone());
             std::thread::spawn(move || {
-                let _ = answer(stream, &body, ranged, &seen);
+                let _ = answer(stream, &body, ranged, &seen, expiry);
             });
         }
     });
     Served { url, heads }
+}
+
+/// Serves `body` on a free loopback port until the test process ends.
+pub(crate) fn serve(body: Vec<u8>, ranged: bool) -> Served {
+    serve_with(body, ranged, None)
+}
+
+/// Serves `body` with Range support; an address under `/signed/` answers `alive` requests and then 403, as a
+/// signed link of a model site does when it runs out. Every other address keeps answering.
+pub(crate) fn serve_expiring(body: Vec<u8>, alive: usize) -> Served {
+    serve_with(body, true, Some(Expiry { alive }))
 }
