@@ -155,7 +155,7 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "styles_import",
-            description: "Take styles from a csv file (A1111's styles.csv: name, prompt, negative_prompt) or a json file (a list of objects, or names holding objects, with prompt and negative_prompt; {value} is read as {prompt}). A name that is taken is skipped. Answers created, skipped and failed.",
+            description: "Take styles from a csv file (A1111's styles.csv: name, prompt, negative_prompt) or a json file: SwarmUI's presets export (titles holding presets with param_map.prompt and param_map.negativeprompt) or a list of objects with prompt and negative_prompt; {value} is read as {prompt}. A name that is taken is skipped. Answers created, skipped and failed.",
             schema: || id_only("path", "a csv or json file on this computer"),
             call: |args| post("/prompts/styles/import".into(), json!({ "path": text(args, "path")? })),
         },

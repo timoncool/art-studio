@@ -200,12 +200,21 @@ impl Styles {
         COVER_EXTENSIONS.iter().map(|ext| self.covers.join(format!("{id}.{ext}"))).find(|path| path.is_file())
     }
 
-    fn shown(&self, style: Style, stored: &Stored) -> Shown {
+    fn shown(&self, style: Style, stored: &Stored) -> Result<Shown, PromptError> {
         let preview_job = self.previewing.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&style.id).cloned();
         let preview_error = self.failed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&style.id).cloned();
         let has_cover = self.cover_path(&style.id).is_some();
-        let cover = has_cover.then(|| std::fs::read_to_string(self.note_path(&style.id)).ok().and_then(|text| serde_json::from_str(&text).ok())).flatten();
-        Shown { builtin: style.id.starts_with("builtin-"), favorite: stored.favorites.contains(&style.id), has_cover, cover, preview_job, preview_error, style }
+        let cover = if has_cover { self.read_note(&style.id)? } else { None };
+        Ok(Shown { builtin: style.id.starts_with("builtin-"), favorite: stored.favorites.contains(&style.id), has_cover, cover, preview_job, preview_error, style })
+    }
+
+    fn read_note(&self, id: &str) -> Result<Option<CoverNote>, PromptError> {
+        let path = self.note_path(id);
+        match std::fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str(&text).map(Some).map_err(|error| io(&path, error)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(io(&path, error)),
+        }
     }
 
     fn note_path(&self, id: &str) -> PathBuf {
@@ -215,19 +224,18 @@ impl Styles {
     pub(crate) fn list(&self, text: Option<&str>, favorites_only: bool) -> Result<Vec<Shown>, PromptError> {
         let stored = self.load()?;
         let wanted = text.map(|text| text.trim().to_lowercase()).filter(|text| !text.is_empty());
-        Ok(self
-            .all(&stored)
+        self.all(&stored)
             .into_iter()
             .filter(|style| wanted.as_ref().is_none_or(|wanted| style.name.to_lowercase().contains(wanted.as_str()) || style.prompt.to_lowercase().contains(wanted.as_str())))
+            .filter(|style| !favorites_only || stored.favorites.contains(&style.id))
             .map(|style| self.shown(style, &stored))
-            .filter(|shown| !favorites_only || shown.favorite)
-            .collect())
+            .collect()
     }
 
     pub(crate) fn get(&self, id: &str) -> Result<Shown, PromptError> {
         let stored = self.load()?;
         let style = self.all(&stored).into_iter().find(|style| style.id == id).ok_or_else(|| PromptError::StyleNotFound(id.to_string()))?;
-        Ok(self.shown(style, &stored))
+        self.shown(style, &stored)
     }
 
     /// The styles of these ids in this order.
@@ -292,7 +300,7 @@ impl Styles {
         Self::checked(&stored, None, &style)?;
         stored.styles.push(style.clone());
         self.save(&stored)?;
-        Ok(self.shown(style, &stored))
+        self.shown(style, &stored)
     }
 
     pub(crate) fn update(&self, id: &str, patch: StylePatch) -> Result<Shown, PromptError> {
@@ -331,7 +339,7 @@ impl Styles {
         }
         self.save(&stored)?;
         let style = self.all(&stored).into_iter().find(|style| style.id == id).expect("the style was just found");
-        Ok(self.shown(style, &stored))
+        self.shown(style, &stored)
     }
 
     /// Deletes a style of the person's with its cover; the cover goes to the system's bin.
@@ -418,8 +426,9 @@ impl Styles {
         Ok((text, count))
     }
 
-    /// Takes styles from a `csv` (A1111's columns) or a `json` file: a list of objects or a map of name to object,
-    /// each with `prompt` and `negative_prompt`. `{value}` of a SwarmUI preset is read as `{prompt}`.
+    /// Takes styles from a `csv` (A1111's columns) or a `json` file: a SwarmUI presets export (a map of title to
+    /// preset, the texts in `param_map.prompt` and `param_map.negativeprompt`) or a list of objects with `prompt` and
+    /// `negative_prompt`. `{value}` of a SwarmUI preset is read as `{prompt}`.
     pub(crate) fn import(&self, file: &Path) -> Result<Imported, PromptError> {
         let shown = file.display().to_string();
         let extension = file.extension().and_then(|ext| ext.to_str()).map(str::to_lowercase).unwrap_or_default();
@@ -458,16 +467,17 @@ type Row = (String, String, Option<String>);
 
 fn rows_of_json(text: &str) -> Result<Vec<Row>, FileFault> {
     let value: Value = serde_json::from_str(text).map_err(|error| FileFault::Json(error.to_string()))?;
-    let row = |name: Option<&str>, entry: &Value| -> Result<Row, FileFault> {
+    let row = |key: Option<&str>, entry: &Value| -> Result<Row, FileFault> {
         let object = entry.as_object().ok_or(FileFault::Shape)?;
-        let name = name.or_else(|| object.get("name").and_then(Value::as_str)).ok_or(FileFault::Shape)?;
-        let text = |keys: &[&str]| keys.iter().find_map(|key| object.get(*key).and_then(Value::as_str)).map(str::to_string);
+        let fields = object.get("param_map").and_then(Value::as_object).unwrap_or(object);
+        let name = object.get("title").or_else(|| object.get("name")).and_then(Value::as_str).or(key).ok_or(FileFault::Shape)?;
+        let text = |keys: &[&str]| keys.iter().find_map(|key| fields.get(*key).and_then(Value::as_str)).map(str::to_string);
         let prompt = text(&["prompt"]).unwrap_or_default();
         Ok((name.to_string(), prompt, text(&["negative_prompt", "negative", "negativeprompt"]).filter(|negative| !negative.trim().is_empty())))
     };
     match &value {
         Value::Array(list) => list.iter().map(|entry| row(None, entry)).collect(),
-        Value::Object(map) => map.iter().map(|(name, entry)| row(Some(name), entry)).collect(),
+        Value::Object(map) => map.iter().map(|(key, entry)| row(Some(key), entry)).collect(),
         _ => Err(FileFault::Shape),
     }
 }
@@ -645,6 +655,14 @@ mod tests {
         assert!(styles.get("builtin-anime").unwrap().has_cover);
         assert_eq!(styles.set_cover("nothing", &png, &note).unwrap_err().code(), "style_not_found");
         assert_eq!(styles.set_cover(&made.style.id, &root.path().join("x.txt"), &note).unwrap_err().code(), "prompts_failed");
+        let note_file = root.path().join("prompts/covers").join(format!("{}.json", made.style.id));
+        std::fs::write(&note_file, "{broken").unwrap();
+        assert_eq!(styles.get(&made.style.id).unwrap_err().code(), "prompts_failed", "a corrupt note is an error, not a cover without a model");
+        assert_eq!(styles.list(None, false).unwrap_err().code(), "prompts_failed");
+        std::fs::remove_file(&note_file).unwrap();
+        let shown = styles.get(&made.style.id).unwrap();
+        assert_eq!((shown.has_cover, shown.cover), (true, None), "a missing note is only a cover of unknown model");
+        styles.set_cover(&made.style.id, &webp, &note).unwrap();
         styles.delete(&made.style.id).unwrap();
         assert_eq!(bin.took.lock().unwrap().len(), 2, "the cover and its note go to the bin");
         assert!(styles.cover_path(&made.style.id).is_none());
@@ -683,11 +701,13 @@ mod tests {
         assert_eq!(other.import(&file).unwrap().skipped, ["Ink, noir"]);
 
         let json = root.path().join("presets.json");
-        std::fs::write(&json, r#"{"Moody": {"prompt": "{value}, moody", "negative_prompt": "bright"}, "Bad": {"prompt": "{open"}}"#).unwrap();
+        let export = r#"{"Moody":{"title":"Moody","author":"someone","description":"dark mood","param_map":{"prompt":"{value}, moody","negativeprompt":"bright"},"preview_image":"data:image/jpeg;base64,/9j/4AAQ","is_starred":false},"Bad":{"title":"Bad","author":"","description":"","param_map":{"prompt":"{open"},"preview_image":"","is_starred":true}}"#;
+        std::fs::write(&json, export).unwrap();
         let report = other.import(&json).unwrap();
         assert_eq!(report.created, ["Moody"]);
         assert_eq!(report.failed.iter().map(|failed| (failed.name.as_str(), failed.code)).collect::<Vec<_>>(), [("Bad", "style_syntax")]);
-        assert_eq!(other.list(Some("moody"), false).unwrap()[0].style.prompt, "{prompt}, moody");
+        let moody = other.list(Some("moody"), false).unwrap().remove(0).style;
+        assert_eq!((moody.prompt.as_str(), moody.negative.as_deref()), ("{prompt}, moody", Some("bright")));
 
         std::fs::write(&file, "title,text\nx,y\n").unwrap();
         assert_eq!(other.import(&file).unwrap_err().details()["line"], 1);
