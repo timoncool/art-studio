@@ -117,8 +117,8 @@ function OwnFolder({ engine, act, busy }: { engine: EngineView; act: (what: stri
 }
 
 /** "Check this machine": a short run of every model that can run here, and its report to copy. */
-function MachineCheck() {
-  const { t } = useTranslation();
+export function MachineCheck() {
+  const { t, i18n } = useTranslation();
   const last = useShell(machineReport);
   const [started, setStarted] = useState(false);
   const running = started || (last.value?.running ?? false);
@@ -171,7 +171,7 @@ function MachineCheck() {
       {report
         ? (
           <>
-            <p className="mb-1 text-[11px] text-[var(--color-muted)]">{t("shell.machine.at", { when: new Date(report.at * 1000).toLocaleString() })}</p>
+            <p className="mb-1 text-[11px] text-[var(--color-muted)]">{t("shell.machine.at", { when: new Date(report.at * 1000).toLocaleString(i18n.language) })}</p>
             {report.results.some((r) => Object.keys(r.switched_off).length > 0) && <p className="mb-1 text-[12px]">{t("shell.machine.switchedOff")}</p>}
             <pre className="max-h-64 overflow-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-2 mono text-[11px] leading-snug whitespace-pre-wrap break-words">{report.text}</pre>
           </>
@@ -235,7 +235,6 @@ export default function EnginesSection() {
           <CompatTable rows={data.compat} />
         </section>
       )}
-      <MachineCheck />
     </div>
   );
 }

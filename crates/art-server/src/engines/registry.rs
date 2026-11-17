@@ -27,7 +27,7 @@ fn test_engine_wanted() -> bool {
 }
 
 pub(super) fn build(root: &Path) -> Vec<Entry> {
-    if let Err(e) = super::builds::apply_pending(root, &super::builds::current_commit) {
+    if let Err(e) = super::builds::apply_pending(root, &|component, settings| super::builds::installed_commit(root, component, settings)) {
         tracing::error!("[ERROR] an engine build was not swapped back, it stays as it is: {e}");
     }
     let settings = super::builds::Settings::load(root).unwrap_or_else(|e| {

@@ -121,11 +121,21 @@ fn one_run(engines: &Engines, card: &Card, cancel: &CancelFlag, progress: &(dyn 
     })
 }
 
+/// A run after one that is thrown away: the first run of a setting loads the model and warms the card, and
+/// comparing it with a later one would show a difference that is not the setting's. The load time of the first run
+/// is the one reported.
+fn warmed(engines: &Engines, card: &Card, cancel: &CancelFlag, progress: &(dyn Fn(Value) + Send + Sync), path: Option<(&str, bool)>) -> Result<Run, EngineError> {
+    let cold = one_run(engines, card, cancel, progress, path)?;
+    let mut run = one_run(engines, card, cancel, progress, path)?;
+    run.load_ms = run.load_ms.max(cold.load_ms);
+    Ok(run)
+}
+
 /// Measures one model: with the family's own defaults, and once more with the other value of every path the
 /// family has. The runs are made with the card to themselves (the queue runs one job at a time).
 fn measure(engines: &Engines, card: &Card, cancel: &CancelFlag, progress: &(dyn Fn(Value) + Send + Sync)) -> Result<FamilyResult, EngineError> {
     let mut result = FamilyResult { model: card.id.clone(), family: card.family.clone(), engine: card.engine.clone(), runs: Vec::new(), switched_off: Map::new(), failure: None };
-    let base = match one_run(engines, card, cancel, progress, None) {
+    let base = match warmed(engines, card, cancel, progress, None) {
         Ok(run) => run,
         Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
         Err(error) => {
@@ -138,7 +148,7 @@ fn measure(engines: &Engines, card: &Card, cancel: &CancelFlag, progress: &(dyn 
     for param in card.params.iter().filter(|param| PATH_PARAMS.contains(&param.key.as_str()) && param.kind == art_engine_api::ParamKind::Bool) {
         let default = param.default.as_bool().unwrap_or(true);
         let other = !default;
-        match one_run(engines, card, cancel, progress, Some((&param.key, other))) {
+        match warmed(engines, card, cancel, progress, Some((&param.key, other))) {
             Ok(run) => {
                 if path_is_slow(base.ms_per_step, run.ms_per_step) {
                     result.switched_off.insert(param.key.clone(), json!(other));

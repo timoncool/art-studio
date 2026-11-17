@@ -26,10 +26,10 @@ fn the_mode_and_the_limit_are_read_from_the_settings() {
 fn the_limit_takes_whole_numbers_only() {
     use crate::engines::selection::{is_selection_key, is_selection_value};
     assert!(is_selection_key(LIMIT_KEY));
-    for good in ["0", "500", "10000000"] {
+    for good in ["0", "256", "500", "10000000"] {
         assert!(is_selection_value(LIMIT_KEY, good), "{good}");
     }
-    for bad in ["-1", "1.5", "fast", "10000001", ""] {
+    for bad in ["-1", "1.5", "fast", "10000001", "", "1", "255"] {
         assert!(!is_selection_value(LIMIT_KEY, bad), "{bad}");
     }
 }

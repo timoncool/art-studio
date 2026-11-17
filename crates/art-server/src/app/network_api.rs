@@ -20,6 +20,7 @@ const NETWORK_ROUTES: &[(&str, &str)] = &[
     ("GET", "/assets/{id}/updates"),
     ("POST", "/families/install"),
     ("POST", "/engine/openrouter/verify"),
+    ("PUT", "/engine/openrouter/settings"),
     ("POST", "/engine/proxy/test"),
     ("POST", "/updates/check"),
     ("POST", "/engines/components/update"),

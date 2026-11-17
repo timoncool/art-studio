@@ -37,14 +37,8 @@ fn reason_words(reason: &art_engine_api::Unavailable) -> String {
 /// The answer of `GET /engines/components`.
 fn describe(st: &AppState, settings: &Settings) -> Value {
     let status = super::engine_setup::setup_status(&st.repo_root);
-    let installed_commit = |build: &builds::Build| -> Option<String> {
-        let component = status.components.iter().find(|c| c.id == build.component)?;
-        if settings.active.contains_key(build.component) || component.installed {
-            builds::current_commit(build.component, settings)
-        } else {
-            None
-        }
-    };
+    let pending = builds::pending_updates(&st.repo_root, settings);
+    let installed_commit = |build: &builds::Build| -> Option<String> { builds::installed_commit(&st.repo_root, build.component, settings) };
     let engines: Vec<Value> = st
         .engines
         .entries()
@@ -60,7 +54,7 @@ fn describe(st: &AppState, settings: &Settings) -> Value {
                     let comp_status = build.and_then(|b| status.components.iter().find(|c| c.id == b.component));
                     let dir = build.map(|b| st.repo_root.join(b.dir));
                     let held = build.is_some_and(|b| settings.held.contains(b.component));
-                    let update = build.is_some_and(|b| status.updates.iter().any(|u| u.id == b.component)) && !held;
+                    let update = build.is_some_and(|b| pending.iter().any(|u| u.id == b.component));
                     json!({
                         "id": backend.id,
                         "supported": backend.unavailable.is_none(),
@@ -170,19 +164,15 @@ pub(super) async fn update(State(st): State<AppState>, Json(body): Json<Value>) 
         return refused(StatusCode::CONFLICT, "engine_incompatible", t!("engines-incompatible", commit = asked));
     }
     let root = st.repo_root.clone();
-    let on_disk = builds::current_commit(build.component, &settings);
+    let on_disk = builds::installed_commit(&root, build.component, &settings);
     let dir = root.join(build.dir);
-    let installed = crate::setup::component_status(&root, &component).installed || settings.active.contains_key(build.component);
-    let kept = match (installed, on_disk) {
-        (true, Some(commit)) => {
-            let dir = dir.clone();
-            match tokio::task::spawn_blocking(move || builds::keep_previous(&dir, &commit)).await {
-                Ok(Ok(kept)) => kept,
-                Ok(Err(e)) => return refused(StatusCode::INTERNAL_SERVER_ERROR, "keep_failed", e),
-                Err(e) => return super::setup_api::internal_error(e.to_string()),
-            }
-        }
-        _ => false,
+    let kept = match on_disk {
+        Some(commit) => match tokio::task::spawn_blocking(move || builds::keep_previous(&dir, &commit)).await {
+            Ok(Ok(kept)) => kept,
+            Ok(Err(e)) => return refused(StatusCode::INTERNAL_SERVER_ERROR, "keep_failed", e),
+            Err(e) => return super::setup_api::internal_error(e.to_string()),
+        },
+        None => false,
     };
     match st.downloads.start(vec![build.component.to_string()]) {
         Ok(job) => {

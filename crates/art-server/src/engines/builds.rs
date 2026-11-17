@@ -29,9 +29,42 @@ pub(crate) fn build_of(component: &str) -> Option<&'static Build> {
     BUILDS.iter().find(|build| build.component == component)
 }
 
-/// The revision of a component's build on the disk: the one a rollback left, else the one the manifest lists.
-pub(crate) fn current_commit(component: &str, settings: &Settings) -> Option<String> {
-    settings.active.get(component).cloned().or_else(|| listed_commit(component))
+/// The revision of a component's build on the disk: the one a rollback left, else the one its install record names
+/// (an older build of an earlier release has its own address there, whatever the manifest lists now).
+pub(crate) fn installed_commit(root: &Path, component: &str, settings: &Settings) -> Option<String> {
+    settings.active.get(component).cloned().or_else(|| {
+        let listed = crate::setup::manifest().into_iter().find(|c| c.id == component)?;
+        let file = listed.files.first()?;
+        crate::setup::recorded_url(root, file).and_then(|url| commit_of_url(&url))
+    })
+}
+
+/// An engine build of this release that replaces an earlier one on the disk.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Pending {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) reason: String,
+    /// What is still to be downloaded, in bytes.
+    pub(crate) bytes: u64,
+}
+
+/// The builds whose earlier version is on the disk and not held: updates of this release the window offers. A build
+/// that is not on the disk at all is a download of the Models screen, not an update.
+pub(crate) fn pending_updates(root: &Path, settings: &Settings) -> Vec<Pending> {
+    crate::setup::manifest()
+        .into_iter()
+        .filter(|component| build_of(component.id).is_some() && component.delivery == crate::setup::Delivery::Download && !settings.held.contains(component.id))
+        .filter_map(|component| {
+            let status = crate::setup::component_status(root, &component);
+            (!status.installed && crate::setup::has_earlier_version(root, &component)).then(|| Pending {
+                id: component.id.to_string(),
+                name: component.name.clone(),
+                reason: crate::setup::update_reason(component.id),
+                bytes: status.size.saturating_sub(status.bytes_on_disk),
+            })
+        })
+        .collect()
 }
 
 /// The revision the manifest of this release lists for a component.

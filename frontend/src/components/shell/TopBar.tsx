@@ -12,6 +12,7 @@ import SettingsModal from "../settings/SettingsModal";
 import WhatsNew from "../WhatsNew";
 import ProxySection from "../ProxySection";
 import NetworkMode from "../settings/NetworkMode";
+import { MachineCheck } from "../settings/EnginesSection";
 import AgentPanel from "../AgentPanel";
 import OpenRouterKey from "../OpenRouterKey";
 import ModelsSection from "../setup/ModelsSection";
@@ -196,7 +197,7 @@ export default function TopBar() {
       {help && <HelpModal onClose={() => setHelp(false)} />}
       {settings !== null && (
         <SettingsModal target={settings.target} request={settings.request} onClose={() => setSettings(null)}
-          panes={{ models: <><PresetsSection /><ModelsSection /></>, cloud: <div data-settings-part="key" className="max-w-2xl"><OpenRouterKey /></div>, network: <><NetworkMode /><ProxySection /></>, agent: <AgentPanel /> }} />
+          panes={{ models: <><PresetsSection /><ModelsSection /><MachineCheck /></>, cloud: <div data-settings-part="key" className="max-w-2xl"><OpenRouterKey /></div>, network: <><NetworkMode /><ProxySection /></>, agent: <AgentPanel /> }} />
       )}
     </header>
   );

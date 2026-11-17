@@ -13,6 +13,12 @@ pub(crate) fn follow(models_root: &std::path::Path) {
     OFFLINE.store(super::offline(models_root), Ordering::SeqCst);
 }
 
+/// Whether the clients built with [`Offline`] are told to find no address now.
+#[cfg(test)]
+pub(crate) fn following() -> bool {
+    OFFLINE.load(Ordering::SeqCst)
+}
+
 pub(crate) struct Offline;
 
 impl Resolve for Offline {
@@ -32,7 +38,9 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
     async fn a_name_is_not_resolved_in_the_mode_without_the_network() {
+        let _held = crate::netpolicy::TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let root = tempfile::tempdir().unwrap();
         let name = || -> Name { "localhost".parse().expect("a name") };
         crate::engines::selection::set_selection(root.path(), super::super::OFFLINE_KEY, "on").unwrap();

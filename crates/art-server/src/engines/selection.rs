@@ -100,7 +100,9 @@ pub fn is_selection_value(key: &str, value: &str) -> bool {
         "cloud_daily_limit_usd" => value.parse::<f64>().is_ok_and(|v| (0.0..=10_000.0).contains(&v)),
         "stall_seconds" => value.parse::<u64>().is_ok_and(|seconds| (30..=86_400).contains(&seconds)),
         "offline" => matches!(value, "on" | "off"),
-        "download_limit_kbps" => value.parse::<u64>().is_ok_and(|kbps| kbps <= 10_000_000),
+        // below 256 KB/s a 16 MB piece of a download, with four of them sharing the limit, would outlast the ten minutes
+        // a piece is given and be fetched again for ever
+        "download_limit_kbps" => value.parse::<u64>().is_ok_and(|kbps| kbps == 0 || (256..=10_000_000).contains(&kbps)),
         "families_url" => value == "default" || is_catalogue_address(value),
         _ => false,
     }

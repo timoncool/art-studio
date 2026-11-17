@@ -573,6 +573,11 @@ fn read_record(repo_root: &Path, f: &FileSpec) -> Option<ArchiveRecord> {
     read_record_at(&record_path(repo_root, f))
 }
 
+/// The address of the archive the install record of `f` names: what is on the disk, whatever the manifest lists now.
+pub(crate) fn recorded_url(repo_root: &Path, f: &FileSpec) -> Option<String> {
+    read_record(repo_root, f).map(|record| record.url)
+}
+
 fn read_record_at(p: &Path) -> Option<ArchiveRecord> {
     let text = std::fs::read_to_string(p).ok()?;
     match serde_json::from_str(&text) {
@@ -2652,13 +2657,15 @@ mod tests {
             .filter(|name| system.as_ref().is_some_and(|dir| dir.join(name).is_file()))
             .collect();
         let provided: Vec<&str> = from_system.iter().map(String::as_str).collect();
+        // the engine loaded into the process: its folders must ask for ggml by a name of their own (rule 15)
+        let engine_folders: Vec<&str> = crate::engines::builds::BUILDS.iter().map(|build| build.dir).collect();
         let how = dub_core::compat::Tree {
             path_folders: &["tools/ffmpeg", "models/cuda12-runtime", "models/engine-runtime"],
             provided: &provided,
             maps,
             vendor_dispatched: VENDOR_DISPATCHED,
             unused: NEVER_LOADED,
-            own_ggml: &["models/engine-runtime"],
+            own_ggml: &engine_folders,
         };
         let found = dub_core::compat::check_tree(&root, &how).unwrap();
         let mut lines: Vec<String> = Vec::new();

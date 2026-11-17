@@ -6,7 +6,7 @@
   "shell": {
     "notices": "Avisos del estudio",
     "sections": { "engines": "Motores", "enginesHint": "Las versiones del motor, su soporte en este equipo y la comprobación de la máquina" },
-    "cmd": { "group": "Estudio", "checkUpdates": "Buscar actualizaciones", "engines": "Abrir los ajustes de motores", "machine": "Comprobar esta máquina", "network": "Abrir el modo sin red" },
+    "cmd": { "group": "Estudio", "checkUpdates": "Buscar actualizaciones", "engines": "Abrir los ajustes de motores", "machine": "Comprobar esta máquina", "install": "Instalar la actualización del programa", "later": "Posponer la actualización del programa una semana", "offlineOn": "Activar el modo sin red", "offlineOff": "Desactivar el modo sin red" },
     "update": {
       "to": "Actualizar a {{version}}",
       "downloading": "Descargando el instalador: {{done}} de {{total}}",
@@ -35,8 +35,8 @@
       "limitTitle": "Límite de velocidad de descarga",
       "limitUnit": "KB/s",
       "limitApply": "Aplicar",
-      "limitBad": "Un número entero de 0 a 10 000 000.",
-      "limitHint": "Todas las descargas juntas se mantienen por debajo de esta velocidad. 0 significa sin límite.",
+      "limitBad": "0 para no limitar, o un número entero de 256 a 10 000 000.",
+      "limitHint": "Todas las descargas juntas se mantienen por debajo de esta velocidad. 0 significa sin límite; por debajo de 256 un trozo de la descarga excedería su tiempo y se descargaría de nuevo.",
       "missingTitle": "Lo que falta en el disco",
       "missingNone": "Todo lo que el programa necesita está en el disco.",
       "missingTotal": "Faltan por traer {{size}}. Ponga cada archivo en su ruta dentro de la carpeta de datos."

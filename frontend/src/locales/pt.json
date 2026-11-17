@@ -6,7 +6,7 @@
   "shell": {
     "notices": "Avisos do estúdio",
     "sections": { "engines": "Motores", "enginesHint": "As versões do motor, o suporte delas neste computador e a verificação da máquina" },
-    "cmd": { "group": "Estúdio", "checkUpdates": "Procurar atualizações", "engines": "Abrir as configurações dos motores", "machine": "Verificar esta máquina", "network": "Abrir o modo sem rede" },
+    "cmd": { "group": "Estúdio", "checkUpdates": "Procurar atualizações", "engines": "Abrir as configurações dos motores", "machine": "Verificar esta máquina", "install": "Instalar a atualização do programa", "later": "Adiar a atualização do programa por uma semana", "offlineOn": "Ligar o modo sem rede", "offlineOff": "Desligar o modo sem rede" },
     "update": {
       "to": "Atualizar para {{version}}",
       "downloading": "Baixando o instalador: {{done}} de {{total}}",
@@ -35,8 +35,8 @@
       "limitTitle": "Limite de velocidade dos downloads",
       "limitUnit": "KB/s",
       "limitApply": "Aplicar",
-      "limitBad": "Um número inteiro de 0 a 10 000 000.",
-      "limitHint": "Todos os downloads juntos ficam abaixo desta velocidade. 0 significa sem limite.",
+      "limitBad": "0 para não limitar, ou um número inteiro de 256 a 10 000 000.",
+      "limitHint": "Todos os downloads juntos ficam abaixo desta velocidade. 0 significa sem limite; abaixo de 256, um pedaço do download passaria do tempo dele e seria baixado de novo.",
       "missingTitle": "O que falta no disco",
       "missingNone": "Tudo de que o programa precisa está no disco.",
       "missingTotal": "Faltam {{size}} para trazer. Coloque cada arquivo no seu caminho dentro da pasta de dados."

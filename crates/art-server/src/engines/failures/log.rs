@@ -19,7 +19,9 @@ fn is_start(line: &str) -> bool {
 }
 
 fn parse(line: &str) -> Option<Crash> {
-    let (kind, marker) = if line.contains(" [CRASH] ") { ("crash", " [CRASH] ") } else if line.contains(" [PANIC] ") { ("panic", " [PANIC] ") } else { return None };
+    // a panic is not here: the queue catches the panics of a job and the run goes on, so a [PANIC] line does not
+    // say the run ended badly
+    let (kind, marker) = if line.contains(" [CRASH] ") { ("crash", " [CRASH] ") } else { return None };
     let (when, rest) = line.split_once(marker)?;
     let code = rest.strip_prefix("exception ").and_then(|tail| tail.split_whitespace().next()).map(|code| format!("0x{}", code.trim_start_matches("0x").to_ascii_uppercase()));
     let module = rest.split(" in ").nth(1).and_then(|tail| tail.split(" at offset ").next()).map(str::to_string);

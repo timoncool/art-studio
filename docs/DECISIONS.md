@@ -270,7 +270,9 @@ task is made whole again, a picture that was already made included. A task the s
     `netpolicy`: a middleware refuses (409 `offline`) every route that opens a connection (the list is
     `network_api::NETWORK_ROUTES`, tested), the download path asks before its first request, the hub client is not
     started and its HTTP client resolves no name while the mode is on, and the shell does not ask the updater. The
-    speed limit (`download_limit_kbps`) is one shared bucket, so the four download threads together stay under it.
+    speed limit (`download_limit_kbps`) is one shared bucket, so the four download threads together stay under it,
+    and it is 0 or at least 256: below that a 16 MB piece shared by four threads outlasts its ten minutes and is
+    fetched again for ever. `/engine/select` hands the new mode and limit to the running clients at once.
     A proxy given by an IP address and a loopback address do not resolve a name: the hub of a person who runs the mode
     with such a proxy is the one gap, closed by not starting the client at the start of a run in the mode.
 45. **Updates are shown by the window, done by the shell.** The window has no IPC to the shell, so the shell tells
@@ -297,3 +299,10 @@ task is made whole again, a picture that was already made included. A task the s
     nearest legal size to 512 x 512 and at most four steps, adds nothing to the library and is not counted as a
     picture in the hub. A family parameter named in `benchmark::PATH_PARAMS` is run both ways, and a value that makes
     steps 1.3 times slower is switched off for that family by `host::run_phased` wherever a request does not say it.
+    Each setting is run twice and the first run is thrown away (its load time is the one reported), so a cold
+    model does not look like a slow path. The check sits in Settings > Models and hardware (row L38).
+50. **An engine update is an older build on the disk, found by its install record.** The engine builds are
+    optional components, so the release's list of required updates never names them: `builds::pending_updates`
+    finds a build whose record names another checksum (or whose files are there without a record), `installed_commit`
+    reads the revision from the address in that record, and a held build is not offered. The same list feeds the
+    banner, the Engines section and the postponement.

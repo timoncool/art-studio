@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Download, Loader2, Sparkles, TriangleAlert, X } from "lucide-react";
-import { checkUpdates, crashAnswer, installUpdate, postponeUpdate, seenNews, shellChanged, updateEngine, updatesView, useShell } from "../../lib/shell";
+import { api } from "../../lib/api";
+import { checkUpdates, crashAnswer, installUpdate, networkReport, postponeUpdate, seenNews, shellChanged, startMachineCheck, updateEngine, updatesView, useShell } from "../../lib/shell";
 import { openNews } from "../../lib/studioHub";
 import { openSettings } from "../../lib/settingsNav";
 import { useCommands } from "../../lib/commands";
@@ -33,11 +34,19 @@ export default function ShellNotices() {
     work().then(shellChanged, (e: unknown) => setProblem(errorText(e))).finally(() => setBusy(null));
   };
 
+  const network = useShell(networkReport);
+  const offered = updates.value?.program && !updates.value.program.postponed;
+  const done = (work: Promise<unknown>) => { work.then(shellChanged, (e: unknown) => tell(errorText(e), "error")); };
   useCommands("shell", [
-    { id: "updates.check", label: t("shell.cmd.checkUpdates"), group: t("shell.cmd.group"), run: () => { checkUpdates().then(shellChanged, (e: unknown) => tell(errorText(e), "error")); } },
+    { id: "updates.check", label: t("shell.cmd.checkUpdates"), group: t("shell.cmd.group"), run: () => done(checkUpdates()) },
+    { id: "updates.install", label: t("shell.cmd.install"), group: t("shell.cmd.group"), disabled: !offered, run: () => done(installUpdate()) },
+    { id: "updates.later", label: t("shell.cmd.later"), group: t("shell.cmd.group"), disabled: !offered, run: () => done(postponeUpdate("program")) },
     { id: "engines.open", label: t("shell.cmd.engines"), group: t("shell.cmd.group"), run: () => openSettings("engines") },
-    { id: "machine.check", label: t("shell.cmd.machine"), group: t("shell.cmd.group"), run: () => openSettings("engines:machine") },
-    { id: "network.open", label: t("shell.cmd.network"), group: t("shell.cmd.group"), run: () => openSettings("network:offline") },
+    { id: "machine.check", label: t("shell.cmd.machine"), group: t("shell.cmd.group"), run: () => { done(startMachineCheck()); openSettings("models:machine"); } },
+    {
+      id: "offline.toggle", label: network.value?.offline ? t("shell.cmd.offlineOff") : t("shell.cmd.offlineOn"), group: t("shell.cmd.group"), disabled: !network.value,
+      run: () => done(api.setSelection("offline", network.value?.offline ? "off" : "on")),
+    },
   ]);
 
   const view = updates.value;
@@ -46,7 +55,8 @@ export default function ShellNotices() {
   const program = view?.program && !view.program.postponed ? view.program : null;
   const engines = (view?.engines ?? []).filter((offer) => !offer.postponed);
   const progress = view?.progress;
-  if (!program && engines.length === 0 && !view?.whats_new && !showCrash && !problem && progress?.state !== "failed") return null;
+  const unread = [updates.error, crash.error].filter((e): e is string => e !== null);
+  if (!program && engines.length === 0 && !view?.whats_new && !showCrash && !problem && unread.length === 0 && progress?.state !== "failed") return null;
 
   const strip = "flex items-center gap-3 px-4 py-1.5 border-b border-[var(--color-border)] bg-[var(--color-surface)] text-[12px]";
   return (
@@ -108,7 +118,7 @@ export default function ShellNotices() {
             }}><X size={14} /></button>
         </div>
       )}
-      {problem && <div role="alert" className={`${strip} text-[var(--color-warn)] mono break-words`}>{problem}</div>}
+      {[problem, ...unread].filter((text): text is string => text !== null).map((text) => <div key={text} role="alert" className={`${strip} text-[var(--color-warn)] mono break-words`}>{text}</div>)}
     </div>
   );
 }

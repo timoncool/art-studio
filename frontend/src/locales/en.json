@@ -6,7 +6,7 @@
   "shell": {
     "notices": "Notices of the studio",
     "sections": { "engines": "Engines", "enginesHint": "The engine builds, their support on this computer and the check of this machine" },
-    "cmd": { "group": "Studio", "checkUpdates": "Check for updates", "engines": "Open the engines settings", "machine": "Check this machine", "network": "Open the mode without the network" },
+    "cmd": { "group": "Studio", "checkUpdates": "Check for updates", "engines": "Open the engines settings", "machine": "Check this machine", "install": "Install the program's update", "later": "Put the program's update off for a week", "offlineOn": "Turn the mode without the network on", "offlineOff": "Turn the mode without the network off" },
     "update": {
       "to": "Update to {{version}}",
       "downloading": "Downloading the installer: {{done}} of {{total}}",
@@ -35,8 +35,8 @@
       "limitTitle": "Download speed limit",
       "limitUnit": "KB/s",
       "limitApply": "Apply",
-      "limitBad": "A whole number from 0 to 10 000 000.",
-      "limitHint": "All downloads together stay under this speed. 0 means no limit.",
+      "limitBad": "0 for no limit, or a whole number from 256 to 10 000 000.",
+      "limitHint": "All downloads together stay under this speed. 0 means no limit; below 256 a piece of a download would outlast its time and be fetched again.",
       "missingTitle": "What is missing on the disk",
       "missingNone": "Everything the program needs is on the disk.",
       "missingTotal": "{{size}} left to bring. Put each file at its path under the data folder."

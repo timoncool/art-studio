@@ -132,9 +132,7 @@ fn a_crash_is_not_read_twice_and_a_clean_run_has_none() {
 }
 
 #[test]
-fn a_panic_of_the_program_is_not_an_engine_crash_code() {
+fn a_caught_panic_is_not_a_crash_of_the_run() {
     let panic = "2026-11-17 10:05:00 [PANIC] thread art-job: index out of bounds";
-    let found = previous_run_crash(&log_with(&[&[panic], &["next"]])).unwrap();
-    assert_eq!((found.kind, found.code), ("panic", None));
-    assert!(found.detail.contains("index out of bounds"));
+    assert_eq!(previous_run_crash(&log_with(&[&[panic, "2026-11-17 10:06:00  INFO went on"], &["next"]])), None);
 }

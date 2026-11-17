@@ -143,3 +143,56 @@ async fn a_folder_of_the_persons_own_is_taken_only_when_it_holds_the_library_and
     assert_eq!(status, StatusCode::OK);
     assert!(Settings::load(root.path()).unwrap().folders.is_empty());
 }
+
+/// The record an earlier release left for the Vulkan build: another checksum, and the address of its revision.
+#[cfg(windows)]
+fn an_older_vulkan_build(root: &std::path::Path, commit: &str) -> std::path::PathBuf {
+    let dir = root.join(builds::build_of("sd-engine-vulkan").unwrap().dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("stable-diffusion.dll"), b"older").unwrap();
+    std::fs::write(dir.join("engine.txt"), "older").unwrap();
+    let record = json!({
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "url": format!("https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-{commit}/sd-{commit}-win-vulkan-x64.zip"),
+        "files": [{ "path": "models/engine/sd-vulkan/stable-diffusion.dll", "size": 5 }],
+    });
+    std::fs::write(dir.join("_engine.zip.json"), record.to_string()).unwrap();
+    dir
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn an_older_build_on_the_disk_is_offered_as_an_update_is_held_back_on_request_and_can_be_gone_back_to() {
+    let root = tempfile::tempdir().unwrap();
+    let older = crate::engines::compat::accepted()[1];
+    let dir = an_older_vulkan_build(root.path(), older);
+    let app = crate::build_router(crate::AppState::new(root.path()));
+
+    let (_, answer) = call(&app, local("GET", "/engines/components", None)).await;
+    let build = vulkan(&answer);
+    assert_eq!((build["component"]["update"].as_bool(), build["installed_commit"].as_str()), (Some(true), Some(older)), "{build}");
+    let (_, updates) = call(&app, local("GET", "/updates", None)).await;
+    let offered: Vec<&str> = updates["engines"].as_array().unwrap().iter().map(|offer| offer["id"].as_str().unwrap()).collect();
+    assert_eq!(offered, ["sd-engine-vulkan"], "{updates}");
+    assert!(updates["engines"][0]["bytes"].as_u64().unwrap() > 0 && updates["engines"][0]["reason"].as_str().is_some_and(|words| !words.is_empty()));
+
+    let (status, _) = call(&app, local("POST", "/updates/postpone", Some(json!({ "id": "sd-engine-vulkan" })))).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, updates) = call(&app, local("GET", "/updates", None)).await;
+    assert_eq!(updates["engines"][0]["postponed"], true, "{updates}");
+
+    call(&app, local("POST", "/engines/pin", Some(json!({ "id": "sd-engine-vulkan", "held": true })))).await;
+    let (_, updates) = call(&app, local("GET", "/updates", None)).await;
+    assert_eq!(updates["engines"], json!([]), "a held build is not offered: {updates}");
+    call(&app, local("POST", "/engines/pin", Some(json!({ "id": "sd-engine-vulkan", "held": false })))).await;
+
+    // what the update route does before it starts the download: the build on the disk is kept under its own revision
+    assert!(builds::keep_previous(&dir, older).unwrap());
+    std::fs::write(dir.join("engine.txt"), "newer").unwrap();
+    let (status, staged) = call(&app, local("POST", "/engines/rollback", Some(json!({ "id": "sd-engine-vulkan" })))).await;
+    assert_eq!((status, staged["commit"].as_str()), (StatusCode::OK, Some(older)), "{staged}");
+    let _next_start = crate::engines::Engines::new(root.path());
+    assert_eq!(std::fs::read_to_string(dir.join("engine.txt")).unwrap(), "older");
+    let settings = Settings::load(root.path()).unwrap();
+    assert_eq!(settings.active.get("sd-engine-vulkan").map(String::as_str), Some(older));
+}

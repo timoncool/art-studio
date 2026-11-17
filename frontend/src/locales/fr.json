@@ -6,7 +6,7 @@
   "shell": {
     "notices": "Avis du studio",
     "sections": { "engines": "Moteurs", "enginesHint": "Les versions du moteur, leur prise en charge sur cet ordinateur et la vérification de la machine" },
-    "cmd": { "group": "Studio", "checkUpdates": "Rechercher les mises à jour", "engines": "Ouvrir les réglages des moteurs", "machine": "Vérifier cette machine", "network": "Ouvrir le mode sans réseau" },
+    "cmd": { "group": "Studio", "checkUpdates": "Rechercher les mises à jour", "engines": "Ouvrir les réglages des moteurs", "machine": "Vérifier cette machine", "install": "Installer la mise à jour du programme", "later": "Reporter la mise à jour du programme d'une semaine", "offlineOn": "Activer le mode sans réseau", "offlineOff": "Désactiver le mode sans réseau" },
     "update": {
       "to": "Mettre à jour vers {{version}}",
       "downloading": "Téléchargement de l'installateur : {{done}} sur {{total}}",
@@ -35,8 +35,8 @@
       "limitTitle": "Limite de vitesse des téléchargements",
       "limitUnit": "Ko/s",
       "limitApply": "Appliquer",
-      "limitBad": "Un nombre entier de 0 à 10 000 000.",
-      "limitHint": "Tous les téléchargements ensemble restent sous cette vitesse. 0 signifie sans limite.",
+      "limitBad": "0 pour ne pas limiter, ou un nombre entier de 256 à 10 000 000.",
+      "limitHint": "Tous les téléchargements ensemble restent sous cette vitesse. 0 signifie sans limite ; en dessous de 256, un morceau du téléchargement dépasserait son délai et serait retéléchargé.",
       "missingTitle": "Ce qui manque sur le disque",
       "missingNone": "Tout ce dont le programme a besoin est sur le disque.",
       "missingTotal": "Il reste {{size}} à apporter. Placez chaque fichier à son chemin dans le dossier des données."

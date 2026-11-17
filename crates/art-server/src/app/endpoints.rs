@@ -132,6 +132,9 @@ pub async fn select_model(State(st): State<AppState>, Json(body): Json<Value>) -
         if let Err(e) = crate::engines::selection::set_selection(&st.models_root, key, val) {
             return (StatusCode::INTERNAL_SERVER_ERROR, format!("write selection: {e}")).into_response();
         }
+        // the clients and the downloads that are running take the mode and the limit at once
+        crate::netpolicy::follow(&st.models_root);
+        crate::netpolicy::apply_limit(&st.models_root);
         return Json(crate::engines::selection::public_selection(&st.models_root)).into_response();
     }
     // Form 2: {"id":"model-a"}, a manifest component id, maps to a set of slots (activation on download and variant

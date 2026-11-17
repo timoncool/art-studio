@@ -27,7 +27,7 @@ export default function NetworkMode() {
     setProblem(null);
     api.setSelection(key, value).then(() => { setEdited(null); shellChanged(); }, (e: unknown) => setProblem(errorText(e))).finally(() => setBusy(false));
   };
-  const valid = /^\d+$/.test(limit.trim()) && Number(limit) <= 10_000_000;
+  const valid = /^\d+$/.test(limit.trim()) && (Number(limit) === 0 || (Number(limit) >= 256 && Number(limit) <= 10_000_000));
   const data = report.value;
   const input = "w-28 px-2 py-1 rounded-md bg-[var(--color-surface)] border border-[var(--color-border)] text-[12px] mono focus:border-[var(--color-accent)] outline-none";
   return (

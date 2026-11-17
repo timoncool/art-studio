@@ -45,6 +45,7 @@ async fn every_route_that_asks_the_network_is_refused_in_the_mode_without_it() {
         ("PUT", "/catalog/keys/hf", Some(json!({ "key": "x" }))),
         ("GET", "/assets/abc/updates", None),
         ("POST", "/engine/openrouter/verify", Some(json!({ "key": "x" }))),
+        ("PUT", "/engine/openrouter/settings", Some(json!({ "api_key": "sk-or-v1-0123456789abcdef" }))),
         ("POST", "/engine/proxy/test", Some(json!({ "url": "http://127.0.0.1:9" }))),
         ("POST", "/updates/check", None),
     ];
@@ -63,10 +64,28 @@ async fn the_report_names_the_missing_files_and_the_limit() {
     let app = crate::build_router(state);
     set_selection(&models_root, "offline", "on").unwrap();
     set_selection(&models_root, "download_limit_kbps", "800").unwrap();
+    assert!(crate::engines::selection::is_selection_value("download_limit_kbps", "800"));
     let (status, report) = call(&app, local("GET", "/network", None)).await;
     assert_eq!(status, StatusCode::OK, "{report}");
     assert_eq!((report["offline"].as_bool(), report["limit_kbps"].as_u64()), (Some(true), Some(800)));
     let missing = report["missing"].as_array().unwrap();
     assert!(missing.iter().all(|m| m["files"].as_array().is_some_and(|files| !files.is_empty())), "{report}");
     assert_eq!(report["total_bytes"].as_u64().unwrap(), missing.iter().map(|m| m["bytes"].as_u64().unwrap()).sum::<u64>());
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn the_mode_and_the_limit_reach_the_running_clients_when_they_are_set() {
+    let _held = crate::netpolicy::TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let root = tempfile::tempdir().unwrap();
+    let app = crate::build_router(crate::AppState::new(root.path()));
+    let select = |key: &str, value: &str| local("POST", "/engine/select", Some(json!({ "key": key, "value": value })));
+    let (status, _) = call(&app, select("offline", "on")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(crate::netpolicy::following(), "the hub's client resolves no name from now on");
+    let (status, _) = call(&app, select("offline", "off")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!crate::netpolicy::following());
+    let refused = app.clone().oneshot(select("download_limit_kbps", "100")).await.unwrap();
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "a limit under which a piece of a download would time out is refused");
 }

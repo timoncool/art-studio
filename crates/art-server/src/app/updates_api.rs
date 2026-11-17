@@ -18,20 +18,11 @@ fn now() -> i64 {
 
 /// The components of the manifest the release replaces: id, name, reason and what is still to download.
 fn engine_offers(root: &std::path::Path) -> Vec<(String, String, String, u64)> {
-    let status = super::engine_setup::setup_status(root);
-    let held = crate::engines::builds::Settings::load(root).map(|settings| settings.held).unwrap_or_else(|e| {
+    let settings = crate::engines::builds::Settings::load(root).unwrap_or_else(|e| {
         tracing::error!("[ERROR] the engines' settings were not read, held builds show as updates: {e}");
         Default::default()
     });
-    status
-        .updates
-        .iter()
-        .filter(|update| !held.contains(&update.id))
-        .map(|update| {
-            let bytes = status.components.iter().find(|c| c.id == update.id).map_or(0, |c| c.size.saturating_sub(c.bytes_on_disk));
-            (update.id.clone(), update.name.clone(), update.reason.clone(), bytes)
-        })
-        .collect()
+    crate::engines::builds::pending_updates(root, &settings).into_iter().map(|pending| (pending.id, pending.name, pending.reason, pending.bytes)).collect()
 }
 
 /// GET /updates: the program's offer, the engines' offers, the news to show once and where an installation stands.
