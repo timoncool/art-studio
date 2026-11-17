@@ -48,7 +48,10 @@ export type SetupComponent = {
 export type DownloadStatus = "downloading" | "completed" | "paused" | "interrupted" | "failed";
 export type DownloadPhase = "" | "waiting" | "verify" | "download" | "extract";
 export type DownloadJob = {
-  id: string; ids: string[]; status: DownloadStatus; phase: DownloadPhase;
+  id: string; ids: string[];
+  /** What a download of files of the sites fetches; absent for the program's components. */
+  label?: string | null;
+  status: DownloadStatus; phase: DownloadPhase;
   downloaded: number; total: number; speedBps: number; waitingS: number;
   parts: { id: string; done: number; total: number }[];
   errorCode?: string | null; error?: string | null; startedAt: number; updatedAt: number;

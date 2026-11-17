@@ -24,6 +24,13 @@ pub(crate) struct Known {
     pub(crate) header: Option<Facts>,
     /// Why the header of a safetensors file could not be read.
     pub(crate) header_error: Option<String>,
+    /// The family the names of the file's tensors belong to, by the markers of the catalogue of families; none
+    /// when no marker is among them.
+    #[serde(default)]
+    pub(crate) tensor_family: Option<String>,
+    /// The revision of the catalogue `tensor_family` was read with: another revision may know other markers.
+    #[serde(default)]
+    pub(crate) markers_revision: u64,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -72,16 +79,22 @@ fn stamp(path: &Path) -> Result<(u64, u64), String> {
     Ok((meta.len(), modified.duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs())))
 }
 
-fn header_of(path: &Path) -> (Option<Facts>, Option<String>) {
+/// What the header of a safetensors file says: the trainer's facts, the family its tensors are named for, or
+/// why it could not be read.
+fn header_of(path: &Path) -> (Option<Facts>, Option<String>, Option<String>) {
     let reads_header = path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| HEADER_FILES.contains(&extension.to_ascii_lowercase().as_str()));
     if !reads_header {
-        return (None, None);
+        return (None, None, None);
     }
-    match safetensors::metadata_of(path) {
-        Ok(metadata) => (Some(safetensors::facts(&metadata)), None),
-        Err(HeaderError::NotSafetensors(detail)) => (None, Some(format!("{}: not a safetensors file: {detail}", path.display()))),
-        Err(HeaderError::TooLarge { header_bytes }) => (None, Some(format!("{}: a header of {header_bytes} bytes is not a safetensors header", path.display()))),
-        Err(HeaderError::Io(detail)) => (None, Some(detail)),
+    let failed = |detail: String| (None, Some(detail), None);
+    match safetensors::header_of(path).and_then(|header| Ok((safetensors::metadata_in(&header)?, header))) {
+        Ok((metadata, header)) => {
+            let family = crate::families::doc().family_of_tensors(safetensors::tensor_names(&header)).map(|family| family.id.clone());
+            (Some(safetensors::facts(&metadata)), None, family)
+        }
+        Err(HeaderError::NotSafetensors(detail)) => failed(format!("{}: not a safetensors file: {detail}", path.display())),
+        Err(HeaderError::TooLarge { header_bytes }) => failed(format!("{}: a header of {header_bytes} bytes is not a safetensors header", path.display())),
+        Err(HeaderError::Io(detail)) => failed(detail),
     }
 }
 
@@ -131,8 +144,16 @@ impl Index {
             let (bytes, modified) = stamp(&path)?;
             let rel = layout::relative(root, &path);
             live.insert(rel.clone());
+            let revision = crate::families::doc().revision;
             let known = match self.known.get(&rel).filter(|known| known.bytes == bytes && known.modified == modified) {
-                Some(known) => known.clone(),
+                Some(known) if known.markers_revision == revision => known.clone(),
+                Some(known) => {
+                    // the catalogue changed since the tensors were looked at: its markers are asked again
+                    let known = Known { tensor_family: header_of(&path).2, markers_revision: revision, ..known.clone() };
+                    self.known.insert(rel.clone(), known.clone());
+                    changed = true;
+                    known
+                }
                 None => {
                     // a file the studio installed is known from its sidecar; a hand-put one waits for a steady length
                     let installed = sidecar::read(&path).ok().flatten().filter(|sidecar| sidecar.bytes == bytes).map(|sidecar| sidecar.sha256);
@@ -147,8 +168,8 @@ impl Index {
                             continue;
                         }
                     };
-                    let (header, header_error) = header_of(&path);
-                    let known = Known { bytes, modified, sha256, header, header_error };
+                    let (header, header_error, tensor_family) = header_of(&path);
+                    let known = Known { bytes, modified, sha256, header, header_error, tensor_family, markers_revision: revision };
                     self.known.insert(rel.clone(), known.clone());
                     changed = true;
                     known

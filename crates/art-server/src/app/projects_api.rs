@@ -393,7 +393,6 @@ mod tests {
             .route("/projects/{pid}/boards/{bid}", patch(board_update).delete(board_delete))
             .route("/prompts/history", get(prompt_history))
             .route("/tasks", post(create_api::task_create))
-            .route("/tasks/{task}/cancel", post(create_api::task_cancel))
             .route("/runs", get(create_api::runs_get))
             .route("/works", get(create_api::works_list))
             .layer(axum::middleware::from_fn(tools::track))
@@ -527,64 +526,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_task_stopped_after_the_current_picture_keeps_that_picture_and_the_run_journal_names_it() {
+    async fn a_picture_made_is_a_line_of_the_run_journal() {
         let root = tempfile::tempdir().unwrap();
         let state = state_in(root.path());
         let router = studio(&state);
-        let recipe = json!({ "model": "mock", "prompt": "a red kite", "width": 64, "height": 64, "steps": 300, "count": 3 });
-        let (status, _, task) = call(&router, Method::POST, "/tasks", &[], Some(recipe.clone())).await;
+        let recipe = json!({ "model": "mock", "prompt": "a red kite", "width": 64, "height": 64, "steps": 3, "count": 1 });
+        let (status, _, task) = call(&router, Method::POST, "/tasks", &[], Some(recipe)).await;
         assert_eq!(status, StatusCode::OK, "{task}");
-        let jobs: Vec<String> = task["units"].as_array().unwrap().iter().map(|unit| unit["job_id"].as_str().unwrap().to_string()).collect();
-        for _ in 0..500 {
-            if state.jobs.snapshot(&jobs[0]).await.unwrap()["status"] == "running" {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
-        let path = format!("/tasks/{}/cancel", task["id"].as_str().unwrap());
-        let (status, _, stopped) = call(&router, Method::POST, &path, &[], Some(json!({ "when": "after_current" }))).await;
-        assert_eq!(status, StatusCode::OK, "{stopped}");
-        assert_eq!((stopped["running"].as_array().unwrap().len(), stopped["cancelled"].as_array().unwrap().len()), (1, 2));
-        for job in &jobs {
-            state.jobs.wait(job, 30).await.unwrap();
-        }
-        let status_of = |job: String| {
-            let jobs = state.jobs.clone();
-            async move { jobs.snapshot(&job).await.unwrap()["status"].clone() }
-        };
-        assert_eq!(status_of(jobs[0].clone()).await, "done", "the picture in hand was finished");
-        assert_eq!((status_of(jobs[1].clone()).await, status_of(jobs[2].clone()).await), (json!("cancelled"), json!("cancelled")));
-        let (_, _, works) = call(&router, Method::GET, "/works", &[], None).await;
-        assert_eq!(works["works"].as_array().unwrap().len(), 1);
-
-        let (_, _, journal) = call(&router, Method::GET, "/runs", &[], None).await;
-        assert_eq!(journal["runs"].as_array().unwrap().len(), 1, "{journal}");
-        assert_eq!((journal["runs"][0]["steps"].clone(), journal["runs"][0]["work"].clone()), (json!(300), works["works"][0]["id"].clone()));
-        assert_eq!(journal["summary"][0]["runs"], 1);
-        let (status, _, bad) = call(&router, Method::GET, "/runs?last=many", &[], None).await;
-        assert_eq!((status, bad["error"].clone()), (StatusCode::BAD_REQUEST, json!("bad_request")));
-        let (status, _, gone) = call(&router, Method::POST, &path, &[], Some(json!({}))).await;
-        assert_eq!((status, gone["error"].clone()), (StatusCode::CONFLICT, json!("task_finished")));
-        let (status, _, none) = call(&router, Method::POST, "/tasks/nothere/cancel", &[], Some(json!({ "when": "now" }))).await;
-        assert_eq!((status, none["error"].clone()), (StatusCode::NOT_FOUND, json!("task_not_found")));
-        let (status, ..) = call(&router, Method::POST, &path, &[], Some(json!({ "when": "soon" }))).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-
-        let (_, _, again) = call(&router, Method::POST, "/tasks", &[], Some(recipe)).await;
-        let first = again["units"][0]["job_id"].as_str().unwrap().to_string();
-        for _ in 0..500 {
-            if state.jobs.snapshot(&first).await.unwrap()["status"] == "running" {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
-        let (status, ..) = call(&router, Method::POST, &format!("/tasks/{}/cancel", again["id"].as_str().unwrap()), &[], Some(json!({ "when": "now" }))).await;
-        assert_eq!(status, StatusCode::OK);
-        for unit in again["units"].as_array().unwrap() {
+        for unit in task["units"].as_array().unwrap() {
             state.jobs.wait(unit["job_id"].as_str().unwrap(), 30).await.unwrap();
         }
         let (_, _, works) = call(&router, Method::GET, "/works", &[], None).await;
-        assert_eq!(works["works"].as_array().unwrap().len(), 1, "a stop now drops the picture in hand");
+        assert_eq!(works["works"].as_array().unwrap().len(), 1);
+        let (_, _, journal) = call(&router, Method::GET, "/runs", &[], None).await;
+        assert_eq!(journal["runs"].as_array().unwrap().len(), 1, "{journal}");
+        assert_eq!((journal["runs"][0]["steps"].clone(), journal["runs"][0]["work"].clone()), (json!(3), works["works"][0]["id"].clone()));
+        assert_eq!(journal["summary"][0]["runs"], 1);
+        let (status, _, bad) = call(&router, Method::GET, "/runs?last=many", &[], None).await;
+        assert_eq!((status, bad["error"].clone()), (StatusCode::BAD_REQUEST, json!("bad_request")));
     }
 
     #[tokio::test]

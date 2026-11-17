@@ -87,6 +87,7 @@ impl Library {
             parent: new.parent,
             task: new.task,
             project: new.project,
+            purpose: new.purpose,
         };
         files::write_work(&self.works(), &work, &new.image, &new.shared_text)?;
         index::upsert(conn, &work)?;
@@ -244,6 +245,7 @@ pub(crate) mod tests {
             parent: None,
             task: Some("t1".into()),
             project: None,
+            purpose: None,
         }
     }
 
@@ -340,6 +342,56 @@ pub(crate) mod tests {
         }
         assert!(library.list(&Query { limit: 1, ..Default::default() }).unwrap().works[0].favorite);
         assert_eq!(library.mark("nothing", Some(true), None).unwrap_err().code(), "work_not_found");
+    }
+
+    #[test]
+    fn works_made_for_a_purpose_stay_out_of_lists_unless_asked_and_after_a_rebuild() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let library = Library::new(data.clone());
+        let mine = library.add(new_work("a kite", 1)).unwrap();
+        let preview = library.add(NewWork { purpose: Some("style_preview".into()), ..new_work("a lighthouse", 2) }).unwrap();
+        let ids = |library: &Library, with_purposes: bool| library.list(&Query { limit: 9, with_purposes, ..Default::default() }).unwrap().works.into_iter().map(|work| work.id).collect::<Vec<_>>();
+        assert_eq!(ids(&library, false), vec![mine.id.clone()]);
+        assert_eq!(ids(&library, true), [preview.id.clone(), mine.id.clone()]);
+        assert_eq!(library.list(&Query { limit: 9, with_purposes: true, ..Default::default() }).unwrap().works[0].purpose.as_deref(), Some("style_preview"));
+        assert_eq!(library.get(&preview.id).unwrap().work.purpose.as_deref(), Some("style_preview"), "a work is still opened by its id");
+        drop(library);
+        for name in [index::FILE.to_string(), format!("{}-wal", index::FILE), format!("{}-shm", index::FILE)] {
+            let path = data.join(name);
+            if path.exists() {
+                std::fs::remove_file(path).unwrap();
+            }
+        }
+        let rebuilt = Library::new(data);
+        assert_eq!(ids(&rebuilt, false), vec![mine.id.clone()], "the purpose comes back from the sidecar");
+        assert_eq!(ids(&rebuilt, true).len(), 2);
+    }
+
+    #[test]
+    fn an_index_of_schema_two_gets_the_purpose_column() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        {
+            let old = rusqlite::Connection::open(data.join(index::FILE)).unwrap();
+            old.execute_batch(
+                "CREATE TABLE works (n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL,
+                    file TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, prompt TEXT NOT NULL, operation TEXT NOT NULL,
+                    model TEXT NOT NULL, seed INTEGER NOT NULL, parent TEXT, task TEXT, project TEXT, favorite INTEGER NOT NULL DEFAULT 0,
+                    disliked INTEGER NOT NULL DEFAULT 0);
+                 INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed, favorite)
+                    VALUES ('w2', 1, 'day/0001-kite.png', 8, 8, 'kite', 'create', 'mock', 5, 1);
+                 PRAGMA user_version = 2;",
+            )
+            .unwrap();
+        }
+        let library = Library::new(data.clone());
+        let page = library.list(&Query { limit: 9, ..Default::default() }).unwrap();
+        assert_eq!((page.works[0].id.as_str(), page.works[0].favorite, page.works[0].purpose.clone()), ("w2", true, None));
+        assert!(data.join(format!("{}.schema-2.bak", index::FILE)).is_file());
+        library.add(NewWork { purpose: Some("style_preview".into()), ..new_work("x", 9) }).unwrap();
+        assert_eq!(library.list(&Query { limit: 9, ..Default::default() }).unwrap().works.len(), 1);
     }
 
     #[test]

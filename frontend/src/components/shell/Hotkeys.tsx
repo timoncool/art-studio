@@ -4,6 +4,7 @@ import { Keyboard, X } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { openHelp, openSettings } from "../../lib/settingsNav";
 import { useCommands } from "../../lib/commands";
+import { modalOpen } from "../../lib/modal";
 import CommandPalette from "./CommandPalette";
 import { SHORTCUTS, matches, typingIn } from "../../lib/shortcuts";
 
@@ -11,8 +12,6 @@ import { SHORTCUTS, matches, typingIn } from "../../lib/shortcuts";
 function typing(e: KeyboardEvent): boolean {
   return typingIn(e.target) || e.target instanceof HTMLSelectElement;
 }
-
-const modalOpen = () => document.querySelector('[aria-modal="true"]') !== null;
 
 // Fullscreen through the browser Fullscreen API: the window loads from http://127.0.0.1, so Tauri IPC is not needed here.
 function toggleFullscreen() {
@@ -33,6 +32,7 @@ function ShortcutsHelp({ onClose }: { onClose: () => void }) {
     [keys.help, t("hotkeys.helpWindow")],
     [keys.fullscreen, t("hotkeys.fsWindow")],
     [keys.shortcuts, t("hotkeys.help")],
+    [keys.loraQuick, t("hotkeys.loraQuick")],
     ["Esc", t("hotkeys.esc")],
   ];
   return (
@@ -69,7 +69,7 @@ export default function Hotkeys() {
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (matches(e, "fullscreen")) { e.preventDefault(); toggleFullscreen(); return; }
-      if (matches(e, "palette") && !modalOpen()) { e.preventDefault(); setPalette(true); return; }
+      if (matches(e, "palette") && !modalOpen(true)) { e.preventDefault(); setPalette(true); return; }
       if (typing(e) || modalOpen()) return;
       if (matches(e, "help")) { e.preventDefault(); openHelp(); return; }
       if (matches(e, "settings")) { e.preventDefault(); openSettings("models"); return; }

@@ -1,24 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { BadgeDollarSign, ChevronLeft, ChevronRight, CircleSlash, Download, ExternalLink, GitFork, KeyRound, Loader2, Sparkles, UserCheck, X } from "lucide-react";
+import { BadgeDollarSign, Bell, BellOff, Eye, EyeOff, Star, StarOff, ChevronLeft, ChevronRight, CircleSlash, Download, ExternalLink, FolderOpen, GitFork, KeyRound, Loader2, RotateCw, Sparkles, UserCheck, X } from "lucide-react";
 import { named } from "../../lib/a11y";
-import type { Entry, Example, Version } from "../../lib/catalog";
+import type { Entry, Example, FileRef, Version } from "../../lib/catalog";
 import { useEscapeLayer } from "../../lib/escape";
 import { fmtBytes } from "../../lib/format";
 import { typingIn } from "../../lib/shortcuts";
-import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
 import { isNotInstalled } from "../create/modelDownload";
 import { InstallBar, InstallButton } from "../create/ModelInstall";
-import { askPromptFocus } from "../create/promptFocus";
 import type { ModelInstall } from "../create/useModelInstall";
 import Lightbox from "../viewer/Lightbox";
 import type { LightboxItem } from "../viewer/lightboxLogic";
+import { useAssets } from "./assetsStore";
 import Cover from "./Cover";
 import Failure from "./Failure";
+import InstallSheet from "./InstallSheet";
+import LoraSheet from "./LoraSheet";
 import { AccessMark } from "./ModelTile";
-import { baseWord, blurRadius, dateWord, exampleRecipe, fileInstalled, setFor, versionMarks, withTriggers, type Family } from "./modelsLogic";
-import { INSTALLED, useModels } from "./modelsStore";
+import { authorKey, baseWord, blurRadius, dateWord, earlierOf, exampleLoras, exampleRecipe, fileJobId, fileVerdict, ignoredModel, ignoredOf, ignoredVersion, picksSum, plainText, shownJob, versionMarks, type Family } from "./modelsLogic";
+import { MINE, useModels } from "./modelsStore";
+import { fileKey, ofPage, usePicks } from "./picksStore";
+import { addToPrompt, sendToCreate } from "./toCreate";
 
 const EXAMPLE_TILE = 220;
 const LONG_LINES = 8;
@@ -61,52 +64,66 @@ function Licence({ entry }: { entry: Entry }) {
   );
 }
 
-function Body({ entry, version, install }: { entry: Entry; version: Version; install: ModelInstall }) {
+function Body({ entry, version, install, families }: { entry: Entry; version: Version; install: ModelInstall; families: Family[] }) {
   const { t, i18n } = useTranslation();
   const adult = useModels((s) => s.adult);
   const sources = useModels((s) => s.sources);
   const chosen = useModels((s) => s.version);
   const sets = useCreate((s) => s.models);
-  const setSection = useStore((s) => s.setSection);
+  const assets = useAssets((s) => s.assets);
+  const waiting = useAssets((s) => s.waiting);
   const [whole, setWhole] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
   const [added, setAdded] = useState(false);
+  const asked = useModels((s) => s.installing);
+  const installing = version.files.find((file) => file.name === asked);
+  const setInstalling = (file: FileRef | null) => useModels.getState().setInstalling(file ? file.name : null);
+  const [lorasOf, setLorasOf] = useState<Example | null>(null);
   const source = sources.find((one) => one.id === entry.source);
+  const description = useMemo(() => (entry.description ? plainText(entry.description) : ""), [entry.description]);
   const blurOf = (example: Example) => blurRadius(example.media.adult_level, EXAMPLE_TILE, adult);
   const shown = useMemo(
     () => version.examples.flatMap((example, at) => (example.media.kind === "image" && blurRadius(example.media.adult_level, EXAMPLE_TILE, adult) === 0 ? [viewerItem(example, at)] : [])),
     [version, adult],
   );
-  const marks = versionMarks(entry.versions, INSTALLED);
+  const ignoredList = useModels((s) => s.ignored);
+  const earlier = useAssets((s) => s.earlier);
+  const ignored = useMemo(() => ignoredOf(ignoredList, entry), [ignoredList, entry]);
+  const marks = versionMarks(entry.versions, ignored, earlierOf(earlier, entry));
+  const setIgnored = (key: string, on: boolean) => useModels.getState().setIgnored(key, on);
   const own = sets.filter((set) => set.family === version.family);
   const absent = own.length > 0 && own.every(isNotInstalled) ? own[0] : null;
   const absentView = absent ? install.view(absent) : null;
   const parts = absentView ? absentView.need.ids.flatMap((id) => install.status?.components.filter((part) => part.id === id).map((part) => part.name) ?? []) : [];
+  const free = install.status ? install.status.freeBytes : null;
+  const aside = useAssets((s) => s.aside);
+  const picks = usePicks((s) => s.picks);
+  const seen = shownJob(install.status?.active, aside);
+  const batch = picksSum(picks.filter(ofPage(entry)), free);
 
   const toCreate = (example: Example) => {
-    const create = useCreate.getState();
-    const set = setFor(version.family, create.models, create.modelId);
-    const recipe = exampleRecipe(example, set);
-    if (!recipe) return;
-    create.fill({ modelId: set ? set.id : null, prompt: recipe.prompt, negative: recipe.negative, size: recipe.size, steps: recipe.steps, seed: recipe.seed });
-    askPromptFocus();
-    useModels.getState().close();
-    setSection("create");
+    if (exampleLoras(example).length > 0) return setLorasOf(example);
+    if (sendToCreate(example, version.family)) useModels.getState().close();
   };
   const toPrompt = (words: string[]) => {
-    const create = useCreate.getState();
-    create.set({ prompt: withTriggers(create.prompt, words) });
+    addToPrompt(words);
     setAdded(true);
+  };
+  const toMine = (asset: string) => {
+    const models = useModels.getState();
+    models.close();
+    models.setTab(MINE);
+    useAssets.getState().open(asset);
   };
 
   return (
     <div className="md-cols">
       <div className="md-left">
-        {entry.description && (
+        {description && (
           <section className="md-block">
             <span className="md-kick">{t("models.page.description")}</span>
-            <p className={`md-desc${whole || !isLong(entry.description) ? "" : " clamp"}`}>{entry.description}</p>
-            {isLong(entry.description) && <button type="button" className="md-more" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? t("models.page.less") : t("models.page.more")}</button>}
+            <p className={`md-desc${whole || !isLong(description) ? "" : " clamp"}`}>{description}</p>
+            {isLong(description) && <button type="button" className="md-more" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? t("models.page.less") : t("models.page.more")}</button>}
           </section>
         )}
         <section className="md-block">
@@ -142,26 +159,53 @@ function Body({ entry, version, install }: { entry: Entry; version: Version; ins
         <section className="md-block">
           <span className="md-kick">{t("models.page.download")}</span>
           {version.files.map((file) => {
-            const have = fileInstalled(file, INSTALLED);
+            const id = fileJobId({ source: entry.source, entry: entry.id, version: version.id, file: file.name });
+            const job = seen && seen.ids.includes(id) ? seen : null;
+            const row = waiting.find((one) => fileJobId(one.ask) === id);
+            const queued = !!row;
+            const failed = !!row?.problem;
+            const have = file.installed;
+            const path = file.installed ? assets.find((asset) => asset.id === file.installed)?.file : undefined;
+            const pct = job && job.total > 0 ? Math.round(Math.min(100, (job.downloaded / job.total) * 100)) : 0;
+            const idle = !file.installed && !job && !queued;
+            const verdict = fileVerdict(file, source);
+            const ticked = picks.some((one) => one.key === fileKey(entry.source, entry.id, version.id, file.name));
             return (
-              <div key={file.url} className="md-file">
+              <div key={file.url} className={`md-file${file.installed ? " have" : ""}`}>
+                {idle && (
+                  <input type="checkbox" className="md-tick" checked={ticked} disabled={verdict !== "ready" && !ticked} aria-label={t("models.pick.tile", { name: file.name })}
+                    title={verdict === "key" ? t("models.needsKey") : verdict === "unverified" ? t("models.pick.unverified") : t("models.pick.tile", { name: file.name })}
+                    onChange={() => usePicks.getState().toggleFile(entry, version.id, file)} />
+                )}
                 <span className="md-file-text">
                   <b title={file.name}>{file.name}</b>
                   <small>
-                    {fmtBytes(file.bytes)}{file.quant && <span className="md-chip mono">{file.quant}</span>}
-                    <span className={have ? "good" : ""}>{have ? t("setup.installed") : t("create.notInstalled")}</span>
+                    {file.bytes > 0 ? fmtBytes(file.bytes) : t("models.install.notStated")}{file.quant && <span className="md-chip mono">{file.quant}</span>}
+                    <span className={file.installed ? "good" : failed ? "bad" : ""}>
+                      {file.installed ? t("setup.installed") : job?.status === "downloading" ? `${t("downloads.phaseDownload")} ${pct}%` : job ? t("models.bar.stopped") : failed ? t("models.alert.failed") : queued ? t("models.bar.waits") : t("create.notInstalled")}
+                    </span>
                   </small>
-                  {file.needs_key && (
+                  {path && <small className="mono" title={path}>{path}</small>}
+                  {job && <InstallBar pct={pct} />}
+                  {file.needs_key && !file.installed && (
                     <small className="warn">
                       <KeyRound size={12} />{t("models.needsKey")}
                       {source && !source.key_set && <button type="button" className="md-more" onClick={() => useModels.getState().setKeysOf(source.id)}>{t("models.keys.open", { site: source.name })}</button>}
                     </small>
                   )}
                 </span>
-                {!have && <button type="button" className="md-btn" disabled title={t("create.soon")}><Download size={14} />{t("setup.downloadOne")}</button>}
+                {have && <button type="button" className="md-btn" onClick={() => toMine(have)}><FolderOpen size={14} />{t("models.own.show")}</button>}
+                {idle && <button type="button" className="md-btn" onClick={() => setInstalling(file)}><Download size={14} />{t("setup.downloadOne")}</button>}
+                {row?.problem && !job && <button type="button" className="md-btn" title={row.problem.text ?? undefined} onClick={() => useAssets.getState().retry(row.ask)}><RotateCw size={14} />{t("models.error.retry")}</button>}
               </div>
             );
           })}
+          {batch.ready > 0 && (
+            <div className="md-acts">
+              <button type="button" className="md-btn main" disabled={batch.short > 0} onClick={() => usePicks.getState().download(entry)}><Download size={14} />{t("models.pick.download", { count: batch.ready, size: fmtBytes(batch.bytes) })}</button>
+              {batch.short > 0 && free !== null && <span className="md-quiet bad">{t("downloads.noSpace", { need: fmtBytes(batch.bytes), free: fmtBytes(free) })}</span>}
+            </div>
+          )}
         </section>
 
         {version.triggers.length > 0 && (
@@ -189,12 +233,25 @@ function Body({ entry, version, install }: { entry: Entry; version: Version; ins
                     <b>{one.name}</b>
                     {marks[at].inLibrary && <span className="md-chip good">{t("models.mark.inLibrary")}</span>}
                     {marks[at].newer && <span className="md-chip">{t("models.mark.newer")}</span>}
+                    {marks[at].otherBase && <span className="md-chip" title={t("models.alert.otherBaseHint")}>{t("models.alert.otherBase")}</span>}
+                    {marks[at].earlier && <span className="md-chip">{t("models.done.earlier")}</span>}
+                    {marks[at].ignored && <span className="md-chip">{t("models.ignore.mark")}</span>}
                     <AccessMark access={one.access} />
                   </span>
                   <small className="mono">{[date, hash?.slice(0, HASH_SHOWN)].filter(Boolean).join(" · ")}</small>
                 </button>
               );
             })}
+          </div>
+          <div className="md-acts">
+            {!version.installed && (
+              <button type="button" className="md-btn" aria-pressed={ignored.versions.has(version.id)} onClick={() => setIgnored(ignoredVersion(entry, version.id), !ignored.versions.has(version.id))}>
+                {ignored.versions.has(version.id) ? <Bell size={14} /> : <BellOff size={14} />}{ignored.versions.has(version.id) ? t("models.ignore.versionStop") : t("models.ignore.version")}
+              </button>
+            )}
+            <button type="button" className="md-btn" aria-pressed={ignored.model} onClick={() => setIgnored(ignoredModel(entry), !ignored.model)}>
+              {ignored.model ? <Bell size={14} /> : <BellOff size={14} />}{ignored.model ? t("models.ignore.modelStop") : t("models.ignore.model")}
+            </button>
           </div>
         </section>
 
@@ -218,11 +275,14 @@ function Body({ entry, version, install }: { entry: Entry; version: Version; ins
                 <InstallButton install={install} view={absentView} />
               </div>
             )}
+            {install.error && <p className="md-note bad" role="alert">{install.error}</p>}
           </section>
         )}
       </div>
 
       {viewing !== null && <Lightbox items={shown} currentId={viewing} onChange={setViewing} onClose={() => setViewing(null)} />}
+      {installing && <InstallSheet entry={entry} version={version} file={installing} free={free} families={families} onClose={() => setInstalling(null)} />}
+      {lorasOf && <LoraSheet source={entry.source} version={version} example={lorasOf} free={free} onClose={() => setLorasOf(null)} />}
     </div>
   );
 }
@@ -236,6 +296,9 @@ export default function ModelPage({ families, install }: { families: Family[]; i
   const problem = useModels((s) => s.entryProblem);
   const chosen = useModels((s) => s.version);
   const items = useModels((s) => s.items);
+  const stale = useModels((s) => s.rereadProblem);
+  const favourites = useModels((s) => s.favourites);
+  const banned = useModels((s) => s.banned);
   const act = useModels.getState();
   const sheet = useRef<HTMLElement>(null);
   const last = useRef(opened);
@@ -253,7 +316,7 @@ export default function ModelPage({ families, install }: { families: Family[]; i
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typingIn(event.target)) return;
-      if (useModels.getState().keysOf || document.querySelector(".lx-overlay")) return;
+      if (useModels.getState().keysOf || document.querySelector(".lx-overlay, .md-dialog")) return;
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       event.preventDefault();
       useModels.getState().step(event.key === "ArrowLeft" ? -1 : 1);
@@ -267,10 +330,13 @@ export default function ModelPage({ families, install }: { families: Family[]; i
   const card = entry ?? (at >= 0 ? items[at] : null);
   const version = entry?.versions.find((one) => one.id === chosen);
   const base = card ? baseWord(version ?? card, families) : null;
+  const favourite = !!card && favourites.some((one) => one.source === card.source && one.id === card.id);
+  const hidden = !!card?.author && banned.includes(authorKey(card.source, card.author));
   return (
     <>
       <div className="md-scrim" onClick={act.close} />
-      <aside ref={sheet} className="md-sheet" role="dialog" aria-modal="true" aria-label={card?.name ?? t("models.title")} tabIndex={-1}>
+      <aside ref={sheet} className="md-sheet" data-under-viewer="" role="dialog" aria-modal="true" aria-label={card?.name ?? t("models.title")} tabIndex={-1}>
+
         <header className="md-sheet-head">
           <button type="button" className="md-icon" disabled={at <= 0} {...named(t("models.page.previous"))} onClick={() => act.step(-1)}><ChevronLeft size={18} /></button>
           <button type="button" className="md-icon" disabled={at < 0 || at >= items.length - 1} {...named(t("models.page.next"))} onClick={() => act.step(1)}><ChevronRight size={18} /></button>
@@ -285,12 +351,29 @@ export default function ModelPage({ families, install }: { families: Family[]; i
               </span>
             )}
           </div>
+          {card && (
+            <button type="button" className="md-icon" aria-pressed={favourite} {...named(favourite ? t("models.fav.remove") : t("models.fav.add"))} onClick={() => act.setFavourite(card, !favourite)}>
+              {favourite ? <StarOff size={18} /> : <Star size={18} />}
+            </button>
+          )}
+          {card?.author && (
+            <button type="button" className="md-icon" aria-pressed={hidden} {...named(hidden ? t("models.authors.show", { author: card.author }) : t("models.authors.hide", { author: card.author }))}
+              onClick={() => act.setBanned(card.source, card.author ?? "", !hidden)}>
+              {hidden ? <Eye size={18} /> : <EyeOff size={18} />}
+            </button>
+          )}
           {card && <a className="md-btn" href={card.url} target="_blank" rel="noreferrer"><ExternalLink size={14} />{t("models.openSite")}</a>}
           <button type="button" className="md-icon" {...named(t("a11y.close"))} onClick={act.close}><X size={18} /></button>
         </header>
         {phase === "loading" && <div className="md-rowline" role="status"><Loader2 size={16} className="animate-spin" />{t("models.loading")}</div>}
         {phase === "failed" && problem && <Failure view={problem} onRetry={() => { void act.open(opened); }} />}
-        {phase === "ready" && entry && version && <Body key={`${entry.source}:${entry.id}:${version.id}`} entry={entry} version={version} install={install} />}
+        {phase === "ready" && stale && (
+          <>
+            <p className="md-quiet md-pad" role="status">{t("models.done.pageStale")}</p>
+            <Failure row view={stale} onRetry={() => { void act.reread(); }} />
+          </>
+        )}
+        {phase === "ready" && entry && version && <Body key={`${entry.source}:${entry.id}:${version.id}`} entry={entry} version={version} install={install} families={families} />}
         {phase === "ready" && entry && !version && <p className="md-quiet md-pad">{t("models.page.noVersions")}</p>}
       </aside>
     </>

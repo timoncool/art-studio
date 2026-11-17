@@ -44,7 +44,7 @@ pub(super) fn tools() -> &'static [Tool] {
             },
             Tool {
                 name: "job_cancel",
-                description: "Cancel a job: a waiting one never starts, a running one stops at its next step and ends as cancelled.",
+                description: "Cancel a job: a waiting one never starts, a running one stops at its next step and ends as cancelled (it shows cancelling until the engine has stopped).",
                 schema: || id_only("job_id", "job id a tool returned"),
                 call: |args| post(format!("/jobs/{}/cancel", segment(&text(args, "job_id")?)), json!({})),
             },
@@ -57,9 +57,15 @@ pub(super) fn tools() -> &'static [Tool] {
             },
             Tool {
                 name: "models_download",
-                description: "Download components by id (from models_status). It runs in the background beside the jobs, not as a job: studio_wait until download waits for it, models_status shows it. A paused or interrupted download resumes where it stopped.",
-                schema: || object(json!({ "ids": ids("component ids from models_status") }), &["ids"]),
-                call: |args| post("/setup/download".into(), json!({ "ids": args.get("ids").cloned().unwrap_or_default() })),
+                description: "Download components by id (from models_status). It runs in the background beside the jobs, not as a job: studio_wait until download waits for it, models_status shows it. A paused or interrupted download resumes where it stopped. In the mode without the network (setting offline=on) a file of the catalogue of families is refused with offline. A file of that catalogue is never written over what is at its place: where an earlier revision is on disk it is left out and named in outdated unless update is true (the old file then goes to the recycle bin first), and where a file the catalogue does not know is at its place it is left out and named in unrecognised whatever update says; a file of exactly the pinned size is read whole first (once, which takes a while for a large file) and told by its SHA-256, so another file of the same size is not written over either. When nothing else was asked the call is refused with update_needs_consent or unrecognised_file (details: outdated, unrecognised). Ask the person before update true.",
+                schema: || object(json!({ "ids": ids("component ids from models_status"), "update": { "type": "boolean", "description": "also replace files of the catalogue that are an earlier revision; the old files go to the recycle bin" } }), &["ids"]),
+                call: |args| {
+                    let mut body = json!({ "ids": args.get("ids").cloned().unwrap_or_default() });
+                    if let Some(update) = args.get("update") {
+                        body["update"] = update.clone();
+                    }
+                    post("/setup/download".into(), body)
+                },
             },
             Tool {
                 name: "models_cancel_download",
@@ -99,7 +105,7 @@ pub(super) fn tools() -> &'static [Tool] {
             },
             Tool {
                 name: "settings_set",
-                description: "Change one setting to a text value: local_backend=auto|gpu|vulkan|cpu, gpu_index=auto|<number>, run_mode=local|cloud|mixed, cloud_daily_limit_usd=<number, 0 for no limit>. Keys and the proxy have tools of their own. Answers the settings after the change.",
+                description: "Change one setting to a text value: local_backend=auto|gpu|vulkan|cpu, gpu_index=auto|<number>, run_mode=local|cloud|mixed, cloud_daily_limit_usd=<number, 0 for no limit>, stall_seconds=<30 to 86400: how long a running picture may say nothing before it is stopped as engine_stalled, 600 by default>, offline=on|off (without the network the catalogue of families is not refreshed and its files are not downloaded), families_url=default|<https address the catalogue of families is refreshed from, without a login, a query or a fragment: the address is shown and logged, so it must carry no key>. Keys and the proxy have tools of their own. Answers the settings after the change.",
                 schema: || object(json!({ "key": { "type": "string" }, "value": { "type": "string" } }), &["key", "value"]),
                 call: |args| {
                     let key = text(args, "key")?;
@@ -205,6 +211,8 @@ pub(super) fn tools() -> &'static [Tool] {
         all.extend(window::tools());
         all.extend(art_tools::tools());
         all.extend(project_tools::tools());
+        all.extend(queue_tools::tools());
+        all.extend(prompt_tools::tools());
         all.extend(studio_tools::tools());
         all.extend(guides::tools());
         all
@@ -289,10 +297,16 @@ pub(crate) fn annotations(name: &str) -> Value {
         "catalog_keys",
         "catalog_peek",
         "asset_image",
+        "asset_updates",
         "prompt_history",
+        "style_image",
+        "styles_export",
+        "prompt_compose",
+        "prompt_variants",
+        "prompt_random",
     ];
     // writes over what was stored, so the earlier content is gone: a client asks first
-    const OVERWRITES: &[&str] = &["openrouter_set_key", "journal_clear", "window_command_drop"];
+    const OVERWRITES: &[&str] = &["openrouter_set_key", "journal_clear", "window_command_drop", "jobs_clear"];
     let changes = CHANGES.iter().any(|verb| name.split('_').any(|word| word == *verb));
     let read_only =
         READ_NAMES.contains(&name) || !changes && READS.iter().any(|part| name.ends_with(part) || name.contains(&format!("{part}_")));
@@ -303,7 +317,7 @@ pub(crate) fn annotations(name: &str) -> Value {
         || OVERWRITES.contains(&name);
     // what reaches the internet: OpenRouter and every download
     let open_world = name.starts_with("openrouter_") && !matches!(name, "openrouter_status" | "openrouter_delete_key")
-        || matches!(name, "models_download" | "proxy_test" | "catalog_search" | "catalog_entry" | "catalog_key_set" | "catalog_peek" | "catalog_install");
+        || matches!(name, "models_download" | "proxy_test" | "catalog_search" | "catalog_entry" | "catalog_key_set" | "catalog_peek" | "catalog_install" | "families_install" | "families_refresh" | "asset_updates");
     let title = name.replace('_', " ");
     let idempotent = read_only || name.ends_with("_set") || name.contains("_select");
     json!({ "title": title, "readOnlyHint": read_only, "destructiveHint": destructive, "idempotentHint": idempotent, "openWorldHint": open_world })

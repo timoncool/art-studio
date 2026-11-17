@@ -16,6 +16,7 @@ import OpenRouterKey from "../OpenRouterKey";
 import ModelsSection from "../setup/ModelsSection";
 import PresetsSection from "../setup/PresetsSection";
 import HelpModal from "./HelpModal";
+import DownloadsMark from "../models/DownloadsMark";
 
 // The status line in the header: the app's current action, expanding on click into the full journal.
 function StatusBar() {
@@ -51,14 +52,17 @@ function StatusBar() {
   }, [open]);
   const [seen, setSeen] = useState(0);
   const last = activities[activities.length - 1];
-  const busy = progress.pct != null || (!!progress.stage && !["", "done", "error"].includes(progress.stage));
+  const live = useStore((s) => s.live);
+  const working = progress.pct != null || (!!progress.stage && !["", "done", "error"].includes(progress.stage));
+  const busy = working || live !== null;
   const stageText = progress.stage in en.jobs.kind ? t(`jobs.kind.${progress.stage as JobKind}`) : t("status.working");
   const eta = (() => {
     const left = progress.eta;
     if (left == null) return "";
     return ` · ${t("status.eta", { time: left >= 3600 ? `${Math.floor(left / 3600)}:${String(Math.floor((left % 3600) / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` })}`;
   })();
-  const busyText = `${progress.msg || stageText}${progress.pct != null ? ` · ${progress.pct}%` : ""}${eta}`;
+  const busyText = working || !live ? `${progress.msg || stageText}${progress.pct != null ? ` · ${progress.pct}%` : ""}${eta}` : live.text;
+  const counted = !working && live ? live.left : null;
   // a finished step stays in the bar for a moment; an error stays until the log is opened
   const errored = !busy && last?.kind === "error" && last.t > seen;
   const recent = !!last && (errored || now - last.t < 10_000);
@@ -66,11 +70,13 @@ function StatusBar() {
   const fmt = (ms: number) => new Date(ms).toLocaleTimeString();
   return (
     <div className="relative flex-1 min-w-0 flex justify-center px-3">
-      <span className="sr-only" role="status" aria-live="polite">{text}</span>
+      <span className="sr-only" role="status" aria-live="polite">{live && !working ? live.said : text}</span>
       <button onClick={() => { setOpen((o) => !o); setSeen(Date.now()); }} title={t("status.log")} aria-label={`${t("status.log")}: ${text}`} aria-expanded={open}
         className="inline-flex items-center gap-2 max-w-full px-3 py-1 rounded-md text-[12px] text-[var(--color-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-2)] transition-colors">
         {busy
-          ? <Loader2 size={13} className="animate-spin text-[var(--color-accent)] shrink-0" />
+          ? (counted
+            ? <span role="timer" className="mono tabnum text-[11px] text-[var(--color-accent)] shrink-0">{counted}</span>
+            : <Loader2 size={13} className="animate-spin text-[var(--color-accent)] shrink-0" />)
           : <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${errored ? "bg-[var(--color-warn)]" : "bg-[var(--color-accent)]"}`} />}
         <span className="truncate hidden sm:inline">{text}</span>
         {activities.length > 0 && <ChevronDown size={13} className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />}
@@ -176,6 +182,7 @@ export default function TopBar() {
         <span className="hidden lg:inline mono font-normal text-[11px] text-[var(--color-muted)] tracking-normal" title={t("app.name") + " v" + __APP_VERSION__}>v{__APP_VERSION__}</span>
       </span>
       <StatusBar />
+      {ready && <DownloadsMark />}
       {ready && <MoreMenu onHelp={() => setHelp(true)} onSettings={() => openSettingsAt("models")} />}
       <div className="hidden md:flex items-center gap-1.5 md:gap-2 shrink-0">
         <div id="dock-slot" className="flex items-center gap-2 shrink-0" />

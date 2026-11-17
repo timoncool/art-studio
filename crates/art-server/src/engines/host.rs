@@ -122,6 +122,14 @@ impl Engines {
         &self.runs
     }
 
+    /// The engines of `bare` and one more.
+    #[cfg(test)]
+    pub(crate) fn bare_with(entry: Entry) -> Self {
+        let mut engines = Self::bare();
+        engines.entries.push(entry);
+        engines
+    }
+
     pub(crate) fn root(&self) -> &Path {
         &self.root
     }
@@ -211,9 +219,18 @@ impl Engines {
         self.entry(engine).and_then(Self::backend_of)
     }
 
-    /// Runs one request on its model: plans, frees the card of another model, loads and runs.
+    #[cfg(test)]
     pub(crate) fn run(&self, model: &Model, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Output, EngineError> {
+        self.run_phased(model, request, cancel, sink, &|| {})
+    }
+
+    /// `run`, telling `started` once the card is this run's and before anything is loaded.
+    pub(crate) fn run_phased(&self, model: &Model, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink, started: &dyn Fn()) -> Result<Output, EngineError> {
         let _run = self.run.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if cancel.requested().is_some() {
+            return Err(EngineError::Cancelled);
+        }
+        started();
         let (entry, budget) = self.checked(model, request)?;
         let plan = entry.engine.plan(&model.set, request, &budget)?;
         if plan.fit == Fit::DoesNotFit {
@@ -237,9 +254,8 @@ impl Engines {
             entry.engine.load(&model.set, &budget)?;
         }
         *self.held() = Some(Held { engine: model.engine.clone(), last_used: Instant::now(), others });
-        // an abandon asked for while the model was loading: the steps do not start; a stop after the current
-        // picture lets this one be made
-        if cancel.abandoned() {
+        // a stop asked for while the model was loading: the steps do not start
+        if cancel.requested().is_some() {
             return Err(EngineError::Cancelled);
         }
         let watch = on_card.then(PeakWatch::start);
@@ -376,16 +392,6 @@ pub(crate) mod tests {
         let cancel = CancelFlag::new();
         cancel.request(art_engine_api::CancelKind::Abandon);
         assert_eq!(engines.run(&model, &request(&model), &cancel, &mut Quiet).unwrap_err(), EngineError::Cancelled);
-    }
-
-    #[test]
-    fn a_stop_after_the_current_picture_does_not_end_a_run_whose_model_is_loading() {
-        let engines = Engines::bare();
-        let model = test_model(&engines);
-        let cancel = CancelFlag::new();
-        cancel.request(art_engine_api::CancelKind::AfterCurrent);
-        let output = engines.run(&model, &request(&model), &cancel, &mut Quiet).unwrap();
-        assert_eq!((output.image.width, output.image.height), (64, 64));
     }
 
     #[test]

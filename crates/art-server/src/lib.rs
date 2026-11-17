@@ -7,12 +7,14 @@ mod assets;
 mod catalog;
 mod create;
 mod engines;
+mod families;
 mod jobs;
 mod library;
 mod mcp;
 mod models;
 mod platform;
 mod projects;
+mod prompts;
 mod runs;
 mod setup;
 

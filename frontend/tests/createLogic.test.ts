@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionsFor, chainOf, dragSide, extended, mainLabel, sameAsTask, sidesFor } from "../src/components/create/createLogic";
+import { actionsFor, dragSide, extended, mainLabel, sameAsTask, sidesFor } from "../src/components/create/createLogic";
 
 const grid = { multiple: 16, max_side: 4096 };
 const square = { width: 1024, height: 1024 };
@@ -68,25 +68,6 @@ describe("dragSide", () => {
   it("never goes past the model's longest side", () => {
     expect(dragSide(sides, "top", 5000, square, grid).top).toBe(3072);
     expect(dragSide(sides, "left", 5000, square, grid).left).toBe(4096 - 1024 - 400);
-  });
-});
-
-describe("chainOf", () => {
-  const lineage = {
-    a: { parent: null, operation: "create" },
-    b: { parent: "a", operation: "upscale" },
-    c: { parent: "b", operation: "extend" },
-  };
-  it("follows the parent links back to the first step", () => {
-    expect(chainOf("c", lineage, "extend")).toEqual(["create", "upscale", "extend"]);
-    expect(chainOf("a", lineage, "create")).toEqual(["create"]);
-  });
-  it("is the work's own operation when the screen does not know it", () => {
-    expect(chainOf("z", lineage, "upscale")).toEqual(["upscale"]);
-  });
-  it("stops where the links run out or loop", () => {
-    expect(chainOf("d", { d: { parent: "gone", operation: "extend" } }, "extend")).toEqual(["extend"]);
-    expect(chainOf("x", { x: { parent: "y", operation: "upscale" }, y: { parent: "x", operation: "create" } }, "upscale")).toEqual(["create", "upscale"]);
   });
 });
 

@@ -25,12 +25,16 @@ pub struct AppState {
     pub(crate) library: std::sync::Arc<crate::library::Library>,
     /// The latest preview frame of every unit that runs.
     pub(crate) previews: crate::create::Previews,
+    /// The tasks of the queue and what became of their pictures: `<root>/data/tasks`.
+    pub(crate) tasks: crate::create::Tasks,
     /// The model sites: one client, its politeness per host, and the sites' keys.
     pub(crate) catalog: std::sync::Arc<crate::catalog::Catalog>,
     /// The model files a person added: LoRAs and the other kinds under `<root>/models/<kind>`.
     pub(crate) assets: std::sync::Arc<crate::assets::Assets>,
     /// The projects and the history of prompts.
     pub(crate) projects: std::sync::Arc<crate::projects::Projects>,
+    /// The wildcards and the styles: `<root>/data/prompts`.
+    pub(crate) prompts: std::sync::Arc<crate::prompts::Prompts>,
 }
 
 impl AppState {
@@ -56,6 +60,7 @@ impl AppState {
         }
         let web_root = spa::find_web_root(&repo_root);
         let mroot = models_root(&repo_root);
+        crate::families::open(&repo_root);
         setup::remove_retired(&repo_root, &mroot);
         let downloads = Downloads::open(&repo_root);
         let catalog = std::sync::Arc::new(crate::catalog::Catalog::new(crate::platform::credentials::secrets_dir()));
@@ -66,17 +71,28 @@ impl AppState {
         if broken > 0 {
             tracing::error!("[ERROR] projects that do not open: {broken}; the list shows why");
         }
+        let library = std::sync::Arc::new(crate::library::Library::new(repo_root.join("data")));
+        let (tasks, unfinished) = crate::create::Tasks::open(&repo_root.join("data"), &library);
+        if unfinished > 0 {
+            tracing::info!("[jobs] interrupted pictures of tasks: {unfinished} (they can be continued)");
+        }
+        let jobs = JobQueue::with_completion_observer(hub::job_ended);
+        tasks.attach(&jobs);
+        let stall_root = mroot.clone();
+        jobs.set_stall(move || crate::engines::selection::stall_limit(&stall_root));
         AppState {
             projects,
             engines: std::sync::Arc::new(crate::engines::Engines::new(&repo_root)),
-            library: std::sync::Arc::new(crate::library::Library::new(repo_root.join("data"))),
+            library,
             previews: crate::create::Previews::default(),
+            tasks,
             catalog,
             assets,
+            prompts: std::sync::Arc::new(crate::prompts::Prompts::new(repo_root.join("data"))),
             repo_root,
             workspace,
             web_root,
-            jobs: JobQueue::with_completion_observer(hub::job_ended),
+            jobs,
             models_root: mroot,
             downloads,
         }

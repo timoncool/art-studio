@@ -4,7 +4,7 @@ export const ALLOW: Allow = {
   tokens: new Set<string>([
     "OpenRouter", "GitHub", "Telegram", "X", "Claude Code", "Nerual Dreming",
     "Hugging Face", "HTTP", "HTTPS", "SOCKS5", "SOCKS4", "GPU", "VRAM", "RAM", "VRAM ·",
-    "v", "Studio",
+    "v", "Studio", "2K",
     "Content-Type",
     "YuE2 Studio", "MiniMax Music3 Studio", "ACE-Step Studio", "Dub Studio", "Speech Studio", "Art Studio", "Dungeon Ultimate", "Bulka", "VideoSOS",
   ]),
@@ -18,10 +18,10 @@ export const ALLOW: Allow = {
  * spelled the same in the language. "*" applies to every language.
  */
 export const SAME_AS_EN: Record<"*" | "ru" | "zh" | "es" | "pt" | "fr", string[]> = {
-  "*": ["app.name", "journal.line", "journal.quoted", "downloads.speed", "create.layer.lora", "models.kinds.lora", "models.kinds.vae", "models.kind.lora", "models.kind.vae"],
+  "*": ["app.name", "journal.line", "journal.quoted", "downloads.speed", "create.layer.lora", "models.kinds.lora", "models.kinds.vae", "models.kind.lora", "models.kind.vae", "lora.summary", "create.guide.minimaxH3.ex1", "create.guide.minimaxH3.ex2", "viewer.applied.loras"],
   ru: [],
   zh: ["units.gb", "units.mb", "units.kb", "units.b"],
-  es: ["settings.auto", "setup.error", "units.gb", "units.mb", "units.kb", "units.b", "units.watt", "hwPreset.ram", "journal.kind.proxy", "create.layer.control"],
-  pt: ["settings.auto", "units.gb", "units.mb", "units.kb", "units.b", "units.watt", "hwPreset.ram", "journal.kind.download", "journal.kind.proxy"],
-  fr: ["settings.auto", "units.watt", "bridge.agent", "journal.kind.proxy", "create.layer.style", "create.operation.extend", "create.chain.extend", "models.page.description", "models.page.versions"],
+  es: ["settings.auto", "setup.error", "units.gb", "units.mb", "units.kb", "units.b", "units.watt", "hwPreset.ram", "journal.kind.proxy", "create.layer.control", "create.launch.seconds", "create.launch.minutes", "create.refs.detail.normal", "create.prompt.group", "create.prompt.viewText", "create.frame.opt.macro"],
+  pt: ["settings.auto", "units.gb", "units.mb", "units.kb", "units.b", "units.watt", "hwPreset.ram", "journal.kind.download", "journal.kind.proxy", "create.launch.seconds", "create.launch.minutes", "create.refs.detail.normal", "create.prompt.group", "create.prompt.kindTag", "create.frame.opt.macro", "create.frame.opt.tiltShift"],
+  fr: ["settings.auto", "units.watt", "bridge.agent", "journal.kind.proxy", "journal.kind.style", "create.layer.style", "create.operation.extend", "create.chain.extend", "models.page.description", "models.page.versions", "create.launch.seconds", "create.launch.minutes", "create.refs.meaning.composition", "create.refs.detail.normal", "create.prompt.group", "create.prompt.styles", "create.prompt.suggestions", "create.prompt.kindTag", "create.frame.opt.macro", "create.frame.group.palette", "create.frame.opt.paletteMono", "create.guide.part.licence"],
 };

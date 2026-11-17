@@ -22,17 +22,39 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Pictures: `image_models` (what can make them), `image_plan` (check a picture before making it),
   `image_create` (queue it), `job_preview` (the frame of one being made), `input_add` and `input_image` (a mask
   or a start picture that is not a work).
-- The library: `works_list`, `work_get` (a work's recipe repeats it), `work_image`, `work_mark` (like or
+- The library: `works_list` (style preview pictures, which carry `purpose: "style_preview"`, are left out unless
+  `purpose: "all"`), `work_get` (a work's recipe repeats it), `work_image`, `work_mark` (like or
   dislike), `work_delete`.
 - Models on the sites (Civitai, Hugging Face): `catalog_sources` (what each site can answer), `catalog_search`
   (cards with a cover, base and the studio's family, adult level, access), `catalog_entry` (a model's page:
   description, licence, versions with files, sizes and hashes, examples with prompts), `catalog_keys`,
   `catalog_key_set`, `catalog_key_delete` (a site's key, checked by the site before it is stored),
   `catalog_peek` (what a safetensors file's header says before it is downloaded: base, kind, trigger words),
-  `catalog_install` (download one file of a page and install it).
+  `catalog_install` (download one file of a page, or several files of one version as one download, and install
+  them: the answer says the sum of the bytes, the free space and the files without a stated size; refused with
+  `disk_space` and the bytes needed and free, or with `not_supported` and the reason). A card of a search and a
+  model's page carry `mark`: `installed`, `outdated` or `newer_other_base` (a Hugging Face card: `installed`
+  only). The list of installed files carries no such mark, since it takes a request to the site: `asset_updates`.
+- The catalogue of families (the models the studio offers, as data refreshed without a release):
+  `families_list` (every family with its quantizations, the memory each takes and whether it fits this card —
+  `fits`, `fits_with_swap`, `fits_with_offload` with the bytes on the card and in the computer's memory,
+  `does_not_fit` —, the one picked for the card and why, its parts, "N of M files on disk", the missing parts by name and size, whether
+  it works here in three honest states, the smallest card it draws on; the sets, whether all models of a set
+  work here, and the one recommended for this card, which is always a set that works; weight formats in plain
+  words), `families_install` (download everything a model or a set is missing, or one missing part with `only`, which is never an empty list; an outdated
+  file is replaced only with `update`, after it was read; a file the catalogue does not know is never
+  downloaded over, it is named in `unrecognised` and alone refuses the call with `unrecognised_file`; `wont_run` names the models that are downloaded and will not run in this
+  build), `families_refresh` (fetch the catalogue now; nothing is asked in the
+  mode without the network, setting `offline`).
 - Installed model files (LoRAs first; checkpoints, VAEs, upscalers and embeddings the same way): `assets_list`,
-  `asset_get`, `asset_image` (the cover or an example kept on this computer), `asset_delete` (to the system's
-  recycle bin), `assets_scan` (take the files put into the folders by hand).
+  `asset_get`, `asset_image` (the cover or an example kept on this computer), `asset_updates` (the versions on
+  the file's site marked installed, newer or newer on another base; an update never jumps to another base),
+  `asset_delete` (to the system's recycle bin), `assets_scan` (take the files put into the folders by hand).
+- The words of a prompt: `prompt_compose` (the final text for a seed, nothing queued), `prompt_variants` (how many
+  texts a prompt makes, and a numbered list), `prompt_random` (ready prompts and examples of the syntax);
+  wildcards `wildcards_list`, `wildcard_get`, `wildcard_put`, `wildcards_delete`, `wildcards_import`; styles
+  `styles_list`, `style_get`, `style_create`, `style_update`, `style_delete`, `style_image` (the cover),
+  `style_render_preview` (render the cover on a common subject), `styles_import`, `styles_export`.
 - Projects: `projects_list` (search, sort, groups pinned / today / week / earlier, `continue`), `project_create`,
   `project_get`, `project_open` (stamps the time, keeps the revision), `project_update` (the project's own settings
   and name, saved with a revision), `project_rename`, `project_pin`, `project_delete` (to the recycle bin; the
@@ -46,7 +68,16 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   size; the seconds `image_plan` gives come from these and are null until a run of the same model, size and build was
   made). The answer also carries `unreadable_lines` (lines of the file that did not read) and `read_error` (why an
   existing journal file could not be read at all; null when it read or did not exist yet).
-- Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`, `task_cancel` (stop a task: `after_current` finishes the picture in hand and starts none, `now` drops it too).
+- Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
+- The queue: `queue_status`, `queue_pause` (finish the picture in hand, take no new one), `queue_resume`,
+  `queue_cancel_all`, `queue_save` and `queue_load` (the waiting tasks to a file and back, to run later),
+  `jobs_clear` (empty the history), `job_move`, `job_remove` and `job_restore` (take a waiting
+  job out and put it back where it stood).
+- Tasks (one press of the button, a unit per picture): `tasks_list`, `task_get`, `task_stop` (after the picture in
+  hand, or now), `task_move`, `task_remove`, `task_restore`, `task_repeat` (the same recipe and seeds),
+  `task_duplicate` (a recipe patch), `task_retry` (only the pictures that failed), `task_continue` and
+  `task_discard` (the pictures a restart interrupted; also the only way out for a task listed as `broken`, whose
+  record could not be read: `status: broken`, code `task_record_broken`, every other order on it is refused).
 - Components: `models_status`, `models_download`, `models_cancel_download`, `models_remove`, `models_import`,
   `models_import_pick`, `models_folder_open`.
 - Settings: `settings_get`, `settings_set`, `engine_presets_get`, `engine_preset_apply`.
@@ -65,7 +96,11 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 1. `image_models`: choose a model that can run here; its `caps`, `defaults` and `size` say what a recipe may ask.
    A model with `unavailable.code` `not_installed` is not on the disk yet: its `components` are the ids to pass
    to `models_download` (a job; `studio_wait`), after which it can run. Downloads are large: say the size
-   (`models_status`) to the person before starting one they did not ask for.
+   (`models_status`) to the person before starting one they did not ask for. `models_download` never writes a
+   file of the catalogue of families over what is at its place: an earlier revision on disk is left out and
+   named in `outdated` unless `update: true` (ask the person; the old file goes to the recycle bin first), a
+   file the catalogue does not know is left out and named in `unrecognised`; when nothing else was asked the
+   call is refused with `update_needs_consent` or `unrecognised_file`.
 2. `image_plan` with the recipe: it answers the defaults it filled and whether the picture fits the memory. A
    refused size comes with the size the model takes instead.
 3. `image_create`: one job per picture. `studio_wait` with a `job_id`; the finished job's result names its work.
@@ -80,8 +115,41 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
    picture at the size asked and then redraws it larger in a second pass (`hires_denoise`, `hires_steps`; the
    result is the enlarged size), `cache_mode: easycache` with `cache_threshold` reuses steps that change little, for
    a model whose `caps.step_cache` is true. `runs_list` then shows what each run took.
-6. `task_cancel` stops a task: `when: after_current` (default) finishes the picture in hand and starts no other,
-   `when: now` ends the one in hand too.
+
+## Writing a prompt that makes many
+
+A prompt may use a syntax; every picture of a task gets its own text, written from its seed before anything is
+queued, so a seed always makes the same text. A work keeps what ran as `prompt` and what was typed (comments out)
+as `template`; a recipe with a `template` is final and is repeated as it is.
+
+- `{red|green|blue}` chooses one, `{3::red|green}` weighs (the number before `::`), `{2$$a|b|c}` takes two of them
+  in their order (`{1-2$$ and $$a|b|c}`: one or two, joined with " and "); options nest.
+- `__name__` takes a line of a wildcard (`__folder/name__`); a line may be `2::text` and may use the syntax.
+- `${season={summer|winter}}` keeps one choice, `${season}` writes it again; the definition prints nothing.
+  `${season:summer}` writes `summer` when nothing was set. A wildcard takes parameters:
+  `__clothes(season=winter)__` sets `season` for the length of the call, so a line `In ${season}, I wear ${season}
+  shirts` of `clothes` is a template. A variable defined inside one option or one wildcard value is known only there.
+- `#` or `//` after a space or at the start of a line is a comment to the end of the line, never sent to the engine
+  or kept in the picture. `\{ \} \| \$ \# \/ \_ \\` write the character itself.
+- A fault is refused before any picture is queued, with a code, `position`, `line` and `column` (characters, from
+  1 for line and column): `prompt_unclosed`, `prompt_unmatched_brace`, `prompt_bad_weight`, `prompt_bad_pick`,
+  `prompt_bad_variable`, `variable_unknown`, `wildcard_unknown`, `wildcard_syntax` (a fault inside a wildcard's
+  value), `prompt_too_deep`, `prompt_too_long`. Every branch is checked, so a refusal does not depend on the seed.
+- `prompt_compose` shows the final text of a prompt (with `styles`) for a seed; `prompt_variants` counts the ways
+  (`total`, up to 10000) and lists them. `image_create` with `variants: all` makes the first `count` ways in order
+  (`variants_fewer` when there are fewer); the default draws each picture's text from its seed.
+- Styles wrap the prompt when pictures are queued, the prompt field is never changed: a style's text holds
+  `{prompt}` where the typed prompt goes (without it the style follows the prompt after a comma); its negative
+  part works the same way for the negative prompt; its settings (`width`, `height`, `steps`, `guidance`, `sampler`,
+  `scheduler`) fill what the recipe leaves out. Pass ids in `styles` of `image_create`, the first innermost.
+  Eighteen styles ship with the program; `style_render_preview` renders one on a common subject with a model and
+  keeps the picture as its cover (`style_image`). A model that takes no negative prompt (every real family today)
+  leaves out the negative parts of the styles: `image_plan`, `image_create`, `style_render_preview` and
+  `prompt_compose` / `prompt_variants` (with `model`) answer `negative_dropped`, the ids of the styles that lost
+  one; a negative the person typed is still refused (`unsupported`). A preview that ends without a cover leaves
+  `preview_error` (`job`, `code`, `detail`) on the style until the next preview starts.
+- Wildcards are kept as `<data>/prompts/wildcards/<name>.txt`; `wildcards_import` takes txt, yaml and json files and
+  folders (`conflict`: `skip`, `replace`, `keep_both`).
 
 ## Projects
 
@@ -98,6 +166,19 @@ says `history_error` when a history could not be written; the pictures are made 
   `project_get` refuses it with the same code. `project_delete` still takes it to the bin.
 - `project_delete` refuses a project whose pictures are being made (`project_busy`).
 
+## The queue
+
+- One picture runs at a time. A job's `stage` names what it is doing from its first moment (`preparing`,
+  `waiting_card`, `starting_engine`, `loading`, `encoding`, `sampling`, `decoding`, `saving`); `pct` and `eta_s`
+  are absent while they are not known, and `eta_s` (seconds left) appears after two steps were measured.
+- `task_stop` with `after_current` lets the picture in hand end and cancels the rest; with `now` it also stops the
+  picture in hand at its next step. A job being stopped shows `cancelling: true` until the engine has stopped.
+- A restart leaves the unfinished pictures of a task `interrupted`; `task_continue` queues only those, the pictures
+  that were made are not made again. `task_retry` queues only the pictures that failed.
+- A job that says nothing for the stall limit (the setting `stall_seconds`, 600 by default, 30 to 86400 through
+  `settings_set`) is stopped and ends as an error with the code `engine_stalled`.
+- `image_create` with `first: true` puts the whole task before the jobs that wait.
+
 ## Installing a model file and using a LoRA
 
 1. `catalog_search`, then `catalog_entry`: a version's `id` and a file's `name` name the file. `installed` on a
@@ -105,7 +186,9 @@ says `history_error` when a history could not be written; the pictures are made 
 2. `catalog_peek` (safetensors only) reads the file's header with one request of its first bytes: the base the
    trainer wrote, the kind, and trigger words marked `site` or `header`. Use it to see a wrong base before
    downloading.
-3. `catalog_install`: the file is downloaded by the studio's one downloader into
+3. `catalog_install` with `name` (one file) or `names` (several files of the version, one download; the answer
+   gives the sum in `bytes`, `free_bytes` and, in `unsized`, the files the sum leaves out; `disk_space` with
+   `need_bytes` and `free_bytes` refuses it before the first byte): the file is downloaded by the studio's one downloader into
    `models/<kind>/<family or other>/<file name>` (a name another file holds gets `-2`, `-3`), checked against the
    size and SHA-256 the site stated, and becomes an asset with a sidecar `<file name>.art.json`, its cover and
    examples. It answers `download` (the job `models_status` shows as `active`): `studio_wait` with

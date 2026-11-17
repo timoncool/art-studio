@@ -17,14 +17,15 @@ use crate::engines::Busy;
 use crate::library::{self, LibraryError};
 use crate::{models, AppState};
 
-fn deps(state: &AppState) -> create::Deps {
-    create::Deps { jobs: state.jobs.clone(), engines: state.engines.clone(), library: state.library.clone(), assets: state.assets.clone(), previews: state.previews.clone() }
+pub(super) fn deps(state: &AppState) -> create::Deps {
+    create::Deps { jobs: state.jobs.clone(), engines: state.engines.clone(), library: state.library.clone(), assets: state.assets.clone(), previews: state.previews.clone(), tasks: state.tasks.clone(), prompts: state.prompts.clone() }
 }
 
 /// A refusal as the window reads it: the code, the words in its language, and what it can offer instead.
-fn refused(error: &CreateError) -> Response {
+pub(super) fn refused(error: &CreateError) -> Response {
     let status = match error {
         CreateError::Library(LibraryError::NotFound(_)) | CreateError::UnknownModel(_) | CreateError::LoraNotInstalled(_) => StatusCode::NOT_FOUND,
+        CreateError::Prompt(error) if error.is_missing() => StatusCode::NOT_FOUND,
         other if other.is_refusal() => StatusCode::BAD_REQUEST,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
@@ -51,6 +52,15 @@ fn lift_project(body: &mut Value) -> Result<Option<String>, Fail> {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(pid)) if !pid.is_empty() => Ok(Some(pid)),
         Some(_) => Err(Fail::of(refuse(StatusCode::BAD_REQUEST, "bad_request", "project: a project id"))),
+    }
+}
+
+/// Takes the `first` field off a request body: how the task goes into the queue is no part of the recipe.
+fn lift_first(body: &mut Value) -> Result<bool, Fail> {
+    match body.as_object_mut().and_then(|fields| fields.remove("first")) {
+        None => Ok(false),
+        Some(Value::Bool(first)) => Ok(first),
+        Some(_) => Err(Fail::of(refuse(StatusCode::BAD_REQUEST, "bad_request", "first: true or false"))),
     }
 }
 
@@ -98,12 +108,16 @@ pub(super) async fn models_get(State(state): State<AppState>) -> Response {
     }
 }
 
-/// POST /tasks: the recipe, and beside it the project (`project`) the works belong to. The prompt goes into the
-/// history of all work and of the project; a history that cannot be written is told in `history_error` and does not
-/// stop the pictures.
+/// POST /tasks: the recipe, and beside it the project (`project`) the works belong to and whether the task goes
+/// first in the queue (`first`). The prompt goes into the history of all work and of the project; a history that
+/// cannot be written is told in `history_error` and does not stop the pictures.
 pub(super) async fn task_create(State(state): State<AppState>, Json(mut body): Json<Value>) -> Response {
     let project = match lift_project(&mut body) {
         Ok(project) => project,
+        Err(fail) => return fail.into_response(),
+    };
+    let first = match lift_first(&mut body) {
+        Ok(first) => first,
         Err(fail) => return fail.into_response(),
     };
     let recipe = match recipe_of(body) {
@@ -119,7 +133,7 @@ pub(super) async fn task_create(State(state): State<AppState>, Json(mut body): J
         }
     }
     let prompt = recipe.prompt.clone();
-    let task = match create::submit_in(&deps(&state), recipe, project.clone()).await {
+    let task = match create::submit_in(&deps(&state), recipe, project.clone(), first).await {
         Ok(task) => task,
         Err(error) => return refused(&error),
     };
@@ -148,27 +162,11 @@ pub(super) async fn task_plan(State(state): State<AppState>, Json(mut body): Jso
         Ok(recipe) => recipe,
         Err(fail) => return fail.into_response(),
     };
-    let (library, engines, assets) = (state.library.clone(), state.engines.clone(), state.assets.clone());
-    match joined(tokio::task::spawn_blocking(move || create::plan(recipe, &library, &engines, &assets)).await) {
+    let (library, engines, assets, prompts) = (state.library.clone(), state.engines.clone(), state.assets.clone(), state.prompts.clone());
+    match joined(tokio::task::spawn_blocking(move || create::plan(recipe, &library, &engines, &assets, &prompts)).await) {
         Ok(Ok(planned)) => Json(planned).into_response(),
         Ok(Err(error)) => refused(&error),
         Err(response) => response,
-    }
-}
-
-/// POST /tasks/{task}/cancel: `when` is `after_current` (the picture in hand is finished, the ones that wait never
-/// start) or `now` (the one in hand ends at its next step too).
-pub(super) async fn task_cancel(State(state): State<AppState>, AxPath(task): AxPath<String>, body: Option<Json<Value>>) -> Response {
-    let when = body.as_ref().and_then(|Json(body)| body.get("when")).and_then(Value::as_str).unwrap_or("after_current");
-    let now = match when {
-        "now" => true,
-        "after_current" => false,
-        other => return refuse(StatusCode::BAD_REQUEST, "bad_request", format!("when: now or after_current, not {other}")),
-    };
-    match state.jobs.stop_task(&task, now).await {
-        Ok(stopped) => Json(stopped).into_response(),
-        Err(crate::jobs::CancelError::NotFound) => refuse(StatusCode::NOT_FOUND, "task_not_found", t!("task-not-found")),
-        Err(crate::jobs::CancelError::Finished) => refuse(StatusCode::CONFLICT, "task_finished", t!("task-finished")),
     }
 }
 
@@ -218,7 +216,12 @@ pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Quer
         (Ok(limit), Ok(before)) => (limit.unwrap_or(60).clamp(1, 200) as u32, before),
         (Err(fail), _) | (_, Err(fail)) => return fail.into_response(),
     };
-    let query = library::Query { limit, before, task: asked.get("task").cloned(), project: asked.get("project").cloned() };
+    let with_purposes = match asked.get("purpose").map(String::as_str) {
+        None => false,
+        Some("all") => true,
+        Some(_) => return refuse(StatusCode::BAD_REQUEST, "bad_request", "purpose: all"),
+    };
+    let query = library::Query { limit, before, task: asked.get("task").cloned(), project: asked.get("project").cloned(), with_purposes };
     let library = state.library.clone();
     match joined(tokio::task::spawn_blocking(move || library.list(&query)).await) {
         Ok(Ok(page)) => Json(page).into_response(),
