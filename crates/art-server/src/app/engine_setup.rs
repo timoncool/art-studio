@@ -91,12 +91,20 @@ fn installed_variant_covers_group(comps: &mut [ComponentStatus]) {
     }
 }
 
+/// Whether the setup screen judges the models against the card: the CUDA or Vulkan build is chosen, or nothing is
+/// chosen and an engine build computes on a card this computer has (integrated graphics under the Vulkan build
+/// reads as `cpu` to `local_backend` when no CUDA build is present). A person who chose the processor gets no fit.
+fn judges_fit(backend: &str, chosen_cpu: bool, card: u64) -> bool {
+    backend != "cpu" || (card > 0 && !chosen_cpu)
+}
+
 pub fn setup_status(repo_root: &Path) -> SetupStatus {
     let mut comps: Vec<ComponentStatus> = manifest().iter().map(|c| component_status(repo_root, c)).collect();
     let mroot = crate::app::models_root(repo_root);
-    let backend = selection::local_backend(&mroot);
-    if backend == "gpu" {
-        fit_to_vram(&mut comps, crate::engines::card_for_fit(repo_root));
+    let card = crate::engines::card_for_fit(repo_root);
+    let chosen_cpu = selection::load_selection(&mroot).get("local_backend").and_then(Value::as_str).map(str::trim) == Some("cpu");
+    if judges_fit(selection::local_backend(&mroot), chosen_cpu, card) {
+        fit_to_vram(&mut comps, card);
     }
     installed_variant_covers_group(&mut comps);
     // ready = всё СКАЧИВАЕМОЕ/бандл-обязательное на месте. External (драйвер NVIDIA) НЕ гейтит: без NVIDIA
