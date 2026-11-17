@@ -1,0 +1,182 @@
+import { create } from "zustand";
+import { art, type Recipe, type Work } from "../../lib/art";
+import { useCreate, type TaskView } from "./createStore";
+import {
+  extendTo, marksToFlip, mergedTasks, NO_SELECTION, pick, pruned, repeatRecipe, selectAll, similarRecipe, sizeOfWork, stepsOf, summaryOf, toggle, UNDO_MS, withoutWorks,
+  type Density, type Selection,
+} from "./feedLogic";
+import { fromWorks } from "./taskViews";
+import type { Words } from "./sections";
+
+const referenceModules = import.meta.glob<{ addReference?: (work: string) => void }>("./sections/references/index.ts", { eager: true });
+const addReference = Object.values(referenceModules)[0]?.addReference;
+/** Whether the references section is part of the form: only then can a picture be taken as a reference. */
+export const referencesReady = addReference !== undefined;
+
+const DENSITY_KEY = "art-studio:create-feed-density";
+const savedDensity = (): Density => {
+  try { return localStorage.getItem(DENSITY_KEY) === "compact" ? "compact" : "comfortable"; } catch { return "comfortable"; }
+};
+
+export type Notice = { words: Words; detail: string | null };
+const detailOf = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
+const failed = (words: Words, problem: unknown): Notice => ({ words, detail: detailOf(problem) });
+
+type FeedState = {
+  density: Density;
+  selection: Selection;
+  /** Works taken off the feed while their deletion waits for "Undo". */
+  hidden: string[];
+  notice: Notice | null;
+  toggleDensity: () => void;
+  pickCell: (order: string[], id: string, how: { ctrl: boolean; shift: boolean }) => void;
+  toggleCell: (order: string[], id: string) => void;
+  extendCells: (order: string[], from: string, to: string) => void;
+  selectEvery: (order: string[]) => void;
+  clearSelection: () => void;
+  prune: (order: string[]) => void;
+  removeWorks: (works: string[]) => void;
+  undoRemove: () => void;
+  /** Sends the waiting deletions now. */
+  flush: (keepalive?: boolean) => Promise<void>;
+  markWorks: (works: string[], kind: "favorite" | "disliked") => Promise<void>;
+  takeAsReference: (works: string[]) => void;
+  saveWorks: (works: string[]) => void;
+  repeatStep: (work: string) => Promise<void>;
+  similar: (work: string) => Promise<void>;
+  /** Puts the picture on screen; a picture the feed has not loaded is read first. Null when it could not be read. */
+  showWork: (work: string) => Promise<TaskView | null>;
+  /** Shows the picture of a step and, for a picture made from words, gives the form its prompt and settings. */
+  branchFrom: (work: string) => Promise<void>;
+  /** Reads the parents of a work the feed does not know yet. */
+  ensureLineage: (work: string) => Promise<void>;
+  dismissNotice: () => void;
+};
+
+let timer: number | undefined;
+
+export const useFeed = create<FeedState>((set, get) => {
+  const fail = (words: Words, problem: unknown) => set({ notice: failed(words, problem) });
+
+  const fetchWork = async (id: string): Promise<Work | null> => {
+    try {
+      return await art.work(id);
+    } catch (problem) {
+      fail({ key: "create.feed.readFailed" }, problem);
+      return null;
+    }
+  };
+
+  /** The task that holds the work; one the feed did not load is read and added behind the others. */
+  const taskOf = async (work: string) => {
+    const find = () => useCreate.getState().tasks.find((task) => task.units.some((unit) => unit.work === work));
+    const known = find();
+    if (known) return known;
+    const read = await fetchWork(work);
+    if (!read) return null;
+    useCreate.setState((state) => ({
+      tasks: mergedTasks(state.tasks, fromWorks([summaryOf(read)])),
+      lineage: { ...state.lineage, [read.id]: { parent: read.parent?.work ?? null, operation: read.operation } },
+      marks: { ...state.marks, [read.id]: { favorite: read.favorite, disliked: read.disliked } },
+    }));
+    return find() ?? null;
+  };
+
+  const queueFrom = async (work: string, recipeOf: (made: Work) => Recipe) => {
+    const read = await fetchWork(work);
+    if (read) await useCreate.getState().enqueue(recipeOf(read), sizeOfWork(read));
+  };
+
+  const commit = async (keepalive: boolean) => {
+    window.clearTimeout(timer);
+    timer = undefined;
+    const works = get().hidden;
+    if (works.length === 0) return;
+    const results = await Promise.allSettled(works.map((work) => art.deleteWork(work, keepalive)));
+    const gone = works.filter((_, at) => results[at].status === "fulfilled");
+    const refused = results.flatMap((result) => (result.status === "rejected" ? [result.reason as unknown] : []));
+    useCreate.setState((state) => ({ tasks: withoutWorks(state.tasks, gone) }));
+    set((state) => ({
+      hidden: state.hidden.filter((work) => !gone.includes(work) && !works.includes(work)),
+      notice: refused.length ? { words: { key: "create.feed.deleteFailed", values: { count: refused.length } }, detail: detailOf(refused[0]) } : state.notice,
+    }));
+  };
+
+  return {
+    density: savedDensity(),
+    selection: NO_SELECTION,
+    hidden: [],
+    notice: null,
+    toggleDensity: () => {
+      const density: Density = get().density === "compact" ? "comfortable" : "compact";
+      set({ density });
+      try { localStorage.setItem(DENSITY_KEY, density); } catch (problem) { console.warn("[create] the density of the feed was not kept:", problem); }
+    },
+    pickCell: (order, id, how) => set((state) => ({ selection: pick(state.selection, order, id, how) })),
+    toggleCell: (order, id) => set((state) => ({ selection: toggle(state.selection, order, id) })),
+    extendCells: (order, from, to) => set((state) => ({ selection: extendTo(state.selection, order, from, to) })),
+    selectEvery: (order) => set({ selection: selectAll(order) }),
+    clearSelection: () => set({ selection: NO_SELECTION }),
+    prune: (order) => {
+      const next = pruned(get().selection, order);
+      if (next !== get().selection) set({ selection: next });
+    },
+    removeWorks: (works) => {
+      if (works.length === 0) return;
+      window.clearTimeout(timer);
+      set((state) => ({ hidden: [...new Set([...state.hidden, ...works])], notice: null }));
+      timer = window.setTimeout(() => { void commit(false); }, UNDO_MS);
+    },
+    undoRemove: () => {
+      window.clearTimeout(timer);
+      timer = undefined;
+      set({ hidden: [] });
+    },
+    flush: (keepalive = false) => commit(keepalive),
+    markWorks: async (works, kind) => {
+      const create = useCreate.getState();
+      for (const work of marksToFlip(works, create.marks, kind)) await create.mark(work, kind);
+    },
+    takeAsReference: (works) => {
+      if (!addReference) return set({ notice: { words: { key: "create.feed.referencesMissing" }, detail: null } });
+      for (const work of works) addReference(work);
+    },
+    saveWorks: (works) => {
+      for (const work of works) {
+        const link = document.createElement("a");
+        link.href = art.fileUrl(work);
+        link.download = `${work}.png`;
+        document.body.append(link);
+        link.click();
+        link.remove();
+      }
+    },
+    repeatStep: (work) => queueFrom(work, repeatRecipe),
+    similar: (work) => queueFrom(work, similarRecipe),
+    showWork: async (work) => {
+      const task = await taskOf(work);
+      if (!task) return null;
+      useCreate.getState().select(task.id, task.units.find((one) => one.work === work)?.index ?? 0);
+      return task;
+    },
+    branchFrom: async (work) => {
+      const task = await get().showWork(work);
+      if (task) await useCreate.getState().recall(task.id);
+    },
+    ensureLineage: async (work) => {
+      for (let guard = 0; guard < 24; guard++) {
+        const { missing } = stepsOf(work, useCreate.getState().lineage);
+        if (!missing) return;
+        const read = await fetchWork(missing);
+        if (!read) return;
+        useCreate.setState((state) => ({
+          lineage: { ...state.lineage, [read.id]: { parent: read.parent?.work ?? null, operation: read.operation } },
+          marks: { ...state.marks, [read.id]: state.marks[read.id] ?? { favorite: read.favorite, disliked: read.disliked } },
+        }));
+      }
+    },
+    dismissNotice: () => set({ notice: null }),
+  };
+});
+
+window.addEventListener("pagehide", () => { void useFeed.getState().flush(true); });

@@ -133,6 +133,41 @@
       "extend": "extend",
       "cancel": "cancel",
       "drag": "the frame's edges drag with the mouse"
+    },
+    "feed": {
+      "madeFrom": "Made from another picture",
+      "pick": "Select",
+      "density": "Compact cells",
+      "batch": "Actions for the selected",
+      "selected_one": "Selected: {{count}} picture",
+      "selected_other": "Selected: {{count}} pictures",
+      "batchAction": { "like": "Like", "dislike": "Dislike", "reference": "As reference", "download": "Download", "remove": "Delete" },
+      "clear": "Clear the selection",
+      "deleted_one": "{{count}} picture moved to the trash",
+      "deleted_other": "{{count}} pictures moved to the trash",
+      "undo": "Undo",
+      "dismiss": "Close",
+      "nothingFinished": "Nothing is finished in the selection yet",
+      "referencesMissing": "The references section is not connected yet",
+      "stage5": "Comes with the canvas",
+      "stage6": "Comes with the control section",
+      "notFromWords": "Only a picture made from words gives its prompt back",
+      "group": { "continue": "Continue", "use": "Use as", "repeat": "Repeat", "other": "Other" },
+      "menu": {
+        "edit": "Edit on the canvas", "upscale": "Enlarge", "extend": "Extend", "reference": "As reference", "control": "As control",
+        "similar": "Create similar", "prompt": "Prompt and settings to the form", "open": "Open", "download": "Download", "remove": "Move to the trash"
+      },
+      "step": { "show": "Show this picture", "repeat": "Repeat this step", "branch": "Branch from here", "similar": "Create similar" },
+      "stepMenu": "A step of the lineage: show, repeat, branch",
+      "lineage": "How the picture was made",
+      "sourceUnread": "The source is not loaded yet: click to read it",
+      "readFailed": "The picture could not be read. Check that the studio service is running and try again.",
+      "deleteFailed_one": "{{count}} picture was not moved to the trash. Try again.",
+      "deleteFailed_other": "{{count}} pictures were not moved to the trash. Try again.",
+      "cmd": {
+        "selectAll": "Select all tasks", "clear": "Clear the selection", "like": "Like the selected", "dislike": "Dislike the selected",
+        "reference": "Take the selected as references", "download": "Download the selected", "remove": "Move the selected to the trash"
+      }
     }
   },
   "library": {
@@ -533,7 +568,8 @@
     "placeholder": "Find an action: create, library, settings…",
     "none": "Nothing found",
     "groups": {
-      "window": "Window"
+      "window": "Window",
+      "create": "Create"
     }
   },
   "models": {

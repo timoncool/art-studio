@@ -131,6 +131,38 @@
       "extend": "扩展",
       "cancel": "取消",
       "drag": "可用鼠标拖动边框边缘"
+    },
+    "feed": {
+      "madeFrom": "由另一张图片生成",
+      "pick": "选择",
+      "density": "紧凑单元格",
+      "batch": "对所选项的操作",
+      "selected_other": "已选择 {{count}} 张图片",
+      "batchAction": { "like": "喜欢", "dislike": "不喜欢", "reference": "作为参考图", "download": "下载", "remove": "删除" },
+      "clear": "取消选择",
+      "deleted_other": "{{count}} 张图片已移到回收站",
+      "undo": "撤销",
+      "dismiss": "关闭",
+      "nothingFinished": "所选项中还没有已完成的图片",
+      "referencesMissing": "参考图部分尚未接入",
+      "stage5": "将随画布一起提供",
+      "stage6": "将随控制部分一起提供",
+      "notFromWords": "只有由文字生成的图片才能找回提示词",
+      "group": { "continue": "继续", "use": "用作", "repeat": "重复", "other": "其他" },
+      "menu": {
+        "edit": "在画布上编辑", "upscale": "放大", "extend": "扩展", "reference": "作为参考图", "control": "作为控制",
+        "similar": "生成相似图", "prompt": "提示词和设置回到表单", "open": "打开", "download": "下载", "remove": "移到回收站"
+      },
+      "step": { "show": "显示这张图片", "repeat": "重复此步骤", "branch": "从这里分支", "similar": "生成相似图" },
+      "stepMenu": "谱系中的一步：显示、重复、分支",
+      "lineage": "这张图片的生成过程",
+      "sourceUnread": "来源尚未加载：点击读取",
+      "readFailed": "无法读取这张图片。请确认工作室服务正在运行，然后重试。",
+      "deleteFailed_other": "{{count}} 张图片未能移到回收站。请重试。",
+      "cmd": {
+        "selectAll": "选择所有任务", "clear": "取消选择", "like": "将所选标为喜欢", "dislike": "将所选标为不喜欢",
+        "reference": "将所选用作参考图", "download": "下载所选", "remove": "将所选移到回收站"
+      }
     }
   },
   "library": {
@@ -531,7 +563,8 @@
     "placeholder": "查找操作：创作、作品库、设置…",
     "none": "未找到",
     "groups": {
-      "window": "窗口"
+      "window": "窗口",
+      "create": "创作"
     }
   },
   "models": {

@@ -80,7 +80,8 @@ type State = {
   /** Gives the form the prompt and the settings a past task was made with; the seed stays the person's. */
   recall: (task: string) => Promise<void>;
   stop: (task: string, unit: number) => Promise<void>;
-  remove: (task: string, unit: number) => Promise<void>;
+  /** Queues a recipe as a task of its own; `expected` is the size of its pictures when the recipe does not name one. */
+  enqueue: (recipe: Recipe, expected?: Size) => Promise<void>;
 };
 
 const TASKS_OPEN_KEY = "art-studio:create-tasks-open";
@@ -263,17 +264,6 @@ export const useCreate = create<State>((set, get) => {
       const unit = get().tasks.find((task) => task.id === taskId)?.units.find((one) => one.index === index);
       if (unit?.jobId) await art.cancelJob(unit.jobId);
     },
-    remove: async (taskId, index) => {
-      const unit = get().tasks.find((task) => task.id === taskId)?.units.find((one) => one.index === index);
-      if (!unit?.work) return;
-      await art.deleteWork(unit.work);
-      set((state) => {
-        const tasks = state.tasks
-          .map((task) => (task.id === taskId ? { ...task, units: task.units.filter((one) => one.index !== index).map((one, at) => ({ ...one, index: at })) } : task))
-          .filter((task) => task.units.length > 0);
-        const still = tasks.find((task) => task.id === taskId);
-        return { tasks, mode: null, activeTask: still ? taskId : tasks[0]?.id ?? null, activeUnit: still ? Math.min(state.activeUnit, still.units.length - 1) : 0 };
-      });
-    },
+    enqueue: queue,
   };
 });

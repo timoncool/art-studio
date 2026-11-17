@@ -5,20 +5,10 @@ import { art } from "../../lib/art";
 import Grain from "./Grain";
 import ExtendFrame from "./ExtendFrame";
 import { useCreate, type TaskView, type UnitView } from "./createStore";
+import { dragWork } from "./feedDrag";
+import { useUnitLabel } from "./useUnitLabel";
 
-const STAGES = ["loading", "encoding", "sampling", "decoding", "upscaling", "saving"] as const;
-type StageName = (typeof STAGES)[number];
-const isStage = (stage: string | null): stage is StageName => STAGES.some((known) => known === stage);
 const working = (unit: UnitView | null) => unit?.status === "queued" || unit?.status === "running";
-
-function useUnitLabel() {
-  const { t } = useTranslation();
-  return (unit: UnitView): string => {
-    if (unit.status === "queued") return unit.position ? t("create.queued", { position: unit.position }) : t("create.waiting");
-    if (unit.stage === "sampling" && unit.steps > 0) return t("create.step", { step: unit.step, steps: unit.steps });
-    return isStage(unit.stage) ? t(`create.stage.${unit.stage}`) : t("create.waiting");
-  };
-}
 
 const TOOLS = [
   ["point", MousePointerClick], ["frame", SquareDashed], ["brush", Brush], ["eraser", Eraser], ["text", Type],
@@ -81,7 +71,7 @@ function Hero({ task, unit }: { task: TaskView | null; unit: UnitView | null }) 
       )}
       {finished && (
         <button key={finished} type="button" className="cr-picture-open" title={t("viewer.open")} aria-label={t("viewer.open")} disabled={!!mode} onClick={() => set({ viewing: finished })}>
-          <img className="cr-picture" src={art.fileUrl(finished)} alt={task?.prompt ?? ""} />
+          <img className="cr-picture" src={art.fileUrl(finished)} alt={task?.prompt ?? ""} draggable onDragStart={(event) => dragWork(event, finished)} />
         </button>
       )}
       {finished && unit && (
@@ -108,13 +98,15 @@ function Thumbs({ task, active }: { task: TaskView; active: number }) {
   const marks = useCreate((s) => s.marks);
   return (
     <div className="cr-thumbs">
-      {task.units.map((unit) => (
+      {task.units.map((unit, at) => (
         <button
           key={unit.jobId ?? unit.work ?? unit.index}
           type="button"
           className={`cr-thumb${unit.index === active ? " on" : ""}${working(unit) ? " wait" : ""}${unit.work && marks[unit.work]?.favorite ? " liked" : ""}`}
-          aria-label={`${unit.index + 1}`}
+          aria-label={`${at + 1}`}
           aria-current={unit.index === active}
+          draggable={!!unit.work}
+          onDragStart={(event) => unit.work && dragWork(event, unit.work)}
           onClick={() => select(task.id, unit.index)}
         >
           {unit.work && <img src={art.thumbUrl(unit.work, 192)} alt="" />}

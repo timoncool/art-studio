@@ -1,0 +1,210 @@
+import type { Recipe, Size, Work, WorkSummary } from "../../lib/art";
+import type { Lineage, Marks } from "./createLogic";
+import type { TaskView, UnitView } from "./createStore";
+
+/** The drag type of a work: the data is the work's id. A slot of the form takes it as a reference. */
+export const WORK_DRAG = "application/x-art-work";
+
+export type Density = "comfortable" | "compact";
+
+/** How long a deletion waits for "Undo" before the files go to the trash. */
+export const UNDO_MS = 6500;
+
+export type CellPhase = "running" | "waiting" | "failed" | "done";
+export type Cell = {
+  phase: CellPhase;
+  running: UnitView | null;
+  /** The place in the queue of the unit that is nearest to its turn; null when nothing waits. */
+  place: number | null;
+  failed: number;
+  done: number;
+  /** The finished works of the task, in the order of its pictures. */
+  works: string[];
+};
+
+/** What a feed cell (a task) shows: its live step, its place in the queue, its failures. */
+export function cellOf(task: TaskView): Cell {
+  const running = task.units.find((unit) => unit.status === "running") ?? null;
+  const waiting = task.units.filter((unit) => unit.status === "queued");
+  const places = waiting.map((unit) => unit.position).filter((place): place is number => place != null && place > 0);
+  const failed = task.units.filter((unit) => unit.status === "error" || unit.status === "cancelled").length;
+  const works = task.units.flatMap((unit) => (unit.status === "done" && unit.work ? [unit.work] : []));
+  const phase: CellPhase = running ? "running" : waiting.length ? "waiting" : works.length === 0 && failed > 0 ? "failed" : "done";
+  return { phase, running, place: places.length ? Math.min(...places) : null, failed, done: works.length, works };
+}
+
+/** The picture a cell shows: the first finished one. */
+export const shownWork = (task: TaskView): string | null => task.units.find((unit) => unit.work)?.work ?? null;
+
+export type Selection = { cells: string[]; anchor: string | null };
+export const NO_SELECTION: Selection = { cells: [], anchor: null };
+
+const rangeOf = (order: string[], from: string, to: string): string[] => {
+  const a = order.indexOf(from);
+  const b = order.indexOf(to);
+  if (a < 0 || b < 0) return [to];
+  return order.slice(Math.min(a, b), Math.max(a, b) + 1);
+};
+
+const inOrder = (order: string[], cells: Iterable<string>): string[] => {
+  const wanted = new Set(cells);
+  return order.filter((id) => wanted.has(id));
+};
+
+/** Adds or takes away one cell. */
+export function toggle(selection: Selection, order: string[], id: string): Selection {
+  const has = selection.cells.includes(id);
+  return { cells: inOrder(order, has ? selection.cells.filter((one) => one !== id) : [...selection.cells, id]), anchor: id };
+}
+
+/**
+ * A click with modifiers: Shift takes the range from the anchor (with Ctrl it is added to what is selected),
+ * Ctrl or Meta toggles one cell. Without the anchor a Shift click takes the one cell.
+ */
+export function pick(selection: Selection, order: string[], id: string, how: { ctrl: boolean; shift: boolean }): Selection {
+  if (how.shift && selection.anchor && order.includes(selection.anchor)) {
+    const range = rangeOf(order, selection.anchor, id);
+    return { cells: inOrder(order, how.ctrl ? [...selection.cells, ...range] : range), anchor: selection.anchor };
+  }
+  if (how.shift || how.ctrl) return toggle(selection, order, id);
+  return { cells: [id], anchor: id };
+}
+
+/** The selection that moving the focus with Shift makes: the range from the anchor to the new place. */
+export function extendTo(selection: Selection, order: string[], from: string, to: string): Selection {
+  const anchor = selection.anchor && order.includes(selection.anchor) ? selection.anchor : from;
+  return { cells: rangeOf(order, anchor, to), anchor };
+}
+
+export const selectAll = (order: string[]): Selection => ({ cells: [...order], anchor: order[0] ?? null });
+
+/** The selection without the cells the feed no longer has. */
+export function pruned(selection: Selection, order: string[]): Selection {
+  const cells = inOrder(order, selection.cells);
+  if (cells.length === selection.cells.length && (selection.anchor === null || order.includes(selection.anchor))) return selection;
+  return { cells, anchor: selection.anchor && order.includes(selection.anchor) ? selection.anchor : cells[0] ?? null };
+}
+
+export type FeedKey =
+  | { do: "focus"; id: string; extend: boolean }
+  | { do: "toggle"; id: string }
+  | { do: "open"; id: string }
+  | { do: "remove" }
+  | { do: "all" }
+  | { do: "clear" };
+
+type KeyEvent = { key: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean };
+
+/** What a key does in the feed: the cells are walked with the arrows, marked with Space, opened with Enter. */
+export function feedKey(order: string[], focus: string | null, event: KeyEvent, hasSelection: boolean): FeedKey | null {
+  if (order.length === 0) return null;
+  const at = focus ? order.indexOf(focus) : -1;
+  const current = at >= 0 ? order[at] : order[0];
+  const ctrl = event.ctrlKey || event.metaKey;
+  if (event.altKey) return null;
+  switch (event.key) {
+    case "ArrowDown": case "ArrowRight": return { do: "focus", id: order[Math.min(order.length - 1, at + 1)], extend: event.shiftKey };
+    case "ArrowUp": case "ArrowLeft": return { do: "focus", id: order[Math.max(0, at - 1)], extend: event.shiftKey };
+    case "Home": return { do: "focus", id: order[0], extend: event.shiftKey };
+    case "End": return { do: "focus", id: order[order.length - 1], extend: event.shiftKey };
+    case " ": return { do: "toggle", id: current };
+    case "Enter": return { do: "open", id: current };
+    case "Delete": return { do: "remove" };
+    case "Escape": return hasSelection ? { do: "clear" } : null;
+    case "a": case "A": return ctrl ? { do: "all" } : null;
+    default: return null;
+  }
+}
+
+/** The finished works of the selected cells, in the feed's order. */
+export function worksOf(tasks: TaskView[], cells: string[]): string[] {
+  const wanted = new Set(cells);
+  return tasks.filter((task) => wanted.has(task.id)).flatMap((task) => cellOf(task).works);
+}
+
+/** The tasks without the given works; a task left without pictures goes too. Pictures keep their indexes. */
+export function withoutWorks(tasks: TaskView[], works: Iterable<string>): TaskView[] {
+  const gone = new Set(works);
+  if (gone.size === 0) return tasks;
+  return tasks
+    .map((task) => (task.units.some((unit) => unit.work && gone.has(unit.work)) ? { ...task, units: task.units.filter((unit) => !(unit.work && gone.has(unit.work))) } : task))
+    .filter((task) => task.units.length > 0);
+}
+
+export type BatchId = "like" | "dislike" | "reference" | "download" | "remove";
+export type Availability = { enabled: boolean; reason: string | null };
+export type BatchItem = { id: BatchId } & Availability;
+
+/** The buttons of the bar over the feed for `count` finished pictures selected. */
+export function batchFor(count: number, referencesReady: boolean): BatchItem[] {
+  const empty = count === 0 ? "create.feed.nothingFinished" : null;
+  const on = (id: BatchId, reason: string | null = null): BatchItem => ({ id, enabled: !(empty ?? reason), reason: empty ?? reason });
+  return [on("like"), on("dislike"), on("reference", referencesReady ? null : "create.feed.referencesMissing"), on("download"), on("remove")];
+}
+
+/** The works a batch like or dislike has to flip: all of them when none has the mark, else the ones that lack it; all off when all have it. */
+export function marksToFlip(works: string[], marks: Record<string, Marks>, kind: keyof Marks): string[] {
+  const has = (work: string) => !!marks[work]?.[kind];
+  return works.every(has) ? works : works.filter((work) => !has(work));
+}
+
+export type MenuGroupId = "continue" | "use" | "repeat" | "other";
+export type MenuItemId = "edit" | "upscale" | "extend" | "reference" | "control" | "similar" | "prompt" | "open" | "download" | "remove";
+export type MenuItem = { id: MenuItemId } & Availability;
+export type MenuGroup = { id: MenuGroupId; items: MenuItem[] };
+
+/** The menu of a picture in groups. What cannot be done stays in its place, dimmed with the reason. */
+export function menuFor(facts: { canUpscale: boolean; canExtend: boolean; referencesReady: boolean; fromWords: boolean }): MenuGroup[] {
+  const item = (id: MenuItemId, reason: string | null = null): MenuItem => ({ id, enabled: reason === null, reason });
+  return [
+    { id: "continue", items: [item("edit", "create.feed.stage5"), item("upscale", facts.canUpscale ? null : "create.modelCant"), item("extend", facts.canExtend ? null : "create.modelCant")] },
+    { id: "use", items: [item("reference", facts.referencesReady ? null : "create.feed.referencesMissing"), item("control", "create.feed.stage6")] },
+    { id: "repeat", items: [item("similar"), item("prompt", facts.fromWords ? null : "create.feed.notFromWords")] },
+    { id: "other", items: [item("open"), item("download"), item("remove")] },
+  ];
+}
+
+export type Step = { work: string; operation: string };
+
+/** The steps that led to a work, oldest first, from the parent links known; `missing` is the parent that is not known yet. */
+export function stepsOf(work: string, lineage: Record<string, Lineage>): { steps: Step[]; missing: string | null } {
+  const steps: Step[] = [];
+  const seen = new Set<string>();
+  let at: string | null = work;
+  while (at) {
+    const known: Lineage | undefined = lineage[at];
+    if (!known) return { steps, missing: at };
+    if (seen.has(at)) break;
+    seen.add(at);
+    steps.unshift({ work: at, operation: known.operation });
+    at = known.parent;
+  }
+  return { steps, missing: null };
+}
+
+/** The recipe that makes the step again: its own seed, one picture. */
+export const repeatRecipe = (work: Work): Recipe => ({ ...work.recipe, seed: work.origin.seed, count: 1 });
+
+/** The recipe of a similar picture: the same prompt and settings, a new seed. */
+export const similarRecipe = (work: Work): Recipe => ({ ...work.recipe, seed: undefined, count: 1 });
+
+export const sizeOfWork = (work: Work): Size => ({ width: work.width, height: work.height });
+
+/** The line of the feed for a work read whole, for a work the feed has not loaded. */
+export const summaryOf = (work: Work): WorkSummary => ({
+  id: work.id, created_at: work.created_at, width: work.width, height: work.height, prompt: work.prompt, operation: work.operation as WorkSummary["operation"],
+  model: work.recipe.model, seed: work.origin.seed, parent: work.parent?.work ?? null, task: work.task ?? null, favorite: work.favorite, disliked: work.disliked,
+});
+
+/** Puts the units of tasks read from works into the tasks the feed has: a known task takes the pictures it lacks, an unknown one is added behind. */
+export function mergedTasks(have: TaskView[], extra: TaskView[]): TaskView[] {
+  const next = have.map((task) => ({ ...task, units: [...task.units] }));
+  for (const task of extra) {
+    const same = next.find((one) => one.id === task.id);
+    if (!same) { next.push(task); continue; }
+    for (const unit of task.units) {
+      if (unit.work && !same.units.some((one) => one.work === unit.work)) same.units.push({ ...unit, index: Math.max(-1, ...same.units.map((one) => one.index)) + 1 });
+    }
+  }
+  return next;
+}
