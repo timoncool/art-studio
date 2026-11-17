@@ -297,6 +297,8 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
     let cancel = CancelFlag::new();
     let told = cancel.clone();
     jobs::on_cancel(move || told.request(CancelKind::Abandon));
+    let finishing = cancel.clone();
+    jobs::on_finish_current(move || finishing.request(CancelKind::AfterCurrent));
     let saving = progress.clone();
     let mut sink = UnitSink { progress, slot, frame: 0 };
     let output = match deps.engines.run(&prepared.model.model, &request, &cancel, &mut sink) {

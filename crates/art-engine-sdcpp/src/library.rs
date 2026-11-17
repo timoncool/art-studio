@@ -23,6 +23,7 @@ pub(crate) const STATUS_CANCELLED: c_int = 10;
 pub(crate) const TENSOR_U8: i32 = 1;
 
 pub(crate) const CANCEL_ALL: c_int = 0;
+pub(crate) const CANCEL_NEW_LATENTS: c_int = 1;
 pub(crate) const CANCEL_RESET: c_int = 2;
 
 const LOG_DEBUG: c_int = 0;
@@ -201,6 +202,11 @@ impl Library {
         let file = dir.join(FILE);
         if !file.is_file() {
             return Err(unavailable("engine_library_missing", file.display().to_string()));
+        }
+        // The VC++ runtime the program carries beside its executable (VCOMP140.DLL among it): a library loaded
+        // by a full path looks in its own folder, the system folders and PATH, not in the program's.
+        if let Some(program) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
+            on_search_path(&program);
         }
         on_search_path(dir);
         for extra in beside {

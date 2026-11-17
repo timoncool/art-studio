@@ -13,6 +13,7 @@ use std::io::Read;
 use std::os::raw::{c_int, c_void};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
@@ -134,6 +135,46 @@ fn keep_unmasked(image: &mut Pixels, source: &Pixels, mask: &Pixels) {
         if *covered == 0 {
             image.data[index * 3..index * 3 + 3].copy_from_slice(&source[index * 3..index * 3 + 3]);
         }
+    }
+}
+
+/// The strongest a redraw of a whole picture may be: at 1 the engine drops the source and starts from noise.
+const MAX_REFINE_STRENGTH: f32 = 0.95;
+const MAX_SCHEDULE_STEPS: u32 = 1000;
+
+/// What a picture made from another one is scheduled as. The engine cuts the schedule of `scheduled` steps to
+/// its last `floor(scheduled * strength) + 1` steps (its own count starts at zero and includes the step that
+/// leaves the source's noise level), so the number asked for is reached by choosing both: a schedule long
+/// enough for the asked share of it, and a strength that lands in the middle of the step it must keep.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Schedule {
+    /// The steps the engine is told the whole schedule has.
+    scheduled: u32,
+    /// The strength the engine is given.
+    strength: f32,
+    /// The strength the person asked for, after the limit of a refine.
+    asked: f32,
+}
+
+impl Schedule {
+    fn from_source(operation: Operation, steps: u32, strength: f32) -> Self {
+        let asked = if operation == Operation::Refine { strength.min(MAX_REFINE_STRENGTH) } else { strength };
+        if asked <= 0.0 || asked >= 1.0 {
+            return Schedule { scheduled: steps, strength: asked, asked };
+        }
+        let scheduled = ((steps as f32 / asked).ceil() as u32).clamp(steps, MAX_SCHEDULE_STEPS);
+        Schedule { scheduled, strength: (steps as f32 - 0.5) / scheduled as f32, asked }
+    }
+
+    /// The steps the engine runs for this schedule: its rule, written out (`pipeline/image.cpp`, img2img).
+    #[cfg(test)]
+    fn engine_runs(&self) -> u32 {
+        if self.strength >= 1.0 {
+            return self.scheduled;
+        }
+        let kept = (self.scheduled as f32 * self.strength) as u32;
+        let kept = if kept == self.scheduled { kept - 1 } else { kept };
+        kept + 1
     }
 }
 
@@ -427,13 +468,10 @@ impl Engine for SdcppEngine {
         options.int("height", request.height as i64)?;
         options.int("seed", request.seed as i64)?;
         options.int("batch_count", 1)?;
-        // The engine keeps `steps * strength` last steps of the schedule for a picture made from another one.
-        // The schedule is stretched so that the steps it keeps are the steps asked for: a small strength
-        // still runs them all, only over the quiet end of the noise.
-        let scheduled = match &request.source {
-            Some(source) if source.strength > 0.0 && source.strength < 1.0 => ((request.steps as f32 / source.strength).ceil() as u32).clamp(request.steps, 1000),
-            _ => request.steps,
-        };
+        // A picture changed by words is a reference of the engine, not the start of the denoising.
+        let redrawn = request.source.as_ref().filter(|_| request.operation != Operation::Edit);
+        let from_source = redrawn.map(|source| Schedule::from_source(request.operation, request.steps, source.strength));
+        let scheduled = from_source.as_ref().map_or(request.steps, |schedule| schedule.scheduled);
         options.int("sample.steps", scheduled as i64)?;
         settings.insert("steps".into(), json!(request.steps));
         if scheduled != request.steps {
@@ -465,16 +503,22 @@ impl Engine for SdcppEngine {
             options.floats("sample.sigmas", &defaults.custom_sigmas)?;
             settings.insert("sigmas".into(), json!(defaults.custom_sigmas));
         }
-        if let Some(source) = &request.source {
+        if let Some(source) = redrawn {
             if source.image.width != request.width || source.image.height != request.height {
                 return Err(bad("source", "the source is not the size of the request"));
             }
             options.picture("init_image", source.image.width, source.image.height, 3, &rgb(&source.image))?;
-            options.float("strength", source.strength as f64)?;
-            settings.insert("strength".into(), json!(source.strength));
+            let schedule = from_source.as_ref().expect("a source gives a schedule");
+            options.float("strength", schedule.strength as f64)?;
+            settings.insert("strength".into(), json!(schedule.asked));
+            if schedule.strength != schedule.asked {
+                settings.insert("engine_strength".into(), json!(schedule.strength));
+            }
         }
-        if !request.references.is_empty() {
-            let images: Vec<(u32, u32, Vec<u8>)> = request.references.iter().map(|reference| (reference.image.width, reference.image.height, rgb(&reference.image))).collect();
+        let edited = request.source.as_ref().filter(|_| request.operation == Operation::Edit);
+        let shown: Vec<&Pixels> = edited.map(|source| &source.image).into_iter().chain(request.references.iter().map(|reference| &reference.image)).collect();
+        if !shown.is_empty() {
+            let images: Vec<(u32, u32, Vec<u8>)> = shown.iter().map(|image| (image.width, image.height, rgb(image))).collect();
             options.pictures("ref_images", &images)?;
             if let Some(args) = self.families[index].reference_args {
                 options.string("ref_image_args", args)?;
@@ -524,14 +568,22 @@ impl Engine for SdcppEngine {
         };
         let stop = library.api.sd_cancel_generation;
         let stopped = context as usize;
+        // The engine looks at "no new latent" before each latent it starts, so one asked for before the first
+        // would end the run without a picture: the picture that is being made is the current one.
+        let sampling = Arc::new(AtomicBool::new(false));
+        let began = sampling.clone();
         let _watch = cancel.watch(move |kind| {
-            if kind == CancelKind::Abandon {
-                unsafe { stop(stopped as *mut library::Ctx, library::CANCEL_ALL) };
-            }
+            let mode = match kind {
+                CancelKind::Abandon => library::CANCEL_ALL,
+                CancelKind::AfterCurrent if began.load(Ordering::SeqCst) => library::CANCEL_NEW_LATENTS,
+                CancelKind::AfterCurrent => return,
+            };
+            unsafe { stop(stopped as *mut library::Ctx, mode) };
         });
 
         library::forget_logged_error();
         let mut outcome: *mut library::Outcome = std::ptr::null_mut();
+        sampling.store(true, Ordering::SeqCst);
         let status = unsafe { (library.api.sd_generate_image)(context, options.raw(), &mut outcome) };
         if status != library::STATUS_OK || outcome.is_null() {
             let detail = library.last_error();
@@ -706,6 +758,30 @@ mod tests {
         let mut other = Pixels::new(1, 1, 3, vec![7, 8, 9]).unwrap();
         keep_unmasked(&mut other, &source, &mask);
         assert_eq!(other.data, [7, 8, 9]);
+    }
+
+    #[test]
+    fn a_picture_made_from_another_runs_the_steps_asked_for_at_any_strength() {
+        for steps in 1..=60u32 {
+            for hundredths in 1..=99u32 {
+                let strength = hundredths as f32 / 100.0;
+                let schedule = Schedule::from_source(Operation::Fill, steps, strength);
+                assert_eq!(schedule.engine_runs(), steps, "{steps} steps at strength {strength}: scheduled {}", schedule.scheduled);
+                assert!(schedule.scheduled <= MAX_SCHEDULE_STEPS);
+            }
+        }
+    }
+
+    #[test]
+    fn a_refine_never_throws_its_source_away_and_a_full_strength_runs_the_whole_schedule() {
+        let refine = Schedule::from_source(Operation::Refine, 8, 1.0);
+        assert_eq!(refine.asked, MAX_REFINE_STRENGTH);
+        assert_eq!(refine.engine_runs(), 8);
+        let fill = Schedule::from_source(Operation::Fill, 8, 1.0);
+        assert_eq!((fill.scheduled, fill.strength, fill.asked), (8, 1.0, 1.0));
+        assert_eq!(fill.engine_runs(), 8);
+        let one = Schedule::from_source(Operation::Refine, 1, 0.3);
+        assert_eq!(one.engine_runs(), 1);
     }
 
     struct Steps(Vec<Progress>);

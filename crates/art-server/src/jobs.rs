@@ -196,6 +196,9 @@ pub struct JobCtl {
     failure: std::sync::Mutex<Option<Value>>,
     /// Called once when the job is cancelled: how a body that waits inside an engine learns of it at once.
     on_cancel: std::sync::Mutex<Vec<Box<dyn Fn() + Send + Sync>>>,
+    /// Asked to finish what is in hand and start nothing new; a cancel ends the job anyway.
+    finish_current: AtomicBool,
+    on_finish_current: std::sync::Mutex<Vec<Box<dyn Fn() + Send + Sync>>>,
     children: std::sync::Mutex<HashSet<u32>>,
     last: std::sync::Mutex<Option<Value>>,
     tx: broadcast::Sender<Value>,
@@ -218,6 +221,8 @@ impl JobCtl {
             cancel: AtomicBool::new(false),
             failure: std::sync::Mutex::new(None),
             on_cancel: std::sync::Mutex::new(Vec::new()),
+            finish_current: AtomicBool::new(false),
+            on_finish_current: std::sync::Mutex::new(Vec::new()),
             children: std::sync::Mutex::new(HashSet::new()),
             last: std::sync::Mutex::new(None),
             tx,
@@ -228,6 +233,15 @@ impl JobCtl {
 
     pub fn is_cancelled(&self) -> bool {
         self.cancel.load(Ordering::SeqCst)
+    }
+
+    /// Asks a running job to finish its picture and take no further one.
+    fn request_finish_current(&self) {
+        if !self.finish_current.swap(true, Ordering::SeqCst) {
+            for told in self.on_finish_current.lock().unwrap_or_else(|p| p.into_inner()).iter() {
+                told();
+            }
+        }
     }
 
     /// Взвести отмену и убить дочерние процессы джобы.
@@ -405,6 +419,18 @@ pub fn on_cancel(told: impl Fn() + Send + Sync + 'static) {
     }
 }
 
+/// Calls `told` when the job of this thread is asked to finish its picture and start no other, at once if it
+/// already was. Outside a job it is never called.
+pub fn on_finish_current(told: impl Fn() + Send + Sync + 'static) {
+    let Some(ctl) = current() else { return };
+    let mut waiting = ctl.on_finish_current.lock().unwrap_or_else(|p| p.into_inner());
+    if ctl.finish_current.load(Ordering::SeqCst) {
+        told();
+    } else {
+        waiting.push(Box::new(told));
+    }
+}
+
 /// Cooperative cancellation point: Err(CANCELLED) when this thread's job was cancelled.
 #[cfg_attr(not(test), expect(dead_code, reason = "cancellation check inside job bodies (queue stage)"))]
 pub fn check_cancelled() -> Result<(), String> {
@@ -460,6 +486,22 @@ struct Inner {
 }
 
 impl Inner {
+    /// A job that waits in the queue never starts: it ends as cancelled at once.
+    fn cancel_waiting(&mut self, job_id: &str) {
+        if let Some(j) = self.jobs.get_mut(job_id) {
+            j.status = JobStatus::Cancelled;
+            j.finished_at = Some(now_ms());
+            j.finished = Some(Instant::now());
+            j.ctl.finish(JobStatus::Cancelled, None, json!({ "type": "cancelled" }));
+            if let Some(sender) = j.result_sender.take() {
+                let _ = sender.send(Err(CANCELLED.to_string()));
+            }
+        }
+        self.queue.retain(|x| x != job_id);
+        self.bodies.remove(job_id);
+        self.announce_positions();
+    }
+
     /// Позиция в очереди = сколько джоб впереди (включая выполняемую).
     fn position(&self, id: &str) -> Option<usize> {
         let ahead = self.queue.iter().position(|x| x == id)?;
@@ -829,25 +871,48 @@ impl JobQueue {
         let mut g = self.inner.lock().await;
         let j = g.jobs.get_mut(job_id).ok_or(CancelError::NotFound)?;
         match j.status {
-            JobStatus::Queued => {
-                j.status = JobStatus::Cancelled;
-                j.finished_at = Some(now_ms());
-                j.finished = Some(Instant::now());
-                j.ctl.finish(JobStatus::Cancelled, None, json!({ "type": "cancelled" }));
-                if let Some(sender) = j.result_sender.take() {
-                    let _ = sender.send(Err(CANCELLED.to_string()));
-                }
-            }
+            JobStatus::Queued => g.cancel_waiting(job_id),
             JobStatus::Running => {
                 j.ctl.request_cancel();
                 return Ok(json!({ "id": job_id, "status": "cancelling" }));
             }
             _ => return Err(CancelError::Finished),
         }
-        g.queue.retain(|x| x != job_id);
-        g.bodies.remove(job_id);
-        g.announce_positions();
         Ok(json!({ "id": job_id, "status": "cancelled" }))
+    }
+
+    /// Stops the units of one task: the ones that wait never start; the one running ends at once (`now`) or
+    /// finishes its picture. `Finished` when no unit of the task is waiting or running.
+    pub async fn stop_task(&self, task: &str, now: bool) -> Result<Value, CancelError> {
+        let mut g = self.inner.lock().await;
+        let of_task = |job: &Job| job.info.as_ref().is_some_and(|info| info["task"] == task);
+        let units: Vec<(String, JobStatus)> = g.jobs.iter().filter(|(_, job)| of_task(job)).map(|(id, job)| (id.clone(), job.status)).collect();
+        if units.is_empty() {
+            return Err(CancelError::NotFound);
+        }
+        let (mut cancelled, mut running) = (Vec::new(), Vec::new());
+        for (id, status) in units {
+            match status {
+                JobStatus::Queued => {
+                    g.cancel_waiting(&id);
+                    cancelled.push(id);
+                }
+                JobStatus::Running => {
+                    let ctl = &g.jobs[&id].ctl;
+                    if now {
+                        ctl.request_cancel();
+                    } else {
+                        ctl.request_finish_current();
+                    }
+                    running.push(id);
+                }
+                _ => {}
+            }
+        }
+        if cancelled.is_empty() && running.is_empty() {
+            return Err(CancelError::Finished);
+        }
+        Ok(json!({ "task": task, "stop": if now { "now" } else { "after_current" }, "cancelled": cancelled, "running": running }))
     }
 
     pub async fn remove(&self, job_id: &str) {
@@ -1011,6 +1076,73 @@ mod tests {
         let id = q.enqueue(JobMeta::new(JobKind::Train, Some("p1")), gated(rx)).await.unwrap();
         until_status(&q, &id, "running").await;
         assert_eq!(q.cancel(&id).await.unwrap()["status"], "cancelling");
+        until_status(&q, &id, "cancelled").await;
+    }
+
+    #[tokio::test]
+    async fn a_task_stopped_after_the_current_picture_finishes_it_and_never_starts_the_rest() {
+        let q = JobQueue::new();
+        let unit = |task: &str| JobMeta::new(JobKind::Image, None).with_info(json!({ "task": task }));
+        let told = Arc::new(AtomicBool::new(false));
+        let hears = told.clone();
+        let first = q
+            .enqueue(
+                unit("a"),
+                Box::new(move |p: ProgressFn| {
+                    let finishing = Arc::new(AtomicBool::new(false));
+                    let set = finishing.clone();
+                    on_finish_current(move || set.store(true, Ordering::SeqCst));
+                    p(json!({ "stage": "sampling" }));
+                    while !finishing.load(Ordering::SeqCst) {
+                        check_cancelled()?;
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    hears.store(true, Ordering::SeqCst);
+                    Ok(json!({ "picture": true }))
+                }),
+            )
+            .await
+            .unwrap();
+        until_status(&q, &first, "running").await;
+        let ran = Arc::new(AtomicBool::new(false));
+        let mut waiting = Vec::new();
+        for task in ["a", "a", "b"] {
+            let ran = ran.clone();
+            let id = q
+                .enqueue(
+                    unit(task),
+                    Box::new(move |_| {
+                        if task == "a" {
+                            ran.store(true, Ordering::SeqCst);
+                        }
+                        Ok(json!({}))
+                    }),
+                )
+                .await
+                .unwrap();
+            waiting.push(id);
+        }
+        let stopped = q.stop_task("a", false).await.unwrap();
+        assert_eq!(stopped["stop"], "after_current");
+        assert_eq!(stopped["running"], json!([first.clone()]));
+        assert_eq!(stopped["cancelled"].as_array().unwrap().len(), 2);
+        let done = until_status(&q, &first, "done").await;
+        assert_eq!(done["result"]["picture"], true);
+        assert!(told.load(Ordering::SeqCst));
+        until_status(&q, &waiting[2], "done").await;
+        assert!(!ran.load(Ordering::SeqCst), "a unit of a stopped task never starts");
+        assert_eq!(q.stop_task("a", false).await, Err(CancelError::Finished));
+        assert_eq!(q.stop_task("nothing", true).await, Err(CancelError::NotFound));
+    }
+
+    #[tokio::test]
+    async fn a_task_stopped_now_ends_the_unit_in_hand_too() {
+        let q = JobQueue::new();
+        let (_tx, rx) = mpsc::channel();
+        let meta = JobMeta::new(JobKind::Image, None).with_info(json!({ "task": "t" }));
+        let id = q.enqueue(meta, gated(rx)).await.unwrap();
+        until_status(&q, &id, "running").await;
+        assert_eq!(q.stop_task("t", true).await.unwrap()["stop"], "now");
         until_status(&q, &id, "cancelled").await;
     }
 

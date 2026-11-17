@@ -169,8 +169,9 @@ impl Engines {
             entry.engine.load(&model.set, &budget)?;
         }
         *self.held() = Some(Held { engine: model.engine.clone(), last_used: Instant::now(), others });
-        // a stop asked for while the model was loading: the steps do not start
-        if cancel.requested().is_some() {
+        // an abandon asked for while the model was loading: the steps do not start; a stop after the current
+        // picture lets this one be made
+        if cancel.abandoned() {
             return Err(EngineError::Cancelled);
         }
         let watch = on_card.then(PeakWatch::start);

@@ -54,6 +54,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/models", get(create_api::models_get))
         .route("/tasks", post(create_api::task_create))
         .route("/tasks/plan", post(create_api::task_plan))
+        .route("/tasks/{task}/cancel", post(create_api::task_cancel))
         .route("/inputs", post(create_api::input_add))
         .route("/inputs/{id}", get(create_api::input_file))
         .route("/projects", get(projects_api::list).post(projects_api::create))

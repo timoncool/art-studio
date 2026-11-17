@@ -153,6 +153,23 @@ pub(super) fn tools() -> Vec<Tool> {
             call: |args| get(format!("/jobs/{}/preview", segment(&text(args, "job_id")?))),
         },
         Tool {
+            name: "task_cancel",
+            description: "Stop a task of image_create. when=after_current (default): the picture that is being made is finished and kept, the ones that wait never start. when=now: the picture in hand ends at its next step and is dropped. Answers the cancelled jobs and the running ones; task_finished when nothing of the task is left.",
+            schema: || {
+                object(
+                    json!({
+                        "task": { "type": "string", "description": "the task id image_create returned" },
+                        "when": { "type": "string", "enum": ["after_current", "now"], "description": "after_current by default" },
+                    }),
+                    &["task"],
+                )
+            },
+            call: |args| {
+                let when = given(args, "when").unwrap_or_else(|| "after_current".to_string());
+                post(format!("/tasks/{}/cancel", segment(&text(args, "task")?)), json!({ "when": when }))
+            },
+        },
+        Tool {
             name: "input_add",
             description: "Hand the studio a picture for an operation without making it a work: a mask (white where a fill redraws) or a picture to start from. path names a PNG, JPEG or WebP file on this computer; answers its id (for mask_input or source_input of image_create) and size. The same file handed twice is one input.",
             schema: || id_only("path", "the picture file on this computer"),

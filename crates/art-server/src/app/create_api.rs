@@ -143,6 +143,22 @@ pub(super) async fn task_plan(State(state): State<AppState>, Json(mut body): Jso
     }
 }
 
+/// POST /tasks/{task}/cancel: `when` is `after_current` (the picture in hand is finished, the ones that wait never
+/// start) or `now` (the one in hand ends at its next step too).
+pub(super) async fn task_cancel(State(state): State<AppState>, AxPath(task): AxPath<String>, body: Option<Json<Value>>) -> Response {
+    let when = body.as_ref().and_then(|Json(body)| body.get("when")).and_then(Value::as_str).unwrap_or("after_current");
+    let now = match when {
+        "now" => true,
+        "after_current" => false,
+        other => return refuse(StatusCode::BAD_REQUEST, "bad_request", format!("when: now or after_current, not {other}")),
+    };
+    match state.jobs.stop_task(&task, now).await {
+        Ok(stopped) => Json(stopped).into_response(),
+        Err(crate::jobs::CancelError::NotFound) => refuse(StatusCode::NOT_FOUND, "task_not_found", t!("task-not-found")),
+        Err(crate::jobs::CancelError::Finished) => refuse(StatusCode::CONFLICT, "task_finished", t!("task-finished")),
+    }
+}
+
 /// The latest preview frame of a unit that runs; 404 before the first frame and after the unit ended.
 pub(super) async fn job_preview(State(state): State<AppState>, AxPath(job_id): AxPath<String>) -> Response {
     match state.previews.latest(&job_id) {

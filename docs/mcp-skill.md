@@ -42,7 +42,7 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   and `project_board_delete`; `prompt_history` (the latest 100 prompts, of all work or of one project, with a
   search).
 - Engines: `engines_status`, `engine_unload`.
-- Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
+- Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`, `task_cancel` (stop a task: `after_current` finishes the picture in hand and starts none, `now` drops it too).
 - Components: `models_status`, `models_download`, `models_cancel_download`, `models_remove`, `models_import`,
   `models_import_pick`, `models_folder_open`.
 - Settings: `settings_get`, `settings_set`, `engine_presets_get`, `engine_preset_apply`.
