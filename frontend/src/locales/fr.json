@@ -175,6 +175,7 @@
     "variant": "Variante {{n}} sur {{total}} de ce lot",
     "original": "L'original",
     "noOriginal": "Cette image n'a pas d'original à montrer.",
+    "originalFailed": "L'original n'a pas pu être chargé. Fermez la comparaison et réessayez.",
     "strip": { "toggle": "Bande d'images" },
     "info": { "loading": "Lecture de l'enregistrement de l'image", "failed": "L'enregistrement n'a pas pu être lu : {{reason}}", "retry": "Réessayer" },
     "error": { "notPng": "Le fichier n'est pas une image PNG. Téléchargez-le de nouveau ou choisissez une autre image.", "cutOff": "Le fichier est coupé dans la partie {{chunk}}. Téléchargez-le de nouveau.", "compressed": "Le réglage {{name}} du fichier est compressé et ne peut pas être lu ici. Copiez-le depuis le fichier avec un autre programme.", "http": "Le service a répondu {{status}} pour le fichier. Rechargez la liste des images et réessayez.", "notJson": "L'enregistrement du programme dans le fichier est endommagé. Le texte A1111 montre toujours ce qui a été utilisé.", "noCanvas": "La fenêtre ne peut pas dessiner les images pour la différence. Redémarrez le programme.", "network": "Le fichier de l'image est inaccessible. Vérifiez que le service du programme fonctionne et réessayez.", "unexpected": "Une erreur inattendue s'est produite. Réessayez ; les détails sont dans la console." },

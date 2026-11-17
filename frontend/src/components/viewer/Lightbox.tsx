@@ -221,6 +221,8 @@ function Filmstrip({ items, current, onPick }: { items: LightboxItem[]; current:
 export type ViewerSteps = {
   /** Runs the step; the key of the reason when it cannot, with the viewer left open. */
   upscale?: (item: LightboxItem) => ParseKeys | null;
+  /** The reason the step cannot run on this picture now, null when it can; the button and the command show it. */
+  upscaleWhy?: (item: LightboxItem) => ParseKeys | null;
   repeat?: (work: Work, part: RecallPart) => boolean;
 };
 
@@ -343,9 +345,11 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
     if (!info.work) return setSay(t(info.error === null ? "viewer.steps.repeatWait" : "viewer.steps.repeatFailed"));
     setSay(steps.repeat(info.work, part) ? t("viewer.steps.repeated") : t("viewer.steps.cannotRepeat"));
   };
+  const upscaleWhy = item && steps?.upscaleWhy ? steps.upscaleWhy(item) : null;
   const upscale = () => {
-    if (!item || !steps?.upscale) return;
-    const reason = steps.upscale(item);
+    if (!item) return;
+    if (!steps?.upscale) return setSay(t("viewer.steps.openInCreate"));
+    const reason = upscaleWhy ?? steps.upscale(item);
     if (reason) setSay(t(reason));
   };
   const openCompare = (to?: CompareMode) => {
@@ -370,6 +374,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
         case "panel": setPanel((shown) => !shown); break;
         case "compare": openCompare(); break;
         case "strip": setStrip((shown) => !shown); break;
+        case "upscale": upscale(); break;
         default: {
           const found = REPEATS.find((one) => one.action === action);
           if (found && steps?.repeat) repeat(found.part);
@@ -389,7 +394,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
     ...(["curtain", "flicker", "difference"] as const).map((one) => ({ id: `viewer.compare.${one}`, label: t(`viewer.compare.${one}`), group: t("viewer.title"), run: () => openCompare(one) })),
     { id: "viewer.strip", label: t("viewer.strip.toggle"), group: t("viewer.title"), run: () => setStrip((shown) => !shown) },
     { id: "viewer.panel", label: t("viewer.parameters"), group: t("viewer.title"), run: () => setPanel((shown) => !shown) },
-    { id: "viewer.upscale", label: t("create.upscale"), group: t("viewer.title"), run: upscale, disabled: !steps?.upscale },
+    { id: "viewer.upscale", label: t("create.upscale"), group: t("viewer.title"), run: upscale, disabled: !steps?.upscale || !!upscaleWhy },
     ...REPEATS.map((one) => ({ id: `viewer.${one.action}`, label: t(one.label), group: t("viewer.title"), run: () => repeat(one.part), disabled: !canRepeat })),
   ]);
 
@@ -403,12 +408,12 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
           {compare && <Compare base={item} other={other} options={options} onOther={setChosen} mode={mode} onMode={setMode} onClose={() => setCompare(false)} />}
           {holding && (
             <div className="lx-original">
-              {parentId ? <img src={art.fileUrl(parentId)} alt={t("viewer.original")} draggable={false} /> : <p className="lx-cmp-empty">{t("viewer.noOriginal")}</p>}
+              {parentId ? <img src={art.fileUrl(parentId)} alt={t("viewer.original")} draggable={false} onError={() => setSay(t("viewer.originalFailed"))} /> : <p className="lx-cmp-empty">{t("viewer.noOriginal")}</p>}
             </div>
           )}
           {steps && !item.remote && (
             <div className="lx-steps" role="toolbar" aria-label={t("viewer.steps.title")}>
-              <button type="button" className="lx-step" aria-disabled={!steps.upscale} title={steps.upscale ? undefined : t("viewer.steps.openInCreate")} onClick={steps.upscale ? upscale : refuse(t("viewer.steps.openInCreate"))}><Maximize2 size={16} /><span>{t("create.upscale")}</span></button>
+              <button type="button" className="lx-step" aria-disabled={!steps.upscale || !!upscaleWhy} title={upscaleWhy ? t(upscaleWhy) : steps.upscale ? undefined : t("viewer.steps.openInCreate")} onClick={upscale}><Maximize2 size={16} /><span>{t("create.upscale")}</span></button>
               <button type="button" className="lx-step" aria-disabled="true" title={t("viewer.steps.stage5")} onClick={refuse(t("viewer.steps.stage5"))}><SquareDashedMousePointer size={16} /><span>{t("viewer.steps.editCanvas")}</span></button>
               <button type="button" className="lx-step" aria-disabled="true" title={t("viewer.steps.referenceSoon")} onClick={refuse(t("viewer.steps.referenceSoon"))}><ImageIcon size={16} /><span>{t("viewer.steps.asReference")}</span></button>
               <button type="button" className="lx-step" aria-disabled="true" title={t("viewer.steps.stage6")} onClick={refuse(t("viewer.steps.stage6"))}><Expand size={16} /><span>{t("viewer.steps.asControl")}</span></button>

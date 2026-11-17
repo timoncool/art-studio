@@ -173,6 +173,7 @@
     "variant": "Variant {{n}} of {{total}} of this batch",
     "original": "The original",
     "noOriginal": "This picture has no original to show.",
+    "originalFailed": "The original could not be loaded. Close the comparison and try again.",
     "strip": { "toggle": "Film strip" },
     "info": { "loading": "Reading the record of the picture", "failed": "The record could not be read: {{reason}}", "retry": "Try again" },
     "error": { "notPng": "The file is not a PNG picture. Download it again or pick another picture.", "cutOff": "The file is cut off in the {{chunk}} part. Download it again.", "compressed": "The setting {{name}} in the file is compressed and cannot be read here. Copy it from the file with another program.", "http": "The service answered {{status}} for the file. Reload the picture list and try again.", "notJson": "The record of the program in the file is damaged. The A1111 text still shows what was used.", "noCanvas": "The window cannot draw pictures for the difference. Restart the program.", "network": "The picture file could not be reached. Check that the service of the program runs and try again.", "unexpected": "Something unexpected went wrong. Try again; the details are in the console." },

@@ -82,7 +82,8 @@ function Difference({ base, other, box }: { base: LightboxItem; other: LightboxI
   );
 }
 
-type Pair = { base: LightboxItem; other: LightboxItem; box: Box; onBroken: () => void };
+type Which = "base" | "other";
+type Pair = { base: LightboxItem; other: LightboxItem; box: Box; onBroken: (which: Which) => void };
 
 function Curtain({ base, other, box, onBroken }: Pair) {
   const { t } = useTranslation();
@@ -101,8 +102,8 @@ function Curtain({ base, other, box, onBroken }: Pair) {
   };
   return (
     <div ref={frame} className="lx-cmp-frame" style={{ width: box.w, height: box.h }}>
-      <img src={fileOf(base)} alt="" draggable={false} referrerPolicy="no-referrer" onError={onBroken} />
-      <img src={fileOf(other)} alt="" draggable={false} referrerPolicy="no-referrer" style={{ clipPath: `inset(0 0 0 ${position}%)` }} onError={onBroken} />
+      <img src={fileOf(base)} alt="" draggable={false} referrerPolicy="no-referrer" onError={() => onBroken("base")} />
+      <img src={fileOf(other)} alt="" draggable={false} referrerPolicy="no-referrer" style={{ clipPath: `inset(0 0 0 ${position}%)` }} onError={() => onBroken("other")} />
       <div
         className="lx-handle"
         style={{ left: `${position}%` }}
@@ -134,8 +135,8 @@ function Flicker({ base, other, box, onBroken }: Pair) {
   }, []);
   return (
     <div className="lx-cmp-frame" style={{ width: box.w, height: box.h }}>
-      <img src={fileOf(base)} alt="" draggable={false} referrerPolicy="no-referrer" onError={onBroken} />
-      <img src={fileOf(other)} alt="" draggable={false} referrerPolicy="no-referrer" style={{ opacity: second ? 1 : 0 }} onError={onBroken} />
+      <img src={fileOf(base)} alt="" draggable={false} referrerPolicy="no-referrer" onError={() => onBroken("base")} />
+      <img src={fileOf(other)} alt="" draggable={false} referrerPolicy="no-referrer" style={{ opacity: second ? 1 : 0 }} onError={() => onBroken("other")} />
       <p className="lx-cmp-note" role="status">{second ? t("viewer.compare.other") : t("viewer.compare.this")}</p>
     </div>
   );
@@ -156,7 +157,7 @@ export default function Compare({ base, other, options, onOther, mode, onMode, o
   const { t } = useTranslation();
   const area = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<Box | null>(null);
-  const [broken, setBroken] = useState<string | null>(null);
+  const [broken, setBroken] = useState<{ pair: string; which: Which } | null>(null);
   useLayoutEffect(() => {
     const el = area.current;
     if (!el) return;
@@ -167,7 +168,9 @@ export default function Compare({ base, other, options, onOther, mode, onMode, o
   const dims = base.width > 0 && base.height > 0 ? { w: base.width, h: base.height } : { w: 1024, h: 1024 };
   const scale = room ? fitScale(dims.w, dims.h, room.w, room.h, { ...ROOM, bottom: BAR_ROOM }) : 1;
   const box = { w: Math.round(dims.w * scale), h: Math.round(dims.h * scale) };
-  const lost = other !== null && broken === other.id;
+  const pair = `${base.id}|${other?.id ?? ""}`;
+  const lost = broken !== null && broken.pair === pair ? broken.which : null;
+  const onBroken = (which: Which) => setBroken({ pair, which });
   return (
     <div className="lx-cmp" ref={area}>
       <div className="lx-cmp-bar" role="toolbar" aria-label={t("viewer.compare.title")}>
@@ -191,9 +194,9 @@ export default function Compare({ base, other, options, onOther, mode, onMode, o
         <button type="button" className="lx-btn" title={t("viewer.compare.close")} aria-label={t("viewer.compare.close")} onClick={onClose}><X size={18} /></button>
       </div>
       {!other && <p className="lx-cmp-empty">{t("viewer.compare.none")}</p>}
-      {lost && <p className="lx-cmp-note bad" role="alert">{t("viewer.compare.pictureFailed")}</p>}
-      {other && mode === "curtain" && <Curtain base={base} other={other} box={box} onBroken={() => setBroken(other.id)} />}
-      {other && mode === "flicker" && <Flicker base={base} other={other} box={box} onBroken={() => setBroken(other.id)} />}
+      {lost && <p className="lx-cmp-note bad" role="alert">{lost === "base" ? t("viewer.failed") : t("viewer.compare.pictureFailed")}</p>}
+      {other && mode === "curtain" && <Curtain base={base} other={other} box={box} onBroken={onBroken} />}
+      {other && mode === "flicker" && <Flicker base={base} other={other} box={box} onBroken={onBroken} />}
       {other && mode === "difference" && <Difference base={base} other={other} box={box} />}
     </div>
   );

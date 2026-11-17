@@ -18,6 +18,8 @@ describe("viewer keys", () => {
   it("opens the comparison on C and the strip on T", () => {
     expect(keyAction(key("KeyC"))).toBe("compare");
     expect(keyAction(key("KeyT"))).toBe("strip");
+    expect(keyAction(key("KeyU"))).toBe("upscale");
+    expect(keyAction(key("KeyU", { ctrlKey: true }))).toBeNull();
   });
   it("repeats settings only with Shift", () => {
     expect(keyAction(key("KeyA", { shiftKey: true }))).toBe("repeatAll");

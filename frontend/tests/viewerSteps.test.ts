@@ -118,4 +118,25 @@ describe("a run that fails as a whole", () => {
     expect(state.activeTask).toBe("a");
     expect(state.submitError).toBe("not enough memory");
   });
+
+  it("keeps the earlier result when every unit of the new run fails, and each unit has its own error", async () => {
+    class Source {
+      onmessage: ((message: { data: string }) => void) | null = null;
+      constructor(url: string) {
+        setTimeout(() => this.onmessage?.({ data: JSON.stringify({ type: "error", error: `failed ${url.includes("j0") ? "first" : "second"}` }) }), 0);
+      }
+      close() {}
+    }
+    vi.stubGlobal("EventSource", Source);
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(JSON.stringify({
+      id: "n", recipe: { model: "m1", prompt: "a lake", count: 2 }, units: [{ index: 0, job_id: "j0", seed: 1 }, { index: 1, job_id: "j1", seed: 2 }],
+    }), { status: 200 })));
+    await useCreate.getState().submit();
+    await vi.waitFor(() => expect(useCreate.getState().tasks[0].units.every((one) => one.status === "error")).toBe(true));
+    const { tasks, activeTask } = useCreate.getState();
+    expect(tasks.map((one) => one.id)).toEqual(["n", "a"]);
+    expect(tasks[0].units.map((one) => one.error)).toEqual(["failed first", "failed second"]);
+    expect(tasks[1].units[0]).toMatchObject({ status: "done", work: "w-a" });
+    expect(activeTask).toBe("n");
+  });
 });

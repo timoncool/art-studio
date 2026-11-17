@@ -175,6 +175,7 @@
     "variant": "Variante {{n}} de {{total}} deste lote",
     "original": "O original",
     "noOriginal": "Esta imagem não tem original para mostrar.",
+    "originalFailed": "Não foi possível carregar o original. Feche a comparação e tente de novo.",
     "strip": { "toggle": "Tira de imagens" },
     "info": { "loading": "Lendo o registro da imagem", "failed": "Não foi possível ler o registro: {{reason}}", "retry": "Tentar de novo" },
     "error": { "notPng": "O arquivo não é uma imagem PNG. Baixe-o de novo ou escolha outra imagem.", "cutOff": "O arquivo está cortado na parte {{chunk}}. Baixe-o de novo.", "compressed": "A configuração {{name}} do arquivo está comprimida e não pode ser lida aqui. Copie-a do arquivo com outro programa.", "http": "O serviço respondeu {{status}} para o arquivo. Recarregue a lista de imagens e tente de novo.", "notJson": "O registro do programa no arquivo está danificado. O texto A1111 ainda mostra o que foi usado.", "noCanvas": "A janela não consegue desenhar imagens para a diferença. Reinicie o programa.", "network": "Não foi possível acessar o arquivo da imagem. Verifique se o serviço do programa está em execução e tente de novo.", "unexpected": "Ocorreu um erro inesperado. Tente de novo; os detalhes estão no console." },

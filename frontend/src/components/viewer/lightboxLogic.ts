@@ -13,7 +13,7 @@ const NO_ROOM: Room = { top: 0, right: 0, bottom: 0, left: 0 };
 export const ROOM: Room = { top: 56, right: 24, bottom: 24, left: 24 };
 
 export type KeyAction =
-  | "prev" | "next" | "zoomIn" | "zoomOut" | "fit" | "actual" | "fullscreen" | "panel" | "compare" | "strip"
+  | "prev" | "next" | "zoomIn" | "zoomOut" | "fit" | "actual" | "fullscreen" | "panel" | "compare" | "strip" | "upscale"
   | "repeatAll" | "repeatNoSeed" | "repeatPrompt" | "repeatSeed" | "repeatSize";
 type KeyFields = { key: string; code: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey?: boolean };
 
@@ -29,6 +29,7 @@ export function keyAction(event: KeyFields): KeyAction | null {
   if (event.shiftKey && REPEATS[code]) return REPEATS[code];
   if (key === "c" || key === "C" || code === "KeyC") return "compare";
   if (key === "t" || key === "T" || code === "KeyT") return "strip";
+  if (key === "u" || key === "U" || code === "KeyU") return "upscale";
   if (key === "ArrowLeft" || code === "ArrowLeft") return "prev";
   if (key === "ArrowRight" || code === "ArrowRight") return "next";
   if (key === "+" || key === "=" || code === "Equal" || code === "NumpadAdd") return "zoomIn";
