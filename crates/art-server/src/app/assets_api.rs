@@ -86,12 +86,12 @@ pub(super) fn installer(catalog: &Arc<Catalog>, assets: &Arc<Assets>) -> Arc<dyn
 }
 
 /// The installed assets as the catalogue's cards are marked with.
-pub(super) async fn installed(state: &AppState) -> Result<InstalledIndex, Box<Response>> {
+pub(super) async fn installed(state: &AppState) -> Result<InstalledIndex, super::fail::Fail> {
     let assets = state.assets.clone();
     match joined(tokio::task::spawn_blocking(move || assets.installed()).await) {
         Ok(Ok(installed)) => Ok(installed),
-        Ok(Err(error)) => Err(Box::new(failed(&error))),
-        Err(response) => Err(Box::new(response)),
+        Ok(Err(error)) => Err(super::fail::Fail::of(failed(&error))),
+        Err(response) => Err(super::fail::Fail::of(response)),
     }
 }
 
@@ -325,7 +325,7 @@ pub(super) async fn updates(State(state): State<AppState>, AxPath(id): AxPath<St
     };
     match installed(&state).await {
         Ok(installed) => entry.mark_installed(&installed),
-        Err(response) => return *response,
+        Err(fail) => return fail.into_response(),
     }
     let marks = entry.updates();
     let versions: Vec<Value> = entry

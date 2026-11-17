@@ -81,7 +81,14 @@ fn pick<'a>(sel: &'a Value, key: &str) -> Option<&'a str> {
 /// The slots `POST /engine/select {key, value}` may set. The proxy changes only through its own form, where the
 /// password goes to the secret store and the route is rebuilt at once.
 pub fn is_selection_key(key: &str) -> bool {
-    matches!(key, "local_backend" | "gpu_index" | "run_mode" | "cloud_daily_limit_usd" | "offline" | "families_url")
+    matches!(key, "local_backend" | "gpu_index" | "run_mode" | "cloud_daily_limit_usd" | "stall_seconds" | "offline" | "families_url")
+}
+
+/// How long a running picture may say nothing before the watchdog stops it; the default when the slot is empty.
+pub fn stall_limit(mroot: &Path) -> std::time::Duration {
+    pick(&load_selection(mroot), "stall_seconds")
+        .and_then(|seconds| seconds.parse::<u64>().ok())
+        .map_or(crate::jobs::DEFAULT_STALL, std::time::Duration::from_secs)
 }
 
 /// Whether `value` is one the slot takes.
@@ -91,6 +98,7 @@ pub fn is_selection_value(key: &str, value: &str) -> bool {
         "gpu_index" => value == "auto" || value.parse::<u32>().is_ok_and(|i| i < 64),
         "run_mode" => matches!(value, "local" | "cloud" | "mixed"),
         "cloud_daily_limit_usd" => value.parse::<f64>().is_ok_and(|v| (0.0..=10_000.0).contains(&v)),
+        "stall_seconds" => value.parse::<u64>().is_ok_and(|seconds| (30..=86_400).contains(&seconds)),
         "offline" => matches!(value, "on" | "off"),
         "families_url" => value == "default" || is_catalogue_address(value),
         _ => false,
@@ -254,7 +262,6 @@ mod tests {
         assert!(!is_selection_value("local_backend", "tpu") && !is_selection_value("run_mode", "remote"));
     }
 
-
     #[test]
     fn the_address_of_the_catalogue_carries_no_key() {
         for taken in ["default", "https://host.example/catalog/families.json", "http://127.0.0.1:8080/families.json", "http://localhost/families.json", "http://[::1]:9/families.json"] {
@@ -275,5 +282,16 @@ mod tests {
         let public = redact_selection(&json!({ "families_url": "https://alice:token@host.example/families.json?key=abc" }), false, false);
         assert_eq!(public["families_url"], "https://host.example/families.json");
         assert_eq!(redact_selection(&json!({ "families_url": "default" }), false, false)["families_url"], "default");
+    }
+
+    #[test]
+    fn the_stall_limit_is_a_setting_with_a_default_and_a_range() {
+        let root = tempfile::tempdir().unwrap();
+        assert_eq!(stall_limit(root.path()), crate::jobs::DEFAULT_STALL);
+        assert!(is_selection_key("stall_seconds"));
+        assert!(is_selection_value("stall_seconds", "30") && is_selection_value("stall_seconds", "86400"));
+        assert!(!is_selection_value("stall_seconds", "29") && !is_selection_value("stall_seconds", "86401") && !is_selection_value("stall_seconds", "soon"));
+        set_selection(root.path(), "stall_seconds", "120").unwrap();
+        assert_eq!(stall_limit(root.path()), std::time::Duration::from_secs(120));
     }
 }

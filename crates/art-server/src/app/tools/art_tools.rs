@@ -9,7 +9,10 @@ use super::{get, given, id_only, ids, nothing, object, post, query, segment, sen
 fn recipe_properties() -> Value {
     json!({
         "model": { "type": "string", "description": "a model id from image_models" },
-        "prompt": { "type": "string", "description": "what the picture shows" },
+        "prompt": { "type": "string", "description": "what the picture shows; it may use the syntax of prompt_compose ({a|b}, __wildcard__, ${v}, # comments): each picture of a task gets its own text, written before anything is queued" },
+        "template": { "type": "string", "description": "what a work's recipe says was typed (work_get): when it is given the prompt and negative are the text that ran, final: they are not expanded or put in styles again. Pass it back with the rest of a work's recipe to repeat the picture" },
+        "styles": { "type": "array", "items": { "type": "string" }, "description": "ids of styles (styles_list) put around the prompt and its negative part when the pictures are queued, the first innermost; their settings fill what is not given" },
+        "variants": { "type": "string", "enum": ["random", "all"], "description": "random (default) writes each picture's text from its seed; all takes the first count ways the prompt can be written, in order (prompt_variants counts them)" },
         "negative": { "type": "string", "description": "what it must not show; only for a model whose caps say negative_prompt" },
         "operation": { "type": "string", "enum": ["create", "refine", "fill", "edit", "upscale", "extend"], "description": "create (default) makes a picture from the prompt; the others change a source picture: refine redraws it by strength, fill redraws what the mask covers, upscale enlarges it, extend adds new edges around it" },
         "source_work": { "type": "string", "description": "the work to start from (works_list): every operation but create needs source_work or source_input" },
@@ -46,7 +49,7 @@ fn recipe_properties() -> Value {
 fn recipe(args: &Value) -> Result<Value, String> {
     let mut recipe = Map::new();
     recipe.insert("model".into(), json!(text(args, "model")?));
-    for key in ["prompt", "negative", "operation", "width", "height", "steps", "seed", "count", "guidance", "sampler", "scheduler"] {
+    for key in ["prompt", "negative", "operation", "width", "height", "steps", "seed", "count", "guidance", "sampler", "scheduler", "variants", "template"] {
         if let Some(value) = args.get(key).filter(|value| !value.is_null()) {
             recipe.insert(key.into(), value.clone());
         }
@@ -56,6 +59,9 @@ fn recipe(args: &Value) -> Result<Value, String> {
     }
     if let Some(loras) = args.get("loras").filter(|loras| loras.as_array().is_some_and(|loras| !loras.is_empty())) {
         recipe.insert("loras".into(), loras.clone());
+    }
+    if let Some(styles) = args.get("styles").filter(|styles| styles.as_array().is_some_and(|styles| !styles.is_empty())) {
+        recipe.insert("styles".into(), styles.clone());
     }
     let mut source = Map::new();
     for (key, field) in [("source_work", "work"), ("source_input", "input"), ("source_of", "of")] {
@@ -162,9 +168,23 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "image_create",
-            description: "Make pictures: queues one job per picture and answers the task id and the jobs (job_id, seed) at once. Wait with studio_wait job_id; a finished job's result names its work (work_get, work_image). A picture made from another one (source_work) goes ahead of the pictures that wait in turn.",
-            schema: || object(recipe_properties(), &["model"]),
-            call: |args| post("/tasks".into(), recipe(args)?),
+            description: "Make pictures: queues one job per picture and answers the task id and the jobs (job_id, seed) at once. Wait with studio_wait job_id; a finished job's result names its work (work_get, work_image). A picture made from another one (source_work) goes ahead of the pictures that wait in turn, and so does every picture of a task made with first true.",
+            schema: || {
+                let mut properties = recipe_properties();
+                properties["project"] = json!({ "type": "string", "description": "the project the pictures belong to (projects_list): they become its works and the prompt goes into its history; none leaves them outside any project" });
+                properties["first"] = json!({ "type": "boolean", "description": "put the pictures of this task first in the queue, before the jobs that wait (not a part of the recipe)" });
+                object(properties, &["model"])
+            },
+            call: |args| {
+                let mut body = recipe(args)?;
+                if let Some(project) = given(args, "project") {
+                    body["project"] = json!(project);
+                }
+                if let Some(first) = args.get("first").filter(|first| !first.is_null()) {
+                    body["first"] = first.clone();
+                }
+                post("/tasks".into(), body)
+            },
         },
         Tool {
             name: "job_preview",
@@ -187,9 +207,9 @@ pub(super) fn tools() -> Vec<Tool> {
         // ---------------------------------------------------------------- the library
         Tool {
             name: "works_list",
-            description: "The works of the library, newest first: id, time, size, prompt, operation, model, seed, the work it was made from, its task. limit is 60 by default (200 at most); next of an answer is the before of the next page; task narrows them to one task.",
-            schema: || object(json!({ "limit": { "type": "integer", "minimum": 1, "maximum": 200 }, "before": { "type": "integer" }, "task": { "type": "string" } }), &[]),
-            call: |args| get(format!("/works{}", query(&[("limit", given(args, "limit")), ("before", given(args, "before")), ("task", given(args, "task"))]))),
+            description: "The works of the library, newest first: id, time, size, prompt, operation, model, seed, the work it was made from, its task. limit is 60 by default (200 at most); next of an answer is the before of the next page; task narrows them to one task. Pictures the program made for its own sake (style previews, `purpose` set) are left out unless purpose is \"all\".",
+            schema: || object(json!({ "limit": { "type": "integer", "minimum": 1, "maximum": 200 }, "before": { "type": "integer" }, "task": { "type": "string" }, "purpose": { "type": "string", "enum": ["all"] } }), &[]),
+            call: |args| get(format!("/works{}", query(&[("limit", given(args, "limit")), ("before", given(args, "before")), ("task", given(args, "task")), ("purpose", given(args, "purpose"))]))),
         },
         Tool {
             name: "work_get",

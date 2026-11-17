@@ -47,8 +47,8 @@ pub(super) async fn jobs_list(State(st): State<AppState>, Query(q): Query<HashMa
     let project_job = match pid {
         Some(pid) => {
             let dir = match st.proj_dir(pid) {
-                Some(d) => d,
-                None => return (StatusCode::NOT_FOUND, "project not found").into_response(),
+                Ok(d) => d,
+                Err(fail) => return fail.into_response(),
             };
             match job_store::read(&dir).and_then(|record| serde_json::to_value(record).map_err(|error| error.to_string())) {
                 Ok(record) => record,
@@ -57,7 +57,7 @@ pub(super) async fn jobs_list(State(st): State<AppState>, Query(q): Query<HashMa
         }
         None => Value::Null,
     };
-    Json(json!({ "jobs": st.jobs.list(pid).await, "project_job": project_job })).into_response()
+    Json(json!({ "jobs": st.jobs.list(pid).await, "project_job": project_job, "queue": st.jobs.state().await })).into_response()
 }
 
 /// Снапшот джобы {id, kind, pid, status, stage, msg, pct, position?, result|error}. `wait=N` (сек,

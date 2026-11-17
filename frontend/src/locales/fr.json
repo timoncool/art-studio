@@ -515,7 +515,11 @@
       "proxy": "proxy",
       "key": "clé",
       "job": "tâche",
-      "image": "image"
+      "image": "image",
+      "project": "projet",
+      "board": "tableau",
+      "wildcard": "joker",
+      "style": "style"
     },
     "quoted": "« {{name}} »"
   },

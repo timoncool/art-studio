@@ -83,7 +83,7 @@ pub(super) async fn search(State(state): State<AppState>, AxQuery(pairs): AxQuer
     };
     match super::assets_api::installed(&state).await {
         Ok(installed) => page.mark_installed(&installed),
-        Err(response) => return *response,
+        Err(fail) => return fail.into_response(),
     }
     let (runs, doc) = (super::families_api::EngineRuns::of(&state.engines), crate::families::doc());
     let mut answer = json!(page);
@@ -128,7 +128,7 @@ pub(super) async fn entry(State(state): State<AppState>, AxQuery(pairs): AxQuery
     };
     match super::assets_api::installed(&state).await {
         Ok(installed) => entry.mark_installed(&installed),
-        Err(response) => return *response,
+        Err(fail) => return fail.into_response(),
     }
     Json(entry_answer(&state, &entry)).into_response()
 }

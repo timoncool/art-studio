@@ -79,7 +79,7 @@ pub(crate) trait Bin: Send + Sync {
     fn discard(&self, paths: &[PathBuf]) -> Result<(), String>;
 }
 
-struct SystemBin;
+pub(crate) struct SystemBin;
 
 impl Bin for SystemBin {
     fn discard(&self, paths: &[PathBuf]) -> Result<(), String> {

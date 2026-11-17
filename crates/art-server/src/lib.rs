@@ -13,6 +13,8 @@ mod library;
 mod mcp;
 mod models;
 mod platform;
+mod projects;
+mod prompts;
 mod setup;
 
 pub use app::flush_hub_on_exit;
