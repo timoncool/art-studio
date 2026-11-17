@@ -1,11 +1,11 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Boxes, Cloud, Gauge, Globe, Info, Keyboard, Languages, Plug, X, type LucideIcon, BarChart3 } from "lucide-react";
 import { parseSettingsTarget, type SettingsSection } from "../../lib/settingsNav";
 import { useEscapeLayer } from "../../lib/escape";
 import DiagnosticsPanel from "./DiagnosticsPanel";
 import InterfaceSection from "./InterfaceSection";
-import KeysSection from "./KeysSection";
+const KeysSection = lazy(() => import("./KeysSection"));
 import AboutSection from "./AboutSection";
 import PrivacySection from "./PrivacySection";
 
@@ -115,7 +115,7 @@ export default function SettingsModal({ target, request, panes, onClose }: { tar
             {section === "cloud" && panes.cloud}
             {section === "network" && panes.network}
             {section === "interface" && <InterfaceSection />}
-            {section === "keys" && <KeysSection />}
+            {section === "keys" && <Suspense fallback={null}><KeysSection /></Suspense>}
             {section === "agent" && panes.agent}
             {section === "privacy" && <PrivacySection />}
             {section === "quality" && <DiagnosticsPanel />}

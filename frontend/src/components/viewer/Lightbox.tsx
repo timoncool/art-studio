@@ -7,7 +7,7 @@ import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef 
 import { art, type Work } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
 import { useEscapeLayer } from "../../lib/escape";
-import { useKeymap, withKey } from "../../lib/keyStore";
+import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
 import { typingIn } from "../../lib/shortcuts";
 import Compare, { type CompareOption } from "./Compare";
 import Details from "./Details";
@@ -241,12 +241,12 @@ export type LightboxProps = {
   startCompare?: boolean;
 };
 
-const REPEATS: { part: RecallPart; action: KeyAction; keys: string; label: ParseKeys }[] = [
-  { part: "all", action: "repeatAll", keys: "Shift+A", label: "viewer.steps.repeatAll" },
-  { part: "noSeed", action: "repeatNoSeed", keys: "Shift+R", label: "viewer.steps.repeatNoSeed" },
-  { part: "prompt", action: "repeatPrompt", keys: "Shift+P", label: "viewer.steps.repeatPrompt" },
-  { part: "seed", action: "repeatSeed", keys: "Shift+S", label: "viewer.steps.repeatSeed" },
-  { part: "size", action: "repeatSize", keys: "Shift+D", label: "viewer.steps.repeatSize" },
+const REPEATS: { part: RecallPart; action: KeyAction; id: string; label: ParseKeys }[] = [
+  { part: "all", action: "repeatAll", id: "viewer-repeat-all", label: "viewer.steps.repeatAll" },
+  { part: "noSeed", action: "repeatNoSeed", id: "viewer-repeat-no-seed", label: "viewer.steps.repeatNoSeed" },
+  { part: "prompt", action: "repeatPrompt", id: "viewer-repeat-prompt", label: "viewer.steps.repeatPrompt" },
+  { part: "seed", action: "repeatSeed", id: "viewer-repeat-seed", label: "viewer.steps.repeatSeed" },
+  { part: "size", action: "repeatSize", id: "viewer-repeat-size", label: "viewer.steps.repeatSize" },
 ];
 
 export default function Lightbox({ items, currentId, onChange, onClose, actions, steps, startCompare = false }: LightboxProps) {
@@ -325,11 +325,12 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   }, [menu]);
 
   useEffect(() => {
+    let heldCode: string | null = null;
     const down = (event: KeyboardEvent) => {
-      if (!event.repeat && isOriginalKey(event) && !typingIn(event.target) && !(event.target instanceof HTMLSelectElement)) { event.preventDefault(); setHolding(true); }
+      if (!event.repeat && isOriginalKey(event) && !typingIn(event.target) && !(event.target instanceof HTMLSelectElement)) { event.preventDefault(); heldCode = event.code; setHolding(true); }
     };
-    const up = (event: KeyboardEvent) => { if (isOriginalKey(event)) setHolding(false); };
-    const off = () => setHolding(false);
+    const up = (event: KeyboardEvent) => { if (event.code === heldCode) { heldCode = null; setHolding(false); } };
+    const off = () => { heldCode = null; setHolding(false); };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     window.addEventListener("blur", off);
@@ -427,7 +428,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
                 {menu && (
                   <div className="lx-menu" role="menu">
                     {REPEATS.map((one) => (
-                      <button key={one.part} type="button" role="menuitem" onClick={() => void repeat(one.part)}><Sparkles size={14} /><span>{t(one.label)}</span><kbd>{one.keys}</kbd></button>
+                      <button key={one.part} type="button" role="menuitem" onClick={() => void repeat(one.part)}><Sparkles size={14} /><span>{t(one.label)}</span><kbd>{keyLabel(one.id)}</kbd></button>
                     ))}
                   </div>
                 )}

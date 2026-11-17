@@ -84,6 +84,19 @@ describe("the screens read the table", () => {
     expect(keyAction(press("q", "KeyQ"))).toBe("fit");
   });
 
+  it("a Shift chord set for a walk is its own key, Shift on the plain key extends", () => {
+    setKeys("feed-next", ["Shift+J"]);
+    expect(feedKey(["a", "b", "c"], "a", press("J", "KeyJ", { shiftKey: true }), false)).toEqual({ do: "focus", id: "b", extend: false });
+    setKeys("feed-next", ["J"]);
+    expect(feedKey(["a", "b", "c"], "a", press("J", "KeyJ", { shiftKey: true }), false)).toEqual({ do: "focus", id: "b", extend: true });
+  });
+
+  it("the search key of Models is found on the slash key of a Russian layout", () => {
+    useStore.setState({ section: "models" });
+    expect(heard(press(".", "Slash", {}, document.body), "models-search")).toBe(true);
+    expect(heard(press("?", "Slash", { shiftKey: true }, document.body), "models-search")).toBe(false);
+  });
+
   it("the models arrows are one action each", () => {
     setKeys("models-left", ["A"]);
     expect(arrowOf(press("a", "KeyA"), MODELS_ARROWS)).toBe("ArrowLeft");

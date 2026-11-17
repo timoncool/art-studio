@@ -63,8 +63,13 @@ export function pressed(event: KeyLike, id: string): boolean {
   return combo !== null && keysOf(id).includes(combo);
 }
 
-/** The press with Shift taken off, for the keys where Shift only extends the action (a walk over tiles, a range of ticks). */
-export const withoutShift = (event: KeyLike): KeyLike => ({ key: event.key, code: event.code, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, shiftKey: false });
+const withoutShift = (event: KeyLike): KeyLike => ({ key: event.key, code: event.code, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, shiftKey: false });
+
+/** For the keys where Shift extends the action (a walk over tiles, a range of ticks): the exact press, or the press with Shift taken off. */
+export const pressedLoose = (event: KeyLike, id: string): boolean => pressed(event, id) || pressed(withoutShift(event), id);
+
+/** Whether Shift extends the action: held, and not a part of the key set for it. */
+export const extendsBy = (event: KeyLike, id: string): boolean => event.shiftKey && !pressed(event, id);
 
 /** `pressed`, and the press is in the action's area and is not a plain key typed into a field. For a handler on the window. */
 export function heard(event: KeyLike & { target?: EventTarget | null }, id: string): boolean {

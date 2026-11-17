@@ -6,7 +6,7 @@ import type { ModelCard } from "../../lib/art";
 import type { Asset, Media } from "../../lib/catalog";
 import { catalog } from "../../lib/catalogClient";
 import { useEscapeLayer } from "../../lib/escape";
-import { arrowOf, MODELS_ARROWS, pressed, withoutShift } from "../../lib/keyStore";
+import { arrowOf, extendsBy, MODELS_ARROWS, pressed, pressedLoose } from "../../lib/keyStore";
 import { fmtBytes } from "../../lib/format";
 import { useAssets } from "./assetsStore";
 import Cover from "./Cover";
@@ -174,26 +174,31 @@ export default function MineGrid({ families, word, scroller, chosen: chosenSet, 
   const onKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const at = Number((event.target as HTMLElement).closest<HTMLElement>("[data-index]")?.dataset.index ?? NaN);
     if (!Number.isInteger(at)) return;
-    const bare = withoutShift(event);
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === "KeyA") {
       event.preventDefault();
       act.choose(order);
       return;
     }
-    if (pressed(bare, "models-delete")) {
+    if (pressedLoose(event, "models-delete")) {
       event.preventDefault();
       const all = shown.filter((asset) => ticked.includes(asset.id));
       act.askDelete(all.length > 0 ? all : [shown[at]]);
       return;
     }
-    const mark = pressed(bare, "models-mark");
+    const tile = event.target instanceof HTMLElement && event.target.matches("[data-tile]") ? event.target : null;
+    if (tile) {
+      const opens = pressed(event, "models-open");
+      if (opens && event.key !== "Enter") { event.preventDefault(); tile.click(); return; }
+      if (!opens && event.key === "Enter" && !event.ctrlKey && !event.metaKey) { event.preventDefault(); return; }
+    }
+    const mark = pressedLoose(event, "models-mark");
     if (mark || (event.code === "KeyB" && !event.ctrlKey && !event.metaKey && !event.altKey)) {
       event.preventDefault();
-      if (mark) tick(shown[at].id, event.shiftKey);
+      if (mark) tick(shown[at].id, extendsBy(event, "models-mark"));
       else act.setSeveral(!several);
       return;
     }
-    const to = stepIndex(at, arrowOf(bare, MODELS_ARROWS) ?? "", columns, shown.length);
+    const to = stepIndex(at, arrowOf(event, MODELS_ARROWS, pressedLoose) ?? "", columns, shown.length);
     if (to === null) return;
     event.preventDefault();
     const scroll = scroller.current;

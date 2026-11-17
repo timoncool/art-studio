@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { openHelp, openSettings, OPEN_KEYS_EVENT } from "../../lib/settingsNav";
 import { useCommands } from "../../lib/commands";
@@ -10,7 +10,7 @@ import { comboOf, typingIn } from "../../lib/shortcuts";
 import { useStore, type Section } from "../../store";
 import { useCreate } from "../create/createStore";
 import CommandPalette from "./CommandPalette";
-import KeysList from "./KeysList";
+const KeysList = lazy(() => import("./KeysList"));
 
 // A select takes the keys of a list as a field does.
 function typing(e: KeyboardEvent): boolean {
@@ -88,7 +88,7 @@ export default function Hotkeys() {
   return (
     <>
       {ready && SECTION_KEYS.map((name) => <SectionKey key={name} section={name} />)}
-      {shown && <KeysList onClose={() => setShown(false)} />}
+      {shown && <Suspense fallback={null}><KeysList onClose={() => setShown(false)} /></Suspense>}
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
     </>
   );

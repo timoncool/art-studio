@@ -80,6 +80,7 @@ describe("the window's hotkeys", () => {
     expect(document.querySelector("#hotkeys-title")).toBeNull();
     input.blur();
     await press("?", "Slash", { shiftKey: true });
+    await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
     expect(document.querySelector("#hotkeys-title")).not.toBeNull();
   });
 

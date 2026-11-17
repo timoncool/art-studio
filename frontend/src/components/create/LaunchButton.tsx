@@ -160,7 +160,7 @@ export function RouteLine({ model, busy }: { model: ModelCard | undefined; busy:
   const pictureModel = useCreate((s) => { const id = shownOf(s).task?.model; return id ? s.models.find((card) => card.id === id)?.name ?? id : null; });
   const now = useNow(busy);
   useKeymap();
-  const createKey = keyLabel("create-go");
+  const createKeys = ["create-go", "create-first"].map(keyLabel).filter(Boolean).join(" · ");
   const route = routeOf({
     mode, model, size, count, plan, factor, sides,
     shown: mode === "refine" && start ? start.size : shown?.status === "done" ? shown.size : null,
@@ -179,7 +179,7 @@ export function RouteLine({ model, busy }: { model: ModelCard | undefined; busy:
       <span className="cr-route-part cr-route-to"><ArrowRight size={13} aria-hidden="true" />{t("create.launch.toGallery")}</span>
       {planned && <span className="cr-route-part mono">{t(planned.key, planned.values ?? {})}</span>}
       {route.slower && <span className="cr-route-part warn">{t("create.withOffload")}</span>}
-      {createKey && <span className="cr-route-part mono">{createKey}</span>}
+      {createKeys && <span className="cr-route-part mono">{createKeys}</span>}
     </div>
   );
 }

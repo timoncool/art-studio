@@ -1,5 +1,5 @@
 import type { Recipe, Size, Work, WorkSummary } from "../../lib/art";
-import { pressed, withoutShift } from "../../lib/keyStore";
+import { extendsBy, pressed, pressedLoose } from "../../lib/keyStore";
 import type { KeyLike } from "../../lib/shortcuts";
 import type { Lineage, Marks } from "./createLogic";
 import type { TaskView, UnitView } from "./createStore";
@@ -111,14 +111,13 @@ export function feedKey(order: string[], focus: string | null, event: KeyLike, h
   const current = at >= 0 ? order[at] : order[0];
   const item = pressed(event, "create-upscale") ? "upscale" : pressed(event, "create-vary") ? "similar" : pressed(event, "feed-to-canvas") ? "edit" : null;
   if (item) return { do: "item", item, id: current };
-  const bare = withoutShift(event);
-  const extend = event.shiftKey;
-  if (pressed(bare, "feed-next")) return { do: "focus", id: order[Math.min(order.length - 1, at + 1)], extend };
-  if (pressed(bare, "feed-prev")) return { do: "focus", id: order[Math.max(0, at - 1)], extend };
-  if (pressed(bare, "feed-mark")) return { do: "toggle", id: current };
-  if (pressed(bare, "feed-open")) return { do: "open", id: current };
-  if (pressed(bare, "feed-delete")) return { do: "remove" };
+  if (pressedLoose(event, "feed-next")) return { do: "focus", id: order[Math.min(order.length - 1, at + 1)], extend: extendsBy(event, "feed-next") };
+  if (pressedLoose(event, "feed-prev")) return { do: "focus", id: order[Math.max(0, at - 1)], extend: extendsBy(event, "feed-prev") };
+  if (pressedLoose(event, "feed-mark")) return { do: "toggle", id: current };
+  if (pressedLoose(event, "feed-open")) return { do: "open", id: current };
+  if (pressedLoose(event, "feed-delete")) return { do: "remove" };
   if (event.altKey) return null;
+  const extend = event.shiftKey;
   if (event.key === "Home") return { do: "focus", id: order[0], extend };
   if (event.key === "End") return { do: "focus", id: order[order.length - 1], extend };
   if (event.key === "Escape") return hasSelection ? { do: "clear" } : null;
