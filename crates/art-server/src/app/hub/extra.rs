@@ -14,9 +14,9 @@ pub(crate) const SEND_NEW_FIELDS: bool = cfg!(feature = "hub-new-fields");
 
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
 pub(crate) struct Fields {
-    /// The sum of megapixels times steps of the day's work that had the engine to itself.
+    /// The sum of megapixels times steps of the day's work that had the engine to itself, by model set.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) work_mp_steps: Option<f64>,
+    pub(crate) work_mp_steps: Option<BTreeMap<String, f64>>,
     /// The memory of the card, whole gigabytes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) gpu_vram_gb: Option<u32>,
@@ -54,13 +54,13 @@ pub(crate) fn run_place(mode: &str) -> Option<&'static str> {
     }
 }
 
-static MP_STEPS: Mutex<BTreeMap<String, f64>> = Mutex::new(BTreeMap::new());
+static MP_STEPS: Mutex<BTreeMap<String, BTreeMap<String, f64>>> = Mutex::new(BTreeMap::new());
 
-/// Adds the work of one picture, by day: `width x height` pixels and `steps` steps.
-pub(crate) fn add_work(day: &str, width: u32, height: u32, steps: u32) {
+/// Adds the work of one picture, by day and model set: `width x height` pixels and `steps` steps.
+pub(crate) fn add_work(day: &str, set: &str, width: u32, height: u32, steps: u32) {
     let megapixels = f64::from(width) * f64::from(height) / 1_000_000.0;
     let mut days = MP_STEPS.lock().unwrap_or_else(|p| p.into_inner());
-    *days.entry(day.to_string()).or_default() += megapixels * f64::from(steps);
+    *days.entry(day.to_string()).or_default().entry(set.to_string()).or_default() += megapixels * f64::from(steps);
     while days.len() > 14 {
         days.pop_first();
     }
@@ -68,7 +68,12 @@ pub(crate) fn add_work(day: &str, width: u32, height: u32, steps: u32) {
 
 /// The fields of a day, with the machine's numbers as the caller measured them.
 pub(crate) fn fields(day: &str, vram_total: u64, ram_total: u64, run_mode: &str) -> Fields {
-    let work = MP_STEPS.lock().unwrap_or_else(|p| p.into_inner()).get(day).copied().map(|mp| (mp * 100.0).round() / 100.0);
+    let work = MP_STEPS
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(day)
+        .map(|sets| sets.iter().map(|(set, mp)| (set.clone(), (mp * 100.0).round() / 100.0)).collect::<BTreeMap<_, _>>())
+        .filter(|sets| !sets.is_empty());
     Fields { work_mp_steps: work, gpu_vram_gb: vram_gb(vram_total), ram_class: ram_class(ram_total), run_place: run_place(run_mode) }
 }
 
@@ -112,23 +117,26 @@ mod tests {
     }
 
     #[test]
-    fn work_adds_up_by_day() {
-        add_work("2099-01-01", 1024, 1024, 20);
-        add_work("2099-01-01", 512, 512, 10);
-        add_work("2099-01-02", 1000, 1000, 1);
-        let day = fields("2099-01-01", 0, 0, "local");
-        assert_eq!(day.work_mp_steps, Some(23.59), "1.048576 x 20 + 0.262144 x 10");
-        assert_eq!(fields("2099-01-02", 0, 0, "x").work_mp_steps, Some(1.0));
+    fn work_adds_up_by_day_and_model_set() {
+        add_work("2099-01-01", "flux3-klein-q4", 1024, 1024, 20);
+        add_work("2099-01-01", "flux3-klein-q4", 512, 512, 10);
+        add_work("2099-01-01", "sdxl", 1000, 1000, 2);
+        add_work("2099-01-02", "sdxl", 1000, 1000, 1);
+        let day = fields("2099-01-01", 0, 0, "local").work_mp_steps.unwrap();
+        assert_eq!(day.get("flux3-klein-q4"), Some(&23.59), "1.048576 x 20 + 0.262144 x 10");
+        assert_eq!(day.get("sdxl"), Some(&2.0));
+        assert_eq!(day.len(), 2);
+        assert_eq!(fields("2099-01-02", 0, 0, "x").work_mp_steps.unwrap().get("sdxl"), Some(&1.0));
         assert_eq!(fields("2099-01-03", 0, 0, "x").work_mp_steps, None);
     }
 
     #[test]
     fn a_report_carries_the_new_fields_only_when_the_build_says_so() {
         let report = serde_json::json!({ "schema": 1, "app": "art", "counts": { "image_done": 3 } });
-        let fields = Fields { work_mp_steps: Some(12.5), gpu_vram_gb: Some(24), ram_class: Some("32"), run_place: Some("local") };
+        let fields = Fields { work_mp_steps: Some(BTreeMap::from([("sdxl".to_string(), 12.5)])), gpu_vram_gb: Some(24), ram_class: Some("32"), run_place: Some("local") };
         assert_eq!(merged(report.clone(), &fields, false), report, "off: exactly what the client made");
         let on = merged(report.clone(), &fields, true);
-        assert_eq!((on["work_mp_steps"].as_f64(), on["gpu_vram_gb"].as_u64(), on["ram_class"].as_str(), on["run_place"].as_str()), (Some(12.5), Some(24), Some("32"), Some("local")));
+        assert_eq!((on["work_mp_steps"]["sdxl"].as_f64(), on["gpu_vram_gb"].as_u64(), on["ram_class"].as_str(), on["run_place"].as_str()), (Some(12.5), Some(24), Some("32"), Some("local")));
         assert_eq!(on["counts"], report["counts"], "what the client made stays");
         let empty = merged(report.clone(), &Fields::default(), true);
         assert_eq!(empty, report, "a field with no value is not sent");

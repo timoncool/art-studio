@@ -40,21 +40,30 @@ pub struct AppState {
 /// Ties the engines and the downloads: a picture is refused while a build of its engine downloads, and a download
 /// of a build starts only when no run goes and the engine's library is not mapped (the start is made under the
 /// engines' run lock, so no picture loads the library in between).
-fn wire_engines(engines: &std::sync::Arc<crate::engines::Engines>, downloads: &Downloads) {
+fn wire_engines(engines: &std::sync::Arc<crate::engines::Engines>, downloads: &Downloads, repo_root: &Path) {
     let fetching = downloads.clone();
     engines.watch_updates(move |engine| {
         let components: Vec<&str> = crate::engines::builds::BUILDS.iter().filter(|build| build.engine == engine).map(|build| build.component).collect();
         fetching.unfinished_among(&components)
     });
     let weak = std::sync::Arc::downgrade(engines);
+    let root = repo_root.to_path_buf();
     downloads.set_gate(std::sync::Arc::new(move |ids, start| {
-        let engine = crate::engines::builds::BUILDS.iter().find(|build| ids.iter().any(|id| id == build.component)).map(|build| build.engine);
-        let (Some(engine), Some(engines)) = (engine, weak.upgrade()) else { return start() };
-        engines.while_library_free(engine, start).unwrap_or_else(|held| match held {
-            crate::engines::LibraryHeld::RunGoing => Err(setup::DlError::new("engine_busy", t!("engines-update-busy"))),
-            crate::engines::LibraryHeld::Mapped => Err(setup::DlError::new("engine_in_use", t!("engines-in-use"))),
-        })
+        let build = crate::engines::builds::BUILDS.iter().find(|build| ids.iter().any(|id| id == build.component));
+        let (Some(build), Some(engines)) = (build, weak.upgrade()) else { return start() };
+        engines.while_library_free(build.engine, start).unwrap_or_else(|held| Err(held_refusal(&held, !root.join(build.dir).is_dir())))
     }));
+}
+
+/// The refusal of a build download while the engine's library is held; `first` when no build of that component is on
+/// the disk yet, so nothing is replaced and the words speak of adding the build.
+fn held_refusal(held: &crate::engines::LibraryHeld, first: bool) -> setup::DlError {
+    match (held, first) {
+        (crate::engines::LibraryHeld::RunGoing, false) => setup::DlError::new("engine_busy", t!("engines-update-busy")),
+        (crate::engines::LibraryHeld::RunGoing, true) => setup::DlError::new("engine_busy", t!("engines-install-busy")),
+        (crate::engines::LibraryHeld::Mapped, false) => setup::DlError::new("engine_in_use", t!("engines-in-use")),
+        (crate::engines::LibraryHeld::Mapped, true) => setup::DlError::new("engine_in_use", t!("engines-install-in-use")),
+    }
 }
 
 impl AppState {
@@ -101,7 +110,7 @@ impl AppState {
         let stall_root = mroot.clone();
         jobs.set_stall(move || crate::engines::selection::stall_limit(&stall_root));
         let engines = std::sync::Arc::new(crate::engines::Engines::new(&repo_root));
-        wire_engines(&engines, &downloads);
+        wire_engines(&engines, &downloads, &repo_root);
         AppState {
             projects,
             engines,
@@ -123,7 +132,7 @@ impl AppState {
     /// Other engines (a test's) for the routes, tied to the downloads as the real ones are.
     #[cfg(test)]
     pub(crate) fn set_engines(&mut self, engines: std::sync::Arc<crate::engines::Engines>) {
-        wire_engines(&engines, &self.downloads);
+        wire_engines(&engines, &self.downloads, &self.repo_root);
         self.engines = engines;
     }
 
@@ -157,5 +166,29 @@ impl AppState {
             return Err(super::fail::Fail::of((StatusCode::NOT_FOUND, "project not found").into_response()));
         }
         Ok(d)
+    }
+}
+
+#[cfg(test)]
+mod held_tests {
+    use super::held_refusal;
+    use crate::engines::LibraryHeld;
+
+    #[test]
+    fn a_first_install_is_refused_with_words_of_adding_and_an_update_with_words_of_replacing() {
+        let _language = crate::i18n::test_language("en");
+        for held in [LibraryHeld::RunGoing, LibraryHeld::Mapped] {
+            let first = held_refusal(&held, true);
+            let update = held_refusal(&held, false);
+            assert_eq!(first.code, update.code, "the code says why, the words say what is held back");
+            assert!(!first.detail.contains("update") && !first.detail.contains("replace"), "{held:?}: {}", first.detail);
+            assert!(update.detail.contains("pdate"), "{held:?}: {}", update.detail);
+        }
+        for lang in crate::i18n::LANGUAGES {
+            crate::i18n::set_language(lang).unwrap();
+            for held in [LibraryHeld::RunGoing, LibraryHeld::Mapped] {
+                assert!(!held_refusal(&held, true).detail.starts_with("engines-"), "{lang} {held:?}");
+            }
+        }
     }
 }

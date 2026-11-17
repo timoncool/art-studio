@@ -81,7 +81,7 @@
     },
     "hub": {
       "engineFields": "Además, el informe lleva los segundos que el motor tardó en cada tipo de trabajo, el conjunto de modelos con el que se hizo una imagen (los nombres de archivo de sus partes, nunca rutas) y el idioma de la ventana.",
-      "newFields": "Esta versión envía también el trabajo en megapíxeles por paso, la memoria de la tarjeta gráfica en gigabytes enteros, la clase de memoria del equipo (8, 16, 32 o 64+ GB) y dónde se hizo el trabajo: local, nube o mixto.",
+      "newFields": "Esta versión envía también el trabajo de cada conjunto de modelos en megapíxeles por paso, la memoria de la tarjeta gráfica en gigabytes enteros, la clase de memoria del equipo (8, 16, 32 o 64+ GB) y dónde se hizo el trabajo: local, nube o mixto.",
       "notStarted": "Las estadísticas no funcionan en esta sesión (el modo sin red está activado o el cliente no arrancó): no se envía nada."
     }
   },

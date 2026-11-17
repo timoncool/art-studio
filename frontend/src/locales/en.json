@@ -81,7 +81,7 @@
     },
     "hub": {
       "engineFields": "Besides these, the report carries the seconds the engine took for each kind of work, the model set a picture ran on (the file names of its parts, never paths) and the language of the window.",
-      "newFields": "This build also sends the work in megapixel-steps, the memory of the graphics card in whole gigabytes, the class of the computer's memory (8, 16, 32 or 64+ GB) and where the work ran: local, cloud or mixed.",
+      "newFields": "This build also sends the work of each model set in megapixel-steps, the memory of the graphics card in whole gigabytes, the class of the computer's memory (8, 16, 32 or 64+ GB) and where the work ran: local, cloud or mixed.",
       "notStarted": "The statistics do not run in this session (the mode without the network is on or the client did not start): nothing is sent."
     }
   },

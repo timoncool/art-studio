@@ -166,44 +166,52 @@ fn measure(engines: &Engines, card: &Card, cancel: &CancelFlag, progress: &(dyn 
 }
 
 fn gb(bytes: u64) -> String {
-    format!("{:.1} GB", bytes as f64 / 1_073_741_824.0)
+    t!("machine-report-gb", value = format!("{:.1}", bytes as f64 / 1_073_741_824.0))
 }
 
-/// The report as plain text to paste into a discussion.
+/// The report as plain text to paste into a discussion, in the current language; the numbers are formatted here so
+/// they read the same in every language.
 pub(crate) fn render_text(program: &str, machine: &Value, results: &[FamilyResult]) -> String {
-    let mut text = format!("Art Studio {program} - check of this machine\n");
-    text.push_str(&format!(
-        "GPU: {} - VRAM {} - RAM {} - CPU floor: {}\n",
-        machine["gpu"].as_str().unwrap_or("none"),
-        machine["vram_total"].as_u64().map_or_else(|| "?".into(), gb),
-        machine["ram_total"].as_u64().map_or_else(|| "?".into(), gb),
-        if machine["cpu_ok"] == true { "ok".to_string() } else { format!("missing {}", machine["cpu_missing"]) }
+    let mut lines = vec![t!("machine-report-title", program = program.to_string())];
+    let floor = if machine["cpu_ok"] == true {
+        t!("machine-report-floor-ok")
+    } else {
+        let missing: Vec<&str> = machine["cpu_missing"].as_array().map(|names| names.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+        t!("machine-report-floor-missing", missing = missing.join(", "))
+    };
+    lines.push(t!(
+        "machine-report-machine",
+        gpu = machine["gpu"].as_str().map_or_else(|| t!("machine-report-no-gpu"), str::to_string),
+        vram = machine["vram_total"].as_u64().map_or_else(|| "?".to_string(), gb),
+        ram = machine["ram_total"].as_u64().map_or_else(|| "?".to_string(), gb),
+        floor = floor,
     ));
     if results.is_empty() {
-        text.push_str("No model is installed that can run here.\n");
+        lines.push(t!("machine-report-no-model"));
     }
     for result in results {
         if let Some(failure) = &result.failure {
-            text.push_str(&format!("{}: failed - {} ({})\n", result.model, failure.text, failure.code));
+            lines.push(t!("machine-report-failed", model = result.model.clone(), text = failure.text.clone(), code = failure.code.clone()));
         }
         for run in &result.runs {
-            text.push_str(&format!(
-                "{}{}: {}x{}, {} steps - load {:.1} s, step {:.0} ms, decode {:.1} s, peak {}\n",
-                result.model,
-                run.path.as_ref().map(|path| format!(" [{path}]")).unwrap_or_default(),
-                run.width,
-                run.height,
-                run.steps,
-                run.load_ms as f64 / 1000.0,
-                run.ms_per_step,
-                run.decode_ms as f64 / 1000.0,
-                run.peak_vram_bytes.map_or_else(|| "?".into(), gb),
+            lines.push(t!(
+                "machine-report-run",
+                model = result.model.clone(),
+                path = run.path.as_ref().map(|path| format!(" [{path}]")).unwrap_or_default(),
+                size = format!("{}x{}", run.width, run.height),
+                steps = run.steps.to_string(),
+                load = format!("{:.1}", run.load_ms as f64 / 1000.0),
+                step = format!("{:.0}", run.ms_per_step),
+                decode = format!("{:.1}", run.decode_ms as f64 / 1000.0),
+                peak = run.peak_vram_bytes.map_or_else(|| "?".to_string(), gb),
             ));
         }
         for (key, value) in &result.switched_off {
-            text.push_str(&format!("{}: {key} is switched to {value}, steps are faster so on this card\n", result.model));
+            lines.push(t!("machine-report-switched", model = result.model.clone(), key = key.clone(), value = value.to_string()));
         }
     }
+    let mut text = lines.join("\n");
+    text.push('\n');
     text
 }
 

@@ -49,7 +49,7 @@ async fn hub_to(url: &str, data: &Path, lang: &str) -> studio_hub_client::Hub {
 }
 
 fn unit() -> UnitWork<'static> {
-    UnitWork { kind: "image", set: "flux3-klein-q4", components: vec!["klein-q4.gguf".into(), "qwen3-q4.gguf".into()], width: 1024, height: 1024, steps: 4, engine: std::time::Duration::from_millis(2600) }
+    UnitWork { kind: "image", set: "flux3-klein-q4", components: vec!["klein-q4.gguf".into(), "qwen3-q4.gguf".into()], width: 1024, height: 1024, steps: 4, engine: std::time::Duration::from_millis(3000) }
 }
 
 #[tokio::test]
@@ -80,13 +80,13 @@ async fn the_wire_has_no_new_field_and_the_flagged_payload_has_them() {
     let hub = hub_to(&url, data.path(), "en").await;
     record_unit(&hub, &unit());
     let day = chrono::Utc::now().format("%Y-%m-%d").to_string();
-    extra::add_work(&day, 1024, 1024, 4);
+    extra::add_work(&day, "flux3-klein-q4", 1024, 1024, 4);
     let made = serde_json::to_value(hub.report_for(&day).unwrap()).unwrap();
     let fields = extra::fields(&day, 25_769_803_776, 34_359_738_368, "local");
     assert_eq!(extra::merged(made.clone(), &fields, false), made);
     let flagged = extra::merged(made.clone(), &fields, true);
     assert_eq!((flagged["gpu_vram_gb"].as_u64(), flagged["ram_class"].as_str(), flagged["run_place"].as_str()), (Some(24), Some("32"), Some("local")));
-    assert!(flagged["work_mp_steps"].as_f64().is_some_and(|work| work > 0.0), "{flagged}");
+    assert!(flagged["work_mp_steps"]["flux3-klein-q4"].as_f64().is_some_and(|work| work > 0.0), "{flagged}");
 
     hub.send_reports().await;
     let sent = reports.lock().unwrap().clone();

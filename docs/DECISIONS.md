@@ -333,3 +333,17 @@ task is made whole again, a picture that was already made included. A task the s
     pictures wait. A download of either build blocks the engine as a whole.
 56. **The hub stays off for a whole run that started in the mode without the network.** `hub::start` does not start
     the client then; switching the mode off does not start it, the next start does.
+57. **`work_mp_steps` is an object of numbers by model set.** The spec asks for the sum of megapixels times steps
+    "по набору моделей", next to `<kind>_work_s`: the field is `{ "<set id>": number }` for the day, rounded to
+    hundredths. The hub admin names the client's method when the field goes on the wire (customer point 2); the
+    shape is what this program computes and shows in "What is sent" until then.
+58. **`<kind>_work_s` is the real sum of the engine's seconds.** The client's counter takes whole numbers, so the
+    service keeps a running total per counter and adds the whole seconds it gains; a short picture is not rounded
+    up to a second. The fraction not yet whole (under one second per counter) is lost when the service stops.
+59. **The "check this machine" report is told in the window's language of now.** The stored report keeps its
+    numbers; `GET /machine/check` renders the text again from Fluent templates, so a change of language after a
+    check leaves no text in the old one. The failure line of a model keeps the words it was stored with.
+60. **A build download refused because the engine's library is held says "add" for a first install.** When no
+    build of that component is on the disk the refusal has the same code (`engine_busy`, `engine_in_use`) and words
+    of adding the build, not of replacing files. Refusing the first install of the other backend while one is
+    loaded is stricter than needed (it is a separate folder) and stays so by decision 55.

@@ -81,7 +81,7 @@
     },
     "hub": {
       "engineFields": "En plus, le rapport porte les secondes prises par le moteur pour chaque type de travail, l'ensemble de modèles d'une image (les noms de fichier de ses parties, jamais de chemins) et la langue de la fenêtre.",
-      "newFields": "Cette version envoie aussi le travail en mégapixels par étape, la mémoire de la carte graphique en gigaoctets entiers, la classe de mémoire de l'ordinateur (8, 16, 32 ou 64+ Go) et où le travail s'est fait : local, cloud ou mixte.",
+      "newFields": "Cette version envoie aussi le travail de chaque ensemble de modèles en mégapixels par étape, la mémoire de la carte graphique en gigaoctets entiers, la classe de mémoire de l'ordinateur (8, 16, 32 ou 64+ Go) et où le travail s'est fait : local, cloud ou mixte.",
       "notStarted": "Les statistiques ne tournent pas dans cette session (le mode sans réseau est activé ou le client n'a pas démarré) : rien n'est envoyé."
     }
   },

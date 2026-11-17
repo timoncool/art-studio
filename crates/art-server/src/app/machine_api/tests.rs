@@ -26,7 +26,9 @@ async fn ended(app: &axum::Router, job: &str) -> Value {
 }
 
 #[tokio::test]
+#[allow(clippy::await_holding_lock)]
 async fn the_check_runs_as_a_job_of_its_own_keeps_its_report_and_makes_no_work() {
+    let _language = crate::i18n::test_language("en");
     let root = tempfile::tempdir().unwrap();
     let app = crate::build_router(crate::AppState::new(root.path()));
     let (status, none) = call(&app, local("GET", "/machine/check")).await;
@@ -44,6 +46,10 @@ async fn the_check_runs_as_a_job_of_its_own_keeps_its_report_and_makes_no_work()
     let (_, last) = call(&app, local("GET", "/machine/check")).await;
     assert_eq!(last["report"]["text"], end["result"]["report"]["text"]);
     assert_eq!(last["running"], false);
+    crate::i18n::set_language("ru").unwrap();
+    let (_, told) = call(&app, local("GET", "/machine/check")).await;
+    let text = told["report"]["text"].as_str().unwrap();
+    assert!(text.contains("проверка этого компьютера") && !text.contains("check of this machine"), "the report is told in the window's language of now: {text}");
     let (_, works) = call(&app, local("GET", "/works")).await;
     assert!(works["works"].as_array().is_none_or(|works| works.is_empty()) && works["total"].as_u64().unwrap_or(0) == 0, "no work was made: {works}");
 }

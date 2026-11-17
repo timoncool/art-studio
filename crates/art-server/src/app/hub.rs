@@ -141,15 +141,31 @@ pub(crate) struct UnitWork<'a> {
 }
 
 pub(crate) fn unit_done(work: &UnitWork) {
-    extra::add_work(&chrono::Utc::now().format("%Y-%m-%d").to_string(), work.width, work.height, work.steps);
+    extra::add_work(&chrono::Utc::now().format("%Y-%m-%d").to_string(), work.set, work.width, work.height, work.steps);
     if let Some(hub) = HUB.get().and_then(Option::as_ref) {
         record_unit(hub, work);
     }
 }
 
 fn record_unit(hub: &studio_hub_client::Hub, work: &UnitWork) {
-    hub.count(&format!("{}_work_s", work.kind), work.engine.as_secs_f64().round().max(1.0) as u64);
+    static WORK_S: std::sync::Mutex<std::collections::BTreeMap<String, f64>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+    let counter = format!("{}_work_s", work.kind);
+    let whole = {
+        let mut totals = WORK_S.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        whole_seconds_added(totals.entry(counter.clone()).or_default(), work.engine.as_secs_f64())
+    };
+    if whole > 0 {
+        hub.count(&counter, whole);
+    }
     hub.used_models(Some(work.set), &work.components, 1);
+}
+
+/// Adds `seconds` to the running `total` of a counter that takes whole seconds and gives the whole seconds the sum
+/// gained: the counter carries the real sum, short pictures included, less the fraction not yet whole.
+fn whole_seconds_added(total: &mut f64, seconds: f64) -> u64 {
+    let before = total.floor();
+    *total += seconds.max(0.0);
+    (total.floor() - before) as u64
 }
 
 /// GET /hub/outgoing: today's report as it would leave now, whether this build adds the new fields to it, and
@@ -226,6 +242,16 @@ mod tests {
         assert_eq!(completion_counter(JobKind::Edit, JobStatus::Error).as_deref(), Some("edit_failed"));
         assert_eq!(completion_counter(JobKind::Upscale, JobStatus::Cancelled).as_deref(), Some("upscale_cancelled"));
         assert_eq!(completion_counter(JobKind::Train, JobStatus::Done).as_deref(), Some("train_done"));
+    }
+
+    #[test]
+    fn the_engine_seconds_add_up_as_they_are_and_not_rounded_per_picture() {
+        let mut total = 0.0;
+        assert_eq!((whole_seconds_added(&mut total, 0.4), whole_seconds_added(&mut total, 0.4)), (0, 0), "two short pictures are not a second yet");
+        assert_eq!(whole_seconds_added(&mut total, 0.4), 1, "the third makes 1.2 s");
+        assert_eq!(whole_seconds_added(&mut total, 2.5), 2, "3.7 s in all");
+        assert_eq!(whole_seconds_added(&mut total, 0.3), 1, "4.0 s in all");
+        assert!((total - 4.0).abs() < 1e-9);
     }
 
     #[tokio::test]

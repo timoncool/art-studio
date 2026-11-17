@@ -125,6 +125,9 @@ async fn the_downloads_bar_cannot_fetch_a_build_over_a_library_that_is_loaded() 
     let app = crate::build_router(state);
     let (status, refused) = call(&app, local("POST", "/setup/download", Some(json!({ "ids": ["sd-engine-vulkan"] })))).await;
     assert_eq!((status, refused["code"].as_str()), (StatusCode::CONFLICT, Some("engine_in_use")), "{refused}");
+    let detail = refused["detail"].as_str().unwrap();
+    assert!(detail.contains("download this build before the first picture"), "no build is on the disk, so the words speak of adding it: {detail}");
+    assert!(!detail.contains("update") && !detail.contains("replace"), "{detail}");
     let (_, status) = call(&app, local("GET", "/setup/status", None)).await;
     assert!(status["active"].is_null(), "no download was started: {status}");
 }

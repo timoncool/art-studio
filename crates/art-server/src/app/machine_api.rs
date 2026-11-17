@@ -51,10 +51,19 @@ pub(super) async fn start(State(st): State<AppState>) -> Response {
     }
 }
 
-/// GET /machine/check: the report of the last check, null when none was made.
+/// GET /machine/check: the report of the last check, null when none was made; its text is told again in the
+/// window's language of now.
 pub(super) async fn last(State(st): State<AppState>) -> Response {
     let root = st.repo_root.clone();
-    match tokio::task::spawn_blocking(move || benchmark::load(&root)).await {
+    let read = move || {
+        benchmark::load(&root).map(|report| {
+            report.map(|mut report| {
+                report.text = benchmark::render_text(&report.program, &report.machine, &report.results);
+                report
+            })
+        })
+    };
+    match tokio::task::spawn_blocking(read).await {
         Ok(Ok(report)) => Json(json!({ "report": report, "running": RUNNING.load(Ordering::SeqCst) })).into_response(),
         Ok(Err(e)) => refused(StatusCode::INTERNAL_SERVER_ERROR, "report_unreadable", e),
         Err(e) => super::setup_api::internal_error(e.to_string()),

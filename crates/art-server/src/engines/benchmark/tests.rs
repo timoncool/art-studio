@@ -26,6 +26,7 @@ fn the_short_run_is_a_legal_size_near_512_with_at_most_four_steps() {
 
 #[test]
 fn the_check_measures_every_model_that_runs_here_and_adds_nothing_to_the_library() {
+    let _language = crate::i18n::test_language("en");
     let root = tempfile::tempdir().unwrap();
     let engines = engines();
     let told = Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
@@ -77,8 +78,7 @@ fn a_path_the_check_switched_off_is_given_to_requests_that_do_not_say_otherwise(
     assert!(matches!(with_decisions(root.path(), &other), Cow::Borrowed(_)));
 }
 
-#[test]
-fn the_text_names_a_failed_model_and_a_switched_off_path() {
+fn sample() -> (Value, Vec<FamilyResult>) {
     let machine = json!({ "gpu": "Test GPU", "vram_total": 8_589_934_592u64, "ram_total": 17_179_869_184u64, "cpu_ok": true, "cpu_missing": [] });
     let mut off = Map::new();
     off.insert("flash_attention".into(), json!(false));
@@ -94,10 +94,39 @@ fn the_text_names_a_failed_model_and_a_switched_off_path() {
         failure: None,
     };
     let failed = FamilyResult { model: "m2".into(), family: "f2".into(), engine: "e".into(), runs: vec![], switched_off: Map::new(), failure: Some(Failure { code: "engine_failed".into(), text: "it stopped".into() }) };
-    let text = render_text("1.0.0", &machine, &[slow, failed]);
+    (machine, vec![slow, failed])
+}
+
+#[test]
+fn the_text_names_a_failed_model_and_a_switched_off_path() {
+    let _language = crate::i18n::test_language("en");
+    let (machine, results) = sample();
+    let text = render_text("1.0.0", &machine, &results);
+    assert!(text.starts_with("Art Studio 1.0.0 - check of this machine\n"), "{text}");
     assert!(text.contains("Test GPU - VRAM 8.0 GB - RAM 16.0 GB - CPU floor: ok"), "{text}");
-    assert!(text.contains("m1: 512x512, 4 steps - load 3.2 s, step 500 ms, decode 0.4 s, peak 5.0 GB"), "{text}");
+    assert!(text.contains("m1: 512x512, steps: 4 - load 3.2 s, step 500 ms, decode 0.4 s, peak 5.0 GB"), "{text}");
     assert!(text.contains("m1 [flash_attention=false]"), "{text}");
     assert!(text.contains("flash_attention is switched to false"), "{text}");
     assert!(text.contains("m2: failed - it stopped (engine_failed)"), "{text}");
+    let short = render_text("1.0.0", &json!({ "cpu_ok": false, "cpu_missing": ["avx2", "bmi2"] }), &[]);
+    assert!(short.contains("GPU: none - VRAM ? - RAM ? - CPU floor: missing avx2, bmi2"), "{short}");
+    assert!(short.contains("No model is installed"), "{short}");
 }
+
+#[test]
+fn the_text_is_in_the_language_of_the_window() {
+    let _language = crate::i18n::test_language("ru");
+    let (machine, results) = sample();
+    let text = render_text("1.0.0", &machine, &results);
+    assert!(text.starts_with("Art Studio 1.0.0 - проверка этого компьютера\n"), "{text}");
+    assert!(text.contains("видеопамять 8.0 ГБ") && text.contains("шагов: 4") && text.contains("сбой - it stopped"), "{text}");
+    for english in ["GPU:", "CPU floor", "steps", "load ", "decode", ": failed", "switched", " GB"] {
+        assert!(!text.contains(english), "{english} in {text}");
+    }
+    for lang in crate::i18n::LANGUAGES {
+        crate::i18n::set_language(lang).unwrap();
+        let text = render_text("1.0.0", &machine, &results);
+        assert!(!text.contains("machine-report-") && text.contains("m1 [flash_attention=false]"), "{lang}: {text}");
+    }
+}
+

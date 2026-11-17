@@ -81,7 +81,7 @@
     },
     "hub": {
       "engineFields": "Além disso, o relatório leva os segundos que o motor gastou em cada tipo de trabalho, o conjunto de modelos de uma imagem (os nomes dos arquivos das partes, nunca caminhos) e o idioma da janela.",
-      "newFields": "Esta versão também envia o trabalho em megapixels por passo, a memória da placa de vídeo em gigabytes inteiros, a classe de memória do computador (8, 16, 32 ou 64+ GB) e onde o trabalho foi feito: local, nuvem ou misto.",
+      "newFields": "Esta versão também envia o trabalho de cada conjunto de modelos em megapixels por passo, a memória da placa de vídeo em gigabytes inteiros, a classe de memória do computador (8, 16, 32 ou 64+ GB) e onde o trabalho foi feito: local, nuvem ou misto.",
       "notStarted": "As estatísticas não rodam nesta sessão (o modo sem rede está ligado ou o cliente não iniciou): nada é enviado."
     }
   },
