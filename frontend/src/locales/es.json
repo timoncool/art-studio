@@ -401,7 +401,9 @@
       "nothingFor": "Ningún prompt con «{{text}}».",
       "empty": "Aún no hay prompts. Cada prompt que lanzas se guarda aquí, los últimos {{kept}}.",
       "keys": "Alt+↑ y Alt+↓ en el campo recorren estos prompts; un paso más allá del más reciente devuelve lo que estabas escribiendo. Se guardan los últimos {{kept}}.",
-      "keysRow": "Historial de prompts: anterior y siguiente"
+      "keysRow": "Historial de prompts: anterior y siguiente",
+      "unread": "No se pudo leer el historial de prompts, así que Alt+↑ y Alt+↓ no tienen nada que recorrer: {{detail}}",
+      "unrecorded": "El último prompt no se añadió al historial: {{detail}}. Las imágenes se crean de todos modos."
     },
     "layer": {
       "references": "Referencias",
@@ -1619,6 +1621,9 @@
     },
     "openNamed": "Abrir el proyecto {{name}}",
     "noPictures": "Aún sin imágenes",
+    "coverFailed": "No se pudo leer la portada: {{detail}}",
+    "unsavedFirst": "«{{name}}» tiene cambios sin guardar. Elige primero qué hacer con ellos en la barra de arriba.",
+    "leaveRunning": "«{{name}}» está creando imágenes ({{count}}): sigue abierto hasta que terminen. Espera o cancélalas.",
     "renameOf": "Nuevo nombre de {{name}}",
     "running": "creándose: {{count}}",
     "openedOn": "abierto el {{date}}",
@@ -1646,6 +1651,7 @@
       "conflict": "cambiado en otro lugar",
       "failed": "sin guardar",
       "failedWhy": "sin guardar: {{detail}}",
+      "failedBar": "«{{name}}» no se guardó: {{detail}}. Vuelve a intentarlo, toma la versión guardada o exporta tu borrador.",
       "retry": "Reintentar"
     },
     "conflict": {
@@ -1664,6 +1670,7 @@
       "new": "Nuevo proyecto",
       "newNamed": "Nuevo proyecto «{{name}}»",
       "none": "Trabajar sin proyecto",
+      "noneRunning": "Trabajar sin proyecto: no mientras se crean imágenes ({{count}})",
       "all": "Todos los proyectos",
       "open": "Se están creando imágenes",
       "recent": "Recientes",
@@ -1675,6 +1682,7 @@
       "page": "Proyectos: todos los proyectos",
       "home": "Proyectos: inicio",
       "leave": "Proyectos: trabajar sin proyecto",
+      "leaveRunning": "Proyectos: trabajar sin proyecto (no mientras se crean imágenes: {{count}})",
       "rename": "Proyectos: renombrar el proyecto abierto",
       "pin": "Proyectos: fijar el proyecto abierto",
       "unpin": "Proyectos: dejar de fijar el proyecto abierto",

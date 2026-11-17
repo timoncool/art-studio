@@ -4,7 +4,7 @@ import { FolderOpen, FolderPlus, LayoutGrid, Pin, Search, TriangleAlert, X } fro
 import { useEscapeLayer } from "../../lib/escape";
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
-import { ringOf, stepOver, switcherRows, type SwitcherRow } from "./projectsLogic";
+import { ringOf, runningOf, stepOver, switcherRows, type SwitcherRow } from "./projectsLogic";
 import { useProjects } from "./projectStore";
 
 /** How far a project's pictures are: an arc with the percent this window knows, a turning arc when they were started elsewhere. */
@@ -48,9 +48,11 @@ export default function ProjectSwitcher() {
     const rows = switcherRows(projects, query).map((row): Item => ({ kind: "project", row }));
     return [...rows, { kind: "new" }, ...(current ? [{ kind: "none" } as Item] : []), { kind: "all" }];
   }, [projects, query, current]);
-  const blocked = items.map((item) => item.kind === "project" && !!item.row.project.broken);
+  // the open project cannot be closed while its pictures are being made
+  const running = current ? runningOf(current.id, projects, tasks) : 0;
+  const blocked = items.map((item) => (item.kind === "project" && !!item.row.project.broken) || (item.kind === "none" && running > 0));
   const pick = (item: Item | undefined) => {
-    if (!item) return;
+    if (!item || (item.kind === "none" && running > 0)) return;
     const store = useProjects.getState();
     if (item.kind === "project") {
       if (item.row.project.broken) return;
@@ -84,7 +86,7 @@ export default function ProjectSwitcher() {
   const firstRecent = items.findIndex((item) => item.kind === "project" && item.row.part === "recent");
   const label = (item: Item) => {
     if (item.kind === "new") return query.trim() ? t("projects.switcher.newNamed", { name: query.trim() }) : t("projects.switcher.new");
-    if (item.kind === "none") return t("projects.switcher.none");
+    if (item.kind === "none") return running > 0 ? t("projects.switcher.noneRunning", { count: running }) : t("projects.switcher.none");
     return t("projects.switcher.all");
   };
   const ICONS = { new: FolderPlus, none: X, all: LayoutGrid } as const;
@@ -102,7 +104,8 @@ export default function ProjectSwitcher() {
             if (item.kind !== "project") {
               const Icon = ICONS[item.kind];
               return (
-                <li key={item.kind} role="option" aria-selected={on} className={`pj-row act${on ? " on" : ""}`} onMouseEnter={() => setAt(index)} onClick={() => pick(item)}>
+                <li key={item.kind} role="option" aria-selected={on} aria-disabled={blocked[index]} className={`pj-row act${on ? " on" : ""}${blocked[index] ? " broken" : ""}`}
+                  onMouseEnter={() => { if (!blocked[index]) setAt(index); }} onClick={() => pick(item)}>
                   <Icon size={15} aria-hidden="true" /><span className="pj-row-name">{label(item)}</span>
                 </li>
               );

@@ -12,6 +12,7 @@ import GuidePanel from "./GuidePanel";
 import HistoryPanel from "./HistoryPanel";
 import PromptField from "./PromptField";
 import { usePromptUi } from "./promptUi";
+import { usePromptHistory } from "../../projects/historyStore";
 
 const EXAMPLES = ["e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8"] as const;
 const LATER = [
@@ -36,6 +37,8 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
   const diceError = usePromptUi((s) => s.diceError);
   const editRefused = usePromptUi((s) => s.editRefused);
   const undo = usePromptUi((s) => s.undo);
+  const historyError = usePromptHistory((s) => s.error);
+  const unrecorded = usePromptHistory((s) => s.unrecorded);
   const { setView, toggleAvoid, toggleGuide, closeGuide, setDiceError } = usePromptUi.getState();
   const guideButton = useRef<HTMLButtonElement>(null);
   const historyButton = useRef<HTMLButtonElement>(null);
@@ -116,6 +119,18 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
         </div>
       )}
       {editRefused && <div className="pf-fail" role="alert"><span>{t("create.prompt.editRefused")}</span></div>}
+      {historyError && (
+        <div className="pf-fail" role="alert">
+          <span>{t("create.history.unread", { detail: historyError })}</span>
+          <button type="button" className="cr-chip cr-small" onClick={() => void usePromptHistory.getState().refresh()}>{t("create.prompt.retry")}</button>
+        </div>
+      )}
+      {unrecorded && (
+        <div className="pf-fail" role="alert">
+          <span>{t("create.history.unrecorded", { detail: unrecorded })}</span>
+          <button type="button" className="cr-chip cr-small" onClick={() => usePromptHistory.getState().recorded(undefined)}>{t("projects.dismiss")}</button>
+        </div>
+      )}
       <AvoidRow model={model} />
       {guideOpen && <GuidePanel anchor={guideButton} model={model} onClose={closeGuide} onUse={replaceAll} />}
       {historyOpen && <HistoryPanel anchor={historyButton} onClose={() => setHistoryOpen(false)} onUse={replaceAll} />}

@@ -401,7 +401,9 @@
       "nothingFor": "Aucun prompt avec « {{text}} ».",
       "empty": "Pas encore de prompts. Chaque prompt lancé est conservé ici, les {{kept}} derniers.",
       "keys": "Alt+↑ et Alt+↓ dans le champ parcourent ces prompts ; un pas au-delà du plus récent rend ce que vous étiez en train d'écrire. Les {{kept}} derniers sont conservés.",
-      "keysRow": "Historique des prompts : plus ancien et plus récent"
+      "keysRow": "Historique des prompts : plus ancien et plus récent",
+      "unread": "L'historique des prompts n'a pas pu être lu, Alt+↑ et Alt+↓ n'ont donc rien à parcourir : {{detail}}",
+      "unrecorded": "Le dernier prompt n'a pas été ajouté à l'historique : {{detail}}. Les images sont créées quand même."
     },
     "layer": {
       "references": "Références",
@@ -1619,6 +1621,9 @@
     },
     "openNamed": "Ouvrir le projet {{name}}",
     "noPictures": "Pas encore d'images",
+    "coverFailed": "La couverture n'a pas pu être lue : {{detail}}",
+    "unsavedFirst": "« {{name}} » a des modifications non enregistrées. Choisissez d'abord quoi en faire dans la barre ci-dessus.",
+    "leaveRunning": "« {{name}} » crée des images ({{count}}) : il reste ouvert jusqu'à ce qu'elles soient prêtes. Attendez ou annulez-les.",
     "renameOf": "Nouveau nom de {{name}}",
     "running": "en cours de création : {{count}}",
     "openedOn": "ouvert le {{date}}",
@@ -1646,6 +1651,7 @@
       "conflict": "modifié ailleurs",
       "failed": "non enregistré",
       "failedWhy": "non enregistré : {{detail}}",
+      "failedBar": "« {{name}} » n'a pas été enregistré : {{detail}}. Réessayez, reprenez la version enregistrée ou exportez votre brouillon.",
       "retry": "Réessayer"
     },
     "conflict": {
@@ -1664,6 +1670,7 @@
       "new": "Nouveau projet",
       "newNamed": "Nouveau projet « {{name}} »",
       "none": "Travailler sans projet",
+      "noneRunning": "Travailler sans projet : pas pendant la création d'images ({{count}})",
       "all": "Tous les projets",
       "open": "Images en cours de création",
       "recent": "Récents",
@@ -1675,6 +1682,7 @@
       "page": "Projets : tous les projets",
       "home": "Projets : accueil",
       "leave": "Projets : travailler sans projet",
+      "leaveRunning": "Projets : travailler sans projet (pas pendant la création d'images : {{count}})",
       "rename": "Projets : renommer le projet ouvert",
       "pin": "Projets : épingler le projet ouvert",
       "unpin": "Projets : désépingler le projet ouvert",

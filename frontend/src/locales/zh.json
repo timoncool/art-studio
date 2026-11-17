@@ -399,7 +399,9 @@
       "nothingFor": "没有包含“{{text}}”的提示词。",
       "empty": "还没有提示词。每次启动的提示词都会保存在这里，保留最近 {{kept}} 条。",
       "keys": "在输入框中按 Alt+↑ 和 Alt+↓ 可翻阅这些提示词；越过最新一条会恢复你正在输入的内容。保留最近 {{kept}} 条。",
-      "keysRow": "提示词历史：更早与更新"
+      "keysRow": "提示词历史：更早与更新",
+      "unread": "无法读取提示词历史，因此 Alt+↑ 和 Alt+↓ 无可浏览：{{detail}}",
+      "unrecorded": "上一条提示词未加入历史：{{detail}}。图片仍在照常生成。"
     },
     "layer": {
       "references": "参考图",
@@ -1599,6 +1601,9 @@
     },
     "openNamed": "打开项目 {{name}}",
     "noPictures": "还没有图片",
+    "coverFailed": "无法读取封面：{{detail}}",
+    "unsavedFirst": "“{{name}}”有未保存的更改。请先在上方的提示栏中选择如何处理它们。",
+    "leaveRunning": "“{{name}}”正在生成图片（{{count}}）：完成前项目保持打开。请等待或取消它们。",
     "renameOf": "{{name}} 的新名称",
     "running": "正在创作：{{count}}",
     "openedOn": "打开于 {{date}}",
@@ -1626,6 +1631,7 @@
       "conflict": "已在别处修改",
       "failed": "未保存",
       "failedWhy": "未保存：{{detail}}",
+      "failedBar": "“{{name}}”未保存：{{detail}}。请重试、采用已保存的版本或导出草稿。",
       "retry": "重试"
     },
     "conflict": {
@@ -1644,6 +1650,7 @@
       "new": "新建项目",
       "newNamed": "新建项目“{{name}}”",
       "none": "不使用项目",
+      "noneRunning": "不使用项目：图片生成期间不可用（{{count}}）",
       "all": "全部项目",
       "open": "正在创作图片",
       "recent": "最近",
@@ -1655,6 +1662,7 @@
       "page": "项目：全部项目",
       "home": "项目：首页",
       "leave": "项目：不使用项目",
+      "leaveRunning": "项目：不使用项目（图片生成期间不可用：{{count}}）",
       "rename": "项目：重命名当前项目",
       "pin": "项目：置顶当前项目",
       "unpin": "项目：取消置顶当前项目",

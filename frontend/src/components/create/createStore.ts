@@ -12,6 +12,7 @@ import { stripComments } from "./prompt/syntax";
 import { NO_MARKS, modelCan, recalled, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallPart } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, marksOf, shownOf } from "./taskViews";
 import { currentProjectId } from "../projects/current";
+import { usePromptHistory } from "../projects/historyStore";
 
 export type UnitView = {
   jobId: string | null;
@@ -198,7 +199,9 @@ export const useCreate = create<State>((set, get) => {
     set({ submitting: true, submitError: null, notice: null });
     try {
       const made = typeof recipe === "function" ? await recipe() : recipe;
-      const view: TaskView = { ...fromTask(await art.create(made, { ahead: options.ahead, project }), expected), planned: options.planned ?? null, project };
+      const answer = await art.create(made, { ahead: options.ahead, project });
+      usePromptHistory.getState().recorded(answer.history_error);
+      const view: TaskView = { ...fromTask(answer, expected), planned: options.planned ?? null, project };
       const held = shown?.status === "done" && shown.work ? { task: view.id, work: shown.work, size: shown.size } : null;
       set((state) => ({ tasks: [view, ...state.tasks], activeTask: view.id, activeUnit: 0, submitting: false, held }));
       follow(view);

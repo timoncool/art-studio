@@ -15,6 +15,7 @@ import { useLaunch } from "../create/useLaunch";
 import { usePlanAsk } from "../create/usePlanAsk";
 import { continueCards, modeKicker, ringOf } from "../projects/projectsLogic";
 import { dayOf, useCover } from "../projects/cover";
+import CoverPicture from "../projects/CoverPicture";
 import ProjectsPage from "../projects/ProjectsPage";
 import { useProjects } from "../projects/projectStore";
 import { Ring } from "../projects/ProjectSwitcher";
@@ -46,7 +47,7 @@ function ContinueCard({ project, first }: { project: ProjectSummary; first: bool
     <li className={`hm-card${first ? " first" : ""}`}>
       <button type="button" onClick={open} aria-label={t(first ? "home.continueNamed" : "projects.openNamed", { name: project.name })}>
         <span className="hm-card-cover">
-          {cover ? <img src={cover} alt="" /> : <span className="pj-cover-none">{t("projects.noPictures")}</span>}
+          <CoverPicture cover={cover} />
           {project.running > 0 && <span className="hm-card-ring"><Ring pct={ringOf(project.id, tasks)} label={t("projects.running", { count: project.running })} /></span>}
         </span>
         {first && <span className="hm-card-first">{t("home.continueHere")}</span>}
@@ -95,6 +96,10 @@ function HomeStart() {
       window.removeEventListener(SELECTION_CHANGED, read);
       window.removeEventListener(SETTINGS_CHANGED, read);
     };
+  }, []);
+  useEffect(() => {
+    useProjects.getState().holdSaves(true);
+    return () => useProjects.getState().holdSaves(false);
   }, []);
   usePlanAsk();
   const launch = useLaunch({ model, task: null, busy, focusPrompt: () => box.current?.focus(), shake: () => setShaking(true) });

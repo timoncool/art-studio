@@ -20,10 +20,22 @@ export default function ProjectBars() {
   const notice = useProjects((s) => s.notice);
   const problem = useProjects((s) => s.problem);
   const undo = useProjects((s) => s.undo);
+  const status = useProjects((s) => s.status);
+  const failure = useProjects((s) => s.failure);
   const store = useProjects.getState();
-  if (!conflict && !notice && !problem && !undo) return null;
+  const failed = !!current && status === "failed";
+  if (!conflict && !failed && !notice && !problem && !undo) return null;
   return (
     <div className="pj-bars">
+      {failed && (
+        <div className="pj-bar bad" role="alert">
+          <TriangleAlert size={15} aria-hidden="true" />
+          <span className="pj-bar-text">{t("projects.save.failedBar", { name: current.name, detail: failure })}</span>
+          <button type="button" className="cr-chip cr-small" onClick={() => store.retrySave()}>{t("projects.save.retry")}</button>
+          <button type="button" className="cr-chip cr-small" onClick={() => void store.takeSaved()}>{t("projects.conflict.takeSaved")}</button>
+          <button type="button" className="cr-chip cr-small" onClick={() => store.exportDraft()}>{t("projects.conflict.exportDraft")}</button>
+        </div>
+      )}
       {conflict && current && (
         <div className="pj-bar warn" role="alert">
           <TriangleAlert size={15} aria-hidden="true" />

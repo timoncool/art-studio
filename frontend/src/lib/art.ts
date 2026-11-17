@@ -56,7 +56,8 @@ export type Asset = {
   triggers: { word: string; from: string }[]; description: string | null; cover: boolean; examples: AssetExample[]; problems: string[];
 };
 export type Unit = { index: number; job_id: string; seed: number };
-export type Task = { id: string; recipe: Recipe; units: Unit[] };
+/** `history_error`: the prompt history could not keep the prompt; the pictures are made anyway. */
+export type Task = { id: string; recipe: Recipe; units: Unit[]; history_error?: { code: string; detail: string } };
 export type WorkSummary = {
   id: string; created_at: number; width: number; height: number; prompt: string; operation: Operation;
   model: string; seed: number; parent: string | null; task: string | null; favorite: boolean; disliked: boolean;

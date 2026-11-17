@@ -6,6 +6,7 @@ import type { ProjectSort, ProjectSummary } from "../../lib/projectsApi";
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
 import { dayOf, useCover } from "./cover";
+import CoverPicture from "./CoverPicture";
 import { grouped, ringOf } from "./projectsLogic";
 import { useProjects } from "./projectStore";
 import { Ring } from "./ProjectSwitcher";
@@ -59,7 +60,7 @@ function Card({ project, view }: { project: ProjectSummary; view: View }) {
   return (
     <li className={`pj-card ${view}${current ? " current" : ""}`}>
       <button type="button" className="pj-cover" aria-label={t("projects.openNamed", { name: project.name })} onClick={open}>
-        {cover ? <img src={cover} alt="" /> : <span className="pj-cover-none">{t("projects.noPictures")}</span>}
+        <CoverPicture cover={cover} />
       </button>
       <div className="pj-card-text">
         {renaming

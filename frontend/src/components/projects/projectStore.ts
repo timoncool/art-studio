@@ -11,7 +11,7 @@ import { useSections, type Words } from "../create/sections";
 import { createAutosave, type SaveOutcome, type SaveStatus } from "./autosave";
 import { currentProjectId, setCurrentProjectId } from "./current";
 import { usePromptHistory } from "./historyStore";
-import { nameFromPrompt } from "./projectsLogic";
+import { nameFromPrompt, runningOf } from "./projectsLogic";
 
 export const AUTOSAVE_MS = 500;
 export const UNDO_MS = 8000;
@@ -58,8 +58,10 @@ type State = {
   set: (patch: Partial<Pick<State, "switcher" | "page" | "renaming" | "notice" | "problem" | "unopened" | "boardsOpen">>) => void;
   /** Opens a project and gives the form its settings; false when it does not open, with the reason in `problem`. */
   open: (pid: string) => Promise<boolean>;
-  /** Goes on outside any project. */
-  leave: () => Promise<void>;
+  /** Goes on outside any project; false, with the reason in `notice`, while its pictures are being made or a save of it is not settled. */
+  leave: () => Promise<boolean>;
+  /** Holds the autosave while Home's field is shown; let go, the form as it stands is saved into the open project. */
+  holdSaves: (on: boolean) => void;
   /** A new project that takes the form as it stands; a name left out is numbered by the service. */
   createProject: (name?: string) => Promise<boolean>;
   /** A new project named after the prompt in the field. */
@@ -99,15 +101,41 @@ function remember(pid: string | null): void {
 }
 
 const isText = (value: unknown): value is string => typeof value === "string";
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+type CreateState = ReturnType<typeof useCreate.getState>;
+const TYPED = ["steps", "guidance", "sampler", "scheduler", "raw", "aspect", "budget", "exactSize"] as const;
+/** The settings and the size as the form types them: a field left empty stays empty, so it goes on following the person's defaults. */
+export type Typed = Pick<CreateState, (typeof TYPED)[number]>;
+/** What a project keeps of the form: the recipe for the model, the seed and the sections, and the fields as typed. */
+export type ProjectForm = Snapshot & { typed?: Typed };
+
+function typedOk(typed: unknown): boolean {
+  if (!isObject(typed)) return false;
+  const { steps, guidance, sampler, scheduler, raw, aspect, budget, exactSize } = typed;
+  const budgetOk = budget === null || typeof budget === "number" || isText(budget);
+  const sizeOk = exactSize === null || (isObject(exactSize) && typeof exactSize.width === "number" && typeof exactSize.height === "number");
+  return [steps, guidance, sampler, scheduler, aspect].every(isText) && isObject(raw) && budgetOk && sizeOk;
+}
 
 /** The form a project keeps under `settings.form`: null when it keeps none, "bad" when what it keeps is not a form. */
-export function formOf(settings: Record<string, unknown>): Snapshot | null | "bad" {
+export function formOf(settings: Record<string, unknown>): ProjectForm | null | "bad" {
   const form = settings.form;
   if (form === undefined || form === null) return null;
-  if (typeof form !== "object") return "bad";
-  const { recipe, seedMode, prompt, negative } = form as Record<string, unknown>;
-  const model = recipe && typeof recipe === "object" ? (recipe as Record<string, unknown>).model : undefined;
-  return isText(model) && isText(seedMode) && isText(prompt) && isText(negative) ? (form as Snapshot) : "bad";
+  if (!isObject(form)) return "bad";
+  const { recipe, seedMode, prompt, negative, typed } = form;
+  const model = isObject(recipe) ? recipe.model : undefined;
+  // a form without `typed` is still a form: its settings come from the recipe
+  if (typed !== undefined && !typedOk(typed)) return "bad";
+  return isText(model) && isText(seedMode) && isText(prompt) && isText(negative) ? (form as ProjectForm) : "bad";
+}
+
+/** The form as a project keeps it; null while no model is chosen. */
+export function formNow(): ProjectForm | null {
+  const now = snapshot();
+  if (!now) return null;
+  const state = useCreate.getState();
+  return { ...now, typed: Object.fromEntries(TYPED.map((field) => [field, state[field]])) as Typed };
 }
 
 /** The tasks the feed shows: those of the project the window works in, every task outside one. */
@@ -122,6 +150,8 @@ let booting: Promise<void> | null = null;
 let applying = false;
 // what the project keeps beside the form, sent back untouched with every save
 let otherSettings: Record<string, unknown> = {};
+// true while Home's field is shown: what is typed there is meant for a new project, not for the open one
+let held = false;
 // set by the store once its saver exists: saves the form as it stands after the delay
 let touchForm: () => void = () => {};
 
@@ -129,7 +159,7 @@ export const useProjects = create<State>((set, get) => {
   const adopt = (project: Project) => {
     if (get().current?.id === project.id) set({ current: currentOf(project) });
   };
-  const save = async (form: Snapshot): Promise<SaveOutcome> => {
+  const save = async (form: ProjectForm): Promise<SaveOutcome> => {
     const current = get().current;
     if (!current) return { kind: "saved" };
     try {
@@ -143,11 +173,36 @@ export const useProjects = create<State>((set, get) => {
       return { kind: "failed", reason: message(problem) };
     }
   };
-  const saver = createAutosave<Snapshot>({ delay: AUTOSAVE_MS, save, onStatus: (status, failure) => set({ status, failure }) });
+  const saver = createAutosave<ProjectForm>({ delay: AUTOSAVE_MS, save, onStatus: (status, failure) => set({ status, failure }) });
   touchForm = () => {
-    if (!currentProjectId() || applying) return;
-    const now = snapshot();
+    if (!currentProjectId() || applying || held) return;
+    const now = formNow();
     if (now) saver.touch(now);
+  };
+  /** True when the open project holds no change that a save left behind; else says so, and the bar under the header offers the ways out. */
+  const settled = async (): Promise<boolean> => {
+    const current = get().current;
+    if (!current) return true;
+    await saver.flush();
+    const status = saver.status();
+    if (status !== "conflict" && status !== "failed") return true;
+    set({ notice: { key: "projects.unsavedFirst", values: { name: current.name } } });
+    return false;
+  };
+  /** The pictures of the open project being made now: those the service counts and those this window follows. */
+  const runningHere = (): number => {
+    const current = get().current;
+    return current ? runningOf(current.id, get().projects, useCreate.getState().tasks) : 0;
+  };
+  /** Goes on outside any project at once: what the project held is settled or gone. */
+  const exit = async () => {
+    setCurrentProjectId(null);
+    remember(null);
+    saver.reset(null);
+    set({ current: null, conflict: null, failure: null });
+    await useCreate.getState().load();
+    showFirst(null);
+    void usePromptHistory.getState().refresh();
   };
   const showFirst = (pid: string | null) => {
     const first = inProject(useCreate.getState().tasks, pid)[0];
@@ -163,6 +218,9 @@ export const useProjects = create<State>((set, get) => {
     }
     if (!applyRecipe(form.recipe, form.seedMode, { prompt: form.prompt, negative: form.negative })) {
       set({ notice: { key: "projects.modelGone", values: { name: project.name, model: form.recipe.model } } });
+    } else if (form.typed) {
+      // the recipe gives every setting a value; the fields as typed leave what the project does not override empty
+      useCreate.getState().setForm(form.typed);
     }
     return true;
   };
@@ -177,7 +235,7 @@ export const useProjects = create<State>((set, get) => {
       await useCreate.getState().load();
       const kept = entry === "apply" && giveForm(project);
       showFirst(project.id);
-      const now = snapshot();
+      const now = formNow();
       // a form the project already keeps is the saved state; a form it does not keep yet is saved after the delay
       if (kept || entry === "saved") saver.reset(now);
       else if (now) saver.touch(now);
@@ -256,25 +314,31 @@ export const useProjects = create<State>((set, get) => {
     },
     open: async (pid) => {
       if (get().current?.id === pid) return true;
-      await saver.flush();
+      if (!(await settled())) return false;
       const project = await attempt(() => projectsApi.open(pid));
       if (!project) return false;
       await enter(project, "apply");
       return true;
     },
     leave: async () => {
-      if (!get().current) return;
-      await saver.flush();
-      setCurrentProjectId(null);
-      remember(null);
-      saver.reset(null);
-      set({ current: null, conflict: null, failure: null });
-      await useCreate.getState().load();
-      showFirst(null);
-      void usePromptHistory.getState().refresh();
+      const current = get().current;
+      if (!current) return true;
+      const running = runningHere();
+      if (running > 0) {
+        set({ notice: { key: "projects.leaveRunning", values: { name: current.name, count: running } } });
+        return false;
+      }
+      if (!(await settled())) return false;
+      await exit();
+      return true;
+    },
+    holdSaves: (on) => {
+      held = on;
+      // what stays in the field when Home closes without a new project is the open project's form: saved where it shows
+      if (!on) touchForm();
     },
     createProject: async (name) => {
-      await saver.flush();
+      if (!(await settled())) return false;
       const project = await attempt(() => projectsApi.create(name?.trim() || undefined));
       if (!project) return false;
       await enter(project, "keep");
@@ -299,10 +363,7 @@ export const useProjects = create<State>((set, get) => {
       const name = get().projects.find((one) => one.id === pid)?.name ?? get().current?.name ?? pid;
       if (get().current?.id === pid) await saver.flush();
       if (!(await attempt(() => projectsApi.remove(pid)))) return;
-      if (get().current?.id === pid) {
-        saver.reset(null);
-        await get().leave();
-      }
+      if (get().current?.id === pid) await exit();
       await get().refresh();
       offerUndo({
         words: { key: "projects.deleted", values: { name } },
@@ -331,7 +392,8 @@ export const useProjects = create<State>((set, get) => {
     changedElsewhere: (revision, by) => {
       const current = get().current;
       if (!current || revision <= current.revision || get().conflict) return;
-      if (saver.status() === "saved") void get().takeSaved();
+      // while Home's field is shown the form holds text for a new project: taking the saved version would replace it
+      if (saver.status() === "saved" && !held) void get().takeSaved();
       else set({ conflict: { revision, changedBy: by } });
     },
     takeSaved: async () => {
@@ -343,15 +405,18 @@ export const useProjects = create<State>((set, get) => {
       try {
         otherSettings = Object.fromEntries(Object.entries(project.settings).filter(([key]) => key !== "form"));
         set({ current: currentOf(project), conflict: null, failure: null });
-        giveForm(project);
-        saver.reset(snapshot());
+        const kept = giveForm(project);
+        const now = formNow();
+        // a project that keeps no form has nothing to take: the form on screen is its first one, saved after the delay
+        saver.reset(kept ? now : null);
+        if (!kept && now) saver.touch(now);
       } finally {
         applying = false;
       }
     },
     saveAsNew: async () => {
       const current = get().current;
-      const draft = saver.draft() ?? snapshot();
+      const draft = saver.draft() ?? formNow();
       if (!current) return;
       const made = await attempt(async () => {
         const fresh = await projectsApi.create(i18n.t("projects.copyName", { name: current.name }));
@@ -361,7 +426,7 @@ export const useProjects = create<State>((set, get) => {
     },
     exportDraft: () => {
       const current = get().current;
-      const draft = saver.draft() ?? snapshot();
+      const draft = saver.draft() ?? formNow();
       if (!current || !draft) return;
       const link = document.createElement("a");
       link.href = URL.createObjectURL(new Blob([JSON.stringify({ project: current.name, revision: current.revision, form: draft }, null, 2)], { type: "application/json" }));

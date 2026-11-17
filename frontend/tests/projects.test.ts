@@ -193,7 +193,12 @@ type Call = { method: string; path: string; body: Record<string, unknown> | null
 /** A stand-in for the service: the projects it holds, what it was asked, and how it answers the next saves. */
 function service(projects: Record<string, Project>) {
   const calls: Call[] = [];
-  const state = { refuse: null as null | { status: number; body: Record<string, unknown> }, broken: {} as Record<string, { status: number; body: Record<string, unknown> }> };
+  const state = {
+    refuse: null as null | { status: number; body: Record<string, unknown> },
+    broken: {} as Record<string, { status: number; body: Record<string, unknown> }>,
+    historyError: null as null | { code: string; detail: string },
+    historyRead: null as null | { status: number; body: Record<string, unknown> },
+  };
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
   vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
     const path = url.replace(/^https?:\/\/[^/]+/, "");
@@ -202,7 +207,7 @@ function service(projects: Record<string, Project>) {
     calls.push({ method, path, body, rev: new Headers(init.headers).get("x-project-rev") });
     if (path === "/models") return json({ models: [card] });
     if (path.startsWith("/works")) return json({ works: [], next: null });
-    if (path.startsWith("/prompts/history")) return json({ history: [], kept: 100 });
+    if (path.startsWith("/prompts/history")) return state.historyRead ? json(state.historyRead.body, state.historyRead.status) : json({ history: [], kept: 100 });
     if (path.startsWith("/projects?") || path === "/projects") {
       if (method === "POST") {
         const made = project(`new${Object.keys(projects).length}`, { name: String(body?.name ?? "Project 1") });
@@ -211,7 +216,7 @@ function service(projects: Record<string, Project>) {
       }
       return json({ projects: Object.values(projects).map((one) => summary(one.id, { name: one.name, revision: one.revision })), total: Object.keys(projects).length, continue: null });
     }
-    if (path === "/tasks") return json({ id: `t${calls.length}`, recipe: body, units: [] });
+    if (path === "/tasks") return json({ id: `t${calls.length}`, recipe: body, units: [], ...(state.historyError ? { history_error: state.historyError } : {}) });
     const pid = /^\/projects\/([^/]+)/.exec(path)?.[1] ?? "";
     if (state.broken[pid]) return json(state.broken[pid].body, state.broken[pid].status);
     const found = projects[pid];
@@ -237,7 +242,12 @@ describe("the open project", () => {
     useStore.setState({ section: "create" });
   });
   afterEach(async () => {
-    await useProjects.getState().leave();
+    const store = useProjects.getState();
+    store.holdSaves(false);
+    if (store.status === "conflict" || store.status === "failed") await store.takeSaved();
+    useProjects.setState({ projects: [] });
+    useCreate.setState({ tasks: [] });
+    expect(await useProjects.getState().leave()).toBe(true);
     await vi.runAllTimersAsync();
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -376,6 +386,141 @@ describe("the open project", () => {
     expect(formOf(saved)).toBe(saved.form);
     expect(formOf({ form: { recipe: {}, seedMode: "random", prompt: "", negative: "" } })).toBe("bad");
     expect(formOf({ form: 3 })).toBe("bad");
+    expect(formOf({ form: { ...saved.form, typed: { steps: 3 } } })).toBe("bad");
+  });
+
+  it("keeps what is typed on Home out of the open project and gives it to the project the press makes", async () => {
+    const fake = service({ pa: project("pa", { settings: saved, revision: 2 }) });
+    await useProjects.getState().open("pa");
+    useProjects.getState().holdSaves(true);
+    useCreate.getState().set({ prompt: "lighthouse in fog" });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS * 4);
+    expect(fake.puts()).toEqual([]);
+    expect(await useProjects.getState().startFromPrompt()).toBe(true);
+    useProjects.getState().holdSaves(false);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS * 2);
+    const made = useProjects.getState().current?.id;
+    expect(made).not.toBe("pa");
+    expect(fake.puts().filter((call) => call.path === "/projects/pa")).toEqual([]);
+    const put = fake.puts().find((call) => call.path === `/projects/${made}`);
+    expect((put?.body?.settings as typeof saved).form.prompt).toBe("lighthouse in fog");
+  });
+
+  it("saves into the open project what stays in the field when Home closes without a new project, and says so", async () => {
+    const fake = service({ pb: project("pb", { settings: saved, revision: 2 }) });
+    await useProjects.getState().open("pb");
+    useProjects.getState().holdSaves(true);
+    useCreate.getState().set({ prompt: "typed on Home" });
+    useProjects.getState().holdSaves(false);
+    expect(useProjects.getState().status).toBe("pending");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect((fake.puts()[0].body?.settings as typeof saved).form.prompt).toBe("typed on Home");
+  });
+
+  it("does not switch or leave while a conflict is not settled, keeps the draft, and switches once it is", async () => {
+    const fake = service({ c1: project("c1", { settings: saved, revision: 2 }), c2: project("c2") });
+    await useProjects.getState().open("c1");
+    fake.state.refuse = { status: 409, body: { error: "project_changed", detail: "x", revision: 3, changed_by: "window:other" } };
+    useCreate.getState().set({ prompt: "mine" });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(useProjects.getState().status).toBe("conflict");
+    expect(await useProjects.getState().open("c2")).toBe(false);
+    expect(await useProjects.getState().leave()).toBe(false);
+    expect(await useProjects.getState().createProject("other")).toBe(false);
+    expect([useProjects.getState().current?.id, useProjects.getState().notice?.key, useCreate.getState().prompt]).toEqual(["c1", "projects.unsavedFirst", "mine"]);
+    expect(useProjects.getState().conflict).not.toBeNull();
+    fake.state.refuse = null;
+    await useProjects.getState().takeSaved();
+    expect(await useProjects.getState().open("c2")).toBe(true);
+    expect(useProjects.getState().current?.id).toBe("c2");
+  });
+
+  it("does not leave a project whose save failed: tries the save again, keeps the draft, and leaves once it is saved", async () => {
+    const fake = service({ f1: project("f1", { settings: saved, revision: 2 }) });
+    await useProjects.getState().open("f1");
+    fake.state.refuse = { status: 507, body: { error: "project_write_failed", detail: "disk is full" } };
+    useCreate.getState().set({ prompt: "unsaved work" });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(useProjects.getState().status).toBe("failed");
+    expect(await useProjects.getState().leave()).toBe(false);
+    expect(fake.puts()).toHaveLength(2);
+    expect([currentProjectId(), useCreate.getState().prompt, useProjects.getState().notice?.key]).toEqual(["f1", "unsaved work", "projects.unsavedFirst"]);
+    fake.state.refuse = null;
+    expect(await useProjects.getState().leave()).toBe(true);
+    expect((fake.puts()[2].body?.settings as typeof saved).form.prompt).toBe("unsaved work");
+  });
+
+  it("does not leave a project while its pictures are being made", async () => {
+    service({ r1: project("r1") });
+    await useProjects.getState().open("r1");
+    await vi.advanceTimersByTimeAsync(0);
+    useProjects.setState({ projects: [summary("r1", { running: 2 })] });
+    expect(await useProjects.getState().leave()).toBe(false);
+    expect([currentProjectId(), useProjects.getState().notice]).toEqual(["r1", { key: "projects.leaveRunning", values: { name: "Project r1", count: 2 } }]);
+  });
+
+  it("keeps the settings as typed, so a setting the project never changed follows the person's default as it is now", async () => {
+    const fake = service({});
+    useKept.setState({ defaults: { m: { steps: 30 } } });
+    useCreate.setState({ models: [card], modelId: "m", prompt: "a kite" });
+    expect(await useProjects.getState().createProject("P")).toBe(true);
+    const pid = useProjects.getState().current?.id as string;
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    const form = (fake.puts()[0].body?.settings as { form: { typed: { steps: string } } }).form;
+    expect(form.typed.steps).toBe("");
+    expect(await useProjects.getState().leave()).toBe(true);
+    useKept.setState({ defaults: { m: { steps: 40 } } });
+    expect(await useProjects.getState().open(pid)).toBe(true);
+    const { steps, guidance, sampler, scheduler, raw } = useCreate.getState();
+    expect(steps).toBe("");
+    expect(changedFields({ steps, guidance, sampler, scheduler, raw }, card, useKept.getState().defaults.m)).toEqual([]);
+  });
+
+  it("says when the service could not keep the prompt of a launch, and stops saying it once it keeps one", async () => {
+    const fake = service({});
+    useCreate.setState({ models: [card], modelId: "m", prompt: "a sea" });
+    fake.state.historyError = { code: "history_write_failed", detail: "disk is full" };
+    await useCreate.getState().press();
+    expect(usePromptHistory.getState().unrecorded).toBe("disk is full (history_write_failed)");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(usePromptHistory.getState().unrecorded).toBe("disk is full (history_write_failed)");
+    fake.state.historyError = null;
+    await useCreate.getState().press();
+    expect(usePromptHistory.getState().unrecorded).toBeNull();
+  });
+
+  it("keeps why the history could not be read, with the service's code", async () => {
+    const fake = service({});
+    fake.state.historyRead = { status: 500, body: { error: "history_read_failed", detail: "history.json is not JSON" } };
+    await usePromptHistory.getState().refresh();
+    expect(usePromptHistory.getState().error).toBe("history.json is not JSON (history_read_failed)");
+    fake.state.historyRead = null;
+    await usePromptHistory.getState().refresh();
+    expect(usePromptHistory.getState().error).toBeNull();
+  });
+});
+
+describe("the list of projects as it is asked for", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("asks with the sort and the text, and takes only the answer to the latest ask", async () => {
+    const asked: URLSearchParams[] = [];
+    const answers: ((response: Response) => void)[] = [];
+    vi.stubGlobal("fetch", (url: string) => {
+      asked.push(new URL(url, "http://stand.in").searchParams);
+      return new Promise<Response>((resolve) => answers.push(resolve));
+    });
+    const listing = (id: string) => new Response(JSON.stringify({ projects: [summary(id)], total: 1, continue: null }));
+    useProjects.setState({ query: "", sort: "opened", projects: [] });
+    useProjects.getState().setSort("name");
+    useProjects.getState().setQuery("kite");
+    expect(asked.map((params) => [params.get("sort"), params.get("q")])).toEqual([["name", null], ["name", "kite"]]);
+    answers[1](listing("newer"));
+    await vi.waitFor(() => expect(useProjects.getState().projects.map((one) => one.id)).toEqual(["newer"]));
+    answers[0](listing("older"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useProjects.getState().projects.map((one) => one.id)).toEqual(["newer"]);
+    useProjects.setState({ query: "", sort: "opened", projects: [] });
   });
 });
 

@@ -1,15 +1,22 @@
 import { useEffect, useState } from "react";
-import { art } from "../../lib/art";
+import { art, ArtError } from "../../lib/art";
 
-/** The newest picture of a project as its cover; null while it has none. `stamp` reads it again when it changes. */
-export function useCover(pid: string, usable: boolean, stamp: number): string | null {
-  const [cover, setCover] = useState<string | null>(null);
+/** The cover of a project: the picture, none while it has no pictures, or why the newest picture could not be read. */
+export type Cover = { url: string | null; error: string | null };
+
+/** The newest picture of a project as its cover. `stamp` reads it again when it changes. */
+export function useCover(pid: string, usable: boolean, stamp: number): Cover {
+  const [cover, setCover] = useState<Cover>({ url: null, error: null });
   useEffect(() => {
     if (!usable) return;
     let live = true;
     art.works({ project: pid, limit: 1 })
-      .then((page) => { if (live) setCover(page.works[0] ? art.thumbUrl(page.works[0].id, 384) : null); })
-      .catch((problem: unknown) => console.error("[ERROR] the cover of project", pid, "was not read:", problem));
+      .then((page) => { if (live) setCover({ url: page.works[0] ? art.thumbUrl(page.works[0].id, 384) : null, error: null }); })
+      .catch((problem: unknown) => {
+        if (!live) return;
+        const detail = problem instanceof ArtError ? `${problem.message} (${problem.code})` : problem instanceof Error ? problem.message : String(problem);
+        setCover({ url: null, error: detail });
+      });
     return () => { live = false; };
   }, [pid, usable, stamp]);
   return cover;

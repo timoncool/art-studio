@@ -52,6 +52,14 @@ export function ringOf(pid: string, tasks: Followed[]): number | null {
   return Math.round(units.reduce((sum, unit) => sum + unit.pct, 0) / units.length);
 }
 
+/** How many pictures of a project are being made: the service's count, or the pictures this window follows when it knows of more. */
+export function runningOf(pid: string, projects: ProjectSummary[], tasks: Followed[]): number {
+  const summary = projects.find((one) => one.id === pid);
+  const listed = summary ? summary.running : 0;
+  const here = tasks.filter((task) => task.project === pid).flatMap((task) => task.units).filter((unit) => unit.status === "queued" || unit.status === "running").length;
+  return Math.max(listed, here);
+}
+
 const NAME_MAX = 60;
 
 /** The name of a project started from a prompt: its first words, cut at a word within the limit; empty for an empty prompt, and the service then numbers the project. */

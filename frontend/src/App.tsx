@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { api, SELECTION_CHANGED, slot } from "./lib/api";
@@ -18,8 +18,9 @@ import HomeScreen from "./components/home/HomeScreen";
 import ProjectBars from "./components/projects/ProjectBars";
 import { useProjects } from "./components/projects/projectStore";
 import LaunchWatch from "./components/create/LaunchWatch";
-import LibraryScreen from "./components/library/LibraryScreen";
-import ModelsScreen from "./components/models/ModelsScreen";
+// the screens a start does not open are read when they are first shown
+const LibraryScreen = lazy(() => import("./components/library/LibraryScreen"));
+const ModelsScreen = lazy(() => import("./components/models/ModelsScreen"));
 import Hotkeys from "./components/shell/Hotkeys";
 import FirstRun from "./components/setup/FirstRun";
 import { applyUiScale, scaleForKey, setUiScale, storedUiScale, UI_SCALE_EVENT } from "./lib/uiScale";
@@ -128,7 +129,11 @@ export default function App() {
           <Rail />
           <main data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
             <ProjectBars />
-            {section === "home" ? <HomeScreen /> : section === "create" ? <CreateScreen /> : section === "library" ? <LibraryScreen /> : section === "models" ? <ModelsScreen /> : (
+            {section === "home" ? <HomeScreen /> : section === "create" ? <CreateScreen /> : section === "library" || section === "models" ? (
+              <Suspense fallback={<div className="flex-1 grid place-items-center"><Loader2 size={22} className="animate-spin text-[var(--color-muted)]" /></div>}>
+                {section === "library" ? <LibraryScreen /> : <ModelsScreen />}
+              </Suspense>
+            ) : (
               <div className="flex-1 grid place-items-center text-center text-[var(--color-muted)]">
                 <div>
                   <div className="text-base font-semibold text-[var(--color-text)]">{t(`rail.${section}`)}</div>

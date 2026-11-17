@@ -6,6 +6,8 @@ import { SHORTCUTS } from "../../lib/shortcuts";
 import { useStore } from "../../store";
 import BoardsDialog from "./BoardsDialog";
 import ProjectSwitcher from "./ProjectSwitcher";
+import { useCreate } from "../create/createStore";
+import { runningOf } from "./projectsLogic";
 import { useProjects } from "./projectStore";
 import "./projects.css";
 
@@ -18,6 +20,9 @@ export default function ProjectChip() {
   const switcher = useProjects((s) => s.switcher);
   const boardsOpen = useProjects((s) => s.boardsOpen);
   const setSection = useStore((s) => s.setSection);
+  const projects = useProjects((s) => s.projects);
+  const tasks = useCreate((s) => s.tasks);
+  const running = current ? runningOf(current.id, projects, tasks) : 0;
   useChanged(PROJECT_CHANGED, (notice) => {
     if (isMine(notice)) return;
     const store = useProjects.getState();
@@ -37,7 +42,10 @@ export default function ProjectChip() {
     { id: "projects-new", label: t("projects.command.new"), group, run: () => void store.createProject().then((made) => { if (made) setSection("create"); }) },
     { id: "projects-page", label: t("projects.command.page"), group, run: () => toPage() },
     { id: "projects-home", label: t("projects.command.home"), group, run: () => { store.set({ page: false }); setSection("home"); } },
-    onCurrent("projects-leave", t("projects.command.leave"), () => void store.leave()),
+    {
+      id: "projects-leave", group, disabled: !current || running > 0, run: () => void store.leave(),
+      label: running > 0 ? t("projects.command.leaveRunning", { count: running }) : t("projects.command.leave"),
+    },
     onCurrent("projects-rename", t("projects.command.rename"), (pid) => toPage({ renaming: pid })),
     onCurrent("projects-pin", t(current?.pinned ? "projects.command.unpin" : "projects.command.pin"), (pid) => void store.pin(pid, !current?.pinned)),
     onCurrent("projects-duplicate", t("projects.command.duplicate"), (pid) => void store.duplicate(pid)),

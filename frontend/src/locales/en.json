@@ -400,7 +400,9 @@
       "nothingFor": "No prompt with “{{text}}”.",
       "empty": "No prompts yet. Each prompt you launch is kept here, the latest {{kept}}.",
       "keys": "Alt+↑ and Alt+↓ in the field walk these prompts; a step past the newest brings back what you were typing. The latest {{kept}} are kept.",
-      "keysRow": "Prompt history: older and newer"
+      "keysRow": "Prompt history: older and newer",
+      "unread": "The prompt history could not be read, so Alt+↑ and Alt+↓ have nothing to walk: {{detail}}",
+      "unrecorded": "The last prompt was not added to the history: {{detail}}. The pictures are being made anyway."
     },
     "layer": {
       "references": "References",
@@ -1609,6 +1611,9 @@
     },
     "openNamed": "Open the project {{name}}",
     "noPictures": "No pictures yet",
+    "coverFailed": "The cover could not be read: {{detail}}",
+    "unsavedFirst": "“{{name}}” has changes that were not saved. First choose what to do with them in the bar above.",
+    "leaveRunning": "“{{name}}” is making pictures ({{count}}): it stays open until they are done. Wait or cancel them.",
     "renameOf": "New name of {{name}}",
     "running": "being made: {{count}}",
     "openedOn": "opened {{date}}",
@@ -1636,6 +1641,7 @@
       "conflict": "changed elsewhere",
       "failed": "not saved",
       "failedWhy": "not saved: {{detail}}",
+      "failedBar": "“{{name}}” was not saved: {{detail}}. Try again, take the saved version or export your draft.",
       "retry": "Try again"
     },
     "conflict": {
@@ -1654,6 +1660,7 @@
       "new": "New project",
       "newNamed": "New project “{{name}}”",
       "none": "Work without a project",
+      "noneRunning": "Work without a project: not while pictures are being made ({{count}})",
       "all": "All projects",
       "open": "Pictures are being made",
       "recent": "Recent",
@@ -1665,6 +1672,7 @@
       "page": "Projects: all projects",
       "home": "Projects: Home",
       "leave": "Projects: work without a project",
+      "leaveRunning": "Projects: work without a project (not while pictures are being made: {{count}})",
       "rename": "Projects: rename the open project",
       "pin": "Projects: pin the open project",
       "unpin": "Projects: unpin the open project",
