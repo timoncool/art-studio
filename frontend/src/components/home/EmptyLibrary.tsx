@@ -7,6 +7,8 @@ import { projectsApi, type FamiliesOverview } from "../../lib/projectsApi";
 import { useSetupStatus } from "../../lib/useSetupStatus";
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
+import { useAssets } from "../models/assetsStore";
+import { failedDownloads } from "../models/modelsLogic";
 
 
 /**
@@ -32,9 +34,11 @@ export default function EmptyLibrary({ reason }: { reason: string | null }) {
   // a set whose files are all on the disk has nothing to install: why no model runs is the service's own word
   const set = recommended && !recommended.complete ? recommended : null;
   const onDisk = !!recommended?.complete;
-  const job = status?.active ?? null;
+  const job = status ? status.active : null;
+  const aside = useAssets((s) => s.aside);
+  const waiting = useAssets((s) => s.waiting);
   const running = job?.status === "downloading";
-  const failed = job?.status === "failed" ? 1 : 0;
+  const failed = failedDownloads(job, aside, waiting);
   const pct = job && job.total > 0 ? Math.round((job.downloaded / job.total) * 100) : 0;
   const install = async () => {
     if (!set || asking) return;

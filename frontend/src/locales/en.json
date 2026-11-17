@@ -1631,6 +1631,10 @@
     "exported": "The project was written to {{path}}.",
     "imported": "The project “{{name}}” was brought in, pictures: {{count}}.",
     "draftHanded": "Your draft went to the download as {{name}}. Check that it is in your downloads before you take the saved version.",
+    "lost": {
+      "bar": "“{{name}}” could not keep your changes: {{detail}}. The studio left the project; your changes stay in the form. Export them as a draft to keep them in a file.",
+      "barNoDraft": "“{{name}}” could not keep your changes: {{detail}}. The studio left the project and works outside one now."
+    },
     "problemBar": "The studio could not do that: {{detail}}. Try again; if it keeps happening, make a report in Settings → System diagnostics.",
     "problemBarNoRetry": "The studio could not do that: {{detail}}. If it keeps happening, make a report in Settings → System diagnostics.",
     "settingsUnreadable": "The form settings kept in “{{name}}” could not be read. The form stays as it is; they are replaced when you change it.",
@@ -1643,7 +1647,8 @@
       "conflict": "changed elsewhere",
       "failed": "not saved",
       "failedWhy": "not saved: {{detail}}",
-      "failedBar": "“{{name}}” was not saved: {{detail}}. Try again, take the saved version or export your draft.",
+      "failedBar": "“{{name}}” was not saved: {{detail}}. Try again, take the saved version, or export your draft and leave without saving.",
+      "leaveUnsaved": "Leave without saving",
       "retry": "Try again"
     },
     "conflict": {

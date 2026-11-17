@@ -238,7 +238,7 @@ describe("the open project", () => {
     localStorage.clear();
     useCreate.setState(useCreate.getInitialState(), true);
     useKept.setState({ defaults: {} });
-    useProjects.setState({ conflict: null, notice: null, problem: null, again: null, unopened: null, boardsOpen: false });
+    useProjects.setState({ conflict: null, notice: null, problem: null, again: null, unopened: null, boardsOpen: false, lost: null });
     useStore.setState({ section: "create" });
   });
   afterEach(async () => {
@@ -542,6 +542,83 @@ describe("the open project", () => {
     expect(gone).toHaveBeenCalledWith("blob:draft");
     expect(useProjects.getState().notice).toEqual({ key: "projects.draftHanded", values: { name: "Project d1.draft.json" } });
     click.mockRestore();
+  });
+
+  it("leaves a project deleted elsewhere when its save is answered 404, keeps the draft to export, and opens, leaves and starts projects after it", async () => {
+    const held = { g1: project("g1", { settings: saved }), g2: project("g2") };
+    const fake = service(held);
+    await useProjects.getState().open("g1");
+    delete (held as Record<string, Project>).g1;
+    useCreate.getState().set({ prompt: "work after the delete" });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(fake.puts()).toHaveLength(1);
+    const { current, status, lost } = useProjects.getState();
+    expect([current, currentProjectId(), status, localStorage.getItem("art-studio:project")]).toEqual([null, null, "saved", null]);
+    expect([lost?.name, lost?.detail, lost?.draft?.prompt, useCreate.getState().prompt]).toEqual(["Project g1", "no project g1 (project_not_found)", "work after the delete", "work after the delete"]);
+
+    const made = vi.fn((blob: Blob) => { void blob; return "blob:lost"; });
+    const before = { made: URL.createObjectURL, gone: URL.revokeObjectURL };
+    URL.createObjectURL = made;
+    URL.revokeObjectURL = vi.fn();
+    onTestFinished(() => { URL.createObjectURL = before.made; URL.revokeObjectURL = before.gone; });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    useProjects.getState().exportLost();
+    click.mockRestore();
+    const written = JSON.parse(await made.mock.calls[0][0].text()) as { project: string; form: { prompt: string } };
+    expect([written.project, written.form.prompt]).toEqual(["Project g1", "work after the delete"]);
+    expect(useProjects.getState().notice).toEqual({ key: "projects.draftHanded", values: { name: "Project g1.draft.json" } });
+
+    expect(await useProjects.getState().open("g2")).toBe(true);
+    expect(useProjects.getState().lost?.name).toBe("Project g1");
+    expect(await useProjects.getState().leave()).toBe(true);
+    expect(await useProjects.getState().createProject("after")).toBe(true);
+    expect(useProjects.getState().current?.name).toBe("after");
+    useProjects.getState().set({ lost: null });
+  });
+
+  it("switches at once when the save the switch flushes finds the open project gone", async () => {
+    const held = { h1: project("h1", { settings: saved }), h2: project("h2") };
+    service(held);
+    await useProjects.getState().open("h1");
+    delete (held as Record<string, Project>).h1;
+    useCreate.getState().set({ prompt: "typed just before the switch" });
+    expect(await useProjects.getState().open("h2")).toBe(true);
+    expect([useProjects.getState().current?.id, currentProjectId(), useProjects.getState().lost?.draft?.prompt]).toEqual(["h2", "h2", "typed just before the switch"]);
+    useProjects.getState().set({ lost: null });
+  });
+
+  it("leaves a project deleted during a conflict when the saved version is asked for", async () => {
+    const held = { k1: project("k1", { settings: saved, revision: 2 }) };
+    const fake = service(held);
+    await useProjects.getState().open("k1");
+    fake.state.refuse = { status: 409, body: { error: "project_changed", detail: "x", revision: 3, changed_by: "agent" } };
+    useCreate.getState().set({ prompt: "draft of the conflict" });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(useProjects.getState().status).toBe("conflict");
+    delete (held as Record<string, Project>).k1;
+    await useProjects.getState().takeSaved();
+    const { current, conflict, problem, lost } = useProjects.getState();
+    expect([current, conflict, problem, lost?.detail, lost?.draft?.prompt]).toEqual([null, null, null, "no project k1 (project_not_found)", "draft of the conflict"]);
+    expect(await useProjects.getState().leave()).toBe(true);
+    useProjects.getState().set({ lost: null });
+  });
+
+  it("leaves a damaged project without saving on request, keeping the draft, and starts a new project after it", async () => {
+    const fake = service({ x1: project("x1", { settings: saved }) });
+    await useProjects.getState().open("x1");
+    fake.state.broken.x1 = { status: 500, body: { error: "project_bad_json", detail: "project.json is not JSON" } };
+    useCreate.getState().set({ prompt: "work in a damaged project" });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(useProjects.getState().status).toBe("failed");
+    await useProjects.getState().takeSaved();
+    expect([useProjects.getState().status, useProjects.getState().problem]).toEqual(["failed", "project.json is not JSON (project_bad_json)"]);
+    expect(await useProjects.getState().leave()).toBe(false);
+    expect(await useProjects.getState().leaveUnsaved()).toBe(true);
+    const { current, status, lost } = useProjects.getState();
+    expect([current, status, lost?.detail, lost?.draft?.prompt]).toEqual([null, "saved", "project.json is not JSON (project_bad_json)", "work in a damaged project"]);
+    expect(await useProjects.getState().createProject("fresh")).toBe(true);
+    expect(useProjects.getState().current?.name).toBe("fresh");
+    useProjects.getState().set({ lost: null });
   });
 });
 

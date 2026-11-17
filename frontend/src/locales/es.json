@@ -1641,6 +1641,10 @@
     "exported": "El proyecto se escribió en {{path}}.",
     "imported": "El proyecto «{{name}}» se importó, imágenes: {{count}}.",
     "draftHanded": "Tu borrador se envió a la descarga como {{name}}. Comprueba que está en tus descargas antes de tomar la versión guardada.",
+    "lost": {
+      "bar": "«{{name}}» no puede guardar tus cambios: {{detail}}. El estudio salió del proyecto; tus cambios siguen en el formulario. Expórtalos como borrador para guardarlos en un archivo.",
+      "barNoDraft": "«{{name}}» no puede guardar tus cambios: {{detail}}. El estudio salió del proyecto y ahora trabaja fuera de él."
+    },
     "problemBar": "El estudio no pudo hacerlo: {{detail}}. Inténtalo de nuevo; si se repite, genera un informe en Ajustes → Diagnóstico del sistema.",
     "problemBarNoRetry": "El estudio no pudo hacerlo: {{detail}}. Si se repite, genera un informe en Ajustes → Diagnóstico del sistema.",
     "settingsUnreadable": "No se pudieron leer los ajustes del formulario guardados en «{{name}}». El formulario queda como está; se reemplazan cuando lo cambies.",
@@ -1653,7 +1657,8 @@
       "conflict": "cambiado en otro lugar",
       "failed": "sin guardar",
       "failedWhy": "sin guardar: {{detail}}",
-      "failedBar": "«{{name}}» no se guardó: {{detail}}. Vuelve a intentarlo, toma la versión guardada o exporta tu borrador.",
+      "failedBar": "«{{name}}» no se guardó: {{detail}}. Vuelve a intentarlo, toma la versión guardada, o exporta tu borrador y sal sin guardar.",
+      "leaveUnsaved": "Salir sin guardar",
       "retry": "Reintentar"
     },
     "conflict": {

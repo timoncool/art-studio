@@ -1641,6 +1641,10 @@
     "exported": "Le projet a été écrit dans {{path}}.",
     "imported": "Le projet « {{name}} » a été importé, images : {{count}}.",
     "draftHanded": "Votre brouillon a été confié au téléchargement sous {{name}}. Vérifiez qu'il est dans vos téléchargements avant de reprendre la version enregistrée.",
+    "lost": {
+      "bar": "« {{name}} » ne peut pas garder vos modifications : {{detail}}. Le studio a quitté le projet ; vos modifications restent dans le formulaire. Exportez-les en brouillon pour les garder dans un fichier.",
+      "barNoDraft": "« {{name}} » ne peut pas garder vos modifications : {{detail}}. Le studio a quitté le projet et travaille maintenant hors projet."
+    },
     "problemBar": "Le studio n'a pas pu le faire : {{detail}}. Réessayez ; si cela se répète, créez un rapport dans Réglages → Diagnostic du système.",
     "problemBarNoRetry": "Le studio n'a pas pu le faire : {{detail}}. Si cela se répète, créez un rapport dans Réglages → Diagnostic du système.",
     "settingsUnreadable": "Les réglages du formulaire gardés dans « {{name}} » sont illisibles. Le formulaire reste tel quel ; ils seront remplacés quand vous le modifierez.",
@@ -1653,7 +1657,8 @@
       "conflict": "modifié ailleurs",
       "failed": "non enregistré",
       "failedWhy": "non enregistré : {{detail}}",
-      "failedBar": "« {{name}} » n'a pas été enregistré : {{detail}}. Réessayez, reprenez la version enregistrée ou exportez votre brouillon.",
+      "failedBar": "« {{name}} » n'a pas été enregistré : {{detail}}. Réessayez, reprenez la version enregistrée, ou exportez votre brouillon et quittez sans enregistrer.",
+      "leaveUnsaved": "Quitter sans enregistrer",
       "retry": "Réessayer"
     },
     "conflict": {

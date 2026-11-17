@@ -1621,6 +1621,10 @@
     "exported": "项目已写入 {{path}}。",
     "imported": "项目“{{name}}”已导入，图片：{{count}}。",
     "draftHanded": "你的草稿已作为 {{name}} 交给下载。在采用已保存的版本之前，请确认它已在下载文件夹中。",
+    "lost": {
+      "bar": "“{{name}}”无法保存你的更改：{{detail}}。工作室已离开该项目；你的更改仍在表单中。将其导出为草稿即可保存到文件。",
+      "barNoDraft": "“{{name}}”无法保存你的更改：{{detail}}。工作室已离开该项目，现在在项目之外工作。"
+    },
     "problemBar": "工作室无法完成此操作：{{detail}}。请重试；如果反复出现，请在“设置”→“系统诊断”中生成报告。",
     "problemBarNoRetry": "工作室无法完成此操作：{{detail}}。如果反复出现，请在“设置”→“系统诊断”中生成报告。",
     "settingsUnreadable": "无法读取“{{name}}”中保存的表单设置。表单保持原样；修改表单后它们会被替换。",
@@ -1633,7 +1637,8 @@
       "conflict": "已在别处修改",
       "failed": "未保存",
       "failedWhy": "未保存：{{detail}}",
-      "failedBar": "“{{name}}”未保存：{{detail}}。请重试、采用已保存的版本或导出草稿。",
+      "failedBar": "“{{name}}”未保存：{{detail}}。请重试、采用已保存的版本，或导出草稿后不保存离开。",
+      "leaveUnsaved": "不保存并离开",
       "retry": "重试"
     },
     "conflict": {

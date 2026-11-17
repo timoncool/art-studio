@@ -23,11 +23,20 @@ export default function ProjectBars() {
   const undo = useProjects((s) => s.undo);
   const status = useProjects((s) => s.status);
   const failure = useProjects((s) => s.failure);
+  const lost = useProjects((s) => s.lost);
   const store = useProjects.getState();
   const failed = !!current && status === "failed";
-  if (!conflict && !failed && !notice && !problem && !undo) return null;
+  if (!conflict && !failed && !notice && !problem && !undo && !lost) return null;
   return (
     <div className="pj-bars">
+      {lost && (
+        <div className="pj-bar bad" role="alert">
+          <TriangleAlert size={15} aria-hidden="true" />
+          <span className="pj-bar-text">{t(lost.draft ? "projects.lost.bar" : "projects.lost.barNoDraft", { name: lost.name, detail: lost.detail })}</span>
+          {lost.draft && <button type="button" className="cr-chip cr-small" onClick={() => store.exportLost()}>{t("projects.conflict.exportDraft")}</button>}
+          <button type="button" className="pj-x" {...named(t("projects.dismiss"))} onClick={() => store.set({ lost: null })}><X size={15} /></button>
+        </div>
+      )}
       {failed && (
         <div className="pj-bar bad" role="alert">
           <TriangleAlert size={15} aria-hidden="true" />
@@ -35,6 +44,7 @@ export default function ProjectBars() {
           <button type="button" className="cr-chip cr-small" onClick={() => store.retrySave()}>{t("projects.save.retry")}</button>
           <button type="button" className="cr-chip cr-small" onClick={() => void store.takeSaved()}>{t("projects.conflict.takeSaved")}</button>
           <button type="button" className="cr-chip cr-small" onClick={() => store.exportDraft()}>{t("projects.conflict.exportDraft")}</button>
+          <button type="button" className="cr-chip cr-small" onClick={() => void store.leaveUnsaved()}>{t("projects.save.leaveUnsaved")}</button>
         </div>
       )}
       {conflict && current && (

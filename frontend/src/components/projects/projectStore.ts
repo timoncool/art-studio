@@ -21,6 +21,7 @@ const REMEMBERED_KEY = "art-studio:project";
 export type Current = { id: string; name: string; revision: number; pinned: boolean; boards: Board[] };
 export type Conflict = { revision: number; changedBy: string | null };
 export type Undo = { words: Words; run: () => void };
+export type Lost = { name: string; revision: number; detail: string; draft: ProjectForm | null };
 /** How a project's form meets the form on screen when the project is entered. */
 type Entry = "apply" | "keep" | "saved";
 
@@ -48,6 +49,8 @@ type State = {
   /** Asks again what `problem` refused; null when there is nothing to ask again. */
   again: (() => void) | null;
   undo: Undo | null;
+  /** The project the window had to leave because it is gone or cannot be written, with the draft it did not keep. */
+  lost: Lost | null;
   switcher: boolean;
   /** Home shows the page of all projects instead of its start. */
   page: boolean;
@@ -58,7 +61,7 @@ type State = {
   refresh: () => Promise<void>;
   setQuery: (query: string) => void;
   setSort: (sort: ProjectSort) => void;
-  set: (patch: Partial<Pick<State, "switcher" | "page" | "renaming" | "notice" | "problem" | "again" | "unopened" | "boardsOpen">>) => void;
+  set: (patch: Partial<Pick<State, "switcher" | "page" | "renaming" | "notice" | "problem" | "again" | "unopened" | "boardsOpen" | "lost">>) => void;
   /** Opens a project and gives the form its settings; false when it does not open, with the reason in `problem`. */
   open: (pid: string) => Promise<boolean>;
   /** Goes on outside any project; false, with the reason in `notice`, while its pictures are being made or a save of it is not settled. */
@@ -80,7 +83,12 @@ type State = {
   changedElsewhere: (revision: number, by: string | null) => void;
   takeSaved: () => Promise<void>;
   saveAsNew: () => Promise<void>;
+  /** Hands the draft a save of the open project left behind to a download. */
   exportDraft: () => void;
+  /** Hands the draft of the project the window had to leave to a download. */
+  exportLost: () => void;
+  /** Goes on outside a project whose save failed, keeping its draft in `lost`; false while its pictures are being made. */
+  leaveUnsaved: () => Promise<boolean>;
   retrySave: () => void;
   takeBack: () => void;
   /** False when the service refused it, with the reason in `problem`. */
@@ -106,6 +114,8 @@ function remember(pid: string | null): void {
 }
 
 const isText = (value: unknown): value is string => typeof value === "string";
+/** The service no longer holds the project: deleted elsewhere, or its folder removed. */
+const gone = (problem: unknown): boolean => problem instanceof ArtError && problem.code === "project_not_found";
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 type CreateState = ReturnType<typeof useCreate.getState>;
@@ -175,6 +185,8 @@ export const useProjects = create<State>((set, get) => {
         set({ conflict: { revision: problem.revision, changedBy: problem.changedBy } });
         return { kind: "conflict" };
       }
+      // awaited, so a switch that flushed this save starts only once the window is out of the gone project
+      if (gone(problem)) await lose(codedText(problem));
       return { kind: "failed", reason: codedText(problem) };
     }
   };
@@ -208,6 +220,13 @@ export const useProjects = create<State>((set, get) => {
     await useCreate.getState().load();
     showFirst(null);
     void usePromptHistory.getState().refresh();
+  };
+  /** Leaves a project that cannot keep the form any more; its draft stays in `lost` until the person lets it go. */
+  const lose = async (detail: string) => {
+    const current = get().current;
+    if (!current) return;
+    set({ lost: { name: current.name, revision: current.revision, detail, draft: saver.draft() ?? formNow() } });
+    await exit();
   };
   const showFirst = (pid: string | null) => {
     const first = inProject(useCreate.getState().tasks, pid)[0];
@@ -250,6 +269,18 @@ export const useProjects = create<State>((set, get) => {
     void usePromptHistory.getState().refresh();
     void get().refresh();
   };
+  const handDraft = (from: { name: string; revision: number; draft: ProjectForm }) => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify({ project: from.name, revision: from.revision, form: from.draft }, null, 2)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${from.name}.draft.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    // the window cannot see whether the download was written: the person is asked to look before the draft is let go
+    set({ notice: { key: "projects.draftHanded", values: { name: link.download } } });
+  };
   const offerUndo = (undo: Undo) => {
     clearTimeout(undoTimer);
     set({ undo });
@@ -274,7 +305,7 @@ export const useProjects = create<State>((set, get) => {
   };
   return {
     current: null, status: "saved", failure: null, conflict: null, projects: [], total: 0, resume: null, listed: false, listError: null,
-    query: "", sort: "opened", unopened: null, notice: null, problem: null, again: null, undo: null, switcher: false, page: false, renaming: null, boardsOpen: false,
+    query: "", sort: "opened", unopened: null, notice: null, problem: null, again: null, undo: null, lost: null, switcher: false, page: false, renaming: null, boardsOpen: false,
     set: (patch) => set(patch),
     boot: () => {
       // asked twice at once (a development render runs effects twice), the project is opened once
@@ -336,7 +367,7 @@ export const useProjects = create<State>((set, get) => {
         return false;
       }
       if (!(await settled())) return false;
-      await exit();
+      if (get().current) await exit();
       return true;
     },
     holdSaves: (on) => {
@@ -407,8 +438,15 @@ export const useProjects = create<State>((set, get) => {
     takeSaved: async () => {
       const pid = get().current?.id;
       if (!pid) return;
-      const project = await attempt(() => projectsApi.get(pid), () => void get().takeSaved());
-      if (!project) return;
+      set({ problem: null, again: null, notice: null });
+      let project: Project;
+      try {
+        project = await projectsApi.get(pid);
+      } catch (problem) {
+        if (gone(problem)) await lose(codedText(problem));
+        else set({ problem: codedText(problem), again: () => void get().takeSaved() });
+        return;
+      }
       applying = true;
       try {
         otherSettings = Object.fromEntries(Object.entries(project.settings).filter(([key]) => key !== "form"));
@@ -436,16 +474,23 @@ export const useProjects = create<State>((set, get) => {
       const current = get().current;
       const draft = saver.draft() ?? formNow();
       if (!current || !draft) return;
-      const url = URL.createObjectURL(new Blob([JSON.stringify({ project: current.name, revision: current.revision, form: draft }, null, 2)], { type: "application/json" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${current.name}.draft.json`;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      // the window cannot see whether the download was written: the person is asked to look before the draft is let go
-      set({ notice: { key: "projects.draftHanded", values: { name: link.download } } });
+      handDraft({ name: current.name, revision: current.revision, draft });
+    },
+    exportLost: () => {
+      const lost = get().lost;
+      if (lost?.draft) handDraft({ ...lost, draft: lost.draft });
+    },
+    leaveUnsaved: async () => {
+      const current = get().current;
+      const failure = get().failure;
+      if (!current || get().status !== "failed" || failure === null) return false;
+      const running = runningHere();
+      if (running > 0) {
+        set({ notice: { key: "projects.leaveRunning", values: { name: current.name, count: running } } });
+        return false;
+      }
+      await lose(failure);
+      return true;
     },
     retrySave: () => void saver.flush(),
     takeBack: () => {
