@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { repeatSettings } from "../src/components/create/launchActions";
 import type { Asset, ModelCard } from "../src/lib/art";
 import { useCreate } from "../src/components/create/createStore";
 import { applyPreset } from "../src/components/create/form/actions";
@@ -251,6 +252,23 @@ describe("what the person decided stands against a switch", () => {
     useKept.getState().savePreset(presetOf("p", "Fine", { model: "roomy", count: 2 }, false, "random"));
     expect(applyPreset(useKept.getState().presets[0])).toBe(true);
     expect(useCreate.getState().modelId).toBe("roomy");
+    expect(useSwitchNotice.getState().notice).toBeNull();
+  });
+});
+
+describe("repeating the settings of a picture", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("takes its model and numbers but leaves the canvas as it is, even where the model refuses the size", async () => {
+    const recipe = { model: "coarse", prompt: "a lake", steps: 24, guidance: 4.5, sampler: "heun", width: 1024, height: 1024 };
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(JSON.stringify({
+      id: "w1", recipe, prompt: "a lake", favorite: false, disliked: false, origin: { engine: "mock", engine_version: "1", model: "COARSE", family: "coarse", place: "local", seed: 5, settings: {} },
+    }), { status: 200 })));
+    useCreate.setState({ budget: 0.5 });
+    await repeatSettings("w1");
+    expect(useCreate.getState()).toMatchObject({
+      modelId: "coarse", steps: "24", guidance: "4.5", sampler: "heun", seed: "5", exactSize: { width: 640, height: 480 }, budget: 0.5,
+    });
     expect(useSwitchNotice.getState().notice).toBeNull();
   });
 });

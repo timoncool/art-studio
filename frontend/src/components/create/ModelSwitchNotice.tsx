@@ -22,8 +22,8 @@ export default function ModelSwitchNotice() {
     <div className="cr-switch" role="status" aria-live="polite">
       <ul>
         {notice.lines.map((line, at) => {
-          const names = (line.fields ?? []).map((field) => ("key" in field ? t(field.key) : field.text)).join(", ");
-          return <li key={at}>{t(line.key, { ...(line.values ?? {}), names })}</li>;
+          const named = line.fields ? { names: line.fields.map((field) => ("key" in field ? t(field.key) : field.text)).join(", ") } : {};
+          return <li key={at}>{t(line.key, { ...(line.values ?? {}), ...named })}</li>;
         })}
       </ul>
       <button type="button" className="cr-chip" onClick={undo}><Undo2 size={14} />{t("create.form.undo")}</button>

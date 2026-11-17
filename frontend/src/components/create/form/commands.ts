@@ -4,6 +4,7 @@ import { useCommands, type Command } from "../../../lib/commands";
 import { MAX_COUNT } from "../createLogic";
 import { useCreate } from "../createStore";
 import { useModelPick } from "../modelPick";
+import { useSwitchNotice } from "../modelSwitch";
 import { shownOf } from "../taskViews";
 import {
   applyPreset, chooseAspect, chooseBudget, chooseQuality, chooseSeedMode, fixSize, followAllDefault, followDefault, makeAllDefault, makeDefault,
@@ -42,6 +43,7 @@ export function useFormCommands(model: ModelCard | undefined, open: { sizes: () 
   const ownAspects = useKept((s) => s.aspects);
   const presets = useKept((s) => s.presets);
   const undo = useKept((s) => s.undo);
+  const switched = useSwitchNotice((s) => s.notice !== null);
   const group = t("create.settings");
   const changed = model ? changedFields(settings, model, kept) : [];
   const ownSize = !model || (!!size && size.width === model.defaults.width && size.height === model.defaults.height);
@@ -91,6 +93,7 @@ export function useFormCommands(model: ModelCard | undefined, open: { sizes: () 
     ...presets.map((preset) => ({ id: `create.preset.${preset.id}`, label: t("create.form.presetApply", { name: preset.name }), group, run: () => { applyPreset(preset); } })),
     ...presets.map((preset) => ({ id: `create.preset.delete.${preset.id}`, label: t("create.form.presetDelete", { name: preset.name }), group, run: () => { set({ panelOpen: true }); useKept.getState().deletePreset(preset.id); } })),
     { id: "create.form.undo", label: t("create.form.undo"), group, run: () => useKept.getState().takeBack(), disabled: !undo },
+    { id: "create.switch.undo", label: t("create.switch.undo"), group, run: () => useSwitchNotice.getState().undo(), disabled: !switched },
   ];
   useCommands("create-form", commands);
 }

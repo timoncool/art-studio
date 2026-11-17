@@ -491,7 +491,8 @@
     "switch": {
       "defaults": "{{names}} : retour aux valeurs de {{model}}. Ce que vous aviez réglé pour {{previous}} revient avec lui.",
       "restored": "{{names}} : ce que vous aviez réglé plus tôt pour {{model}}.",
-      "size": "La taille a été abandonnée : {{model}} ne la prend pas."
+      "size": "La taille a été abandonnée : {{model}} ne la prend pas.",
+      "undo": "Annuler le changement de modèle"
     },
     "form": {
       "undo": "Annuler",

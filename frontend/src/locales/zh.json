@@ -485,7 +485,8 @@
     "switch": {
       "defaults": "{{names}}：已恢复为 {{model}} 的默认值。你为 {{previous}} 设置的值会随它一起回来。",
       "restored": "{{names}}：你之前为 {{model}} 设置的值。",
-      "size": "尺寸已被舍弃：{{model}} 不支持该尺寸。"
+      "size": "尺寸已被舍弃：{{model}} 不支持该尺寸。",
+      "undo": "撤销模型切换"
     },
     "form": {
       "undo": "撤销",

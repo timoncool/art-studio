@@ -491,7 +491,8 @@
     "switch": {
       "defaults": "{{names}}: voltaram aos valores de {{model}}. O que você definiu para {{previous}} volta com ele.",
       "restored": "{{names}}: o que você definiu antes para {{model}}.",
-      "size": "O tamanho foi descartado: {{model}} não o aceita."
+      "size": "O tamanho foi descartado: {{model}} não o aceita.",
+      "undo": "Desfazer a troca de modelo"
     },
     "form": {
       "undo": "Desfazer",

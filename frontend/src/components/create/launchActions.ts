@@ -32,8 +32,9 @@ export async function repeatSettings(work: string): Promise<void> {
     const whole = await art.work(work);
     const form = useCreate.getState();
     const { patch, missingModel } = repeatedSettings(whole, form.models, { kept: useKept.getState().defaults });
+    // the canvas stays as it is, whatever the picture's model takes
     form.moveTo({
-      ...patch, mode: null, modePrompt: "", start: null, submitError: null,
+      ...patch, exactSize: form.exactSize, budget: form.budget, mode: null, modePrompt: "", start: null, submitError: null,
       notice: missingModel ? { key: "create.launch.modelKept", values: { name: missingModel } } : null,
     }, true);
     recallSections(whole.recipe);

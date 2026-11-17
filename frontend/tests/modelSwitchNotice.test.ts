@@ -1,6 +1,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import "../src/lib/i18n";
 import ModelSwitchNotice from "../src/components/create/ModelSwitchNotice";
 import { useSwitchNotice } from "../src/components/create/modelSwitch";
 
@@ -29,6 +30,23 @@ describe("the notice of a model switch", () => {
     act(() => undo!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(order).toEqual(["sections", "model"]);
     expect(host.querySelector(".cr-switch")).toBeNull();
+    act(() => root.unmount());
+  });
+
+  it("words the lines in full: the names of the values and the names a section brings", async () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(ModelSwitchNotice)));
+    act(() => useSwitchNotice.getState().show(
+      [{ key: "create.switch.defaults", values: { model: "B", previous: "A" }, fields: [{ key: "create.steps" }, { text: "detail" }] }, { key: "lora.notice.off", values: { names: "Detail" } }],
+      [],
+    ));
+    const texts = [...host.querySelectorAll(".cr-switch li")].map((item) => item.textContent ?? "");
+    expect(texts[0]).toContain("Steps, detail");
+    expect(texts[0]).toContain("B");
+    expect(texts[1]).toContain("LoRAs");
+    expect(texts[1]).toMatch(/: Detail$/);
     act(() => root.unmount());
   });
 

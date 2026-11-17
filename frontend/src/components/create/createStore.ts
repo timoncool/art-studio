@@ -243,8 +243,6 @@ export const useCreate = create<State>((set, get) => {
   let recallAsk = 0;
   const take = (given: Recalled, recipe: Recipe | null) => {
     get().moveTo({ ...given, ...(given.aspect ? { exactSize: null } : {}), mode: null, modePrompt: "" }, recipe !== null);
-    // the recipe sets everything the notice of an earlier pass of this recall told about
-    if (recipe) useSwitchNotice.getState().dismiss();
     const card = get().models.find((one) => one.id === given.modelId);
     if (recipe && card) get().setForm(formFrom(recipe, card, useKept.getState()));
     if (recipe) recallSections(recipe);
@@ -294,6 +292,7 @@ export const useCreate = create<State>((set, get) => {
     set: (patch) => get().moveTo(patch),
     moveTo: (patch, quiet = false) => {
       const before = get();
+      if (quiet) useSwitchNotice.getState().dismiss();
       if ("modelId" in patch && patch.modelId !== before.modelId) return switchModel(before, patch, quiet);
       if ("exactSize" in patch || !("aspect" in patch || "modelId" in patch)) return set(patch);
       set({ ...patch, exactSize: "modelId" in patch ? keptSize(before, patch) : null });
