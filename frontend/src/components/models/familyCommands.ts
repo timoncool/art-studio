@@ -4,7 +4,6 @@ import { applySettings } from "./applySettings";
 import { recommendedSet, usableCard } from "./familiesLogic";
 import { useFamilies } from "./familiesStore";
 
-/** The palette commands of the catalogue of families: the recommended set in one step, every set that lacks files, the settings of an installed model, and the refresh. `show` brings the sets into view first. */
 export function useFamilyCommands(group: string, show: () => void): Command[] {
   const { t } = useTranslation();
   const overview = useFamilies((s) => s.overview);

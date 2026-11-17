@@ -5,7 +5,7 @@ import { named } from "../../lib/a11y";
 import { fmtBytes } from "../../lib/format";
 import type { FamilyView, Overview, SetView } from "../../lib/families";
 import { applySettings } from "./applySettings";
-import { chosenVariant, countOf, criteriaOf, engineBytes, engineNeed, engineOf, formatText, leastGb, membersOf, quantMark, recommendedIn, slotChoices, usableCard, wantedOf } from "./familiesLogic";
+import { chosenVariant, countOf, withCode, criteriaOf, engineBytes, engineNeed, engineOf, formatText, leastGb, membersOf, quantMark, recommendedIn, slotChoices, usableCard, wantedOf } from "./familiesLogic";
 import { useFamilies } from "./familiesStore";
 import { CompatPlate, FitBadge, PartsList } from "./FamilyBits";
 import Failure from "./Failure";
@@ -14,7 +14,7 @@ import "./families.css";
 function Count({ count }: { count: { done: number; total: number; complete: boolean } }) {
   const { t } = useTranslation();
   if (count.total === 0) return <small className="md-quiet">{t("models.families.noFiles")}</small>;
-  return <small className={`fm-count${count.complete ? " done" : ""}`}>{count.complete ? <><Check size={12} />{t("models.families.whole")}</> : t("models.families.filesOf", { done: count.done, total: count.total })}</small>;
+  return <small className={`fm-count${count.complete ? " done" : ""}`}>{count.complete ? <><Check size={12} />{t("models.families.whole")}</> : t("models.families.filesOf", { done: count.done, count: count.total })}</small>;
 }
 
 function stepQuant(event: KeyboardEvent<HTMLDivElement>, family: FamilyView) {
@@ -75,7 +75,9 @@ function Detail({ overview, family }: { overview: Overview; family: FamilyView }
         <span className="md-kick">{t("models.families.parts")}</span>
         <PartsList files={wanted.files} />
         {choices.map((choice) => (
-          <p key={choice.slot} className="md-quiet">{t("models.families.choices", { slot: choice.label, taken: choice.taken?.name ?? "", others: choice.others.map((file) => file.name).join(", ") })}</p>
+          <p key={choice.slot} className="md-quiet">{choice.taken
+            ? t("models.families.choices", { slot: choice.label, taken: choice.taken.name, others: choice.others.map((file) => file.name).join(", ") })
+            : t("models.families.choicesNone", { slot: choice.label, others: choice.others.map((file) => file.name).join(", ") })}</p>
         ))}
         {!wanted.exact && <p className="md-quiet">{t("models.families.partsPending")}</p>}
         {wanted.exact && wanted.missing.length > 0 && (
@@ -171,7 +173,8 @@ export default function FamilyBlock({ recommendedOnly = false }: { recommendedOn
   const refreshing = useFamilies((s) => s.refreshing);
   const [picked, setPicked] = useState<string | null>(null);
   useEffect(() => { void useFamilies.getState().load(); }, []);
-  if (phase === "failed" && problem) return <Failure row view={{ code: problem.code, text: problem.detail, seconds: null, keyOf: null, url: null }} onRetry={() => { void useFamilies.getState().load(); }} />;
+  const failure = problem ? <Failure row view={withCode(problem)} onRetry={() => { void useFamilies.getState().load(); }} /> : null;
+  if (phase === "failed" && failure) return failure;
   if (!overview) return <div className="md-rowline" role="status">{t("models.loading")}</div>;
   if (overview.sets.length === 0) return <p className="md-quiet">{t("models.families.none")}</p>;
   const reco = overview.sets.find((one) => one.id === overview.recommended_set) ?? null;
@@ -179,9 +182,10 @@ export default function FamilyBlock({ recommendedOnly = false }: { recommendedOn
   const set = (recommendedOnly ? reco : overview.sets.find((one) => one.id === picked) ?? reco ?? overview.sets[0]) ?? overview.sets[0];
   return (
     <section className="fm-block" aria-label={t("models.families.title")}>
+      {failure}
       <div className="fm-row">
         <span className="md-kick">{t(recommendedOnly ? "models.recommended" : "models.families.title")}</span>
-        <span className="md-quiet fm-space">{t("models.families.space", { used: fmtBytes(overview.on_disk_bytes), free: overview.free_bytes === null ? "?" : fmtBytes(overview.free_bytes) })}</span>
+        <span className="md-quiet fm-space">{overview.free_bytes === null ? t("models.families.spaceUnknown", { used: fmtBytes(overview.on_disk_bytes) }) : t("models.families.space", { used: fmtBytes(overview.on_disk_bytes), free: fmtBytes(overview.free_bytes) })}</span>
         <span className="md-grow" />
         <button type="button" className="md-btn" disabled={refreshing || overview.offline} title={overview.offline ? t("models.families.offline") : t("models.families.refreshHint")} onClick={() => { void useFamilies.getState().refresh(); }}>
           <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} />{t("models.families.refresh")}

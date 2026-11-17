@@ -5,7 +5,7 @@ import { fmtBytes } from "../../lib/format";
 import type { Fit, CompatState, PartFile } from "../../lib/families";
 import ConfirmDialog from "../ConfirmDialog";
 import Failure from "./Failure";
-import { compatMark, fitMark, isEmpty, partLines, type Consent } from "./familiesLogic";
+import { compatMark, fitMark, isEmpty, partLines, withCode, type Consent } from "./familiesLogic";
 import { useFamilies } from "./familiesStore";
 import "./models.css";
 import "./families.css";
@@ -48,12 +48,12 @@ function Question({ consent, busy, onStarted }: { consent: Consent; busy: boolea
   const { t } = useTranslation();
   const none = isEmpty(consent);
   const message = none ? t("models.families.consentEmpty") : [
-    t(consent.exact ? "models.families.consentSize" : "models.families.consentAtLeast", { size: fmtBytes(consent.bytes), files: consent.files.length }),
-    consent.free !== null ? t(consent.fits ? "models.families.consentFree" : "models.families.consentNoSpace", { free: fmtBytes(consent.free), missing: fmtBytes(Math.max(0, consent.bytes - consent.free)) }) : "",
+    t(consent.exact ? "models.families.consentSize" : "models.families.consentAtLeast", { size: fmtBytes(consent.bytes), count: consent.files.length }),
+    consent.free === null ? t("models.families.consentFreeUnknown") : t(consent.fits ? "models.families.consentFree" : "models.families.consentNoSpace", { free: fmtBytes(consent.free), missing: fmtBytes(Math.max(0, consent.bytes - consent.free)) }),
     consent.files.join(", "),
   ].filter(Boolean).join(" ");
   return (
-    <ConfirmDialog title={t("models.families.consentTitle", { name: consent.name })} message={message} confirmLabel={t("setup.downloadOne")} disabled={none || !consent.fits || busy}
+    <ConfirmDialog title={t("models.families.consentTitle", { name: consent.name })} message={message} confirmLabel={t("setup.downloadOne")} disabled={none || consent.fits === false || busy}
       onConfirm={async () => { if (await useFamilies.getState().start()) onStarted(); }} onCancel={() => useFamilies.getState().ask(null)} />
   );
 }
@@ -66,7 +66,7 @@ export function InstallTrouble() {
   if (!problem) return <InstallNotes />;
   return (
     <p className="md-note bad" role="alert">
-      {problem.detail} <span className="mono">({problem.code})</span>
+      {problem.text ?? t("models.error.offline")}{problem.code && <> <span className="mono">({problem.code})</span></>}
       <button type="button" className="md-btn" onClick={() => useFamilies.getState().clearInstallProblem()}>{t("models.families.dismiss")}</button>
     </p>
   );
@@ -96,7 +96,7 @@ export function CatalogueState() {
   const { t } = useTranslation();
   const phase = useFamilies((s) => s.phase);
   const problem = useFamilies((s) => s.problem);
-  if (phase === "failed" && problem) return <Failure row view={{ code: problem.code, text: `${problem.detail} (${problem.code})`, seconds: null, keyOf: null, url: null }} onRetry={() => { void useFamilies.getState().load(); }} />;
+  if (phase === "failed" && problem) return <Failure row view={withCode(problem)} onRetry={() => { void useFamilies.getState().load(); }} />;
   if (phase === "idle" || phase === "loading") return <p className="md-quiet" role="status"><Loader2 size={14} className="animate-spin" /> {t("create.parts.loading")}</p>;
   return null;
 }

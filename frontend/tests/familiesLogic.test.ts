@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { FamilyView, Overview, PartFile, SetView, Variant } from "../src/lib/families";
 import { absent, chosenVariant, compatMark, consentFor, consentOfFamily, consentOfUpdate, countOf, criteriaOf, engineNeed, familyOf, fitMark, isEmpty, leastGb, mergeEngines, quantAsk, OWN_SETTINGS, quantMark, recommendedIn, slotChoices, stopsOf, usableCard, wantedOf } from "../src/components/models/familiesLogic";
+import i18next from "i18next";
 import en from "../src/locales/en.json";
+import ru from "../src/locales/ru.json";
 
 const GIB = 1024 ** 3;
 const file = (id: string, presence: PartFile["presence"], bytes = 100, extra: Partial<PartFile> = {}): PartFile =>
@@ -76,6 +78,9 @@ describe("N of M files and the missing parts", () => {
     expect(found).toHaveLength(1);
     expect(found[0].taken?.id).toBe("enc");
     expect(found[0].others.map((one) => one.id)).toEqual(["enc2"]);
+    const unused = slotChoices(family({ files: [q4.files[0]], slots: [{ slot: "text_encoder", role: "text_encoder", label: "Text encoder", required: false, one_of: null, default: false, encoder: null, choices: [encoder, other] }] }));
+    expect(unused[0].taken).toBeNull();
+    expect(unused[0].others.map((one) => one.id)).toEqual(["enc", "enc2"]);
     expect(slotChoices(family({ slots: [{ slot: "vae", role: "vae", label: "VAE", required: true, one_of: null, default: true, encoder: null, choices: [vae] }] }))).toEqual([]);
   });
 });
@@ -109,7 +114,18 @@ describe("the question before a download", () => {
     const small = consentFor({ free_bytes: 400 }, { family: "fam" }, "Fam", [file("a", "missing", 300), file("b", "installed", 900), file("c", "missing", 200)]);
     expect(small).toMatchObject({ bytes: 500, free: 400, fits: false, files: ["a", "c"] });
     expect(consentFor({ free_bytes: 500 }, { family: "fam" }, "Fam", [file("a", "missing", 500)]).fits).toBe(true);
-    expect(consentFor({ free_bytes: null }, { family: "fam" }, "Fam", [file("a", "missing", 500)]).fits).toBe(true);
+    expect(consentFor({ free_bytes: null }, { family: "fam" }, "Fam", [file("a", "missing", 500)])).toMatchObject({ free: null, fits: null });
+  });
+
+  it("words one file in the singular in English and Russian, from the real locale files", async () => {
+    const i18n = i18next.createInstance();
+    await i18n.init({ lng: "en", resources: { en: { translation: en }, ru: { translation: ru } }, interpolation: { escapeValue: false } });
+    expect(i18n.t("models.families.consentSize", { count: 1, size: "300 B" })).toBe("1 file, 300 B to download.");
+    expect(i18n.t("create.parts.lacks", { count: 1 })).toBe("1 file missing");
+    expect(i18n.t("models.families.filesOf", { done: 2, count: 3 })).toBe("2 of 3 files on disk");
+    expect(i18n.t("models.families.consentAtLeast", { count: 1, lng: "ru", size: "1 B" })).toMatch(/^Не меньше 1 файла,/);
+    expect(i18n.t("models.families.consentAtLeast", { count: 5, lng: "ru", size: "1 B" })).toMatch(/^Не меньше 5 файлов,/);
+    expect(i18n.t("create.parts.lacks", { count: 1, lng: "ru" })).toBe("Не хватает 1 файла");
   });
 
   it("narrows to the named parts and asks for the other quantization by name", () => {

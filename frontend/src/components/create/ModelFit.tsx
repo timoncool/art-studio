@@ -7,6 +7,7 @@ import { ASSETS_CHANGED, useChanged } from "../../lib/mcpBridge";
 import { familyOf, leastGb, wantedOf } from "../models/familiesLogic";
 import { useFamilies } from "../models/familiesStore";
 import { CatalogueState, FitBadge } from "../models/FamilyBits";
+import { useCreate } from "./createStore";
 import { InstallBar } from "./ModelInstall";
 import type { ModelInstall } from "./useModelInstall";
 
@@ -17,7 +18,10 @@ export default function ModelFit({ model, install }: { model: ModelCard | undefi
   const chosen = useFamilies((s) => (model ? s.quants[model.family] ?? null : null));
   useEffect(() => { if (phase === "idle") void useFamilies.getState().load(); }, [phase]);
   useChanged(ASSETS_CHANGED, (notice) => {
-    if (notice.changed === "assets" || notice.changed === "families") void useFamilies.getState().load();
+    if (notice.changed === "assets" || notice.changed === "families") {
+      void useFamilies.getState().load();
+      void useCreate.getState().load();
+    }
   });
   const local = model?.place === "local";
   const family = local ? familyOf(overview, model?.family) : null;
@@ -40,7 +44,7 @@ export default function ModelFit({ model, install }: { model: ModelCard | undefi
         <small className="fm-fit-line">
           <FitBadge fit={fit} title={family.pick?.text} />
           {gb !== null && <span>{t("models.families.memory", { gb })}</span>}
-          {wanted && lacking && wanted.exact && <span className="bad">{t("create.parts.lacks", { files: wanted.missing.length })}</span>}
+          {wanted && lacking && wanted.exact && <span className="bad">{t("create.parts.lacks", { count: wanted.missing.length })}</span>}
         </small>
       )}
       {view && (view.running || view.paused || view.failed) && (

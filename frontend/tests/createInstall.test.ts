@@ -7,6 +7,8 @@ import { section } from "../src/components/create/sections/parts";
 import type { ModelCard } from "../src/lib/art";
 import type { FamilyView, Overview, PartFile } from "../src/lib/families";
 import { useFamilies } from "../src/components/models/familiesStore";
+import { failureView } from "../src/components/models/modelsLogic";
+import en from "../src/locales/en.json";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -72,9 +74,18 @@ describe("the install question of the Create form with the settings panel closed
 
   it("shows the result line of the install outside the closed panel", async () => {
     await act(async () => { root.render(createElement(CreateScreen)); });
-    act(() => { useFamilies.setState({ installProblem: { code: "offline", detail: "No network." } }); });
+    act(() => { useFamilies.setState({ installProblem: { code: "offline", text: "No network.", seconds: null, keyOf: null, url: null } }); });
     const note = [...host.querySelectorAll("[role='alert']")].find((one) => one.textContent?.includes("No network."));
     expect(note).toBeDefined();
     expect(hidden(note!)).toBe(false);
+  });
+
+  it("tells a network failure in the window's words, never the raw message", async () => {
+    await act(async () => { root.render(createElement(CreateScreen)); });
+    act(() => { useFamilies.setState({ installProblem: failureView(new TypeError("Failed to fetch")) }); });
+    const note = [...host.querySelectorAll("[role='alert']")].find((one) => one.textContent?.includes(en.models.error.offline));
+    expect(note).toBeDefined();
+    expect(note?.textContent).not.toContain("Failed to fetch");
+    expect(note?.textContent).not.toContain("(window)");
   });
 });

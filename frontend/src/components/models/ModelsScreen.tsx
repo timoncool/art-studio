@@ -144,10 +144,12 @@ export default function ModelsScreen() {
   const setStatusKeys = useStore((s) => s.setStatusKeys);
   useEffect(() => {
     setStatusKeys([
-      { keys: "/", label: t("models.keysLine.search") },
-      { keys: "← → ↑ ↓", label: t("models.keysLine.move") },
-      { keys: "Enter", label: t("models.keysLine.open") },
-      { keys: "Space", label: t("models.selectKey") },
+      ...(tab === RECOMMENDED ? [] : [
+        { keys: "/", label: t("models.keysLine.search") },
+        { keys: "← → ↑ ↓", label: t("models.keysLine.move") },
+        { keys: "Enter", label: t("models.keysLine.open") },
+        { keys: "Space", label: t("models.selectKey") },
+      ]),
       ...(tab === MINE || tab === RECOMMENDED ? [] : [{ keys: "Ctrl+Enter", label: t("models.batch.pickDownload") }]),
       ...(tab === MINE ? [{ keys: "Del", label: t("models.keysLine.delete") }] : []),
       { keys: "Esc", label: t("models.keysLine.close") },
@@ -161,9 +163,10 @@ export default function ModelsScreen() {
       const now = useModels.getState();
       if (now.opened || now.keysOf || useAssets.getState().opened || document.querySelector('.md-dialog, .md-menu, [aria-modal="true"]')) return;
       if (event.key === "/" || event.code === "Slash") {
+        if (!search.current) return;
         event.preventDefault();
-        search.current?.focus();
-        search.current?.select();
+        search.current.focus();
+        search.current.select();
         return;
       }
       const first = body.current?.querySelector<HTMLElement>("[data-tile]");
@@ -186,7 +189,7 @@ export default function ModelsScreen() {
     return () => watch.disconnect();
   }, [tab, phase, items.length, favouritesOnly]);
 
-  const text = source ? filters?.text ?? "" : mineText;
+  const text = tab === MINE ? mineText : filters?.text ?? "";
   const openFound = (typed: string): boolean => {
     const found = recognise(typed);
     if (found.kind !== "entry") return false;
@@ -285,7 +288,7 @@ export default function ModelsScreen() {
               </span>
             ))}
           </div>
-          <label className="md-search" title={t("models.searchHint")}>
+          {tab !== RECOMMENDED && <label className="md-search" title={t("models.searchHint")}>
             <Search size={16} />
             <input ref={search} type="search" value={text} placeholder={t("models.search")} aria-label={t("models.search")} spellCheck={false}
               onChange={(event) => {
@@ -299,11 +302,11 @@ export default function ModelsScreen() {
                 else if (source) void act.search();
               }} />
             <kbd className="mono">/</kbd>
-          </label>
+          </label>}
           <button type="button" className="md-btn" title={t("models.links.hint")} onClick={() => setLinking(true)}><ListPlus size={14} />{t("models.links.open")}</button>
           <span className="md-grow" />
-          <input type="range" className="md-slider" min={TILE_MIN} max={TILE_MAX} step={SLIDER_STEP} value={tile} {...named(t("models.tileSize"))}
-            onChange={(event) => act.setTile(Number(event.target.value))} />
+          {tab !== RECOMMENDED && <input type="range" className="md-slider" min={TILE_MIN} max={TILE_MAX} step={SLIDER_STEP} value={tile} {...named(t("models.tileSize"))}
+            onChange={(event) => act.setTile(Number(event.target.value))} />}
         </div>
         {source && filters && (
           <div className="md-row md-filters">

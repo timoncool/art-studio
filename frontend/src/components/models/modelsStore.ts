@@ -5,7 +5,6 @@ import { useCreate } from "../create/createStore";
 import { authorKey, clampTile, failureView, favouriteOf, filtersFor, hoverPictures, keptFavourites, keptFilters, keptHide, keptPresets, keptWords, lineageOf, offeredFamilies, presetOf, searchQuery, siteFamilies, TILE_DEFAULT, toggleFamily, withPreset, type FailureView, type Filters, type Hide, type Lineage, type Preset } from "./modelsLogic";
 
 export const MINE = "mine";
-/** The tab of the set the catalogue recommends for this card; like `MINE` it is no site. */
 export const RECOMMENDED = "recommended";
 
 const ADULT_KEY = "art-studio:models-adult";

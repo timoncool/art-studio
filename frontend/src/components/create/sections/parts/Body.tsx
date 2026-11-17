@@ -31,7 +31,9 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
       {family.pick && <p className="cr-note">{family.pick.text}</p>}
       <PartsList files={wanted.files} />
       {wanted.exact && choices.map((choice) => (
-        <p key={choice.slot} className="cr-note">{t("models.families.choices", { slot: choice.label, taken: choice.taken?.name ?? "", others: choice.others.map((file) => file.name).join(", ") })}</p>
+        <p key={choice.slot} className="cr-note">{choice.taken
+          ? t("models.families.choices", { slot: choice.label, taken: choice.taken.name, others: choice.others.map((file) => file.name).join(", ") })
+          : t("models.families.choicesNone", { slot: choice.label, others: choice.others.map((file) => file.name).join(", ") })}</p>
       ))}
       {!wanted.exact && <p className="cr-note">{t("models.families.partsPending")}</p>}
       {wanted.missing.length > 0 && (

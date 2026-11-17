@@ -1,14 +1,11 @@
 import { create } from "zustand";
 import { api, type SetupComponent } from "../../lib/api";
 import { art, type ModelCard } from "../../lib/art";
-import { CatalogFailure } from "../../lib/catalog";
 import { familiesApi, type Installed, type Overview } from "../../lib/families";
-import { consentOfFamily, consentOfSet, consentOfUpdate, engineNeed, engineOf, familyOf, isEmpty, membersOf, type Consent } from "./familiesLogic";
+import { consentOfFamily, consentOfSet, consentOfUpdate, engineNeed, engineOf, familyOf, isEmpty, type Consent } from "./familiesLogic";
+import { failureView, type FailureView } from "./modelsLogic";
 
-export type Trouble = { code: string; detail: string };
-
-const trouble = (problem: unknown): Trouble =>
-  problem instanceof CatalogFailure ? { code: problem.code, detail: problem.message } : { code: "window", detail: problem instanceof Error ? problem.message : String(problem) };
+export type Trouble = FailureView;
 
 export type Last = { answer: Installed; consent: Consent };
 
@@ -58,7 +55,7 @@ export const useFamilies = create<State>((set, get) => ({
       const [overview, cards, status] = await Promise.all([familiesApi.overview(), art.models(), api.setupStatus()]);
       if (mine === sequence) set({ overview, cards, components: status.components, phase: "ready", problem: null });
     } catch (problem) {
-      if (mine === sequence) set({ phase: "failed", problem: trouble(problem) });
+      if (mine === sequence) set((state) => ({ phase: state.overview ? "ready" : "failed", problem: failureView(problem) }));
     }
   },
   refresh: async () => {
@@ -67,7 +64,7 @@ export const useFamilies = create<State>((set, get) => ({
       await familiesApi.refresh();
       await get().load();
     } catch (problem) {
-      set({ installProblem: trouble(problem) });
+      set({ installProblem: failureView(problem) });
     } finally {
       set({ refreshing: false });
     }
@@ -83,7 +80,7 @@ export const useFamilies = create<State>((set, get) => ({
     const { overview, cards, components } = get();
     const target = overview?.sets.find((one) => one.id === id);
     if (!overview || !target) return;
-    get().ask(consentOfSet(overview, target, membersOf(overview, target), engineOf(overview, { set: id }, cards, components)));
+    get().ask(consentOfSet(overview, target, engineOf(overview, { set: id }, cards, components)));
   },
   askUpdate: () => {
     const { overview, last, cards, components } = get();
@@ -101,7 +98,7 @@ export const useFamilies = create<State>((set, get) => ({
       await get().load();
       return true;
     } catch (problem) {
-      set({ installProblem: trouble(problem), asking: null });
+      set({ installProblem: failureView(problem), asking: null });
       return false;
     } finally {
       set({ starting: false });

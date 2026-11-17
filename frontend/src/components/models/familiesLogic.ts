@@ -2,6 +2,7 @@ import type { ParseKeys } from "i18next";
 import type { SetupComponent } from "../../lib/api";
 import type { ModelCard } from "../../lib/art";
 import type { CompatState, FamilyView, Fit, InstallAsk, Overview, PartFile, SetView, Variant } from "../../lib/families";
+import type { FailureView } from "./modelsLogic";
 
 const GIB = 1024 ** 3;
 
@@ -85,7 +86,11 @@ export function mergeEngines(needs: EngineNeed[]): EngineNeed {
 }
 
 /** `exact` is false when the service still chooses some files (a quantization other than the program's pick): `bytes` and `files` are then a lower bound. */
-export type Consent = { ask: InstallAsk; name: string; bytes: number; free: number | null; fits: boolean; files: string[]; exact: boolean };
+export type Consent = { ask: InstallAsk; name: string; bytes: number; free: number | null; fits: boolean | null; files: string[]; exact: boolean };
+
+export function withCode(view: FailureView): FailureView {
+  return view.text && view.code ? { ...view, text: `${view.text} (${view.code})` } : view;
+}
 
 export const isEmpty = (consent: Pick<Consent, "files">): boolean => consent.files.length === 0;
 
@@ -95,7 +100,7 @@ export function consentFor(overview: Pick<Overview, "free_bytes">, ask: InstallA
   const builds = ask.only ? [] : engine;
   const bytes = sumBytes(fetched) + engineBytes(builds);
   const free = overview.free_bytes;
-  return { ask, name, bytes, free, fits: free === null || bytes <= free, files: [...builds.map((part) => part.name), ...fetched.map((file) => file.name)], exact };
+  return { ask, name, bytes, free, fits: free === null ? null : bytes <= free, files: [...builds.map((part) => part.name), ...fetched.map((file) => file.name)], exact };
 }
 
 /**
@@ -119,8 +124,8 @@ export function consentOfFamily(overview: Overview, family: FamilyView, chosen: 
   return consentFor(overview, { family: family.id, ...(quant ? { quant } : {}), ...(named ? { only: named } : {}) }, family.name, wanted.files, engine, false, wanted.exact);
 }
 
-export function consentOfSet(overview: Overview, set: SetView, families: FamilyView[], engine: EngineNeed = []): Consent {
-  return consentFor(overview, { set: set.id }, set.name, set.missing.length > 0 ? set.missing : families.flatMap((family) => family.missing), engine);
+export function consentOfSet(overview: Overview, set: SetView, engine: EngineNeed = []): Consent {
+  return consentFor(overview, { set: set.id }, set.name, set.missing, engine);
 }
 
 export function engineOf(overview: Overview, ask: InstallAsk, cards: CardParts[], components: SetupParts[]): EngineNeed {
@@ -175,7 +180,7 @@ export function slotChoices(family: FamilyView): SlotChoice[] {
   return family.slots
     .filter((slot) => slot.choices.length > 1)
     .map((slot) => {
-      const taken = family.files.find((file) => file.slot === slot.slot) ?? slot.choices.find((file) => file.presence !== "missing") ?? slot.choices[0] ?? null;
+      const taken = family.files.find((file) => file.slot === slot.slot) ?? null;
       return { slot: slot.slot, label: slot.label, required: slot.required, taken, others: slot.choices.filter((file) => file.id !== taken?.id) };
     });
 }
