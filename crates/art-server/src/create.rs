@@ -170,7 +170,13 @@ fn kind_of(operation: Op) -> JobKind {
 
 /// Checks a recipe and queues its pictures. A picture made from another one goes ahead of the pictures that
 /// wait in turn.
+#[cfg(test)]
 pub(crate) async fn submit(deps: &Deps, asked: Recipe) -> Result<Task, CreateError> {
+    submit_in(deps, asked, None).await
+}
+
+/// `submit` for a project: the works of the task are the project's.
+pub(crate) async fn submit_in(deps: &Deps, asked: Recipe, project: Option<String>) -> Result<Task, CreateError> {
     let (library, engines, assets) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone());
     let prepared = tokio::task::spawn_blocking(move || prepare(asked, &library, &engines, &assets)).await.map_err(|error| CreateError::Queue(error.to_string()))??;
     let task = crate::platform::ids::new_id();
@@ -192,14 +198,15 @@ pub(crate) async fn submit(deps: &Deps, asked: Recipe) -> Result<Task, CreateErr
             "width": one.recipe.width,
             "height": one.recipe.height,
             "seed": seed,
+            "project": project,
         });
         let mut meta = JobMeta::new(kind_of(one.recipe.operation), None).with_info(info);
         if one.recipe.source.is_some() {
             meta = meta.ahead();
         }
         let slot = Arc::new(preview::Slot::default());
-        let (unit_deps, unit_task, unit_slot) = (deps.clone(), task.clone(), slot.clone());
-        let body: jobs::JobFn = Box::new(move |progress| run_unit(&unit_deps, &one, &unit_task, index, &unit_slot, progress));
+        let (unit_deps, unit_task, unit_slot, unit_project) = (deps.clone(), task.clone(), slot.clone(), project.clone());
+        let body: jobs::JobFn = Box::new(move |progress| run_unit(&unit_deps, &one, &unit_task, unit_project.as_deref(), index, &unit_slot, progress));
         let job_id = deps.jobs.enqueue(meta, body).await.map_err(|error| CreateError::Queue(format!("{error:?}")))?;
         deps.previews.bind(&job_id, &slot);
         units.push(Unit { index, job_id, seed });
@@ -284,7 +291,7 @@ fn failed(error: CreateError) -> String {
 }
 
 /// Makes one picture of a task and keeps it as a work.
-fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, index: u32, slot: &preview::Slot, progress: ProgressFn) -> Result<Value, String> {
+fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>, index: u32, slot: &preview::Slot, progress: ProgressFn) -> Result<Value, String> {
     let recipe = &prepared.recipe;
     let request = recipe::request(prepared, &deps.library).map_err(failed)?;
     let cancel = CancelFlag::new();
@@ -336,7 +343,7 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, index: u32, slot: &pre
             timings: output.timings,
             parent: kept.source.as_ref().and_then(|source| source.parent()).map(|work| Parent { work: work.to_string(), relation: kept.operation.name().to_string() }),
             task: Some(task.to_string()),
-            project: None,
+            project: project.map(str::to_string),
             image: output.image,
         })
         .map_err(|error| failed(CreateError::Library(error)))?;

@@ -1,0 +1,137 @@
+//! Projects as tools: the list, one project, its settings and boards, and the history of prompts.
+
+use axum::http::Method;
+use serde_json::{json, Value};
+
+use super::{body_without, get, given, id_only, object, pid, post, query, segment, send, text, Tool};
+
+fn board_id() -> Value {
+    json!({ "type": "string", "description": "board id from project_get" })
+}
+
+fn project_path(args: &Value) -> Result<String, String> {
+    Ok(format!("/projects/{}", segment(&text(args, "pid")?)))
+}
+
+pub(super) fn tools() -> Vec<Tool> {
+    vec![
+        Tool {
+            name: "projects_list",
+            description: "The projects: id, name, times (created_at, opened_at, changed_at, Unix seconds), pinned, revision, boards (how many), running (pictures being made), group (pinned, today, week or earlier) and, for a project that does not open, broken with its code and what to do. Pinned first, then by group, inside a group by sort. continue names the project opened last that opens; total counts the matches before limit.",
+            schema: || {
+                object(
+                    json!({
+                        "q": { "type": "string", "description": "words in the name" },
+                        "sort": { "type": "string", "enum": ["opened", "changed", "created", "name"], "description": "opened by default; dates newest first, names A to Z" },
+                        "limit": { "type": "integer", "minimum": 1 },
+                    }),
+                    &[],
+                )
+            },
+            call: |args| get(format!("/projects{}", query(&[("q", given(args, "q")), ("sort", given(args, "sort")), ("limit", given(args, "limit"))]))),
+        },
+        Tool {
+            name: "project_create",
+            description: "Make a project: a folder with its settings, prompt history and boards. An empty name takes the next default name (Project 1, Project 2 ...). Answers the project with its id.",
+            schema: || object(json!({ "name": { "type": "string", "description": "at most 120 characters" } }), &[]),
+            call: |args| post("/projects".into(), body_without(args, &[])),
+        },
+        Tool {
+            name: "project_get",
+            description: "One project whole: name, times, pinned, settings (the form values it overrides), prompt_history (newest first), boards (id, name, works in order), revision and author (window, agent or api) of the last save. A project that does not open is refused with its code and what to do.",
+            schema: || id_only("pid", "project id (projects_list)"),
+            call: |args| get(project_path(args)?),
+        },
+        Tool {
+            name: "project_open",
+            description: "Mark a project as opened now: it moves up the list and becomes what continue names. It changes no revision. Answers the project.",
+            schema: || id_only("pid", "project id (projects_list)"),
+            call: |args| post(format!("{}/open", project_path(args)?), json!({})),
+        },
+        Tool {
+            name: "project_update",
+            description: "Save a project's own settings: settings replaces the whole set of form values the project overrides, name renames it. Answers the project with its new revision.",
+            schema: || {
+                object(
+                    json!({ "pid": pid(), "name": { "type": "string" }, "settings": { "type": "object", "description": "the form values of the project, by key; the whole set, not a change" } }),
+                    &["pid"],
+                )
+            },
+            call: |args| send(Method::PUT, project_path(args)?, body_without(args, &["pid"])),
+        },
+        Tool {
+            name: "project_rename",
+            description: "Rename a project (at most 120 characters). Answers the project.",
+            schema: || object(json!({ "pid": pid(), "name": { "type": "string" } }), &["pid", "name"]),
+            call: |args| send(Method::PATCH, project_path(args)?, json!({ "name": text(args, "name")? })),
+        },
+        Tool {
+            name: "project_pin",
+            description: "Pin a project to the top of the list (pinned true) or let it go (false). Answers the project.",
+            schema: || object(json!({ "pid": pid(), "pinned": { "type": "boolean" } }), &["pid", "pinned"]),
+            call: |args| send(Method::PATCH, project_path(args)?, json!({ "pinned": args.get("pinned").and_then(Value::as_bool).ok_or("'pinned' is required (true or false)")? })),
+        },
+        Tool {
+            name: "project_delete",
+            description: "Move a project's folder to the system recycle bin: the pictures stay in the library, project_restore takes the folder back. A project whose pictures are being made is refused (project_busy).",
+            schema: || id_only("pid", "project id (projects_list)"),
+            call: |args| send(Method::DELETE, project_path(args)?, json!({})),
+        },
+        Tool {
+            name: "project_restore",
+            description: "Take the project deleted last under this id back from the recycle bin. Refused when the id is in use or the bin no longer has it; on macOS the Bin's Put Back does it.",
+            schema: || id_only("pid", "the id of the deleted project"),
+            call: |args| post(format!("{}/restore", project_path(args)?), json!({})),
+        },
+        Tool {
+            name: "project_board_create",
+            description: "Add a named board (an ordered list of works) to a project, with works already on it. Answers the board and the project.",
+            schema: || {
+                object(
+                    json!({ "pid": pid(), "name": { "type": "string" }, "works": { "type": "array", "items": { "type": "string" }, "description": "work ids (works_list), in order" } }),
+                    &["pid", "name"],
+                )
+            },
+            call: |args| post(format!("{}/boards", project_path(args)?), body_without(args, &["pid"])),
+        },
+        Tool {
+            name: "project_board_update",
+            description: "Change a board: name renames it, add puts works at its end (a work already there stays where it is), remove takes works off (one that is not there is skipped), order is the whole new order - every work of the board once, after add and remove. Answers the project.",
+            schema: || {
+                object(
+                    json!({
+                        "pid": pid(),
+                        "board_id": board_id(),
+                        "name": { "type": "string" },
+                        "add": { "type": "array", "items": { "type": "string" }, "description": "work ids" },
+                        "remove": { "type": "array", "items": { "type": "string" }, "description": "work ids" },
+                        "order": { "type": "array", "items": { "type": "string" }, "description": "every work id of the board once, in the new order" },
+                    }),
+                    &["pid", "board_id"],
+                )
+            },
+            call: |args| send(Method::PATCH, format!("{}/boards/{}", project_path(args)?, segment(&text(args, "board_id")?)), body_without(args, &["pid", "board_id"])),
+        },
+        Tool {
+            name: "project_board_delete",
+            description: "Delete a board of a project; its works stay in the library. Answers the project.",
+            schema: || object(json!({ "pid": pid(), "board_id": board_id() }), &["pid", "board_id"]),
+            call: |args| send(Method::DELETE, format!("{}/boards/{}", project_path(args)?, segment(&text(args, "board_id")?)), json!({})),
+        },
+        Tool {
+            name: "prompt_history",
+            description: "The latest 100 prompts, newest first, with the time of each: of all work, or of one project (project). q keeps the prompts that contain the words, whatever their case. A prompt written again moves up instead of repeating.",
+            schema: || {
+                object(
+                    json!({
+                        "project": { "type": "string", "description": "project id (projects_list); absent is the history of all work" },
+                        "q": { "type": "string" },
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+                    }),
+                    &[],
+                )
+            },
+            call: |args| get(format!("/prompts/history{}", query(&[("project", given(args, "project")), ("q", given(args, "q")), ("limit", given(args, "limit"))]))),
+        },
+    ]
+}

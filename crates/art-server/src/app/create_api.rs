@@ -75,15 +75,44 @@ pub(super) async fn models_get(State(state): State<AppState>) -> Response {
     }
 }
 
-pub(super) async fn task_create(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+/// POST /tasks: the recipe, and beside it the project (`project`) the works belong to. The prompt goes into the
+/// history of all work and of the project; a history that cannot be written is told in `history_error` and does not
+/// stop the pictures.
+pub(super) async fn task_create(State(state): State<AppState>, Json(mut body): Json<Value>) -> Response {
+    let project = match body.as_object_mut().and_then(|fields| fields.remove("project")) {
+        None | Some(Value::Null) => None,
+        Some(Value::String(pid)) if !pid.is_empty() => Some(pid),
+        Some(_) => return refuse(StatusCode::BAD_REQUEST, "bad_request", "project: a project id"),
+    };
     let recipe = match recipe_of(body) {
         Ok(recipe) => recipe,
         Err(response) => return response,
     };
-    match create::submit(&deps(&state), recipe).await {
-        Ok(task) => Json(task).into_response(),
-        Err(error) => refused(&error),
+    if let Some(pid) = project.clone() {
+        let projects = state.projects.clone();
+        match joined(tokio::task::spawn_blocking(move || projects.check(&pid)).await) {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => return super::projects_api::failed(&error),
+            Err(response) => return response,
+        }
     }
+    let prompt = recipe.prompt.clone();
+    let task = match create::submit_in(&deps(&state), recipe, project.clone()).await {
+        Ok(task) => task,
+        Err(error) => return refused(&error),
+    };
+    let projects = state.projects.clone();
+    let recorded = joined(tokio::task::spawn_blocking(move || projects.record_prompt(project.as_deref(), &prompt)).await);
+    let mut answer = json!(task);
+    match recorded {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => {
+            tracing::error!("[ERROR] the prompt history did not take a prompt: {} {}", error.code(), error.localize());
+            answer["history_error"] = json!({ "code": error.code(), "detail": error.localize() });
+        }
+        Err(response) => return response,
+    }
+    Json(answer).into_response()
 }
 
 pub(super) async fn task_plan(State(state): State<AppState>, Json(body): Json<Value>) -> Response {

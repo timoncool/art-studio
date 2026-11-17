@@ -1,5 +1,5 @@
 use super::{files::*, jobs_api::*, setup_api::*, ui_api::*};
-use crate::app::{assets_api, catalog_api, create_api, diagnostics, endpoints, guard, hub, journal, secrets_api, service, studio_settings, timings, tools};
+use crate::app::{assets_api, catalog_api, create_api, diagnostics, endpoints, guard, hub, journal, projects_api, secrets_api, service, studio_settings, timings, tools};
 use crate::{mcp, AppState};
 use axum::routing::{get, post};
 use axum::Router;
@@ -56,6 +56,13 @@ pub fn build_router(state: AppState) -> Router {
         .route("/tasks/plan", post(create_api::task_plan))
         .route("/inputs", post(create_api::input_add))
         .route("/inputs/{id}", get(create_api::input_file))
+        .route("/projects", get(projects_api::list).post(projects_api::create))
+        .route("/projects/{pid}", get(projects_api::get).put(projects_api::put).patch(projects_api::patch).delete(projects_api::delete))
+        .route("/projects/{pid}/open", post(projects_api::open))
+        .route("/projects/{pid}/restore", post(projects_api::restore))
+        .route("/projects/{pid}/boards", post(projects_api::board_create))
+        .route("/projects/{pid}/boards/{bid}", axum::routing::patch(projects_api::board_update).delete(projects_api::board_delete))
+        .route("/prompts/history", get(projects_api::prompt_history))
         .route("/works", get(create_api::works_list))
         .route("/works/{id}", get(create_api::work_get).patch(create_api::work_mark).delete(create_api::work_delete))
         .route("/works/{id}/file", get(create_api::work_file))

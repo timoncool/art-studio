@@ -515,7 +515,9 @@
       "proxy": "proxy",
       "key": "chave",
       "job": "tarefa",
-      "image": "imagem"
+      "image": "imagem",
+      "project": "projeto",
+      "board": "quadro"
     },
     "quoted": "“{{name}}”"
   },
