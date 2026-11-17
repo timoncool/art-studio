@@ -44,7 +44,7 @@ pub(super) fn tools() -> &'static [Tool] {
             },
             Tool {
                 name: "job_cancel",
-                description: "Cancel a job: a waiting one never starts, a running one stops at its next step and ends as cancelled.",
+                description: "Cancel a job: a waiting one never starts, a running one stops at its next step and ends as cancelled (it shows cancelling until the engine has stopped).",
                 schema: || id_only("job_id", "job id a tool returned"),
                 call: |args| post(format!("/jobs/{}/cancel", segment(&text(args, "job_id")?)), json!({})),
             },
@@ -99,7 +99,7 @@ pub(super) fn tools() -> &'static [Tool] {
             },
             Tool {
                 name: "settings_set",
-                description: "Change one setting to a text value: local_backend=auto|gpu|vulkan|cpu, gpu_index=auto|<number>, run_mode=local|cloud|mixed, cloud_daily_limit_usd=<number, 0 for no limit>. Keys and the proxy have tools of their own. Answers the settings after the change.",
+                description: "Change one setting to a text value: local_backend=auto|gpu|vulkan|cpu, gpu_index=auto|<number>, run_mode=local|cloud|mixed, cloud_daily_limit_usd=<number, 0 for no limit>, stall_seconds=<30 to 86400: how long a running picture may say nothing before it is stopped as engine_stalled, 600 by default>. Keys and the proxy have tools of their own. Answers the settings after the change.",
                 schema: || object(json!({ "key": { "type": "string" }, "value": { "type": "string" } }), &["key", "value"]),
                 call: |args| {
                     let key = text(args, "key")?;
@@ -205,6 +205,7 @@ pub(super) fn tools() -> &'static [Tool] {
         all.extend(window::tools());
         all.extend(art_tools::tools());
         all.extend(project_tools::tools());
+        all.extend(queue_tools::tools());
         all.extend(studio_tools::tools());
         all.extend(guides::tools());
         all
@@ -292,7 +293,7 @@ pub(crate) fn annotations(name: &str) -> Value {
         "prompt_history",
     ];
     // writes over what was stored, so the earlier content is gone: a client asks first
-    const OVERWRITES: &[&str] = &["openrouter_set_key", "journal_clear", "window_command_drop"];
+    const OVERWRITES: &[&str] = &["openrouter_set_key", "journal_clear", "window_command_drop", "jobs_clear"];
     let changes = CHANGES.iter().any(|verb| name.split('_').any(|word| word == *verb));
     let read_only =
         READ_NAMES.contains(&name) || !changes && READS.iter().any(|part| name.ends_with(part) || name.contains(&format!("{part}_")));

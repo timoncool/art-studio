@@ -25,6 +25,8 @@ pub struct AppState {
     pub(crate) library: std::sync::Arc<crate::library::Library>,
     /// The latest preview frame of every unit that runs.
     pub(crate) previews: crate::create::Previews,
+    /// The tasks of the queue and what became of their pictures: `<root>/data/tasks`.
+    pub(crate) tasks: crate::create::Tasks,
     /// The model sites: one client, its politeness per host, and the sites' keys.
     pub(crate) catalog: std::sync::Arc<crate::catalog::Catalog>,
     /// The model files a person added: LoRAs and the other kinds under `<root>/models/<kind>`.
@@ -66,17 +68,27 @@ impl AppState {
         if broken > 0 {
             tracing::error!("[ERROR] projects that do not open: {broken}; the list shows why");
         }
+        let library = std::sync::Arc::new(crate::library::Library::new(repo_root.join("data")));
+        let (tasks, unfinished) = crate::create::Tasks::open(&repo_root.join("data"), &library);
+        if unfinished > 0 {
+            tracing::info!("[jobs] interrupted pictures of tasks: {unfinished} (they can be continued)");
+        }
+        let jobs = JobQueue::with_completion_observer(hub::job_ended);
+        tasks.attach(&jobs);
+        let stall_root = mroot.clone();
+        jobs.set_stall(move || crate::engines::selection::stall_limit(&stall_root));
         AppState {
             projects,
             engines: std::sync::Arc::new(crate::engines::Engines::new(&repo_root)),
-            library: std::sync::Arc::new(crate::library::Library::new(repo_root.join("data"))),
+            library,
             previews: crate::create::Previews::default(),
+            tasks,
             catalog,
             assets,
             repo_root,
             workspace,
             web_root,
-            jobs: JobQueue::with_completion_observer(hub::job_ended),
+            jobs,
             models_root: mroot,
             downloads,
         }

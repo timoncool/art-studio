@@ -132,16 +132,20 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "image_create",
-            description: "Make pictures: queues one job per picture and answers the task id and the jobs (job_id, seed) at once. Wait with studio_wait job_id; a finished job's result names its work (work_get, work_image). A picture made from another one (source_work) goes ahead of the pictures that wait in turn.",
+            description: "Make pictures: queues one job per picture and answers the task id and the jobs (job_id, seed) at once. Wait with studio_wait job_id; a finished job's result names its work (work_get, work_image). A picture made from another one (source_work) goes ahead of the pictures that wait in turn, and so does every picture of a task made with first true.",
             schema: || {
                 let mut properties = recipe_properties();
                 properties["project"] = json!({ "type": "string", "description": "the project the pictures belong to (projects_list): they become its works and the prompt goes into its history; none leaves them outside any project" });
+                properties["first"] = json!({ "type": "boolean", "description": "put the pictures of this task first in the queue, before the jobs that wait (not a part of the recipe)" });
                 object(properties, &["model"])
             },
             call: |args| {
                 let mut body = recipe(args)?;
                 if let Some(project) = given(args, "project") {
                     body["project"] = json!(project);
+                }
+                if let Some(first) = args.get("first").filter(|first| !first.is_null()) {
+                    body["first"] = first.clone();
                 }
                 post("/tasks".into(), body)
             },

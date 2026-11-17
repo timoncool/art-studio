@@ -17,12 +17,12 @@ use crate::engines::Busy;
 use crate::library::{self, LibraryError};
 use crate::{models, AppState};
 
-fn deps(state: &AppState) -> create::Deps {
-    create::Deps { jobs: state.jobs.clone(), engines: state.engines.clone(), library: state.library.clone(), assets: state.assets.clone(), previews: state.previews.clone() }
+pub(super) fn deps(state: &AppState) -> create::Deps {
+    create::Deps { jobs: state.jobs.clone(), engines: state.engines.clone(), library: state.library.clone(), assets: state.assets.clone(), previews: state.previews.clone(), tasks: state.tasks.clone() }
 }
 
 /// A refusal as the window reads it: the code, the words in its language, and what it can offer instead.
-fn refused(error: &CreateError) -> Response {
+pub(super) fn refused(error: &CreateError) -> Response {
     let status = match error {
         CreateError::Library(LibraryError::NotFound(_)) | CreateError::UnknownModel(_) | CreateError::LoraNotInstalled(_) => StatusCode::NOT_FOUND,
         other if other.is_refusal() => StatusCode::BAD_REQUEST,
@@ -51,6 +51,15 @@ fn lift_project(body: &mut Value) -> Result<Option<String>, Fail> {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(pid)) if !pid.is_empty() => Ok(Some(pid)),
         Some(_) => Err(Fail::of(refuse(StatusCode::BAD_REQUEST, "bad_request", "project: a project id"))),
+    }
+}
+
+/// Takes the `first` field off a request body: how the task goes into the queue is no part of the recipe.
+fn lift_first(body: &mut Value) -> Result<bool, Fail> {
+    match body.as_object_mut().and_then(|fields| fields.remove("first")) {
+        None => Ok(false),
+        Some(Value::Bool(first)) => Ok(first),
+        Some(_) => Err(Fail::of(refuse(StatusCode::BAD_REQUEST, "bad_request", "first: true or false"))),
     }
 }
 
@@ -85,12 +94,16 @@ pub(super) async fn models_get(State(state): State<AppState>) -> Response {
     }
 }
 
-/// POST /tasks: the recipe, and beside it the project (`project`) the works belong to. The prompt goes into the
-/// history of all work and of the project; a history that cannot be written is told in `history_error` and does not
-/// stop the pictures.
+/// POST /tasks: the recipe, and beside it the project (`project`) the works belong to and whether the task goes
+/// first in the queue (`first`). The prompt goes into the history of all work and of the project; a history that
+/// cannot be written is told in `history_error` and does not stop the pictures.
 pub(super) async fn task_create(State(state): State<AppState>, Json(mut body): Json<Value>) -> Response {
     let project = match lift_project(&mut body) {
         Ok(project) => project,
+        Err(fail) => return fail.into_response(),
+    };
+    let first = match lift_first(&mut body) {
+        Ok(first) => first,
         Err(fail) => return fail.into_response(),
     };
     let recipe = match recipe_of(body) {
@@ -106,7 +119,7 @@ pub(super) async fn task_create(State(state): State<AppState>, Json(mut body): J
         }
     }
     let prompt = recipe.prompt.clone();
-    let task = match create::submit_in(&deps(&state), recipe, project.clone()).await {
+    let task = match create::submit_in(&deps(&state), recipe, project.clone(), first).await {
         Ok(task) => task,
         Err(error) => return refused(&error),
     };

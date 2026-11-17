@@ -10,6 +10,7 @@ mod hub;
 mod journal;
 mod localize;
 mod projects_api;
+mod queue_api;
 mod revisions;
 mod secrets_api;
 pub mod service;
@@ -46,6 +47,8 @@ pub(crate) use context::{carry, carry_job};
 pub(crate) use revisions::{last_author, revision, save_with_revision, seed as seed_revision, PROJECT_CHANGED};
 
 pub(crate) use events::publish;
+#[cfg(test)]
+pub(crate) use events::subscribe as subscribe_events;
 
 pub(crate) use localize::Localize;
 

@@ -43,6 +43,15 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   search).
 - Engines: `engines_status`, `engine_unload`.
 - Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
+- The queue: `queue_status`, `queue_pause` (finish the picture in hand, take no new one), `queue_resume`,
+  `queue_cancel_all`, `queue_save` and `queue_load` (the waiting tasks to a file and back, to run later),
+  `jobs_clear` (empty the history), `job_move`, `job_remove` and `job_restore` (take a waiting
+  job out and put it back where it stood).
+- Tasks (one press of the button, a unit per picture): `tasks_list`, `task_get`, `task_stop` (after the picture in
+  hand, or now), `task_move`, `task_remove`, `task_restore`, `task_repeat` (the same recipe and seeds),
+  `task_duplicate` (a recipe patch), `task_retry` (only the pictures that failed), `task_continue` and
+  `task_discard` (the pictures a restart interrupted; also the only way out for a task listed as `broken`, whose
+  record could not be read: `status: broken`, code `task_record_broken`, every other order on it is refused).
 - Components: `models_status`, `models_download`, `models_cancel_download`, `models_remove`, `models_import`,
   `models_import_pick`, `models_folder_open`.
 - Settings: `settings_get`, `settings_set`, `engine_presets_get`, `engine_preset_apply`.
@@ -84,6 +93,19 @@ says `history_error` when a history could not be written; the pictures are made 
 - A project whose file does not open is listed with `broken` (a code and what to do); it never stops the others.
   `project_get` refuses it with the same code. `project_delete` still takes it to the bin.
 - `project_delete` refuses a project whose pictures are being made (`project_busy`).
+
+## The queue
+
+- One picture runs at a time. A job's `stage` names what it is doing from its first moment (`preparing`,
+  `waiting_card`, `starting_engine`, `loading`, `encoding`, `sampling`, `decoding`, `saving`); `pct` and `eta_s`
+  are absent while they are not known, and `eta_s` (seconds left) appears after two steps were measured.
+- `task_stop` with `after_current` lets the picture in hand end and cancels the rest; with `now` it also stops the
+  picture in hand at its next step. A job being stopped shows `cancelling: true` until the engine has stopped.
+- A restart leaves the unfinished pictures of a task `interrupted`; `task_continue` queues only those, the pictures
+  that were made are not made again. `task_retry` queues only the pictures that failed.
+- A job that says nothing for the stall limit (the setting `stall_seconds`, 600 by default, 30 to 86400 through
+  `settings_set`) is stopped and ends as an error with the code `engine_stalled`.
+- `image_create` with `first: true` puts the whole task before the jobs that wait.
 
 ## Installing a model file and using a LoRA
 

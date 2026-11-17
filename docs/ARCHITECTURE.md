@@ -291,6 +291,16 @@ window / agent
   pictures, reorder and resume. Units of a task share its id. The worker reads the head of the queue again after
   every unit, and a picture made from another one (refine, fill, edit, upscale) is put ahead of the pictures
   that wait in turn: a change to the picture in hand never stands behind a batch.
+- Every unit is a persistent job: its `job.json` is written before it is queued (a unit that cannot be recorded is
+  not queued) and says what became of it; the task's `batch.json` lists the units and keeps their states as a
+  copy, which the queue updates as units end. After a restart the units that were queued or running are
+  `interrupted`; a unit whose work was saved before its record said `done` is `done`. `continue` queues only the
+  interrupted ones, `retry` only the failed ones, `discard` ends the interrupted as cancelled. A removed job
+  (taken out of the queue to be restored) lives in memory only.
+- The queue says what it does: a job's stage is named from the first moment (`preparing`, `waiting_card`,
+  `starting_engine`, `loading`, `encoding`, `sampling`, `decoding`, `saving`), `eta_s` comes from the measured
+  step time of the run, and a watchdog stops a running job that said nothing for `stall_seconds` as
+  `engine_stalled`. Every change of the queue is one `{"changed": "queue"}` event on the global channel.
 - A failed unit says why in the window's language and carries details beside the words: a stable code and what
   the window can offer instead (the size a model would take).
 - The image file carries two text chunks before its pixels: `parameters` in A1111's layout, which Civitai,
@@ -315,6 +325,8 @@ overrides it.
     library.db               the index; rebuilt from the sidecars when lost
     cache/thumbs/            thumbnails
     projects/<pid>/          project.json, the records of its jobs
+    tasks/<task>/            batch.json: the prepared recipe, the units and their states
+      <index>/job.json       the record of one unit: state, stage, error, resumes, the result (its work)
   logs/  secrets/
 ```
 
