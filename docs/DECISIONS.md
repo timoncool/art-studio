@@ -213,3 +213,29 @@ task is made whole again, a picture that was already made included. A task the s
     pin's length is listed in `outdated` there until something reads it. With the
     hash known, the same length with another hash is `unrecognised` (never written over), with an earlier
     pin's hash `outdated` (replaced only with consent); a file never read whole is still told by its length.
+39. **The launches of a finished picture.** "Slightly different" is a refinement of the picture at strength 0.3,
+    "Strongly different" at 0.6 (the service's own default), both by the model chosen in the form, so what stops
+    them is known before the press; "More like this", "4 variants with other seeds" and "Repeat exactly" send the
+    picture's own recipe (new seeds, or the picture's own seed once). The strength of "Refine" stops at 95 %:
+    100 % ignores the start picture and is a creation. "Repeat the settings" gives the form the prompt, the steps,
+    the seed and the sections, never a size, and the model only when it is installed (K42); what it left is said in
+    a line under the main button. These launches live in the picture's "More" menu, in the viewer and in the
+    palette: the approved row of actions under the picture stays as the concept draws it. Words typed in the
+    Variations mode stand in for the picture's prompt in all three kinds; "More like this" is judged by the
+    picture's own model, the other two by the form's.
+    **The main button has a menu beside it** (A29 "a menu beside the button to choose the mode by hand", A45
+    "button menu"): Create, Variations, Refine, Upscale, Extend with the current one marked, then "4 variants with
+    other seeds". The concept `create-proto.html` draws the button without a caret; the row of FEATURES is the
+    senior document, so the caret is added and the departure is recorded here. A mode opens even when the model
+    cannot do it: the button then names the reason, no entry is silenced by a tooltip.
+40. **A blocked main button is not disabled.** It reads "Create · N problems" and a click opens the reasons with
+    their fixes inside the composer; an empty prompt is one of the reasons. The route ("model · size · 1 prompt ×
+    N → N pictures → to the gallery · time") is a visible line under the button. The end of a task is told by a
+    sound, which the switch "Sounds" of the settings turns off, and by a system notification when the window is
+    not in front, which depends only on the permission the person gave the window.
+    **What is left is a rounded estimate, not a clock** (SCREENS 15): up to the next 5 s below a minute ("~40 s
+    left"), whole minutes below an hour, hours with minutes above. In the window header the estimate stands in the
+    place of the spinner; the spinner stays only while nothing measures the time yet (no plan time and no step
+    made). How long a phase already lasts is measured, so it stays a clock ("Loading the model · for 0:12").
+    **V and U** (SCREENS 3 and 18) open the Variations and the Upscale of the finished picture on the Create
+    screen and in its viewer, by the key's place on the keyboard; they open the mode and never launch.

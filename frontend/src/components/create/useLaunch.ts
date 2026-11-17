@@ -1,0 +1,162 @@
+import { useEffect, useLayoutEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { ModelCard, Size } from "../../lib/art";
+import { useCommands } from "../../lib/commands";
+import { openSettings } from "../../lib/settingsNav";
+import { typingIn } from "../../lib/shortcuts";
+import { mainLabel, sameAsTask, type MainLabel } from "./createLogic";
+import { useCreate, type TaskView } from "./createStore";
+import { useSize } from "./form/hooks";
+import { blocking, launchKey, launchProblems } from "./launch";
+import { fourVariants, openVariations, pickStartFile, refineShown, repeatExactly, repeatSettings, shownWork, varyNow } from "./launchActions";
+import { problemsOf, useSections, type Problem } from "./sections";
+import { shownOf } from "./taskViews";
+
+const LABEL_KEYS = {
+  go: "create.go", again: "create.again", enqueue: "create.enqueue", upscale: "create.upscale", extend: "create.extend",
+  vary: "create.launch.vary", refine: "create.launch.refine",
+} as const satisfies Record<MainLabel, string>;
+
+/** The time now, read again every second while `active`. */
+export function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  // a layout effect: the clock is set before the first paint of an activation, not a second after it
+  useLayoutEffect(() => {
+    if (!active) return;
+    const tick = () => setNow(Date.now());
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  return now;
+}
+
+/** The end of a task is told by a system notification only when the person let the window show them; asked once, at a launch. */
+function askToNotify() {
+  if (typeof Notification === "undefined" || Notification.permission !== "default") return;
+  Notification.requestPermission().catch((problem: unknown) => console.warn("[create] the notification permission was not asked:", problem));
+}
+
+export type Launch = {
+  label: string;
+  /** The button's name for a screen reader: the label and every reason it does not launch. */
+  name: string;
+  problems: Problem[];
+  stops: Problem[];
+  listOpen: boolean;
+  closeList: () => void;
+  go: (options?: { ahead?: boolean }) => void;
+};
+
+/** The main button's state: what it is called now, what stops it, and the press itself. */
+export function useLaunch({ model, task, busy, focusPrompt, shake }: {
+  model: ModelCard | undefined; task: TaskView | null; busy: boolean; focusPrompt: () => void; shake: () => void;
+}): Launch {
+  const { t } = useTranslation();
+  const mode = useCreate((s) => s.mode);
+  const variation = useCreate((s) => s.variation);
+  const prompt = useCreate((s) => s.prompt);
+  const modePrompt = useCreate((s) => s.modePrompt);
+  const size = useSize(model);
+  const count = useCreate((s) => s.count);
+  const plan = useCreate((s) => s.plan);
+  const sides = useCreate((s) => s.sides);
+  const start = useCreate((s) => s.start);
+  const submitting = useCreate((s) => s.submitting);
+  const models = useCreate((s) => s.models);
+  const hasPicture = useCreate((s) => { const { unit } = shownOf(s); return unit?.status === "done" && !!unit.work; });
+  const pictureModel = useCreate((s) => shownOf(s).task?.model ?? null);
+  const set = useCreate((s) => s.set);
+  const press = useCreate((s) => s.press);
+  useSections((s) => s.revision);
+  const [listOpen, setListOpen] = useState(false);
+  const problems = launchProblems(
+    {
+      mode, variation, model, prompt, plan, sides, hasStart: !!start || hasPicture, sections: problemsOf(model),
+      noWords: mode === "refine" && !!start && modePrompt.trim() === "" && prompt.trim() === "",
+      picture: hasPicture && pictureModel ? { id: pictureModel, card: models.find((card) => card.id === pictureModel) } : null,
+    },
+    {
+      openPanel: () => set({ panelOpen: true }), openModels: () => openSettings("models"), focusPrompt, pickStart: pickStartFile,
+      useSize: (size) => atSize(size),
+    },
+  );
+  const stops = blocking(problems);
+  function atSize(size: Size) {
+    useCreate.setState({ exactSize: size });
+    // the refusal itself is still listed until the plan is asked again; any other reason keeps the launch stopped
+    if (submitting || stops.some((problem) => problem.id !== "refused")) return;
+    askToNotify();
+    void press();
+  }
+  if (listOpen && stops.length === 0) setListOpen(false);
+  const base = t(LABEL_KEYS[mainLabel({ mode, busy, again: sameAsTask(task, { prompt, model: model?.id ?? null, count, size }) })]);
+  const label = stops.length ? t("create.launch.problems", { label: base, count: stops.length }) : base;
+  const reasons = stops.map((problem) => t(problem.words.key, problem.words.values ?? {})).join("; ");
+  const go = (options: { ahead?: boolean } = {}) => {
+    if (submitting) return;
+    if (stops.length) {
+      setListOpen(true);
+      if (stops.some((problem) => problem.id === "empty-prompt")) {
+        shake();
+        focusPrompt();
+      }
+      return;
+    }
+    askToNotify();
+    void press(options);
+  };
+  return { label, name: reasons ? `${label}: ${reasons}` : label, problems, stops, listOpen: listOpen && stops.length > 0, closeList: () => setListOpen(false), go };
+}
+
+const KINDS = { slight: "create.launch.variation.slight", strong: "create.launch.variation.strong", alike: "create.launch.variation.alike" } as const;
+
+/** Every launch of the screen as a command of the palette. */
+export function useLaunchCommands(launch: Launch) {
+  const { t } = useTranslation();
+  const has = useCreate((s) => { const { unit } = shownOf(s); return unit?.status === "done" && !!unit.work; });
+  const group = t("create.launch.group");
+  const onShown = (run: (work: string) => void) => () => { const shown = shownWork(); if (shown) run(shown.work); };
+  useCommands("create-launch", [
+    { id: "create-go", label: launch.label, group, run: () => launch.go() },
+    { id: "create-first", label: t("create.launch.first"), group, run: () => launch.go({ ahead: true }) },
+    { id: "create-vary", label: t("create.launch.vary"), group, disabled: !has, run: () => openVariations() },
+    { id: "create-upscale", label: t("create.upscale"), group, disabled: !has, run: () => useCreate.getState().setMode("upscale") },
+    ...(["slight", "strong", "alike"] as const).map((kind) => ({
+      id: `create-vary-${kind}`, label: `${t("create.launch.vary")}: ${t(KINDS[kind])}`, group, disabled: !has, run: () => void varyNow(kind),
+    })),
+    { id: "create-four", label: t("create.launch.fourVariants"), group, disabled: !has, run: onShown((work) => void fourVariants(work)) },
+    { id: "create-exact", label: t("create.launch.repeatExactly"), group, disabled: !has, run: onShown((work) => void repeatExactly(work)) },
+    { id: "create-settings", label: t("create.launch.repeatSettings"), group, disabled: !has, run: onShown((work) => void repeatSettings(work)) },
+    { id: "create-refine", label: t("create.launch.refine"), group, disabled: !has, run: refineShown },
+    { id: "create-refine-file", label: t("create.launch.refineFile"), group, run: pickStartFile },
+  ]);
+}
+
+
+/** V and U on the finished picture of the screen or of its viewer: the key opens the mode, the launch stays a press of the main button. */
+export function useLaunchKeys() {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || typingIn(event.target) || event.target instanceof HTMLSelectElement) return;
+      const key = launchKey(event);
+      if (!key) return;
+      const state = useCreate.getState();
+      // the viewer is itself a modal; anything modal above it, or above the screen, keeps its keys
+      if (document.querySelectorAll('[aria-modal="true"]').length > (state.viewing ? 1 : 0)) return;
+      if (state.viewing) {
+        const { task } = shownOf(state);
+        const unit = task?.units.find((one) => one.work === state.viewing);
+        if (!task || !unit) return;
+        state.select(task.id, unit.index);
+        state.set({ viewing: null });
+      }
+      if (!shownWork()) return;
+      event.preventDefault();
+      if (key === "vary") openVariations();
+      else useCreate.getState().setMode("upscale");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+}

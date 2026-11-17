@@ -61,7 +61,7 @@ export type Refusal = { requested?: Size; alternative?: Size };
 export type ArtJobEvent =
   | { type: "queued"; position: number }
   | { type: "running" }
-  | { type: "progress"; stage?: string; step?: number; steps?: number; pct?: number; preview?: number }
+  | { type: "progress"; stage?: string; step?: number; steps?: number; pct?: number; preview?: number; eta_s?: number }
   | { type: "done"; result: { work: string; seed: number; width: number; height: number } }
   | { type: "error"; error: string; details?: { code: string } & Refusal }
   | { type: "cancelled" };
@@ -81,7 +81,7 @@ export class ArtError extends Error {
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("x-art-window", WINDOW_ID);
-  if (init.body) headers.set("Content-Type", "application/json");
+  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   const response = await fetch(BASE + path, { ...init, headers });
   const text = await response.text();
   if (!response.ok) {
@@ -97,7 +97,11 @@ const post = <T,>(path: string, body: unknown) => call<T>(path, { method: "POST"
 export const art = {
   models: () => call<{ models: ModelCard[] }>("/models").then((answer) => answer.models),
   plan: (recipe: Recipe) => post<Planned>("/tasks/plan", recipe),
-  create: (recipe: Recipe) => post<Task>("/tasks", recipe),
+  /** `ahead` asks for the first place in the queue: the service reads it as `first`. */
+  create: (recipe: Recipe, options: { ahead?: boolean } = {}) => post<Task>("/tasks", options.ahead ? { ...recipe, first: true } : recipe),
+  /** Hands a picture file to the service as the start of an operation. */
+  addInput: (file: Blob) => call<{ id: string; width: number; height: number }>("/inputs", { method: "POST", body: file, headers: { "Content-Type": file.type || "application/octet-stream" } }),
+  inputUrl: (id: string) => `${BASE}/inputs/${encodeURIComponent(id)}`,
   works: (query: { limit?: number; before?: number; task?: string } = {}) => {
     const given = Object.entries(query).filter(([, value]) => value != null).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
     return call<{ works: WorkSummary[]; next: number | null }>(`/works${given.length ? `?${given.join("&")}` : ""}`);

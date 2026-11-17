@@ -6,6 +6,7 @@ import Hint from "../Hint";
 import ModelPicker from "./ModelPicker";
 import { MAX_COUNT } from "./createLogic";
 import { useCreate } from "./createStore";
+import { ModelNeeds } from "./LaunchParts";
 import { followLaunches, setLoop } from "./form/actions";
 import { useFormCommands } from "./form/commands";
 import { useSize } from "./form/hooks";
@@ -97,6 +98,7 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
                 <b>{model?.name ?? t("create.noModel")}</b>
                 {model?.unavailable && <small className="bad">{t(unavailableKey(model.unavailable.code))}</small>}
                 {tuned && <small className="cr-tuned" title={t("create.form.tunedHint")}>{t("create.form.tuned")}</small>}
+                <ModelNeeds model={model} />
               </span>
             </span>
             <ChevronDown size={16} />
