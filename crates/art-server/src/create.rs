@@ -150,6 +150,9 @@ pub(crate) struct Task {
     pub(crate) id: String,
     pub(crate) recipe: Recipe,
     pub(crate) units: Vec<Unit>,
+    /// Ids of the styles whose negative part was left out: the model takes no negative prompt.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) negative_dropped: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -166,6 +169,9 @@ pub(crate) struct Planned {
     /// The recipe's LoRAs as they were found; one whose family is not known says so.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) loras: Vec<LoraNote>,
+    /// Ids of the styles whose negative part was left out: the model takes no negative prompt.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) negative_dropped: Vec<String>,
 }
 
 /// The seed of each picture of a prepared recipe.
@@ -178,9 +184,10 @@ fn seeds_of(recipe: &Recipe) -> Vec<u64> {
 pub(crate) fn plan(asked: Recipe, library: &Library, engines: &Engines, assets: &Assets, prompts: &Prompts) -> Result<Planned, CreateError> {
     let asked = prompting::with_style_params(asked, prompts)?;
     let prepared = prepare(asked, library, engines, assets)?;
-    prompting::texts(&prepared, prompts, &seeds_of(&prepared.recipe))?;
+    let written = prompting::texts(&prepared, prompts, &seeds_of(&prepared.recipe))?;
     let plan = engines.plan(&prepared.model.model, &recipe::planned(&prepared))?;
-    Ok(Planned { recipe: prepared.recipe, plan, loras: prepared.lora_notes })
+    let negative_dropped = written.first().map(|launch| launch.negative_dropped.clone()).unwrap_or_default();
+    Ok(Planned { recipe: prepared.recipe, plan, loras: prepared.lora_notes, negative_dropped })
 }
 
 fn kind_of(operation: Op) -> JobKind {
@@ -202,6 +209,7 @@ pub(crate) async fn submit(deps: &Deps, asked: Recipe) -> Result<Task, CreateErr
     })
     .await
     .map_err(|error| CreateError::Queue(error.to_string()))??;
+    let negative_dropped = written.first().map(|launch| launch.negative_dropped.clone()).unwrap_or_default();
     let task = crate::platform::ids::new_id();
     let first = prepared.recipe.seed.expect("a prepared recipe has its seed");
     let count = prepared.recipe.count;
@@ -234,7 +242,7 @@ pub(crate) async fn submit(deps: &Deps, asked: Recipe) -> Result<Task, CreateErr
         deps.previews.bind(&job_id, &slot);
         units.push(Unit { index, job_id, seed });
     }
-    Ok(Task { id: task, recipe: prepared.recipe, units })
+    Ok(Task { id: task, recipe: prepared.recipe, units, negative_dropped })
 }
 
 fn stage_name(stage: Stage) -> &'static str {
@@ -551,7 +559,7 @@ mod tests {
         let asked = recipe(json!({ "model": "mock", "prompt": "a __animal__ in a {red|green|blue} hat # a note", "width": 64, "height": 64, "steps": 2, "seed": 7, "count": 4 }));
         let task = submit(&deps, asked).await.unwrap();
         let works = works_of(&deps, &task).await;
-        let expected = deps.prompts.launches(&crate::prompts::Ask { prompt: "a __animal__ in a {red|green|blue} hat # a note", negative: None, styles: &[] }, &[7, 8, 9, 10]).unwrap();
+        let expected = deps.prompts.launches(&crate::prompts::Ask { prompt: "a __animal__ in a {red|green|blue} hat # a note", negative: None, styles: &[], takes_negative: true }, &[7, 8, 9, 10]).unwrap();
         assert_eq!(works.len(), 4);
         for (work, launch) in works.iter().zip(&expected) {
             assert_eq!(work.prompt, launch.prompt);
@@ -583,6 +591,34 @@ mod tests {
         let again = works_of(&deps, &submit(&deps, kept).await.unwrap()).await.remove(0);
         assert_eq!((again.prompt.as_str(), again.recipe["negative"].clone(), again.recipe["template"].clone()), (first.prompt.as_str(), first.recipe["negative"].clone(), first.recipe["template"].clone()));
         assert_eq!(deps.library.pixels(&again.id).unwrap(), deps.library.pixels(&first.id).unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_model_without_a_negative_prompt_leaves_out_the_negative_part_of_a_style_and_says_so() {
+        let root = tempfile::tempdir().unwrap();
+        let mut deps = deps(root.path());
+        deps.engines = Arc::new(Engines::bare_with(crate::engines::testing::without_negative()));
+        let plain = crate::engines::testing::MODEL;
+        let shipped = ["builtin-anime".to_string()];
+        assert!(deps.prompts.styles.resolve(&shipped).unwrap()[0].negative.as_deref().is_some_and(|text| !text.is_empty()), "a shipped style has a negative part");
+
+        let asked = |model: &str| recipe(json!({ "model": model, "prompt": "a red kite", "styles": shipped, "width": 64, "height": 64, "steps": 2, "seed": 3 }));
+        let planned = plan(asked(plain), &deps.library, &deps.engines, &deps.assets, &deps.prompts).unwrap();
+        assert_eq!(planned.negative_dropped, shipped);
+        assert!(planned.recipe.negative.is_none());
+
+        let task = submit(&deps, asked(plain)).await.unwrap();
+        assert_eq!(task.negative_dropped, shipped, "the answer says the negative part was left out");
+        let work = works_of(&deps, &task).await.remove(0);
+        assert!(work.recipe.get("negative").is_none_or(Value::is_null), "{}", work.recipe);
+        assert!(work.prompt.contains("a red kite"), "{}", work.prompt);
+
+        let typed = submit(&deps, recipe(json!({ "model": plain, "prompt": "x", "negative": "blur", "styles": shipped }))).await.unwrap_err();
+        assert_eq!((typed.code(), typed.is_refusal()), ("unsupported", true), "a negative the person typed is still refused");
+
+        let task = submit(&deps, asked("mock")).await.unwrap();
+        assert!(task.negative_dropped.is_empty(), "a model that takes a negative prompt keeps it");
+        assert!(works_of(&deps, &task).await.remove(0).recipe["negative"].as_str().is_some_and(|text| !text.is_empty()));
     }
 
     #[tokio::test]

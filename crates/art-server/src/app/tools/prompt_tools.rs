@@ -10,6 +10,7 @@ fn written_properties() -> Value {
         "prompt": { "type": "string", "description": "the prompt as typed, with its syntax" },
         "negative": { "type": "string", "description": "the negative prompt as typed" },
         "styles": { "type": "array", "items": { "type": "string" }, "description": "ids of styles (styles_list) put around the prompt, the first innermost" },
+        "model": { "type": "string", "description": "the model the text is written for; one that takes no negative prompt leaves out the negative parts of the styles and the answer names those styles in negative_dropped. Without it the text is written as for a model that takes a negative prompt" },
         "seed": { "type": "integer", "minimum": 0, "description": "the seed whose text is asked for; a new one when absent, answered back" },
     })
 }
@@ -90,7 +91,7 @@ pub(super) fn tools() -> Vec<Tool> {
         // ---------------------------------------------------------------- styles
         Tool {
             name: "styles_list",
-            description: "The styles: eighteen shipped with the program (builtin true; they can be liked and previewed, not changed) and the person's own. Each has id, name, prompt, negative, params, favorite, has_cover, cover (the model and subject the cover was rendered with) and preview_job while its cover is being made. text narrows by name or text; favorites true keeps the liked ones.",
+            description: "The styles: eighteen shipped with the program (builtin true; they can be liked and previewed, not changed) and the person's own. Each has id, name, prompt, negative, params, favorite, has_cover, cover (the model and subject the cover was rendered with) preview_job while its cover is being made and preview_error (job, code, detail) when the last preview ended without a cover. text narrows by name or text; favorites true keeps the liked ones.",
             schema: || object(json!({ "text": { "type": "string" }, "favorites": { "type": "boolean" } }), &[]),
             call: |args| get(format!("/prompts/styles{}", query(&[("text", given(args, "text")), ("favorites", given(args, "favorites"))]))),
         },

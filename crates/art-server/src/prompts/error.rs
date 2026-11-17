@@ -71,6 +71,10 @@ pub(crate) enum PromptError {
     StyleBuiltin(String),
     StyleLoras,
     StyleParam(String),
+    /// The preview picture of a style was cancelled before it was made.
+    PreviewCancelled,
+    /// The queue no longer knows the preview picture's job.
+    PreviewLost,
     Io(String),
 }
 
@@ -102,6 +106,8 @@ impl PromptError {
             PromptError::StyleBuiltin(_) => "style_builtin",
             PromptError::StyleLoras => "style_loras_unsupported",
             PromptError::StyleParam(_) => "style_bad_param",
+            PromptError::PreviewCancelled => "style_preview_cancelled",
+            PromptError::PreviewLost => "style_preview_lost",
             PromptError::Io(_) => "prompts_failed",
         }
     }
@@ -225,6 +231,8 @@ impl Localize for PromptError {
             PromptError::StyleBuiltin(name) => t!("style-builtin", name = name.clone()),
             PromptError::StyleLoras => t!("style-loras-unsupported"),
             PromptError::StyleParam(key) => t!("style-bad-param", key = key.clone()),
+            PromptError::PreviewCancelled => t!("style-preview-cancelled"),
+            PromptError::PreviewLost => t!("style-preview-lost"),
             PromptError::Io(detail) => t!("prompts-failed", detail = detail.clone()),
         }
     }

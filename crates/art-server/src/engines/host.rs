@@ -98,6 +98,14 @@ impl Engines {
         Self::new(Path::new("no-such-root"))
     }
 
+    /// The engines of `bare` and one more.
+    #[cfg(test)]
+    pub(crate) fn bare_with(entry: Entry) -> Self {
+        let mut engines = Self::bare();
+        engines.entries.push(entry);
+        engines
+    }
+
     pub(crate) fn root(&self) -> &Path {
         &self.root
     }

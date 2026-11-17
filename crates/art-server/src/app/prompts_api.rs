@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 use super::http::{joined, refuse};
 use super::{publish, serve_file_range, Localize};
 use crate::create::{self, Recipe};
-use crate::prompts::{Ask, Conflict, CoverNote, ExportFormat, NewStyle, PromptError, StylePatch};
+use crate::prompts::{Ask, Conflict, CoverNote, ExportFormat, NewStyle, PreviewFailure, PromptError, StylePatch};
 use crate::AppState;
 
 #[cfg(test)]
@@ -305,26 +305,43 @@ pub(super) async fn style_preview(State(state): State<AppState>, AxPath(id): AxP
         Err(error) => return super::create_api::refused(&error),
     };
     let job = task.units[0].job_id.clone();
-    state.prompts.styles.previewing(&id, Some(&job));
-    publish(json!({ "changed": "styles", "style": id, "preview": "started" }));
+    state.prompts.styles.start_preview(&id, &job);
+    publish(json!({ "changed": "styles", "style": id, "preview": "started", "job": job }));
     tokio::spawn(keep_cover(state.clone(), id.clone(), job, note));
     Json(json!({ "style": id, "task": task })).into_response()
 }
 
-/// Waits for the preview picture of a style and keeps it as the cover.
-async fn keep_cover(state: AppState, id: String, job: String, note: CoverNote) {
-    let outcome = loop {
-        match state.jobs.wait(&job, 30).await {
-            None => break None,
-            Some(snapshot) => match snapshot["status"].as_str() {
-                Some("done") => break snapshot["result"]["work"].as_str().map(str::to_string),
-                Some("error" | "cancelled") => break None,
-                _ => continue,
-            },
+fn failure_of(job: &str, error: &PromptError) -> PreviewFailure {
+    PreviewFailure { job: job.to_string(), code: error.code().to_string(), detail: error.localize() }
+}
+
+/// The work a preview job made, or how the job ended without one.
+async fn preview_work(state: &AppState, job: &str) -> Result<String, PreviewFailure> {
+    loop {
+        let Some(snapshot) = state.jobs.wait(job, 30).await else { return Err(failure_of(job, &PromptError::PreviewLost)) };
+        match snapshot["status"].as_str() {
+            Some("done") => {
+                return snapshot["result"]["work"].as_str().map(str::to_string).ok_or_else(|| failure_of(job, &PromptError::Io(format!("job {job} finished without a picture"))));
+            }
+            Some("cancelled") => return Err(failure_of(job, &PromptError::PreviewCancelled)),
+            Some("error") => {
+                return Err(match snapshot["error"].as_str() {
+                    Some(detail) => PreviewFailure {
+                        job: job.to_string(),
+                        code: snapshot["error_details"]["code"].as_str().unwrap_or("style_preview_failed").to_string(),
+                        detail: detail.to_string(),
+                    },
+                    None => failure_of(job, &PromptError::Io(format!("job {job} ended in error"))),
+                });
+            }
+            _ => continue,
         }
-    };
-    let kept = match outcome {
-        Some(work) => {
+    }
+}
+
+async fn keep_cover(state: AppState, id: String, job: String, note: CoverNote) {
+    let failure = match preview_work(&state, &job).await {
+        Ok(work) => {
             let (library, prompts, style) = (state.library.clone(), state.prompts.clone(), id.clone());
             let stored = tokio::task::spawn_blocking(move || {
                 let picture = library.image(&work).map_err(|error| PromptError::Io(error.to_string()))?;
@@ -332,21 +349,23 @@ async fn keep_cover(state: AppState, id: String, job: String, note: CoverNote) {
             })
             .await;
             match stored {
-                Ok(Ok(())) => true,
-                Ok(Err(error)) => {
-                    tracing::error!("[ERROR] the cover of style {id}: {}", error.details());
-                    false
-                }
-                Err(error) => {
-                    tracing::error!("[ERROR] the cover of style {id}: {error}");
-                    false
-                }
+                Ok(Ok(())) => None,
+                Ok(Err(error)) => Some(failure_of(&job, &error)),
+                Err(error) => Some(failure_of(&job, &PromptError::Io(error.to_string()))),
             }
         }
-        None => false,
+        Err(failure) => Some(failure),
     };
-    state.prompts.styles.previewing(&id, None);
-    publish(json!({ "changed": "styles", "style": id, "preview": if kept { "done" } else { "failed" } }));
+    if let Some(failure) = &failure {
+        tracing::error!("[ERROR] the cover of style {id}: {} {}", failure.code, failure.detail);
+    }
+    let current = state.prompts.styles.end_preview(&id, &job, failure.clone());
+    let mut event = json!({ "changed": "styles", "style": id, "job": job, "preview": if failure.is_some() { "failed" } else { "done" }, "current": current });
+    if let Some(failure) = failure {
+        event["code"] = json!(failure.code);
+        event["detail"] = json!(failure.detail);
+    }
+    publish(event);
 }
 
 #[derive(serde::Deserialize)]
@@ -393,6 +412,8 @@ struct Written {
     #[serde(default)]
     styles: Vec<String>,
     #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
     seed: Option<u64>,
     #[serde(default)]
     mode: Option<String>,
@@ -406,6 +427,14 @@ fn new_seed() -> u64 {
     (uuid::Uuid::new_v4().as_u128() as u64) % (1 << 53)
 }
 
+/// Whether the model asked for takes a negative prompt; a text written for no model is written as for one that does.
+fn takes_negative(state: &AppState, model: Option<&str>) -> Result<bool, Box<Response>> {
+    let Some(model) = model else { return Ok(true) };
+    crate::models::resolve(&state.engines, model)
+        .map(|resolved| resolved.family.caps.negative_prompt)
+        .ok_or_else(|| Box::new(super::create_api::refused(&create::CreateError::UnknownModel(model.to_string()))))
+}
+
 /// The final text of a prompt for a seed, with its styles put around it and nothing queued: what the "eye" shows.
 pub(super) async fn prompt_compose(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
     let asked: Written = match body_of(body) {
@@ -413,11 +442,19 @@ pub(super) async fn prompt_compose(State(state): State<AppState>, Json(body): Js
         Err(response) => return *response,
     };
     let seed = asked.seed.unwrap_or_else(new_seed);
+    let takes_negative = match takes_negative(&state, asked.model.as_deref()) {
+        Ok(takes) => takes,
+        Err(response) => return *response,
+    };
     let prompts = state.prompts.clone();
     answered(move || {
-        let ask = Ask { prompt: &asked.prompt, negative: asked.negative.as_deref(), styles: &asked.styles };
+        let ask = Ask { prompt: &asked.prompt, negative: asked.negative.as_deref(), styles: &asked.styles, takes_negative };
         let launch = prompts.launches(&ask, &[seed])?.remove(0);
-        Ok(json!({ "seed": seed, "prompt": launch.prompt, "negative": launch.negative, "template": launch.template }))
+        let mut answer = json!({ "seed": seed, "prompt": launch.prompt, "negative": launch.negative, "template": launch.template });
+        if !launch.negative_dropped.is_empty() {
+            answer["negative_dropped"] = json!(launch.negative_dropped);
+        }
+        Ok(answer)
     })
     .await
 }
@@ -434,9 +471,13 @@ pub(super) async fn prompt_variants(State(state): State<AppState>, Json(body): J
         Some("random") => true,
         Some(_) => return refuse(StatusCode::BAD_REQUEST, "bad_request", "mode: all or random"),
     };
+    let takes_negative = match takes_negative(&state, asked.model.as_deref()) {
+        Ok(takes) => takes,
+        Err(response) => return *response,
+    };
     let prompts = state.prompts.clone();
     answered(move || {
-        let ask = Ask { prompt: &asked.prompt, negative: asked.negative.as_deref(), styles: &asked.styles };
+        let ask = Ask { prompt: &asked.prompt, negative: asked.negative.as_deref(), styles: &asked.styles, takes_negative };
         if random {
             prompts.variants_random(&ask, asked.count.unwrap_or(8).min(VARIANTS_LISTED), asked.seed.unwrap_or_else(new_seed))
         } else {

@@ -41,8 +41,8 @@ fn lost(error: LibraryError) -> Response {
     refused(&CreateError::Library(error))
 }
 
-fn recipe_of(body: Value) -> Result<Recipe, Response> {
-    serde_json::from_value(body).map_err(|error| refuse(StatusCode::BAD_REQUEST, "bad_recipe", error.to_string()))
+fn recipe_of(body: Value) -> Result<Recipe, Box<Response>> {
+    serde_json::from_value(body).map_err(|error| Box::new(refuse(StatusCode::BAD_REQUEST, "bad_recipe", error.to_string())))
 }
 
 /// Every registered engine as it describes itself on this computer, and the model that is loaded now.
@@ -79,7 +79,7 @@ pub(super) async fn models_get(State(state): State<AppState>) -> Response {
 pub(super) async fn task_create(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
     let recipe = match recipe_of(body) {
         Ok(recipe) => recipe,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     match create::submit(&deps(&state), recipe).await {
         Ok(task) => Json(task).into_response(),
@@ -90,7 +90,7 @@ pub(super) async fn task_create(State(state): State<AppState>, Json(body): Json<
 pub(super) async fn task_plan(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
     let recipe = match recipe_of(body) {
         Ok(recipe) => recipe,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     let (library, engines, assets, prompts) = (state.library.clone(), state.engines.clone(), state.assets.clone(), state.prompts.clone());
     match joined(tokio::task::spawn_blocking(move || create::plan(recipe, &library, &engines, &assets, &prompts)).await) {
@@ -141,10 +141,10 @@ pub(super) async fn input_file(State(state): State<AppState>, AxPath(id): AxPath
 }
 
 pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Query<HashMap<String, String>>) -> Response {
-    let number = |key: &str| asked.get(key).map(|value| value.parse::<i64>().map_err(|_| refuse(StatusCode::BAD_REQUEST, "bad_request", format!("{key}: a number")))).transpose();
+    let number = |key: &str| asked.get(key).map(|value| value.parse::<i64>().map_err(|_| Box::new(refuse(StatusCode::BAD_REQUEST, "bad_request", format!("{key}: a number"))))).transpose();
     let (limit, before) = match (number("limit"), number("before")) {
         (Ok(limit), Ok(before)) => (limit.unwrap_or(60).clamp(1, 200) as u32, before),
-        (Err(response), _) | (_, Err(response)) => return response,
+        (Err(response), _) | (_, Err(response)) => return *response,
     };
     let query = library::Query { limit, before, task: asked.get("task").cloned(), project: asked.get("project").cloned() };
     let library = state.library.clone();
@@ -169,11 +169,11 @@ pub(super) async fn work_mark(State(state): State<AppState>, AxPath(id): AxPath<
     let flag = |key: &str| match body.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Bool(on)) => Ok(Some(*on)),
-        Some(_) => Err(refuse(StatusCode::BAD_REQUEST, "bad_request", format!("{key}: true or false"))),
+        Some(_) => Err(Box::new(refuse(StatusCode::BAD_REQUEST, "bad_request", format!("{key}: true or false")))),
     };
     let (favorite, disliked) = match (flag("favorite"), flag("disliked")) {
         (Ok(favorite), Ok(disliked)) => (favorite, disliked),
-        (Err(response), _) | (_, Err(response)) => return response,
+        (Err(response), _) | (_, Err(response)) => return *response,
     };
     let library = state.library.clone();
     let marked = id.clone();

@@ -54,6 +54,17 @@ pub(crate) struct Shown {
     /// The picture that is being made for its cover.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) preview_job: Option<String>,
+    /// How the last preview picture ended when it did not become the cover; kept until the next preview starts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) preview_error: Option<PreviewFailure>,
+}
+
+/// A preview picture that did not become a cover: its job, a stable code and what to tell the person.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(crate) struct PreviewFailure {
+    pub(crate) job: String,
+    pub(crate) code: String,
+    pub(crate) detail: String,
 }
 
 /// The model and the subject a cover was rendered with.
@@ -145,6 +156,7 @@ pub(crate) struct Styles {
     bin: Arc<dyn Bin>,
     write: Mutex<()>,
     previewing: Mutex<HashMap<String, String>>,
+    failed: Mutex<HashMap<String, PreviewFailure>>,
 }
 
 fn io(path: &Path, error: impl std::fmt::Display) -> PromptError {
@@ -157,7 +169,7 @@ impl Styles {
     }
 
     pub(crate) fn with_bin(dir: PathBuf, bin: Arc<dyn Bin>) -> Self {
-        Styles { file: dir.join("styles.json"), covers: dir.join("covers"), bin, write: Mutex::new(()), previewing: Mutex::new(HashMap::new()) }
+        Styles { file: dir.join("styles.json"), covers: dir.join("covers"), bin, write: Mutex::new(()), previewing: Mutex::new(HashMap::new()), failed: Mutex::new(HashMap::new()) }
     }
 
     fn locked(&self) -> MutexGuard<'_, ()> {
@@ -190,9 +202,10 @@ impl Styles {
 
     fn shown(&self, style: Style, stored: &Stored) -> Shown {
         let preview_job = self.previewing.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&style.id).cloned();
+        let preview_error = self.failed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&style.id).cloned();
         let has_cover = self.cover_path(&style.id).is_some();
         let cover = has_cover.then(|| std::fs::read_to_string(self.note_path(&style.id)).ok().and_then(|text| serde_json::from_str(&text).ok())).flatten();
-        Shown { builtin: style.id.starts_with("builtin-"), favorite: stored.favorites.contains(&style.id), has_cover, cover, preview_job, style }
+        Shown { builtin: style.id.starts_with("builtin-"), favorite: stored.favorites.contains(&style.id), has_cover, cover, preview_job, preview_error, style }
     }
 
     fn note_path(&self, id: &str) -> PathBuf {
@@ -361,12 +374,27 @@ impl Styles {
         crate::platform::fs::write_atomic(&self.covers.join(format!("{id}.{extension}")), &bytes).map_err(PromptError::Io)
     }
 
-    pub(crate) fn previewing(&self, id: &str, job: Option<&str>) {
+    /// A preview picture of the style is being made; a later one replaces an earlier one, and an earlier failure is
+    /// forgotten.
+    pub(crate) fn start_preview(&self, id: &str, job: &str) {
+        self.previewing.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(id.to_string(), job.to_string());
+        self.failed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(id);
+    }
+
+    /// The preview picture `job` ended, with its failure when it did not become the cover. Only the job the style
+    /// still waits for changes the style's state; the answer says whether it was that one.
+    pub(crate) fn end_preview(&self, id: &str, job: &str, failure: Option<PreviewFailure>) -> bool {
         let mut previews = self.previewing.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        match job {
-            Some(job) => previews.insert(id.to_string(), job.to_string()),
-            None => previews.remove(id),
+        if previews.get(id).map(String::as_str) != Some(job) {
+            return false;
+        }
+        previews.remove(id);
+        let mut failed = self.failed.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        match failure {
+            Some(failure) => failed.insert(id.to_string(), failure),
+            None => failed.remove(id),
         };
+        true
     }
 
     /// The styles of the person as A1111's `styles.csv` (`name,prompt,negative_prompt`) or as JSON.
@@ -620,10 +648,19 @@ mod tests {
         styles.delete(&made.style.id).unwrap();
         assert_eq!(bin.took.lock().unwrap().len(), 2, "the cover and its note go to the bin");
         assert!(styles.cover_path(&made.style.id).is_none());
-        styles.previewing("builtin-anime", Some("job1"));
+        styles.start_preview("builtin-anime", "job1");
         assert_eq!(styles.get("builtin-anime").unwrap().preview_job.as_deref(), Some("job1"));
-        styles.previewing("builtin-anime", None);
-        assert!(styles.get("builtin-anime").unwrap().preview_job.is_none());
+        styles.start_preview("builtin-anime", "job2");
+        let failure = |job: &str| PreviewFailure { job: job.into(), code: "style_preview_cancelled".into(), detail: "cancelled".into() };
+        assert!(!styles.end_preview("builtin-anime", "job1", Some(failure("job1"))), "an earlier job does not end the later one");
+        let shown = styles.get("builtin-anime").unwrap();
+        assert_eq!((shown.preview_job.as_deref(), shown.preview_error.is_none()), (Some("job2"), true));
+        assert!(styles.end_preview("builtin-anime", "job2", Some(failure("job2"))));
+        let shown = styles.get("builtin-anime").unwrap();
+        assert!(shown.preview_job.is_none());
+        assert_eq!(shown.preview_error, Some(failure("job2")));
+        styles.start_preview("builtin-anime", "job3");
+        assert!(styles.get("builtin-anime").unwrap().preview_error.is_none(), "a new preview forgets the old failure");
     }
 
     #[test]

@@ -90,7 +90,7 @@ async fn the_final_text_and_the_ways_of_a_prompt_are_answered_and_a_fault_says_w
     let (status, refused) = call(&app, local("POST", "/tasks", Some(json!({ "model": "mock", "prompt": "x", "styles": ["nothing"] })))).await;
     assert_eq!((status, refused["error"].as_str()), (StatusCode::NOT_FOUND, Some("style_not_found")));
     let (_, jobs) = call(&app, local("GET", "/jobs", None)).await;
-    assert!(jobs.as_array().is_none_or(|jobs| jobs.is_empty()) || jobs["jobs"].as_array().is_none_or(|jobs| jobs.is_empty()), "{jobs}");
+    assert_eq!(jobs["jobs"].as_array().map(Vec::len), Some(0), "{jobs}");
 
     let (_, random) = call(&app, local("GET", "/prompts/random?lang=fr&count=3", None)).await;
     assert_eq!((random["language"].as_str(), random["prompts"].as_array().unwrap().len(), random["syntax"].as_array().unwrap().len()), (Some("fr"), 3, 3));
@@ -164,4 +164,124 @@ async fn the_preview_of_a_style_is_rendered_by_the_normal_path_and_becomes_its_c
     assert_eq!((status, refused["error"].as_str()), (StatusCode::NOT_FOUND, Some("unknown_model")));
     let (status, _) = call(&app, local("POST", "/prompts/styles/ghost/preview", Some(json!({ "model": "mock" })))).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+fn app_without_negative(root: &std::path::Path) -> axum::Router {
+    let mut state = AppState::new(root);
+    state.engines = std::sync::Arc::new(crate::engines::Engines::bare_with(crate::engines::testing::without_negative()));
+    crate::build_router(state)
+}
+
+async fn work_of_job(app: &axum::Router, job: &str) -> String {
+    for _ in 0..400 {
+        let (_, snapshot) = call(app, local("GET", &format!("/jobs/{job}"), None)).await;
+        if snapshot["status"] == "done" {
+            return snapshot["result"]["work"].as_str().unwrap().to_string();
+        }
+        assert!(!matches!(snapshot["status"].as_str(), Some("error" | "cancelled")), "{snapshot}");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("job {job} did not end");
+}
+
+#[tokio::test]
+async fn every_shipped_style_works_on_a_model_without_a_negative_prompt_in_compose_task_and_preview() {
+    let root = tempfile::tempdir().unwrap();
+    let app = app_without_negative(root.path());
+    let plain = crate::engines::testing::MODEL;
+    let (_, all) = call(&app, local("GET", "/prompts/styles", None)).await;
+    let ids: Vec<String> = all["styles"].as_array().unwrap().iter().map(|style| style["id"].as_str().unwrap().to_string()).collect();
+    assert_eq!(ids.len(), 18);
+    for id in &ids {
+        let (status, text) = call(&app, local("POST", "/prompts/compose", Some(json!({ "prompt": "a kite", "styles": [id], "model": plain, "seed": 1 })))).await;
+        assert_eq!(status, StatusCode::OK, "{id}: {text}");
+        assert!(text["negative"].is_null(), "{id}: {text}");
+        assert_eq!(text["negative_dropped"], json!([id]), "{id}: the answer names the style that lost its negative part");
+        let (_, plan) = call(&app, local("POST", "/tasks/plan", Some(json!({ "model": plain, "prompt": "a kite", "styles": [id] })))).await;
+        assert_eq!(plan["negative_dropped"], json!([id]), "{id}: {plan}");
+    }
+    let (_, with) = call(&app, local("POST", "/prompts/compose", Some(json!({ "prompt": "a kite", "styles": ["builtin-anime"], "model": "mock", "seed": 1 })))).await;
+    assert!(with["negative"].as_str().is_some_and(|text| !text.is_empty()) && with.get("negative_dropped").is_none(), "{with}");
+    let (status, refused) = call(&app, local("POST", "/prompts/compose", Some(json!({ "prompt": "a kite", "model": "nothing" })))).await;
+    assert_eq!((status, refused["error"].as_str()), (StatusCode::NOT_FOUND, Some("unknown_model")));
+
+    let (status, task) = call(&app, local("POST", "/tasks", Some(json!({ "model": plain, "prompt": "a kite", "styles": ["builtin-anime"], "width": 64, "height": 64, "steps": 2 })))).await;
+    assert_eq!(status, StatusCode::OK, "{task}");
+    assert_eq!(task["negative_dropped"], json!(["builtin-anime"]));
+    work_of_job(&app, task["units"][0]["job_id"].as_str().unwrap()).await;
+    let (status, refused) = call(&app, local("POST", "/tasks", Some(json!({ "model": plain, "prompt": "a kite", "negative": "blur" })))).await;
+    assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some("unsupported")), "a typed negative is still refused");
+
+    let (status, started) = call(&app, local("POST", "/prompts/styles/builtin-anime/preview", Some(json!({ "model": plain, "width": 64, "height": 64, "steps": 2, "seed": 4 })))).await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    assert_eq!(started["task"]["negative_dropped"], json!(["builtin-anime"]));
+    let mut covered = None;
+    for _ in 0..400 {
+        let (_, style) = call(&app, local("GET", "/prompts/styles/builtin-anime", None)).await;
+        assert!(style.get("preview_error").is_none(), "{style}");
+        if style["has_cover"] == true {
+            covered = Some(style);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(covered.expect("the cover was not kept")["cover"]["model"], plain);
+}
+
+#[tokio::test]
+async fn a_preview_that_ends_badly_leaves_its_job_code_and_detail_on_the_style_and_an_older_job_does_not_wipe_a_newer_one() {
+    let root = tempfile::tempdir().unwrap();
+    let app = app(root.path());
+    let slow = json!({ "model": "mock", "width": 64, "height": 64, "steps": 400 });
+    let (_, first) = call(&app, local("POST", "/prompts/styles/builtin-anime/preview", Some(slow.clone()))).await;
+    let first_job = first["task"]["units"][0]["job_id"].as_str().unwrap().to_string();
+    let (_, second) = call(&app, local("POST", "/prompts/styles/builtin-anime/preview", Some(slow))).await;
+    let second_job = second["task"]["units"][0]["job_id"].as_str().unwrap().to_string();
+    assert_ne!(first_job, second_job);
+
+    call(&app, local("POST", &format!("/jobs/{first_job}/cancel"), None)).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (_, style) = call(&app, local("GET", "/prompts/styles/builtin-anime", None)).await;
+    assert_eq!(style["preview_job"], json!(second_job), "the older job's end does not clear the newer one: {style}");
+    assert!(style.get("preview_error").is_none(), "{style}");
+
+    call(&app, local("POST", &format!("/jobs/{second_job}/cancel"), None)).await;
+    let mut ended = None;
+    for _ in 0..400 {
+        let (_, style) = call(&app, local("GET", "/prompts/styles/builtin-anime", None)).await;
+        if style.get("preview_job").is_none() {
+            ended = Some(style);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let style = ended.expect("the preview never ended");
+    assert_eq!((style["has_cover"].as_bool(), style["preview_error"]["job"].as_str(), style["preview_error"]["code"].as_str()), (Some(false), Some(second_job.as_str()), Some("style_preview_cancelled")), "{style}");
+    assert!(style["preview_error"]["detail"].as_str().is_some_and(|detail| detail.contains("cancelled")), "{style}");
+
+    let (_, third) = call(&app, local("POST", "/prompts/styles/builtin-anime/preview", Some(json!({ "model": "mock", "width": 64, "height": 64, "steps": 2 })))).await;
+    assert!(third["task"]["units"][0]["job_id"].is_string());
+    let (_, started) = call(&app, local("GET", "/prompts/styles/builtin-anime", None)).await;
+    assert!(started.get("preview_error").is_none(), "a new preview forgets the old failure: {started}");
+}
+
+#[tokio::test]
+async fn a_style_made_from_a_work_takes_its_text_negative_and_settings_and_the_body_wins() {
+    let root = tempfile::tempdir().unwrap();
+    let app = app(root.path());
+    let (status, task) = call(&app, local("POST", "/tasks", Some(json!({ "model": "mock", "prompt": "a red kite", "negative": "blur", "width": 64, "height": 96, "steps": 3, "seed": 9 })))).await;
+    assert_eq!(status, StatusCode::OK, "{task}");
+    let work = work_of_job(&app, task["units"][0]["job_id"].as_str().unwrap()).await;
+
+    let (status, made) = call(&app, local("POST", "/prompts/styles", Some(json!({ "name": "From work", "from_work": work })))).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    assert_eq!((made["prompt"].as_str(), made["negative"].as_str()), (Some("a red kite"), Some("blur")));
+    assert_eq!((made["params"]["width"].as_u64(), made["params"]["height"].as_u64(), made["params"]["steps"].as_u64()), (Some(64), Some(96), Some(3)));
+
+    let (status, over) = call(&app, local("POST", "/prompts/styles", Some(json!({ "name": "Over", "from_work": work, "prompt": "a blue ship, {prompt}", "negative": "noise", "params": { "steps": 5 } })))).await;
+    assert_eq!(status, StatusCode::OK, "{over}");
+    assert_eq!((over["prompt"].as_str(), over["negative"].as_str()), (Some("a blue ship, {prompt}"), Some("noise")));
+    assert_eq!((over["params"]["steps"].as_u64(), over["params"]["width"].as_u64()), (Some(5), Some(64)), "a setting of the body wins, the others come from the work");
+    let (_, stored) = call(&app, local("GET", &format!("/prompts/styles/{}", made["id"].as_str().unwrap()), None)).await;
+    assert_eq!(stored["prompt"], "a red kite");
 }

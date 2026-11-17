@@ -23,7 +23,7 @@ use syntax::{parse, strip_comments, Template};
 
 pub(crate) use error::PromptError;
 pub(crate) use examples::subject as preview_subject;
-pub(crate) use styles::{CoverNote, ExportFormat, NewStyle, StylePatch, Styles};
+pub(crate) use styles::{CoverNote, ExportFormat, NewStyle, PreviewFailure, StylePatch, Styles};
 pub(crate) use wildcards::{Conflict, Wildcards};
 
 #[cfg(test)]
@@ -37,6 +37,9 @@ pub(crate) struct Ask<'a> {
     pub(crate) prompt: &'a str,
     pub(crate) negative: Option<&'a str>,
     pub(crate) styles: &'a [String],
+    /// The model takes a negative prompt. When it does not, the negative parts of the styles are left out and
+    /// the answer names the styles that lost one; a negative the person typed is still the model's to refuse.
+    pub(crate) takes_negative: bool,
 }
 
 /// The text one picture is made from.
@@ -49,6 +52,9 @@ pub(crate) struct Launch {
     /// one is final: it is never expanded or put in styles again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) template: Option<String>,
+    /// Ids of the styles whose negative part was left out because the model takes no negative prompt.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) negative_dropped: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -66,6 +72,9 @@ pub(crate) struct Variants {
     /// There are more than `total` says.
     pub(crate) capped: bool,
     pub(crate) variants: Vec<Variant>,
+    /// Ids of the styles whose negative part was left out because the model takes no negative prompt.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) negative_dropped: Vec<String>,
 }
 
 pub(crate) struct Prompts {
@@ -78,6 +87,7 @@ struct Plan {
     negative: Option<Template>,
     clean: String,
     styled: bool,
+    dropped: Vec<String>,
 }
 
 impl Plan {
@@ -89,7 +99,7 @@ impl Plan {
         let negative = texts.get(1).filter(|text| !text.is_empty()).cloned();
         let prompt = texts.remove(0);
         let template = (self.styled || prompt != self.clean).then(|| self.clean.clone());
-        Launch { prompt, negative, template }
+        Launch { prompt, negative, template, negative_dropped: self.dropped.clone() }
     }
 }
 
@@ -110,13 +120,21 @@ impl Prompts {
     fn plan(&self, ask: &Ask, env: &Env) -> Result<Plan, PromptError> {
         let typed = parse(ask.prompt, false)?;
         let negative = ask.negative.filter(|negative| !negative.trim().is_empty()).map(|negative| parse(negative, false)).transpose()?;
-        let chosen = self.styles.resolve(ask.styles)?;
+        let mut chosen = self.styles.resolve(ask.styles)?;
+        let mut dropped = Vec::new();
+        if !ask.takes_negative {
+            for style in &mut chosen {
+                if style.negative.take().is_some_and(|text| !text.trim().is_empty()) {
+                    dropped.push(style.id.clone());
+                }
+            }
+        }
         let composed = compose(typed, negative, &chosen, env)?;
         check(&composed.prompt, env)?;
         if let Some(negative) = &composed.negative {
             check(negative, env)?;
         }
-        Ok(Plan { prompt: composed.prompt, negative: composed.negative, clean: tidy_lines(&strip_comments(ask.prompt)), styled: !chosen.is_empty() })
+        Ok(Plan { prompt: composed.prompt, negative: composed.negative, clean: tidy_lines(&strip_comments(ask.prompt)), styled: !chosen.is_empty(), dropped })
     }
 
     /// The text of the picture of each seed. A seed always makes the same text.
@@ -143,7 +161,7 @@ impl Prompts {
         let plan = self.plan(ask, &env)?;
         let found = enumerate(&plan.templates(), &env, first as usize, VARIANT_LIMIT)?;
         let variants = found.items.into_iter().enumerate().map(|(at, texts)| numbered(at, plan.launch(texts))).collect();
-        Ok(Variants { total: found.total, capped: found.capped, variants })
+        Ok(Variants { total: found.total, capped: found.capped, variants, negative_dropped: plan.dropped.clone() })
     }
 
     /// How many texts the prompt makes and `count` drawn at random, the seeds following `seed`.
@@ -155,7 +173,7 @@ impl Prompts {
         for at in 0..count {
             variants.push(numbered(at as usize, plan.launch(random(&plan.templates(), &env, seed.wrapping_add(at as u64))?)));
         }
-        Ok(Variants { total: counted.total, capped: counted.capped, variants })
+        Ok(Variants { total: counted.total, capped: counted.capped, variants, negative_dropped: plan.dropped.clone() })
     }
 
     /// The settings the styles carry, a later style over an earlier one.
@@ -191,7 +209,7 @@ mod tests {
     }
 
     fn ask<'a>(prompt: &'a str, styles: &'a [String]) -> Ask<'a> {
-        Ask { prompt, negative: None, styles }
+        Ask { prompt, negative: None, styles, takes_negative: true }
     }
 
     fn style(prompts: &Prompts, name: &str, prompt: &str, negative: Option<&str>) -> String {
@@ -219,7 +237,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let prompts = prompts(root.path());
         let launch = |text: &str| prompts.launches(&ask(text, &[]), &[1]).unwrap().remove(0);
-        assert_eq!(launch("a red kite"), Launch { prompt: "a red kite".into(), negative: None, template: None });
+        assert_eq!(launch("a red kite"), Launch { prompt: "a red kite".into(), negative: None, template: None, negative_dropped: Vec::new() });
         assert_eq!(launch("a red kite # about the kite\n// and more").template, None);
         assert_eq!(launch("a red kite # about the kite").prompt, "a red kite");
         assert_eq!(launch(r"a \{literal\} brace").prompt, "a {literal} brace");
@@ -248,14 +266,14 @@ mod tests {
         let sharp = style(&prompts, "Sharp", "{prompt}, sharp focus", None);
         let tail = style(&prompts, "Tail", "masterpiece", Some("{prompt}, blur"));
         let both = [ink.clone(), sharp.clone()];
-        let asked = Ask { prompt: "a {cat|cat} # c", negative: Some("bad hands"), styles: &both };
+        let asked = Ask { prompt: "a {cat|cat} # c", negative: Some("bad hands"), styles: &both, takes_negative: true };
         let made = prompts.launches(&asked, &[3]).unwrap().remove(0);
         assert_eq!(made.prompt, "ink drawing of a cat, sharp focus");
         assert_eq!(made.negative.as_deref(), Some("bad hands, color"), "a style negative without a slot follows the typed one");
         assert_eq!(made.template.as_deref(), Some("a {cat|cat}"));
 
         let all = [ink, sharp, tail];
-        let asked = Ask { prompt: "a cat", negative: Some("bad hands"), styles: &all };
+        let asked = Ask { prompt: "a cat", negative: Some("bad hands"), styles: &all, takes_negative: true };
         let made = prompts.launches(&asked, &[3]).unwrap().remove(0);
         assert_eq!(made.prompt, "ink drawing of a cat, sharp focus, masterpiece");
         assert_eq!(made.negative.as_deref(), Some("bad hands, color, blur"));

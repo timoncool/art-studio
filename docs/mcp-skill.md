@@ -94,7 +94,11 @@ as `template`; a recipe with a `template` is final and is repeated as it is.
   part works the same way for the negative prompt; its settings (`width`, `height`, `steps`, `guidance`, `sampler`,
   `scheduler`) fill what the recipe leaves out. Pass ids in `styles` of `image_create`, the first innermost.
   Eighteen styles ship with the program; `style_render_preview` renders one on a common subject with a model and
-  keeps the picture as its cover (`style_image`).
+  keeps the picture as its cover (`style_image`). A model that takes no negative prompt (every real family today)
+  leaves out the negative parts of the styles: `image_plan`, `image_create`, `style_render_preview` and
+  `prompt_compose` / `prompt_variants` (with `model`) answer `negative_dropped`, the ids of the styles that lost
+  one; a negative the person typed is still refused (`unsupported`). A preview that ends without a cover leaves
+  `preview_error` (`job`, `code`, `detail`) on the style until the next preview starts.
 - Wildcards are kept as `<data>/prompts/wildcards/<name>.txt`; `wildcards_import` takes txt, yaml and json files and
   folders (`conflict`: `skip`, `replace`, `keep_both`).
 

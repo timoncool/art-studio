@@ -26,9 +26,9 @@ pub(super) fn with_style_params(mut asked: Recipe, prompts: &Prompts) -> Result<
 pub(super) fn texts(prepared: &Prepared, prompts: &Prompts, seeds: &[u64]) -> Result<Vec<Launch>, CreateError> {
     let recipe = &prepared.recipe;
     let written: Vec<Launch> = if recipe.template.is_some() {
-        vec![Launch { prompt: recipe.prompt.clone(), negative: recipe.negative.clone(), template: recipe.template.clone() }; seeds.len()]
+        vec![Launch { prompt: recipe.prompt.clone(), negative: recipe.negative.clone(), template: recipe.template.clone(), negative_dropped: Vec::new() }; seeds.len()]
     } else {
-        let ask = Ask { prompt: &recipe.prompt, negative: recipe.negative.as_deref(), styles: &recipe.styles };
+        let ask = Ask { prompt: &recipe.prompt, negative: recipe.negative.as_deref(), styles: &recipe.styles, takes_negative: prepared.model.family.caps.negative_prompt };
         match recipe.variants {
             Ways::Random => prompts.launches(&ask, seeds)?,
             Ways::All => prompts.launches_all(&ask, seeds.len() as u32)?,
