@@ -21,6 +21,7 @@ import Stage from "./Stage";
 import Actions from "./Actions";
 import Composer from "./Composer";
 import Panel from "./Panel";
+import LayoutTabs from "../shell/LayoutTabs";
 import "./create.css";
 
 const MODE_KEYS = { upscale: "create.keys.upscale", extend: "create.keys.extend", vary: "create.launch.keys.vary", refine: "create.launch.keys.refine" } as const;
@@ -86,6 +87,7 @@ export default function CreateScreen() {
       <Strip tasks={tasks} active={activeTask} />
       <section className="cr-center">
         <button type="button" className="cr-chip cr-edge" aria-expanded={panelOpen} inert={panelOpen} onClick={() => set({ panelOpen: true })}><SlidersHorizontal size={16} />{t("create.settings")}</button>
+        <LayoutTabs />
         {loadError && <div className="cr-failure">{loadError}</div>}
         <BatchBar tasks={tasks} />
         <Stage task={task} unit={unit} />

@@ -38,6 +38,11 @@ export function slotId(kept: Kept, slot: number): string | null {
   return kept.custom[slot - 2]?.id ?? null;
 }
 
+/** Every layout in slot order, the studio's own first under the name the window gives it. */
+export function layoutList(kept: Kept, ownName: string): { id: string; name: string }[] {
+  return [{ id: BUILT_IN_ID, name: ownName }, ...kept.custom.map((layout) => ({ id: layout.id, name: layout.name }))];
+}
+
 export function cleanName(name: string): string {
   return name.trim().replace(/\s+/g, " ").slice(0, NAME_MAX);
 }

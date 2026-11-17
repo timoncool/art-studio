@@ -12,6 +12,7 @@ vi.stubGlobal("__APP_VERSION__", "0.0.0");
 
 const { default: UndoHost } = await import("../src/components/shell/UndoHost");
 const { default: LayoutMenu } = await import("../src/components/shell/LayoutMenu");
+const { default: LayoutTabs } = await import("../src/components/shell/LayoutTabs");
 const { default: HelpPanel } = await import("../src/components/shell/HelpPanel");
 const { default: PanelHelp } = await import("../src/components/shell/PanelHelp");
 const { default: AccentPicker } = await import("../src/components/settings/AccentPicker");
@@ -139,6 +140,40 @@ describe("the layouts in the header", () => {
     expect(useLayouts.getState().kept.custom).toEqual([]);
     await click(byText("[data-undo-notice] button", "Undo"));
     expect(useLayouts.getState().kept.custom.map((layout) => layout.name)).toEqual(["Mine"]);
+  });
+
+  const tabs = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[data-layout-tabs] [role="tab"]'));
+
+  it("shows the layouts as tabs at the top of the section, switches by a click and offers Undo", async () => {
+    await mount(LayoutTabs, UndoHost);
+    expect(document.querySelector('[role="tablist"]')?.getAttribute("aria-label")).toBe("Layouts");
+    expect(tabs().map((tab) => [tab.textContent, tab.getAttribute("aria-selected"), tab.title])).toEqual([["Create", "true", "Create (Alt+1)"]]);
+    await set("create.settings", true);
+    await act(async () => { useLayouts.getState().saveAs("Wide"); });
+    expect(tabs().map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["Create", "false"], ["Wide", "true"]]);
+    expect(tabs()[1].title).toBe("Wide (Alt+2)");
+
+    await click(tabs()[0]);
+    expect(useLayouts.getState().kept.active).toBe(BUILT_IN_ID);
+    expect(open["create.settings"]).toBe(false);
+    expect(tabs()[0].getAttribute("aria-selected")).toBe("true");
+    expect(document.querySelector("[data-undo-notice]")?.textContent).toContain("The layout changed the panels.");
+    await click(byText("[data-undo-notice] button", "Undo"));
+    expect(open["create.settings"]).toBe(true);
+    expect(tabs()[1].getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("marks the tab in force with a dot while the panels differ from it, and moves along the tabs by the arrows", async () => {
+    await mount(LayoutTabs);
+    await act(async () => { useLayouts.getState().saveAs("Wide"); });
+    await click(tabs()[0]);
+    expect(document.querySelector("[data-tab-changed]")).toBeNull();
+    await set("create.settings", true);
+    expect(tabs()[0].querySelector("[data-tab-changed]")).not.toBeNull();
+    expect(tabs()[0].getAttribute("aria-label")).toBe("Create (Alt+1), the panels differ from the saved layout");
+    tabs()[0].focus();
+    await act(async () => { tabs()[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
+    expect(document.activeElement).toBe(tabs()[1]);
   });
 });
 

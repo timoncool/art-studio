@@ -4,7 +4,7 @@ import { Check, LayoutPanelLeft, Plus, RotateCcw, Save, Trash2, TriangleAlert } 
 import { useStore } from "../../store";
 import { useCommands, type Command } from "../../lib/commands";
 import { useEscapeLayer } from "../../lib/escape";
-import { BUILT_IN_ID, NAME_MAX, SLOTS, applyLayoutSlot, differs, nameProblem, panelsOf, slotKeys, useLayouts } from "../../lib/layouts";
+import { BUILT_IN_ID, NAME_MAX, SLOTS, applyLayoutSlot, differs, layoutList, nameProblem, panelsOf, slotKeys, useLayouts } from "../../lib/layouts";
 
 /** The layouts of the workplace in the header: the one in force with a dot when the panels differ from it, the list
  * to switch, and saving the panels as they are. With `words` false the button is its icon alone. */
@@ -36,7 +36,7 @@ export default function LayoutMenu({ words }: { words: boolean }) {
     return () => window.removeEventListener("pointerdown", outside);
   }, [open]);
 
-  const all = [{ id: BUILT_IN_ID, name: t("frame.layout.own") }, ...kept.custom.map((layout) => ({ id: layout.id, name: layout.name }))];
+  const all = layoutList(kept, t("frame.layout.own"));
   const active = all.find((layout) => layout.id === kept.active) ?? all[0];
   const saved = panelsOf(kept, active.id);
   const changed = saved !== null && differs(saved, now);
