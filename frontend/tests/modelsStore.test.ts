@@ -36,7 +36,7 @@ beforeEach(() => {
   search.mockResolvedValue({ items: [], next: null });
   useModels.setState({
     sources: [civitai], tab: "mine", filters: {}, adult: false, opened: null, entry: null, entryPhase: "idle", version: null,
-    lineages: {}, pictures: {}, pictureProblems: {}, presets: {}, presetProblem: null, hiddenBases: [], hide: { installed: false, early: false, paid: false },
+    lineages: {}, pictures: {}, pictureProblems: {}, presets: {}, presetProblem: null, hiddenBases: [], ignored: [], banned: [], favourites: [], favouritesOnly: false, rereadProblem: null, hide: { installed: false, early: false, paid: false, banned: true },
   });
   usePicks.setState({ picks: [] });
 });
@@ -79,11 +79,96 @@ describe("reading an open page again", () => {
     expect(useModels.getState().entry?.versions[0].id).toBe("9");
   });
 
+  it("keeps the page that was read when it cannot be read again, with the reason, and drops the reason once it is read", async () => {
+    entryOf.mockResolvedValueOnce(entry("5"));
+    await useModels.getState().open({ source: "civitai", id: "5" });
+    useModels.getState().setVersion("8");
+    entryOf.mockRejectedValueOnce(new CatalogFailure("rate_limited", "The site asks to wait", { retry_after_seconds: 30 }));
+    await useModels.getState().reread();
+    expect(useModels.getState().entryPhase).toBe("ready");
+    expect(useModels.getState().entry?.id).toBe("5");
+    expect(useModels.getState().version).toBe("8");
+    expect(useModels.getState().entryProblem).toBeNull();
+    expect(useModels.getState().rereadProblem).toMatchObject({ code: "rate_limited", seconds: 30 });
+    entryOf.mockResolvedValueOnce(entry("5"));
+    await useModels.getState().reread();
+    expect(useModels.getState().rereadProblem).toBeNull();
+    entryOf.mockRejectedValueOnce(new CatalogFailure("network", "No answer", {}));
+    await useModels.getState().reread();
+    useModels.getState().close();
+    expect(useModels.getState().rereadProblem).toBeNull();
+  });
+
   it("tells the tiles the newest version and the pictures of a page it read", async () => {
     entryOf.mockResolvedValue(entry("5"));
     await useModels.getState().open({ source: "civitai", id: "5" });
     expect(useModels.getState().lineages["civitai:5"].map((one) => [one.version, one.hashes])).toEqual([["9", ["aa"]], ["8", ["aa"]]]);
     expect(useModels.getState().pictures["civitai:5"].map((one) => one.url)).toEqual(["5-9-a", "5-9-b"]);
+  });
+});
+
+describe("what a person keeps about the models of the sites", () => {
+  const card = (id: string, author: string | null = "Ann") => ({
+    source: "civitai", id, name: `Model ${id}`, author, kind: "lora", sub_kind: null, base: null, family: null, adult_level: 0, cover: null, downloads: null, likes: null, updated: null,
+    access: { kind: "open" }, url: `https://site/${id}`, installed: "asset",
+  }) as never;
+  const keptUnder = (key: string) => JSON.parse(localStorage.getItem(key) ?? "null") as unknown;
+
+  it("bans an author once, whatever the letters, and lets them back", () => {
+    useModels.setState({ banned: [] });
+    useModels.getState().setBanned("civitai", "Spammer", true);
+    useModels.getState().setBanned("civitai", " spammer ", true);
+    expect(useModels.getState().banned).toEqual(["civitai:spammer"]);
+    expect(keptUnder("art-studio:models-banned-authors")).toEqual(["civitai:spammer"]);
+    useModels.getState().setBanned("civitai", "SPAMMER", false);
+    expect(useModels.getState().banned).toEqual([]);
+    expect(keptUnder("art-studio:models-banned-authors")).toEqual([]);
+  });
+
+  it("keeps a favourite with its card, once, and the switch of favourites only", () => {
+    useModels.setState({ favourites: [], favouritesOnly: false });
+    useModels.getState().setFavourite(card("1"), true);
+    useModels.getState().setFavourite(card("1"), true);
+    useModels.getState().setFavourite(card("2"), true);
+    expect(useModels.getState().favourites.map((one) => [one.id, one.installed, one.access])).toEqual([["1", null, null], ["2", null, null]]);
+    expect((keptUnder("art-studio:models-favourites") as { id: string }[]).map((one) => one.id)).toEqual(["1", "2"]);
+    useModels.getState().setFavourite(card("1"), false);
+    expect(useModels.getState().favourites.map((one) => one.id)).toEqual(["2"]);
+    useModels.getState().setFavouritesOnly(true);
+    expect(localStorage.getItem("art-studio:models-favourites-only")).toBe("1");
+  });
+
+  it("ignores a model or a version and stops ignoring it, and a batch passes an ignored version over", async () => {
+    useModels.setState({ ignored: [] });
+    useModels.getState().setIgnored("civitai:5:9", true);
+    useModels.getState().setIgnored("civitai:5:9", true);
+    useModels.getState().setIgnored("civitai:6", true);
+    expect(useModels.getState().ignored).toEqual(["civitai:5:9", "civitai:6"]);
+    expect(keptUnder("art-studio:models-ignored")).toEqual(["civitai:5:9", "civitai:6"]);
+    entryOf.mockResolvedValueOnce(entry("5"));
+    usePicks.getState().add([{ source: "civitai", id: "5" }]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(usePicks.getState().picks[0].picked).toMatchObject({ state: "ready", version: "8" });
+    useModels.getState().setIgnored("civitai:6", false);
+    expect(useModels.getState().ignored).toEqual(["civitai:5:9"]);
+  });
+
+  it("reads back what was kept when the window starts again, and says so when something kept is not JSON", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    localStorage.setItem("art-studio:models-banned-authors", JSON.stringify(["civitai:spammer", 7]));
+    localStorage.setItem("art-studio:models-ignored", JSON.stringify(["civitai:5"]));
+    localStorage.setItem("art-studio:models-favourites-only", "1");
+    localStorage.setItem("art-studio:models-presets", "{not json");
+    vi.resetModules();
+    const fresh = await import("../src/components/models/modelsStore");
+    expect(fresh.useModels.getState().banned).toEqual(["civitai:spammer"]);
+    expect(fresh.useModels.getState().ignored).toEqual(["civitai:5"]);
+    expect(fresh.useModels.getState().favouritesOnly).toBe(true);
+    expect(fresh.useModels.getState().hide.banned).toBe(true);
+    expect(fresh.useModels.getState().presets).toEqual({});
+    expect(warn.mock.calls.some((call) => String(call[0]).includes("art-studio:models-presets") && String(call[0]).includes("not JSON"))).toBe(true);
+    warn.mockRestore();
+    localStorage.clear();
   });
 });
 
@@ -152,7 +237,7 @@ describe("presets and hidden bases of a site's tab", () => {
 
   it("say that a preset no longer fits a site that lost its order", () => {
     useModels.getState().setTab("civitai");
-    useModels.setState({ presets: { civitai: [{ name: "Old", kind: null, families: [], sort: "relevance", period: "all_time", hide: { installed: false, early: false, paid: false } }] } });
+    useModels.setState({ presets: { civitai: [{ name: "Old", kind: null, families: [], sort: "relevance", period: "all_time", hide: { installed: false, early: false, paid: false, banned: true } }] } });
     const before = useModels.getState().filters.civitai;
     useModels.getState().applyPreset("Old");
     expect(useModels.getState().presetProblem).toBe("Old");
@@ -220,7 +305,7 @@ describe("models and files chosen for a batch", () => {
   });
 
   it("tick several files of an open version, each with its own verdict", () => {
-    const model = { source: "civitai", id: "5", name: "Five" };
+    const model = { source: "civitai", id: "5", name: "Five", versions: [] };
     usePicks.getState().toggleFile(model, "9", file("a.safetensors") as never);
     usePicks.getState().toggleFile(model, "9", file("b.gguf", { bytes: 300 }) as never);
     usePicks.getState().toggleFile(model, "9", file("c.bin", { sha256: null }) as never);
@@ -235,9 +320,9 @@ describe("models and files chosen for a batch", () => {
     entryOf.mockResolvedValueOnce(entry("6"));
     usePicks.getState().add([{ source: "civitai", id: "6" }]);
     await vi.advanceTimersByTimeAsync(0);
-    const model = { source: "civitai", id: "5", name: "Five", url: "https://site/5" };
+    const model = { source: "civitai", id: "5", name: "Five", url: "https://site/5", versions: [] };
     usePicks.getState().toggleFile(model, "9", file("a.safetensors") as never);
-    usePicks.getState().toggleFile({ source: "civitai", id: "7", name: "Seven" }, "9", file("z.safetensors") as never);
+    usePicks.getState().toggleFile({ source: "civitai", id: "7", name: "Seven", versions: [] }, "9", file("z.safetensors") as never);
     usePicks.getState().download(model);
     expect(enqueue.mock.calls.map((call) => [(call[0] as FileAsk).file, call[3]])).toEqual([["a.safetensors", "https://site/5"]]);
     expect(usePicks.getState().picks.map((one) => one.key)).toEqual(["civitai:6", "civitai:7:9:z.safetensors"]);

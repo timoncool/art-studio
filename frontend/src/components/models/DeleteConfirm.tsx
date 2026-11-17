@@ -40,14 +40,14 @@ export function DeleteConfirm({ assets }: { assets: Asset[] }) {
   );
 }
 
-/** "Deleted · Undo" for the files whose deletion can still be taken back: one line for each of a few, one line for many. */
+/** "Deleted · Undo" for the files whose deletion can still be taken back: one line for each of a few, one line for many. Shown by the window's frame, on every screen. */
 export function UndoToasts() {
   const { t } = useTranslation();
   const staged = useAssets((s) => s.staged);
   if (staged.length === 0) return null;
   const { undo } = useAssets.getState();
   return (
-    <div className="md-toasts" role="status">
+    <div className="md-toasts frame" role="status">
       {staged.length > NAMED_AT_MOST ? (
         <div className="md-toast">
           <span>{t("models.several.doneMany", { count: staged.length })}</span>

@@ -75,7 +75,6 @@ export default function MineGrid({ families, word, scroller, chosen: chosenSet, 
   const assets = useAssets((s) => s.assets);
   const phase = useAssets((s) => s.phase);
   const problem = useAssets((s) => s.problem);
-  const deleteProblem = useAssets((s) => s.deleteProblem);
   const scanning = useAssets((s) => s.scanning);
   const pending = useAssets((s) => s.pending);
   const kind = useAssets((s) => s.kind);
@@ -248,7 +247,6 @@ export default function MineGrid({ families, word, scroller, chosen: chosenSet, 
       </div>
       {pending.length > 0 && <p className="md-quiet" role="status">{t("models.own.pending", { count: pending.length })}</p>}
       {problem && <Failure row view={problem} onRetry={() => { void act.load(); }} />}
-      {deleteProblem && <p className="md-note bad" role="alert">{t("models.delete.failed", { why: deleteProblem.text ?? t("models.error.offline") })}</p>}
       {phase === "loading" && assets.length === 0 && (
         <div className="md-grid" role="status" aria-label={t("models.loading")}>
           {Array.from({ length: SKELETONS }, (_, at) => <span key={at} className="md-skel" />)}

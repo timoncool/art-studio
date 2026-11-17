@@ -1,8 +1,8 @@
 import { create } from "zustand";
-import type { FileRef } from "../../lib/catalog";
+import type { Entry, FileRef } from "../../lib/catalog";
 import { catalog } from "../../lib/catalogClient";
 import { useAssets } from "./assetsStore";
-import { failureView, fileVerdict, pickOf, type Picked } from "./modelsLogic";
+import { failureView, fileVerdict, ignoredOf, pickOf, replacedBy, type Picked } from "./modelsLogic";
 import { useModels } from "./modelsStore";
 
 /** A model or a file chosen for a batch download. `file` names the file when a person ticked it on a page; a model chosen by its tile or its link has its file found by reading its page. */
@@ -20,7 +20,7 @@ type State = {
   /** Adds models by their links; the ones already chosen stay as they are. */
   add: (found: { source: string; id: string }[]) => void;
   /** Ticks or unticks one file of an open page. */
-  toggleFile: (entry: Model, version: string, file: FileRef) => void;
+  toggleFile: (entry: Model & { versions: Entry["versions"] }, version: string, file: FileRef) => void;
   remove: (key: string) => void;
   clear: () => void;
   /** Reads again the models whose page could not be read. */
@@ -46,7 +46,7 @@ export const usePicks = create<State>((set, get) => {
       const source = models.sources.find((one) => one.id === next.source);
       try {
         const entry = await catalog.entry(next.source, next.id, models.adult && !!source?.adult_toggle);
-        settle(next.key, { name: entry.name, url: entry.url, picked: pickOf(entry.versions, source) });
+        settle(next.key, { name: entry.name, url: entry.url, picked: pickOf(entry.versions, source, ignoredOf(models.ignored, entry)) });
       } catch (problem) {
         settle(next.key, { picked: { state: "failed", problem: failureView(problem) } });
       }
@@ -73,7 +73,7 @@ export const usePicks = create<State>((set, get) => {
       if (get().picks.some((one) => one.key === key)) return get().remove(key);
       const source = useModels.getState().sources.find((one) => one.id === entry.source);
       const verdict = fileVerdict(file, source);
-      const picked: Picked = verdict === "ready" ? { state: "ready", version, file: file.name, bytes: file.bytes } : verdict === "have" ? { state: "have" } : { state: "look", why: verdict };
+      const picked: Picked = verdict === "ready" ? { state: "ready", version, file: file.name, bytes: file.bytes, old: replacedBy(entry.versions, version) } : verdict === "have" ? { state: "have" } : { state: "look", why: verdict };
       set((state) => ({ picks: [...state.picks, { key, source: entry.source, id: entry.id, name: `${entry.name} · ${file.name}`, file: file.name, url: entry.url ?? null, picked }] }));
     },
     remove: (key) => set((state) => ({ picks: state.picks.filter((one) => one.key !== key) })),
@@ -89,7 +89,7 @@ export const usePicks = create<State>((set, get) => {
       for (const one of get().picks) {
         if (one.picked.state !== "ready" || !taken(one)) continue;
         const adult = models.adult && !!models.sources.find((source) => source.id === one.source)?.adult_toggle;
-        useAssets.getState().enqueue({ source: one.source, entry: one.id, version: one.picked.version, file: one.picked.file, adult, accept_unverified: false }, one.file ? one.name : `${one.name} · ${one.picked.file}`, one.picked.bytes, one.url);
+        useAssets.getState().enqueue({ source: one.source, entry: one.id, version: one.picked.version, file: one.picked.file, adult, accept_unverified: false }, one.file ? one.name : `${one.name} · ${one.picked.file}`, one.picked.bytes, one.url, one.picked.old, "ask");
         sent.add(one.key);
       }
       set((state) => ({ picks: state.picks.filter((one) => !sent.has(one.key) && !(one.picked.state === "have" && taken(one))) }));

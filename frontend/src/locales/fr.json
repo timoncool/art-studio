@@ -816,6 +816,61 @@
       "selectAll": "Modèles : cocher tous les fichiers installés",
       "preset": "Modèles : préréglage « {{name}} »"
     },
+    "done": {
+      "sum": "Téléchargés : {{done}} · en échec : {{failed}}",
+      "mark": "Téléchargé",
+      "clear": "Effacer les terminés ({{count}})",
+      "clearCommand": "Modèles : effacer les téléchargements terminés",
+      "drop": "Retirer de la liste",
+      "lost": "Le téléchargement s'est interrompu sans résultat : le service du studio ne l'a plus. Réessayez.",
+      "oldAsk": "L'ancienne version est toujours installée : {{names}}",
+      "oldBin": "L'ancienne à la corbeille · libère {{size}}",
+      "oldKeep": "Garder les deux",
+      "oldTitle": "L'ancienne version installée ({{names}})",
+      "oldKeepChoice": "Reste à côté du nouveau fichier",
+      "oldBinChoice": "Part à la corbeille une fois le nouveau fichier installé · libère {{size}}",
+      "earlier": "Déjà téléchargée",
+      "pageStale": "La page n'a pas pu être relue. Ce qui est affiché a été lu auparavant."
+    },
+    "frame": {
+      "open": "Téléchargements",
+      "running": "téléchargement en cours",
+      "runningAt": "téléchargement en cours, {{pct}} %",
+      "stopped": "un téléchargement est arrêté",
+      "queued": "en file : {{count}}",
+      "attention": "à traiter : {{count}}",
+      "done": "téléchargés : {{count}}"
+    },
+    "fav": {
+      "only": "Favoris seulement",
+      "onlyHint": "Affiche les modèles que vous avez marqués sur ce site au lieu d'une recherche",
+      "add": "Ajouter aux favoris",
+      "remove": "Retirer des favoris",
+      "mark": "Dans les favoris",
+      "none": "Pas encore de favoris sur {{site}}",
+      "noneHint": "Marquez un modèle depuis le menu de sa vignette ou sur sa page.",
+      "all": "Afficher tous les modèles",
+      "command": "Modèles : favoris seulement, activer ou désactiver",
+      "openCommand": "Modèles : ajouter le modèle ouvert aux favoris ou l'en retirer"
+    },
+    "authors": {
+      "title": "Auteurs masqués ({{count}})",
+      "hide": "Masquer les modèles de {{author}}",
+      "show": "Afficher de nouveau les modèles de {{author}}",
+      "none": "Aucun auteur n'est masqué. Masquez-en un depuis le menu d'une vignette ou sur la page d'un modèle.",
+      "on": "Masquer leurs modèles",
+      "drop": "Afficher de nouveau {{author}}",
+      "openCommand": "Modèles : masquer ou afficher l'auteur du modèle ouvert"
+    },
+    "ignore": {
+      "version": "Ignorer cette version",
+      "versionStop": "Ne plus ignorer cette version",
+      "model": "Ignorer les mises à jour de ce modèle",
+      "modelStop": "Ne plus ignorer les mises à jour de ce modèle",
+      "mark": "Ignorée",
+      "modelOn": "Les mises à jour de ce modèle sont ignorées",
+      "openCommand": "Modèles : ignorer les mises à jour du modèle ouvert, ou ne plus les ignorer"
+    },
     "keysLine": {
       "search": "chercher",
       "move": "entre les vignettes",

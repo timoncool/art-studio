@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowUpCircle, Check, CircleSlash, Clock, Coins, Download, Heart, ImageOff, Lock, Split } from "lucide-react";
+import { ArrowUpCircle, BellOff, Check, CircleSlash, Clock, Coins, Download, Heart, ImageOff, Lock, Split, Star } from "lucide-react";
 import { named } from "../../lib/a11y";
 import type { Access, Card } from "../../lib/catalog";
 import Cover from "./Cover";
-import { baseWord, blurRadius, dateWord, HOVER_STEP_MS, menuAt, tileMark, tileQuants, type Family, type MenuAt, type Owned } from "./modelsLogic";
+import { baseWord, blurRadius, dateWord, HOVER_STEP_MS, menuAt, tileMark, tileQuants, type Family, type Ignored, type MenuAt, type Owned } from "./modelsLogic";
 import { useModels } from "./modelsStore";
 import { usePicks } from "./picksStore";
 
@@ -28,8 +28,8 @@ const HOVER_DWELL_MS = 700;
  * A model of a site in the grid: the cover fills the tile, the name and the author lie on a gradient at its bottom.
  * Under the pointer the tile walks through the model's examples, read once after a pause; a video cover plays instead.
  */
-export default function ModelTile({ card, families, tile, adult, owned, onOpen, onMenu }: {
-  card: Card; families: Family[]; tile: number; adult: boolean; owned: Owned; onOpen: () => void; onMenu: (at: MenuAt) => void;
+export default function ModelTile({ card, families, tile, adult, owned, ignored, favourite, onOpen, onMenu }: {
+  card: Card; families: Family[]; tile: number; adult: boolean; owned: Owned; ignored: Ignored; favourite: boolean; onOpen: () => void; onMenu: (at: MenuAt) => void;
 }) {
   const { t, i18n } = useTranslation();
   const [over, setOver] = useState(false);
@@ -41,7 +41,7 @@ export default function ModelTile({ card, families, tile, adult, owned, onOpen, 
   const pictures = useModels((s) => s.pictures[key]);
   const unread = useModels((s) => s.pictureProblems[key]);
   const picked = usePicks((s) => s.picks.some((one) => one.key === key));
-  const mark = tileMark(card, owned, lineage);
+  const mark = tileMark(card, owned, lineage, ignored);
   const quants = tileQuants(lineage);
   const level = card.cover?.adult_level ?? card.adult_level;
   const still = card.cover?.kind !== "video";
@@ -79,6 +79,8 @@ export default function ModelTile({ card, families, tile, adult, owned, onOpen, 
         {mark === "installed" && <span className="md-mark good"><Check size={14} />{t("setup.installed")}</span>}
         {mark === "outdated" && <span className="md-mark warn"><ArrowUpCircle size={14} />{t("models.mark.outdated")}</span>}
         {mark === "otherBase" && <span className="md-mark" title={t("models.alert.otherBaseHint")}><Check size={14} className="good" /><Split size={14} />{t("models.alert.otherBase")}</span>}
+        {favourite && <span className="md-mark" {...named(t("models.fav.mark"))}><Star size={14} /></span>}
+        {mark && ignored.model && <span className="md-mark" {...named(t("models.ignore.modelOn"))}><BellOff size={14} /></span>}
         {level > 0 && <span className="md-mark mono" {...named(t("models.adultLevel", { level }))}>18+</span>}
         <AccessMark access={card.access} />
         {!card.family && <span className="md-mark warn" {...named(t("models.noRecipe"))}><CircleSlash size={14} /></span>}

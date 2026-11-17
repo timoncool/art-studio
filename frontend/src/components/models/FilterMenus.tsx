@@ -1,6 +1,6 @@
 import { useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Bookmark, SlidersHorizontal, X } from "lucide-react";
+import { Bookmark, EyeOff, SlidersHorizontal, X } from "lucide-react";
 import { named } from "../../lib/a11y";
 import type { Family } from "./modelsLogic";
 import { useModels } from "./modelsStore";
@@ -61,6 +61,32 @@ export function BasesMenu({ families }: { families: Family[] }) {
           <input type="checkbox" checked={!hidden.includes(family.id)} onChange={(event) => useModels.getState().setBaseHidden(family.id, !event.target.checked)} />
           <span>{family.name}</span>
         </label>
+      ))}
+    </Pop>
+  );
+}
+
+/** The authors of this site whose models are hidden from its grid: the switch that hides them, and each author with a way back. An author is hidden from a tile's menu. */
+export function AuthorsMenu({ source }: { source: string }) {
+  const { t } = useTranslation();
+  const banned = useModels((s) => s.banned);
+  const on = useModels((s) => s.hide.banned);
+  const start = `${source}:`;
+  const authors = banned.filter((one) => one.startsWith(start)).map((one) => one.slice(start.length));
+  return (
+    <Pop label={t("models.authors.title", { count: authors.length })} icon={<EyeOff size={14} />}>
+      {authors.length === 0 && <p className="md-quiet">{t("models.authors.none")}</p>}
+      {authors.length > 0 && (
+        <label className="md-pop-check">
+          <input type="checkbox" checked={on} onChange={(event) => useModels.getState().setHide({ banned: event.target.checked })} />
+          <span>{t("models.authors.on")}</span>
+        </label>
+      )}
+      {authors.map((author) => (
+        <div key={author} className="md-pop-row">
+          <span className="md-pick">{author}</span>
+          <button type="button" className="md-icon" {...named(t("models.authors.drop", { author }))} onClick={() => useModels.getState().setBanned(source, author, false)}><X size={14} /></button>
+        </div>
       ))}
     </Pop>
   );

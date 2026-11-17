@@ -164,6 +164,10 @@
 .md-toast { display: flex; align-items: center; gap: 16px; padding: 8px 8px 8px 16px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-overlay); box-shadow: var(--panel-shadow); font-size: 13px; animation: md-appear var(--base) var(--out); }
 .md-toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .md-toasts.note { bottom: 72px; }
+.md-old { margin: 0; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: 8px; display: flex; flex-direction: column; gap: 8px; }
+.md-old legend { padding: 0 4px; }
+.md-toasts.frame { position: fixed; bottom: 48px; z-index: 60; }
+.md-toasts.frame.problem { bottom: 104px; }
 .md-toasts.note .md-toast { padding: 8px 16px; }
 
 .md-tilebox { position: relative; min-width: 0; }

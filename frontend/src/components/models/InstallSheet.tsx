@@ -7,7 +7,7 @@ import { catalog } from "../../lib/catalogClient";
 import { useEscapeLayer } from "../../lib/escape";
 import { fmtBytes } from "../../lib/format";
 import { useAssets } from "./assetsStore";
-import { baseWord, failureView, installCheck, type Family, type FailureView } from "./modelsLogic";
+import { baseWord, failureView, installCheck, replacedBy, type Family, type FailureView, type OldFile } from "./modelsLogic";
 import { useModels } from "./modelsStore";
 
 const HASH_SHOWN = 16;
@@ -47,8 +47,12 @@ export default function InstallSheet({ entry, version, file, free, families, onC
   const check = installCheck(file, source, free);
   const base = baseWord(version, families);
   const blocked = check.needsKey || check.short > 0;
+  const assets = useAssets((s) => s.assets);
+  const [then, setThen] = useState<OldFile>("keep");
+  const replaced = replacedBy(entry.versions, version.id);
+  const old = assets.filter((asset) => replaced.includes(asset.id));
   const confirm = () => {
-    useAssets.getState().enqueue({ ...ask, accept_unverified: check.missing.length > 0 }, `${entry.name} · ${file.name}`, file.bytes, entry.url);
+    useAssets.getState().enqueue({ ...ask, accept_unverified: check.missing.length > 0 }, `${entry.name} · ${file.name}`, file.bytes, entry.url, replaced, old.length > 0 ? then : "ask");
     onClose();
   };
   const peek = seen.phase === "read" ? seen.peek : null;
@@ -99,6 +103,16 @@ export default function InstallSheet({ entry, version, file, free, families, onC
             <KeyRound size={14} />{t("models.needsKey")}
             <button type="button" className="md-more" onClick={() => useModels.getState().setKeysOf(source.id)}>{t("models.keys.open", { site: source.name })}</button>
           </p>
+        )}
+        {old.length > 0 && (
+          <fieldset className="md-old">
+            <legend className="md-quiet">{t("models.done.oldTitle", { names: old.map((asset) => asset.name).join(", ") })}</legend>
+            <label className="md-pop-check"><input type="radio" name="md-old" checked={then === "keep"} onChange={() => setThen("keep")} /><span>{t("models.done.oldKeepChoice")}</span></label>
+            <label className="md-pop-check">
+              <input type="radio" name="md-old" checked={then === "bin"} onChange={() => setThen("bin")} />
+              <span>{t("models.done.oldBinChoice", { size: fmtBytes(old.reduce((sum, asset) => sum + asset.bytes, 0)) })}</span>
+            </label>
+          </fieldset>
         )}
         <div className="md-acts end">
           <button ref={cancel} type="button" className="md-btn" onClick={onClose}>{t("common.cancel")}</button>

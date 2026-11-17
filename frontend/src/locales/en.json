@@ -814,6 +814,61 @@
       "selectAll": "Models: select every installed file",
       "preset": "Models: preset “{{name}}”"
     },
+    "done": {
+      "sum": "Downloaded: {{done}} · failed: {{failed}}",
+      "mark": "Downloaded",
+      "clear": "Clear finished ({{count}})",
+      "clearCommand": "Models: clear the finished downloads",
+      "drop": "Remove from the list",
+      "lost": "The download stopped without a result: the studio's service no longer has it. Try again.",
+      "oldAsk": "The older version is still installed: {{names}}",
+      "oldBin": "Older one to the bin · frees {{size}}",
+      "oldKeep": "Keep both",
+      "oldTitle": "The older version that is installed ({{names}})",
+      "oldKeepChoice": "Stays next to the new file",
+      "oldBinChoice": "Goes to the bin once the new file is installed · frees {{size}}",
+      "earlier": "Downloaded earlier",
+      "pageStale": "The page was not read again. What is shown was read before."
+    },
+    "frame": {
+      "open": "Downloads",
+      "running": "downloading",
+      "runningAt": "downloading, {{pct}}%",
+      "stopped": "a download is stopped",
+      "queued": "in the queue: {{count}}",
+      "attention": "need attention: {{count}}",
+      "done": "downloaded: {{count}}"
+    },
+    "fav": {
+      "only": "Favourites only",
+      "onlyHint": "Show the models you marked on this site instead of a search",
+      "add": "Add to favourites",
+      "remove": "Remove from favourites",
+      "mark": "In favourites",
+      "none": "No favourites on {{site}} yet",
+      "noneHint": "Mark a model from its tile's menu or on its page.",
+      "all": "Show all models",
+      "command": "Models: favourites only, on or off",
+      "openCommand": "Models: add the open model to favourites or remove it"
+    },
+    "authors": {
+      "title": "Hidden authors ({{count}})",
+      "hide": "Hide the models of {{author}}",
+      "show": "Show the models of {{author}} again",
+      "none": "No author is hidden. Hide one from the menu of a tile or on a model's page.",
+      "on": "Hide their models",
+      "drop": "Show {{author}} again",
+      "openCommand": "Models: hide or show the author of the open model"
+    },
+    "ignore": {
+      "version": "Ignore this version",
+      "versionStop": "Stop ignoring this version",
+      "model": "Ignore updates of this model",
+      "modelStop": "Stop ignoring updates of this model",
+      "mark": "Ignored",
+      "modelOn": "Updates of this model are ignored",
+      "openCommand": "Models: ignore updates of the open model, or stop ignoring them"
+    },
     "keysLine": {
       "search": "search",
       "move": "between tiles",

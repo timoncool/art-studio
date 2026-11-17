@@ -82,11 +82,73 @@ export function keptFilters(kept: unknown, source: Pick<SourceInfo, "many_famili
   return { text: "", kind: kinded, families: familiesFor(source, familyIds.filter((id) => families.includes(id))), sort: sorted, period: span };
 }
 
-/** What a person does not want to see in a site's grid. */
-export type Hide = { installed: boolean; early: boolean; paid: boolean };
+/** What a person does not want to see in a site's grid; `banned` hides the models of the authors on the kept list. */
+export type Hide = { installed: boolean; early: boolean; paid: boolean; banned: boolean };
 
-export function shownCards<T extends Pick<Card, "source" | "id" | "installed" | "access">>(cards: T[], hide: Hide, owned: Owned): T[] {
-  return cards.filter((card) => !(hide.installed && cardAsset(card, owned)) && !(hide.early && card.access?.kind === "early_access") && !(hide.paid && card.access?.kind === "paid"));
+/** An author as the kept list names them: a site's author, whatever the case of the letters. */
+export function authorKey(source: string, author: string): string {
+  return `${source}:${author.trim().toLocaleLowerCase()}`;
+}
+
+export function shownCards<T extends Pick<Card, "source" | "id" | "installed" | "access"> & { author?: string | null }>(cards: T[], hide: Hide, owned: Owned, banned: readonly string[] = []): T[] {
+  const hidden = hide.banned && banned.length > 0 ? new Set(banned) : null;
+  return cards.filter((card) => !(hide.installed && cardAsset(card, owned)) && !(hide.early && card.access?.kind === "early_access") && !(hide.paid && card.access?.kind === "paid")
+    && !(hidden && card.author && hidden.has(authorKey(card.source, card.author))));
+}
+
+/** The authors as they were kept; what is not an author's key is left out. */
+export function keptWords(kept: unknown): string[] {
+  return Array.isArray(kept) ? kept.filter((one, at, all): one is string => typeof one === "string" && one !== "" && all.indexOf(one) === at) : [];
+}
+
+const wordOf = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
+const numberOf = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
+
+function keptMedia(kept: unknown): Card["cover"] {
+  if (!kept || typeof kept !== "object") return null;
+  const { url, width, height, kind, preview_url, adult_level } = kept as Record<string, unknown>;
+  const address = wordOf(url);
+  if (!address || (kind !== "image" && kind !== "video")) return null;
+  return { url: address, width: numberOf(width), height: numberOf(height), kind, preview_url: wordOf(preview_url), adult_level: numberOf(adult_level) ?? 0 };
+}
+
+const CARD_KINDS: readonly Kind[] = ["checkpoint", "lora", "vae", "upscaler", "embedding", "other"];
+
+/**
+ * The favourite models as they were kept: each one's card as it was when a person marked it, so the grid of favourites needs no search.
+ * What is not a card is left out. `installed` is not kept: the library as it is now says it.
+ */
+export function keptFavourites(kept: unknown): Card[] {
+  if (!Array.isArray(kept)) return [];
+  const seen = new Set<string>();
+  return kept.flatMap((one: unknown): Card[] => {
+    if (!one || typeof one !== "object") return [];
+    const had = one as Record<string, unknown>;
+    const [source, id, name, url] = [wordOf(had.source), wordOf(had.id), wordOf(had.name), wordOf(had.url)];
+    const kind = CARD_KINDS.find((known) => known === had.kind);
+    if (!source || !id || !name || !url || !kind || seen.has(`${source}:${id}`)) return [];
+    seen.add(`${source}:${id}`);
+    return [{
+      source, id, name, url, kind, author: wordOf(had.author), sub_kind: wordOf(had.sub_kind), base: wordOf(had.base), family: wordOf(had.family),
+      adult_level: numberOf(had.adult_level) ?? 0, cover: keptMedia(had.cover), downloads: numberOf(had.downloads), likes: numberOf(had.likes), updated: wordOf(had.updated),
+      access: null, installed: null,
+    }];
+  });
+}
+
+/** A card as the favourites keep it: what a tile shows, without the marks that change (installed, access). */
+export function favouriteOf(card: Card): Card {
+  return {
+    source: card.source, id: card.id, name: card.name, url: card.url, kind: card.kind, author: card.author, sub_kind: card.sub_kind, base: card.base, family: card.family,
+    adult_level: card.adult_level, cover: card.cover, downloads: card.downloads, likes: card.likes, updated: card.updated, access: null, installed: null,
+  };
+}
+
+/** The favourites a site's tab shows under "favourites only": of that site, of the chosen kind, with the word in the name or the author. */
+export function favouriteCards(favourites: Card[], source: string, filters: Pick<Filters, "text" | "kind">): Card[] {
+  const word = filters.text.trim();
+  return favourites.filter((card) => card.source === source && (!filters.kind || card.kind === filters.kind)
+    && (!word || matchesWord(card.name, word) || (!!card.author && matchesWord(card.author, word))));
 }
 
 /** The query string of `/catalog/search`; a field the source does not have is not sent. */
@@ -182,21 +244,52 @@ type Based = { family: string | null; base: string | null };
  */
 const sameBase = (a: Based, b: Based): boolean => (a.family && b.family ? a.family === b.family : a.base && b.base ? a.base === b.base : true);
 
+/** What a person asked not to be told about on a model's page: every update of the model, or some of its versions. */
+export type Ignored = { model: boolean; versions: ReadonlySet<string> };
+
+export const NOT_IGNORED: Ignored = { model: false, versions: new Set() };
+
+export const ignoredModel = (page: { source: string; id: string }) => `${page.source}:${page.id}`;
+export const ignoredVersion = (page: { source: string; id: string }, version: string) => `${page.source}:${page.id}:${version}`;
+
+/** What of a model is ignored, from the kept list of ignored models and versions. */
+export function ignoredOf(list: readonly string[], page: { source: string; id: string }): Ignored {
+  const start = `${ignoredModel(page)}:`;
+  return { model: list.includes(ignoredModel(page)), versions: new Set(list.filter((one) => one.startsWith(start)).map((one) => one.slice(start.length))) };
+}
+
 export type VersionMark = {
   inLibrary: boolean;
   /** Newer than an installed version of the same base: an update of what is installed. */
   newer: boolean;
   /** Newer than everything installed, but for another base: not an update of the installed file. */
   otherBase: boolean;
+  /** A person asked not to be offered this version. */
+  ignored: boolean;
+  /** Not in the library now, but this window downloaded it once. */
+  earlier: boolean;
 };
 
-/** Marks of a version list (newest first): which versions the service found in the library, and which are newer than an installed one, in its base or in another. */
-export function versionMarks(versions: Pick<Version, "installed" | "family" | "base">[]): VersionMark[] {
+/**
+ * Marks of a version list (newest first): which versions the service found in the library, and which are newer than an installed one,
+ * in its base or in another. An ignored version, and every version of an ignored model, is not offered as newer. `earlier` are the ids of
+ * the versions this window downloaded before.
+ */
+export function versionMarks(versions: Pick<Version, "id" | "installed" | "family" | "base">[], ignored: Ignored = NOT_IGNORED, earlier: ReadonlySet<string> = NOT_IGNORED.versions): VersionMark[] {
   return versions.map((version, at) => {
-    const older = version.installed ? [] : versions.slice(at + 1).filter((one) => one.installed);
+    const skipped = !version.installed && ignored.versions.has(version.id);
+    const older = version.installed || skipped || ignored.model ? [] : versions.slice(at + 1).filter((one) => one.installed);
     const newer = older.some((one) => sameBase(one, version));
-    return { inLibrary: !!version.installed, newer, otherBase: older.length > 0 && !newer };
+    return { inLibrary: !!version.installed, newer, otherBase: older.length > 0 && !newer, ignored: skipped, earlier: !version.installed && earlier.has(version.id) };
   });
+}
+
+/** The installed files a version replaces when it is downloaded: the assets of the older versions of its base. */
+export function replacedBy(versions: Pick<Version, "id" | "installed" | "family" | "base">[], version: string): string[] {
+  const at = versions.findIndex((one) => one.id === version);
+  if (at < 0) return [];
+  const old = versions.slice(at + 1).flatMap((one) => (one.installed && sameBase(one, versions[at]) ? [one.installed] : []));
+  return old.filter((id, index) => old.indexOf(id) === index);
 }
 
 export type TileMark = "installed" | "outdated" | "otherBase";
@@ -232,11 +325,11 @@ export function lineageOf(versions: Pick<Version, "id" | "family" | "base" | "fi
  * the installed file ("outdated") or only for another base ("otherBase"). The installed file is the anchor: its version is found
  * by its hash, else by the version its origin names, and its base is that version's, else the file's own: its family, and the base's
  * word only of a file that came from this page, since the word of another file may be its trainer's, not the site's. A file that
- * came without its page, on a page that states no hashes, cannot be placed: the frame stays "installed".
+ * came without its page, on a page that states no hashes, cannot be placed: the frame stays "installed". The versions a person ignores are not counted as newer, and an ignored model is only "installed".
  */
-export function tileMark(card: Pick<Card, "source" | "id" | "installed">, owned: Owned, lineage: Lineage | undefined): TileMark | null {
+export function tileMark(card: Pick<Card, "source" | "id" | "installed">, owned: Owned, lineage: Lineage | undefined, ignored: Ignored = NOT_IGNORED): TileMark | null {
   if (!cardAsset(card, owned)) return null;
-  if (!owned || !lineage || lineage.length === 0) return "installed";
+  if (!owned || !lineage || lineage.length === 0 || ignored.model) return "installed";
   const stated = lineage.some((one) => one.hashes.length > 0);
   const placed = owned.filter(ofCard(card)).flatMap((asset) => {
     const fromPage = asset.origin?.source === card.source && asset.origin.entry === card.id;
@@ -244,7 +337,7 @@ export function tileMark(card: Pick<Card, "source" | "id" | "installed">, owned:
     const at = byHash >= 0 ? byHash : fromPage ? lineage.findIndex((one) => one.version === asset.origin?.version) : -1;
     if (at < 0 && !fromPage && !stated) return [];
     // A file of a version the page no longer lists is older than every listed one.
-    const newer = lineage.slice(0, at < 0 ? lineage.length : at);
+    const newer = lineage.slice(0, at < 0 ? lineage.length : at).filter((one) => !ignored.versions.has(one.version));
     const base: Based = at >= 0 ? lineage[at] : { family: asset.family, base: fromPage ? asset.base : null };
     return [{ base, newer: newer.length, stale: newer.some((one) => sameBase(one, base)) }];
   });
@@ -450,12 +543,74 @@ export function askOfJob(id: string): Pick<FileAsk, "source" | "entry" | "versio
   return found ? { source: found[1], entry: found[2], version: found[3], file: found[4] } : null;
 }
 
+/** What becomes of the installed files a download replaces, once the new file is installed: a person is asked then, they stay, or they go to the bin. */
+export type OldFile = "ask" | "keep" | "bin";
+const OLD_FILE: readonly OldFile[] = ["ask", "keep", "bin"];
+
 /**
  * A file of the queue. The downloader fetches one download at a time, so the others wait. With `problem` the file needs a person:
  * the service refused to start it, or (`ran`) its download started and failed, and `problem.code` is the downloader's code.
  * `url` is the model's page on its site, when the window knew it; `part` is how many bytes of the file a failed download left on the disk.
+ * `old` are the installed files of the older versions this file replaces, and `then` what is done with them when it is installed.
  */
-export type Waiting = { ask: FileAsk; name: string; bytes: number; url: string | null; problem: FailureView | null; ran: boolean; part: number };
+export type Waiting = { ask: FileAsk; name: string; bytes: number; url: string | null; problem: FailureView | null; ran: boolean; part: number; old: string[]; then: OldFile };
+
+/** A file of the queue that was downloaded: its row stays in the bar until a person clears it. `old` empties once its question is answered. */
+export type Finished = { ask: Pick<FileAsk, "source" | "entry" | "version" | "file">; name: string; bytes: number; path: string | null; old: string[]; then: OldFile };
+
+/** The row of a file that was downloaded; `had` is the row the window started it from, when it did, else the download's id says what it was. */
+export function finishedRow(id: string, had: Waiting | null, job: Pick<DownloadJob, "label" | "total"> | null, path: string | null): Finished | null {
+  const found = had ? had.ask : askOfJob(id);
+  if (!found) return null;
+  return {
+    ask: { source: found.source, entry: found.entry, version: found.version, file: found.file },
+    name: had?.name ?? job?.label ?? found.file, bytes: had ? had.bytes : job ? job.total : 0, path, old: had ? had.old : [], then: had ? had.then : "ask",
+  };
+}
+
+export const FINISHED_KEPT = 100;
+
+/** The finished rows with one more, newest last; a row of the same file is replaced. Only the last `FINISHED_KEPT` are kept. */
+export function withFinished(finished: Finished[], row: Finished): Finished[] {
+  const id = fileJobId(row.ask);
+  return [...finished.filter((one) => fileJobId(one.ask) !== id), row].slice(-FINISHED_KEPT);
+}
+
+/** The finished rows as they were kept across a restart of the window; what is not such a row is left out. */
+export function keptFinished(kept: unknown): Finished[] {
+  if (!Array.isArray(kept)) return [];
+  return kept.flatMap((one: unknown): Finished[] => {
+    if (!one || typeof one !== "object") return [];
+    const { ask, name, bytes, path, old, then } = one as Record<string, unknown>;
+    if (!ask || typeof ask !== "object") return [];
+    const { source, entry, version, file } = ask as Record<string, unknown>;
+    const [site, page, release, named, label] = [wordOf(source), wordOf(entry), wordOf(version), wordOf(file), wordOf(name)];
+    if (!site || !page || !release || !named || !label) return [];
+    return [{
+      ask: { source: site, entry: page, version: release, file: named }, name: label, bytes: Math.max(0, numberOf(bytes) ?? 0), path: wordOf(path),
+      old: keptWords(old), then: OLD_FILE.find((known) => known === then) ?? "ask",
+    }];
+  }).slice(-FINISHED_KEPT);
+}
+
+/** The version a finished download was of, as the list of versions downloaded before names it. */
+export const earlierKey = (ask: Pick<FileAsk, "source" | "entry" | "version">) => `${ask.source}:${ask.entry}:${ask.version}`;
+
+/** The ids of a model's versions this window downloaded before, from the kept list. */
+export function earlierOf(list: readonly string[], page: { source: string; id: string }): ReadonlySet<string> {
+  const start = `${page.source}:${page.id}:`;
+  return new Set(list.filter((one) => one.startsWith(start)).map((one) => one.slice(start.length)));
+}
+
+/** The installed files a finished row still asks about: the old ones that are in the library now. */
+export function oldFiles<T extends Pick<Asset, "id">>(row: Pick<Finished, "old">, assets: T[]): T[] {
+  return assets.filter((asset) => row.old.includes(asset.id));
+}
+
+/** The asset a finished download became: the installed file that came from that file of that page. */
+export function assetOf<T extends Pick<Asset, "origin">>(ask: Finished["ask"], assets: T[]): T | null {
+  return assets.find((asset) => asset.origin?.source === ask.source && asset.origin.entry === ask.entry && asset.origin.version === ask.version && asset.origin.file === ask.file) ?? null;
+}
 
 /** The queue's row for a download of a site's file that failed while it ran; `had` is the row the window started it from, when it did. */
 export function failedRow(job: Pick<DownloadJob, "ids" | "label" | "total" | "downloaded" | "errorCode" | "error">, had: Waiting | undefined): Waiting | null {
@@ -464,7 +619,7 @@ export function failedRow(job: Pick<DownloadJob, "ids" | "label" | "total" | "do
   const url = had ? had.url : null;
   return {
     ask: had ? had.ask : { ...found, adult: false, accept_unverified: false },
-    name: had?.name ?? job.label ?? found.file, bytes: had ? had.bytes : job.total, url, ran: true, part: job.downloaded,
+    name: had?.name ?? job.label ?? found.file, bytes: had ? had.bytes : job.total, url, ran: true, part: job.downloaded, old: had ? had.old : [], then: had ? had.then : "ask",
     problem: { code: job.errorCode ?? null, text: job.error?.trim() || null, seconds: null, keyOf: null, url },
   };
 }
@@ -481,7 +636,7 @@ export function keptQueue(kept: unknown): Waiting[] {
   const word = (value: unknown): value is string => typeof value === "string" && value !== "";
   return kept.flatMap((one: unknown): Waiting[] => {
     if (!one || typeof one !== "object") return [];
-    const { ask, name, bytes, url, problem, ran, part } = one as Record<string, unknown>;
+    const { ask, name, bytes, url, problem, ran, part, old, then } = one as Record<string, unknown>;
     if (!ask || typeof ask !== "object" || !word(name) || typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) return [];
     const { source, entry, version, file, adult, accept_unverified } = ask as Record<string, unknown>;
     if (!word(source) || !word(entry) || !word(version) || !word(file)) return [];
@@ -489,6 +644,7 @@ export function keptQueue(kept: unknown): Waiting[] {
     return [{
       ask: { source, entry, version, file, adult: adult === true, accept_unverified: accept_unverified === true },
       name, bytes, url: word(url) ? url : null, ran: ran === true, part: typeof part === "number" && Number.isFinite(part) && part > 0 ? part : 0,
+      old: keptWords(old), then: OLD_FILE.find((known) => known === then) ?? "ask",
       problem: why && {
         code: word(why.code) ? why.code : null, text: word(why.text) ? why.text : null, seconds: null,
         keyOf: word(why.keyOf) ? why.keyOf : null, url: word(why.url) ? why.url : null,
@@ -513,15 +669,50 @@ export type DownloadsSum = {
   short: number;
 };
 
-/** The downloads bar's sum: the download that runs or is stopped and the files that wait, against the free space. */
-export function downloadsSum(job: JobFacts | null, waiting: Pick<Waiting, "bytes">[], free: number | null): DownloadsSum {
+/**
+ * The downloads bar's sum: the download that runs or is stopped and the files that wait for it, against the free space.
+ * A file that was refused or failed is not being downloaded: it is neither counted nor weighed against the disk.
+ */
+export function downloadsSum(job: JobFacts | null, waiting: (Pick<Waiting, "bytes"> & { problem?: FailureView | null })[], free: number | null): DownloadsSum {
   const live = job && job.status !== "completed" ? job : null;
-  const total = (live ? live.total : 0) + waiting.reduce((sum, one) => sum + one.bytes, 0);
+  const queued = waiting.filter((one) => !one.problem);
+  const total = (live ? live.total : 0) + queued.reduce((sum, one) => sum + one.bytes, 0);
   const done = live ? Math.min(live.downloaded, live.total) : 0;
   const left = total - done;
   return {
-    count: (live ? 1 : 0) + waiting.length, total, done, left, speed: live?.status === "downloading" ? live.speedBps : 0, free,
+    count: (live ? 1 : 0) + queued.length, total, done, left, speed: live?.status === "downloading" ? live.speedBps : 0, free,
     short: free === null ? 0 : Math.max(0, left - free),
+  };
+}
+
+/** What the downloads mark of the window's frame says, on every screen. */
+export type DownloadsMark = {
+  /** A download runs now; `pct` is its progress when its size is known. */
+  running: boolean; pct: number | null;
+  /** Files that wait for the downloader. */
+  queued: number;
+  /** What needs a person: files refused or failed, a download that failed or was interrupted, a downloader that does not answer. */
+  attention: number;
+  /** A download a person stopped, or one stopped behind the window, holds the queue. */
+  stopped: boolean;
+  done: number;
+};
+
+/** The mark of the downloads in the frame; null when there is nothing to say. `job` is the downloader's job as the queue last read it. */
+export function downloadsMark(
+  job: Pick<DownloadJob, "id" | "ids" | "status" | "total" | "downloaded"> | null, aside: string | null,
+  waiting: Pick<Waiting, "problem">[], finished: number, unread: boolean,
+): DownloadsMark | null {
+  const shown = shownJob(job, aside);
+  const running = shown?.status === "downloading";
+  const broken = shown?.status === "failed" || shown?.status === "interrupted";
+  const failed = waiting.filter((one) => one.problem).length;
+  const queued = waiting.length - failed;
+  const attention = failed + (broken ? 1 : 0) + (unread ? 1 : 0);
+  if (!shown && queued === 0 && attention === 0 && finished === 0) return null;
+  return {
+    running, pct: running && shown.total > 0 ? Math.round(Math.min(100, (shown.downloaded / shown.total) * 100)) : null,
+    queued, attention, stopped: !!shown && !running && !broken, done: finished,
   };
 }
 
@@ -595,23 +786,27 @@ export function fileVerdict(file: Pick<FileRef, "bytes" | "sha256" | "needs_key"
 /** What a batch knows of a chosen model or file. */
 export type Picked =
   | { state: "reading" }
-  | { state: "ready"; version: string; file: string; bytes: number }
+  | { state: "ready"; version: string; file: string; bytes: number; old: string[] }
   | { state: "have" }
   | { state: "look"; why: "key" | "unverified" | "nothing" }
   | { state: "failed"; problem: FailureView };
 
-/** What a batch downloads of a model chosen by its tile or its link: the main file of the newest version, or, of a model that is installed, of the newest version for the installed file's base. */
-export function pickOf(versions: Pick<Version, "id" | "files" | "installed" | "family" | "base">[], source: Pick<SourceInfo, "key_set"> | undefined): Picked {
+/**
+ * What a batch downloads of a model chosen by its tile or its link: the main file of the newest version, or, of a model that is installed,
+ * of the newest version for the installed file's base. A version a person ignores is passed over, and an installed model whose updates are
+ * ignored is left as it is. `old` are the installed files the download would replace.
+ */
+export function pickOf(versions: Pick<Version, "id" | "files" | "installed" | "family" | "base">[], source: Pick<SourceInfo, "key_set"> | undefined, ignored: Ignored = NOT_IGNORED): Picked {
   const owned = versions.some((one) => one.installed);
-  const marks = versionMarks(versions);
+  const marks = versionMarks(versions, ignored);
   // A model that is installed is updated inside the base of the installed file; a newer version for another base is a person's choice on the page.
-  const version = owned ? versions.find((_, at) => marks[at].newer) : versions[0];
+  const version = owned ? versions.find((_, at) => marks[at].newer) : versions.find((one) => !ignored.versions.has(one.id));
   if (owned && !version) return { state: "have" };
   const file = version ? primaryFile(version.files) : null;
   if (!version || !file) return { state: "look", why: "nothing" };
   const verdict = fileVerdict(file, source);
   if (verdict === "have") return { state: "have" };
-  return verdict === "ready" ? { state: "ready", version: version.id, file: file.name, bytes: file.bytes } : { state: "look", why: verdict };
+  return verdict === "ready" ? { state: "ready", version: version.id, file: file.name, bytes: file.bytes, old: replacedBy(versions, version.id) } : { state: "look", why: verdict };
 }
 
 export type PicksSum = {
@@ -677,10 +872,15 @@ export function withPreset(list: Preset[], preset: Preset): Preset[] {
   return list.some(same) ? list.map((one) => (same(one) ? preset : one)) : [...list, preset];
 }
 
+/** What is hidden, as it was kept. The banned authors stay hidden unless a person said otherwise: a list kept before that switch existed hides them. */
+export function keptHide(kept: unknown): Hide {
+  const had = kept && typeof kept === "object" ? (kept as Record<string, unknown>) : {};
+  return { installed: had.installed === true, early: had.early === true, paid: had.paid === true, banned: had.banned !== false };
+}
+
 /** The presets as they were kept, by source; what is not a preset is left out. */
 export function keptPresets(kept: unknown): Record<string, Preset[]> {
   if (!kept || typeof kept !== "object") return {};
-  const flag = (hide: unknown, name: keyof Hide) => !!hide && typeof hide === "object" && (hide as Record<string, unknown>)[name] === true;
   return Object.fromEntries(Object.entries(kept as Record<string, unknown>).map(([source, list]) => [source, (Array.isArray(list) ? list : []).flatMap((one: unknown) => {
     if (!one || typeof one !== "object") return [];
     const { name, kind, families, sort, period, hide } = one as Record<string, unknown>;
@@ -689,7 +889,7 @@ export function keptPresets(kept: unknown): Record<string, Preset[]> {
     if (typeof name !== "string" || !name.trim() || kinded === undefined || !span || typeof sort !== "string" || !Array.isArray(families)) return [];
     return [{
       name: name.trim(), kind: kinded, families: families.filter((id): id is string => typeof id === "string"), sort: sort as Sort, period: span,
-      hide: { installed: flag(hide, "installed"), early: flag(hide, "early"), paid: flag(hide, "paid") },
+      hide: keptHide(hide),
     }];
   })]));
 }

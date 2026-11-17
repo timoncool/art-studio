@@ -812,6 +812,61 @@
       "selectAll": "模型：选中所有已安装的文件",
       "preset": "模型：预设“{{name}}”"
     },
+    "done": {
+      "sum": "已下载：{{done}} · 失败：{{failed}}",
+      "mark": "已下载",
+      "clear": "清除已完成（{{count}}）",
+      "clearCommand": "模型：清除已完成的下载",
+      "drop": "从列表中移除",
+      "lost": "下载中断且没有结果：工作室的服务里已没有这项下载。请重试。",
+      "oldAsk": "旧版本仍然安装着：{{names}}",
+      "oldBin": "旧版本移入回收站 · 释放 {{size}}",
+      "oldKeep": "两个都保留",
+      "oldTitle": "已安装的旧版本（{{names}}）",
+      "oldKeepChoice": "与新文件一起保留",
+      "oldBinChoice": "新文件安装后移入回收站 · 释放 {{size}}",
+      "earlier": "以前下载过",
+      "pageStale": "页面未能重新读取。显示的是之前读取的内容。"
+    },
+    "frame": {
+      "open": "下载",
+      "running": "正在下载",
+      "runningAt": "正在下载，{{pct}}%",
+      "stopped": "有一项下载已停止",
+      "queued": "队列中：{{count}}",
+      "attention": "需要处理：{{count}}",
+      "done": "已下载：{{count}}"
+    },
+    "fav": {
+      "only": "仅收藏",
+      "onlyHint": "显示你在此网站标记的模型，而不是搜索结果",
+      "add": "加入收藏",
+      "remove": "取消收藏",
+      "mark": "已收藏",
+      "none": "{{site}} 上还没有收藏",
+      "noneHint": "可在模型卡片的菜单或模型页面上标记。",
+      "all": "显示所有模型",
+      "command": "模型：仅收藏，开或关",
+      "openCommand": "模型：将打开的模型加入收藏或取消收藏"
+    },
+    "authors": {
+      "title": "已隐藏的作者（{{count}}）",
+      "hide": "隐藏 {{author}} 的模型",
+      "show": "重新显示 {{author}} 的模型",
+      "none": "没有隐藏的作者。可在卡片菜单或模型页面上隐藏作者。",
+      "on": "隐藏他们的模型",
+      "drop": "重新显示 {{author}}",
+      "openCommand": "模型：隐藏或显示打开的模型的作者"
+    },
+    "ignore": {
+      "version": "忽略此版本",
+      "versionStop": "不再忽略此版本",
+      "model": "忽略此模型的更新",
+      "modelStop": "不再忽略此模型的更新",
+      "mark": "已忽略",
+      "modelOn": "此模型的更新已被忽略",
+      "openCommand": "模型：忽略或不再忽略打开的模型的更新"
+    },
     "keysLine": {
       "search": "搜索",
       "move": "在卡片间移动",

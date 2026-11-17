@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { Card, Entry, Media, SourceInfo } from "../../lib/catalog";
 import { catalog } from "../../lib/catalogClient";
 import { useCreate } from "../create/createStore";
-import { clampTile, failureView, filtersFor, hoverPictures, keptFilters, keptPresets, lineageOf, offeredFamilies, presetOf, searchQuery, siteFamilies, TILE_DEFAULT, toggleFamily, withPreset, type FailureView, type Filters, type Hide, type Lineage, type Preset } from "./modelsLogic";
+import { authorKey, clampTile, failureView, favouriteOf, filtersFor, hoverPictures, keptFavourites, keptFilters, keptHide, keptPresets, keptWords, lineageOf, offeredFamilies, presetOf, searchQuery, siteFamilies, TILE_DEFAULT, toggleFamily, withPreset, type FailureView, type Filters, type Hide, type Lineage, type Preset } from "./modelsLogic";
 
 export const MINE = "mine";
 
@@ -12,33 +12,38 @@ const FILTERS_KEY = "art-studio:models-filters";
 const HIDE_KEY = "art-studio:models-hide";
 const PRESETS_KEY = "art-studio:models-presets";
 const BASES_KEY = "art-studio:models-hidden-bases";
+const BANNED_KEY = "art-studio:models-banned-authors";
+const FAVOURITES_KEY = "art-studio:models-favourites";
+const FAVOURITES_ONLY_KEY = "art-studio:models-favourites-only";
+const IGNORED_KEY = "art-studio:models-ignored";
 const TYPING_PAUSE = 400;
 
 function saved(key: string): string | null {
-  try { return localStorage.getItem(key); } catch { return null; }
+  try {
+    return localStorage.getItem(key);
+  } catch (problem) {
+    console.warn(`[models] the setting kept under "${key}" was not read, the default is used:`, problem);
+    return null;
+  }
 }
 function keep(key: string, value: string): void {
   try { localStorage.setItem(key, value); } catch (problem) { console.warn("[models] a setting of the screen was not kept:", problem); }
 }
 
-/** What was kept under `key` as JSON; null when nothing was, or it is not JSON. */
+/** What was kept under `key` as JSON; null when nothing was. A text that is not JSON is reported and counts as nothing kept. */
 function savedJson(key: string): unknown {
   const text = saved(key);
   if (text === null) return null;
-  try { return JSON.parse(text) as unknown; } catch { return null; }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch (problem) {
+    console.warn(`[models] what was kept under "${key}" is not JSON, the default is used:`, problem);
+    return null;
+  }
 }
 function savedFilters(): Record<string, unknown> {
   const kept = savedJson(FILTERS_KEY);
   return kept && typeof kept === "object" ? (kept as Record<string, unknown>) : {};
-}
-function savedBases(): string[] {
-  const kept = savedJson(BASES_KEY);
-  return Array.isArray(kept) ? kept.filter((id): id is string => typeof id === "string") : [];
-}
-function savedHide(): Hide {
-  const kept = savedJson(HIDE_KEY);
-  const on = (name: keyof Hide) => !!kept && typeof kept === "object" && (kept as Record<string, unknown>)[name] === true;
-  return { installed: on("installed"), early: on("early"), paid: on("paid") };
 }
 
 export type Opened = { source: string; id: string };
@@ -84,6 +89,20 @@ type State = {
   /** Families a person does not want among the base chips. */
   hiddenBases: string[];
   setBaseHidden: (id: string, hidden: boolean) => void;
+  /** The authors whose models a person does not want in a site's grid, each as `source:author` in small letters. */
+  banned: string[];
+  setBanned: (source: string, author: string, banned: boolean) => void;
+  /** The models a person marked, each with its card as it was then. */
+  favourites: Card[];
+  setFavourite: (card: Card, favourite: boolean) => void;
+  /** A site's tab shows the favourites of that site instead of a search. */
+  favouritesOnly: boolean;
+  setFavouritesOnly: (only: boolean) => void;
+  /** The models (`source:id`) and versions (`source:id:version`) a person asked not to be offered as updates. */
+  ignored: string[];
+  setIgnored: (key: string, ignored: boolean) => void;
+  /** Why the open page could not be read again; the page as it was read before stays shown. */
+  rereadProblem: FailureView | null;
   /** The source whose key sheet is open. */
   keysOf: string | null;
   init: () => Promise<void>;
@@ -154,8 +173,30 @@ export const useModels = create<State>((set, get) => {
     adult: saved(ADULT_KEY) === "1", tile: clampTile(Number(saved(TILE_KEY) ?? TILE_DEFAULT)),
     items: [], next: null, phase: "idle", problem: null, loadingMore: false, moreProblem: null,
     opened: null, entry: null, entryPhase: "idle", entryProblem: null, version: null, keysOf: null,
-    lineages: {}, pictures: {}, pictureProblems: {}, presets: keptPresets(savedJson(PRESETS_KEY)), presetProblem: null, hiddenBases: savedBases(),
-    hide: savedHide(), installing: null,
+    lineages: {}, pictures: {}, pictureProblems: {}, presets: keptPresets(savedJson(PRESETS_KEY)), presetProblem: null, hiddenBases: keptWords(savedJson(BASES_KEY)),
+    hide: keptHide(savedJson(HIDE_KEY)), installing: null, rereadProblem: null,
+    banned: keptWords(savedJson(BANNED_KEY)), favourites: keptFavourites(savedJson(FAVOURITES_KEY)), favouritesOnly: saved(FAVOURITES_ONLY_KEY) === "1", ignored: keptWords(savedJson(IGNORED_KEY)),
+    setBanned: (source, author, banned) => {
+      const key = authorKey(source, author);
+      const list = banned ? [...get().banned.filter((one) => one !== key), key] : get().banned.filter((one) => one !== key);
+      keep(BANNED_KEY, JSON.stringify(list));
+      set({ banned: list });
+    },
+    setFavourite: (card, favourite) => {
+      const others = get().favourites.filter((one) => one.source !== card.source || one.id !== card.id);
+      const favourites = favourite ? [...others, favouriteOf(card)] : others;
+      keep(FAVOURITES_KEY, JSON.stringify(favourites));
+      set({ favourites });
+    },
+    setFavouritesOnly: (favouritesOnly) => {
+      keep(FAVOURITES_ONLY_KEY, favouritesOnly ? "1" : "0");
+      set({ favouritesOnly });
+    },
+    setIgnored: (key, ignored) => {
+      const list = ignored ? [...get().ignored.filter((one) => one !== key), key] : get().ignored.filter((one) => one !== key);
+      keep(IGNORED_KEY, JSON.stringify(list));
+      set({ ignored: list });
+    },
     init: async () => {
       if (!useCreate.getState().loaded) await useCreate.getState().load();
       if (get().sourcesPhase === "idle") await get().loadSources();
@@ -282,7 +323,7 @@ export const useModels = create<State>((set, get) => {
     open: async (opened) => {
       const state = get();
       const mine = ++entryAsk;
-      set({ opened, entry: null, entryPhase: "loading", entryProblem: null, version: null, installing: null });
+      set({ opened, entry: null, entryPhase: "loading", entryProblem: null, rereadProblem: null, version: null, installing: null });
       try {
         const entry = await catalog.entry(opened.source, opened.id, adultFor(state, opened.source));
         if (mine === entryAsk) set((now) => ({ entry, entryPhase: "ready", version: entry.versions[0]?.id ?? null, ...learned(now, entry) }));
@@ -302,10 +343,13 @@ export const useModels = create<State>((set, get) => {
         if (mine !== entryAsk) return;
         set((now) => {
           const kept = entry.versions.find((one) => one.id === now.version) ?? entry.versions[0];
-          return { entry, entryPhase: "ready", entryProblem: null, version: kept ? kept.id : null, ...learned(now, entry) };
+          return { entry, entryPhase: "ready", entryProblem: null, rereadProblem: null, version: kept ? kept.id : null, ...learned(now, entry) };
         });
       } catch (problem) {
-        if (mine === entryAsk) set({ entry: null, entryPhase: "failed", entryProblem: failureView(problem) });
+        if (mine !== entryAsk) return;
+        const view = failureView(problem);
+        // A page that was read stays as it is, with the reason it could not be read again; only a page that had nothing to show fails.
+        set((now) => (now.entry ? { rereadProblem: view } : { entryPhase: "failed", entryProblem: view }));
       }
     },
     hover: async (card) => {
@@ -327,7 +371,7 @@ export const useModels = create<State>((set, get) => {
     },
     close: () => {
       entryAsk++;
-      set({ opened: null, entry: null, entryPhase: "idle", entryProblem: null, version: null, installing: null });
+      set({ opened: null, entry: null, entryPhase: "idle", entryProblem: null, rereadProblem: null, version: null, installing: null });
     },
     step: (by) => {
       const { opened, items } = get();

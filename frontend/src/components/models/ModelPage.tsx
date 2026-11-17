@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { BadgeDollarSign, ChevronLeft, ChevronRight, CircleSlash, Download, ExternalLink, FolderOpen, GitFork, KeyRound, Loader2, RotateCw, Sparkles, UserCheck, X } from "lucide-react";
+import { BadgeDollarSign, Bell, BellOff, Eye, EyeOff, Star, StarOff, ChevronLeft, ChevronRight, CircleSlash, Download, ExternalLink, FolderOpen, GitFork, KeyRound, Loader2, RotateCw, Sparkles, UserCheck, X } from "lucide-react";
 import { named } from "../../lib/a11y";
 import type { Entry, Example, FileRef, Version } from "../../lib/catalog";
 import { useEscapeLayer } from "../../lib/escape";
@@ -18,7 +18,7 @@ import Failure from "./Failure";
 import InstallSheet from "./InstallSheet";
 import LoraSheet from "./LoraSheet";
 import { AccessMark } from "./ModelTile";
-import { baseWord, blurRadius, dateWord, exampleLoras, exampleRecipe, fileJobId, fileVerdict, picksSum, plainText, shownJob, versionMarks, type Family } from "./modelsLogic";
+import { authorKey, baseWord, blurRadius, dateWord, earlierOf, exampleLoras, exampleRecipe, fileJobId, fileVerdict, ignoredModel, ignoredOf, ignoredVersion, picksSum, plainText, shownJob, versionMarks, type Family } from "./modelsLogic";
 import { MINE, useModels } from "./modelsStore";
 import { fileKey, ofPage, usePicks } from "./picksStore";
 import { addToPrompt, sendToCreate } from "./toCreate";
@@ -86,7 +86,11 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
     () => version.examples.flatMap((example, at) => (example.media.kind === "image" && blurRadius(example.media.adult_level, EXAMPLE_TILE, adult) === 0 ? [viewerItem(example, at)] : [])),
     [version, adult],
   );
-  const marks = versionMarks(entry.versions);
+  const ignoredList = useModels((s) => s.ignored);
+  const earlier = useAssets((s) => s.earlier);
+  const ignored = useMemo(() => ignoredOf(ignoredList, entry), [ignoredList, entry]);
+  const marks = versionMarks(entry.versions, ignored, earlierOf(earlier, entry));
+  const setIgnored = (key: string, on: boolean) => useModels.getState().setIgnored(key, on);
   const own = sets.filter((set) => set.family === version.family);
   const absent = own.length > 0 && own.every(isNotInstalled) ? own[0] : null;
   const absentView = absent ? install.view(absent) : null;
@@ -230,12 +234,24 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
                     {marks[at].inLibrary && <span className="md-chip good">{t("models.mark.inLibrary")}</span>}
                     {marks[at].newer && <span className="md-chip">{t("models.mark.newer")}</span>}
                     {marks[at].otherBase && <span className="md-chip" title={t("models.alert.otherBaseHint")}>{t("models.alert.otherBase")}</span>}
+                    {marks[at].earlier && <span className="md-chip">{t("models.done.earlier")}</span>}
+                    {marks[at].ignored && <span className="md-chip">{t("models.ignore.mark")}</span>}
                     <AccessMark access={one.access} />
                   </span>
                   <small className="mono">{[date, hash?.slice(0, HASH_SHOWN)].filter(Boolean).join(" · ")}</small>
                 </button>
               );
             })}
+          </div>
+          <div className="md-acts">
+            {!version.installed && (
+              <button type="button" className="md-btn" aria-pressed={ignored.versions.has(version.id)} onClick={() => setIgnored(ignoredVersion(entry, version.id), !ignored.versions.has(version.id))}>
+                {ignored.versions.has(version.id) ? <Bell size={14} /> : <BellOff size={14} />}{ignored.versions.has(version.id) ? t("models.ignore.versionStop") : t("models.ignore.version")}
+              </button>
+            )}
+            <button type="button" className="md-btn" aria-pressed={ignored.model} onClick={() => setIgnored(ignoredModel(entry), !ignored.model)}>
+              {ignored.model ? <Bell size={14} /> : <BellOff size={14} />}{ignored.model ? t("models.ignore.modelStop") : t("models.ignore.model")}
+            </button>
           </div>
         </section>
 
@@ -280,6 +296,9 @@ export default function ModelPage({ families, install }: { families: Family[]; i
   const problem = useModels((s) => s.entryProblem);
   const chosen = useModels((s) => s.version);
   const items = useModels((s) => s.items);
+  const stale = useModels((s) => s.rereadProblem);
+  const favourites = useModels((s) => s.favourites);
+  const banned = useModels((s) => s.banned);
   const act = useModels.getState();
   const sheet = useRef<HTMLElement>(null);
   const last = useRef(opened);
@@ -311,6 +330,8 @@ export default function ModelPage({ families, install }: { families: Family[]; i
   const card = entry ?? (at >= 0 ? items[at] : null);
   const version = entry?.versions.find((one) => one.id === chosen);
   const base = card ? baseWord(version ?? card, families) : null;
+  const favourite = !!card && favourites.some((one) => one.source === card.source && one.id === card.id);
+  const hidden = !!card?.author && banned.includes(authorKey(card.source, card.author));
   return (
     <>
       <div className="md-scrim" onClick={act.close} />
@@ -329,11 +350,28 @@ export default function ModelPage({ families, install }: { families: Family[]; i
               </span>
             )}
           </div>
+          {card && (
+            <button type="button" className="md-icon" aria-pressed={favourite} {...named(favourite ? t("models.fav.remove") : t("models.fav.add"))} onClick={() => act.setFavourite(card, !favourite)}>
+              {favourite ? <StarOff size={18} /> : <Star size={18} />}
+            </button>
+          )}
+          {card?.author && (
+            <button type="button" className="md-icon" aria-pressed={hidden} {...named(hidden ? t("models.authors.show", { author: card.author }) : t("models.authors.hide", { author: card.author }))}
+              onClick={() => act.setBanned(card.source, card.author ?? "", !hidden)}>
+              {hidden ? <Eye size={18} /> : <EyeOff size={18} />}
+            </button>
+          )}
           {card && <a className="md-btn" href={card.url} target="_blank" rel="noreferrer"><ExternalLink size={14} />{t("models.openSite")}</a>}
           <button type="button" className="md-icon" {...named(t("a11y.close"))} onClick={act.close}><X size={18} /></button>
         </header>
         {phase === "loading" && <div className="md-rowline" role="status"><Loader2 size={16} className="animate-spin" />{t("models.loading")}</div>}
         {phase === "failed" && problem && <Failure view={problem} onRetry={() => { void act.open(opened); }} />}
+        {phase === "ready" && stale && (
+          <>
+            <p className="md-quiet md-pad" role="status">{t("models.done.pageStale")}</p>
+            <Failure row view={stale} onRetry={() => { void act.reread(); }} />
+          </>
+        )}
         {phase === "ready" && entry && version && <Body key={`${entry.source}:${entry.id}:${version.id}`} entry={entry} version={version} install={install} families={families} />}
         {phase === "ready" && entry && !version && <p className="md-quiet md-pad">{t("models.page.noVersions")}</p>}
       </aside>

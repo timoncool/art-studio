@@ -816,6 +816,61 @@
       "selectAll": "Modelos: marcar todos los archivos instalados",
       "preset": "Modelos: ajuste guardado «{{name}}»"
     },
+    "done": {
+      "sum": "Descargados: {{done}} · fallidos: {{failed}}",
+      "mark": "Descargado",
+      "clear": "Limpiar terminados ({{count}})",
+      "clearCommand": "Modelos: limpiar las descargas terminadas",
+      "drop": "Quitar de la lista",
+      "lost": "La descarga se cortó sin resultado: el servicio del estudio ya no la tiene. Inténtalo de nuevo.",
+      "oldAsk": "La versión anterior sigue instalada: {{names}}",
+      "oldBin": "La anterior a la papelera · libera {{size}}",
+      "oldKeep": "Conservar ambas",
+      "oldTitle": "La versión anterior instalada ({{names}})",
+      "oldKeepChoice": "Se queda junto al archivo nuevo",
+      "oldBinChoice": "Va a la papelera cuando el archivo nuevo esté instalado · libera {{size}}",
+      "earlier": "Descargada antes",
+      "pageStale": "No se pudo volver a leer la página. Se muestra lo leído antes."
+    },
+    "frame": {
+      "open": "Descargas",
+      "running": "descargando",
+      "runningAt": "descargando, {{pct}} %",
+      "stopped": "hay una descarga detenida",
+      "queued": "en cola: {{count}}",
+      "attention": "requieren atención: {{count}}",
+      "done": "descargados: {{count}}"
+    },
+    "fav": {
+      "only": "Solo favoritos",
+      "onlyHint": "Muestra los modelos que marcaste en este sitio en lugar de una búsqueda",
+      "add": "Añadir a favoritos",
+      "remove": "Quitar de favoritos",
+      "mark": "En favoritos",
+      "none": "Aún no hay favoritos en {{site}}",
+      "noneHint": "Marca un modelo desde el menú de su mosaico o en su página.",
+      "all": "Mostrar todos los modelos",
+      "command": "Modelos: solo favoritos, activar o desactivar",
+      "openCommand": "Modelos: añadir el modelo abierto a favoritos o quitarlo"
+    },
+    "authors": {
+      "title": "Autores ocultos ({{count}})",
+      "hide": "Ocultar los modelos de {{author}}",
+      "show": "Volver a mostrar los modelos de {{author}}",
+      "none": "No hay autores ocultos. Oculta uno desde el menú de un mosaico o en la página de un modelo.",
+      "on": "Ocultar sus modelos",
+      "drop": "Volver a mostrar a {{author}}",
+      "openCommand": "Modelos: ocultar o mostrar al autor del modelo abierto"
+    },
+    "ignore": {
+      "version": "Ignorar esta versión",
+      "versionStop": "Dejar de ignorar esta versión",
+      "model": "Ignorar las actualizaciones de este modelo",
+      "modelStop": "Dejar de ignorar las actualizaciones de este modelo",
+      "mark": "Ignorada",
+      "modelOn": "Las actualizaciones de este modelo se ignoran",
+      "openCommand": "Modelos: ignorar las actualizaciones del modelo abierto o dejar de ignorarlas"
+    },
     "keysLine": {
       "search": "buscar",
       "move": "entre tarjetas",

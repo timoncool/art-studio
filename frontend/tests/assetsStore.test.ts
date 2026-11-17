@@ -11,7 +11,7 @@ vi.mock("../src/lib/catalogClient", () => ({ catalog: { install: (ask: FileAsk) 
 const setupStatus = vi.fn();
 vi.mock("../src/lib/api", () => ({ api: { setupStatus: () => setupStatus() } }));
 
-const { useAssets } = await import("../src/components/models/assetsStore");
+const { useAssets, LOST } = await import("../src/components/models/assetsStore");
 
 const ask = (file: string): FileAsk => ({ source: "civitai", entry: "5", version: "9", file, adult: false, accept_unverified: false });
 const job = (status: DownloadJob["status"]) => ({ id: "j1", ids: ["x"], status }) as DownloadJob;
@@ -25,11 +25,12 @@ beforeEach(() => {
   install.mockReset();
   deleteAsset.mockReset();
   assets.mockReset();
+  assets.mockResolvedValue([]);
   setupStatus.mockReset();
   setupStatus.mockResolvedValue({ active: job("downloading") });
   scan.mockReset();
   localStorage.clear();
-  useAssets.setState({ assets: [], waiting: [], movedJob: null, staged: [], placed: {}, aside: null, deleteProblem: null, asking: null, opened: null, starts: 0, chosen: [], anchor: null, several: false, driveProblem: null, phase: "idle", problem: null, scanning: false });
+  useAssets.setState({ assets: [], waiting: [], movedJob: null, staged: [], placed: {}, aside: null, flying: null, finished: [], earlier: [], job: null, deleteProblem: null, asking: null, opened: null, starts: 0, chosen: [], anchor: null, several: false, driveProblem: null, phase: "idle", problem: null, scanning: false });
 });
 
 describe("the queue runs by itself, whatever screen is shown", () => {
@@ -44,6 +45,8 @@ describe("the queue runs by itself, whatever screen is shown", () => {
     expect(install).toHaveBeenCalledWith(ask("a.safetensors"));
     expect(useAssets.getState().starts).toBe(1);
     expect(useAssets.getState().waiting).toEqual([]);
+    setupStatus.mockResolvedValue({ active: fileJob("d1", "a.safetensors", "completed") });
+    await vi.advanceTimersByTimeAsync(2000);
     const asked = setupStatus.mock.calls.length;
     await vi.advanceTimersByTimeAsync(10000);
     expect(setupStatus).toHaveBeenCalledTimes(asked);
@@ -157,7 +160,7 @@ describe("a download that failed while it ran", () => {
     install.mockResolvedValueOnce({ download: fileJob("r2", "b.safetensors", "downloading"), file: "g" });
     await vi.advanceTimersByTimeAsync(2000);
     expect(install).toHaveBeenLastCalledWith(ask("b.safetensors"));
-    expect(useAssets.getState().waiting).toEqual([{ ask: ask("a.safetensors"), name: "A", bytes: 100, url: "https://site/5", ran: true, part: 40, problem: { ...refusal, url: "https://site/5" } }]);
+    expect(useAssets.getState().waiting).toEqual([{ ask: ask("a.safetensors"), name: "A", bytes: 100, url: "https://site/5", ran: true, part: 40, old: [], then: "ask", problem: { ...refusal, url: "https://site/5" } }]);
   });
 
   it("is counted with the refused files, and Retry the failed starts every one of them again", async () => {
@@ -170,7 +173,7 @@ describe("a download that failed while it ran", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(install).toHaveBeenCalledTimes(1);
     expect(install).toHaveBeenCalledWith(ask("c.safetensors"));
-    expect(useAssets.getState().waiting).toEqual([{ ask: ask("d.safetensors"), name: "D", bytes: 100, url: null, ran: false, part: 0, problem: null }]);
+    expect(useAssets.getState().waiting).toEqual([{ ask: ask("d.safetensors"), name: "D", bytes: 100, url: null, ran: false, part: 0, old: [], then: "ask", problem: null }]);
   });
 
   it("is made a row once: reading the state again adds none, and a row a person removed stays removed", () => {
@@ -184,7 +187,7 @@ describe("a download that failed while it ran", () => {
   });
 
   it("takes the place of the row of the same file when that file waits again", () => {
-    useAssets.setState({ waiting: [{ ask: ask("a.safetensors"), name: "A", bytes: 100, url: null, problem: null, ran: false, part: 0 }] });
+    useAssets.setState({ waiting: [{ ask: ask("a.safetensors"), name: "A", bytes: 100, url: null, problem: null, ran: false, part: 0, old: [], then: "ask" }] });
     useAssets.getState().seen(fileJob("u1", "a.safetensors", "failed", { errorCode: "network", error: "reset" }));
     expect(useAssets.getState().waiting.map((one) => [one.name, one.ran])).toEqual([["A", true]]);
   });
@@ -207,7 +210,7 @@ describe("the queue across a restart of the window", () => {
   });
 
   it("comes back when the window starts again, runs on, and does not bring back the row of a failed download a person removed", async () => {
-    const row = { ask: ask("a.safetensors"), name: "A", bytes: 100, url: null, problem: null, ran: false, part: 0 };
+    const row = { ask: ask("a.safetensors"), name: "A", bytes: 100, url: null, problem: null, ran: false, part: 0, old: [], then: "ask" };
     localStorage.setItem(QUEUE_KEY, JSON.stringify({ waiting: [row, "rubbish"], moved: "x1" }));
     let answer: (status: unknown) => void = () => undefined;
     setupStatus.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
@@ -233,7 +236,157 @@ describe("the queue across a restart of the window", () => {
   });
 });
 
+describe("a download that ended", () => {
+  const origin = (file: string) => ({ source: "civitai", entry: "5", version: "9", file, url: "u" });
+  const made = (id: string, file: string) => ({ id, name: id, bytes: 10, file: `models/lora/${file}`, origin: origin(file) }) as Asset;
+
+  it("is followed to its end with nothing else waiting, and stays in the bar as a finished row with its place", async () => {
+    setupStatus.mockResolvedValue({ active: null });
+    install.mockResolvedValue({ download: fileJob("e1", "a.safetensors", "downloading"), file: "models/lora/a.safetensors" });
+    useAssets.getState().enqueue(ask("a.safetensors"), "A", 100, null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useAssets.getState().waiting).toEqual([]);
+    expect(useAssets.getState().flying?.name).toBe("A");
+    setupStatus.mockResolvedValue({ active: fileJob("e1", "a.safetensors", "downloading", { downloaded: 60 }) });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(useAssets.getState().job).toMatchObject({ id: "e1", downloaded: 60 });
+    expect(useAssets.getState().finished).toEqual([]);
+    assets.mockResolvedValue([made("new", "a.safetensors")]);
+    setupStatus.mockResolvedValue({ active: fileJob("e1", "a.safetensors", "completed") });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(useAssets.getState().flying).toBeNull();
+    expect(useAssets.getState().finished).toEqual([{ ask: { source: "civitai", entry: "5", version: "9", file: "a.safetensors" }, name: "A", bytes: 100, path: "models/lora/a.safetensors", old: [], then: "ask" }]);
+    expect(useAssets.getState().earlier).toEqual(["civitai:5:9"]);
+    expect(useAssets.getState().assets.map((one) => one.id)).toEqual(["new"]);
+    const kept = JSON.parse(localStorage.getItem(QUEUE_KEY) ?? "null") as { finished: { name: string }[]; flying: unknown };
+    expect(kept.finished.map((one) => one.name)).toEqual(["A"]);
+    expect(kept.flying).toBeNull();
+    useAssets.getState().seen(fileJob("e1", "a.safetensors", "completed"));
+    expect(useAssets.getState().finished).toHaveLength(1);
+  });
+
+  it("gives the result of a batch: what was downloaded stays next to what failed, until it is cleared", async () => {
+    useAssets.getState().seen(fileJob("f1", "a.safetensors", "completed", { label: "A" }));
+    useAssets.getState().seen(fileJob("f2", "b.safetensors", "failed", { label: "B", errorCode: "network", error: "reset" }));
+    useAssets.getState().seen(fileJob("f3", "c.safetensors", "completed", { label: "C" }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useAssets.getState().finished.map((one) => one.name)).toEqual(["A", "C"]);
+    expect(useAssets.getState().waiting.filter((one) => one.problem).map((one) => one.name)).toEqual(["B"]);
+    useAssets.getState().dropFinished(origin("a.safetensors"));
+    expect(useAssets.getState().finished.map((one) => one.name)).toEqual(["C"]);
+    useAssets.getState().clearFinished();
+    expect(useAssets.getState().finished).toEqual([]);
+    expect(useAssets.getState().waiting).toHaveLength(1);
+  });
+
+  it("makes a finished row of a file that was in the library already", async () => {
+    install.mockResolvedValue({ installed: "asset-1" });
+    assets.mockResolvedValue([{ ...asset("asset-1"), file: "models/lora/have.safetensors", origin: null } as Asset]);
+    useAssets.getState().enqueue(ask("a.safetensors"), "A", 100, null);
+    expect(await useAssets.getState().pump(null)).toBe(false);
+    expect(useAssets.getState().finished.map((one) => [one.name, one.path])).toEqual([["A", "models/lora/have.safetensors"]]);
+    expect(useAssets.getState().flying).toBeNull();
+  });
+
+  it("sends the old file to the bin only when a person chose so and the new file is in the library, with Undo", async () => {
+    setupStatus.mockResolvedValue({ active: null });
+    install.mockResolvedValue({ download: fileJob("g1", "a.safetensors", "downloading"), file: "f" });
+    useAssets.setState({ assets: [asset("old")], phase: "ready" });
+    useAssets.getState().enqueue(ask("a.safetensors"), "A", 100, null, ["old"], "bin");
+    await vi.advanceTimersByTimeAsync(0);
+    assets.mockResolvedValue([asset("old"), made("new", "a.safetensors")]);
+    setupStatus.mockResolvedValue({ active: fileJob("g1", "a.safetensors", "completed") });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(useAssets.getState().staged.map((one) => one.asset.id)).toEqual(["old"]);
+    expect(useAssets.getState().finished[0].old).toEqual([]);
+    expect(deleteAsset).not.toHaveBeenCalled();
+    useAssets.getState().undo(["old"]);
+    await vi.advanceTimersByTimeAsync(UNDO_MS + 1000);
+    expect(deleteAsset).not.toHaveBeenCalled();
+  });
+
+  it("deletes no old file when the new one is not in the library, when the download failed, or when a person was to be asked", async () => {
+    useAssets.setState({ assets: [asset("old")], phase: "ready", flying: { ask: ask("a.safetensors"), name: "A", bytes: 100, url: null, problem: null, ran: false, part: 0, old: ["old"], then: "bin" } });
+    assets.mockResolvedValue([asset("old")]);
+    useAssets.getState().seen(fileJob("h1", "a.safetensors", "completed"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useAssets.getState().staged).toEqual([]);
+    expect(useAssets.getState().finished[0].old).toEqual(["old"]);
+
+    useAssets.setState({ finished: [], flying: { ask: ask("b.safetensors"), name: "B", bytes: 100, url: null, problem: null, ran: false, part: 0, old: ["old"], then: "bin" } });
+    useAssets.getState().seen(fileJob("h2", "b.safetensors", "failed", { errorCode: "network", error: "reset" }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useAssets.getState().staged).toEqual([]);
+    expect(useAssets.getState().waiting.map((one) => [one.name, one.old, one.then])).toEqual([["B", ["old"], "bin"]]);
+
+    useAssets.setState({ waiting: [], flying: { ask: ask("c.safetensors"), name: "C", bytes: 100, url: null, problem: null, ran: false, part: 0, old: ["old"], then: "ask" } });
+    assets.mockResolvedValue([asset("old"), made("new", "c.safetensors")]);
+    useAssets.getState().seen(fileJob("h3", "c.safetensors", "completed"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useAssets.getState().staged).toEqual([]);
+    expect(useAssets.getState().finished[0].old).toEqual(["old"]);
+    useAssets.getState().answerOld(origin("c.safetensors"), false);
+    expect(useAssets.getState().finished[0].old).toEqual([]);
+    expect(useAssets.getState().staged).toEqual([]);
+  });
+
+  it("asks nothing about the old file a person chose to keep, and bins it from the row when asked there", async () => {
+    useAssets.setState({ assets: [asset("old")], phase: "ready", flying: { ask: ask("a.safetensors"), name: "A", bytes: 100, url: null, problem: null, ran: false, part: 0, old: ["old"], then: "keep" } });
+    assets.mockResolvedValue([asset("old"), made("new", "a.safetensors")]);
+    useAssets.getState().seen(fileJob("k1", "a.safetensors", "completed"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useAssets.getState().finished[0].old).toEqual([]);
+    useAssets.setState({ finished: [{ ask: origin("b.safetensors"), name: "B", bytes: 1, path: null, old: ["old"], then: "ask" }] });
+    useAssets.getState().answerOld(origin("b.safetensors"), true);
+    expect(useAssets.getState().staged.map((one) => one.asset.id)).toEqual(["old"]);
+    expect(useAssets.getState().finished[0].old).toEqual([]);
+  });
+
+  it("says so when the downloader no longer has the file it was given, and calls it downloaded only when the library has it", async () => {
+    setupStatus.mockResolvedValue({ active: null });
+    useAssets.setState({ flying: { ask: ask("a.safetensors"), name: "A", bytes: 100, url: null, problem: null, ran: false, part: 0, old: [], then: "ask" } });
+    await useAssets.getState().drive();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useAssets.getState().flying).toBeNull();
+    expect(useAssets.getState().finished).toEqual([]);
+    expect(useAssets.getState().waiting.map((one) => [one.name, one.problem?.code, one.ran])).toEqual([["A", LOST, true]]);
+
+    useAssets.setState({ waiting: [], flying: { ask: ask("b.safetensors"), name: "B", bytes: 100, url: null, problem: null, ran: false, part: 0, old: [], then: "ask" } });
+    assets.mockResolvedValue([made("new", "b.safetensors")]);
+    await useAssets.getState().drive();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useAssets.getState().waiting).toEqual([]);
+    expect(useAssets.getState().finished.map((one) => [one.name, one.path])).toEqual([["B", "models/lora/b.safetensors"]]);
+  });
+
+  it("does not take the file in flight for gone on a reading that is not the queue's own", () => {
+    useAssets.setState({ flying: { ask: ask("a.safetensors"), name: "A", bytes: 100, url: null, problem: null, ran: false, part: 0, old: [], then: "ask" } });
+    useAssets.getState().seen(null);
+    useAssets.getState().seen(job("completed"));
+    expect(useAssets.getState().flying?.name).toBe("A");
+  });
+
+  it("reads the downloader once when the window starts with nothing waiting, so a download stopped behind it shows in the frame", async () => {
+    setupStatus.mockResolvedValue({ active: { ...job("interrupted"), id: "z1", total: 10, downloaded: 4 } });
+    vi.resetModules();
+    const fresh = await import("../src/components/models/assetsStore");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setupStatus).toHaveBeenCalledTimes(1);
+    expect(fresh.useAssets.getState().job).toMatchObject({ id: "z1", status: "interrupted" });
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(setupStatus).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("a deletion that can be taken back", () => {
+  it("is sent when the window is being closed, whatever screen it shows", () => {
+    deleteAsset.mockReturnValue(new Promise(() => undefined));
+    useAssets.setState({ assets: [asset("a")] });
+    useAssets.getState().stage([asset("a")]);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(deleteAsset.mock.calls).toContainEqual(["a", true]);
+  });
+
   it("hides the file at once and deletes it only after the time of Undo", async () => {
     deleteAsset.mockResolvedValue({ id: "a", name: "a", freed_bytes: 10, files: [] });
     useAssets.setState({ assets: [asset("a"), asset("b")], opened: "a" });

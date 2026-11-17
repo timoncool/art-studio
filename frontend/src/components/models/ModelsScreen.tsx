@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ExternalLink, FolderOpen, KeyRound, Link, ListPlus, Loader2, Maximize2, Search, Square, SquareCheck } from "lucide-react";
+import { Bell, BellOff, ExternalLink, Eye, EyeOff, FolderOpen, KeyRound, Link, ListPlus, Loader2, Maximize2, Search, Square, SquareCheck, Star, StarOff } from "lucide-react";
 import { named } from "../../lib/a11y";
 import type { Card } from "../../lib/catalog";
 import { useCommands } from "../../lib/commands";
@@ -12,10 +12,10 @@ import { InstallConfirm } from "../create/ModelInstall";
 import { useModelInstall } from "../create/useModelInstall";
 import AssetPage from "./AssetPage";
 import { useAssets, useOwned } from "./assetsStore";
-import { DeleteConfirm, UndoToasts } from "./DeleteConfirm";
+import { DeleteConfirm } from "./DeleteConfirm";
 import DownloadsBar from "./DownloadsBar";
 import Failure from "./Failure";
-import { BasesMenu, PresetsMenu } from "./FilterMenus";
+import { AuthorsMenu, BasesMenu, PresetsMenu } from "./FilterMenus";
 import KeySheet from "./KeySheet";
 import LinksSheet from "./LinksSheet";
 import MineGrid from "./MineGrid";
@@ -24,7 +24,7 @@ import ModelTile from "./ModelTile";
 import SelectionBar, { MineBar } from "./SelectionBar";
 import SetTiles from "./SetTiles";
 import TileMenu, { type MenuItem } from "./TileMenu";
-import { cardAsset, gridTakes, KINDS, linkArrived, matchesWord, offeredFamilies, PERIODS, primaryFile, programFamilies, recognise, shownCards, shownJob, siteFamilies, stepIndex, TILE_MAX, TILE_MIN, wantsKey, type MenuAt } from "./modelsLogic";
+import { authorKey, cardAsset, favouriteCards, gridTakes, ignoredModel, ignoredOf, KINDS, linkArrived, matchesWord, offeredFamilies, PERIODS, primaryFile, programFamilies, recognise, shownCards, shownJob, siteFamilies, stepIndex, TILE_MAX, TILE_MIN, wantsKey, type MenuAt } from "./modelsLogic";
 import { MINE, useModels } from "./modelsStore";
 import { usePicks } from "./picksStore";
 import "./models.css";
@@ -100,6 +100,11 @@ export default function ModelsScreen() {
   const picks = usePicks((s) => s.picks);
   const chosenAssets = useAssets((s) => s.chosen);
   const tabPresets = useModels((s) => s.presets[s.tab]);
+  const banned = useModels((s) => s.banned);
+  const favourites = useModels((s) => s.favourites);
+  const favouritesOnly = useModels((s) => s.favouritesOnly);
+  const ignored = useModels((s) => s.ignored);
+  const finished = useAssets((s) => s.finished.length);
   const ticked = assets.filter((asset) => chosenAssets.includes(asset.id));
   const job = shownJob(install.status?.active, aside);
   const free = install.status ? install.status.freeBytes : null;
@@ -112,12 +117,6 @@ export default function ModelsScreen() {
     void useModels.getState().init();
     void useAssets.getState().load();
     if (!typingIn(document.activeElement)) body.current?.focus();
-    const leave = () => { void useAssets.getState().flush(Infinity, true); };
-    window.addEventListener("pagehide", leave);
-    return () => {
-      window.removeEventListener("pagehide", leave);
-      void useAssets.getState().flush(Infinity);
-    };
   }, []);
   useChanged(ASSETS_CHANGED, settled);
   useEffect(() => { if (starts > 0) reload(); }, [starts, reload]);
@@ -180,7 +179,7 @@ export default function ModelsScreen() {
     }, { root: body.current, rootMargin: AHEAD });
     watch.observe(mark);
     return () => watch.disconnect();
-  }, [tab, phase, items.length]);
+  }, [tab, phase, items.length, favouritesOnly]);
 
   const text = source ? filters?.text ?? "" : mineText;
   const openFound = (typed: string): boolean => {
@@ -194,7 +193,15 @@ export default function ModelsScreen() {
     if (byMouse) body.current?.focus();
   };
   const shownSets = mineText.trim() ? sets.filter((card) => matchesWord(card.name, mineText)) : sets;
-  const shownItems = useMemo(() => shownCards(items, hide, owned), [items, hide, owned]);
+  const kind = filters ? filters.kind : null;
+  const shownItems = useMemo(
+    () => (favouritesOnly && source ? favouriteCards(favourites, source.id, { text, kind }) : shownCards(items, hide, owned, banned)),
+    [favouritesOnly, source, favourites, text, kind, items, hide, owned, banned],
+  );
+  const searched = !!source && !favouritesOnly;
+  const openCard = entry ?? items.find((card) => opened && card.source === opened.source && card.id === opened.id) ?? null;
+  const isFavourite = (card: Pick<Card, "source" | "id">) => favourites.some((one) => one.source === card.source && one.id === card.id);
+  const isBanned = (card: Pick<Card, "source" | "author">) => !!card.author && banned.includes(authorKey(card.source, card.author));
   const offered = useMemo(() => offeredFamilies(families, hiddenBases), [families, hiddenBases]);
   const chosenFamily = chosenSet && offered.some((family) => family.id === chosenSet.family) ? chosenSet.family : null;
   const onlyChosen = !!chosenFamily && !!filters && filters.families.length === 1 && filters.families[0] === chosenFamily;
@@ -221,6 +228,11 @@ export default function ModelsScreen() {
     { id: "models-several", label: t("models.batch.several"), group, run: () => { act.setTab(MINE); useAssets.getState().setSeveral(!useAssets.getState().several); } },
     { id: "models-select-all", label: t("models.batch.selectAll"), group, disabled: assets.length === 0, run: () => { act.setTab(MINE); useAssets.getState().choose(assets.map((asset) => asset.id), null); } },
     { id: "models-delete-ticked", label: t("models.several.deleteChosen"), group, disabled: ticked.length === 0, run: () => useAssets.getState().askDelete(ticked) },
+    { id: "models-clear-finished", label: t("models.done.clearCommand"), group, disabled: finished === 0, run: () => useAssets.getState().clearFinished() },
+    { id: "models-favourites-only", label: t("models.fav.command"), group, run: () => act.setFavouritesOnly(!useModels.getState().favouritesOnly) },
+    { id: "models-favourite-open", label: t("models.fav.openCommand"), group, disabled: !openCard, run: () => { if (openCard) act.setFavourite(openCard, !isFavourite(openCard)); } },
+    { id: "models-author-open", label: t("models.authors.openCommand"), group, disabled: !openCard?.author, run: () => { if (openCard?.author) act.setBanned(openCard.source, openCard.author, !isBanned(openCard)); } },
+    { id: "models-ignore-open", label: t("models.ignore.openCommand"), group, disabled: !openCard, run: () => { if (openCard) act.setIgnored(ignoredModel(openCard), !ignored.includes(ignoredModel(openCard))); } },
     ...(source && tabPresets ? tabPresets.map((preset) => ({ id: `models-preset-${preset.name}`, label: t("models.batch.preset", { name: preset.name }), group, run: () => act.applyPreset(preset.name) })) : []),
   ]);
 
@@ -233,6 +245,15 @@ export default function ModelsScreen() {
       ...(asset ? [{ id: "mine", label: t("models.own.show"), Icon: FolderOpen, run: () => { act.setTab(MINE); useAssets.getState().open(asset); } }] : []),
       { id: "site", label: t("models.openSite"), Icon: ExternalLink, run: () => { window.open(card.url, "_blank", "noopener,noreferrer"); } },
       { id: "link", label: t("models.menu.copyLink"), Icon: Link, run: () => copy(card.url) },
+      { id: "favourite", label: isFavourite(card) ? t("models.fav.remove") : t("models.fav.add"), Icon: isFavourite(card) ? StarOff : Star, run: () => act.setFavourite(card, !isFavourite(card)) },
+      ...(asset ? [{
+        id: "ignore", label: ignored.includes(ignoredModel(card)) ? t("models.ignore.modelStop") : t("models.ignore.model"), Icon: ignored.includes(ignoredModel(card)) ? Bell : BellOff,
+        run: () => act.setIgnored(ignoredModel(card), !ignored.includes(ignoredModel(card))),
+      }] : []),
+      ...(card.author ? [{
+        id: "author", label: isBanned(card) ? t("models.authors.show", { author: card.author }) : t("models.authors.hide", { author: card.author }), Icon: isBanned(card) ? Eye : EyeOff,
+        run: () => act.setBanned(card.source, card.author ?? "", !isBanned(card)),
+      }] : []),
     ];
   };
 
@@ -298,7 +319,11 @@ export default function ModelsScreen() {
               {families.length > 0 && <BasesMenu families={families} />}
             </div>
             <span className="md-grow" />
+            <button type="button" className={`md-pick${favouritesOnly ? " on" : ""}`} aria-pressed={favouritesOnly} title={t("models.fav.onlyHint")} onClick={() => act.setFavouritesOnly(!favouritesOnly)}>
+              <Star size={13} />{t("models.fav.only")}
+            </button>
             <PresetsMenu source={source.id} />
+            <AuthorsMenu source={source.id} />
             <div className="md-bases" role="group" aria-label={t("models.hide.label")}>
               {HIDES.map((what) => (
                 <button key={what} type="button" className={`md-pick${hide[what] ? " on" : ""}`} aria-pressed={hide[what]} onClick={() => act.setHide({ [what]: !hide[what] })}>{t(`models.hide.${what}`)}</button>
@@ -330,31 +355,38 @@ export default function ModelsScreen() {
             <MineGrid families={setFamilies} word={mineText} scroller={body} chosen={chosenSet} onReset={() => act.setText("")} say={say} copy={copy} />
           </>
         )}
-        {source && phase === "failed" && problem && <Failure view={problem} onRetry={() => { void act.search(); }} />}
-        {source && phase === "loading" && (
+        {searched && phase === "failed" && problem && <Failure view={problem} onRetry={() => { void act.search(); }} />}
+        {searched && phase === "loading" && (
           <div className="md-grid" role="status" aria-label={t("models.loading")}>
             {Array.from({ length: SKELETONS }, (_, at) => <span key={at} className="md-skel" />)}
           </div>
         )}
-        {source && phase === "ready" && shownItems.length === 0 && !next && (
+        {searched && phase === "ready" && shownItems.length === 0 && !next && (
           <div className="md-empty">
             <div className="md-empty-title">{text.trim() ? t("models.nothingFor", { word: text.trim() }) : t("models.empty.title")}</div>
             <div>{t("models.empty.hint")}</div>
             <button type="button" className="md-btn" onClick={() => { act.setText(""); act.setHide({ installed: false, early: false, paid: false }); act.setFilters({ kind: null }); act.anyBase(); }}>{t("models.resetFilters")}</button>
           </div>
         )}
-        {source && items.length > 0 && (
+        {source && favouritesOnly && shownItems.length === 0 && (
+          <div className="md-empty">
+            <div className="md-empty-title">{text.trim() ? t("models.nothingFor", { word: text.trim() }) : t("models.fav.none", { site: source.name })}</div>
+            <div>{t("models.fav.noneHint")}</div>
+            <button type="button" className="md-btn" onClick={() => act.setFavouritesOnly(false)}>{t("models.fav.all")}</button>
+          </div>
+        )}
+        {source && (favouritesOnly ? shownItems.length > 0 : items.length > 0) && (
           <>
             <div className="md-grid" onKeyDown={gridKey}>
               {shownItems.map((card) => (
-                <ModelTile key={`${card.source}:${card.id}`} card={card} families={families} tile={tile} adult={adult} owned={owned} onOpen={() => { void act.open({ source: card.source, id: card.id }); }}
-                  onMenu={(at) => setMenu({ card, at })} />
+                <ModelTile key={`${card.source}:${card.id}`} card={card} families={families} tile={tile} adult={adult} owned={owned} ignored={ignoredOf(ignored, card)} favourite={isFavourite(card)}
+                  onOpen={() => { void act.open({ source: card.source, id: card.id }); }} onMenu={(at) => setMenu({ card, at })} />
               ))}
             </div>
-            {moreProblem && <Failure row view={moreProblem} onRetry={() => { void act.retryMore(); }} />}
-            {loadingMore && <div className="md-rowline" role="status"><Loader2 size={16} className="animate-spin" />{t("models.loadingMore")}</div>}
-            {!next && shownItems.length > 0 && <div className="md-rowline end">{t("models.end")}</div>}
-            <div ref={sentinel} className="md-sentinel" />
+            {searched && moreProblem && <Failure row view={moreProblem} onRetry={() => { void act.retryMore(); }} />}
+            {searched && loadingMore && <div className="md-rowline" role="status"><Loader2 size={16} className="animate-spin" />{t("models.loadingMore")}</div>}
+            {searched && !next && shownItems.length > 0 && <div className="md-rowline end">{t("models.end")}</div>}
+            {searched && <div ref={sentinel} className="md-sentinel" />}
           </>
         )}
       </div>
@@ -362,7 +394,6 @@ export default function ModelsScreen() {
       <SelectionBar free={free} />
       {!source && <MineBar />}
       <DownloadsBar install={install} />
-      <UndoToasts />
       {note && <div className="md-toasts note" role="status"><div className="md-toast"><span>{note.words}</span></div></div>}
       {opened && <ModelPage families={families} install={install} />}
       {assetShown && <AssetPage key={assetShown.id} asset={assetShown} families={setFamilies} />}
