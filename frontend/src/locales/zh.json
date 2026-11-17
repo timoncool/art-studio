@@ -178,6 +178,7 @@
       "conflict_replace": "替换",
       "conflict_keep_both": "两者都保留",
       "importRun": "导入",
+      "importing": "正在从 {{path}} 导入列表…",
       "imported": "新建 {{created}} 个，替换 {{replaced}} 个，跳过 {{skipped}} 个，重命名 {{renamed}} 个，无法读取 {{failed}} 个，其他类型文件 {{ignored}} 个。",
       "fix_name": "请使用字母、数字、- 和 _；文件夹用 / 分隔。",
       "fix_empty": "请至少写一个值。",

@@ -180,6 +180,7 @@
       "conflict_replace": "Reemplazar",
       "conflict_keep_both": "Conservar ambos",
       "importRun": "Importar",
+      "importing": "Importando listas desde {{path}}…",
       "imported": "Creadas {{created}}, reemplazadas {{replaced}}, omitidas {{skipped}}, renombradas {{renamed}}, sin leer {{failed}}, archivos de otro tipo {{ignored}}.",
       "fix_name": "Usa letras, dígitos, - y _; las carpetas se separan con /.",
       "fix_empty": "Escribe al menos un valor.",

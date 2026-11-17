@@ -21,8 +21,8 @@ export function usePromptTools(model: ModelCard | undefined, mode: boolean, valu
     void useWildcards.getState().load();
   }, []);
   useChanged(PROMPTS_CHANGED, (notice) => {
-    if (notice.changed === "styles") void useStyle.getState().load();
-    else void useWildcards.getState().load();
+    if (notice.changed !== "wildcards") void useStyle.getState().load();
+    if (notice.changed !== "styles") void useWildcards.getState().load();
     // a preview never changes a style's text
     if (!notice.preview) useVariants.getState().retry();
   });

@@ -1,4 +1,4 @@
-import { createElement, act } from "react";
+import { createElement, createRef, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { art, ArtError } from "../src/lib/art";
@@ -7,6 +7,8 @@ import { problemsOf } from "../src/components/create/sections";
 import { usePromptTools } from "../src/components/create/prompt/usePromptTools";
 import { useVariants } from "../src/components/create/prompt/variantsStore";
 import { useWildcards } from "../src/components/create/prompt/wildcards";
+import WildcardsPanel from "../src/components/create/prompt/WildcardsPanel";
+import { faultOf } from "../src/components/create/prompt/faults";
 import { useStyle } from "../src/components/create/sections/style/store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -97,6 +99,99 @@ describe("a refusal of the prompt after the lists or styles it names change", ()
     expect(art.variants).toHaveBeenCalledTimes(calls);
     act(() => root?.unmount());
     host.remove();
+  });
+
+  it("reads styles and lists again and asks again when the stream comes back after a restart", async () => {
+    let root: Root | null = null;
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    function Tools() {
+      usePromptTools(undefined, false, "a __animal__");
+      return null;
+    }
+    vi.mocked(art.variants).mockRejectedValueOnce(unknownList());
+    await act(async () => {
+      root = createRoot(host);
+      root.render(createElement(Tools));
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(useVariants.getState().fault).toMatchObject({ code: "wildcard_unknown" });
+    const styles = vi.mocked(art.styles).mock.calls.length;
+    const lists = vi.mocked(art.wildcards).mock.calls.length;
+    vi.mocked(art.variants).mockResolvedValue({ total: 2, capped: false, variants: [] });
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent(PROMPTS_CHANGED, { detail: { changed: "everything" } }));
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(vi.mocked(art.styles).mock.calls.length).toBeGreaterThan(styles);
+    expect(vi.mocked(art.wildcards).mock.calls.length).toBeGreaterThan(lists);
+    expect(useVariants.getState()).toMatchObject({ phase: "ready", fault: null, failure: null });
+    expect(blocking()).toHaveLength(0);
+    act(() => root?.unmount());
+    host.remove();
+  });
+});
+
+describe("an import of lists", () => {
+  const report = { created: ["cats"], replaced: [], skipped: [], renamed: [], failed: [], ignored: [] } as unknown as Awaited<ReturnType<typeof art.importWildcards>>;
+
+  it("runs once while it is in flight, and says so until it ends", async () => {
+    let finish: (value: typeof report) => void = () => {};
+    const imports = vi.spyOn(art, "importWildcards").mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    useWildcards.setState({ importing: false, report: null, importError: null });
+    const first = useWildcards.getState().importFrom("D:/lists", "keep_both");
+    expect(useWildcards.getState().importing).toBe(true);
+    await useWildcards.getState().importFrom("D:/lists", "keep_both");
+    expect(imports).toHaveBeenCalledTimes(1);
+    finish(report);
+    await first;
+    expect(useWildcards.getState()).toMatchObject({ importing: false, report, importError: null });
+  });
+
+  it("shows the import in progress and turns its buttons off in the lists editor", async () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const anchor = createRef<HTMLButtonElement>();
+    useWildcards.setState({ importing: false, report: null, importError: faultOf(new ArtError("import_bad_file", "A file could not be read.", {})), editing: null });
+    await act(async () => {
+      root.render(createElement("div", null, createElement("button", { ref: anchor }), createElement(WildcardsPanel, { anchor, onClose: () => {} })));
+    });
+    const section = () => document.querySelector<HTMLElement>(".wc-import")!;
+    const button = (words: string) => [...section().querySelectorAll<HTMLButtonElement>("button")].find((one) => one.textContent === words)!;
+    const retry = () => section().querySelector<HTMLButtonElement>(".pf-fault button")!;
+    expect(section().querySelector("[role=status]")).toBeNull();
+    expect(retry().disabled).toBe(false);
+    act(() => useWildcards.setState({ importing: true }));
+    expect(section().getAttribute("aria-busy")).toBe("true");
+    expect(section().querySelector("[role=status]")?.textContent).toContain("Importing lists");
+    expect(retry().disabled).toBe(true);
+    expect(button("Import").disabled).toBe(true);
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  it("ends the in-flight state when the import is refused", async () => {
+    vi.spyOn(art, "importWildcards").mockRejectedValue(new ArtError("import_not_found", "No such folder.", {}));
+    useWildcards.setState({ importing: false, report: null, importError: null });
+    await useWildcards.getState().importFrom("D:/none", "skip");
+    expect(useWildcards.getState()).toMatchObject({ importing: false, importError: { code: "import_not_found" } });
+  });
+});
+
+describe("a bulk delete of lists", () => {
+  it("sends one delete for a double press", async () => {
+    let finish: () => void = () => {};
+    vi.spyOn(art, "wildcard").mockResolvedValue({ name: "animal", values: ["cat"] } as Awaited<ReturnType<typeof art.wildcard>>);
+    const deletes = vi.spyOn(art, "deleteWildcards").mockReturnValue(new Promise((resolve) => { finish = () => resolve({ deleted: ["animal"], missing: [] }); }));
+    useWildcards.setState({ selected: ["animal"], removed: null, removing: false });
+    const first = useWildcards.getState().removeSelected();
+    await vi.advanceTimersByTimeAsync(0);
+    await useWildcards.getState().removeSelected();
+    finish();
+    await first;
+    expect(deletes).toHaveBeenCalledTimes(1);
+    expect(useWildcards.getState()).toMatchObject({ removing: false, removed: { items: [{ name: "animal", values: ["cat"] }] } });
   });
 });
 

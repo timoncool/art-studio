@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { WINDOW_ID } from "../src/lib/api";
-import { PROJECT_CHANGED, SETTINGS_CHANGED, maskSecret, readPage, showChosenOptions, startBridge, takeArgs } from "../src/lib/mcpBridge";
+import { PROJECT_CHANGED, PROMPTS_CHANGED, SETTINGS_CHANGED, maskSecret, readPage, showChosenOptions, startBridge, takeArgs } from "../src/lib/mcpBridge";
 
 /** The stream the studio opens to the page, driven by the test. */
 class FakeStream {
@@ -117,6 +117,14 @@ describe("the page's side of the bridge", () => {
     await stream.send({ changed: "settings", by: "agent" });
     expect(projects).toEqual([{ changed: "project", pid: "p1", rev: 3, by: "agent" }]);
     expect(settings).toEqual([{ changed: "settings", by: "agent" }]);
+  });
+
+  it("tells the prompt tools to read again when everything may have changed, as after a reconnect", async () => {
+    const stream = FakeStream.last!;
+    const prompts: unknown[] = [];
+    window.addEventListener(PROMPTS_CHANGED, (e) => prompts.push((e as CustomEvent).detail));
+    await stream.send({ changed: "everything" });
+    expect(prompts).toEqual([{ changed: "everything" }]);
   });
 });
 

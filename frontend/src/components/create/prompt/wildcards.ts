@@ -68,6 +68,10 @@ type State = {
   removed: Removed | null;
   report: WildcardImport | null;
   importError: Fault | null;
+  /** True while an import runs: a second one is not started. */
+  importing: boolean;
+  /** True while a bulk delete runs: a second one is not started. */
+  removing: boolean;
   load: () => Promise<void>;
   search: (text: string) => void;
   /** Drops the search and reads the whole list at once. */
@@ -105,7 +109,7 @@ let searching: ReturnType<typeof setTimeout> | undefined;
 
 export const useWildcards = create<State>((set, get) => ({
   names: [], known: [], exists: null, total: 0, text: "", phase: "idle", error: null, open: false, editing: null, fetching: false, draft: { name: "", text: "" }, saved: { name: "", text: "" },
-  dropped: null, saving: false, saveError: null, retry: null, selected: [], removed: null, report: null, importError: null,
+  dropped: null, saving: false, saveError: null, retry: null, selected: [], removed: null, report: null, importError: null, importing: false, removing: false,
   load: async () => {
     const mine = (reading += 1);
     if (get().phase !== "ready") set({ phase: "loading", error: null });
@@ -194,8 +198,8 @@ export const useWildcards = create<State>((set, get) => ({
   selectAll: (on) => set((state) => ({ selected: on ? state.names.map((one) => one.name) : [] })),
   removeSelected: async () => {
     const names = get().selected;
-    if (names.length === 0) return;
-    set({ saveError: null, retry: null });
+    if (names.length === 0 || get().removing) return;
+    set({ removing: true, saveError: null, retry: null });
     try {
       const items = await Promise.all(names.map(async (name) => ({ name, values: (await art.wildcard(name)).values })));
       await art.deleteWildcards(names);
@@ -206,6 +210,8 @@ export const useWildcards = create<State>((set, get) => ({
       });
     } catch (problem) {
       set({ saveError: faultOf(problem), retry: () => void get().removeSelected() });
+    } finally {
+      set({ removing: false });
     }
     await get().load();
   },
@@ -232,13 +238,16 @@ export const useWildcards = create<State>((set, get) => ({
   },
   dismiss: () => set({ removed: null }),
   importFrom: async (path, conflict) => {
-    set({ report: null, importError: null });
+    if (get().importing) return;
+    set({ importing: true, report: null, importError: null });
     try {
       set({ report: await art.importWildcards(path.trim(), conflict) });
       useVariants.getState().retry();
       await get().load();
     } catch (problem) {
       set({ importError: faultOf(problem) });
+    } finally {
+      set({ importing: false });
     }
   },
 }));

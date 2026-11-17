@@ -179,6 +179,7 @@
       "conflict_replace": "Replace",
       "conflict_keep_both": "Keep both",
       "importRun": "Import",
+      "importing": "Importing lists from {{path}}…",
       "imported": "Made {{created}}, replaced {{replaced}}, skipped {{skipped}}, renamed {{renamed}}, not read {{failed}}, files of other kinds {{ignored}}.",
       "fix_name": "Use letters, digits, - and _; folders are separated with /.",
       "fix_empty": "Write at least one value.",

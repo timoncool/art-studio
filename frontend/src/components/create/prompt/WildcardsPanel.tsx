@@ -16,6 +16,7 @@ function Importer() {
   const { t } = useTranslation();
   const report = useWildcards((s) => s.report);
   const failure = useWildcards((s) => s.importError);
+  const importing = useWildcards((s) => s.importing);
   const [path, setPath] = useState("");
   const [conflict, setConflict] = useState<ImportConflict>("skip");
   const [pickFault, setPickFault] = useState<Fault | null>(null);
@@ -30,21 +31,22 @@ function Importer() {
   };
   const counts = report ? importCounts(report) : null;
   return (
-    <section className="wc-import" aria-label={t("prompts.wildcards.import")}>
+    <section className="wc-import" aria-label={t("prompts.wildcards.import")} aria-busy={importing}>
       <h4>{t("prompts.wildcards.import")}</h4>
       <div className="wc-row">
         <input className="cr-input mono" value={path} placeholder={t("prompts.wildcards.importPlaceholder")} aria-label={t("prompts.wildcards.importPlaceholder")} onChange={(event) => setPath(event.target.value)} />
-        <button type="button" className="cr-chip cr-small" onClick={() => void pick()}><FolderOpen size={14} />{t("prompts.wildcards.pickFolder")}</button>
+        <button type="button" className="cr-chip cr-small" disabled={importing} onClick={() => void pick()}><FolderOpen size={14} />{t("prompts.wildcards.pickFolder")}</button>
       </div>
       <div className="wc-row">
         <span className="cr-seg" role="group" aria-label={t("prompts.wildcards.conflict")}>
           {CONFLICTS.map((id) => <button key={id} type="button" className={conflict === id ? "on" : ""} aria-pressed={conflict === id} onClick={() => setConflict(id)}>{t(`prompts.wildcards.conflict_${id}`)}</button>)}
         </span>
-        <button type="button" className="cr-chip cr-small" disabled={path.trim() === ""} onClick={() => void useWildcards.getState().importFrom(path, conflict)}><Upload size={14} />{t("prompts.wildcards.importRun")}</button>
+        <button type="button" className="cr-chip cr-small" disabled={importing || path.trim() === ""} onClick={() => void useWildcards.getState().importFrom(path, conflict)}><Upload size={14} />{t("prompts.wildcards.importRun")}</button>
       </div>
+      {importing && <p className="st-muted" role="status">{t("prompts.wildcards.importing", { path: path.trim() })}</p>}
       {pickFault && <FaultNote fault={pickFault} why={t("prompts.fix.other")} action={{ label: t("create.prompt.retry"), run: () => void pick() }} />}
       {failure && <FaultNote fault={failure} why={t(`prompts.wildcards.fix_${wildcardHint(failure.code)}`)}
-        action={{ label: t("create.prompt.retry"), run: () => void useWildcards.getState().importFrom(path, conflict) }} />}
+        action={{ label: t("create.prompt.retry"), run: () => void useWildcards.getState().importFrom(path, conflict), disabled: importing }} />}
       {report && counts && (
         <div role="status" className="wc-report">
           <p>{t("prompts.wildcards.imported", counts)}</p>
@@ -89,7 +91,7 @@ function Editor() {
 /** The lists the prompt draws from with `__name__`: find, make, change, delete many at once and bring in more from files and folders. */
 export default function WildcardsPanel({ anchor, onClose }: { anchor: RefObject<HTMLElement | null>; onClose: () => void }) {
   const { t } = useTranslation();
-  const { names, total, text, phase, error, editing, selected, removed, saveError, retry, dropped } = useWildcards();
+  const { names, total, text, phase, error, editing, selected, removed, saveError, retry, dropped, removing } = useWildcards();
   const dirty = useWildcards(draftChanged);
   useUnsavedDraft(".wc-pop", dirty);
   useAway(anchor, ".wc-pop", onClose);
@@ -120,7 +122,7 @@ export default function WildcardsPanel({ anchor, onClose }: { anchor: RefObject<
           <div className="wc-row">
             <button type="button" className="cr-chip cr-small" onClick={() => useWildcards.getState().create()}><Plus size={14} />{t("prompts.wildcards.new")}</button>
             <label className="wc-all"><input type="checkbox" checked={all} disabled={names.length === 0} onChange={(event) => useWildcards.getState().selectAll(event.target.checked)} />{t("prompts.wildcards.all")}</label>
-            <button type="button" className="cr-chip cr-small" disabled={selected.length === 0} onClick={() => void useWildcards.getState().removeSelected()}><Trash2 size={14} />{t("prompts.wildcards.deleteSelected", { n: selected.length })}</button>
+            <button type="button" className="cr-chip cr-small" disabled={removing || selected.length === 0} onClick={() => void useWildcards.getState().removeSelected()}><Trash2 size={14} />{t("prompts.wildcards.deleteSelected", { n: selected.length })}</button>
           </div>
           {phase === "error" && error && (
             <FaultNote fault={error} what={t("prompts.wildcards.loadFailed", { detail: error.detail })} why={t(`prompts.wildcards.fix_${wildcardHint(error.code)}`)}
