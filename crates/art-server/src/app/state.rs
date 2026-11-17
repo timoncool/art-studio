@@ -2,9 +2,6 @@ use super::{models_root, runtime::UI_LANG_FILE};
 use crate::app::{hub, spa, Downloads};
 use crate::jobs::store as job_store;
 use crate::{i18n, setup, JobQueue};
-use axum::http::StatusCode;
-use axum::response::IntoResponse;
-use axum::response::Response;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -90,15 +87,12 @@ impl AppState {
         self.downloads.set_file_hooks(super::assets_api::installer(&self.catalog, &self.assets));
     }
 
-    pub(super) fn proj_dir(&self, pid: &str) -> Result<PathBuf, Response> {
+    /// The folder of a project; none when there is no such project.
+    pub(super) fn proj_dir(&self, pid: &str) -> Option<PathBuf> {
         // the id is checked before it touches the file system: no separators, no `..`
         if !crate::platform::workspace::is_pid(pid) {
-            return Err((StatusCode::NOT_FOUND, "project not found").into_response());
+            return None;
         }
-        let d = self.workspace.join(pid);
-        if !d.exists() {
-            return Err((StatusCode::NOT_FOUND, "project not found").into_response());
-        }
-        Ok(d)
+        Some(self.workspace.join(pid)).filter(|dir| dir.exists())
     }
 }

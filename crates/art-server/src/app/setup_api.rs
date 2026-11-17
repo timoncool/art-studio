@@ -15,8 +15,13 @@ mod tests;
 /// Ответ на отказ закачки/удаления: HTTP-статус по коду + {code, detail} and the machine fields of the refusal
 /// (`details`) where it has them.
 pub(super) fn dl_error_response(e: setup::DlError) -> Response {
+    let (status, body) = dl_error_body(e);
+    (status, Json(body)).into_response()
+}
+
+fn dl_error_body(e: setup::DlError) -> (StatusCode, Value) {
     let status = match e.code {
-        "busy" => StatusCode::CONFLICT,
+        "busy" | "offline" => StatusCode::CONFLICT,
         "disk_space" => StatusCode::INSUFFICIENT_STORAGE,
         "nothing_to_download" | "unknown_component" | "not_removable" | "no_ids" => StatusCode::BAD_REQUEST,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
@@ -25,6 +30,13 @@ pub(super) fn dl_error_response(e: setup::DlError) -> Response {
     if let Some(details) = e.details {
         body["details"] = details;
     }
+    (status, body)
+}
+
+/// The same refusal for the routes whose other errors name their code as `error`: the code is said both ways.
+pub(super) fn install_error_response(e: setup::DlError) -> Response {
+    let (status, mut body) = dl_error_body(e);
+    body["error"] = body["code"].clone();
     (status, Json(body)).into_response()
 }
 
@@ -73,8 +85,15 @@ pub(super) async fn setup_download(State(st): State<AppState>, Json(body): Json<
     if ids.is_empty() {
         return dl_error_response(setup::DlError::new("no_ids", t!("setup-no-ids")));
     }
-    let dl = st.downloads.clone();
-    match tokio::task::spawn_blocking(move || dl.start(ids)).await {
+    let (dl, models_root) = (st.downloads.clone(), st.models_root.clone());
+    let start = move || {
+        // a file of the catalogue of families is not fetched in the mode without the network, by whatever route
+        if ids.iter().any(|id| crate::families::doc().file(id).is_some()) && crate::families::network(&models_root).offline {
+            return Err(setup::DlError::new("offline", t!("families-offline")));
+        }
+        dl.start(ids)
+    };
+    match tokio::task::spawn_blocking(start).await {
         Ok(Ok(job)) => Json(json!({ "download": job })).into_response(),
         Ok(Err(e)) => dl_error_response(e),
         Err(e) => join_failure(e),

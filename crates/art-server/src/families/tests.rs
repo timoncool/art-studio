@@ -261,11 +261,89 @@ fn a_model_counts_its_files_on_disk_and_names_the_missing_parts() {
     assert_eq!(set("qwen-image-21").files_total, 6);
     assert_eq!(set("krea2-turbo").missing.iter().map(|file| file.id.as_str()).collect::<Vec<_>>(), ["image-krea2-turbo", "image-encoder-qwen3-vl-4b", "image-vae-wan21", "image-projector-qwen3-vl-4b", "image-lora-krea2-identity-edit"]);
     assert_eq!(overview.formats.len(), 5);
+    let every = Engines(&["flux3-klein", "krea2-turbo", "qwen-image-21", "qwen-image-21-turbo"], &[]);
     for gigabytes in [0, 6, 8] {
-        assert_eq!(sets::recommended(&doc, gigabytes * GIB).unwrap().id, "flux3-klein", "{gigabytes} GB");
+        assert_eq!(sets::recommended(&doc, gigabytes * GIB, &every).unwrap().id, "flux3-klein", "{gigabytes} GB");
     }
     for gigabytes in [12, 16, 24] {
-        assert_eq!(sets::recommended(&doc, gigabytes * GIB).unwrap().id, "qwen-image-21", "{gigabytes} GB");
+        assert_eq!(sets::recommended(&doc, gigabytes * GIB, &every).unwrap().id, "qwen-image-21", "{gigabytes} GB");
+    }
+}
+
+#[test]
+fn a_set_that_will_not_run_is_never_the_one_recommended_and_says_why() {
+    let doc = shipped();
+    let nothing = Lengths::default();
+    // this build runs FLUX.3 Klein and Krea 2 Turbo: a 24 GB card is not sent to the main set, which would not run
+    let some = Engines(&["flux3-klein", "krea2-turbo"], &[]);
+    for gigabytes in [0, 8, 12, 24] {
+        assert_eq!(sets::recommended(&doc, gigabytes * GIB, &some).unwrap().id, "flux3-klein", "{gigabytes} GB");
+    }
+    // one model of the two is not enough: the set installs both
+    let half = Engines(&["qwen-image-21-turbo"], &[]);
+    assert!(sets::recommended(&doc, 24 * GIB, &half).is_none(), "no set works: nothing is recommended");
+    assert!(sets::recommended(&doc, 24 * GIB, &Engines(&[], &[])).is_none());
+
+    let overview = overview(store().current(), Default::default(), 24 * GIB, &nothing, &some);
+    assert_eq!(overview.recommended_set.as_deref(), Some("flux3-klein"));
+    let set = |id: &str| overview.sets.iter().find(|set| set.id == id).unwrap();
+    assert_eq!((set("flux3-klein").compat.state, set("flux3-klein").compat.reason, set("flux3-klein").wont_run.len()), (State::Works, "works", 0));
+    let main = set("qwen-image-21");
+    assert_eq!((main.compat.state, main.compat.reason, main.recommended), (State::InstallsWontRun, "family_not_enabled", false));
+    assert_eq!(main.wont_run, ["qwen-image-21-turbo", "qwen-image-21"]);
+    assert!(main.compat.text.contains("Qwen-Image 2.1"), "{}", main.compat.text);
+    for set in &overview.sets {
+        assert_eq!(set.recommended, overview.recommended_set.as_deref() == Some(set.id.as_str()));
+        assert!(!set.recommended || set.compat.state == State::Works, "{}", set.id);
+    }
+    let half = super::view::overview(store().current(), Default::default(), 24 * GIB, &nothing, &half);
+    assert_eq!(half.sets.iter().find(|set| set.id == "qwen-image-21").unwrap().wont_run, ["qwen-image-21"]);
+    assert_eq!(half.recommended_set, None);
+}
+
+#[test]
+fn the_least_card_of_a_model_is_the_card_its_smallest_files_fit() {
+    let doc = shipped();
+    let nothing = Lengths::default();
+    let runs = Engines(&[], &[]);
+    let mut seen = 0;
+    for family in doc.families.iter().filter(|family| !family.variants.is_empty()) {
+        let least = sets::least_card_bytes(&doc, family).unwrap_or_else(|| panic!("{}", family.id));
+        // on a card of exactly that size the smallest quantization is picked and fits; one byte less and nothing does
+        let at = sets::pick(&doc, family, least, &nothing, None).unwrap();
+        assert_ne!(at.fit, Fit::TooLarge, "{} on {least} bytes", family.id);
+        assert_eq!(sets::pick(&doc, family, least - 1, &nothing, None).unwrap().fit, Fit::TooLarge, "{} on one byte less", family.id);
+        assert!(least > sets::RESERVE, "{}", family.id);
+        // the figure is the model's, not the card's: the answer carries the same one for every card
+        for gigabytes in [0, 6, 8, 12, 24] {
+            let view = super::view::family(&doc, family, gigabytes * GIB, &nothing, &runs);
+            assert_eq!(view.memory_min_bytes, Some(least), "{} on {gigabytes} GB", family.id);
+            let fits = view.variants.iter().any(|variant| matches!(variant.fit, Fit::Fits | Fit::FitsWithSwap));
+            assert_eq!(fits, gigabytes * GIB >= least, "{} on {gigabytes} GB: the least card and the marks agree", family.id);
+        }
+        seen += 1;
+    }
+    assert!(seen >= 6, "{seen}");
+    // FLUX.3 Klein: 6 GB is below its least card, 8 GB is not
+    let klein = sets::least_card_bytes(&doc, doc.family("flux3-klein").unwrap()).unwrap();
+    assert!(klein > 6 * GIB && klein <= 8 * GIB, "{klein}");
+    assert_eq!(sets::least_card_bytes(&doc, doc.family("krea2-raw").unwrap()), None);
+}
+
+#[test]
+fn of_several_quantizations_on_disk_the_one_the_card_takes_is_used() {
+    let doc = shipped();
+    let both = Lengths::with(&doc, &["image-flux3-klein", "image-flux3-klein-q8_0", "image-encoder-qwen3-vl-4b"]);
+    let quant = |gigabytes| {
+        let (quant, _, reason, fit) = picked(&doc, "flux3-klein", gigabytes, &both);
+        (quant, reason, fit)
+    };
+    assert_eq!(quant(24), ("Q8_0".into(), "installed", Fit::Fits));
+    assert_eq!(quant(8).0, "Q4_K_M", "the larger one on disk does not fit 8 GB, the smaller one does");
+    assert_ne!(quant(8).2, Fit::TooLarge);
+    assert_eq!(quant(0).0, "Q4_K_M");
+    for (name, format) in [("Q8_0", "q8"), ("UD-Q5_K_XL", "q5"), ("Q6_K", "q5"), ("Q4_K_M", "q4"), ("Q3_K_S", "q4"), ("IQ2_XS", "q4"), ("FP8", "fp8"), ("BF16", "full"), ("F16", "full")] {
+        assert_eq!(sets::format_of(Some(name)), format, "{name}");
     }
 }
 
@@ -432,5 +510,5 @@ fn a_data_folder_is_read_by_the_lengths_of_its_files() {
     );
     assert_eq!((krea.files_on_disk, krea.files_total, krea.complete), (3, 5, false));
     assert!(krea.blocking.is_empty(), "every required slot has a file");
-    assert_eq!(krea.memory_min_bytes, krea.variants.iter().map(|variant| variant.need.swap_bytes).min());
+    assert_eq!(krea.memory_min_bytes, sets::least_card_bytes(&doc, doc.family("krea2-turbo").unwrap()), "what is on disk does not change the model's least card");
 }

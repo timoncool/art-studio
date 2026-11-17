@@ -179,7 +179,8 @@ pub(crate) struct Media {
 pub(crate) enum Access {
     Open,
     /// Paid until the date, free after it.
-    EarlyAccess { until: Option<String> },
+    #[serde(rename = "early_access")]
+    Early { until: Option<String> },
     Paid,
     /// The repository's terms are accepted on its page first.
     Gated,
@@ -209,9 +210,57 @@ pub(crate) struct Card {
     pub(crate) url: String,
     /// The asset this card is on this computer; filled by `mark_installed`, none from a site.
     pub(crate) installed: Option<String>,
+    /// `installed`, `outdated` or `newer_other_base` against the files on this computer (see `Updates`); filled
+    /// by `mark_installed`. A site that lists no versions with its cards gives `installed` only.
+    pub(crate) mark: Option<&'static str>,
     /// SHA-256 of the files the site listed with the card, to find it among the installed; not answered.
     #[serde(skip)]
     pub(crate) hashes: Vec<String>,
+    /// The versions the site listed with the card, newest first, for the mark; not answered.
+    #[serde(skip)]
+    pub(crate) versions: Vec<Listed>,
+}
+
+/// A version as a site lists it with a card of a search.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Listed {
+    pub(crate) base: Option<String>,
+    pub(crate) family: Option<String>,
+    pub(crate) hashes: Vec<String>,
+}
+
+/// A version as the marks read it.
+struct Seen<'a> {
+    installed: bool,
+    family: Option<&'a str>,
+    base: Option<&'a str>,
+}
+
+/// The mark of a model and of each of its versions, newest first; none when no version is installed. The
+/// anchor is the newest installed version; an update is only ever a newer version of the anchor's base.
+fn marks(versions: &[Seen<'_>]) -> Option<(&'static str, Vec<&'static str>)> {
+    let anchor = versions.iter().position(|version| version.installed)?;
+    let installed = &versions[anchor];
+    let same_base = |version: &Seen<'_>| match (version.family, installed.family) {
+        (Some(family), Some(other)) => family == other,
+        _ => version.base.map(str::to_lowercase) == installed.base.map(str::to_lowercase),
+    };
+    let each: Vec<&'static str> = versions
+        .iter()
+        .enumerate()
+        .map(|(at, version)| match () {
+            _ if version.installed => "installed",
+            _ if at > anchor => "older",
+            _ if same_base(version) => "newer",
+            _ => "newer_other_base",
+        })
+        .collect();
+    let mark = match () {
+        _ if each.contains(&"newer") => "outdated",
+        _ if each.contains(&"newer_other_base") => "newer_other_base",
+        _ => "installed",
+    };
+    Some((mark, each))
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -297,6 +346,8 @@ pub(crate) trait Installed {
 impl Card {
     pub(crate) fn mark_installed(&mut self, installed: &dyn Installed) {
         self.installed = self.hashes.iter().find_map(|hash| installed.by_sha256(hash)).or_else(|| installed.by_page(self.source, &self.id));
+        let seen: Vec<Seen<'_>> = self.versions.iter().map(|version| Seen { installed: version.hashes.iter().any(|hash| installed.by_sha256(hash).is_some()), family: version.family.as_deref(), base: version.base.as_deref() }).collect();
+        self.mark = marks(&seen).map(|(mark, _)| mark).or_else(|| self.installed.is_some().then_some("installed"));
     }
 }
 
@@ -318,6 +369,7 @@ impl Entry {
             version.installed = version.files.iter().find_map(|file| file.installed.clone());
         }
         self.card.installed = self.versions.iter().find_map(|version| version.installed.clone()).or_else(|| installed.by_page(self.card.source, &self.card.id));
+        self.card.mark = self.updates().mark;
     }
 }
 
@@ -339,28 +391,13 @@ pub(crate) struct Updates {
 impl Entry {
     /// Reads the marks after `mark_installed`.
     pub(crate) fn updates(&self) -> Updates {
-        let Some(anchor) = self.versions.iter().position(|version| version.installed.is_some()) else {
+        let seen: Vec<Seen<'_>> = self.versions.iter().map(|version| Seen { installed: version.installed.is_some(), family: version.family.as_deref(), base: version.base.as_deref() }).collect();
+        let Some((mark, each)) = marks(&seen) else {
             let mark = self.card.installed.is_some().then_some("installed");
             return Updates { mark, update: None, versions: self.versions.iter().map(|version| (version.id.clone(), None)).collect() };
         };
-        let installed = &self.versions[anchor];
-        let same_base = |version: &Version| match (&version.family, &installed.family) {
-            (Some(family), Some(other)) => family == other,
-            _ => version.base.as_deref().map(str::to_lowercase) == installed.base.as_deref().map(str::to_lowercase),
-        };
-        let mark = |at: usize, version: &Version| match () {
-            _ if version.installed.is_some() => "installed",
-            _ if at > anchor => "older",
-            _ if same_base(version) => "newer",
-            _ => "newer_other_base",
-        };
-        let versions: Vec<(String, Option<&'static str>)> = self.versions.iter().enumerate().map(|(at, version)| (version.id.clone(), Some(mark(at, version)))).collect();
+        let versions: Vec<(String, Option<&'static str>)> = self.versions.iter().zip(each).map(|(version, mark)| (version.id.clone(), Some(mark))).collect();
         let update = versions.iter().find(|(_, mark)| *mark == Some("newer")).map(|(id, _)| id.clone());
-        let mark = match () {
-            _ if update.is_some() => "outdated",
-            _ if versions.iter().any(|(_, mark)| *mark == Some("newer_other_base")) => "newer_other_base",
-            _ => "installed",
-        };
         Updates { mark: Some(mark), update, versions }
     }
 }

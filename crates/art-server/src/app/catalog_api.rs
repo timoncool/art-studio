@@ -83,12 +83,11 @@ pub(super) async fn search(State(state): State<AppState>, AxQuery(pairs): AxQuer
     };
     match super::assets_api::installed(&state).await {
         Ok(installed) => page.mark_installed(&installed),
-        Err(response) => return response,
+        Err(response) => return *response,
     }
     let (runs, doc) = (super::families_api::EngineRuns::of(&state.engines), crate::families::doc());
-    let mut answer = serde_json::to_value(&page).unwrap_or(Value::Null);
+    let mut answer = json!(page);
     for (at, card) in page.items.iter().enumerate() {
-        answer["items"][at]["mark"] = json!(card.installed.is_some().then_some("installed"));
         answer["items"][at]["compat"] = json!(crate::families::kind_compat(doc, card.kind, card.family.as_deref(), &runs));
     }
     Json(answer).into_response()
@@ -100,7 +99,7 @@ pub(super) async fn search(State(state): State<AppState>, AxQuery(pairs): AxQuer
 pub(super) fn entry_answer(state: &AppState, entry: &crate::catalog::Entry) -> Value {
     let (runs, doc) = (super::families_api::EngineRuns::of(&state.engines), crate::families::doc());
     let updates = entry.updates();
-    let mut answer = serde_json::to_value(entry).unwrap_or(Value::Null);
+    let mut answer = json!(entry);
     answer["mark"] = json!(updates.mark);
     answer["update"] = json!(updates.update);
     answer["compat"] = json!(crate::families::kind_compat(doc, entry.card.kind, entry.card.family.as_deref(), &runs));
@@ -129,7 +128,7 @@ pub(super) async fn entry(State(state): State<AppState>, AxQuery(pairs): AxQuery
     };
     match super::assets_api::installed(&state).await {
         Ok(installed) => entry.mark_installed(&installed),
-        Err(response) => return response,
+        Err(response) => return *response,
     }
     Json(entry_answer(&state, &entry)).into_response()
 }

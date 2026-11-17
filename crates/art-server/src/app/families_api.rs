@@ -9,8 +9,8 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
 
-use super::http::{joined, refuse};
-use super::setup_api::dl_error_response;
+use super::http::joined;
+use super::setup_api::install_error_response;
 use super::Downloads;
 use crate::engines::Engines;
 use crate::families::{self, Folder, PartFile, Refused, Runs};
@@ -43,7 +43,7 @@ fn overview(state: &AppState) -> Value {
     let network = families::network(&state.models_root);
     let store = families::store();
     let view = families::overview(store.current(), store.refreshes(), crate::engines::hw::total_vram(), &Folder(&state.repo_root), &EngineRuns::of(&state.engines));
-    let mut answer = serde_json::to_value(view).unwrap_or(Value::Null);
+    let mut answer = json!(view);
     let disk = Folder(&state.repo_root);
     answer["on_disk_bytes"] = json!(store.current().doc.files.iter().filter(|file| families::presence(file, &disk) != families::Presence::Missing).map(|file| file.bytes).sum::<u64>());
     answer["free_bytes"] = json!(crate::setup::free_bytes(&state.models_root));
@@ -122,13 +122,22 @@ fn engine_builds(target: Target<'_>, root: &Path) -> Vec<String> {
 }
 
 /// `discard` takes files to the recycle bin.
-fn install_now(root: &Path, models_root: &Path, downloads: &Downloads, body: &Value, discard: &dyn Fn(&[std::path::PathBuf]) -> Result<(), String>) -> Result<Value, Failure> {
+fn install_now(root: &Path, models_root: &Path, downloads: &Downloads, runs: &dyn Runs, body: &Value, discard: &dyn Fn(&[std::path::PathBuf]) -> Result<(), String>) -> Result<Value, Failure> {
     let text = |name: &str| body.get(name).and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty());
+    let wrong = |field: &str, detail: &str| refused(StatusCode::BAD_REQUEST, "bad_request", t!("engine-bad-request", field = field.to_string(), detail = detail.to_string()));
     let Some(target) = text("family").map(Target::Family).or_else(|| text("set").map(Target::Set)) else {
         return Err(refused(StatusCode::BAD_REQUEST, "unknown_family", t!("families-unknown", id = String::new())));
     };
-    let only: Option<Vec<String>> = body.get("only").and_then(Value::as_array).map(|ids| ids.iter().filter_map(Value::as_str).map(str::to_string).collect());
-    let update = body.get("update").and_then(Value::as_bool).unwrap_or(false);
+    let only: Option<Vec<String>> = match body.get("only") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(ids)) => Some(ids.iter().map(|id| id.as_str().map(str::to_string)).collect::<Option<Vec<String>>>().ok_or_else(|| wrong("only", "a list of file ids"))?),
+        Some(_) => return Err(wrong("only", "a list of file ids")),
+    };
+    let update = match body.get("update") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(on)) => *on,
+        Some(_) => return Err(wrong("update", "true or false")),
+    };
     if families::network(models_root).offline {
         return Err(refused(StatusCode::CONFLICT, "offline", t!("families-offline")));
     }
@@ -136,13 +145,21 @@ fn install_now(root: &Path, models_root: &Path, downloads: &Downloads, body: &Va
     if let Some(unknown) = only.iter().flatten().find(|id| !files.iter().any(|file| &file.id == *id)) {
         return Err(refused(StatusCode::BAD_REQUEST, "unknown_file", t!("families-unknown-file", id = unknown.clone())));
     }
+    // a model that installs and will not run is installed all the same, and the answer says so
+    let wont_run: Vec<Value> = members(target)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|family| (family, families::family_compat(family, runs)))
+        .filter(|(_, compat)| compat.state != families::State::Works)
+        .map(|(family, compat)| json!({ "family": family.id, "state": compat.state, "reason": compat.reason, "text": compat.text }))
+        .collect();
     let plan = families::plan(&files, only.as_deref(), update);
     let outdated = json!({ "files": plan.outdated, "text": (!plan.outdated.is_empty()).then(|| t!("families-update-needs-consent", files = plan.outdated.join(", "))) });
     let builds = if only.is_some() { Vec::new() } else { engine_builds(target, root) };
     let build_bytes: u64 = crate::setup::manifest().iter().filter(|component| builds.iter().any(|id| id == component.id)).map(|component| component.size).sum();
     let ids: Vec<String> = builds.into_iter().chain(plan.ids.iter().cloned()).collect();
     if ids.is_empty() {
-        return Ok(json!({ "installed": true, "outdated": outdated }));
+        return Ok(json!({ "installed": true, "outdated": outdated, "wont_run": wont_run }));
     }
     // the earlier revision leaves through the recycle bin, and only once the download is sure to start
     let replaced: Vec<std::path::PathBuf> = files.iter().filter(|file| file.presence == families::Presence::Outdated && plan.ids.contains(&file.id)).map(|file| root.join(&file.file)).collect();
@@ -151,20 +168,22 @@ fn install_now(root: &Path, models_root: &Path, downloads: &Downloads, body: &Va
         false => discard(&replaced).map_err(|error| DlError::new("bin_failed", t!("assets-bin-failed", detail = error))),
     };
     let job = downloads.start_after(ids.clone(), make_room).map_err(Failure::Download)?;
-    Ok(json!({ "download": job, "ids": ids, "bytes": plan.bytes + build_bytes, "free_bytes": crate::setup::free_bytes(models_root), "outdated": outdated }))
+    Ok(json!({ "download": job, "ids": ids, "bytes": plan.bytes + build_bytes, "free_bytes": crate::setup::free_bytes(models_root), "outdated": outdated, "wont_run": wont_run }))
 }
 
 /// POST /families/install `{family | set, quant?, only?, update?}` — downloads everything the model or the set
 /// is missing as one job of the downloader: `{download, ids, bytes, free_bytes}`; `{installed: true}` when
 /// nothing is missing. `only` narrows it to the named downloads (one missing part); `update` also replaces the
-/// files that are an earlier revision, which without it are only listed in `outdated`.
+/// files that are an earlier revision, which without it are only listed in `outdated`. `wont_run` names the
+/// models of the install that do not work in this build, each with its reason. An error carries its code as
+/// `error` and as `code`.
 pub(super) async fn install(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
     let to_bin = |paths: &[std::path::PathBuf]| trash::delete_all(paths).map_err(|error| error.to_string());
-    let answer = tokio::task::spawn_blocking(move || install_now(&state.repo_root, &state.models_root, &state.downloads, &body, &to_bin)).await;
+    let answer = tokio::task::spawn_blocking(move || install_now(&state.repo_root, &state.models_root, &state.downloads, &EngineRuns::of(&state.engines), &body, &to_bin)).await;
     match joined(answer) {
         Ok(Ok(answer)) => Json(answer).into_response(),
-        Ok(Err(Failure::Refused(status, code, detail))) => refuse(status, code, detail),
-        Ok(Err(Failure::Download(error))) => dl_error_response(error),
+        Ok(Err(Failure::Refused(status, code, detail))) => (status, Json(json!({ "error": code, "code": code, "detail": detail }))).into_response(),
+        Ok(Err(Failure::Download(error))) => install_error_response(error),
         Err(response) => response,
     }
 }

@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 
-use super::doc::{Doc, Family};
+use super::doc::{Doc, Family, Set};
 use super::words;
 use crate::catalog::Kind;
 
@@ -42,6 +42,17 @@ pub(crate) fn of_family(family: &Family, runs: &dyn Runs) -> Compat {
         _ if family.variants.is_empty() => said(State::InstallsWontRun, "no_set", &family.name),
         _ if runs.family(&family.id) => said(State::Works, "works", &family.name),
         _ => said(State::InstallsWontRun, "family_not_enabled", &family.name),
+    }
+}
+
+
+/// A set works when every model of it works; else it is said as its first model that does not.
+pub(crate) fn of_set(doc: &Doc, set: &Set, runs: &dyn Runs) -> Compat {
+    let members = set.families.iter().filter_map(|id| doc.family(id)).map(|family| of_family(family, runs));
+    match members.clone().find(|compat| compat.state != State::Works) {
+        Some(compat) => compat,
+        None if members.count() == 0 => said(State::InstallsWontRun, "no_set", &set.name),
+        None => said(State::Works, "works", &set.name),
     }
 }
 

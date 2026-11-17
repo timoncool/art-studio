@@ -7,6 +7,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use super::compat::{self, Runs, State};
 use super::doc::{Doc, Family, FileEntry, PartRole, Set, Slot, Variant};
 
 const GIB: u64 = 1 << 30;
@@ -82,6 +83,26 @@ impl Need {
             _ => Fit::TooLarge,
         }
     }
+
+    /// The smallest card `fit` does not call too large for these files.
+    pub(crate) fn least_card_bytes(&self) -> u64 {
+        self.swap_bytes + RESERVE
+    }
+}
+
+struct Nothing;
+
+impl Disk for Nothing {
+    fn len(&self, _dest: &str) -> Option<u64> {
+        None
+    }
+}
+
+/// The smallest card a quantization of the model draws on ("at least N GB"): over every quantization and every
+/// file a slot may take, whatever is on disk and whatever the card is. None for a family that lists no files.
+pub(crate) fn least_card_bytes(doc: &Doc, family: &Family) -> Option<u64> {
+    let parts = combinations(doc, family, &Nothing);
+    family.variants.iter().flat_map(|variant| parts.iter().map(move |parts| Chosen { variant, parts: parts.clone() })).map(|chosen| chosen.need(doc, family).least_card_bytes()).min()
 }
 
 /// The files a model is made of: a variant and one file for each slot that offers a choice.
@@ -168,15 +189,16 @@ fn rank(fit: Fit) -> u8 {
 }
 
 /// The files of `family` for a card of `vram` bytes (0: no card). A quantization that is on disk is the
-/// choice, whatever the card: it is never swapped for another. Else the largest that stays on the card whole,
-/// else the largest that fits when the encoder leaves first, else the smallest. `quant` names the variant
-/// instead of choosing it. None when the family lists no files, or no such `quant`.
+/// choice, whatever the card: nothing is fetched to swap it; of several on disk, the one below. Else the
+/// largest that stays on the card whole, else the largest that fits when the encoder leaves first, else the
+/// smallest. `quant` names the variant instead of choosing it. None when the family lists no files, or no such
+/// `quant`.
 pub(crate) fn pick<'a>(doc: &'a Doc, family: &'a Family, vram: u64, disk: &dyn Disk, quant: Option<&str>) -> Option<Pick<'a>> {
-    let installed = family.variants.iter().filter(|variant| variant_on_disk(doc, variant, disk)).max_by_key(|variant| variant.files.values().filter_map(|id| doc.file(id)).map(|file| file.bytes).sum::<u64>());
-    let variants: Vec<&Variant> = match (quant, installed) {
-        (Some(quant), _) => family.variants.iter().filter(|variant| variant.quant == quant).collect(),
-        (None, Some(installed)) => vec![installed],
-        (None, None) => family.variants.iter().collect(),
+    let installed: Vec<&Variant> = family.variants.iter().filter(|variant| variant_on_disk(doc, variant, disk)).collect();
+    let variants: Vec<&Variant> = match quant {
+        Some(quant) => family.variants.iter().filter(|variant| variant.quant == quant).collect(),
+        None if !installed.is_empty() => installed.clone(),
+        None => family.variants.iter().collect(),
     };
     let parts = combinations(doc, family, disk);
     let judged = variants.iter().copied().flat_map(|variant| parts.iter().map(move |parts| Chosen { variant, parts: parts.clone() })).map(|chosen| {
@@ -192,7 +214,7 @@ pub(crate) fn pick<'a>(doc: &'a Doc, family: &'a Family, vram: u64, disk: &dyn D
         }
     })?;
     let (fit, need, chosen) = best;
-    let fixed = quant.is_none() && installed.is_some();
+    let fixed = quant.is_none() && !installed.is_empty();
     let reason = match fit {
         _ if fixed => "installed",
         Fit::Fits => "largest_that_fits",
@@ -266,11 +288,17 @@ pub(crate) fn blocking(family: &Family, files: &[PartFile]) -> Vec<String> {
     blocking
 }
 
+/// Whether every model of the set works in this build.
+pub(crate) fn set_works(doc: &Doc, set: &Set, runs: &dyn Runs) -> bool {
+    compat::of_set(doc, set, runs).state == State::Works
+}
+
 /// The set first offered for a card of `vram` bytes: the one that asks for the most memory among those the
-/// card has enough for.
-pub(crate) fn recommended(doc: &Doc, vram: u64) -> Option<&Set> {
+/// card has enough for and whose models all work in this build. None when no such set works: a set that
+/// installs and will not run is never the recommendation.
+pub(crate) fn recommended<'a>(doc: &'a Doc, vram: u64, runs: &dyn Runs) -> Option<&'a Set> {
     let gigabytes = ((vram + GIB / 2) / GIB) as u32;
-    doc.sets.iter().filter(|set| set.recommend_from_gb.is_some_and(|from| from <= gigabytes)).max_by_key(|set| set.recommend_from_gb)
+    doc.sets.iter().filter(|set| set.recommend_from_gb.is_some_and(|from| from <= gigabytes) && set_works(doc, set, runs)).max_by_key(|set| set.recommend_from_gb)
 }
 
 /// The weight format a quantization is, for the plain words about formats: `full`, `fp8`, `q8`, `q5`, `q4`.
@@ -279,8 +307,8 @@ pub(crate) fn format_of(quant: Option<&str>) -> &'static str {
     let bits = quant.split(|c: char| !c.is_ascii_alphanumeric()).find_map(|word| word.strip_prefix("IQ").or_else(|| word.strip_prefix('Q'))?.chars().next()?.to_digit(10));
     match bits {
         Some(8) => "q8",
-        Some(5 | 6) => "q5",
-        Some(4) => "q4",
+        Some(5..=7) => "q5",
+        Some(1..=4) => "q4",
         _ if quant.contains("FP8") || quant.contains("INT8") => if quant.contains("INT8") { "q8" } else { "fp8" },
         _ => "full",
     }

@@ -15,7 +15,7 @@ mod words;
 use std::path::Path;
 use std::sync::{Arc, RwLock};
 
-pub(crate) use compat::{of_file as file_compat, of_kind as kind_compat, Runs, State};
+pub(crate) use compat::{of_family as family_compat, of_file as file_compat, of_kind as kind_compat, Runs, State};
 pub(crate) use doc::{Doc, Family, PartRole, Refused};
 pub(crate) use sets::{blocking, files_of, pick, plan, presence, union, Folder, PartFile, Presence};
 pub(crate) use store::{Loaded, Store, Taken, DEFAULT_URL};

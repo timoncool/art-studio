@@ -95,3 +95,10 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
 25. **What a person added by hand does not run yet, and the answers say so.** A LoRA works when its family is
     offered by an engine and that family takes LoRAs there; a checkpoint or a VAE put into the folders is
     "installs, but will not run" until user files are wired into the slots of a model.
+26. **Only a set that works is recommended.** The set offered for a card is the one that asks for the most
+    memory among those the card has enough for and whose models all work in this build (the engines' manifests
+    say so). When no such set works, nothing is recommended. A set that installs and will not run can still be
+    installed: the set says why (`compat`, `wont_run`) and the install answers the same (`wont_run`).
+27. **"At least N GB" is the card on which the smallest files of a model fit**, the 2 GiB reserve of decision 7
+    included, whatever is on disk and whatever the card is: the figure and the fits / does-not-fit marks come
+    from one budget, so a card below the figure never fits and a card at it does.

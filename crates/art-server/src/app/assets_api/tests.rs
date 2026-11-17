@@ -222,6 +222,7 @@ async fn versions_are_marked_against_the_installed_file_and_several_files_instal
     });
     let fake = Fake::new(vec![
         ("/api/v1/models/9001", vec![Ok(Reply::ok(&page.to_string()))]),
+        ("/api/v1/models?", vec![Ok(Reply::ok(&json!({ "items": [page], "metadata": {} }).to_string()))]),
         ("/api/v1/model-versions/mini/", vec![Ok(Reply::ok("{\"requireAuth\":false}"))]),
         ("/api/v1/images?modelVersionId=", vec![Ok(Reply::ok("{\"items\":[]}"))]),
     ]);
@@ -230,6 +231,14 @@ async fn versions_are_marked_against_the_installed_file_and_several_files_instal
     state.set_assets(Assets::with_bin(root.path(), Arc::new(FakeBin { dir: root.path().join("bin"), refuses: false, took: Mutex::new(Vec::new()) })));
     let downloads = state.downloads.clone();
     let app = crate::build_router(state);
+    // the card of a search carries the same mark as the model's page
+    let card_mark = || async {
+        let (status, found) = call(&app, local("GET", "/catalog/search?source=civitai&kind=lora", None)).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert!(found["items"][0].get("versions").is_none(), "the versions of a card are not answered");
+        found["items"][0]["mark"].clone()
+    };
+    assert_eq!(card_mark().await, Value::Null);
     let install = |version: &str, files: Value| {
         let mut body = json!({ "source": "civitai", "entry": "9001", "version": version });
         let field = if files.is_array() { "files" } else { "file" };
@@ -258,6 +267,7 @@ async fn versions_are_marked_against_the_installed_file_and_several_files_instal
     let (_, entry) = call(&app, local("GET", "/catalog/entry?source=civitai&id=9001", None)).await;
     assert_eq!((entry["mark"].as_str(), entry["update"].as_str()), (Some("outdated"), Some("9200")), "{entry}");
     assert_eq!(marks(&entry), [word("newer_other_base"), word("newer"), word("installed")]);
+    assert_eq!(card_mark().await, json!("outdated"));
     let (_, listed) = call(&app, local("GET", "/assets", None)).await;
     let id = listed["assets"][0]["id"].as_str().unwrap().to_string();
     assert_eq!(listed["assets"][0]["compat"]["reason"], "lora_not_enabled");
@@ -276,8 +286,16 @@ async fn versions_are_marked_against_the_installed_file_and_several_files_instal
     let (_, updates) = call(&app, local("GET", &format!("/assets/{id}/updates"), None)).await;
     assert_eq!((updates["mark"].as_str(), updates["update"].clone()), (Some("newer_other_base"), Value::Null), "an update never jumps to another base: {updates}");
     assert_eq!(marks(&updates), [word("newer_other_base"), word("installed"), word("installed")]);
-    let (status, again) = call(&app, install("9200", json!(["ink_v2.safetensors", "ink_v2_alt.safetensors"]))).await;
+    assert_eq!(card_mark().await, json!("newer_other_base"));
+    // a name said twice is one file; a list that is not names is refused, not read as "everything"
+    let (status, again) = call(&app, install("9200", json!(["ink_v2.safetensors", "ink_v2_alt.safetensors", " ink_v2.safetensors "]))).await;
     assert_eq!((status, again["installed"].as_array().map(Vec::len)), (StatusCode::OK, Some(2)), "{again}");
+    for wrong in [json!({ "files": "ink_v2.safetensors" }), json!({ "files": ["ink_v2.safetensors", 7] }), json!({ "files": [] })] {
+        let mut body = json!({ "source": "civitai", "entry": "9001", "version": "9200" });
+        body["files"] = wrong["files"].clone();
+        let (status, refused) = call(&app, local("POST", "/catalog/install", Some(body))).await;
+        assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_query")), "{wrong}: {refused}");
+    }
 
     // a file put by hand came from no site
     let by_hand = lora(9);

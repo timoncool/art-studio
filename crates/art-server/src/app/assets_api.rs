@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use super::catalog_api::{bad, failed as site_failed, switch};
 use super::downloads::FileHooks;
 use super::http::joined;
-use super::setup_api::dl_error_response;
+use super::setup_api::install_error_response;
 use super::{serve_file_range, Localize};
 use crate::assets::{self, AssetError, Assets, Filter, Install, InstalledIndex, Origin, Picture, Pictures, Place};
 use crate::catalog::{Catalog, CatalogError, Example, FileFormat, Kind, MediaKind, Picked};
@@ -86,9 +86,13 @@ pub(super) fn installer(catalog: &Arc<Catalog>, assets: &Arc<Assets>) -> Arc<dyn
 }
 
 /// The installed assets as the catalogue's cards are marked with.
-pub(super) async fn installed(state: &AppState) -> Result<InstalledIndex, Response> {
+pub(super) async fn installed(state: &AppState) -> Result<InstalledIndex, Box<Response>> {
     let assets = state.assets.clone();
-    joined(tokio::task::spawn_blocking(move || assets.installed()).await)?.map_err(|error| failed(&error))
+    match joined(tokio::task::spawn_blocking(move || assets.installed()).await) {
+        Ok(Ok(installed)) => Ok(installed),
+        Ok(Err(error)) => Err(Box::new(failed(&error))),
+        Err(response) => Err(Box::new(response)),
+    }
 }
 
 /// `source`, `entry`, `version`, `file` and the "18+" switch of an install or a peek.
@@ -234,7 +238,25 @@ pub(super) async fn install(State(state): State<AppState>, Json(body): Json<Valu
         Some(Value::Bool(on)) => Ok(*on),
         Some(_) => Err(bad(name, "true or false")),
     };
-    let several: Option<Vec<String>> = body.get("files").and_then(Value::as_array).map(|names| names.iter().filter_map(Value::as_str).map(|name| name.trim().to_string()).filter(|name| !name.is_empty()).collect());
+    // every name is a text, and a name said twice is one file
+    let named = |names: &[Value]| {
+        let mut files: Vec<String> = Vec::new();
+        for name in names {
+            let name = name.as_str().map(str::trim).filter(|name| !name.is_empty())?.to_string();
+            if !files.contains(&name) {
+                files.push(name);
+            }
+        }
+        Some(files).filter(|files| !files.is_empty())
+    };
+    let several: Option<Vec<String>> = match body.get("files") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(names)) => match named(names) {
+            Some(files) => Some(files),
+            None => return site_failed(&bad("files", "a list of file names of one version")),
+        },
+        Some(_) => return site_failed(&bad("files", "a list of file names of one version")),
+    };
     let first = several.as_ref().and_then(|names| names.first().cloned());
     let field = |name: &str| match (name, &first) {
         ("file", Some(first)) => Some(first.clone()),
@@ -253,7 +275,7 @@ pub(super) async fn install(State(state): State<AppState>, Json(body): Json<Valu
     match joined(tokio::task::spawn_blocking(move || start(&state, &asked.source, &picked, accept_unverified)).await) {
         Ok(Ok(answer)) => Json(answer).into_response(),
         Ok(Err(Refused::Asset(error))) => failed(&error),
-        Ok(Err(Refused::Download(error))) => dl_error_response(error),
+        Ok(Err(Refused::Download(error))) => install_error_response(error),
         Ok(Err(Refused::Unsupported(file, state, reason, text))) => (
             StatusCode::UNPROCESSABLE_ENTITY,
             Json(json!({ "error": "not_supported", "detail": t!("families-not-supported", file = file.clone(), reason = text), "details": { "code": "not_supported", "file": file, "state": state, "reason": reason } })),
@@ -271,7 +293,7 @@ fn asset_answer(state: &AppState, asset: &assets::Asset) -> Value {
 
 fn with_compat(asset: &assets::Asset, runs: &dyn crate::families::Runs) -> Value {
     let name = asset.file.rsplit('/').next().unwrap_or(&asset.file);
-    let mut answer = serde_json::to_value(asset).unwrap_or(Value::Null);
+    let mut answer = json!(asset);
     answer["compat"] = json!(crate::families::file_compat(crate::families::doc(), name, asset.kind, asset.family.as_deref(), runs));
     answer
 }
@@ -303,7 +325,7 @@ pub(super) async fn updates(State(state): State<AppState>, AxPath(id): AxPath<St
     };
     match installed(&state).await {
         Ok(installed) => entry.mark_installed(&installed),
-        Err(response) => return response,
+        Err(response) => return *response,
     }
     let marks = entry.updates();
     let versions: Vec<Value> = entry
@@ -384,11 +406,11 @@ pub(super) async fn get(State(state): State<AppState>, AxPath(id): AxPath<String
 }
 
 /// `size=thumb` (default) is a small copy, `size=full` the picture as it was kept.
-fn thumb(pairs: &HashMap<String, String>) -> Result<bool, Response> {
+fn thumb(pairs: &HashMap<String, String>) -> Result<bool, CatalogError> {
     match pairs.get("size").map(String::as_str) {
         None | Some("thumb") => Ok(true),
         Some("full") => Ok(false),
-        Some(_) => Err(site_failed(&bad("size", "thumb or full"))),
+        Some(_) => Err(bad("size", "thumb or full")),
     }
 }
 
@@ -403,7 +425,7 @@ async fn served(found: Result<Result<std::path::PathBuf, AssetError>, tokio::tas
 pub(super) async fn cover(State(state): State<AppState>, AxPath(id): AxPath<String>, Query(pairs): Query<HashMap<String, String>>, request: Request<Body>) -> Response {
     let small = match thumb(&pairs) {
         Ok(small) => small,
-        Err(response) => return response,
+        Err(error) => return site_failed(&error),
     };
     let assets = state.assets.clone();
     served(tokio::task::spawn_blocking(move || assets.cover(&id, small)).await, request).await
@@ -412,7 +434,7 @@ pub(super) async fn cover(State(state): State<AppState>, AxPath(id): AxPath<Stri
 pub(super) async fn example(State(state): State<AppState>, AxPath((id, n)): AxPath<(String, u32)>, Query(pairs): Query<HashMap<String, String>>, request: Request<Body>) -> Response {
     let small = match thumb(&pairs) {
         Ok(small) => small,
-        Err(response) => return response,
+        Err(error) => return site_failed(&error),
     };
     let assets = state.assets.clone();
     served(tokio::task::spawn_blocking(move || assets.example(&id, n, small)).await, request).await

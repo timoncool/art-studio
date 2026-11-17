@@ -12,7 +12,7 @@ use super::families;
 use super::net::{Auth, Reply};
 use super::source::{Ctx, Source, Spec};
 use super::text;
-use super::{Access, Card, CatalogError, Entry, Example, FileRef, Kind, Licence, Media, MediaKind, Page, Period, Query, Sort, Version};
+use super::{Access, Card, CatalogError, Entry, Example, FileRef, Kind, Licence, Listed, Media, MediaKind, Page, Period, Query, Sort, Version};
 
 const ID: &str = "civitai";
 const HOST: &str = "civitai.com";
@@ -220,8 +220,8 @@ fn period_word(period: Period) -> &'static str {
 fn access(version: &ModelVersion) -> Access {
     match &version.paid_access {
         Some(PaidAccess { permanent: true, .. }) => Access::Paid,
-        Some(PaidAccess { permanent: false, ends_at }) => Access::EarlyAccess { until: ends_at.clone().or_else(|| version.early_access_ends_at.clone()) },
-        None if version.availability.as_deref() == Some("EarlyAccess") => Access::EarlyAccess { until: version.early_access_ends_at.clone() },
+        Some(PaidAccess { permanent: false, ends_at }) => Access::Early { until: ends_at.clone().or_else(|| version.early_access_ends_at.clone()) },
+        None if version.availability.as_deref() == Some("EarlyAccess") => Access::Early { until: version.early_access_ends_at.clone() },
         None => Access::Open,
     }
 }
@@ -275,12 +275,22 @@ fn card(model: &Model, adult: bool) -> Card {
         access: newest.map(access),
         url: page_url(model.id, adult),
         installed: None,
+        mark: None,
         hashes: model
             .model_versions
             .iter()
             .flat_map(|version| &version.files)
             .filter_map(|file| file.hashes.as_ref()?.get("SHA256"))
             .map(|hash| hash.to_ascii_lowercase())
+            .collect(),
+        versions: model
+            .model_versions
+            .iter()
+            .map(|version| Listed {
+                family: version.base_model.as_deref().and_then(families::of_civitai).map(str::to_string),
+                base: version.base_model.clone(),
+                hashes: version.files.iter().filter_map(|file| file.hashes.as_ref()?.get("SHA256")).map(|hash| hash.to_ascii_lowercase()).collect(),
+            })
             .collect(),
     }
 }
@@ -592,7 +602,7 @@ mod tests {
         let feed: Feed = fixture(include_str!("../../tests/fixtures/catalog/civitai_images_empty.json"));
         let entry = entry(fixture(EARLY), Some(mini), Some(feed), false);
         let version = &entry.versions[0];
-        assert_eq!(version.access, Access::EarlyAccess { until: Some("2026-11-18T19:26:25.711Z".into()) });
+        assert_eq!(version.access, Access::Early { until: Some("2026-11-18T19:26:25.711Z".into()) });
         assert_eq!(entry.card.access, Some(version.access.clone()));
         assert_eq!(version.triggers, vec!["@irokohaku".to_string()]);
         assert_eq!(version.files[0].needs_key, Some(true));

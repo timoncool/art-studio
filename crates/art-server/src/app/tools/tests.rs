@@ -261,3 +261,29 @@ fn a_journal_line_never_carries_a_key() {
     assert_eq!(journal_subject("catalog_key_set", &json!({ "provider": "civitai", "api_key": secret })), "civitai");
     assert_eq!(journal_subject("settings_set", &json!({ "key": "run_mode", "value": "local" })), "run_mode");
 }
+
+
+#[test]
+fn the_install_tool_asks_for_one_file_or_for_several_of_a_version() {
+    let body = |args: Value| art_tools::catalog_install_body(&args);
+    let page = |more: Value| {
+        let mut args = json!({ "source": "civitai", "entry": "9001", "version": "9200" });
+        for (name, value) in more.as_object().unwrap() {
+            args[name] = value.clone();
+        }
+        args
+    };
+    assert_eq!(body(page(json!({ "name": "a.safetensors", "adult": true }))).unwrap(), json!({ "source": "civitai", "entry": "9001", "version": "9200", "file": "a.safetensors", "adult": true }));
+    let several = body(page(json!({ "names": ["a.safetensors", "b.safetensors", " a.safetensors "], "accept_unverified": true }))).unwrap();
+    assert_eq!(several, json!({ "source": "civitai", "entry": "9001", "version": "9200", "files": ["a.safetensors", "b.safetensors"], "accept_unverified": true }));
+    assert_eq!(body(page(json!({ "name": "a.safetensors", "names": ["b.safetensors"] }))).unwrap()["files"], json!(["a.safetensors", "b.safetensors"]));
+    for wrong in [json!({}), json!({ "names": [] }), json!({ "names": "a.safetensors" }), json!({ "names": ["a.safetensors", 7] }), json!({ "name": " " })] {
+        assert!(body(page(wrong.clone())).is_err(), "{wrong}");
+    }
+    let tool = catalog::tools().iter().find(|tool| tool.name == "catalog_install").unwrap();
+    let schema = (tool.schema)();
+    assert_eq!(schema["properties"]["names"]["type"], "array");
+    for word in ["bytes", "free_bytes", "unsized", "disk_space", "need_bytes", "not_supported"] {
+        assert!(tool.description.contains(word), "the tool does not say {word}");
+    }
+}

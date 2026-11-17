@@ -63,8 +63,8 @@ pub(crate) struct FamilyView {
     pub(crate) can: Vec<String>,
     pub(crate) defaults: Defaults,
     pub(crate) lora_weight: f32,
-    /// The least memory of the card a quantization of the model takes ("at least N GB"); none for a family
-    /// that lists no files.
+    /// The smallest card a quantization of the model draws on ("at least N GB"), the reserve `fit` keeps free
+    /// included: a card of this size is never `does_not_fit`. None for a family that lists no files.
     pub(crate) memory_min_bytes: Option<u64>,
     /// Smallest first.
     pub(crate) variants: Vec<VariantView>,
@@ -90,6 +90,11 @@ pub(crate) struct SetView {
     pub(crate) role_text: String,
     pub(crate) families: Vec<String>,
     pub(crate) for_gb: ForGb,
+    /// Whether every model of the set works here; else the state and the reason of the first that does not.
+    pub(crate) compat: Compat,
+    /// The ids of the set's models that do not work here.
+    pub(crate) wont_run: Vec<String>,
+    /// Only a set whose models all work is ever recommended.
     pub(crate) recommended: bool,
     /// The best fit among the set's models; none when none of them lists files.
     pub(crate) fit: Option<Fit>,
@@ -118,6 +123,7 @@ pub(crate) struct Overview {
     pub(crate) refused: Option<Refused>,
     /// The whole memory of the card; 0 when there is none.
     pub(crate) vram_bytes: u64,
+    /// None when no set the card has memory for works in this build.
     pub(crate) recommended_set: Option<String>,
     pub(crate) formats: Vec<FormatView>,
     pub(crate) lora_any_format: String,
@@ -185,7 +191,7 @@ pub(crate) fn family(doc: &Doc, family: &Family, vram: u64, disk: &dyn Disk, run
     let lacking = missing(&files);
     let variants = variants(doc, family, vram, disk, picked.as_ref());
     FamilyView {
-        memory_min_bytes: variants.iter().map(|variant| variant.need.swap_bytes).min(),
+        memory_min_bytes: sets::least_card_bytes(doc, family),
         id: family.id.clone(),
         name: family.name.clone(),
         engine: family.engine.clone(),
@@ -209,7 +215,7 @@ pub(crate) fn family(doc: &Doc, family: &Family, vram: u64, disk: &dyn Disk, run
     }
 }
 
-fn set(set: &Set, families: &[FamilyView], recommended: Option<&str>) -> SetView {
+fn set(doc: &Doc, set: &Set, families: &[FamilyView], recommended: Option<&str>, runs: &dyn Runs) -> SetView {
     let members: Vec<&FamilyView> = set.families.iter().filter_map(|id| families.iter().find(|family| &family.id == id)).collect();
     let files = sets::union(members.iter().map(|family| family.files.clone()));
     let lacking = missing(&files);
@@ -226,6 +232,8 @@ fn set(set: &Set, families: &[FamilyView], recommended: Option<&str>) -> SetView
         role_text: words::set_role(&set.role),
         families: set.families.clone(),
         for_gb: set.for_gb.clone(),
+        compat: compat::of_set(doc, set, runs),
+        wont_run: members.iter().filter(|family| family.compat.state != compat::State::Works).map(|family| family.id.clone()).collect(),
         recommended: recommended == Some(set.id.as_str()),
         fit: members.iter().filter_map(|family| family.pick.as_ref().map(|pick| pick.fit)).max_by_key(order),
         files_total: files.len(),
@@ -239,7 +247,7 @@ fn set(set: &Set, families: &[FamilyView], recommended: Option<&str>) -> SetView
 pub(crate) fn overview(loaded: &super::store::Loaded, refreshes: super::store::Refreshes, vram: u64, disk: &dyn Disk, runs: &dyn Runs) -> Overview {
     let doc = loaded.doc;
     let families: Vec<FamilyView> = doc.families.iter().map(|one| family(doc, one, vram, disk, runs)).collect();
-    let recommended = sets::recommended(doc, vram).map(|set| set.id.clone());
+    let recommended = sets::recommended(doc, vram, runs).map(|set| set.id.clone());
     Overview {
         schema_version: doc.schema_version,
         revision: doc.revision,
@@ -250,7 +258,7 @@ pub(crate) fn overview(loaded: &super::store::Loaded, refreshes: super::store::R
         vram_bytes: vram,
         formats: words::FORMATS.iter().map(|id| FormatView { id, text: words::format(id) }).collect(),
         lora_any_format: words::lora_any_format(),
-        sets: doc.sets.iter().map(|one| set(one, &families, recommended.as_deref())).collect(),
+        sets: doc.sets.iter().map(|one| set(doc, one, &families, recommended.as_deref(), runs)).collect(),
         recommended_set: recommended,
         families,
     }

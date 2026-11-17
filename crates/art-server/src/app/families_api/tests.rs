@@ -41,7 +41,17 @@ async fn the_catalogue_is_answered_with_what_is_on_disk_and_an_install_is_refuse
     assert_eq!(klein["blocking"].as_array().unwrap().len(), 3, "the model, its encoder and a decoder: {}", klein["blocking"]);
     assert!(klein["pick"]["text"].as_str().is_some_and(|words| !words.is_empty() && !words.starts_with("families-")));
     assert_eq!(catalogue["sets"].as_array().unwrap().len(), 6);
-    assert!(catalogue["recommended_set"].is_string());
+    // whatever the card of this computer, the set recommended is one whose models run in this build
+    assert_eq!(catalogue["recommended_set"], "flux3-klein");
+    let set = |id: &str| catalogue["sets"].as_array().unwrap().iter().find(|set| set["id"] == id).unwrap_or_else(|| panic!("no {id}")).clone();
+    assert_eq!((set("flux3-klein")["recommended"].as_bool(), set("flux3-klein")["compat"]["state"].as_str()), (Some(true), Some("works")));
+    let main = set("qwen-image-21");
+    assert_eq!((main["recommended"].as_bool(), main["compat"]["state"].as_str(), main["compat"]["reason"].as_str()), (Some(false), Some("installs_wont_run"), Some("family_not_enabled")), "{main}");
+    assert_eq!(main["wont_run"], json!(["qwen-image-21-turbo", "qwen-image-21"]));
+    // "at least N GB" and the marks of the quantizations say the same about this card
+    let (least, card) = (klein["memory_min_bytes"].as_u64().unwrap(), catalogue["vram_bytes"].as_u64().unwrap());
+    let fits = klein["variants"].as_array().unwrap().iter().any(|variant| matches!(variant["fit"].as_str(), Some("fits" | "fits_with_swap")));
+    assert_eq!(fits, card >= least, "least {least}, card {card}: {}", klein["variants"]);
     assert!(catalogue["formats"].as_array().unwrap().iter().all(|format| format["text"].as_str().is_some_and(|words| !words.starts_with("families-"))));
 
     let install = |body: Value| local("POST", "/families/install", Some(body));
@@ -55,6 +65,12 @@ async fn the_catalogue_is_answered_with_what_is_on_disk_and_an_install_is_refuse
     assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some("unknown_quant")), "{refused}");
     let (status, refused) = call(&app, install(json!({ "family": "flux3-klein", "only": ["image-no-such-file"] }))).await;
     assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some("unknown_file")), "{refused}");
+    assert_eq!(refused["code"], "unknown_file", "an error names its code both ways: {refused}");
+    // `only` that is not a list of ids is refused: it is never read as "the whole model"
+    for wrong in [json!({ "family": "flux3-klein", "only": "image-tae-flux2" }), json!({ "family": "flux3-klein", "only": ["image-tae-flux2", 7] }), json!({ "family": "flux3-klein", "update": "yes" })] {
+        let (status, refused) = call(&app, install(wrong.clone())).await;
+        assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_request")), "{wrong}: {refused}");
+    }
     let (status, refused) = call(&app, install(json!({ "family": "krea2-raw" }))).await;
     assert_eq!((status, refused["error"].as_str()), (StatusCode::CONFLICT, Some("nothing_listed")), "{refused}");
     let (status, refused) = call(&app, install(json!({ "set": "qwen-image-21", "quant": "Q8_0" }))).await;
@@ -68,6 +84,8 @@ async fn the_catalogue_is_answered_with_what_is_on_disk_and_an_install_is_refuse
     assert_eq!((status, refused["error"].as_str()), (StatusCode::CONFLICT, Some("offline")), "{refused}");
     let (status, refused) = call(&app, local("POST", "/families/refresh", None)).await;
     assert_eq!((status, refused["error"].as_str()), (StatusCode::CONFLICT, Some("offline")), "{refused}");
+    let (status, refused) = call(&app, local("POST", "/setup/download", Some(json!({ "ids": ["image-tae-flux2"] })))).await;
+    assert_eq!((status, refused["code"].as_str()), (StatusCode::CONFLICT, Some("offline")), "a file of the catalogue by its id: {refused}");
     assert!(served.heads().is_empty(), "the server saw {:?}", served.heads());
     assert!(downloads.active().is_none(), "nothing started");
 
