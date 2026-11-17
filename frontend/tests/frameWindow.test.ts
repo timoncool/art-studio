@@ -327,4 +327,26 @@ describe("the rail of sections", () => {
     await click(named("Models"));
     expect(useStore.getState().section).toBe("models");
   });
+
+  it("ends with the Assistant under the Queue, in words or as an icon, opening the agent's settings", async () => {
+    const asked: string[] = [];
+    const listen = (event: Event) => asked.push((event as CustomEvent<string>).detail);
+    window.addEventListener("art:open-settings", listen);
+    try {
+      await mount(Rail);
+      const items = () => Array.from(document.querySelectorAll("nav > button, nav > span > button")).map((button) => button.getAttribute("data-rail-item") ?? button.textContent);
+      const assistant = () => document.querySelector('[data-rail-item="assistant"]');
+      expect(items().slice(-3)).toEqual(["Queue", "assistant", ""]);
+      expect(assistant()?.textContent).toBe("Assistant");
+      const section = useStore.getState().section;
+      await click(assistant());
+      expect(asked).toEqual(["agent"]);
+      expect(useStore.getState().section).toBe(section);
+      await act(async () => { useFrame.getState().setWidth(1280); });
+      expect(assistant()?.textContent).toBe("");
+      expect(assistant()?.getAttribute("aria-label")).toBe("Assistant");
+    } finally {
+      window.removeEventListener("art:open-settings", listen);
+    }
+  });
 });

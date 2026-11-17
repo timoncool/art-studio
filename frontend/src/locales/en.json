@@ -13,6 +13,8 @@
     "scenarios": "Scenarios",
     "plugins": "Plugins",
     "queue": "Queue",
+    "assistant": "Assistant",
+    "assistantOpens": "Assistant: connect an agent over MCP to drive the studio",
     "soon": "This section is being built."
   },
   "lora": {
@@ -1099,8 +1101,9 @@
     "title": "Resources",
     "power": "Power",
     "process": "Process",
-    "peakNow": "Card memory peak of this run",
-    "peakLast": "Card memory peak of the last run"
+    "peakNow": "Studio's card memory peak, this run",
+    "peakLast": "Studio's card memory peak, last run",
+    "peakTip": "The most card memory the studio's engine took for a picture of the run; other programs on the card are not counted"
   },
   "agent": {
     "intro": "An agent connected here (Claude Code, Cursor, Codex and others) drives the studio: it downloads the models, manages your keys and works in this window while you watch. The server runs with the studio; there is nothing to install.",

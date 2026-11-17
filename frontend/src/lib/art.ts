@@ -1,4 +1,5 @@
 import { BASE, WINDOW_ID } from "./api";
+import type { TimingStep } from "./runPeak";
 
 /** What a model family can do through its engine: the zero value can do nothing. */
 export type Caps = {
@@ -160,6 +161,8 @@ const POLLED = { headers: { "x-hub-skip": "1" } };
 export const frameApi = {
   engines: () => call<{ loaded: EnginesStatus }>("/engines", POLLED).then((answer) => answer.loaded),
   queue: () => call<QueueState>("/queue", POLLED),
+  /** Every picture the service still keeps (it keeps the last 500), oldest first. */
+  timings: () => call<{ steps: TimingStep[] }>("/timings?last=500", POLLED).then((answer) => answer.steps),
 };
 
 export const ASPECTS = ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"] as const;

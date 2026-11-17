@@ -54,19 +54,37 @@ describe("the window brought back by a second launch", () => {
   });
 });
 
-describe("the card memory peak of a run", () => {
-  it("starts with a run, keeps the highest reading, and holds it after the run until the next one", async () => {
+describe("the studio's card memory peak of a run", () => {
+  const earlier = { at: 990, peak_vram_bytes: 50 };
+
+  it("takes the service's own peaks of the run's pictures, the highest of a batch, and ignores an earlier run's", async () => {
     const { nextPeak } = await import("../src/lib/runPeak");
-    expect(nextPeak(null, false, 5)).toBeNull();
-    let peak = nextPeak(null, true, 4);
-    expect(peak).toEqual({ running: true, bytes: 4 });
-    peak = nextPeak(peak, true, 9);
-    peak = nextPeak(peak, true, 6);
-    expect(peak).toEqual({ running: true, bytes: 9 });
-    peak = nextPeak(peak, false, 2);
-    expect(peak).toEqual({ running: false, bytes: 9 });
-    expect(nextPeak(peak, false, 12)).toEqual({ running: false, bytes: 9 });
-    expect(nextPeak(peak, true, 3)).toEqual({ running: true, bytes: 3 });
+    expect(nextPeak(null, false, 1000, [earlier])).toBeNull();
+    let peak = nextPeak(null, true, 1000.6, [earlier]);
+    expect(peak).toEqual({ running: true, since: 1000, bytes: null });
+    peak = nextPeak(peak, true, 1004, [earlier, { at: 1003, peak_vram_bytes: 9 }]);
+    expect(peak).toEqual({ running: true, since: 1000, bytes: 9 });
+    peak = nextPeak(peak, true, 1008, [earlier, { at: 1003, peak_vram_bytes: 9 }, { at: 1007, peak_vram_bytes: 6 }]);
+    expect(peak?.bytes).toBe(9);
+  });
+
+  it("keeps reading an ended run until its last picture is kept, then holds it until the next run", async () => {
+    const { nextPeak, wantsTimings } = await import("../src/lib/runPeak");
+    let peak = nextPeak(null, true, 1000, [earlier]);
+    peak = nextPeak(peak, false, 1005, [earlier]);
+    expect(peak).toEqual({ running: false, since: 1000, bytes: null });
+    expect(wantsTimings(peak, false)).toBe(true);
+    peak = nextPeak(peak, false, 1006, [earlier, { at: 1005, peak_vram_bytes: 12 }]);
+    expect(peak).toEqual({ running: false, since: 1000, bytes: 12 });
+    expect(nextPeak(peak, true, 1020, [earlier, { at: 1005, peak_vram_bytes: 12 }])).toEqual({ running: true, since: 1020, bytes: null });
+    expect(wantsTimings(null, false)).toBe(false);
+  });
+
+  it("shows no peak for pictures that did not run on the card", async () => {
+    const { nextPeak, peakSince } = await import("../src/lib/runPeak");
+    const cloud = [{ at: 1003, peak_vram_bytes: null }, { at: 1004 }];
+    expect(peakSince(cloud, 1000)).toBeNull();
+    expect(nextPeak(nextPeak(null, true, 1000, []), false, 1005, cloud)?.bytes).toBeNull();
   });
 });
 

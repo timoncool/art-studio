@@ -13,6 +13,8 @@
     "scenarios": "Cenários",
     "plugins": "Plug-ins",
     "queue": "Fila",
+    "assistant": "Assistente",
+    "assistantOpens": "Assistente: conecte um agente por MCP para conduzir o estúdio",
     "soon": "Esta seção está em construção."
   },
   "lora": {
@@ -1109,8 +1111,9 @@
     "title": "Recursos",
     "power": "Consumo",
     "process": "Processo",
-    "peakNow": "Pico de memória da placa nesta execução",
-    "peakLast": "Pico de memória da placa na última execução"
+    "peakNow": "Pico de memória da placa do estúdio, esta execução",
+    "peakLast": "Pico de memória da placa do estúdio, última execução",
+    "peakTip": "A maior memória da placa que o motor do estúdio usou para uma imagem da execução; outros programas não contam"
   },
   "agent": {
     "intro": "Um agente conectado aqui (Claude Code, Cursor, Codex e outros) opera o estúdio: baixa os modelos, cuida das suas chaves e trabalha nesta janela enquanto você assiste. O servidor roda com o estúdio; não há nada para instalar.",

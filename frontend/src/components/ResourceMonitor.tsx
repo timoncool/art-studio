@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { Move, PictureInPicture2, Minimize2 } from "lucide-react";
 import { api, type HwSnapshot } from "../lib/api";
 import { frameApi } from "../lib/art";
-import { nextPeak, type RunPeak } from "../lib/runPeak";
+import { nextPeak, wantsTimings, type RunPeak } from "../lib/runPeak";
 import { useFloatable, dockSlot } from "../lib/useFloatable";
 import { useFrame } from "../lib/frame";
 import { COMPACT_BELOW, headerLevel, placeOf } from "../lib/headerLevels";
@@ -52,6 +52,7 @@ export default function ResourceMonitor() {
   const fl = useFloatable("monitor", { x: window.innerWidth - 268, y: 64 });
   const timer = useRef<number | null>(null);
   const peakFailing = useRef(false);
+  const peakNow = useRef<RunPeak>(null);
   const words = useFrame((s) => placeOf(headerLevel(s.width ?? COMPACT_BELOW), "monitor") === "words");
 
   useEffect(() => { const frame = requestAnimationFrame(() => force((n) => n + 1)); return () => cancelAnimationFrame(frame); }, []); // wait for #dock-slot
@@ -63,7 +64,10 @@ export default function ResourceMonitor() {
       catch { if (alive) setOk(false); return; }
       try {
         const engines = await frameApi.engines();
-        if (alive) setPeak((before) => nextPeak(before, engines.busy, s.usedVram));
+        const steps = wantsTimings(peakNow.current, engines.busy) ? await frameApi.timings() : [];
+        const next = nextPeak(peakNow.current, engines.busy, Date.now() / 1000, steps);
+        peakNow.current = next;
+        if (alive) setPeak(next);
         peakFailing.current = false;
       } catch (problem) {
         if (!(problem instanceof TypeError) && !peakFailing.current) console.error("[ERROR] the monitor could not read whether a run goes on:", problem);
@@ -117,8 +121,8 @@ export default function ResourceMonitor() {
             <>
               <Bar label="GPU" pct={hw.gpuUtilization} right={`${Math.round(hw.gpuUtilization)}%`} />
               <Bar label="VRAM" pct={vramPct} right={`${fmtGb(hw.usedVram)} / ${fmtGb(hw.totalVram)}`} />
-              {peak && (
-                <div className="flex items-center justify-between text-[10px] text-[var(--color-muted)]" data-run-peak={peak.running ? "running" : "last"}>
+              {peak && peak.bytes != null && (
+                <div className="flex items-center justify-between text-[10px] text-[var(--color-muted)]" data-run-peak={peak.running ? "running" : "last"} title={t("monitor.peakTip")}>
                   <span>{t(peak.running ? "monitor.peakNow" : "monitor.peakLast")}</span><span className="mono tabular-nums">{fmtGb(peak.bytes)}</span>
                 </div>
               )}

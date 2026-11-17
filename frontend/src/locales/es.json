@@ -13,6 +13,8 @@
     "scenarios": "Escenarios",
     "plugins": "Complementos",
     "queue": "Cola",
+    "assistant": "Asistente",
+    "assistantOpens": "Asistente: conecte un agente por MCP para que maneje el estudio",
     "soon": "Esta sección está en construcción."
   },
   "lora": {
@@ -1109,8 +1111,9 @@
     "title": "Recursos",
     "power": "Consumo",
     "process": "Proceso",
-    "peakNow": "Pico de memoria de la tarjeta en esta ejecución",
-    "peakLast": "Pico de memoria de la tarjeta en la última ejecución"
+    "peakNow": "Pico de memoria de la tarjeta del estudio, esta ejecución",
+    "peakLast": "Pico de memoria de la tarjeta del estudio, última ejecución",
+    "peakTip": "La mayor memoria de la tarjeta que tomó el motor del estudio para una imagen de la ejecución; no cuenta otros programas"
   },
   "agent": {
     "intro": "Un agente conectado aquí (Claude Code, Cursor, Codex y otros) maneja el estudio: descarga los modelos, gestiona tus claves y trabaja en esta ventana mientras miras. El servidor se ejecuta con el estudio; no hay nada que instalar.",

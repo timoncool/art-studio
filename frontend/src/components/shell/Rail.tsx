@@ -1,9 +1,10 @@
 import type { ComponentType } from "react";
 import { useTranslation } from "react-i18next";
-import { Box, GraduationCap, House, Images, ListOrdered, PanelLeftClose, PanelLeftOpen, Puzzle, Sparkles, Workflow } from "lucide-react";
+import { Bot, Box, GraduationCap, House, Images, ListOrdered, PanelLeftClose, PanelLeftOpen, Puzzle, Sparkles, Workflow } from "lucide-react";
 import { useCommands } from "../../lib/commands";
 import { useFrame } from "../../lib/frame";
 import { RAIL_ICONS_BELOW, railShowsWords } from "../../lib/headerLevels";
+import { openSettings } from "../../lib/settingsNav";
 import { useStore, type Section } from "../../store";
 import { Tip } from "../Hint";
 
@@ -37,6 +38,19 @@ export default function Rail() {
     );
     return words ? button : <Tip key={name} text={t(`rail.${name}`)}>{button}</Tip>;
   };
+  const assistant = (
+    <button
+      type="button"
+      data-rail-item="assistant"
+      title={words ? t("rail.assistantOpens") : undefined}
+      aria-label={words ? undefined : t("rail.assistant")}
+      onClick={() => openSettings("agent")}
+      className={`relative rounded-lg flex flex-col items-center gap-1 text-[10.5px] leading-tight transition-colors text-[var(--color-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface)] ${words ? "w-[76px] pt-2 pb-1.5" : "w-10 h-10 justify-center"}`}
+    >
+      <Bot size={18} strokeWidth={1.75} />
+      {words && <span className="whitespace-nowrap">{t("rail.assistant")}</span>}
+    </button>
+  );
   const toggle = t(words ? "frame.rail.icons" : "frame.rail.words");
   useCommands("rail", [{ id: "frame.rail.toggle", label: toggle, group: t("palette.groups.window"), run: () => useFrame.getState().setRail(words ? "icons" : "words") }]);
   return (
@@ -46,6 +60,7 @@ export default function Rail() {
       {GROUPS[1].map(item)}
       <span className="flex-1" />
       {item("queue")}
+      {words ? assistant : <Tip text={t("rail.assistantOpens")}>{assistant}</Tip>}
       <button type="button" onClick={() => useFrame.getState().setRail(words ? "icons" : "words")} title={toggle} aria-label={toggle} aria-pressed={words}
         className="mt-1 grid h-8 w-10 place-items-center rounded-lg text-[var(--color-muted)] transition-colors hover:bg-[var(--color-surface)] hover:text-[var(--color-text)]">
         {words ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}

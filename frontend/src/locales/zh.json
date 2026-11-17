@@ -13,6 +13,8 @@
     "scenarios": "流程",
     "plugins": "插件",
     "queue": "队列",
+    "assistant": "助手",
+    "assistantOpens": "助手：通过 MCP 连接智能体，由它操作工作室",
     "soon": "此分区正在制作中。"
   },
   "lora": {
@@ -1089,8 +1091,9 @@
     "title": "资源",
     "power": "功率",
     "process": "进程",
-    "peakNow": "本次运行的显存峰值",
-    "peakLast": "上次运行的显存峰值"
+    "peakNow": "工作室本次运行的显存峰值",
+    "peakLast": "工作室上次运行的显存峰值",
+    "peakTip": "本次运行中工作室引擎生成一张图片时占用的最大显存；不计显卡上其他程序的占用"
   },
   "agent": {
     "intro": "连接到这里的智能体（Claude Code、Cursor、Codex 等）可以操作工作室：下载模型、管理你的密钥，并在你眼前操作这个窗口。服务器随工作室一起运行，无需安装任何东西。",

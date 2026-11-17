@@ -13,6 +13,8 @@
     "scenarios": "Scénarios",
     "plugins": "Extensions",
     "queue": "File",
+    "assistant": "Assistant",
+    "assistantOpens": "Assistant : connectez un agent par MCP pour qu’il pilote le studio",
     "soon": "Cette rubrique est en cours de construction."
   },
   "lora": {
@@ -1109,8 +1111,9 @@
     "title": "Ressources",
     "power": "Alimentation",
     "process": "Processus",
-    "peakNow": "Pic de mémoire de la carte pour ce calcul",
-    "peakLast": "Pic de mémoire de la carte pour le dernier calcul"
+    "peakNow": "Pic de mémoire de la carte du studio, ce calcul",
+    "peakLast": "Pic de mémoire de la carte du studio, dernier calcul",
+    "peakTip": "Le plus de mémoire de la carte pris par le moteur du studio pour une image du calcul ; les autres programmes ne comptent pas"
   },
   "agent": {
     "intro": "Un agent connecté ici (Claude Code, Cursor, Codex et d'autres) pilote le studio : il télécharge les modèles, gère vos clés et travaille dans cette fenêtre sous vos yeux. Le serveur tourne avec le studio ; il n'y a rien à installer.",
