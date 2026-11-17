@@ -1180,4 +1180,27 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
         assert!(cached.settings["resolved"].get("cache").is_some(), "the engine's own record names the cache it used");
         looks_like_a_picture(&cached.image).expect("the picture made with the step cache");
     }
+
+    /// A refine with a second pass: the second pass runs the steps asked, not the stretched schedule of the first. Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_refines_in_a_second_pass() {
+        let real = Real::load();
+        let family = real.family.clone();
+        let base = Request::new(family.clone(), Operation::Create, "a wooden cabin by a lake, autumn, photograph", 768, 768, real.steps, 11);
+        let plain = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create");
+        let mut refine = base.clone();
+        refine.operation = Operation::Refine;
+        refine.source = Some(art_engine_api::Source { image: plain.image.clone(), strength: 0.5 });
+        refine.raw.insert(extras::HIRES_SCALE.into(), json!(1.5));
+        let mut steps = Steps(Vec::new());
+        let big = real.engine.run(&refine, &CancelFlag::new(), &mut steps).expect("refine with a second pass");
+        keep(&real.out, &format!("{family}-refine-hires.ppm"), &big.image);
+        let completed = steps.0.iter().filter(|progress| progress.stage == Stage::Sampling && progress.step == progress.steps).map(|progress| progress.steps).collect::<Vec<u32>>();
+        println!("refine with a second pass: passes completed {completed:?}, settings {}", serde_json::Value::Object(big.settings.clone()));
+        assert_eq!((big.image.width, big.image.height), (1152, 1152));
+        assert_eq!(completed, [real.steps, real.steps], "both passes run the steps asked");
+        assert_eq!(big.settings["hires"]["steps"], real.steps);
+        looks_like_a_picture(&big.image).expect("the refined picture of a second pass");
+    }
 }
