@@ -166,7 +166,7 @@
 .md-toasts.note { bottom: 72px; }
 .md-old { margin: 0; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: 8px; display: flex; flex-direction: column; gap: 8px; }
 .md-old legend { padding: 0 4px; }
-.md-toasts.frame { position: fixed; bottom: 48px; z-index: 60; }
+.md-toasts.frame { position: fixed; bottom: 48px; z-index: 60; --fast: 120ms; --base: 200ms; --out: cubic-bezier(0, 0, 0.2, 1); }
 .md-toasts.frame.problem { bottom: 104px; }
 .md-toasts.note .md-toast { padding: 8px 16px; }
 

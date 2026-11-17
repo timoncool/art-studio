@@ -31,6 +31,8 @@ beforeEach(() => {
   scan.mockReset();
   localStorage.clear();
   useAssets.setState({ assets: [], waiting: [], movedJob: null, staged: [], placed: {}, aside: null, flying: null, finished: [], earlier: [], job: null, deleteProblem: null, asking: null, opened: null, starts: 0, chosen: [], anchor: null, several: false, driveProblem: null, phase: "idle", problem: null, scanning: false });
+  // With nothing to follow this only forgets the timer of the test before, which the fake clock dropped.
+  void useAssets.getState().drive();
 });
 
 describe("the queue runs by itself, whatever screen is shown", () => {
@@ -366,15 +368,57 @@ describe("a download that ended", () => {
     expect(useAssets.getState().flying?.name).toBe("A");
   });
 
-  it("reads the downloader once when the window starts with nothing waiting, so a download stopped behind it shows in the frame", async () => {
+  it("reads the downloader when the window starts with nothing waiting, and follows a download stopped behind it until it is over", async () => {
     setupStatus.mockResolvedValue({ active: { ...job("interrupted"), id: "z1", total: 10, downloaded: 4 } });
     vi.resetModules();
     const fresh = await import("../src/components/models/assetsStore");
     await vi.advanceTimersByTimeAsync(0);
     expect(setupStatus).toHaveBeenCalledTimes(1);
     expect(fresh.useAssets.getState().job).toMatchObject({ id: "z1", status: "interrupted" });
+    setupStatus.mockResolvedValue({ active: { ...job("downloading"), id: "z1", total: 10, downloaded: 8 } });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(fresh.useAssets.getState().job).toMatchObject({ status: "downloading", downloaded: 8 });
+    setupStatus.mockResolvedValue({ active: { ...job("completed"), id: "z1", total: 10, downloaded: 10 } });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(fresh.useAssets.getState().job).toMatchObject({ status: "completed" });
+    const asked = setupStatus.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(setupStatus).toHaveBeenCalledTimes(asked);
+  });
+
+  it("follows a download it learnt of from another reading, so the frame's mark does not stay on a download that ended", async () => {
+    setupStatus.mockResolvedValue({ active: job("completed") });
+    useAssets.getState().seen({ ...job("downloading"), total: 10, downloaded: 1 } as DownloadJob);
+    expect(setupStatus).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(setupStatus).toHaveBeenCalledTimes(1);
+    expect(useAssets.getState().job?.status).toBe("completed");
     await vi.advanceTimersByTimeAsync(10000);
     expect(setupStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts the files behind a download of the queue that a person set aside, and stops reading once nothing waits", async () => {
+    setupStatus.mockResolvedValue({ active: null });
+    install.mockResolvedValueOnce({ download: fileJob("q1", "a.safetensors", "downloading"), file: "f" });
+    useAssets.getState().enqueue(ask("a.safetensors"), "A", 100, null);
+    await vi.advanceTimersByTimeAsync(0);
+    setupStatus.mockResolvedValue({ active: fileJob("q1", "a.safetensors", "paused", { downloaded: 30 }) });
+    useAssets.getState().enqueue(ask("b.safetensors"), "B", 50, null);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(install).toHaveBeenCalledTimes(1);
+    install.mockResolvedValueOnce({ download: fileJob("q2", "b.safetensors", "downloading"), file: "g" });
+    useAssets.getState().setAside("q1");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(install).toHaveBeenLastCalledWith(ask("b.safetensors"));
+    expect(useAssets.getState().flying?.name).toBe("B");
+    assets.mockResolvedValue([made("new", "b.safetensors")]);
+    setupStatus.mockResolvedValue({ active: fileJob("q2", "b.safetensors", "completed") });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(useAssets.getState().finished.map((one) => one.name)).toEqual(["B"]);
+    expect(useAssets.getState().waiting).toEqual([]);
+    const asked = setupStatus.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(setupStatus).toHaveBeenCalledTimes(asked);
   });
 });
 

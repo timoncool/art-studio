@@ -4,7 +4,7 @@ import { api, type DownloadJob } from "../../lib/api";
 import type { Asset, FileAsk, Kind } from "../../lib/catalog";
 import { catalog } from "../../lib/catalogClient";
 import {
-  ASSET_SORTS, assetOf, downloaderFree, dueDeletes, earlierKey, failedRow, failureView, fileJobId, finishedRow, keptFinished, keptQueue, keptWords, oldFiles, UNDO_MS, withFinished, withRow,
+  ASSET_SORTS, assetOf, downloaderFree, dueDeletes, earlierKey, failedRow, failureView, fileJobId, finishedRow, keptFinished, keptQueue, keptWords, oldFiles, shownJob, UNDO_MS, withFinished, withRow,
   type AssetSort, type FailureView, type Finished, type OldFile, type Owned, type Staged, type Waiting,
 } from "./modelsLogic";
 
@@ -150,7 +150,12 @@ export const useAssets = create<State>((set, get) => {
   let first = true;
   let asideStopped = false;
   let again: ReturnType<typeof setTimeout> | undefined;
-  const owed = () => get().flying !== null || get().waiting.some((one) => !one.problem);
+  /** Whether the downloader is to be read again: a file waits, the file the queue started is in flight, or the job last read is one the frame's mark shows and may have changed. */
+  const owed = () => get().flying !== null || get().waiting.some((one) => !one.problem) || shownJob(get().job, get().aside) !== null;
+  /** Starts the readings when something learnt outside the queue's own reading is to be followed. */
+  const wake = () => {
+    if (!driving && again === undefined && owed()) again = setTimeout(() => { void get().drive(); }, QUEUE_POLL_MS);
+  };
   const patchFinished = (ask: Finished["ask"], patch: Partial<Finished>) =>
     set((state) => ({ finished: state.finished.map((one) => (fileJobId(one.ask) === fileJobId(ask) ? { ...one, ...patch } : one)) }));
   /**
@@ -230,12 +235,16 @@ export const useAssets = create<State>((set, get) => {
         set({ flying: null });
         void lost(flying);
       }
+      if (!own) wake();
       const { aside } = get();
       if (aside === null) return;
       if (!job || job.id !== aside) return set({ aside: null });
       // A download set aside while it ran is still running until its pause lands; only one seen stopped and running again was started anew.
-      if (job.status !== "downloading") asideStopped = true;
-      else if (asideStopped) set({ aside: null });
+      if (job.status !== "downloading") {
+        asideStopped = true;
+        // The file in flight that a person set aside is no longer followed: the files behind it start.
+        if (mine) set({ flying: null });
+      } else if (asideStopped) set({ aside: null });
     },
     setFits: (fits) => set({ fits }),
     load: async () => {
@@ -307,6 +316,7 @@ export const useAssets = create<State>((set, get) => {
     },
     drive: async () => {
       clearTimeout(again);
+      again = undefined;
       // The first reading is made whatever waits: a download stopped or failed behind the window is shown in the frame.
       if (driving || (!owed() && !first)) return;
       first = false;
@@ -324,7 +334,7 @@ export const useAssets = create<State>((set, get) => {
       if (owed()) again = setTimeout(() => { void get().drive(); }, QUEUE_POLL_MS);
     },
     pump: async (job) => {
-      if (starting || get().flying !== null || !downloaderFree(job, get().aside)) return false;
+      if (starting || !downloaderFree(job, get().aside)) return false;
       const next = get().waiting.find((one) => !one.problem);
       if (!next) return false;
       starting = true;

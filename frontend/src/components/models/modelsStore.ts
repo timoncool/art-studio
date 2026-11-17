@@ -191,6 +191,7 @@ export const useModels = create<State>((set, get) => {
     setFavouritesOnly: (favouritesOnly) => {
       keep(FAVOURITES_ONLY_KEY, favouritesOnly ? "1" : "0");
       set({ favouritesOnly });
+      if (!favouritesOnly) void get().search();
     },
     setIgnored: (key, ignored) => {
       const list = ignored ? [...get().ignored.filter((one) => one !== key), key] : get().ignored.filter((one) => one !== key);
@@ -288,7 +289,8 @@ export const useModels = create<State>((set, get) => {
     search: async () => {
       const state = get();
       const source = sourceOf(state);
-      if (!source) return;
+      // The favourites are shown from the kept list: the site is asked again when that switch goes off.
+      if (!source || state.favouritesOnly) return;
       clearTimeout(typing);
       const mine = ++searchAsk;
       set({ phase: "loading", problem: null, items: [], next: null, loadingMore: false, moreProblem: null });

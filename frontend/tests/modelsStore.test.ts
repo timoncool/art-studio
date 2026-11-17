@@ -125,7 +125,7 @@ describe("what a person keeps about the models of the sites", () => {
     expect(keptUnder("art-studio:models-banned-authors")).toEqual([]);
   });
 
-  it("keeps a favourite with its card, once, and the switch of favourites only", () => {
+  it("keeps a favourite with its card, once, and asks the site for nothing while only the favourites are shown", async () => {
     useModels.setState({ favourites: [], favouritesOnly: false });
     useModels.getState().setFavourite(card("1"), true);
     useModels.getState().setFavourite(card("1"), true);
@@ -136,6 +136,13 @@ describe("what a person keeps about the models of the sites", () => {
     expect(useModels.getState().favourites.map((one) => one.id)).toEqual(["2"]);
     useModels.getState().setFavouritesOnly(true);
     expect(localStorage.getItem("art-studio:models-favourites-only")).toBe("1");
+    search.mockClear();
+    useModels.getState().setTab("civitai");
+    useModels.getState().setFilters({ kind: "lora" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(search).not.toHaveBeenCalled();
+    useModels.getState().setFavouritesOnly(false);
+    expect(search).toHaveBeenCalledTimes(1);
   });
 
   it("ignores a model or a version and stops ignoring it, and a batch passes an ignored version over", async () => {
