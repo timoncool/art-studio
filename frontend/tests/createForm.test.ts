@@ -303,9 +303,11 @@ describe("the form in the store", () => {
     const kept = form();
     useCreate.getState().set({ modelId: "small", prompt: "a dog", count: 1 });
     useCreate.getState().setForm({ aspect: "1:1", budget: null, steps: "", seed: "", seedMode: "random" });
+    useCreate.setState({ negative: "blur" });
     const changed = form();
     expect(applyPreset(useKept.getState().presets[0])).toBe(true);
     expect(form()).toEqual({ ...kept, prompt: "a dog" });
+    expect(useCreate.getState().negative).toBe("blur");
     useKept.getState().takeBack();
     expect(form()).toEqual(changed);
   });

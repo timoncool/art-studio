@@ -91,11 +91,11 @@ function applyRecipe(recipe: Recipe, seedMode: SeedMode, words: { prompt: string
   const state = useCreate.getState();
   const model = state.models.find((card) => card.id === recipe.model);
   if (!model) return false;
+  // choosing a model clears the negative prompt; a preset without words leaves the person's own
+  const negative = words ? words.negative : state.negative;
   state.set({ modelId: model.id, count: recipe.count ?? 1 });
-  if (words) {
-    state.set({ prompt: words.prompt });
-    useCreate.setState({ negative: words.negative });
-  }
+  if (words) state.set({ prompt: words.prompt });
+  useCreate.setState({ negative });
   state.setForm({ ...formFrom(recipe, model, useKept.getState()), seed: recipe.seed == null ? "" : String(recipe.seed), seedMode });
   recallSections(recipe);
   return true;

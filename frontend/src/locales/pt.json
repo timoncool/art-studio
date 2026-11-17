@@ -153,6 +153,7 @@
       "swap": "Trocar os lados",
       "sizeRefused": "O modelo não aceita {{width}} × {{height}}: cada lado é múltiplo de {{multiple}}, dentro dos seus limites.",
       "sizeFix": "Corrigir para {{width}} × {{height}}",
+      "sizeMultiple": "Cada lado é múltiplo de {{multiple}}, de {{min}} a {{max}}.",
       "aspects": "Proporção",
       "aspect": {
         "square": "Quadrado",
@@ -242,6 +243,9 @@
       "command": {
         "quality": "Predefinição de qualidade: {{name}}",
         "seed": "Semente: {{name}}",
+        "aspect": "Proporção: {{name}}",
+        "budget": "Tamanho: {{value}} megapíxeis",
+        "native2k": "Tamanho: 2K nativo",
         "loopOn": "Criar até eu parar",
         "loopOff": "Parar a criação em ciclo"
       }

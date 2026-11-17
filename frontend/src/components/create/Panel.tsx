@@ -6,14 +6,14 @@ import { useCommands } from "../../lib/commands";
 import ModelList from "./ModelList";
 import { MAX_COUNT } from "./createLogic";
 import { useCreate } from "./createStore";
-import { chooseQuality, chooseSeedMode, followLaunches, resetSettings, resetSize, setLoop, swapSides } from "./form/actions";
+import { applyPreset, chooseAspect, chooseBudget, chooseQuality, chooseSeedMode, followLaunches, resetSettings, resetSize, setLoop, swapSides } from "./form/actions";
 import { useSize } from "./form/hooks";
 import { useKept } from "./form/kept";
 import { Presets, PresetsButton, UndoNote } from "./form/Presets";
 import { AdvancedRow, LoopRow, QualityRow, SeedRow } from "./form/Rows";
 import { SEED_MODES } from "./form/seed";
 import { isTuned, QUALITIES } from "./form/settings";
-import { megapixels } from "./form/size";
+import { budgetsFor, canonicalSizes, megapixels, size2k } from "./form/size";
 import SizeMenu, { SizeLine } from "./form/SizeMenu";
 import { unavailableKey } from "./modelDownload";
 import { SECTIONS, useSections, type Section } from "./sections";
@@ -58,6 +58,8 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
   const loop = useCreate((s) => s.loop);
   const set = useCreate((s) => s.set);
   const tuned = useKept((s) => !!model && isTuned(s.defaults[model.id]));
+  const ownAspects = useKept((s) => s.aspects);
+  const presets = useKept((s) => s.presets);
   const [listOpen, setListOpen] = useState(false);
   const [sizesOpen, setSizesOpen] = useState(false);
   const [presetsOpen, setPresetsOpen] = useState(false);
@@ -79,6 +81,11 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
     { id: "create.settings.reset", label: t("create.form.resetAll"), group, run: resetSettings, disabled: !model },
     { id: "create.loop", label: t(loop ? "create.form.command.loopOff" : "create.form.command.loopOn"), group, run: () => setLoop(!loop) },
     { id: "create.presets", label: t("create.form.presets"), group, run: () => { set({ panelOpen: true }); setPresetsOpen(true); } },
+    ...(model ? [...canonicalSizes(model).map((one) => one.aspect), ...ownAspects.map((one) => one.ratio)] : []).map((ratio) => ({ id: `create.aspect.${ratio}`, label: t("create.form.command.aspect", { name: ratio }), group, run: () => chooseAspect(ratio) })),
+    ...(model ? budgetsFor(model) : []).map((value) => ({ id: `create.budget.${value}`, label: t("create.form.command.budget", { value }), group, run: () => chooseBudget(value) })),
+    { id: "create.budget.own", label: t("create.form.budgetModel"), group, run: () => chooseBudget(null), disabled: !model },
+    { id: "create.budget.2k", label: t("create.form.command.native2k"), group, run: () => chooseBudget("2k"), disabled: !model || !size2k(model.size, aspect) },
+    ...presets.map((preset) => ({ id: `create.preset.${preset.id}`, label: t("create.form.presetApply", { name: preset.name }), group, run: () => { applyPreset(preset); } })),
   ]);
   return (
     <aside className="cr-panel" aria-label={t("create.settings")} aria-hidden={!open} inert={!open}>

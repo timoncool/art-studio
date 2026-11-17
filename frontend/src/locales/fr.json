@@ -153,6 +153,7 @@
       "swap": "Échanger les côtés",
       "sizeRefused": "Le modèle n'accepte pas {{width}} × {{height}} : chaque côté est un multiple de {{multiple}}, dans ses limites.",
       "sizeFix": "Corriger en {{width}} × {{height}}",
+      "sizeMultiple": "Chaque côté est un multiple de {{multiple}}, de {{min}} à {{max}}.",
       "aspects": "Format",
       "aspect": {
         "square": "Carré",
@@ -242,6 +243,9 @@
       "command": {
         "quality": "Préréglage de qualité : {{name}}",
         "seed": "Graine : {{name}}",
+        "aspect": "Format : {{name}}",
+        "budget": "Taille : {{value}} mégapixels",
+        "native2k": "Taille : 2K natif",
         "loopOn": "Créer jusqu'à ce que j'arrête",
         "loopOff": "Arrêter la création en boucle"
       }

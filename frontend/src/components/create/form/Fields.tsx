@@ -38,7 +38,9 @@ export function RangeField({ model, field, label, min, max, step, marks }: { mod
   const { t } = useTranslation();
   const { value, recommended, put } = useField(model, field);
   const shown = typeof value === "number" ? value : min;
-  const place = (at: number) => `${Math.min(100, Math.max(0, ((at - min) / (max - min)) * 100))}%`;
+  const most = Math.max(max, shown);
+  // the centre of the slider's thumb travels between the two ends less half a thumb each
+  const place = (at: number) => `calc(8px + (100% - 16px) * ${Math.min(1, Math.max(0, (at - min) / (most - min)))})`;
   const typed = (text: string) => {
     const number = Number(text);
     if (text.trim() !== "" && Number.isFinite(number) && number >= min) put(number);
@@ -52,7 +54,7 @@ export function RangeField({ model, field, label, min, max, step, marks }: { mod
         <input className="cr-input cr-num mono" type="number" min={min} step={step} value={shown} aria-label={label} onChange={(event) => typed(event.target.value)} />
       </div>
       <div className="cr-range">
-        <input type="range" min={min} max={Math.max(max, shown)} step={step} value={shown} aria-label={label} onChange={(event) => put(Number(event.target.value))} />
+        <input type="range" min={min} max={most} step={step} value={shown} aria-label={label} onChange={(event) => put(Number(event.target.value))} />
         {typeof recommended === "number" && (
           <button type="button" className="cr-rec" style={{ left: place(recommended) }} title={t("create.form.recommended", { value: recommended })} aria-label={t("create.form.recommended", { value: recommended })} onClick={() => put(recommended)} />
         )}

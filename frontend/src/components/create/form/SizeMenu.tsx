@@ -22,6 +22,7 @@ export function SizeLine({ model }: { model: ModelCard }) {
   const seconds = plan.state === "ok" ? plan.seconds : null;
   return (
     <div className="cr-size-line mono">
+      <span className="cr-frame-room" aria-hidden="true"><span className="cr-frame" style={{ aspectRatio: `${size.width} / ${size.height}` }} /></span>
       <span>{t("create.mp", { value: megapixels(size) })}</span>
       <span>{size.width} × {size.height}</span>
       {own && <span className="cr-good"><Check size={12} />{t("create.form.recommendedSize")}</span>}
@@ -146,6 +147,7 @@ export default function SizeMenu({ model }: { model: ModelCard }) {
       <div>
         <div className="cr-label">{t("create.form.exact")}</div>
         <ExactSize model={model} size={size} />
+        <div className="cr-note">{t("create.form.sizeMultiple", { multiple: Math.max(1, model.size.multiple), min: model.size.min_side, max: model.size.max_side })}</div>
       </div>
       <div className="cr-resets">
         {RESETS.map((to) => <button key={to} type="button" className="cr-chip cr-small" onClick={() => resetSize(to)}>{t(`create.form.sizeReset.${to}`)}</button>)}

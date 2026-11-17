@@ -140,10 +140,12 @@ function Switch({ model, param }: { model: ModelCard; param: ParamSpec }) {
   const field = `raw.${param.key}` as FieldId;
   const { value, put } = useField(model, field);
   return (
-    <div className="cr-field-head">
-      <button type="button" role="switch" aria-checked={value === true} aria-label={param.key} className="cr-switch" onClick={() => put(value !== true)}><span className={`cr-tg${value === true ? " on" : ""}`} /></button>
-      <span className="cr-label mono">{param.key}</span>
-      <FieldDot model={model} field={field} />
+    <div className="cr-field">
+      <div className="cr-field-head">
+        <button type="button" role="switch" aria-checked={value === true} aria-label={param.key} className="cr-switch" onClick={() => put(value !== true)}><span className={`cr-tg${value === true ? " on" : ""}`} /></button>
+        <span className="cr-label mono">{param.key}</span>
+        <FieldDot model={model} field={field} />
+      </div>
     </div>
   );
 }

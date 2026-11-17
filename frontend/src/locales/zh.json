@@ -149,6 +149,7 @@
       "swap": "交换宽高",
       "sizeRefused": "模型不接受 {{width}} × {{height}}：每条边须为 {{multiple}} 的倍数，并在其限制之内。",
       "sizeFix": "修正为 {{width}} × {{height}}",
+      "sizeMultiple": "每条边为 {{multiple}} 的倍数，范围 {{min}} 至 {{max}}。",
       "aspects": "比例",
       "aspect": {
         "square": "正方形",
@@ -238,6 +239,9 @@
       "command": {
         "quality": "质量预设：{{name}}",
         "seed": "种子：{{name}}",
+        "aspect": "比例：{{name}}",
+        "budget": "尺寸：{{value}} 百万像素",
+        "native2k": "尺寸：原生 2K",
         "loopOn": "持续创建，直到我停止",
         "loopOff": "停止循环创建"
       }

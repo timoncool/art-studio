@@ -223,18 +223,22 @@
 .cr-fields { display: flex; flex-direction: column; gap: 16px; }
 .cr-field-head { display: flex; align-items: center; gap: 8px; min-height: 36px; }
 .cr-field-head .cr-label { margin-bottom: 0; }
-.cr-range { position: relative; height: 24px; display: flex; align-items: center; }
-.cr-range input { width: 100%; margin: 0; accent-color: var(--color-accent); }
-.cr-rec { position: absolute; top: 0; width: 12px; height: 24px; margin-left: -6px; display: flex; justify-content: center; }
-.cr-rec::after { content: ""; width: 2px; height: 6px; border-radius: 1px; background: var(--color-muted); }
+.cr-field { position: relative; }
+.cr-range { position: relative; height: 34px; }
+.cr-range input { display: block; width: 100%; height: 20px; margin: 0; accent-color: var(--color-accent); }
+.cr-rec { position: absolute; top: 20px; width: 16px; height: 14px; margin-left: -8px; display: flex; justify-content: center; }
+.cr-rec::after { content: ""; width: 2px; height: 8px; border-radius: 1px; background: var(--color-muted); }
+.cr-rec:hover::after { background: var(--color-accent); }
+.cr-frame-room { width: 16px; height: 16px; justify-content: center; }
+.cr-frame { max-width: 16px; max-height: 16px; min-width: 4px; min-height: 4px; height: 100%; border: 1.5px solid var(--color-muted); border-radius: 2px; transition: aspect-ratio var(--base) var(--out); }
 .cr-words { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .cr-words button { min-height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; color: var(--color-muted); transition: background var(--fast), color var(--fast); }
 .cr-words button:hover, .cr-words button.on { color: var(--color-text); background: var(--color-surface-2); }
-.cr-dotbox { position: relative; display: inline-flex; }
+.cr-dotbox { display: inline-flex; }
 .cr-dot-btn { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; }
 .cr-dot-btn:hover { background: var(--color-surface-2); }
 .cr-dot-btn.own .cr-dot { background: none; box-shadow: inset 0 0 0 1.5px var(--color-accent); }
-.cr-dot-menu { position: absolute; z-index: 5; top: 28px; left: 0; width: 220px; display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-overlay); box-shadow: var(--panel-shadow); }
+.cr-dot-menu { position: absolute; z-index: 5; top: 36px; left: 0; right: 0; display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-overlay); box-shadow: var(--panel-shadow); }
 .cr-dot-menu button { min-height: 32px; padding: 4px 8px; border-radius: 6px; text-align: left; font-size: 13px; }
 .cr-dot-menu button:hover { background: var(--color-surface-2); }
 .cr-switch { display: inline-flex; padding: 4px 0; }
