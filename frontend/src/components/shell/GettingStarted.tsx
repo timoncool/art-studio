@@ -46,15 +46,21 @@ export default function GettingStarted() {
         setDownloading(active);
         setUnread(null);
         if (first.mode === "local") timer = window.setTimeout(look, active ? WHILE_DOWNLOADING_MS : IDLE_MS);
-      }, (e: Error) => { if (alive) setUnread(e.message); });
+      }, (e: Error) => {
+        if (!alive) return;
+        setUnread(e.message);
+        timer = window.setTimeout(look, WHILE_DOWNLOADING_MS);
+      });
     };
     look();
     return () => { alive = false; window.clearTimeout(timer); };
   }, [done, mark]);
 
   const least = report?.minimum;
-  if (!report && unread) return <div role="alert" className="px-4 py-1.5 text-[12px] text-[var(--color-warn)] border-b border-[var(--color-border)] break-words">{t("strip.unread", { error: unread })}</div>;
-  if (done || !report || !least || report.mode !== "local" || report.verdict === "cannot") return null;
+  const unreadBanner = unread
+    ? <div role="alert" className="px-4 py-1.5 text-[12px] text-[var(--color-warn)] border-b border-[var(--color-border)] break-words">{t("strip.unread", { error: unread })}</div>
+    : null;
+  if (done || !report || !least || report.mode !== "local" || report.verdict === "cannot") return done ? null : unreadBanner;
   const engine = least.builds.every((build) => build.installed);
   const models = least.models_ready || least.files.every((file) => file.presence !== "missing");
   const say = (e: unknown) => setError(e instanceof SetupError ? `${errText(e.code)} · ${e.detail}` : e instanceof Error ? e.message : String(e));
@@ -69,6 +75,8 @@ export default function GettingStarted() {
     </li>
   );
   return (
+    <>
+    {unreadBanner}
     <div role="region" aria-label={t("strip.title")} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-1.5 text-[12px] border-b border-[var(--color-border)] bg-[var(--color-surface)]">
       <span className="font-semibold">{t("strip.title")}</span>
       <ul className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -89,9 +97,10 @@ export default function GettingStarted() {
       )}
       {asking && (
         <FirstRunAsk name={least.name} sizeText={t("firstRun.total", { size: fmtBytes(least.missing_bytes) })} need={least.missing_bytes} free={report.free_bytes}
-          onConfirm={() => { setAsking(false); run(() => api.firstRunStart()); }} onCancel={() => setAsking(false)} />
+          onConfirm={() => { setAsking(false); run(async () => { await api.firstRunStart(); setMark((n) => n + 1); }); }} onCancel={() => setAsking(false)} />
       )}
       {error && <span role="alert" className="text-[var(--color-warn)] break-words">{t("strip.failed", { error })}</span>}
     </div>
+    </>
   );
 }

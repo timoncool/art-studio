@@ -102,6 +102,7 @@ export default function FirstRun() {
     setBusy(true);
     setError(null);
     try {
+      await rememberStats();
       adoptReport(await api.firstRunMode("local"));
       setStep("download");
     } catch (e) { failed(e); } finally { setBusy(false); }

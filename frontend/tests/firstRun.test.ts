@@ -88,3 +88,17 @@ describe("the statistics box of the first run follows what is recorded", () => {
     expect(source("components/settings/PrivacySection.tsx")).toContain("tel?.enabled && tel.acknowledged");
   });
 });
+
+describe("the first run records the statistics answer and the strip shows its errors", () => {
+  it("records the box when Next goes to the download, before the mode is saved", () => {
+    const run = source("components/setup/FirstRun.tsx");
+    const next = run.slice(run.indexOf("const next = async"));
+    expect(next.indexOf("await rememberStats()")).toBeGreaterThan(-1);
+    expect(next.indexOf("await rememberStats()")).toBeLessThan(next.indexOf('firstRunMode("local")'));
+  });
+  it("keeps polling after a failed look and shows the error with the strip", () => {
+    const strip = source("components/shell/GettingStarted.tsx");
+    expect(strip).toMatch(/setUnread\(e\.message\);\s*timer = window\.setTimeout\(look/);
+    expect(strip).toContain("{unreadBanner}");
+  });
+});

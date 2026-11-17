@@ -57,8 +57,8 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   look_around, cloud, mixed, own_models). `privacy_status` says what leaves the computer, where to, whether it is on
   and how to turn it off, and which consents were given; `consent_set` gives the `download` consent or takes
   it back. No request of any kind goes to the studios' hub until the person has answered the statistics box (the
-  feed of notices included), and none while the setting `offline` is `on`; the hub routes `/v1/hub/refresh` and
-  `/v1/hub/media/*` answer 409 `offline` or `statistics_not_answered` then. Statistics themselves go only after a tick.
+  feed of notices included), and none while the setting `offline` is `on`; the hub routes `/v1/hub/refresh`,
+  `/v1/hub/flush` and `/v1/hub/media/*` answer 409 `offline` or `statistics_not_answered` then. Statistics themselves go only after a tick.
 - Installed model files (LoRAs first; checkpoints, VAEs, upscalers and embeddings the same way): `assets_list`,
   `asset_get`, `asset_image` (the cover or an example kept on this computer), `asset_updates` (the versions on
   the file's site marked installed, newer or newer on another base; an update never jumps to another base),
