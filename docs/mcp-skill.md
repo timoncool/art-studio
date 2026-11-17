@@ -67,7 +67,8 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Memory: `memory_status` (the memory rules, the cards with the one the engine computes on first and what a model
   may take of it, the loaded model and when it unloads, the measures of earlier runs, how the last run compared
   with its plan) and `memory_calibrate` (three short runs of a model; its plans then name a measured time and
-  peak). The rules are settings: `settings_set` with `memory_mode`, `vram_reserve_mb`, `vram_limit_mb`,
+  peak). A plan's `time_source` is `measured_other_start` while only runs that started otherwise were measured
+  (the first picture loads the model, the next ones do not); such a time is not checked against the run. The rules are settings: `settings_set` with `memory_mode`, `vram_reserve_mb`, `vram_limit_mb`,
   `idle_unload_seconds`, `pin_model`, `weights`, and `quant.<family>` for the quantization a model of the catalogue
   runs with. A picture that does not fit is never made smaller by itself: `image_plan` answers `problems` with
   `exits` (each exit's `setting` is the `settings_set` a click makes; a `smaller_quant` exit whose quantization is

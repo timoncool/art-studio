@@ -128,6 +128,12 @@ impl Entry {
         let decode = at_size(&mean(&|sample| sample.decode_ms as f64), pixels)?;
         Some(((step * steps as f64 + decode) / 1000.0) as f32)
     }
+
+    /// Whether a run that starts as `cold` says has been measured: without one, `seconds` takes the runs that
+    /// started the other way, and the time is not that of the planned run.
+    pub(crate) fn has_runs_starting(&self, cold: bool) -> bool {
+        self.samples.iter().any(|sample| sample.cold == cold)
+    }
 }
 
 /// Whether a plan of `planned` bytes did not understate the `measured` peak beyond the tolerance.

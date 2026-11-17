@@ -150,7 +150,9 @@ pub(crate) struct Advised {
     /// What stops the launch for lack of memory, with the ways out.
     pub(crate) problems: Vec<Problem>,
     pub(crate) memory: PlanMemory,
-    /// `measured` when runs on this computer gave the time, `engine` when the engine names it, `unknown`.
+    /// `measured` when runs on this computer gave the time, `measured_other_start` when only runs that started
+    /// otherwise did (a run that loaded the model planned for a loaded one, or the reverse), `engine` when the
+    /// engine names it, `unknown`. Only `measured` is checked against the time a run took.
     pub(crate) time_source: &'static str,
     /// The measures were taken on another driver.
     pub(crate) time_stale: bool,
@@ -382,7 +384,7 @@ impl Engines {
         if let Some(measured) = &measured {
             if let Some(seconds) = measured.seconds(pixels, request.steps, cold) {
                 plan.seconds = Some(seconds);
-                time_source = "measured";
+                time_source = if measured.has_runs_starting(cold) { "measured" } else { "measured_other_start" };
                 time_stale = measured.driver != driver;
             }
             if plan.fit == Fit::Fits {
@@ -983,10 +985,17 @@ pub(crate) mod tests {
         let peak = output.peak_vram_bytes.unwrap();
         assert!(calibration::peak_within(first.plan.vram_bytes, peak), "peak {peak} against plan {}", first.plan.vram_bytes);
 
-        // the first run measured the model: the second plan names its time, and the second run keeps it
+        // the first run loaded the model: the plan of the loaded model has only that run's time and says so,
+        // and that time is not checked against the run
         let second = bench.engines.plan(&bench.model, &request).unwrap();
-        assert_eq!(second.time_source, "measured");
-        let planned = second.plan.seconds.unwrap();
+        assert_eq!(second.time_source, "measured_other_start");
+        bench.engines.run(&bench.model, &request, &CancelFlag::new(), &mut Quiet).unwrap();
+        assert_eq!(bench.engines.memory()["last_run"]["time_within"], Value::Null);
+
+        // a warm run measured: the next plan names its time, and the next run keeps it
+        let third = bench.engines.plan(&bench.model, &request).unwrap();
+        assert_eq!(third.time_source, "measured");
+        let planned = third.plan.seconds.unwrap();
         let again = bench.engines.run(&bench.model, &request, &CancelFlag::new(), &mut Quiet).unwrap();
         let took = (again.timings.steps_ms + again.timings.decode_ms) as f32 / 1000.0;
         assert!(calibration::time_within(planned, took), "{took} s against {planned} s");
@@ -1160,6 +1169,8 @@ pub(crate) mod tests {
     fn measures_of_another_driver_are_marked_as_possibly_out_of_date() {
         let mut bench = bench(4 * GIB, Rules::default());
         let request = megapixel(&bench.model);
+        // a cold run and a warm one: the plan of the loaded model has a run that started as it will
+        bench.engines.run(&bench.model, &request, &CancelFlag::new(), &mut Quiet).unwrap();
         bench.engines.run(&bench.model, &request, &CancelFlag::new(), &mut Quiet).unwrap();
         assert!(!bench.engines.plan(&bench.model, &request).unwrap().time_stale);
         bench.engines.driver = Box::new(|| Some("a newer driver".to_string()));
@@ -1246,7 +1257,7 @@ pub(crate) mod tests {
         }
 
         let timed = engines.plan(&model, &request).unwrap();
-        assert_eq!(timed.time_source, "measured");
+        assert_eq!(timed.time_source, "measured_other_start");
         let second = engines.run(&model, &request, &CancelFlag::new(), &mut Quiet).unwrap();
         let took = (second.timings.steps_ms + second.timings.decode_ms) as f32 / 1000.0;
         let second_peak = second.peak_vram_bytes.unwrap_or(0);
@@ -1263,6 +1274,7 @@ pub(crate) mod tests {
         }
         // the second plan has only the first, cold run to go by; the first run warmed the card up: the second, warm one is what plans are made from once it exists
         let warm = engines.plan(&model, &request).unwrap();
+        assert_eq!(warm.time_source, "measured");
         let third = engines.run(&model, &request, &CancelFlag::new(), &mut Quiet).unwrap();
         let took_warm = (third.timings.steps_ms + third.timings.decode_ms) as f32 / 1000.0;
         println!("third: plan {} MiB, peak {:?} MiB, planned {:?} s, took {took_warm:.1} s (second took {took:.1} s)", warm.plan.vram_bytes >> 20, third.peak_vram_bytes.map(|bytes| bytes >> 20), warm.plan.seconds);

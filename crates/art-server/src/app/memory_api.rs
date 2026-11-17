@@ -155,7 +155,13 @@ mod tests {
         let overrun = replanned["peak_overrun_bytes"].as_u64().unwrap();
         assert!(peak as f64 <= planned_bytes as f64 * 1.1 && planned_bytes == 6 * GIB + overrun, "{peak} against {planned_bytes}");
 
-        // the second picture is planned with the time the first one took and stays within 25 % of it
+        // the second picture has only the run that loaded the model to go by and says so
+        let (_, warm) = call(&app, "POST", "/tasks/plan", Some(recipe.clone())).await;
+        assert_eq!(warm["time_source"], "measured_other_start");
+        let (_, task) = call(&app, "POST", "/tasks", Some(recipe.clone())).await;
+        ended(&app, task["units"][0]["job_id"].as_str().unwrap()).await;
+
+        // the third is planned with the time of the warm one and stays within 25 % of it
         let (_, timed) = call(&app, "POST", "/tasks/plan", Some(recipe.clone())).await;
         assert_eq!(timed["time_source"], "measured");
         let (_, task) = call(&app, "POST", "/tasks", Some(recipe)).await;
