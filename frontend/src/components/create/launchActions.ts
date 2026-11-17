@@ -1,0 +1,79 @@
+import { art, type Size } from "../../lib/art";
+import { useCreate } from "./createStore";
+import { exactRecipe, repeatedSettings, withNewSeeds, type Variation } from "./launch";
+import { recallSections } from "./sections";
+import { shownOf } from "./taskViews";
+
+const told = (problem: unknown) => useCreate.setState({ submitError: problem instanceof Error ? problem.message : String(problem) });
+
+/** The finished picture on screen, with its size. */
+export function shownWork(): { work: string; size: Size } | null {
+  const { unit } = shownOf(useCreate.getState());
+  return unit?.status === "done" && unit.work ? { work: unit.work, size: unit.size } : null;
+}
+
+const sizeOf = (work: string): Size | undefined =>
+  useCreate.getState().tasks.flatMap((task) => task.units).find((unit) => unit.work === work)?.size;
+
+/** "4 variants with other seeds": the picture's own recipe, four times, each with a new seed. */
+export async function fourVariants(work: string, options: { ahead?: boolean } = {}): Promise<void> {
+  try {
+    await useCreate.getState().queue(withNewSeeds(await art.work(work), 4), sizeOf(work), options);
+  } catch (problem) {
+    told(problem);
+  }
+}
+
+/** "Repeat exactly": the picture again with its own settings and seed; the form stays as it is. */
+export async function repeatExactly(work: string, options: { ahead?: boolean } = {}): Promise<void> {
+  try {
+    await useCreate.getState().queue(exactRecipe(await art.work(work)), sizeOf(work), options);
+  } catch (problem) {
+    told(problem);
+  }
+}
+
+/** "Repeat the settings": the picture's prompt, steps, seed and sections go to the form; its size and a model that is not installed do not. */
+export async function repeatSettings(work: string): Promise<void> {
+  try {
+    const whole = await art.work(work);
+    const { patch, missingModel } = repeatedSettings(whole, useCreate.getState().models);
+    useCreate.setState({
+      ...patch, mode: null, modePrompt: "", start: null, submitError: null,
+      notice: missingModel ? { key: "create.launch.modelKept", values: { name: missingModel } } : null,
+    });
+    recallSections(whole.recipe);
+  } catch (problem) {
+    told(problem);
+  }
+}
+
+/** Opens the variations of the picture on screen with one kind chosen. */
+export function openVariations(kind?: Variation): void {
+  if (kind) useCreate.setState({ variation: kind });
+  useCreate.getState().setMode("vary");
+}
+
+/** Makes a variation of the picture on screen at once. */
+export async function varyNow(kind: Variation, options: { ahead?: boolean } = {}): Promise<void> {
+  openVariations(kind);
+  if (useCreate.getState().mode === "vary") await useCreate.getState().press(options);
+}
+
+/** Opens the refinement of the picture on screen. */
+export function refineShown(): void {
+  useCreate.setState({ start: null });
+  useCreate.getState().setMode("refine");
+}
+
+/** Asks for a picture file and opens its refinement. */
+export function pickStartFile(): void {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = "image/png,image/jpeg,image/webp";
+  input.onchange = () => {
+    const file = input.files?.[0];
+    if (file) void useCreate.getState().startFrom(file);
+  };
+  input.click();
+}

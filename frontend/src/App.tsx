@@ -14,6 +14,7 @@ import BridgeHost from "./components/BridgeHost";
 import TopBar from "./components/shell/TopBar";
 import Rail from "./components/shell/Rail";
 import CreateScreen from "./components/create/CreateScreen";
+import LaunchWatch from "./components/create/LaunchWatch";
 import LibraryScreen from "./components/library/LibraryScreen";
 import ModelsScreen from "./components/models/ModelsScreen";
 import Hotkeys from "./components/shell/Hotkeys";
@@ -148,6 +149,7 @@ export default function App() {
         )}
       </footer>
       <BridgeHost />
+      <LaunchWatch />
       <Hotkeys />
       {stage === "ready" && <ResourceMonitor />}
     </div>

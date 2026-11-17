@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Columns2, Ellipsis, Expand, Heart, Maximize2, Square, ThumbsDown, Trash2, Workflow, ZoomIn } from "lucide-react";
 import { actionsFor, chainOf, NO_MARKS } from "./createLogic";
 import { useCreate, type TaskView, type UnitView } from "./createStore";
+import { LaunchMenuItems } from "./LaunchParts";
 
 const CHAIN = ["create", "refine", "fill", "edit", "upscale", "extend"] as const;
 type ChainKey = (typeof CHAIN)[number];
@@ -44,6 +45,7 @@ function More({ task, unit, work }: { task: TaskView; unit: UnitView; work: stri
       {open && (
         <div className="cr-menu" role="menu">
           <button type="button" role="menuitem" onClick={() => { setOpen(false); set({ viewing: work }); }}><ZoomIn size={15} />{t("viewer.open")}</button>
+          <LaunchMenuItems work={work} onPick={() => setOpen(false)} />
           <button type="button" role="menuitem" className="bad" onClick={() => { setOpen(false); void remove(task.id, unit.index); }}><Trash2 size={15} />{t("create.delete")}</button>
         </div>
       )}

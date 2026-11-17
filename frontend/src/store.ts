@@ -10,6 +10,9 @@ export type Activity = { t: number; text: string; kind: "work" | "done" | "error
 /** One hint of the status line: the keys (absent for a hint without keys) and what they do, already in the window's language. */
 export type StatusKey = { keys?: string; label: string };
 
+/** The header's line of work in progress; `said` is its part a screen reader hears, without the numbers that change every second. */
+export type Live = { text: string; said: string; pct: number | null };
+
 const SECTION_KEY = "art-studio:section";
 
 const isSection = (value: string | null): value is Section => SECTIONS.some((s) => s === value);
@@ -37,6 +40,9 @@ type State = {
   setStage: (s: Stage) => void;
   setSection: (s: Section) => void;
   setProgress: (stage: string, msg: string, pct?: number | null) => void;
+  /** What a screen is making right now, in the window's words: the header shows it instead of the idle line and it is not journalled. */
+  live: Live | null;
+  setLive: (live: Live | null) => void;
   pushActivity: (text: string, kind?: Activity["kind"]) => void;
   loadJournal: () => Promise<void>;
   clearJournal: () => Promise<void>;
@@ -68,6 +74,8 @@ export const useStore = create<State>((set) => ({
   statusKeys: null,
   setStatusKeys: (statusKeys) => set({ statusKeys }),
   setStage: (stage) => set({ stage }),
+  live: null,
+  setLive: (live) => set((s) => (s.live?.text === live?.text && s.live?.pct === live?.pct ? {} : { live })),
   setSection: (section) => {
     try { localStorage.setItem(SECTION_KEY, section); } catch { /* the section is only remembered where storage works */ }
     set({ section });

@@ -133,6 +133,82 @@
       "extend": "extend",
       "cancel": "cancel",
       "drag": "the frame's edges drag with the mouse"
+    },
+    "launch": {
+      "vary": "Variations",
+      "refine": "Refine",
+      "problems_one": "{{label}} · {{count}} problem",
+      "problems_other": "{{label}} · {{count}} problems",
+      "problemList": "What stops the launch",
+      "problem": {
+        "noModel": "No model is chosen",
+        "notInstalled": "The model “{{name}}” is not installed",
+        "cantRefine": "The model “{{name}}” cannot rework a picture",
+        "cantUpscale": "The model “{{name}}” cannot enlarge",
+        "cantExtend": "The model “{{name}}” cannot extend a picture",
+        "needsPicture": "The model “{{name}}” works only from your picture",
+        "noStart": "No start picture is chosen",
+        "noSides": "Nothing is added on any side: drag an edge of the frame",
+        "emptyPrompt": "The prompt is empty",
+        "refused": "It cannot be made as set: {{text}}",
+        "doesNotFit": "This picture does not fit the memory"
+      },
+      "fix": {
+        "anotherModel": "Choose another model",
+        "chooseModel": "Choose a model",
+        "openModels": "Open the models",
+        "pickStart": "Choose a picture",
+        "writePrompt": "Write the prompt",
+        "useSize": "Create at {{width}} × {{height}}"
+      },
+      "seconds": "~{{value}} s",
+      "minutes": "~{{value}} min",
+      "starting": "Starting the engine",
+      "working": "Working",
+      "picture": "Picture {{index}}/{{total}}",
+      "stepOf": "Step {{step}}/{{steps}}",
+      "pace": "{{value}} s/step",
+      "elapsed": "for {{time}}",
+      "left": "~{{time}} left",
+      "busy": {
+        "create": "Creating",
+        "refine": "Refining",
+        "fill": "Filling",
+        "edit": "Editing",
+        "upscale": "Enlarging",
+        "extend": "Extending"
+      },
+      "pictureOf": "picture {{index}} of {{total}}",
+      "stepOfLong": "step {{step}} of {{steps}}",
+      "modelKept": "The model “{{name}}” is not installed: the chosen model stays",
+      "firstHint": "Shift+click: first in the queue",
+      "formula_one": "1 prompt → {{count}} picture",
+      "formula_other": "1 prompt × {{count}} → {{count}} pictures",
+      "toGallery": "to the gallery",
+      "variation": {
+        "slight": "Slightly different",
+        "strong": "Strongly different",
+        "alike": "More like this"
+      },
+      "group": "Creation",
+      "first": "Create first in the queue",
+      "fourVariants": "4 variants with other seeds",
+      "repeatExactly": "Repeat exactly",
+      "repeatSettings": "Repeat the settings",
+      "refineFile": "Refine a picture from a file",
+      "placeholderVary": "Optional: what to change. Empty takes the picture's prompt.",
+      "placeholderRefine": "What should the picture become? Empty takes its prompt.",
+      "startPicture": "Start picture",
+      "otherPicture": "Another picture…",
+      "strength": "Strength",
+      "needsPicture": "needs your picture",
+      "keys": {
+        "vary": "make variations",
+        "refine": "refine"
+      },
+      "doneTitle_one": "{{count}} picture is ready",
+      "doneTitle_other": "{{count}} pictures are ready",
+      "failedTitle": "The picture was not made"
     }
   },
   "library": {

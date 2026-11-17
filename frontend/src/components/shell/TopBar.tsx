@@ -51,14 +51,16 @@ function StatusBar() {
   }, [open]);
   const [seen, setSeen] = useState(0);
   const last = activities[activities.length - 1];
-  const busy = progress.pct != null || (!!progress.stage && !["", "done", "error"].includes(progress.stage));
+  const live = useStore((s) => s.live);
+  const working = progress.pct != null || (!!progress.stage && !["", "done", "error"].includes(progress.stage));
+  const busy = working || live !== null;
   const stageText = progress.stage in en.jobs.kind ? t(`jobs.kind.${progress.stage as JobKind}`) : t("status.working");
   const eta = (() => {
     const left = progress.eta;
     if (left == null) return "";
     return ` · ${t("status.eta", { time: left >= 3600 ? `${Math.floor(left / 3600)}:${String(Math.floor((left % 3600) / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` })}`;
   })();
-  const busyText = `${progress.msg || stageText}${progress.pct != null ? ` · ${progress.pct}%` : ""}${eta}`;
+  const busyText = working || !live ? `${progress.msg || stageText}${progress.pct != null ? ` · ${progress.pct}%` : ""}${eta}` : live.text;
   // a finished step stays in the bar for a moment; an error stays until the log is opened
   const errored = !busy && last?.kind === "error" && last.t > seen;
   const recent = !!last && (errored || now - last.t < 10_000);
@@ -66,7 +68,7 @@ function StatusBar() {
   const fmt = (ms: number) => new Date(ms).toLocaleTimeString();
   return (
     <div className="relative flex-1 min-w-0 flex justify-center px-3">
-      <span className="sr-only" role="status" aria-live="polite">{text}</span>
+      <span className="sr-only" role="status" aria-live="polite">{live && !working ? live.said : text}</span>
       <button onClick={() => { setOpen((o) => !o); setSeen(Date.now()); }} title={t("status.log")} aria-label={`${t("status.log")}: ${text}`} aria-expanded={open}
         className="inline-flex items-center gap-2 max-w-full px-3 py-1 rounded-md text-[12px] text-[var(--color-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-2)] transition-colors">
         {busy

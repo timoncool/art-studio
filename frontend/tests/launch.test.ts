@@ -1,0 +1,340 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ModelCard, Recipe, Work } from "../src/lib/art";
+import { mainLabel } from "../src/components/create/createLogic";
+import { useCreate, type PlanLine, type TaskView, type UnitView } from "../src/components/create/createStore";
+import {
+  blocking, clock, endedSince, exactRecipe, headerStatus, launchProblems, leftOf, outcomeOf, paceAfter, progressLine, refineRecipe,
+  repeatedSettings, routeOf, span, stageKey, withNewSeeds, type Fixes, type LaunchState,
+} from "../src/components/create/launch";
+import type { Problem } from "../src/components/create/sections";
+import { applied } from "../src/components/create/taskViews";
+
+const card = (id: string, change: Partial<ModelCard> = {}, caps: Partial<ModelCard["caps"]> = {}): ModelCard => ({
+  id, name: id.toUpperCase(), engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
+  caps: { create: true, refine: true, mask: "native", edit_by_words: false, references: 0, lora: false, negative_prompt: false, preview: false, cancel: true, upscale: true, ...caps },
+  defaults: { width: 1024, height: 1024, steps: 20, guidance: null, sampler: null, scheduler: null },
+  size: { min_side: 256, max_side: 2048, multiple: 16, max_pixels: 1024 * 1024 },
+  ...change,
+});
+const m1 = card("m1");
+const square = { width: 1024, height: 1024 };
+const none = { left: 0, right: 0, top: 0, bottom: 0 };
+const fits: PlanLine = { state: "ok", fit: "fits", seconds: 24, width: 1024, height: 1024 };
+
+const unit = (change: Partial<UnitView> = {}): UnitView => ({
+  jobId: "j", index: 0, seed: 7, status: "running", position: null, stage: null, step: 0, steps: 0, pct: 0, frame: 0, work: null, size: square, error: null, refusal: {}, ...change,
+});
+const task = (units: UnitView[], change: Partial<TaskView> = {}): TaskView => ({ id: "t1", prompt: "a lake", model: "m1", operation: "create", units, ...change });
+
+const calls: string[] = [];
+const fixes: Fixes = {
+  openPanel: () => calls.push("panel"), openModels: () => calls.push("models"), focusPrompt: () => calls.push("prompt"),
+  useSize: (size) => calls.push(`size ${size.width}x${size.height}`), pickStart: () => calls.push("start"),
+};
+const form = (change: Partial<LaunchState> = {}): LaunchState => ({ mode: null, variation: "slight", model: m1, prompt: "a lake", plan: fits, sides: none, hasStart: true, sections: [], ...change });
+const ids = (problems: Problem[]) => problems.map((problem) => problem.id);
+
+describe("the main button's name", () => {
+  it("names a variation and a refinement like the other modes, and queues while something is made", () => {
+    expect(mainLabel({ mode: "vary", busy: false, again: true })).toBe("vary");
+    expect(mainLabel({ mode: "refine", busy: false, again: false })).toBe("refine");
+    expect(mainLabel({ mode: "refine", busy: true, again: false })).toBe("enqueue");
+    expect(mainLabel({ mode: null, busy: false, again: false })).toBe("go");
+    expect(mainLabel({ mode: null, busy: false, again: true })).toBe("again");
+    expect(mainLabel({ mode: "upscale", busy: false, again: false })).toBe("upscale");
+    expect(mainLabel({ mode: "extend", busy: false, again: false })).toBe("extend");
+  });
+});
+
+describe("launchProblems", () => {
+  beforeEach(() => { calls.length = 0; });
+  it("finds nothing in a form that can launch", () => {
+    expect(launchProblems(form(), fixes)).toEqual([]);
+  });
+  it("names a missing model, an empty prompt and a model that is not installed, each with its fix", () => {
+    const missing = launchProblems(form({ model: undefined, prompt: "  " }), fixes);
+    expect(ids(missing)).toEqual(["no-model", "empty-prompt"]);
+    missing.forEach((problem) => problem.fix?.run());
+    expect(calls).toEqual(["panel", "prompt"]);
+    const absent = launchProblems(form({ model: card("m2", { unavailable: { code: "not_installed", detail: "" } }) }), fixes);
+    expect(ids(absent)).toEqual(["model-unavailable"]);
+    expect(absent[0].words).toEqual({ key: "create.launch.problem.notInstalled", values: { name: "M2" } });
+    absent[0].fix?.run();
+    expect(calls).toEqual(["panel", "prompt", "models"]);
+  });
+  it("blocks a picture that does not fit and a refusal, and offers the size the model takes", () => {
+    expect(ids(launchProblems(form({ plan: { ...fits, fit: "does_not_fit" } as PlanLine }), fixes))).toEqual(["does-not-fit"]);
+    expect(launchProblems(form({ plan: { ...fits, fit: "with_offload" } as PlanLine }), fixes)).toEqual([]);
+    const refused = launchProblems(form({ plan: { state: "refused", text: "too large", refusal: { alternative: { width: 1024, height: 768 } } } }), fixes);
+    expect(refused[0].words.values).toEqual({ text: "too large" });
+    refused[0].fix?.run();
+    expect(calls).toEqual(["size 1024x768"]);
+    expect(launchProblems(form({ plan: { state: "refused", text: "no", refusal: {} } }), fixes)[0].fix).toBeUndefined();
+  });
+  it("adds the sections' problems after the form's own and counts only those that block", () => {
+    const sections: Problem[] = [
+      { id: "lora-family", words: { key: "create.off" }, blocks: true },
+      { id: "lora-weight", words: { key: "create.changed" }, blocks: false },
+    ];
+    const found = launchProblems(form({ prompt: "", sections }), fixes);
+    expect(ids(found)).toEqual(["empty-prompt", "lora-family", "lora-weight"]);
+    expect(ids(blocking(found))).toEqual(["empty-prompt", "lora-family"]);
+  });
+  it("asks a refinement and a redrawn variation for a model that can refine, and not 'more like this'", () => {
+    const cannot = card("m3", {}, { refine: false });
+    expect(ids(launchProblems(form({ mode: "refine", model: cannot }), fixes))).toEqual(["cannot-refine"]);
+    expect(ids(launchProblems(form({ mode: "vary", variation: "strong", model: cannot }), fixes))).toEqual(["cannot-refine"]);
+    expect(launchProblems(form({ mode: "vary", variation: "alike", model: cannot }), fixes)).toEqual([]);
+    expect(launchProblems(form({ mode: "vary", prompt: "" }), fixes)).toEqual([]);
+  });
+  it("needs a start picture for a refinement, sides for an extension, and a picture for a model that makes none from words", () => {
+    expect(ids(launchProblems(form({ mode: "refine", hasStart: false }), fixes))).toEqual(["no-start"]);
+    expect(ids(launchProblems(form({ mode: "extend" }), fixes))).toEqual(["no-sides"]);
+    expect(launchProblems(form({ mode: "extend", sides: { ...none, left: 64 } }), fixes)).toEqual([]);
+    const fromPicture = launchProblems(form({ model: card("m4", {}, { create: false }) }), fixes);
+    expect(ids(fromPicture)).toEqual(["needs-picture"]);
+    fromPicture[0].fix?.run();
+    expect(calls).toEqual(["start"]);
+  });
+  it("leaves the sections out of an upscale and an extension", () => {
+    const sections: Problem[] = [{ id: "lora-family", words: { key: "create.off" }, blocks: true }];
+    expect(launchProblems(form({ mode: "upscale", sections }), fixes)).toEqual([]);
+  });
+});
+
+describe("routeOf", () => {
+  const base = { model: m1, size: square, count: 4, plan: fits, shown: { width: 768, height: 512 }, factor: 2, sides: { left: 64, right: 64, top: 0, bottom: 0 } };
+  it("gives a creation its model, size, count and the plan's time", () => {
+    expect(routeOf({ ...base, mode: null })).toEqual({ model: "M1", size: square, pictures: 4, seconds: 24, slower: false });
+    expect(routeOf({ ...base, mode: null, plan: { ...fits, fit: "with_offload" } as PlanLine }).slower).toBe(true);
+    expect(routeOf({ ...base, mode: null, plan: { state: "asking" } }).seconds).toBeNull();
+  });
+  it("gives a mode the size of what it makes from the picture on screen", () => {
+    expect(routeOf({ ...base, mode: "upscale" })).toMatchObject({ size: { width: 1536, height: 1024 }, pictures: 1, seconds: null });
+    expect(routeOf({ ...base, mode: "extend" })).toMatchObject({ size: { width: 896, height: 512 }, pictures: 1 });
+    expect(routeOf({ ...base, mode: "vary" })).toMatchObject({ size: { width: 768, height: 512 }, pictures: 4 });
+    expect(routeOf({ ...base, mode: "refine", shown: null }).size).toBeNull();
+  });
+});
+
+describe("times", () => {
+  it("writes a countdown as a clock", () => {
+    expect(clock(0)).toBe("0:00");
+    expect(clock(40.4)).toBe("0:40");
+    expect(clock(65)).toBe("1:05");
+    expect(clock(3723)).toBe("1:02:03");
+    expect(clock(-5)).toBe("0:00");
+  });
+  it("writes a plan in seconds below a minute and a half and in minutes above", () => {
+    expect(span(0.2)).toEqual({ key: "create.launch.seconds", values: { value: 1 } });
+    expect(span(24)).toEqual({ key: "create.launch.seconds", values: { value: 24 } });
+    expect(span(89)).toEqual({ key: "create.launch.seconds", values: { value: 89 } });
+    expect(span(150)).toEqual({ key: "create.launch.minutes", values: { value: 3 } });
+  });
+});
+
+describe("the pace of the steps", () => {
+  it("does not take the way to the first step as a sample", () => {
+    expect(paceAfter({ step: 0, pace: null, stepAt: undefined }, 1, 9000)).toEqual({ pace: null, stepAt: 9000 });
+  });
+  it("measures the seconds of a step and smooths the next samples", () => {
+    const first = paceAfter({ step: 1, pace: null, stepAt: 9000 }, 2, 10_000);
+    expect(first).toEqual({ pace: 1, stepAt: 10_000 });
+    const second = paceAfter({ step: 2, ...first }, 4, 14_000);
+    expect(second.pace).toBeCloseTo(1 * 0.7 + 2 * 0.3);
+    expect(paceAfter({ step: 4, ...second }, 4, 15_000)).toEqual(second);
+  });
+  it("is kept by the unit as its events come", () => {
+    let one = applied(unit({ status: "queued" }), { type: "running" }, 1000);
+    expect(one).toMatchObject({ status: "running", startedAt: 1000, stageAt: 1000 });
+    one = applied(one, { type: "progress", stage: "loading" }, 2000);
+    expect(one).toMatchObject({ stage: "loading", stageAt: 2000 });
+    one = applied(one, { type: "progress", stage: "sampling", step: 1, steps: 20 }, 8000);
+    one = applied(one, { type: "progress", stage: "sampling", step: 2, steps: 20, eta_s: 30 }, 9500);
+    expect(one).toMatchObject({ step: 2, steps: 20, pace: 1.5, stepAt: 9500, stageAt: 8000, eta: 30, etaAt: 9500, startedAt: 1000 });
+  });
+});
+
+describe("leftOf", () => {
+  it("counts down the service's own seconds when an event carried them", () => {
+    expect(leftOf(task([unit({ eta: 40, etaAt: 1000, pace: 9, steps: 20, step: 2, stepAt: 1000 })]), 11_000)).toBe(30);
+  });
+  it("uses the pace measured here and adds the pictures still waiting", () => {
+    const running = unit({ stage: "sampling", step: 5, steps: 20, pace: 2, stepAt: 10_000 });
+    expect(leftOf(task([running]), 11_000)).toBe(29);
+    expect(leftOf(task([running, unit({ index: 1, status: "queued" }), unit({ index: 2, status: "queued" })]), 11_000)).toBe(29 + 80);
+  });
+  it("falls on the plan the task was queued with before any step is measured", () => {
+    expect(leftOf(task([unit({ startedAt: 1000 }), unit({ index: 1, status: "queued" })], { planned: 12 }), 5000)).toBe(8 + 12);
+    expect(leftOf(task([unit({ status: "queued" }), unit({ index: 1, status: "queued" })], { planned: 12 }), 5000)).toBe(24);
+  });
+  it("says nothing without a measure, and never goes below zero", () => {
+    expect(leftOf(task([unit({ startedAt: 1000 })]), 5000)).toBeNull();
+    expect(leftOf(task([unit({ status: "done" })]), 5000)).toBeNull();
+    expect(leftOf(task([unit({ eta: 3, etaAt: 1000 })]), 60_000)).toBe(0);
+  });
+});
+
+describe("progressLine", () => {
+  const decimal = (value: number) => value.toFixed(2);
+  it("writes the picture, the step, the pace and what is left", () => {
+    const second = unit({ index: 1, stage: "sampling", step: 7, steps: 20, pace: 1.234, stepAt: 10_000 });
+    const batch = task([unit({ status: "done" }), second, unit({ index: 2, status: "queued" }), unit({ index: 3, status: "queued" })]);
+    expect(progressLine(batch, second, 10_000, decimal)).toEqual([
+      { key: "create.launch.picture", values: { index: 2, total: 4 } },
+      { key: "create.launch.stepOf", values: { step: 7, steps: 20 } },
+      { key: "create.launch.pace", values: { value: "1.23" } },
+      { key: "create.launch.left", values: { time: clock(13 * 1.234 + 2 * 20 * 1.234) } },
+    ]);
+  });
+  it("names the phase from the first moment and how long it lasts", () => {
+    const fresh = unit({ stageAt: 1000 });
+    expect(progressLine(task([fresh]), fresh, 2000, decimal)).toEqual([{ key: "create.launch.starting" }]);
+    const loading = unit({ stage: "loading", stageAt: 1000 });
+    expect(progressLine(task([loading]), loading, 13_000, decimal)).toEqual([{ key: "create.stage.loading" }, { key: "create.launch.elapsed", values: { time: "0:12" } }]);
+    expect(stageKey("decoding")).toBe("create.stage.decoding");
+    expect(stageKey("something new")).toBe("create.launch.working");
+  });
+  it("gives a waiting picture its place in the queue", () => {
+    const waiting = unit({ status: "queued", position: 3 });
+    expect(progressLine(task([waiting]), waiting, 0, decimal)).toEqual([{ key: "create.queued", values: { position: 3 } }]);
+    expect(progressLine(task([unit({ status: "queued" })]), unit({ status: "queued" }), 0, decimal)).toEqual([{ key: "create.waiting" }]);
+  });
+});
+
+describe("headerStatus", () => {
+  it("is nothing while nothing is made", () => {
+    expect(headerStatus([task([unit({ status: "done" })])], 0)).toBeNull();
+    expect(headerStatus([], 0)).toBeNull();
+  });
+  it("says what is made, which picture and which step", () => {
+    const batch = task([unit({ status: "done", pct: 100 }), unit({ index: 1, stage: "sampling", step: 7, steps: 20, pct: 40 }), unit({ index: 2, status: "queued" }), unit({ index: 3, status: "queued" })]);
+    expect(headerStatus([task([unit({ status: "done" })], { id: "old" }), batch], 0)).toEqual({
+      words: [
+        { key: "create.launch.busy.create" },
+        { key: "create.launch.pictureOf", values: { index: 2, total: 4 } },
+        { key: "create.launch.stepOfLong", values: { step: 7, steps: 20 } },
+      ],
+      pct: 35,
+    });
+  });
+  it("names the operation and the phase of a single picture", () => {
+    const one = task([unit({ stage: "loading" })], { operation: "upscale" });
+    expect(headerStatus([one], 0)?.words).toEqual([{ key: "create.launch.busy.upscale" }, { key: "create.stage.loading" }]);
+  });
+});
+
+describe("the end of a task", () => {
+  it("is a success with one picture made, a failure with none, and neither after a stop", () => {
+    expect(outcomeOf(task([unit({ status: "done" }), unit({ status: "error" })]))).toBe("done");
+    expect(outcomeOf(task([unit({ status: "error" }), unit({ status: "cancelled" })]))).toBe("failed");
+    expect(outcomeOf(task([unit({ status: "cancelled" })]))).toBe("stopped");
+    expect(outcomeOf(task([unit({ status: "done" }), unit({ status: "queued" })]))).toBeNull();
+  });
+  it("is told once, and only for a task seen while it was made", () => {
+    const seen = new Set<string>();
+    const old = task([unit({ status: "done" })], { id: "old" });
+    expect(endedSince(seen, [old, task([unit()])])).toEqual([]);
+    const finished = task([unit({ status: "done" })]);
+    expect(endedSince(seen, [old, finished])).toEqual([{ task: finished, outcome: "done" }]);
+    expect(endedSince(seen, [old, finished])).toEqual([]);
+  });
+});
+
+describe("launches from a finished picture", () => {
+  const recipe: Recipe = { model: "m1", prompt: "a lake", width: 1360, height: 768, steps: 24, seed: 100, count: 4, guidance: 3.5, loras: [{ asset: "a1", weight: 0.8 }] };
+  const work: Pick<Work, "recipe" | "origin" | "prompt"> = {
+    recipe, prompt: "a lake",
+    origin: { engine: "mock", engine_version: "1", model: "M1", family: "f", place: "local", seed: 102, settings: {} },
+  };
+  it("repeats exactly the one picture: its own seed, not the first of its batch, and once", () => {
+    expect(exactRecipe(work)).toEqual({ ...recipe, seed: 102, count: 1 });
+  });
+  it("makes more like it with new seeds and the asked count", () => {
+    const more = withNewSeeds(work, 4);
+    expect(more).toEqual({ model: "m1", prompt: "a lake", width: 1360, height: 768, steps: 24, guidance: 3.5, loras: [{ asset: "a1", weight: 0.8 }], count: 4 });
+    expect("seed" in more).toBe(false);
+    expect(recipe.seed).toBe(100);
+  });
+  it("refines from the picture at its own size with the given strength", () => {
+    const refined = refineRecipe({ model: "m1", prompt: "x", width: 1024, height: 1024, count: 2, steps: 30 }, { work: "w1" }, 0.3, "a lake at dusk");
+    expect(refined).toEqual({ model: "m1", operation: "refine", prompt: "a lake at dusk", count: 2, steps: 30, source: { work: "w1", strength: 0.3 } });
+  });
+  it("repeats the settings without a size and takes the model only when it can run", () => {
+    const taken = repeatedSettings(work, [m1]);
+    expect(taken).toEqual({ patch: { prompt: "a lake", negative: "", steps: "24", seed: "102", modelId: "m1" }, missingModel: null });
+    expect(Object.keys(taken.patch)).not.toContain("aspect");
+    expect(Object.keys(taken.patch)).not.toContain("exactSize");
+    expect(Object.keys(taken.patch)).not.toContain("count");
+  });
+  it("keeps the form's model when the picture's is not installed or unknown, and says which", () => {
+    const absent = repeatedSettings(work, [card("m1", { unavailable: { code: "not_installed", detail: "" } })]);
+    expect(absent.patch.modelId).toBeUndefined();
+    expect(absent.missingModel).toBe("M1");
+    expect(repeatedSettings(work, []).missingModel).toBe("M1");
+    expect(repeatedSettings({ ...work, recipe: { ...recipe, steps: 20 } }, [m1]).patch.steps).toBe("");
+  });
+});
+
+describe("the press", () => {
+  const bodies: { url: string; body: Record<string, unknown> }[] = [];
+  beforeEach(() => {
+    bodies.length = 0;
+    vi.stubGlobal("EventSource", class { onmessage: unknown = null; close() {} });
+    vi.stubGlobal("fetch", (url: string, init: RequestInit = {}) => {
+      if (init.method === "POST") bodies.push({ url, body: JSON.parse(init.body as string) as Record<string, unknown> });
+      const recipe = init.body ? (JSON.parse(init.body as string) as Recipe) : { model: "m1" };
+      const answer = url.endsWith("/tasks")
+        ? { id: `t${bodies.length}`, recipe, units: [{ index: 0, job_id: `j${bodies.length}`, seed: 1 }] }
+        : { id: "w1", recipe: { model: "m1", prompt: "a lake", width: 1024, height: 1024, steps: 20, seed: 50, count: 2 }, origin: { seed: 51 }, prompt: "a lake" };
+      return Promise.resolve(new Response(JSON.stringify(answer), { status: 200 }));
+    });
+    const shown: TaskView = task([unit({ jobId: null, status: "done", work: "w1" })], { id: "shown" });
+    useCreate.setState({
+      models: [m1], modelId: "m1", prompt: "a lake", count: 2, aspect: "1:1", steps: "", seed: "", tasks: [shown], activeTask: "shown", activeUnit: 0,
+      mode: null, modePrompt: "", plan: fits, start: null, held: null, variation: "slight", strength: 60, submitError: null,
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("sends a plain creation without the queue option and keeps the plan's time for one picture", async () => {
+    expect(await useCreate.getState().press()).toBe(true);
+    expect(bodies[0].body).toEqual({ model: "m1", prompt: "a lake", width: 1024, height: 1024, count: 2 });
+    const made = useCreate.getState().tasks[0];
+    expect(made.planned).toBe(12);
+    expect(useCreate.getState().held).toEqual({ task: made.id, work: "w1", size: square });
+  });
+  it("asks for the first place in the queue on a Shift press", async () => {
+    await useCreate.getState().press({ ahead: true });
+    expect(bodies[0].body.ahead).toBe(true);
+  });
+  it("makes a slight variation as a refinement of the picture on screen at 0.3 and a strong one at 0.6", async () => {
+    useCreate.getState().setMode("vary");
+    await useCreate.getState().press();
+    expect(bodies[0].body).toEqual({ model: "m1", operation: "refine", prompt: "a lake", count: 2, source: { work: "w1", strength: 0.3 } });
+    useCreate.setState({ activeTask: "shown", variation: "strong" });
+    useCreate.getState().setMode("vary");
+    await useCreate.getState().press();
+    expect((bodies[1].body.source as { strength: number }).strength).toBe(0.6);
+    expect(useCreate.getState().mode).toBeNull();
+  });
+  it("makes 'more like this' from the picture's own recipe with new seeds", async () => {
+    useCreate.setState({ variation: "alike" });
+    useCreate.getState().setMode("vary");
+    await useCreate.getState().press();
+    expect(bodies[0].body).toEqual({ model: "m1", prompt: "a lake", width: 1024, height: 1024, steps: 20, count: 2 });
+  });
+  it("refines with the chosen strength and the typed words", async () => {
+    useCreate.getState().setMode("refine");
+    useCreate.setState({ strength: 45, modePrompt: " at dusk " });
+    await useCreate.getState().press();
+    expect(bodies[0].body).toEqual({ model: "m1", operation: "refine", prompt: "at dusk", count: 2, source: { work: "w1", strength: 0.45 } });
+  });
+  it("refines a picture handed in as a file from that file", async () => {
+    useCreate.setState({ start: { input: "in1", size: { width: 640, height: 480 } }, mode: "refine", tasks: [], activeTask: null });
+    await useCreate.getState().press();
+    expect(bodies[0].body.source).toEqual({ input: "in1", strength: 0.6 });
+    expect(useCreate.getState().start).toBeNull();
+    expect(useCreate.getState().tasks[0].units[0].size).toEqual({ width: 640, height: 480 });
+  });
+});

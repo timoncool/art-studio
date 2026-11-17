@@ -5,6 +5,7 @@ import { art, ASPECTS, sizeFor, type ModelCard } from "../../lib/art";
 import ModelList from "./ModelList";
 import { MAX_COUNT } from "./createLogic";
 import { useCreate } from "./createStore";
+import { ModelNeeds } from "./LaunchParts";
 import { unavailableKey } from "./modelDownload";
 import { SECTIONS, useSections, type Section } from "./sections";
 
@@ -95,6 +96,7 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
               <span className="cr-model-text">
                 <b>{model?.name ?? t("create.noModel")}</b>
                 {model?.unavailable && <small className="bad">{t(unavailableKey(model.unavailable.code))}</small>}
+                <ModelNeeds model={model} />
               </span>
             </span>
             <ChevronDown size={16} />

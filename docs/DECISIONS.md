@@ -67,3 +67,15 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     defaults are compared with the model authors' cards before a family is turned on.
 21. **A model of the catalogue names its files as the neighbour names them.** A file Dungeon Ultimate or another
     studio also downloads has the same address, name, size and checksum, so the shared folder serves one copy.
+22. **The launches of a finished picture.** "Slightly different" is a refinement of the picture at strength 0.3,
+    "Strongly different" at 0.6 (the service's own default), both by the model chosen in the form, so what stops
+    them is known before the press; "More like this", "4 variants with other seeds" and "Repeat exactly" send the
+    picture's own recipe (new seeds, or the picture's own seed once). The strength of "Refine" stops at 95 %:
+    100 % ignores the start picture and is a creation. "Repeat the settings" gives the form the prompt, the steps,
+    the seed and the sections, never a size, and the model only when it is installed (K42); what it left is said in
+    a line under the main button. These launches live in the picture's "More" menu, in the viewer and in the
+    palette: the approved row of actions under the picture stays as the concept draws it.
+23. **A blocked main button is not disabled.** It reads "Create · N problems" and a click opens the reasons with
+    their fixes inside the composer; an empty prompt is one of the reasons. The route ("model · size · 1 prompt ×
+    N → N pictures → to the gallery · time") is a visible line under the button, and the end of a task is told by
+    the sound and a system notification under the one switch "Sounds" of the settings.
