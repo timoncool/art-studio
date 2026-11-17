@@ -167,6 +167,8 @@ describe("an import of lists", () => {
     expect(section().querySelector("[role=status]")?.textContent).toContain("Importing lists");
     expect(retry().disabled).toBe(true);
     expect(button("Import").disabled).toBe(true);
+    expect(section().querySelector<HTMLInputElement>("input")!.disabled).toBe(true);
+    expect([...section().querySelectorAll<HTMLButtonElement>(".cr-seg button")].every((one) => one.disabled)).toBe(true);
     act(() => root.unmount());
     host.remove();
   });

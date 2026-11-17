@@ -34,12 +34,12 @@ function Importer() {
     <section className="wc-import" aria-label={t("prompts.wildcards.import")} aria-busy={importing}>
       <h4>{t("prompts.wildcards.import")}</h4>
       <div className="wc-row">
-        <input className="cr-input mono" value={path} placeholder={t("prompts.wildcards.importPlaceholder")} aria-label={t("prompts.wildcards.importPlaceholder")} onChange={(event) => setPath(event.target.value)} />
+        <input className="cr-input mono" value={path} disabled={importing} placeholder={t("prompts.wildcards.importPlaceholder")} aria-label={t("prompts.wildcards.importPlaceholder")} onChange={(event) => setPath(event.target.value)} />
         <button type="button" className="cr-chip cr-small" disabled={importing} onClick={() => void pick()}><FolderOpen size={14} />{t("prompts.wildcards.pickFolder")}</button>
       </div>
       <div className="wc-row">
         <span className="cr-seg" role="group" aria-label={t("prompts.wildcards.conflict")}>
-          {CONFLICTS.map((id) => <button key={id} type="button" className={conflict === id ? "on" : ""} aria-pressed={conflict === id} onClick={() => setConflict(id)}>{t(`prompts.wildcards.conflict_${id}`)}</button>)}
+          {CONFLICTS.map((id) => <button key={id} type="button" className={conflict === id ? "on" : ""} aria-pressed={conflict === id} disabled={importing} onClick={() => setConflict(id)}>{t(`prompts.wildcards.conflict_${id}`)}</button>)}
         </span>
         <button type="button" className="cr-chip cr-small" disabled={importing || path.trim() === ""} onClick={() => void useWildcards.getState().importFrom(path, conflict)}><Upload size={14} />{t("prompts.wildcards.importRun")}</button>
       </div>
