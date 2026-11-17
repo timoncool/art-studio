@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Work } from "../src/lib/art";
 import type { TaskView, UnitView } from "../src/components/create/createStore";
 import {
-  activeAfter, batchFor, cellOf, extendTo, feedKey, marksToFlip, menuFor, mergedTasks, NO_SELECTION, pick, pruned, repeatRecipe, selectAll, shownWork,
+  activeAfter, batchFor, cellOf, extendTo, extensionOf, feedKey, viewingAfter, marksToFlip, menuFor, mergedTasks, NO_SELECTION, pick, pruned, repeatRecipe, selectAll, shownWork,
   similarRecipe, stepsOf, summaryOf, toggle, withoutWorks, worksOf,
 } from "../src/components/create/feedLogic";
 
@@ -180,10 +180,34 @@ describe("menuFor", () => {
     expect(items.size.reason).toBe("create.feed.sizeUnknown");
     expect(items.similar.enabled && items.seed.enabled && items.open.enabled && items.download.enabled && items.remove.enabled).toBe(true);
   });
-  it("carries every item of the row: new project, template, compare and the gallery are present and dimmed", () => {
+  it("carries every item of the row: new project, template and compare are present and dimmed, the gallery works", () => {
     const items = all({ canUpscale: true, canExtend: true, referencesReady: true, fromWords: true, sizeKnown: true });
     expect(items.newProject.reason).toBe("create.feed.stage5");
-    for (const id of ["template", "compare", "gallery"] as const) expect(items[id]).toEqual({ id, enabled: false, reason: "create.soon" });
+    for (const id of ["template", "compare"] as const) expect(items[id]).toEqual({ id, enabled: false, reason: "create.soon" });
+    expect(items.gallery).toEqual({ id: "gallery", enabled: true, reason: null });
+  });
+});
+
+describe("viewingAfter", () => {
+  const tasks = [task("t1", [{ work: "w1" }, { work: "w2" }, { work: "w3" }])];
+  it("keeps the picture that stays", () => {
+    expect(viewingAfter(tasks, "w2", ["w1"])).toBe("w2");
+    expect(viewingAfter(tasks, null, ["w1"])).toBeNull();
+  });
+  it("takes the next picture of the task, else the previous, else none", () => {
+    expect(viewingAfter(tasks, "w1", ["w1"])).toBe("w2");
+    expect(viewingAfter(tasks, "w3", ["w3"])).toBe("w2");
+    expect(viewingAfter(tasks, "w2", ["w2", "w3"])).toBe("w1");
+    expect(viewingAfter(tasks, "w2", ["w1", "w2", "w3"])).toBeNull();
+  });
+});
+
+describe("extensionOf", () => {
+  it("names the real format of the picture and refuses a type that is not a picture", () => {
+    expect(extensionOf("image/png")).toBe("png");
+    expect(extensionOf("image/jpeg; charset=binary")).toBe("jpg");
+    expect(extensionOf("image/webp")).toBe("webp");
+    expect(extensionOf("text/html")).toBeNull();
   });
 });
 

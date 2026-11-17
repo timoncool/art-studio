@@ -165,6 +165,7 @@
       "lineage": "How the picture was made",
       "sourceUnread": "The source is not loaded yet: click to read it",
       "readFailed": "The picture could not be read. Check that the studio service is running and try again.",
+      "downloadFailed": "The picture could not be saved. Check that the studio service is running and try again.",
       "deleteFailed_one": "{{count}} picture was not moved to the trash. Try again.",
       "deleteFailed_other": "{{count}} pictures were not moved to the trash. Try again.",
       "undoTooLate_one": "{{count}} picture was already on its way to the trash: Undo came too late for it.",
@@ -186,6 +187,7 @@
   },
   "library": {
     "title": "A work of the library",
+    "readFailed": "This picture could not be opened in the library. Check that the studio service is running and try again.",
     "empty": {
       "title": "The library is empty",
       "hint": "Every picture you make is kept here."

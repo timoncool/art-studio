@@ -69,6 +69,7 @@ export default function FeedCommands({ tasks, unit }: { tasks: TaskView[]; unit:
     picture("extend", t("create.feed.menu.extend")),
     picture("reference", t("create.feed.menu.reference")),
     picture("open", t("create.feed.menu.open")),
+    picture("gallery", t("create.feed.menu.gallery")),
     picture("download", t("create.feed.menu.download")),
     picture("remove", t("create.feed.menu.remove")),
   ]);

@@ -169,6 +169,7 @@
       "lineage": "Como a imagem foi feita",
       "sourceUnread": "A origem ainda não foi carregada: clique para lê-la",
       "readFailed": "Não foi possível ler a imagem. Verifique se o serviço do estúdio está em execução e tente de novo.",
+      "downloadFailed": "Não foi possível salvar a imagem. Verifique se o serviço do estúdio está em execução e tente de novo.",
       "deleteFailed_one": "{{count}} imagem não foi movida para a lixeira. Tente de novo.",
       "deleteFailed_many": "{{count}} de imagens não foram movidas para a lixeira. Tente de novo.",
       "deleteFailed_other": "{{count}} imagens não foram movidas para a lixeira. Tente de novo.",
@@ -192,6 +193,7 @@
   },
   "library": {
     "title": "Obra da biblioteca",
+    "readFailed": "Não foi possível abrir esta imagem na biblioteca. Verifique se o serviço do estúdio está em execução e tente de novo.",
     "empty": {
       "title": "A biblioteca está vazia",
       "hint": "Cada imagem que você cria fica guardada aqui."

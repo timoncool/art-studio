@@ -1,3 +1,4 @@
+import { showInLibrary } from "../library/libraryNav";
 import { useCreate } from "./createStore";
 import { menuFor, type MenuItemId } from "./feedLogic";
 import { referencesReady, useFeed } from "./feedStore";
@@ -23,8 +24,9 @@ export function runMenuItem(item: MenuItemId, work: string): void {
   const available = menuOf(work).flatMap((group) => group.items).find((one) => one.id === item)?.enabled;
   if (!available) return;
   switch (item) {
-    case "upscale": void feed.showWork(work).then(() => create.setMode("upscale")); break;
-    case "extend": void feed.showWork(work).then(() => create.setMode("extend")); break;
+    case "upscale": void feed.showWork(work).then((task) => { if (task) create.setMode("upscale"); }); break;
+    case "extend": void feed.showWork(work).then((task) => { if (task) create.setMode("extend"); }); break;
+    case "gallery": showInLibrary(work); break;
     case "reference": feed.takeAsReference([work]); break;
     case "similar": void feed.similar(work); break;
     case "prompt": void feed.branchFrom(work); break;
@@ -46,7 +48,7 @@ export function runMenuItem(item: MenuItemId, work: string): void {
       if (unit) useCreate.setState({ exactSize: { width: unit.size.width, height: unit.size.height } });
       break;
     }
-    case "edit": case "newProject": case "control": case "template": case "compare": case "gallery": break;
+    case "edit": case "newProject": case "control": case "template": case "compare": break;
   }
 }
 

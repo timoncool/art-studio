@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { art, ArtError, type Recipe, type Work } from "../../lib/art";
 import { useCreate, type TaskView } from "./createStore";
 import {
-  activeAfter, extendTo, marksToFlip, mergedTasks, NO_SELECTION, pendingOf, pick, pruned, repeatRecipe, selectAll, similarRecipe, sizeOfWork, stepsOf, summaryOf, toggle, UNDO_MS, withoutWorks,
+  activeAfter, extendTo, extensionOf, viewingAfter, marksToFlip, mergedTasks, NO_SELECTION, pendingOf, pick, pruned, repeatRecipe, selectAll, similarRecipe, sizeOfWork, stepsOf, summaryOf, toggle, UNDO_MS, withoutWorks,
   type Density, type Selection,
 } from "./feedLogic";
 import { branchedFrom, LIVE, promptsOf, stepHistory, type HistoryState } from "./promptHistory";
@@ -16,7 +16,12 @@ export const referencesReady = addReference !== undefined;
 
 const DENSITY_KEY = "art-studio:create-feed-density";
 const savedDensity = (): Density => {
-  try { return localStorage.getItem(DENSITY_KEY) === "compact" ? "compact" : "comfortable"; } catch { return "comfortable"; }
+  try {
+    return localStorage.getItem(DENSITY_KEY) === "compact" ? "compact" : "comfortable";
+  } catch (problem) {
+    console.warn("[create] the density of the feed could not be read:", problem);
+    return "comfortable";
+  }
 };
 
 export type Notice = { words: Words; detail: string | null };
@@ -50,7 +55,7 @@ type FeedState = {
   flush: (keepalive?: boolean) => Promise<void>;
   markWorks: (works: string[], kind: "favorite" | "disliked") => Promise<void>;
   takeAsReference: (works: string[]) => void;
-  saveWorks: (works: string[]) => void;
+  saveWorks: (works: string[]) => Promise<void>;
   repeatStep: (work: string) => Promise<void>;
   similar: (work: string) => Promise<void>;
   /** Puts the picture on screen; a picture the feed has not loaded is read first. Null when it could not be read. */
@@ -68,6 +73,9 @@ type FeedState = {
 
 let timer: number | undefined;
 let promptSteps: HistoryState = LIVE;
+/** Counts every change of the picture on screen, so a read that comes back after the person moved on does not move the screen again. */
+let selectAsk = 0;
+const walking = new Set<string>();
 
 export const useFeed = create<FeedState>((set, get) => {
   const fail = (words: Words, problem: unknown) => set({ notice: failed(words, problem) });
@@ -151,6 +159,9 @@ export const useFeed = create<FeedState>((set, get) => {
       window.clearTimeout(timer);
       const create = useCreate.getState();
       const next = activeAfter(create.tasks, { task: create.activeTask, unit: create.activeUnit }, [...get().hidden, ...works]);
+      const everyGone = [...get().hidden, ...works];
+      const viewing = viewingAfter(create.tasks, create.viewing, everyGone);
+      if (viewing !== create.viewing) useCreate.setState({ viewing });
       if (next.moved) useCreate.setState({ activeTask: next.task, activeUnit: next.unit, mode: null, modePrompt: "" });
       set((state) => ({ hidden: [...new Set([...state.hidden, ...works])], notice: null }));
       timer = window.setTimeout(() => { void commit(false); }, UNDO_MS);
@@ -173,21 +184,34 @@ export const useFeed = create<FeedState>((set, get) => {
       if (!addReference) return set({ notice: { words: { key: "create.feed.referencesMissing" }, detail: null } });
       for (const work of works) addReference(work);
     },
-    saveWorks: (works) => {
+    saveWorks: async (works) => {
       for (const work of works) {
-        const link = document.createElement("a");
-        link.href = art.fileUrl(work);
-        link.download = `${work}.png`;
-        document.body.append(link);
-        link.click();
-        link.remove();
+        try {
+          const answer = await fetch(art.fileUrl(work));
+          if (!answer.ok) throw new Error(`${answer.status} ${answer.statusText}`);
+          const blob = await answer.blob();
+          const extension = extensionOf(blob.type);
+          if (!extension) throw new Error(`the service sent the picture as "${blob.type}"`);
+          const link = document.createElement("a");
+          const url = URL.createObjectURL(blob);
+          link.href = url;
+          link.download = `${work}.${extension}`;
+          document.body.append(link);
+          link.click();
+          link.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        } catch (problem) {
+          fail({ key: "create.feed.downloadFailed" }, problem);
+          return;
+        }
       }
     },
     repeatStep: (work) => queueFrom(work, repeatRecipe),
     similar: (work) => queueFrom(work, similarRecipe),
     showWork: async (work) => {
+      const mine = ++selectAsk;
       const task = await taskOf(work);
-      if (!task) return null;
+      if (!task || mine !== selectAsk) return null;
       useCreate.getState().select(task.id, task.units.find((one) => one.work === work)?.index ?? 0);
       return task;
     },
@@ -196,21 +220,27 @@ export const useFeed = create<FeedState>((set, get) => {
       if (task) await useCreate.getState().recall(task.id);
     },
     ensureLineage: async (work) => {
-      for (let guard = 0; guard < 24; guard++) {
-        const { missing } = stepsOf(work, useCreate.getState().lineage);
-        if (!missing) return;
-        let read: Work;
-        try {
-          read = await art.work(missing);
-        } catch (problem) {
-          if (problem instanceof ArtError && problem.code === "work_not_found") set((state) => ({ gone: [...new Set([...state.gone, missing])] }));
-          else fail({ key: "create.feed.readFailed" }, problem);
-          return;
+      if (walking.has(work)) return;
+      walking.add(work);
+      try {
+        for (let guard = 0; guard < 24; guard++) {
+          const { missing } = stepsOf(work, useCreate.getState().lineage);
+          if (!missing) return;
+          let read: Work;
+          try {
+            read = await art.work(missing);
+          } catch (problem) {
+            if (problem instanceof ArtError && problem.code === "work_not_found") set((state) => ({ gone: [...new Set([...state.gone, missing])] }));
+            else fail({ key: "create.feed.readFailed" }, problem);
+            return;
+          }
+          useCreate.setState((state) => ({
+            lineage: { ...state.lineage, [read.id]: { parent: read.parent?.work ?? null, operation: read.operation } },
+            marks: { ...state.marks, [read.id]: state.marks[read.id] ?? { favorite: read.favorite, disliked: read.disliked } },
+          }));
         }
-        useCreate.setState((state) => ({
-          lineage: { ...state.lineage, [read.id]: { parent: read.parent?.work ?? null, operation: read.operation } },
-          marks: { ...state.marks, [read.id]: state.marks[read.id] ?? { favorite: read.favorite, disliked: read.disliked } },
-        }));
+      } finally {
+        walking.delete(work);
       }
     },
     dismissNotice: () => set({ notice: null }),
@@ -228,6 +258,10 @@ export const useFeed = create<FeedState>((set, get) => {
       if (from) create.set({ prompt: from });
     },
   };
+});
+
+useCreate.subscribe((state, before) => {
+  if (state.activeTask !== before.activeTask || state.activeUnit !== before.activeUnit) selectAsk++;
 });
 
 window.addEventListener("pagehide", () => { void useFeed.getState().flush(true); });

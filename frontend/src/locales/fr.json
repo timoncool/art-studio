@@ -169,6 +169,7 @@
       "lineage": "Comment l'image a été faite",
       "sourceUnread": "La source n'est pas encore chargée : cliquez pour la lire",
       "readFailed": "L'image n'a pas pu être lue. Vérifiez que le service du studio fonctionne, puis réessayez.",
+      "downloadFailed": "L'image n'a pas pu être enregistrée. Vérifiez que le service du studio fonctionne, puis réessayez.",
       "deleteFailed_one": "{{count}} image n'a pas été mise à la corbeille. Réessayez.",
       "deleteFailed_many": "{{count}} d'images n'ont pas été mises à la corbeille. Réessayez.",
       "deleteFailed_other": "{{count}} images n'ont pas été mises à la corbeille. Réessayez.",
@@ -192,6 +193,7 @@
   },
   "library": {
     "title": "Œuvre de la bibliothèque",
+    "readFailed": "Cette image n'a pas pu être ouverte dans la bibliothèque. Vérifiez que le service du studio fonctionne, puis réessayez.",
     "empty": {
       "title": "La bibliothèque est vide",
       "hint": "Chaque image que vous créez est conservée ici."

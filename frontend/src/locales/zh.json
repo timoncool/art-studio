@@ -161,6 +161,7 @@
       "lineage": "这张图片的生成过程",
       "sourceUnread": "来源尚未加载：点击读取",
       "readFailed": "无法读取这张图片。请确认工作室服务正在运行，然后重试。",
+      "downloadFailed": "无法保存这张图片。请确认工作室服务正在运行，然后重试。",
       "deleteFailed_other": "{{count}} 张图片未能移到回收站。请重试。",
       "undoTooLate_other": "{{count}} 张图片已在移往回收站的途中，撤销来不及了。",
       "sizeUnknown": "这张图片的尺寸未知",
@@ -180,6 +181,7 @@
   },
   "library": {
     "title": "作品库中的作品",
+    "readFailed": "无法在作品库中打开这张图片。请确认工作室服务正在运行，然后重试。",
     "empty": {
       "title": "作品库还是空的",
       "hint": "你生成的每张图片都保存在这里。"

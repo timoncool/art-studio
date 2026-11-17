@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { art, ArtError } from "../src/lib/art";
+import { art, ArtError, type Work } from "../src/lib/art";
 import { useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
 import { UNDO_MS } from "../src/components/create/feedLogic";
 import { useFeed } from "../src/components/create/feedStore";
 
 vi.mock("../src/lib/art", async (original) => {
   const actual = await original<typeof import("../src/lib/art")>();
-  return { ...actual, art: { ...actual.art, deleteWork: vi.fn() } };
+  return { ...actual, art: { ...actual.art, deleteWork: vi.fn(), work: vi.fn() } };
 });
 
 const unit = (work: string, index: number): UnitView => ({
@@ -19,13 +19,15 @@ const tasks = (): TaskView[] => [
 ];
 const worksLeft = () => useCreate.getState().tasks.flatMap((task) => task.units.map((one) => one.work));
 const deleteWork = vi.mocked(art.deleteWork);
+const readWorkMock = vi.mocked(art.work);
 
 beforeEach(() => {
   vi.useFakeTimers();
+  readWorkMock.mockReset();
   deleteWork.mockReset();
   deleteWork.mockResolvedValue({ deleted: "x" });
-  useCreate.setState({ tasks: tasks(), activeTask: "t2", activeUnit: 0, lineage: {}, marks: {} });
-  useFeed.setState({ hidden: [], sent: [], notice: null });
+  useCreate.setState({ tasks: tasks(), activeTask: "t2", activeUnit: 0, lineage: {}, marks: {}, viewing: null });
+  useFeed.setState({ hidden: [], sent: [], notice: null, gone: [] });
 });
 afterEach(async () => {
   await useFeed.getState().flush();
@@ -105,5 +107,51 @@ describe("deferred delete with Undo", () => {
   it("moves the picture on screen off a deleted work at once", () => {
     useFeed.getState().removeWorks(["w3"]);
     expect(useCreate.getState().activeTask).toBe("t1");
+  });
+});
+
+const readWork = (id: string, parent: string | null) =>
+  ({ id, operation: "refine", favorite: false, disliked: false, parent: parent ? { work: parent, relation: "refine" } : undefined }) as unknown as Work;
+
+describe("lineage walk", () => {
+  it("reads each missing parent once however many walks are asked for", async () => {
+    const chain: Record<string, string | null> = { w9: "w8", w8: "w7", w7: null };
+    readWorkMock.mockImplementation((id) => Promise.resolve(readWork(id, chain[id])));
+    await Promise.all([useFeed.getState().ensureLineage("w9"), useFeed.getState().ensureLineage("w9"), useFeed.getState().ensureLineage("w9")]);
+    expect(readWorkMock.mock.calls.map(([id]) => id)).toEqual(["w9", "w8", "w7"]);
+    await useFeed.getState().ensureLineage("w9");
+    expect(readWorkMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("a read that comes back after the person moved on", () => {
+  it("does not move the screen back", async () => {
+    let answer: (work: Work) => void = () => undefined;
+    readWorkMock.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    const asked = useFeed.getState().showWork("w9");
+    useCreate.getState().select("t1", 1);
+    answer({ ...readWork("w9", null), task: "tx", created_at: 1, width: 8, height: 8, prompt: "p", recipe: { model: "m" }, origin: { seed: 1 } } as unknown as Work);
+    expect(await asked).toBeNull();
+    expect(useCreate.getState().activeTask).toBe("t1");
+    expect(useCreate.getState().activeUnit).toBe(1);
+  });
+});
+
+describe("the viewer on a deleted picture", () => {
+  it("moves to the next picture of the task, then to none", () => {
+    useCreate.setState({ viewing: "w1" });
+    useFeed.getState().removeWorks(["w1"]);
+    expect(useCreate.getState().viewing).toBe("w2");
+    useFeed.getState().removeWorks(["w2"]);
+    expect(useCreate.getState().viewing).toBeNull();
+  });
+});
+
+describe("saving a picture", () => {
+  it("says so when the service sends something that is not a picture", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(new Blob(["x"], { type: "text/html" }))));
+    await useFeed.getState().saveWorks(["w1"]);
+    expect(useFeed.getState().notice?.words).toEqual({ key: "create.feed.downloadFailed" });
+    vi.unstubAllGlobals();
   });
 });

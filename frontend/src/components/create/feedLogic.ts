@@ -184,7 +184,7 @@ export function menuFor(facts: { canUpscale: boolean; canExtend: boolean; refere
         item("promptOnly", facts.fromWords ? null : "create.feed.notFromWords"), item("seed"), item("size", facts.sizeKnown ? null : "create.feed.sizeUnknown"),
       ],
     },
-    { id: "other", items: [item("compare", "create.soon"), item("gallery", "create.soon"), item("open"), item("download"), item("remove")] },
+    { id: "other", items: [item("compare", "create.soon"), item("gallery"), item("open"), item("download"), item("remove")] },
   ];
 }
 
@@ -198,6 +198,22 @@ export function activeAfter(tasks: TaskView[], active: { task: string | null; un
   const same = left.find((one) => one.id === active.task) ?? left[0];
   return { task: same?.id ?? null, unit: same?.units[0].index ?? 0, moved: true };
 }
+
+/** The picture the viewer shows once some works are gone: the same one when it stays, else the next of its task, else the previous, else none. */
+export function viewingAfter(tasks: TaskView[], viewing: string | null, gone: Iterable<string>): string | null {
+  const wanted = new Set(gone);
+  if (!viewing || !wanted.has(viewing)) return viewing;
+  const task = tasks.find((one) => one.units.some((unit) => unit.work === viewing));
+  if (!task) return null;
+  const works = task.units.flatMap((unit) => (unit.work ? [unit.work] : []));
+  const at = works.indexOf(viewing);
+  return works.slice(at + 1).find((work) => !wanted.has(work)) ?? works.slice(0, at).reverse().find((work) => !wanted.has(work)) ?? null;
+}
+
+const FORMATS: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif" };
+
+/** The file extension of a picture from the type the service sent it with; null for a type that is not a known picture. */
+export const extensionOf = (type: string): string | null => FORMATS[type.split(";")[0].trim().toLowerCase()] ?? null;
 
 export type Step = { work: string; operation: string };
 
