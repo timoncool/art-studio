@@ -20,6 +20,7 @@ use crate::assets::{AssetError, Assets};
 use crate::engines::Engines;
 use crate::jobs::{self, JobKind, JobMeta, JobQueue, ProgressFn};
 use crate::library::{Library, LibraryError, NewWork, Origin, Parent};
+use crate::runs::Run;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum CreateError {
@@ -301,6 +302,7 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
     jobs::on_finish_current(move || finishing.request(CancelKind::AfterCurrent));
     let saving = progress.clone();
     let mut sink = UnitSink { progress, slot, frame: 0 };
+    let planned = deps.engines.plan(&prepared.model.model, &request).ok();
     let output = match deps.engines.run(&prepared.model.model, &request, &cancel, &mut sink) {
         Ok(output) => output,
         Err(EngineError::Cancelled) => return Err(jobs::CANCELLED.to_string()),
@@ -318,8 +320,10 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
         "steps_ms": output.timings.steps_ms,
         "decode_ms": output.timings.decode_ms,
         "peak_vram_bytes": output.peak_vram_bytes,
+        "peak_source": output.peak_source,
         "at": crate::platform::time::unix_seconds(),
     }));
+    let applied = output.settings.clone();
     let mut kept = recipe.clone();
     kept.seed = Some(output.seed);
     let work = deps
@@ -349,8 +353,37 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
             image: output.image,
         })
         .map_err(|error| failed(CreateError::Library(error)))?;
+    let run = Run {
+        at: crate::platform::time::unix_seconds(),
+        task: Some(task.to_string()),
+        work: work.id.clone(),
+        operation: kept.operation.name().to_string(),
+        engine: prepared.model.model.engine.clone(),
+        engine_version: prepared.model.engine_version.clone(),
+        backend: deps.engines.backend_named(&prepared.model.model.engine),
+        model: kept.model.clone(),
+        family: prepared.model.family.id.clone(),
+        width: work.width,
+        height: work.height,
+        steps: request.steps,
+        seed: output.seed,
+        references: (request.references.len() + usize::from(request.operation == art_engine_api::Operation::Edit)) as u32,
+        load_ms: output.timings.load_ms,
+        steps_ms: output.timings.steps_ms,
+        decode_ms: output.timings.decode_ms,
+        peak_vram_bytes: output.peak_vram_bytes,
+        peak_source: output.peak_source.map(str::to_string),
+        plan_vram_bytes: planned.as_ref().map(|plan| plan.vram_bytes),
+        plan_seconds: planned.as_ref().and_then(|plan| plan.seconds),
+        settings: Value::Object(applied),
+    };
+    let mut answer = json!({ "work": work.id, "task": task, "index": index, "seed": output.seed, "width": work.width, "height": work.height });
+    if let Err(detail) = deps.engines.runs().record(run) {
+        tracing::error!("[ERROR] the run journal: {detail}");
+        answer["run_journal_error"] = json!({ "code": "run_journal_unwritable", "detail": detail });
+    }
     crate::app::publish(json!({ "changed": "works", "work": work.id, "task": task }));
-    Ok(json!({ "work": work.id, "task": task, "index": index, "seed": output.seed, "width": work.width, "height": work.height }))
+    Ok(answer)
 }
 
 #[cfg(test)]

@@ -622,6 +622,7 @@ impl Engine for SdcppEngine {
                 decode_ms: ended.duration_since(until).as_millis() as u64,
             },
             peak_vram_bytes: None,
+            peak_source: None,
             settings,
         })
     }
@@ -705,6 +706,74 @@ mod tests {
         fn progress(&mut self, _progress: Progress) {}
         fn preview(&mut self, _image: &Pixels) {}
     }
+
+/// The real library with a family's real weights loaded. The environment is that of the contract test;
+/// `ART_SDCPP_OUT` is required here, the pictures are kept there for a look.
+struct Real {
+    engine: SdcppEngine,
+    family: String,
+    steps: u32,
+    out: PathBuf,
+}
+
+impl Real {
+    fn load() -> Self {
+        let mut folders = std::env::var("ART_SDCPP_RUNTIME").expect("ART_SDCPP_RUNTIME").split(';').map(PathBuf::from).collect::<Vec<_>>();
+        let dir = folders.remove(0);
+        let models = PathBuf::from(std::env::var("ART_SDCPP_MODELS").expect("ART_SDCPP_MODELS"));
+        let out = PathBuf::from(std::env::var("ART_SDCPP_OUT").expect("ART_SDCPP_OUT"));
+        let family = std::env::var("ART_SDCPP_FAMILY").unwrap_or_else(|_| "krea2-turbo".into());
+        let mut engine = SdcppEngine::new(vec![Runtime { backend: BackendId::Cuda12, dir, beside: folders }]);
+        engine.families = recipes::with_candidates();
+        for known in &mut engine.families {
+            known.family.caps.refine = true;
+            known.family.caps.mask = art_engine_api::MaskSupport::Native;
+            if known.family.id == "flux3-klein" {
+                known.family.caps.references = 2;
+                known.family.caps.edit_by_words = true;
+            }
+        }
+        let part = |role, name: &str| ModelPart { role, slot: String::new(), path: models.join(name) };
+        let (parts, steps) = match family.as_str() {
+            "krea2-turbo" => (vec![part(Role::Diffusion, "krea2-turbo-Q4_K_M.gguf"), part(Role::TextEncoder, "qwen3-vl-4b-abliterated-Q4_K_M.gguf"), part(Role::Vae, "wan_2.1_vae.safetensors")], 8),
+            "flux3-klein" => (
+                vec![
+                    part(Role::Diffusion, "flux-3-image-klein-Q4_K_M.gguf"),
+                    part(Role::TextEncoder, "qwen3-vl-4b-abliterated-Q4_K_M.gguf"),
+                    part(Role::Vae, "flux2-vae.safetensors"),
+                    part(Role::PreviewDecoder, "taef2.safetensors"),
+                ],
+                16,
+            ),
+            other => panic!("no files are named for {other}"),
+        };
+        let set = ModelSet { id: family.clone(), family: family.clone(), parts };
+        engine.load(&set, &MemoryBudget { vram_bytes: None, ram_bytes: u64::MAX }).expect("load");
+        Real { engine, family, steps, out }
+    }
+}
+
+/// Whether pixels are a picture and not black, flat or noise: neither dark nor bright throughout, with
+/// contrast, and with neighbouring pixels near each other (noise has them far apart).
+fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
+    let data = rgb(image);
+    let width = image.width as usize;
+    let luma: Vec<f32> = data.chunks_exact(3).map(|pixel| 0.299 * pixel[0] as f32 + 0.587 * pixel[1] as f32 + 0.114 * pixel[2] as f32).collect();
+    let mean = luma.iter().sum::<f32>() / luma.len() as f32;
+    let deviation = (luma.iter().map(|value| (value - mean).powi(2)).sum::<f32>() / luma.len() as f32).sqrt();
+    let neighbours: f32 = luma.chunks_exact(width).map(|row| row.windows(2).map(|pair| (pair[0] - pair[1]).abs()).sum::<f32>()).sum::<f32>() / (luma.len() - luma.len() / width) as f32;
+    println!("picture check: mean {mean:.1}, deviation {deviation:.1}, neighbour difference {neighbours:.2}");
+    if !(10.0..=245.0).contains(&mean) {
+        return Err(format!("the picture is black or white: mean {mean:.1}"));
+    }
+    if deviation < 12.0 {
+        return Err(format!("the picture is flat: deviation {deviation:.1}"));
+    }
+    if neighbours > 30.0 {
+        return Err(format!("the picture is noise: neighbours differ by {neighbours:.1}"));
+    }
+    Ok(())
+}
 
     /// The contract on the real library and real weights. `ART_SDCPP_RUNTIME` is the folder of the library
     /// (`;`-separated folders after it are its runtime's), `ART_SDCPP_MODELS` the folder with the files named
@@ -799,43 +868,39 @@ mod tests {
         std::fs::write(out.join(name), file).expect("the picture is kept");
     }
 
-    /// A picture changed by the real library: redrawn by strength and filled by a mask. The environment is that
-    /// of the contract test; `ART_SDCPP_OUT` is required, the pictures are kept there for a look. Heavy.
+    /// A picture changed by the real library: redrawn by strength at several step counts and filled by a mask.
+    /// The environment is that of the contract test; `ART_SDCPP_OUT` is required, the pictures are kept there for
+    /// a look. Heavy.
     #[test]
     #[ignore]
     fn the_real_engine_changes_a_picture() {
-        let mut folders = std::env::var("ART_SDCPP_RUNTIME").expect("ART_SDCPP_RUNTIME").split(';').map(PathBuf::from).collect::<Vec<_>>();
-        let dir = folders.remove(0);
-        let models = PathBuf::from(std::env::var("ART_SDCPP_MODELS").expect("ART_SDCPP_MODELS"));
-        let out = PathBuf::from(std::env::var("ART_SDCPP_OUT").expect("ART_SDCPP_OUT"));
-        let mut engine = SdcppEngine::new(vec![Runtime { backend: BackendId::Cuda12, dir, beside: folders }]);
-        for known in &mut engine.families {
-            known.family.caps.refine = true;
-            known.family.caps.mask = art_engine_api::MaskSupport::Native;
-        }
-        let part = |role, name: &str| ModelPart { role, slot: String::new(), path: models.join(name) };
-        let set = ModelSet {
-            id: "krea2-turbo".into(),
-            family: "krea2-turbo".into(),
-            parts: vec![part(Role::Diffusion, "krea2-turbo-Q4_K_M.gguf"), part(Role::TextEncoder, "qwen3-vl-4b-abliterated-Q4_K_M.gguf"), part(Role::Vae, "wan_2.1_vae.safetensors")],
-        };
-        engine.load(&set, &MemoryBudget { vram_bytes: None, ram_bytes: u64::MAX }).expect("load");
-        let base = Request::new("krea2-turbo", Operation::Create, "a wooden cabin by a lake, autumn, photograph", 768, 768, 8, 11);
-        let first = engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create").image;
-        keep(&out, "change-0-base.ppm", &first);
+        let real = Real::load();
+        let family = real.family.clone();
+        let base = Request::new(family.clone(), Operation::Create, "a wooden cabin by a lake, autumn, photograph", 768, 768, real.steps, 11);
+        let first = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create").image;
+        keep(&real.out, &format!("{family}-change-0-base.ppm"), &first);
+        looks_like_a_picture(&first).expect("the base picture");
 
-        let mut refine = base.clone();
-        refine.operation = Operation::Refine;
-        refine.prompt = "a wooden cabin by a lake, winter, snow, photograph".into();
-        refine.source = Some(art_engine_api::Source { image: first.clone(), strength: 0.5 });
-        let mut steps = Steps(Vec::new());
-        let refined = engine.run(&refine, &CancelFlag::new(), &mut steps).expect("refine").image;
-        keep(&out, "change-1-refined.ppm", &refined);
-        let sampled = steps.0.iter().filter(|progress| progress.stage == Stage::Sampling).map(|progress| progress.steps).max().unwrap_or(0);
-        println!("refine: the engine ran {sampled} steps for 8 asked at strength 0.5");
-        assert_eq!((refined.width, refined.height), (768, 768));
-        assert!(refined != first, "a refined picture differs from its source");
-        assert_eq!(sampled, 8, "a refine runs the steps asked for");
+        for (asked, strength, name) in [(real.steps, 0.5f32, "refined-a"), (6, 0.3, "refined-b"), (4, 0.9, "refined-c"), (1, 0.5, "refined-d")] {
+            let mut refine = base.clone();
+            refine.operation = Operation::Refine;
+            refine.steps = asked;
+            refine.prompt = "a wooden cabin by a lake, winter, snow, photograph".into();
+            refine.source = Some(art_engine_api::Source { image: first.clone(), strength });
+            let mut steps = Steps(Vec::new());
+            let output = real.engine.run(&refine, &CancelFlag::new(), &mut steps).expect("refine");
+            keep(&real.out, &format!("{family}-change-1-{name}.ppm"), &output.image);
+            let sampling: Vec<&Progress> = steps.0.iter().filter(|progress| progress.stage == Stage::Sampling).collect();
+            let total = sampling.iter().map(|progress| progress.steps).max().unwrap_or(0);
+            let done = sampling.iter().map(|progress| progress.step).max().unwrap_or(0);
+            println!("refine {name}: {asked} steps asked at strength {strength}, the engine reports {done} of {total}; settings {}", serde_json::Value::Object(output.settings.clone()));
+            assert_eq!((output.image.width, output.image.height), (768, 768));
+            assert!(output.image != first, "a refined picture differs from its source");
+            assert_eq!((done, total), (asked, asked), "a refine runs the steps asked for");
+            if asked > 1 {
+                looks_like_a_picture(&output.image).unwrap_or_else(|why| panic!("{name}: {why}"));
+            }
+        }
 
         let mut fill = base.clone();
         fill.operation = Operation::Fill;
@@ -848,10 +913,48 @@ mod tests {
             }
         }
         fill.mask = Some(art_engine_api::Mask { image: Pixels::new(768, 768, 1, covered).unwrap() });
-        let filled = engine.run(&fill, &CancelFlag::new(), &mut Quiet).expect("fill").image;
-        keep(&out, "change-2-filled.ppm", &filled);
+        let filled = real.engine.run(&fill, &CancelFlag::new(), &mut Quiet).expect("fill").image;
+        keep(&real.out, &format!("{family}-change-2-filled.ppm"), &filled);
         let half = 384 * 768 * 3;
         assert!(filled.data[..half] == rgb(&first)[..half], "what the mask does not cover is the source, bit for bit");
         assert!(filled.data[half..] != rgb(&first)[half..], "what the mask covers is redrawn");
+        looks_like_a_picture(&filled).expect("the filled picture");
+    }
+
+    /// A picture changed by words with a reference of its own, by the real library; the family is FLUX.3 Image
+    /// Klein (`ART_SDCPP_FAMILY`). Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_edits_by_words_and_by_a_reference() {
+        let real = Real::load();
+        assert_eq!(real.family, "flux3-klein", "the family that takes reference pictures");
+        let family = real.family.clone();
+        let base = Request::new(family.clone(), Operation::Create, "a wooden cabin by a lake, autumn, photograph", 768, 768, real.steps, 11);
+        let cabin = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create").image;
+        keep(&real.out, "edit-0-cabin.ppm", &cabin);
+        let mut fox = base.clone();
+        fox.prompt = "a red fox sitting in the snow, photograph".into();
+        fox.seed = 5;
+        let fox = real.engine.run(&fox, &CancelFlag::new(), &mut Quiet).expect("create").image;
+        keep(&real.out, "edit-1-fox.ppm", &fox);
+
+        let mut edit = base.clone();
+        edit.operation = Operation::Edit;
+        edit.prompt = "the same cabin at night under stars".into();
+        edit.source = Some(art_engine_api::Source { image: cabin.clone(), strength: 1.0 });
+        let by_words = real.engine.run(&edit, &CancelFlag::new(), &mut Quiet).expect("edit by words");
+        keep(&real.out, "edit-2-by-words.ppm", &by_words.image);
+        assert_eq!(by_words.settings["references"], 1, "the source went in as the one reference");
+        assert!(by_words.settings.get("strength").is_none(), "an edit by words has no strength");
+        assert!(by_words.image != cabin);
+        looks_like_a_picture(&by_words.image).expect("the edit by words");
+
+        edit.prompt = "the red fox sits in front of the cabin".into();
+        edit.references = vec![art_engine_api::Reference { image: fox.clone(), weight: 1.0 }];
+        let by_reference = real.engine.run(&edit, &CancelFlag::new(), &mut Quiet).expect("edit with a reference");
+        keep(&real.out, "edit-3-by-reference.ppm", &by_reference.image);
+        assert_eq!(by_reference.settings["references"], 2);
+        assert!(by_reference.image != by_words.image, "a reference changes the picture");
+        looks_like_a_picture(&by_reference.image).expect("the edit with a reference");
     }
 }

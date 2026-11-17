@@ -170,6 +170,7 @@ impl Engine for MockEngine {
                 seed: request.seed,
                 timings: Timings { load_ms: 0, steps_ms: started.elapsed().as_millis() as u64, decode_ms: 0 },
                 peak_vram_bytes: Some(0),
+                peak_source: Some("engine"),
                 settings,
             });
         }
@@ -208,6 +209,7 @@ impl Engine for MockEngine {
             seed: request.seed,
             timings: Timings { load_ms: 0, steps_ms, decode_ms: decode.elapsed().as_millis() as u64 },
             peak_vram_bytes: Some(0),
+            peak_source: Some("engine"),
             settings,
         })
     }

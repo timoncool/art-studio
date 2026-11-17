@@ -51,6 +51,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/jobs/{job_id}/preview", get(create_api::job_preview))
         .route("/engines", get(create_api::engines_get))
         .route("/engines/unload", post(create_api::engines_unload))
+        .route("/runs", get(create_api::runs_get))
         .route("/models", get(create_api::models_get))
         .route("/tasks", post(create_api::task_create))
         .route("/tasks/plan", post(create_api::task_plan))

@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 use art_engine_api::{validate, CancelFlag, EngineError, Fit, MemoryBudget, ModelSet, Output, Plan, Progress, Request, Sink, Stage};
 use serde::Serialize;
 
-use super::{arbiter, registry, Entry};
+use super::{arbiter, hw, registry, Entry};
+use crate::runs::Runs;
 
 /// A model set and the engine that runs it.
 #[derive(Clone, Debug)]
@@ -24,37 +25,54 @@ struct Held {
     others: u64,
 }
 
-/// The most memory of the card in use while a run goes, sampled from a thread of its own. An engine that
-/// measures its own peak is believed first; this is for the ones that do not.
 struct PeakWatch {
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The card's memory in use, by every program.
     peak: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// What the driver counts this process holding; stays at `NOT_SEEN` where it does not say.
+    process: std::sync::Arc<std::sync::atomic::AtomicU64>,
     thread: std::thread::JoinHandle<()>,
 }
 
 impl PeakWatch {
     const EVERY: Duration = Duration::from_millis(250);
+    const NOT_SEEN: u64 = u64::MAX;
 
     fn start() -> Self {
         use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         let peak = std::sync::Arc::new(AtomicU64::new(arbiter::card_used()));
-        let (stopped, seen) = (stop.clone(), peak.clone());
+        let process = std::sync::Arc::new(AtomicU64::new(Self::NOT_SEEN));
+        let (stopped, seen, mine) = (stop.clone(), peak.clone(), process.clone());
         let thread = std::thread::spawn(move || {
             while !stopped.load(Ordering::Relaxed) {
-                seen.fetch_max(arbiter::card_used(), Ordering::Relaxed);
+                Self::sample(&seen, &mine);
                 std::thread::sleep(Self::EVERY);
             }
         });
-        PeakWatch { stop, peak, thread }
+        PeakWatch { stop, peak, process, thread }
     }
 
-    fn finish(self) -> u64 {
+    fn sample(card: &std::sync::atomic::AtomicU64, process: &std::sync::atomic::AtomicU64) {
+        use std::sync::atomic::Ordering;
+        card.fetch_max(arbiter::card_used(), Ordering::Relaxed);
+        if let Some(held) = hw::process_vram() {
+            let before = process.load(Ordering::Relaxed);
+            process.store(if before == Self::NOT_SEEN { held } else { before.max(held) }, Ordering::Relaxed);
+        }
+    }
+
+    /// The peak of the run and how it was seen: the driver's count of this process where it gives one, else the
+    /// card's memory in use above what other programs held (`others`).
+    fn finish(self, others: u64) -> (u64, &'static str) {
         use std::sync::atomic::Ordering;
         self.stop.store(true, Ordering::Relaxed);
         let _ = self.thread.join();
-        self.peak.fetch_max(arbiter::card_used(), Ordering::Relaxed);
-        self.peak.load(Ordering::Relaxed)
+        Self::sample(&self.peak, &self.process);
+        match self.process.load(Ordering::Relaxed) {
+            Self::NOT_SEEN => (self.peak.load(Ordering::Relaxed).saturating_sub(others), "card"),
+            held => (held, "process"),
+        }
     }
 }
 
@@ -65,6 +83,8 @@ pub(crate) struct Engines {
     /// Held for the whole of a run: two runs never share the card.
     run: Mutex<()>,
     held: Mutex<Option<Held>>,
+    /// What every run took: the plans of later requests are measured from it.
+    runs: std::sync::Arc<Runs>,
 }
 
 #[derive(Serialize)]
@@ -89,13 +109,17 @@ pub(crate) struct Busy;
 impl Engines {
     /// The engines of this build, in the order of the registry.
     pub(crate) fn new(root: &Path) -> Self {
-        Engines { root: root.to_path_buf(), entries: registry::build(root), run: Mutex::new(()), held: Mutex::new(None) }
+        Engines { root: root.to_path_buf(), entries: registry::build(root), run: Mutex::new(()), held: Mutex::new(None), runs: std::sync::Arc::new(Runs::open(root)) }
     }
 
     /// Engines with nothing on the disk: the test engine alone can run.
     #[cfg(test)]
     pub(crate) fn bare() -> Self {
-        Self::new(Path::new("no-such-root"))
+        Engines { runs: std::sync::Arc::new(Runs::memory()), ..Self::new(Path::new("no-such-root")) }
+    }
+
+    pub(crate) fn runs(&self) -> &Runs {
+        &self.runs
     }
 
     pub(crate) fn root(&self) -> &Path {
@@ -140,7 +164,29 @@ impl Engines {
     /// Memory and time of a request before anything is loaded.
     pub(crate) fn plan(&self, model: &Model, request: &Request) -> Result<Plan, EngineError> {
         let (entry, budget) = self.checked(model, request)?;
-        entry.engine.plan(&model.set, request, &budget)
+        let mut plan = entry.engine.plan(&model.set, request, &budget)?;
+        if plan.seconds.is_none() {
+            plan.seconds = self.measured_seconds(entry, request);
+        }
+        Ok(plan)
+    }
+
+    /// The seconds the request should take from what earlier runs took here; `None` before any was measured.
+    fn measured_seconds(&self, entry: &Entry, request: &Request) -> Option<f32> {
+        let backend = Self::backend_of(entry)?;
+        let references = !request.references.is_empty() || request.operation == art_engine_api::Operation::Edit;
+        self.runs.seconds(&request.family, &backend, request.width, request.height, references, request.steps)
+    }
+
+    /// The build of an engine that runs on this computer, by the name the journal keeps (`cuda12`, `vulkan`).
+    pub(crate) fn backend_of(entry: &Entry) -> Option<String> {
+        let id = entry.engine.describe().usable_backend()?.id;
+        serde_json::to_value(id).ok()?.as_str().map(str::to_string)
+    }
+
+    /// The build a model's engine runs on, for the journal of its runs.
+    pub(crate) fn backend_named(&self, engine: &str) -> Option<String> {
+        self.entry(engine).and_then(Self::backend_of)
     }
 
     /// Runs one request on its model: plans, frees the card of another model, loads and runs.
@@ -176,10 +222,11 @@ impl Engines {
         }
         let watch = on_card.then(PeakWatch::start);
         let mut output = entry.engine.run(request, cancel, sink);
-        let peak = watch.map(PeakWatch::finish);
-        if let (Ok(output), Some(peak)) = (output.as_mut(), peak) {
+        let peak = watch.map(|watch| watch.finish(others));
+        if let (Ok(output), Some((peak, source))) = (output.as_mut(), peak) {
             if output.peak_vram_bytes.is_none() {
-                output.peak_vram_bytes = Some(peak.saturating_sub(others));
+                output.peak_vram_bytes = Some(peak);
+                output.peak_source = Some(source);
             }
         }
         if let Some(held) = self.held().as_mut() {

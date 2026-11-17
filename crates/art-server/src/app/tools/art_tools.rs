@@ -153,6 +153,20 @@ pub(super) fn tools() -> Vec<Tool> {
             call: |args| get(format!("/jobs/{}/preview", segment(&text(args, "job_id")?))),
         },
         Tool {
+            name: "runs_list",
+            description: "The run journal: the latest pictures the engines made, oldest first, each with the time it took to load, to step and to decode, the memory of the card at its peak (and how it was seen: process or card), what the plan said beforehand and the settings the engine really applied; and beside them the medians by model, engine build and size. model narrows it to one model, last says how many runs (100 by default). image_plan's seconds come from these runs and are null until one of the same model, size and build was made.",
+            schema: || {
+                object(
+                    json!({
+                        "model": { "type": "string", "description": "a model id from image_models" },
+                        "last": { "type": "integer", "minimum": 0, "description": "how many of the latest runs, 100 by default" },
+                    }),
+                    &[],
+                )
+            },
+            call: |args| get(format!("/runs{}", query(&[("model", given(args, "model")), ("last", given(args, "last"))]))),
+        },
+        Tool {
             name: "task_cancel",
             description: "Stop a task of image_create. when=after_current (default): the picture that is being made is finished and kept, the ones that wait never start. when=now: the picture in hand ends at its next step and is dropped. Answers the cancelled jobs and the running ones; task_finished when nothing of the task is left.",
             schema: || {
