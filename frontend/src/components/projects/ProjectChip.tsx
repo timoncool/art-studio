@@ -47,6 +47,10 @@ export default function ProjectChip() {
       id: "projects-leave", group, disabled: !current || running > 0, run: () => void store.leave(),
       label: running > 0 ? t("projects.command.leaveRunning", { count: running }) : t("projects.command.leave"),
     },
+    {
+      id: "projects-leave-unsaved", group, disabled: !current || status !== "failed" || running > 0, run: () => void store.leaveUnsaved(),
+      label: running > 0 ? t("projects.command.leaveUnsavedRunning", { count: running }) : t("projects.command.leaveUnsaved"),
+    },
     onCurrent("projects-rename", t("projects.command.rename"), (pid) => toPage({ renaming: pid })),
     onCurrent("projects-pin", t(current?.pinned ? "projects.command.unpin" : "projects.command.pin"), (pid) => void store.pin(pid, !current?.pinned)),
     onCurrent("projects-duplicate", t("projects.command.duplicate"), (pid) => void store.duplicate(pid)),

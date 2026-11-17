@@ -502,9 +502,9 @@ export const useProjects = create<State>((set, get) => {
     boardCreate: (name, works = []) => board(async (pid) => (await projectsApi.boardCreate(pid, name, works)).project, () => void get().boardCreate(name, works)),
     boardUpdate: (id, change) => board((pid) => projectsApi.boardUpdate(pid, id, change), () => void get().boardUpdate(id, change)),
     boardDelete: async (id) => {
-      const gone = get().current?.boards.find((one) => one.id === id);
+      const dropped = get().current?.boards.find((one) => one.id === id);
       const done = await board((pid) => projectsApi.boardDelete(pid, id), () => void get().boardDelete(id));
-      if (gone && done) offerUndo({ words: { key: "projects.boards.deleted", values: { name: gone.name } }, run: () => void get().boardCreate(gone.name, gone.works) });
+      if (dropped && done) offerUndo({ words: { key: "projects.boards.deleted", values: { name: dropped.name } }, run: () => void get().boardCreate(dropped.name, dropped.works) });
     },
     openBoards: async (pid) => {
       if (await get().open(pid)) set({ boardsOpen: true });

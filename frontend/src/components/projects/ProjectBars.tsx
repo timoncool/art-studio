@@ -11,7 +11,7 @@ function savedBy(changedBy: string | null): "window" | "agent" | "other" {
 
 /**
  * The lines under the header that belong to the project: the conflict of two saves with its three ways out, what an
- * action did or why it was refused, and the way back from a deletion.
+ * action did or why it was refused, the way back from a deletion, and the project the window had to leave with its draft.
  */
 export default function ProjectBars() {
   const { t } = useTranslation();

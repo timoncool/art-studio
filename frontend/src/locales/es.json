@@ -1642,8 +1642,8 @@
     "imported": "El proyecto «{{name}}» se importó, imágenes: {{count}}.",
     "draftHanded": "Tu borrador se envió a la descarga como {{name}}. Comprueba que está en tus descargas antes de tomar la versión guardada.",
     "lost": {
-      "bar": "«{{name}}» no puede guardar tus cambios: {{detail}}. El estudio salió del proyecto; tus cambios siguen en el formulario. Expórtalos como borrador para guardarlos en un archivo.",
-      "barNoDraft": "«{{name}}» no puede guardar tus cambios: {{detail}}. El estudio salió del proyecto y ahora trabaja fuera de él."
+      "bar": "«{{name}}» no puede guardar tus cambios: {{detail}}. El estudio salió del proyecto. Exporta tus cambios como borrador para guardarlos en un archivo.",
+      "barNoDraft": "«{{name}}» no puede guardar tus cambios: {{detail}}. El estudio salió del proyecto."
     },
     "problemBar": "El estudio no pudo hacerlo: {{detail}}. Inténtalo de nuevo; si se repite, genera un informe en Ajustes → Diagnóstico del sistema.",
     "problemBarNoRetry": "El estudio no pudo hacerlo: {{detail}}. Si se repite, genera un informe en Ajustes → Diagnóstico del sistema.",
@@ -1690,6 +1690,8 @@
       "home": "Proyectos: inicio",
       "leave": "Proyectos: trabajar sin proyecto",
       "leaveRunning": "Proyectos: trabajar sin proyecto (no mientras se crean imágenes: {{count}})",
+      "leaveUnsaved": "Proyectos: salir sin guardar del proyecto que no se guardó",
+      "leaveUnsavedRunning": "Proyectos: salir sin guardar (no mientras se crean imágenes: {{count}})",
       "rename": "Proyectos: renombrar el proyecto abierto",
       "pin": "Proyectos: fijar el proyecto abierto",
       "unpin": "Proyectos: dejar de fijar el proyecto abierto",

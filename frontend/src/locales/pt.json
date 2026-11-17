@@ -1642,8 +1642,8 @@
     "imported": "O projeto “{{name}}” foi importado, imagens: {{count}}.",
     "draftHanded": "Seu rascunho foi entregue ao download como {{name}}. Confira se ele está nos seus downloads antes de pegar a versão salva.",
     "lost": {
-      "bar": "“{{name}}” não consegue guardar suas alterações: {{detail}}. O estúdio saiu do projeto; suas alterações continuam no formulário. Exporte-as como rascunho para guardá-las em um arquivo.",
-      "barNoDraft": "“{{name}}” não consegue guardar suas alterações: {{detail}}. O estúdio saiu do projeto e agora trabalha fora de um."
+      "bar": "“{{name}}” não consegue guardar suas alterações: {{detail}}. O estúdio saiu do projeto. Exporte suas alterações como rascunho para guardá-las em um arquivo.",
+      "barNoDraft": "“{{name}}” não consegue guardar suas alterações: {{detail}}. O estúdio saiu do projeto."
     },
     "problemBar": "O estúdio não conseguiu fazer isso: {{detail}}. Tente de novo; se continuar, gere um relatório em Configurações → Diagnóstico do sistema.",
     "problemBarNoRetry": "O estúdio não conseguiu fazer isso: {{detail}}. Se continuar, gere um relatório em Configurações → Diagnóstico do sistema.",
@@ -1690,6 +1690,8 @@
       "home": "Projetos: início",
       "leave": "Projetos: trabalhar sem projeto",
       "leaveRunning": "Projetos: trabalhar sem projeto (não enquanto imagens são criadas: {{count}})",
+      "leaveUnsaved": "Projetos: sair sem salvar do projeto que não foi salvo",
+      "leaveUnsavedRunning": "Projetos: sair sem salvar (não enquanto imagens são criadas: {{count}})",
       "rename": "Projetos: renomear o projeto aberto",
       "pin": "Projetos: fixar o projeto aberto",
       "unpin": "Projetos: desafixar o projeto aberto",

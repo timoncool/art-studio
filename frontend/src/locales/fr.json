@@ -1642,8 +1642,8 @@
     "imported": "Le projet « {{name}} » a été importé, images : {{count}}.",
     "draftHanded": "Votre brouillon a été confié au téléchargement sous {{name}}. Vérifiez qu'il est dans vos téléchargements avant de reprendre la version enregistrée.",
     "lost": {
-      "bar": "« {{name}} » ne peut pas garder vos modifications : {{detail}}. Le studio a quitté le projet ; vos modifications restent dans le formulaire. Exportez-les en brouillon pour les garder dans un fichier.",
-      "barNoDraft": "« {{name}} » ne peut pas garder vos modifications : {{detail}}. Le studio a quitté le projet et travaille maintenant hors projet."
+      "bar": "« {{name}} » ne peut pas garder vos modifications : {{detail}}. Le studio a quitté le projet. Exportez vos modifications en brouillon pour les garder dans un fichier.",
+      "barNoDraft": "« {{name}} » ne peut pas garder vos modifications : {{detail}}. Le studio a quitté le projet."
     },
     "problemBar": "Le studio n'a pas pu le faire : {{detail}}. Réessayez ; si cela se répète, créez un rapport dans Réglages → Diagnostic du système.",
     "problemBarNoRetry": "Le studio n'a pas pu le faire : {{detail}}. Si cela se répète, créez un rapport dans Réglages → Diagnostic du système.",
@@ -1690,6 +1690,8 @@
       "home": "Projets : accueil",
       "leave": "Projets : travailler sans projet",
       "leaveRunning": "Projets : travailler sans projet (pas pendant la création d'images : {{count}})",
+      "leaveUnsaved": "Projets : quitter sans enregistrer le projet qui n'a pas été enregistré",
+      "leaveUnsavedRunning": "Projets : quitter sans enregistrer (pas pendant la création d'images : {{count}})",
       "rename": "Projets : renommer le projet ouvert",
       "pin": "Projets : épingler le projet ouvert",
       "unpin": "Projets : désépingler le projet ouvert",

@@ -1632,8 +1632,8 @@
     "imported": "The project “{{name}}” was brought in, pictures: {{count}}.",
     "draftHanded": "Your draft went to the download as {{name}}. Check that it is in your downloads before you take the saved version.",
     "lost": {
-      "bar": "“{{name}}” could not keep your changes: {{detail}}. The studio left the project; your changes stay in the form. Export them as a draft to keep them in a file.",
-      "barNoDraft": "“{{name}}” could not keep your changes: {{detail}}. The studio left the project and works outside one now."
+      "bar": "“{{name}}” could not keep your changes: {{detail}}. The studio left the project. Export your changes as a draft to keep them in a file.",
+      "barNoDraft": "“{{name}}” could not keep your changes: {{detail}}. The studio left the project."
     },
     "problemBar": "The studio could not do that: {{detail}}. Try again; if it keeps happening, make a report in Settings → System diagnostics.",
     "problemBarNoRetry": "The studio could not do that: {{detail}}. If it keeps happening, make a report in Settings → System diagnostics.",
@@ -1680,6 +1680,8 @@
       "home": "Projects: Home",
       "leave": "Projects: work without a project",
       "leaveRunning": "Projects: work without a project (not while pictures are being made: {{count}})",
+      "leaveUnsaved": "Projects: leave the project whose save failed, without saving",
+      "leaveUnsavedRunning": "Projects: leave without saving (not while pictures are being made: {{count}})",
       "rename": "Projects: rename the open project",
       "pin": "Projects: pin the open project",
       "unpin": "Projects: unpin the open project",
