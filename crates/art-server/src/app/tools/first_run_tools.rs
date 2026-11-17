@@ -36,13 +36,13 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "first_run_download",
-            description: "Download the least model for this computer with the engine build it runs on (when a model that works here is on disk whole, that model's engine build and missing parts instead), as one download of the studio (answers as families_install: download, ids, bytes, free_bytes; studio_wait until download waits for it, models_cancel_download pauses it). With the low-memory choice on it is the smallest quantization. Refused with offline in the mode without the network and with disk_space when the disk is too full.",
+            description: "Download the least model for this computer with the engine build it runs on (when a model that works here is on disk whole, that model's engine build and missing parts instead), as one download of the studio (answers as families_install: download, ids, bytes, free_bytes; studio_wait until download waits for it, models_cancel_download pauses it). With the low-memory choice on it is the smallest quantization. Refused with offline in the mode without the network, with cannot_run_here when this computer cannot run the least model (verdict cannot) and with disk_space when the disk is too full.",
             schema: nothing,
             call: |_| post("/first-run/start".into(), json!({})),
         },
         Tool {
             name: "first_run_download_set",
-            description: "Download everything of the set offered for this card (recommended_set of first_run_status) as one download, as families_install does for a set. Refused with no_set when no set suits the card.",
+            description: "Download everything of the set offered for this card (recommended_set of first_run_status) as one download, as families_install does for a set. Refused with no_set when no set suits the card and with cannot_run_here when this computer cannot run its least model (verdict cannot).",
             schema: nothing,
             call: |_| post("/first-run/recommended-set".into(), json!({})),
         },

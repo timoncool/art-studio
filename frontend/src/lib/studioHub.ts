@@ -46,9 +46,9 @@ export const hubChanged = (): void => { window.dispatchEvent(new Event(CHANGED))
 export const statsBoxValue = (telemetry: HubState["telemetry"] | undefined, touched: boolean | null): boolean =>
   touched ?? (telemetry ? telemetry.acknowledged && telemetry.enabled : false);
 
-/** What leaving the first run records: the box when the person changed it, "off" when nothing was ever answered, nothing otherwise (and nothing until the state is known). */
+/** What leaving the first run records: the box when the person changed it, "off" when nothing was ever answered, nothing otherwise (and nothing until the state is known, nothing while the environment turns statistics off). */
 export const statsToRecord = (telemetry: HubState["telemetry"] | undefined, touched: boolean | null): boolean | null => {
-  if (!telemetry) return null;
+  if (!telemetry || telemetry.disabledByEnv) return null;
   if (touched !== null) return touched;
   return telemetry.acknowledged ? null : false;
 };

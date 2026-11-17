@@ -1195,7 +1195,7 @@
       "lora": "Adds LoRAs and styles to a picture",
       "library": "Keeps every picture with the recipe it was made from"
     },
-    "stats": "Nothing of any kind goes to the studios' hub until you answer this box, and statistics go only if you tick it.",
+    "stats": "Nothing of any kind goes to the studios' hub, not even a request for news, until you tick this box.",
     "pictureTitle": "Your first picture",
     "pictureLead": "Keep the example or type your own words, then press Create.",
     "examplePrompt": "A lighthouse on a cliff at dawn, soft fog over the sea, film photograph",
@@ -1206,7 +1206,7 @@
     "again": "Make another",
     "pictureFailed": "The picture was not made: {{error}} Try again, or open the studio and look at the queue.",
     "notReady": "The model is not on this computer yet. Finish the download first.",
-    "loadFailed": "The first run could not be read: {{error}} Reload the window, or restart the studio.",
+    "loadFailed": "The first run could not read this computer's state: {{error}}. Try again; if it keeps failing, look around for now and come back from the command palette.",
     "actionFailed": "That did not work: {{error}}"
   },
   "strip": {

@@ -1205,7 +1205,7 @@
       "lora": "Adiciona LoRAs e estilos a uma imagem",
       "library": "Guarda cada imagem com a receita com que foi feita"
     },
-    "stats": "Nenhum pedido vai ao hub dos estúdios até você responder a esta caixa, e as estatísticas só vão se você marcá-la.",
+    "stats": "Nada vai ao hub dos estúdios, nem mesmo um pedido de novidades, até você marcar esta caixa.",
     "pictureTitle": "Sua primeira imagem",
     "pictureLead": "Mantenha o exemplo ou escreva o seu e aperte Criar.",
     "examplePrompt": "Um farol sobre um penhasco ao amanhecer, névoa suave sobre o mar, fotografia em filme",
@@ -1216,7 +1216,7 @@
     "again": "Fazer outra",
     "pictureFailed": "A imagem não foi criada: {{error}} Tente de novo, ou abra o estúdio e veja a fila.",
     "notReady": "O modelo ainda não está neste computador. Termine primeiro o download.",
-    "loadFailed": "Não foi possível ler a primeira execução: {{error}} Recarregue a janela ou reinicie o estúdio.",
+    "loadFailed": "A primeira execução não conseguiu ler o estado deste computador: {{error}}. Tente de novo; se continuar falhando, dê uma olhada por enquanto e volte pela paleta de comandos.",
     "actionFailed": "Não funcionou: {{error}}"
   },
   "strip": {

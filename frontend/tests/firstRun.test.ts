@@ -81,6 +81,15 @@ describe("the statistics box of the first run follows what is recorded", () => {
     expect(statsToRecord(undefined, null)).toBeNull();
     expect(statsToRecord(undefined, true)).toBeNull();
   });
+  it("records nothing while DO_NOT_TRACK or STUDIO_TELEMETRY=0 turn statistics off, and shows the box unticked", () => {
+    const byEnv = { enabled: false, acknowledged: false, disabledByEnv: true, install: null };
+    expect(statsToRecord(byEnv, true)).toBeNull();
+    expect(statsToRecord(byEnv, null)).toBeNull();
+    expect(statsBoxValue(byEnv, null)).toBe(false);
+    const run = source("components/setup/FirstRun.tsx");
+    expect(run).toContain("disabled={!hub || byEnv}");
+    expect(run).toContain('byEnv ? t("hub.byEnv")');
+  });
   it("records no statistics choice on the person's behalf when the window starts", () => {
     expect(source("App.tsx")).not.toContain("setTelemetry");
   });
@@ -95,6 +104,19 @@ describe("the first run records the statistics answer and the strip shows its er
     const next = run.slice(run.indexOf("const next = async"));
     expect(next.indexOf("await rememberStats()")).toBeGreaterThan(-1);
     expect(next.indexOf("await rememberStats()")).toBeLessThan(next.indexOf('firstRunMode("local")'));
+  });
+  it("keeps the screen on a failed look and offers Try again, and the way out when nothing was read yet", () => {
+    const run = source("components/setup/FirstRun.tsx");
+    expect(run).not.toMatch(/if \(lastError\) return/);
+    expect(run).toContain("if (!report && lastError) return shell(null);");
+    const banner = run.slice(run.indexOf("{lastError && ("), run.indexOf("{body}"));
+    expect(banner).toContain("onClick={() => void loadReport()}");
+    expect(banner).toContain('leave("look_around")');
+  });
+  it("shows an unreadable first-run record as the failed stage with its code", () => {
+    const app = source("App.tsx");
+    expect(app).toContain('setStage(unread ? "failed" : stageOf(s))');
+    expect(app).toContain("(${unread.code})");
   });
   it("keeps polling after a failed look and shows the error with the strip", () => {
     const strip = source("components/shell/GettingStarted.tsx");

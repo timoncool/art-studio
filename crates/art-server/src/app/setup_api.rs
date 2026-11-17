@@ -51,10 +51,21 @@ pub(super) fn body_ids(body: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The setup status with `firstRun` (how the first run was left and whether it waits for an exit). An unreadable
+/// first-run record does not fail the status, so an action that already succeeded still answers: `firstRun.error`
+/// carries its code and detail, `ready` is false and the window shows the error instead of the studio.
 pub(super) async fn full_setup_status(st: &AppState) -> Result<Value, String> {
     let (root, models_root, engines) = (st.repo_root.clone(), st.models_root.clone(), st.engines.clone());
-    let (mut status, saved, waits) = tokio::task::spawn_blocking(move || {
-        let saved = crate::first_run::saved(&root).map_err(|e| e.detail)?;
+    let (mut status, first_run) = tokio::task::spawn_blocking(move || {
+        let saved = match crate::first_run::saved(&root) {
+            Ok(saved) => saved,
+            Err(error) => {
+                let mut status = app::engine_setup::setup_status_gated(&root, &[]);
+                status.ready = false;
+                let unread = json!({ "passed": false, "how": null, "lowMemory": false, "waitsForExit": false, "error": { "code": error.code, "detail": error.detail } });
+                return Ok::<_, String>((status, unread));
+            }
+        };
         let runs = super::families_api::EngineRuns::of(&engines);
         let gate = crate::first_run::gate(&root, &models_root, &runs, saved.low_memory);
         let waits = !saved.passed
@@ -66,14 +77,15 @@ pub(super) async fn full_setup_status(st: &AppState) -> Result<Value, String> {
                 crate::engines::selection::run_mode(&models_root),
                 saved.low_memory,
             );
-        Ok::<_, String>((app::engine_setup::setup_status_gated(&root, &gate), saved, waits))
+        let mut first_run = serde_json::to_value(&saved).map_err(|e| e.to_string())?;
+        first_run["waitsForExit"] = Value::Bool(waits);
+        Ok((app::engine_setup::setup_status_gated(&root, &gate), first_run))
     })
     .await
     .map_err(|e| e.to_string())??;
     status.active = st.downloads.active();
     let mut value = serde_json::to_value(status).map_err(|e| e.to_string())?;
-    value["firstRun"] = serde_json::to_value(saved).map_err(|e| e.to_string())?;
-    value["firstRun"]["waitsForExit"] = Value::Bool(waits);
+    value["firstRun"] = first_run;
     Ok(value)
 }
 

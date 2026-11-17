@@ -1205,7 +1205,7 @@
       "lora": "Añade LoRAs y estilos a una imagen",
       "library": "Guarda cada imagen con la receta con la que se hizo"
     },
-    "stats": "No se envía ninguna petición al centro de los estudios hasta que respondas a esta casilla, y las estadísticas solo se envían si la marcas.",
+    "stats": "No se envía nada al centro de los estudios, ni siquiera una petición de noticias, hasta que marques esta casilla.",
     "pictureTitle": "Tu primera imagen",
     "pictureLead": "Deja el ejemplo o escribe lo tuyo y pulsa Crear.",
     "examplePrompt": "Un faro sobre un acantilado al amanecer, niebla suave sobre el mar, fotografía de película",
@@ -1216,7 +1216,7 @@
     "again": "Hacer otra",
     "pictureFailed": "No se creó la imagen: {{error}} Inténtalo de nuevo, o abre el estudio y mira la cola.",
     "notReady": "El modelo aún no está en este equipo. Termina primero la descarga.",
-    "loadFailed": "No se pudo leer el primer inicio: {{error}} Recarga la ventana o reinicia el estudio.",
+    "loadFailed": "El primer inicio no pudo leer el estado de este equipo: {{error}}. Inténtalo de nuevo; si sigue fallando, echa un vistazo por ahora y vuelve desde la paleta de comandos.",
     "actionFailed": "No funcionó: {{error}}"
   },
   "strip": {

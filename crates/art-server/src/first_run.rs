@@ -14,7 +14,7 @@ use crate::families::{self, Disk, Doc, Fit, Folder, Minimum, PartFile, Presence,
 use crate::setup::{self, DlError};
 
 pub(crate) use privacy::{consent_ids, privacy_table, Inputs as PrivacyInputs};
-pub(crate) use saved::{consents, load as saved, store, store_consents, Saved, HOW};
+pub(crate) use saved::{consents, load as saved, update, update_consents, Saved, HOW};
 
 /// What the computer is, as the rule needs it: injected, so nothing here reads the hardware.
 pub(crate) struct Machine {
@@ -195,19 +195,15 @@ pub(crate) fn finish(root: &Path, how: &str) -> Result<Saved, DlError> {
     if !HOW.contains(&how) {
         return Err(DlError::new("bad_request", t!("engine-bad-request", field = "how".to_string(), detail = HOW.join(", "))));
     }
-    let mut kept = saved(root)?;
-    kept.passed = true;
-    kept.how = Some(how.to_string());
-    store(root, &kept)?;
-    Ok(kept)
+    update(root, |kept| {
+        kept.passed = true;
+        kept.how = Some(how.to_string());
+    })
 }
 
 /// Records the low-memory choice: the first model is then the smallest quantization.
 pub(crate) fn set_low_memory(root: &Path, on: bool) -> Result<Saved, DlError> {
-    let mut kept = saved(root)?;
-    kept.low_memory = on;
-    store(root, &kept)?;
-    Ok(kept)
+    update(root, |kept| kept.low_memory = on)
 }
 
 #[cfg(test)]

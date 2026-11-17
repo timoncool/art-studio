@@ -1205,7 +1205,7 @@
       "lora": "Ajoute des LoRA et des styles à une image",
       "library": "Garde chaque image avec la recette qui l'a produite"
     },
-    "stats": "Aucune requête ne part vers le hub des studios tant que vous n'avez pas répondu à cette case, et les statistiques ne partent que si vous la cochez.",
+    "stats": "Rien ne part vers le hub des studios, pas même une demande de nouvelles, tant que vous n'avez pas coché cette case.",
     "pictureTitle": "Votre première image",
     "pictureLead": "Gardez l'exemple ou écrivez vos mots, puis appuyez sur Créer.",
     "examplePrompt": "Un phare sur une falaise à l'aube, brume douce sur la mer, photographie argentique",
@@ -1216,7 +1216,7 @@
     "again": "En faire une autre",
     "pictureFailed": "L'image n'a pas été créée : {{error}} Réessayez, ou ouvrez le studio et regardez la file.",
     "notReady": "Le modèle n'est pas encore sur cet ordinateur. Terminez d'abord le téléchargement.",
-    "loadFailed": "Le premier lancement n'a pas pu être lu : {{error}} Rechargez la fenêtre ou redémarrez le studio.",
+    "loadFailed": "Le premier lancement n'a pas pu lire l'état de cet ordinateur : {{error}}. Réessayez ; si l'échec continue, jetez un œil pour l'instant et revenez depuis la palette de commandes.",
     "actionFailed": "Cela n'a pas marché : {{error}}"
   },
   "strip": {

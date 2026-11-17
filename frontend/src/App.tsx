@@ -82,10 +82,14 @@ export default function App() {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     api.setupStatus()
-      .then((s) => { setSetupError(null); setStage(stageOf(s)); })
+      .then((s) => {
+        const unread = s.firstRun.error;
+        setSetupError(unread ? `${unread.detail} (${unread.code})` : null);
+        setStage(unread ? "failed" : stageOf(s));
+      })
       .catch((e: unknown) => {
         if (e instanceof TypeError) { setStage("offline"); return; }
-        setSetupError(e instanceof SetupError ? `${e.code} · ${e.detail}` : e instanceof Error ? e.message : String(e));
+        setSetupError(e instanceof SetupError ? `${e.detail} (${e.code})` : e instanceof Error ? e.message : String(e));
         setStage("failed");
       });
   }, [setStage, attempt]);

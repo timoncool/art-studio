@@ -16,6 +16,8 @@ use crate::AppState;
 fn refused(error: DlError) -> Response {
     let status = match error.code {
         "bad_request" | "unknown_consent" => StatusCode::BAD_REQUEST,
+        "not_installed" | "no_set" | "cannot_run_here" => StatusCode::CONFLICT,
+        "first_run_unreadable" => StatusCode::UNPROCESSABLE_ENTITY,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
     (status, Json(json!({ "error": error.code, "code": error.code, "detail": error.detail }))).into_response()
@@ -117,15 +119,27 @@ pub(super) async fn set_low_memory(State(state): State<AppState>, Json(body): Js
     }
 }
 
+/// A download for a computer whose verdict is "cannot run here" is refused: it would fill the disk with models
+/// nothing here can use.
+fn refuse_where_it_cannot_run(doc: &crate::families::Doc, vram: u64, runs: &dyn crate::families::Runs, disk: &dyn crate::families::Disk, low_memory: bool) -> Result<(), DlError> {
+    if first_run::waits_for_an_exit(doc, vram, runs, disk, "local", low_memory) {
+        return Err(DlError::new("cannot_run_here", t!("first-run-cannot-run-here")));
+    }
+    Ok(())
+}
+
 /// POST /first-run/start — downloads the least model with its engine build as one download of the downloader (the
 /// answer is that of `/families/install`); the low-memory choice takes the smallest quantization. When a model
-/// that works here is on disk whole, that model is installed instead: its engine build and what it lacks.
+/// that works here is on disk whole, that model is installed instead: its engine build and what it lacks. Refused
+/// (409) with `cannot_run_here` when this computer cannot run the least model.
 pub(super) async fn start(State(state): State<AppState>) -> Response {
     let work = state.clone();
     let body = blocking(move || {
         let kept = first_run::saved(&work.repo_root)?;
-        first_run::install_target(crate::families::doc(), crate::engines::hw::card_memory(), &EngineRuns::of(&work.engines), &crate::families::Folder::new(&work.repo_root), kept.low_memory)
-            .ok_or_else(|| DlError::new("no_set", t!("first-run-no-set")))
+        let (doc, vram, runs, disk) = (crate::families::doc(), crate::engines::hw::card_memory(), EngineRuns::of(&work.engines), crate::families::Folder::new(&work.repo_root));
+        let target = first_run::install_target(doc, vram, &runs, &disk, kept.low_memory).ok_or_else(|| DlError::new("no_set", t!("first-run-no-set")))?;
+        refuse_where_it_cannot_run(doc, vram, &runs, &disk, kept.low_memory)?;
+        Ok(target)
     })
     .await;
     match body {
@@ -135,11 +149,15 @@ pub(super) async fn start(State(state): State<AppState>) -> Response {
 }
 
 /// POST /first-run/recommended-set — downloads everything of the set offered for this card as one download (the
-/// answer is that of `/families/install`); refused with `no_set` when no set suits the card.
+/// answer is that of `/families/install`); refused (409) with `no_set` when no set suits the card and with
+/// `cannot_run_here` when this computer cannot run the set's least model.
 pub(super) async fn recommended_set(State(state): State<AppState>) -> Response {
     let work = state.clone();
     let body = blocking(move || {
-        let set = crate::families::recommended(crate::families::doc(), crate::engines::hw::card_memory(), &EngineRuns::of(&work.engines)).ok_or_else(|| DlError::new("no_set", t!("first-run-no-set")))?;
+        let (doc, vram, runs) = (crate::families::doc(), crate::engines::hw::card_memory(), EngineRuns::of(&work.engines));
+        let set = crate::families::recommended(doc, vram, &runs).ok_or_else(|| DlError::new("no_set", t!("first-run-no-set")))?;
+        let low_memory = first_run::saved(&work.repo_root)?.low_memory;
+        refuse_where_it_cannot_run(doc, vram, &runs, &crate::families::Folder::new(&work.repo_root), low_memory)?;
         Ok(json!({ "set": set.id }))
     })
     .await;
@@ -201,9 +219,9 @@ pub(super) async fn set_consent(State(state): State<AppState>, Path(id): Path<St
             return Err(DlError::new("unknown_consent", t!("consent-unknown", id = id.clone())));
         }
         let given = body.get("given").and_then(Value::as_bool).ok_or_else(|| wrong("given", "true or false"))?;
-        let mut all = first_run::consents(&state.repo_root)?;
-        all.insert(id, given);
-        first_run::store_consents(&state.repo_root, &all)?;
+        first_run::update_consents(&state.repo_root, |all| {
+            all.insert(id, given);
+        })?;
         privacy_now(&state)
     })
     .await;

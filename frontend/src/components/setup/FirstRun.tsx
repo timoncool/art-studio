@@ -31,12 +31,14 @@ export default function FirstRun() {
   const hub = useHubState(i18n.language);
   const [statsTouched, setStatsTouched] = useState<boolean | null>(null);
   const statsOn = statsBoxValue(hub?.telemetry, statsTouched);
+  const byEnv = hub?.telemetry.disabledByEnv === true;
   const [preview, setPreview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [lastError, setLastError] = useState<string | null>(null);
+  const [lastError, setLastError] = useState<{ error: unknown } | null>(null);
 
-  const failed = (e: unknown) => setError(t("firstRun.actionFailed", { error: e instanceof SetupError ? `${errText(e.code)} · ${e.detail}` : e instanceof Error ? e.message : String(e) }));
+  const explain = (e: unknown) => e instanceof SetupError ? `${errText(e.code)} · ${e.detail} (${e.code})` : e instanceof Error ? e.message : String(e);
+  const failed = (e: unknown) => setError(t("firstRun.actionFailed", { error: explain(e) }));
   const ownAtStart = useRef<boolean | null>(null);
   const imported = useRef(false);
   const latest = useRef(0);
@@ -56,7 +58,7 @@ export default function FirstRun() {
         setMode(r.mode);
       }
       setLastError(null);
-    }, (e: Error) => { if (mine === latest.current) setLastError(e.message); });
+    }, (e: unknown) => { if (mine === latest.current) setLastError({ error: e }); });
   }, []);
   useEffect(() => { void loadReport(); }, [loadReport]);
 
@@ -138,12 +140,25 @@ export default function FirstRun() {
           ))}
         </ol>
         {error && <div role="alert" className="mt-4 rounded-lg border border-[var(--color-warn)]/40 px-3 py-2 text-[13px] text-[var(--color-warn)] break-words">{error}</div>}
+        {lastError && (
+          <div role="alert" className="mt-4 rounded-lg border border-[var(--color-warn)]/40 px-3 py-2 text-[13px] text-[var(--color-warn)] break-words space-y-2">
+            <p>{t("firstRun.loadFailed", { error: explain(lastError.error) })}</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => void loadReport()} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-[13px] text-[var(--color-text)] hover:border-[var(--color-accent)]">
+                <RefreshCw size={13} />{t("setupStatus.retry")}
+              </button>
+              {!report && (
+                <button type="button" onClick={() => void leave("look_around")} disabled={busy} className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-[13px] text-[var(--color-muted)] hover:text-[var(--color-text)] disabled:opacity-40">{t("firstRun.skip")}</button>
+              )}
+            </div>
+          </div>
+        )}
         {body}
       </div>
     </div>
   );
 
-  if (lastError) return shell(<div role="alert" className="mt-6 text-[13px] text-[var(--color-warn)] break-words">{t("firstRun.loadFailed", { error: lastError })}</div>);
+  if (!report && lastError) return shell(null);
   if (!report) return shell(<div className="mt-6 flex items-center gap-2 text-[13px] text-[var(--color-muted)]"><Loader2 size={16} className="animate-spin" />{t("firstRun.checking")}</div>);
 
   if (step === "download") {
@@ -226,11 +241,11 @@ export default function FirstRun() {
       </section>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[var(--color-muted)]">
         <label className="inline-flex items-center gap-2 cursor-pointer">
-          <input type="checkbox" className="h-4 w-4 accent-[var(--color-accent)]" checked={statsOn} disabled={!hub} onChange={(e) => setStatsTouched(e.target.checked)} />
+          <input type="checkbox" className="h-4 w-4 accent-[var(--color-accent)]" checked={statsOn} disabled={!hub || byEnv} onChange={(e) => setStatsTouched(e.target.checked)} />
           {t("hub.checkbox")}
         </label>
         <button type="button" onClick={() => setPreview(true)} className="underline underline-offset-2 hover:text-[var(--color-text)]">{t("hub.what")}</button>
-        <span className="basis-full text-[12px]">{t("firstRun.stats")}</span>
+        <span className="basis-full text-[12px]">{byEnv ? t("hub.byEnv") : t("firstRun.stats")}</span>
         {preview && <HubTelemetryPreview onClose={() => setPreview(false)} />}
       </div>
       <div className="flex flex-wrap items-center gap-3">

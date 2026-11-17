@@ -66,7 +66,7 @@ async fn looking_around_is_remembered_and_a_wrong_reason_is_refused() {
     let (status, _) = call(&app, local("POST", "/first-run/finish", Some(json!({ "how": "nonsense" })))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let (status, refused) = call(&app, local("POST", "/first-run/finish", Some(json!({ "how": "installed" })))).await;
-    assert_ne!(status, StatusCode::OK, "{refused}");
+    assert_eq!(status, StatusCode::CONFLICT, "a refused precondition is not a fault of the server: {refused}");
     assert_eq!(refused["code"], "not_installed", "{refused}");
     let (_, kept) = call(&app, local("GET", "/first-run", None)).await;
     assert_eq!(kept["passed"], false, "nothing is on disk, so the run is not marked installed");
@@ -109,6 +109,7 @@ async fn the_privacy_table_and_the_consents_can_be_read_and_changed() {
     let rows = privacy["rows"].as_array().unwrap();
     assert_eq!(rows.len(), 5);
     assert_eq!(rows.iter().find(|row| row["id"] == "statistics").unwrap()["on"], false, "nothing is counted before the box is ticked");
+    assert_eq!(rows.iter().find(|row| row["id"] == "news").unwrap()["on"], false, "the notices are not asked for before the box is ticked");
     assert!(privacy["consents"].as_array().unwrap().iter().all(|consent| consent["given"] == false));
     let (status, given) = call(&app, local("POST", "/consents/download", Some(json!({ "given": true })))).await;
     assert_eq!(status, StatusCode::OK, "{given}");
@@ -117,4 +118,20 @@ async fn the_privacy_table_and_the_consents_can_be_read_and_changed() {
     assert_eq!(taken_back["consents"][0]["given"], false);
     let (status, _) = call(&app, local("POST", "/consents/nothing", Some(json!({ "given": true })))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn an_unreadable_record_is_named_and_does_not_fail_what_already_succeeded() {
+    let root = tempfile::tempdir().unwrap();
+    let app = crate::build_router(crate::AppState::new(root.path()));
+    std::fs::write(root.path().join("first-run.json"), "{ not json").unwrap();
+    let (status, first) = call(&app, local("GET", "/first-run", None)).await;
+    assert_eq!((status, first["code"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("first_run_unreadable")), "{first}");
+    let (status, setup) = call(&app, local("GET", "/setup/status", None)).await;
+    assert_eq!(status, StatusCode::OK, "{setup}");
+    assert_eq!((setup["ready"].clone(), setup["firstRun"]["error"]["code"].as_str()), (json!(false), Some("first_run_unreadable")), "{setup}");
+    let folder = tempfile::tempdir().unwrap();
+    let (status, imported) = call(&app, local("POST", "/setup/import", Some(json!({ "path": folder.path().to_string_lossy() })))).await;
+    assert_eq!(status, StatusCode::OK, "the import answers although the record cannot be read: {imported}");
+    assert_eq!(imported["status"]["firstRun"]["error"]["code"], "first_run_unreadable");
 }

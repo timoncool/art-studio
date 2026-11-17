@@ -71,7 +71,8 @@ export type SetupStatus = {
   downloadPending: number; driverOk: boolean; llamaBuild: string; llamaNote: string | null;
   modelsDir: string; freeBytes: number | null; gpu: GpuReport; active: DownloadJob | null;
   /** How the first run stands: passed once the person left it, and how. */
-  firstRun: { passed: boolean; how: FirstRunHow | null; lowMemory: boolean; waitsForExit: boolean };
+  /** `error`: the first run's record cannot be read; the other fields then say nothing and `ready` is false. */
+  firstRun: { passed: boolean; how: FirstRunHow | null; lowMemory: boolean; waitsForExit: boolean; error?: { code: string; detail: string } };
 };
 export type FirstRunHow = "installed" | "look_around" | "cloud" | "mixed" | "own_models";
 export type RunMode = "local" | "cloud" | "mixed";

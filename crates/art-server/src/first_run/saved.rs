@@ -39,24 +39,45 @@ fn read<T: for<'de> Deserialize<'de> + Default>(file: &Path) -> Result<T, DlErro
     }
 }
 
+/// One change of the first run's files at a time in this process: the window and an agent may change them at once.
+static CHANGING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn changing() -> std::sync::MutexGuard<'static, ()> {
+    // the lock guards no data of its own, so a writer that panicked leaves nothing half-done behind it
+    CHANGING.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn write<T: Serialize>(file: &Path, value: &T) -> Result<(), DlError> {
     let text = serde_json::to_vec_pretty(value).map_err(|e| unreadable(file, e))?;
-    let partial = file.with_extension("tmp");
+    let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let n = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let partial = file.with_file_name(format!("{name}.{}.{n}.tmp", std::process::id()));
     std::fs::write(&partial, text).and_then(|_| std::fs::rename(&partial, file)).map_err(|e| unreadable(file, e))
+}
+
+fn change<T: Serialize + for<'de> Deserialize<'de> + Default>(file: &Path, edit: impl FnOnce(&mut T)) -> Result<T, DlError> {
+    let _held = changing();
+    let mut value: T = read(file)?;
+    edit(&mut value);
+    write(file, &value)?;
+    Ok(value)
 }
 
 pub(crate) fn load(root: &Path) -> Result<Saved, DlError> {
     read(&state_file(root))
 }
 
-pub(crate) fn store(root: &Path, saved: &Saved) -> Result<(), DlError> {
-    write(&state_file(root), saved)
+/// Reads, changes and writes the first run's record as one step.
+pub(crate) fn update(root: &Path, edit: impl FnOnce(&mut Saved)) -> Result<Saved, DlError> {
+    change(&state_file(root), edit)
 }
 
 pub(crate) fn consents(root: &Path) -> Result<BTreeMap<String, bool>, DlError> {
     read(&consents_file(root))
 }
 
-pub(crate) fn store_consents(root: &Path, given: &BTreeMap<String, bool>) -> Result<(), DlError> {
-    write(&consents_file(root), given)
+/// Reads, changes and writes the consents as one step.
+pub(crate) fn update_consents(root: &Path, edit: impl FnOnce(&mut BTreeMap<String, bool>)) -> Result<BTreeMap<String, bool>, DlError> {
+    change(&consents_file(root), edit)
 }

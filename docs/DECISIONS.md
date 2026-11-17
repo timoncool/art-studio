@@ -295,9 +295,18 @@ task is made whole again, a picture that was already made included. A task the s
 49. **A computer that cannot run the least model always sees the first run** (`firstRun.waitsForExit` of
     `/setup/status`, from `first_run::waits_for_an_exit`): the gate names nothing there, so `ready` is vacuously true,
     and the window shows the Machine screen with its exits until one is taken (`passed`). `ready` keeps its meaning.
-50. **Nothing reaches the studios' hub before the statistics box is answered, and nothing in the mode without the
-    network.** The hub client's `spawn` is not used: `app::hub::run_turns` asks for the feed and sends the reports
-    only while the box is answered (either way) and `offline` is not `on`, checked every few seconds; the hub's own
-    routes that reach the network (`/v1/hub/refresh`, `/flush`, `/media/*`) answer 409 `offline` or
-    `statistics_not_answered`, and the exit flush is skipped offline. The report ticks of the client's `spawn`
-    (a re-send two minutes after work) are not kept: reports go a minute after the answer and every six hours.
+50. **Nothing reaches the studios' hub before the statistics box is ticked, and nothing in the mode without the
+    network** (main, fix round 4: the brief and regression 20 hold; an answer "no" or a box left empty does not
+    open the hub). The client is wired as CONTRACT step 1 says: `Hub::spawn` runs once the box is ticked and
+    `offline` is off (`app::hub::start_when_open`), so its feed and its report turns, the re-send after work
+    included, are the client's own. The hub's HTTP client refuses every connection while the hub is closed (a
+    connector layer reading the tick and `offline` on each request, no connection kept for reuse), so a tick taken
+    back or the mode switched on after the start stops it too. The hub's own routes that reach the network
+    (`/v1/hub/refresh`, `/flush`, `/media/*`) answer 409 `offline` or `statistics_off`, and the exit flush is
+    skipped offline. The privacy table's news row is on only while the box is ticked and `offline` is off.
+51. **The first run's refusals and its record.** A refused precondition answers 409 (`not_installed`, `no_set`,
+    `cannot_run_here`: a download of a set or a least model this computer cannot run), an unreadable
+    `first-run.json` 422 `first_run_unreadable`. The setup status never fails on that file: `firstRun.error`
+    names it, `ready` is false and the window shows the error with "Try again", so `/setup/remove`, `/browse`
+    and `/import` still answer after their action. The record and the consents are changed read-modify-write
+    under one lock of the process and written to a temporary file of a unique name renamed into place.

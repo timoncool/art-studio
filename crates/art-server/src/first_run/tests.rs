@@ -170,13 +170,38 @@ fn a_record_that_cannot_be_read_is_an_error_and_not_a_blank_run() {
 fn consents_are_given_and_taken_back() {
     let root = tempfile::tempdir().unwrap();
     assert!(consents(root.path()).unwrap().is_empty());
-    let mut all = consents(root.path()).unwrap();
-    all.insert("download".into(), true);
-    store_consents(root.path(), &all).unwrap();
+    update_consents(root.path(), |all| {
+        all.insert("download".into(), true);
+    })
+    .unwrap();
     assert_eq!(consents(root.path()).unwrap().get("download"), Some(&true));
-    all.insert("download".into(), false);
-    store_consents(root.path(), &all).unwrap();
+    update_consents(root.path(), |all| {
+        all.insert("download".into(), false);
+    })
+    .unwrap();
     assert_eq!(consents(root.path()).unwrap().get("download"), Some(&false));
+}
+
+#[test]
+fn changes_made_at_once_keep_every_field_and_leave_no_temporary_file() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().to_path_buf();
+    std::thread::scope(|scope| {
+        for n in 0..16 {
+            let path = &path;
+            scope.spawn(move || {
+                if n % 2 == 0 {
+                    set_low_memory(path, true).unwrap();
+                } else {
+                    finish(path, "look_around").unwrap();
+                }
+            });
+        }
+    });
+    let kept = saved(&path).unwrap();
+    assert!(kept.passed && kept.low_memory && kept.how.as_deref() == Some("look_around"), "a field was lost: {kept:?}");
+    let left: Vec<_> = std::fs::read_dir(&path).unwrap().filter_map(Result::ok).map(|entry| entry.file_name()).collect();
+    assert_eq!(left, vec![std::ffi::OsString::from("first-run.json")]);
 }
 
 #[test]
@@ -189,4 +214,8 @@ fn the_privacy_table_says_what_is_on() {
     assert!(cloud.iter().all(|row| row.on));
     let no_key = privacy_table(&PrivacyInputs { statistics: true, offline: false, mode: "cloud", cloud_key: false });
     assert!(!no_key.iter().find(|row| row.id == "cloud").unwrap().on);
+    let not_ticked = privacy_table(&PrivacyInputs { statistics: false, offline: false, mode: "local", cloud_key: false });
+    let on = |id: &str| not_ticked.iter().find(|row| row.id == id).unwrap().on;
+    assert!(!on("statistics") && !on("news"), "the hub is closed until the box is ticked, the news request with it");
+    assert!(on("models") && on("catalogue"));
 }
