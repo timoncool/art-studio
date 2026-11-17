@@ -1,7 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { ModelCard } from "../../lib/art";
 import { cardLacks } from "../models/familiesLogic";
-import { useFamilies } from "../models/familiesStore";
 import { useCreate } from "./createStore";
 import { isNotInstalled, unavailableKey } from "./modelDownload";
 import { InstallBar, InstallButton, InstallConfirm } from "./ModelInstall";
@@ -12,12 +11,11 @@ const reloadModels = () => { void useCreate.getState().load(); };
 export default function ModelList({ models, current, onPick }: { models: ModelCard[]; current: string | undefined; onPick: (id: string) => void }) {
   const { t } = useTranslation();
   const install = useModelInstall(reloadModels);
-  const overview = useFamilies((s) => s.overview);
 
   const installable = (card: ModelCard) => {
     const view = install.view(card);
-    const names = !view.running && !view.paused && !view.failed ? cardLacks(overview, card) : [];
-    const lacks = names.length > 0 ? t("models.families.lacks", { names: names.join(", ") }) : null;
+    const names = !view.running && !view.paused && !view.failed ? cardLacks(card) : null;
+    const lacks = names !== null ? t("models.families.lacks", { names }) : null;
     return (
       <div key={card.id} className="cr-model dl">
         <span className="cr-model-mark" />

@@ -2,6 +2,7 @@ import type { ParseKeys } from "i18next";
 import type { SetupComponent } from "../../lib/api";
 import type { ModelCard } from "../../lib/art";
 import type { CompatState, FamilyView, Fit, InstallAsk, Overview, PartFile, SetView, Variant } from "../../lib/families";
+import { isNotInstalled } from "../create/modelDownload";
 
 const GIB = 1024 ** 3;
 
@@ -112,12 +113,9 @@ export function wantedOf(family: FamilyView, chosen: string | null): Wanted {
   return { variant, exact, files, missing, missingBytes: sumBytes(missing), done: files.length - missing.length, total: files.length, complete: missing.length === 0 };
 }
 
-export function lacksNames(family: FamilyView | null): string[] {
-  return family ? wantedOf(family, null).missing.map((file) => file.name) : [];
-}
-
-export function cardLacks(overview: Pick<Overview, "families"> | null, card: Pick<ModelCard, "place" | "family">): string[] {
-  return card.place === "local" ? lacksNames(familyOf(overview, card.family)) : [];
+/** Only the service's detail names what stops the model: optional parts and extras of the set never do. */
+export function cardLacks(card: Pick<ModelCard, "place" | "unavailable">): string | null {
+  return card.place === "local" && isNotInstalled(card) && card.unavailable?.detail ? card.unavailable.detail : null;
 }
 
 export function consentOfFamily(overview: Overview, family: FamilyView, chosen: string | null, only?: string[], engine: EngineNeed = []): Consent {
@@ -173,7 +171,7 @@ export type Stop = { slot: string; text: string; ids: string[] };
 export function stopsOf(family: FamilyView | null): Stop[] {
   if (!family) return [];
   return family.blocking.map((block) => {
-    const part = family.missing.find((file) => file.required && file.slot === block.slot);
+    const part = family.missing.find((file) => file.slot === block.slot);
     return { slot: block.slot, text: block.text, ids: part ? [part.id] : [] };
   });
 }

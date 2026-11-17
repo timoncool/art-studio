@@ -396,8 +396,7 @@
       "summaryMissing_other": "磁盘上有 {{done}}/{{count}} 个文件",
       "problem": "{{text}} 可在“部件”分区获取。",
       "fix": "获取此部件 · {{size}}",
-      "command": "获取模型缺少的部件",
-      "lacks_other": "缺少 {{count}} 个文件"
+      "command": "获取模型缺少的部件"
     },
     "layer": {
       "parts": "部件",

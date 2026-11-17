@@ -402,10 +402,7 @@
       "summaryMissing_other": "{{done}} fichiers sur {{count}} sur le disque",
       "problem": "{{text}} Vous pouvez l'obtenir dans la section « Parties ».",
       "fix": "Obtenir la partie · {{size}}",
-      "command": "Obtenir les parties manquantes du modèle",
-      "lacks_one": "{{count}} fichier manquant",
-      "lacks_many": "{{count}} de fichiers manquants",
-      "lacks_other": "{{count}} fichiers manquants"
+      "command": "Obtenir les parties manquantes du modèle"
     },
     "layer": {
       "parts": "Parties",

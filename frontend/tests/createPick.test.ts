@@ -93,8 +93,14 @@ describe("the Create side speaks of the quantization the program runs", () => {
 });
 
 describe("an incomplete set names the missing file on the Create side", () => {
-  const lacksText = en.models.families.lacks.replace("{{names}}", vae.name);
-  const grey = { ...model, unavailable: { code: "not_installed", detail: "" } } as unknown as ModelCard;
+  const lacksText = en.models.families.lacks.replace("{{names}}", vae.file);
+  const grey = { ...model, unavailable: { code: "not_installed", detail: vae.file } } as unknown as ModelCard;
+  const tae: PartFile = { id: "tae", name: "taef.safetensors", role: "vae", slot: "tae", quant: null, bytes: 20, file: "taef.safetensors", presence: "missing", required: false };
+  const projector: PartFile = { id: "proj", name: "projector.gguf", role: "text_encoder", slot: null, quant: null, bytes: 90, file: "projector.gguf", presence: "missing", required: false };
+  const onDiskVae: PartFile = { ...vae, presence: "installed" };
+  const runnable: FamilyView = {
+    ...family, files: [q4File, onDiskVae, tae, projector], files_total: 4, files_on_disk: 2, missing: [tae, projector], missing_bytes: 110, blocking: [],
+  };
 
   it("names the file under the chosen model card", async () => {
     await act(async () => { root.render(createElement(ModelFit, { model: grey, install })); });
@@ -109,11 +115,32 @@ describe("an incomplete set names the missing file on the Create side", () => {
     expect(host.textContent).toContain(lacksText);
   });
 
-  it("gives the picker the names for a local card only", () => {
-    expect(cardLacks(overview, grey)).toEqual([vae.name]);
-    expect(cardLacks(overview, { ...grey, place: "cloud" } as ModelCard)).toEqual([]);
-    expect(cardLacks(null, grey)).toEqual([]);
-    expect(cardLacks({ families: [{ ...family, files: [q4File], missing: [], complete: true }] }, grey)).toEqual([]);
+  it("gives the picker the service's names for a local card it calls not installed only", () => {
+    expect(cardLacks(grey)).toBe(vae.file);
+    expect(cardLacks({ ...grey, place: "cloud" } as ModelCard)).toBeNull();
+    expect(cardLacks(model)).toBeNull();
+    expect(cardLacks({ ...grey, unavailable: { code: "engine_library_failed", detail: "x" } } as ModelCard)).toBeNull();
+  });
+
+  it("keeps a missing optional part and an extra out of the red line under a model that runs", async () => {
+    useFamilies.setState({ overview: { ...overview, families: [runnable] } as Overview });
+    await act(async () => { root.render(createElement(ModelFit, { model, install })); });
+    expect(host.querySelector(".fm-fit-line .bad")).toBeNull();
+    expect(host.textContent).not.toContain(tae.name);
+    expect(host.textContent).not.toContain(projector.name);
+    expect(host.textContent).toContain("2 of 4 files on disk");
+    expect(cardLacks(model)).toBeNull();
+  });
+
+  it("names only the engine library when that is what the service says stops the model", async () => {
+    const library = "C:/Art/engines/sdcpp/stable-diffusion.dll";
+    const noLibrary = { ...model, unavailable: { code: "not_installed", detail: library } } as unknown as ModelCard;
+    useFamilies.setState({ overview: { ...overview, families: [runnable] } as Overview });
+    await act(async () => { root.render(createElement(ModelFit, { model: noLibrary, install })); });
+    expect(host.querySelector(".fm-fit-line .bad")?.textContent).toBe(en.models.families.lacks.replace("{{names}}", library));
+    expect(host.textContent).not.toContain(projector.name);
+    expect(host.textContent).not.toContain(tae.name);
+    expect(cardLacks(noLibrary)).toBe(library);
   });
 });
 

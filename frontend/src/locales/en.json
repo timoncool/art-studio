@@ -399,9 +399,7 @@
       "summaryMissing_other": "{{done}} of {{count}} files on disk",
       "problem": "{{text}} Get it in the Parts section.",
       "fix": "Get the part · {{size}}",
-      "command": "Get the missing parts of the model",
-      "lacks_one": "{{count}} file missing",
-      "lacks_other": "{{count}} files missing"
+      "command": "Get the missing parts of the model"
     },
     "layer": {
       "parts": "Parts",

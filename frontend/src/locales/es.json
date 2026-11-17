@@ -402,10 +402,7 @@
       "summaryMissing_other": "{{done}} de {{count}} archivos en el disco",
       "problem": "{{text}} Puedes obtenerlo en la sección «Partes».",
       "fix": "Obtener la parte · {{size}}",
-      "command": "Obtener las partes que faltan del modelo",
-      "lacks_one": "Falta {{count}} archivo",
-      "lacks_many": "Faltan {{count}} de archivos",
-      "lacks_other": "Faltan {{count}} archivos"
+      "command": "Obtener las partes que faltan del modelo"
     },
     "layer": {
       "parts": "Partes",

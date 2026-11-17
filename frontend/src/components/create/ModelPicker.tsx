@@ -9,7 +9,6 @@ import Cover from "../models/Cover";
 import "../models/models.css";
 import { useCreate } from "./createStore";
 import { cardLacks } from "../models/familiesLogic";
-import { useFamilies } from "../models/familiesStore";
 import { isNotInstalled, unavailableKey } from "./modelDownload";
 import { InstallBar, InstallButton, InstallConfirm } from "./ModelInstall";
 import ModelList from "./ModelList";
@@ -56,7 +55,6 @@ function ModelGrid({ models, current, onPick, over, onOver }: { models: ModelCar
   const pinned = useModelPick((s) => s.pinned);
   const pin = useModelPick((s) => s.pin);
   const install = useModelInstall(reloadModels);
-  const overview = useFamilies((s) => s.overview);
   const shown = models.find((card) => card.id === (pinned ?? over));
   return (
     <>
@@ -67,8 +65,8 @@ function ModelGrid({ models, current, onPick, over, onOver }: { models: ModelCar
           const examples = examplesOf(card.id, tasks);
           const cover = examples[0]?.work;
           const on = card.id === current;
-          const names = view && !view.running && !view.paused && !view.failed ? cardLacks(overview, card) : [];
-          const lacks = names.length > 0 ? t("models.families.lacks", { names: names.join(", ") }) : null;
+          const names = view && !view.running && !view.paused && !view.failed ? cardLacks(card) : null;
+          const lacks = names !== null ? t("models.families.lacks", { names }) : null;
           const why = lacks ?? (view ? view.line : card.unavailable ? t(unavailableKey(card.unavailable.code)) : null);
           return (
             <div key={card.id} role="group" aria-label={card.name} className={`md-tile cr-pick-tile${on ? " on" : ""}${card.unavailable ? " off" : ""}`}

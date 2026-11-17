@@ -4,7 +4,7 @@ import type { ModelCard } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
 import { fmtBytes } from "../../lib/format";
 import { ASSETS_CHANGED, useChanged } from "../../lib/mcpBridge";
-import { familyOf, lacksNames, leastGb, wantedOf } from "../models/familiesLogic";
+import { cardLacks, familyOf, leastGb, wantedOf } from "../models/familiesLogic";
 import { useFamilies } from "../models/familiesStore";
 import { CatalogueState, FitBadge } from "../models/FamilyBits";
 import { useCreate } from "./createStore";
@@ -29,6 +29,7 @@ export default function ModelFit({ model, install }: { model: ModelCard | undefi
   const family = local ? familyOf(overview, model?.family) : null;
   const wanted = family ? wantedOf(family, null) : null;
   const lacking = !!wanted && wanted.missing.length > 0;
+  const lacks = model ? cardLacks(model) : null;
   const group = t("palette.groups.create");
   useCommands("create-parts", [
     {
@@ -48,7 +49,8 @@ export default function ModelFit({ model, install }: { model: ModelCard | undefi
           {gb !== null && <span>{t("models.families.memory", { gb })}</span>}
         </small>
       )}
-      {model && lacking && <small className="fm-fit-line"><span className="bad">{t("models.families.lacks", { names: lacksNames(family).join(", ") })}</span></small>}
+      {lacks !== null && <small className="fm-fit-line"><span className="bad">{t("models.families.lacks", { names: lacks })}</span></small>}
+      {lacks === null && model && wanted && lacking && <small className="fm-fit-line"><span>{t("models.families.filesOf", { done: wanted.done, count: wanted.total })}</span></small>}
       {view && (view.running || view.paused || view.failed) && (
         <small className="fm-fit-line" title={view.cause}>
           {view.running && <InstallBar pct={view.pct} />}

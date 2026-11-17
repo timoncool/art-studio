@@ -72,6 +72,13 @@ describe("N of M files and the missing parts", () => {
     expect(stopsOf(null)).toEqual([]);
   });
 
+  it("fetches the first file of a one-of group that stops the launch, though no file of the group is required", () => {
+    const tae = file("tae", "missing", 10, { role: "vae", slot: "tae", required: false });
+    const looseVae = file("vae", "missing", 30, { role: "vae", slot: "vae", required: false });
+    const stops = stopsOf(family({ files: [q4.files[0], looseVae, tae], missing: [q4.files[0], looseVae, tae], blocking: [{ slot: "vae", text: "Fam needs a file: VAE" }] }));
+    expect(stops).toEqual([{ slot: "vae", text: "Fam needs a file: VAE", ids: ["vae"] }]);
+  });
+
   it("offers the files of a slot that has more than one to take from", () => {
     const other = file("enc2", "missing", 70, { slot: "text_encoder", role: "text_encoder" });
     const found = slotChoices(family({ slots: [{ slot: "text_encoder", role: "text_encoder", label: "Text encoder", required: true, one_of: null, default: true, encoder: null, choices: [encoder, other] }] }));
@@ -121,13 +128,11 @@ describe("the question before a download", () => {
     const i18n = i18next.createInstance();
     await i18n.init({ lng: "en", resources: { en: { translation: en }, ru: { translation: ru } }, interpolation: { escapeValue: false } });
     expect(i18n.t("models.families.consentSize", { count: 1, size: "300 B" })).toBe("1 file, 300 B to download.");
-    expect(i18n.t("create.parts.lacks", { count: 1 })).toBe("1 file missing");
     expect(i18n.t("models.families.filesOf", { done: 2, count: 3 })).toBe("2 of 3 files on disk");
     expect(i18n.t("create.parts.summaryDone", { count: 1 })).toBe("1 file on disk");
     expect(i18n.t("models.families.steps", { count: 1 })).toBe("1 step by default");
     expect(i18n.t("models.families.consentAtLeast", { count: 1, lng: "ru", size: "1 B" })).toMatch(/^Не меньше 1 файла,/);
     expect(i18n.t("models.families.consentAtLeast", { count: 5, lng: "ru", size: "1 B" })).toMatch(/^Не меньше 5 файлов,/);
-    expect(i18n.t("create.parts.lacks", { count: 1, lng: "ru" })).toBe("Не хватает 1 файла");
   });
 
   it("narrows to the named parts and asks for the other quantization by name", () => {
