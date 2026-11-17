@@ -141,8 +141,6 @@
       "hideExamples": "Ocultar as imagens",
       "noExamples": "Ainda não há imagens feitas com este modelo. As que fizer aparecem aqui com as suas descrições.",
       "noPrompt": "Sem descrição",
-      "takePrompt": "Usar a descrição",
-      "promptTaken": "A descrição da imagem está no pedido.",
       "noModels": "Ainda não há modelos. Instale um no ecrã Modelos.",
       "command": {
         "viewGrid": "Lista de modelos: cartões com capa",

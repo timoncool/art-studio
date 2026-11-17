@@ -141,8 +141,6 @@
       "hideExamples": "Masquer les images",
       "noExamples": "Aucune image faite avec ce modèle pour l'instant. Celles que vous ferez apparaîtront ici avec leurs descriptions.",
       "noPrompt": "Sans description",
-      "takePrompt": "Reprendre la description",
-      "promptTaken": "La description de l'image est dans la demande.",
       "noModels": "Aucun modèle pour l'instant. Installez-en un dans l'écran Modèles.",
       "command": {
         "viewGrid": "Liste des modèles : cartes avec couverture",

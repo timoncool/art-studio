@@ -139,8 +139,6 @@
       "hideExamples": "Hide the pictures",
       "noExamples": "No pictures made with this model yet. The ones you make appear here with their prompts.",
       "noPrompt": "No prompt",
-      "takePrompt": "Use the prompt",
-      "promptTaken": "The prompt of the picture is in the request.",
       "noModels": "No models yet. Install one on the Models screen.",
       "command": {
         "viewGrid": "Model list: cards with covers",

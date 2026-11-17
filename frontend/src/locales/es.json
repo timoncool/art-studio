@@ -141,8 +141,6 @@
       "hideExamples": "Ocultar las imágenes",
       "noExamples": "Aún no hay imágenes hechas con este modelo. Las que hagas aparecerán aquí con sus descripciones.",
       "noPrompt": "Sin descripción",
-      "takePrompt": "Usar la descripción",
-      "promptTaken": "La descripción de la imagen está en la solicitud.",
       "noModels": "Aún no hay modelos. Instala uno en la pantalla Modelos.",
       "command": {
         "viewGrid": "Lista de modelos: tarjetas con portada",

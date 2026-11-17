@@ -137,8 +137,6 @@
       "hideExamples": "隐藏图片",
       "noExamples": "还没有用此模型制作的图片。你制作的图片会连同提示词显示在这里。",
       "noPrompt": "无提示词",
-      "takePrompt": "使用提示词",
-      "promptTaken": "图片的提示词已填入请求。",
       "noModels": "还没有模型。请在“模型”页面安装一个。",
       "command": {
         "viewGrid": "模型列表：带封面的卡片",

@@ -127,16 +127,6 @@ export function takeSeed(seed: number): void {
   state.setForm({ seed: String(seed), seedMode: mode === "random" ? "locked" : mode });
 }
 
-
-/** Puts the prompt of a picture into the request; the note at the top of the panel takes it back. */
-export function takePrompt(prompt: string): void {
-  const state = useCreate.getState();
-  const before = state.prompt;
-  if (prompt === before) return;
-  state.set({ prompt, panelOpen: true });
-  useKept.getState().offerUndo({ words: { key: "create.pick.promptTaken" }, run: () => useCreate.getState().set({ prompt: before }) });
-}
-
 /** Locks the seed of the picture on screen, to make it again in another size; false when no picture is shown. */
 export function lockShownSeed(): boolean {
   const unit = shownOf(useCreate.getState()).unit;

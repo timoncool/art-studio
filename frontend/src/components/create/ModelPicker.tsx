@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, Cloud, Images, LayoutGrid, List, TextCursorInput, X } from "lucide-react";
+import { Check, Cloud, Images, LayoutGrid, List, X } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { art, type ModelCard } from "../../lib/art";
 import type { Media } from "../../lib/catalog";
@@ -8,7 +8,6 @@ import Hint from "../Hint";
 import Cover from "../models/Cover";
 import "../models/models.css";
 import { useCreate } from "./createStore";
-import { takePrompt } from "./form/actions";
 import { isNotInstalled, unavailableKey } from "./modelDownload";
 import { InstallBar, InstallButton, InstallConfirm } from "./ModelInstall";
 import ModelList from "./ModelList";
@@ -41,7 +40,6 @@ function Examples({ card, examples, pinned }: { card: ModelCard; examples: Model
           <img src={art.thumbUrl(example.work, EXAMPLE_WIDTH)} alt="" loading="lazy" draggable={false} />
           <figcaption>
             <p title={example.prompt || undefined}>{example.prompt || t("create.pick.noPrompt")}</p>
-            {example.prompt && <button type="button" className="cr-chip cr-small" onClick={() => takePrompt(example.prompt)}><TextCursorInput size={14} />{t("create.pick.takePrompt")}</button>}
           </figcaption>
         </figure>
       ))}

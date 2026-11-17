@@ -3,7 +3,7 @@ import type { ModelCard } from "../src/lib/art";
 import { formRecipe, useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
 import {
   applyPreset, chooseAspect, chooseQuality, chooseSeedMode, fixSize, followAllDefault, followDefault, followLaunches, makeAllDefault, makeDefault, resetSettings, resetSize,
-  lockShownSeed, savePreset, setField, setLoop, stepCount, swapSides, takePrompt, takeSeed, toggleSizeLock,
+  lockShownSeed, savePreset, setField, setLoop, stepCount, swapSides, takeSeed, toggleSizeLock,
 } from "../src/components/create/form/actions";
 import { examplesOf, MAX_EXAMPLES, useModelPick, viewOf } from "../src/components/create/modelPick";
 import { formFrom, presetOf, useKept, withPreset } from "../src/components/create/form/kept";
@@ -622,16 +622,6 @@ describe("the form in the store", () => {
     expect(form()).toMatchObject({ aspect: "9:1", budget: null });
     expect(form().exactSize).not.toBeNull();
     expect(useKept.getState().notice).toBeNull();
-  });
-
-  it("puts the prompt of a picture into the request and gives the old one back", () => {
-    takePrompt("a dog on a hill");
-    expect(useCreate.getState().prompt).toBe("a dog on a hill");
-    expect(useKept.getState().undo?.words).toEqual({ key: "create.pick.promptTaken" });
-    useKept.getState().takeBack();
-    expect(useCreate.getState().prompt).toBe("a cat");
-    takePrompt("a cat");
-    expect(useKept.getState().undo).toBeNull();
   });
 });
 
