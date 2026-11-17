@@ -58,7 +58,8 @@ pub(crate) enum Fit {
     Fits,
     /// The encoder leaves the card before the model draws.
     FitsWithSwap,
-    DoesNotFit,
+    #[serde(rename = "does_not_fit")]
+    TooLarge,
     /// No card to measure against: the model runs on the processor.
     NoCard,
 }
@@ -78,7 +79,7 @@ impl Need {
             _ if vram == 0 => Fit::NoCard,
             _ if self.resident_bytes <= budget => Fit::Fits,
             _ if self.swap_bytes <= budget => Fit::FitsWithSwap,
-            _ => Fit::DoesNotFit,
+            _ => Fit::TooLarge,
         }
     }
 }
@@ -162,7 +163,7 @@ fn rank(fit: Fit) -> u8 {
     match fit {
         Fit::Fits => 2,
         Fit::FitsWithSwap => 1,
-        Fit::DoesNotFit | Fit::NoCard => 0,
+        Fit::TooLarge | Fit::NoCard => 0,
     }
 }
 
@@ -196,7 +197,7 @@ pub(crate) fn pick<'a>(doc: &'a Doc, family: &'a Family, vram: u64, disk: &dyn D
         _ if fixed => "installed",
         Fit::Fits => "largest_that_fits",
         Fit::FitsWithSwap => "largest_with_swap",
-        Fit::DoesNotFit => "smallest_nothing_fits",
+        Fit::TooLarge => "smallest_nothing_fits",
         Fit::NoCard => "smallest_no_card",
     };
     Some(Pick { chosen, reason, need, fit })

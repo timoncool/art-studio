@@ -33,11 +33,12 @@ added to the owner's facade.
 |---|---|---|
 | `app` | state, router, HTTP adapters, MCP tools, the hub, diagnostics, the journal, the guard, settings | built |
 | `jobs` | the queue: one worker, order, cooperative cancellation, events, `job.json` of resumable work | built |
-| `setup` | the download manifest, downloads in parts with SHA-256 (manifest components and loose files of the sites alike), install records, neighbours' models, cleanup | built, the manifest is nearly empty |
+| `setup` | the download manifest, downloads in parts with SHA-256 (manifest components and loose files of the sites alike), install records, neighbours' models, cleanup | built; the manifest is the engine builds and every file of the catalogue of families |
+| `families` | the catalogue of model families as data (`catalog/families.json`): its checks, the copy in use and its refresh from the network, the sets, the parts of a model, what is on disk and missing, the quantization for the card, compatibility in three states | built |
 | `platform` | atomic files, processes and their group, libraries, paths, credentials | built |
 | `i18n` | server messages in the six languages (Fluent) | built |
 | `engines` | the engine registry, the owner of the loaded model (`Engines`), the card arbiter, hardware report, presets, the stored selection | built on the test engine; the real engine is stage 2 |
-| `models` | model sets the program can run: the catalogue of families, files on disk and what they are, cards with pictures | cards of the engines' own sets; the catalogue is stage 4 |
+| `models` | the models the program can run, as cards: a family of the catalogue with the quantization on disk (else the one for the card) and a file for each slot, and the engines' own sets | built |
 | `catalog` | the model sites (Civitai, Hugging Face): search and a model's page normalised for the window, the sites' keys, politeness per host, a file's first bytes and a page's pictures | built |
 | `assets` | the model files a person added that are not manifest components (LoRAs first; checkpoints, VAEs, upscalers, embeddings in the same shape): the folder rule, sidecars, pictures kept locally, the safetensors header, the scan of the folders, deletion to the bin | built; the window's screens are not |
 | `create` | a recipe, its check against the manifest, the task and its units, the run of one unit, preview frames | built |
@@ -51,14 +52,16 @@ added to the owner's facade.
 ### Dependencies between subsystems
 
 ```
-app (HTTP, MCP)  ->  create, edit, library, models, engines, jobs, setup, catalog, assets
-catalog          ->  platform (credentials), dub-llm (the proxy route)
-assets           ->  catalog (the normalised types, the family table), setup (the file hash), platform
+app (HTTP, MCP)  ->  create, edit, library, models, engines, jobs, setup, catalog, assets, families
+catalog          ->  families (the names of a base), platform (credentials), dub-llm (the proxy route)
+assets           ->  catalog (the normalised types), families (a base's family, LoRA markers), setup (the file hash), platform
 create, edit     ->  engines (host, arbiter), models, library, assets, jobs
 library          ->  platform
-models           ->  engines (registry), setup, platform
+models           ->  families, engines (registry), setup, platform
+families         ->  setup (the manifest's record types, the download agent), engines (the stored selection), platform
 engines          ->  art-engine-api, adapters (only in registry.rs), platform
-jobs, setup      ->  platform
+jobs             ->  platform
+setup            ->  families (the files of the catalogue as manifest records), platform
 ```
 
 Nothing below `app` calls an HTTP handler; a background run gets the paths and queues it needs, not `AppState`.
@@ -202,15 +205,62 @@ Routes: `GET /catalog/sources`, `GET /catalog/search`, `GET /catalog/entry`, `GE
 `catalog_install`. A failure answers `{error, detail, details}`: the code, the words in the window's language and
 the fields it acts on (`retry_after_seconds`, `url` of a gated repository).
 
+## The catalogue of families
+
+`catalog/families.json` is one versioned document: the families (the ids are the engine's recipes), every
+downloadable file once (`id`, the address at a revision, exact size, SHA-256, where it lies under the data
+folder), the quantizations of each model, its slots (required, "one of", fetched by default, the encoder's kind
+and width) with the files that fit each, defaults, licence, access, and the sets the program offers. The build
+embeds it (`families/store.rs`); a newer one is fetched from the address of the setting `families_url` at start
+and every six hours, and by `POST /families/refresh`.
+
+```
+window / agent
+  GET  /families                  families::overview(document, card memory, file lengths, what the engines run)
+  POST /families/install          families::pick -> files_of -> plan -> Downloads::start(ids of the manifest)
+  POST /families/refresh          families::refresh -> Store::refresh -> doc::parse -> Store::take
+readers
+  setup::manifest()               one record per file of the document (families::current().downloads)
+  models::cards / resolve         a family the engine offers + the quantization on disk, else the one picked
+  catalog::families               the names the sites use for a base
+  assets::describe, scan          the family of a base (aliases), of a LoRA's tensors (markers)
+```
+
+- **A document is trusted only after `doc::parse`.** It decides where files are written, so a file must have an
+  `https` address with a commit or a release in its path (a branch is not a revision), a size above zero, a
+  SHA-256 of 64 hex digits and a destination `models/<image|lora|vae|upscaler|embedding|aux>/<name>.<gguf|
+  safetensors|onnx>` with no step up; ids and destinations are unique; a schema this build does not read is
+  refused. A refused document is said in the log with its code (`schema_version`, `file_unpinned`,
+  `bad_destination`, ...) and the one in use stays, in memory and in `data/catalog/families.json`.
+- **A higher `revision` replaces the one in use**, the same one is "same", a lower one is left aside. A kept
+  document that is not newer than the shipped one is not used: a new build is not shadowed by an old fetch.
+- **A refresh uninstalls nothing.** A model runs on the file at its place whatever the document pins now
+  (`models::of_listed` asks whether a file is there); a file whose length is an earlier pin's is `outdated`, one of
+  an unknown length `unrecognised`. `Store::take` carries the earlier pin of a file into `replaces` itself. An
+  outdated file is replaced only with `update: true`, through the recycle bin.
+- **A document in use is leaked.** The manifest's records are `&'static` and outlive any lock, so a document
+  that comes into use (at start, or a refresh with a higher revision) lives to the end of the process.
+- **The quantization for a card is a pure function** of the document, the card's memory in bytes (0: no card)
+  and the files on disk (`families::pick`): the one on disk, else the largest that stays on the card with its
+  encoder, else the largest that fits when the encoder leaves first, else the smallest. The memory is an estimate
+  from the lengths of the files plus the family's `work_bytes`, against the card's memory minus 2 GiB.
+- **"Works" is what the engines say** (`families::Runs`, filled from the engines' manifests in
+  `app/families_api.rs`): a family the document lists and no engine offers "installs, but will not run", as does
+  a file of a family the program has no recipe for; a multi-part GGUF and a file that is not GGUF or safetensors
+  are "not supported" and their install is refused.
+- **Without the network** (setting `offline=on`) no refresh is asked and `/families/install` is refused.
+
 ## Installing from the catalogue and the assets
 
 ```
 window / agent
   GET  /catalog/peek              catalog.pick -> catalog.prefix (one Range request) -> assets::peek
-  POST /catalog/install           catalog.pick -> assets.place -> Downloads::start_files (a download job)
+  POST /catalog/install           catalog.picks -> families::file_compat -> assets.place -> Downloads::start_files (a download job)
     download thread               setup::fetch_files: the machinery of the components
       FileHooks::bearer           the site's key, only for the site's own host
+      FileHooks::renewed          the file's address asked from its page again after 403 or 410 (`link_expired`)
       FileHooks::fetched          assets.finish_install: the sidecar, then the pictures through catalog.picture
+  GET  /assets/{id}/updates       catalog.entry -> Entry::updates: the versions marked against the file on disk
   GET  /assets, /assets/{id}      assets.list / get (a look through the folders first)
   POST /tasks {recipe.loras}      create::prepare -> assets.get -> Request.loras
 ```
@@ -224,6 +274,17 @@ window / agent
   a loose job are kept in `models/.setup-download.json` beside the job, so "continue" (`POST /setup/download`
   with the job's ids) resumes it after a pause or a restart; a key is never written there, it is asked again
   when the download starts.
+- **Several files, one job.** `files: [...]` of one version start as one job; the answer carries the sum of the
+  bytes and the free space, and names the files without a stated size (`unsized`). Before the first byte the sum
+  is checked against the free space: `disk_space` with `details.need_bytes` and `details.free_bytes`.
+- **A link that expires.** A signed address of a site answers 403 or 410 when it runs out. For a loose file that
+  is `link_expired`: `Downloads` asks the owner for the address again (`FileHooks::renewed` reads the page), keeps
+  it with the job and runs the same files once more; the `.part` and its chunk manifest are keyed by the
+  destination, so only the chunks that had not come are fetched. At most five renewals per job.
+- **Marks.** `Entry::updates` reads a model's versions against the installed files: the anchor is the newest
+  version one of whose files is here (by SHA-256); the card is `installed`, `outdated` (a newer version of the
+  same base, named in `update`) or `newer_other_base`. An update is never a version of another base, and an
+  install puts the new file beside the old one: nothing is replaced silently.
 - **Unverified files.** A file the site stated no size or no SHA-256 for is refused before anything is sent
   (`unverified_file`, with what is missing) unless the request says `accept_unverified: true`; then what was
   stated is still checked and the SHA-256 is computed after the download and recorded with `verified: false`.
@@ -311,6 +372,7 @@ overrides it.
     .assets.json             the hashes of the assets by path, length and time
     .setup-download.json     the download job, and the files of a job that is not manifest components
   data/
+    catalog/families.json    the catalogue of families fetched from the network, when it is newer than the shipped one
     works/<yyyy-mm-dd>/      <n>-<slug>.png and <n>-<slug>.json: a work and its sidecar
     library.db               the index; rebuilt from the sidecars when lost
     cache/thumbs/            thumbnails

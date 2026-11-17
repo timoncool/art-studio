@@ -77,7 +77,7 @@
       "access": "open",
       "original_access": "open",
       "can": ["create", "edit_by_words", "mask", "references", "transparent_background"],
-      "defaults": { "steps": 8, "guidance": 1.0, "sampler": "euler", "width": 1024, "height": 1024 },
+      "defaults": { "steps": 8, "guidance": 1.0, "sampler": "euler", "width": 1024, "height": 1024, "size_multiple": 32 },
       "memory": { "work_bytes": 1500000000 },
       "lora_markers": [],
       "variants": [
@@ -105,7 +105,7 @@
       "access": "open",
       "original_access": "open",
       "can": ["create", "edit_by_words", "mask", "references", "transparent_background"],
-      "defaults": { "steps": 20, "guidance": 1.0, "sampler": "euler", "width": 1024, "height": 1024 },
+      "defaults": { "steps": 20, "guidance": 1.0, "sampler": "euler", "width": 1024, "height": 1024, "size_multiple": 32 },
       "memory": { "work_bytes": 1500000000 },
       "lora_markers": [".img_mlp.gate_up.", "_img_mlp_gate_up", ".txt_in.text_norm.", "_txt_in_text_norm"],
       "variants": [
@@ -133,7 +133,7 @@
       "access": "open",
       "original_access": "on_request",
       "can": ["create", "references"],
-      "defaults": { "steps": 16, "guidance": 1.0, "sampler": "euler", "width": 1024, "height": 1024 },
+      "defaults": { "steps": 16, "guidance": 1.0, "sampler": "euler", "width": 1024, "height": 1024, "size_multiple": 16 },
       "memory": { "work_bytes": 1500000000 },
       "lora_markers": ["txt_mode_blocks", "content_mode_blocks"],
       "variants": [
@@ -163,7 +163,7 @@
       "access": "open",
       "original_access": "on_request",
       "can": ["create", "references", "training_base"],
-      "defaults": { "steps": 20, "guidance": 4.0, "sampler": "euler", "width": 1024, "height": 1024 },
+      "defaults": { "steps": 20, "guidance": 4.0, "sampler": "euler", "width": 1024, "height": 1024, "size_multiple": 16 },
       "memory": { "work_bytes": 1500000000 },
       "lora_markers": [],
       "variants": [
@@ -190,7 +190,7 @@
       "access": "open",
       "original_access": "open",
       "can": ["create", "edit_by_words"],
-      "defaults": { "steps": 6, "guidance": 1.0, "sampler": "euler", "width": 1024, "height": 1024 },
+      "defaults": { "steps": 6, "guidance": 1.0, "sampler": "euler", "width": 1024, "height": 1024, "size_multiple": 32 },
       "memory": { "work_bytes": 3000000000 },
       "lora_markers": ["^token_refiner.", ".token_refiner.", "unet_token_refiner_"],
       "variants": [
@@ -213,7 +213,7 @@
       "access": "open",
       "original_access": "on_request",
       "can": ["create", "text_on_picture"],
-      "defaults": { "steps": 20, "guidance": 7.0, "sampler": "euler", "width": 1024, "height": 1024 },
+      "defaults": { "steps": 20, "guidance": 7.0, "sampler": "euler", "width": 1024, "height": 1024, "size_multiple": 16 },
       "memory": { "work_bytes": 1500000000 },
       "lora_markers": [],
       "variants": [
@@ -237,7 +237,7 @@
       "access": "open",
       "original_access": "on_request",
       "can": ["create", "edit_by_words", "mask", "composition"],
-      "defaults": { "steps": 20, "guidance": 5.0, "sampler": "euler", "width": 1024, "height": 1024 },
+      "defaults": { "steps": 20, "guidance": 5.0, "sampler": "euler", "width": 1024, "height": 1024, "size_multiple": 16 },
       "memory": { "work_bytes": 1500000000 },
       "lora_markers": [],
       "variants": [
@@ -261,7 +261,7 @@
       "access": "open",
       "original_access": "on_request",
       "can": ["create", "edit_by_references"],
-      "defaults": { "steps": 8, "guidance": 1.0, "sampler": "euler", "width": 1024, "height": 1024, "lora_weight": 1.5 },
+      "defaults": { "steps": 8, "guidance": 1.0, "sampler": "euler", "width": 1024, "height": 1024, "size_multiple": 16, "lora_weight": 1.5 },
       "memory": { "work_bytes": 1500000000 },
       "lora_markers": ["txtfusion", "text_fusion", ".attn.wq.", "_attn_wq", ".attn.to_gate.", "_attn_to_gate"],
       "variants": [

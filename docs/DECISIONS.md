@@ -67,3 +67,31 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     defaults are compared with the model authors' cards before a family is turned on.
 21. **A model of the catalogue names its files as the neighbour names them.** A file Dungeon Ultimate or another
     studio also downloads has the same address, name, size and checksum, so the shared folder serves one copy.
+
+## 2026-11-17
+
+22. **The catalogue of families is a document, not code** (`catalog/families.json`, schema 1): the build embeds
+    it and a newer revision is fetched without a release. The download manifest keeps one record per file of
+    it, so "every downloaded file is a manifest record with a pinned address, size and SHA-256" still holds. A
+    document that comes into use is leaked for the life of the process, because the manifest's records are
+    `&'static`; that happens at start and when a refresh brings a higher revision.
+23. **Which files the document lists** (sizes and checksums from the Hugging Face API, 15 Nov 2026; nothing was
+    downloaded or run). Qwen-Image 2.1 and Turbo: `unsloth` (one ladder for both; the engine author's repository
+    has no Turbo). FLUX.3 Klein and Klein Base: `unsloth`, Krea 2 Turbo and the 4B encoder Q4_K_M as Dungeon
+    Ultimate names them. Ideogram 4.0: the pairs the spec names, `leejet` Q4_0 and `stduhpf` Q8_0 (the full
+    paired ladder of `molbal` is not taken: the spec does not name it). Fibo 2.0: `molbal`. MiniMax H3-Image:
+    `Abiray` Q4_K_M and Q5_K_M, `Hearthscale` Q8_0. The 8B encoder: `Qwen/Qwen3-VL-8B-Instruct-GGUF` (the spec's
+    table; Q4_K_M and Q8_0 only). The MiniMax encoder: `leejet/MiniMax-H3-GGUF` Q4_K_M (18.2 GB), the file the
+    engine's guide names and whose size is the spec's "about 18 GB"; the spec's table names
+    `nif0/Qwen3-VL-32B-Instruct-MiniMax-H3-GGUF`, whose Q4_K_M is 14.9 GB with the layers after 49 cut and whose
+    README points at a ComfyUI fork, not at the engine: it is the candidate if the engine reads it. Krea 2 Raw
+    has no files yet: no checked record of its quantizations exists. The licence name is written only where a
+    source states it; elsewhere the document gives the model's page.
+24. **The memory a quantization takes is an estimate**: the files' lengths plus the family's `work_bytes`
+    (1.5 GB, 3 GB for MiniMax H3-Image: not measured), against the card's memory minus 2 GiB (decision 7). With
+    it the main set fits 12 GB with the encoder leaving the card before the model draws and 8 GB the same way
+    with the smallest quantizations, as the spec's table says. The figures are replaced by measured ones when
+    the families are run on a card.
+25. **What a person added by hand does not run yet, and the answers say so.** A LoRA works when its family is
+    offered by an engine and that family takes LoRAs there; a checkpoint or a VAE put into the folders is
+    "installs, but will not run" until user files are wired into the slots of a model.

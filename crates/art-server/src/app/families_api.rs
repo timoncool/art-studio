@@ -44,6 +44,8 @@ fn overview(state: &AppState) -> Value {
     let store = families::store();
     let view = families::overview(store.current(), store.refreshes(), crate::engines::hw::total_vram(), &Folder(&state.repo_root), &EngineRuns::of(&state.engines));
     let mut answer = serde_json::to_value(view).unwrap_or(Value::Null);
+    let disk = Folder(&state.repo_root);
+    answer["on_disk_bytes"] = json!(store.current().doc.files.iter().filter(|file| families::presence(file, &disk) != families::Presence::Missing).map(|file| file.bytes).sum::<u64>());
     answer["free_bytes"] = json!(crate::setup::free_bytes(&state.models_root));
     answer["url"] = json!(network.url);
     answer["offline"] = json!(network.offline);

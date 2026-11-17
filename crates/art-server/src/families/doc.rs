@@ -104,6 +104,9 @@ pub(crate) struct Defaults {
     pub(crate) width: Option<u32>,
     #[serde(default)]
     pub(crate) height: Option<u32>,
+    /// Both sides of a picture are multiples of this.
+    #[serde(default)]
+    pub(crate) size_multiple: Option<u32>,
     /// The weight a LoRA of the family starts with; 1 when absent.
     #[serde(default)]
     pub(crate) lora_weight: Option<f32>,

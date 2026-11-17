@@ -205,7 +205,6 @@ pub fn manifest() -> Vec<Component> {
 /// (`families`), one record each. A file another program of the studios also downloads has the same address,
 /// name, size and checksum there (Dungeon Ultimate's `setup.rs`, the CUDA 12 runtime of the audio.cpp server),
 /// so one copy serves both.
-
 fn picture_components() -> Vec<Component> {
     const CUDA12_RUNTIME: &[FileSpec] = &[FileSpec {
         url: "https://files.pythonhosted.org/packages/20/e2/fc9a0e985249d873150276d5afb02e39a66817fedbf1a385724393e505ed/nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl",

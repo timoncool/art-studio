@@ -170,18 +170,18 @@ fn the_quantization_for_a_card_is_the_largest_that_fits_and_never_replaces_one_o
     let klein = |gigabytes| picked(&doc, "flux3-klein", gigabytes, &empty);
     // FLUX.3 Klein, the light set: nothing of it fits 6 GB whole, 8 GB takes it with the encoder leaving first
     assert_eq!(klein(0), ("Q4_K_M".into(), "Q4_K_M".into(), "smallest_no_card", Fit::NoCard));
-    assert_eq!(klein(6), ("Q4_K_M".into(), "Q4_K_M".into(), "smallest_nothing_fits", Fit::DoesNotFit));
+    assert_eq!(klein(6), ("Q4_K_M".into(), "Q4_K_M".into(), "smallest_nothing_fits", Fit::TooLarge));
     assert_eq!(klein(8), ("UD-Q5_K_XL".into(), "Q8_0".into(), "largest_with_swap", Fit::FitsWithSwap));
     assert_eq!(klein(12), ("Q8_0".into(), "Q4_K_M".into(), "largest_that_fits", Fit::Fits));
     assert_eq!(klein(24), ("Q8_0".into(), "Q8_0".into(), "largest_that_fits", Fit::Fits));
     // Qwen-Image 2.1 Turbo, the main set: "12 GB and more, 8 GB with swapping" of the spec
     let qwen = |gigabytes| picked(&doc, "qwen-image-21-turbo", gigabytes, &empty);
-    assert_eq!(qwen(6), ("Q4_K_S".into(), "Q4_K_M".into(), "smallest_nothing_fits", Fit::DoesNotFit));
+    assert_eq!(qwen(6), ("Q4_K_S".into(), "Q4_K_M".into(), "smallest_nothing_fits", Fit::TooLarge));
     assert_eq!(qwen(8), ("Q4_K_M".into(), "Q4_K_M".into(), "largest_with_swap", Fit::FitsWithSwap));
     assert_eq!(qwen(12), ("Q8_0".into(), "Q8_0".into(), "largest_with_swap", Fit::FitsWithSwap));
     assert_eq!(qwen(24), ("Q8_0".into(), "Q8_0".into(), "largest_that_fits", Fit::Fits));
     let minimax = |gigabytes| picked(&doc, "minimax-h3-image", gigabytes, &empty);
-    assert_eq!(minimax(12).3, Fit::DoesNotFit);
+    assert_eq!(minimax(12).3, Fit::TooLarge);
     assert_eq!(minimax(24), ("Q5_K_M".into(), "Q4_K_M".into(), "largest_with_swap", Fit::FitsWithSwap));
     // what is on disk is the choice, whatever the card
     let small = Lengths::with(&doc, &["image-flux3-klein", "image-encoder-qwen3-vl-4b"]);
@@ -367,4 +367,42 @@ fn the_settings_name_the_address_and_the_offline_mode() {
     assert_eq!((net.url.as_str(), net.offline), ("https://example.org/families.json", true));
     crate::engines::selection::set_selection(root.path(), "families_url", "default").unwrap();
     assert_eq!(network(root.path()).url, DEFAULT_URL);
+}
+
+
+#[test]
+fn a_data_folder_is_read_by_the_lengths_of_its_files() {
+    let root = tempfile::tempdir().unwrap();
+    let mut doc = shipped();
+    // the same catalogue with files small enough to write
+    for (at, file) in doc.files.iter_mut().enumerate() {
+        file.bytes = 10 + at as u64;
+    }
+    let put = |id: &str, bytes: Option<u64>| {
+        let file = doc.file(id).unwrap();
+        let path = root.path().join(&file.dest);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, vec![0u8; bytes.unwrap_or(file.bytes) as usize]).unwrap();
+    };
+    put("image-krea2-turbo", None);
+    put("image-encoder-qwen3-vl-4b", None);
+    put("image-vae-wan21", Some(3));
+    std::fs::create_dir_all(root.path().join("models/image/krea2-identity-edit-r128.safetensors")).unwrap();
+    let disk = Folder(root.path());
+    let krea = super::view::family(&doc, doc.family("krea2-turbo").unwrap(), 0, &disk, &Engines(&["krea2-turbo"], &[]));
+    let seen: Vec<(&str, Presence)> = krea.files.iter().map(|file| (file.id.as_str(), file.presence)).collect();
+    assert_eq!(
+        seen,
+        [
+            ("image-krea2-turbo", Presence::Installed),
+            ("image-encoder-qwen3-vl-4b", Presence::Installed),
+            ("image-vae-wan21", Presence::Unrecognised),
+            ("image-projector-qwen3-vl-4b", Presence::Missing),
+            ("image-lora-krea2-identity-edit", Presence::Missing),
+        ],
+        "a folder at a file's place is not the file"
+    );
+    assert_eq!((krea.files_on_disk, krea.files_total, krea.complete), (3, 5, false));
+    assert!(krea.blocking.is_empty(), "every required slot has a file");
+    assert_eq!(krea.memory_min_bytes, krea.variants.iter().map(|variant| variant.need.swap_bytes).min());
 }

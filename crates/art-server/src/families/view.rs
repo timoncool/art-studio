@@ -63,6 +63,9 @@ pub(crate) struct FamilyView {
     pub(crate) can: Vec<String>,
     pub(crate) defaults: Defaults,
     pub(crate) lora_weight: f32,
+    /// The least memory of the card a quantization of the model takes ("at least N GB"); none for a family
+    /// that lists no files.
+    pub(crate) memory_min_bytes: Option<u64>,
     /// Smallest first.
     pub(crate) variants: Vec<VariantView>,
     pub(crate) slots: Vec<SlotView>,
@@ -180,7 +183,9 @@ pub(crate) fn family(doc: &Doc, family: &Family, vram: u64, disk: &dyn Disk, run
         Blocking { text: words::needs(&family.name, role), slot }
     };
     let lacking = missing(&files);
+    let variants = variants(doc, family, vram, disk, picked.as_ref());
     FamilyView {
+        memory_min_bytes: variants.iter().map(|variant| variant.need.swap_bytes).min(),
         id: family.id.clone(),
         name: family.name.clone(),
         engine: family.engine.clone(),
@@ -191,7 +196,7 @@ pub(crate) fn family(doc: &Doc, family: &Family, vram: u64, disk: &dyn Disk, run
         can: family.can.clone(),
         defaults: family.defaults.clone(),
         lora_weight: family.defaults.lora_weight.unwrap_or(1.0),
-        variants: variants(doc, family, vram, disk, picked.as_ref()),
+        variants,
         slots: slots(doc, family, disk),
         pick: picked.as_ref().map(|picked| PickView { quant: picked.chosen.variant.quant.clone(), reason: picked.reason, text: words::pick(picked.reason), fit: picked.fit, need: picked.need }),
         files_total: files.len(),
@@ -211,7 +216,7 @@ fn set(set: &Set, families: &[FamilyView], recommended: Option<&str>) -> SetView
     let order = |fit: &Fit| match fit {
         Fit::Fits => 3,
         Fit::FitsWithSwap => 2,
-        Fit::DoesNotFit => 1,
+        Fit::TooLarge => 1,
         Fit::NoCard => 0,
     };
     SetView {
