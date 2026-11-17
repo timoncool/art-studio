@@ -5,6 +5,7 @@
 //! context makes one picture at a time, which is the service's rule too, so nothing here runs two at once.
 //! What a family needs and defaults to comes from the engine's own recipes ([`recipes`]).
 
+mod extras;
 mod library;
 mod recipes;
 
@@ -34,6 +35,22 @@ const GIB: u64 = 1 << 30;
 /// Memory a run takes beyond the weights. Estimates until the measurements of `docs/BENCH.md` replace them.
 const WORK_BASE_BYTES: u64 = GIB;
 const WORK_BYTES_PER_PIXEL: u64 = 1500;
+/// What the reference pictures of a run add to its work: the encoder's buffers once, and their tokens by pixel.
+/// Measured on the card (FLUX.3 Image Klein, 1024 x 1024, pictures of 1 MP): the peak grew by 0.56 GB with one,
+/// 1.05 GB with four and 1.70 GB with five (an edit's source and four).
+const REFERENCE_BASE_BYTES: u64 = 640 << 20;
+const REFERENCE_BYTES_PER_PIXEL: u64 = 320;
+
+/// The work the reference pictures of a request add, the source of an edit being one of them.
+fn reference_bytes(request: &Request) -> u64 {
+    let edited = request.source.as_ref().filter(|_| request.operation == Operation::Edit).map(|source| &source.image);
+    let pixels: u64 = edited.into_iter().chain(request.references.iter().map(|reference| &reference.image)).map(|image| image.width as u64 * image.height as u64).sum();
+    if pixels == 0 {
+        0
+    } else {
+        REFERENCE_BASE_BYTES + pixels * REFERENCE_BYTES_PER_PIXEL
+    }
+}
 
 /// One build of the engine on this computer.
 #[derive(Clone, Debug)]
@@ -116,7 +133,7 @@ fn slots(recipe: &Recipe, set: &ModelSet) -> Result<BTreeMap<String, PathBuf>, E
 fn rgb(image: &Pixels) -> Vec<u8> {
     match image.channels {
         3 => image.data.clone(),
-        4 => image.data.chunks_exact(4).flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect(),
+        4 => image.data.as_chunks::<4>().0.iter().flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect(),
         _ => image.data.iter().flat_map(|&grey| [grey, grey, grey]).collect(),
     }
 }
@@ -134,6 +151,62 @@ fn keep_unmasked(image: &mut Pixels, source: &Pixels, mask: &Pixels) {
         if *covered == 0 {
             image.data[index * 3..index * 3 + 3].copy_from_slice(&source[index * 3..index * 3 + 3]);
         }
+    }
+}
+
+/// The strongest a redraw of a whole picture may be: at 1 the engine drops the source and starts from noise. The
+/// families publish it (`max_refine_strength`) and a refine above it is refused.
+pub(crate) const MAX_REFINE_STRENGTH: f32 = 0.95;
+const MAX_SCHEDULE_STEPS: u32 = 1000;
+
+/// The second pass a request asks for, held to the sizes the family takes: an enlargement past them is refused.
+fn second_pass(family: &art_engine_api::Family, request: &Request) -> Result<Option<extras::Hires>, EngineError> {
+    let Some(hires) = extras::Hires::of(&request.raw, request.width, request.height, family.size.multiple)? else { return Ok(None) };
+    if !family.size.accepts(hires.width, hires.height) {
+        return Err(bad(extras::HIRES_SCALE, format!("{}x{} is not a size the model takes", hires.width, hires.height)));
+    }
+    if request.mask.is_some() {
+        return Err(bad(extras::HIRES_SCALE, "a second pass makes the picture larger than its mask, so what the mask does not cover could not be kept as it was"));
+    }
+    Ok(Some(hires))
+}
+
+/// What a picture made from another one is scheduled as. The engine cuts the schedule of `scheduled` steps to
+/// its last `floor(scheduled * strength) + 1` steps (its own count starts at zero and includes the step that
+/// leaves the source's noise level), so the number asked for is reached by choosing both: a schedule long
+/// enough for the asked share of it, and a strength that lands in the middle of the step it must keep.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Schedule {
+    /// The steps the engine is told the whole schedule has.
+    scheduled: u32,
+    /// The strength the engine is given.
+    strength: f32,
+    /// The strength the person asked for.
+    asked: f32,
+}
+
+impl Schedule {
+    fn from_source(steps: u32, asked: f32) -> Self {
+        if asked >= 1.0 {
+            return Schedule { scheduled: steps, strength: asked, asked };
+        }
+        // The longest schedule is a thousand steps: a strength under what that leaves for the steps asked
+        // (and 0) is run at that, the steps being exact either way.
+        let ratio = steps as f32 / asked;
+        let longest = steps.max(MAX_SCHEDULE_STEPS);
+        let scheduled = if ratio.is_finite() { (ratio.ceil() as u32).clamp(steps, longest) } else { longest };
+        Schedule { scheduled, strength: (steps as f32 - 0.5) / scheduled as f32, asked }
+    }
+
+    /// The steps the engine runs for this schedule: its rule, written out (`pipeline/image.cpp`, img2img).
+    #[cfg(test)]
+    fn engine_runs(&self) -> u32 {
+        if self.strength >= 1.0 {
+            return self.scheduled;
+        }
+        let kept = (self.scheduled as f32 * self.strength) as u32;
+        let kept = if kept == self.scheduled { kept - 1 } else { kept };
+        kept + 1
     }
 }
 
@@ -173,6 +246,9 @@ struct Telling<'a> {
     stage: Stage,
     sampling_since: Option<Instant>,
     sampling_until: Option<Instant>,
+    /// The sampling passes of the run (two with a second pass) and the engine's number of the first one seen.
+    passes: u32,
+    first_pass: Option<c_int>,
 }
 
 impl Telling<'_> {
@@ -200,9 +276,14 @@ extern "C" fn on_progress(event: *const ProgressEvent, data: *mut c_void) {
                 telling.sampling_until = Some(now);
                 let total = event.total.max(1) as u32;
                 let done = event.completed.clamp(0, total as i64) as u32;
-                telling.tell(Stage::Sampling, done, total, 0.05 + 0.87 * done as f32 / total as f32);
+                let first = *telling.first_pass.get_or_insert(event.sample_pass);
+                let pass = (event.sample_pass - first).clamp(0, telling.passes as c_int - 1) as f32;
+                let share = (pass + done as f32 / total as f32) / telling.passes as f32;
+                telling.tell(Stage::Sampling, done, total, 0.05 + 0.87 * share);
             }
             "vae_decode" => telling.tell(Stage::Decoding, steps, steps, 0.94),
+            // The enlarging of the latent between the two passes of a second pass is part of the sampling.
+            "upscaling" if telling.passes > 1 => {}
             "upscaling" => telling.tell(Stage::Upscaling, steps, steps, 0.97),
             _ => telling.tell(Stage::Encoding, 0, steps, 0.03),
         }
@@ -231,6 +312,15 @@ impl Drop for PreviewRegistration<'_> {
 }
 
 struct ProgressRegistration<'a>(&'a Library, *mut library::Ctx);
+
+/// An upscaler of the engine, freed when the work with it ends however it ends.
+struct UpscalerOwner<'a>(&'a Library, *mut library::Upscaler);
+
+impl Drop for UpscalerOwner<'_> {
+    fn drop(&mut self) {
+        unsafe { (self.0.api.sd_upscaler_free)(self.1) };
+    }
+}
 
 impl Drop for ProgressRegistration<'_> {
     fn drop(&mut self) {
@@ -276,8 +366,107 @@ impl SdcppEngine {
         Ok(library)
     }
 
-    fn weights(files: &BTreeMap<String, PathBuf>) -> u64 {
-        files.values().filter_map(|path| std::fs::metadata(path).ok()).map(|meta| meta.len()).sum()
+    /// The memory the files take once loaded: Vulkan holds 8-bit float weights as BF16, twice their size.
+    fn weights(files: &BTreeMap<String, PathBuf>, backend: BackendId) -> Result<u64, EngineError> {
+        files
+            .values()
+            .map(|path| {
+                let size = std::fs::metadata(path).map_err(|_| EngineError::MissingFile { path: path.display().to_string() })?.len();
+                extras::bytes_in_memory(path, size, backend)
+            })
+            .sum()
+    }
+
+    /// The build the next run goes through: the first whose library is on the disk.
+    fn backend(&self) -> BackendId {
+        self.runtimes.iter().find(|runtime| Self::present(runtime)).or(self.runtimes.first()).map_or(BackendId::Cpu, |runtime| runtime.backend)
+    }
+
+    /// A picture enlarged by one of the engine's own upscalers (ESRGAN, MoSR), as many passes as the factor needs
+    /// and then resampled to the exact factor.
+    fn upscale(library: &Arc<Library>, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Output, EngineError> {
+        let source = request.source.as_ref().ok_or_else(|| bad("source", "the operation needs a source picture"))?;
+        let asked = request.upscale.as_ref().ok_or_else(|| bad("upscale", "the operation needs a factor"))?;
+        let model = asked.model.as_ref().ok_or_else(|| bad("upscale.model", "the engine upscales with a model: an ESRGAN or MoSR file"))?;
+        if !model.is_file() {
+            return Err(EngineError::MissingFile { path: model.display().to_string() });
+        }
+        let path = std::ffi::CString::new(model.to_string_lossy().into_owned()).map_err(|_| bad("upscale.model", "a zero byte in the path"))?;
+        let scale = unsafe { (library.api.sd_upscaler_probe_scale)(path.as_ptr()) };
+        if scale < 2 {
+            return Err(bad("upscale.model", "not an upscaler the engine can build: only ESRGAN (RRDBNet) and MoSR files are"));
+        }
+        let scale = scale as u32;
+        let steps = extras::passes(scale, asked.factor);
+        let mut telling = Telling { library, sink, steps, fraction: 0.0, stage: Stage::Loading, sampling_since: None, sampling_until: None, passes: 1, first_pass: None };
+        telling.tell(Stage::Loading, 0, steps, 0.0);
+        let started = Instant::now();
+        let load = Options::upscaler_load(library)?;
+        load.path("model_path", model)?;
+        library::forget_logged_error();
+        let mut upscaler: *mut library::Upscaler = std::ptr::null_mut();
+        let status = unsafe { (library.api.sd_upscaler_create)(load.raw(), &mut upscaler) };
+        drop(load);
+        if status != library::STATUS_OK || upscaler.is_null() {
+            return Err(EngineError::Backend { code: "load_failed".into(), detail: library.last_error() });
+        }
+        let _free = UpscalerOwner(library, upscaler);
+        let loaded = Instant::now();
+        let mut image = Pixels::new(source.image.width, source.image.height, 3, rgb(&source.image)).ok_or_else(|| bad("source", "not a picture"))?;
+        for pass in 1..=steps {
+            if cancel.abandoned() {
+                return Err(EngineError::Cancelled);
+            }
+            let options = Options::upscaling(library)?;
+            options.picture("image", image.width, image.height, 3, &image.data)?;
+            let mut outcome: *mut library::Outcome = std::ptr::null_mut();
+            library::forget_logged_error();
+            let status = unsafe { (library.api.sd_upscale)(upscaler, options.raw(), &mut outcome) };
+            if status != library::STATUS_OK || outcome.is_null() {
+                let detail = library.last_error();
+                return Err(if status == library::STATUS_CANCELLED || cancel.abandoned() {
+                    EngineError::Cancelled
+                } else {
+                    EngineError::Backend { code: "upscale_failed".into(), detail }
+                });
+            }
+            let bigger = unsafe {
+                let made = if (library.api.sd_result_get_image_count)(outcome) > 0 { library::picture_of(library, (library.api.sd_result_get_image)(outcome, 0)) } else { None };
+                (library.api.sd_result_free)(outcome);
+                made
+            };
+            // The engine's upscaler has no way to be stopped inside a pass: an abandon asked during one is
+            // honoured as the pass returns, its picture dropped and no other pass started.
+            if cancel.abandoned() {
+                return Err(EngineError::Cancelled);
+            }
+            let bigger = bigger.ok_or_else(|| EngineError::Backend { code: "upscale_failed".into(), detail: "the engine returned no picture".into() })?;
+            let (width, height) = extras::upscaled_size(image.width, image.height, scale);
+            if (bigger.width, bigger.height) != (width, height) {
+                return Err(EngineError::Backend {
+                    code: "upscale_unchanged".into(),
+                    detail: format!("the engine returned {}x{} for {}x{} at {scale} times", bigger.width, bigger.height, image.width, image.height),
+                });
+            }
+            image = bigger;
+            telling.tell(Stage::Upscaling, pass, steps, pass as f32 / steps as f32 * 0.97);
+        }
+        let (width, height) = (source.image.width * asked.factor, source.image.height * asked.factor);
+        if (image.width, image.height) != (width, height) {
+            image = extras::resample(&image, width, height);
+        }
+        telling.tell(Stage::Upscaling, steps, steps, 1.0);
+        let mut settings = Map::new();
+        settings.insert("upscale".into(), json!({ "model": model.file_name().map(|name| name.to_string_lossy().into_owned()), "model_scale": scale, "passes": steps, "factor": asked.factor }));
+        settings.insert("engine_commit".into(), json!(library.commit()));
+        Ok(Output {
+            image,
+            seed: request.seed,
+            timings: Timings { load_ms: loaded.duration_since(started).as_millis() as u64, steps_ms: loaded.elapsed().as_millis() as u64, decode_ms: 0 },
+            peak_vram_bytes: None,
+            peak_source: None,
+            settings,
+        })
     }
 }
 
@@ -328,8 +517,10 @@ impl Engine for SdcppEngine {
         let (_, known) = self.known(&set.family)?;
         validate(&known.family, request)?;
         let files = slots(&known.recipe, set)?;
-        let weights = Self::weights(&files);
-        let work = WORK_BASE_BYTES + request.width as u64 * request.height as u64 * WORK_BYTES_PER_PIXEL;
+        let weights = Self::weights(&files, self.backend())?;
+        let hires = second_pass(&known.family, request)?;
+        let (width, height) = hires.map_or((request.width, request.height), |hires| (hires.width, hires.height));
+        let work = WORK_BASE_BYTES + width as u64 * height as u64 * WORK_BYTES_PER_PIXEL + reference_bytes(request);
         let (fit, vram, strategy) = match budget.vram_bytes {
             Some(card) if weights + work <= card => (Fit::Fits, weights + work, "the whole model on the card"),
             Some(card) if work <= card && weights <= budget.ram_bytes => (Fit::WithOffload, card, "weights in memory, fed to the card in parts"),
@@ -369,6 +560,9 @@ impl Engine for SdcppEngine {
         if let Some(card) = budget.vram_bytes {
             options.string("max_vram", &format!("{:.2}", card as f64 / GIB as f64))?;
         }
+        // Fast attention and direct convolution are chosen by the engine for each module of the model.
+        options.string("flash_attn_mode", "auto")?;
+        options.string("conv_direct_mode", "auto")?;
         library::forget_logged_error();
         let mut context: *mut library::Ctx = std::ptr::null_mut();
         let status = unsafe { (library.api.sd_ctx_create)(options.raw(), &mut context) };
@@ -376,9 +570,9 @@ impl Engine for SdcppEngine {
         if status != library::STATUS_OK || context.is_null() {
             let detail = library.last_error();
             return Err(if status == library::STATUS_OUT_OF_MEMORY {
-                EngineError::OutOfMemory { needed_bytes: Self::weights(&files), budget_bytes: budget.vram_bytes.unwrap_or(budget.ram_bytes) }
+                EngineError::OutOfMemory { needed_bytes: Self::weights(&files, self.backend())?, budget_bytes: budget.vram_bytes.unwrap_or(budget.ram_bytes) }
             } else {
-                EngineError::Backend { code: "load_failed".into(), detail }
+                EngineError::Backend { code: if extras::device_lost(&detail) { "device_lost" } else { "load_failed" }.into(), detail }
             });
         }
         *model = Some(Model {
@@ -414,6 +608,9 @@ impl Engine for SdcppEngine {
             return Err(EngineError::Cancelled);
         }
         let library = model.library.clone();
+        if request.operation == Operation::Upscale {
+            return Self::upscale(&library, request, cancel, sink);
+        }
         let context = model.context.0;
         let defaults = &known.recipe.defaults;
         let mut settings = Map::new();
@@ -427,13 +624,10 @@ impl Engine for SdcppEngine {
         options.int("height", request.height as i64)?;
         options.int("seed", request.seed as i64)?;
         options.int("batch_count", 1)?;
-        // The engine keeps `steps * strength` last steps of the schedule for a picture made from another one.
-        // The schedule is stretched so that the steps it keeps are the steps asked for: a small strength
-        // still runs them all, only over the quiet end of the noise.
-        let scheduled = match &request.source {
-            Some(source) if source.strength > 0.0 && source.strength < 1.0 => ((request.steps as f32 / source.strength).ceil() as u32).clamp(request.steps, 1000),
-            _ => request.steps,
-        };
+        // A picture changed by words is a reference of the engine, not the start of the denoising.
+        let redrawn = request.source.as_ref().filter(|_| request.operation != Operation::Edit);
+        let from_source = redrawn.map(|source| Schedule::from_source(request.steps, source.strength));
+        let scheduled = from_source.as_ref().map_or(request.steps, |schedule| schedule.scheduled);
         options.int("sample.steps", scheduled as i64)?;
         settings.insert("steps".into(), json!(request.steps));
         if scheduled != request.steps {
@@ -465,16 +659,22 @@ impl Engine for SdcppEngine {
             options.floats("sample.sigmas", &defaults.custom_sigmas)?;
             settings.insert("sigmas".into(), json!(defaults.custom_sigmas));
         }
-        if let Some(source) = &request.source {
+        if let Some(source) = redrawn {
             if source.image.width != request.width || source.image.height != request.height {
                 return Err(bad("source", "the source is not the size of the request"));
             }
             options.picture("init_image", source.image.width, source.image.height, 3, &rgb(&source.image))?;
-            options.float("strength", source.strength as f64)?;
-            settings.insert("strength".into(), json!(source.strength));
+            let schedule = from_source.as_ref().expect("a source gives a schedule");
+            options.float("strength", schedule.strength as f64)?;
+            settings.insert("strength".into(), json!(schedule.asked));
+            if schedule.strength != schedule.asked {
+                settings.insert("engine_strength".into(), json!(schedule.strength));
+            }
         }
-        if !request.references.is_empty() {
-            let images: Vec<(u32, u32, Vec<u8>)> = request.references.iter().map(|reference| (reference.image.width, reference.image.height, rgb(&reference.image))).collect();
+        let edited = request.source.as_ref().filter(|_| request.operation == Operation::Edit);
+        let shown: Vec<&Pixels> = edited.map(|source| &source.image).into_iter().chain(request.references.iter().map(|reference| &reference.image)).collect();
+        if !shown.is_empty() {
+            let images: Vec<(u32, u32, Vec<u8>)> = shown.iter().map(|image| (image.width, image.height, rgb(image))).collect();
             options.pictures("ref_images", &images)?;
             if let Some(args) = self.families[index].reference_args {
                 options.string("ref_image_args", args)?;
@@ -499,10 +699,39 @@ impl Engine for SdcppEngine {
         if let Some(mask) = &request.mask {
             options.picture("mask_image", mask.image.width, mask.image.height, 1, &mask.image.data)?;
         }
+        let hires = second_pass(&known.family, request)?;
+        if let Some(hires) = &hires {
+            options.bool("hires.enabled", true)?;
+            options.string("hires.upscaler", "latent")?;
+            options.int("hires.target_width", hires.width as i64)?;
+            options.int("hires.target_height", hires.height as i64)?;
+            options.float("hires.denoising_strength", hires.denoise)?;
+            // Left to the engine, a second pass of a refine would take the stretched schedule of the first pass.
+            let second_steps = if hires.steps > 0 { hires.steps } else { request.steps };
+            options.int("hires.steps", second_steps as i64)?;
+            settings.insert("hires".into(), json!({ "width": hires.width, "height": hires.height, "denoise": hires.denoise, "steps": second_steps }));
+        }
+        if let Some(cache) = extras::StepCache::of(&request.raw)? {
+            options.string("cache.mode", &cache.mode)?;
+            if let Some(threshold) = cache.threshold {
+                options.float("cache.reuse_threshold", threshold)?;
+            }
+            settings.insert("cache".into(), json!({ "mode": cache.mode, "threshold": cache.threshold }));
+        }
         settings.insert("engine_commit".into(), json!(library.commit()));
 
         let started = Instant::now();
-        let mut telling = Telling { library: &library, sink, steps: request.steps, fraction: 0.0, stage: Stage::Loading, sampling_since: None, sampling_until: None };
+        let mut telling = Telling {
+            library: &library,
+            sink,
+            steps: request.steps,
+            fraction: 0.0,
+            stage: Stage::Loading,
+            sampling_since: None,
+            sampling_until: None,
+            passes: if hires.is_some() { 2 } else { 1 },
+            first_pass: None,
+        };
         let load_ms = model.load_ms.take();
         // Weights are read from the disk when a run first needs them: the first run after a load is loading.
         let first = if load_ms.is_some() { Stage::Loading } else { Stage::Encoding };
@@ -524,6 +753,9 @@ impl Engine for SdcppEngine {
         };
         let stop = library.api.sd_cancel_generation;
         let stopped = context as usize;
+        // The engine reads "no new latent" only before each latent of the batch, and a run is a batch of one:
+        // asked for while the latent is being prepared it ends the run with no picture, asked for later it
+        // changes nothing. The picture in hand is the current one, so only an abandon reaches the engine.
         let _watch = cancel.watch(move |kind| {
             if kind == CancelKind::Abandon {
                 unsafe { stop(stopped as *mut library::Ctx, library::CANCEL_ALL) };
@@ -540,7 +772,7 @@ impl Engine for SdcppEngine {
             } else if status == library::STATUS_OUT_OF_MEMORY {
                 EngineError::OutOfMemory { needed_bytes: 0, budget_bytes: 0 }
             } else {
-                EngineError::Backend { code: "generation_failed".into(), detail }
+                EngineError::Backend { code: if extras::device_lost(&detail) { "device_lost" } else { "generation_failed" }.into(), detail }
             });
         }
         let (image, resolved) = unsafe {
@@ -554,6 +786,13 @@ impl Engine for SdcppEngine {
             settings.insert("resolved".into(), resolved);
         }
         let mut image = image.ok_or_else(|| EngineError::Backend { code: "generation_failed".into(), detail: "the engine returned no picture".into() })?;
+        // The engine drops a second pass it finds nothing to do for with a warning and the first picture comes back.
+        if let Some(hires) = hires.filter(|hires| (image.width, image.height) != (hires.width, hires.height)) {
+            return Err(EngineError::Backend {
+                code: "hires_not_applied".into(),
+                detail: format!("{}x{} asked, the engine returned {}x{}", hires.width, hires.height, image.width, image.height),
+            });
+        }
         if let (Some(source), Some(mask)) = (&request.source, &request.mask) {
             keep_unmasked(&mut image, &source.image, &mask.image);
         }
@@ -570,6 +809,7 @@ impl Engine for SdcppEngine {
                 decode_ms: ended.duration_since(until).as_millis() as u64,
             },
             peak_vram_bytes: None,
+            peak_source: None,
             settings,
         })
     }
@@ -654,6 +894,72 @@ mod tests {
         fn preview(&mut self, _image: &Pixels) {}
     }
 
+/// The real library with a family's real weights loaded. The environment is that of the contract test;
+/// `ART_SDCPP_OUT` is required here, the pictures are kept there for a look.
+struct Real {
+    engine: SdcppEngine,
+    family: String,
+    steps: u32,
+    out: PathBuf,
+}
+
+impl Real {
+    /// The family named by `ART_SDCPP_FAMILY` (Krea 2 Turbo when absent).
+    fn load() -> Self {
+        Self::of(&std::env::var("ART_SDCPP_FAMILY").unwrap_or_else(|_| "krea2-turbo".into()))
+    }
+
+    fn of(family: &str) -> Self {
+        let mut folders = std::env::var("ART_SDCPP_RUNTIME").expect("ART_SDCPP_RUNTIME").split(';').map(PathBuf::from).collect::<Vec<_>>();
+        let dir = folders.remove(0);
+        let models = PathBuf::from(std::env::var("ART_SDCPP_MODELS").expect("ART_SDCPP_MODELS"));
+        let out = PathBuf::from(std::env::var("ART_SDCPP_OUT").expect("ART_SDCPP_OUT"));
+        let family = family.to_string();
+        let mut engine = SdcppEngine::new(vec![Runtime { backend: BackendId::Cuda12, dir, beside: folders }]);
+        engine.families = recipes::with_candidates();
+        let part = |role, name: &str| ModelPart { role, slot: String::new(), path: models.join(name) };
+        let (parts, steps) = match family.as_str() {
+            "krea2-turbo" => (vec![part(Role::Diffusion, "krea2-turbo-Q4_K_M.gguf"), part(Role::TextEncoder, "qwen3-vl-4b-abliterated-Q4_K_M.gguf"), part(Role::Vae, "wan_2.1_vae.safetensors")], 8),
+            "flux3-klein" => (
+                vec![
+                    part(Role::Diffusion, "flux-3-image-klein-Q4_K_M.gguf"),
+                    part(Role::TextEncoder, "qwen3-vl-4b-abliterated-Q4_K_M.gguf"),
+                    part(Role::Vae, "flux2-vae.safetensors"),
+                    part(Role::PreviewDecoder, "taef2.safetensors"),
+                ],
+                16,
+            ),
+            other => panic!("no files are named for {other}"),
+        };
+        let set = ModelSet { id: family.clone(), family: family.clone(), parts };
+        engine.load(&set, &MemoryBudget { vram_bytes: None, ram_bytes: u64::MAX }).expect("load");
+        Real { engine, family, steps, out }
+    }
+}
+
+/// Whether pixels are a picture and not black, flat or noise: neither dark nor bright throughout, with
+/// contrast, and with neighbouring pixels near each other (noise has them far apart).
+fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
+    let data = rgb(image);
+    let width = image.width as usize;
+    let (pixels, _) = data.as_chunks::<3>();
+    let luma: Vec<f32> = pixels.iter().map(|pixel| 0.299 * pixel[0] as f32 + 0.587 * pixel[1] as f32 + 0.114 * pixel[2] as f32).collect();
+    let mean = luma.iter().sum::<f32>() / luma.len() as f32;
+    let deviation = (luma.iter().map(|value| (value - mean).powi(2)).sum::<f32>() / luma.len() as f32).sqrt();
+    let neighbours: f32 = luma.chunks_exact(width).map(|row| row.windows(2).map(|pair| (pair[0] - pair[1]).abs()).sum::<f32>()).sum::<f32>() / (luma.len() - luma.len() / width) as f32;
+    println!("picture check: mean {mean:.1}, deviation {deviation:.1}, neighbour difference {neighbours:.2}");
+    if !(10.0..=245.0).contains(&mean) {
+        return Err(format!("the picture is black or white: mean {mean:.1}"));
+    }
+    if deviation < 12.0 {
+        return Err(format!("the picture is flat: deviation {deviation:.1}"));
+    }
+    if neighbours > 30.0 {
+        return Err(format!("the picture is noise: neighbours differ by {neighbours:.1}"));
+    }
+    Ok(())
+}
+
     /// The contract on the real library and real weights. `ART_SDCPP_RUNTIME` is the folder of the library
     /// (`;`-separated folders after it are its runtime's), `ART_SDCPP_MODELS` the folder with the files named
     /// as the program's manifest names them, `ART_SDCPP_FAMILY` the family to run (Krea 2 Turbo when absent),
@@ -708,6 +1014,77 @@ mod tests {
         assert_eq!(other.data, [7, 8, 9]);
     }
 
+    #[test]
+    fn a_picture_made_from_another_runs_the_steps_asked_for_at_any_strength() {
+        for steps in (1..=60u32).chain([999, 1000, 1001, 1500]) {
+            for hundredths in 0..=99u32 {
+                let strength = hundredths as f32 / 100.0;
+                let schedule = Schedule::from_source(steps, strength);
+                assert_eq!(schedule.engine_runs(), steps, "{steps} steps at strength {strength}: scheduled {}", schedule.scheduled);
+                assert!(schedule.scheduled <= steps.max(MAX_SCHEDULE_STEPS));
+            }
+        }
+    }
+
+    #[test]
+    fn a_refine_above_the_strongest_is_refused_and_a_full_strength_fill_runs_the_whole_schedule() {
+        for known in recipes::known() {
+            let family = &known.family;
+            assert_eq!(family.caps.max_refine_strength, Some(MAX_REFINE_STRENGTH), "{}", family.id);
+            let mut refine = Request::new(family.id.clone(), Operation::Refine, "a cat", family.defaults.width, family.defaults.height, 8, 1);
+            let source = |strength| Some(art_engine_api::Source { image: Pixels::filled(family.defaults.width, family.defaults.height, 3, 0), strength });
+            refine.source = source(MAX_REFINE_STRENGTH);
+            assert!(validate(family, &refine).is_ok(), "{}: the strongest itself is taken", family.id);
+            for strength in [0.96, 1.0] {
+                refine.source = source(strength);
+                let refused = validate(family, &refine).unwrap_err();
+                assert!(matches!(&refused, EngineError::OutOfRange { field, max: Some(max), .. } if field == "source.strength" && *max == 0.95), "{}: {refused:?}", family.id);
+            }
+        }
+        let strongest = Schedule::from_source(8, MAX_REFINE_STRENGTH);
+        assert_eq!((strongest.asked, strongest.engine_runs()), (MAX_REFINE_STRENGTH, 8), "never weaker than asked");
+        let fill = Schedule::from_source(8, 1.0);
+        assert_eq!((fill.scheduled, fill.strength, fill.asked), (8, 1.0, 1.0));
+        assert_eq!(fill.engine_runs(), 8);
+        let one = Schedule::from_source(1, 0.3);
+        assert_eq!(one.engine_runs(), 1);
+        let eight = Schedule::from_source(8, 0.5);
+        assert_eq!((eight.scheduled, eight.strength), (16, 0.46875), "8 steps at 0.5: a schedule of 16 at 7.5 / 16");
+    }
+
+    #[test]
+    fn reference_pictures_and_an_edit_s_source_add_to_the_planned_work_and_nothing_else_does() {
+        let picture = || Pixels::filled(1024, 1024, 3, 0);
+        let mut create = Request::new("f", Operation::Create, "x", 1024, 1024, 4, 1);
+        assert_eq!(reference_bytes(&create), 0);
+        create.references = vec![art_engine_api::Reference { image: picture(), weight: 1.0 }];
+        let one = reference_bytes(&create);
+        assert_eq!(one, REFERENCE_BASE_BYTES + 1024 * 1024 * REFERENCE_BYTES_PER_PIXEL);
+        create.references = (0..4).map(|_| art_engine_api::Reference { image: picture(), weight: 1.0 }).collect();
+        let mut edit = create.clone();
+        edit.operation = Operation::Edit;
+        edit.source = Some(art_engine_api::Source { image: picture(), strength: 1.0 });
+        assert_eq!(reference_bytes(&edit) - reference_bytes(&create), 1024 * 1024 * REFERENCE_BYTES_PER_PIXEL, "the source of an edit is one more reference");
+        let mut refine = Request::new("f", Operation::Refine, "x", 1024, 1024, 4, 1);
+        refine.source = Some(art_engine_api::Source { image: picture(), strength: 0.5 });
+        assert_eq!(reference_bytes(&refine), 0, "a refine's source is its start, not a reference");
+        // the peaks measured on the card at 1024 x 1024 above the run without references stay within this
+        for (pictures, grew) in [(1u64, 0.56f64), (4, 1.05), (5, 1.70)] {
+            let planned = (REFERENCE_BASE_BYTES + pictures * 1024 * 1024 * REFERENCE_BYTES_PER_PIXEL) as f64 / 1e9;
+            assert!(planned >= grew, "{pictures} pictures: planned {planned:.2} GB, measured {grew} GB");
+        }
+    }
+
+    #[test]
+    fn no_setting_the_engine_decides_alone_is_sent_and_the_old_flags_of_attention_and_convolution_are_not() {
+        let source = include_str!("lib.rs").split("mod tests {").next().unwrap();
+        let sets = |key: &str| source.contains(&format!("\"{key}\""));
+        for key in ["params_backend", "offload_to_cpu", "flash_attn", "diffusion_flash_attn", "vae_conv_direct", "diffusion_conv_direct", "keep_clip_on_cpu", "keep_vae_on_cpu"] {
+            assert!(!sets(key), "{key}: naming a placement or an old flag turns the engine's own fitting off");
+        }
+        assert!(sets("flash_attn_mode") && sets("conv_direct_mode"), "one setting each, the engine chooses by module");
+    }
+
     struct Steps(Vec<Progress>);
 
     impl Sink for Steps {
@@ -723,43 +1100,55 @@ mod tests {
         std::fs::write(out.join(name), file).expect("the picture is kept");
     }
 
-    /// A picture changed by the real library: redrawn by strength and filled by a mask. The environment is that
-    /// of the contract test; `ART_SDCPP_OUT` is required, the pictures are kept there for a look. Heavy.
+    /// A picture changed by the real library: redrawn by strength at several step counts and filled by a mask.
+    /// The environment is that of the contract test; `ART_SDCPP_OUT` is required, the pictures are kept there for
+    /// a look. Heavy.
     #[test]
     #[ignore]
     fn the_real_engine_changes_a_picture() {
-        let mut folders = std::env::var("ART_SDCPP_RUNTIME").expect("ART_SDCPP_RUNTIME").split(';').map(PathBuf::from).collect::<Vec<_>>();
-        let dir = folders.remove(0);
-        let models = PathBuf::from(std::env::var("ART_SDCPP_MODELS").expect("ART_SDCPP_MODELS"));
-        let out = PathBuf::from(std::env::var("ART_SDCPP_OUT").expect("ART_SDCPP_OUT"));
-        let mut engine = SdcppEngine::new(vec![Runtime { backend: BackendId::Cuda12, dir, beside: folders }]);
-        for known in &mut engine.families {
-            known.family.caps.refine = true;
-            known.family.caps.mask = art_engine_api::MaskSupport::Native;
-        }
-        let part = |role, name: &str| ModelPart { role, slot: String::new(), path: models.join(name) };
-        let set = ModelSet {
-            id: "krea2-turbo".into(),
-            family: "krea2-turbo".into(),
-            parts: vec![part(Role::Diffusion, "krea2-turbo-Q4_K_M.gguf"), part(Role::TextEncoder, "qwen3-vl-4b-abliterated-Q4_K_M.gguf"), part(Role::Vae, "wan_2.1_vae.safetensors")],
-        };
-        engine.load(&set, &MemoryBudget { vram_bytes: None, ram_bytes: u64::MAX }).expect("load");
-        let base = Request::new("krea2-turbo", Operation::Create, "a wooden cabin by a lake, autumn, photograph", 768, 768, 8, 11);
-        let first = engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create").image;
-        keep(&out, "change-0-base.ppm", &first);
+        let real = Real::load();
+        let family = real.family.clone();
+        let base = Request::new(family.clone(), Operation::Create, "a wooden cabin by a lake, autumn, photograph", 768, 768, real.steps, 11);
+        let first = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create").image;
+        keep(&real.out, &format!("{family}-change-0-base.ppm"), &first);
+        looks_like_a_picture(&first).expect("the base picture");
 
-        let mut refine = base.clone();
-        refine.operation = Operation::Refine;
-        refine.prompt = "a wooden cabin by a lake, winter, snow, photograph".into();
-        refine.source = Some(art_engine_api::Source { image: first.clone(), strength: 0.5 });
+        for (asked, strength, name) in [(real.steps, 0.5f32, "refined-a"), (6, 0.3, "refined-b"), (4, 0.9, "refined-c"), (1, 0.5, "refined-d")] {
+            let mut refine = base.clone();
+            refine.operation = Operation::Refine;
+            refine.steps = asked;
+            refine.prompt = "a wooden cabin by a lake, winter, snow, photograph".into();
+            refine.source = Some(art_engine_api::Source { image: first.clone(), strength });
+            let mut steps = Steps(Vec::new());
+            let output = real.engine.run(&refine, &CancelFlag::new(), &mut steps).expect("refine");
+            keep(&real.out, &format!("{family}-change-1-{name}.ppm"), &output.image);
+            let sampling: Vec<&Progress> = steps.0.iter().filter(|progress| progress.stage == Stage::Sampling).collect();
+            let total = sampling.iter().map(|progress| progress.steps).max().unwrap_or(0);
+            let done = sampling.iter().map(|progress| progress.step).max().unwrap_or(0);
+            println!("refine {name}: {asked} steps asked at strength {strength}, the engine reports {done} of {total}; settings {}", serde_json::Value::Object(output.settings.clone()));
+            assert_eq!((output.image.width, output.image.height), (768, 768));
+            assert!(output.image != first, "a refined picture differs from its source");
+            assert_eq!((done, total), (asked, asked), "a refine runs the steps asked for");
+            if asked > 1 {
+                looks_like_a_picture(&output.image).unwrap_or_else(|why| panic!("{name}: {why}"));
+            }
+        }
+
+        let mut strongest = base.clone();
+        strongest.operation = Operation::Refine;
+        strongest.prompt = "a wooden cabin by a lake, winter, snow, photograph".into();
+        strongest.source = Some(art_engine_api::Source { image: first.clone(), strength: MAX_REFINE_STRENGTH });
         let mut steps = Steps(Vec::new());
-        let refined = engine.run(&refine, &CancelFlag::new(), &mut steps).expect("refine").image;
-        keep(&out, "change-1-refined.ppm", &refined);
-        let sampled = steps.0.iter().filter(|progress| progress.stage == Stage::Sampling).map(|progress| progress.steps).max().unwrap_or(0);
-        println!("refine: the engine ran {sampled} steps for 8 asked at strength 0.5");
-        assert_eq!((refined.width, refined.height), (768, 768));
-        assert!(refined != first, "a refined picture differs from its source");
-        assert_eq!(sampled, 8, "a refine runs the steps asked for");
+        let output = real.engine.run(&strongest, &CancelFlag::new(), &mut steps).expect("a refine at the strongest");
+        keep(&real.out, &format!("{family}-change-1-strongest.ppm"), &output.image);
+        assert_eq!(output.settings["strength"], json!(MAX_REFINE_STRENGTH), "run at the strength asked");
+        looks_like_a_picture(&output.image).expect("the strongest refine");
+        strongest.source = Some(art_engine_api::Source { image: first.clone(), strength: 0.96 });
+        let mut told = Steps(Vec::new());
+        let refused = real.engine.run(&strongest, &CancelFlag::new(), &mut told).unwrap_err();
+        println!("refine at 0.96: {refused:?}; progress told {}", told.0.len());
+        assert!(matches!(&refused, EngineError::OutOfRange { field, .. } if field == "source.strength"), "{refused:?}");
+        assert!(told.0.is_empty(), "a refused refine never starts");
 
         let mut fill = base.clone();
         fill.operation = Operation::Fill;
@@ -772,10 +1161,382 @@ mod tests {
             }
         }
         fill.mask = Some(art_engine_api::Mask { image: Pixels::new(768, 768, 1, covered).unwrap() });
-        let filled = engine.run(&fill, &CancelFlag::new(), &mut Quiet).expect("fill").image;
-        keep(&out, "change-2-filled.ppm", &filled);
+        let filled = real.engine.run(&fill, &CancelFlag::new(), &mut Quiet).expect("fill").image;
+        keep(&real.out, &format!("{family}-change-2-filled.ppm"), &filled);
         let half = 384 * 768 * 3;
         assert!(filled.data[..half] == rgb(&first)[..half], "what the mask does not cover is the source, bit for bit");
         assert!(filled.data[half..] != rgb(&first)[half..], "what the mask covers is redrawn");
+        looks_like_a_picture(&filled).expect("the filled picture");
+    }
+
+    /// A picture changed by words with a reference of its own, by the real library, on FLUX.3 Image Klein, the
+    /// family that takes reference pictures (whatever `ART_SDCPP_FAMILY` says). Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_edits_by_words_and_by_a_reference() {
+        let real = Real::of("flux3-klein");
+        let family = real.family.clone();
+        let base = Request::new(family.clone(), Operation::Create, "a wooden cabin by a lake, autumn, photograph", 768, 768, real.steps, 11);
+        let cabin = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create").image;
+        keep(&real.out, "edit-0-cabin.ppm", &cabin);
+        let mut fox = base.clone();
+        fox.prompt = "a red fox sitting in the snow, photograph".into();
+        fox.seed = 5;
+        let fox = real.engine.run(&fox, &CancelFlag::new(), &mut Quiet).expect("create").image;
+        keep(&real.out, "edit-1-fox.ppm", &fox);
+
+        let mut edit = base.clone();
+        edit.operation = Operation::Edit;
+        edit.source = Some(art_engine_api::Source { image: cabin.clone(), strength: 1.0 });
+        let day = mean_luma(&cabin);
+        let mut by_words = None;
+        for seed in [7u64, 3, 21] {
+            edit.seed = seed;
+            edit.prompt = "Change the scene to night: a dark sky full of stars, moonlight, the cabin windows glowing".into();
+            let output = real.engine.run(&edit, &CancelFlag::new(), &mut Quiet).expect("edit by words");
+            keep(&real.out, &format!("edit-2-by-words-seed{seed}.ppm"), &output.image);
+            assert_eq!(output.settings["references"], 1, "the source went in as the one reference");
+            assert!(output.settings.get("strength").is_none(), "an edit by words has no strength");
+            let night = mean_luma(&output.image);
+            println!("edit by words at seed {seed}: mean luma {day:.1} -> {night:.1}");
+            assert!(night < day * 0.65, "an edit asked for night darkens the picture by a third or more at seed {seed}: {day:.1} -> {night:.1}");
+            looks_like_a_picture(&output.image).expect("the edit by words");
+            by_words.get_or_insert(output);
+        }
+        let by_words = by_words.expect("an edit ran");
+        edit.seed = 7;
+        edit.prompt = "the same cabin at night under stars".into();
+        let described = real.engine.run(&edit, &CancelFlag::new(), &mut Quiet).expect("edit by a description");
+        keep(&real.out, "edit-2-by-description-seed7.ppm", &described.image);
+        println!("edit by a description at seed 7: mean luma {day:.1} -> {:.1}", mean_luma(&described.image));
+
+        edit.prompt = "put the red fox from the second picture in the snowless grass in front of the cabin from the first picture".into();
+        edit.references = vec![art_engine_api::Reference { image: fox.clone(), weight: 1.0 }];
+        let by_reference = real.engine.run(&edit, &CancelFlag::new(), &mut Quiet).expect("edit with a reference");
+        keep(&real.out, "edit-3-by-reference.ppm", &by_reference.image);
+        assert_eq!(by_reference.settings["references"], 2, "the source and the picture added");
+        assert!(by_reference.image != by_words.image, "a reference changes the picture");
+        looks_like_a_picture(&by_reference.image).expect("the edit with a reference");
+
+        let mut created = base.clone();
+        created.seed = 9;
+        created.prompt = "a red fox sitting in front of a wooden cabin by a lake, autumn, photograph".into();
+        created.references = vec![art_engine_api::Reference { image: fox.clone(), weight: 1.0 }];
+        let from_reference = real.engine.run(&created, &CancelFlag::new(), &mut Quiet).expect("create with a reference");
+        keep(&real.out, "edit-4-create-with-reference.ppm", &from_reference.image);
+        assert_eq!(from_reference.settings["references"], 1, "a create with a reference passes the one picture");
+        looks_like_a_picture(&from_reference.image).expect("the create with a reference");
+    }
+
+    /// FLUX.3 Image Klein with as many reference pictures as its family offers, each of a subject of its own, by the
+    /// real library: a create with two, three and all of them, and an edit of a source with all of them. Every
+    /// picture is kept for a look (each subject must be seen in it). Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_takes_several_references() {
+        let real = Real::of("flux3-klein");
+        let family = real.family.clone();
+        let offered = real.engine.families.iter().find(|known| known.family.id == family).unwrap().family.caps.references as usize;
+        assert!(offered >= 2, "the family offers {offered} references");
+        let made = |prompt: &str, seed: u64| {
+            let request = Request::new(family.clone(), Operation::Create, prompt, 768, 768, real.steps, seed);
+            real.engine.run(&request, &CancelFlag::new(), &mut Quiet).expect("create").image
+        };
+        let subjects = [
+            ("fox", made("a red fox sitting on a plain grey studio floor, full body, photograph", 5)),
+            ("bicycle", made("a light blue vintage bicycle standing on a plain grey studio floor, photograph", 6)),
+            ("umbrella", made("an open bright yellow umbrella lying on a plain grey studio floor, photograph", 7)),
+            ("teapot", made("a green ceramic teapot on a plain grey studio floor, photograph", 8)),
+        ];
+        for (name, image) in &subjects {
+            keep(&real.out, &format!("refs-0-{name}.ppm"), image);
+        }
+        let cabin = made("a wooden cabin by a lake, autumn, photograph", 11);
+        keep(&real.out, "refs-0-cabin.ppm", &cabin);
+        let words = ["the red fox", "the blue bicycle", "the yellow umbrella", "the green teapot"];
+        for count in 2..=offered.min(subjects.len()) {
+            let mut create = Request::new(family.clone(), Operation::Create, "", 768, 768, real.steps, 21);
+            let named: Vec<String> = (0..count).map(|index| format!("{} from picture {}", words[index], index + 1)).collect();
+            create.prompt = format!("{} together on a sunny meadow, photograph", named.join(", "));
+            create.references = subjects[..count].iter().map(|(_, image)| art_engine_api::Reference { image: image.clone(), weight: 1.0 }).collect();
+            let started = Instant::now();
+            let output = real.engine.run(&create, &CancelFlag::new(), &mut Quiet).expect("create with references");
+            keep(&real.out, &format!("refs-1-create-{count}.ppm"), &output.image);
+            println!("create with {count} references in {:.1} s: {}", started.elapsed().as_secs_f32(), create.prompt);
+            assert_eq!(output.settings["references"], count, "every reference went in");
+            looks_like_a_picture(&output.image).unwrap_or_else(|why| panic!("{count} references: {why}"));
+        }
+        let added = offered.min(subjects.len());
+        let mut edit = Request::new(family.clone(), Operation::Edit, "", 768, 768, real.steps, 7);
+        let named: Vec<String> = (0..added).map(|index| format!("{} from picture {}", words[index], index + 2)).collect();
+        edit.prompt = format!("put {} on the grass in front of the cabin from picture 1", named.join(", "));
+        edit.source = Some(art_engine_api::Source { image: cabin.clone(), strength: 1.0 });
+        edit.references = subjects[..added].iter().map(|(_, image)| art_engine_api::Reference { image: image.clone(), weight: 1.0 }).collect();
+        let output = real.engine.run(&edit, &CancelFlag::new(), &mut Quiet).expect("edit with references");
+        keep(&real.out, &format!("refs-2-edit-{}.ppm", added + 1), &output.image);
+        println!("edit with the source and {added} references: {}", edit.prompt);
+        assert_eq!(output.settings["references"], added + 1, "the source and every reference went in");
+        looks_like_a_picture(&output.image).expect("the edit with references");
+    }
+
+    fn mean_luma(image: &Pixels) -> f32 {
+        let data = rgb(image);
+        let (pixels, _) = data.as_chunks::<3>();
+        pixels.iter().map(|pixel| 0.299 * pixel[0] as f32 + 0.587 * pixel[1] as f32 + 0.114 * pixel[2] as f32).sum::<f32>() / pixels.len() as f32
+    }
+
+    /// A LoRA on Krea 2 Turbo, by the real library: `ART_SDCPP_LORA` is the file (the community edit LoRA of the
+    /// spec). A create with it differs from one without; a file that is not there is refused; with the fork's
+    /// `krea2_edit` preset an edit asked for night darkens the sky (the run on the card replaced the whole scene
+    /// with a starfield, so this asserts the LoRA is read, not that the source is kept), and an edit with the
+    /// source and a fox picture as references runs to a picture. Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_applies_a_lora() {
+        let mut real = Real::of("krea2-turbo");
+        let family = real.family.clone();
+        let lora = PathBuf::from(std::env::var("ART_SDCPP_LORA").expect("ART_SDCPP_LORA"));
+        let base = Request::new(family.clone(), Operation::Create, "a wooden cabin by a lake, autumn, photograph", 768, 768, real.steps, 11);
+        let plain = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create").image;
+        keep(&real.out, "lora-0-plain.ppm", &plain);
+
+        let mut with = base.clone();
+        with.loras = vec![art_engine_api::Lora { path: lora.clone(), weight: 1.0 }];
+        let shaped = real.engine.run(&with, &CancelFlag::new(), &mut Quiet).expect("create with a LoRA");
+        keep(&real.out, "lora-1-with.ppm", &shaped.image);
+        let difference = rgb(&plain).iter().zip(rgb(&shaped.image).iter()).map(|(a, b)| (*a as f32 - *b as f32).abs()).sum::<f32>() / rgb(&plain).len() as f32;
+        println!("lora: mean absolute difference per channel value {difference:.2}; settings {}", serde_json::Value::Object(shaped.settings.clone()));
+        assert!(difference > 3.0, "the LoRA must change the picture visibly: {difference:.2}");
+        looks_like_a_picture(&shaped.image).expect("the picture with the LoRA");
+
+        let mut gone = base.clone();
+        gone.loras = vec![art_engine_api::Lora { path: lora.with_file_name("no-such-lora.safetensors"), weight: 1.0 }];
+        assert!(matches!(real.engine.run(&gone, &CancelFlag::new(), &mut Quiet), Err(EngineError::MissingFile { .. })), "a missing LoRA file is refused");
+
+        for known in real.engine.families.iter_mut() {
+            known.reference_args = Some("preset=krea2_edit");
+            known.family.caps.edit_by_words = true;
+            known.family.caps.references = 1;
+        }
+        let top_third = |image: &Pixels| {
+            let rows = image.height as usize / 3 * image.width as usize * 3;
+            let part = Pixels::new(image.width, image.height / 3, 3, rgb(image)[..rows].to_vec()).expect("a third of a picture");
+            mean_luma(&part)
+        };
+        let before = top_third(&plain);
+        let mut edit = with.clone();
+        edit.operation = Operation::Edit;
+        edit.seed = 7;
+        edit.prompt = "make it night: a dark sky full of stars, moonlight".into();
+        edit.source = Some(art_engine_api::Source { image: plain.clone(), strength: 1.0 });
+        let edited = real.engine.run(&edit, &CancelFlag::new(), &mut Quiet).expect("edit with the LoRA");
+        keep(&real.out, "lora-2-edit-night.ppm", &edited.image);
+        let after = top_third(&edited.image);
+        println!("lora edit: sky (top third) mean luma {before:.1} -> {after:.1}");
+        looks_like_a_picture(&edited.image).expect("the edited picture");
+        assert!(after < before * 0.6, "an edit asked for night darkens the sky: {before:.1} -> {after:.1}");
+
+        let mut fox = base.clone();
+        fox.prompt = "a red fox sitting in the snow, photograph".into();
+        fox.seed = 5;
+        let fox = real.engine.run(&fox, &CancelFlag::new(), &mut Quiet).expect("create the fox").image;
+        keep(&real.out, "lora-3-fox.ppm", &fox);
+        edit.seed = 7;
+        edit.prompt = "put the red fox from the second picture in front of the cabin from the first picture".into();
+        edit.references = vec![art_engine_api::Reference { image: fox, weight: 1.0 }];
+        let with_fox = real.engine.run(&edit, &CancelFlag::new(), &mut Quiet).expect("edit with a reference and the LoRA");
+        keep(&real.out, "lora-4-edit-with-fox.ppm", &with_fox.image);
+        assert_eq!(with_fox.settings["references"], 2, "the source and the fox");
+        looks_like_a_picture(&with_fox.image).expect("the edit with the fox");
+    }
+
+    /// A LoRA on FLUX.3 Image Klein, by the real library: `ART_SDCPP_LORA_KLEIN` is a style LoRA of the family's
+    /// tree (the Rider-Waite tarot LoRA of `diffusers-modular/flux3-tarot-lora`, trained on Klein Base, trigger
+    /// `trtcrd`). The same request with it at 1 and at 0.6 differs from the one without, more at 1, and the
+    /// engine's own record names it at the weight asked. Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_applies_a_lora_on_klein() {
+        let real = Real::of("flux3-klein");
+        let lora = PathBuf::from(std::env::var("ART_SDCPP_LORA_KLEIN").expect("ART_SDCPP_LORA_KLEIN"));
+        let base = Request::new(real.family.clone(), Operation::Create, "a trtcrd of a red fox sitting under an oak tree, \"the fox\" arcana, tarot style", 768, 1024, real.steps, 11);
+        let plain = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create").image;
+        keep(&real.out, "klein-lora-0-plain.ppm", &plain);
+        let difference = |other: &Pixels| rgb(&plain).iter().zip(rgb(other).iter()).map(|(a, b)| (*a as f32 - *b as f32).abs()).sum::<f32>() / rgb(&plain).len() as f32;
+        let mut seen = Vec::new();
+        for weight in [1.0f32, 0.6] {
+            let mut with = base.clone();
+            with.loras = vec![art_engine_api::Lora { path: lora.clone(), weight }];
+            let shaped = real.engine.run(&with, &CancelFlag::new(), &mut Quiet).expect("create with a LoRA");
+            keep(&real.out, &format!("klein-lora-1-weight-{weight}.ppm"), &shaped.image);
+            let changed = difference(&shaped.image);
+            let named = shaped.settings["resolved"]["loras"].as_array().expect("the engine's record lists its LoRAs");
+            println!("klein lora at {weight}: mean absolute difference {changed:.2}; resolved {named:?}");
+            assert!(named.iter().any(|named| named["multiplier"].as_f64().is_some_and(|multiplier| (multiplier - weight as f64).abs() < 1e-3)), "the LoRA at {weight}: {named:?}");
+            assert!(changed > 3.0, "the LoRA at {weight} must change the picture visibly: {changed:.2}");
+            looks_like_a_picture(&shaped.image).unwrap_or_else(|why| panic!("the LoRA at {weight}: {why}"));
+            seen.push(changed);
+        }
+        assert!(seen[0] > seen[1], "a LoRA at 1 changes the picture more than at 0.6: {seen:?}");
+    }
+
+    /// The engine's own upscaler through `SdcppEngine::upscale`: `ART_SDCPP_UPSCALER` is an ESRGAN file. The size
+    /// is the source's times the factor, by whole passes of the model and a resampling to the exact factor. Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_upscales_with_a_model() {
+        let mut real = Real::of("krea2-turbo");
+        let family = real.family.clone();
+        let model = PathBuf::from(std::env::var("ART_SDCPP_UPSCALER").expect("ART_SDCPP_UPSCALER"));
+        let base = Request::new(family.clone(), Operation::Create, "a wooden cabin by a lake, autumn, photograph", 512, 512, real.steps, 11);
+        let small = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create").image;
+        keep(&real.out, "upscale-0-small.ppm", &small);
+        for known in real.engine.families.iter_mut() {
+            known.family.caps.upscale = true;
+        }
+        for factor in [4u32, 2] {
+            let mut up = Request::new(family.clone(), Operation::Upscale, "", 512, 512, 1, 1);
+            up.source = Some(art_engine_api::Source { image: small.clone(), strength: 1.0 });
+            up.upscale = Some(art_engine_api::Upscale { factor, model: Some(model.clone()) });
+            let mut steps = Steps(Vec::new());
+            let big = real.engine.run(&up, &CancelFlag::new(), &mut steps).expect("upscale");
+            keep(&real.out, &format!("upscale-{factor}x.ppm"), &big.image);
+            println!("upscale x{factor}: {}x{}; settings {}", big.image.width, big.image.height, serde_json::Value::Object(big.settings.clone()));
+            assert_eq!((big.image.width, big.image.height), (512 * factor, 512 * factor), "the size is the source's times the factor");
+            looks_like_a_picture(&big.image).expect("the enlarged picture");
+            let last = steps.0.last().expect("progress was told");
+            assert_eq!(last.stage, Stage::Upscaling);
+        }
+        let mut gone = Request::new(family, Operation::Upscale, "", 512, 512, 1, 1);
+        gone.source = Some(art_engine_api::Source { image: small, strength: 1.0 });
+        gone.upscale = Some(art_engine_api::Upscale { factor: 2, model: Some(model.with_file_name("no-such-upscaler.gguf")) });
+        assert!(matches!(real.engine.run(&gone, &CancelFlag::new(), &mut Quiet), Err(EngineError::MissingFile { .. })), "a missing upscaler file is refused");
+
+        // trap 4: the engine builds no upscaler from a file that is not one and would hand the picture back as it
+        // went in; the probe refuses such a file before anything runs
+        let text = real.out.join("not-an-upscaler.gguf");
+        std::fs::write(&text, b"not a model").expect("a file that is not a model");
+        let vae = PathBuf::from(std::env::var("ART_SDCPP_MODELS").expect("ART_SDCPP_MODELS")).join("wan_2.1_vae.safetensors");
+        for wrong in [text, vae] {
+            gone.upscale = Some(art_engine_api::Upscale { factor: 2, model: Some(wrong.clone()) });
+            let mut told = Steps(Vec::new());
+            let refused = real.engine.run(&gone, &CancelFlag::new(), &mut told).unwrap_err();
+            println!("upscaler {}: {refused:?}", wrong.display());
+            assert!(matches!(&refused, EngineError::BadRequest { field, .. } if field == "upscale.model"), "{}: {refused:?}", wrong.display());
+            assert!(told.0.is_empty(), "nothing ran for {}", wrong.display());
+        }
+
+        struct StopAt {
+            cancel: CancelFlag,
+            stage: Stage,
+            after: std::time::Duration,
+            told: Vec<Progress>,
+        }
+        impl Sink for StopAt {
+            fn progress(&mut self, progress: Progress) {
+                if progress.stage == self.stage && self.told.iter().all(|seen| seen.stage != self.stage) {
+                    let (cancel, after) = (self.cancel.clone(), self.after);
+                    std::thread::spawn(move || {
+                        std::thread::sleep(after);
+                        cancel.request(art_engine_api::CancelKind::Abandon);
+                    });
+                }
+                self.told.push(progress);
+            }
+            fn preview(&mut self, _image: &Pixels) {}
+        }
+        let mut two = gone.clone();
+        two.upscale = Some(art_engine_api::Upscale { factor: 16, model: Some(model.clone()) });
+        let cancel = CancelFlag::new();
+        let mut between = StopAt { cancel: cancel.clone(), stage: Stage::Upscaling, after: std::time::Duration::ZERO, told: Vec::new() };
+        let ended = real.engine.run(&two, &cancel, &mut between);
+        let passes: Vec<u32> = between.told.iter().filter(|progress| progress.stage == Stage::Upscaling).map(|progress| progress.step).collect();
+        println!("abandon after the first of two passes: {ended:?}; passes told {passes:?}");
+        assert!(matches!(ended, Err(EngineError::Cancelled)), "an abandon between passes ends the upscale");
+        assert_eq!(passes, [1], "no second pass is started");
+
+        let mut one = gone.clone();
+        one.source = Some(art_engine_api::Source { image: extras::resample(&gone.source.as_ref().expect("the source").image, 1536, 1536), strength: 1.0 });
+        one.upscale = Some(art_engine_api::Upscale { factor: 4, model: Some(model.clone()) });
+        let cancel = CancelFlag::new();
+        let mut inside = StopAt { cancel: cancel.clone(), stage: Stage::Loading, after: std::time::Duration::from_millis(400), told: Vec::new() };
+        let started = Instant::now();
+        let ended = real.engine.run(&one, &cancel, &mut inside);
+        println!("abandon 400 ms into a one-pass upscale: {ended:?} after {:.2} s; told {:?}", started.elapsed().as_secs_f32(), inside.told.iter().map(|progress| (progress.stage, progress.step)).collect::<Vec<_>>());
+        assert!(matches!(ended, Err(EngineError::Cancelled)), "an abandon inside the pass ends the upscale with no picture");
+        assert!(inside.told.iter().all(|progress| progress.stage != Stage::Upscaling), "the abandoned pass's picture is never told as done");
+    }
+
+    /// The second pass at a larger size and the step cache, by the real library. Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_enlarges_in_a_second_pass_and_caches_steps() {
+        let real = Real::load();
+        let family = real.family.clone();
+        let mut base = Request::new(family.clone(), Operation::Create, "a wooden cabin by a lake, autumn, photograph", 768, 768, real.steps, 11);
+        let plain = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create");
+        keep(&real.out, &format!("{family}-hires-0-plain.ppm"), &plain.image);
+
+        base.raw.insert(extras::HIRES_SCALE.into(), json!(1.5));
+        let mut steps = Steps(Vec::new());
+        let big = real.engine.run(&base, &CancelFlag::new(), &mut steps).expect("create with a second pass");
+        keep(&real.out, &format!("{family}-hires-1-big.ppm"), &big.image);
+        println!("hires: {}x{}, timings {:?} against {:?}; settings {}", big.image.width, big.image.height, big.timings, plain.timings, serde_json::Value::Object(big.settings.clone()));
+        assert_eq!((big.image.width, big.image.height), (1152, 1152), "the picture of a second pass is the size of its target");
+        assert_eq!(big.settings["hires"]["width"], 1152);
+        looks_like_a_picture(&big.image).expect("the picture of the second pass");
+        assert!(steps.0.windows(2).all(|pair| pair[1].fraction >= pair[0].fraction), "progress never goes back through the second pass");
+        assert!(big.timings.steps_ms > plain.timings.steps_ms, "a second pass takes steps of its own");
+        let completed = |recorded: &Steps| recorded.0.iter().filter(|progress| progress.stage == Stage::Sampling && progress.step == progress.steps).map(|progress| progress.steps).collect::<Vec<u32>>();
+        println!("sampling reports (step, of): {:?}", steps.0.iter().filter(|progress| progress.stage == Stage::Sampling).map(|progress| (progress.step, progress.steps)).collect::<Vec<_>>());
+        println!("passes completed (steps of each): {:?}", completed(&steps));
+        assert_eq!(completed(&steps), [real.steps, real.steps], "the second pass runs as many steps as the first when hires_steps is 0");
+
+        let mut shorter = base.clone();
+        shorter.raw.insert(extras::HIRES_SCALE.into(), json!(1.5));
+        shorter.raw.insert(extras::HIRES_STEPS.into(), json!(4));
+        let mut steps = Steps(Vec::new());
+        real.engine.run(&shorter, &CancelFlag::new(), &mut steps).expect("create with a shorter second pass");
+        println!("passes completed with hires_steps 4: {:?}", completed(&steps));
+        assert_eq!(completed(&steps), [real.steps, 4], "hires_steps is the steps the second pass runs");
+
+        let mut masked = base.clone();
+        masked.operation = Operation::Fill;
+        masked.source = Some(art_engine_api::Source { image: plain.image.clone(), strength: 1.0 });
+        masked.mask = Some(art_engine_api::Mask { image: Pixels::new(768, 768, 1, vec![255; 768 * 768]).unwrap() });
+        masked.raw.insert(extras::HIRES_SCALE.into(), json!(1.5));
+        assert_eq!(real.engine.run(&masked, &CancelFlag::new(), &mut Quiet).unwrap_err().code(), "bad_request", "a second pass and a mask do not go together");
+
+        base.raw.remove(extras::HIRES_SCALE);
+        base.raw.insert(extras::CACHE_MODE.into(), json!("easycache"));
+        let cached = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create with the step cache");
+        keep(&real.out, &format!("{family}-cache-0.ppm"), &cached.image);
+        println!("cache: timings {:?} against {:?}; settings {}", cached.timings, plain.timings, serde_json::Value::Object(cached.settings.clone()));
+        assert_eq!(cached.settings["cache"]["mode"], "easycache");
+        assert!(cached.settings["resolved"].get("cache").is_some(), "the engine's own record names the cache it used");
+        looks_like_a_picture(&cached.image).expect("the picture made with the step cache");
+    }
+
+    /// A refine with a second pass: the second pass runs the steps asked, not the stretched schedule of the first. Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_refines_in_a_second_pass() {
+        let real = Real::load();
+        let family = real.family.clone();
+        let base = Request::new(family.clone(), Operation::Create, "a wooden cabin by a lake, autumn, photograph", 768, 768, real.steps, 11);
+        let plain = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create");
+        let mut refine = base.clone();
+        refine.operation = Operation::Refine;
+        refine.source = Some(art_engine_api::Source { image: plain.image.clone(), strength: 0.5 });
+        refine.raw.insert(extras::HIRES_SCALE.into(), json!(1.5));
+        let mut steps = Steps(Vec::new());
+        let big = real.engine.run(&refine, &CancelFlag::new(), &mut steps).expect("refine with a second pass");
+        keep(&real.out, &format!("{family}-refine-hires.ppm"), &big.image);
+        let completed = steps.0.iter().filter(|progress| progress.stage == Stage::Sampling && progress.step == progress.steps).map(|progress| progress.steps).collect::<Vec<u32>>();
+        println!("refine with a second pass: passes completed {completed:?}, settings {}", serde_json::Value::Object(big.settings.clone()));
+        assert_eq!((big.image.width, big.image.height), (1152, 1152));
+        assert_eq!(completed, [real.steps, real.steps], "both passes run the steps asked");
+        assert_eq!(big.settings["hires"]["steps"], real.steps);
+        looks_like_a_picture(&big.image).expect("the refined picture of a second pass");
     }
 }

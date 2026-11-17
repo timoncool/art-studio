@@ -83,7 +83,7 @@ describe("the default table is section 18", () => {
 const EXTRAS = ["feed-first", "feed-last", "feed-select-all", "feed-clear-selection", "models-select-all", "models-several"];
 
 describe("the table by area, whole", () => {
-  it("adds to section 18 only the keys the window already acted on (decision 46)", () => {
+  it("adds to section 18 only the keys the window already acted on (decision 61)", () => {
     expect(EXTRAS.map((id) => [id, keysById(id)])).toEqual([
       ["feed-first", ["Home"]], ["feed-last", ["End"]], ["feed-select-all", ["Ctrl+A"]], ["feed-clear-selection", ["Escape"]],
       ["models-select-all", ["Ctrl+A"]], ["models-several", ["B"]],

@@ -210,6 +210,7 @@ pub(super) fn tools() -> &'static [Tool] {
         ];
         all.extend(window::tools());
         all.extend(art_tools::tools());
+        all.extend(first_run_tools::tools());
         all.extend(project_tools::tools());
         all.extend(queue_tools::tools());
         all.extend(prompt_tools::tools());
@@ -274,6 +275,8 @@ pub(crate) fn annotations(name: &str) -> Value {
         "unload",
         "mark",
         "restore",
+        "recheck",
+        "finish",
     ];
     // reads whose names the rules above miss
     const READ_NAMES: &[&str] = &[
@@ -317,7 +320,7 @@ pub(crate) fn annotations(name: &str) -> Value {
         || OVERWRITES.contains(&name);
     // what reaches the internet: OpenRouter and every download
     let open_world = name.starts_with("openrouter_") && !matches!(name, "openrouter_status" | "openrouter_delete_key")
-        || matches!(name, "models_download" | "proxy_test" | "catalog_search" | "catalog_entry" | "catalog_key_set" | "catalog_peek" | "catalog_install" | "families_install" | "families_refresh" | "asset_updates");
+        || matches!(name, "models_download" | "proxy_test" | "catalog_search" | "catalog_entry" | "catalog_key_set" | "catalog_peek" | "catalog_install" | "families_install" | "families_refresh" | "asset_updates" | "first_run_download" | "first_run_download_set");
     let title = name.replace('_', " ");
     let idempotent = read_only || name.ends_with("_set") || name.contains("_select");
     json!({ "title": title, "readOnlyHint": read_only, "destructiveHint": destructive, "idempotentHint": idempotent, "openWorldHint": open_world })

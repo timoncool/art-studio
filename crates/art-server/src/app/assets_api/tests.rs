@@ -253,7 +253,7 @@ async fn versions_are_marked_against_the_installed_file_and_several_files_instal
     assert_eq!((entry["mark"].clone(), entry["update"].clone(), marks(&entry)), (Value::Null, Value::Null, vec![None, None, None]), "{entry}");
     assert_eq!(entry["versions"][2]["files"][1]["compat"]["state"], "not_supported");
     assert_eq!(entry["versions"][2]["files"][1]["compat"]["reason"], "multipart_gguf");
-    assert_eq!(entry["versions"][2]["files"][0]["compat"]["state"], "installs_wont_run", "the engine of this build takes no LoRA for Krea 2 yet: {}", entry["versions"][2]["files"][0]["compat"]);
+    assert_eq!(entry["versions"][2]["files"][0]["compat"]["state"], "works", "the engine applies a LoRA to Krea 2 Turbo: {}", entry["versions"][2]["files"][0]["compat"]);
     assert!(entry["compat"]["text"].as_str().is_some_and(|words| !words.is_empty() && !words.starts_with("families-")));
     let (status, refused) = call(&app, install("9100", json!("ink-00001-of-00002.gguf"))).await;
     assert_eq!((status, refused["error"].as_str(), refused["details"]["reason"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("not_supported"), Some("multipart_gguf")), "{refused}");
@@ -270,7 +270,7 @@ async fn versions_are_marked_against_the_installed_file_and_several_files_instal
     assert_eq!(card_mark().await, json!("outdated"));
     let (_, listed) = call(&app, local("GET", "/assets", None)).await;
     let id = listed["assets"][0]["id"].as_str().unwrap().to_string();
-    assert_eq!(listed["assets"][0]["compat"]["reason"], "lora_not_enabled");
+    assert_eq!(listed["assets"][0]["compat"]["reason"], "works");
     let (status, updates) = call(&app, local("GET", &format!("/assets/{id}/updates"), None)).await;
     assert_eq!(status, StatusCode::OK, "{updates}");
     assert_eq!((updates["mark"].as_str(), updates["update"].as_str(), marks(&updates)), (Some("outdated"), Some("9200"), vec![word("newer_other_base"), word("newer"), word("installed")]));
