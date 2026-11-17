@@ -494,6 +494,8 @@ export const JOURNAL_CHANGED = "art:journal-changed";
 export const WORKS_CHANGED = "art:works-changed";
 export const ASSETS_CHANGED = "art:assets-changed";
 export const PROMPTS_CHANGED = "art:prompts-changed";
+/** The wildcard lists are one of the prompt tools: their readers hear the prompt tools' event, so one notice reads them once. */
+export const WILDCARDS_CHANGED = PROMPTS_CHANGED;
 export const QUEUE_CHANGED = "art:queue-changed";
 export const HISTORY_CHANGED = "art:history-changed";
 export const FAMILIES_CHANGED = "art:families-changed";
@@ -526,7 +528,7 @@ const EVENTS: Record<string, string[]> = {
   works: [WORKS_CHANGED],
   assets: [ASSETS_CHANGED],
   styles: [PROMPTS_CHANGED],
-  wildcards: [PROMPTS_CHANGED],
+  wildcards: [WILDCARDS_CHANGED],
   queue: [QUEUE_CHANGED],
   history: [HISTORY_CHANGED],
   // the model cards, the files on disk and the setup's downloads are all read through the catalogue of families

@@ -34,6 +34,8 @@ export type Slot = {
   width: number;
   height: number;
   enabled: boolean;
+  /** Switched off by a model that takes fewer references; it comes back by itself with a model that takes it. */
+  autoOff?: boolean;
   meaning: Meaning;
   crop: Rect | null;
   /** Width over height of the canvas the picture is set on with margins; null leaves the picture as it is. */
@@ -311,6 +313,32 @@ export function moved<T>(items: T[], at: number, step: -1 | 1): T[] {
 export function cutCount(slots: Slot[], limit: number): number {
   if (limit <= 0) return 0;
   return Math.max(0, slots.filter((slot) => slot.enabled).length - limit);
+}
+
+/**
+ * The slots in line with a model that takes `limit` references: the later enabled ones go off when there are too many,
+ * and the ones a model switch turned off come back, in order, while there is room.
+ */
+export function followLimit(slots: Slot[], limit: number): { slots: Slot[]; off: Slot[]; back: Slot[] } {
+  const off: Slot[] = [];
+  const back: Slot[] = [];
+  let on = slots.filter((slot) => slot.enabled).length;
+  const next = slots.map((slot) => {
+    if (slot.enabled) return slot;
+    if (!slot.autoOff || on >= limit) return slot;
+    on += 1;
+    back.push(slot);
+    const woken: Slot = { ...slot, enabled: true };
+    delete woken.autoOff;
+    return woken;
+  });
+  let seen = 0;
+  const trimmed = next.map((slot) => {
+    if (!slot.enabled || ++seen <= limit) return slot;
+    off.push(slot);
+    return { ...slot, enabled: false, autoOff: true };
+  });
+  return { slots: trimmed, off, back };
 }
 
 export function limitOf(caps: { references: number }): number {

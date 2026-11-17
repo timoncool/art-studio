@@ -3,6 +3,9 @@ import { art, type ImportConflict, type WildcardImport } from "../../../lib/art"
 import { faultOf, type Fault } from "./faults";
 import { useVariants } from "./variantsStore";
 
+/** The most names one read asks for: the service's own ceiling. */
+export const NAMES_LIMIT = 2000;
+
 /** The values of a wildcard as the person writes them: one per line, blank lines left out. */
 export const valuesOf = (text: string): string[] => text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
 
@@ -115,8 +118,8 @@ export const useWildcards = create<State>((set, get) => ({
     if (get().phase !== "ready") set({ phase: "loading", error: null });
     try {
       const text = get().text.trim();
-      const everything = await art.wildcards({ limit: 2000 });
-      const answer = text === "" ? everything : await art.wildcards({ text, limit: 2000 });
+      const everything = await art.wildcards({ limit: NAMES_LIMIT });
+      const answer = text === "" ? everything : await art.wildcards({ text, limit: NAMES_LIMIT });
       if (mine !== reading) return;
       set((state) => ({ names: answer.wildcards, known: everything.wildcards, total: answer.total, phase: "ready", error: null, selected: selectionOf(state.selected, answer.wildcards.map((one) => one.name)) }));
     } catch (problem) {

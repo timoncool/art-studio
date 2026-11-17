@@ -46,6 +46,22 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   downloaded over, it is named in `unrecognised` and alone refuses the call with `unrecognised_file`; `wont_run` names the models that are downloaded and will not run in this
   build), `families_refresh` (fetch the catalogue now; nothing is asked in the
   mode without the network, setting `offline`).
+- The first run: `first_run_status` (the card and its memory, the set offered, the least model to start with with
+  its files, engine builds and `missing_bytes` (only the engine when `models_ready`: a model that works here is
+  on disk whole and `picture_family` names it), `verdict` ready / slow / cannot with the reason in words and the
+  `exits` of a computer that cannot run it, the run mode, `low_memory`, `passed` and `how`, and every set with its
+  marks), `first_run_recheck` (look at the card and driver again), `first_run_set_mode` (local, cloud or mixed;
+  cloud and mixed leave the first run and need a key: `openrouter_set_key`), `first_run_set_low_memory` (the first
+  model is the smallest quantization), `first_run_download` (the least model with its engine build as one
+  download; the engine build alone when a model that works here is on disk), `first_run_download_set` (the whole set offered for the card), `first_run_finish` (`how`: installed,
+  look_around, cloud, mixed, own_models). `privacy_status` says what leaves the computer, where to, whether it is on
+  and how to turn it off, which consents were given, and why the studios' hub cannot be reached now (`hub`:
+  `{code, detail}`, `offline` or `statistics_off`; null when it can); `consent_set` gives the `download` consent or takes
+  it back. No request of any kind goes to the studios' hub until the person has ticked the statistics box (the
+  feed of notices included; an answer "no" or a box left empty keeps it closed), and none while the setting
+  `offline` is `on`; the hub routes `/v1/hub/refresh`, `/v1/hub/flush` and `/v1/hub/media/*` answer 409 `offline`
+  or `statistics_off` then. `first_run_download` and `first_run_download_set` are refused with `cannot_run_here`
+  on a computer whose verdict is `cannot`.
 - Installed model files (LoRAs first; checkpoints, VAEs, upscalers and embeddings the same way): `assets_list`,
   `asset_get`, `asset_image` (the cover or an example kept on this computer), `asset_updates` (the versions on
   the file's site marked installed, newer or newer on another base; an update never jumps to another base),
@@ -63,7 +79,12 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   a file that is not one is refused and nothing is made), `project_board_create`, `project_board_update` (rename, add, remove, order)
   and `project_board_delete`; `prompt_history` (the latest 100 prompts, of all work or of one project, with a
   search).
-- Engines: `engines_status`, `engine_unload`.
+- Engines: `engines_status`, `engine_unload`, `runs_list` (the run journal: load, step and decode times, the memory at
+  the peak and how it was seen (`peak_source`: `engine` counted by the engine itself, `process` the driver's count of
+  the program, `card` the card's use above what other programs held), the plan beforehand, the settings the engine really applied, medians by model, build and
+  size; the seconds `image_plan` gives come from these and are null until a run of the same model, size, build and
+  number of reference pictures was made, and for a request with a LoRA or a setting of the model's own changed). The answer also carries `unreadable_lines` (lines of the file that did not read) and `read_error` (why an
+  existing journal file could not be read at all; null when it read or did not exist yet).
 - Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
 - The queue: `queue_status`, `queue_pause` (finish the picture in hand, take no new one), `queue_resume`,
   `queue_cancel_all`, `queue_save` and `queue_load` (the waiting tasks to a file and back, to run later),
@@ -77,7 +98,30 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Components: `models_status`, `models_download`, `models_cancel_download`, `models_remove`, `models_import`,
   `models_import_pick`, `models_folder_open`.
 - Settings: `settings_get`, `settings_set`, `engine_presets_get`, `engine_preset_apply`.
-- Network: `proxy_settings_get`, `proxy_settings_set`, `proxy_test`.
+- Network: `proxy_settings_get`, `proxy_settings_set`, `proxy_test`; `network_status` (the mode without the
+  network, the speed limit of downloads, and the report of every file the program needs that is not on the disk).
+  In the mode without the network (`settings_set` `offline=on`) nothing is asked of any address: a tool that needs the
+  network (the sites, the updater, the key and proxy checks, an engine update) is refused with `offline`.
+  `download_limit_kbps` is the speed all downloads share.
+- Updates and where the program runs from: `launch_get` (`place` normal, temp or archive: a program started from a
+  temporary folder or from inside an archive stops and says why), `updates_status` (the program's update, the
+  engines' updates, what is postponed, the news shown once; `progress.state` is `idle`, `downloading`, `failed`
+  with a `code` (`install_failed` or `no_update_found`) and `detail`, or `check_failed` with a `detail` when the
+  last check could not be made: then `checked` is false and "no program update" does not mean up to date),
+  `updates_check` (answers a `round`; read `updates_status` until `check.round` is that round and `check.state` is
+  no longer `checking`: `done` with no `program` means the running version is the latest, `failed` comes with
+  `progress.state` `check_failed`; a release site that gives no answer within 30 seconds ends the round `failed`
+  with words that say so, and the check can be asked again), `updates_install` (the signed installer; ask the person first), `updates_postpone` (a week), `updates_seen` (the news of this version were seen).
+- Engines (Settings > Engines): `engines_components_get` (each engine and build with its checksum, support on this
+  computer in words, held and kept builds, the table of revisions the program takes, the processor against the floor
+  of AVX2, FMA, F16C and BMI2), `engines_pin` (hold a build back from updates), `engines_update` (download the build
+  of this release; the one on the disk is kept; refused with `engine_in_use` once a picture was made in this run,
+  because the engine's library is loaded: restart the studio and update before the first picture; while the build downloads, a picture with this engine is refused with `engine_updating` until the download is finished; a paused or interrupted download does not hold pictures back), `engines_rollback` (go back to the kept build at the next start),
+  `engines_folder_set` (an engine's library from a folder of the person's own).
+- The machine: `machine_check_start` (a job of kind `benchmark`: short runs of every model that can run here,
+  nothing added to the library; `studio_wait` for it) and `machine_check_get` (the last report, numbers and text to
+  copy; the text is in the window's language of the moment it is read). `diagnostics_crash_get` says whether the run before ended in a crash and what its code means.
+  `hub_outgoing_get` is the anonymous report of today as it would leave now.
 - OpenRouter: `openrouter_status`, `openrouter_set_key`, `openrouter_delete_key`, `openrouter_verify`.
 - Diagnostics: `diagnostics_get`, `diagnostics_report`, `diagnostics_report_reveal`, `diagnostics_logs_reveal`.
 - The journal: `journal_get`, `journal_note`, `journal_clear`, `journal_delete`.
@@ -103,7 +147,17 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 4. `work_image` to see it. To change it, `image_create` again with `source_work` and an operation: `refine`
    redraws it by `strength`, `fill` redraws what a mask covers (`mask_input` from `input_add`), `extend` adds new
    edges (`extend_left` and the other sides, in pixels), `upscale` enlarges it. Every result is a new work;
-   nothing is overwritten, and what a mask does not cover stays as it was, bit for bit.
+   nothing is overwritten, and what a mask does not cover stays as it was, bit for bit. A `refine` runs exactly the
+   `steps` asked for at any `strength`; a refine above the model's `caps.max_refine_strength` (0.95 for the
+   engine's models: at 1 the source would be dropped) is refused with `bad_request` and `details.field`
+   `source.strength`, `details.max` the limit, never run weaker than asked. A model's own setting (`raw`) outside
+   its `params` range is refused the same way, with `details.min` and `details.max`. With a model
+   whose `caps.references` is above 0, an `edit` changes the source by the prompt's words and takes the source as
+   its first reference (FLUX.3 Image Klein takes up to four references beside the source).
+5. A model's own settings (`raw`, the keys of its `params` in `image_models`): `hires_scale` above 1 makes the
+   picture at the size asked and then redraws it larger in a second pass (`hires_denoise`, `hires_steps`; the
+   result is the enlarged size), `cache_mode: easycache` with `cache_threshold` reuses steps that change little, for
+   a model whose `caps.step_cache` is true. `runs_list` then shows what each run took.
 
 ## Writing a prompt that makes many
 

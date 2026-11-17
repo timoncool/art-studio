@@ -5,6 +5,7 @@ import { named } from "../../lib/a11y";
 import type { Card } from "../../lib/catalog";
 import { useCommands } from "../../lib/commands";
 import { ASSETS_CHANGED, useChanged } from "../../lib/mcpBridge";
+import { arrowOf, heard, keyLabel, MODELS_ARROWS, useKeymap } from "../../lib/keyStore";
 import { typingIn } from "../../lib/shortcuts";
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
@@ -14,6 +15,10 @@ import AssetPage from "./AssetPage";
 import { useAssets, useOwned } from "./assetsStore";
 import { DeleteConfirm } from "./DeleteConfirm";
 import DownloadsBar from "./DownloadsBar";
+import { useFamilies } from "./familiesStore";
+import { useFamilyCommands } from "./familyCommands";
+import FamilyBlock from "./FamilyBlock";
+import { ConsentDialog, InstallTrouble } from "./FamilyBits";
 import Failure from "./Failure";
 import { AuthorsMenu, BasesMenu, PresetsMenu } from "./FilterMenus";
 import KeySheet from "./KeySheet";
@@ -25,7 +30,7 @@ import SelectionBar, { MineBar } from "./SelectionBar";
 import SetTiles from "./SetTiles";
 import TileMenu, { type MenuItem } from "./TileMenu";
 import { authorKey, cardAsset, favouriteCards, gridTakes, ignoredModel, ignoredOf, KINDS, linkArrived, matchesWord, offeredFamilies, PERIODS, primaryFile, programFamilies, recognise, shownCards, shownJob, siteFamilies, stepIndex, TILE_MAX, TILE_MIN, wantsKey, type MenuAt } from "./modelsLogic";
-import { MINE, useModels } from "./modelsStore";
+import { MINE, RECOMMENDED, useModels } from "./modelsStore";
 import { usePicks } from "./picksStore";
 import "./models.css";
 
@@ -34,6 +39,7 @@ const settled = () => {
   void useCreate.getState().load();
   void useAssets.getState().load();
   void useModels.getState().reread();
+  void useFamilies.getState().load();
 };
 const HIDES = ["installed", "early", "paid"] as const;
 const SLIDER_STEP = 20;
@@ -137,35 +143,40 @@ export default function ModelsScreen() {
   };
 
   const setStatusKeys = useStore((s) => s.setStatusKeys);
+  const { overrides } = useKeymap();
   useEffect(() => {
     setStatusKeys([
-      { keys: "/", label: t("models.keysLine.search") },
-      { keys: "← → ↑ ↓", label: t("models.keysLine.move") },
-      { keys: "Enter", label: t("models.keysLine.open") },
-      { keys: "Space", label: t("models.selectKey") },
-      ...(tab === MINE ? [] : [{ keys: "Ctrl+Enter", label: t("models.batch.pickDownload") }]),
-      ...(tab === MINE ? [{ keys: "Del", label: t("models.keysLine.delete") }] : []),
+      ...(tab === RECOMMENDED ? [] : [
+        { keys: keyLabel("models-search"), label: t("models.keysLine.search") },
+        { keys: ["models-left", "models-right", "models-up", "models-down"].map(keyLabel).join(" "), label: t("models.keysLine.move") },
+        { keys: keyLabel("models-open"), label: t("models.keysLine.open") },
+        { keys: keyLabel("models-mark"), label: t("models.selectKey") },
+      ]),
+      ...(tab === MINE || tab === RECOMMENDED ? [] : [{ keys: keyLabel("models-download"), label: t("models.batch.pickDownload") }]),
+      ...(tab === MINE ? [{ keys: keyLabel("models-delete"), label: t("models.keysLine.delete") }] : []),
       { keys: "Esc", label: t("models.keysLine.close") },
     ]);
     return () => setStatusKeys(null);
-  }, [setStatusKeys, t, tab]);
+  }, [setStatusKeys, t, tab, overrides]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || typingIn(event.target)) return;
+      if (event.defaultPrevented || typingIn(event.target)) return;
       const now = useModels.getState();
       if (now.opened || now.keysOf || useAssets.getState().opened || document.querySelector('.md-dialog, .md-menu, [aria-modal="true"]')) return;
-      if (event.key === "/" || event.code === "Slash") {
+      if (heard(event, "models-search")) {
+        if (!search.current) return;
         event.preventDefault();
-        search.current?.focus();
-        search.current?.select();
+        search.current.focus();
+        search.current.select();
         return;
       }
+      const taken = arrowOf(event, MODELS_ARROWS, heard) ?? (heard(event, "models-open") ? "Enter" : null);
       const first = body.current?.querySelector<HTMLElement>("[data-tile]");
-      if (!first || !gridTakes(event.key, document.activeElement, screen.current, body.current)) return;
+      if (!taken || !first || !gridTakes(taken, document.activeElement, screen.current, body.current)) return;
       event.preventDefault();
       first.focus();
-      if (event.key === "Enter") first.click();
+      if (taken === "Enter") first.click();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -181,7 +192,7 @@ export default function ModelsScreen() {
     return () => watch.disconnect();
   }, [tab, phase, items.length, favouritesOnly]);
 
-  const text = source ? filters?.text ?? "" : mineText;
+  const text = tab === MINE ? mineText : filters?.text ?? "";
   const openFound = (typed: string): boolean => {
     const found = recognise(typed);
     if (found.kind !== "entry") return false;
@@ -209,10 +220,13 @@ export default function ModelsScreen() {
   const fileToGet = opened && version ? primaryFile(version.files.filter((file) => !file.installed)) : null;
 
   const group = t("palette.groups.models");
+  const familyCommands = useFamilyCommands(group, () => act.setTab(MINE));
   useCommands("models", [
     { id: "models-mine", label: t("models.command.tab", { name: t("models.mine") }), group, run: () => act.setTab(MINE) },
+    { id: "models-recommended", label: t("models.command.tab", { name: t("models.recommended") }), group, run: () => act.setTab(RECOMMENDED) },
     ...sources.map((one) => ({ id: `models-tab-${one.id}`, label: t("models.command.tab", { name: one.name }), group, run: () => act.setTab(one.id) })),
     ...sources.filter(wantsKey).map((one) => ({ id: `models-key-${one.id}`, label: t("models.keys.open", { site: one.name }), group, run: () => act.setKeysOf(one.id) })),
+    ...familyCommands,
     { id: "models-search", label: t("models.search"), group, run: () => { search.current?.focus(); search.current?.select(); } },
     { id: "models-rescan", label: t("models.own.rescan"), group, disabled: scanning, run: () => { act.setTab(MINE); void useAssets.getState().rescan(); } },
     { id: "models-adult", label: t("models.adultHint"), group, run: () => act.setAdult(!useModels.getState().adult) },
@@ -265,6 +279,7 @@ export default function ModelsScreen() {
           <span className="md-kick">{t("models.title")}</span>
           <div className="md-seg" role="tablist" aria-label={t("models.sources")}>
             <button type="button" role="tab" aria-selected={tab === MINE} className={tab === MINE ? "on" : ""} onClick={(event) => toTab(MINE, event.detail > 0)}>{t("models.mine")}</button>
+            <button type="button" role="tab" aria-selected={tab === RECOMMENDED} className={tab === RECOMMENDED ? "on" : ""} onClick={(event) => toTab(RECOMMENDED, event.detail > 0)}>{t("models.recommended")}</button>
             {sources.map((one) => (
               <span key={one.id} className="md-tab">
                 <button type="button" role="tab" aria-selected={tab === one.id} className={tab === one.id ? "on" : ""} onClick={(event) => toTab(one.id, event.detail > 0)}>{one.name}</button>
@@ -276,7 +291,7 @@ export default function ModelsScreen() {
               </span>
             ))}
           </div>
-          <label className="md-search" title={t("models.searchHint")}>
+          {tab !== RECOMMENDED && <label className="md-search" title={t("models.searchHint")}>
             <Search size={16} />
             <input ref={search} type="search" value={text} placeholder={t("models.search")} aria-label={t("models.search")} spellCheck={false}
               onChange={(event) => {
@@ -289,12 +304,12 @@ export default function ModelsScreen() {
                 if (openFound(text)) act.setText("");
                 else if (source) void act.search();
               }} />
-            <kbd className="mono">/</kbd>
-          </label>
+            <kbd className="mono">{keyLabel("models-search")}</kbd>
+          </label>}
           <button type="button" className="md-btn" title={t("models.links.hint")} onClick={() => setLinking(true)}><ListPlus size={14} />{t("models.links.open")}</button>
           <span className="md-grow" />
-          <input type="range" className="md-slider" min={TILE_MIN} max={TILE_MAX} step={SLIDER_STEP} value={tile} {...named(t("models.tileSize"))}
-            onChange={(event) => act.setTile(Number(event.target.value))} />
+          {tab !== RECOMMENDED && <input type="range" className="md-slider" min={TILE_MIN} max={TILE_MAX} step={SLIDER_STEP} value={tile} {...named(t("models.tileSize"))}
+            onChange={(event) => act.setTile(Number(event.target.value))} />}
         </div>
         {source && filters && (
           <div className="md-row md-filters">
@@ -346,9 +361,13 @@ export default function ModelsScreen() {
 
       <div ref={body} className="md-body" tabIndex={-1}>
         {sourcesProblem && <Failure row view={sourcesProblem} onRetry={() => { void act.loadSources(); }} />}
-        {!source && (
+        <ConsentDialog onStarted={reload} />
+        <InstallTrouble />
+        {tab === RECOMMENDED && <FamilyBlock recommendedOnly />}
+        {tab === MINE && (
           <>
             {setsError && <p className="md-note bad" role="alert">{setsError}</p>}
+            <FamilyBlock />
             {sets.length > 0 && <span className="md-kick">{t("models.own.sets")}</span>}
             {shownSets.length > 0 && <div className="md-grid" onKeyDown={gridKey}><SetTiles sets={shownSets} families={setFamilies} install={install} /></div>}
             {sets.length > 0 && shownSets.length === 0 && <p className="md-quiet">{t("models.mineNoMatch")}</p>}
@@ -392,7 +411,7 @@ export default function ModelsScreen() {
       </div>
 
       <SelectionBar free={free} />
-      {!source && <MineBar />}
+      {tab === MINE && <MineBar />}
       <DownloadsBar install={install} />
       {note && <div className="md-toasts note" role="status"><div className="md-toast"><span>{note.words}</span></div></div>}
       {opened && <ModelPage families={families} install={install} />}

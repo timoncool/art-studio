@@ -1,6 +1,6 @@
 import { createElement, createRef, useState, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PromptField from "../src/components/create/prompt/PromptField";
 import { editText } from "../src/components/create/prompt/edit";
 
@@ -17,12 +17,14 @@ describe("PromptField as a combobox", () => {
   };
 
   beforeEach(() => {
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response("[]")));
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
     act(() => root.render(createElement(Harness)));
   });
   afterEach(() => {
+    vi.unstubAllGlobals();
     act(() => root.unmount());
     host.remove();
     document.body.innerHTML = "";

@@ -189,7 +189,7 @@ describe("the wildcards editor", () => {
   });
 });
 
-const models = [{ id: "m1", name: "M1", defaults: { steps: 20, width: 1024, height: 1024 }, size: { multiple: 16, min_side: 256, max_side: 2048, max_pixels: 4194304 } }] as unknown as ModelCard[];
+const models = [{ id: "m1", name: "M1", params: [], defaults: { steps: 20, width: 1024, height: 1024 }, size: { multiple: 16, min_side: 256, max_side: 2048, max_pixels: 4194304 } }] as unknown as ModelCard[];
 const work = (recipe: Work["recipe"]) => ({ id: "w", prompt: "a red kite", width: 1024, height: 1024, operation: "create", recipe, origin: { seed: 5 } }) as unknown as Work;
 
 describe("opening a work brings back the template", () => {
