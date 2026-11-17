@@ -209,13 +209,20 @@ impl Tasks {
         self.shared.broken.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(id).cloned()
     }
 
-    /// Gives up a task whose record cannot be read: its folder is removed and it leaves the list.
-    pub(super) fn forget_broken(&self, id: &str) -> bool {
-        let known = self.shared.broken.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(id).is_some();
-        if known {
-            remove_folder(&self.shared.dir.join(id));
+    /// Gives up a task whose record cannot be read: its folder is removed first, and only then does it leave the list.
+    pub(super) fn forget_broken(&self, id: &str) -> Result<bool, TaskError> {
+        let mut broken = self.shared.broken.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !broken.contains_key(id) {
+            return Ok(false);
         }
-        known
+        let folder = self.shared.dir.join(id);
+        match std::fs::remove_dir_all(&folder) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(TaskError::File(t!("common-write", what = folder.display().to_string(), error = error.to_string()))),
+        }
+        broken.remove(id);
+        Ok(true)
     }
 
     /// The tasks learn how their units end from the queue.
@@ -540,6 +547,7 @@ fn known(deps: &Deps, id: &str) -> Result<Batch, TaskError> {
 }
 
 pub(crate) async fn retry(deps: &Deps, id: &str) -> Result<Value, TaskError> {
+    known(deps, id)?;
     requeue(deps, id, "error", "retry").await?;
     view_of(deps, id).await
 }
@@ -560,7 +568,7 @@ pub(crate) async fn resume(deps: &Deps, id: &str) -> Result<Value, TaskError> {
 }
 
 pub(crate) async fn discard(deps: &Deps, id: &str) -> Result<Value, TaskError> {
-    if deps.tasks.forget_broken(id) {
+    if deps.tasks.forget_broken(id)? {
         crate::app::publish(json!({ "changed": "queue", "why": "discarded", "task": id }));
         return Ok(json!({ "id": id, "status": "discarded" }));
     }

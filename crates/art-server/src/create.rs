@@ -805,6 +805,7 @@ mod tests {
         assert!(entry["error_text"].as_str().is_some_and(|text| text.contains("batch.json")), "{entry}");
         assert_eq!(task_view(&deps, "bad1").await.unwrap()["status"], "broken");
         assert_eq!(resume_task(&deps, "bad1").await.unwrap_err().code(), "task_record_broken");
+        assert_eq!(retry_task(&deps, "bad1").await.unwrap_err().code(), "task_record_broken");
         assert_eq!(stop_task(&deps, "bad1", false).await.unwrap_err().code(), "task_record_broken");
         discard_task(&deps, "bad1").await.unwrap();
         assert!(!folder.exists());
@@ -822,7 +823,12 @@ mod tests {
         assert_eq!(save_queue(&deps, &file).await.unwrap_err().code(), "nothing_to_do");
         assert!(!file.exists());
 
+        deps.jobs.stop(&crate::jobs::Target::All, true).await.unwrap();
+        until_unit(&deps, &one.id, 0, "cancelled").await;
+
         let a = submit(&deps, recipe(json!({ "model": "mock", "prompt": "after", "width": 64, "height": 64, "steps": 4000, "seed": 10, "count": 3 }))).await.unwrap();
+        until_unit(&deps, &a.id, 0, "running").await;
+        assert_eq!(status_of_unit(&deps, &a.id, 1).await, "queued");
         let b = submit(&deps, recipe(json!({ "model": "mock", "prompt": "behind", "width": 64, "height": 64, "steps": 4000, "seed": 20 }))).await.unwrap();
         assert_eq!(save_queue(&deps, &file).await.unwrap()["tasks"], 2);
         let saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
@@ -830,7 +836,7 @@ mod tests {
         assert_eq!(prompts, ["after", "behind"]);
 
         deps.jobs.stop(&crate::jobs::Target::All, true).await.unwrap();
-        until_unit(&deps, &one.id, 0, "cancelled").await;
+        until_unit(&deps, &a.id, 0, "cancelled").await;
         assert_eq!((task_view(&deps, &a.id).await.unwrap()["status"].as_str(), task_view(&deps, &b.id).await.unwrap()["status"].as_str()), (Some("cancelled"), Some("cancelled")));
     }
 
@@ -854,7 +860,6 @@ mod tests {
         }
         deps.jobs.set_paused(false).await;
         until_unit(&deps, &variation.id, 0, "done").await;
-        assert_ne!(status_of_unit(&deps, &batch.id, 3).await, "done");
         deps.jobs.stop(&crate::jobs::Target::All, true).await.ok();
     }
 

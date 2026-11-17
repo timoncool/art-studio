@@ -90,7 +90,7 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "tasks_list",
-            description: "The tasks of the queue, newest first: each with its status (running, queued, removed, interrupted, failed, cancelled, done), its counts, the seconds left of the picture being made (eta_s, absent until two steps were measured), its recipe and its units (index, seed, job_id, status, stage, pct, work, error). A task a restart interrupted shows interrupted: task_continue finishes it.",
+            description: "The tasks of the queue, newest first: each with its status (running, queued, removed, interrupted, failed, cancelled, done), its counts, the seconds left of the picture being made (eta_s, absent until two steps were measured), its recipe and its units (index, seed, job_id, status, stage, pct, work, error). A task a restart interrupted shows interrupted: task_continue finishes it. A task whose record cannot be read shows broken (code task_record_broken): only task_discard acts on it.",
             schema: nothing,
             call: |_| get("/tasks".into()),
         },
@@ -164,7 +164,7 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "task_discard",
-            description: "After a restart: give up the interrupted pictures of a task; they end as cancelled and are not made.",
+            description: "After a restart: give up the interrupted pictures of a task; they end as cancelled and are not made. A broken task (its record cannot be read) is removed.",
             schema: || id_only("id", "task id"),
             call: |args| post(format!("/tasks/{}/discard", segment(&text(args, "id")?)), json!({})),
         },
