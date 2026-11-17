@@ -10,7 +10,7 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use crate::families::{self, Disk, Doc, Fit, Folder, Minimum, Runs};
+use crate::families::{self, Disk, Doc, Fit, Folder, Minimum, PartFile, Presence, Runs};
 use crate::setup::{self, DlError};
 
 pub(crate) use privacy::{consent_ids, privacy_table, Inputs as PrivacyInputs};
@@ -40,13 +40,20 @@ struct Own {
     family: String,
     name: String,
     engine: String,
+    files: Vec<PartFile>,
 }
 
 impl Chosen {
     fn of(doc: &Doc, vram: u64, runs: &dyn Runs, disk: &dyn Disk, low_memory: bool) -> Option<Chosen> {
         let least = families::minimum(doc, vram, runs, disk, low_memory)?;
-        let own = families::complete_model(doc, vram, runs, disk, Some(&least.family)).map(|family| Own { family: family.id.clone(), name: family.name.clone(), engine: family.engine.clone() });
+        let own = families::complete_model(doc, vram, runs, disk, Some(&least.family))
+            .map(|whole| Own { family: whole.family.id.clone(), name: whole.family.name.clone(), engine: whole.family.engine.clone(), files: whole.files });
         Some(Chosen { least, own })
+    }
+
+    /// The files of the model the first picture is made with.
+    fn files(&self) -> &[PartFile] {
+        self.own.as_ref().map_or(self.least.files.as_slice(), |own| own.files.as_slice())
     }
 
     fn engine(&self) -> &str {
@@ -96,17 +103,18 @@ fn gigabytes(bytes: u64) -> String {
 }
 
 /// The `minimum` of the report: what the run installs, and what is still owed for it. When a model that works here
-/// is on disk (`models_ready`), no file is owed, only the engine build, and `picture_family` names that model.
+/// is on disk (`models_ready`), `files` are the files of that model (what it lacks of its default parts is owed with
+/// the engine build, none of it holds the run back) and `picture_family` names it.
 fn minimum_view(chosen: &Chosen, family_name: &dyn Fn(&str) -> String, builds: Vec<Value>, build_bytes: u64, gated: bool) -> Value {
     let least = &chosen.least;
-    let models_owed = if chosen.own.is_some() { 0 } else { least.bytes_missing() };
+    let models_owed: u64 = chosen.files().iter().filter(|file| file.presence == Presence::Missing).map(|file| file.bytes).sum();
     json!({
         "set": least.set,
         "family": least.family,
         "name": family_name(&least.family),
         "quant": least.quant,
         "fit": least.fit,
-        "files": least.files,
+        "files": chosen.files(),
         "builds": builds,
         "models_ready": chosen.own.is_some(),
         "picture_family": chosen.family(),

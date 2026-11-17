@@ -9,7 +9,7 @@ pub(super) fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "first_run_status",
-            description: "This computer as the first run sees it: the graphics card and its memory (gpu), the set offered for the card (recommended_set) and the least model to start with (minimum: its files, the engine builds, the quantization, how it fits the card and missing_bytes still to download), whether it runs here (verdict ready, slow or cannot) with the reason in words and the ways out of a computer that cannot run it (exits: cloud, look_around, check_again), the run mode (mode), the low-memory choice (low_memory), whether the first run was passed and how (passed, how), and every set with its marks (sets). The first run is passed when the least model is on disk or the person went on without it.",
+            description: "This computer as the first run sees it: the graphics card and its memory (gpu), the set offered for the card (recommended_set) and the least model to start with (minimum: its files, the engine builds, the quantization, how it fits the card and missing_bytes still to download; when a model that works here is on disk whole, models_ready is true, picture_family names it, files are its files and only its engine build and missing parts are owed), whether it runs here (verdict ready, slow or cannot) with the reason in words and the ways out of a computer that cannot run it (exits: cloud, look_around, check_again), the run mode (mode), the low-memory choice (low_memory), whether the first run was passed and how (passed, how), and every set with its marks (sets). The first run is passed when the least model is on disk or the person went on without it.",
             schema: nothing,
             call: |_| get("/first-run".into()),
         },
@@ -36,7 +36,7 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "first_run_download",
-            description: "Download the least model for this computer with the engine build it runs on, as one download of the studio (answers as families_install: download, ids, bytes, free_bytes; studio_wait until download waits for it, models_cancel_download pauses it). With the low-memory choice on it is the smallest quantization. Refused with offline in the mode without the network and with disk_space when the disk is too full.",
+            description: "Download the least model for this computer with the engine build it runs on (when a model that works here is on disk whole, that model's engine build and missing parts instead), as one download of the studio (answers as families_install: download, ids, bytes, free_bytes; studio_wait until download waits for it, models_cancel_download pauses it). With the low-memory choice on it is the smallest quantization. Refused with offline in the mode without the network and with disk_space when the disk is too full.",
             schema: nothing,
             call: |_| post("/first-run/start".into(), json!({})),
         },

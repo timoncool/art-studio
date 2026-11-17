@@ -4,7 +4,7 @@
 
 use super::compat::{self, Runs, State};
 use super::doc::{Doc, Family};
-use super::sets::{self, Disk, Fit, PartFile, Presence};
+use super::sets::{self, Disk, Fit, PartFile};
 
 /// The model a first run installs.
 #[derive(Debug, Clone)]
@@ -19,10 +19,6 @@ pub(crate) struct Minimum {
 }
 
 impl Minimum {
-    pub(crate) fn bytes_missing(&self) -> u64 {
-        self.files.iter().filter(|file| file.presence == Presence::Missing).map(|file| file.bytes).sum()
-    }
-
     pub(crate) fn runs_locally(&self) -> bool {
         self.fit != Fit::TooLarge
     }
@@ -55,13 +51,24 @@ pub(crate) fn minimum(doc: &Doc, vram: u64, runs: &dyn Runs, disk: &dyn Disk, lo
 
 /// A model that works here and is on disk whole, whichever it is: a person who brought a model needs no download
 /// to start. The family named by `prefer` is taken when it is one of them, else the first in the catalogue.
-pub(crate) fn complete_model<'a>(doc: &'a Doc, vram: u64, runs: &dyn Runs, disk: &dyn Disk, prefer: Option<&str>) -> Option<&'a Family> {
-    let whole = |family: &&Family| {
-        works(family, runs)
-            && sets::pick(doc, family, vram, disk, None)
-                .is_some_and(|picked| picked.reason == "installed" && sets::blocking(family, &sets::files_of(doc, family, &picked.chosen, disk)).is_empty())
+pub(crate) fn complete_model<'a>(doc: &'a Doc, vram: u64, runs: &dyn Runs, disk: &dyn Disk, prefer: Option<&str>) -> Option<Complete<'a>> {
+    let whole = |family: &'a Family| {
+        if !works(family, runs) {
+            return None;
+        }
+        let picked = sets::pick(doc, family, vram, disk, None).filter(|picked| picked.reason == "installed" && picked.fit != Fit::TooLarge)?;
+        let files = sets::files_of(doc, family, &picked.chosen, disk);
+        sets::blocking(family, &files).is_empty().then_some(Complete { family, files })
     };
-    doc.families.iter().filter(whole).min_by_key(|family| prefer != Some(family.id.as_str()))
+    doc.families.iter().filter_map(whole).min_by_key(|whole| prefer != Some(whole.family.id.as_str()))
+}
+
+/// A model that works here and has what it cannot run without on disk. `files` is everything an install of it
+/// lists, so a default part the person did not bring (a projector, say) is still there to be fetched.
+#[derive(Debug)]
+pub(crate) struct Complete<'a> {
+    pub(crate) family: &'a Family,
+    pub(crate) files: Vec<PartFile>,
 }
 
 #[cfg(test)]

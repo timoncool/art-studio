@@ -63,7 +63,8 @@ async fn report(state: AppState) -> Response {
 }
 
 /// GET /first-run — this computer as the first run sees it: the card and its memory, the set offered, the
-/// least model with its files, engine builds and sizes (`minimum`), whether it runs here (`verdict`: ready,
+/// least model with its files, engine builds and sizes (`minimum`; when a model that works here is on disk whole,
+/// `models_ready` is true, `picture_family` names it and `files` are its files), whether it runs here (`verdict`: ready,
 /// slow, cannot) with the reason in words, the exits of a computer that cannot run it, the run mode, the
 /// low-memory choice, how the run was left (`passed`, `how`) and the sets with their marks (`sets`).
 pub(super) async fn status(State(state): State<AppState>) -> Response {
@@ -117,7 +118,8 @@ pub(super) async fn set_low_memory(State(state): State<AppState>, Json(body): Js
 }
 
 /// POST /first-run/start — downloads the least model with its engine build as one download of the downloader (the
-/// answer is that of `/families/install`); the low-memory choice takes the smallest quantization.
+/// answer is that of `/families/install`); the low-memory choice takes the smallest quantization. When a model
+/// that works here is on disk whole, that model is installed instead: its engine build and what it lacks.
 pub(super) async fn start(State(state): State<AppState>) -> Response {
     let work = state.clone();
     let body = blocking(move || {

@@ -35,10 +35,17 @@ describe("the download screen follows what is on disk", () => {
     expect(plan.rows[0].name).toBe("Engine: Build");
     expect([plan.missing, plan.family, plan.found]).toEqual([15, "least", null]);
   });
-  it("lists only the engine and names the model when one that works is on disk", () => {
-    const plan = downloadPlan(report({ models_ready: true, picture_family: "brought", picture_name: "Brought", missing_bytes: 5 }), "Engine", []);
-    expect(plan.rows.map((row) => row.id)).toEqual(["engine"]);
+  it("lists the files of the model that was brought and names it when it is not the least one", () => {
+    const brought = { id: "b1", name: "Brought file", role: "diffusion", bytes: 20, presence: "installed" as const, required: true };
+    const plan = downloadPlan(report({ models_ready: true, picture_family: "brought", picture_name: "Brought", files: [brought], missing_bytes: 5 }), "Engine", []);
+    expect(plan.rows.map((row) => [row.id, row.done])).toEqual([["engine", false], ["b1", true]]);
     expect([plan.missing, plan.family, plan.found]).toEqual([5, "brought", "Brought"]);
+  });
+  it("keeps the rows and the neighbour's label when the least model itself is whole", () => {
+    const whole = { id: "f1", name: "Model file", role: "diffusion", bytes: 10, presence: "installed" as const, required: true };
+    const plan = downloadPlan(report({ models_ready: true, files: [whole], missing_bytes: 0 }), "Engine", [{ id: "f1", takenFrom: "yue2" }]);
+    expect(plan.rows.map((row) => [row.id, row.done, row.takenFrom])).toEqual([["engine", false, null], ["f1", true, "yue2"]]);
+    expect(plan.found).toBeNull();
   });
   it("records the models of the person when they were there at the start or were imported", () => {
     expect(howInstalled(false, false)).toBe("installed");

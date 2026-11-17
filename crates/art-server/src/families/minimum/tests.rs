@@ -1,5 +1,5 @@
 use super::*;
-use crate::families::sets::Disk;
+use crate::families::sets::{Disk, Presence};
 
 const GIB: u64 = 1 << 30;
 
@@ -96,9 +96,44 @@ fn a_model_on_disk_whole_is_enough_whichever_it_is() {
 }
 
 #[test]
+fn a_whole_model_that_does_not_fit_the_card_is_not_the_first_model() {
+    assert!(complete_model(doc(), 2 * GIB, &Every, &Full(doc()), None).is_none(), "nothing whole runs on a 2 GB card");
+    assert!(complete_model(doc(), 24 * GIB, &Every, &Full(doc()), None).is_some());
+}
+
+#[test]
+fn a_default_part_an_import_did_not_bring_is_owed_and_not_hidden() {
+    let doc = doc();
+    let mut with_owed = 0;
+    for family in doc.families.iter().filter(|family| !family.variants.is_empty()) {
+        let disk = Imported(family.id.clone());
+        let Some(whole) = complete_model(doc, 24 * GIB, &Every, &disk, Some(&family.id)).filter(|whole| whole.family.id == family.id) else { continue };
+        let owed: u64 = whole.files.iter().filter(|file| file.presence == Presence::Missing).map(|file| file.bytes).sum();
+        with_owed += usize::from(owed > 0);
+    }
+    assert!(with_owed > 0, "the catalogue has a model whose default part an import may leave out");
+}
+
+/// What a person who brought a model has: the files of its smallest quantization and of the slots it cannot run without.
+struct Imported(String);
+
+impl Disk for Imported {
+    fn len(&self, dest: &str) -> Option<u64> {
+        let doc = crate::families::doc();
+        let family = doc.family(&self.0)?;
+        let variant = family.variants.first()?;
+        let required = family.slots.iter().filter(|slot| slot.required).flat_map(|slot| slot.files.first());
+        variant.files.values().chain(required).filter_map(|id| doc.file(id)).find(|file| file.dest == dest).map(|file| file.bytes)
+    }
+    fn sha256(&self, _dest: &str) -> Option<String> {
+        None
+    }
+}
+
+#[test]
 fn the_model_asked_for_is_taken_when_it_is_whole() {
     let named = complete_model(doc(), 24 * GIB, &Every, &Full(doc()), Some("flux3-klein")).unwrap();
-    assert_eq!(named.id, "flux3-klein");
+    assert_eq!(named.family.id, "flux3-klein");
     let only = complete_model(doc(), 24 * GIB, &Only("qwen-image-21-turbo"), &Full(doc()), Some("flux3-klein")).unwrap();
-    assert_eq!(only.id, "qwen-image-21-turbo", "a preferred model that does not work here is not taken");
+    assert_eq!(only.family.id, "qwen-image-21-turbo", "a preferred model that does not work here is not taken");
 }

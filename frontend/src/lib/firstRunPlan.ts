@@ -4,11 +4,11 @@ export type DownloadRow = { id: string; name: string; bytes: number; done: boole
 
 export type DownloadPlan = {
   rows: DownloadRow[];
-  /** Bytes still to fetch: only the engine build when a model that works here is on disk. */
+  /** Bytes still to fetch: the engine build and what the model of the first picture lacks. */
   missing: number;
   /** The model the first picture is made with: the one on disk, else the least model. */
   family: string | null;
-  /** Name of the model that was found on disk; null when the files are still to be fetched. */
+  /** Name of a model on disk that is not the least one and takes its place; null otherwise. */
   found: string | null;
 };
 
@@ -18,8 +18,9 @@ export function downloadPlan(report: FirstRunReport, engineLabel: string, compon
   if (!least) return { rows: [], missing: 0, family: null, found: null };
   const from = (id: string) => components.find((component) => component.id === id)?.takenFrom ?? null;
   const builds = least.builds.map((build) => ({ id: build.id, name: `${engineLabel}: ${build.name}`, bytes: build.bytes, done: build.installed, takenFrom: from(build.id) }));
-  const files = least.models_ready ? [] : least.files.map((file) => ({ id: file.id, name: file.name, bytes: file.bytes, done: file.presence !== "missing", takenFrom: from(file.id) }));
-  return { rows: [...builds, ...files], missing: least.missing_bytes, family: least.picture_family, found: least.models_ready ? least.picture_name : null };
+  const files = least.files.map((file) => ({ id: file.id, name: file.name, bytes: file.bytes, done: file.presence !== "missing", takenFrom: from(file.id) }));
+  const other = least.models_ready && least.picture_family !== least.family;
+  return { rows: [...builds, ...files], missing: least.missing_bytes, family: least.picture_family, found: other ? least.picture_name : null };
 }
 
 /** How the first run is recorded when the person leaves it with a picture screen behind them. */
