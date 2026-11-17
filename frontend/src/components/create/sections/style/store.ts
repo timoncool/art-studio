@@ -8,6 +8,8 @@ export type Phase = "idle" | "loading" | "ready" | "error";
 type State = {
   chosen: string[];
   list: PromptStyle[];
+  /** Per style, how many previews finished in this window: the cover address changes with it, so a cover made again under the same model and subject is fetched again. */
+  covers: Record<string, number>;
   phase: Phase;
   error: string | null;
   picker: boolean;
@@ -29,12 +31,21 @@ type State = {
   render: (modelId: string, all?: boolean) => Promise<void>;
 };
 
+/** The counts of finished previews after a new listing: a style whose preview job was running and is gone counts one more. */
+export function coversAfter(covers: Record<string, number>, before: PromptStyle[], after: PromptStyle[]): Record<string, number> {
+  const finished = after.filter((style) => !style.preview_job && before.some((old) => old.id === style.id && old.preview_job));
+  if (finished.length === 0) return covers;
+  const next = { ...covers };
+  for (const style of finished) next[style.id] = (next[style.id] ?? 0) + 1;
+  return next;
+}
+
 let reading = false;
 let askedAgain = false;
 const message = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
 
 export const useStyle = create<State>((set, get) => ({
-  chosen: [], list: [], phase: "idle", error: null, picker: false, renderError: null, queuing: false, subject: "",
+  chosen: [], list: [], covers: {}, phase: "idle", error: null, picker: false, renderError: null, queuing: false, subject: "",
   load: async () => {
     if (reading) {
       askedAgain = true;
@@ -46,7 +57,8 @@ export const useStyle = create<State>((set, get) => ({
         askedAgain = false;
         if (get().phase !== "ready") set({ phase: "loading", error: null });
         try {
-          set({ list: await art.styles(), phase: "ready", error: null });
+          const list = await art.styles();
+          set((state) => ({ list, phase: "ready", error: null, covers: coversAfter(state.covers, state.list, list) }));
         } catch (problem) {
           set({ phase: "error", error: message(problem) });
         }

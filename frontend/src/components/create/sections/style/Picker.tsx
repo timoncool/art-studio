@@ -17,12 +17,13 @@ import "./style.css";
 function Card({ style, order, model, onEdit, onFavorite }: { style: PromptStyle; order: number; model: string | undefined; onEdit: () => void; onFavorite: () => void }) {
   const { t } = useTranslation();
   const state = coverState(style, model);
+  const revision = useStyle((s) => s.covers[style.id] ?? 0);
   const on = order > 0;
   return (
     <li className={`st-card${on ? " on" : ""}`}>
       <button type="button" className="st-pick" aria-pressed={on} onClick={() => useStyle.getState().toggle(style.id)}>
         <span className="st-cover">
-          {style.has_cover ? <img src={art.styleCoverUrl(style)} alt="" loading="lazy" draggable={false} /> : <Palette size={22} aria-hidden="true" />}
+          {style.has_cover ? <img src={art.styleCoverUrl(style, revision)} alt="" loading="lazy" draggable={false} /> : <Palette size={22} aria-hidden="true" />}
           {on && <span className="st-order mono">{order}</span>}
         </span>
         <span className="st-name">{style.name}</span>

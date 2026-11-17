@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { art, ArtError } from "../src/lib/art";
 import { launchPlanOf, useVariants } from "../src/components/create/prompt/variantsStore";
 import { contributed, problemsOf } from "../src/components/create/sections";
+import { useReferences } from "../src/components/create/sections/references/store";
 import type { ModelCard } from "../src/lib/art";
 
 const model = { id: "m1" } as ModelCard;
@@ -189,5 +190,19 @@ describe("the variants of the prompt", () => {
     await vi.advanceTimersByTimeAsync(1000);
     useVariants.getState().check(null);
     expect(useVariants.getState()).toMatchObject({ phase: "idle", total: 1, fault: null });
+  });
+
+  it("keeps the all-combinations plan when a reference rewrites the @N of the recipe's prompt", async () => {
+    vi.mocked(art.variants).mockResolvedValue(answer(3));
+    useVariants.getState().setLaunch("all");
+    useVariants.getState().check({ prompt: "@1 wearing a {red|blue|green} hat" });
+    await vi.advanceTimersByTimeAsync(1000);
+    useReferences.setState({
+      slots: [{ id: "a", source: { work: "w-a" }, width: 1000, height: 1000, enabled: true, meaning: "none", crop: null, pad: null, offer: false, sent: { state: "ready", ref: { work: "w-a" } } }],
+    });
+    const made = contributed({ model: "m1", prompt: "@1 wearing a {red|blue|green} hat", count: 1 }, model);
+    useReferences.setState({ slots: [] });
+    expect(made.prompt).not.toContain("@1");
+    expect(made).toMatchObject({ variants: "all", count: 3 });
   });
 });

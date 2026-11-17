@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { art, ArtError } from "../src/lib/art";
 import { importCounts, selectionOf, toggledName, useWildcards, valuesOf, wildcardHint } from "../src/components/create/prompt/wildcards";
-import { typedOf, recalledOfWork } from "../src/components/create/createLogic";
+import { typedOf, recalled, recalledOfWork } from "../src/components/create/createLogic";
+import { fromWorks } from "../src/components/create/taskViews";
 import { repeatedSettings } from "../src/components/create/launch";
-import type { ModelCard, Work } from "../src/lib/art";
+import type { ModelCard, Work, WorkSummary } from "../src/lib/art";
 
 vi.mock("../src/lib/art", async (original) => {
   const real = await original<typeof import("../src/lib/art")>();
@@ -96,6 +97,21 @@ describe("the wildcards editor", () => {
     expect(useWildcards.getState().removed).toBeNull();
   });
 
+  it("keeps Undo for the lists not yet put back when one put fails, and finishes on the next press", async () => {
+    vi.mocked(art.wildcard).mockImplementation(async (name) => ({ name, values: [name] }));
+    vi.mocked(art.deleteWildcards).mockResolvedValue({ deleted: ["a", "b", "c"], missing: [] });
+    vi.mocked(art.putWildcard).mockResolvedValueOnce({ name: "a", count: 1, created: true }).mockRejectedValueOnce(new ArtError("disk_full", "No space.", {}));
+    useWildcards.setState({ names: [{ name: "a", count: 1 }, { name: "b", count: 1 }, { name: "c", count: 1 }], selected: ["a", "b", "c"] });
+    await useWildcards.getState().removeSelected();
+    await useWildcards.getState().undoRemove();
+    expect(useWildcards.getState().saveError?.code).toBe("disk_full");
+    expect(useWildcards.getState().removed?.items.map((one) => one.name)).toEqual(["b", "c"]);
+    vi.mocked(art.putWildcard).mockResolvedValue({ name: "x", count: 1, created: true });
+    await useWildcards.getState().undoRemove();
+    expect(useWildcards.getState().removed).toBeNull();
+    expect(art.putWildcard).toHaveBeenCalledWith("c", ["c"]);
+  });
+
   it("deletes nothing when the values cannot be read first", async () => {
     vi.mocked(art.wildcard).mockRejectedValue(new ArtError("wildcard_not_found", "No list animal.", {}));
     useWildcards.setState({ selected: ["animal"] });
@@ -131,5 +147,14 @@ describe("opening a work brings back the template", () => {
     expect(repeatedSettings(kept, models).patch.prompt).toBe("a {red|blue} kite");
     const plain = work({ model: "m1", prompt: "a red kite", width: 1024, height: 1024 });
     expect(recalledOfWork(plain, "prompt", models)?.prompt).toBe("a red kite");
+  });
+  it("puts the template into the field when a task rebuilt from works is recalled", () => {
+    const [task] = fromWorks([{
+      id: "w", created_at: "2026-11-17T00:00:00Z", width: 1024, height: 1024, prompt: "ink drawing of a red kite, sharp focus", operation: "create",
+      model: "m1", seed: 5, parent: null, task: null, favorite: false, disliked: false,
+    }] as unknown as WorkSummary[]);
+    const given = recalled(task, { model: "m1", prompt: "ink drawing of a red kite, sharp focus", template: "a {red|blue} kite", styles: ["ink"] }, models);
+    expect(given?.prompt).toBe("a {red|blue} kite");
+    expect(recalled(task, null, models)?.prompt).toBe("ink drawing of a red kite, sharp focus");
   });
 });

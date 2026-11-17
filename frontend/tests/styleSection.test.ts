@@ -89,6 +89,21 @@ describe("the Style section of the form", () => {
 describe("making the pictures of the styles", () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it("changes the cover address of a style when its preview finishes, though model and subject stay", async () => {
+    const cover = { has_cover: true, cover: { model: "m1", subject: "s" } };
+    useStyle.setState({ list: [style("ink", cover)], covers: {} });
+    const listing = vi.spyOn(art, "styles");
+    listing.mockResolvedValueOnce([style("ink", { ...cover, preview_job: "j" })]);
+    await useStyle.getState().load();
+    const running = art.styleCoverUrl(useStyle.getState().list[0], useStyle.getState().covers.ink ?? 0);
+    listing.mockResolvedValueOnce([style("ink", cover)]);
+    await useStyle.getState().load();
+    expect(art.styleCoverUrl(useStyle.getState().list[0], useStyle.getState().covers.ink ?? 0)).not.toBe(running);
+    listing.mockResolvedValueOnce([style("ink", cover)]);
+    await useStyle.getState().load();
+    expect(useStyle.getState().covers.ink).toBe(1);
+  });
+
   it("queues each style once however many times it is pressed while it queues", async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => { release = resolve; });

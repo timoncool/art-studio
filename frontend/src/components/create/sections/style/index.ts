@@ -41,9 +41,9 @@ function problems(): Problem[] {
 export const section: Section = {
   id: "style",
   order: 20,
-  contribute: (recipe) => {
+  contribute: (recipe, _model, typed) => {
     const { chosen } = useStyle.getState();
-    const plan = launchPlanOf(useVariants.getState(), recipe.prompt ?? "");
+    const plan = launchPlanOf(useVariants.getState(), typed ?? recipe.prompt ?? "");
     const styled = chosen.length === 0 ? recipe : { ...recipe, styles: chosen };
     return plan ? { ...styled, variants: plan.ways, count: plan.pictures } : styled;
   },

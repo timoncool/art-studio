@@ -151,9 +151,13 @@ export const useWildcards = create<State>((set, get) => ({
   undoRemove: async () => {
     const removed = get().removed;
     if (!removed) return;
-    set({ removed: null });
     try {
-      for (const item of removed.items) await art.putWildcard(item.name, item.values);
+      for (const item of removed.items) {
+        await art.putWildcard(item.name, item.values);
+        const rest = (get().removed?.items ?? []).filter((one) => one.name !== item.name);
+        set({ removed: rest.length > 0 ? { id: removed.id, items: rest } : null });
+      }
+      set({ removed: null });
     } catch (problem) {
       set({ saveError: faultOf(problem) });
     }

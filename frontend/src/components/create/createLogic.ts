@@ -50,7 +50,7 @@ export type Recalled = { prompt?: string; modelId?: string; aspect?: Aspect; cou
 type Own = { prompt: string; model: string; size: Size | undefined; units: number };
 
 function formOf(recipe: Recipe | null, own: Own, models: ModelCard[]): Recalled {
-  const given: Recalled = { prompt: own.prompt };
+  const given: Recalled = { prompt: recipe?.template ?? own.prompt };
   const card = models.find((one) => one.id === own.model);
   if (card) {
     given.modelId = card.id;

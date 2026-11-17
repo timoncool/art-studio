@@ -160,8 +160,8 @@ export const art = {
   updateStyle: (id: string, patch: { name?: string; prompt?: string; negative?: string | null; params?: Record<string, unknown>; favorite?: boolean }) =>
     call<PromptStyle>(`/prompts/styles/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }),
   deleteStyle: (id: string) => call<{ deleted: string }>(`/prompts/styles/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  /** The cover of a style; the note it was made with keeps the address new when the cover is made again. */
-  styleCoverUrl: (style: Pick<PromptStyle, "id" | "cover">) => `${BASE}/prompts/styles/${encodeURIComponent(style.id)}/cover?rev=${encodeURIComponent(`${style.cover?.model ?? ""}|${style.cover?.subject ?? ""}`)}`,
+  /** The cover of a style; the note it was made with and the count of previews finished in the window keep the address new when the cover is made again. */
+  styleCoverUrl: (style: Pick<PromptStyle, "id" | "cover">, revision = 0) => `${BASE}/prompts/styles/${encodeURIComponent(style.id)}/cover?rev=${encodeURIComponent(`${style.cover?.model ?? ""}|${style.cover?.subject ?? ""}|${revision}`)}`,
   previewStyle: (id: string, ask: { model: string; subject?: string; seed?: number }) =>
     post<{ style: string; task: Task }>(`/prompts/styles/${encodeURIComponent(id)}/preview`, ask),
   compose: (ask: PromptAsk) => post<Composed>("/prompts/compose", ask),
