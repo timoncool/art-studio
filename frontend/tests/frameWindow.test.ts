@@ -252,6 +252,8 @@ describe("a part of the window loaded on first use", () => {
     const Broken: FunctionComponent = () => { throw new Error("chunk did not load"); };
     await mount(() => createElement(LoadFailed, { onClose: closed, children: createElement(Broken) }));
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("Reload the window (Ctrl+R)");
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("(window.load_failed)");
+    expect(Array.from(document.querySelectorAll('[role="alert"] button')).some((one) => one.textContent === "Reload the window")).toBe(true);
     await click(named("Close the notice"));
     expect(closed).toHaveBeenCalledTimes(1);
     said.mockRestore();

@@ -6,6 +6,9 @@ import { useCommands, type Command } from "../../lib/commands";
 import { useEscapeLayer } from "../../lib/escape";
 import { BUILT_IN_ID, NAME_MAX, SLOTS, applyLayoutSlot, differs, layoutList, nameProblem, panelsOf, slotKeys, useLayouts } from "../../lib/layouts";
 
+const UNREADABLE_CODE = "layouts.unreadable";
+const NOT_KEPT_CODE = "layouts.not_kept";
+
 /** The layouts of the workplace in the header: the one in force with a dot when the panels differ from it, the list
  * to switch, and saving the panels as they are. With `words` false the button is its icon alone. */
 export default function LayoutMenu({ words }: { words: boolean }) {
@@ -14,8 +17,8 @@ export default function LayoutMenu({ words }: { words: boolean }) {
   const now = useLayouts((s) => s.now);
   const unreadable = useLayouts((s) => s.unreadable !== null);
   const notKept = useLayouts((s) => s.notKept);
-  const { apply, saveAs, save, revert, remove, startOver } = useLayouts.getState();
-  const trouble = unreadable ? t("frame.layout.unreadable") : notKept ? t("frame.layout.notKept") : null;
+  const { apply, saveAs, save, revert, remove, startOver, keepAgain } = useLayouts.getState();
+  const trouble = unreadable ? `${t("frame.layout.unreadable")} (${UNREADABLE_CODE})` : notKept ? `${t("frame.layout.notKept")} (${NOT_KEPT_CODE})` : null;
   useEffect(() => {
     if (trouble) useStore.getState().pushActivity(trouble, "error");
   }, [trouble]);
@@ -55,6 +58,7 @@ export default function LayoutMenu({ words }: { words: boolean }) {
     ...all.slice(SLOTS).map((layout, at): Command => ({ id: `frame.layout.more.${layout.id}`, label: t("frame.layout.switch", { slot: SLOTS + at + 1, name: layout.name }), group, run: () => apply(layout.id) })),
     { id: "frame.layout.new", label: t("frame.layout.saveAs"), group, run: () => setOpen(true) },
     ...(unreadable ? [{ id: "frame.layout.startOver", label: t("frame.layout.startOver"), group, run: startOver }] : []),
+    ...(!unreadable && notKept ? [{ id: "frame.layout.retry", label: t("frame.layout.retry"), group, run: keepAgain }] : []),
     { id: "frame.layout.revert", label: t("frame.layout.revert"), group, run: revert, disabled: !changed },
     ...(own ? [
       { id: "frame.layout.save", label: t("frame.layout.save", { name: active.name }), group, run: save, disabled: !changed },
@@ -78,10 +82,8 @@ export default function LayoutMenu({ words }: { words: boolean }) {
           {trouble && (
             <div role="alert" className="mb-1.5 rounded-md border border-[var(--color-warn)] px-2.5 py-2 text-[12px] leading-snug text-[var(--color-text)]">
               <p>{trouble}</p>
-              {unreadable && (
-                <button type="button" onClick={startOver}
-                  className="mt-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] px-2.5 py-1 text-[12px] transition-colors hover:border-[var(--color-accent)]">{t("frame.layout.startOver")}</button>
-              )}
+              <button type="button" onClick={unreadable ? startOver : keepAgain}
+                  className="mt-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] px-2.5 py-1 text-[12px] transition-colors hover:border-[var(--color-accent)]">{t(unreadable ? "frame.layout.startOver" : "frame.layout.retry")}</button>
             </div>
           )}
           {all.map((layout, at) => (

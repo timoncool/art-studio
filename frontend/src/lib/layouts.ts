@@ -133,6 +133,8 @@ type State = {
   notKept: boolean;
   /** Puts the unreadable text aside under `UNREADABLE_KEY` and keeps the layouts as they are now from then on. */
   startOver: () => void;
+  /** Writes the layouts again after the browser storage refused; does nothing while unreadable ones wait. */
+  keepAgain: () => void;
 };
 
 const ports = new Map<string, PanelPort>();
@@ -166,6 +168,11 @@ export const useLayouts = create<State>((set, get) => {
         return;
       }
       set({ unreadable: null, notKept: !keep(kept) });
+    },
+    keepAgain: () => {
+      const { unreadable, kept } = get();
+      if (unreadable !== null) return;
+      set({ notKept: !keep(kept) });
     },
     now: {},
     apply: (id) => {

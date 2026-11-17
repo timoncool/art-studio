@@ -14,8 +14,10 @@ const POLL_MS = 5000;
 const DOT: Record<ChipTone, string> = { plain: "bg-[var(--color-accent)]", work: "bg-[var(--color-accent)]", warn: "bg-[var(--color-warn)]", bad: "bg-[var(--color-bad)]" };
 const TEXT: Record<ChipTone, string> = { plain: "", work: "text-[var(--color-text)]", warn: "text-[var(--color-warn)]", bad: "text-[var(--color-bad)]" };
 const TITLE: Partial<Record<ChipId, ParseKeys<"t">>> = {
-  connection: "frame.chip.offlineTitle", device: "frame.chip.deviceTitle", runMode: "frame.chip.runModeTitle", model: "frame.chip.modelTitle", queue: "frame.chip.queueTitle", notices: "frame.chip.noticesTitle",
+  device: "frame.chip.deviceTitle", runMode: "frame.chip.runModeTitle", model: "frame.chip.modelTitle", queue: "frame.chip.queueTitle", notices: "frame.chip.noticesTitle",
 };
+
+const OFFLINE_CODE = "service.offline";
 
 type Read = { online: boolean; engines: EnginesStatus | null; queue: QueueState | null };
 
@@ -90,6 +92,7 @@ export default function StatusChips() {
   });
   const act = (action: ChipAction) => {
     if (action === "journal") useFrame.getState().askJournal();
+    else if (action === "retry") { void load(); void loadDevice(); }
     else useStore.getState().setSection(action);
   };
   const words = (chip: Chip) => {
@@ -99,7 +102,8 @@ export default function StatusChips() {
   return (
     <div role="status" aria-label={t("frame.chip.label")} className="flex min-w-0 items-center gap-3">
       {chips.map((chip, at) => {
-        const title = TITLE[chip.id];
+        const key = TITLE[chip.id];
+        const title = chip.id === "connection" ? `${t("frame.chip.offlineTitle")} (${OFFLINE_CODE}). ${t("frame.chip.offlineAgain")}` : key && t(key);
         const body = (
           <>
             {(at === 0 || chip.tone !== "plain") && <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[chip.tone]}`} />}
@@ -108,8 +112,8 @@ export default function StatusChips() {
         );
         const look = `inline-flex min-w-0 items-center gap-1.5 ${TEXT[chip.tone]}`;
         return chip.action
-          ? <button key={chip.id} type="button" data-chip={chip.id} title={title && t(title)} onClick={() => act(chip.action!)} className={`${look} shrink-0 rounded hover:text-[var(--color-text)]`}>{body}</button>
-          : <span key={chip.id} data-chip={chip.id} title={title && t(title)} className={`${look} ${chip.id === "model" ? "" : "shrink-0"}`}>{body}</span>;
+          ? <button key={chip.id} type="button" data-chip={chip.id} title={title} onClick={() => act(chip.action!)} className={`${look} shrink-0 rounded hover:text-[var(--color-text)]`}>{body}</button>
+          : <span key={chip.id} data-chip={chip.id} title={title} className={`${look} ${chip.id === "model" ? "" : "shrink-0"}`}>{body}</span>;
       })}
     </div>
   );

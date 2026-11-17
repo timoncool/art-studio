@@ -104,6 +104,13 @@ describe("the status line from the service's answers", () => {
     answers.down = true;
     await mount();
     expect(chips()).toEqual(["connection: the studio's service does not answer"]);
+    const chip = document.querySelector<HTMLButtonElement>('[data-chip="connection"]')!;
+    expect(chip.tagName).toBe("BUTTON");
+    expect(chip.title).toBe("Start the studio again; if it does not help, look into the logs folder (service.offline). Click to check again");
+    answers.down = false;
+    await act(async () => { chip.click(); });
+    await settle();
+    expect(chips()).toEqual(["device: GPU (CUDA)"]);
   });
 
   it("keeps what it showed when the service answers with an error, and logs it", async () => {

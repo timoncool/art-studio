@@ -26,7 +26,7 @@ describe("the chips of the status line", () => {
   });
 
   it("say a lost connection and nothing else", () => {
-    expect(chipsOf({ ...quiet, online: false, loaded: { name: "FLUX", vramBytes: 1 }, unseenErrors: 3 })).toEqual([{ id: "connection", tone: "bad", key: "frame.chip.offline" }]);
+    expect(chipsOf({ ...quiet, online: false, loaded: { name: "FLUX", vramBytes: 1 }, unseenErrors: 3 })).toEqual([{ id: "connection", tone: "bad", key: "frame.chip.offline", action: "retry" }]);
   });
 
   it("name the model in memory, with the card memory it takes when the engine tells it", () => {

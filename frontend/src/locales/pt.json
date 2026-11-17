@@ -1587,7 +1587,8 @@
       "modelTitle": "O modelo na memória e a memória da placa que ele ocupa",
       "queueTitle": "Abrir a fila",
       "noticesTitle": "Abrir o registro de atividade",
-      "offlineTitle": "Inicie o estúdio de novo; se não ajudar, veja a pasta de registros"
+      "offlineTitle": "Inicie o estúdio de novo; se não ajudar, veja a pasta de registros",
+      "offlineAgain": "Clique para verificar de novo"
     },
     "undo": {
       "label": "Avisos com Desfazer",
@@ -1597,6 +1598,7 @@
     },
     "loadFailed": "Esta parte da janela não pôde ser carregada: o serviço do estúdio não entregou o arquivo dela. Recarregue a janela (Ctrl+R); se acontecer de novo, reinicie o estúdio.",
     "loadFailedClose": "Fechar o aviso",
+    "loadFailedReload": "Recarregar a janela",
     "layout": {
       "button": "Disposição",
       "own": "Criar",
@@ -1617,6 +1619,7 @@
       "unreadable": "Não foi possível ler as disposições salvas. Elas ficam como estão, e as mudanças nas disposições duram até a janela fechar. Para salvar disposições de novo, escolha “Recomeçar as disposições” no menu Disposição do cabeçalho: as ilegíveis são guardadas à parte.",
       "notKept": "Não foi possível salvar as disposições: o armazenamento do navegador recusou. As mudanças duram até a janela fechar; libere o armazenamento ou recarregue a janela.",
       "startOver": "Recomeçar as disposições",
+      "retry": "Tentar salvar de novo",
       "switch": "Disposição {{slot}}: {{name}}",
       "group": "Disposições"
     },
@@ -1657,7 +1660,8 @@
       "teal": "Verde-azulado",
       "green": "Verde",
       "amber": "Âmbar",
-      "red": "Vermelho"
+      "red": "Vermelho",
+      "unreadable": "Não foi possível ler esta cor do tema. Recarregue a janela (Ctrl+R)"
     },
     "help": {
       "title": "Ajuda",

@@ -1577,7 +1577,8 @@
       "modelTitle": "The model held in memory and the card memory it takes",
       "queueTitle": "Open the queue",
       "noticesTitle": "Open the activity log",
-      "offlineTitle": "Start the studio again; if it does not help, look into the logs folder"
+      "offlineTitle": "Start the studio again; if it does not help, look into the logs folder",
+      "offlineAgain": "Click to check again"
     },
     "undo": {
       "label": "Notices with Undo",
@@ -1587,6 +1588,7 @@
     },
     "loadFailed": "This part of the window could not be loaded: the studio's service did not give its file. Reload the window (Ctrl+R); if it happens again, restart the studio.",
     "loadFailedClose": "Close the notice",
+    "loadFailedReload": "Reload the window",
     "layout": {
       "button": "Layout",
       "own": "Create",
@@ -1607,6 +1609,7 @@
       "unreadable": "The saved layouts could not be read. They are left as they are, and changes to the layouts last until the window closes. To save layouts again, choose “Start over with the layouts” in the Layout menu of the header: the unreadable ones are kept aside.",
       "notKept": "The layouts could not be saved: the browser storage refused. Changes to the layouts last until the window closes; free the storage or reload the window.",
       "startOver": "Start over with the layouts",
+      "retry": "Try saving again",
       "switch": "Layout {{slot}}: {{name}}",
       "group": "Layouts"
     },
@@ -1647,7 +1650,8 @@
       "teal": "Teal",
       "green": "Green",
       "amber": "Amber",
-      "red": "Red"
+      "red": "Red",
+      "unreadable": "This colour could not be read from the theme. Reload the window (Ctrl+R)"
     },
     "help": {
       "title": "Help",

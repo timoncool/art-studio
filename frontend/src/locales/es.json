@@ -1587,7 +1587,8 @@
       "modelTitle": "El modelo en memoria y la memoria de la tarjeta que ocupa",
       "queueTitle": "Abrir la cola",
       "noticesTitle": "Abrir el registro de actividad",
-      "offlineTitle": "Inicie el estudio de nuevo; si no ayuda, mire la carpeta de registros"
+      "offlineTitle": "Inicie el estudio de nuevo; si no ayuda, mire la carpeta de registros",
+      "offlineAgain": "Haga clic para comprobar de nuevo"
     },
     "undo": {
       "label": "Avisos con Deshacer",
@@ -1597,6 +1598,7 @@
     },
     "loadFailed": "Esta parte de la ventana no se pudo cargar: el servicio del estudio no entregó su archivo. Recargue la ventana (Ctrl+R); si vuelve a ocurrir, reinicie el estudio.",
     "loadFailedClose": "Cerrar el aviso",
+    "loadFailedReload": "Recargar la ventana",
     "layout": {
       "button": "Disposición",
       "own": "Crear",
@@ -1617,6 +1619,7 @@
       "unreadable": "No se pudieron leer las disposiciones guardadas. Se dejan como están, y los cambios en las disposiciones duran hasta que se cierre la ventana. Para volver a guardar disposiciones, elija «Empezar de nuevo las disposiciones» en el menú Disposición de la cabecera: las ilegibles se apartan.",
       "notKept": "No se pudieron guardar las disposiciones: el almacenamiento del navegador se negó. Los cambios duran hasta que se cierre la ventana; libere el almacenamiento o recargue la ventana.",
       "startOver": "Empezar de nuevo las disposiciones",
+      "retry": "Intentar guardar de nuevo",
       "switch": "Disposición {{slot}}: {{name}}",
       "group": "Disposiciones"
     },
@@ -1657,7 +1660,8 @@
       "teal": "Verde azulado",
       "green": "Verde",
       "amber": "Ámbar",
-      "red": "Rojo"
+      "red": "Rojo",
+      "unreadable": "No se pudo leer este color del tema. Recargue la ventana (Ctrl+R)"
     },
     "help": {
       "title": "Ayuda",

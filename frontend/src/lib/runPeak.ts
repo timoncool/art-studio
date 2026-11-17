@@ -4,8 +4,12 @@ export type TimingStep = { at: number; peak_vram_bytes?: number | null };
 
 /** The studio's own card memory peak of a run: of the run going now, or of the last one once it ended. A run is one
  * stretch while the engines are busy, a whole batch included; `bytes` is null until one of its pictures on the card
- * has ended. */
-export type RunPeak = { running: boolean; since: number; bytes: number | null } | null;
+ * has ended; `idleReads` counts the readings since the run ended. */
+export type RunPeak = { running: boolean; since: number; bytes: number | null; idleReads: number } | null;
+
+/** The engines report idle a moment before the service keeps the run's last picture, so an ended run is read this many
+ * more times; after that its peak is settled and the service is no longer asked. */
+export const SETTLE_READS = 3;
 
 /** The highest peak among the pictures that ended since `since`; older pictures belong to an earlier run. */
 export function peakSince(steps: TimingStep[], since: number): number | null {
@@ -17,19 +21,25 @@ export function peakSince(steps: TimingStep[], since: number): number | null {
   return top;
 }
 
-/** Whether the monitor needs the service's timings for this reading: from the first run on. The engines report idle
- * a moment before the service keeps the run's last picture, so an ended run is read again until that picture is in. */
+/** Whether the monitor needs the service's timings for this reading: while a run goes on and for `SETTLE_READS`
+ * readings after it ended. */
 export function wantsTimings(peak: RunPeak, busy: boolean): boolean {
-  return busy || peak != null;
+  return busy || (peak != null && peak.idleReads < SETTLE_READS);
 }
 
 /** Folds one reading of the monitor into the peak: a run that starts (at `now`, unix seconds) begins a new peak; the
- * run going on, and the last one once it ended, take the highest peak of their finished pictures. */
-export function nextPeak(peak: RunPeak, busy: boolean, now: number, steps: TimingStep[]): RunPeak {
+ * run going on, and the last one once it ended, take the highest peak of their finished pictures. `steps` is null
+ * when the timings were not read for this reading: the peak stays as it was. */
+export function nextPeak(peak: RunPeak, busy: boolean, now: number, steps: TimingStep[] | null): RunPeak {
   if (busy && !peak?.running) {
     const since = Math.floor(now);
-    return { running: true, since, bytes: peakSince(steps, since) };
+    return { running: true, since, bytes: steps ? peakSince(steps, since) : null, idleReads: 0 };
   }
   if (!peak) return null;
-  return { running: busy, since: peak.since, bytes: peakSince(steps, peak.since) };
+  return {
+    running: busy,
+    since: peak.since,
+    bytes: steps ? peakSince(steps, peak.since) : peak.bytes,
+    idleReads: busy ? 0 : peak.idleReads + 1,
+  };
 }

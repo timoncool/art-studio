@@ -61,9 +61,9 @@ describe("the studio's card memory peak of a run", () => {
     const { nextPeak } = await import("../src/lib/runPeak");
     expect(nextPeak(null, false, 1000, [earlier])).toBeNull();
     let peak = nextPeak(null, true, 1000.6, [earlier]);
-    expect(peak).toEqual({ running: true, since: 1000, bytes: null });
+    expect(peak).toEqual({ running: true, since: 1000, bytes: null, idleReads: 0 });
     peak = nextPeak(peak, true, 1004, [earlier, { at: 1003, peak_vram_bytes: 9 }]);
-    expect(peak).toEqual({ running: true, since: 1000, bytes: 9 });
+    expect(peak).toEqual({ running: true, since: 1000, bytes: 9, idleReads: 0 });
     peak = nextPeak(peak, true, 1008, [earlier, { at: 1003, peak_vram_bytes: 9 }, { at: 1007, peak_vram_bytes: 6 }]);
     expect(peak?.bytes).toBe(9);
   });
@@ -72,19 +72,37 @@ describe("the studio's card memory peak of a run", () => {
     const { nextPeak, wantsTimings } = await import("../src/lib/runPeak");
     let peak = nextPeak(null, true, 1000, [earlier]);
     peak = nextPeak(peak, false, 1005, [earlier]);
-    expect(peak).toEqual({ running: false, since: 1000, bytes: null });
+    expect(peak).toEqual({ running: false, since: 1000, bytes: null, idleReads: 1 });
     expect(wantsTimings(peak, false)).toBe(true);
     peak = nextPeak(peak, false, 1006, [earlier, { at: 1005, peak_vram_bytes: 12 }]);
-    expect(peak).toEqual({ running: false, since: 1000, bytes: 12 });
-    expect(nextPeak(peak, true, 1020, [earlier, { at: 1005, peak_vram_bytes: 12 }])).toEqual({ running: true, since: 1020, bytes: null });
+    expect(peak).toEqual({ running: false, since: 1000, bytes: 12, idleReads: 2 });
+    expect(nextPeak(peak, true, 1020, [earlier, { at: 1005, peak_vram_bytes: 12 }])).toEqual({ running: true, since: 1020, bytes: null, idleReads: 0 });
     expect(wantsTimings(null, false)).toBe(false);
   });
 
-  it("shows no peak for pictures that did not run on the card", async () => {
-    const { nextPeak, peakSince } = await import("../src/lib/runPeak");
+  it("stops asking the service a few readings after a run ended and keeps the peak it found", async () => {
+    const { nextPeak, wantsTimings, SETTLE_READS } = await import("../src/lib/runPeak");
+    const kept = [earlier, { at: 1003, peak_vram_bytes: 9 }];
+    let peak = nextPeak(null, true, 1000, kept);
+    let asked = 0;
+    for (let reading = 0; reading < SETTLE_READS + 5; reading++) {
+      const steps = wantsTimings(peak, false) ? (asked++, kept) : null;
+      peak = nextPeak(peak, false, 1005 + reading, steps);
+    }
+    expect(asked).toBe(SETTLE_READS);
+    expect(wantsTimings(peak, false)).toBe(false);
+    expect(peak).toMatchObject({ running: false, since: 1000, bytes: 9 });
+    expect(wantsTimings(peak, true)).toBe(true);
+  });
+
+  it("stops asking after a run whose pictures never ran on the card, and shows no peak", async () => {
+    const { nextPeak, peakSince, wantsTimings, SETTLE_READS } = await import("../src/lib/runPeak");
     const cloud = [{ at: 1003, peak_vram_bytes: null }, { at: 1004 }];
     expect(peakSince(cloud, 1000)).toBeNull();
-    expect(nextPeak(nextPeak(null, true, 1000, []), false, 1005, cloud)?.bytes).toBeNull();
+    let peak = nextPeak(null, true, 1000, []);
+    for (let reading = 0; reading < SETTLE_READS; reading++) peak = nextPeak(peak, false, 1005 + reading, wantsTimings(peak, false) ? cloud : null);
+    expect(peak?.bytes).toBeNull();
+    expect(wantsTimings(peak, false)).toBe(false);
   });
 });
 

@@ -4,6 +4,8 @@ import { Check, Palette, Pipette } from "lucide-react";
 import { ACCENT_EVENT, DEFAULT_TOKEN, MIN_CONTRAST, SWATCHES, parseHex, pickSwatch, savedAccent, setAccent, textOn, toHex, tokenColour } from "../../lib/accent";
 import Hint from "../Hint";
 
+const TOKEN_UNREADABLE = "accent.token_unreadable";
+
 const ink = (fill: string | null): string => {
   const rgb = fill === null ? null : parseHex(fill);
   return rgb ? toHex(textOn(rgb)) : "";
@@ -38,7 +40,7 @@ export default function AccentPicker() {
         {fills.map((one) => {
           const on = one.fill !== null && accent === one.fill;
           return (
-            <button key={one.id} type="button" role="radio" aria-checked={on} title={t(`frame.accent.${one.id}`)} aria-label={t(`frame.accent.${one.id}`)} disabled={one.fill === null}
+            <button key={one.id} type="button" role="radio" aria-checked={on} title={one.fill === null ? `${t(`frame.accent.${one.id}`)}: ${t("frame.accent.unreadable")} (${TOKEN_UNREADABLE})` : t(`frame.accent.${one.id}`)} aria-label={t(`frame.accent.${one.id}`)} disabled={one.fill === null}
               onClick={() => pickSwatch(one.token)} style={{ background: `var(${one.token})`, color: ink(one.fill) }} className={`${ring(on)} disabled:opacity-40`}>{on && <Check size={13} />}</button>
           );
         })}

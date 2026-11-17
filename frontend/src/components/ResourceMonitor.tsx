@@ -62,15 +62,17 @@ export default function ResourceMonitor() {
       let s: HwSnapshot;
       try { s = await api.hwSnapshot(); if (alive) { setHw(s); setOk(true); } }
       catch { if (alive) setOk(false); return; }
+      let read = "whether a run goes on";
       try {
         const engines = await frameApi.engines();
-        const steps = wantsTimings(peakNow.current, engines.busy) ? await frameApi.timings() : [];
+        read = "the card memory peaks of the run's pictures";
+        const steps = wantsTimings(peakNow.current, engines.busy) ? await frameApi.timings() : null;
         const next = nextPeak(peakNow.current, engines.busy, Date.now() / 1000, steps);
         peakNow.current = next;
         if (alive) setPeak(next);
         peakFailing.current = false;
       } catch (problem) {
-        if (!(problem instanceof TypeError) && !peakFailing.current) console.error("[ERROR] the monitor could not read whether a run goes on:", problem);
+        if (!(problem instanceof TypeError) && !peakFailing.current) console.error(`[ERROR] the monitor could not read ${read}:`, problem);
         peakFailing.current = true;
       }
     };

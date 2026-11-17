@@ -80,6 +80,7 @@ describe("saved layouts that cannot be read", () => {
     await act(async () => root!.render(createElement(I18nextProvider, { i18n }, createElement(LayoutMenu, { words: true }))));
     const button = document.querySelector<HTMLButtonElement>("button[aria-haspopup]")!;
     expect(button.getAttribute("aria-label")).toContain("The saved layouts could not be read.");
+    expect(button.getAttribute("aria-label")).toContain("(layouts.unreadable)");
     expect(document.querySelector("[data-layout-trouble]")).not.toBeNull();
     expect(useStore.getState().activities.some((line) => line.kind === "error" && line.text.startsWith("The saved layouts could not be read."))).toBe(true);
     await act(async () => button.click());
@@ -98,5 +99,26 @@ describe("saved layouts that cannot be read", () => {
     expect(useLayouts.getState().notKept).toBe(true);
     useLayouts.getState().saveAs("Wide");
     expect(useLayouts.getState().notKept).toBe(false);
+  });
+
+  it("says a refused write with its code and saves again by one click", async () => {
+    const { useLayouts } = await fresh();
+    const { default: LayoutMenu } = await import("../src/components/shell/LayoutMenu");
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const i18n = createInstance();
+    await i18n.init({ resources: { en: { t: en } }, lng: "en", defaultNS: "t", interpolation: { escapeValue: false } });
+    const refuse = vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    useLayouts.getState().saveAs("Tall");
+    refuse.mockRestore();
+    await act(async () => root!.render(createElement(I18nextProvider, { i18n }, createElement(LayoutMenu, { words: true }))));
+    await act(async () => document.querySelector<HTMLButtonElement>("button[aria-haspopup]")!.click());
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("(layouts.not_kept)");
+    const again = Array.from(document.querySelectorAll("button")).find((one) => one.textContent === "Try saving again")!;
+    await act(async () => again.click());
+    expect(useLayouts.getState().notKept).toBe(false);
+    expect(JSON.parse(localStorage.getItem(KEY)!).custom.map((layout: { name: string }) => layout.name)).toContain("Tall");
+    expect(document.querySelector("[data-layout-trouble]")).toBeNull();
   });
 });

@@ -21,7 +21,7 @@ export type StatusFacts = {
 export type ChipTone = "plain" | "work" | "warn" | "bad";
 export type ChipId = "connection" | "device" | "runMode" | "model" | "queue" | "gallery" | "autosave" | "notices";
 /** Where a click on the chip leads; absent: the chip only tells. */
-export type ChipAction = "queue" | "journal" | "library";
+export type ChipAction = "queue" | "journal" | "library" | "retry";
 /** A chip says either the window's words (`key`) or a name the service gave (`name`); `gb` is the card memory to add
  * after it, in gigabytes. */
 export type Chip = {
@@ -36,7 +36,7 @@ const DEVICE_NAMES: Record<string, string> = { gpu: "GPU (CUDA)", vulkan: "Vulka
 /** The chips of the status line, left to right. Nothing is said about what is normal: a lost connection, a waiting
  * queue, a failed save and unseen errors get a chip, their quiet states do not. */
 export function chipsOf(facts: StatusFacts): Chip[] {
-  if (!facts.online) return [{ id: "connection", tone: "bad", key: "frame.chip.offline" }];
+  if (!facts.online) return [{ id: "connection", tone: "bad", key: "frame.chip.offline", action: "retry" }];
   const chips: Chip[] = [];
   if (facts.device) chips.push(deviceChip(facts.device));
   if (facts.runMode && facts.runMode !== "local") chips.push(runModeChip(facts.runMode));
