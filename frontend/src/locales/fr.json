@@ -85,6 +85,7 @@
     "extend": "Étendre",
     "scenario": "Scénario",
     "compare": "Comparer",
+    "cell": { "save": "Garder cette image", "download": "Télécharger cette image", "toReference": "Utiliser comme référence" },
     "more": "Plus",
     "again": "Une autre série",
     "enqueue": "Mettre en file",
@@ -169,7 +170,28 @@
     "failed": "L'image n'a pas pu être chargée",
     "guidance": "Guidage",
     "sampler": "Échantillonneur",
-    "scheduler": "Planificateur"
+    "scheduler": "Planificateur",
+    "negative": "Prompt négatif",
+    "variant": "Variante {{n}} sur {{total}} de ce lot",
+    "original": "L'original",
+    "noOriginal": "Cette image n'a pas d'original à montrer.",
+    "strip": { "toggle": "Bande d'images" },
+    "info": { "loading": "Lecture de l'enregistrement de l'image", "failed": "L'enregistrement n'a pas pu être lu : {{reason}}", "retry": "Réessayer" },
+    "applied": { "identity": "Modèle", "title": "Ce qui a été appliqué", "family": "Famille", "engine": "Moteur", "place": "Où il a tourné", "hash": "Empreinte du contenu", "loras": "LoRA", "time": "Durée" },
+    "file": { "title": "Réglages dans le fichier", "reading": "Lecture du fichier", "failed": "Le fichier n'a pas pu être lu : {{reason}}", "none": "Le fichier ne contient aucun réglage.", "a1111": "Texte A1111", "copyA1111": "Copier le texte A1111", "own": "Enregistrement du programme", "copyOwn": "Copier l'enregistrement" },
+    "steps": {
+      "title": "Étapes suivantes", "editCanvas": "Modifier sur le canevas", "asReference": "Comme référence", "asControl": "Comme contrôle", "repeat": "Répéter les réglages",
+      "repeatAll": "Tout répéter", "repeatNoSeed": "Répéter sans la graine", "repeatPrompt": "Répéter le prompt", "repeatSeed": "Répéter la graine", "repeatSize": "Répéter la taille",
+      "repeated": "Les réglages sont dans le formulaire.", "cannotRepeat": "Cette image n'a pas ce réglage à répéter.", "cannotUpscale": "Cette image ne peut pas être agrandie maintenant.",
+      "openInCreate": "Ouvrez l'image dans Créer pour l'agrandir.", "stage5": "Arrive avec le canevas.", "stage6": "Arrive avec le contrôle par image.",
+      "referenceSoon": "La section des références n'est pas encore prête.", "repeatWait": "L'enregistrement de l'image est encore en cours de lecture."
+    },
+    "compare": {
+      "title": "Comparer", "toggle": "Comparer deux images", "mode": "Mode de comparaison", "curtain": "Rideau", "flicker": "Clignotement", "difference": "Différence",
+      "with": "Avec", "choose": "Choisir une image", "parent": "L'original", "none": "Rien à comparer. Choisissez une autre image dans la bande ou ouvrez une image qui a un original.",
+      "close": "Fermer la comparaison", "handle": "Séparateur entre les deux images", "working": "Calcul de la différence", "failed": "La différence n'a pas pu être calculée : {{reason}}",
+      "identical": "Les images sont identiques.", "changed": "{{percent}} % des pixels diffèrent.", "this": "Cette image", "other": "L'autre image", "differenceImage": "Différence pixel par pixel des deux images"
+    }
   },
   "statusline": {
     "create": "créer",

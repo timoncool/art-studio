@@ -5,6 +5,7 @@ import { useChanged, WORKS_CHANGED } from "../../lib/mcpBridge";
 import { useStore } from "../../store";
 import Lightbox from "../viewer/Lightbox";
 import { itemsOfTask } from "../viewer/lightboxLogic";
+import { CREATE_STEPS } from "../viewer/repeat";
 import { useCreate } from "./createStore";
 import { useSections } from "./sections";
 import { shownOf } from "./taskViews";
@@ -40,6 +41,7 @@ export default function CreateScreen() {
   const tasksOpen = useCreate((s) => s.tasksOpen);
   const mode = useCreate((s) => s.mode);
   const viewing = useCreate((s) => s.viewing);
+  const viewingCompare = useCreate((s) => s.viewingCompare);
   const set = useCreate((s) => s.set);
   const askPlan = useCreate((s) => s.askPlan);
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
@@ -76,7 +78,16 @@ export default function CreateScreen() {
         <Composer model={model} task={task} busy={busy} busyPct={running ? running.pct : null} />
       </section>
       <Panel model={model} open={panelOpen} />
-      {viewing && task && <Lightbox items={itemsOfTask(task)} currentId={viewing} onChange={(id) => set({ viewing: id })} onClose={() => set({ viewing: null })} />}
+      {viewing && task && (
+        <Lightbox
+          items={itemsOfTask(task)}
+          currentId={viewing}
+          steps={CREATE_STEPS}
+          startCompare={viewingCompare}
+          onChange={(id) => set({ viewing: id })}
+          onClose={() => set({ viewing: null, viewingCompare: false })}
+        />
+      )}
     </div>
   );
 }

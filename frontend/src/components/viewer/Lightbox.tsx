@@ -1,26 +1,26 @@
 import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
+import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronLeft, ChevronRight, Copy, Download, Maximize, Minimize, PanelRight, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronLeft, ChevronRight, Columns2, Download, Expand, Film, Maximize, Maximize2, Minimize, PanelRight, Repeat2, Sparkles, SquareDashedMousePointer, Image as ImageIcon, X, ZoomIn, ZoomOut } from "lucide-react";
 import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef } from "react-zoom-pan-pinch";
-import { art } from "../../lib/art";
+import { art, type Work } from "../../lib/art";
+import { useCommands } from "../../lib/commands";
 import { useEscapeLayer } from "../../lib/escape";
 import { typingIn } from "../../lib/shortcuts";
+import Compare, { type CompareOption } from "./Compare";
+import Details from "./Details";
+import { useWork } from "./useWork";
 import {
-  centerOn, clampPan, factRows, fitScale, keyAction, MAX_ZOOM, neighbours, nextZoom, ROOM, toggleTarget, wheelZoom, zoomAround,
-  type FactKey, type LightboxItem,
+  centerOn, clampPan, fileOf, fitScale, isOriginalKey, keyAction, MAX_ZOOM, neighbours, nextZoom, ROOM, toggleTarget, wheelZoom, zoomAround,
+  type KeyAction, type LightboxItem,
 } from "./lightboxLogic";
+import { type CompareMode, type RecallPart } from "./viewerLogic";
 import "./lightbox.css";
 
 type PictureApi = { zoomIn: () => void; zoomOut: () => void; fit: () => void; actual: () => void; toggle: () => void };
 type Box = { w: number; h: number };
 
-const LABELS = {
-  model: "library.model", size: "library.size", steps: "create.steps", seed: "library.seed",
-  guidance: "viewer.guidance", sampler: "viewer.sampler", scheduler: "viewer.scheduler", made: "library.made",
-} as const satisfies Record<FactKey, string>;
-
-const fileOf = (item: LightboxItem) => item.remote?.file ?? art.fileUrl(item.id);
 const thumbOf = (item: LightboxItem) => item.remote?.thumb ?? art.thumbUrl(item.id, 192);
 
 const WIDE_WINDOW = 1100;
@@ -196,12 +196,13 @@ function Filmstrip({ items, current, onPick }: { items: LightboxItem[]; current:
       {items.map((one, number) => {
         const here = one.id === current;
         const label = t("viewer.goTo", { n: number + 1, total: items.length });
+        const apart = number > 0 && (one.group ?? null) !== (items[number - 1].group ?? null);
         return (
           <button
             key={one.id}
             ref={here ? on : undefined}
             type="button"
-            className={`lx-film${here ? " on" : ""}`}
+            className={`lx-film${here ? " on" : ""}${apart ? " apart" : ""}`}
             title={label}
             aria-label={label}
             aria-current={here ? "true" : undefined}
@@ -215,48 +216,11 @@ function Filmstrip({ items, current, onPick }: { items: LightboxItem[]; current:
   );
 }
 
-function Panel({ item, actions }: { item: LightboxItem; actions?: (item: LightboxItem) => ReactNode }) {
-  const { t, i18n } = useTranslation();
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 1500);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
-  const format = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" });
-  const rows = factRows(item, (seconds) => format.format(new Date(seconds * 1000)));
-  const copy = () => {
-    navigator.clipboard.writeText(item.prompt).then(() => setCopied(true)).catch((error: unknown) => console.warn("[lightbox] copy:", error));
-  };
-  const extra = actions?.(item);
-  return (
-    <aside className="lx-panel" aria-label={t("viewer.parameters")}>
-      {item.prompt && (
-        <section className="lx-section">
-          <div className="lx-head">
-            <span className="lx-label">{t("viewer.prompt")}</span>
-            <button type="button" className="lx-mini" title={t("agent.copy")} aria-label={t("agent.copy")} onClick={copy}>
-              {copied ? <Check size={15} /> : <Copy size={15} />}
-            </button>
-            <span className="lx-sr" role="status">{copied ? t("agent.copied") : ""}</span>
-          </div>
-          <p className="lx-prompt">{item.prompt}</p>
-        </section>
-      )}
-      {rows.length > 0 && (
-        <dl className="lx-facts">
-          {rows.map((row) => (
-            <div key={row.key} className="lx-fact">
-              <dt>{t(LABELS[row.key])}</dt>
-              <dd className={row.key === "model" || row.key === "made" ? undefined : "mono"}>{row.value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      {extra && <div className="lx-actions">{extra}</div>}
-    </aside>
-  );
-}
+/** The next steps a place offers on a picture; a step the place cannot run is absent and shows its reason. */
+export type ViewerSteps = {
+  upscale?: (item: LightboxItem) => boolean;
+  repeat?: (work: Work, part: RecallPart) => boolean;
+};
 
 export type LightboxProps = {
   items: LightboxItem[];
@@ -265,9 +229,21 @@ export type LightboxProps = {
   onClose: () => void;
   /** What the place that opened the viewer offers for the picture, shown at the foot of the parameters panel. */
   actions?: (item: LightboxItem) => ReactNode;
+  /** The next steps of the header; without it the header is not shown. */
+  steps?: ViewerSteps;
+  /** Opens with the comparison on. */
+  startCompare?: boolean;
 };
 
-export default function Lightbox({ items, currentId, onChange, onClose, actions }: LightboxProps) {
+const REPEATS: { part: RecallPart; action: KeyAction; keys: string; label: ParseKeys }[] = [
+  { part: "all", action: "repeatAll", keys: "Shift+A", label: "viewer.steps.repeatAll" },
+  { part: "noSeed", action: "repeatNoSeed", keys: "Shift+R", label: "viewer.steps.repeatNoSeed" },
+  { part: "prompt", action: "repeatPrompt", keys: "Shift+P", label: "viewer.steps.repeatPrompt" },
+  { part: "seed", action: "repeatSeed", keys: "Shift+S", label: "viewer.steps.repeatSeed" },
+  { part: "size", action: "repeatSize", keys: "Shift+D", label: "viewer.steps.repeatSize" },
+];
+
+export default function Lightbox({ items, currentId, onChange, onClose, actions, steps, startCompare = false }: LightboxProps) {
   const { t } = useTranslation();
   const index = items.findIndex((one) => one.id === currentId);
   const item = index >= 0 ? items[index] : undefined;
@@ -277,7 +253,26 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions 
   const [panel, setPanel] = useState(() => window.innerWidth >= WIDE_WINDOW);
   const [full, setFull] = useState(false);
   const [scale, setScale] = useState(1);
+  const [compare, setCompare] = useState(startCompare);
+  const [mode, setMode] = useState<CompareMode>("curtain");
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [strip, setStrip] = useState(true);
+  const [holding, setHolding] = useState(false);
+  const [say, setSay] = useState<string | null>(null);
+  const [menu, setMenu] = useState(false);
+  const menuBox = useRef<HTMLDivElement>(null);
   const { prev, next } = neighbours(index, items.length);
+  const info = useWork(currentId, !!item?.remote);
+  const parentId = info.work?.parent?.work ?? null;
+
+  const options: CompareOption[] = [
+    ...(parentId && parentId !== currentId ? [{ id: parentId, label: t("viewer.compare.parent") }] : []),
+    ...items.flatMap((one, number) => (one.id === currentId || one.id === parentId ? [] : [{ id: one.id, label: t("viewer.goTo", { n: number + 1, total: items.length }) }])),
+  ];
+  const otherId = chosen && options.some((one) => one.id === chosen) ? chosen : (options[0]?.id ?? null);
+  const other: LightboxItem | null = otherId ? (items.find((one) => one.id === otherId) ?? { id: otherId, prompt: "", width: 0, height: 0 }) : null;
+  const mates = item?.group ? items.filter((one) => one.group === item.group) : [];
+  const variant = item ? { n: mates.findIndex((one) => one.id === item.id) + 1, total: mates.length } : null;
 
   const toggleFull = useCallback(() => {
     const el = root.current;
@@ -308,8 +303,50 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions 
     return () => document.removeEventListener("fullscreenchange", sync);
   }, []);
 
+  useEffect(() => {
+    if (!say) return;
+    const timer = window.setTimeout(() => setSay(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [say]);
+
+  useEffect(() => {
+    if (!menu) return;
+    const away = (event: MouseEvent) => { if (!menuBox.current?.contains(event.target as Node)) setMenu(false); };
+    window.addEventListener("mousedown", away);
+    return () => window.removeEventListener("mousedown", away);
+  }, [menu]);
+
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => {
+      if (!event.repeat && isOriginalKey(event) && !typingIn(event.target)) { event.preventDefault(); setHolding(true); }
+    };
+    const up = (event: KeyboardEvent) => { if (isOriginalKey(event)) setHolding(false); };
+    const off = () => setHolding(false);
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", off);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", off);
+    };
+  }, []);
+
   const go = (to: number | null) => {
     if (to !== null) onChange(items[to].id);
+  };
+  const repeat = (part: RecallPart) => {
+    setMenu(false);
+    if (!steps?.repeat || !info.work) return setSay(t("viewer.steps.cannotRepeat"));
+    setSay(steps.repeat(info.work, part) ? t("viewer.steps.repeated") : t("viewer.steps.cannotRepeat"));
+  };
+  const upscale = () => {
+    if (!item || !steps?.upscale) return;
+    if (!steps.upscale(item)) setSay(t("viewer.steps.cannotUpscale"));
+  };
+  const openCompare = (to?: CompareMode) => {
+    if (to) setMode(to);
+    setCompare(to ? true : (on) => !on);
   };
   const onKey = useRef<(event: KeyboardEvent) => void>(() => undefined);
   useLayoutEffect(() => {
@@ -327,6 +364,12 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions 
         case "actual": picture.current?.actual(); break;
         case "fullscreen": toggleFull(); break;
         case "panel": setPanel((shown) => !shown); break;
+        case "compare": openCompare(); break;
+        case "strip": setStrip((shown) => !shown); break;
+        default: {
+          const found = REPEATS.find((one) => one.action === action);
+          if (found && steps?.repeat) repeat(found.part);
+        }
       }
     };
   });
@@ -336,17 +379,55 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions 
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
+  const canRepeat = !!steps?.repeat && !!info.work;
+  useCommands("viewer", [
+    { id: "viewer.compare", label: t("viewer.compare.toggle"), group: t("viewer.title"), run: () => openCompare() },
+    ...(["curtain", "flicker", "difference"] as const).map((one) => ({ id: `viewer.compare.${one}`, label: t(`viewer.compare.${one}`), group: t("viewer.title"), run: () => openCompare(one) })),
+    { id: "viewer.strip", label: t("viewer.strip.toggle"), group: t("viewer.title"), run: () => setStrip((shown) => !shown) },
+    { id: "viewer.panel", label: t("viewer.parameters"), group: t("viewer.title"), run: () => setPanel((shown) => !shown) },
+    { id: "viewer.upscale", label: t("create.upscale"), group: t("viewer.title"), run: upscale, disabled: !steps?.upscale },
+    ...REPEATS.map((one) => ({ id: `viewer.${one.action}`, label: t(one.label), group: t("viewer.title"), run: () => repeat(one.part), disabled: !canRepeat })),
+  ]);
+
   if (!item) return null;
+  const refuse = (reason: string) => (event: { preventDefault: () => void }) => { event.preventDefault(); setSay(reason); };
   return createPortal(
     <div ref={root} className={`lx-overlay${panel ? " with-panel" : ""}`} role="dialog" aria-modal="true" aria-label={item.prompt || t("viewer.title")} tabIndex={-1}>
       <div className="lx-column">
         <div className="lx-stage">
           <Picture key={item.id} item={item} setScale={setScale} ref={picture} />
+          {compare && <Compare base={item} other={other} options={options} onOther={setChosen} mode={mode} onMode={setMode} onClose={() => setCompare(false)} />}
+          {holding && (
+            <div className="lx-original">
+              {parentId ? <img src={art.fileUrl(parentId)} alt={t("viewer.original")} draggable={false} /> : <p className="lx-cmp-empty">{t("viewer.noOriginal")}</p>}
+            </div>
+          )}
+          {steps && !item.remote && (
+            <div className="lx-steps" role="toolbar" aria-label={t("viewer.steps.title")}>
+              <button type="button" className="lx-step" aria-disabled={!steps.upscale} title={steps.upscale ? undefined : t("viewer.steps.openInCreate")} onClick={steps.upscale ? upscale : refuse(t("viewer.steps.openInCreate"))}><Maximize2 size={16} /><span>{t("create.upscale")}</span></button>
+              <button type="button" className="lx-step" aria-disabled="true" title={t("viewer.steps.stage5")} onClick={refuse(t("viewer.steps.stage5"))}><SquareDashedMousePointer size={16} /><span>{t("viewer.steps.editCanvas")}</span></button>
+              <button type="button" className="lx-step" aria-disabled="true" title={t("viewer.steps.referenceSoon")} onClick={refuse(t("viewer.steps.referenceSoon"))}><ImageIcon size={16} /><span>{t("viewer.steps.asReference")}</span></button>
+              <button type="button" className="lx-step" aria-disabled="true" title={t("viewer.steps.stage6")} onClick={refuse(t("viewer.steps.stage6"))}><Expand size={16} /><span>{t("viewer.steps.asControl")}</span></button>
+              <div className="lx-menu-wrap" ref={menuBox}>
+                <button type="button" className="lx-step" aria-haspopup="menu" aria-expanded={menu} aria-disabled={!canRepeat} title={canRepeat ? undefined : t("viewer.steps.repeatWait")} onClick={canRepeat ? () => setMenu((open) => !open) : refuse(t("viewer.steps.repeatWait"))}><Repeat2 size={16} /><span>{t("viewer.steps.repeat")}</span></button>
+                {menu && (
+                  <div className="lx-menu" role="menu">
+                    {REPEATS.map((one) => (
+                      <button key={one.part} type="button" role="menuitem" onClick={() => repeat(one.part)}><Sparkles size={14} /><span>{t(one.label)}</span><kbd>{one.keys}</kbd></button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+          {say && <p className="lx-say" role="status">{say}</p>}
           <div className="lx-toolbar">
             {!item.remote && <a className="lx-btn" href={art.fileUrl(item.id)} download={`${item.id}.png`} title={t("viewer.download")} aria-label={t("viewer.download")}><Download size={18} /></a>}
             <button type="button" className="lx-btn" title={t("viewer.zoomOut")} aria-label={t("viewer.zoomOut")} onClick={() => picture.current?.zoomOut()}><ZoomOut size={18} /></button>
             <button type="button" className="lx-btn lx-pct" title={t("viewer.toggleZoom")} aria-label={t("viewer.toggleZoom")} onClick={() => picture.current?.toggle()}>{`${Math.round(scale * 100)}%`}</button>
             <button type="button" className="lx-btn" title={t("viewer.zoomIn")} aria-label={t("viewer.zoomIn")} onClick={() => picture.current?.zoomIn()}><ZoomIn size={18} /></button>
+            <button type="button" className="lx-btn" title={t("viewer.compare.toggle")} aria-label={t("viewer.compare.toggle")} aria-pressed={compare} onClick={() => openCompare()}><Columns2 size={18} /></button>
+            <button type="button" className="lx-btn" title={t("viewer.strip.toggle")} aria-label={t("viewer.strip.toggle")} aria-pressed={strip} onClick={() => setStrip((shown) => !shown)}><Film size={18} /></button>
             <button type="button" className="lx-btn" title={t("viewer.parameters")} aria-label={t("viewer.parameters")} aria-pressed={panel} onClick={() => setPanel((shown) => !shown)}><PanelRight size={18} /></button>
             <button type="button" className="lx-btn" title={full ? t("viewer.exitFullscreen") : t("viewer.fullscreen")} aria-label={full ? t("viewer.exitFullscreen") : t("viewer.fullscreen")} aria-pressed={full} onClick={toggleFull}>{full ? <Minimize size={18} /> : <Maximize size={18} />}</button>
             <button type="button" className="lx-btn" title={t("a11y.close")} aria-label={t("a11y.close")} onClick={onClose}><X size={18} /></button>
@@ -354,9 +435,9 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions 
           {prev !== null && <button type="button" className="lx-nav lx-prev" title={t("viewer.previous")} aria-label={t("viewer.previous")} onClick={() => go(prev)}><ChevronLeft size={26} /></button>}
           {next !== null && <button type="button" className="lx-nav lx-next" title={t("viewer.next")} aria-label={t("viewer.next")} onClick={() => go(next)}><ChevronRight size={26} /></button>}
         </div>
-        {items.length > 1 && <Filmstrip items={items} current={item.id} onPick={onChange} />}
+        {strip && items.length > 1 && <Filmstrip items={items} current={item.id} onPick={onChange} />}
       </div>
-      {panel && <Panel key={item.id} item={item} actions={actions} />}
+      {panel && <Details key={item.id} item={item} info={info} variant={variant} actions={actions} />}
     </div>,
     document.body,
   );

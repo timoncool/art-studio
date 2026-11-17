@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { Brush, Eraser, Heart, ImagePlus, MousePointerClick, SquareDashed, TriangleAlert, Type } from "lucide-react";
+import { Brush, Download, Eraser, Heart, Image as ImageIcon, ImagePlus, MousePointerClick, SquareDashed, TriangleAlert, Type } from "lucide-react";
 import { art } from "../../lib/art";
 import Grain from "./Grain";
 import ExtendFrame from "./ExtendFrame";
@@ -104,24 +104,41 @@ function Hero({ task, unit }: { task: TaskView | null; unit: UnitView | null }) 
 }
 
 function Thumbs({ task, active }: { task: TaskView; active: number }) {
+  const { t } = useTranslation();
   const select = useCreate((s) => s.select);
   const marks = useCreate((s) => s.marks);
+  const mark = useCreate((s) => s.mark);
   return (
     <div className="cr-thumbs">
-      {task.units.map((unit) => (
-        <button
-          key={unit.jobId ?? unit.work ?? unit.index}
-          type="button"
-          className={`cr-thumb${unit.index === active ? " on" : ""}${working(unit) ? " wait" : ""}${unit.work && marks[unit.work]?.favorite ? " liked" : ""}`}
-          aria-label={`${unit.index + 1}`}
-          aria-current={unit.index === active}
-          onClick={() => select(task.id, unit.index)}
-        >
-          {unit.work && <img src={art.thumbUrl(unit.work, 192)} alt="" />}
-          {(unit.status === "error" || unit.status === "cancelled") && <TriangleAlert size={16} />}
-          <span className="cr-hrt" aria-hidden="true"><Heart size={11} /></span>
-        </button>
-      ))}
+      {task.units.map((unit) => {
+        const failed = unit.status === "error" || unit.status === "cancelled";
+        const reason = unit.status === "cancelled" ? t("create.cancelled") : unit.error;
+        const liked = !!unit.work && !!marks[unit.work]?.favorite;
+        return (
+          <div key={unit.jobId ?? unit.work ?? unit.index} className="cr-cell">
+            <button
+              type="button"
+              className={`cr-thumb${unit.index === active ? " on" : ""}${working(unit) ? " wait" : ""}${liked ? " liked" : ""}`}
+              aria-label={failed && reason ? `${unit.index + 1}: ${reason}` : `${unit.index + 1}`}
+              title={failed && reason ? reason : undefined}
+              aria-current={unit.index === active}
+              onClick={() => select(task.id, unit.index)}
+            >
+              {unit.work && <img src={art.thumbUrl(unit.work, 192)} alt="" />}
+              {failed && <TriangleAlert size={16} />}
+              <span className="cr-hrt" aria-hidden="true"><Heart size={11} /></span>
+            </button>
+            {unit.work && unit.status === "done" && (
+              <div className="cr-cell-acts">
+                <button type="button" className="cr-cell-act" aria-pressed={liked} title={t("create.cell.save")} aria-label={t("create.cell.save")} onClick={() => void mark(unit.work as string, "favorite")}><Heart size={13} /></button>
+                <a className="cr-cell-act" href={art.fileUrl(unit.work)} download={`${unit.work}.png`} title={t("create.cell.download")} aria-label={t("create.cell.download")}><Download size={13} /></a>
+                <button type="button" className="cr-cell-act" aria-disabled="true" title={t("viewer.steps.referenceSoon")} aria-label={t("create.cell.toReference")}><ImageIcon size={13} /></button>
+              </div>
+            )}
+            {failed && reason && <p className="cr-cell-error" role="alert">{reason}</p>}
+          </div>
+        );
+      })}
     </div>
   );
 }

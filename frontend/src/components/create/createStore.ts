@@ -64,8 +64,10 @@ type State = {
   lineage: Record<string, Lineage>;
   /** The work open in the viewer. */
   viewing: string | null;
+  /** The viewer opens with the comparison on. */
+  viewingCompare: boolean;
   load: () => Promise<void>;
-  set: (patch: Partial<Pick<State, "modelId" | "prompt" | "aspect" | "count" | "steps" | "seed" | "panelOpen" | "modePrompt" | "factor" | "sides" | "viewing">>) => void;
+  set: (patch: Partial<Pick<State, "modelId" | "prompt" | "aspect" | "count" | "steps" | "seed" | "panelOpen" | "modePrompt" | "factor" | "sides" | "viewing" | "viewingCompare">>) => void;
   /** Takes an example's recipe from the Models screen: the prompt and the settings it carries replace the screen's. */
   fill: (example: { modelId: string | null; prompt: string; negative: string; size: Size | null; steps: number | null; seed: number | null }) => void;
   askPlan: () => Promise<void>;
@@ -144,7 +146,7 @@ export const useCreate = create<State>((set, get) => {
     models: [], loaded: false, loadError: null, modelId: null, prompt: "", aspect: "1:1", count: 1, steps: "", seed: "", negative: "", exactSize: null,
     tasks: [], activeTask: null, activeUnit: 0, plan: { state: "idle" }, submitting: false, submitError: null, panelOpen: false,
     tasksOpen: savedTasksOpen(), mode: null, modePrompt: "", factor: 2, extendAspect: "16:9", sides: { left: 0, right: 0, top: 0, bottom: 0 },
-    marks: {}, lineage: {}, viewing: null,
+    marks: {}, lineage: {}, viewing: null, viewingCompare: false,
     load: async () => {
       try {
         const [models, page] = await Promise.all([art.models(), art.works({ limit: 120 })]);

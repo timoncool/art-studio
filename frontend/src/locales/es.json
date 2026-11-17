@@ -85,6 +85,7 @@
     "extend": "Extender",
     "scenario": "Escenario",
     "compare": "Comparar",
+    "cell": { "save": "Conservar esta imagen", "download": "Descargar esta imagen", "toReference": "Usar como referencia" },
     "more": "Más",
     "again": "Otra tanda",
     "enqueue": "A la cola",
@@ -169,7 +170,28 @@
     "failed": "No se pudo cargar la imagen",
     "guidance": "Guía",
     "sampler": "Muestreador",
-    "scheduler": "Planificador"
+    "scheduler": "Planificador",
+    "negative": "Prompt negativo",
+    "variant": "Variante {{n}} de {{total}} de este lote",
+    "original": "El original",
+    "noOriginal": "Esta imagen no tiene un original que mostrar.",
+    "strip": { "toggle": "Tira de imágenes" },
+    "info": { "loading": "Leyendo el registro de la imagen", "failed": "No se pudo leer el registro: {{reason}}", "retry": "Reintentar" },
+    "applied": { "identity": "Modelo", "title": "Lo que se aplicó", "family": "Familia", "engine": "Motor", "place": "Dónde se ejecutó", "hash": "Hash del contenido", "loras": "LoRA", "time": "Tiempo" },
+    "file": { "title": "Ajustes en el archivo", "reading": "Leyendo el archivo", "failed": "No se pudo leer el archivo: {{reason}}", "none": "El archivo no contiene ajustes.", "a1111": "Texto A1111", "copyA1111": "Copiar el texto A1111", "own": "Registro del programa", "copyOwn": "Copiar el registro" },
+    "steps": {
+      "title": "Siguientes pasos", "editCanvas": "Editar en el lienzo", "asReference": "Como referencia", "asControl": "Como control", "repeat": "Repetir ajustes",
+      "repeatAll": "Repetir todo", "repeatNoSeed": "Repetir sin la semilla", "repeatPrompt": "Repetir el prompt", "repeatSeed": "Repetir la semilla", "repeatSize": "Repetir el tamaño",
+      "repeated": "Los ajustes están en el formulario.", "cannotRepeat": "Esta imagen no tiene ese ajuste para repetir.", "cannotUpscale": "Esta imagen no se puede ampliar ahora.",
+      "openInCreate": "Abre la imagen en Crear para ampliarla.", "stage5": "Llegará con el lienzo.", "stage6": "Llegará con el control por imagen.",
+      "referenceSoon": "La sección de referencias aún no está lista.", "repeatWait": "Aún se está leyendo el registro de la imagen."
+    },
+    "compare": {
+      "title": "Comparar", "toggle": "Comparar dos imágenes", "mode": "Modo de comparación", "curtain": "Cortina", "flicker": "Parpadeo", "difference": "Diferencia",
+      "with": "Con", "choose": "Elige una imagen", "parent": "El original", "none": "No hay con qué comparar. Elige otra imagen en la tira o abre una imagen que tenga original.",
+      "close": "Cerrar la comparación", "handle": "Divisor entre las dos imágenes", "working": "Calculando la diferencia", "failed": "No se pudo calcular la diferencia: {{reason}}",
+      "identical": "Las imágenes son idénticas.", "changed": "Difiere el {{percent}}% de los píxeles.", "this": "Esta imagen", "other": "La otra imagen", "differenceImage": "Diferencia de píxeles entre las dos imágenes"
+    }
   },
   "statusline": {
     "create": "crear",

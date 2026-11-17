@@ -8,6 +8,7 @@ import { useCreate } from "../create/createStore";
 import { askPromptFocus } from "../create/promptFocus";
 import Lightbox from "../viewer/Lightbox";
 import { itemOfWork } from "../viewer/lightboxLogic";
+import { repeatSettings } from "../viewer/repeat";
 import "./library.css";
 
 const PAGE = 60;
@@ -47,6 +48,7 @@ export default function LibraryScreen() {
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [problem, setProblem] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  const setSection = useStore((s) => s.setSection);
   const items = useMemo(() => works.map(itemOfWork), [works]);
   const first = useCallback(() => {
     art.works({ limit: PAGE })
@@ -91,6 +93,7 @@ export default function LibraryScreen() {
           currentId={open}
           onChange={setOpen}
           onClose={() => setOpen(null)}
+          steps={{ repeat: (work, part) => { const done = repeatSettings(work, part); if (done) { setOpen(null); setSection("create"); } return done; } }}
           actions={(item) => {
             const work = works.find((one) => one.id === item.id);
             return work ? <LibraryActions key={work.id} work={work} onGone={gone} /> : null;

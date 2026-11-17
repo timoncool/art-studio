@@ -56,6 +56,7 @@ export default function Actions({ task, unit }: { task: TaskView; unit: UnitView
   const { t } = useTranslation();
   const mode = useCreate((s) => s.mode);
   const setMode = useCreate((s) => s.setMode);
+  const set = useCreate((s) => s.set);
   const stop = useCreate((s) => s.stop);
   const mark = useCreate((s) => s.mark);
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
@@ -79,7 +80,7 @@ export default function Actions({ task, unit }: { task: TaskView; unit: UnitView
             <button type="button" className="cr-act" disabled={!canUpscale} title={canUpscale ? undefined : t("create.modelCant")} onClick={() => setMode("upscale")}><Maximize2 size={16} />{t("create.upscale")}</button>
             <button type="button" className="cr-act" disabled={!canExtend} title={canExtend ? undefined : t("create.modelCant")} onClick={() => setMode("extend")}><Expand size={16} />{t("create.extend")}</button>
             <button type="button" className="cr-act" disabled title={t("create.soon")}><Workflow size={16} />{t("create.scenario")}</button>
-            <button type="button" className="cr-icon" disabled title={t("create.soon")} aria-label={t("create.compare")}><Columns2 size={16} /></button>
+            <button type="button" className="cr-icon" title={t("create.compare")} aria-label={t("create.compare")} onClick={() => set({ viewing: work, viewingCompare: true })}><Columns2 size={16} /></button>
             <More task={task} unit={unit} work={work} />
           </>
         )}

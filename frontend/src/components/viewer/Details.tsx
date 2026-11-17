@@ -1,0 +1,162 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Check, Copy, RefreshCw } from "lucide-react";
+import { art } from "../../lib/art";
+import { factRows, type FactKey, type LightboxItem } from "./lightboxLogic";
+import type { WorkState } from "./useWork";
+import { appliedRows, pngText, type AppliedKey } from "./viewerLogic";
+
+const FACT_LABELS = {
+  model: "library.model", size: "library.size", steps: "create.steps", seed: "library.seed",
+  guidance: "viewer.guidance", sampler: "viewer.sampler", scheduler: "viewer.scheduler", made: "library.made",
+} as const satisfies Record<FactKey, string>;
+
+const APPLIED_LABELS = {
+  model: "library.model", family: "viewer.applied.family", engine: "viewer.applied.engine", place: "viewer.applied.place", hash: "viewer.applied.hash",
+  size: "library.size", seed: "library.seed", steps: "create.steps", guidance: "viewer.guidance", sampler: "viewer.sampler",
+  scheduler: "viewer.scheduler", loras: "viewer.applied.loras", time: "viewer.applied.time",
+} as const satisfies Record<AppliedKey, string>;
+
+const IDENTITY: AppliedKey[] = ["model", "family", "engine", "place", "hash"];
+const MONO: AppliedKey[] = ["size", "seed", "steps", "guidance", "hash", "time"];
+const A1111 = "parameters";
+const OWN = "art-studio";
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  const copy = () => {
+    navigator.clipboard.writeText(text).then(() => setCopied(true)).catch((error: unknown) => console.warn("[lightbox] copy:", error));
+  };
+  return (
+    <>
+      <button type="button" className="lx-mini" title={label} aria-label={label} onClick={copy}>
+        {copied ? <Check size={15} /> : <Copy size={15} />}
+      </button>
+      <span className="lx-sr" role="status">{copied ? t("agent.copied") : ""}</span>
+    </>
+  );
+}
+
+type FileText = { kind: "idle" } | { kind: "reading" } | { kind: "done"; a1111: string | null; own: string | null } | { kind: "failed"; text: string };
+
+function FileSettings({ id }: { id: string }) {
+  const { t } = useTranslation();
+  const [state, setState] = useState<FileText>({ kind: "idle" });
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+  const load = () => {
+    setState({ kind: "reading" });
+    fetch(art.fileUrl(id))
+      .then(async (answer) => {
+        if (!answer.ok) throw new Error(`${answer.status}`);
+        const text = pngText(new Uint8Array(await answer.arrayBuffer()));
+        const own = text[OWN];
+        let pretty: string | null = null;
+        if (own !== undefined) {
+          try { pretty = JSON.stringify(JSON.parse(own), null, 2); } catch (error) { throw new Error("the record of the program is not JSON", { cause: error }); }
+        }
+        if (alive.current) setState({ kind: "done", a1111: text[A1111] ?? null, own: pretty });
+      })
+      .catch((error: unknown) => { if (alive.current) setState({ kind: "failed", text: error instanceof Error ? error.message : String(error) }); });
+  };
+  return (
+    <details className="lx-file" onToggle={(event) => { if (event.currentTarget.open && state.kind === "idle") load(); }}>
+      <summary className="lx-label">{t("viewer.file.title")}</summary>
+      {state.kind === "reading" && <p className="lx-note">{t("viewer.file.reading")}</p>}
+      {state.kind === "failed" && <p className="lx-note bad" role="alert">{t("viewer.file.failed", { reason: state.text })}</p>}
+      {state.kind === "done" && (
+        <>
+          {state.a1111 === null && state.own === null && <p className="lx-note">{t("viewer.file.none")}</p>}
+          {state.a1111 !== null && (
+            <section className="lx-section">
+              <div className="lx-head"><span className="lx-label">{t("viewer.file.a1111")}</span><CopyButton text={state.a1111} label={t("viewer.file.copyA1111")} /></div>
+              <pre className="lx-code">{state.a1111}</pre>
+            </section>
+          )}
+          {state.own !== null && (
+            <section className="lx-section">
+              <div className="lx-head"><span className="lx-label">{t("viewer.file.own")}</span><CopyButton text={state.own} label={t("viewer.file.copyOwn")} /></div>
+              <pre className="lx-code">{state.own}</pre>
+            </section>
+          )}
+        </>
+      )}
+    </details>
+  );
+}
+
+function Facts({ rows, label }: { rows: { key: string; value: string; mono: boolean; name: string }[]; label?: string }) {
+  if (rows.length === 0) return null;
+  return (
+    <section className="lx-section">
+      {label && <span className="lx-label">{label}</span>}
+      <dl className="lx-facts">
+        {rows.map((row) => (
+          <div key={row.key} className="lx-fact">
+            <dt>{row.name}</dt>
+            <dd className={row.mono ? "mono" : undefined}>{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+export type DetailsProps = {
+  item: LightboxItem;
+  info: WorkState;
+  /** The place of the picture among the variants of its batch, 1-based. */
+  variant: { n: number; total: number } | null;
+  actions?: (item: LightboxItem) => ReactNode;
+};
+
+export default function Details({ item, info, variant, actions }: DetailsProps) {
+  const { t, i18n } = useTranslation();
+  const format = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" });
+  const remoteRows = item.remote ? factRows(item, (seconds) => format.format(new Date(seconds * 1000))) : [];
+  const applied = info.work ? appliedRows(info.work) : [];
+  const prompt = info.work?.recipe.prompt ?? item.prompt;
+  const named = (row: { key: AppliedKey; value: string }) => ({ key: row.key, value: row.value, mono: MONO.includes(row.key), name: t(APPLIED_LABELS[row.key]) });
+  const extra = actions?.(item);
+  return (
+    <aside className="lx-panel" aria-label={t("viewer.parameters")}>
+      {variant && variant.total > 1 && <p className="lx-note">{t("viewer.variant", { n: variant.n, total: variant.total })}</p>}
+      {prompt && (
+        <section className="lx-section">
+          <div className="lx-head">
+            <span className="lx-label">{t("viewer.prompt")}</span>
+            <CopyButton text={prompt} label={t("agent.copy")} />
+          </div>
+          <p className="lx-prompt">{prompt}</p>
+        </section>
+      )}
+      {info.work?.recipe.negative && (
+        <section className="lx-section">
+          <span className="lx-label">{t("viewer.negative")}</span>
+          <p className="lx-prompt">{info.work.recipe.negative}</p>
+        </section>
+      )}
+      {item.remote && <Facts rows={remoteRows.map((row) => ({ key: row.key, value: row.value, mono: row.key !== "model" && row.key !== "made", name: t(FACT_LABELS[row.key]) }))} />}
+      {!item.remote && !info.work && !info.error && <p className="lx-note" role="status">{t("viewer.info.loading")}</p>}
+      {info.error && (
+        <div className="lx-note bad" role="alert">
+          <p>{t("viewer.info.failed", { reason: info.error })}</p>
+          <button type="button" className="lx-link" onClick={info.reload}><RefreshCw size={14} />{t("viewer.info.retry")}</button>
+        </div>
+      )}
+      {info.work && <Facts label={t("viewer.applied.identity")} rows={applied.filter((row) => IDENTITY.includes(row.key)).map(named)} />}
+      {info.work && <Facts label={t("viewer.applied.title")} rows={applied.filter((row) => !IDENTITY.includes(row.key)).map(named)} />}
+      {info.work && <FileSettings key={item.id} id={item.id} />}
+      {extra && <div className="lx-actions">{extra}</div>}
+    </aside>
+  );
+}

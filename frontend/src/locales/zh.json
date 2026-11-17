@@ -83,6 +83,7 @@
     "extend": "扩展",
     "scenario": "流程",
     "compare": "对比",
+    "cell": { "save": "保留这张图片", "download": "下载这张图片", "toReference": "用作参考" },
     "more": "更多",
     "again": "再来一批",
     "enqueue": "加入队列",
@@ -165,7 +166,28 @@
     "failed": "无法加载图片",
     "guidance": "引导强度",
     "sampler": "采样器",
-    "scheduler": "调度器"
+    "scheduler": "调度器",
+    "negative": "负面提示词",
+    "variant": "本批第 {{n}} 张，共 {{total}} 张",
+    "original": "原图",
+    "noOriginal": "这张图片没有可显示的原图。",
+    "strip": { "toggle": "胶片条" },
+    "info": { "loading": "正在读取图片记录", "failed": "无法读取记录：{{reason}}", "retry": "重试" },
+    "applied": { "identity": "模型", "title": "实际应用的设置", "family": "系列", "engine": "引擎", "place": "运行位置", "hash": "内容哈希", "loras": "LoRA", "time": "用时" },
+    "file": { "title": "文件中的设置", "reading": "正在读取文件", "failed": "无法读取文件：{{reason}}", "none": "文件中没有设置。", "a1111": "A1111 文本", "copyA1111": "复制 A1111 文本", "own": "程序的记录", "copyOwn": "复制记录" },
+    "steps": {
+      "title": "下一步", "editCanvas": "在画布上编辑", "asReference": "作为参考", "asControl": "作为控制", "repeat": "重复设置",
+      "repeatAll": "重复全部", "repeatNoSeed": "重复（不含种子）", "repeatPrompt": "重复提示词", "repeatSeed": "重复种子", "repeatSize": "重复尺寸",
+      "repeated": "设置已填入表单。", "cannotRepeat": "这张图片没有可重复的此项设置。", "cannotUpscale": "现在无法放大这张图片。",
+      "openInCreate": "请在“创作”中打开图片后再放大。", "stage5": "随画布一同提供。", "stage6": "随图片控制一同提供。",
+      "referenceSoon": "参考图部分尚未完成。", "repeatWait": "仍在读取图片记录。"
+    },
+    "compare": {
+      "title": "对比", "toggle": "对比两张图片", "mode": "对比方式", "curtain": "拉帘", "flicker": "闪烁", "difference": "差异",
+      "with": "对比对象", "choose": "选择图片", "parent": "原图", "none": "没有可对比的图片。请在胶片条中选择另一张，或打开带原图的图片。",
+      "close": "关闭对比", "handle": "两张图片之间的分隔线", "working": "正在计算差异", "failed": "无法计算差异：{{reason}}",
+      "identical": "两张图片完全相同。", "changed": "{{percent}}% 的像素不同。", "this": "这张图片", "other": "另一张图片", "differenceImage": "两张图片的逐像素差异"
+    }
   },
   "statusline": {
     "create": "生成",
