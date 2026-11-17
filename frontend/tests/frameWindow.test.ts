@@ -15,6 +15,7 @@ const { default: LayoutMenu } = await import("../src/components/shell/LayoutMenu
 const { default: HelpPanel } = await import("../src/components/shell/HelpPanel");
 const { default: PanelHelp } = await import("../src/components/shell/PanelHelp");
 const { default: AccentPicker } = await import("../src/components/settings/AccentPicker");
+const { putSwatchTokens, token } = await import("./themeTokens");
 const { default: Rail } = await import("../src/components/shell/Rail");
 const { default: Hint } = await import("../src/components/Hint");
 const { useUndo } = await import("../src/lib/undo");
@@ -239,10 +240,13 @@ describe("help mode", () => {
 describe("the accent in Settings", () => {
   it("puts a swatch on the page at once and gives the studio's own back", async () => {
     document.documentElement.style.setProperty("--color-surface-2", "#1a1c22");
+    putSwatchTokens();
     await mount(AccentPicker);
     expect(named("Fuchsia, the studio's own")?.getAttribute("aria-checked")).toBe("true");
+    expect(named("Fuchsia, the studio's own")?.className).toContain("bg-[var(--color-accent-default)]");
+    expect((named("Blue") as HTMLElement).style.background).toBe("var(--color-swatch-blue)");
     await click(named("Blue"));
-    expect(document.documentElement.style.getPropertyValue("--color-accent-fill")).toBe("#2563eb");
+    expect(document.documentElement.style.getPropertyValue("--color-accent-fill")).toBe(token("--color-swatch-blue"));
     expect(named("Blue")?.getAttribute("aria-checked")).toBe("true");
     expect(named("Fuchsia, the studio's own")?.getAttribute("aria-checked")).toBe("false");
     await click(named("Fuchsia, the studio's own"));
@@ -252,6 +256,7 @@ describe("the accent in Settings", () => {
 
   it("takes any colour of the person's own", async () => {
     document.documentElement.style.setProperty("--color-surface-2", "#1a1c22");
+    putSwatchTokens();
     await mount(AccentPicker);
     const input = document.querySelector<HTMLInputElement>('input[type="color"]')!;
     await act(async () => {

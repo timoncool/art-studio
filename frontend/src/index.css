@@ -28,6 +28,7 @@
   --rainbow-bands: linear-gradient(180deg, var(--color-band-1) 0 20%, var(--color-band-2) 20% 40%, var(--color-band-3) 40% 60%, var(--color-band-4) 60% 80%, var(--color-band-5) 80% 100%);
 }
 :root { --color-good: #4fd18b; --color-bad: #ff6b6b; --color-glow: #16181d; --scrim: rgba(7, 8, 10, 0.55); --panel-shadow: 0 24px 70px rgba(0, 0, 0, 0.55); --hero-shadow: 0 24px 64px rgba(0, 0, 0, 0.6); color-scheme: dark; }
+:root { --color-accent-default: #a21caf; --color-swatch-violet: #7c3aed; --color-swatch-blue: #2563eb; --color-swatch-teal: #0d9488; --color-swatch-green: #16a34a; --color-swatch-amber: #d97706; --color-swatch-red: #dc2626; }
 :root[data-theme="light"] {
   --color-bg: #f3f5f8; --color-surface: #ffffff; --color-surface-2: #edf0f4; --color-overlay: #ffffff;
   --color-border: #d5dbe3; --color-hairline: #0000000d; --color-text: #151b23; --color-muted: #586272;

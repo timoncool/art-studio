@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Bot, ChevronDown, HelpCircle, Loader2, MoreVertical, ScrollText, Settings, type LucideIcon } from "lucide-react";
-import { SWATCHES, setAccent } from "../../lib/accent";
+import { SWATCHES, pickSwatch, setAccent } from "../../lib/accent";
 import { useFrame } from "../../lib/frame";
 import { COMPACT_BELOW, headerLevel, inMenu, placeOf } from "../../lib/headerLevels";
 import { HELP_TOPICS } from "../../lib/helpTopics";
@@ -203,7 +203,7 @@ export default function TopBar() {
     ...HELP_TOPICS.map((topic): Command => ({ id: `help-${topic.id}`, label: `${t("frame.help.title")}: ${t(topic.title)}`, group, run: () => useFrame.getState().openHelp(topic.id) })),
     { id: "help-mode", label: t(hints ? "frame.hints.hide" : "frame.hints.show"), group, run: () => useFrame.getState().setHints(!hints) },
     { id: "accent-own", label: `${t("frame.accent.label")}: ${t("frame.accent.own")}`, group, run: () => setAccent(null) },
-    ...SWATCHES.map((swatch): Command => ({ id: `accent-${swatch.id}`, label: `${t("frame.accent.label")}: ${t(`frame.accent.${swatch.id}`)}`, group, run: () => setAccent(swatch.fill) })),
+    ...SWATCHES.map((swatch): Command => ({ id: `accent-${swatch.id}`, label: `${t("frame.accent.label")}: ${t(`frame.accent.${swatch.id}`)}`, group, run: () => pickSwatch(swatch.token) })),
     ...SETTINGS_SECTIONS.map((section): Command => ({ id: `settings-${section}`, label: `${t("prefs.title")}: ${t(`prefs.sections.${section}`)}`, group, run: () => openSettingsAt(section) })),
   ]);
   return (

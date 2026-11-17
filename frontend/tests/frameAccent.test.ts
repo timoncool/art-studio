@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { MIN_CONTRAST, SWATCHES, accentVars, applyAccent, contrast, parseHex, readableOn, savedAccent, setAccent, textOn, toHex, type Rgb } from "../src/lib/accent";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_TOKEN, MIN_CONTRAST, SWATCHES, accentVars, applyAccent, contrast, parseHex, pickSwatch, readableOn, savedAccent, setAccent, textOn, toHex, tokenColour, type Rgb } from "../src/lib/accent";
+import { putSwatchTokens, token } from "./themeTokens";
 
 const rgb = (hex: string): Rgb => {
   const parsed = parseHex(hex);
@@ -53,8 +54,9 @@ describe("the accent colour", () => {
 
   it("gives every swatch three readable variables on both themes", () => {
     for (const swatch of SWATCHES) for (const ground of [DARK, LIGHT]) {
-      const vars = accentVars(rgb(swatch.fill), ground);
-      expect(vars.fill).toBe(swatch.fill);
+      const fill = token(swatch.token);
+      const vars = accentVars(rgb(fill), ground);
+      expect(vars.fill).toBe(fill);
       expect(contrast(rgb(vars.onAccent), rgb(vars.fill)), swatch.id).toBeGreaterThanOrEqual(MIN_CONTRAST);
       expect(contrast(rgb(vars.accent), ground), swatch.id).toBeGreaterThanOrEqual(MIN_CONTRAST);
     }
@@ -100,5 +102,25 @@ describe("the accent on the page", () => {
     expect(savedAccent()).toBeNull();
     expect(heard).toEqual(["#16a34a", null]);
     window.removeEventListener("art:accent", listen);
+  });
+
+  it("takes a swatch's colour from its token and leaves the studio's own fill alone", () => {
+    putSwatchTokens(root);
+    expect(token(DEFAULT_TOKEN)).toBe(token("--color-accent-fill"));
+    pickSwatch("--color-swatch-blue");
+    expect(root.style.getPropertyValue("--color-accent-fill")).toBe(token("--color-swatch-blue"));
+    expect(savedAccent()).toBe(token("--color-swatch-blue"));
+    expect(tokenColour(DEFAULT_TOKEN, root)).toBe(token(DEFAULT_TOKEN));
+    setAccent(null);
+    expect(tokenColour(DEFAULT_TOKEN, root)).toBe(token(DEFAULT_TOKEN));
+  });
+
+  it("changes nothing and says so when a swatch's token cannot be read", () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    setAccent("#16a34a");
+    pickSwatch("--color-swatch-missing");
+    expect(savedAccent()).toBe("#16a34a");
+    expect(logged).toHaveBeenCalledWith("[ERROR] the colour --color-swatch-missing of the theme could not be read");
+    logged.mockRestore();
   });
 });

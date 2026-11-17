@@ -1,11 +1,11 @@
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Palette, Pipette } from "lucide-react";
-import { ACCENT_EVENT, MIN_CONTRAST, SWATCHES, parseHex, savedAccent, setAccent, textOn, toHex } from "../../lib/accent";
+import { ACCENT_EVENT, DEFAULT_TOKEN, MIN_CONTRAST, SWATCHES, parseHex, pickSwatch, savedAccent, setAccent, textOn, toHex, tokenColour } from "../../lib/accent";
 import Hint from "../Hint";
 
-const ink = (fill: string): string => {
-  const rgb = parseHex(fill);
+const ink = (fill: string | null): string => {
+  const rgb = fill === null ? null : parseHex(fill);
   return rgb ? toHex(textOn(rgb)) : "";
 };
 
@@ -13,6 +13,8 @@ const ink = (fill: string): string => {
 export default function AccentPicker() {
   const { t } = useTranslation();
   const [accent, setKept] = useState<string | null>(savedAccent);
+  const [fills] = useState(() => SWATCHES.map((one) => ({ ...one, fill: tokenColour(one.token) })));
+  const [own] = useState(() => tokenColour(DEFAULT_TOKEN));
   const customId = useId();
   const labelId = useId();
   useEffect(() => {
@@ -20,7 +22,7 @@ export default function AccentPicker() {
     window.addEventListener(ACCENT_EVENT, heard);
     return () => window.removeEventListener(ACCENT_EVENT, heard);
   }, []);
-  const swatch = SWATCHES.find((one) => one.fill === accent);
+  const swatch = fills.find((one) => one.fill !== null && one.fill === accent);
   const custom = accent !== null && !swatch;
   const ring = (on: boolean) => `grid h-7 w-7 place-items-center rounded-full border transition ${on ? "border-[var(--color-text)]" : "border-[var(--color-border)] hover:border-[var(--color-muted)]"}`;
   return (
@@ -32,15 +34,18 @@ export default function AccentPicker() {
       </div>
       <div role="radiogroup" aria-labelledby={labelId} className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
         <button type="button" role="radio" aria-checked={accent === null} title={t("frame.accent.own")} aria-label={t("frame.accent.own")} onClick={() => setAccent(null)}
-          className={`${ring(accent === null)} bg-[var(--color-band-2)] text-[var(--color-on-accent)]`}>{accent === null && <Check size={13} />}</button>
-        {SWATCHES.map((one) => (
-          <button key={one.id} type="button" role="radio" aria-checked={accent === one.fill} title={t(`frame.accent.${one.id}`)} aria-label={t(`frame.accent.${one.id}`)}
-            onClick={() => setAccent(one.fill)} style={{ background: one.fill, color: ink(one.fill) }} className={ring(accent === one.fill)}>{accent === one.fill && <Check size={13} />}</button>
-        ))}
+          style={{ color: ink(own) }} className={`${ring(accent === null)} bg-[var(--color-accent-default)]`}>{accent === null && <Check size={13} />}</button>
+        {fills.map((one) => {
+          const on = one.fill !== null && accent === one.fill;
+          return (
+            <button key={one.id} type="button" role="radio" aria-checked={on} title={t(`frame.accent.${one.id}`)} aria-label={t(`frame.accent.${one.id}`)} disabled={one.fill === null}
+              onClick={() => pickSwatch(one.token)} style={{ background: `var(${one.token})`, color: ink(one.fill) }} className={`${ring(on)} disabled:opacity-40`}>{on && <Check size={13} />}</button>
+          );
+        })}
         <label htmlFor={customId} role="radio" aria-checked={custom} title={t("frame.accent.custom")}
           style={custom ? { background: accent, color: ink(accent) } : undefined} className={`${ring(custom)} relative cursor-pointer text-[var(--color-muted)]`}>
           {custom ? <Check size={13} /> : <Pipette size={13} />}
-          <input id={customId} type="color" value={accent ?? SWATCHES[0].fill} onChange={(event) => setAccent(event.target.value)} aria-label={t("frame.accent.custom")}
+          <input id={customId} type="color" value={accent ?? own ?? ""} onChange={(event) => setAccent(event.target.value)} aria-label={t("frame.accent.custom")}
             className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
         </label>
       </div>

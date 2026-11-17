@@ -9,16 +9,35 @@ export type AccentVars = { accent: string; fill: string; onAccent: string };
 /** The least contrast of text against what lies under it (WCAG 2.2 AA, normal text). */
 export const MIN_CONTRAST = 4.5;
 
-/** The swatches offered beside the studio's own accent; the values are fills, as a person sees them on a button. */
+/** The swatches offered beside the studio's own accent: tokens of `index.css` holding fills, as a person sees them on
+ * a button. */
 export const SWATCHES = [
-  { id: "violet", fill: "#7c3aed" },
-  { id: "blue", fill: "#2563eb" },
-  { id: "teal", fill: "#0d9488" },
-  { id: "green", fill: "#16a34a" },
-  { id: "amber", fill: "#d97706" },
-  { id: "red", fill: "#dc2626" },
+  { id: "violet", token: "--color-swatch-violet" },
+  { id: "blue", token: "--color-swatch-blue" },
+  { id: "teal", token: "--color-swatch-teal" },
+  { id: "green", token: "--color-swatch-green" },
+  { id: "amber", token: "--color-swatch-amber" },
+  { id: "red", token: "--color-swatch-red" },
 ] as const;
 export type SwatchId = (typeof SWATCHES)[number]["id"];
+/** The studio's own fill; the picked accent never overrides it, so the "own" swatch always shows what it gives back. */
+export const DEFAULT_TOKEN = "--color-accent-default";
+
+/** The colour a token holds on the page, as `#rrggbb`; null, with an error line, when it cannot be read. */
+export function tokenColour(token: string, root: HTMLElement = document.documentElement): string | null {
+  const rgb = parseHex(getComputedStyle(root).getPropertyValue(token));
+  if (!rgb) {
+    console.error(`[ERROR] the colour ${token} of the theme could not be read`);
+    return null;
+  }
+  return toHex(rgb);
+}
+
+/** Picks a swatch: keeps and applies the colour its token holds. Nothing changes when the token cannot be read. */
+export function pickSwatch(token: string): void {
+  const fill = tokenColour(token);
+  if (fill !== null) setAccent(fill);
+}
 
 const KEY = "art-studio:accent";
 /** Sent when the accent changes, so the picker in Settings shows the same choice wherever it was made. */
