@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { WORKS_CHANGED, type ChangeNotice } from "../../../../lib/mcpBridge";
-import { comboOf, SHORTCUTS } from "../../../../lib/shortcuts";
+import { pressed } from "../../../../lib/keyStore";
 import { useCreate } from "../../createStore";
 import Host from "./host";
 import { useLora } from "./store";
@@ -23,7 +23,7 @@ export function start(): void {
     if ((event as CustomEvent<ChangeNotice>).detail.changed === "assets") void useLora.getState().load();
   });
   window.addEventListener("keydown", (event) => {
-    if (comboOf(event) !== SHORTCUTS.loraQuick || document.querySelector('[aria-modal="true"]')) return;
+    if (!pressed(event, "prompt-lora") || document.querySelector('[aria-modal="true"]')) return;
     if (!(event.target instanceof Element) || !event.target.matches(".cr-composer textarea")) return;
     if (modelOf(useCreate.getState())?.caps.lora !== true) return;
     event.preventDefault();

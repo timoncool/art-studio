@@ -4,7 +4,7 @@ import { Loader2 } from "lucide-react";
 import { api, SELECTION_CHANGED, slot } from "./lib/api";
 import { SETTINGS_CHANGED } from "./lib/mcpBridge";
 import { useStore } from "./store";
-import { SHORTCUTS } from "./lib/shortcuts";
+import KeysChip from "./components/shell/KeysChip";
 import { hubChanged, setTelemetry, showsNow, useHubState, type HubView } from "./lib/studioHub";
 import { HubBars } from "./components/HubBars";
 import HubPopup from "./components/HubPopup";
@@ -142,10 +142,7 @@ export default function App() {
           </span>
         )}
         {stage === "ready" && !statusKeys && (
-          <span className="hidden md:inline whitespace-nowrap">
-            {section === "create" && <><b className="font-normal text-[var(--color-text)]">{SHORTCUTS.create}</b> {t("statusline.create")} · </>}
-            <b className="font-normal text-[var(--color-text)]">{SHORTCUTS.palette}</b> {t("statusline.palette")} · <b className="font-normal text-[var(--color-text)]">{SHORTCUTS.help}</b> {t("statusline.help")}
-          </span>
+          <span className="hidden md:inline whitespace-nowrap"><KeysChip /></span>
         )}
       </footer>
       <BridgeHost />

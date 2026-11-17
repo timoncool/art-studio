@@ -8,6 +8,7 @@ import { MainButton, ProblemList, RouteLine } from "./LaunchButton";
 import { useLaunch, useLaunchCommands } from "./useLaunch";
 import { LaunchModeRow } from "./LaunchParts";
 import { takePromptFocus } from "./promptFocus";
+import { pressed } from "../../lib/keyStore";
 import PromptBlock from "./prompt/PromptBlock";
 import ReferencesHost, { ReferenceButton } from "./sections/references/Host";
 
@@ -95,13 +96,17 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
         setMode(null);
         return;
       }
-      if (event.key !== "Enter" || event.altKey) return;
-      const withControl = event.ctrlKey || event.metaKey;
-      if (event.shiftKey && !withControl) return;
-      const onControl = event.target instanceof HTMLButtonElement || event.target instanceof HTMLAnchorElement;
-      if (withControl || (inMode && !onControl)) {
+      const ahead = pressed(event, "create-first");
+      if (ahead || pressed(event, "create-go") || pressed(event, "prompt-create")) {
         event.preventDefault();
-        goRef.current({ ahead: event.shiftKey });
+        goRef.current({ ahead });
+        return;
+      }
+      if (event.key !== "Enter" || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const onControl = event.target instanceof HTMLButtonElement || event.target instanceof HTMLAnchorElement;
+      if (inMode && !onControl) {
+        event.preventDefault();
+        goRef.current({ ahead: false });
       }
     };
     window.addEventListener("keydown", onKey);

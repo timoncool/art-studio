@@ -4,10 +4,11 @@ import type { ModelCard, Size } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
 import { openSettings } from "../../lib/settingsNav";
 import { typingIn } from "../../lib/shortcuts";
+import { pressed } from "../../lib/keyStore";
 import { mainLabel, sameAsTask, type MainLabel } from "./createLogic";
 import { useCreate, type TaskView } from "./createStore";
 import { useSize } from "./form/hooks";
-import { blocking, launchKey, launchProblems } from "./launch";
+import { blocking, launchProblems } from "./launch";
 import { fourVariants, openVariations, pickStartFile, refineShown, repeatExactly, repeatSettings, shownWork, varyNow } from "./launchActions";
 import { contributed, problemsOf, useSections, type Problem } from "./sections";
 import { shownOf } from "./taskViews";
@@ -141,7 +142,7 @@ export function useLaunchKeys() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || typingIn(event.target) || event.target instanceof HTMLSelectElement) return;
-      const key = launchKey(event);
+      const key = event.repeat ? null : pressed(event, "create-vary") ? "vary" : pressed(event, "create-upscale") ? "upscale" : null;
       if (!key) return;
       const state = useCreate.getState();
       // the viewer is itself a modal; anything modal above it, or above the screen, keeps its keys

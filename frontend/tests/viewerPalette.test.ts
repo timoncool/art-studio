@@ -70,11 +70,11 @@ describe("a viewer command from the palette", () => {
     expect(pressed("Film strip")).not.toBe(before);
   });
 
-  it("stays shut over another modal window", async () => {
+  it("opens over another modal window too (W9)", async () => {
     await mount("settings");
     expect(document.querySelector("#below")).not.toBeNull();
     await ctrlK();
-    expect(document.querySelector('[role="listbox"]')).toBeNull();
+    expect(document.querySelector('[role="listbox"]')).not.toBeNull();
   });
 
   it("draws the palette inside the viewer's own fullscreen and runs a command there", async () => {

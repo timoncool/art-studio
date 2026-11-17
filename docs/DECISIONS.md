@@ -266,3 +266,14 @@ task is made whole again, a picture that was already made included. A task the s
     guidance, sampler, scheduler and engine settings take the new model's defaults, and what the person tuned for
     the previous model is kept for that model and returns when it is chosen again. The notice of the switch lists
     every value that changed or was switched off, and its Undo brings all of them back at once.
+44. **One table of keys; the window reads it, the editor changes it.** `lib/keymap.ts` holds the defaults of
+    `SCREENS.md` section 18 by area, the choice of an action for a key (the focused area's own wins over "Everywhere";
+    a plain key is silent while a field has the focus) and the checks of a new key: red (refused) when another action
+    is heard in an area where this one is also heard, "Everywhere" counting for all and the library for the feed's
+    keys except creating; yellow (allowed, marked) for the same key in an apart area. What the person changed is kept
+    in `localStorage` under `art-studio:keys`, overrides only; an unreadable value is named in the editor and the
+    defaults are used. The service has no settings route for this, so none was added.
+    The area is read from the focus: the open viewer, then `data-key-area`, then known parts of the screens, then the
+    screen. The Ctrl+K palette opens over any window, a field and a dialog included (W9); it replaces the earlier rule
+    that kept it shut over a dialog. F10 (fullscreen) and `?` (the list) are kept as actions outside the table; F11 is
+    "work only" and stays unbound until the frame task binds it.

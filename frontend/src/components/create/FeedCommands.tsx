@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useCommands, type Command } from "../../lib/commands";
+import { pressed } from "../../lib/keyStore";
 import type { TaskView, UnitView } from "./createStore";
 import { batchFor, cellOf, pendingOf, worksOf } from "./feedLogic";
 import { branchedFrom, branchesOf, promptsOf } from "./promptHistory";
@@ -23,10 +24,11 @@ export default function FeedCommands({ tasks, unit }: { tasks: TaskView[]; unit:
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+      const older = pressed(event, "create-feed-prompt-older");
+      if (!older && !pressed(event, "create-feed-prompt-newer")) return;
       if (target?.tagName !== "TEXTAREA" || !target.closest(".cr-composer")) return;
       event.preventDefault();
-      useFeed.getState().stepPrompt(event.key === "ArrowUp" ? "older" : "newer");
+      useFeed.getState().stepPrompt(older ? "older" : "newer");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

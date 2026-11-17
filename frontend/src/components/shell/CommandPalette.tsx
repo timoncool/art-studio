@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Search } from "lucide-react";
-import { useAllCommands } from "../../lib/commands";
+import { useAllCommands, type Command } from "../../lib/commands";
+import { actionOf, filterCommands, keysIn, showKey } from "../../lib/keymap";
+import { useKeymap } from "../../lib/keyStore";
 import { useEscapeLayer } from "../../lib/escape";
 
 /** Ctrl+K: every action of the window by its name, picked with the arrows and Enter. */
@@ -14,10 +16,12 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   useEscapeLayer(onClose);
   useEffect(() => { input.current?.focus(); }, []);
-  const shown = useMemo(() => {
-    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    return all.filter((c) => !c.disabled && words.every((w) => `${c.label} ${c.group}`.toLowerCase().includes(w)));
-  }, [all, query]);
+  const { overrides } = useKeymap();
+  const keysOfCommand = useCallback((c: Command) => {
+    const def = actionOf(c.id);
+    return def ? keysIn(def, overrides).map(showKey).join(" ") : "";
+  }, [overrides]);
+  const shown = useMemo(() => filterCommands(all, query, keysOfCommand), [all, query, keysOfCommand]);
   const run = (k: number) => {
     const c = shown[k];
     if (!c) return;
@@ -58,6 +62,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
             <li key={`${c.group}:${c.id}`} role="option" aria-selected={k === at} onMouseEnter={() => setAt(k)} onClick={() => run(k)}
               className={`flex items-center gap-3 px-3 py-2 rounded-md cursor-pointer text-[13px] ${k === at ? "bg-[var(--color-surface-2)]" : ""}`}>
               <span className="flex-1 truncate">{c.label}</span>
+              {keysOfCommand(c) && <kbd className="mono text-[11px] px-1.5 py-0.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border)] text-[var(--color-muted)] shrink-0">{keysOfCommand(c).split(" ")[0]}</kbd>}
               <span className="text-[11px] text-[var(--color-muted)]">{c.group}</span>
             </li>
           ))}

@@ -1,0 +1,63 @@
+import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Keyboard, Search, Settings, X } from "lucide-react";
+import { named } from "../../lib/a11y";
+import { useEscapeLayer } from "../../lib/escape";
+import { actionName } from "../../lib/keyNames";
+import { openSettings } from "../../lib/settingsNav";
+import { ACTIONS, AREAS, keysIn, showKey } from "../../lib/keymap";
+import { useKeymap } from "../../lib/keyStore";
+
+/** The `?` list: every action of the studio with its keys now, by area, found by name or by key. */
+export default function KeysList({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const { overrides } = useKeymap();
+  const [query, setQuery] = useState("");
+  useEscapeLayer(onClose);
+  const groups = useMemo(() => {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    return AREAS.map((area) => ({
+      area,
+      rows: ACTIONS.filter((def) => def.area === area).map((def) => ({ def, name: actionName(t, def.id), keys: keysIn(def, overrides).map(showKey) }))
+        .filter((row) => words.every((word) => `${row.name} ${row.keys.join(" ")}`.toLowerCase().includes(word))),
+    })).filter((group) => group.rows.length > 0);
+  }, [overrides, query, t]);
+  return (
+    <div className="fixed inset-0 z-[60] grid place-items-center glass-scrim anim-fade" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-labelledby="hotkeys-title" className="w-[min(92vw,560px)] max-h-[86vh] flex flex-col rounded-xl glass-panel anim-pop overflow-hidden" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-2 px-4 py-3 border-b border-[var(--color-border)]">
+          <Keyboard size={16} className="text-[var(--color-accent)]" />
+          <span id="hotkeys-title" className="text-[14px] font-semibold">{t("hotkeys.title")}</span>
+          <button type="button" onClick={() => { onClose(); openSettings("keys"); }} {...named(t("keys.edit"))} className="ml-auto text-[var(--color-muted)] hover:text-[var(--color-text)]"><Settings size={16} /></button>
+          <button type="button" onClick={onClose} {...named(t("a11y.close"))} className="text-[var(--color-muted)] hover:text-[var(--color-text)]"><X size={16} /></button>
+        </div>
+        <div className="flex items-center gap-2 px-4 py-2 border-b border-[var(--color-border)]">
+          <Search size={14} className="text-[var(--color-muted)]" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("keys.search")} aria-label={t("keys.search")} autoFocus
+            className="flex-1 bg-transparent text-[13px] focus:outline-none" />
+        </div>
+        <div className="overflow-y-auto p-2">
+          {groups.length === 0 && <p className="px-3 py-2 text-[13px] text-[var(--color-muted)]">{t("keys.none", { query })}</p>}
+          {groups.map(({ area, rows }) => (
+            <section key={area} aria-label={t(`keys.area.${area}`)} className="mb-2">
+              <h3 className="px-3 pt-2 pb-1 text-[11px] uppercase tracking-wide text-[var(--color-muted)]">{t(`keys.area.${area}`)}</h3>
+              {rows.map(({ def, name, keys }) => (
+                <div key={def.id} className="flex items-center justify-between gap-3 px-3 py-1.5 rounded-lg hover:bg-[var(--color-surface-2)] transition-colors">
+                  <span className="text-[13px] text-[var(--color-text)]">{name}</span>
+                  <span className="flex flex-wrap justify-end gap-1 shrink-0">
+                    {keys.length === 0 && <span className="text-[11px] text-[var(--color-muted)]">{t("keys.noKey")}</span>}
+                    {keys.map((key) => <kbd key={key} className="mono text-[11px] px-2 py-0.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border)] text-[var(--color-muted)]">{key}</kbd>)}
+                  </span>
+                </div>
+              ))}
+            </section>
+          ))}
+          <div className="flex items-center justify-between px-3 py-1.5 text-[13px]">
+            <span>{t("hotkeys.esc")}</span>
+            <kbd className="mono text-[11px] px-2 py-0.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border)] text-[var(--color-muted)]">{showKey("Escape")}</kbd>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

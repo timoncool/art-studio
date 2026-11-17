@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Boxes, Cloud, Gauge, Globe, Info, Languages, Plug, X, type LucideIcon, BarChart3 } from "lucide-react";
+import { Boxes, Cloud, Gauge, Globe, Info, Keyboard, Languages, Plug, X, type LucideIcon, BarChart3 } from "lucide-react";
 import { parseSettingsTarget, type SettingsSection } from "../../lib/settingsNav";
 import { useEscapeLayer } from "../../lib/escape";
 import DiagnosticsPanel from "./DiagnosticsPanel";
 import InterfaceSection from "./InterfaceSection";
+import KeysSection from "./KeysSection";
 import AboutSection from "./AboutSection";
 import PrivacySection from "./PrivacySection";
 
@@ -16,6 +17,7 @@ const SECTIONS: { id: SettingsSection; icon: LucideIcon }[] = [
   { id: "cloud", icon: Cloud },
   { id: "network", icon: Globe },
   { id: "interface", icon: Languages },
+  { id: "keys", icon: Keyboard },
   { id: "agent", icon: Plug },
   { id: "privacy", icon: BarChart3 },
   { id: "quality", icon: Gauge },
@@ -27,6 +29,7 @@ const LABEL = {
   cloud: ["prefs.sections.cloud", "prefs.sections.cloudHint"],
   network: ["prefs.sections.network", "prefs.sections.networkHint"],
   interface: ["prefs.sections.interface", "prefs.sections.interfaceHint"],
+  keys: ["prefs.sections.keys", "prefs.sections.keysHint"],
   agent: ["prefs.sections.agent", "prefs.sections.agentHint"],
   privacy: ["prefs.sections.privacy", "prefs.sections.privacyHint"],
   quality: ["prefs.sections.quality", "prefs.sections.qualityHint"],
@@ -112,6 +115,7 @@ export default function SettingsModal({ target, request, panes, onClose }: { tar
             {section === "cloud" && panes.cloud}
             {section === "network" && panes.network}
             {section === "interface" && <InterfaceSection />}
+            {section === "keys" && <KeysSection />}
             {section === "agent" && panes.agent}
             {section === "privacy" && <PrivacySection />}
             {section === "quality" && <DiagnosticsPanel />}

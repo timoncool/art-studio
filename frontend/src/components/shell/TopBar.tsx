@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, ChevronDown, HelpCircle, Loader2, MoreHorizontal, ScrollText, Settings, type LucideIcon } from "lucide-react";
-import { OPEN_HELP_EVENT, OPEN_SETTINGS_EVENT, SETTINGS_SECTIONS } from "../../lib/settingsNav";
+import { Bot, ChevronDown, HelpCircle, Keyboard, Loader2, MoreHorizontal, ScrollText, Search, Settings, type LucideIcon } from "lucide-react";
+import { OPEN_HELP_EVENT, OPEN_SETTINGS_EVENT, SETTINGS_SECTIONS, openKeys } from "../../lib/settingsNav";
+import { keyLabel, runHandler, useKeymap, withKey } from "../../lib/keyStore";
 import { JOURNAL_CHANGED, bridgeError, takeArgs, textArg, useBridgeCommand, useChanged } from "../../lib/mcpBridge";
 import { errorText } from "../../lib/errorText";
 import { useCommands, type Command } from "../../lib/commands";
@@ -144,6 +145,7 @@ function MoreMenu({ onHelp, onSettings }: { onHelp: () => void; onSettings: () =
 export default function TopBar() {
   const { t } = useTranslation();
   const ready = useStore((s) => s.stage === "ready");
+  useKeymap();
   // The open settings: the target "section[:part]" and a request number, so asking for the same target again leads to it again.
   const [settings, setSettings] = useState<{ target: string; request: number } | null>(null);
   const [help, setHelp] = useState(false);
@@ -186,10 +188,18 @@ export default function TopBar() {
       {ready && <MoreMenu onHelp={() => setHelp(true)} onSettings={() => openSettingsAt("models")} />}
       <div className="hidden md:flex items-center gap-1.5 md:gap-2 shrink-0">
         <div id="dock-slot" className="flex items-center gap-2 shrink-0" />
+        {ready && (
+          <button type="button" onClick={() => runHandler("palette")} title={withKey(t("palette.title"), "palette")} aria-label={t("palette.title")}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-border)] px-2 py-1 text-[11px] text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors">
+            <Search size={13} /><kbd className="mono">{keyLabel("palette")}</kbd>
+          </button>
+        )}
         <WhatsNew />
-        <button onClick={() => setHelp(true)} title={t("help.title")} aria-label={t("help.title")}
+        <button onClick={openKeys} title={withKey(t("hotkeys.title"), "shortcuts")} aria-label={t("hotkeys.title")}
+          className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><Keyboard size={18} /></button>
+        <button onClick={() => setHelp(true)} title={withKey(t("help.title"), "help")} aria-label={t("help.title")}
           className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><HelpCircle size={18} /></button>
-        <button onClick={() => openSettingsAt("models")} title={t("prefs.title")} aria-label={t("prefs.title")}
+        <button onClick={() => openSettingsAt("models")} title={withKey(t("prefs.title"), "settings")} aria-label={t("prefs.title")}
           className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><Settings size={18} /></button>
       </div>
       {help && <HelpModal onClose={() => setHelp(false)} />}

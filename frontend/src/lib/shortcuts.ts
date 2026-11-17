@@ -1,15 +1,3 @@
-/** The window's shortcuts by action. */
-export const SHORTCUTS = {
-  palette: "Ctrl+K",
-  create: "Ctrl+Enter",
-  settings: "Ctrl+,",
-  help: "F1",
-  fullscreen: "F10",
-  shortcuts: "?",
-  loraQuick: "Alt+L",
-} as const;
-export type ShortcutId = keyof typeof SHORTCUTS;
-
 const MODIFIERS = new Set(["Control", "Shift", "Alt", "Meta"]);
 // a key that types a letter of another alphabet in this layout is named by its place on an English keyboard
 const PLACES: Record<string, string> = { Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backquote: "`", Minus: "-", Equal: "=", Backslash: "\\" };
@@ -36,8 +24,4 @@ export function typingIn(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.isContentEditable || target instanceof HTMLTextAreaElement) return true;
   return target instanceof HTMLInputElement && !NOT_TEXT.has(target.type);
-}
-
-export function matches(e: KeyboardEvent, id: ShortcutId): boolean {
-  return comboOf(e) === SHORTCUTS[id];
 }
