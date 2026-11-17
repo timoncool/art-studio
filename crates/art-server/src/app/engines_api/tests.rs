@@ -100,7 +100,7 @@ async fn a_build_whose_library_is_loaded_is_not_updated_and_nothing_is_touched()
     let engine = art_engine_mock::MockEngine::new(std::time::Duration::from_millis(1));
     art_engine_api::Engine::load(&engine, &art_engine_mock::MockEngine::set(), &art_engine_api::MemoryBudget { vram_bytes: None, ram_bytes: 1 << 30 }).unwrap();
     let entry = crate::engines::Entry { id: art_engine_sdcpp::ENGINE_ID.into(), engine: std::sync::Arc::new(engine), own_sets: Vec::new() };
-    state.engines = std::sync::Arc::new(crate::engines::Engines::new(root.path()).with_replaced(entry));
+    state.set_engines(std::sync::Arc::new(crate::engines::Engines::new(root.path()).with_replaced(entry)));
     let dir = root.path().join(builds::build_of("sd-engine-vulkan").unwrap().dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("engine.txt"), "old").unwrap();
@@ -110,6 +110,44 @@ async fn a_build_whose_library_is_loaded_is_not_updated_and_nothing_is_touched()
     assert!(refused["detail"].as_str().unwrap().contains("Close the studio"));
     assert_eq!(std::fs::read_to_string(dir.join("engine.txt")).unwrap(), "old");
     assert!(!dir.with_extension("previous").exists());
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn the_downloads_bar_cannot_fetch_a_build_over_a_library_that_is_loaded() {
+    let _language = crate::i18n::test_language("en");
+    let root = tempfile::tempdir().unwrap();
+    let mut state = crate::AppState::new(root.path());
+    let engine = art_engine_mock::MockEngine::new(std::time::Duration::from_millis(1));
+    art_engine_api::Engine::load(&engine, &art_engine_mock::MockEngine::set(), &art_engine_api::MemoryBudget { vram_bytes: None, ram_bytes: 1 << 30 }).unwrap();
+    let entry = crate::engines::Entry { id: art_engine_sdcpp::ENGINE_ID.into(), engine: std::sync::Arc::new(engine), own_sets: Vec::new() };
+    state.set_engines(std::sync::Arc::new(crate::engines::Engines::new(root.path()).with_replaced(entry)));
+    let app = crate::build_router(state);
+    let (status, refused) = call(&app, local("POST", "/setup/download", Some(json!({ "ids": ["sd-engine-vulkan"] })))).await;
+    assert_eq!((status, refused["code"].as_str()), (StatusCode::CONFLICT, Some("engine_in_use")), "{refused}");
+    let (_, status) = call(&app, local("GET", "/setup/status", None)).await;
+    assert!(status["active"].is_null(), "no download was started: {status}");
+}
+
+#[tokio::test]
+async fn a_download_of_a_build_that_was_interrupted_keeps_pictures_of_its_engine_waiting_after_a_restart() {
+    let _language = crate::i18n::test_language("en");
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(root.path().join("models")).unwrap();
+    let job = json!({
+        "active": {
+            "id": "j", "ids": ["sd-engine-vulkan"], "status": "downloading", "phase": "download", "downloaded": 5, "total": 10,
+            "speedBps": 1, "waitingS": 0, "parts": [], "errorCode": null, "error": null, "startedAt": 0, "updatedAt": 0
+        }
+    });
+    std::fs::write(root.path().join("models/.setup-download.json"), job.to_string()).unwrap();
+    let state = crate::AppState::new(root.path());
+    let set = art_engine_mock::MockEngine::set();
+    let model = crate::engines::Model { engine: art_engine_sdcpp::ENGINE_ID.into(), set: set.clone() };
+    let request = art_engine_api::Request::new(set.family.clone(), art_engine_api::Operation::Create, "a red kite", 64, 64, 2, 7);
+    let refused = state.engines.plan(&model, &request).unwrap_err();
+    assert_eq!(refused, art_engine_api::EngineError::Unavailable { code: "engine_updating".into(), detail: "sd-engine-vulkan".into() });
+    assert!(crate::engines::failures::explain_engine("engine_updating", "sd-engine-vulkan", crate::engines::failures::Distro::Other).unwrap().text.contains("downloaded"));
 }
 
 #[tokio::test]

@@ -98,7 +98,12 @@ struct Inner {
     pause: Mutex<Arc<AtomicBool>>,
     last_persist: Mutex<Instant>,
     hooks: Mutex<Option<Arc<dyn FileHooks>>>,
+    gate: Mutex<Option<Gate>>,
 }
+
+/// What stands between a request for components and the start of their download: it is given the ids and the start
+/// itself, and may refuse or run the start under whatever it must hold.
+pub(crate) type Gate = Arc<dyn Fn(&[String], &mut dyn FnMut() -> Result<DownloadJob, DlError>) -> Result<DownloadJob, DlError> + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Downloads {
@@ -159,6 +164,7 @@ impl Downloads {
                 pause: Mutex::new(Arc::new(AtomicBool::new(false))),
                 last_persist: Mutex::new(Instant::now()),
                 hooks: Mutex::new(None),
+                gate: Mutex::new(None),
             }),
         }
     }
@@ -204,13 +210,28 @@ impl Downloads {
         if known.is_empty() {
             return Err(DlError::new("nothing_to_download", t!("downloads-nothing-to-download")));
         }
-        let state = lock(&self.inner.state);
-        if state.active.as_ref().is_some_and(|j| j.status == DownloadStatus::Downloading) {
-            return Err(DlError::new("busy", t!("downloads-busy")));
+        let mut before = Some(before);
+        let mut go = || {
+            let state = lock(&self.inner.state);
+            if state.active.as_ref().is_some_and(|j| j.status == DownloadStatus::Downloading) {
+                return Err(DlError::new("busy", t!("downloads-busy")));
+            }
+            setup::check_space(&self.inner.repo_root, &known)?;
+            if let Some(before) = before.take() {
+                before()?;
+            }
+            self.begin(state, known.clone(), None, Vec::new(), Work::Components(known.clone()))
+        };
+        let gate = lock(&self.inner.gate).clone();
+        match gate {
+            Some(gate) => gate(&known, &mut go),
+            None => go(),
         }
-        setup::check_space(&self.inner.repo_root, &known)?;
-        before()?;
-        self.begin(state, known.clone(), None, Vec::new(), Work::Components(known))
+    }
+
+    /// Puts the gate in front of the starts of component downloads, in place of the one there was.
+    pub(crate) fn set_gate(&self, gate: Gate) {
+        *lock(&self.inner.gate) = Some(gate);
     }
 
     /// Starts a download of files that are not manifest components, through the same thread, state, pause and

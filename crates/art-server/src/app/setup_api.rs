@@ -21,7 +21,7 @@ pub(super) fn dl_error_response(e: setup::DlError) -> Response {
 
 fn dl_error_body(e: setup::DlError) -> (StatusCode, Value) {
     let status = match e.code {
-        "busy" | "offline" | "update_needs_consent" | "unrecognised_file" => StatusCode::CONFLICT,
+        "busy" | "offline" | "update_needs_consent" | "unrecognised_file" | "engine_in_use" | "engine_busy" => StatusCode::CONFLICT,
         "disk_space" => StatusCode::INSUFFICIENT_STORAGE,
         "bad_request" | "nothing_to_download" | "unknown_component" | "not_removable" | "no_ids" => StatusCode::BAD_REQUEST,
         _ => StatusCode::INTERNAL_SERVER_ERROR,

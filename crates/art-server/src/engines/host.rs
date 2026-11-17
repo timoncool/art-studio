@@ -90,6 +90,15 @@ pub(crate) struct LoadedModel {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Busy;
 
+/// Why the files of an engine's build cannot be replaced now.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum LibraryHeld {
+    /// A picture is being made (by any engine), and the run lock is the one that guards the library.
+    RunGoing,
+    /// The library is mapped into the process for the rest of the run.
+    Mapped,
+}
+
 impl Engines {
     /// The engines of this build, in the order of the registry.
     pub(crate) fn new(root: &Path) -> Self {
@@ -106,14 +115,14 @@ impl Engines {
 
     /// Runs `act` while no run is going and the engine's library is not mapped, with the run lock held so that no
     /// picture loads the library between the check and `act`. `Err` when either does not hold.
-    pub(crate) fn while_library_free<T>(&self, engine: &str, act: impl FnOnce() -> T) -> Result<T, Busy> {
+    pub(crate) fn while_library_free<T>(&self, engine: &str, act: impl FnOnce() -> T) -> Result<T, LibraryHeld> {
         let _run = match self.run.try_lock() {
             Ok(run) => run,
             Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => return Err(Busy),
+            Err(std::sync::TryLockError::WouldBlock) => return Err(LibraryHeld::RunGoing),
         };
         if self.entry(engine).is_some_and(|entry| entry.engine.library_in_use()) {
-            return Err(Busy);
+            return Err(LibraryHeld::Mapped);
         }
         Ok(act())
     }
@@ -398,9 +407,9 @@ pub(crate) mod tests {
         while !engines.status().busy {
             std::thread::sleep(Duration::from_millis(2));
         }
-        assert_eq!(engines.while_library_free(&model.engine, || 7), Err(Busy));
+        assert_eq!(engines.while_library_free(&model.engine, || 7), Err(LibraryHeld::RunGoing));
         cancel.request(art_engine_api::CancelKind::Abandon);
         assert_eq!(run.join().unwrap().unwrap_err(), EngineError::Cancelled);
-        assert_eq!(engines.while_library_free(&model.engine, || 7), Err(Busy), "the mock engine keeps its library once a model was loaded");
+        assert_eq!(engines.while_library_free(&model.engine, || 7), Err(LibraryHeld::Mapped), "the mock engine keeps its library once a model was loaded");
     }
 }

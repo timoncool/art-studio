@@ -37,6 +37,26 @@ pub struct AppState {
     pub(crate) prompts: std::sync::Arc<crate::prompts::Prompts>,
 }
 
+/// Ties the engines and the downloads: a picture is refused while a build of its engine downloads, and a download
+/// of a build starts only when no run goes and the engine's library is not mapped (the start is made under the
+/// engines' run lock, so no picture loads the library in between).
+fn wire_engines(engines: &std::sync::Arc<crate::engines::Engines>, downloads: &Downloads) {
+    let fetching = downloads.clone();
+    engines.watch_updates(move |engine| {
+        let components: Vec<&str> = crate::engines::builds::BUILDS.iter().filter(|build| build.engine == engine).map(|build| build.component).collect();
+        fetching.unfinished_among(&components)
+    });
+    let weak = std::sync::Arc::downgrade(engines);
+    downloads.set_gate(std::sync::Arc::new(move |ids, start| {
+        let engine = crate::engines::builds::BUILDS.iter().find(|build| ids.iter().any(|id| id == build.component)).map(|build| build.engine);
+        let (Some(engine), Some(engines)) = (engine, weak.upgrade()) else { return start() };
+        engines.while_library_free(engine, start).unwrap_or_else(|held| match held {
+            crate::engines::LibraryHeld::RunGoing => Err(setup::DlError::new("engine_busy", t!("engines-update-busy"))),
+            crate::engines::LibraryHeld::Mapped => Err(setup::DlError::new("engine_in_use", t!("engines-in-use"))),
+        })
+    }));
+}
+
 impl AppState {
     pub fn new(repo_root: impl AsRef<Path>) -> Self {
         let repo_root = repo_root.as_ref().to_path_buf();
@@ -81,11 +101,7 @@ impl AppState {
         let stall_root = mroot.clone();
         jobs.set_stall(move || crate::engines::selection::stall_limit(&stall_root));
         let engines = std::sync::Arc::new(crate::engines::Engines::new(&repo_root));
-        let fetching = downloads.clone();
-        engines.watch_updates(move |engine| {
-            let components: Vec<&str> = crate::engines::builds::BUILDS.iter().filter(|build| build.engine == engine).map(|build| build.component).collect();
-            fetching.unfinished_among(&components)
-        });
+        wire_engines(&engines, &downloads);
         AppState {
             projects,
             engines,
@@ -102,6 +118,13 @@ impl AppState {
             models_root: mroot,
             downloads,
         }
+    }
+
+    /// Other engines (a test's) for the routes, tied to the downloads as the real ones are.
+    #[cfg(test)]
+    pub(crate) fn set_engines(&mut self, engines: std::sync::Arc<crate::engines::Engines>) {
+        wire_engines(&engines, &self.downloads);
+        self.engines = engines;
     }
 
     /// Another catalogue (a test's, with saved answers) for the routes and for what finishes an install.

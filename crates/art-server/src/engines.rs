@@ -15,5 +15,5 @@ pub(crate) mod selection;
 #[cfg(test)]
 pub(crate) mod testing;
 
-pub(crate) use host::{Busy, Engines, Model};
+pub(crate) use host::{Busy, Engines, LibraryHeld, Model};
 pub(crate) use registry::{probe_folder, Entry};
