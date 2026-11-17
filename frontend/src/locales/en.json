@@ -202,6 +202,9 @@
       "otherPicture": "Another picture…",
       "strength": "Strength",
       "needsPicture": "needs your picture",
+      "modeMenu": "Choose what the button does",
+      "needsShown": "needs a finished picture",
+      "notPicture": "This file is not a picture. Drop a PNG, JPEG or WebP file.",
       "keys": {
         "vary": "make variations",
         "refine": "refine"

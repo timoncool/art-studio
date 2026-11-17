@@ -65,10 +65,11 @@ function Hero({ task, unit }: { task: TaskView | null; unit: UnitView | null }) 
   const before = unit && busy && unit.frame === 0 && held && held.task === task?.id ? held.work : null;
   const over = (event: DragEvent<HTMLDivElement>) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); };
   const drop = (event: DragEvent<HTMLDivElement>) => {
-    const file = [...event.dataTransfer.files].find((one) => one.type.startsWith("image/"));
-    if (!file) return;
+    if (event.dataTransfer.files.length === 0) return;
     event.preventDefault();
-    void startFrom(file);
+    const file = [...event.dataTransfer.files].find((one) => one.type.startsWith("image/"));
+    if (file) void startFrom(file);
+    else useCreate.setState({ submitError: t("create.launch.notPicture") });
   };
   if (start) {
     return (

@@ -198,6 +198,9 @@
       "otherPicture": "换一张图片…",
       "strength": "强度",
       "needsPicture": "需要你的图片",
+      "modeMenu": "选择按钮的操作",
+      "needsShown": "需要一张已完成的图片",
+      "notPicture": "这个文件不是图片。请拖入 PNG、JPEG 或 WebP 文件。",
       "keys": {
         "vary": "生成变体",
         "refine": "细化"

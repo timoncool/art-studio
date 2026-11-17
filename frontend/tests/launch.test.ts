@@ -3,8 +3,8 @@ import type { ModelCard, Recipe, Work } from "../src/lib/art";
 import { mainLabel } from "../src/components/create/createLogic";
 import { useCreate, type PlanLine, type TaskView, type UnitView } from "../src/components/create/createStore";
 import {
-  blocking, clock, endedSince, exactRecipe, headerStatus, launchProblems, leftOf, outcomeOf, paceAfter, progressLine, refineRecipe,
-  repeatedSettings, routeOf, span, stageKey, withNewSeeds, type Fixes, type LaunchState,
+  blocking, buttonMenu, clock, endedSince, exactRecipe, headerStatus, keptStrength, launchProblems, leftOf, outcomeOf, paceAfter, progressLine, refineRecipe,
+  repeatedSettings, routeOf, span, stageKey, typedStrength, withNewSeeds, type Fixes, type LaunchState,
 } from "../src/components/create/launch";
 import type { Problem } from "../src/components/create/sections";
 import { applied } from "../src/components/create/taskViews";
@@ -105,9 +105,55 @@ describe("launchProblems", () => {
     fromPicture[0].fix?.run();
     expect(calls).toEqual(["start"]);
   });
+  it("judges 'more like this' by the picture's own model, not the form's", () => {
+    const alike = { mode: "vary", variation: "alike" } as const;
+    expect(launchProblems(form({ ...alike, model: undefined, picture: { id: "m1", card: m1 } }), fixes)).toEqual([]);
+    const gone = launchProblems(form({ ...alike, picture: { id: "m9", card: undefined } }), fixes);
+    expect(gone.map((problem) => problem.words)).toEqual([{ key: "create.launch.problem.notInstalled", values: { name: "m9" } }]);
+    gone[0].fix?.run();
+    expect(calls).toEqual(["models"]);
+    const absent = card("m2", { unavailable: { code: "not_installed", detail: "" } });
+    expect(ids(launchProblems(form({ ...alike, picture: { id: "m2", card: absent } }), fixes))).toEqual(["model-unavailable"]);
+  });
+  it("asks a refinement of a picture file for words when nothing is typed and the form has no prompt", () => {
+    const found = launchProblems(form({ mode: "refine", noWords: true }), fixes);
+    expect(ids(found)).toEqual(["empty-prompt"]);
+    found[0].fix?.run();
+    expect(calls).toEqual(["prompt"]);
+  });
   it("leaves the sections out of an upscale and an extension", () => {
     const sections: Problem[] = [{ id: "lora-family", words: { key: "create.off" }, blocks: true }];
     expect(launchProblems(form({ mode: "upscale", sections }), fixes)).toEqual([]);
+  });
+});
+
+describe("the menu beside the main button", () => {
+  it("lists every mode with the current one marked, then the quick launch", () => {
+    const menu = buttonMenu("refine", true);
+    expect(menu.modes.map((entry) => entry.id)).toEqual(["create", "vary", "refine", "upscale", "extend"]);
+    expect(menu.modes.filter((entry) => entry.on).map((entry) => entry.id)).toEqual(["refine"]);
+    expect(menu.quick).toEqual([{ id: "four", on: false, ready: true }]);
+    expect(buttonMenu(null, true).modes[0]).toEqual({ id: "create", on: true, ready: true });
+  });
+  it("keeps Create and Refine ready with no picture on screen, and nothing that works on one", () => {
+    const menu = buttonMenu(null, false);
+    expect([...menu.modes, ...menu.quick].filter((entry) => entry.ready).map((entry) => entry.id)).toEqual(["create", "refine"]);
+  });
+});
+
+describe("the strength being typed", () => {
+  it("is taken only when the text already names a whole percent inside the range", () => {
+    expect(typedStrength("4")).toBeNull();
+    expect(typedStrength("40")).toBe(40);
+    expect(typedStrength("35")).toBe(35);
+    expect(typedStrength("")).toBeNull();
+    expect(typedStrength("400")).toBeNull();
+    expect(typedStrength("4.5")).toBeNull();
+  });
+  it("is brought into the range when the field is left", () => {
+    expect(keptStrength(3)).toBe(5);
+    expect(keptStrength(400)).toBe(95);
+    expect(keptStrength(44.6)).toBe(45);
   });
 });
 
@@ -177,6 +223,12 @@ describe("leftOf", () => {
     expect(leftOf(task([unit({ startedAt: 1000 }), unit({ index: 1, status: "queued" })], { planned: 12 }), 5000)).toBe(8 + 12);
     expect(leftOf(task([unit({ status: "queued" }), unit({ index: 1, status: "queued" })], { planned: 12 }), 5000)).toBe(24);
   });
+  it("does not add the time the window sat idle when its clock is behind the task's start", () => {
+    const idle = 10 * 60_000;
+    expect(leftOf(task([unit({ startedAt: idle + 500 })], { planned: 12 }), 1000)).toBe(12);
+    expect(leftOf(task([unit({ eta: 40, etaAt: idle })]), 1000)).toBe(40);
+    expect(leftOf(task([unit({ stage: "sampling", step: 5, steps: 20, pace: 2, stepAt: idle })]), 1000)).toBe(30);
+  });
   it("says nothing without a measure, and never goes below zero", () => {
     expect(leftOf(task([unit({ startedAt: 1000 })]), 5000)).toBeNull();
     expect(leftOf(task([unit({ status: "done" })]), 5000)).toBeNull();
@@ -236,7 +288,9 @@ describe("headerStatus", () => {
 describe("the end of a task", () => {
   it("is a success with one picture made, a failure with none, and neither after a stop", () => {
     expect(outcomeOf(task([unit({ status: "done" }), unit({ status: "error" })]))).toBe("done");
-    expect(outcomeOf(task([unit({ status: "error" }), unit({ status: "cancelled" })]))).toBe("failed");
+    expect(outcomeOf(task([unit({ status: "error" }), unit({ status: "error" })]))).toBe("failed");
+    expect(outcomeOf(task([unit({ status: "error" }), unit({ status: "cancelled" })]))).toBe("stopped");
+    expect(outcomeOf(task([unit({ status: "done" }), unit({ status: "cancelled" })]))).toBe("stopped");
     expect(outcomeOf(task([unit({ status: "cancelled" })]))).toBe("stopped");
     expect(outcomeOf(task([unit({ status: "done" }), unit({ status: "queued" })]))).toBeNull();
   });
@@ -264,6 +318,7 @@ describe("launches from a finished picture", () => {
     expect(more).toEqual({ model: "m1", prompt: "a lake", width: 1360, height: 768, steps: 24, guidance: 3.5, loras: [{ asset: "a1", weight: 0.8 }], count: 4 });
     expect("seed" in more).toBe(false);
     expect(recipe.seed).toBe(100);
+    expect(withNewSeeds(work, 2, "a lake at dusk").prompt).toBe("a lake at dusk");
   });
   it("refines from the picture at its own size with the given strength", () => {
     const refined = refineRecipe({ model: "m1", prompt: "x", width: 1024, height: 1024, count: 2, steps: 30 }, { work: "w1" }, 0.3, "a lake at dusk");
@@ -332,6 +387,28 @@ describe("the press", () => {
     useCreate.getState().setMode("vary");
     await useCreate.getState().press();
     expect(bodies[0].body).toEqual({ model: "m1", prompt: "a lake", width: 1024, height: 1024, steps: 20, count: 2 });
+  });
+  it("gives 'more like this' the typed words as the prompt, and needs no model in the form", async () => {
+    useCreate.setState({ variation: "alike", modelId: null });
+    useCreate.getState().setMode("vary");
+    useCreate.setState({ modePrompt: " a lake at dusk " });
+    expect(await useCreate.getState().press()).toBe(true);
+    expect(bodies[0].body).toEqual({ model: "m1", prompt: "a lake at dusk", width: 1024, height: 1024, steps: 20, count: 2 });
+    expect(useCreate.getState().mode).toBeNull();
+  });
+  it("keeps the mode, the typed words and the start picture when the service refuses the launch", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(JSON.stringify({ error: { code: "bad_recipe", message: "unknown field" } }), { status: 400 })));
+    useCreate.setState({ start: { input: "in1", size: { width: 640, height: 480 } }, mode: "refine", modePrompt: "at dusk", strength: 45 });
+    await useCreate.getState().press({ ahead: true });
+    expect(useCreate.getState()).toMatchObject({ mode: "refine", modePrompt: "at dusk", start: { input: "in1" }, strength: 45 });
+    expect(useCreate.getState().submitError).toBeTruthy();
+  });
+  it("opens a refinement with no picture on screen, and starts nothing until one is chosen", async () => {
+    useCreate.setState({ tasks: [], activeTask: null });
+    useCreate.getState().setMode("refine");
+    expect(useCreate.getState().mode).toBe("refine");
+    expect(await useCreate.getState().press()).toBe(false);
+    expect(bodies).toEqual([]);
   });
   it("refines with the chosen strength and the typed words", async () => {
     useCreate.getState().setMode("refine");

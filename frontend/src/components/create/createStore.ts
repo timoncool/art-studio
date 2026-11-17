@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { art, ArtError, followJob, sizeFor, type Aspect, type ModelCard, type Recipe, type Refusal, type Sides, type Size } from "../../lib/art";
 import { contributed, recallSections, type Words } from "./sections";
-import { REFINE, refineRecipe, VARIATION_STRENGTH, withNewSeeds, type Variation } from "./launch";
+import { ownsRecipe, REFINE, refineRecipe, VARIATION_STRENGTH, withNewSeeds, type Variation } from "./launch";
 import { NO_MARKS, recalled, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, marksOf, shownOf } from "./taskViews";
 
@@ -87,8 +87,8 @@ type State = {
   notice: Words | null;
   load: () => Promise<void>;
   set: (patch: Partial<Pick<State, "modelId" | "prompt" | "aspect" | "count" | "steps" | "seed" | "panelOpen" | "modePrompt" | "factor" | "sides" | "viewing" | "variation" | "strength" | "notice">>) => void;
-  /** Sends a recipe as a new task and follows it; a refusal lands in `submitError`. */
-  queue: (recipe: Recipe, expected?: Size, options?: QueueOptions) => Promise<void>;
+  /** Sends a recipe as a new task and follows it; a refusal lands in `submitError` and the answer is false. */
+  queue: (recipe: Recipe, expected?: Size, options?: QueueOptions) => Promise<boolean>;
   /** Takes a picture file as the start of a refinement and opens that mode. */
   startFrom: (file: Blob) => Promise<void>;
   /** Takes an example's recipe from the Models screen: the prompt and the settings it carries replace the screen's. */
@@ -158,8 +158,10 @@ export const useCreate = create<State>((set, get) => {
       const held = shown?.status === "done" && shown.work ? { task: view.id, work: shown.work, size: shown.size } : null;
       set((state) => ({ tasks: [view, ...state.tasks], activeTask: view.id, activeUnit: 0, submitting: false, held }));
       follow(view);
+      return true;
     } catch (problem) {
       set({ submitting: false, submitError: message(problem) });
+      return false;
     }
   };
   const modelOf = (state: State) => state.models.find((card) => card.id === state.modelId);
@@ -240,31 +242,37 @@ export const useCreate = create<State>((set, get) => {
       if (state.mode) {
         const work = unit?.status === "done" ? unit.work : null;
         const start = state.mode === "refine" ? state.start : null;
-        if (!model || (!work && !start)) return false;
         const typed = state.modePrompt.trim();
-        set({ mode: null, modePrompt: "", start: null });
-        if (start) {
-          await queue(refineRecipe(formRecipe(state, model, typed || state.prompt.trim()), { input: start.input }, state.strength / 100, typed || state.prompt.trim()), start.size, { ahead });
+        // a refused launch keeps the mode as it was set up
+        const sent = (queued: boolean) => {
+          if (queued) set({ mode: null, modePrompt: "", start: null });
           return true;
+        };
+        if (ownsRecipe(state.mode, state.variation)) {
+          if (!work || !unit) return false;
+          try {
+            return sent(await queue(withNewSeeds(await art.work(work), state.count, typed), unit.size, { ahead }));
+          } catch (problem) {
+            set({ submitError: message(problem) });
+            return true;
+          }
+        }
+        if (!model || (!work && !start)) return false;
+        if (start) {
+          const words = typed || state.prompt.trim();
+          return sent(await queue(refineRecipe(formRecipe(state, model, words), { input: start.input }, state.strength / 100, words), start.size, { ahead }));
         }
         if (!work || !unit) return false;
         const source = { work };
         const words = typed || task?.prompt || "";
         if (state.mode === "upscale") {
-          await queue({ model: model.id, operation: "upscale", source, upscale: { factor: state.factor } }, { width: unit.size.width * state.factor, height: unit.size.height * state.factor }, { ahead });
-        } else if (state.mode === "extend") {
-          await queue({ model: model.id, operation: "extend", prompt: words, source, extend: state.sides }, extended(unit.size, state.sides), { ahead });
-        } else if (state.mode === "vary" && state.variation === "alike") {
-          try {
-            await queue(withNewSeeds(await art.work(work), state.count), unit.size, { ahead });
-          } catch (problem) {
-            set({ submitError: message(problem) });
-          }
-        } else {
-          const strength = state.mode === "vary" ? VARIATION_STRENGTH[state.variation === "strong" ? "strong" : "slight"] : state.strength / 100;
-          await queue(refineRecipe(formRecipe(state, model, words), source, strength, words), unit.size, { ahead });
+          return sent(await queue({ model: model.id, operation: "upscale", source, upscale: { factor: state.factor } }, { width: unit.size.width * state.factor, height: unit.size.height * state.factor }, { ahead }));
         }
-        return true;
+        if (state.mode === "extend") {
+          return sent(await queue({ model: model.id, operation: "extend", prompt: words, source, extend: state.sides }, extended(unit.size, state.sides), { ahead }));
+        }
+        const strength = state.mode === "vary" ? VARIATION_STRENGTH[state.variation === "strong" ? "strong" : "slight"] : state.strength / 100;
+        return sent(await queue(refineRecipe(formRecipe(state, model, words), source, strength, words), unit.size, { ahead }));
       }
       const recipe = recipeOf(state);
       if (!recipe) return false;
@@ -277,8 +285,8 @@ export const useCreate = create<State>((set, get) => {
       const { unit } = shownOf(state);
       const model = modelOf(state);
       const picture = unit?.status === "done" && !!unit.work;
-      if (mode && !picture && !(mode === "refine" && state.start)) return;
-      if ((mode === "upscale" || mode === "extend") && !model) return;
+      // a refinement may open with no picture yet: the main button then asks for one
+      if (mode && mode !== "refine" && !picture) return;
       const sides = mode === "extend" && unit && model ? sidesFor(unit.size, state.extendAspect, model.size) : state.sides;
       set({ mode, modePrompt: "", sides, start: mode === "refine" ? state.start : null });
     },

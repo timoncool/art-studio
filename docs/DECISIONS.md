@@ -74,7 +74,14 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     100 % ignores the start picture and is a creation. "Repeat the settings" gives the form the prompt, the steps,
     the seed and the sections, never a size, and the model only when it is installed (K42); what it left is said in
     a line under the main button. These launches live in the picture's "More" menu, in the viewer and in the
-    palette: the approved row of actions under the picture stays as the concept draws it.
+    palette: the approved row of actions under the picture stays as the concept draws it. Words typed in the
+    Variations mode stand in for the picture's prompt in all three kinds; "More like this" is judged by the
+    picture's own model, the other two by the form's.
+    **The main button has a menu beside it** (A29 "a menu beside the button to choose the mode by hand", A45
+    "button menu"): Create, Variations, Refine, Upscale, Extend with the current one marked, then "4 variants with
+    other seeds". The concept `create-proto.html` draws the button without a caret; the row of FEATURES is the
+    senior document, so the caret is added and the departure is recorded here. A mode opens even when the model
+    cannot do it: the button then names the reason, no entry is silenced by a tooltip.
 23. **A blocked main button is not disabled.** It reads "Create · N problems" and a click opens the reasons with
     their fixes inside the composer; an empty prompt is one of the reasons. The route ("model · size · 1 prompt ×
     N → N pictures → to the gallery · time") is a visible line under the button, and the end of a task is told by

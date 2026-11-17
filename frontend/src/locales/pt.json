@@ -206,6 +206,9 @@
       "otherPicture": "Outra imagem…",
       "strength": "Força",
       "needsPicture": "precisa da sua imagem",
+      "modeMenu": "Escolher o que o botão faz",
+      "needsShown": "precisa de uma imagem pronta",
+      "notPicture": "Este arquivo não é uma imagem. Solte um arquivo PNG, JPEG ou WebP.",
       "keys": {
         "vary": "fazer variações",
         "refine": "refinar"

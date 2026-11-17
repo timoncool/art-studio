@@ -206,6 +206,9 @@
       "otherPicture": "Une autre image…",
       "strength": "Force",
       "needsPicture": "a besoin de votre image",
+      "modeMenu": "Choisir ce que fait le bouton",
+      "needsShown": "il faut une image terminée",
+      "notPicture": "Ce fichier n'est pas une image. Déposez un fichier PNG, JPEG ou WebP.",
       "keys": {
         "vary": "créer des variantes",
         "refine": "retravailler"

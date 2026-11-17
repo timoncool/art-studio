@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { sizeFor, type ModelCard } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
@@ -19,9 +19,12 @@ const LABEL_KEYS = {
 /** The time now, read again every second while `active`. */
 export function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
+  // a layout effect: the clock is set before the first paint of an activation, not a second after it
+  useLayoutEffect(() => {
     if (!active) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    const tick = () => setNow(Date.now());
+    tick();
+    const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
   }, [active]);
   return now;
@@ -52,23 +55,34 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
   const mode = useCreate((s) => s.mode);
   const variation = useCreate((s) => s.variation);
   const prompt = useCreate((s) => s.prompt);
+  const modePrompt = useCreate((s) => s.modePrompt);
   const aspect = useCreate((s) => s.aspect);
   const count = useCreate((s) => s.count);
   const plan = useCreate((s) => s.plan);
   const sides = useCreate((s) => s.sides);
   const start = useCreate((s) => s.start);
   const submitting = useCreate((s) => s.submitting);
+  const models = useCreate((s) => s.models);
   const hasPicture = useCreate((s) => { const { unit } = shownOf(s); return unit?.status === "done" && !!unit.work; });
+  const pictureModel = useCreate((s) => shownOf(s).task?.model ?? null);
   const set = useCreate((s) => s.set);
-  const submit = useCreate((s) => s.submit);
   const press = useCreate((s) => s.press);
   useSections((s) => s.revision);
   const [listOpen, setListOpen] = useState(false);
   const problems = launchProblems(
-    { mode, variation, model, prompt, plan, sides, hasStart: !!start || hasPicture, sections: problemsOf(model) },
-    { openPanel: () => set({ panelOpen: true }), openModels: () => openSettings("models"), focusPrompt, useSize: (size) => void submit(size), pickStart: pickStartFile },
+    {
+      mode, variation, model, prompt, plan, sides, hasStart: !!start || hasPicture, sections: problemsOf(model),
+      noWords: mode === "refine" && !!start && modePrompt.trim() === "" && prompt.trim() === "",
+      picture: hasPicture && pictureModel ? { id: pictureModel, card: models.find((card) => card.id === pictureModel) } : null,
+    },
+    {
+      openPanel: () => set({ panelOpen: true }), openModels: () => openSettings("models"), focusPrompt, pickStart: pickStartFile,
+      // the form takes the size too, so the refusal does not come back with the next press
+      useSize: (size) => { useCreate.setState({ exactSize: size }); void press(); },
+    },
   );
   const stops = blocking(problems);
+  if (listOpen && stops.length === 0) setListOpen(false);
   const size = model ? sizeFor(model, aspect) : null;
   const base = t(LABEL_KEYS[mainLabel({ mode, busy, again: sameAsTask(task, { prompt, model: model?.id ?? null, count, size }) })]);
   const label = stops.length ? t("create.launch.problems", { label: base, count: stops.length }) : base;
@@ -86,7 +100,7 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
     askToNotify();
     void press(options);
   };
-  return { label, name: reasons ? `${label}: ${reasons}` : label, problems, stops, listOpen: listOpen && problems.length > 0, closeList: () => setListOpen(false), go };
+  return { label, name: reasons ? `${label}: ${reasons}` : label, problems, stops, listOpen: listOpen && stops.length > 0, closeList: () => setListOpen(false), go };
 }
 
 const KINDS = { slight: "create.launch.variation.slight", strong: "create.launch.variation.strong", alike: "create.launch.variation.alike" } as const;

@@ -21,6 +21,16 @@ export type Fixes = {
   pickStart: () => void;
 };
 
+/** The strength a control may hold: whole percents inside the range. */
+export const keptStrength = (value: number): number => Math.min(REFINE.max, Math.max(REFINE.min, Math.round(value)));
+
+/** The strength a text being typed already names: a whole number inside the range, else null ("4" on the way to "40" is not one). */
+export function typedStrength(text: string): number | null {
+  if (!/^\d+$/.test(text.trim())) return null;
+  const value = Number(text.trim());
+  return value >= REFINE.min && value <= REFINE.max ? value : null;
+}
+
 export type LaunchState = {
   mode: Mode;
   variation: Variation;
@@ -30,9 +40,16 @@ export type LaunchState = {
   sides: Sides;
   /** A refinement has the picture it starts from. */
   hasStart: boolean;
+  /** A refinement of a picture file has no words: nothing typed and no prompt in the form. */
+  noWords?: boolean;
+  /** The model the picture on screen was made by: "more like this" runs on it, not on the form's. */
+  picture?: { id: string; card: ModelCard | undefined } | null;
   /** The problems of the form's sections, as `problemsOf` gives them. */
   sections: Problem[];
 };
+
+/** "More like this" sends the picture's own recipe: the form's model and sections have no say in it. */
+export const ownsRecipe = (mode: Mode, variation: Variation): boolean => mode === "vary" && variation === "alike";
 
 const reworks = (state: LaunchState) => state.mode === "refine" || (state.mode === "vary" && state.variation !== "alike");
 
@@ -42,6 +59,15 @@ export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
   const found: Problem[] = [];
   const add = (id: string, words: Words, fix?: Problem["fix"]) => found.push({ id, words, blocks: true, fix });
   const anotherModel = { words: { key: "create.launch.fix.anotherModel" } satisfies Words, run: fixes.openPanel };
+  if (ownsRecipe(mode, state.variation)) {
+    const picture = state.picture;
+    if (picture && (!picture.card || isNotInstalled(picture.card))) {
+      add("model-unavailable", { key: "create.launch.problem.notInstalled", values: { name: picture.card?.name ?? picture.id } }, { words: { key: "create.launch.fix.openModels" }, run: fixes.openModels });
+    } else if (picture?.card?.unavailable) {
+      add("model-unavailable", { key: unavailableKey(picture.card.unavailable.code) });
+    }
+    return found;
+  }
   if (!model) {
     add("no-model", { key: "create.launch.problem.noModel" }, { words: { key: "create.launch.fix.chooseModel" }, run: fixes.openPanel });
   } else if (isNotInstalled(model)) {
@@ -56,6 +82,7 @@ export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
     if (!mode && !model.caps.create) add("needs-picture", { key: "create.launch.problem.needsPicture", values: { name } }, { words: { key: "create.launch.fix.pickStart" }, run: fixes.pickStart });
   }
   if (mode === "refine" && !state.hasStart) add("no-start", { key: "create.launch.problem.noStart" }, { words: { key: "create.launch.fix.pickStart" }, run: fixes.pickStart });
+  if (mode === "refine" && state.noWords) add("empty-prompt", { key: "create.launch.problem.emptyPrompt" }, { words: { key: "create.launch.fix.writePrompt" }, run: fixes.focusPrompt });
   if (mode === "extend" && state.sides.left + state.sides.right + state.sides.top + state.sides.bottom === 0) add("no-sides", { key: "create.launch.problem.noSides" });
   if (!mode) {
     if (state.prompt.trim() === "") add("empty-prompt", { key: "create.launch.problem.emptyPrompt" }, { words: { key: "create.launch.fix.writePrompt" }, run: fixes.focusPrompt });
@@ -68,8 +95,7 @@ export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
     }
     if (plan.state === "ok" && plan.fit === "does_not_fit") add("does-not-fit", { key: "create.launch.problem.doesNotFit" }, anotherModel);
   }
-  const ownRecipe = mode === "upscale" || mode === "extend" || (mode === "vary" && state.variation === "alike");
-  return ownRecipe ? found : [...found, ...state.sections];
+  return mode === "upscale" || mode === "extend" ? found : [...found, ...state.sections];
 }
 
 export const blocking = (problems: Problem[]): Problem[] => problems.filter((problem) => problem.blocks);
@@ -99,6 +125,23 @@ export function routeOf(state: {
     model: state.model?.name ?? null, size,
     pictures: mode === "upscale" || mode === "extend" ? 1 : state.count,
     seconds: planned?.seconds ?? null, slower: planned?.fit === "with_offload",
+  };
+}
+
+export type MenuEntry = {
+  id: "create" | NonNullable<Mode> | "four";
+  /** The mode the button is in now. */
+  on: boolean;
+  /** False for an entry that works on a finished picture while none is on screen. */
+  ready: boolean;
+};
+
+/** The menu beside the main button: the modes to choose by hand, then the quick launches of the picture on screen. */
+export function buttonMenu(mode: Mode, hasPicture: boolean): { modes: MenuEntry[]; quick: MenuEntry[] } {
+  const entry = (id: MenuEntry["id"], ready: boolean): MenuEntry => ({ id, on: id === (mode ?? "create"), ready });
+  return {
+    modes: [entry("create", true), entry("vary", hasPicture), entry("refine", true), entry("upscale", hasPicture), entry("extend", hasPicture)],
+    quick: [{ id: "four", on: false, ready: hasPicture }],
   };
 }
 
@@ -141,10 +184,12 @@ export function leftOf(task: TaskView, now: number): number | null {
   const waiting = task.units.filter((unit) => unit.status === "queued").length;
   const each = perPicture(task, running ?? task.units.find((unit) => unit.pace != null));
   let own = 0;
+  // the caller's clock ticks once a second and may be behind the moment an event came
+  const since = (at: number) => Math.max(0, now - at) / 1000;
   if (running) {
-    if (running.eta != null && running.etaAt != null) own = running.eta - (now - running.etaAt) / 1000;
-    else if (running.pace != null && running.steps > 0 && running.stepAt != null) own = (running.steps - running.step) * running.pace - (now - running.stepAt) / 1000;
-    else if (task.planned != null && running.startedAt != null) own = task.planned - (now - running.startedAt) / 1000;
+    if (running.eta != null && running.etaAt != null) own = running.eta - since(running.etaAt);
+    else if (running.pace != null && running.steps > 0 && running.stepAt != null) own = (running.steps - running.step) * running.pace - since(running.stepAt);
+    else if (task.planned != null && running.startedAt != null) own = task.planned - since(running.startedAt);
     else return null;
   } else if (waiting === 0) return null;
   if (waiting > 0 && each == null) return running ? Math.max(0, Math.round(own)) : null;
@@ -208,8 +253,8 @@ export type Outcome = "done" | "failed" | "stopped";
 /** How a task ended: a picture made is a success, a stop by the person is neither a success nor a failure. */
 export function outcomeOf(task: TaskView): Outcome | null {
   if (task.units.some(working)) return null;
-  if (task.units.some((unit) => unit.status === "done")) return "done";
-  return task.units.some((unit) => unit.status === "error") ? "failed" : "stopped";
+  if (task.units.some((unit) => unit.status === "cancelled")) return "stopped";
+  return task.units.some((unit) => unit.status === "done") ? "done" : "failed";
 }
 
 /** The tasks that were being made at the last look and have ended since; `seen` is updated to this look. */
@@ -231,12 +276,12 @@ function reusable(recipe: Recipe): Recipe {
   return kept;
 }
 
-/** "More like this" and "N variants with other seeds": the picture's own recipe with new seeds. */
-export function withNewSeeds(work: Pick<Work, "recipe">, count: number): Recipe {
-  return { ...reusable(work.recipe), count };
+/** "More like this" and "N variants with other seeds": the picture's own recipe with new seeds; typed words stand in for its prompt. */
+export function withNewSeeds(work: Pick<Work, "recipe">, count: number, prompt = ""): Recipe {
+  return { ...reusable(work.recipe), count, ...(prompt ? { prompt } : {}) };
 }
 
-/** "Repeat exactly": the picture's recipe with the picture's own seed, once; a batch keeps only its first seed in the recipe. */
+/** "Repeat exactly": the picture's recipe with the picture's own seed, once. */
 export function exactRecipe(work: Pick<Work, "recipe" | "origin">): Recipe {
   return { ...reusable(work.recipe), seed: work.origin.seed, count: 1 };
 }
