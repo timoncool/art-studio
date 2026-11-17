@@ -189,7 +189,7 @@ export default function Strip({ tasks, active }: { tasks: TaskView[]; active: st
         if (event.shiftKey || event.ctrlKey || event.metaKey) {
           event.preventDefault();
           event.stopPropagation();
-          pickCell(order, id, { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey });
+          pickCell(order, id, { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey }, roving);
         }
       }}>
         {tasks.map((task) => (

@@ -171,6 +171,7 @@
       "promptOlder": "更早的提示词",
       "promptNewer": "更新的提示词",
       "promptParent": "此提示词的来源提示词",
+      "promptBranch": "由此提示词分出的提示词：{{text}}",
       "cmd": {
         "selectAll": "选择所有任务", "clear": "取消选择", "like": "将所选标为喜欢", "dislike": "将所选标为不喜欢",
         "reference": "将所选用作参考图", "download": "下载所选", "remove": "将所选移到回收站"

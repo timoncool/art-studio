@@ -38,7 +38,7 @@ type FeedState = {
   closeContext: () => void;
   notice: Notice | null;
   toggleDensity: () => void;
-  pickCell: (order: string[], id: string, how: { ctrl: boolean; shift: boolean }) => void;
+  pickCell: (order: string[], id: string, how: { ctrl: boolean; shift: boolean }, from?: string | null) => void;
   toggleCell: (order: string[], id: string) => void;
   extendCells: (order: string[], from: string, to: string) => void;
   selectEvery: (order: string[]) => void;
@@ -137,7 +137,7 @@ export const useFeed = create<FeedState>((set, get) => {
       set({ density });
       try { localStorage.setItem(DENSITY_KEY, density); } catch (problem) { console.warn("[create] the density of the feed was not kept:", problem); }
     },
-    pickCell: (order, id, how) => set((state) => ({ selection: pick(state.selection, order, id, how) })),
+    pickCell: (order, id, how, from) => set((state) => ({ selection: pick(state.selection, order, id, how, from) })),
     toggleCell: (order, id) => set((state) => ({ selection: toggle(state.selection, order, id) })),
     extendCells: (order, from, to) => set((state) => ({ selection: extendTo(state.selection, order, from, to) })),
     selectEvery: (order) => set({ selection: selectAll(order) }),

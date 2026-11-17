@@ -183,6 +183,7 @@
       "promptOlder": "Description précédente",
       "promptNewer": "Description suivante",
       "promptParent": "La description dont celle-ci est issue",
+      "promptBranch": "Description issue de celle-ci : {{text}}",
       "cmd": {
         "selectAll": "Sélectionner toutes les tâches", "clear": "Effacer la sélection", "like": "Marquer la sélection « J'aime »", "dislike": "Marquer la sélection « Je n'aime pas »",
         "reference": "Prendre la sélection comme références", "download": "Télécharger la sélection", "remove": "Mettre la sélection à la corbeille"

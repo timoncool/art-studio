@@ -177,6 +177,7 @@
       "promptOlder": "Earlier prompt",
       "promptNewer": "Later prompt",
       "promptParent": "The prompt this one was branched from",
+      "promptBranch": "Prompt branched from this one: {{text}}",
       "cmd": {
         "selectAll": "Select all tasks", "clear": "Clear the selection", "like": "Like the selected", "dislike": "Dislike the selected",
         "reference": "Take the selected as references", "download": "Download the selected", "remove": "Move the selected to the trash"

@@ -62,12 +62,14 @@ export function toggle(selection: Selection, order: string[], id: string): Selec
 
 /**
  * A click with modifiers: Shift takes the range from the anchor (with Ctrl it is added to what is selected),
- * Ctrl or Meta toggles one cell. Without the anchor a Shift click takes the one cell.
+ * Ctrl or Meta toggles one cell. Without the anchor the range starts at `from`
+ * (the focused cell before the click), as Shift+arrows do; with neither, a Shift click takes the one cell.
  */
-export function pick(selection: Selection, order: string[], id: string, how: { ctrl: boolean; shift: boolean }): Selection {
-  if (how.shift && selection.anchor && order.includes(selection.anchor)) {
-    const range = rangeOf(order, selection.anchor, id);
-    return { cells: inOrder(order, how.ctrl ? [...selection.cells, ...range] : range), anchor: selection.anchor };
+export function pick(selection: Selection, order: string[], id: string, how: { ctrl: boolean; shift: boolean }, from: string | null = null): Selection {
+  const start = selection.anchor && order.includes(selection.anchor) ? selection.anchor : from && order.includes(from) ? from : null;
+  if (how.shift && start) {
+    const range = rangeOf(order, start, id);
+    return { cells: inOrder(order, how.ctrl ? [...selection.cells, ...range] : range), anchor: start };
   }
   if (how.shift || how.ctrl) return toggle(selection, order, id);
   return { cells: [id], anchor: id };

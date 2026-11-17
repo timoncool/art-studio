@@ -183,6 +183,7 @@
       "promptOlder": "Prompt anterior",
       "promptNewer": "Prompt seguinte",
       "promptParent": "O prompt do qual este foi ramificado",
+      "promptBranch": "Prompt ramificado deste: {{text}}",
       "cmd": {
         "selectAll": "Selecionar todas as tarefas", "clear": "Limpar a seleção", "like": "Marcar o selecionado como «Curtir»", "dislike": "Marcar o selecionado como «Não curtir»",
         "reference": "Usar o selecionado como referências", "download": "Baixar o selecionado", "remove": "Mover o selecionado para a lixeira"

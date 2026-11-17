@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useCommands, type Command } from "../../lib/commands";
 import type { TaskView, UnitView } from "./createStore";
 import { batchFor, cellOf, pendingOf, worksOf } from "./feedLogic";
-import { branchedFrom, promptsOf } from "./promptHistory";
+import { branchedFrom, branchesOf, promptsOf } from "./promptHistory";
 import { referencesReady, useFeed } from "./feedStore";
 import { menuOf, runMenuItem } from "./pictureActions";
 import { useCreate } from "./createStore";
@@ -57,7 +57,13 @@ export default function FeedCommands({ tasks, unit }: { tasks: TaskView[]; unit:
     { id: "create-feed-prompt-older", label: t("create.feed.promptOlder"), group, disabled: promptsOf(tasks).length === 0, run: () => feed.stepPrompt("older") },
     { id: "create-feed-prompt-newer", label: t("create.feed.promptNewer"), group, run: () => feed.stepPrompt("newer") },
     { id: "create-feed-prompt-parent", label: t("create.feed.promptParent"), group, disabled: branchedFrom(tasks, prompt) === null, run: () => feed.promptParent() },
+    ...branchesOf(tasks, prompt).slice(0, 8).map((text, index): Command => ({
+      id: `create-feed-prompt-branch-${index}`, label: t("create.feed.promptBranch", { text }), group, run: () => useCreate.getState().set({ prompt: text }),
+    })),
     picture("similar", t("create.feed.step.similar")),
+    picture("prompt", t("create.feed.menu.prompt")),
+    picture("promptOnly", t("create.feed.menu.promptOnly")),
+    picture("seed", t("create.feed.menu.seed")),
     picture("size", t("create.feed.menu.size")),
     picture("upscale", t("create.feed.menu.upscale")),
     picture("extend", t("create.feed.menu.extend")),

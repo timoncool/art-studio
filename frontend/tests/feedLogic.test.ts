@@ -55,8 +55,12 @@ describe("selection", () => {
     const base = { cells: ["a", "b"], anchor: "d" };
     expect(pick(base, order, "e", { ctrl: true, shift: true }).cells).toEqual(["a", "b", "d", "e"]);
   });
-  it("takes the one cell for a Shift click without an anchor", () => {
+  it("takes the one cell for a Shift click without an anchor and without a focused cell", () => {
     expect(pick(NO_SELECTION, order, "c", { ctrl: false, shift: true })).toEqual({ cells: ["c"], anchor: "c" });
+  });
+  it("takes the range from the focused cell for a Shift click without an anchor", () => {
+    expect(pick(NO_SELECTION, order, "c", { ctrl: false, shift: true }, "a")).toEqual({ cells: ["a", "b", "c"], anchor: "a" });
+    expect(pick({ cells: ["d"], anchor: "d" }, order, "b", { ctrl: false, shift: true }, "a").anchor).toBe("d");
   });
   it("extends from the anchor as the focus moves", () => {
     const start = toggle(NO_SELECTION, order, "b");
