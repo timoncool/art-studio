@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronUp, Copy, Crop, ImagePlus, AtSign, Ratio, X } from "lucide-react";
 import type { ModelCard } from "../../../../lib/art";
 import { addFiles, carriesPicture, copyTag, cropToForm, insertTag, takeDrop, takeSizeFrom } from "./actions";
-import { addVerdict, dragged, limitOf, nudged, whole, type Detail, type Meaning, type Rect, type Slot } from "./logic";
+import { addVerdict, cropFrame, dragged, limitOf, nudged, whole, type Detail, type Meaning, type Rect, type Slot } from "./logic";
 import { move, remove, setCrop, setDetail, setMeaning, setPad, toggle, urlOf, useReferences } from "./store";
 
 const MEANINGS: Meaning[] = ["none", "composition", "object"];
@@ -83,11 +83,12 @@ function Card({ slot, at, last }: { slot: Slot; at: number; last: boolean }) {
   const { t } = useTranslation();
   const [cropping, setCropping] = useState(false);
   const n = at + 1;
+  const framed = slot.crop ? cropFrame(slot.crop, slot.width, slot.height) : null;
   return (
     <li className={`cr-ref${slot.enabled ? "" : " off"}`}>
       <div className="cr-ref-main">
         <span className="cr-ref-thumb">
-          <img src={urlOf(slot.source)} alt="" draggable={false} style={slot.crop ? { objectPosition: `${slot.crop.x * 100}% ${slot.crop.y * 100}%` } : undefined} />
+          {framed ? <img className="cropped" src={urlOf(slot.source)} alt="" draggable={false} style={framed} /> : <img src={urlOf(slot.source)} alt="" draggable={false} />}
           <b className="mono">{n}</b>
         </span>
         <div className="cr-ref-info">

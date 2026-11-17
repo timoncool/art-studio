@@ -232,12 +232,24 @@ export function nudged(crop: Rect, key: string, resize: boolean): Rect | null {
   const dx = key === "ArrowRight" ? step : key === "ArrowLeft" ? -step : 0;
   const dy = key === "ArrowDown" ? step : key === "ArrowUp" ? -step : 0;
   if (dx === 0 && dy === 0) return null;
-  if (resize) {
-    const w = clamp(crop.w + dx, MIN_CROP, 1 - crop.x);
-    const h = clamp(crop.h + dy, MIN_CROP, 1 - crop.y);
-    return { ...crop, w, h };
-  }
-  return { ...crop, x: clamp(crop.x + dx, 0, 1 - crop.w), y: clamp(crop.y + dy, 0, 1 - crop.h) };
+  const next = resize
+    ? { ...crop, w: clamp(crop.w + dx, MIN_CROP, 1 - crop.x), h: clamp(crop.h + dy, MIN_CROP, 1 - crop.y) }
+    : { ...crop, x: clamp(crop.x + dx, 0, 1 - crop.w), y: clamp(crop.y + dy, 0, 1 - crop.h) };
+  return next.x === crop.x && next.y === crop.y && next.w === crop.w && next.h === crop.h ? null : next;
+}
+
+/** Where to put the whole picture inside a square frame so the cropped part fills it (cover); percents of the frame. */
+export function cropFrame(crop: Rect, width: number, height: number): { width: string; height: string; left: string; top: string } | null {
+  if (width <= 0 || height <= 0) return null;
+  const part = { w: crop.w * width, h: crop.h * height };
+  const scale = Math.max(1 / part.w, 1 / part.h);
+  const pct = (value: number) => `${value * 100}%`;
+  return {
+    width: pct(width * scale),
+    height: pct(height * scale),
+    left: pct((1 - part.w * scale) / 2 - crop.x * width * scale),
+    top: pct((1 - part.h * scale) / 2 - crop.y * height * scale),
+  };
 }
 
 /** Why a picture cannot be added now (the words), or null when it can: the model must take references and have a place free. */

@@ -35,7 +35,14 @@ export function takeDrop(data: DataTransfer): void {
 export async function recallWork(work: string): Promise<void> {
   const form = useCreate.getState();
   const task = form.tasks.find((one) => one.units.some((unit) => unit.work === work));
-  if (task) return form.recall(task.id);
+  if (task) {
+    if (task.operation !== "create") {
+      setNotice({ key: "create.refs.recallNone" });
+      return;
+    }
+    form.select(task.id);
+    return form.recall(task.id);
+  }
   try {
     const found = await art.work(work);
     const [view] = fromWorks([{
@@ -86,7 +93,8 @@ export async function copyTag(number: number): Promise<void> {
     await navigator.clipboard.writeText(tag);
     setNotice({ key: "create.refs.copied", values: { tag } });
   } catch (problem) {
-    setNotice({ key: "create.refs.notCopied", values: { tag, detail: problem instanceof Error ? problem.message : String(problem) } });
+    console.warn("[references] the clipboard refused the tag:", problem);
+    setNotice({ key: "create.refs.notCopied", values: { tag, code: "clipboard_denied" } });
   }
 }
 

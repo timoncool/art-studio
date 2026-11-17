@@ -208,6 +208,7 @@
 .cr-ref-main { display: flex; gap: 12px; align-items: flex-start; }
 .cr-ref-thumb { position: relative; flex: none; width: 72px; height: 72px; border-radius: 8px; overflow: hidden; background: var(--color-surface-2); }
 .cr-ref-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cr-ref-thumb img.cropped { position: absolute; max-width: none; object-fit: fill; }
 .cr-ref-thumb b { position: absolute; left: 4px; top: 4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; display: grid; place-items: center; font-size: 12px; background: var(--color-accent-fill); color: var(--color-on-accent); }
 .cr-ref-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .cr-ref-head { display: flex; align-items: center; gap: 8px; font-size: 13px; }

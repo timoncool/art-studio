@@ -151,7 +151,7 @@
       "insert": "Poner @{{n}} en el prompt",
       "copy": "Copiar @{{n}}",
       "copied": "{{tag}} está copiado. Pégalo en el prompt.",
-      "notCopied": "{{tag}} no se copió: {{detail}}",
+      "notCopied": "{{tag}} no se copió: el navegador no permitió escribir en el portapapeles ({{code}}). Haga clic dentro de la ventana y vuelva a intentarlo, o escriba la etiqueta a mano.",
       "mention": "Referencias",
       "meaning": { "label": "Función de la referencia", "none": "Tal cual", "composition": "Composición", "object": "Objeto" },
       "detail": { "label": "Detalle de las referencias", "normal": "Normal", "full": "Tamaño completo", "help": "Normal entrega al modelo cerca de 1 MP de cada imagen, mucho más rápido. Tamaño completo entrega la imagen entera." },

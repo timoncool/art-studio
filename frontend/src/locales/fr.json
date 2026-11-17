@@ -151,7 +151,7 @@
       "insert": "Mettre @{{n}} dans la requête",
       "copy": "Copier @{{n}}",
       "copied": "{{tag}} est copié. Collez-le dans la requête.",
-      "notCopied": "{{tag}} n'a pas été copié : {{detail}}",
+      "notCopied": "{{tag}} n'a pas été copié : le navigateur a refusé d'écrire dans le presse-papiers ({{code}}). Cliquez dans la fenêtre et réessayez, ou saisissez l'étiquette à la main.",
       "mention": "Références",
       "meaning": { "label": "Rôle de la référence", "none": "Telle quelle", "composition": "Composition", "object": "Objet" },
       "detail": { "label": "Détail des références", "normal": "Normal", "full": "Taille réelle", "help": "Normal donne au modèle environ 1 Mpx de chaque image, bien plus vite. Taille réelle lui donne l'image entière." },

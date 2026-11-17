@@ -4,7 +4,7 @@ import { SECTIONS } from "../src/components/create/sections";
 import { useCreate } from "../src/components/create/createStore";
 import {
   aspectOfShape, cropToShape, dangling, dragged, mentionAt, moved, named, nearestAspect, offered, pasteIsPicture, problemList, referencesOf, reading, renderPlan, shapeOf,
-  cutCount, withMention, worded, REDUCE_PIXELS, addVerdict, nudged, unworded, type Slot,
+  cutCount, withMention, worded, REDUCE_PIXELS, addVerdict, nudged, unworded, cropFrame, type Slot,
 } from "../src/components/create/sections/references/logic";
 import { art } from "../src/lib/art";
 import { addFiles, addReference, copyTag, recallWork } from "../src/components/create/sections/references/actions";
@@ -226,7 +226,7 @@ describe("sending a work and copying a tag", () => {
     expect(write).toHaveBeenCalledWith("@2");
     expect(useReferences.getState().notice).toEqual({ key: "create.refs.copied", values: { tag: "@2" } });
     await copyTag(2);
-    expect(useReferences.getState().notice).toEqual({ key: "create.refs.notCopied", values: { tag: "@2", detail: "denied" } });
+    expect(useReferences.getState().notice).toEqual({ key: "create.refs.notCopied", values: { tag: "@2", code: "clipboard_denied" } });
   });
 });
 
@@ -344,10 +344,19 @@ describe("nudging the crop frame by keys", () => {
     const frame = { x: 0.1, y: 0.1, w: 0.5, h: 0.5 };
     expect(nudged(frame, "ArrowRight", false)?.x).toBeCloseTo(0.12, 10);
     expect(nudged(frame, "ArrowRight", false)).toMatchObject({ y: 0.1, w: 0.5, h: 0.5 });
-    expect(nudged({ x: 0.5, y: 0, w: 0.5, h: 0.5 }, "ArrowRight", false)?.x).toBe(0.5);
+    expect(nudged({ x: 0.5, y: 0, w: 0.5, h: 0.5 }, "ArrowRight", false)).toBeNull();
     expect(nudged(frame, "ArrowLeft", true)?.w).toBeCloseTo(0.48, 10);
-    expect(nudged({ x: 0, y: 0, w: 1, h: 1 }, "ArrowDown", true)?.h).toBe(1);
+    expect(nudged({ x: 0, y: 0, w: 1, h: 1 }, "ArrowDown", true)).toBeNull();
+    expect(nudged({ x: 0, y: 0, w: 1, h: 1 }, "ArrowRight", false)).toBeNull();
+    expect(nudged({ x: 0, y: 0, w: 1, h: 1 }, "ArrowLeft", true)?.w).toBeCloseTo(0.98, 10);
     expect(nudged(frame, "a", false)).toBeNull();
+  });
+
+  it("places the picture in a square frame so the cropped part fills it", () => {
+    expect(cropFrame({ x: 0, y: 0, w: 0.5, h: 1 }, 2000, 1000)).toEqual({ width: "200%", height: "100%", left: "0%", top: "0%" });
+    expect(cropFrame({ x: 0.5, y: 0, w: 0.5, h: 1 }, 2000, 1000)).toEqual({ width: "200%", height: "100%", left: "-100%", top: "0%" });
+    expect(cropFrame({ x: 0, y: 0, w: 1, h: 1 }, 2000, 1000)?.width).toBe("200%");
+    expect(cropFrame({ x: 0, y: 0, w: 0.5, h: 0.5 }, 0, 0)).toBeNull();
   });
 });
 
@@ -388,10 +397,29 @@ describe("what the person is told when a reference fails", () => {
 
 describe("a work dropped on the prompt field", () => {
   it("brings back the task that made it, through the form's own recall", async () => {
-    const recall = vi.fn().mockResolvedValue(undefined);
-    useCreate.setState({ tasks: [{ id: "t1", prompt: "p", model: "m", operation: "create", units: [{ work: "w-7" }] }] as never, recall });
+    const recipe: Recipe = { model: "qwen-image-21", prompt: "the object from <image2> next to <image1>", references: [{ work: "a" }, { work: "b" }], count: 3, steps: 30, width: 1024, height: 1024 };
+    vi.spyOn(art, "work").mockResolvedValue({ recipe } as never);
+    const unit = { index: 0, work: "w-7", status: "done", size: { width: 1024, height: 1024 } };
+    const other = { id: "t0", prompt: "other", model: "qwen-image-21", operation: "create", units: [{ ...unit, work: "w-0" }] };
+    useCreate.setState({
+      models: [model("qwen-image-21", 3)], modelId: "qwen-image-21", activeTask: "t0", count: 1, steps: "", prompt: "",
+      tasks: [other, { id: "t1", prompt: recipe.prompt, model: "qwen-image-21", operation: "create", units: [unit] }] as never,
+    });
+    useReferences.setState({ slots: [slot("stale")] });
     await recallWork("w-7");
-    expect(recall).toHaveBeenCalledWith("t1");
-    expect(useReferences.getState().slots).toEqual([]);
+    await vi.waitFor(() => expect(useCreate.getState().count).toBe(3));
+    expect(useCreate.getState().activeTask).toBe("t1");
+    expect(useCreate.getState().steps).toBe("30");
+    expect(useCreate.getState().prompt).toBe("@2 next to @1");
+    const slots = useReferences.getState().slots;
+    expect(slots.map((one) => one.source)).toEqual([{ work: "a" }, { work: "b" }]);
+    expect(slots.map((one) => one.meaning)).toEqual(["none", "object"]);
+  });
+
+  it("says so when the task of the work is not one made from words", async () => {
+    useCreate.setState({ tasks: [{ id: "t2", prompt: "p", model: "m", operation: "upscale", units: [{ work: "w-9" }] }] as never, activeTask: null });
+    await recallWork("w-9");
+    expect(useReferences.getState().notice).toEqual({ key: "create.refs.recallNone" });
+    expect(useCreate.getState().activeTask).toBeNull();
   });
 });

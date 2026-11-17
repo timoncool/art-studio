@@ -151,7 +151,7 @@
       "insert": "Pôr @{{n}} no pedido",
       "copy": "Copiar @{{n}}",
       "copied": "{{tag}} foi copiado. Cole-o no pedido.",
-      "notCopied": "{{tag}} não foi copiado: {{detail}}",
+      "notCopied": "{{tag}} não foi copiado: o navegador não permitiu escrever na área de transferência ({{code}}). Clique dentro da janela e tente de novo, ou digite a etiqueta à mão.",
       "mention": "Referências",
       "meaning": { "label": "Papel da referência", "none": "Como está", "composition": "Composição", "object": "Objeto" },
       "detail": { "label": "Detalhe das referências", "normal": "Normal", "full": "Tamanho total", "help": "Normal entrega ao modelo cerca de 1 MP de cada imagem, bem mais rápido. Tamanho total entrega a imagem inteira." },
