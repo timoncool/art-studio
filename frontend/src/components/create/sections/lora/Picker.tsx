@@ -3,22 +3,17 @@ import { useTranslation } from "react-i18next";
 import { Check, LayoutGrid, List, Power, Search, X } from "lucide-react";
 import { art, type Asset } from "../../../../lib/art";
 import { fmtBytes } from "../../../../lib/format";
-import type { Media } from "../../../../lib/catalog";
 import { useStore } from "../../../../store";
 import Cover from "../../../models/Cover";
 import { blurRadius } from "../../../models/modelsLogic";
 import { useModels } from "../../../models/modelsStore";
 import { useCreate } from "../../createStore";
-import { pickerItems, stops, type Fit, type Pick } from "./logic";
+import { coverOf } from "./cover";
+import { groupJump, pickerGroups, stops, type Fit, type Pick } from "./logic";
 import { useLora } from "./store";
 import "../../../models/models.css";
 
 const TILE = 168;
-
-function coverOf(asset: Asset): Media | null {
-  if (!asset.cover) return null;
-  return { url: art.assetCoverUrl(asset.id, true), preview_url: art.assetCoverUrl(asset.id), kind: "image", width: null, height: null, adult_level: asset.examples.length > 0 ? asset.examples[0].adult_level : 0 };
-}
 
 function Reason({ fit, asset, model }: { fit: Fit; asset: Asset; model: string }) {
   const { t } = useTranslation();
@@ -80,7 +75,9 @@ export default function Picker({ quick }: { quick: boolean }) {
   const [cursor, setCursor] = useState(0);
   const [said, setSaid] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const items = useMemo(() => pickerItems(assets, model, text, recent), [assets, model, text, recent]);
+  const groups = useMemo(() => pickerGroups(assets, model, text, recent), [assets, model, text, recent]);
+  const items = useMemo(() => groups.flatMap((group) => group.picks), [groups]);
+  const dialog = useRef<HTMLDivElement>(null);
   const at = Math.min(cursor, Math.max(0, items.length - 1));
   const modelName = model ? model.name : "";
   useEffect(() => {
@@ -105,9 +102,26 @@ export default function Picker({ quick }: { quick: boolean }) {
   const onKey = (event: KeyboardEvent) => {
     const inField = event.target instanceof HTMLInputElement;
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); return; }
-    if (event.key === "ArrowDown" || (event.key === "ArrowRight" && !inField)) { event.preventDefault(); setCursor(Math.min(items.length - 1, at + 1)); setSaid(null); return; }
-    if (event.key === "ArrowUp" || (event.key === "ArrowLeft" && !inField)) { event.preventDefault(); setCursor(Math.max(0, at - 1)); setSaid(null); return; }
-    if (event.key === "Enter" && inField && items[at]) { event.preventDefault(); apply(items[at]); }
+    if (event.key === "Tab") {
+      const tabbable = [...(dialog.current?.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled])") ?? [])];
+      const first = tabbable[0];
+      const last = tabbable[tabbable.length - 1];
+      if (first && last && event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (first && last && !event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      return;
+    }
+    if (event.key === "ArrowDown") { event.preventDefault(); setCursor(Math.min(items.length - 1, at + 1)); setSaid(null); return; }
+    if (event.key === "ArrowUp") { event.preventDefault(); setCursor(Math.max(0, at - 1)); setSaid(null); return; }
+    if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && (!inField || text === "")) {
+      event.preventDefault();
+      setCursor(groupJump(groups, at, event.key === "ArrowRight" ? 1 : -1));
+      setSaid(null);
+      return;
+    }
+    if (event.key !== "Enter") return;
+    if (inField && items[at]) { event.preventDefault(); apply(items[at]); return; }
+    const target = event.target instanceof HTMLElement && event.target.getAttribute("role") === "option" ? items[Number(event.target.dataset.loraIndex)] : undefined;
+    if (target) { event.preventDefault(); apply(target); }
   };
   const mark = (pick: Pick) => {
     const entry = entries.find((one) => one.asset === pick.asset.id);
@@ -123,7 +137,7 @@ export default function Picker({ quick }: { quick: boolean }) {
         </div>
       );
     }
-    if (phase !== "ready") return <div className="lr-skeleton" aria-busy="true" aria-label={t("lora.picker.loading")}>{[0, 1, 2, 3].map((one) => <i key={one} />)}</div>;
+    if (phase !== "ready" && assets.length === 0) return <div className="lr-skeleton" aria-busy="true" aria-label={t("lora.picker.loading")}>{[0, 1, 2, 3].map((one) => <i key={one} />)}</div>;
     if (assets.length === 0) {
       return (
         <div className="lr-state">
@@ -141,9 +155,7 @@ export default function Picker({ quick }: { quick: boolean }) {
         </div>
       );
     }
-    return (
-      <div className={view === "grid" ? "md-grid lr-grid" : "lr-list"} role="listbox" aria-label={t("create.layer.lora")} style={{ "--md-tile": `${TILE}px` } as React.CSSProperties}>
-        {items.map((pick, index) => {
+    const item = (pick: Pick, index: number) => {
           const { asset, fit } = pick;
           const grey = stops(fit);
           const level = asset.examples.length > 0 ? asset.examples[0].adult_level : 0;
@@ -168,6 +180,22 @@ export default function Picker({ quick }: { quick: boolean }) {
               {mark(pick)}
             </button>
           );
+    };
+    let offset = 0;
+    return (
+      <div role="listbox" aria-label={t("create.layer.lora")}>
+        {groups.map((group) => {
+          const first = offset;
+          offset += group.picks.length;
+          const title = group.recent ? t("lora.picker.recent") : group.folder ? group.folder : t("lora.picker.loose");
+          return (
+            <section key={group.id} role="group" aria-label={title} className="lr-group">
+              <h3 className="lr-group-title">{title}</h3>
+              <div className={view === "grid" ? "md-grid lr-grid" : "lr-list"} style={{ "--md-tile": `${TILE}px` } as React.CSSProperties}>
+                {group.picks.map((pick, index) => item(pick, first + index))}
+              </div>
+            </section>
+          );
         })}
       </div>
     );
@@ -175,7 +203,7 @@ export default function Picker({ quick }: { quick: boolean }) {
   const shown = items.length > 0 ? items[at] : null;
   return (
     <div className="lr-scrim" onClick={close}>
-      <div role="dialog" aria-modal="true" aria-labelledby="lora-picker-title" className="lr-dialog" onClick={(event) => event.stopPropagation()} onKeyDown={onKey}>
+      <div role="dialog" aria-modal="true" aria-labelledby="lora-picker-title" className="lr-dialog" ref={dialog} onClick={(event) => event.stopPropagation()} onKeyDown={onKey}>
         <div className="lr-head">
           <b id="lora-picker-title">{t("lora.picker.title")}</b>
           <label className="lr-search">

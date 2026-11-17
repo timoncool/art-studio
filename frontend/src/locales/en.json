@@ -23,14 +23,18 @@
     "baseUnknown": "base not stated",
     "size": "file {{size}}",
     "weight": "Weight",
-    "recommended": "recommended {{value}}",
-    "recommendedHint": "The weight this LoRA is meant to be used with. Click to set it.",
+    "defaultWeight": "default {{value}}",
+    "defaultWeightHint": "The file names no weight of its own, so the default is used. Click to set it.",
     "scopeLabel": "Where the weight acts",
     "scope": {
       "whole": "Whole",
       "blocks": "By blocks",
       "steps": "By steps",
-      "reason": "This engine takes one weight for the whole LoRA, not by blocks or by steps."
+      "reason": "This engine takes one weight for the whole LoRA, not by blocks or by steps.",
+      "splitLabel": "Weight per part",
+      "textEncoder": "Text encoder",
+      "model": "Model",
+      "splitReason": "This engine takes one weight for the whole LoRA, not a separate one for the text encoder and for the model."
     },
     "triggers": "Trigger words",
     "noTriggers": "This LoRA names no trigger words.",
@@ -94,7 +98,9 @@
       "openModels": "Open Models",
       "nothing": "Nothing for “{{text}}”.",
       "reset": "Clear the search",
-      "keys": "Up and Down choose, Enter adds or switches, Esc closes"
+      "recent": "Recent",
+      "loose": "No folder",
+      "keys": "Up and Down choose, Left and Right jump between groups, Enter adds or switches, Esc closes"
     }
   },
   "create": {
@@ -397,7 +403,8 @@
     "esc": "Close / exit fullscreen",
     "settings": "Settings",
     "helpWindow": "Help",
-    "palette": "Command palette"
+    "palette": "Command palette",
+    "loraQuick": "Quick pick of a LoRA (Create screen)"
   },
   "setup": {
     "takenFrom": "taken from {{app}} instead of downloading",

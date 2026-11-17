@@ -26,7 +26,7 @@ function Notice() {
   return (
     <div className="lr-toast" role="status" aria-live="polite">
       <span>{t(notice.kind === "off" ? "lora.notice.off" : "lora.notice.back", { names })}</span>
-      {notice.kind === "off" && <button type="button" className="cr-chip" onClick={undo}><Undo2 size={14} />{t("lora.undo")}</button>}
+      <button type="button" className="cr-chip" onClick={undo}><Undo2 size={14} />{t("lora.undo")}</button>
       <button type="button" className="cr-icon lr-x" title={t("a11y.close")} aria-label={t("a11y.close")} onClick={dismiss}><X size={14} /></button>
     </div>
   );

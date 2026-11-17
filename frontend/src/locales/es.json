@@ -23,14 +23,18 @@
     "baseUnknown": "base sin indicar",
     "size": "archivo {{size}}",
     "weight": "Peso",
-    "recommended": "recomendado {{value}}",
-    "recommendedHint": "El peso con el que esta LoRA está pensada para usarse. Haz clic para fijarlo.",
+    "defaultWeight": "por defecto {{value}}",
+    "defaultWeightHint": "El archivo no indica un peso propio, así que se usa el predeterminado. Haz clic para fijarlo.",
     "scopeLabel": "Dónde actúa el peso",
     "scope": {
       "whole": "Entera",
       "blocks": "Por bloques",
       "steps": "Por pasos",
-      "reason": "Este motor admite un solo peso para toda la LoRA, no por bloques ni por pasos."
+      "reason": "Este motor admite un solo peso para toda la LoRA, no por bloques ni por pasos.",
+      "splitLabel": "Peso por partes",
+      "textEncoder": "Codificador de texto",
+      "model": "Modelo",
+      "splitReason": "Este motor admite un solo peso para toda la LoRA, no uno aparte para el codificador de texto y otro para el modelo."
     },
     "triggers": "Palabras gatillo",
     "noTriggers": "Esta LoRA no indica palabras gatillo.",
@@ -94,7 +98,9 @@
       "openModels": "Abrir Modelos",
       "nothing": "Nada para «{{text}}».",
       "reset": "Borrar la búsqueda",
-      "keys": "Arriba y abajo eligen, Intro añade o cambia, Esc cierra"
+      "recent": "Recientes",
+      "loose": "Sin carpeta",
+      "keys": "Arriba y abajo eligen, izquierda y derecha saltan entre grupos, Intro añade o cambia, Esc cierra"
     }
   },
   "create": {
@@ -399,7 +405,8 @@
     "esc": "Cerrar / salir de pantalla completa",
     "settings": "Ajustes",
     "helpWindow": "Ayuda",
-    "palette": "Paleta de comandos"
+    "palette": "Paleta de comandos",
+    "loraQuick": "Selección rápida de LoRA (pantalla Crear)"
   },
   "setup": {
     "takenFrom": "tomado de {{app}} sin descargarlo",

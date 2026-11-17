@@ -1,8 +1,10 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import type { Asset, ModelCard, Recipe } from "../src/lib/art";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { art, type Asset, type ModelCard, type Recipe } from "../src/lib/art";
 import { contributed, problemsOf, recallSections, SECTIONS } from "../src/components/create/sections";
-import { entryOf, fitOf, hasWord, pickerItems, reconcile, withoutWord, withTriggers } from "../src/components/create/sections/lora/logic";
+import { entryOf, fitOf, folderOf, groupJump, hasWord, pickerGroups, pickerItems, reconcile, withoutWord, withTriggers } from "../src/components/create/sections/lora/logic";
 import { useLora } from "../src/components/create/sections/lora/store";
+
+vi.mock("../src/components/create/sections/lora/watch", () => ({ start: vi.fn() }));
 
 const model = (id: string, family: string, lora = true): ModelCard => ({
   id, name: id, engine: "mock", engine_name: "Mock", family, place: "local", unavailable: null, components: [],
@@ -15,7 +17,7 @@ const flux = model("flux", "flux3");
 const plain = model("plain", "krea2", false);
 
 const lora = (id: string, family: string | null, triggers: string[] = [], name = id): Asset => ({
-  id, name, kind: "lora", sub_kind: null, family, base: family, bytes: 1000, verified: true,
+  id, name, kind: "lora", sub_kind: null, family, base: family, bytes: 1000, verified: true, file: `models/lora/${family ?? "other"}/${id}.safetensors`,
   triggers: triggers.map((word) => ({ word, from: "site" })), description: null, cover: false, examples: [], problems: [],
 });
 const detail = lora("detail", "krea2", ["detail xl"], "Detail");
@@ -151,10 +153,47 @@ describe("switching the model", () => {
     expect(useLora.getState().entries[0]).toMatchObject({ enabled: false, autoOff: true });
   });
 
+  it("lets the person undo the coming back too", () => {
+    useLora.getState().add(detail);
+    useLora.getState().applyModel(flux);
+    useLora.getState().applyModel(krea);
+    expect(useLora.getState().notice).toMatchObject({ kind: "back", undo: ["detail"] });
+    useLora.getState().undo();
+    expect(useLora.getState().entries[0]).toMatchObject({ enabled: false, autoOff: false });
+  });
+
+  it("does nothing while the model is not in the list", () => {
+    useLora.getState().add(detail);
+    useLora.getState().applyModel(flux);
+    useLora.getState().applyModel(undefined);
+    expect(useLora.getState().entries[0]).toMatchObject({ enabled: false, autoOff: true });
+    expect(useLora.getState().modelKey).toBe("flux|flux3|true");
+    expect(useLora.getState().notice).toMatchObject({ kind: "off" });
+  });
+
   it("leaves a LoRA with no known base on", () => {
     const { entries, off } = reconcile([entryOf(unknown)], flux);
     expect(off).toEqual([]);
     expect(entries[0].enabled).toBe(true);
+  });
+});
+
+describe("reading the installed LoRAs", () => {
+  it("runs once more a load asked while one is in flight, so the later answer wins", async () => {
+    let release: (assets: Asset[]) => void = () => undefined;
+    const spy = vi.spyOn(art, "assets")
+      .mockImplementationOnce(() => new Promise<Asset[]>((resolve) => { release = resolve; }))
+      .mockResolvedValueOnce([detail]);
+    useLora.setState({ assets: [], phase: "idle" });
+    useLora.getState().add(style);
+    const first = useLora.getState().load();
+    void useLora.getState().load();
+    release([detail, style]);
+    await first;
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(useLora.getState().assets.map((one) => one.id)).toEqual(["detail"]);
+    expect(problemsOf(krea).map((one) => one.id)).toContain("lora.style.missing");
+    spy.mockRestore();
   });
 });
 
@@ -189,6 +228,26 @@ describe("the picker's list", () => {
     expect(names(["style"]).map(([id]) => id)).toEqual(["style", "detail", "unknown", "other"]);
     expect(names([], "inkwash")).toEqual([["style", "ok"]]);
     expect(pickerItems([detail], plain, "", [])[0].fit).toBe("unsupported");
+  });
+
+  it("groups by folder under a labelled recent group and walks the groups", () => {
+    const loose: Asset = { ...lora("loose", "krea2", [], "Loose"), file: "models/lora/loose.safetensors" };
+    expect(folderOf(detail)).toBe("krea2");
+    expect(folderOf(loose)).toBe("");
+    expect(folderOf({ ...detail, file: "models/lora/krea2/deep/one.safetensors" })).toBe("krea2/deep");
+    const groups = pickerGroups([other, detail, style, unknown, loose], krea, "", ["style", "gone"]);
+    expect(groups.map((group) => [group.id, group.recent, group.picks.map((pick) => pick.asset.id)])).toEqual([
+      ["recent", true, ["style"]],
+      ["folder:", false, ["loose"]],
+      ["folder:krea2", false, ["detail"]],
+      ["folder:other", false, ["unknown"]],
+      ["folder:flux3", false, ["other"]],
+    ]);
+    expect(groupJump(groups, 0, 1)).toBe(1);
+    expect(groupJump(groups, 2, 1)).toBe(3);
+    expect(groupJump(groups, 3, -1)).toBe(2);
+    expect(groupJump(groups, 0, -1)).toBe(0);
+    expect(groupJump(groups, 4, 1)).toBe(4);
   });
 
   it("reads the stand of a LoRA to a model as the service does", () => {

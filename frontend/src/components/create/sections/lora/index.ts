@@ -6,7 +6,7 @@ import { useLora } from "./store";
 
 let started = false;
 
-/** Brings up what must live while the row is closed (the picker, the notice, the keys, the commands); asked from the form's own calls. */
+/** Brings up what must live while the row is closed (the picker, the notice, the keys, the commands); asked only when the form draws the row, never by the pure calls that build a recipe. */
 function ensure(): void {
   if (started || typeof window === "undefined" || typeof document === "undefined") return;
   started = true;
@@ -17,7 +17,6 @@ function ensure(): void {
 }
 
 function problems(model: ModelCard | undefined): Problem[] {
-  ensure();
   if (!model) return [];
   const { entries, assets, phase } = useLora.getState();
   const found: Problem[] = [];
@@ -55,7 +54,6 @@ export const section: Section = {
   id: "lora",
   order: 30,
   contribute: (recipe: Recipe) => {
-    ensure();
     const { entries } = useLora.getState();
     const loras = lorasOf(entries);
     if (loras.length === 0) return recipe;

@@ -42,6 +42,8 @@ export type Asset = {
   id: string; name: string; kind: "checkpoint" | "lora" | "vae" | "upscaler" | "embedding" | "other"; sub_kind: string | null;
   /** The program's family; null when nothing says which, and such a LoRA is offered to every model. */
   family: string | null; base: string | null; bytes: number; verified: boolean;
+  /** Under the data folder, with `/`. */
+  file: string;
   triggers: { word: string; from: string }[]; description: string | null; cover: boolean; examples: AssetExample[]; problems: string[];
 };
 export type Unit = { index: number; job_id: string; seed: number };

@@ -1,25 +1,21 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Plus, RotateCcw, X } from "lucide-react";
-import { art, type Asset, type ModelCard } from "../../../../lib/art";
-import type { Media } from "../../../../lib/catalog";
+import type { Asset, ModelCard } from "../../../../lib/art";
+import { SHORTCUTS } from "../../../../lib/shortcuts";
 import { fmtBytes } from "../../../../lib/format";
 import Cover from "../../../models/Cover";
 import { blurRadius } from "../../../models/modelsLogic";
 import { useModels } from "../../../models/modelsStore";
 import { useCreate } from "../../createStore";
+import { coverOf } from "./cover";
 import { clampWeight, DEFAULT_WEIGHT, enabledOf, fitOf, hasWord, stops, triggersOf, weightText, withoutWord, withTriggers, type Entry } from "./logic";
 import { useLora } from "./store";
 import "./lora.css";
 
-const QUICK_KEY = "Alt+L";
+const QUICK_KEY = SHORTCUTS.loraQuick;
 const SLIDER_MIN = -2;
 const SLIDER_MAX = 2;
-
-function mediaOf(asset: Asset | undefined): Media | null {
-  if (!asset || !asset.cover) return null;
-  return { url: art.assetCoverUrl(asset.id, true), preview_url: art.assetCoverUrl(asset.id), kind: "image", width: null, height: null, adult_level: asset.examples.length > 0 ? asset.examples[0].adult_level : 0 };
-}
 
 function Weight({ entry }: { entry: Entry }) {
   const { t } = useTranslation();
@@ -29,7 +25,7 @@ function Weight({ entry }: { entry: Entry }) {
     if (draft !== null && draft.trim() !== "" && Number.isFinite(Number(draft))) setWeight(entry.asset, Number(draft));
     setDraft(null);
   };
-  const recommended = entry.weight === DEFAULT_WEIGHT;
+  const atDefault = entry.weight === DEFAULT_WEIGHT;
   return (
     <div className="lr-weight">
       <input type="range" min={SLIDER_MIN} max={SLIDER_MAX} step={0.05} value={Math.min(SLIDER_MAX, Math.max(SLIDER_MIN, entry.weight))}
@@ -37,8 +33,8 @@ function Weight({ entry }: { entry: Entry }) {
       <input type="number" className="cr-input mono lr-number" min={-4} max={4} step={0.05} value={draft === null ? weightText(entry.weight) : draft}
         aria-label={t("lora.weight")} onChange={(event) => setDraft(event.target.value)} onBlur={commit}
         onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commit(); } }} />
-      <button type="button" className={`cr-chip lr-reco${recommended ? " on" : ""}`} aria-pressed={recommended} title={t("lora.recommendedHint")} onClick={() => setWeight(entry.asset, clampWeight(DEFAULT_WEIGHT))}>
-        <RotateCcw size={12} />{t("lora.recommended", { value: weightText(DEFAULT_WEIGHT) })}
+      <button type="button" className={`cr-chip lr-reco${atDefault ? " on" : ""}`} aria-pressed={atDefault} title={t("lora.defaultWeightHint")} onClick={() => setWeight(entry.asset, clampWeight(DEFAULT_WEIGHT))}>
+        <RotateCcw size={12} />{t("lora.defaultWeight", { value: weightText(DEFAULT_WEIGHT) })}
       </button>
     </div>
   );
@@ -77,7 +73,7 @@ function EntryCard({ entry, model, asset, ready }: { entry: Entry; model: ModelC
   return (
     <li className={`lr-entry${entry.enabled ? "" : " off"}${stops(fit) || missing ? " bad" : ""}`}>
       <div className="lr-entry-head">
-        <span className="lr-thumb"><Cover media={mediaOf(asset)} blur={blurRadius(level, 44, adult)} label="" /></span>
+        <span className="lr-thumb"><Cover media={coverOf(asset)} blur={blurRadius(level, 44, adult)} label="" /></span>
         <span className="lr-entry-name">
           <b>{entry.name}</b>
           <small className="lr-muted">
@@ -100,6 +96,13 @@ function EntryCard({ entry, model, asset, ready }: { entry: Entry; model: ModelC
           <button type="button" disabled title={t("lora.scope.reason")}>{t("lora.scope.steps")}</button>
         </span>
         <small className="lr-muted">{t("lora.scope.reason")}</small>
+      </div>
+      <div className="lr-scope">
+        <span className="cr-seg" role="group" aria-label={t("lora.scope.splitLabel")}>
+          <button type="button" disabled title={t("lora.scope.splitReason")}>{t("lora.scope.textEncoder")}</button>
+          <button type="button" disabled title={t("lora.scope.splitReason")}>{t("lora.scope.model")}</button>
+        </span>
+        <small className="lr-muted">{t("lora.scope.splitReason")}</small>
       </div>
       <Triggers entry={entry} />
     </li>

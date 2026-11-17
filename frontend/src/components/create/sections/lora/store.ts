@@ -38,6 +38,8 @@ type State = {
 };
 
 let noticeId = 0;
+let reading = false;
+let askedAgain = false;
 const message = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
 
 const patch = (entries: Entry[], id: string, change: (entry: Entry) => Entry): Entry[] => entries.map((entry) => (entry.asset === id ? change(entry) : entry));
@@ -45,19 +47,30 @@ const patch = (entries: Entry[], id: string, change: (entry: Entry) => Entry): E
 export const useLora = create<State>((set, get) => ({
   entries: [], assets: [], phase: "idle", error: null, notice: null, recent: [], picker: null, modelKey: null,
   load: async () => {
-    if (get().phase === "loading") return;
-    set({ phase: "loading", error: null });
+    if (reading) {
+      askedAgain = true;
+      return;
+    }
+    reading = true;
     try {
-      const assets = await art.assets({ kind: "lora" });
-      set((state) => ({
-        assets, phase: "ready",
-        entries: state.entries.map((entry) => {
-          const found = assets.find((asset) => asset.id === entry.asset);
-          return found ? refreshed(entry, found) : entry;
-        }),
-      }));
-    } catch (problem) {
-      set({ phase: "error", error: message(problem) });
+      do {
+        askedAgain = false;
+        if (get().phase !== "ready") set({ phase: "loading", error: null });
+        try {
+          const assets = await art.assets({ kind: "lora" });
+          set((state) => ({
+            assets, phase: "ready", error: null,
+            entries: state.entries.map((entry) => {
+              const found = assets.find((asset) => asset.id === entry.asset);
+              return found ? refreshed(entry, found) : entry;
+            }),
+          }));
+        } catch (problem) {
+          set({ phase: "error", error: message(problem) });
+        }
+      } while (askedAgain);
+    } finally {
+      reading = false;
     }
   },
   loadRecent: () => {
@@ -79,19 +92,21 @@ export const useLora = create<State>((set, get) => ({
   clear: () => set({ entries: [] }),
   switchOff: (ids) => set((state) => ({ entries: state.entries.map((entry) => (ids.includes(entry.asset) ? { ...entry, enabled: false, autoOff: false } : entry)) })),
   applyModel: (model) => {
-    const key = model ? `${model.id}|${model.family}|${model.caps.lora}` : "";
+    if (!model) return;
+    const key = `${model.id}|${model.family}|${model.caps.lora}`;
     if (key === get().modelKey) return;
     set({ modelKey: key });
     const { entries, off, back } = reconcile(get().entries, model);
     if (off.length === 0 && back.length === 0) return;
     const kind = off.length > 0 ? "off" : "back";
     const named = kind === "off" ? off : back;
-    set({ entries, notice: { id: ++noticeId, kind, names: named.map((entry) => entry.name), undo: off.map((entry) => entry.asset) } });
+    set({ entries, notice: { id: ++noticeId, kind, names: named.map((entry) => entry.name), undo: named.map((entry) => entry.asset) } });
   },
   undo: () => {
     const notice = get().notice;
     if (!notice) return;
-    set((state) => ({ notice: null, entries: state.entries.map((entry) => (notice.undo.includes(entry.asset) ? { ...entry, enabled: true, autoOff: false } : entry)) }));
+    const enabled = notice.kind === "off";
+    set((state) => ({ notice: null, entries: state.entries.map((entry) => (notice.undo.includes(entry.asset) ? { ...entry, enabled, autoOff: false } : entry)) }));
   },
   dismiss: () => set({ notice: null }),
   open: (quick) => set({ picker: { quick } }),

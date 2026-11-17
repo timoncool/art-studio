@@ -113,12 +113,39 @@ const matches = (asset: Asset, text: string): boolean => {
 
 /** The picker's order: what the model takes first, the recent ones ahead, what it cannot take last and grey. */
 export function pickerItems(assets: Asset[], model: ModelCard | undefined, text: string, recent: string[]): Pick[] {
-  const rank = (pick: Pick) => {
-    const at = recent.indexOf(pick.asset.id);
-    return [stops(pick.fit) ? 1 : 0, at < 0 ? recent.length : at] as const;
-  };
-  return assets
-    .filter((asset) => matches(asset, text))
-    .map((asset) => ({ asset, fit: fitOf(model, asset.family) }))
-    .sort((a, b) => rank(a)[0] - rank(b)[0] || rank(a)[1] - rank(b)[1] || a.asset.name.localeCompare(b.asset.name));
+  return pickerGroups(assets, model, text, recent).flatMap((group) => group.picks);
+}
+
+/** The folder of a LoRA under `models/lora`, with `/`; empty for one that lies loose in it. */
+export function folderOf(asset: Asset): string {
+  const parts = asset.file.split("/");
+  const at = parts.indexOf("lora");
+  return parts.slice(at >= 0 ? at + 1 : 0, -1).join("/");
+}
+
+/** A run of the picker: the recent LoRAs, or the LoRAs of one folder. */
+export type Group = { id: string; recent: boolean; folder: string; picks: Pick[] };
+
+/** The picker's groups in the order they are walked: the recent ones first, then the folders; in each, what the model takes comes before what it cannot take. */
+export function pickerGroups(assets: Asset[], model: ModelCard | undefined, text: string, recent: string[]): Group[] {
+  const picks: Pick[] = assets.filter((asset) => matches(asset, text)).map((asset) => ({ asset, fit: fitOf(model, asset.family) }));
+  const ordered = (list: Pick[], by: (a: Pick, b: Pick) => number) => [...list].sort((a, b) => Number(stops(a.fit)) - Number(stops(b.fit)) || by(a, b));
+  const byName = (a: Pick, b: Pick) => a.asset.name.localeCompare(b.asset.name);
+  const groups: Group[] = [];
+  const recentPicks = recent.flatMap((id) => picks.filter((pick) => pick.asset.id === id));
+  if (recentPicks.length > 0) groups.push({ id: "recent", recent: true, folder: "", picks: ordered(recentPicks, (a, b) => recent.indexOf(a.asset.id) - recent.indexOf(b.asset.id)) });
+  const rest = picks.filter((pick) => !recent.includes(pick.asset.id));
+  const folders = [...new Set(rest.map((pick) => folderOf(pick.asset)))];
+  const folderGroups = folders.map((folder): Group => ({ id: `folder:${folder}`, recent: false, folder, picks: ordered(rest.filter((pick) => folderOf(pick.asset) === folder), byName) }));
+  folderGroups.sort((a, b) => Number(a.picks.every((pick) => stops(pick.fit))) - Number(b.picks.every((pick) => stops(pick.fit))) || a.folder.localeCompare(b.folder));
+  return [...groups, ...folderGroups];
+}
+
+/** The place in the walked order where the group before or after the one holding `at` begins; `at` itself when there is no such group. */
+export function groupJump(groups: Group[], at: number, direction: 1 | -1): number {
+  let start = 0;
+  const starts = groups.map((group) => { const first = start; start += group.picks.length; return first; });
+  const here = starts.reduce((found, first, index) => (first <= at ? index : found), 0);
+  const next = here + direction;
+  return next < 0 || next >= groups.length ? at : starts[next];
 }
