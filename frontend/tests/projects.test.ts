@@ -511,16 +511,28 @@ describe("the open project", () => {
   it("reads the list again when pictures made elsewhere are announced, and lets the project go once the service counts none", async () => {
     const fake = service({ r3: project("r3") });
     await useProjects.getState().open("r3");
-    fake.state.running.r3 = 4;
-    window.dispatchEvent(new CustomEvent(JOBS_CHANGED, { detail: { changed: "jobs", job_id: "j9", project_id: "r3", by: "agent" } }));
     await vi.advanceTimersByTimeAsync(0);
-    expect(useProjects.getState().projects.find((one) => one.id === "r3")?.running).toBe(4);
+    const reads = () => fake.calls.filter((call) => call.method === "GET" && call.path.startsWith("/projects?")).length;
+    const runningOfR3 = () => useProjects.getState().projects.find((one) => one.id === "r3")?.running;
+    expect(runningOfR3()).toBe(0);
+    fake.state.running.r3 = 4;
+    const before = reads();
+    window.dispatchEvent(new CustomEvent(WORKS_CHANGED, { detail: { changed: "works", work: "w0", deleted: true } }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect([reads(), runningOfR3()]).toEqual([before, 0]);
+    window.dispatchEvent(new CustomEvent(WORKS_CHANGED, { detail: { changed: "works", work: "w1", task: "t9" } }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect([reads(), runningOfR3()]).toEqual([before + 1, 4]);
     expect(await useProjects.getState().leave()).toBe(false);
     fake.state.running.r3 = 0;
-    window.dispatchEvent(new CustomEvent(WORKS_CHANGED, { detail: { changed: "works", work: "w9", task: "t9" } }));
+    window.dispatchEvent(new CustomEvent(WORKS_CHANGED, { detail: { changed: "works", work: "w4", task: "t9" } }));
     await vi.advanceTimersByTimeAsync(0);
-    expect(useProjects.getState().projects.find((one) => one.id === "r3")?.running).toBe(0);
+    expect(runningOfR3()).toBe(0);
     expect(await useProjects.getState().leave()).toBe(true);
+    fake.state.running.r3 = 1;
+    window.dispatchEvent(new CustomEvent(JOBS_CHANGED, { detail: { changed: "jobs", job_id: "j9", kind: "upscale", project_id: "r3", by: "agent" } }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runningOfR3()).toBe(1);
   });
 
   it("raises no conflict while Home holds the saves, and takes the version saved elsewhere when Home lets go with nothing typed there", async () => {

@@ -3,7 +3,7 @@ import { api } from "../../lib/api";
 import { ArtError } from "../../lib/art";
 import { codedText } from "../../lib/errorText";
 import i18n from "../../lib/i18n";
-import { JOBS_CHANGED, WORKS_CHANGED } from "../../lib/mcpBridge";
+import { JOBS_CHANGED, WORKS_CHANGED, type ChangeNotice } from "../../lib/mcpBridge";
 import { projectsApi, ProjectChangedError, type Board, type Project, type ProjectSort, type ProjectSummary } from "../../lib/projectsApi";
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
@@ -539,8 +539,8 @@ useCreate.subscribe((state, before) => {
   }
 });
 useSections.subscribe(() => touchForm());
-// the service tells no window when a job started elsewhere ends: a picture made is the sign its counts moved
-window.addEventListener(WORKS_CHANGED, () => {
-  if (useProjects.getState().projects.some((one) => one.running > 0)) void useProjects.getState().refresh();
+// no notice says when a task started elsewhere begins or ends: a picture made by a task is the sign its counts moved
+window.addEventListener(WORKS_CHANGED, (event) => {
+  if ((event as CustomEvent<ChangeNotice>).detail.task) void useProjects.getState().refresh();
 });
 window.addEventListener(JOBS_CHANGED, () => void useProjects.getState().refresh());
