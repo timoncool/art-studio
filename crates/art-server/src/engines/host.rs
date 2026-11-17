@@ -250,6 +250,38 @@ impl Sink for StepClock<'_> {
     }
 }
 
+/// What a run of a calibration is doing: waiting for the card, loading the model, or what the engine reported.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Doing {
+    Waiting,
+    Starting,
+    Engine(Progress),
+}
+
+/// Where a calibration is: run `run` of `runs`, at `width`×`height`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Measuring {
+    pub(crate) run: usize,
+    pub(crate) runs: usize,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) doing: Doing,
+}
+
+/// Passes what a run of a calibration reports to the one who asked for it; the picture itself is dropped.
+struct Reporting<'a> {
+    report: &'a (dyn Fn(Measuring) + Sync),
+    at: Measuring,
+}
+
+impl Sink for Reporting<'_> {
+    fn progress(&mut self, progress: Progress) {
+        (self.report)(Measuring { doing: Doing::Engine(progress), ..self.at });
+    }
+
+    fn preview(&mut self, _image: &art_engine_api::Pixels) {}
+}
+
 struct Checked<'a> {
     entry: &'a Entry,
     manifest: EngineManifest,
@@ -668,20 +700,16 @@ impl Engines {
     }
 
     /// Runs the model at three sizes and keeps what each took: the plans of this model are then made from
-    /// these measures. The pictures are dropped. `Err(Busy)` inside the result when a run is going.
-    pub(crate) fn calibrate(&self, model: &Model, family: &str, cancel: &CancelFlag) -> Result<Result<Calibrated, EngineError>, Busy> {
+    /// these measures. The pictures are dropped; `report` hears where each run is, so a queue that stops a
+    /// silent job sees it working. `Err(Busy)` inside the result when a run is going.
+    pub(crate) fn calibrate(&self, model: &Model, family: &str, cancel: &CancelFlag, report: &(dyn Fn(Measuring) + Sync)) -> Result<Result<Calibrated, EngineError>, Busy> {
         if matches!(self.run.try_lock(), Err(std::sync::TryLockError::WouldBlock)) {
             return Err(Busy);
         }
-        Ok(self.calibrate_now(model, family, cancel))
+        Ok(self.calibrate_now(model, family, cancel, report))
     }
 
-    fn calibrate_now(&self, model: &Model, family: &str, cancel: &CancelFlag) -> Result<Calibrated, EngineError> {
-        struct Quiet;
-        impl Sink for Quiet {
-            fn progress(&mut self, _progress: Progress) {}
-            fn preview(&mut self, _image: &art_engine_api::Pixels) {}
-        }
+    fn calibrate_now(&self, model: &Model, family: &str, cancel: &CancelFlag, report: &(dyn Fn(Measuring) + Sync)) -> Result<Calibrated, EngineError> {
         let entry = self.entry(&model.engine).ok_or_else(|| EngineError::Unavailable { code: "engine_not_registered".into(), detail: model.engine.clone() })?;
         let described = entry.engine.describe().family(family).ok_or_else(|| EngineError::UnknownFamily { family: family.to_string() })?.clone();
         let steps = described.defaults.steps.clamp(1, 8);
@@ -700,9 +728,13 @@ impl Engines {
             self.calibration.forget(key);
         }
         let mut runs = Vec::new();
-        for size in sizes {
+        let count = sizes.len();
+        for (run, size) in sizes.into_iter().enumerate() {
             let request = request_of(size);
-            let output = match self.run_phased(model, &request, cancel, &mut Quiet, &|| {}) {
+            let at = Measuring { run, runs: count, width: size.0, height: size.1, doing: Doing::Waiting };
+            report(at);
+            let mut sink = Reporting { report, at };
+            let output = match self.run_phased(model, &request, cancel, &mut sink, &|| report(Measuring { doing: Doing::Starting, ..at })) {
                 Ok(output) => output,
                 Err(error) => {
                     for (key, entry) in keys.iter().zip(kept) {
@@ -1270,8 +1302,18 @@ pub(crate) mod tests {
     #[test]
     fn a_calibration_runs_three_sizes_and_marks_the_measures() {
         let bench = bench(4 * GIB, Rules::default());
-        let calibrated = bench.engines.calibrate(&bench.model, &bench.model.set.family, &CancelFlag::new()).unwrap().unwrap();
+        let heard = Mutex::new(Vec::new());
+        let calibrated = bench.engines.calibrate(&bench.model, &bench.model.set.family, &CancelFlag::new(), &|at| heard.lock().unwrap().push(at)).unwrap().unwrap();
         assert_eq!(calibrated.runs.iter().map(|run| run.pixels).collect::<Vec<_>>(), [512 * 512, 768 * 768, 1024 * 1024]);
+        let heard = heard.into_inner().unwrap();
+        for run in 0..3 {
+            let of_run: Vec<&Measuring> = heard.iter().filter(|at| at.run == run).collect();
+            assert!(of_run.iter().all(|at| at.runs == 3 && at.width == [512, 768, 1024][run]), "{of_run:?}");
+            assert!(matches!(of_run[0].doing, Doing::Waiting), "each run first says it waits for the card: {of_run:?}");
+            let sampled = of_run.iter().filter(|at| matches!(at.doing, Doing::Engine(progress) if progress.stage == Stage::Sampling && progress.step >= 1)).count();
+            assert!(sampled >= 1, "each step the engine reports is passed on: {of_run:?}");
+        }
+        assert!(heard.iter().any(|at| matches!(at.doing, Doing::Starting)), "the load of the model is told");
         assert!(calibrated.runs.iter().all(|run| run.peak_bytes.is_some()));
         let memory = bench.engines.memory();
         assert_eq!((memory["measures"][0]["calibrated"].as_bool(), memory["measures"][0]["runs"].as_u64()), (Some(true), Some(3)));
@@ -1286,7 +1328,7 @@ pub(crate) mod tests {
     #[test]
     fn a_model_calibrated_before_it_was_loaded_plans_its_next_first_picture_with_a_time() {
         let bench = bench(4 * GIB, Rules::default());
-        bench.engines.calibrate(&bench.model, &bench.model.set.family, &CancelFlag::new()).unwrap().unwrap();
+        bench.engines.calibrate(&bench.model, &bench.model.set.family, &CancelFlag::new(), &|_| {}).unwrap().unwrap();
         let samples = bench.engines.calibration.entries()[0].samples.clone();
         assert_eq!(samples.iter().map(|sample| sample.cold).collect::<Vec<_>>(), [true, false, false], "the first size loaded the model");
         assert!(bench.engines.unload().unwrap(), "the idle model leaves");

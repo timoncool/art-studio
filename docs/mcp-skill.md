@@ -67,7 +67,8 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Memory: `memory_status` (the memory rules, the cards with the one the engine computes on first and what a model
   may take of it, the loaded model and when it unloads, the measures of earlier runs, how the last run compared
   with its plan) and `memory_calibrate` (three short runs of a model as one job of the queue, kind `calibrate`,
-  after the pictures queued before it; `job_cancel` stops it; its plans then name a measured time and peak). A plan's `time_source` is `measured` when runs that start as it will (loading the model first or not)
+  after the pictures queued before it; its progress events carry `run` of `runs`, the size and the step counted
+  over all three runs; `job_cancel` stops it; its plans then name a measured time and peak). A plan's `time_source` is `measured` when runs that start as it will (loading the model first or not)
   answer its size; a picture of a loaded model is also timed by the steps after the first of the run that loaded
   it. It is `measured_other_start` when only the other runs answer that size; such a time is not checked against
   the run. The rules are settings: `settings_set` with `memory_mode`, `vram_reserve_mb`, `vram_limit_mb`,

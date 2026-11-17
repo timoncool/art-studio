@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use super::http::{joined, refuse};
 use super::Localize;
-use crate::engines::Busy;
+use crate::engines::{Busy, Doing, Measuring};
 use crate::jobs::{self, EnqueueError, JobFn, JobKind, JobMeta};
 use crate::{models, AppState};
 
@@ -45,25 +45,29 @@ pub(super) async fn calibrate(State(state): State<AppState>, Json(body): Json<Va
     let failure: Arc<Mutex<Option<Value>>> = Arc::new(Mutex::new(None));
     let failed = failure.clone();
     let meta = JobMeta::new(JobKind::Calibrate, None).with_info(json!({ "model": id, "name": resolved.family.name }));
-    let job: JobFn = Box::new(move |_progress| {
+    let job: JobFn = Box::new(move |progress| {
         let cancel = CancelFlag::new();
         let told = cancel.clone();
         jobs::on_cancel(move || told.request(CancelKind::Abandon));
         let watched = engines.clone();
         jobs::on_stall(move || watched.stall_symptoms().into_iter().map(|symptom| json!(symptom)).collect());
         let request = art_engine_api::Request::new(resolved.family.id.clone(), art_engine_api::Operation::Create, "", resolved.family.defaults.width, resolved.family.defaults.height, 1, 1);
-        let answer = match engines.calibrate(&resolved.model, &resolved.family.id, &cancel) {
+        let report = move |at: Measuring| progress(measuring(at));
+        let (answer, detail) = match engines.calibrate(&resolved.model, &resolved.family.id, &cancel, &report) {
             Ok(Ok(calibrated)) => return Ok(json!({ "calibrated": calibrated, "memory": engines.memory() })),
             Ok(Err(EngineError::Cancelled)) => return Err(jobs::CANCELLED.to_string()),
-            Err(Busy) => json!({ "error": "engines_busy", "detail": t!("engines-busy") }),
+            Err(Busy) => {
+                let detail = t!("engines-busy");
+                (json!({ "error": "engines_busy", "detail": detail }), detail)
+            }
             Ok(Err(error)) => {
+                let detail = error.localize();
                 let mut answer = engines.explain(&resolved.model, &request, &error, None);
                 answer["error"] = json!(error.code());
-                answer["detail"] = json!(error.localize());
-                answer
+                answer["detail"] = json!(detail);
+                (answer, detail)
             }
         };
-        let detail = answer["detail"].as_str().unwrap_or_default().to_string();
         jobs::fail_details(json!({ "code": answer["error"] }));
         *failed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(answer);
         Err(detail)
@@ -91,6 +95,30 @@ pub(super) async fn calibrate(State(state): State<AppState>, Json(body): Json<Va
         }
         Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "calibration_lost", t!("memory-calibration-lost", job = job_id)),
     }
+}
+
+/// A calibration's progress as the queue takes a picture's: the stages a picture reports, and the step and
+/// percent counted over its three runs, so the estimate of the time left covers all of them.
+fn measuring(at: Measuring) -> Value {
+    let (stage, step, steps, fraction) = match at.doing {
+        Doing::Waiting => ("waiting_card", 0, 0, 0.0),
+        Doing::Starting => ("starting_engine", 0, 0, 0.0),
+        Doing::Engine(progress) => (crate::create::stage_name(progress.stage), progress.step, progress.steps, progress.fraction.clamp(0.0, 1.0)),
+    };
+    let runs = at.runs.max(1) as u32;
+    let mut event = json!({
+        "stage": stage,
+        "pct": (((at.run as f32 + fraction) / runs as f32) * 100.0).round() as u32,
+        "run": at.run + 1,
+        "runs": runs,
+        "width": at.width,
+        "height": at.height,
+    });
+    if steps > 0 {
+        event["step"] = json!(at.run as u32 * steps + step);
+        event["steps"] = json!(runs * steps);
+    }
+    event
 }
 
 #[cfg(test)]
@@ -283,5 +311,32 @@ mod tests {
                 assert!(failed["error_details"].get("symptoms").is_none(), "no driver measures this card: {failed}");
             }
         }
+    }
+
+
+    /// The watchdog counts silence: a calibration that takes longer than the limit but reports each step of its
+    /// three runs is not stopped, and the queue sees where it is.
+    #[tokio::test]
+    async fn a_calibration_slower_than_the_stall_limit_that_keeps_reporting_is_not_stopped() {
+        use crate::engines::testing::{self, FakeMachine};
+        const GIB: u64 = 1 << 30;
+        const LIMIT: std::time::Duration = std::time::Duration::from_millis(400);
+        let root = tempfile::tempdir().unwrap();
+        let mut state = crate::AppState::new(root.path());
+        let machine = FakeMachine::new(vec![FakeMachine::card(24 * GIB, 24 * GIB)], 64 * GIB);
+        let models_root = state.models_root.clone();
+        let entry = testing::stepping(std::time::Duration::from_millis(40));
+        state.engines = std::sync::Arc::new(crate::engines::Engines::on_machine(entry, machine, move || crate::engines::rules::load(&models_root)));
+        state.jobs.set_stall(|| LIMIT);
+        let app = crate::build_router(state);
+
+        let started = std::time::Instant::now();
+        let (status, answer) = call(&app, "POST", "/memory/calibrate", Some(json!({ "model": testing::MODEL }))).await;
+        let took = started.elapsed();
+        assert_eq!(status, 200, "{answer}");
+        assert!(took > LIMIT * 2, "the calibration has to outlast the limit for the test to mean anything: {took:?}");
+        assert_eq!(answer["calibrated"]["runs"].as_array().map(Vec::len), Some(3));
+        let (_, job) = call(&app, "GET", &format!("/jobs/{}", answer["job_id"].as_str().unwrap()), None).await;
+        assert_eq!(job["status"], "done", "{job}");
     }
 }

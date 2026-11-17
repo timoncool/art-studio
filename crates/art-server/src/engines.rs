@@ -38,5 +38,5 @@ pub(crate) fn heavy_bench(weights: u64, card: u64, models_root: &std::path::Path
 }
 
 pub(crate) use advice::{quant_slot, Exit, Problem, Quant, QUANT_SLOT};
-pub(crate) use host::{Advised, Busy, Engines, Model};
+pub(crate) use host::{Advised, Busy, Doing, Engines, Measuring, Model};
 pub(crate) use registry::Entry;

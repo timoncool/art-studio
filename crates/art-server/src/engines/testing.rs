@@ -282,3 +282,10 @@ pub(crate) fn without_negative() -> Entry {
     set.id = MODEL.into();
     Entry { id: MODEL.into(), engine: Arc::new(Plain(MockEngine::new(Duration::from_millis(2)))), own_sets: vec![set] }
 }
+
+/// `without_negative` whose steps take `step` each: a run that lasts and reports every step.
+pub(crate) fn stepping(step: Duration) -> Entry {
+    let mut set = MockEngine::set();
+    set.id = MODEL.into();
+    Entry { id: MODEL.into(), engine: Arc::new(Plain(MockEngine::new(step))), own_sets: vec![set] }
+}

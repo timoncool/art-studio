@@ -176,7 +176,7 @@ impl Calibration {
             Ok(text) => match serde_json::from_str(&text) {
                 Ok(document) => document,
                 Err(error) => {
-                    // the next measure would write over it: the broken record is kept beside, for a person to look at
+                    // a record that does not parse is never written over
                     let aside = file.with_extension(format!("json.broken-{}", crate::platform::time::unix_seconds()));
                     if let Err(moved) = std::fs::rename(file, &aside) {
                         tracing::error!("[ERROR] {}: {error}; it cannot be moved aside ({moved}): the measures of this session are not written", file.display());

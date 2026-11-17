@@ -271,7 +271,7 @@ async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first:
     Ok(Task { id: task, recipe: prepared.recipe, units, negative_dropped })
 }
 
-fn stage_name(stage: Stage) -> &'static str {
+pub(crate) fn stage_name(stage: Stage) -> &'static str {
     match stage {
         Stage::Loading => "loading",
         Stage::Encoding => "encoding",
