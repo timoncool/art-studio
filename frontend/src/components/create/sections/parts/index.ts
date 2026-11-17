@@ -35,7 +35,7 @@ export const section: Section = {
     if (!family || family.files_total === 0) return null;
     const wanted = wantedOf(family, model ? useFamilies.getState().quants[model.family] ?? null : null);
     if (!wanted.exact) return { key: "create.parts.summaryChosen" };
-    if (wanted.complete) return { key: "create.parts.summaryDone", values: { total: wanted.total } };
+    if (wanted.complete) return { key: "create.parts.summaryDone", values: { count: wanted.total } };
     return { key: "create.parts.summaryMissing", values: { done: wanted.done, count: wanted.total } };
   },
   changed: () => false,

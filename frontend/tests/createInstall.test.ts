@@ -6,8 +6,10 @@ import { useCreate } from "../src/components/create/createStore";
 import { section } from "../src/components/create/sections/parts";
 import type { ModelCard } from "../src/lib/art";
 import type { FamilyView, Overview, PartFile } from "../src/lib/families";
-import { useFamilies } from "../src/components/models/familiesStore";
+import { troubleOf, useFamilies } from "../src/components/models/familiesStore";
 import { failureView } from "../src/components/models/modelsLogic";
+import { SetupError } from "../src/lib/api";
+import { ArtError } from "../src/lib/art";
 import en from "../src/locales/en.json";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -78,6 +80,12 @@ describe("the install question of the Create form with the settings panel closed
     const note = [...host.querySelectorAll("[role='alert']")].find((one) => one.textContent?.includes("No network."));
     expect(note).toBeDefined();
     expect(hidden(note!)).toBe(false);
+  });
+
+  it("keeps the words and the code of a service that answered with an error", () => {
+    expect(troubleOf(new ArtError("engine_busy", "The engine is busy.", {}))).toMatchObject({ code: "engine_busy", text: "The engine is busy." });
+    expect(troubleOf(new SetupError("bad_path", "No such folder."))).toMatchObject({ code: "bad_path", text: "No such folder." });
+    expect(troubleOf(new TypeError("Failed to fetch"))).toMatchObject({ code: null, text: null });
   });
 
   it("tells a network failure in the window's words, never the raw message", async () => {

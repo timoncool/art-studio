@@ -392,7 +392,7 @@
     "parts": {
       "unlisted": "目录中没有 {{name}} 的文件。",
       "loading": "正在读取文件目录",
-      "summaryDone": "磁盘上有 {{total}} 个文件",
+      "summaryDone_other": "磁盘上有 {{count}} 个文件",
       "summaryMissing_other": "磁盘上有 {{done}}/{{count}} 个文件",
       "summaryChosen": "共用部分在安装时选定",
       "problem": "{{text}} 可在“部件”分区获取。",
@@ -1253,7 +1253,7 @@
       "choicesNone": "{{slot}}：尚未选择文件；适用的文件：{{others}}",
       "criteria": "选择依据",
       "size": "大小 {{size}}，{{quant}}",
-      "steps": "默认 {{steps}} 步",
+      "steps_other": "默认 {{count}} 步",
       "licenceUnknown": "未注明许可证",
       "licenceOpen": "打开许可证",
       "open": "开放获取",

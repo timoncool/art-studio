@@ -1,11 +1,17 @@
 import { create } from "zustand";
-import { api, type SetupComponent } from "../../lib/api";
-import { art, type ModelCard } from "../../lib/art";
+import { api, SetupError, type SetupComponent } from "../../lib/api";
+import { art, ArtError, type ModelCard } from "../../lib/art";
 import { familiesApi, type Installed, type Overview } from "../../lib/families";
 import { consentOfFamily, consentOfSet, consentOfUpdate, engineNeed, engineOf, familyOf, isEmpty, type Consent } from "./familiesLogic";
 import { failureView, type FailureView } from "./modelsLogic";
 
 export type Trouble = FailureView;
+
+export function troubleOf(problem: unknown): Trouble {
+  if (problem instanceof ArtError) return { ...failureView(null), code: problem.code, text: problem.message.trim() || null };
+  if (problem instanceof SetupError) return { ...failureView(null), code: problem.code, text: problem.detail.trim() || null };
+  return failureView(problem);
+}
 
 export type Last = { answer: Installed; consent: Consent };
 
@@ -55,7 +61,7 @@ export const useFamilies = create<State>((set, get) => ({
       const [overview, cards, status] = await Promise.all([familiesApi.overview(), art.models(), api.setupStatus()]);
       if (mine === sequence) set({ overview, cards, components: status.components, phase: "ready", problem: null });
     } catch (problem) {
-      if (mine === sequence) set((state) => ({ phase: state.overview ? "ready" : "failed", problem: failureView(problem) }));
+      if (mine === sequence) set((state) => ({ phase: state.overview ? "ready" : "failed", problem: troubleOf(problem) }));
     }
   },
   refresh: async () => {
@@ -64,7 +70,7 @@ export const useFamilies = create<State>((set, get) => ({
       await familiesApi.refresh();
       await get().load();
     } catch (problem) {
-      set({ installProblem: failureView(problem) });
+      set({ installProblem: troubleOf(problem) });
     } finally {
       set({ refreshing: false });
     }
@@ -98,7 +104,7 @@ export const useFamilies = create<State>((set, get) => ({
       await get().load();
       return true;
     } catch (problem) {
-      set({ installProblem: failureView(problem), asking: null });
+      set({ installProblem: troubleOf(problem), asking: null });
       return false;
     } finally {
       set({ starting: false });

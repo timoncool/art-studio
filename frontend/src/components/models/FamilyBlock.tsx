@@ -94,7 +94,7 @@ function Detail({ overview, family }: { overview: Overview; family: FamilyView }
         <span className="md-kick">{t("models.families.criteria")}</span>
         <ul className="fm-criteria">
           {criteria.bytes !== null && <li>{t("models.families.size", { size: fmtBytes(criteria.bytes), quant: criteria.quant ?? "" })}</li>}
-          {criteria.steps !== null && <li>{t("models.families.steps", { steps: criteria.steps })}</li>}
+          {criteria.steps !== null && <li>{t("models.families.steps", { count: criteria.steps })}</li>}
           <li>{criteria.licence ?? t("models.families.licenceUnknown")}{family.licence.url && <a href={family.licence.url} target="_blank" rel="noopener noreferrer" {...named(t("models.families.licenceOpen"))}><ExternalLink size={12} /></a>}</li>
           <li>{t(criteria.onRequest ? "models.families.onRequest" : "models.families.open")}</li>
         </ul>

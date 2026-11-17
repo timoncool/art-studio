@@ -123,6 +123,8 @@ describe("the question before a download", () => {
     expect(i18n.t("models.families.consentSize", { count: 1, size: "300 B" })).toBe("1 file, 300 B to download.");
     expect(i18n.t("create.parts.lacks", { count: 1 })).toBe("1 file missing");
     expect(i18n.t("models.families.filesOf", { done: 2, count: 3 })).toBe("2 of 3 files on disk");
+    expect(i18n.t("create.parts.summaryDone", { count: 1 })).toBe("1 file on disk");
+    expect(i18n.t("models.families.steps", { count: 1 })).toBe("1 step by default");
     expect(i18n.t("models.families.consentAtLeast", { count: 1, lng: "ru", size: "1 B" })).toMatch(/^Не меньше 1 файла,/);
     expect(i18n.t("models.families.consentAtLeast", { count: 5, lng: "ru", size: "1 B" })).toMatch(/^Не меньше 5 файлов,/);
     expect(i18n.t("create.parts.lacks", { count: 1, lng: "ru" })).toBe("Не хватает 1 файла");
