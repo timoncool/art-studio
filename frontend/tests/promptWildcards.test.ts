@@ -166,6 +166,7 @@ describe("the wildcards editor", () => {
     vi.mocked(art.putWildcard).mockResolvedValue({ name: "x", count: 1, created: true });
     await useWildcards.getState().undoRemove();
     expect(useWildcards.getState().removed).toBeNull();
+    expect(useWildcards.getState()).toMatchObject({ saveError: null, retry: null });
     expect(art.putWildcard).toHaveBeenCalledWith("c", ["c"]);
   });
 

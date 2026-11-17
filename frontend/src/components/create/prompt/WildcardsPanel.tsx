@@ -42,7 +42,7 @@ function Importer() {
         </span>
         <button type="button" className="cr-chip cr-small" disabled={path.trim() === ""} onClick={() => void useWildcards.getState().importFrom(path, conflict)}><Upload size={14} />{t("prompts.wildcards.importRun")}</button>
       </div>
-      {pickFault && <FaultNote fault={pickFault} />}
+      {pickFault && <FaultNote fault={pickFault} why={t("prompts.fix.other")} action={{ label: t("create.prompt.retry"), run: () => void pick() }} />}
       {failure && <FaultNote fault={failure} why={t(`prompts.wildcards.fix_${wildcardHint(failure.code)}`)}
         action={{ label: t("create.prompt.retry"), run: () => void useWildcards.getState().importFrom(path, conflict) }} />}
       {report && counts && (

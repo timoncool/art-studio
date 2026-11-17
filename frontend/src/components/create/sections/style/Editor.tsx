@@ -23,6 +23,7 @@ export default function Editor({ style, onDone }: { style: PromptStyle | null; o
   const changed = name !== (style?.name ?? "") || prompt !== (style?.prompt ?? "") || negative !== (style?.negative ?? "")
     || JSON.stringify(texts) !== JSON.stringify(paramTexts(style?.params));
   useUnsavedDraft(".st-pop", changed || asked);
+  const [failed, setFailed] = useState<"save" | "remove" | null>(null);
   const run = async (work: () => Promise<unknown>) => {
     setBusy(true);
     setFault(null);
@@ -40,6 +41,7 @@ export default function Editor({ style, onDone }: { style: PromptStyle | null; o
     const { params, bad } = paramsOf(texts);
     setBad(bad);
     if (bad) return Promise.resolve();
+    setFailed("save");
     return run(async () => {
       if (style) {
         await art.updateStyle(style.id, { name: name.trim(), prompt, negative: negative.trim() === "" ? null : negative, params });
@@ -49,11 +51,14 @@ export default function Editor({ style, onDone }: { style: PromptStyle | null; o
       }
     });
   };
-  const remove = () => run(async () => {
-    if (!style) return;
-    await art.deleteStyle(style.id);
-    useStyle.getState().remove(style.id);
-  });
+  const remove = () => {
+    setFailed("remove");
+    return run(async () => {
+      if (!style) return;
+      await art.deleteStyle(style.id);
+      useStyle.getState().remove(style.id);
+    });
+  };
   return (
     <form className="st-editor" onSubmit={(event) => { event.preventDefault(); void save(); }}>
       <b>{style ? t("prompts.style.editTitle") : t("prompts.style.newTitle")}</b>
@@ -71,7 +76,7 @@ export default function Editor({ style, onDone }: { style: PromptStyle | null; o
         ))}
       </fieldset>
       {bad && <div className="pf-fail" role="alert"><span>{t("prompts.style.paramBad", { name: t(`prompts.style.param_${bad}`) })}</span></div>}
-      {fault && <FaultNote fault={fault} />}
+      {fault && <FaultNote fault={fault} action={{ label: t("create.prompt.retry"), run: () => void (failed === "remove" ? remove() : save()) }} />}
       <div className="st-acts">
         <button type="submit" className="cr-main" disabled={busy || name.trim() === ""}>{t("prompts.style.save")}</button>
         <button type="button" className="cr-chip" onClick={onDone}>{t("prompts.cancel")}</button>

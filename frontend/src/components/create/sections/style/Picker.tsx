@@ -1,4 +1,4 @@
-import { useMemo, useState, type RefObject } from "react";
+import { useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Download, FilePlus2, ImagePlus, Palette, Pencil, Plus, Search, Star, Upload, X } from "lucide-react";
 import { art, type PromptStyle } from "../../../../lib/art";
@@ -54,7 +54,9 @@ export default function Picker({ anchor, onClose }: { anchor: RefObject<HTMLElem
   const shown = useMemo(() => listed(list, text, liked), [list, text, liked]);
   const pending = toRender(list, model?.id, subject.trim() || undefined).length;
   const rendering = list.filter((style) => style.preview_job).length;
+  const last = useRef<(() => Promise<string | null>) | null>(null);
   const run = async (work: () => Promise<string | null>) => {
+    last.current = work;
     setFault(null);
     setNote(null);
     try {
@@ -132,7 +134,7 @@ export default function Picker({ anchor, onClose }: { anchor: RefObject<HTMLElem
             ))}
           </div>
           {note && <p className="st-muted" role="status">{note}</p>}
-          {fault && <FaultNote fault={fault} />}
+          {fault && <FaultNote fault={fault} action={{ label: t("create.prompt.retry"), run: () => { if (last.current) void run(last.current); } }} />}
         </>
       )}
     </Popover>

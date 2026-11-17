@@ -185,10 +185,14 @@ export const useWildcards = create<State>((set, get) => ({
   removeSelected: async () => {
     const names = get().selected;
     if (names.length === 0) return;
+    set({ saveError: null, retry: null });
     try {
       const items = await Promise.all(names.map(async (name) => ({ name, values: (await art.wildcard(name)).values })));
       await art.deleteWildcards(names);
-      set((state) => ({ removed: { id: (removals += 1), items }, selected: [], editing: state.editing !== null && names.includes(state.editing) ? null : state.editing }));
+      set((state) => {
+        const open = state.editing !== null && names.includes(state.editing);
+        return { ...(open ? putAside(state) : {}), removed: { id: (removals += 1), items }, selected: [], ...(open ? { editing: null, fetching: false } : {}) };
+      });
     } catch (problem) {
       set({ saveError: faultOf(problem), retry: () => void get().removeSelected() });
     }
@@ -198,6 +202,7 @@ export const useWildcards = create<State>((set, get) => ({
     const removed = get().removed;
     if (!removed || restoring) return;
     restoring = true;
+    set({ saveError: null, retry: null });
     try {
       for (const item of removed.items) {
         await art.putWildcard(item.name, item.values);
