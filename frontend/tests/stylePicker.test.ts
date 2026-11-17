@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { art, ArtError, type PromptStyle } from "../src/lib/art";
 import Picker from "../src/components/create/sections/style/Picker";
 import { useStyle } from "../src/components/create/sections/style/store";
+import { useVariants } from "../src/components/create/prompt/variantsStore";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -65,10 +66,25 @@ describe("the style picker", () => {
       search.dispatchEvent(new Event("input", { bubbles: true }));
     });
     const empty = document.querySelector(".st-pop p.st-muted")!;
-    expect(empty.textContent).toContain("No style matches \"zzz\"");
+    expect(empty.textContent).toContain("Nothing for “zzz”.");
     act(() => empty.querySelector("button")!.click());
     expect(search.value).toBe("");
     expect(document.querySelectorAll(".st-card")).toHaveLength(2);
+  });
+
+  it("checks the prompt again when a chosen style is fixed in its editor, so the style's fault stops blocking the launch", async () => {
+    const asked = { prompt: "a kite", styles: ["ink"] };
+    useVariants.setState({ asked, phase: "error", fault: { code: "style_syntax", detail: "The brace is not closed.", field: "style", position: null, line: null, column: null }, failure: null, open: false, launch: "random" });
+    act(() => useStyle.setState({ chosen: ["ink"] }));
+    vi.spyOn(art, "updateStyle").mockResolvedValue(style("ink"));
+    const variants = vi.spyOn(art, "variants").mockResolvedValue({ total: 2, capped: false, variants: [] });
+    const pencil = document.querySelectorAll<HTMLButtonElement>(".st-side .cr-icon")[1];
+    act(() => pencil.click());
+    const save = document.querySelector<HTMLButtonElement>(".st-editor button[type=submit]")!;
+    await act(async () => { save.click(); });
+    expect(art.updateStyle).toHaveBeenCalledWith("ink", expect.objectContaining({ prompt: "ink words" }));
+    expect(variants).toHaveBeenCalledWith(expect.objectContaining({ prompt: "a kite", styles: ["ink"] }));
+    expect(useVariants.getState()).toMatchObject({ phase: "ready", fault: null, failure: null, total: 2 });
   });
 
   it("saves the styles as a file in the format asked for", async () => {

@@ -25,7 +25,7 @@ async function refused(): Promise<void> {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.spyOn(art, "variants");
+  vi.spyOn(art, "variants").mockRejectedValue(new Error("unmocked"));
   vi.spyOn(art, "wildcards").mockResolvedValue({ wildcards: [{ name: "animal", count: 2 }], total: 1 } as Awaited<ReturnType<typeof art.wildcards>>);
   vi.spyOn(art, "styles").mockResolvedValue([]);
   useVariants.setState({ asked: null, phase: "idle", total: 1, capped: false, list: [], fault: null, failure: null, open: false, mode: "all", launch: "random", shown: 20 });
@@ -58,11 +58,13 @@ describe("a refusal of the prompt after the lists or styles it names change", ()
     await useWildcards.getState().removeSelected();
     await vi.advanceTimersByTimeAsync(1000);
     expect(vi.mocked(art.variants).mock.calls.length).toBeGreaterThan(before);
-    expect(useVariants.getState().fault).toBeNull();
+    expect(useVariants.getState()).toMatchObject({ phase: "ready", fault: null, failure: null });
     const after = vi.mocked(art.variants).mock.calls.length;
+    vi.mocked(art.variants).mockRejectedValueOnce(unknownList());
     await useWildcards.getState().undoRemove();
     await vi.advanceTimersByTimeAsync(1000);
     expect(vi.mocked(art.variants).mock.calls.length).toBeGreaterThan(after);
+    expect(useVariants.getState()).toMatchObject({ phase: "error", fault: { code: "wildcard_unknown" } });
   });
 
   it("is asked again on a lists notice of the studio, and not on the notice of a style preview", async () => {

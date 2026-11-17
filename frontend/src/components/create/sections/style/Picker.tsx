@@ -106,7 +106,7 @@ export default function Picker({ anchor, onClose }: { anchor: RefObject<HTMLElem
           {phase !== "error" && list.length === 0 && <p className="st-muted" aria-busy={phase !== "ready"}>{phase === "ready" ? t("prompts.style.none") : t("prompts.style.loading")}</p>}
           {list.length > 0 && shown.length === 0 && (
             <p className="st-muted">
-              {text.trim() === "" ? t("prompts.style.noLiked") : t("prompts.style.nothing", { text })}
+              {liked && text.trim() === "" ? t("prompts.style.noLiked") : t("prompts.style.nothing", { text })}
               <button type="button" className="cr-chip cr-small" onClick={() => { setText(""); setLiked(false); }}>{t("models.resetFilters")}</button>
             </p>
           )}
