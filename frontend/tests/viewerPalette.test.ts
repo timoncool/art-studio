@@ -26,13 +26,13 @@ afterEach(() => {
   Object.defineProperty(document, "fullscreenElement", { value: null, configurable: true });
 });
 
-async function mount(under: "sheet" | "settings" | null = null) {
+async function mount(under: "sheet" | "settings" | null = null, steps?: { upscale: () => null }) {
   const i18n = createInstance();
   await i18n.init({ resources: { en: { t: en } }, lng: "en", defaultNS: "t", interpolation: { escapeValue: false } });
   host = document.createElement("div");
   document.body.append(host);
   const below = under ? createElement("aside", { id: "below", role: "dialog", "aria-modal": "true", ...(under === "sheet" ? { "data-under-viewer": "" } : {}) }) : null;
-  const app = createElement(I18nextProvider, { i18n }, below, createElement(Hotkeys),createElement(Lightbox, { items, currentId: "a", onChange: () => {}, onClose: () => {} }));
+  const app = createElement(I18nextProvider, { i18n }, below, createElement(Hotkeys),createElement(Lightbox, { items, currentId: "a", onChange: () => {}, onClose: () => {}, steps }));
   root = createRoot(host);
   await act(async () => root!.render(app));
 }
@@ -51,6 +51,16 @@ describe("a viewer command from the palette", () => {
     await act(async () => option("Film strip")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(document.querySelector('[role="listbox"]')).toBeNull();
     expect(pressed("Film strip")).not.toBe(before);
+  });
+
+  it("shows the keys of the viewer's own commands, found by their key", async () => {
+    await mount(null, { upscale: () => null });
+    await ctrlK();
+    const keyOf = (label: string) => option(label)?.querySelector("kbd")?.textContent;
+    expect(keyOf("Compare two pictures")).toBe("C");
+    expect(keyOf("Film strip")).toBe("T");
+    expect(keyOf("Parameters")).toBe("I");
+    expect(keyOf("Enlarge")).toBe("U");
   });
 
   it("runs the compare command", async () => {
