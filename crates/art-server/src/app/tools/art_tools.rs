@@ -18,7 +18,7 @@ fn recipe_properties() -> Value {
         "source_work": { "type": "string", "description": "the work to start from (works_list): every operation but create needs source_work or source_input" },
         "source_input": { "type": "string", "description": "an input picture to start from instead of a work (input_add)" },
         "source_of": { "type": "string", "description": "with source_input: the work that input was made from, kept as the parent of the result" },
-        "strength": { "type": "number", "minimum": 0, "maximum": 1, "description": "how far from the source: 0 keeps it, 1 ignores it; 0.6 by default" },
+        "strength": { "type": "number", "minimum": 0, "maximum": 1, "description": "how far from the source: 0 keeps it, 1 ignores it; 0.6 by default. A refine above the model's caps.max_refine_strength (image_models) is refused with bad_request on source.strength, never run weaker" },
         "mask_work": { "type": "string", "description": "for fill: a work of the source's size, white where the picture is redrawn" },
         "mask_input": { "type": "string", "description": "for fill: an input picture (input_add) of the source's size, white where the picture is redrawn" },
         "reference_works": { "type": "array", "items": { "type": "string" }, "description": "works the model looks at while it follows the words (a person, a thing, a style); only for a model whose caps.references is above 0" },
@@ -191,6 +191,20 @@ pub(super) fn tools() -> Vec<Tool> {
             description: "The latest preview frame of a picture that is being made, as an image. There is none before the first step and after the job ended: then look at its work.",
             schema: || id_only("job_id", "job id image_create returned"),
             call: |args| get(format!("/jobs/{}/preview", segment(&text(args, "job_id")?))),
+        },
+        Tool {
+            name: "runs_list",
+            description: "The run journal: the latest pictures the engines made, oldest first, each with the time it took to load, to step and to decode, the memory of the card at its peak (and how it was seen: process or card), what the plan said beforehand and the settings the engine really applied; and beside them the medians by model, engine build and size. model narrows it to one model, last says how many runs (100 by default). image_plan's seconds come from these runs and are null until one of the same model, size and build was made.",
+            schema: || {
+                object(
+                    json!({
+                        "model": { "type": "string", "description": "a model id from image_models" },
+                        "last": { "type": "integer", "minimum": 0, "description": "how many of the latest runs, 100 by default" },
+                    }),
+                    &[],
+                )
+            },
+            call: |args| get(format!("/runs{}", query(&[("model", given(args, "model")), ("last", given(args, "last"))]))),
         },
         Tool {
             name: "input_add",

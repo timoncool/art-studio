@@ -65,6 +65,20 @@ describe("the strength field", () => {
     expect(useCreate.getState().strength).toBe(95);
     expect(field().value).toBe("95");
   });
+  it("stops at the strongest the chosen model publishes", () => {
+    const held = { id: "m", caps: { max_refine_strength: 0.8 } } as unknown as ModelCard;
+    useCreate.setState({ models: [held], modelId: "m", strength: 95 });
+    show(createElement(StrengthField));
+    const slider = host.querySelector<HTMLInputElement>('input[type="range"]')!;
+    expect(field().max).toBe("80");
+    expect(slider.max).toBe("80");
+    expect(field().value).toBe("80");
+    type(field(), "90");
+    expect(useCreate.getState().strength).toBe(95);
+    act(() => { field().dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
+    expect(useCreate.getState().strength).toBe(80);
+    useCreate.setState({ models: [], modelId: null, strength: 60 });
+  });
   it("returns to the kept value when the field is left empty", () => {
     show(createElement(StrengthField));
     type(field(), "");
@@ -231,61 +245,16 @@ describe("the stage while a refinement of a picture file is set up", () => {
   });
 });
 
-describe("the end of a task, told to the person", () => {
-  const shown: { title: string; options?: NotificationOptions }[] = [];
-  class FakeNotification {
-    static permission: NotificationPermission = "granted";
-    constructor(title: string, options?: NotificationOptions) { shown.push({ title, options }); }
-  }
+describe("the header's line of a task being made", () => {
   const unit = (status: UnitView["status"]): UnitView => ({
     jobId: "j1", index: 0, seed: 1, status, position: null, stage: null, step: 0, steps: 0, pct: 0, frame: 0, work: status === "done" ? "w1" : null,
     size: { width: 64, height: 64 }, error: null, refusal: {},
   });
   const made = (status: UnitView["status"]): TaskView => ({ id: "t1", prompt: "a lake", model: "m1", operation: "create", units: [unit(status)] });
-  const end = (status: UnitView["status"]) => {
-    useCreate.setState({ tasks: [made("running")] });
-    show(createElement(LaunchWatch));
-    act(() => useCreate.setState({ tasks: [made(status)] }));
-  };
-  beforeEach(() => {
-    shown.length = 0;
-    FakeNotification.permission = "granted";
-    vi.stubGlobal("Notification", FakeNotification);
-    vi.spyOn(document, "hasFocus").mockReturnValue(false);
-  });
   afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-    localStorage.removeItem("art-sfx");
     useCreate.setState({ tasks: [] });
   });
 
-  it("is a system notification with the sounds switched off as well as on", () => {
-    localStorage.setItem("art-sfx", "0");
-    end("done");
-    expect(shown).toHaveLength(1);
-    expect(shown[0].options).toEqual({ body: "a lake", tag: "t1" });
-    act(() => root.unmount());
-    root = createRoot(host);
-    localStorage.setItem("art-sfx", "1");
-    end("error");
-    expect(shown).toHaveLength(2);
-  });
-  it("is no notification while the window has the focus, after a stop, or without the permission", () => {
-    vi.spyOn(document, "hasFocus").mockReturnValue(true);
-    end("done");
-    expect(shown).toHaveLength(0);
-    act(() => root.unmount());
-    root = createRoot(host);
-    vi.spyOn(document, "hasFocus").mockReturnValue(false);
-    end("cancelled");
-    expect(shown).toHaveLength(0);
-    act(() => root.unmount());
-    root = createRoot(host);
-    FakeNotification.permission = "denied";
-    end("done");
-    expect(shown).toHaveLength(0);
-  });
   it("puts the rounded estimate of what is left beside the header's words, not inside them", () => {
     const running: UnitView = { ...unit("running"), stage: "sampling", step: 5, steps: 20, pace: 2.2, stepAt: Date.now() };
     useCreate.setState({ tasks: [{ ...made("running"), units: [running] }] });

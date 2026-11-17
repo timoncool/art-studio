@@ -87,6 +87,19 @@ pub(super) async fn engines_unload(State(state): State<AppState>) -> Response {
     }
 }
 
+/// GET /runs?model=&last=: the run journal, the latest runs oldest first and what they add up to.
+pub(super) async fn runs_get(State(state): State<AppState>, Query(query): Query<HashMap<String, String>>) -> Response {
+    let model = query.get("model").map(String::as_str).filter(|model| !model.is_empty());
+    let last = match query.get("last") {
+        None => 100,
+        Some(last) => match last.parse::<usize>() {
+            Ok(last) => last,
+            Err(_) => return refuse(StatusCode::BAD_REQUEST, "bad_request", "last: a number"),
+        },
+    };
+    Json(state.engines.runs().read(model, last)).into_response()
+}
+
 pub(super) async fn models_get(State(state): State<AppState>) -> Response {
     let engines = state.engines.clone();
     match joined(tokio::task::spawn_blocking(move || models::cards(&engines)).await) {

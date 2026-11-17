@@ -3,6 +3,8 @@ import type { ModelCard, Recipe } from "../src/lib/art";
 import { MAX_COUNT, aspectFor, recalled } from "../src/components/create/createLogic";
 import { useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
 import { fromTask } from "../src/components/create/taskViews";
+import { useLora } from "../src/components/create/sections/lora/store";
+import { useReferences } from "../src/components/create/sections/references/store";
 
 const card = (id: string, multiple = 16): ModelCard => ({
   id, name: id, engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
@@ -186,6 +188,35 @@ describe("recall", () => {
     expect(useCreate.getState().submitError).toBe("the work is gone");
     expect(form()).toEqual({ modelId: "m1", prompt: "prompt of a", aspect: "1:1", count: 5, steps: "9", seed: "1234" });
     expect(useCreate.getState().tasks.find((one) => one.id === "a")?.recipe).toBeUndefined();
+  });
+
+  it("takes a task's recipe that is not on the screen: the form, the LoRAs and the references, the seed untouched", () => {
+    const given = useCreate.getState().recallRecipe({
+      model: "m1", prompt: "a pier at dusk", negative: "blurry", width: 1360, height: 768, count: 3, steps: 32, seed: 99,
+      loras: [{ asset: "style", weight: 1.25 }], references: [{ work: "w-ref" }],
+    });
+    expect(given).toBeNull();
+    expect(form()).toEqual({ modelId: "m1", prompt: "a pier at dusk", aspect: "16:9", count: 3, steps: "32", seed: "1234" });
+    expect(useCreate.getState().negative).toBe("blurry");
+    expect(useLora.getState().entries.map((entry) => [entry.asset, entry.weight])).toEqual([["style", 1.25]]);
+    expect(useReferences.getState().slots.map((slot) => slot.source)).toEqual([{ work: "w-ref" }]);
+  });
+
+  it("keeps the size of a recipe no aspect has as an exact size", () => {
+    useCreate.getState().recallRecipe({ model: "m1", prompt: "x", width: 1280, height: 720 });
+    expect(useCreate.getState().exactSize).toEqual({ width: 1280, height: 720 });
+  });
+
+  it("takes nothing from a recipe of an operation the form has no mode for", () => {
+    const before = form();
+    expect(useCreate.getState().recallRecipe({ model: "m1", prompt: "x", operation: "fill" })).toEqual({ why: "operation", operation: "fill" });
+    expect(form()).toEqual(before);
+  });
+
+  it("takes nothing from a recipe whose model is not in the list, and says which", () => {
+    const before = form();
+    expect(useCreate.getState().recallRecipe({ model: "gone", prompt: "x", count: 4 })).toEqual({ why: "model", model: "gone" });
+    expect(form()).toEqual(before);
   });
 
   it("changes nothing and asks nothing for a picture made from another picture", async () => {
