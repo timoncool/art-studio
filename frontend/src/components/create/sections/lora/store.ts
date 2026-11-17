@@ -124,22 +124,22 @@ export const useLora = create<State>((set, get) => ({
     const keyBefore = get().modelKey;
     if (key === keyBefore && !force) return null;
     set({ modelKey: key });
-    const { entries, off, back } = reconcile(get().entries, model);
+    const before = get().entries;
+    const { entries, off, back } = reconcile(before, model);
     if (off.length === 0 && back.length === 0) return null;
     set({ entries });
     const lines: SwitchLine[] = [];
     if (off.length > 0) lines.push({ key: "lora.notice.off", values: { names: off.map((entry) => entry.name).join(", ") } });
     if (back.length > 0) lines.push({ key: "lora.notice.back", values: { names: back.map((entry) => entry.name).join(", ") } });
-    const offIds = off.map((entry) => entry.asset);
-    const backIds = back.map((entry) => entry.asset);
+    const changed = new Set([...off, ...back].map((entry) => entry.asset));
+    const was = new Map(before.filter((entry) => changed.has(entry.asset)).map((entry) => [entry.asset, { enabled: entry.enabled, autoOff: entry.autoOff }]));
     return {
       lines,
       undo: () => set((state) => ({
         modelKey: keyBefore,
         entries: state.entries.map((entry) => {
-          if (offIds.includes(entry.asset)) return { ...entry, enabled: true, autoOff: false };
-          if (backIds.includes(entry.asset)) return { ...entry, enabled: false, autoOff: false };
-          return entry;
+          const own = was.get(entry.asset);
+          return own ? { ...entry, ...own } : entry;
         }),
       })),
     };

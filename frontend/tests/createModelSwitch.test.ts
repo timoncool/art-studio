@@ -177,6 +177,25 @@ describe("what the sections do with a model switch, in the same notice", () => {
     expect(useReferences.getState().slots.map((one) => [one.id, one.enabled])).toEqual([["a", true], ["b", true], ["c", false]]);
   });
 
+  it("Undo of a switch that brought a LoRA back leaves it switched off by the model, and it comes back with the next return", () => {
+    useLora.getState().add(lora("detail", "roomy"));
+    useCreate.setState({ modelId: "roomy" });
+    useLora.getState().applyModel(roomy);
+    useCreate.getState().set({ modelId: "turbo" });
+    expect(useLora.getState().entries[0]).toMatchObject({ enabled: false, autoOff: true });
+    useCreate.getState().set({ modelId: "roomy" });
+    expect(lines()).toEqual(["lora.notice.back"]);
+    expect(useLora.getState().entries[0]).toMatchObject({ enabled: true, autoOff: false });
+    useSwitchNotice.getState().undo();
+    expect(useCreate.getState().modelId).toBe("turbo");
+    const entry = useLora.getState().entries[0];
+    expect(entry).toMatchObject({ enabled: false, autoOff: true });
+    expect(entry.autoOff && !entry.enabled).toBe(true);
+    useCreate.getState().set({ modelId: "roomy" });
+    expect(lines()).toEqual(["lora.notice.back"]);
+    expect(useLora.getState().entries[0]).toMatchObject({ enabled: true, autoOff: false });
+  });
+
   it("does not raise the LoRA notice of its own for a switch, and Undo leaves the LoRA key in line with the model", () => {
     useLora.getState().add(lora("detail", "fine"));
     useLora.getState().applyModel(fine);

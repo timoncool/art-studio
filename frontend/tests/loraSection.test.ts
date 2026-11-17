@@ -151,13 +151,13 @@ describe("switching the model", () => {
     expect(useLora.getState().entries[0]).toMatchObject({ enabled: false, autoOff: true });
   });
 
-  it("lets the person undo the coming back too", () => {
+  it("lets the person undo the coming back too, and the LoRA stays switched off by the model", () => {
     useLora.getState().add(detail);
     useLora.getState().applyModel(flux);
     const change = useLora.getState().applyModel(krea);
     expect(change?.lines).toEqual([{ key: "lora.notice.back", values: { names: "Detail" } }]);
     change?.undo();
-    expect(useLora.getState().entries[0]).toMatchObject({ enabled: false, autoOff: false });
+    expect(useLora.getState().entries[0]).toMatchObject({ enabled: false, autoOff: true });
   });
 
   it("does nothing while the model is not in the list", () => {
