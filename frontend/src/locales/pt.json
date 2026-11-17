@@ -73,7 +73,16 @@
       "copy": "Copiar o relatório",
       "at": "Relatório de {{when}}",
       "switchedOff": "Um caminho mais lento nesta placa foi desligado para o modelo.",
-      "none": "A máquina ainda não foi verificada."
+      "none": "A máquina ainda não foi verificada.",
+      "cancelled": "A verificação foi cancelada antes de terminar, então não há relatório novo. Inicie-a de novo quando a placa estiver livre.",
+      "failed": "A verificação parou: {{detail}}. Veja o estado do motor em Configurações > Motores e inicie a verificação de novo.",
+      "again": "Iniciar a verificação de novo"
+    },
+    "problem": {
+      "code": "({{code}})",
+      "retry": "Tentar de novo",
+      "engines": "Abrir Motores",
+      "network": "Abrir Rede"
     },
     "help": {
       "rollbackTitle": "Voltar a uma versão anterior",

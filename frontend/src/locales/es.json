@@ -73,7 +73,16 @@
       "copy": "Copiar el informe",
       "at": "Informe del {{when}}",
       "switchedOff": "Un camino que en esta tarjeta es más lento se desactivó para el modelo.",
-      "none": "La máquina aún no se ha comprobado."
+      "none": "La máquina aún no se ha comprobado.",
+      "cancelled": "La comprobación se canceló antes de terminar, así que no hay informe nuevo. Vuelva a iniciarla cuando la tarjeta esté libre.",
+      "failed": "La comprobación se detuvo: {{detail}}. Mire el estado del motor en Ajustes > Motores y vuelva a iniciar la comprobación.",
+      "again": "Iniciar la comprobación de nuevo"
+    },
+    "problem": {
+      "code": "({{code}})",
+      "retry": "Reintentar",
+      "engines": "Abrir Motores",
+      "network": "Abrir Red"
     },
     "help": {
       "rollbackTitle": "Volver a una versión anterior",

@@ -1,16 +1,14 @@
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
-import { hubOutgoing, type Outgoing } from "../lib/shell";
+import { hubOutgoing, useShell, type Outgoing } from "../lib/shell";
+import { Problem } from "./shell/Problem";
 
 // "What is sent": exactly the report the studio would send today, with the fields this build adds to it.
 export default function HubTelemetryPreview({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
-  const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    hubOutgoing().then(setOutgoing).catch((e: Error) => setError(e.message));
-  }, []);
+  const outgoingRead = useShell(hubOutgoing);
+  const outgoing: Outgoing | null = outgoingRead.value;
+  const error = outgoingRead.error;
   const report = outgoing?.report ? JSON.stringify(outgoing.report, null, 2) : null;
   return (
     <div className="fixed inset-0 z-[60] grid place-items-center glass-scrim anim-fade" onClick={onClose}>
@@ -23,7 +21,7 @@ export default function HubTelemetryPreview({ onClose }: { onClose: () => void }
         <p className="text-[13px] leading-relaxed text-[var(--color-muted)] mb-3">{t("hub.why")}</p>
         <p className="text-[13px] leading-relaxed text-[var(--color-muted)] mb-3">{t("shell.hub.engineFields")}</p>
         {outgoing?.new_fields && <p className="text-[13px] leading-relaxed text-[var(--color-muted)] mb-3">{t("shell.hub.newFields")}</p>}
-        {error && <p role="alert" className="text-[12px] text-[var(--color-warn)]">{error}</p>}
+        {error && <Problem className="mb-3" problem={error} actions={[{ label: t("shell.problem.retry"), run: outgoingRead.reload }]} />}
         {outgoing && !outgoing.started && <p className="text-[13px] text-[var(--color-muted)] mb-3">{t("shell.hub.notStarted")}</p>}
         {report
           ? <pre className="mono text-[11px] rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3 overflow-auto">{report}</pre>

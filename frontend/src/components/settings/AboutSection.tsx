@@ -5,6 +5,7 @@ import { api, type AppPaths } from "../../lib/api";
 import { LINKS } from "../../lib/links";
 import { enginesView, useShell } from "../../lib/shell";
 import AboutBlocks from "../shell/AboutBlocks";
+import { Problem } from "../shell/Problem";
 import { CompatTable } from "./EnginesSection";
 
 function PathRow({ label, path }: { label: string; path: string }) {
@@ -66,7 +67,7 @@ export default function AboutSection() {
       <section data-settings-part="compat">
         <h4 className={heading}>{t("shell.engines.compat.title")}</h4>
         <p className="mb-2 text-[11px] text-[var(--color-muted)]">{t("shell.engines.compat.hint", { program: engines.value?.program ?? "" })}</p>
-        {engines.error && <p role="alert" className="mono text-[11px] text-[var(--color-warn)] break-words">{engines.error}</p>}
+        {engines.error && <Problem problem={engines.error} actions={[{ label: t("shell.problem.retry"), run: engines.reload }]} />}
         {engines.value && <CompatTable rows={engines.value.compat} />}
       </section>
 

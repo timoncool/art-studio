@@ -73,7 +73,16 @@
       "copy": "Copy the report",
       "at": "Report of {{when}}",
       "switchedOff": "A path that is slower on this card was switched off for the model.",
-      "none": "The machine has not been checked yet."
+      "none": "The machine has not been checked yet.",
+      "cancelled": "The check was cancelled before it ended, so no new report was made. Start it again when the card is free.",
+      "failed": "The check stopped: {{detail}}. See the state of the engine in Settings > Engines, then start the check again.",
+      "again": "Start the check again"
+    },
+    "problem": {
+      "code": "({{code}})",
+      "retry": "Try again",
+      "engines": "Open Engines",
+      "network": "Open Network"
     },
     "help": {
       "rollbackTitle": "Going back to an earlier version",

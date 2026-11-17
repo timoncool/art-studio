@@ -6,7 +6,8 @@ import { checkUpdates, crashAnswer, installUpdate, networkReport, postponeUpdate
 import { openNews } from "../../lib/studioHub";
 import { openSettings } from "../../lib/settingsNav";
 import { useCommands } from "../../lib/commands";
-import { errorText } from "../../lib/errorText";
+import { errorText, shown, type Shown } from "../../lib/errorText";
+import { Problem } from "./Problem";
 import { fmtBytes } from "../../lib/format";
 import { useStore } from "../../store";
 
@@ -30,14 +31,14 @@ export default function ShellNotices() {
   const updates = useShell(updatesView, 20000);
   const crash = useShell(crashAnswer);
   const [busy, setBusy] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{ shown: Shown; again: () => void } | null>(null);
   const [seen, setSeen] = useState<string | null>(crashSeen);
   const tell = useStore((s) => s.pushActivity);
 
   const act = (what: string, work: () => Promise<unknown>) => {
     setBusy(what);
     setProblem(null);
-    work().then(shellChanged, (e: unknown) => setProblem(errorText(e))).finally(() => setBusy(null));
+    work().then(shellChanged, (e: unknown) => setProblem({ shown: shown(e), again: () => act(what, work) })).finally(() => setBusy(null));
   };
 
   const network = useShell(networkReport);
@@ -61,10 +62,11 @@ export default function ShellNotices() {
   const program = view?.program && !view.program.postponed ? view.program : null;
   const engines = (view?.engines ?? []).filter((offer) => !offer.postponed);
   const progress = view?.progress;
-  const unread = [updates.error, crash.error].filter((e): e is string => e !== null);
+  const unread = [{ error: updates.error, reload: updates.reload }, { error: crash.error, reload: crash.reload }].filter((read) => read.error !== null);
   if (!program && engines.length === 0 && !view?.whats_new && !showCrash && !problem && unread.length === 0 && progress?.state !== "failed" && progress?.state !== "check_failed") return null;
 
   const strip = "flex items-center gap-3 px-4 py-1.5 border-b border-[var(--color-border)] bg-[var(--color-surface)] text-[12px]";
+  const notice = "mx-4 my-1 bg-[var(--color-surface)]";
   return (
     <div role="region" aria-label={t("shell.notices")} className="shrink-0">
       {program && (
@@ -85,16 +87,14 @@ export default function ShellNotices() {
         </div>
       )}
       {progress?.state === "failed" && (
-        <div role="alert" className={strip}>
-          <TriangleAlert size={14} className="shrink-0 text-[var(--color-warn)]" />
-          <span className="min-w-0 flex-1 break-words">{progress.code === "no_update_found" ? t("shell.update.notFound") : t("shell.update.failed", { detail: progress.detail })}</span>
-        </div>
+        <Problem className={notice} problem={{ text: progress.code === "no_update_found" ? t("shell.update.notFound") : t("shell.update.failed", { detail: progress.detail }), code: progress.code }}
+          actions={progress.code === "offline"
+            ? [{ label: t("shell.problem.network"), run: () => openSettings("network:offline") }]
+            : [{ label: t("shell.cmd.checkUpdates"), run: () => act("check", checkUpdates) }]} />
       )}
       {progress?.state === "check_failed" && (
-        <div role="alert" className={strip}>
-          <TriangleAlert size={14} className="shrink-0 text-[var(--color-warn)]" />
-          <span className="min-w-0 flex-1 break-words">{t("shell.update.checkFailed", { detail: progress.detail })}</span>
-        </div>
+        <Problem className={notice} problem={{ text: t("shell.update.checkFailed", { detail: progress.detail }), code: progress.state }}
+          actions={[{ label: t("shell.cmd.checkUpdates"), run: () => act("check", checkUpdates) }]} />
       )}
       {engines.map((offer) => (
         <div key={offer.id} className={strip}>
@@ -125,12 +125,13 @@ export default function ShellNotices() {
           <button type="button" className={button} onClick={() => openSettings("quality:diagnostics")}>{t("shell.crash.details")}</button>
           <button type="button" aria-label={t("shell.whatsNew.dismiss")} title={t("shell.whatsNew.dismiss")} className="shrink-0 p-1 text-[var(--color-muted)] hover:text-[var(--color-text)]"
             onClick={() => {
-              try { sessionStorage.setItem(CRASH_SEEN, found.crash.when); } catch (e) { setProblem(errorText(e)); }
+              try { sessionStorage.setItem(CRASH_SEEN, found.crash.when); } catch (e) { setProblem({ shown: shown(e), again: () => setSeen(found.crash.when) }); }
               setSeen(found.crash.when);
             }}><X size={14} /></button>
         </div>
       )}
-      {[problem, ...unread].filter((text): text is string => text !== null).map((text) => <div key={text} role="alert" className={`${strip} text-[var(--color-warn)] mono break-words`}>{text}</div>)}
+      {problem && <Problem className={notice} problem={problem.shown} actions={[{ label: t("shell.problem.retry"), run: problem.again }, { label: t("shell.whatsNew.dismiss"), run: () => setProblem(null) }]} />}
+      {unread.map((read) => read.error && <Problem key={read.error.text} className={notice} problem={read.error} actions={[{ label: t("shell.problem.retry"), run: read.reload }]} />)}
     </div>
   );
 }

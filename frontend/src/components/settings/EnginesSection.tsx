@@ -3,7 +3,9 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Check, Copy, ExternalLink, FolderOpen, Loader2, Play, RotateCcw, ShieldAlert } from "lucide-react";
 import { api } from "../../lib/api";
-import { errorText } from "../../lib/errorText";
+import { shown, type Shown } from "../../lib/errorText";
+import { openSettings } from "../../lib/settingsNav";
+import { Problem } from "../shell/Problem";
 import { fmtBytes } from "../../lib/format";
 import {
   enginesView, holdEngine, machineReport, rollbackEngine, setEngineFolder, shellChanged, startMachineCheck, updateEngine, useShell,
@@ -123,7 +125,8 @@ export function MachineCheck() {
   const [started, setStarted] = useState(false);
   const running = started || (last.value?.running ?? false);
   const [stage, setStage] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Shown | null>(null);
+  const [cancelled, setCancelled] = useState(false);
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | null>(null);
   const stop = () => { if (timer.current !== null) window.clearInterval(timer.current); timer.current = null; };
@@ -136,10 +139,11 @@ export function MachineCheck() {
         if (jobId) {
           const job = await api.job(jobId);
           setStage(job.msg ?? job.stage);
-          if (job.status === "error") setProblem(job.error ?? job.stage ?? "error");
+          if (job.status === "error") setProblem({ text: t("shell.machine.failed", { detail: job.error ?? job.stage ?? "" }), code: job.status });
+          if (job.status === "cancelled") setCancelled(true);
         }
         if (!now.running) { stop(); setStarted(false); setStage(null); shellChanged(); }
-      }).catch((e: unknown) => { stop(); setStarted(false); setProblem(errorText(e)); });
+      }).catch((e: unknown) => { stop(); setStarted(false); setProblem(shown(e)); });
     }, 1500);
   };
   useEffect(() => {
@@ -148,14 +152,16 @@ export function MachineCheck() {
   }, [last.value?.running]);
   const start = () => {
     setProblem(null);
+    setCancelled(false);
     setStarted(true);
-    startMachineCheck().then((job) => follow(job.job_id), (e: unknown) => { setStarted(false); setProblem(errorText(e)); });
+    startMachineCheck().then((job) => follow(job.job_id), (e: unknown) => { setStarted(false); setProblem(shown(e)); });
   };
   const copy = () => {
     const text = last.value?.report?.text;
-    if (text) navigator.clipboard.writeText(text).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); }, (e: unknown) => setProblem(errorText(e)));
+    if (text) navigator.clipboard.writeText(text).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); }, (e: unknown) => setProblem(shown(e)));
   };
   const report = last.value?.report;
+  const failure = problem ?? last.error;
   return (
     <section data-settings-part="machine" className="mt-6">
       <h4 className={heading}>{t("shell.machine.title")}</h4>
@@ -167,7 +173,12 @@ export function MachineCheck() {
         {report && <button type="button" className={btn} onClick={copy}>{copied ? <Check size={13} className="text-[var(--color-accent)]" /> : <Copy size={13} />}{copied ? t("prefs.copied") : t("shell.machine.copy")}</button>}
         {stage && <span className="mono text-[11px] text-[var(--color-muted)]">{stage}</span>}
       </div>
-      {(problem ?? last.error) && <p role="alert" className="mb-2 mono text-[11px] text-[var(--color-warn)] break-words">{problem ?? last.error}</p>}
+      {failure && !running && (
+        <Problem className="mb-2" problem={failure} actions={problem
+          ? [{ label: t("shell.machine.again"), run: start }, { label: t("shell.problem.engines"), run: () => openSettings("engines") }]
+          : [{ label: t("shell.problem.retry"), run: last.reload }]} />
+      )}
+      {cancelled && !running && !failure && <p role="status" className="mb-2 text-[12px] text-[var(--color-muted)]">{t("shell.machine.cancelled")}</p>}
       {report
         ? (
           <>
@@ -188,16 +199,17 @@ export default function EnginesSection() {
   const { t } = useTranslation();
   const view = useShell(enginesView);
   const [busy, setBusy] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{ shown: Shown; again: () => void } | null>(null);
   const act = (what: string, work: () => Promise<unknown>) => {
     setBusy(what);
     setProblem(null);
-    work().then(shellChanged, (e: unknown) => setProblem(errorText(e))).finally(() => setBusy(null));
+    work().then(shellChanged, (e: unknown) => setProblem({ shown: shown(e), again: () => act(what, work) })).finally(() => setBusy(null));
   };
   const data = view.value;
   return (
     <div className="max-w-2xl space-y-5">
-      {(problem ?? view.error) && <p role="alert" className="mono text-[11px] text-[var(--color-warn)] break-words">{problem ?? view.error}</p>}
+      {problem && <Problem problem={problem.shown} actions={[{ label: t("shell.problem.retry"), run: problem.again }, { label: t("shell.whatsNew.dismiss"), run: () => setProblem(null) }]} />}
+      {!problem && view.error && <Problem problem={view.error} actions={[{ label: t("shell.problem.retry"), run: view.reload }]} />}
       {data?.restart_needed && <p className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-[12px]">{t("shell.engines.restart")}</p>}
       {data && !data.cpu.ok && (
         <div role="alert" className="flex items-start gap-2 rounded-lg border border-[var(--color-warn)] px-3 py-2 text-[12px]">

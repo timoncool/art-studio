@@ -96,7 +96,7 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   `engines_folder_set` (an engine's library from a folder of the person's own).
 - The machine: `machine_check_start` (a job of kind `benchmark`: short runs of every model that can run here,
   nothing added to the library; `studio_wait` for it) and `machine_check_get` (the last report, numbers and text to
-  copy). `diagnostics_crash_get` says whether the run before ended in a crash and what its code means.
+  copy; the text is in the window's language of the moment it is read). `diagnostics_crash_get` says whether the run before ended in a crash and what its code means.
   `hub_outgoing_get` is the anonymous report of today as it would leave now.
 - OpenRouter: `openrouter_status`, `openrouter_set_key`, `openrouter_delete_key`, `openrouter_verify`.
 - Diagnostics: `diagnostics_get`, `diagnostics_report`, `diagnostics_report_reveal`, `diagnostics_logs_reveal`.

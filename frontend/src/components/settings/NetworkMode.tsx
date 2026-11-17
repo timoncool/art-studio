@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Gauge, WifiOff } from "lucide-react";
 import { api } from "../../lib/api";
-import { errorText } from "../../lib/errorText";
+import { shown, type Shown } from "../../lib/errorText";
+import { Problem } from "../shell/Problem";
 import { fmtBytes } from "../../lib/format";
 import { networkReport, shellChanged, useShell } from "../../lib/shell";
 import { useUnsaved } from "../../lib/unsaved";
@@ -14,7 +15,7 @@ export default function NetworkMode() {
   const { t } = useTranslation();
   const report = useShell(networkReport);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{ shown: Shown; again: () => void } | null>(null);
   const [edited, setEdited] = useState<string | null>(null);
   const saved = String(report.value?.limit_kbps ?? 0);
   const limit = edited ?? saved;
@@ -25,7 +26,10 @@ export default function NetworkMode() {
   const apply = (key: string, value: string) => {
     setBusy(true);
     setProblem(null);
-    api.setSelection(key, value).then(() => { setEdited(null); shellChanged(); }, (e: unknown) => setProblem(errorText(e))).finally(() => setBusy(false));
+    api.setSelection(key, value).then(() => {
+      if (key === "download_limit_kbps") setEdited(null);
+      shellChanged();
+    }, (e: unknown) => setProblem({ shown: shown(e), again: () => apply(key, value) })).finally(() => setBusy(false));
   };
   const valid = /^\d+$/.test(limit.trim()) && (Number(limit) === 0 || (Number(limit) >= 256 && Number(limit) <= 10_000_000));
   const data = report.value;
@@ -46,7 +50,8 @@ export default function NetworkMode() {
         {!valid && limit.trim() !== "" && <span role="alert" className="text-[11px] text-[var(--color-warn)]">{t("shell.offline.limitBad")}</span>}
       </div>
       <p className="text-[11px] text-[var(--color-muted)]">{t("shell.offline.limitHint")}</p>
-      {(problem ?? report.error) && <p role="alert" className="mono text-[11px] text-[var(--color-warn)] break-words">{problem ?? report.error}</p>}
+      {problem && <Problem problem={problem.shown} actions={[{ label: t("shell.problem.retry"), run: problem.again }]} />}
+      {!problem && report.error && <Problem problem={report.error} actions={[{ label: t("shell.problem.retry"), run: report.reload }]} />}
       {data && (
         <div>
           <h4 className="text-[11px] uppercase tracking-[0.14em] text-[var(--color-muted)] mb-2">{t("shell.offline.missingTitle")}</h4>

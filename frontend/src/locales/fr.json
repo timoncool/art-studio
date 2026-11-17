@@ -73,7 +73,16 @@
       "copy": "Copier le rapport",
       "at": "Rapport du {{when}}",
       "switchedOff": "Un chemin plus lent sur cette carte a été désactivé pour le modèle.",
-      "none": "La machine n'a pas encore été vérifiée."
+      "none": "La machine n'a pas encore été vérifiée.",
+      "cancelled": "La vérification a été annulée avant la fin : aucun nouveau rapport n'a été fait. Relancez-la quand la carte est libre.",
+      "failed": "La vérification s'est arrêtée : {{detail}}. Regardez l'état du moteur dans Réglages > Moteurs, puis relancez la vérification.",
+      "again": "Relancer la vérification"
+    },
+    "problem": {
+      "code": "({{code}})",
+      "retry": "Réessayer",
+      "engines": "Ouvrir Moteurs",
+      "network": "Ouvrir Réseau"
     },
     "help": {
       "rollbackTitle": "Revenir à une version antérieure",

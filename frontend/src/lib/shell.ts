@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { BASE, coded, postCoded, sendCoded } from "./api";
+import { shown, type Shown } from "./errorText";
 
 /** A read the window makes by itself to keep a screen current: the hub counts it as no feature. */
 const polled = <T>(path: string): Promise<T> => fetch(`${BASE}${path}`, { headers: { "x-hub-skip": "1" } }).then(coded<T>);
@@ -62,10 +63,10 @@ export const startMachineCheck = () => postCoded<{ job_id: string }>("/machine/c
 export type Outgoing = { report: unknown; new_fields: boolean; started: boolean };
 export const hubOutgoing = () => polled<Outgoing>("/hub/outgoing");
 
-/** A value read from the service that is read again when the shell's settings change; `error` is its words. */
-export function useShell<T>(read: () => Promise<T>, everyMs: number | null = null): { value: T | null; error: string | null; reload: () => void } {
+/** A value read from the service that is read again when the shell's settings change; `error` is its words and code. */
+export function useShell<T>(read: () => Promise<T>, everyMs: number | null = null): { value: T | null; error: Shown | null; reload: () => void } {
   const [value, setValue] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Shown | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const again = () => setTick((n) => n + 1);
@@ -78,7 +79,7 @@ export function useShell<T>(read: () => Promise<T>, everyMs: number | null = nul
   }, [everyMs]);
   useEffect(() => {
     let live = true;
-    read().then((v) => { if (live) { setValue(v); setError(null); } }, (e: unknown) => { if (live) setError(e instanceof Error ? e.message : String(e)); });
+    read().then((v) => { if (live) { setValue(v); setError(null); } }, (e: unknown) => { if (live) setError(shown(e)); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tick]);

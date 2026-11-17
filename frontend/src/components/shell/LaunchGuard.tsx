@@ -2,17 +2,18 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FolderX, RefreshCw } from "lucide-react";
 import { launchPlace, type LaunchVerdict } from "../../lib/shell";
-import { errorText } from "../../lib/errorText";
+import { shown, type Shown } from "../../lib/errorText";
+import { Problem } from "./Problem";
 
 /** A program run from a temporary folder or from inside an archive is not installed: its data and its updates would
  * be lost with the folder. The window says so and what to do, over everything. */
 export default function LaunchGuard() {
   const { t } = useTranslation();
   const [verdict, setVerdict] = useState<LaunchVerdict | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const check = () => launchPlace().then((v) => { setVerdict(v); setProblem(null); }, (e: unknown) => { setProblem(errorText(e)); });
+  const [problem, setProblem] = useState<Shown | null>(null);
+  const check = () => launchPlace().then((v) => { setVerdict(v); setProblem(null); }, (e: unknown) => { setProblem(shown(e)); });
   useEffect(() => { void check(); }, []);
-  if (problem) return <p role="alert" className="mono px-4 py-1 text-[11px] text-[var(--color-warn)] break-words">{problem}</p>;
+  if (problem) return <Problem className="mx-4 my-1" problem={problem} actions={[{ label: t("shell.problem.retry"), run: () => { void check(); } }]} />;
   if (!verdict || verdict.place === "normal") return null;
   const archive = verdict.place === "archive";
   return (

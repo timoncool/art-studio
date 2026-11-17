@@ -5,6 +5,7 @@ import { getCoded, postCoded, type GpuReport } from "../../lib/api";
 import { issueReportUrl } from "../../lib/links";
 import { errorText } from "../../lib/errorText";
 import { crashAnswer, useShell } from "../../lib/shell";
+import { Problem } from "../shell/Problem";
 
 type Diagnostics = { text: string; report: { gpu: GpuReport } };
 
@@ -18,7 +19,7 @@ function CrashBlock() {
   return (
     <div className="mb-3" data-settings-part="crash">
       <h5 className="text-[12px] font-medium mb-1">{t("shell.crash.title")}</h5>
-      {answer.error && <p role="alert" className="mono text-[11px] text-[var(--color-warn)] break-words">{answer.error}</p>}
+      {answer.error && <Problem problem={answer.error} actions={[{ label: t("shell.problem.retry"), run: answer.reload }]} />}
       {data && (data.last
         ? (
           <div className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-[12px] space-y-1">
