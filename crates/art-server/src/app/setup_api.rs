@@ -81,7 +81,7 @@ pub(super) async fn setup_status(State(st): State<AppState>) -> Response {
 /// What `/setup/download` starts. A file of the catalogue of families is not fetched in the mode without the
 /// network and never written over what is at its place: see `families::admit`. `discard` takes files to the
 /// recycle bin.
-fn download_now(root: &Path, models_root: &Path, downloads: &super::Downloads, body: &Value, discard: &dyn Fn(&[std::path::PathBuf]) -> Result<(), String>) -> Result<Value, setup::DlError> {
+fn download_now(doc: &crate::families::Doc, root: &Path, models_root: &Path, downloads: &super::Downloads, body: &Value, discard: &dyn Fn(&[std::path::PathBuf]) -> Result<(), String>) -> Result<Value, setup::DlError> {
     let ids = body_ids(body);
     if ids.is_empty() {
         return Err(setup::DlError::new("no_ids", t!("setup-no-ids")));
@@ -91,7 +91,6 @@ fn download_now(root: &Path, models_root: &Path, downloads: &super::Downloads, b
         Some(Value::Bool(on)) => *on,
         Some(_) => return Err(setup::DlError::new("bad_request", t!("engine-bad-request", field = "update".to_string(), detail = "true or false".to_string()))),
     };
-    let doc = crate::families::doc();
     if ids.iter().any(|id| doc.file(id).is_some()) && crate::families::network(models_root).offline {
         return Err(setup::DlError::new("offline", t!("families-offline")));
     }
@@ -128,7 +127,7 @@ fn download_now(root: &Path, models_root: &Path, downloads: &super::Downloads, b
 /// else was asked the request is refused with 409 `update_needs_consent` or `unrecognised_file`.
 pub(super) async fn setup_download(State(st): State<AppState>, Json(body): Json<Value>) -> Response {
     let to_bin = |paths: &[std::path::PathBuf]| trash::delete_all(paths).map_err(|error| error.to_string());
-    let start = move || download_now(&st.repo_root, &st.models_root, &st.downloads, &body, &to_bin);
+    let start = move || download_now(crate::families::doc(), &st.repo_root, &st.models_root, &st.downloads, &body, &to_bin);
     match tokio::task::spawn_blocking(start).await {
         Ok(Ok(answer)) => Json(answer).into_response(),
         Ok(Err(e)) => dl_error_response(e),

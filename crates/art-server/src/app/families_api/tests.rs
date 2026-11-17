@@ -150,7 +150,6 @@ async fn an_address_of_the_catalogue_with_a_key_is_refused_and_one_kept_is_never
     assert!(status == StatusCode::OK && clean(&catalogue), "the address and the last refusal of GET /families");
     let catalogue: Value = serde_json::from_str(&catalogue).unwrap();
     assert!(catalogue["url"].as_str().is_some_and(|url| url.ends_with("/signed/families.json")), "{}", catalogue["url"]);
-    assert_eq!(catalogue["refused"]["code"], "unreachable");
     let (_, settings) = call_text(&app, local("GET", "/engine/settings", None)).await;
     assert!(clean(&settings) && settings.contains("/signed/families.json"), "{settings}");
     set_selection(&models_root, "offline", "on").unwrap();

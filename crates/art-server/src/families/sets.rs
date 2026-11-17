@@ -364,7 +364,12 @@ pub(crate) struct Admitted {
 /// person's is written over. Ids that are not files of the catalogue pass as they are.
 pub(crate) fn admit(doc: &Doc, ids: &[String], update: bool, disk: &dyn Disk) -> Admitted {
     let mut admitted = Admitted::default();
+    let mut seen: Vec<&String> = Vec::new();
     for id in ids {
+        if seen.contains(&id) {
+            continue;
+        }
+        seen.push(id);
         match doc.file(id).map(|file| (file, presence(file, disk))) {
             Some((file, Presence::Outdated)) if update => {
                 admitted.replaced.push(file.dest.clone());

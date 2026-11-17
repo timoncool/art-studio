@@ -194,7 +194,10 @@ pub(crate) fn bare_address(url: &str) -> String {
     let Some(mut address) = reqwest::Url::parse(url).ok().filter(reqwest::Url::has_host) else {
         return "(an address that cannot be read)".to_string();
     };
-    address.set_username("").and_then(|()| address.set_password(None)).expect("an address with a host takes a login");
+    // an address of a kind that takes no login (file) is not one the catalogue is fetched from
+    if address.set_username("").and_then(|()| address.set_password(None)).is_err() {
+        return "(an address that cannot be read)".to_string();
+    }
     address.set_query(None);
     address.set_fragment(None);
     address.to_string()

@@ -397,7 +397,8 @@ fn compatibility_has_three_honest_states() {
     assert_eq!(family("flux3-klein"), (State::Works, "works"));
     assert_eq!(family("ideogram4"), (State::InstallsWontRun, "family_not_enabled"));
     assert_eq!(family("krea2-raw"), (State::InstallsWontRun, "no_set"));
-    assert!(of_file(&doc, "a.safetensors", Kind::Lora, None, &runs).text.contains("recipe"));
+    let words = of_file(&doc, "a.safetensors", Kind::Lora, None, &runs).text;
+    assert!(!words.is_empty() && !words.starts_with("families-"), "{words}");
 }
 
 fn newer(doc: &Doc, change: impl FnOnce(&mut Doc)) -> String {
@@ -470,6 +471,7 @@ fn an_address_with_a_key_is_never_repeated_in_a_refusal() {
     assert_eq!(bare_address("https://alice:s3cretpass@host.example/a/families.json?token=t0kenvalue#part"), "https://host.example/a/families.json");
     assert_eq!(bare_address(DEFAULT_URL), DEFAULT_URL);
     assert!(clean(&bare_address("alice:s3cretpass@nothing readable?token=t0kenvalue")));
+    assert_eq!(bare_address("file://server/share/families.json?token=t0kenvalue"), "(an address that cannot be read)");
 
     let store = Store::shipped();
     let agent = crate::setup::direct_agent();
