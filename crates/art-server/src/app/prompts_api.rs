@@ -300,7 +300,7 @@ pub(super) async fn style_preview(State(state): State<AppState>, AxPath(id): AxP
         Err(response) => return *response,
     };
     let deps = super::create_api::deps(&state);
-    let task = match create::submit(&deps, recipe).await {
+    let task = match create::submit_for(&deps, recipe, Some(create::STYLE_PREVIEW)).await {
         Ok(task) => task,
         Err(error) => return super::create_api::refused(&error),
     };
@@ -342,14 +342,14 @@ async fn preview_work(state: &AppState, job: &str) -> Result<String, PreviewFail
 async fn keep_cover(state: AppState, id: String, job: String, note: CoverNote) {
     let failure = match preview_work(&state, &job).await {
         Ok(work) => {
-            let (library, prompts, style) = (state.library.clone(), state.prompts.clone(), id.clone());
+            let (library, prompts, style, preview) = (state.library.clone(), state.prompts.clone(), id.clone(), job.clone());
             let stored = tokio::task::spawn_blocking(move || {
                 let picture = library.image(&work).map_err(|error| PromptError::Io(error.to_string()))?;
-                prompts.styles.set_cover(&style, &picture, &note)
+                prompts.styles.set_preview_cover(&style, &preview, &picture, &note)
             })
             .await;
             match stored {
-                Ok(Ok(())) => None,
+                Ok(Ok(_)) => None,
                 Ok(Err(error)) => Some(failure_of(&job, &error)),
                 Err(error) => Some(failure_of(&job, &PromptError::Io(error.to_string()))),
             }

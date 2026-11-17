@@ -29,11 +29,13 @@ pub(super) trait Source {
 pub(super) struct Env<'a> {
     source: &'a dyn Source,
     cache: RefCell<HashMap<String, Option<Arc<Vec<Line>>>>>,
+    /// Wildcards that passed `check` with the variables known at the call (sorted), and how deep their calls go.
+    checked: RefCell<HashMap<(String, Vec<String>), usize>>,
 }
 
 impl<'a> Env<'a> {
     pub(super) fn new(source: &'a dyn Source) -> Self {
-        Env { source, cache: RefCell::new(HashMap::new()) }
+        Env { source, cache: RefCell::new(HashMap::new()), checked: RefCell::new(HashMap::new()) }
     }
 
     fn lines(&self, name: &str) -> Result<Option<Arc<Vec<Line>>>, PromptError> {
@@ -302,16 +304,18 @@ pub(super) fn enumerate(templates: &[&Template], env: &Env, keep: usize, limit: 
 /// Every wildcard and variable the template names exists, in every branch and however deep wildcards go, so a
 /// refusal does not depend on the seed that happens to be drawn.
 pub(super) fn check(template: &Template, env: &Env) -> Result<(), PromptError> {
-    check_nodes(&template.nodes, env, &mut HashSet::new(), &mut Vec::new())
+    check_nodes(&template.nodes, env, &mut HashSet::new(), &mut Vec::new()).map(|_| ())
 }
 
-fn check_nodes(nodes: &[Node], env: &Env, defined: &mut HashSet<String>, stack: &mut Vec<String>) -> Result<(), PromptError> {
+/// Checks the nodes and gives how many wildcards deep the deepest call inside them goes.
+fn check_nodes(nodes: &[Node], env: &Env, defined: &mut HashSet<String>, stack: &mut Vec<String>) -> Result<usize, PromptError> {
+    let mut height = 0;
     for node in nodes {
         match node {
             Node::Text(_) | Node::Slot => {}
             Node::Choice(choice) => {
                 for option in &choice.options {
-                    check_nodes(&option.nodes, env, &mut defined.clone(), stack)?;
+                    height = height.max(check_nodes(&option.nodes, env, &mut defined.clone(), stack)?);
                 }
             }
             Node::Wildcard { name, at, args } => {
@@ -321,14 +325,26 @@ fn check_nodes(nodes: &[Node], env: &Env, defined: &mut HashSet<String>, stack: 
                 let lines = env.lines(name)?.ok_or_else(|| PromptError::UnknownWildcard { name: name.clone(), at: *at })?;
                 let mut known = defined.clone();
                 known.extend(args.iter().map(|(key, _)| key.clone()));
+                let mut key_names: Vec<String> = known.iter().cloned().collect();
+                key_names.sort();
+                let key = (name.clone(), key_names);
+                let seen = env.checked.borrow().get(&key).copied();
+                if let Some(below) = seen.filter(|below| stack.len() + below <= MAX_DEPTH) {
+                    height = height.max(below);
+                    continue;
+                }
                 stack.push(name.clone());
+                let mut below = 1;
                 for line in lines.iter() {
-                    check_nodes(&line.nodes, env, &mut known.clone(), stack).map_err(|error| in_wildcard(name, line.number, error))?;
+                    let inner = check_nodes(&line.nodes, env, &mut known.clone(), stack).map_err(|error| in_wildcard(name, line.number, error))?;
+                    below = below.max(inner + 1);
                 }
                 stack.pop();
+                env.checked.borrow_mut().insert(key, below);
+                height = height.max(below);
             }
             Node::Define { name, value } => {
-                check_nodes(value, env, defined, stack)?;
+                height = height.max(check_nodes(value, env, defined, stack)?);
                 defined.insert(name.clone());
             }
             Node::Var { name, at, default } => {
@@ -336,10 +352,10 @@ fn check_nodes(nodes: &[Node], env: &Env, defined: &mut HashSet<String>, stack: 
                     return Err(PromptError::UnknownVariable { name: name.clone(), at: *at });
                 }
             }
-            Node::Group { nodes, .. } => check_nodes(nodes, env, defined, stack)?,
+            Node::Group { nodes, .. } => height = height.max(check_nodes(nodes, env, defined, stack)?),
         }
     }
-    Ok(())
+    Ok(height)
 }
 
 #[cfg(test)]
@@ -441,11 +457,48 @@ pub(super) mod tests {
         let error = |text: &str| texts(&source, text, 1).unwrap_err();
         assert_eq!(error("{a|__missing__}").code(), "wildcard_unknown");
         assert_eq!(error("{a|__missing__}"), PromptError::UnknownWildcard { name: "missing".into(), at: Spot { offset: 3, line: 1, column: 4 } });
+        assert_eq!(error("__init__ x").code(), "wildcard_unknown", "a closed double underscore is a wildcard call");
+        assert_eq!(texts(&source, r"\_\_init\_\_ x", 1).unwrap(), "__init__ x", "escaped underscores are text");
+        assert_eq!(texts(&source, "__init x", 1).unwrap(), "__init x");
         assert_eq!(error("${x} then").code(), "variable_unknown");
         assert_eq!(error("__loop__").code(), "prompt_too_deep");
         assert_eq!(error("__a__").code(), "prompt_too_deep");
         assert_eq!(error("{x|${v}}").details()["column"], 4);
         assert!(texts(&source, "__known__ ${v=1}${v}", 1).is_ok());
+    }
+
+    #[test]
+    fn a_wide_nested_pack_is_checked_once_per_wildcard() {
+        let lines: Vec<String> = (0..6).map(|n| format!("v{n} __next__ __next__")).collect();
+        let owned: Vec<(String, Vec<String>)> = (0..10)
+            .map(|level| (if level == 0 { "top".to_string() } else { format!("level{level}") }, if level == 9 { vec!["end".to_string()] } else { lines.iter().map(|line| line.replace("__next__", &format!("__level{}__", level + 1))).collect() }))
+            .collect();
+        let source = Fixed(owned.into_iter().collect());
+        let template = parse("__top__ __top__", false).unwrap();
+        assert!(check(&template, &Env::new(&source)).is_ok());
+    }
+
+    #[test]
+    fn a_taller_wildcard_that_passed_near_the_top_is_refused_when_reached_deep() {
+        let mut entries: Vec<(String, Vec<String>)> = vec![("s".into(), vec!["__s2__".into()]), ("s2".into(), vec!["__s3__".into()]), ("s3".into(), vec!["x".into()])];
+        for n in 0..10 {
+            entries.push((format!("g{n}"), vec![if n == 9 { "__s__".to_string() } else { format!("__g{}__", n + 1) }]));
+        }
+        let source = Fixed(entries.into_iter().collect());
+        assert!(texts(&source, "__s__", 1).is_ok());
+        assert_eq!(texts(&source, "__s__ __g0__", 1).unwrap_err().code(), "prompt_too_deep");
+    }
+
+    #[test]
+    fn a_wildcard_that_passed_with_a_variable_known_is_still_refused_without_it() {
+        let source = Fixed::of(&[("w", &["fine", "a ${v} b"])]);
+        assert!(texts(&source, "${v=1}__w__", 1).is_ok());
+        let error = texts(&source, "${v=1}__w__ __w__", 1);
+        assert!(error.is_ok(), "the variable stays set after the first call");
+        let error = texts(&source, "{x|__w__} ${v=1}__w__", 1).unwrap_err();
+        assert_eq!(error.code(), "wildcard_syntax");
+        assert_eq!(error.details()["value_line"], 2);
+        assert_eq!(error.details()["inner"]["code"], "variable_unknown");
     }
 
     #[test]

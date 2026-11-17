@@ -159,6 +159,12 @@ async fn the_preview_of_a_style_is_rendered_by_the_normal_path_and_becomes_its_c
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
     assert!(image::load_from_memory(&bytes).is_ok(), "the cover is a picture");
+    let (_, listed) = call(&app, local("GET", "/works", None)).await;
+    assert_eq!(listed["works"], json!([]), "a style preview is not in the person's library list: {listed}");
+    let (_, listed) = call(&app, local("GET", "/works?purpose=all", None)).await;
+    assert_eq!((listed["works"].as_array().map(Vec::len), listed["works"][0]["purpose"].as_str()), (Some(1), Some("style_preview")), "{listed}");
+    let (status, _) = call(&app, local("GET", "/works?purpose=x", None)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 
     let (status, refused) = call(&app, local("POST", "/prompts/styles/builtin-anime/preview", Some(json!({ "model": "nothing" })))).await;
     assert_eq!((status, refused["error"].as_str()), (StatusCode::NOT_FOUND, Some("unknown_model")));

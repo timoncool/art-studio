@@ -362,8 +362,24 @@ impl Styles {
     }
 
     /// Keeps a picture as the cover of a style, in place of the one it had.
+    #[cfg(test)]
     pub(crate) fn set_cover(&self, id: &str, picture: &Path, note: &CoverNote) -> Result<(), PromptError> {
         let _write = self.locked();
+        self.write_cover(id, picture, note)
+    }
+
+    /// Keeps the picture `job` made as the cover only while `job` is still the preview the style waits for, so an
+    /// earlier job that ends late cannot overwrite the cover of a later one. False when it was not.
+    pub(crate) fn set_preview_cover(&self, id: &str, job: &str, picture: &Path, note: &CoverNote) -> Result<bool, PromptError> {
+        let _write = self.locked();
+        let current = self.previewing.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(id).map(String::as_str) == Some(job);
+        if !current {
+            return Ok(false);
+        }
+        self.write_cover(id, picture, note).map(|()| true)
+    }
+
+    fn write_cover(&self, id: &str, picture: &Path, note: &CoverNote) -> Result<(), PromptError> {
         let stored = self.load()?;
         if !self.all(&stored).iter().any(|style| style.id == id) {
             return Err(PromptError::StyleNotFound(id.to_string()));
@@ -679,6 +695,28 @@ mod tests {
         assert_eq!(shown.preview_error, Some(failure("job2")));
         styles.start_preview("builtin-anime", "job3");
         assert!(styles.get("builtin-anime").unwrap().preview_error.is_none(), "a new preview forgets the old failure");
+    }
+
+    #[test]
+    fn an_older_preview_that_ends_late_leaves_the_cover_of_the_newer_one() {
+        let _language = crate::i18n::test_language("en");
+        let root = tempfile::tempdir().unwrap();
+        let (styles, _) = store(root.path());
+        let (first, second) = (root.path().join("one.png"), root.path().join("two.png"));
+        std::fs::write(&first, b"one").unwrap();
+        std::fs::write(&second, b"two").unwrap();
+        let (note1, note2) = (CoverNote { model: "m1".into(), subject: "s".into() }, CoverNote { model: "m2".into(), subject: "s".into() });
+        styles.start_preview("builtin-anime", "job1");
+        styles.start_preview("builtin-anime", "job2");
+        assert!(styles.set_preview_cover("builtin-anime", "job2", &second, &note2).unwrap());
+        assert!(styles.end_preview("builtin-anime", "job2", None));
+        assert!(!styles.set_preview_cover("builtin-anime", "job1", &first, &note1).unwrap(), "job1 is no longer the preview of the style");
+        assert!(!styles.end_preview("builtin-anime", "job1", None));
+        let shown = styles.get("builtin-anime").unwrap();
+        assert_eq!(shown.cover, Some(note2));
+        assert!(shown.preview_error.is_none());
+        let cover = styles.cover_path("builtin-anime").unwrap();
+        assert_eq!(std::fs::read(cover).unwrap(), b"two");
     }
 
     #[test]

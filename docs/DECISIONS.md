@@ -74,7 +74,8 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
       one or two, `{2$$ and $$a|b|c}` joins them with " and " (", " otherwise). More than the list holds is refused.
     - `__name__` and `__folder/name__` take one value of a wildcard, by its weight; a value is a line of the file,
       may be `2::text` and may use the whole syntax, to a depth of 12 (a loop is refused). A name is read only when
-      it closes with `__` on letters, digits, `-`, `_` and `/`; other double underscores (`__init__ x`) are text.
+      it closes with `__` on letters, digits, `-`, `_` and `/`; double underscores that close nothing (`__init x`, `__ b`) are text. `__init__` is a call of the wildcard `init`
+      and is refused when there is none; write it literally as `\_\_init\_\_`.
     - `${name=value}` expands `value` once and keeps the text, prints nothing; `${name}` writes it, so a choice made
       once is the same everywhere; `${name:default}` writes the default when nothing was set. A variable used before
       it is defined is refused.

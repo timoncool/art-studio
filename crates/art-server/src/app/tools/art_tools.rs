@@ -163,9 +163,9 @@ pub(super) fn tools() -> Vec<Tool> {
         // ---------------------------------------------------------------- the library
         Tool {
             name: "works_list",
-            description: "The works of the library, newest first: id, time, size, prompt, operation, model, seed, the work it was made from, its task. limit is 60 by default (200 at most); next of an answer is the before of the next page; task narrows them to one task.",
-            schema: || object(json!({ "limit": { "type": "integer", "minimum": 1, "maximum": 200 }, "before": { "type": "integer" }, "task": { "type": "string" } }), &[]),
-            call: |args| get(format!("/works{}", query(&[("limit", given(args, "limit")), ("before", given(args, "before")), ("task", given(args, "task"))]))),
+            description: "The works of the library, newest first: id, time, size, prompt, operation, model, seed, the work it was made from, its task. limit is 60 by default (200 at most); next of an answer is the before of the next page; task narrows them to one task. Pictures the program made for its own sake (style previews, `purpose` set) are left out unless purpose is \"all\".",
+            schema: || object(json!({ "limit": { "type": "integer", "minimum": 1, "maximum": 200 }, "before": { "type": "integer" }, "task": { "type": "string" }, "purpose": { "type": "string", "enum": ["all"] } }), &[]),
+            call: |args| get(format!("/works{}", query(&[("limit", given(args, "limit")), ("before", given(args, "before")), ("task", given(args, "task")), ("purpose", given(args, "purpose"))]))),
         },
         Tool {
             name: "work_get",

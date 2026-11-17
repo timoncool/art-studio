@@ -22,7 +22,8 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Pictures: `image_models` (what can make them), `image_plan` (check a picture before making it),
   `image_create` (queue it), `job_preview` (the frame of one being made), `input_add` and `input_image` (a mask
   or a start picture that is not a work).
-- The library: `works_list`, `work_get` (a work's recipe repeats it), `work_image`, `work_mark` (like or
+- The library: `works_list` (style preview pictures, which carry `purpose: "style_preview"`, are left out unless
+  `purpose: "all"`), `work_get` (a work's recipe repeats it), `work_image`, `work_mark` (like or
   dislike), `work_delete`.
 - Models on the sites (Civitai, Hugging Face): `catalog_sources` (what each site can answer), `catalog_search`
   (cards with a cover, base and the studio's family, adult level, access), `catalog_entry` (a model's page:

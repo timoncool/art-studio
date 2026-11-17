@@ -146,7 +146,12 @@ pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Quer
         (Ok(limit), Ok(before)) => (limit.unwrap_or(60).clamp(1, 200) as u32, before),
         (Err(response), _) | (_, Err(response)) => return *response,
     };
-    let query = library::Query { limit, before, task: asked.get("task").cloned(), project: asked.get("project").cloned() };
+    let with_purposes = match asked.get("purpose").map(String::as_str) {
+        None => false,
+        Some("all") => true,
+        Some(_) => return refuse(StatusCode::BAD_REQUEST, "bad_request", "purpose: all"),
+    };
+    let query = library::Query { limit, before, task: asked.get("task").cloned(), project: asked.get("project").cloned(), with_purposes };
     let library = state.library.clone();
     match joined(tokio::task::spawn_blocking(move || library.list(&query)).await) {
         Ok(Ok(page)) => Json(page).into_response(),

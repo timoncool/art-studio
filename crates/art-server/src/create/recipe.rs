@@ -225,6 +225,8 @@ pub(crate) struct Prepared {
     /// The files of the recipe's LoRAs with their weights, in the recipe's order.
     pub(crate) loras: Vec<Lora>,
     pub(crate) lora_notes: Vec<LoraNote>,
+    /// Why the program makes the picture when the person did not ask for it; never part of the recipe.
+    pub(crate) purpose: Option<&'static str>,
 }
 
 fn bad(field: &str, detail: &str) -> CreateError {
@@ -365,7 +367,7 @@ fn prepare_for(mut recipe: Recipe, model: Resolved, library: &Library, assets: &
     if let Some((note, lora_family)) = lora_notes.iter().find_map(|note| Some((note, note.family.clone().filter(|lora_family| *lora_family != family.id)?))) {
         return Err(CreateError::LoraWrongFamily { asset: note.asset.clone(), name: note.name.clone(), lora_family, model_family: family.id.clone() });
     }
-    Ok(Prepared { recipe, model, loras, lora_notes })
+    Ok(Prepared { recipe, model, loras, lora_notes, purpose: None })
 }
 
 /// The request of a prepared recipe with the same stand-ins: what a plan is asked with.

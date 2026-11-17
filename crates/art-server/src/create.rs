@@ -201,6 +201,15 @@ fn kind_of(operation: Op) -> JobKind {
 /// Checks a recipe and queues its pictures. A picture made from another one goes ahead of the pictures that
 /// wait in turn.
 pub(crate) async fn submit(deps: &Deps, asked: Recipe) -> Result<Task, CreateError> {
+    submit_for(deps, asked, None).await
+}
+
+/// The purpose of the picture that becomes the cover of a style.
+pub(crate) const STYLE_PREVIEW: &str = "style_preview";
+
+/// `submit` for pictures the program makes for its own sake; their works carry the purpose and stay out of the
+/// library's lists unless asked for.
+pub(crate) async fn submit_for(deps: &Deps, asked: Recipe, purpose: Option<&'static str>) -> Result<Task, CreateError> {
     let (library, engines, assets, prompts) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone(), deps.prompts.clone());
     let (prepared, written) = tokio::task::spawn_blocking(move || {
         let prepared = prepare(prompting::with_style_params(asked, &prompts)?, &library, &engines, &assets)?;
@@ -217,6 +226,7 @@ pub(crate) async fn submit(deps: &Deps, asked: Recipe) -> Result<Task, CreateErr
     for index in 0..count {
         let seed = seed_of(first, index);
         let mut one = prepared.clone();
+        one.purpose = purpose;
         one.recipe.seed = Some(seed);
         one.recipe.count = 1;
         prompting::apply(&mut one, written[index as usize].clone());
@@ -375,10 +385,11 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, index: u32, slot: &pre
             parent: kept.source.as_ref().and_then(|source| source.parent()).map(|work| Parent { work: work.to_string(), relation: kept.operation.name().to_string() }),
             task: Some(task.to_string()),
             project: None,
+            purpose: prepared.purpose.map(str::to_string),
             image: output.image,
         })
         .map_err(|error| failed(CreateError::Library(error)))?;
-    crate::app::publish(json!({ "changed": "works", "work": work.id, "task": task }));
+    crate::app::publish(json!({ "changed": "works", "work": work.id, "task": task, "purpose": work.purpose }));
     Ok(json!({ "work": work.id, "task": task, "index": index, "seed": output.seed, "width": work.width, "height": work.height }))
 }
 
