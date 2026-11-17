@@ -17,7 +17,11 @@ export default function ServiceWatch() {
         misses = next.misses;
         if (next.lost) setStage("offline");
       };
-      fetch(`${BASE}/health`, { cache: "no-store", headers: { "x-hub-skip": "1" }, signal: AbortSignal.timeout(WATCH_EVERY_MS) }).then(() => settle(true), () => settle(false));
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), WATCH_EVERY_MS);
+      fetch(`${BASE}/health`, { cache: "no-store", headers: { "x-hub-skip": "1" }, signal: controller.signal })
+        .then(() => settle(true), () => settle(false))
+        .finally(() => window.clearTimeout(timeout));
     };
     const timer = window.setInterval(ask, WATCH_EVERY_MS);
     return () => window.clearInterval(timer);

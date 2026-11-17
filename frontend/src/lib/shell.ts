@@ -25,13 +25,13 @@ export const updatesView = () => polled<UpdatesView>("/updates");
 export const checkUpdates = () => postCoded<{ checking: boolean; round: number }>("/updates/check", {});
 
 /** What the window says about a check for updates: `asked` is the round this window asked, `null` when none. A check
- * an agent asked shows as running too; only the window's own round ends in "latest" or "found", never an older one. */
+ * an agent asked shows as running too; the window's own round or a later one ends in "latest" or "found", never an
+ * older one. */
 export function checkOutcome(asked: number | null, view: UpdatesView | null): "checking" | "latest" | "found" | "failed" | null {
   if (view === null) return asked === null ? null : "checking";
   if (view.check.state === "checking") return "checking";
   if (asked === null) return null;
   if (view.check.round < asked) return "checking";
-  if (view.check.round > asked) return null;
   if (view.check.state === "failed") return "failed";
   if (view.check.state === "done") return view.program ? "found" : "latest";
   return null;

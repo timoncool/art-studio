@@ -69,9 +69,10 @@ describe("a check for updates the window asked", () => {
     expect(typeof text("shell.update.checking")).toBe("string");
   });
 
-  it("never reads an older or a later round as the answer, and shows a check an agent asked as running", () => {
+  it("never reads an older round as the answer, takes a later one as fresher, and shows a check an agent asked as running", () => {
     expect(checkOutcome(null, view(2, "done"))).toBeNull();
-    expect(checkOutcome(2, view(3, "done"))).toBeNull();
+    expect(checkOutcome(2, view(3, "done"))).toBe("latest");
+    expect(checkOutcome(2, view(3, "failed"))).toBe("failed");
     expect(checkOutcome(null, view(4, "checking"))).toBe("checking");
     expect(checkOutcome(null, null)).toBeNull();
   });
