@@ -96,6 +96,40 @@ describe("reset of one action checks its defaults (item 1)", () => {
   });
 });
 
+describe("the note under a row: refusals red, neutral notes yellow", () => {
+  const tone = (id: string) => row(id).querySelector('[role="alert"]');
+
+  it("a refusal for a key the area already reads is red with the stop icon", async () => {
+    await mount(KeysSection);
+    await click(addButton("feed-mark"));
+    await keydown(window, "a", "KeyA", { ctrlKey: true });
+    expect(tone("feed-mark")?.getAttribute("data-tone")).toBe("bad");
+    expect(tone("feed-mark")?.className).toContain("--color-bad");
+    expect(tone("feed-mark")?.querySelector("svg")).not.toBeNull();
+  });
+
+  it("the refusals of a plain key and of a reset are red too", async () => {
+    await mount(KeysSection);
+    await click(addButton("palette"));
+    await keydown(window, "r", "KeyR");
+    expect(tone("palette")?.getAttribute("data-tone")).toBe("bad");
+    await click(addButton("prompt-lora"));
+    await keydown(window, "l", "KeyL");
+    expect(tone("prompt-lora")?.getAttribute("data-tone")).toBe("bad");
+    await act(async () => { setKeys("feed-delete", []); setKeys("feed-clear-selection", ["Escape", "Delete"]); });
+    await click(resetButton("feed-delete"));
+    expect(tone("feed-delete")?.getAttribute("data-tone")).toBe("bad");
+  });
+
+  it("a key the action already has is a yellow note, not a refusal", async () => {
+    await mount(KeysSection);
+    await click(addButton("palette"));
+    await keydown(window, "k", "KeyK", { ctrlKey: true });
+    expect(tone("palette")?.getAttribute("data-tone")).toBe("warn");
+    expect(tone("palette")?.className).toContain("--color-warn");
+  });
+});
+
 describe("a plain key for an action of Everywhere (item 3)", () => {
   it("the rule: plain keys refused, the action's own default allowed", () => {
     expect(plainEverywhere(mustAction("palette"), "R")).toBe(true);

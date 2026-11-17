@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Search } from "lucide-react";
 import { useAllCommands, type Command } from "../../lib/commands";
-import { actionOf, filterCommands, keysIn, showKey } from "../../lib/keymap";
+import { actionOf, filterCommands, keysIn, mustAction, showKey } from "../../lib/keymap";
 import { useKeymap } from "../../lib/keyStore";
 import { useEscapeLayer } from "../../lib/escape";
 
@@ -18,7 +18,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   useEffect(() => { input.current?.focus(); }, []);
   const { overrides } = useKeymap();
   const keysOfCommand = useCallback((c: Command) => {
-    const def = actionOf(c.action ?? c.id);
+    const def = c.action !== undefined ? mustAction(c.action) : actionOf(c.id);
     return def ? keysIn(def, overrides).map(showKey).join(" ") : "";
   }, [overrides]);
   const shown = useMemo(() => filterCommands(all, query, keysOfCommand), [all, query, keysOfCommand]);

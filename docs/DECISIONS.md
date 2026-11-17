@@ -305,6 +305,8 @@ task is made whole again, a picture that was already made included. A task the s
     both rows. A handler that reads several actions with Shift extending some of them picks with `pickKey`: an exact
     key of any of its actions first, then the press without Shift among the extending ones, one action per press.
     Every `React.lazy` import of the window is mounted inside `components/LazyPart.tsx` (in place of a bare
-    `Suspense`): it says the part is loading, and when the file cannot be loaded or the part fails to draw it names
+    `Suspense`): it shows nothing for the first second of loading (section 15), then says the part is loading, and when the file cannot be loaded or the part fails to draw it names
     the failure with the code `window.part_failed` and offers "Reload the window"; the rest of the window stays. A
-    part that is a window over the page passes `floating` and `onClose`.
+    part that is a window over the page passes `floating` and `onClose`. In the key editor a refusal (a key two
+    actions would hear together, a plain key typed in a field or everywhere, a refused reset) is drawn red with the
+    stop icon; only the neutral notes (the key is already there, too many keys) are yellow (W10).

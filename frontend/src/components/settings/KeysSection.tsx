@@ -10,7 +10,7 @@ import ConfirmDialog from "../ConfirmDialog";
 
 const MAX_KEYS = 4;
 
-type Note = { id: string; text: string };
+type Note = { id: string; text: string; tone: "bad" | "warn" };
 
 /** Settings, Keys: every action with its keys, found by name or by key; a key is set by pressing it, and one already taken is refused or marked. */
 export default function KeysSection() {
@@ -37,13 +37,13 @@ export default function KeysSection() {
       const own = ACTIONS.find((def) => def.id === recording);
       if (!own) return;
       const mine = keysIn(own, overrides);
-      if (mine.includes(combo)) { setNote({ id: recording, text: t("keys.already", { key: showKey(combo) }) }); return; }
-      if (mine.length >= MAX_KEYS) { setNote({ id: recording, text: t("keys.tooMany", { count: MAX_KEYS }) }); return; }
-      if (typedInField(own, combo)) { setNote({ id: recording, text: t("keys.typedInField", { key: showKey(combo) }) }); return; }
-      if (plainEverywhere(own, combo)) { setNote({ id: recording, text: t("keys.plainEverywhere", { key: showKey(combo) }) }); return; }
+      if (mine.includes(combo)) { setNote({ id: recording, text: t("keys.already", { key: showKey(combo) }), tone: "warn" }); return; }
+      if (mine.length >= MAX_KEYS) { setNote({ id: recording, text: t("keys.tooMany", { count: MAX_KEYS }), tone: "warn" }); return; }
+      if (typedInField(own, combo)) { setNote({ id: recording, text: t("keys.typedInField", { key: showKey(combo) }), tone: "bad" }); return; }
+      if (plainEverywhere(own, combo)) { setNote({ id: recording, text: t("keys.plainEverywhere", { key: showKey(combo) }), tone: "bad" }); return; }
       const { red } = conflictsOf(recording, combo, overrides);
       if (red.length > 0) {
-        setNote({ id: recording, text: t("keys.refused", { key: showKey(combo), list: red.map((def) => `${nameOf(def)} (${t(`keys.area.${def.area}`)})`).join(", ") }) });
+        setNote({ id: recording, text: t("keys.refused", { key: showKey(combo), list: red.map((def) => `${nameOf(def)} (${t(`keys.area.${def.area}`)})`).join(", ") }), tone: "bad" });
         return;
       }
       setKeys(recording, [...mine, combo]);
@@ -74,7 +74,7 @@ export default function KeysSection() {
     for (const combo of def.keys) {
       const { red } = conflictsOf(def.id, combo, overrides);
       if (red.length > 0) {
-        setNote({ id: def.id, text: t("keys.resetRefused", { key: showKey(combo), list: listOf(red) }) });
+        setNote({ id: def.id, text: t("keys.resetRefused", { key: showKey(combo), list: listOf(red) }), tone: "bad" });
         return;
       }
     }
@@ -152,7 +152,12 @@ export default function KeysSection() {
                     {changed && <button type="button" onClick={() => resetOne(def)} aria-label={t("keys.resetOne", { name: nameOf(def) })} title={t("keys.resetOne", { name: nameOf(def) })}
                       className="rounded border border-[var(--color-border)] p-1 text-[var(--color-muted)] hover:text-[var(--color-text)]"><RotateCcw size={12} /></button>}
                   </div>
-                  {shown && <p role="alert" className="mt-1 text-[12px] text-[var(--color-warn)]">{shown.text}</p>}
+                  {shown && (
+                    <p role="alert" data-tone={shown.tone} className={`mt-1 flex items-start gap-1.5 text-[12px] ${shown.tone === "bad" ? "text-[var(--color-bad)]" : "text-[var(--color-warn)]"}`}>
+                      {shown.tone === "bad" ? <OctagonAlert size={13} className="mt-0.5 shrink-0" /> : <TriangleAlert size={13} className="mt-0.5 shrink-0" />}
+                      <span>{shown.text}</span>
+                    </p>
+                  )}
                 </li>
               );
             })}

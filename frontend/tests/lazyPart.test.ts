@@ -4,7 +4,7 @@ import { I18nextProvider } from "react-i18next";
 import { createInstance } from "i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "../src/locales/en.json";
-import LazyPart, { PART_FAILED } from "../src/components/LazyPart";
+import LazyPart, { LOADING_QUIET_MS, PART_FAILED } from "../src/components/LazyPart";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -16,6 +16,7 @@ afterEach(() => {
   host?.remove();
   document.body.innerHTML = "";
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 const render = async (child: ComponentType, props: { floating?: boolean; onClose?: () => void; onReload?: () => void }) => {
@@ -28,12 +29,29 @@ const render = async (child: ComponentType, props: { floating?: boolean; onClose
 };
 
 describe("a part of the window loaded on demand", () => {
-  it("says it is loading, then shows the part", async () => {
+  it("shows nothing for the first second, then says it is loading, then shows the part", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     let done: (value: { default: ComponentType }) => void = () => {};
     const Part = lazy(() => new Promise<{ default: ComponentType }>((resolve) => { done = resolve; }));
     await render(Part, {});
+    expect(document.querySelector('[role="status"]')).toBeNull();
+    act(() => { vi.advanceTimersByTime(LOADING_QUIET_MS - 1); });
+    expect(document.querySelector('[role="status"]')).toBeNull();
+    act(() => { vi.advanceTimersByTime(1); });
     expect(document.querySelector('[role="status"]')?.textContent).toBe("Loading this part of the window…");
     await act(async () => done({ default: () => createElement("p", { id: "part" }, "x") }));
+    expect(document.getElementById("part")).not.toBeNull();
+    expect(document.querySelector('[role="status"]')).toBeNull();
+  });
+
+  it("a part that arrives within the second never shows the loading line", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let done: (value: { default: ComponentType }) => void = () => {};
+    const Part = lazy(() => new Promise<{ default: ComponentType }>((resolve) => { done = resolve; }));
+    await render(Part, {});
+    act(() => { vi.advanceTimersByTime(LOADING_QUIET_MS / 2); });
+    await act(async () => done({ default: () => createElement("p", { id: "part" }, "x") }));
+    act(() => { vi.advanceTimersByTime(LOADING_QUIET_MS); });
     expect(document.getElementById("part")).not.toBeNull();
     expect(document.querySelector('[role="status"]')).toBeNull();
   });

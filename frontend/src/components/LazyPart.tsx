@@ -1,4 +1,4 @@
-import { Component, Suspense, type ErrorInfo, type ReactNode } from "react";
+import { Component, Suspense, useEffect, useState, type ErrorInfo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshCw, TriangleAlert, X } from "lucide-react";
 
@@ -7,8 +7,17 @@ export const PART_FAILED = "window.part_failed";
 
 const reloadWindow = () => window.location.reload();
 
+/** Section 15: a load under this long shows nothing, so a part served from disk does not flash a line. */
+export const LOADING_QUIET_MS = 1000;
+
 function Loading({ floating }: { floating: boolean }) {
   const { t } = useTranslation();
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), LOADING_QUIET_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!late) return null;
   return <p role="status" className={`text-[12px] text-[var(--color-muted)] ${floating ? "fixed bottom-4 right-4 z-[90] rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2" : "px-3 py-2"}`}>{t("lazy.loading")}</p>;
 }
 
@@ -37,7 +46,7 @@ type Props = {
   onReload?: () => void;
 };
 
-/** A part of the window loaded on demand: while it loads it says so; if its file cannot be loaded or it fails to draw, it names the failure and offers to reload the window, and the rest of the window stays. */
+/** A part of the window loaded on demand: while it loads it shows nothing for a second, then says it is loading; if its file cannot be loaded or it fails to draw, it names the failure and offers to reload the window, and the rest of the window stays. */
 export default class LazyPart extends Component<Props, { error: string | null }> {
   state = { error: null as string | null };
 
