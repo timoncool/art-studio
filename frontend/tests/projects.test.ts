@@ -1,8 +1,12 @@
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ModelCard } from "../src/lib/art";
+import i18n from "../src/lib/i18n";
+import { JOBS_CHANGED, WORKS_CHANGED } from "../src/lib/mcpBridge";
 import type { Project, ProjectSummary } from "../src/lib/projectsApi";
 import { useStore } from "../src/store";
-import { useCreate } from "../src/components/create/createStore";
+import { useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
 import { makeDefault } from "../src/components/create/form/actions";
 import { useKept } from "../src/components/create/form/kept";
 import { changedFields } from "../src/components/create/form/settings";
@@ -12,6 +16,9 @@ import { currentProjectId } from "../src/components/projects/current";
 import { usePromptHistory } from "../src/components/projects/historyStore";
 import { continueCards, grouped, modeKicker, nameFromPrompt, nameMatches, ringOf, stepOver, switcherRows } from "../src/components/projects/projectsLogic";
 import { AUTOSAVE_MS, formOf, inProject, useProjects } from "../src/components/projects/projectStore";
+import ProjectsPage from "../src/components/projects/ProjectsPage";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const summary = (id: string, change: Partial<ProjectSummary> = {}): ProjectSummary => ({
   id, name: id, created_at: 1, opened_at: 1, changed_at: 1, pinned: false, revision: 1, boards: 0, group: "earlier", running: 0, ...change,
@@ -37,6 +44,15 @@ describe("the list of projects as the page and Home arrange it", () => {
     expect(continueCards(listed, "wk").map((one) => one.id)).toEqual(["wk", "pin", "now2", "now", "old"]);
     expect(continueCards(listed, null, 2).map((one) => one.id)).toEqual(["pin", "now2"]);
     expect(continueCards(listed, "bad")[0].id).toBe("pin");
+  });
+
+  it("keeps Home's Continue cards the most recent whatever sort the projects page asked the list in", () => {
+    const byName = [
+      summary("moon", { group: "pinned", pinned: true, opened_at: 5 }),
+      summary("apple", { opened_at: 1 }), summary("kite", { opened_at: 9 }), summary("zebra", { opened_at: 7 }),
+    ];
+    expect(continueCards(byName, null).map((one) => one.id)).toEqual(["moon", "kite", "zebra", "apple"]);
+    expect(continueCards(byName, "apple").map((one) => one.id)).toEqual(["apple", "moon", "kite", "zebra"]);
   });
 
   it("names the kicker by the run mode", () => {
@@ -198,6 +214,8 @@ function service(projects: Record<string, Project>) {
     broken: {} as Record<string, { status: number; body: Record<string, unknown> }>,
     historyError: null as null | { code: string; detail: string },
     historyRead: null as null | { status: number; body: Record<string, unknown> },
+    /** The pictures of each project the service counts as queued or being made. */
+    running: {} as Record<string, number>,
   };
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
   vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
@@ -214,7 +232,7 @@ function service(projects: Record<string, Project>) {
         projects[made.id] = made;
         return json(made);
       }
-      return json({ projects: Object.values(projects).map((one) => summary(one.id, { name: one.name, revision: one.revision })), total: Object.keys(projects).length, continue: null });
+      return json({ projects: Object.values(projects).map((one) => summary(one.id, { name: one.name, revision: one.revision, running: state.running[one.id] ?? 0 })), total: Object.keys(projects).length, continue: null });
     }
     if (path === "/tasks") return json({ id: `t${calls.length}`, recipe: body, units: [], ...(state.historyError ? { history_error: state.historyError } : {}) });
     const pid = /^\/projects\/([^/]+)/.exec(path)?.[1] ?? "";
@@ -457,6 +475,83 @@ describe("the open project", () => {
     useProjects.setState({ projects: [summary("r1", { running: 2 })] });
     expect(await useProjects.getState().leave()).toBe(false);
     expect([currentProjectId(), useProjects.getState().notice]).toEqual(["r1", { key: "projects.leaveRunning", values: { name: "Project r1", count: 2 } }]);
+  });
+
+  const unit = (n: number, status: UnitView["status"]): UnitView => ({
+    jobId: `j${n}`, index: n, seed: n, status, position: null, stage: null, step: 0, steps: 0, pct: 0, frame: 0, work: null, size: { width: 1024, height: 1024 }, error: null, refusal: {},
+  });
+  const fourOf = (pid: string, status: UnitView["status"]): TaskView => ({ id: `t-${pid}`, prompt: "kites", model: "m", operation: "create", project: pid, units: [0, 1, 2, 3].map((n) => unit(n, status)) });
+
+  it("lets a project go once the pictures it follows there end, though the list was read while they were being made", async () => {
+    const fake = service({ r2: project("r2") });
+    await useProjects.getState().open("r2");
+    fake.state.running.r2 = 4;
+    useCreate.setState({ tasks: [fourOf("r2", "running")] });
+    await useProjects.getState().refresh();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    onTestFinished(() => { act(() => root.unmount()); host.remove(); });
+    await act(async () => root.render(createElement(ProjectsPage)));
+    const deleteOf = () => host.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.t("projects.deleteBusy")}"], button[aria-label="${i18n.t("projects.delete")}"]`);
+    expect([host.querySelectorAll(".pj-ring").length, deleteOf()?.disabled]).toEqual([1, true]);
+    expect(await useProjects.getState().leave()).toBe(false);
+
+    fake.state.running.r2 = 0;
+    await act(async () => { useCreate.setState({ tasks: [fourOf("r2", "done")] }); });
+    // the count read while they ran no longer counts them, before the list is read again
+    expect(useProjects.getState().projects.find((one) => one.id === "r2")?.running).toBe(0);
+    await act(async () => { window.dispatchEvent(new CustomEvent(WORKS_CHANGED, { detail: { changed: "works", work: "w4", task: "t-r2" } })); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect([host.querySelectorAll(".pj-ring").length, deleteOf()?.disabled]).toEqual([0, false]);
+    expect(await useProjects.getState().leave()).toBe(true);
+    expect(currentProjectId()).toBeNull();
+  });
+
+  it("reads the list again when pictures made elsewhere are announced, and lets the project go once the service counts none", async () => {
+    const fake = service({ r3: project("r3") });
+    await useProjects.getState().open("r3");
+    fake.state.running.r3 = 4;
+    window.dispatchEvent(new CustomEvent(JOBS_CHANGED, { detail: { changed: "jobs", job_id: "j9", project_id: "r3", by: "agent" } }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useProjects.getState().projects.find((one) => one.id === "r3")?.running).toBe(4);
+    expect(await useProjects.getState().leave()).toBe(false);
+    fake.state.running.r3 = 0;
+    window.dispatchEvent(new CustomEvent(WORKS_CHANGED, { detail: { changed: "works", work: "w9", task: "t9" } }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useProjects.getState().projects.find((one) => one.id === "r3")?.running).toBe(0);
+    expect(await useProjects.getState().leave()).toBe(true);
+  });
+
+  it("raises no conflict while Home holds the saves, and takes the version saved elsewhere when Home lets go with nothing typed there", async () => {
+    const held = { h1: project("h1", { settings: saved, revision: 2 }) };
+    const fake = service(held);
+    await useProjects.getState().open("h1");
+    useProjects.getState().holdSaves(true);
+    held.h1 = { ...held.h1, settings: { ...saved, form: { ...saved.form, prompt: "changed in the other window" } }, revision: 3 };
+    useProjects.getState().changedElsewhere(3, "window:other");
+    expect([useProjects.getState().conflict, useProjects.getState().status, useCreate.getState().prompt]).toEqual([null, "saved", "a red kite"]);
+    useProjects.getState().holdSaves(false);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS * 2);
+    expect([useProjects.getState().conflict, useCreate.getState().prompt, useProjects.getState().current?.revision]).toEqual([null, "changed in the other window", 3]);
+    expect(fake.puts()).toEqual([]);
+  });
+
+  it("raises the conflict when Home lets go with text that differs from a version saved elsewhere meanwhile", async () => {
+    const held = { h2: project("h2", { settings: saved, revision: 2 }) };
+    const fake = service(held);
+    await useProjects.getState().open("h2");
+    useProjects.getState().holdSaves(true);
+    useCreate.getState().set({ prompt: "typed on Home" });
+    held.h2 = { ...held.h2, revision: 3 };
+    useProjects.getState().changedElsewhere(3, "window:other");
+    expect(useProjects.getState().conflict).toBeNull();
+    fake.state.refuse = { status: 409, body: { error: "project_changed", detail: "project h2 is at revision 3", revision: 3, changed_by: "window:other" } };
+    useProjects.getState().holdSaves(false);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect([useProjects.getState().status, useProjects.getState().conflict]).toEqual(["conflict", { revision: 3, changedBy: "window:other" }]);
+    expect(fake.puts().map((call) => call.rev)).toEqual(["2"]);
+    fake.state.refuse = null;
   });
 
   it("keeps the settings as typed, so a setting the project never changed follows the person's default as it is now", async () => {

@@ -3,6 +3,7 @@ import { api } from "../../lib/api";
 import { ArtError } from "../../lib/art";
 import { codedText } from "../../lib/errorText";
 import i18n from "../../lib/i18n";
+import { JOBS_CHANGED, WORKS_CHANGED } from "../../lib/mcpBridge";
 import { projectsApi, ProjectChangedError, type Board, type Project, type ProjectSort, type ProjectSummary } from "../../lib/projectsApi";
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
@@ -12,7 +13,7 @@ import { useSections, type Words } from "../create/sections";
 import { createAutosave, type SaveOutcome, type SaveStatus } from "./autosave";
 import { currentProjectId, setCurrentProjectId } from "./current";
 import { usePromptHistory } from "./historyStore";
-import { nameFromPrompt, runningOf } from "./projectsLogic";
+import { lowered, nameFromPrompt, runningOf, settledByProject } from "./projectsLogic";
 
 export const AUTOSAVE_MS = 500;
 export const UNDO_MS = 8000;
@@ -167,6 +168,8 @@ let applying = false;
 let otherSettings: Record<string, unknown> = {};
 // true while Home's field is shown: what is typed there is meant for a new project, not for the open one
 let held = false;
+// a newer saved version of the open project that arrived while Home held the saves
+let heldElsewhere: { pid: string; revision: number } | null = null;
 // set by the store once its saver exists: saves the form as it stands after the delay
 let touchForm: () => void = () => {};
 
@@ -372,8 +375,16 @@ export const useProjects = create<State>((set, get) => {
     },
     holdSaves: (on) => {
       held = on;
+      if (on) return;
+      const waiting = heldElsewhere;
+      heldElsewhere = null;
       // what stays in the field when Home closes without a new project is the open project's form: saved where it shows
-      if (!on) touchForm();
+      touchForm();
+      const current = get().current;
+      if (!waiting || current?.id !== waiting.pid || waiting.revision <= current.revision) return;
+      // nothing typed on Home differs from what was saved: the newer saved version is simply taken; a difference is
+      // sent on the old revision and the service's refusal raises the conflict bar
+      if (saver.status() === "saved") void get().takeSaved();
     },
     createProject: async (name) => {
       if (!(await settled())) return false;
@@ -431,9 +442,10 @@ export const useProjects = create<State>((set, get) => {
     changedElsewhere: (revision, by) => {
       const current = get().current;
       if (!current || revision <= current.revision || get().conflict) return;
-      // while Home's field is shown the form holds text for a new project: taking the saved version would replace it
-      if (saver.status() === "saved" && !held) void get().takeSaved();
-      else set({ conflict: { revision, changedBy: by } });
+      if (saver.status() !== "saved") set({ conflict: { revision, changedBy: by } });
+      // while Home's field is shown the form holds text for a new project: the saved version is taken when Home lets go
+      else if (held) heldElsewhere = { pid: current.id, revision: Math.max(revision, heldElsewhere?.pid === current.id ? heldElsewhere.revision : 0) };
+      else void get().takeSaved();
     },
     takeSaved: async () => {
       const pid = get().current?.id;
@@ -518,5 +530,17 @@ useCreate.subscribe((state, before) => {
   // a task just queued put its prompt into the history
   if (state.tasks[0]?.id !== before.tasks[0]?.id && state.tasks[0]?.recipe) void usePromptHistory.getState().refresh();
   if (FORM_FIELDS.some((field) => state[field] !== before[field])) touchForm();
+  if (state.tasks !== before.tasks) {
+    const settled = settledByProject(before.tasks, state.tasks);
+    if (settled.size > 0) {
+      useProjects.setState((projects) => ({ projects: lowered(projects.projects, settled, state.tasks) }));
+      void useProjects.getState().refresh();
+    }
+  }
 });
 useSections.subscribe(() => touchForm());
+// the service tells no window when a job started elsewhere ends: a picture made is the sign its counts moved
+window.addEventListener(WORKS_CHANGED, () => {
+  if (useProjects.getState().projects.some((one) => one.running > 0)) void useProjects.getState().refresh();
+});
+window.addEventListener(JOBS_CHANGED, () => void useProjects.getState().refresh());

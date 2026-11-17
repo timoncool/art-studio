@@ -56,8 +56,39 @@ export function ringOf(pid: string, tasks: Followed[]): number | null {
 export function runningOf(pid: string, projects: ProjectSummary[], tasks: Followed[]): number {
   const summary = projects.find((one) => one.id === pid);
   const listed = summary ? summary.running : 0;
-  const here = tasks.filter((task) => task.project === pid).flatMap((task) => task.units).filter((unit) => unit.status === "queued" || unit.status === "running").length;
-  return Math.max(listed, here);
+  return Math.max(listed, followedRunning(pid, tasks));
+}
+
+const active = (status: string) => status === "queued" || status === "running";
+
+/** The pictures of a project this window follows that are queued or being made. */
+function followedRunning(pid: string, tasks: Followed[]): number {
+  return tasks.filter((task) => task.project === pid).flatMap((task) => task.units).filter((unit) => active(unit.status)).length;
+}
+
+type Tracked = { project?: string | null; units: { status: string; jobId: string | null }[] };
+
+/** How many followed pictures of each project came to an end between two readings of the tasks; a picture that left the list is not counted. */
+export function settledByProject(before: Tracked[], after: Tracked[]): Map<string, number> {
+  const ended = new Set(after.flatMap((task) => task.units).filter((unit) => unit.jobId && !active(unit.status)).map((unit) => unit.jobId));
+  const counts = new Map<string, number>();
+  for (const task of before) {
+    if (!task.project) continue;
+    const now = task.units.filter((unit) => unit.jobId && active(unit.status) && ended.has(unit.jobId)).length;
+    if (now > 0) counts.set(task.project, (counts.get(task.project) ?? 0) + now);
+  }
+  return counts;
+}
+
+/**
+ * The list with the count of each project whose followed pictures just ended lowered by them, never below the pictures
+ * this window still follows there: the service's count was read before they ended.
+ */
+export function lowered(projects: ProjectSummary[], settled: Map<string, number>, tasks: Followed[]): ProjectSummary[] {
+  return projects.map((one) => {
+    const ended = settled.get(one.id);
+    return ended ? { ...one, running: Math.max(followedRunning(one.id, tasks), one.running - ended) } : one;
+  });
 }
 
 const NAME_MAX = 60;
@@ -71,9 +102,12 @@ export function nameFromPrompt(prompt: string): string {
   return (space > NAME_MAX / 2 ? cut.slice(0, space) : cut).replace(/[\s,.;:]+$/, "");
 }
 
-/** The projects Home shows under "Continue": the one to continue first, then the service's order; those that do not open are left to the page. */
+/**
+ * The projects Home shows under "Continue": the one to continue first, then pinned, then the most recently opened,
+ * whatever sort the projects page asked the list in; those that do not open are left to the page.
+ */
 export function continueCards(projects: ProjectSummary[], resume: string | null, limit = 8): ProjectSummary[] {
-  const opening = projects.filter((one) => !one.broken);
+  const opening = projects.filter((one) => !one.broken).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.opened_at - a.opened_at);
   const first = opening.find((one) => one.id === resume);
   return (first ? [first, ...opening.filter((one) => one !== first)] : opening).slice(0, limit);
 }
