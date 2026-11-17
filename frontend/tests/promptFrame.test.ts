@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import en from "../src/locales/en.json";
 import { EMPTY_FRAME, GROUPS, applyFrame, composeFragment, optionsOf, readFrame, withoutFrame, type Frame } from "../src/components/create/prompt/frame";
 
 const only = (group: (typeof GROUPS)[number], id: string): Frame => ({ ...EMPTY_FRAME, [group]: id });
@@ -46,6 +47,28 @@ describe("frame card", () => {
     const made = applyFrame("a cat\n// a note", only("framing", "closeUp"));
     expect(made).toBe("a cat\n// a note\nclose-up");
     expect(readFrame(made).framing).toBe("closeUp");
+  });
+  it("replaces a group's phrase where it stands", () => {
+    expect(applyFrame("close-up of a cat, soft light", { ...readFrame("close-up of a cat, soft light"), framing: "wideShot" })).toBe("wide shot of a cat, soft light");
+  });
+  it("leaves every example prompt as written when an unrelated group is added", () => {
+    const texts = [...Object.values(en.create.examples), en.create.empty.example1, en.create.empty.example2];
+    for (const text of texts) {
+      const free = GROUPS.find((group) => readFrame(text)[group] === null)!;
+      const option = optionsOf(free)[0];
+      expect(applyFrame(text, { ...readFrame(text), [free]: option.id })).toBe(`${text}, ${option.phrase}`);
+    }
+  });
+  it("leaves the words of every example when its own group is cleared", () => {
+    for (const text of Object.values(en.create.examples)) {
+      const frame = readFrame(text);
+      for (const group of GROUPS) {
+        if (frame[group] === null) continue;
+        const made = applyFrame(text, { ...frame, [group]: null });
+        expect(readFrame(made)[group]).toBeNull();
+        expect(made.length).toBeLessThan(text.length);
+      }
+    }
   });
   it("composes the words in the order of the groups", () => {
     expect(composeFragment({ ...EMPTY_FRAME, film: "portra", camera: "leicaM6" })).toBe("shot on a Leica M6, Kodak Portra 400 film");

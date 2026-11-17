@@ -94,6 +94,7 @@
     },
     "guide": {
       "none": "Il n'y a pas encore de guide de prompts pour ce modèle.",
+      "sentences": "Mettez entre guillemets les mots qui doivent apparaître dans l'image. Les poids comme (word:1.2) ne servent à rien ici : dites-le avec des mots. Avec plusieurs sujets, écrivez un paragraphe par sujet, puis un pour le lieu.",
       "part": {
         "what": "À quoi il sert",
         "form": "La forme du prompt",
@@ -105,7 +106,7 @@
         "what": "FLUX.3 Image Klein de Black Forest Labs : images et retouches rapides à partir d'une description simple.",
         "form": "Une description détaillée en phrases ordinaires. Les auteurs ont entraîné le modèle sur des légendes écrites par leur propre outil d'enrichissement de prompts, donc un prompt de cette forme marche le mieux ; le bouton Améliorer fera cette réécriture une fois connecté.",
         "build": "Commencez par qui ou quoi est dans l'image, puis le lieu, les détails, le style, l'appareil et la lumière. Écrivez des phrases complètes, pas une liste de tags.",
-        "avoid": "Ce modèle n'accepte pas de prompt négatif, le champ Éviter reste donc grisé. Décrivez ce que vous voulez plutôt que ce que vous ne voulez pas.",
+        "avoid": "Ce modèle n'accepte pas de prompt négatif. Décrivez ce que vous voulez plutôt que ce que vous ne voulez pas.",
         "ex1": "Une femme en ciré jaune attend à un arrêt de tramway par une soirée pluvieuse. Derrière elle brillent des vitrines chaleureuses et les pavés mouillés reflètent la lumière. À hauteur des yeux, objectif de 50 mm.",
         "ex2": "Une théière en céramique à l'émail bleu ébréché posée sur une table en bois près d'une fenêtre. Le soleil du matin éclaire la vapeur qui sort du bec. Vue rapprochée, ombres douces, couleurs atténuées."
       },
@@ -113,7 +114,7 @@
         "what": "Qwen-Image 2.1 de l'équipe Qwen : images jusqu'à environ 2048 pixels par côté.",
         "form": "Langage naturel. Pour une image sur fond transparent, les auteurs donnent une formule fixe : \"This is an RGBA image with transparency. {votre description}. The image has alpha channel and the background is transparent.\"",
         "build": "Nommez le sujet, puis la scène autour de lui, le style et la lumière.",
-        "avoid": "Par défaut le modèle tourne sans guidage (CFG 1) et ignore le prompt négatif, donc Éviter est grisé là où il n'a aucun effet.",
+        "avoid": "Par défaut le modèle tourne sans guidage (CFG 1) et ignore le prompt négatif ; décrivez ce que vous voulez.",
         "ex1": "Un chat endormi sur une pile de vieux livres dans une bibliothèque ensoleillée, de la poussière dans la lumière, peinture à l'huile douce.",
         "ex2": "Photo produit d'un flacon de parfum en verre sur fond blanc, ombre douce, mise au point nette."
       },
@@ -121,7 +122,7 @@
         "what": "Krea 2 : Turbo fait des images vite, Raw donne plus de contrôle.",
         "form": "Langage naturel ; les longues descriptions conviennent. Mettez entre guillemets les mots qui doivent apparaître dans l'image (guide de prompts des auteurs).",
         "build": "Décrivez le sujet, puis le décor, l'ambiance, le style, l'objectif et la lumière.",
-        "avoid": "Turbo tourne sans guidage et n'accepte pas de prompt négatif. Raw en utilise un, donc Éviter y est ouvert.",
+        "avoid": "Turbo tourne sans guidage et n'accepte pas de prompt négatif. Raw en utilise un.",
         "ex1": "Une enseigne au néon au-dessus d'une ruelle pluvieuse, qui indique \"OPEN LATE\", un cycliste solitaire passe dessous, couleurs cinématographiques.",
         "ex2": "Une serre pleine de grandes fougères, la lumière tombe en faisceaux nets, un banc en bois au premier plan, photographie 35 mm."
       },
@@ -129,7 +130,7 @@
         "what": "Ideogram 4.0 en modèle ouvert ; ses poids sont réservés à un usage non commercial.",
         "form": "Le modèle est entraîné sur des légendes JSON structurées. Une description simple est d'abord développée par l'étape des auteurs ; tant qu'Améliorer n'est pas connecté, donnez une description simple et détaillée.",
         "build": "Nommez le sujet, la mise en page, le texte à faire apparaître, le style et la lumière, chacun dans sa propre phrase.",
-        "avoid": "Le modèle n'accepte pas de prompt négatif : il fait à la place une seconde passe avec un texte vide, donc Éviter reste grisé.",
+        "avoid": "Le modèle n'accepte pas de prompt négatif : il fait à la place une seconde passe avec un texte vide.",
         "ex1": "Une affiche pour une soirée jazz. Un saxophoniste de profil à gauche, le titre \"BLUE HOUR\" en grandes lettres en haut, bleu profond et orange, illustration à plat.",
         "ex2": "Une enseigne en bois indiquant \"Fresh Bread\" au-dessus de la porte d'une boulangerie, lumière du matin, une photographie."
       },
@@ -137,7 +138,7 @@
         "what": "Fibo 2.0 de Bria ; ses poids sont sous licence CC BY-NC, pour un usage non commercial.",
         "form": "Le modèle lit une légende JSON structurée. Une description simple est une entrée plus faible tant que le studio ne sait pas transformer le texte en cette légende (Améliorer, pas encore connecté).",
         "build": "Dites qui ou quoi est là, où, avec quels objets et quelle lumière, et dans quel style, en points séparés plutôt qu'en une longue phrase.",
-        "avoid": "Il n'y a pas de négatif textuel : pour le guidage, le moteur met lui-même une légende vide (toutes les clés vides), donc Éviter reste grisé.",
+        "avoid": "Il n'y a pas de négatif textuel : pour le guidage, le moteur met lui-même une légende vide (toutes les clés vides).",
         "ex1": "Un haut phare sur une falaise verte, un petit bateau rouge en dessous, ciel clair du matin, illustration à plat.",
         "ex2": "Une table de cuisine avec un bol de citrons et une cruche bleue, lumière de fenêtre venant de la gauche, nature morte."
       },
@@ -145,7 +146,7 @@
         "what": "MiniMax H3-Image : images à partir d'une description et jusqu'à 16 images de référence.",
         "form": "Écrivez en anglais une description détaillée de toute l'image. Appelez les images de référence <Picture 1>, <Picture 2> dans l'ordre où elles ont été données.",
         "build": "Décrivez entièrement le sujet, le décor, le style et la lumière, puis dites ce qu'il faut prendre de chaque image de référence.",
-        "avoid": "Le modèle n'accepte pas de prompt négatif, donc Éviter reste grisé.",
+        "avoid": "Le modèle n'accepte pas de prompt négatif.",
         "ex1": "A mountain village at dusk with lit windows, a river in the foreground, painted in soft watercolours.",
         "ex2": "A woman in the dress from <Picture 1> stands in the room shown in <Picture 2>, warm evening light."
       }

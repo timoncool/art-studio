@@ -5,6 +5,7 @@ import type { ModelCard } from "../../../lib/art";
 import { useCommands } from "../../../lib/commands";
 import AvoidRow from "./AvoidRow";
 import { bundledSource, rollPrompt } from "./dice";
+import { editText } from "./edit";
 import FrameCard from "./FrameCard";
 import GuidePanel from "./GuidePanel";
 import PromptField from "./PromptField";
@@ -35,16 +36,17 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
   const { setView, toggleAvoid, toggleGuide, closeGuide, setDiceError } = usePromptUi.getState();
   const guideButton = useRef<HTMLButtonElement>(null);
 
+  const replaceAll = (text: string) => editText(boxRef.current, 0, boxRef.current?.value.length ?? 0, text, onChange);
   const clear = () => {
     setDiceError(null);
-    onChange("");
+    replaceAll("");
     boxRef.current?.focus();
   };
   const roll = async () => {
     setDiceError(null);
     const examples = EXAMPLES.map((id) => t(`create.examples.${id}`));
     try {
-      onChange(await rollPrompt(bundledSource(examples, () => value)));
+      replaceAll(await rollPrompt(bundledSource(examples, () => boxRef.current?.value ?? "")));
     } catch (problem) {
       setDiceError(problem instanceof Error ? problem.message : String(problem));
     }
@@ -81,11 +83,11 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
         <button ref={guideButton} type="button" className={`cr-icon${guideOpen ? " on" : ""}`} title={t("create.prompt.guide")} aria-label={t("create.prompt.guide")} aria-expanded={guideOpen} onClick={toggleGuide}><CircleHelp size={16} /></button>
         <button type="button" className="cr-icon" title={t("create.prompt.clear")} aria-label={t("create.prompt.clear")} disabled={value === ""} onClick={clear}><Eraser size={16} /></button>
       </div>
-      {view === "frame" && <FrameCard value={value} onChange={onChange} />}
+      {view === "frame" && <FrameCard value={value} onChange={replaceAll} />}
       <PromptField boxRef={boxRef} value={value} onChange={onChange} placeholder={placeholder} />
       {diceError && <div className="pf-fail" role="alert">{t("create.prompt.diceFailed", { detail: diceError })}</div>}
       <AvoidRow model={model} />
-      {guideOpen && <GuidePanel anchor={guideButton} model={model} onClose={closeGuide} onUse={onChange} />}
+      {guideOpen && <GuidePanel anchor={guideButton} model={model} onClose={closeGuide} onUse={replaceAll} />}
     </>
   );
 }

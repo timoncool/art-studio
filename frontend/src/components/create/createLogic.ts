@@ -42,7 +42,7 @@ export function aspectFor(model: ModelCard, size: Size): Aspect | null {
 }
 
 /** What a past generation gives back to the form; an absent field leaves the form's own value. */
-export type Recalled = { prompt: string; modelId?: string; aspect?: Aspect; count?: number; steps?: string };
+export type Recalled = { prompt: string; modelId?: string; aspect?: Aspect; count?: number; steps?: string; negative?: string };
 
 /** The form of a past generation made from words; the count and the steps are known only with its recipe. */
 export function recalled(task: TaskView, recipe: Recipe | null, models: ModelCard[]): Recalled | null {
@@ -56,6 +56,7 @@ export function recalled(task: TaskView, recipe: Recipe | null, models: ModelCar
     if (aspect) given.aspect = aspect;
   }
   if (recipe) {
+    given.negative = recipe.negative ?? "";
     given.count = Math.min(MAX_COUNT, Math.max(1, recipe.count ?? 1, task.units.length));
     given.steps = recipe.steps == null || recipe.steps === card?.defaults.steps ? "" : String(recipe.steps);
   }

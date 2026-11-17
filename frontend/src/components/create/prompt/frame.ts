@@ -48,28 +48,48 @@ export const isEmptyFrame = (frame: Frame): boolean => GROUPS.every((group) => f
 /** The text with every option phrase taken out, each with the comma that joined it to its neighbour. */
 export function withoutFrame(text: string): string {
   let out = text;
-  for (const one of [...findPhrases(text)].reverse()) {
-    let from = one.from;
-    let to = one.to;
-    const lead = /,[ \t]*$/.exec(out.slice(0, from));
-    if (lead) from -= lead[0].length;
-    else to += /^[ \t]*,[ \t]*/.exec(out.slice(to))?.[0].length ?? 0;
-    out = out.slice(0, from) + out.slice(to);
-  }
+  for (const one of [...findPhrases(text)].reverse()) out = cutPhrase(out, one.from, one.to);
   return out;
+}
+
+/** Takes a phrase out with the comma that joined it to its neighbour. */
+function cutPhrase(text: string, start: number, end: number): string {
+  let from = start;
+  let to = end;
+  const lead = /,[ \t]*$/.exec(text.slice(0, from));
+  if (lead) from -= lead[0].length;
+  else to += /^[ \t]*,[ \t]*/.exec(text.slice(to))?.[0].length ?? 0;
+  return text.slice(0, from) + text.slice(to);
+}
+
+/** Adds a phrase as the last part of the prompt; a comment on the last line is not extended. */
+function appendPhrase(text: string, phrase: string): string {
+  const base = text.trimEnd();
+  if (!base) return phrase;
+  const last = tokenize(base).at(-1);
+  if (last?.kind === "comment" && last.to === base.length) return `${base}\n${phrase}`;
+  return /[.,]$/.test(base) ? `${base} ${phrase}` : `${base}, ${phrase}`;
 }
 
 export function composeFragment(frame: Frame): string {
   return GROUPS.flatMap((group) => optionsOf(group).filter((option) => option.id === frame[group]).map((option) => option.phrase)).join(", ");
 }
 
-/** The prompt with the card's words as its last part; what the person wrote stays, a comment on the last line is not extended. */
+/** The prompt after the card changed: a group's phrase is replaced where it stands, added at the end when new, cut with its comma when cleared; the rest of the text is untouched. */
 export function applyFrame(text: string, frame: Frame): string {
-  const base = withoutFrame(text).trimEnd();
-  const fragment = composeFragment(frame);
-  if (!fragment) return base;
-  if (!base) return fragment;
-  const last = tokenize(base).at(-1);
-  if (last?.kind === "comment" && last.to === base.length) return `${base}\n${fragment}`;
-  return /[.,]$/.test(base) ? `${base} ${fragment}` : `${base}, ${fragment}`;
+  let out = text;
+  for (const group of GROUPS) {
+    const own = findPhrases(out).filter((one) => one.group === group);
+    const wanted = optionsOf(group).find((option) => option.id === frame[group]);
+    if (own.length && own[0].id === wanted?.id && own.length === 1) continue;
+    if (!wanted) {
+      for (const one of [...own].reverse()) out = cutPhrase(out, one.from, one.to);
+    } else if (own.length) {
+      for (const one of [...own].slice(1).reverse()) out = cutPhrase(out, one.from, one.to);
+      out = out.slice(0, own[0].from) + wanted.phrase + out.slice(own[0].to);
+    } else {
+      out = appendPhrase(out, wanted.phrase);
+    }
+  }
+  return out;
 }

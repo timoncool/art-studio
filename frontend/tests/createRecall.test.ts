@@ -51,6 +51,11 @@ describe("recalled", () => {
   it("leaves the model and the aspect out when no card has the task's model", () => {
     expect(recalled(task("a", { model: "gone" }), null, [m1])).toEqual({ prompt: "prompt of a" });
   });
+  it("gives the negative of the recipe, and empty when the recipe had none", () => {
+    expect(recalled(task("a"), { ...recipe, negative: "blurry" }, [m1])?.negative).toBe("blurry");
+    expect(recalled(task("a"), recipe, [m1])?.negative).toBe("");
+    expect(recalled(task("a"), null, [m1])).not.toHaveProperty("negative");
+  });
   it("takes the size of the recipe before the size of the first unit", () => {
     expect(recalled(task("a"), recipe, [m1])?.aspect).toBe("16:9");
     expect(recalled(task("a"), { model: "m1", width: 1360 }, [m1])?.aspect).toBe("1:1");
@@ -72,7 +77,7 @@ describe("recalled", () => {
     expect(recalled(task("a"), { ...recipe, steps: 32 }, [m1])?.steps).toBe("32");
   });
   it("gives the steps as they are when there is no card", () => {
-    expect(recalled(task("a", { model: "gone" }), recipe, [m1])).toEqual({ prompt: "prompt of a", count: 1, steps: "20" });
+    expect(recalled(task("a", { model: "gone" }), recipe, [m1])).toEqual({ prompt: "prompt of a", count: 1, steps: "20", negative: "" });
     expect(recalled(task("a", { model: "gone" }), { model: "gone" }, [m1])?.steps).toBe("");
   });
   it("knows neither the count nor the steps without a recipe, and never the seed", () => {

@@ -1,7 +1,7 @@
 import { useEffect, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import type { ModelCard } from "../../../lib/art";
-import { GUIDE_PARTS, guideFamilyOf } from "./guides";
+import { GUIDE_PARTS, SENTENCE_FAMILIES, guideFamilyOf } from "./guides";
 import Popover from "./Popover";
 
 /** The prompt guide of the chosen model, anchored to the field: what the model is for, the shape of its prompt, how to build one, what to avoid, examples. */
@@ -39,6 +39,7 @@ export default function GuidePanel({ anchor, model, onClose, onUse }: { anchor: 
             <div key={part}>
               <h4>{t(`create.guide.part.${part}`)}</h4>
               <p>{t(`create.guide.${family}.${part}`)}</p>
+              {part === "build" && SENTENCE_FAMILIES.includes(family) && <p>{t("create.guide.sentences")}</p>}
             </div>
           ))}
           <div>

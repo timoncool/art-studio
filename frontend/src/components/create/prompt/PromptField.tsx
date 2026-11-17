@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { useTranslation } from "react-i18next";
 import { accept, suggest, wordAt, type Suggestion, type Tag } from "./autocomplete";
 import { tokenize } from "./syntax";
+import { editText } from "./edit";
 import { loadTags } from "./tagDictionary";
 import Popover from "./Popover";
 import "./prompt.css";
@@ -39,7 +40,6 @@ export default function PromptField({ boxRef, value, onChange, placeholder, wild
   const [scroll, setScroll] = useState(0);
   const [lit, setLit] = useState(false);
   const typed = useRef(value);
-  const pendingCaret = useRef<number | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -53,10 +53,6 @@ export default function PromptField({ boxRef, value, onChange, placeholder, wild
     if (!box) return;
     box.style.height = "0px";
     box.style.height = `${Math.min(box.scrollHeight, 240)}px`;
-    if (pendingCaret.current !== null) {
-      box.setSelectionRange(pendingCaret.current, pendingCaret.current);
-      pendingCaret.current = null;
-    }
   }, [value, boxRef]);
 
   useEffect(() => {
@@ -74,11 +70,10 @@ export default function PromptField({ boxRef, value, onChange, placeholder, wild
 
   const pick = (picked: Suggestion) => {
     if (!word) return;
-    const made = accept(value, Math.min(caret, value.length), word, picked);
-    typed.current = made.text;
-    pendingCaret.current = made.caret;
+    const end = Math.min(caret, value.length);
+    const made = accept(value, end, word, picked);
+    editText(boxRef.current, word.from, end, made.text.slice(word.from, made.caret), onChange);
     setCaret(made.caret);
-    onChange(made.text);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {

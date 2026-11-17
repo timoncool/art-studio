@@ -14,5 +14,8 @@ export function guideFamilyOf(family: string | undefined): GuideFamily | null {
   return null;
 }
 
+/** The families that read plain sentences; they share the advice on lettering, weights and several subjects. */
+export const SENTENCE_FAMILIES: readonly GuideFamily[] = ["flux3", "qwen", "krea2"];
+
 /** The parts of a guide in the order the reader needs them. */
 export const GUIDE_PARTS = ["what", "form", "build", "avoid"] as const;

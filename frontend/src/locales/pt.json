@@ -94,6 +94,7 @@
     },
     "guide": {
       "none": "Ainda não há guia de prompts para este modelo.",
+      "sentences": "Coloque entre aspas as palavras que devem aparecer na imagem. Pesos como (word:1.2) não servem aqui: diga com palavras. Com vários assuntos, escreva um parágrafo para cada um e um final para o lugar.",
       "part": {
         "what": "Para que serve",
         "form": "A forma do prompt",
@@ -105,7 +106,7 @@
         "what": "FLUX.3 Image Klein da Black Forest Labs: imagens e edições rápidas a partir de uma descrição simples.",
         "form": "Uma descrição detalhada em frases comuns. Os autores treinaram o modelo com legendas escritas pelo seu próprio ampliador de prompts, então um prompt com essa forma funciona melhor; o botão Melhorar fará essa reescrita quando estiver conectado.",
         "build": "Comece por quem ou o que está na imagem, depois o lugar, os detalhes, o estilo, a câmera e a luz. Escreva frases completas, não uma lista de tags.",
-        "avoid": "Este modelo não aceita prompt negativo, por isso o campo Evitar fica cinza. Descreva o que você quer, não o que não quer.",
+        "avoid": "Este modelo não aceita prompt negativo. Descreva o que você quer, não o que não quer.",
         "ex1": "Uma mulher de capa de chuva amarela espera num ponto de bonde numa noite chuvosa. Atrás dela brilham vitrines quentes e os paralelepípedos molhados refletem a luz. Na altura dos olhos, lente de 50 mm.",
         "ex2": "Um bule de cerâmica com esmalte azul lascado sobre uma mesa de madeira junto a uma janela. O sol da manhã ilumina o vapor que sai do bico. Vista próxima, sombras suaves, cores suaves."
       },
@@ -113,7 +114,7 @@
         "what": "Qwen-Image 2.1 da equipe Qwen: imagens de até cerca de 2048 pixels por lado.",
         "form": "Linguagem natural. Para uma imagem com fundo transparente, os autores dão uma fórmula fixa: \"This is an RGBA image with transparency. {sua descrição}. The image has alpha channel and the background is transparent.\"",
         "build": "Diga o assunto, depois a cena ao redor, o estilo e a luz.",
-        "avoid": "Por padrão o modelo roda sem guidance (CFG 1) e ignora o prompt negativo, então Evitar fica cinza onde não tem efeito.",
+        "avoid": "Por padrão o modelo roda sem guidance (CFG 1) e ignora o prompt negativo; descreva o que você quer.",
         "ex1": "Um gato dormindo sobre uma pilha de livros velhos numa biblioteca ensolarada, poeira flutuando na luz, pintura a óleo suave.",
         "ex2": "Foto de produto de um frasco de perfume de vidro sobre fundo branco, sombra suave, foco nítido."
       },
@@ -121,7 +122,7 @@
         "what": "Krea 2: o Turbo faz imagens rápido, o Raw dá mais controle.",
         "form": "Linguagem natural; descrições longas servem. Coloque entre aspas as palavras que devem aparecer na imagem (guia de prompts dos autores).",
         "build": "Descreva o assunto, depois o cenário, o clima, o estilo, a lente e a luz.",
-        "avoid": "O Turbo roda sem guidance e não aceita prompt negativo. O Raw usa um, então ali Evitar fica aberto.",
+        "avoid": "O Turbo roda sem guidance e não aceita prompt negativo. O Raw usa um.",
         "ex1": "Um letreiro de neon sobre um beco chuvoso que diz \"OPEN LATE\", um ciclista solitário passa por baixo, cores cinematográficas.",
         "ex2": "Uma estufa cheia de samambaias altas, a luz cai em feixes nítidos, um banco de madeira em primeiro plano, fotografia de 35 mm."
       },
@@ -129,7 +130,7 @@
         "what": "Ideogram 4.0 como modelo aberto; seus pesos são só para uso não comercial.",
         "form": "O modelo foi treinado com legendas JSON estruturadas. Uma descrição simples é primeiro expandida pela etapa dos autores; enquanto o Melhorar não estiver conectado, dê uma descrição simples e detalhada.",
         "build": "Diga o assunto, o layout, o texto que deve aparecer, o estilo e a luz, cada um em sua própria frase.",
-        "avoid": "O modelo não aceita prompt negativo: em vez disso faz uma segunda passagem com texto vazio, por isso Evitar fica cinza.",
+        "avoid": "O modelo não aceita prompt negativo: em vez disso faz uma segunda passagem com texto vazio.",
         "ex1": "Um cartaz para uma noite de jazz. Um saxofonista de perfil à esquerda, o título \"BLUE HOUR\" em letras grandes no alto, azul profundo e laranja, ilustração chapada.",
         "ex2": "Um letreiro de madeira com \"Fresh Bread\" sobre a porta de uma padaria, luz da manhã, uma fotografia."
       },
@@ -137,7 +138,7 @@
         "what": "Fibo 2.0 da Bria; seus pesos têm licença CC BY-NC, para uso não comercial.",
         "form": "O modelo lê uma legenda JSON estruturada. Uma descrição simples é uma entrada mais fraca até o estúdio saber converter texto nessa legenda (Melhorar, ainda não conectado).",
         "build": "Diga quem ou o que está lá, onde, com quais objetos e luz e em que estilo, em pontos separados e não numa frase longa.",
-        "avoid": "Não há negativo em texto: para o guidance o próprio motor coloca uma legenda vazia (todas as chaves em branco), por isso Evitar fica cinza.",
+        "avoid": "Não há negativo em texto: para o guidance o próprio motor coloca uma legenda vazia (todas as chaves em branco).",
         "ex1": "Um farol alto sobre um penhasco verde, um pequeno barco vermelho embaixo, céu limpo de manhã, ilustração chapada.",
         "ex2": "Uma mesa de cozinha com uma tigela de limões e uma jarra azul, luz de janela vinda da esquerda, natureza-morta."
       },
@@ -145,7 +146,7 @@
         "what": "MiniMax H3-Image: imagens a partir de uma descrição e de até 16 imagens de referência.",
         "form": "Escreva em inglês uma descrição detalhada de toda a imagem. Chame as imagens de referência de <Picture 1>, <Picture 2> na ordem em que foram dadas.",
         "build": "Descreva por completo o assunto, o cenário, o estilo e a luz, e depois diga o que tirar de cada imagem de referência.",
-        "avoid": "O modelo não aceita prompt negativo, por isso Evitar fica cinza.",
+        "avoid": "O modelo não aceita prompt negativo.",
         "ex1": "A mountain village at dusk with lit windows, a river in the foreground, painted in soft watercolours.",
         "ex2": "A woman in the dress from <Picture 1> stands in the room shown in <Picture 2>, warm evening light."
       }
