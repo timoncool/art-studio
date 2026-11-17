@@ -102,3 +102,19 @@ describe("palette from a picture", () => {
     expect(nearestPalette(new Uint8ClampedArray(16))).toBeNull();
   });
 });
+
+describe("same frame under four lights", () => {
+  it("changes only the light phrase and keeps the rest", async () => {
+    const { lightVariants, FOUR_LIGHTS } = await import("../src/components/create/prompt/frame");
+    const text = "a cat, golden hour light, Kodak Portra 400 film";
+    const variants = lightVariants(text);
+    expect(variants).toHaveLength(FOUR_LIGHTS.length);
+    expect(new Set(variants).size).toBe(4);
+    for (const variant of variants) {
+      expect(variant).toContain("a cat");
+      expect(variant).toContain("Kodak Portra 400 film");
+      expect(readFrame(variant).film).toBe("portra");
+    }
+    expect(variants.map((variant) => readFrame(variant).light)).toEqual([...FOUR_LIGHTS]);
+  });
+});

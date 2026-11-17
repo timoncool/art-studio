@@ -21,6 +21,16 @@ export function validWildcardName(name: string): boolean {
     && !RESERVED.has(segment.toLowerCase()));
 }
 
+/** The inside of `__name(...)__` as the service reads it: `name=value` pairs split at commas, names of letters, digits and `_` not starting with a digit. */
+function validArguments(inside: string): boolean {
+  return inside.split(",").filter((part) => part.trim() !== "").every((part) => {
+    const eq = part.indexOf("=");
+    if (eq < 0) return false;
+    const name = part.slice(0, eq).trim();
+    return name !== "" && !/^[0-9]/.test(name) && [...name].every((char) => LETTER_OR_DIGIT.test(char) || char === "_");
+  });
+}
+
 /** Where the comment starting at `at` ends (the line break), if one starts there: `#` or `//` at the start of a line or after a space, so `http://` and `C#` are text. */
 function commentEnd(text: string, at: number): number | null {
   const starts = text[at] === "#" || text.startsWith("//", at);
@@ -169,6 +179,15 @@ class Scanner {
     if (named && next === "}") {
       this.at += 1;
       this.push("variable", open, this.at);
+    } else if (named && next === ":") {
+      const close = text.indexOf("}", this.at);
+      if (close < 0) {
+        this.push("error", open, this.at + 1);
+        this.at += 1;
+      } else {
+        this.at = close + 1;
+        this.push("variable", open, this.at);
+      }
     } else if (named && next === "=") {
       this.at += 1;
       const mark = this.push("variable", open, this.at);
@@ -199,12 +218,28 @@ class Scanner {
         return false;
       }
       if (char === "_" && text[end + 1] === "_") break;
+      if (char === "(" && end > start + 2) break;
       if (!isNameChar(char)) return false;
       end += 1;
     }
     if (!validWildcardName(text.slice(start + 2, end).toLowerCase())) return false;
+    if (text[end] === "(") {
+      const close = text.indexOf(")", end);
+      if (close < 0) return this.wildcardFault(start, text.length);
+      if (!validArguments(text.slice(end + 1, close))) return this.wildcardFault(start, close + 1);
+      if (!text.startsWith("__", close + 1)) return this.wildcardFault(start, close + 1);
+      this.push("wildcard", start, close + 3);
+      this.at = close + 3;
+      return true;
+    }
     this.push("wildcard", start, end + 2);
     this.at = end + 2;
+    return true;
+  }
+
+  private wildcardFault(start: number, to: number): true {
+    this.push("error", start, to);
+    this.at = to;
     return true;
   }
 }

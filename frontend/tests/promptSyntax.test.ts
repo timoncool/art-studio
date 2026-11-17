@@ -40,8 +40,16 @@ describe("tokenize", () => {
       "variable:${season=", "choice:{", "choice:|", "choice:}", "variable:}", "variable:${season}",
     ]);
   });
-  it("does not accept the old ${name:default} form", () => {
-    expect(kinds("${hero:a knight}")).toEqual(["error:${hero", "error:}"]);
+  it("reads ${name:default} up to the next brace, and an unclosed one is an error", () => {
+    expect(kinds("${tone:grey} coat ${tone: grey }")).toEqual(["variable:${tone:grey}", "variable:${tone: grey }"]);
+    expect(kinds("${a:open")).toEqual(["error:${a:"]);
+  });
+  it("reads a wildcard call with arguments as the service does", () => {
+    expect(kinds("__clothes(season=winter)__")).toEqual(["wildcard:__clothes(season=winter)__"]);
+    expect(kinds("__Clothes(season = \"late summer\", x=1)__")).toEqual(["wildcard:__Clothes(season = \"late summer\", x=1)__"]);
+    expect(kinds("__x(a)__")).toEqual(["error:__x(a)"]);
+    expect(kinds("__x(a=1")).toEqual(["error:__x(a=1"]);
+    expect(kinds("__x(a=1)")).toEqual(["error:__x(a=1)"]);
   });
   it("shows a variable without a name or without its end as an error", () => {
     expect(kinds("a ${ b")).toEqual(["error:${"]);

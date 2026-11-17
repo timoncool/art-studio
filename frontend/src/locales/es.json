@@ -78,7 +78,7 @@
       "photoEmpty": "La imagen no tiene píxeles visibles.",
       "photoFailed": "No se pudo leer la imagen ({{detail}}). Elige otro archivo.",
       "fourLights": "El mismo encuadre con cuatro luces",
-      "fourLightsWhy": "Aún no está conectado: necesita cuatro imágenes con una misma semilla fija, algo que llegará con los controles por lotes.",
+      "fourLightsWhy": "Crea cuatro imágenes con este prompt y una misma semilla, cada una con otra luz (hora dorada, ventana, neón, contraluz). Necesita un modelo y un prompt.",
       "opt": {
         "wideAngle": "Gran angular",
         "prime": "Focal fija",

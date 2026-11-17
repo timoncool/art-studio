@@ -22,7 +22,10 @@ type PromptUi = {
   dropUndo: () => void;
 };
 
+export const UNDO_MS = 8000;
+
 let offers = 0;
+let expiry: ReturnType<typeof setTimeout> | undefined;
 
 export const usePromptUi = create<PromptUi>((set) => ({
   view: "text",
@@ -37,6 +40,13 @@ export const usePromptUi = create<PromptUi>((set) => ({
   closeGuide: () => set({ guideOpen: false }),
   setDiceError: (diceError) => set({ diceError }),
   setEditRefused: (editRefused) => set({ editRefused }),
-  offerUndo: (text) => set({ undo: { text, id: (offers += 1) } }),
-  dropUndo: () => set({ undo: null }),
+  offerUndo: (text) => {
+    clearTimeout(expiry);
+    set({ undo: { text, id: (offers += 1) } });
+    expiry = setTimeout(() => set({ undo: null }), UNDO_MS);
+  },
+  dropUndo: () => {
+    clearTimeout(expiry);
+    set({ undo: null });
+  },
 }));

@@ -78,7 +78,7 @@
       "photoEmpty": "The picture has no visible pixels.",
       "photoFailed": "The picture could not be read ({{detail}}). Choose another file.",
       "fourLights": "Same frame, four lights",
-      "fourLightsWhy": "Not connected yet: it needs four pictures made on one fixed seed, which comes with the batch controls.",
+      "fourLightsWhy": "Makes four pictures from this prompt on one seed, each with a different light (golden hour, window, neon, rim). Needs a model and a prompt.",
       "opt": {
         "wideAngle": "Wide-angle",
         "prime": "Prime",

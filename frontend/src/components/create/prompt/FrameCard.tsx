@@ -1,8 +1,10 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Aperture, Images } from "lucide-react";
-import { GROUPS, applyFrame, optionsOf, readFrame, type Group, type Option } from "./frame";
+import { useCreate } from "../createStore";
+import { GROUPS, applyFrame, lightVariants, optionsOf, readFrame, type Group, type Option } from "./frame";
+import { stripComments } from "./syntax";
 import { nearestPalette } from "./palette";
 
 const SAMPLE = 48;
@@ -26,7 +28,15 @@ export default function FrameCard({ value, onChange }: { value: string; onChange
   const photo = useRef<HTMLInputElement>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const name = (option: Option) => option.label ?? t(`create.frame.opt.${option.id}` as ParseKeys);
-  const choose = (group: Group, id: string | null) => onChange(applyFrame(value, { ...frame, [group]: id }));
+  const latest = useRef(value);
+  useEffect(() => { latest.current = value; }, [value]);
+  const submitting = useCreate((s) => s.submitting);
+  const canLights = useCreate((s) => s.modelId !== null && stripComments(s.prompt).trim() !== "");
+  const queueSameSeed = useCreate((s) => s.queueSameSeed);
+  const choose = (group: Group, id: string | null) => {
+    const current = latest.current;
+    onChange(applyFrame(current, { ...readFrame(current), [group]: id }));
+  };
 
   const fromPhoto = async (file: File | undefined) => {
     if (!file) return;
@@ -68,7 +78,7 @@ export default function FrameCard({ value, onChange }: { value: string; onChange
         <div className="pf-palette-tools">
           <button type="button" className="cr-chip cr-small" onClick={() => photo.current?.click()}><Images size={14} />{t("create.frame.fromPhoto")}</button>
           <input ref={photo} type="file" accept="image/*" hidden onChange={(event) => { void fromPhoto(event.target.files?.[0]); event.target.value = ""; }} />
-          <button type="button" className="cr-chip cr-small" disabled title={t("create.frame.fourLightsWhy")}><Aperture size={14} />{t("create.frame.fourLights")}</button>
+          <button type="button" className="cr-chip cr-small" disabled={!canLights || submitting} title={t("create.frame.fourLightsWhy")} onClick={() => void queueSameSeed(lightVariants(value))}><Aperture size={14} />{t("create.frame.fourLights")}</button>
         </div>
         {failure && <span className="pf-fail" role="alert">{failure}</span>}
       </div>

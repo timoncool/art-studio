@@ -6,7 +6,7 @@ import { useCommands } from "../../../lib/commands";
 import AvoidRow from "./AvoidRow";
 import { avoidState } from "./avoid";
 import { EmptyPromptError, bundledSource, rollPrompt } from "./dice";
-import { editText } from "./edit";
+import { replaceWith as replace, takeBack } from "./replace";
 import FrameCard from "./FrameCard";
 import GuidePanel from "./GuidePanel";
 import PromptField from "./PromptField";
@@ -20,7 +20,6 @@ const LATER = [
   { id: "describe", Icon: ScanSearch },
   { id: "history", Icon: History },
 ] as const;
-const UNDO_MS = 8000;
 
 /** The prompt of the Create screen: its toolbar, the box with the syntax and the suggestions, the camera card, "Avoid" and the guide. */
 export default function PromptBlock({ boxRef, model, mode, value, onChange, placeholder }: {
@@ -37,26 +36,13 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
   const diceError = usePromptUi((s) => s.diceError);
   const editRefused = usePromptUi((s) => s.editRefused);
   const undo = usePromptUi((s) => s.undo);
-  const { setView, toggleAvoid, toggleGuide, closeGuide, setDiceError, setEditRefused, offerUndo, dropUndo } = usePromptUi.getState();
+  const { setView, toggleAvoid, toggleGuide, closeGuide, setDiceError } = usePromptUi.getState();
   const guideButton = useRef<HTMLButtonElement>(null);
   const avoid = avoidState(model);
 
-  const replaceWith = (text: string, how: { show: boolean; undoable: boolean }) => {
-    const box = boxRef.current;
-    const before = box?.value ?? "";
-    const done = editText(box, 0, before.length, text, how.show);
-    setEditRefused(!done);
-    if (done && how.undoable && before.trim() !== "" && before !== text) offerUndo(before);
-    return done;
-  };
-  const replaceAll = (text: string) => replaceWith(text, { show: true, undoable: true });
-  const fromCard = (text: string) => void replaceWith(text, { show: false, undoable: false });
-  const takeBack = () => {
-    if (!undo) return;
-    replaceWith(undo.text, { show: true, undoable: false });
-    dropUndo();
-    boxRef.current?.focus();
-  };
+  const replaceAll = (text: string) => replace(boxRef.current, text, { show: true, undoable: true });
+  const fromCard = (text: string) => void replace(boxRef.current, text, { show: false, undoable: false });
+  const back = () => takeBack(boxRef.current);
   const clear = () => {
     setDiceError(null);
     replaceAll("");
@@ -72,11 +58,6 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
     }
   };
 
-  useEffect(() => {
-    if (!undo) return;
-    const timer = window.setTimeout(dropUndo, UNDO_MS);
-    return () => window.clearTimeout(timer);
-  }, [undo, dropUndo]);
   useEffect(() => {
     if (mode) closeGuide();
   }, [mode, closeGuide]);
@@ -121,7 +102,7 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
       {undo && (
         <div className="pf-note" role="status">
           <span>{t("create.prompt.replaced")}</span>
-          <button type="button" className="cr-chip cr-small" onClick={takeBack}>{t("create.prompt.undo")}</button>
+          <button type="button" className="cr-chip cr-small" onClick={back}>{t("create.prompt.undo")}</button>
         </div>
       )}
       {diceError && (

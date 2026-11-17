@@ -63,6 +63,14 @@ function appendPhrase(text: string, phrase: string): string {
 }
 
 /** The prompt after the card changed: a group's phrase is replaced where it stands, added at the end when new, cut with its comma when cleared; the rest of the text is untouched. */
+export const FOUR_LIGHTS = ["goldenHour", "window", "neon", "rim"] as const;
+
+/** The same prompt once per light of `FOUR_LIGHTS`: only the light phrase differs. */
+export function lightVariants(text: string): string[] {
+  const frame = readFrame(text);
+  return FOUR_LIGHTS.map((light) => applyFrame(text, { ...frame, light }));
+}
+
 export function applyFrame(text: string, frame: Frame): string {
   let out = text;
   for (const group of GROUPS) {

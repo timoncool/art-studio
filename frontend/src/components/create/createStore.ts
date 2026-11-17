@@ -74,6 +74,8 @@ type State = {
   submit: (size?: { width: number; height: number }) => Promise<void>;
   /** The main button: the mode's action, else a task from the prompt; false when there was nothing to start. */
   press: () => Promise<boolean>;
+  /** One picture per prompt, all on the person's seed (one is drawn when the field is empty); false when a task could not be started. */
+  queueSameSeed: (prompts: string[]) => Promise<boolean>;
   setMode: (mode: Mode) => void;
   setExtendAspect: (aspect: ExtendAspect) => void;
   toggleTasks: () => void;
@@ -212,6 +214,17 @@ export const useCreate = create<State>((set, get) => {
       const recipe = recipeOf(state);
       if (!recipe) return false;
       await queue(recipe);
+      return true;
+    },
+    queueSameSeed: async (prompts) => {
+      const state = get();
+      const seed = String(whole(state.seed) ?? Math.floor(Math.random() * 2 ** 31));
+      const recipes = prompts.map((prompt) => recipeOf({ ...state, prompt, count: 1, seed }));
+      if (recipes.length === 0 || recipes.some((recipe) => recipe === null)) return false;
+      for (const recipe of recipes) {
+        await queue(recipe as Recipe);
+        if (get().submitError) return false;
+      }
       return true;
     },
     setMode: (mode) => {
