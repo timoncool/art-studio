@@ -146,7 +146,7 @@ export default function App() {
           <Rail />
           <main data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
             <GettingStarted />
-            {section === "create" ? <CreateScreen /> : section === "library" ? <LibraryScreen /> : section === "models" ? <Suspense fallback={null}><ModelsScreen /></Suspense> : section === "queue" ? <Suspense fallback={null}><QueueScreen /></Suspense> : (
+            {section === "create" ? <CreateScreen /> : section === "library" ? <LibraryScreen /> : section === "models" ? <Suspense fallback={<div className="flex-1 grid place-items-center" role="status" aria-label={t("models.loading")}><Loader2 className="animate-spin" /></div>}><ModelsScreen /></Suspense> : section === "queue" ? <Suspense fallback={null}><QueueScreen /></Suspense> : (
               <div className="flex-1 grid place-items-center text-center text-[var(--color-muted)]">
                 <div>
                   <div className="text-base font-semibold text-[var(--color-text)]">{t(`rail.${section}`)}</div>

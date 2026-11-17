@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ChevronDown, Minus, PanelRightClose, Plus } from "lucide-react";
 import { art, type ModelCard } from "../../lib/art";
 import Hint from "../Hint";
+import ModelFit from "./ModelFit";
 import ModelPicker from "./ModelPicker";
 import { MAX_COUNT } from "./createLogic";
 import { useCreate } from "./createStore";
@@ -17,6 +18,7 @@ import { isTuned } from "./form/settings";
 import { megapixels } from "./form/size";
 import SizeMenu, { SizeLine } from "./form/SizeMenu";
 import { unavailableKey } from "./modelDownload";
+import type { ModelInstall } from "./useModelInstall";
 import { SECTIONS, useSections, type Section } from "./sections";
 
 const LAYERS = ["references", "style", "lora", "post", "control"] as const;
@@ -50,7 +52,7 @@ function SectionRow({ section, model }: { section: Section; model: ModelCard | u
   );
 }
 
-export default function Panel({ model, open }: { model: ModelCard | undefined; open: boolean }) {
+export default function Panel({ model, open, install }: { model: ModelCard | undefined; open: boolean; install: ModelInstall }) {
   const { t } = useTranslation();
   const models = useCreate((s) => s.models);
   const aspect = useCreate((s) => s.aspect);
@@ -103,6 +105,7 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
             </span>
             <ChevronDown size={16} />
           </button>
+          <ModelFit model={model} install={install} />
           {listOpen && <ModelPicker models={models} current={model?.id} onPick={(id) => { set({ modelId: id }); setListOpen(false); }} />}
         </div>
         <div className="cr-size-block">
