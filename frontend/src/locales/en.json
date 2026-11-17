@@ -1598,7 +1598,7 @@
       "removed": "The layout “{{name}}” was deleted.",
       "nameEmpty": "Give the layout a name.",
       "nameTaken": "A layout with this name already exists. Choose another name.",
-      "unreadable": "The saved layouts could not be read. They are left as they are, and changes to the layouts last until the window closes. To save layouts again, choose “Start over with the layouts”: the unreadable ones are kept aside.",
+      "unreadable": "The saved layouts could not be read. They are left as they are, and changes to the layouts last until the window closes. To save layouts again, choose “Start over with the layouts” in the Layout menu of the header: the unreadable ones are kept aside.",
       "notKept": "The layouts could not be saved: the browser storage refused. Changes to the layouts last until the window closes; free the storage or reload the window.",
       "startOver": "Start over with the layouts",
       "switch": "Layout {{slot}}: {{name}}",

@@ -1608,7 +1608,7 @@
       "removed": "A disposição “{{name}}” foi excluída.",
       "nameEmpty": "Dê um nome à disposição.",
       "nameTaken": "Já existe uma disposição com esse nome. Escolha outro nome.",
-      "unreadable": "Não foi possível ler as disposições salvas. Elas ficam como estão, e as mudanças nas disposições duram até a janela fechar. Para salvar disposições de novo, escolha “Recomeçar as disposições”: as ilegíveis são guardadas à parte.",
+      "unreadable": "Não foi possível ler as disposições salvas. Elas ficam como estão, e as mudanças nas disposições duram até a janela fechar. Para salvar disposições de novo, escolha “Recomeçar as disposições” no menu Disposição do cabeçalho: as ilegíveis são guardadas à parte.",
       "notKept": "Não foi possível salvar as disposições: o armazenamento do navegador recusou. As mudanças duram até a janela fechar; libere o armazenamento ou recarregue a janela.",
       "startOver": "Recomeçar as disposições",
       "switch": "Disposição {{slot}}: {{name}}",

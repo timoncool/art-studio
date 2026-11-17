@@ -1608,7 +1608,7 @@
       "removed": "La disposición «{{name}}» se eliminó.",
       "nameEmpty": "Dé un nombre a la disposición.",
       "nameTaken": "Ya existe una disposición con ese nombre. Elija otro nombre.",
-      "unreadable": "No se pudieron leer las disposiciones guardadas. Se dejan como están, y los cambios en las disposiciones duran hasta que se cierre la ventana. Para volver a guardar disposiciones, elija «Empezar de nuevo las disposiciones»: las ilegibles se apartan.",
+      "unreadable": "No se pudieron leer las disposiciones guardadas. Se dejan como están, y los cambios en las disposiciones duran hasta que se cierre la ventana. Para volver a guardar disposiciones, elija «Empezar de nuevo las disposiciones» en el menú Disposición de la cabecera: las ilegibles se apartan.",
       "notKept": "No se pudieron guardar las disposiciones: el almacenamiento del navegador se negó. Los cambios duran hasta que se cierre la ventana; libere el almacenamiento o recargue la ventana.",
       "startOver": "Empezar de nuevo las disposiciones",
       "switch": "Disposición {{slot}}: {{name}}",

@@ -1608,7 +1608,7 @@
       "removed": "La disposition « {{name}} » a été supprimée.",
       "nameEmpty": "Donnez un nom à la disposition.",
       "nameTaken": "Une disposition porte déjà ce nom. Choisissez un autre nom.",
-      "unreadable": "Les dispositions enregistrées n'ont pas pu être lues. Elles restent telles quelles, et les changements de dispositions durent jusqu'à la fermeture de la fenêtre. Pour enregistrer à nouveau, choisissez « Recommencer les dispositions » : les illisibles sont mises de côté.",
+      "unreadable": "Les dispositions enregistrées n'ont pas pu être lues. Elles restent telles quelles, et les changements de dispositions durent jusqu'à la fermeture de la fenêtre. Pour enregistrer à nouveau, choisissez « Recommencer les dispositions » dans le menu Disposition de l'en-tête : les illisibles sont mises de côté.",
       "notKept": "Les dispositions n'ont pas pu être enregistrées : le stockage du navigateur a refusé. Les changements durent jusqu'à la fermeture de la fenêtre ; libérez le stockage ou rechargez la fenêtre.",
       "startOver": "Recommencer les dispositions",
       "switch": "Disposition {{slot}} : {{name}}",
