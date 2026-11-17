@@ -134,6 +134,43 @@ describe("the variants of the prompt", () => {
     expect(contributed(base, model)).toEqual(base);
   });
 
+  it("does not count from the old answer while the changed text waits for its own, and blocks the launch meanwhile", async () => {
+    vi.mocked(art.variants).mockResolvedValue(answer(4));
+    useVariants.getState().setLaunch("all");
+    useVariants.getState().check({ prompt: "a {red|blue|green|pink} kite" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(launchPlanOf(useVariants.getState())).toEqual({ ways: "all", pictures: 4 });
+    vi.mocked(art.variants).mockResolvedValue(answer(6));
+    useVariants.getState().check({ prompt: "a {red|blue|green|pink|gold|black} kite" });
+    const base = { model: "m1", prompt: "a {red|blue|green|pink|gold|black} kite", count: 2 };
+    expect(useVariants.getState().phase).toBe("loading");
+    expect(contributed(base, model)).toEqual(base);
+    expect(problemsOf(undefined).find((one) => one.id === "prompt.counting")).toMatchObject({ blocks: true, words: { key: "prompts.variants.loading" } });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(contributed(base, model)).toEqual({ ...base, variants: "all", count: 6 });
+    expect(problemsOf(undefined).some((one) => one.id === "prompt.counting")).toBe(false);
+  });
+
+  it("blocks an all-combinations launch whose text could not be checked, and not a random one", async () => {
+    vi.mocked(art.variants).mockRejectedValue(new TypeError("Failed to fetch"));
+    useVariants.getState().check({ prompt: "a {red|blue} kite" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(problemsOf(undefined).find((one) => one.id === "prompt.unchecked")?.blocks).toBe(false);
+    useVariants.getState().setLaunch("all");
+    expect(problemsOf(undefined).find((one) => one.id === "prompt.unchecked")?.blocks).toBe(true);
+  });
+
+  it("leaves a recipe of other words alone: its count is not the count of the text in the field", async () => {
+    vi.mocked(art.variants).mockResolvedValue(answer(4));
+    useVariants.getState().setLaunch("all");
+    useVariants.getState().check({ prompt: "a {red|blue|green|pink} kite  // note" });
+    await vi.advanceTimersByTimeAsync(1000);
+    const other = { model: "m1", prompt: "a lake", count: 1 };
+    expect(contributed(other, model)).toEqual(other);
+    const typed = { model: "m1", prompt: "a {red|blue|green|pink} kite", count: 1 };
+    expect(contributed(typed, model)).toEqual({ ...typed, variants: "all", count: 4 });
+  });
+
   it("stops an all-combinations launch that would make more pictures than one launch can", async () => {
     vi.mocked(art.variants).mockResolvedValue(answer(100));
     useVariants.getState().check({ prompt: "{a|b} {c|d} {e|f}" });

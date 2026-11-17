@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { art, type PromptAsk, type VariantList } from "../../../lib/art";
 import { touchSections } from "../sections";
 import { faultOf, inField, refusesText, usesSyntax, type Fault } from "./faults";
+import { stripComments } from "./syntax";
 
 export type VariantMode = "all" | "random";
 export const PAGE = 20;
@@ -70,10 +71,14 @@ export const MOST_PICTURES = 64;
 export type LaunchPlan = { ways: "all"; pictures: number } | null;
 
 /** What the launch makes in the mode "all combinations": a picture for every way the text is written. Null while the mode is random, the text is one text, or the answer is not in. */
-export function launchPlanOf(state: Pick<State, "launch" | "asked" | "phase" | "total" | "fault">): LaunchPlan {
+export function launchPlanOf(state: Pick<State, "launch" | "asked" | "phase" | "total" | "fault">, prompt?: string): LaunchPlan {
   if (state.launch !== "all" || !state.asked || state.phase !== "ready" || state.fault || state.total <= 1) return null;
+  if (prompt !== undefined && stripComments(state.asked.prompt).trim() !== prompt.trim()) return null;
   return { ways: "all", pictures: state.total };
 }
+
+/** The all-combinations launch has no count to go by yet: the text was changed and the service has not answered. */
+export const countingFor = (state: Pick<State, "launch" | "asked" | "phase">): boolean => state.launch === "all" && state.asked !== null && state.phase === "loading";
 
 export const useVariants = create<State>((set, get) => {
   const run = async () => {
@@ -124,8 +129,11 @@ export const useVariants = create<State>((set, get) => {
     asked: null, ...blank, open: false, mode: "all", launch: "random", shown: PAGE, seed: 1,
     check: (ask) => {
       if (same(get().asked, ask)) return;
-      set({ asked: ask });
+      // the answer in hand belongs to the old text: until the new one is in, nothing may be counted from it
+      const waits = ask !== null && (get().open || usesSyntax(ask.prompt, ask.styles ?? []));
+      set({ asked: ask, ...(waits ? { phase: "loading" as const, fault: null, failure: null } : {}) });
       settle(false);
+      touchSections();
     },
     retry: () => settle(true),
     setOpen: (open) => {

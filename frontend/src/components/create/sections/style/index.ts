@@ -1,5 +1,5 @@
 import type { Problem, Section } from "../../sections";
-import { MOST_PICTURES, launchPlanOf, useVariants } from "../../prompt/variantsStore";
+import { MOST_PICTURES, countingFor, launchPlanOf, useVariants } from "../../prompt/variantsStore";
 import Body from "./Body";
 import { missingOf, namesOf } from "./logic";
 import { useStyle } from "./store";
@@ -23,10 +23,11 @@ function problems(): Problem[] {
   }
   if (failure) {
     found.push({
-      id: "prompt.unchecked", blocks: false, words: { key: "prompts.problem.unchecked", values: { detail: failure.detail } },
+      id: "prompt.unchecked", blocks: variants.launch === "all", words: { key: "prompts.problem.unchecked", values: { detail: failure.detail } },
       fix: { words: { key: "prompts.fix.recheck" }, run: () => useVariants.getState().retry() },
     });
   }
+  if (countingFor(variants)) found.push({ id: "prompt.counting", blocks: true, words: { key: "prompts.variants.loading" } });
   const plan = launchPlanOf(variants);
   if (plan && (variants.capped || plan.pictures > MOST_PICTURES)) {
     found.push({
@@ -42,7 +43,7 @@ export const section: Section = {
   order: 20,
   contribute: (recipe) => {
     const { chosen } = useStyle.getState();
-    const plan = launchPlanOf(useVariants.getState());
+    const plan = launchPlanOf(useVariants.getState(), recipe.prompt ?? "");
     const styled = chosen.length === 0 ? recipe : { ...recipe, styles: chosen };
     return plan ? { ...styled, variants: plan.ways, count: plan.pictures } : styled;
   },
