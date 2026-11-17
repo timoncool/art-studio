@@ -72,11 +72,13 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     leaves the source's noise level; checked on the card, 8 asked at strength 0.5 ran 9 before). The adapter
     schedules `S = ceil(steps / strength)` and hands the engine the strength `(steps - 0.5) / S`, so `floor` lands
     on `steps - 1` whatever the rounding. A refine is limited to strength 0.95 (at 1 the engine drops the source
-    and starts from noise); a fill keeps its 1. What the person sees as the strength, the scheduled steps and the
+    and starts from noise); a fill keeps its 1. The longest schedule is a thousand steps (more where more steps
+    are asked): a strength too small for that, or 0, is run at the smallest it allows, with the steps still exact. What the person sees as the strength, the scheduled steps and the
     strength given to the engine are kept in the picture's settings.
 23. **A picture changed by words is a reference, not a start.** An edit by words passes its source to the engine
     as the first reference picture (`ref_images`) and sets no `init_image` and no strength, which is how FLUX.3
-    Image Klein edits; the pictures a person adds follow it.
+    Image Klein edits; the pictures a person adds follow it. Klein is offered one added picture (`references: 1`,
+    the source and one: what was run on the card); more is raised when more was seen working.
 24. **"Stop after the current picture" is a stop of the queue.** The engine's `SD_CANCEL_NEW_LATENTS` skips the
     batch members that have not started; the program makes one picture per run, so what it does for a task is
     cancel the units that wait and let the one in hand finish (`POST /tasks/{task}/cancel`, `when=after_current`;
@@ -96,7 +98,10 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
 27. **Second pass and step cache are settings of a family, offered after they ran on the card.** `hires_scale`
     (above 1; the target is rounded to the family's size step), `hires_denoise`, `hires_steps`, and `cache_mode`
     (`easycache`, DiT models) with `cache_threshold` are `params` of a family checked with them, so a request
-    names them in `raw` and any other key is refused. A second pass the engine drops (it only warns) is an
-    error, `hires_not_applied`; an upscaler is asked what it is (`sd_upscaler_probe_scale`) before use and its
+    names them in `raw` and any other key is refused. `hires_steps` is the steps the second pass runs (the engine
+    builds its schedule so that exactly that many run: `pipeline/request.cpp`, `make_hires_sigma_schedule`; 0 is
+    as many as the first pass; seen on the card as the completed passes `[8, 8]` and `[8, 4]`); a second pass and
+    a mask are refused together, since the picture would outgrow its mask. A second pass the engine drops (it only
+    warns) is an error, `hires_not_applied`; an upscaler is asked what it is (`sd_upscaler_probe_scale`) before use and its
     result is held to the size it must have. Fast attention and direct convolution are chosen by the engine per
     module: the adapter sends `flash_attn_mode=auto` and `conv_direct_mode=auto` and none of the old flags.

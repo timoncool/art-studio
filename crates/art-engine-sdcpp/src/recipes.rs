@@ -86,7 +86,7 @@ pub(crate) const CHECKED: &[Checked] = &[
         mask: true,
         lora: false,
         size_multiple: None,
-        references: 2,
+        references: 1,
         reference_args: None,
         hires: true,
         cache: true,
@@ -233,7 +233,7 @@ mod tests {
             assert_eq!(keys(id), ["hires_scale", "hires_denoise", "hires_steps", "cache_mode", "cache_threshold"]);
         }
         assert_eq!((family("krea2-turbo").caps.references, family("krea2-turbo").caps.edit_by_words), (0, false));
-        assert_eq!((family("flux3-klein").caps.references, family("flux3-klein").caps.edit_by_words), (2, true));
+        assert_eq!((family("flux3-klein").caps.references, family("flux3-klein").caps.edit_by_words), (1, true));
     }
 
     #[test]

@@ -149,6 +149,9 @@ fn second_pass(family: &art_engine_api::Family, request: &Request) -> Result<Opt
     if !family.size.accepts(hires.width, hires.height) {
         return Err(bad(extras::HIRES_SCALE, format!("{}x{} is not a size the model takes", hires.width, hires.height)));
     }
+    if request.mask.is_some() {
+        return Err(bad(extras::HIRES_SCALE, "a second pass makes the picture larger than its mask, so what the mask does not cover could not be kept as it was"));
+    }
     Ok(Some(hires))
 }
 
@@ -169,10 +172,14 @@ struct Schedule {
 impl Schedule {
     fn from_source(operation: Operation, steps: u32, strength: f32) -> Self {
         let asked = if operation == Operation::Refine { strength.min(MAX_REFINE_STRENGTH) } else { strength };
-        if asked <= 0.0 || asked >= 1.0 {
+        if asked >= 1.0 {
             return Schedule { scheduled: steps, strength: asked, asked };
         }
-        let scheduled = ((steps as f32 / asked).ceil() as u32).clamp(steps, MAX_SCHEDULE_STEPS);
+        // The longest schedule is a thousand steps: a strength under what that leaves for the steps asked
+        // (and 0) is run at that, the steps being exact either way.
+        let ratio = steps as f32 / asked;
+        let longest = steps.max(MAX_SCHEDULE_STEPS);
+        let scheduled = if ratio.is_finite() { (ratio.ceil() as u32).clamp(steps, longest) } else { longest };
         Schedule { scheduled, strength: (steps as f32 - 0.5) / scheduled as f32, asked }
     }
 
@@ -224,6 +231,9 @@ struct Telling<'a> {
     stage: Stage,
     sampling_since: Option<Instant>,
     sampling_until: Option<Instant>,
+    /// The sampling passes of the run (two with a second pass) and the engine's number of the first one seen.
+    passes: u32,
+    first_pass: Option<c_int>,
 }
 
 impl Telling<'_> {
@@ -251,9 +261,14 @@ extern "C" fn on_progress(event: *const ProgressEvent, data: *mut c_void) {
                 telling.sampling_until = Some(now);
                 let total = event.total.max(1) as u32;
                 let done = event.completed.clamp(0, total as i64) as u32;
-                telling.tell(Stage::Sampling, done, total, 0.05 + 0.87 * done as f32 / total as f32);
+                let first = *telling.first_pass.get_or_insert(event.sample_pass);
+                let pass = (event.sample_pass - first).clamp(0, telling.passes as c_int - 1) as f32;
+                let share = (pass + done as f32 / total as f32) / telling.passes as f32;
+                telling.tell(Stage::Sampling, done, total, 0.05 + 0.87 * share);
             }
             "vae_decode" => telling.tell(Stage::Decoding, steps, steps, 0.94),
+            // The enlarging of the latent between the two passes of a second pass is part of the sampling.
+            "upscaling" if telling.passes > 1 => {}
             "upscaling" => telling.tell(Stage::Upscaling, steps, steps, 0.97),
             _ => telling.tell(Stage::Encoding, 0, steps, 0.03),
         }
@@ -362,7 +377,7 @@ impl SdcppEngine {
         }
         let scale = scale as u32;
         let steps = extras::passes(scale, asked.factor);
-        let mut telling = Telling { library, sink, steps, fraction: 0.0, stage: Stage::Loading, sampling_since: None, sampling_until: None };
+        let mut telling = Telling { library, sink, steps, fraction: 0.0, stage: Stage::Loading, sampling_since: None, sampling_until: None, passes: 1, first_pass: None };
         telling.tell(Stage::Loading, 0, steps, 0.0);
         let started = Instant::now();
         let load = Options::upscaler_load(library)?;
@@ -680,7 +695,17 @@ impl Engine for SdcppEngine {
         settings.insert("engine_commit".into(), json!(library.commit()));
 
         let started = Instant::now();
-        let mut telling = Telling { library: &library, sink, steps: request.steps, fraction: 0.0, stage: Stage::Loading, sampling_since: None, sampling_until: None };
+        let mut telling = Telling {
+            library: &library,
+            sink,
+            steps: request.steps,
+            fraction: 0.0,
+            stage: Stage::Loading,
+            sampling_since: None,
+            sampling_until: None,
+            passes: if hires.is_some() { 2 } else { 1 },
+            first_pass: None,
+        };
         let load_ms = model.load_ms.take();
         // Weights are read from the disk when a run first needs them: the first run after a load is loading.
         let first = if load_ms.is_some() { Stage::Loading } else { Stage::Encoding };
@@ -858,12 +883,17 @@ struct Real {
 }
 
 impl Real {
+    /// The family named by `ART_SDCPP_FAMILY` (Krea 2 Turbo when absent).
     fn load() -> Self {
+        Self::of(&std::env::var("ART_SDCPP_FAMILY").unwrap_or_else(|_| "krea2-turbo".into()))
+    }
+
+    fn of(family: &str) -> Self {
         let mut folders = std::env::var("ART_SDCPP_RUNTIME").expect("ART_SDCPP_RUNTIME").split(';').map(PathBuf::from).collect::<Vec<_>>();
         let dir = folders.remove(0);
         let models = PathBuf::from(std::env::var("ART_SDCPP_MODELS").expect("ART_SDCPP_MODELS"));
         let out = PathBuf::from(std::env::var("ART_SDCPP_OUT").expect("ART_SDCPP_OUT"));
-        let family = std::env::var("ART_SDCPP_FAMILY").unwrap_or_else(|_| "krea2-turbo".into());
+        let family = family.to_string();
         let mut engine = SdcppEngine::new(vec![Runtime { backend: BackendId::Cuda12, dir, beside: folders }]);
         engine.families = recipes::with_candidates();
         let part = |role, name: &str| ModelPart { role, slot: String::new(), path: models.join(name) };
@@ -965,12 +995,12 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
 
     #[test]
     fn a_picture_made_from_another_runs_the_steps_asked_for_at_any_strength() {
-        for steps in 1..=60u32 {
-            for hundredths in 1..=99u32 {
+        for steps in (1..=60u32).chain([999, 1000, 1001, 1500]) {
+            for hundredths in 0..=99u32 {
                 let strength = hundredths as f32 / 100.0;
                 let schedule = Schedule::from_source(Operation::Fill, steps, strength);
                 assert_eq!(schedule.engine_runs(), steps, "{steps} steps at strength {strength}: scheduled {}", schedule.scheduled);
-                assert!(schedule.scheduled <= MAX_SCHEDULE_STEPS);
+                assert!(schedule.scheduled <= steps.max(MAX_SCHEDULE_STEPS));
             }
         }
     }
@@ -1065,13 +1095,12 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
         looks_like_a_picture(&filled).expect("the filled picture");
     }
 
-    /// A picture changed by words with a reference of its own, by the real library; the family is FLUX.3 Image
-    /// Klein (`ART_SDCPP_FAMILY`). Heavy.
+    /// A picture changed by words with a reference of its own, by the real library, on FLUX.3 Image Klein, the
+    /// family that takes reference pictures (whatever `ART_SDCPP_FAMILY` says). Heavy.
     #[test]
     #[ignore]
     fn the_real_engine_edits_by_words_and_by_a_reference() {
-        let real = Real::load();
-        assert_eq!(real.family, "flux3-klein", "the family that takes reference pictures");
+        let real = Real::of("flux3-klein");
         let family = real.family.clone();
         let base = Request::new(family.clone(), Operation::Create, "a wooden cabin by a lake, autumn, photograph", 768, 768, real.steps, 11);
         let cabin = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create").image;
@@ -1097,7 +1126,7 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
         edit.references = vec![art_engine_api::Reference { image: fox.clone(), weight: 1.0 }];
         let by_reference = real.engine.run(&edit, &CancelFlag::new(), &mut Quiet).expect("edit with a reference");
         keep(&real.out, "edit-3-by-reference.ppm", &by_reference.image);
-        assert_eq!(by_reference.settings["references"], 2);
+        assert_eq!(by_reference.settings["references"], 2, "the source and the picture added");
         assert!(by_reference.image != by_words.image, "a reference changes the picture");
         looks_like_a_picture(&by_reference.image).expect("the edit with a reference");
     }
@@ -1122,6 +1151,25 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
         looks_like_a_picture(&big.image).expect("the picture of the second pass");
         assert!(steps.0.windows(2).all(|pair| pair[1].fraction >= pair[0].fraction), "progress never goes back through the second pass");
         assert!(big.timings.steps_ms > plain.timings.steps_ms, "a second pass takes steps of its own");
+        let completed = |recorded: &Steps| recorded.0.iter().filter(|progress| progress.stage == Stage::Sampling && progress.step == progress.steps).map(|progress| progress.steps).collect::<Vec<u32>>();
+        println!("sampling reports (step, of): {:?}", steps.0.iter().filter(|progress| progress.stage == Stage::Sampling).map(|progress| (progress.step, progress.steps)).collect::<Vec<_>>());
+        println!("passes completed (steps of each): {:?}", completed(&steps));
+        assert_eq!(completed(&steps), [real.steps, real.steps], "the second pass runs as many steps as the first when hires_steps is 0");
+
+        let mut shorter = base.clone();
+        shorter.raw.insert(extras::HIRES_SCALE.into(), json!(1.5));
+        shorter.raw.insert(extras::HIRES_STEPS.into(), json!(4));
+        let mut steps = Steps(Vec::new());
+        real.engine.run(&shorter, &CancelFlag::new(), &mut steps).expect("create with a shorter second pass");
+        println!("passes completed with hires_steps 4: {:?}", completed(&steps));
+        assert_eq!(completed(&steps), [real.steps, 4], "hires_steps is the steps the second pass runs");
+
+        let mut masked = base.clone();
+        masked.operation = Operation::Fill;
+        masked.source = Some(art_engine_api::Source { image: plain.image.clone(), strength: 1.0 });
+        masked.mask = Some(art_engine_api::Mask { image: Pixels::new(768, 768, 1, vec![255; 768 * 768]).unwrap() });
+        masked.raw.insert(extras::HIRES_SCALE.into(), json!(1.5));
+        assert_eq!(real.engine.run(&masked, &CancelFlag::new(), &mut Quiet).unwrap_err().code(), "bad_request", "a second pass and a mask do not go together");
 
         base.raw.remove(extras::HIRES_SCALE);
         base.raw.insert(extras::CACHE_MODE.into(), json!("easycache"));
