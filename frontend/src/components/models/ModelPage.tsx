@@ -255,6 +255,7 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
                 <InstallButton install={install} view={absentView} />
               </div>
             )}
+            {install.error && <p className="md-note bad" role="alert">{install.error}</p>}
           </section>
         )}
       </div>

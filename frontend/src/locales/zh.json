@@ -804,7 +804,9 @@
       "retryFailed": "重试失败的下载",
       "pickOpen": "选中或取消选中已打开的模型以便批量下载",
       "pickDownload": "下载所选模型",
-      "several": "模型：勾选多个已安装的文件"
+      "several": "模型：勾选多个已安装的文件",
+      "selectAll": "模型：选中所有已安装的文件",
+      "preset": "模型：预设“{{name}}”"
     },
     "keysLine": {
       "search": "搜索",

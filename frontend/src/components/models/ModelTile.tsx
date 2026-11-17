@@ -64,7 +64,13 @@ export default function ModelTile({ card, families, tile, adult, owned, onOpen, 
     <div className="md-tilebox">
       <button type="button" className={`md-tile${mark ? ` ${mark}` : ""}${picked ? " picked" : ""}`} data-tile={key} aria-label={card.author ? `${card.name}, ${card.author}` : card.name}
         onClick={(event) => (event.ctrlKey || event.metaKey || event.shiftKey ? toggle() : onOpen())}
-        onKeyDown={(event) => { if (event.code === "KeyX" && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); toggle(); } }}
+        onKeyDown={(event) => {
+          if (event.altKey) return;
+          const held = event.ctrlKey || event.metaKey;
+          if (event.key === " " && !held) { event.preventDefault(); toggle(); }
+          if (event.key === "Enter" && held) { event.preventDefault(); usePicks.getState().download(); }
+        }}
+        onKeyUp={(event) => { if (event.key === " ") event.preventDefault(); }}
         onContextMenu={(event) => { event.preventDefault(); onMenu(menuAt(event)); }}
         onMouseEnter={() => setOver(true)} onMouseLeave={() => setOver(false)} onFocus={() => setOver(true)} onBlur={() => setOver(false)}>
         <Cover key={shown?.url} media={shown} blur={blurRadius(shown ? shown.adult_level : level, tile, adult)} label={card.name} active={over} />

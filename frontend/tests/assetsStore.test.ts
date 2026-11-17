@@ -197,6 +197,25 @@ describe("a deletion that can be taken back", () => {
   });
 });
 
+describe("a download set aside", () => {
+  it("stays aside while its pause lands and while it stands, and is forgotten once it runs again, is replaced or is gone", () => {
+    const { seen, setAside } = useAssets.getState();
+    setAside("j1");
+    seen(job("downloading"));
+    expect(useAssets.getState().aside).toBe("j1");
+    seen(job("paused"));
+    expect(useAssets.getState().aside).toBe("j1");
+    seen(job("downloading"));
+    expect(useAssets.getState().aside).toBeNull();
+    setAside("j1");
+    seen({ id: "j2", status: "paused" });
+    expect(useAssets.getState().aside).toBeNull();
+    setAside("j1");
+    seen(null);
+    expect(useAssets.getState().aside).toBeNull();
+  });
+});
+
 describe("a rescan of the folders", () => {
   it("shows why it failed even when the list was asked for meanwhile", async () => {
     let fail: (problem: unknown) => void = () => undefined;

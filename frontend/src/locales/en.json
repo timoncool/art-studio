@@ -806,7 +806,9 @@
       "retryFailed": "Retry the failed downloads",
       "pickOpen": "Select or unselect the open model for a batch download",
       "pickDownload": "Download the selected models",
-      "several": "Models: tick several installed files"
+      "several": "Models: tick several installed files",
+      "selectAll": "Models: select every installed file",
+      "preset": "Models: preset “{{name}}”"
     },
     "keysLine": {
       "search": "search",

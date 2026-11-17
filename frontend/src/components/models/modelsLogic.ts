@@ -220,9 +220,10 @@ export function tileMark(card: Pick<Card, "source" | "id" | "installed">, owned:
   return comparable ? "outdated" : "installed";
 }
 
-/** The download a person sees: the one that runs or is stopped, unless it was set aside (`aside` is its id). */
+/** The download a person sees: the one that runs, or a stopped one that was not set aside (`aside` is its id). A download that runs is always seen, whoever started it again. */
 export function shownJob<T extends Pick<DownloadJob, "id" | "status">>(active: T | null | undefined, aside: string | null): T | null {
-  return active && active.status !== "completed" && active.id !== aside ? active : null;
+  if (!active || active.status === "completed") return null;
+  return active.id === aside && active.status !== "downloading" ? null : active;
 }
 
 export function sizeAccepted(size: Size, rule: SizeRule): boolean {

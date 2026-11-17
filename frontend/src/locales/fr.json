@@ -808,7 +808,9 @@
       "retryFailed": "Réessayer les téléchargements échoués",
       "pickOpen": "Cocher ou décocher le modèle ouvert pour un téléchargement groupé",
       "pickDownload": "Télécharger les modèles sélectionnés",
-      "several": "Modèles : cocher plusieurs fichiers installés"
+      "several": "Modèles : cocher plusieurs fichiers installés",
+      "selectAll": "Modèles : cocher tous les fichiers installés",
+      "preset": "Modèles : préréglage « {{name}} »"
     },
     "keysLine": {
       "search": "chercher",

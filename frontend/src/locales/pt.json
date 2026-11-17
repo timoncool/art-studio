@@ -808,7 +808,9 @@
       "retryFailed": "Tentar de novo os downloads que falharam",
       "pickOpen": "Marcar ou desmarcar o modelo aberto para um download em lote",
       "pickDownload": "Baixar os modelos selecionados",
-      "several": "Modelos: marcar vários arquivos instalados"
+      "several": "Modelos: marcar vários arquivos instalados",
+      "selectAll": "Modelos: marcar todos os arquivos instalados",
+      "preset": "Modelos: predefinição “{{name}}”"
     },
     "keysLine": {
       "search": "buscar",

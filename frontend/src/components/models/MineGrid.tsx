@@ -174,8 +174,8 @@ export default function MineGrid({ families, word, scroller, chosen: chosenSet, 
   const onKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const at = Number((event.target as HTMLElement).closest<HTMLElement>("[data-index]")?.dataset.index ?? NaN);
     if (!Number.isInteger(at)) return;
-    const letter = event.code === "KeyA" ? "a" : event.code === "KeyX" ? "x" : event.code === "KeyB" ? "b" : "";
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && letter === "a") {
+    const asks = event.code === "KeyA" ? "all" : event.key === " " ? "tick" : event.code === "KeyB" ? "several" : null;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && asks === "all") {
       event.preventDefault();
       act.choose(order);
       return;
@@ -187,9 +187,9 @@ export default function MineGrid({ families, word, scroller, chosen: chosenSet, 
       act.askDelete(all.length > 0 ? all : [shown[at]]);
       return;
     }
-    if (letter === "x" || letter === "b") {
+    if (asks === "tick" || asks === "several") {
       event.preventDefault();
-      if (letter === "x") tick(shown[at].id, event.shiftKey);
+      if (asks === "tick") tick(shown[at].id, event.shiftKey);
       else act.setSeveral(!several);
       return;
     }
@@ -270,7 +270,7 @@ export default function MineGrid({ families, word, scroller, chosen: chosenSet, 
         </div>
       )}
       {shown.length > 0 && (
-        <div ref={grid} className={`md-vgrid${several ? " several" : ""}`} onKeyDown={onKey} onMouseDown={onDown}>
+        <div ref={grid} className={`md-vgrid${several ? " several" : ""}`} onKeyDown={onKey} onKeyUp={(event) => { if (event.key === " ") event.preventDefault(); }} onMouseDown={onDown}>
           <div style={{ height: rows.before }} />
           <div className="md-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
             {shown.slice(from, (rows.last + 1) * columns).map((asset, at) => (

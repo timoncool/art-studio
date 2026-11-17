@@ -98,6 +98,9 @@ export default function ModelsScreen() {
   const refused = useAssets((s) => s.waiting.filter((one) => one.problem).length);
   const hiddenBases = useModels((s) => s.hiddenBases);
   const picks = usePicks((s) => s.picks);
+  const chosenAssets = useAssets((s) => s.chosen);
+  const tabPresets = useModels((s) => s.presets[s.tab]);
+  const ticked = assets.filter((asset) => chosenAssets.includes(asset.id));
   const job = shownJob(install.status?.active, aside);
   const free = install.status ? install.status.freeBytes : null;
   const [linking, setLinking] = useState(false);
@@ -118,6 +121,8 @@ export default function ModelsScreen() {
   }, []);
   useChanged(ASSETS_CHANGED, settled);
   useEffect(() => { if (starts > 0) reload(); }, [starts, reload]);
+  const { status } = install;
+  useEffect(() => { if (status) useAssets.getState().seen(status.active); }, [status]);
 
   useEffect(() => {
     if (!note) return;
@@ -138,7 +143,8 @@ export default function ModelsScreen() {
       { keys: "/", label: t("models.keysLine.search") },
       { keys: "← → ↑ ↓", label: t("models.keysLine.move") },
       { keys: "Enter", label: t("models.keysLine.open") },
-      { keys: "X", label: t("models.selectKey") },
+      { keys: "Space", label: t("models.selectKey") },
+      ...(tab === MINE ? [] : [{ keys: "Ctrl+Enter", label: t("models.batch.pickDownload") }]),
       ...(tab === MINE ? [{ keys: "Del", label: t("models.keysLine.delete") }] : []),
       { keys: "Esc", label: t("models.keysLine.close") },
     ]);
@@ -213,6 +219,9 @@ export default function ModelsScreen() {
     { id: "models-pick-download", label: t("models.batch.pickDownload"), group, disabled: !picks.some((one) => one.picked.state === "ready"), run: () => usePicks.getState().download() },
     { id: "models-pick-clear", label: t("models.pick.clear"), group, disabled: picks.length === 0, run: () => usePicks.getState().clear() },
     { id: "models-several", label: t("models.batch.several"), group, run: () => { act.setTab(MINE); useAssets.getState().setSeveral(!useAssets.getState().several); } },
+    { id: "models-select-all", label: t("models.batch.selectAll"), group, disabled: assets.length === 0, run: () => { act.setTab(MINE); useAssets.getState().choose(assets.map((asset) => asset.id), null); } },
+    { id: "models-delete-ticked", label: t("models.several.deleteChosen"), group, disabled: ticked.length === 0, run: () => useAssets.getState().askDelete(ticked) },
+    ...(source && tabPresets ? tabPresets.map((preset) => ({ id: `models-preset-${preset.name}`, label: t("models.batch.preset", { name: preset.name }), group, run: () => act.applyPreset(preset.name) })) : []),
   ]);
 
   const menuOf = (card: Card): MenuItem[] => {

@@ -184,6 +184,8 @@ describe("what is installed", () => {
     expect(shownJob(stopped, null)).toBe(stopped);
     expect(shownJob(stopped, "j1")).toBeNull();
     expect(shownJob(stopped, "j0")).toBe(stopped);
+    const again = { id: "j1", status: "downloading" } as DownloadJob;
+    expect(shownJob(again, "j1")).toBe(again);
     expect(shownJob({ id: "j1", status: "completed" } as DownloadJob, null)).toBeNull();
     expect(shownJob(null, null)).toBeNull();
     expect(shownJob(undefined, "j1")).toBeNull();

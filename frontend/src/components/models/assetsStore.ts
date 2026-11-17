@@ -48,6 +48,8 @@ type State = {
   /** The id of a stopped download a person set aside: the bar hides it and the next file may start. */
   aside: string | null;
   setAside: (job: string | null) => void;
+  /** The downloader's job as it was just read: a job set aside is forgotten once it is gone, replaced, or runs again. */
+  seen: (job: Pick<DownloadJob, "id" | "status"> | null) => void;
   /** Only the files that suit the set chosen on the Create screen are shown. */
   fits: boolean;
   setFits: (fits: boolean) => void;
@@ -80,6 +82,7 @@ export const useAssets = create<State>((set, get) => {
   let loadAsk = 0;
   let starting = false;
   let driving = false;
+  let asideStopped = false;
   let again: ReturnType<typeof setTimeout> | undefined;
   return {
     assets: [], phase: "idle", problem: null, scanning: false, pending: [], kind: null, sort: savedSort(), opened: null, asking: null,
@@ -91,8 +94,17 @@ export const useAssets = create<State>((set, get) => {
       void get().drive();
     },
     setAside: (aside) => {
+      asideStopped = false;
       set({ aside });
       void get().drive();
+    },
+    seen: (job) => {
+      const { aside } = get();
+      if (aside === null) return;
+      if (!job || job.id !== aside) return set({ aside: null });
+      // A download set aside while it ran is still running until its pause lands; only one seen stopped and running again was started anew.
+      if (job.status !== "downloading") asideStopped = true;
+      else if (asideStopped) set({ aside: null });
     },
     setFits: (fits) => set({ fits }),
     load: async () => {
@@ -171,6 +183,7 @@ export const useAssets = create<State>((set, get) => {
       try {
         const status = await api.setupStatus();
         if (get().driveProblem !== null) set({ driveProblem: null });
+        get().seen(status.active);
         if (await get().pump(status.active)) set((state) => ({ starts: state.starts + 1 }));
       } catch (problem) {
         set({ driveProblem: problem instanceof Error ? problem.message : String(problem) });
