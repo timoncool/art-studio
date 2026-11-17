@@ -30,23 +30,22 @@ pub(super) async fn calibrate(State(state): State<AppState>, Json(body): Json<Va
     };
     let engines = state.engines.clone();
     let ran = tokio::task::spawn_blocking(move || {
-        let Some(resolved) = models::resolve(&engines, &id) else { return Err(refuse(StatusCode::NOT_FOUND, "unknown_model", t!("create-unknown-model", model = id))) };
+        let Some(resolved) = models::resolve(&engines, &id) else { return refuse(StatusCode::NOT_FOUND, "unknown_model", t!("create-unknown-model", model = id)) };
         let request = art_engine_api::Request::new(resolved.family.id.clone(), art_engine_api::Operation::Create, "", resolved.family.defaults.width, resolved.family.defaults.height, 1, 1);
         match engines.calibrate(&resolved.model, &resolved.family.id, &CancelFlag::new()) {
-            Err(Busy) => Err(refuse(StatusCode::CONFLICT, "engines_busy", t!("engines-busy"))),
-            Ok(Ok(calibrated)) => Ok(json!({ "calibrated": calibrated, "memory": engines.memory() })),
+            Err(Busy) => refuse(StatusCode::CONFLICT, "engines_busy", t!("engines-busy")),
+            Ok(Ok(calibrated)) => Json(json!({ "calibrated": calibrated, "memory": engines.memory() })).into_response(),
             Ok(Err(error)) => {
                 let mut answer = engines.explain(&resolved.model, &request, &error, None);
                 answer["error"] = json!(error.code());
                 answer["detail"] = json!(error.localize());
-                Err((StatusCode::CONFLICT, Json(answer)).into_response())
+                (StatusCode::CONFLICT, Json(answer)).into_response()
             }
         }
     })
     .await;
     match joined(ran) {
-        Ok(Ok(answer)) => Json(answer).into_response(),
-        Ok(Err(response)) | Err(response) => response,
+        Ok(response) | Err(response) => response,
     }
 }
 
