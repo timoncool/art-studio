@@ -1,6 +1,7 @@
 import type { ModelCard, Recipe } from "../../../lib/art";
 import { MAX_COUNT } from "../createLogic";
 import { formRecipe, useCreate } from "../createStore";
+import { stripComments } from "../prompt/syntax";
 import { recallSections, type Words } from "../sections";
 import { shownOf } from "../taskViews";
 import { formFrom, presetOf, useKept, type Preset } from "./kept";
@@ -221,7 +222,7 @@ export function setLoop(on: boolean): void {
 /** What the loop lacks to start a picture from the form; null when a launch can be made. */
 function loopNeeds(): "create.form.loopNeedsModel" | "create.form.loopNeedsPrompt" | null {
   if (!modelNow()) return "create.form.loopNeedsModel";
-  return useCreate.getState().prompt.trim() ? null : "create.form.loopNeedsPrompt";
+  return stripComments(useCreate.getState().prompt).trim() ? null : "create.form.loopNeedsPrompt";
 }
 
 /** Switches the loop off by itself and says why. */

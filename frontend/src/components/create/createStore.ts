@@ -7,6 +7,8 @@ import { formFrom, useKept } from "./form/kept";
 import type { SeedMode } from "./form/seed";
 import { NO_SETTINGS, settingsPart } from "./form/settings";
 import { sizeNow, type Budget } from "./form/size";
+import { avoidState } from "./prompt/avoid";
+import { stripComments } from "./prompt/syntax";
 import { NO_MARKS, recalled, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, marksOf, shownOf } from "./taskViews";
 
@@ -105,7 +107,7 @@ type State = {
   /** What an action left as it was, in the window's words. */
   notice: Words | null;
   load: () => Promise<void>;
-  set: (patch: Partial<Pick<State, "modelId" | "prompt" | "aspect" | "count" | "steps" | "seed" | "panelOpen" | "modePrompt" | "factor" | "sides" | "viewing" | "variation" | "strength" | "notice">>) => void;
+  set: (patch: Partial<Pick<State, "modelId" | "prompt" | "aspect" | "count" | "steps" | "seed" | "negative" | "panelOpen" | "modePrompt" | "factor" | "sides" | "viewing" | "variation" | "strength" | "notice">>) => void;
   /**
    * Sends a recipe as a new task and follows it; a refusal lands in `submitError` and the answer is false.
    * A recipe that has to be fetched first is given as a function, so `submitting` covers the fetch and a second press starts nothing.
@@ -119,6 +121,8 @@ type State = {
   submit: (size?: { width: number; height: number }) => Promise<void>;
   /** The main button: the mode's action, else a task from the prompt; false when there was nothing to start. */
   press: (options?: { ahead?: boolean }) => Promise<boolean>;
+  /** One picture per prompt, all on the person's seed (one is drawn when the field is empty); false when a task could not be started. */
+  queueSameSeed: (prompts: string[]) => Promise<boolean>;
   setMode: (mode: Mode) => void;
   setExtendAspect: (aspect: ExtendAspect) => void;
   toggleTasks: () => void;
@@ -143,16 +147,16 @@ const whole = (text: string): number | undefined => {
 
 function recipeOf(state: State, size?: { width: number; height: number }): Recipe | null {
   const model = state.models.find((card) => card.id === state.modelId);
-  if (!model || !state.prompt.trim()) return null;
+  if (!model || !stripComments(state.prompt).trim()) return null;
   return formRecipe(state, model, size);
 }
 
 /** The recipe of the form as it stands, with whatever prompt it has: what a launch sends and what a preset keeps. */
 export function formRecipe(state: Pick<State, "prompt" | "negative" | "count" | "seed" | "aspect" | "budget" | "exactSize" | "steps" | "guidance" | "sampler" | "scheduler" | "raw">, model: ModelCard, size?: { width: number; height: number }): Recipe {
   const { width, height } = size ?? sizeNow(model, state);
-  const negative = model.caps.negative_prompt && state.negative ? state.negative : undefined;
+  const negative = avoidState(model).usable && state.negative.trim() ? state.negative.trim() : undefined;
   const base: Recipe = {
-    model: model.id, prompt: state.prompt.trim(), negative, width, height, count: state.count, seed: whole(state.seed),
+    model: model.id, prompt: stripComments(state.prompt).trim(), negative, width, height, count: state.count, seed: whole(state.seed),
     ...settingsPart(state, model, useKept.getState().defaults[model.id]),
   };
   return contributed(base, model);
@@ -283,7 +287,7 @@ export const useCreate = create<State>((set, get) => {
       if (state.mode) {
         const work = unit?.status === "done" ? unit.work : null;
         const start = state.mode === "refine" ? state.start : null;
-        const typed = state.modePrompt.trim();
+        const typed = stripComments(state.modePrompt).trim();
         const sent = (queued: boolean) => {
           if (queued) set({ mode: null, modePrompt: "", start: null });
           return true;
@@ -295,7 +299,7 @@ export const useCreate = create<State>((set, get) => {
         }
         if (!model || (!work && !start)) return false;
         if (start) {
-          const words = typed || state.prompt.trim();
+          const words = typed || stripComments(state.prompt).trim();
           return sent(await queue(refineRecipe(formRecipe({ ...state, prompt: words }, model), { input: start.input }, state.strength / 100, words), start.size, { ahead }));
         }
         if (!work || !unit) return false;
@@ -314,6 +318,17 @@ export const useCreate = create<State>((set, get) => {
       if (!recipe) return false;
       const planned = state.plan.state === "ok" && state.plan.seconds != null ? state.plan.seconds / Math.max(1, recipe.count ?? 1) : null;
       await queue(recipe, undefined, { ahead, planned });
+      return true;
+    },
+    queueSameSeed: async (prompts) => {
+      const state = get();
+      const seed = String(whole(state.seed) ?? Math.floor(Math.random() * 2 ** 31));
+      const recipes = prompts.map((prompt) => recipeOf({ ...state, prompt, count: 1, seed }));
+      if (recipes.length === 0 || recipes.some((recipe) => recipe === null)) return false;
+      for (const recipe of recipes) {
+        await queue(recipe as Recipe);
+        if (get().submitError) return false;
+      }
       return true;
     },
     setMode: (mode) => {

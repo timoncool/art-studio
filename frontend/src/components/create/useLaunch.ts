@@ -11,6 +11,7 @@ import { blocking, launchKey, launchProblems } from "./launch";
 import { fourVariants, openVariations, pickStartFile, refineShown, repeatExactly, repeatSettings, shownWork, varyNow } from "./launchActions";
 import { contributed, problemsOf, useSections, type Problem } from "./sections";
 import { shownOf } from "./taskViews";
+import { stripComments } from "./prompt/syntax";
 
 const LABEL_KEYS = {
   go: "create.go", again: "create.again", enqueue: "create.enqueue", upscale: "create.upscale", extend: "create.extend",
@@ -55,8 +56,8 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
   const { t } = useTranslation();
   const mode = useCreate((s) => s.mode);
   const variation = useCreate((s) => s.variation);
-  const prompt = useCreate((s) => s.prompt);
-  const modePrompt = useCreate((s) => s.modePrompt);
+  const prompt = stripComments(useCreate((s) => s.prompt));
+  const modePrompt = stripComments(useCreate((s) => s.modePrompt));
   const size = useSize(model);
   const count = useCreate((s) => s.count);
   const plan = useCreate((s) => s.plan);

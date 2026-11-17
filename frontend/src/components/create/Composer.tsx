@@ -8,6 +8,7 @@ import { MainButton, ProblemList, RouteLine } from "./LaunchButton";
 import { useLaunch, useLaunchCommands } from "./useLaunch";
 import { LaunchModeRow } from "./LaunchParts";
 import { takePromptFocus } from "./promptFocus";
+import PromptBlock from "./prompt/PromptBlock";
 import ReferencesHost, { ReferenceButton } from "./sections/references/Host";
 
 const PLACEHOLDER_KEYS = {
@@ -110,12 +111,13 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
     <div className={`cr-composer${shaking ? " shake" : ""}${mode ? " editing" : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setShaking(false); }}>
       {busyPct != null && <div className="cr-composer-clip"><div className="cr-composer-progress" style={{ width: `${busyPct}%` }} /></div>}
       <ModeRow />
-      <textarea
-        ref={box}
+      <PromptBlock
+        boxRef={box}
+        model={model}
+        mode={!!mode}
         value={mode ? modePrompt : prompt}
         placeholder={placeholder}
-        aria-label={placeholder}
-        onChange={(event) => set(mode ? { modePrompt: event.target.value } : { prompt: event.target.value })}
+        onChange={(text) => set(mode ? { modePrompt: text } : { prompt: text })}
       />
       <ReferencesHost box={box} model={model} />
       {submitError && <div className="cr-failure">{submitError}</div>}
