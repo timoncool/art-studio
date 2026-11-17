@@ -106,10 +106,6 @@ llm-empty-answer-reason = 模型 { $model } 返回了空回答（finish_reason={
 llm-cut-short = 模型 { $model } 达到了 { $max_tokens } 个 token 的上限（finish_reason=length）：回答不完整；它可能把预算花在了推理上——请选择不强制思考的模型
 llm-prompt-cut = 服务器只读取了 { $chars } 个字符的请求中的 { $read } 个 token，并丢弃了开头——它的上下文太小：请在 Ollama 中调大 num_ctx，或在 LM Studio 中调大模型的 Context Length
 update-title = Art Studio 更新
-quit-title = 关闭 Art Studio？
-quit-running = 工作室仍在工作：排队或进行中的任务有 { $n } 个。现在关闭会使其停止；已生成的图片会保留在图库中。
-quit-button-close = 关闭
-quit-button-stay = 不关闭
 update-open-failed = 无法打开 { $url }：{ $error }
 update-reason-newer = 新版本
 preset-art-gpu24-title = 显卡，24 GB 及以上

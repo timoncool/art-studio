@@ -115,10 +115,6 @@ llm-prompt-cut = the server read only { $read } { $read ->
    *[other] characters
 } and dropped its start — its context is too small: raise num_ctx in Ollama or the model's Context Length in LM Studio
 update-title = Art Studio update
-quit-title = Close Art Studio?
-quit-running = The studio is still working: { $n } task(s) queued or running. Closing now stops them; the pictures already made stay in the library.
-quit-button-close = Close
-quit-button-stay = Keep open
 update-open-failed = Could not open { $url }: { $error }
 update-reason-newer = A newer version
 preset-art-gpu24-title = Graphics card, 24 GB and more

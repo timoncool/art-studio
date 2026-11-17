@@ -115,10 +115,6 @@ llm-prompt-cut = o servidor leu só { $read } { $read ->
    *[other] caracteres
 } e descartou o início — o contexto dele é pequeno: aumente num_ctx no Ollama ou o Context Length do modelo no LM Studio
 update-title = Atualização do Art Studio
-quit-title = Fechar o Art Studio?
-quit-running = O estúdio ainda está trabalhando: { $n } tarefa(s) na fila ou em andamento. Fechar agora as interrompe; as imagens já feitas ficam na biblioteca.
-quit-button-close = Fechar
-quit-button-stay = Não fechar
 update-open-failed = Não foi possível abrir { $url }: { $error }
 update-reason-newer = Uma versão mais recente
 preset-art-gpu24-title = Placa gráfica, 24 GB ou mais
