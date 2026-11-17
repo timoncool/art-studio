@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { api } from "./lib/api";
 import { followTheme } from "./lib/accent";
 import { applyHints, followReturnToTask, useFrame } from "./lib/frame";
 import { useStore } from "./store";
-import HelpPanel from "./components/shell/HelpPanel";
+import LoadFailed from "./components/shell/LoadFailed";
 import StatusChips from "./components/shell/StatusChips";
 import UndoHost from "./components/shell/UndoHost";
 import { useFramePanels } from "./components/shell/framePanels";
@@ -26,7 +26,10 @@ import Hotkeys from "./components/shell/Hotkeys";
 import FirstRun from "./components/setup/FirstRun";
 import { applyUiScale, scaleForKey, setUiScale, storedUiScale, UI_SCALE_EVENT } from "./lib/uiScale";
 
+const HelpPanel = lazy(() => import("./components/shell/HelpPanel"));
+
 export default function App() {
+  const helpOpen = useFrame((s) => s.helpOpen);
   const { t, i18n } = useTranslation();
   const stage = useStore((s) => s.stage);
   const section = useStore((s) => s.section);
@@ -71,7 +74,7 @@ export default function App() {
   useFramePanels();
   useEffect(() => {
     applyHints(useFrame.getState().hints);
-    const stopReturn = followReturnToTask(() => useStore.getState().setSection("queue"));
+    const stopReturn = followReturnToTask((place) => useStore.getState().setSection(place));
     const stopTheme = followTheme();
     return () => {
       stopReturn();
@@ -128,7 +131,11 @@ export default function App() {
               </div>
             )}
           </main>
-          <HelpPanel />
+          {helpOpen && (
+            <LoadFailed onClose={() => useFrame.getState().closeHelp()}>
+              <Suspense fallback={null}><HelpPanel /></Suspense>
+            </LoadFailed>
+          )}
         </div>
       )}
       <footer className="mono h-6 px-4 flex items-center gap-2 text-[10px] text-[var(--color-muted)] border-t border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">

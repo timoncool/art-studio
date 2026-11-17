@@ -871,8 +871,8 @@
       "qualityHint": "Estado do sistema, logs e pacote de relatório de erro",
       "network": "Rede",
       "networkHint": "Proxy para baixar modelos e para a nuvem",
-      "interface": "Idioma e sons",
-      "interfaceHint": "Idioma da interface e sons de notificação",
+      "interface": "Idioma e aparência",
+      "interfaceHint": "Idioma, tema, cor de destaque, escala, modo de ajuda e sons",
       "agent": "Agente (MCP)",
       "agentHint": "Conectar um agente de IA e escolher o assistente",
       "about": "Sobre",
@@ -1589,6 +1589,8 @@
       "close": "Fechar o aviso",
       "command": "Desfazer a última ação"
     },
+    "loadFailed": "Esta parte da janela não pôde ser carregada: o serviço do estúdio não entregou o arquivo dela. Recarregue a janela (Ctrl+R); se acontecer de novo, reinicie o estúdio.",
+    "loadFailedClose": "Fechar o aviso",
     "layout": {
       "button": "Disposição",
       "own": "Criar",
@@ -1606,6 +1608,9 @@
       "removed": "A disposição “{{name}}” foi excluída.",
       "nameEmpty": "Dê um nome à disposição.",
       "nameTaken": "Já existe uma disposição com esse nome. Escolha outro nome.",
+      "unreadable": "Não foi possível ler as disposições salvas. Elas ficam como estão, e as mudanças nas disposições duram até a janela fechar. Para salvar disposições de novo, escolha “Recomeçar as disposições”: as ilegíveis são guardadas à parte.",
+      "notKept": "Não foi possível salvar as disposições: o armazenamento do navegador recusou. As mudanças duram até a janela fechar; libere o armazenamento ou recarregue a janela.",
+      "startOver": "Recomeçar as disposições",
       "switch": "Disposição {{slot}}: {{name}}",
       "group": "Disposições"
     },
@@ -1664,6 +1669,12 @@
         "p1": "Abra Criar, escreva o que deve haver na imagem e pressione Criar ({{create}}). A imagem aparece no centro; os ajustes dela ficam no painel à direita.",
         "p2": "Primeiro é preciso ter um modelo no computador: Configurações › Modelos mostra o que foi baixado e quanto ocupa.",
         "p3": "Cada resultado é uma obra nova: nada é sobrescrito, e a obra guarda os ajustes com que foi feita."
+      },
+      "settings": {
+        "title": "O painel de ajustes de Criar",
+        "p1": "O painel à direita guarda com o que a próxima imagem será feita: o modelo, o tamanho e quantas imagens fazer. O botão de predefinições no seu cabeçalho guarda estes ajustes com um nome e os traz de volta.",
+        "p2": "Abaixo estão os acréscimos que o modelo aceita (LoRA, referências e os outros), a qualidade, a semente, os ajustes avançados e a criação em ciclo. Uma linha em cinza ainda não está nesta versão.",
+        "p3": "O painel fecha pelo seu ícone no cabeçalho, e uma disposição lembra se ele está aberto. O ícone de soltar faz ele flutuar sobre a imagem; arraste-o pelo cabeçalho, e o ícone de encaixar o devolve ao lugar."
       },
       "panels": {
         "title": "Painéis e disposições",

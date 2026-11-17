@@ -2,24 +2,13 @@ import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, ChevronRight, CircleHelp, Move, PanelRightClose, PictureInPicture2, Search, X } from "lucide-react";
 import { useFrame } from "../../lib/frame";
-import { CHECKED_ON, HELP_TOPICS, NVIDIA_DRIVER_FLOOR, searchHelp, type HelpTopicId } from "../../lib/helpTopics";
+import { CHECKED_ON, HELP_TOPICS, NVIDIA_DRIVER_FLOOR, searchHelp } from "../../lib/helpTopics";
 import { SHORTCUTS } from "../../lib/shortcuts";
 import { UNDO_MIN_MS } from "../../lib/undo";
 import { useFloatable } from "../../lib/useFloatable";
 import AboutBlocks from "./AboutBlocks";
 
 const WIDTH = 360;
-
-/** Opens the help at the topic of the panel it stands on. Hidden with the other "?" marks when help mode is off. */
-export function PanelHelp({ topic }: { topic: HelpTopicId }) {
-  const { t } = useTranslation();
-  return (
-    <button type="button" title={t("frame.hints.panel")} aria-label={t("frame.hints.panel")} onClick={() => useFrame.getState().openHelp(topic)}
-      className="hint-mark grid h-7 w-7 place-items-center rounded-md text-[var(--color-muted)] transition-colors hover:text-[var(--color-accent-2)]">
-      <CircleHelp size={15} />
-    </button>
-  );
-}
 
 /** The help beside the work: a panel at the right edge that does not cover the picture, with a search over its topics;
  * everything it says is part of the program. Detached, it floats where it was left. */

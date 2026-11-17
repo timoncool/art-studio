@@ -4,7 +4,7 @@ import { ChevronDown, Minus, PanelRightClose, PanelRightDashed, PictureInPicture
 import { art, type ModelCard } from "../../lib/art";
 import { useFloatable } from "../../lib/useFloatable";
 import Hint from "../Hint";
-import { PanelHelp } from "../shell/HelpPanel";
+import PanelHelp from "../shell/PanelHelp";
 import ModelPicker from "./ModelPicker";
 import { MAX_COUNT } from "./createLogic";
 import { useCreate } from "./createStore";
@@ -86,7 +86,7 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
         <div className="cr-panel-head" onPointerDown={float.floating ? (event) => { if (!(event.target as Element).closest("button")) float.onDragStart(event); } : undefined}>
           <span className="cr-kick">{t("create.settings")}</span>
           <span className="cr-grow" />
-          <PanelHelp topic="start" />
+          <PanelHelp topic="settings" />
           <button type="button" className="cr-icon" title={t(float.floating ? "frame.panel.dock" : "frame.panel.detach")} aria-label={t(float.floating ? "frame.panel.dock" : "frame.panel.detach")} aria-pressed={float.floating} onClick={float.floating ? float.dock : float.pop}>
             {float.floating ? <PanelRightDashed size={16} /> : <PictureInPicture2 size={16} />}
           </button>

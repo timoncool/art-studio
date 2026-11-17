@@ -17,6 +17,8 @@ export const SLOTS = 4;
 export const NAME_MAX = 40;
 
 const KEY = "art-studio:layouts";
+/** "Start over" puts saved layouts that could not be read under this key and the moment, so they are never lost. */
+export const UNREADABLE_KEY = "art-studio:layouts.unreadable";
 const EMPTY: Kept = { custom: [], active: BUILT_IN_ID };
 
 /** A panel of the window a layout opens and closes. The panel stays mounted when closed, so its content is kept. */
@@ -76,21 +78,30 @@ export function parseKept(text: string): Kept {
   return { custom, active };
 }
 
-function load(): Kept {
+function load(): { kept: Kept; unreadable: string | null } {
+  let text: string | null;
   try {
-    const text = localStorage.getItem(KEY);
-    return text === null ? EMPTY : parseKept(text);
+    text = localStorage.getItem(KEY);
   } catch (problem) {
-    console.error("[ERROR] the saved layouts could not be read and are left as they are on disk:", problem);
-    return EMPTY;
+    console.error("[ERROR] the saved layouts could not be read from the browser storage:", problem);
+    return { kept: EMPTY, unreadable: null };
+  }
+  if (text === null) return { kept: EMPTY, unreadable: null };
+  try {
+    return { kept: parseKept(text), unreadable: null };
+  } catch (problem) {
+    console.error("[ERROR] the saved layouts could not be read; nothing is written over them until the person starts over:", problem);
+    return { kept: EMPTY, unreadable: text };
   }
 }
 
-function keep(kept: Kept): void {
+function keep(kept: Kept): boolean {
   try {
     localStorage.setItem(KEY, JSON.stringify(kept));
+    return true;
   } catch (problem) {
     console.error("[ERROR] the layouts could not be kept:", problem);
+    return false;
   }
 }
 
@@ -110,6 +121,13 @@ type State = {
   /** Puts the panels back as the layout in force was saved. */
   revert: () => void;
   remove: (id: string) => void;
+  /** The text of saved layouts that could not be read: while it is here, nothing is written over it and the layouts
+   * changed now last until the window closes. */
+  unreadable: string | null;
+  /** The browser storage refused the last write: the layouts last until the window closes. */
+  notKept: boolean;
+  /** Puts the unreadable text aside under `UNREADABLE_KEY` and keeps the layouts as they are now from then on. */
+  startOver: () => void;
 };
 
 const ports = new Map<string, PanelPort>();
@@ -123,11 +141,27 @@ const writeAll = (panels: Panels) => {
 
 export const useLayouts = create<State>((set, get) => {
   const put = (kept: Kept) => {
-    keep(kept);
     set({ kept });
+    if (get().unreadable !== null) return;
+    set({ notKept: !keep(kept) });
   };
+  const loaded = load();
   return {
-    kept: load(),
+    kept: loaded.kept,
+    unreadable: loaded.unreadable,
+    notKept: false,
+    startOver: () => {
+      const { unreadable, kept } = get();
+      if (unreadable === null) return;
+      try {
+        localStorage.setItem(`${UNREADABLE_KEY}.${Date.now()}`, unreadable);
+      } catch (problem) {
+        console.error("[ERROR] the unreadable layouts could not be put aside, so they are left in place:", problem);
+        set({ notKept: true });
+        return;
+      }
+      set({ unreadable: null, notKept: !keep(kept) });
+    },
     now: {},
     apply: (id) => {
       const { kept } = get();

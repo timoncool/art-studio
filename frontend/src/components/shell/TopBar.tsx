@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Bot, ChevronDown, HelpCircle, Loader2, MoreVertical, ScrollText, Settings, type LucideIcon } from "lucide-react";
 import { SWATCHES, setAccent } from "../../lib/accent";
@@ -15,13 +15,10 @@ import { useCommands, type Command } from "../../lib/commands";
 import { useStore, type Activity } from "../../store";
 import type { JobKind } from "../../lib/api";
 import en from "../../locales/en.json";
-import SettingsModal from "../settings/SettingsModal";
 import WhatsNew from "../WhatsNew";
-import ProxySection from "../ProxySection";
-import AgentPanel from "../AgentPanel";
-import OpenRouterKey from "../OpenRouterKey";
-import ModelsSection from "../setup/ModelsSection";
-import PresetsSection from "../setup/PresetsSection";
+import LoadFailed from "./LoadFailed";
+
+const SettingsWindow = lazy(() => import("../settings/SettingsWindow"));
 import DownloadsMark from "../models/DownloadsMark";
 
 // The status line in the header: the app's current action, expanding on click into the full journal.
@@ -233,8 +230,11 @@ export default function TopBar() {
       </div>
       {inMenu(level).length > 0 && <MoreMenu onHelp={showHelp} onSettings={() => openSettingsAt("models")} />}
       {settings !== null && (
-        <SettingsModal target={settings.target} request={settings.request} onClose={() => setSettings(null)}
-          panes={{ models: <><PresetsSection /><ModelsSection /></>, cloud: <div data-settings-part="key" className="max-w-2xl"><OpenRouterKey /></div>, network: <ProxySection />, agent: <AgentPanel /> }} />
+        <LoadFailed onClose={() => setSettings(null)}>
+          <Suspense fallback={null}>
+            <SettingsWindow target={settings.target} request={settings.request} onClose={() => setSettings(null)} />
+          </Suspense>
+        </LoadFailed>
       )}
     </header>
   );

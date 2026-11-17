@@ -861,8 +861,8 @@
       "qualityHint": "System state, logs and a bug-report pack",
       "network": "Network",
       "networkHint": "Proxy for model downloads and the cloud",
-      "interface": "Language & sounds",
-      "interfaceHint": "Interface language and notification sounds",
+      "interface": "Language and look",
+      "interfaceHint": "Language, theme, accent colour, scale, help mode and sounds",
       "agent": "Agent (MCP)",
       "agentHint": "Connect an AI agent and choose the assistant",
       "about": "About",
@@ -1579,6 +1579,8 @@
       "close": "Close the notice",
       "command": "Undo the last action"
     },
+    "loadFailed": "This part of the window could not be loaded: the studio's service did not give its file. Reload the window (Ctrl+R); if it happens again, restart the studio.",
+    "loadFailedClose": "Close the notice",
     "layout": {
       "button": "Layout",
       "own": "Create",
@@ -1596,6 +1598,9 @@
       "removed": "The layout “{{name}}” was deleted.",
       "nameEmpty": "Give the layout a name.",
       "nameTaken": "A layout with this name already exists. Choose another name.",
+      "unreadable": "The saved layouts could not be read. They are left as they are, and changes to the layouts last until the window closes. To save layouts again, choose “Start over with the layouts”: the unreadable ones are kept aside.",
+      "notKept": "The layouts could not be saved: the browser storage refused. Changes to the layouts last until the window closes; free the storage or reload the window.",
+      "startOver": "Start over with the layouts",
       "switch": "Layout {{slot}}: {{name}}",
       "group": "Layouts"
     },
@@ -1654,6 +1659,12 @@
         "p1": "Open Create, type what should be in the picture and press Create ({{create}}). The picture appears in the centre; its settings are in the panel on the right.",
         "p2": "A model must be on the computer first: Settings › Models shows what is downloaded and how much room it takes.",
         "p3": "Every result is a new work: nothing is overwritten, and a work keeps the settings it was made with."
+      },
+      "settings": {
+        "title": "The Create settings panel",
+        "p1": "The panel on the right holds what the next picture is made with: the model, the size and how many pictures to make. The presets button in its head keeps these settings under a name and puts them back.",
+        "p2": "Below them are the additions the model takes (LoRA, references and the others), the quality, the seed, the advanced settings and making pictures in a loop. A greyed row is not in this version yet.",
+        "p3": "The panel closes by its icon in the head, and a layout remembers whether it is open. The detach icon makes it float over the picture; drag it by its head, and the dock icon puts it back."
       },
       "panels": {
         "title": "Panels and layouts",

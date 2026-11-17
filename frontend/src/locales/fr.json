@@ -871,8 +871,8 @@
       "qualityHint": "État du système, journaux et paquet de rapport de bug",
       "network": "Réseau",
       "networkHint": "Proxy pour le téléchargement des modèles et le cloud",
-      "interface": "Langue et sons",
-      "interfaceHint": "Langue de l'interface et sons de notification",
+      "interface": "Langue et apparence",
+      "interfaceHint": "Langue, thème, couleur d'accent, échelle, mode d'aide et sons",
       "agent": "Agent IA (MCP)",
       "agentHint": "Connecter un agent IA et choisir l’assistant",
       "about": "À propos",
@@ -1589,6 +1589,8 @@
       "close": "Fermer l'avis",
       "command": "Annuler la dernière action"
     },
+    "loadFailed": "Cette partie de la fenêtre n'a pas pu être chargée : le service du studio n'a pas fourni son fichier. Rechargez la fenêtre (Ctrl+R) ; si cela se reproduit, redémarrez le studio.",
+    "loadFailedClose": "Fermer l'avis",
     "layout": {
       "button": "Disposition",
       "own": "Création",
@@ -1606,6 +1608,9 @@
       "removed": "La disposition « {{name}} » a été supprimée.",
       "nameEmpty": "Donnez un nom à la disposition.",
       "nameTaken": "Une disposition porte déjà ce nom. Choisissez un autre nom.",
+      "unreadable": "Les dispositions enregistrées n'ont pas pu être lues. Elles restent telles quelles, et les changements de dispositions durent jusqu'à la fermeture de la fenêtre. Pour enregistrer à nouveau, choisissez « Recommencer les dispositions » : les illisibles sont mises de côté.",
+      "notKept": "Les dispositions n'ont pas pu être enregistrées : le stockage du navigateur a refusé. Les changements durent jusqu'à la fermeture de la fenêtre ; libérez le stockage ou rechargez la fenêtre.",
+      "startOver": "Recommencer les dispositions",
       "switch": "Disposition {{slot}} : {{name}}",
       "group": "Dispositions"
     },
@@ -1664,6 +1669,12 @@
         "p1": "Ouvrez Création, écrivez ce qui doit figurer sur l'image et appuyez sur Créer ({{create}}). L'image apparaît au centre ; ses réglages sont dans le panneau de droite.",
         "p2": "Il faut d'abord un modèle sur l'ordinateur : Paramètres › Modèles montre ce qui est téléchargé et la place que cela prend.",
         "p3": "Chaque résultat est une nouvelle œuvre : rien n'est écrasé, et l'œuvre garde les réglages avec lesquels elle a été faite."
+      },
+      "settings": {
+        "title": "Le panneau des réglages de Créer",
+        "p1": "Le panneau de droite contient ce avec quoi la prochaine image sera faite : le modèle, la taille et le nombre d'images. Le bouton des préréglages dans son en-tête garde ces réglages sous un nom et les remet.",
+        "p2": "En dessous se trouvent les ajouts que le modèle accepte (LoRA, références et les autres), la qualité, la graine, les réglages avancés et la création en boucle. Une ligne grisée n'est pas encore dans cette version.",
+        "p3": "Le panneau se ferme par son icône dans l'en-tête, et une disposition retient s'il est ouvert. L'icône de détachement le fait flotter au-dessus de l'image ; déplacez-le par son en-tête, et l'icône d'ancrage le remet en place."
       },
       "panels": {
         "title": "Panneaux et dispositions",

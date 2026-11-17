@@ -32,14 +32,21 @@ export function applyHints(on: boolean): void {
   document.documentElement.dataset.hints = on ? "on" : "off";
 }
 
-/** Sent by the desktop shell when a second launch brings back the window it hid while work ran: the window then
- * shows the queue, where that work is. The shell names the same event (`RETURN_TO_TASK` of its `lib.rs`). */
+/** Sent by the desktop shell when a second launch brings back the window it hid while work ran, with the place of that
+ * work as its `detail`: the window then shows it. The shell names the same event (`RETURN_TO_TASK` of its `lib.rs`). */
 export const RETURN_TO_TASK = "art:return-to-task";
+/** Where the work the window is brought back to is shown: the queue for jobs, the models for a model download. */
+export type ReturnPlace = "queue" | "models";
 
-/** Shows the queue each time the shell brings the window back to the work that runs. */
-export function followReturnToTask(show: () => void): () => void {
-  window.addEventListener(RETURN_TO_TASK, show);
-  return () => window.removeEventListener(RETURN_TO_TASK, show);
+/** Shows the place of the work each time the shell brings the window back to the work that runs. */
+export function followReturnToTask(show: (place: ReturnPlace) => void): () => void {
+  const heard = (event: Event) => {
+    const detail = event instanceof CustomEvent ? (event.detail as unknown) : undefined;
+    if (detail === "queue" || detail === "models") show(detail);
+    else console.error("[ERROR] the shell brought the window back to an unknown place:", detail);
+  };
+  window.addEventListener(RETURN_TO_TASK, heard);
+  return () => window.removeEventListener(RETURN_TO_TASK, heard);
 }
 
 type State = {

@@ -8,6 +8,7 @@ import { nextPeak, type RunPeak } from "../lib/runPeak";
 import { useFloatable, dockSlot } from "../lib/useFloatable";
 import { useFrame } from "../lib/frame";
 import { COMPACT_BELOW, headerLevel, placeOf } from "../lib/headerLevels";
+import PanelHelp from "./shell/PanelHelp";
 
 const gb = (n: number) => n / 1024 ** 3;
 
@@ -102,12 +103,13 @@ export default function ResourceMonitor() {
   return (
     <div className="fixed z-50 select-none w-[248px]" style={{ left: fl.pos.x, top: fl.pos.y }}>
       <div className="rounded-xl glass-panel overflow-hidden">
-        <div onPointerDown={fl.onDragStart}
+        <div onPointerDown={(event) => { if (!(event.target as Element).closest("button")) fl.onDragStart(event); }}
           className={`flex items-center gap-2 px-3 py-2 ${fl.dragging ? "cursor-grabbing" : "cursor-grab"} border-b border-[var(--color-border)]`}>
           <Move size={12} className="text-[var(--color-muted)]" />
           <Dot pct={lead} />
           <span className="text-[12px] font-semibold truncate flex-1">{hasGpu ? hw.gpuName.replace(/NVIDIA GeForce /i, "") : t("monitor.title")}</span>
           {hasGpu && <span className="mono text-[11px] text-[var(--color-muted)]">{Math.round(hw.temperature)}°</span>}
+          <PanelHelp topic="memory" />
           <button onClick={fl.dock} title={t("float.dock")} className="text-[var(--color-muted)] hover:text-[var(--color-text)]"><Minimize2 size={13} /></button>
         </div>
         <div className="px-3 pb-3 pt-2 space-y-2.5">

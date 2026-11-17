@@ -8,6 +8,7 @@ export type HelpTopic = { id: string; title: Key; parts: readonly HelpPart[] };
 /** The help the program carries with it: it is read from the window's own texts and needs no network. */
 export const HELP_TOPICS = [
   { id: "start", title: "frame.help.start.title", parts: [{ text: "frame.help.start.p1" }, { text: "frame.help.start.p2" }, { text: "frame.help.start.p3" }] },
+  { id: "settings", title: "frame.help.settings.title", parts: [{ text: "frame.help.settings.p1" }, { text: "frame.help.settings.p2" }, { text: "frame.help.settings.p3" }] },
   { id: "panels", title: "frame.help.panels.title", parts: [{ text: "frame.help.panels.p1" }, { text: "frame.help.panels.p2" }, { text: "frame.help.panels.p3" }] },
   { id: "undo", title: "frame.help.undo.title", parts: [{ text: "frame.help.undo.p1" }, { text: "frame.help.undo.p2" }] },
   { id: "keys", title: "frame.help.keys.title", parts: [{ text: "frame.help.keys.p1" }, { text: "frame.help.keys.p2" }, { text: "frame.help.keys.p3" }] },

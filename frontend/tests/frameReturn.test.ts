@@ -19,14 +19,33 @@ afterEach(() => {
 });
 
 describe("the window brought back by a second launch", () => {
-  it("shows the work that runs when the shell sends its event, and stops listening when asked", () => {
+  it("shows the place of the work the shell names, and stops listening when asked", () => {
     const shown = vi.fn();
     const stop = followReturnToTask(shown);
-    window.dispatchEvent(new Event(RETURN_TO_TASK));
-    expect(shown).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new CustomEvent(RETURN_TO_TASK, { detail: "queue" }));
+    window.dispatchEvent(new CustomEvent(RETURN_TO_TASK, { detail: "models" }));
+    expect(shown.mock.calls).toEqual([["queue"], ["models"]]);
     stop();
+    window.dispatchEvent(new CustomEvent(RETURN_TO_TASK, { detail: "queue" }));
+    expect(shown).toHaveBeenCalledTimes(2);
+  });
+
+  it("says so instead of guessing when the shell names no known place", () => {
+    const shown = vi.fn();
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const stop = followReturnToTask(shown);
     window.dispatchEvent(new Event(RETURN_TO_TASK));
-    expect(shown).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new CustomEvent(RETURN_TO_TASK, { detail: "gallery" }));
+    stop();
+    expect(shown).not.toHaveBeenCalled();
+    expect(said).toHaveBeenCalledTimes(2);
+    said.mockRestore();
+  });
+
+  it("knows every place the shell can name", () => {
+    const shell = readFileSync(join(__dirname, "../../desktop/src-tauri/src/lib.rs"), "utf8");
+    expect(shell).toContain(`Work::Queue => "queue"`);
+    expect(shell).toContain(`Work::Download => "models"`);
   });
 
   it("listens to the very event the desktop shell sends", () => {

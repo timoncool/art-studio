@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, LayoutPanelLeft, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
+import { Check, LayoutPanelLeft, Plus, RotateCcw, Save, Trash2, TriangleAlert } from "lucide-react";
+import { useStore } from "../../store";
 import { useCommands, type Command } from "../../lib/commands";
 import { useEscapeLayer } from "../../lib/escape";
 import { BUILT_IN_ID, NAME_MAX, SLOTS, applyLayoutSlot, differs, nameProblem, panelsOf, slotKeys, useLayouts } from "../../lib/layouts";
@@ -11,7 +12,13 @@ export default function LayoutMenu({ words }: { words: boolean }) {
   const { t } = useTranslation();
   const kept = useLayouts((s) => s.kept);
   const now = useLayouts((s) => s.now);
-  const { apply, saveAs, save, revert, remove } = useLayouts.getState();
+  const unreadable = useLayouts((s) => s.unreadable !== null);
+  const notKept = useLayouts((s) => s.notKept);
+  const { apply, saveAs, save, revert, remove, startOver } = useLayouts.getState();
+  const trouble = unreadable ? t("frame.layout.unreadable") : notKept ? t("frame.layout.notKept") : null;
+  useEffect(() => {
+    if (trouble) useStore.getState().pushActivity(trouble, "error");
+  }, [trouble]);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [tried, setTried] = useState(false);
@@ -47,6 +54,7 @@ export default function LayoutMenu({ words }: { words: boolean }) {
     ...all.slice(0, SLOTS).map((layout, at): Command => ({ id: `frame.layout.slot.${at + 1}`, label: t("frame.layout.switch", { slot: at + 1, name: layout.name }), group, run: () => { applyLayoutSlot(at + 1); } })),
     ...all.slice(SLOTS).map((layout, at): Command => ({ id: `frame.layout.more.${layout.id}`, label: t("frame.layout.switch", { slot: SLOTS + at + 1, name: layout.name }), group, run: () => apply(layout.id) })),
     { id: "frame.layout.new", label: t("frame.layout.saveAs"), group, run: () => setOpen(true) },
+    ...(unreadable ? [{ id: "frame.layout.startOver", label: t("frame.layout.startOver"), group, run: startOver }] : []),
     { id: "frame.layout.revert", label: t("frame.layout.revert"), group, run: revert, disabled: !changed },
     ...(own ? [
       { id: "frame.layout.save", label: t("frame.layout.save", { name: active.name }), group, run: save, disabled: !changed },
@@ -55,17 +63,27 @@ export default function LayoutMenu({ words }: { words: boolean }) {
   ]);
 
   const row = "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface-2)] disabled:opacity-45 disabled:hover:bg-transparent";
-  const label = `${t("frame.layout.button")}: ${active.name}${changed ? `, ${t("frame.layout.changed")}` : ""}`;
+  const label = `${t("frame.layout.button")}: ${active.name}${changed ? `, ${t("frame.layout.changed")}` : ""}${trouble ? `. ${trouble}` : ""}`;
   return (
     <div className="relative shrink-0">
       <button ref={button} type="button" onClick={() => (open ? close() : setOpen(true))} aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label}
         className="relative inline-flex h-8 items-center gap-2 rounded-md px-2 text-[12px] text-[var(--color-muted)] transition-colors hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]">
         <LayoutPanelLeft size={16} />
         {words && <span className="max-w-[140px] truncate">{active.name}</span>}
-        {changed && <span data-layout-changed className={`h-1.5 w-1.5 rounded-full bg-[var(--color-accent)] ${words ? "" : "absolute right-1 top-1"}`} />}
+        {trouble ? <TriangleAlert data-layout-trouble size={13} className={`text-[var(--color-warn)] ${words ? "" : "absolute right-0.5 top-0.5"}`} />
+          : changed && <span data-layout-changed className={`h-1.5 w-1.5 rounded-full bg-[var(--color-accent)] ${words ? "" : "absolute right-1 top-1"}`} />}
       </button>
       {open && (
         <div role="menu" aria-label={group} className="absolute left-0 top-full z-50 mt-1 w-72 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-1.5 shadow-xl">
+          {trouble && (
+            <div role="alert" className="mb-1.5 rounded-md border border-[var(--color-warn)] px-2.5 py-2 text-[12px] leading-snug text-[var(--color-text)]">
+              <p>{trouble}</p>
+              {unreadable && (
+                <button type="button" onClick={startOver}
+                  className="mt-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] px-2.5 py-1 text-[12px] transition-colors hover:border-[var(--color-accent)]">{t("frame.layout.startOver")}</button>
+              )}
+            </div>
+          )}
           {all.map((layout, at) => (
             <div key={layout.id} className="flex items-center gap-1">
               <button type="button" role="menuitemradio" aria-checked={layout.id === active.id} onClick={() => { apply(layout.id); close(); }} className={row}>

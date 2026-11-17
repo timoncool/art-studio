@@ -12,7 +12,8 @@ vi.stubGlobal("__APP_VERSION__", "0.0.0");
 
 const { default: UndoHost } = await import("../src/components/shell/UndoHost");
 const { default: LayoutMenu } = await import("../src/components/shell/LayoutMenu");
-const { default: HelpPanel, PanelHelp } = await import("../src/components/shell/HelpPanel");
+const { default: HelpPanel } = await import("../src/components/shell/HelpPanel");
+const { default: PanelHelp } = await import("../src/components/shell/PanelHelp");
 const { default: AccentPicker } = await import("../src/components/settings/AccentPicker");
 const { default: Rail } = await import("../src/components/shell/Rail");
 const { default: Hint } = await import("../src/components/Hint");
@@ -149,7 +150,7 @@ describe("the help beside the work", () => {
     await act(async () => { useFrame.getState().openHelp(); });
     expect(document.querySelector("[data-help-panel]")?.getAttribute("data-help-panel")).toBe("docked");
     expect(document.querySelector('[aria-modal="true"]')).toBeNull();
-    expect(topics()).toEqual(["start", "panels", "undo", "keys", "symptoms", "memory", "hardware"]);
+    expect(topics()).toEqual(["start", "settings", "panels", "undo", "keys", "symptoms", "memory", "hardware"]);
   });
 
   it("searches its own texts and says what to do when nothing is found", async () => {
@@ -162,7 +163,7 @@ describe("the help beside the work", () => {
     expect(topics()).toEqual([]);
     expect(document.body.textContent).toContain("Nothing in the help for “xyzzy”.");
     await click(byText("button", "Clear the search"));
-    expect(topics()).toHaveLength(7);
+    expect(topics()).toHaveLength(8);
   });
 
   it("opens the symptom guide with its four answers and the numbers filled in", async () => {
@@ -174,7 +175,7 @@ describe("the help beside the work", () => {
     expect(document.querySelector("article")?.textContent).toContain(`driver ${NVIDIA_DRIVER_FLOOR} or newer`);
     expect(document.querySelector("article")?.textContent).not.toContain("{{");
     await click(byText("button", "All topics"));
-    expect(topics()).toHaveLength(7);
+    expect(topics()).toHaveLength(8);
   });
 
   it("names the hardware it was checked on and what was not checked", async () => {
@@ -191,9 +192,33 @@ describe("the help beside the work", () => {
     expect(document.querySelector("article h3")?.textContent).toBe("Panels and layouts");
   });
 
+  it("puts a “?” on the frame's panels, each opening the topic about that panel", async () => {
+    const source = (...path: string[]) => readFileSync(join(import.meta.dirname, "..", "src", ...path), "utf8");
+    expect(source("components", "create", "Panel.tsx")).toContain('<PanelHelp topic="settings" />');
+    expect(source("components", "ResourceMonitor.tsx")).toContain('<PanelHelp topic="memory" />');
+    await mount(HelpPanel, () => createElement(PanelHelp, { topic: "settings" }));
+    await click(named("Help on this panel"));
+    expect(document.querySelector("article h3")?.textContent).toBe("The Create settings panel");
+    expect(document.querySelector("article")?.textContent).toContain("The presets button in its head");
+  });
+
   it("names the driver the service asks for", () => {
     const hw = readFileSync(join(import.meta.dirname, "..", "..", "crates", "art-server", "src", "engines", "hw.rs"), "utf8");
     expect(hw).toContain(`pub const CUDA13_DRIVER: u32 = ${NVIDIA_DRIVER_FLOOR};`);
+  });
+});
+
+describe("a part of the window loaded on first use", () => {
+  it("says what happened and what to do when its file does not load, and the notice closes", async () => {
+    const { default: LoadFailed } = await import("../src/components/shell/LoadFailed");
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const closed = vi.fn();
+    const Broken: FunctionComponent = () => { throw new Error("chunk did not load"); };
+    await mount(() => createElement(LoadFailed, { onClose: closed, children: createElement(Broken) }));
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Reload the window (Ctrl+R)");
+    await click(named("Close the notice"));
+    expect(closed).toHaveBeenCalledTimes(1);
+    said.mockRestore();
   });
 });
 

@@ -871,8 +871,8 @@
       "qualityHint": "Estado del sistema, registros y paquete de informe de error",
       "network": "Red",
       "networkHint": "Proxy para descargar modelos y para la nube",
-      "interface": "Idioma y sonidos",
-      "interfaceHint": "Idioma de la interfaz y sonidos de aviso",
+      "interface": "Idioma y aspecto",
+      "interfaceHint": "Idioma, tema, color de acento, escala, modo de ayuda y sonidos",
       "agent": "Agente (MCP)",
       "agentHint": "Conectar un agente de IA y elegir el asistente",
       "about": "Acerca de",
@@ -1589,6 +1589,8 @@
       "close": "Cerrar el aviso",
       "command": "Deshacer la última acción"
     },
+    "loadFailed": "Esta parte de la ventana no se pudo cargar: el servicio del estudio no entregó su archivo. Recargue la ventana (Ctrl+R); si vuelve a ocurrir, reinicie el estudio.",
+    "loadFailedClose": "Cerrar el aviso",
     "layout": {
       "button": "Disposición",
       "own": "Crear",
@@ -1606,6 +1608,9 @@
       "removed": "La disposición «{{name}}» se eliminó.",
       "nameEmpty": "Dé un nombre a la disposición.",
       "nameTaken": "Ya existe una disposición con ese nombre. Elija otro nombre.",
+      "unreadable": "No se pudieron leer las disposiciones guardadas. Se dejan como están, y los cambios en las disposiciones duran hasta que se cierre la ventana. Para volver a guardar disposiciones, elija «Empezar de nuevo las disposiciones»: las ilegibles se apartan.",
+      "notKept": "No se pudieron guardar las disposiciones: el almacenamiento del navegador se negó. Los cambios duran hasta que se cierre la ventana; libere el almacenamiento o recargue la ventana.",
+      "startOver": "Empezar de nuevo las disposiciones",
       "switch": "Disposición {{slot}}: {{name}}",
       "group": "Disposiciones"
     },
@@ -1664,6 +1669,12 @@
         "p1": "Abra Crear, escriba qué debe haber en la imagen y pulse Crear ({{create}}). La imagen aparece en el centro; sus ajustes están en el panel de la derecha.",
         "p2": "Primero debe haber un modelo en el ordenador: Ajustes › Modelos muestra qué está descargado y cuánto ocupa.",
         "p3": "Cada resultado es una obra nueva: nada se sobrescribe, y la obra conserva los ajustes con los que se hizo."
+      },
+      "settings": {
+        "title": "El panel de ajustes de Crear",
+        "p1": "El panel de la derecha guarda con qué se hará la siguiente imagen: el modelo, el tamaño y cuántas imágenes hacer. El botón de preajustes de su cabecera guarda estos ajustes con un nombre y los recupera.",
+        "p2": "Debajo están los añadidos que acepta el modelo (LoRA, referencias y los demás), la calidad, la semilla, los ajustes avanzados y la creación en bucle. Una fila en gris aún no está en esta versión.",
+        "p3": "El panel se cierra con su icono de la cabecera, y la disposición recuerda si está abierto. El icono de separar lo hace flotar sobre la imagen; arrástrelo por su cabecera, y el icono de acoplar lo devuelve a su sitio."
       },
       "panels": {
         "title": "Paneles y disposiciones",
