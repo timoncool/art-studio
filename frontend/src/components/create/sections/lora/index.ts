@@ -55,7 +55,7 @@ export const section: Section = {
     return { ...recipe, prompt, loras };
   },
   summary: () => {
-    useLora.getState().boot();
+    if (useLora.getState().bootError === null) useLora.getState().boot();
     const line = summaryOf(useLora.getState().entries);
     return line ? { key: "lora.summary", values: line } : null;
   },

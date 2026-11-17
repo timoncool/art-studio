@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { art, ArtError, followJob, sizeFor, type Aspect, type ModelCard, type Recipe, type Refusal, type Sides, type Size } from "../../lib/art";
+import { sizeAccepted } from "../models/modelsLogic";
 import { contributed, recallSections } from "./sections";
 import { NO_MARKS, recalled, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, marksOf, shownOf } from "./taskViews";
@@ -164,7 +165,13 @@ export const useCreate = create<State>((set, get) => {
         set({ loaded: true, loadError: message(problem) });
       }
     },
-    set: (patch) => set("aspect" in patch || "modelId" in patch ? { ...patch, exactSize: null } : patch),
+    set: (patch) => set((state) => {
+      if ("aspect" in patch) return { ...patch, exactSize: null };
+      if (!("modelId" in patch)) return patch;
+      const next = state.models.find((card) => card.id === patch.modelId);
+      const keep = state.exactSize !== null && next !== undefined && sizeAccepted(state.exactSize, next.size);
+      return { ...patch, exactSize: keep ? state.exactSize : null };
+    }),
     fill: (example) => set((state) => ({
       modelId: example.modelId ?? state.modelId, prompt: example.prompt, negative: example.negative, exactSize: example.size,
       steps: example.steps === null ? "" : String(example.steps), seed: example.seed === null ? "" : String(example.seed),
