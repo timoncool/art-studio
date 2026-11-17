@@ -40,9 +40,14 @@ export function ProblemList({ launch }: { launch: Launch }) {
         {launch.problems.map((problem) => (
           <li key={problem.id} className={problem.blocks ? "" : "note"}>
             <span>{t(problem.words.key, problem.words.values ?? {})}</span>
-            {problem.fix && (
-              <button type="button" className="cr-chip cr-small" onClick={problem.fix.run}>{t(problem.fix.words.key, problem.fix.words.values ?? {})}</button>
-            )}
+            <span className="cr-fixes">
+              {problem.fix && (
+                <button type="button" className="cr-chip cr-small" onClick={problem.fix.run}>{t(problem.fix.words.key, problem.fix.words.values ?? {})}</button>
+              )}
+              {problem.more?.map((fix, at) => (
+                <button key={at} type="button" className="cr-chip cr-small" onClick={fix.run}>{t(fix.words.key, fix.words.values ?? {})}</button>
+              ))}
+            </span>
           </li>
         ))}
       </ul>
@@ -180,7 +185,7 @@ export function RouteLine({ model, busy }: { model: ModelCard | undefined; busy:
       {route.size && <span className="cr-route-part mono">{route.size.width} × {route.size.height}</span>}
       <span className="cr-route-part">{t("create.launch.formula", { count: route.pictures })}</span>
       <span className="cr-route-part cr-route-to"><ArrowRight size={13} aria-hidden="true" />{t("create.launch.toGallery")}</span>
-      {planned && <span className="cr-route-part mono">{t(planned.key, planned.values ?? {})}</span>}
+      {planned && <span className="cr-route-part mono">{route.otherStart ? t("create.launch.otherStart", { time: t(planned.key, planned.values ?? {}) }) : t(planned.key, planned.values ?? {})}</span>}
       {route.slower && <span className="cr-route-part warn">{t("create.withOffload")}</span>}
       {createKeys && <span className="cr-route-part mono">{createKeys}</span>}
     </div>

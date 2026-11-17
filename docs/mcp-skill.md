@@ -82,9 +82,29 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Engines: `engines_status`, `engine_unload`, `runs_list` (the run journal: load, step and decode times, the memory at
   the peak and how it was seen (`peak_source`: `engine` counted by the engine itself, `process` the driver's count of
   the program, `card` the card's use above what other programs held), the plan beforehand, the settings the engine really applied, medians by model, build and
-  size; the seconds `image_plan` gives come from these and are null until a run of the same model, size, build and
+  size; `image_plan` takes its seconds from these, with `time_source: journal`, when neither the engine nor the measures
+  of the model (`memory_calibrate`) give them; they are null until a run of the same model, size, build and
   number of reference pictures was made, and for a request with a LoRA or a setting of the model's own changed). The answer also carries `unreadable_lines` (lines of the file that did not read) and `read_error` (why an
   existing journal file could not be read at all; null when it read or did not exist yet).
+- Memory: `memory_status` (the memory rules, the cards with the one the engine computes on first and what a model
+  may take of it, the loaded model and when it unloads, the measures of earlier runs, how the last run compared
+  with its plan) and `memory_calibrate` (three short runs of a model as one job of the queue, kind `calibrate`,
+  after the pictures queued before it; its progress events carry `run` of `runs`, the size and the step counted
+  over all three runs; `job_cancel` stops it; its plans then name a measured time and peak). A plan's `time_source` is `measured` when runs that start as it will (loading the model first or not)
+  answer its size; a picture of a loaded model is also timed by the steps after the first of the run that loaded
+  it. It is `measured_other_start` when only the other runs answer that size; such a time is not checked against
+  the run. The rules are settings: `settings_set` with `memory_mode`, `vram_reserve_mb`, `vram_limit_mb`,
+  `idle_unload_seconds`, `pin_model`, `weights`, and `quant.<family>` for the quantization a model of the catalogue
+  runs with (`memory_status.quants` lists the choices; `auto` sets one back; `families_list` marks a chosen one
+  that is on disk as `pick.reason: chosen`; once on disk it outranks `weights=full` for that model). A picture that does not fit is never made smaller by itself: `image_plan` answers `problems` with
+  `exits` (each exit's `setting` is the `settings_set` a click makes; a `smaller_quant` exit whose quantization is
+  not installed also needs `families_install`), and a failed job carries the same in its `error_details`
+  (`problems`, `plan_error` when the memory could not be planned again, and `symptoms` from the guide of known
+  causes; `decode_in_tiles` only for a model whose own settings decode in tiles, else `decode_too_large`: sd.cpp
+  halves its decoding tiles by itself after a decode runs out, so only a smaller picture is left to try). The
+  cards of `memory_status` say `live` when the NVIDIA driver reports their memory; a card without it (a discrete
+  card on Vulkan) counts its own memory, integrated graphics half of the computer's, and no peak is measured on
+  either.
 - Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
 - The queue: `queue_status`, `queue_pause` (finish the picture in hand, take no new one), `queue_resume`,
   `queue_cancel_all`, `queue_save` and `queue_load` (the waiting tasks to a file and back, to run later),
@@ -219,7 +239,9 @@ says `history_error` when a history could not be written; the pictures are made 
 - A restart leaves the unfinished pictures of a task `interrupted`; `task_continue` queues only those, the pictures
   that were made are not made again. `task_retry` queues only the pictures that failed.
 - A job that says nothing for the stall limit (the setting `stall_seconds`, 600 by default, 30 to 86400 through
-  `settings_set`) is stopped and ends as an error with the code `engine_stalled`.
+  `settings_set`) is stopped and ends as an error with the code `engine_stalled`; a picture or calibration that
+  was running on an NVIDIA card carries `symptoms: [sysmem_fallback]` in its `error_details` (turn off the
+  driver's CUDA Sysmem Fallback).
 - `image_create` with `first: true` puts the whole task before the jobs that wait.
 
 ## Installing a model file and using a LoRA

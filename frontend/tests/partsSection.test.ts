@@ -27,7 +27,7 @@ const card = (unavailable: ModelCard["unavailable"]): ModelCard => ({
 const notInstalled = card({ code: "not_installed", detail: "" });
 const fixes: Fixes = { openPanel: () => undefined, openModels: () => undefined, focusPrompt: () => undefined, useSize: () => undefined, pickStart: () => undefined };
 const state = (model: ModelCard, mode: LaunchState["mode"] = null): LaunchState => ({
-  mode, variation: "slight", model, prompt: "a lake", plan: { state: "ok", fit: "fits", seconds: 1, width: 1024, height: 1024 }, sides: { left: 0, right: 0, top: 0, bottom: 0 },
+  mode, variation: "slight", model, prompt: "a lake", plan: { state: "ok", fit: "fits", seconds: 1, otherStart: false, width: 1024, height: 1024, problems: [] }, sides: { left: 0, right: 0, top: 0, bottom: 0 },
   hasStart: true, sections: problemsOf(model, [section]),
 });
 

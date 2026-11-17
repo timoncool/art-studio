@@ -21,9 +21,9 @@ pub(crate) use compat::{of_family as family_compat, of_file as file_compat, of_k
 pub(crate) use doc::Earlier;
 pub(crate) use doc::{Doc, Family, PartRole, Refused};
 pub(crate) use minimum::{complete_model, minimum, Minimum};
-pub(crate) use sets::{admit, blocking, files_of, pick, plan, presence, read_outdated, recommended, union, Disk, Fit, Folder, PartFile, Presence};
+pub(crate) use sets::{admit, blocking, files_of, format_of, in_use, pick, plan, presence, read_outdated, recommended, resident_bytes, union, Disk, Fit, Folder, PartFile, Pick, Presence};
 pub(crate) use store::{bare_address, Loaded, Store, Taken, DEFAULT_URL};
-pub(crate) use view::overview;
+pub(crate) use view::{overview, Cards};
 pub(crate) use words::{purpose, title};
 
 static IN_USE: RwLock<Option<Arc<Store>>> = RwLock::new(None);

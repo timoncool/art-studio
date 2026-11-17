@@ -189,6 +189,14 @@ pub(crate) fn least_card_bytes(doc: &Doc, family: &Family) -> Option<u64> {
     family.variants.iter().flat_map(|variant| parts.iter().map(move |parts| Chosen { variant, parts: parts.clone() })).map(|chosen| chosen.need(doc, family).least_card_bytes(from)).min()
 }
 
+/// The memory a quantization of the model takes on the card with all of it there at once (the weights, the
+/// encoder, the decoder and the working memory), with the smallest files its slots take; None for a
+/// quantization the family does not list.
+pub(crate) fn resident_bytes(doc: &Doc, family: &Family, quant: &str) -> Option<u64> {
+    let variant = family.variants.iter().find(|variant| variant.quant == quant)?;
+    combinations(doc, family, &Nothing).into_iter().map(|parts| Chosen { variant, parts }.need(doc, family).resident_bytes).min()
+}
+
 /// The files a model is made of: a variant and one file for each slot that offers a choice.
 #[derive(Debug, Clone)]
 pub(crate) struct Chosen<'a> {
@@ -228,7 +236,7 @@ impl<'a> Chosen<'a> {
 pub(crate) struct Pick<'a> {
     pub(crate) chosen: Chosen<'a>,
     /// `installed`, `largest_that_fits`, `largest_with_swap`, `smallest_with_offload`, `smallest_nothing_fits`,
-    /// `smallest_no_card`.
+    /// `smallest_no_card`, and `chosen` from `in_use`.
     pub(crate) reason: &'static str,
     pub(crate) need: Need,
     pub(crate) fit: Fit,
@@ -312,6 +320,31 @@ pub(crate) fn pick<'a>(doc: &'a Doc, family: &'a Family, vram: u64, disk: &dyn D
         Fit::NoCard => "smallest_no_card",
     };
     Some(Pick { chosen, reason, need, fit, offload: (fit == Fit::FitsWithOffload).then(|| need.offload(vram)) })
+}
+
+/// The quantization a model runs with: the one a person chose (`quant.<family>`) once all its files are on
+/// disk, marked `chosen`; else the one the card chooses (`pick`).
+pub(crate) fn in_use<'a>(doc: &'a Doc, family: &'a Family, vram: u64, disk: &dyn Disk, chosen: Option<&str>) -> Option<Pick<'a>> {
+    let taken = chosen.and_then(|quant| pick(doc, family, vram, disk, Some(quant))).filter(|picked| variant_on_disk(doc, picked.chosen.variant, disk));
+    match taken {
+        Some(picked) => Some(Pick { reason: "chosen", ..picked }),
+        None => pick(doc, family, vram, disk, None),
+    }
+}
+
+/// The same files judged on another card: what the quantization in use needs there and how it fits.
+pub(crate) fn judged_on<'a>(doc: &'a Doc, family: &'a Family, picked: Pick<'a>, vram: u64) -> Pick<'a> {
+    let fit = picked.need.fit(vram, offload_from(doc, family));
+    Pick { fit, offload: (fit == Fit::FitsWithOffload).then(|| picked.need.offload(vram)), ..picked }
+}
+
+/// The memory of the cards that are sold, in gigabytes.
+pub(crate) const SOLD_GB: [u32; 10] = [4, 6, 8, 10, 12, 16, 20, 24, 32, 48];
+
+/// The smallest card, in the gigabytes cards are sold by, that keeps the quantization on it whole with the
+/// files picked for such a card: the model runs well from this card up. None when no card sold holds it.
+pub(crate) fn runs_well_on_gb(doc: &Doc, family: &Family, disk: &dyn Disk, quant: &str) -> Option<u32> {
+    SOLD_GB.into_iter().find(|gigabytes| pick(doc, family, least_bytes_of(*gigabytes), disk, Some(quant)).is_some_and(|picked| picked.fit == Fit::Fits))
 }
 
 /// A file of a model as an answer lists it.

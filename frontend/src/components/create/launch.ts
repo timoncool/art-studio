@@ -1,8 +1,9 @@
 import type { ParseKeys } from "i18next";
-import type { ModelCard, Operation, Recipe, Sides, Size, Work } from "../../lib/art";
+import type { MemoryExit, ModelCard, Operation, Recipe, Sides, Size, Work } from "../../lib/art";
 import { typedOf, type Mode } from "./createLogic";
 import type { PlanLine, TaskView, UnitView } from "./createStore";
 import { settingsFrom, type Kept, type Settings } from "./form/settings";
+import { memoryProblem } from "./memoryExits";
 import { isNotInstalled, unavailableKey } from "./modelDownload";
 import type { Problem, Words } from "./sections";
 
@@ -20,6 +21,9 @@ export type Fixes = {
   focusPrompt: () => void;
   useSize: (size: Size) => void;
   pickStart: () => void;
+  /** Applies a way out of a memory problem; with `word` (words into text) the plan's memory problems are listed with their exits. */
+  exit?: (exit: MemoryExit) => void;
+  word?: (words: Words) => string;
 };
 
 /** The strongest refinement of a model in percent: the limit the model publishes (the service refuses above it), never above the window's own. */
@@ -104,7 +108,11 @@ export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
       add("refused", { key: "create.launch.problem.refused", values: { text: plan.text } },
         size ? { words: { key: "create.launch.fix.useSize", values: { width: size.width, height: size.height } }, run: () => fixes.useSize(size) } : undefined);
     }
-    if (plan.state === "ok" && plan.fit === "does_not_fit") add("does-not-fit", { key: "create.launch.problem.doesNotFit" }, anotherModel);
+    const memory = plan.state === "ok" ? plan.problems : [];
+    const { exit, word } = fixes;
+    // the service names the memory that is short and the ways out; without them the refusal stays a plain one
+    if (memory.length > 0 && exit && word) memory.forEach((problem, at) => found.push(memoryProblem(problem, at, word, exit)));
+    else if (plan.state === "ok" && plan.fit === "does_not_fit") add("does-not-fit", { key: "create.launch.problem.doesNotFit" }, anotherModel);
   }
   return mode === "upscale" || mode === "extend" ? found : [...found, ...state.sections];
 }
@@ -128,6 +136,8 @@ export type Route = {
   pictures: number;
   /** The plan's time for all of them; null when the plan has no measure or the press is not a plain creation. */
   seconds: number | null;
+  /** The seconds were measured on pictures that started otherwise: shown with that said. */
+  otherStart: boolean;
   slower: boolean;
 };
 
@@ -145,7 +155,7 @@ export function routeOf(state: {
   return {
     model: state.model?.name ?? null, size,
     pictures: mode === "upscale" || mode === "extend" ? 1 : state.count,
-    seconds: planned?.seconds ?? null, slower: planned?.fit === "with_offload",
+    seconds: planned?.seconds ?? null, otherStart: planned?.otherStart === true, slower: planned?.fit === "with_offload",
   };
 }
 

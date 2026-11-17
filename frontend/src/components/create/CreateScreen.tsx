@@ -11,6 +11,7 @@ import { inProject, useProjects } from "../projects/projectStore";
 import { usePlanAsk } from "./usePlanAsk";
 import { LaunchWorkActions } from "./LaunchParts";
 import { useLaunchKeys } from "./useLaunch";
+import { useReplanOnSettings } from "./useReplan";
 import { shownOf } from "./taskViews";
 import { withoutWorks } from "./feedLogic";
 import { useFeed } from "./feedStore";
@@ -69,6 +70,7 @@ export default function CreateScreen() {
   const install = useModelInstall(modelsInstalled);
   useModeKeys();
   useLaunchKeys();
+  useReplanOnSettings();
   useEffect(() => () => { void useFeed.getState().flush(); }, []);
   useEffect(() => { void load(); }, [load]);
   const madeElsewhere = (notice: ChangeNotice) => {

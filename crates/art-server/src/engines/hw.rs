@@ -103,6 +103,26 @@ pub fn total_vram() -> u64 {
         .map_or(0, |m| m.total)
 }
 
+/// Every NVIDIA card with its memory now, the card CUDA computes on first; empty without the driver.
+pub(crate) fn cards_now() -> Vec<super::arbiter::CardNow> {
+    let pci = gpu_report().pci_bus_id;
+    let mut ng = nvml().lock().unwrap_or_else(|e| e.into_inner());
+    if ng.is_none() {
+        *ng = Nvml::init().ok();
+    }
+    let Some(n) = ng.as_ref() else { return Vec::new() };
+    let ours = our_device(n, pci.as_deref()).ok().and_then(|d| d.index().ok());
+    let mut cards: Vec<super::arbiter::CardNow> = (0..n.device_count().unwrap_or(0))
+        .filter_map(|index| {
+            let device = n.device_by_index(index).ok()?;
+            let memory = device.memory_info().ok()?;
+            Some(super::arbiter::CardNow { index, name: device.name().unwrap_or_else(|_| "NVIDIA GPU".into()), total: memory.total, free: memory.free, shared: false, live: true })
+        })
+        .collect();
+    cards.sort_by_key(|card| (Some(card.index) != ours, card.index));
+    cards
+}
+
 /// The memory of the card this process holds, as the driver counts it per process (NVML); `None` where the
 /// driver does not say, which is every Windows card in the default WDDM mode (the system manages the memory,
 /// not the driver): then the card's memory in use is what a run's peak is read from.
@@ -231,16 +251,23 @@ pub fn cuda13_verdict(compute: (u32, u32), cuda_driver: u32) -> Result<(), &'sta
 }
 
 /// The display adapter that is not Microsoft's software one (Windows: the adapter with the most memory in the display
-/// class of the registry; Linux: the first DRM card on PCI), named for the log, as YuE2 Studio finds it. None without
-/// one, and on a Mac, whose one build is the processor's. Probed once a process.
+/// class of the registry; Linux: the first DRM card on PCI, or the one with the most memory of its own), named for the
+/// log, as YuE2 Studio finds it. None without one, and on a Mac, whose one build is the processor's.
 pub fn display_adapter() -> Option<String> {
-    adapter().map(|(name, _)| name)
+    adapter().map(|adapter| adapter.name)
+}
+
+/// A display adapter as the system describes it: its name and the memory of its own, where the system says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Adapter {
+    pub(crate) name: String,
+    pub(crate) dedicated: Option<u64>,
 }
 
 /// The memory of the display adapter, bytes; 0 when the system does not say or when it is an integrated one. None
 /// without an adapter.
 pub fn display_adapter_memory() -> Option<u64> {
-    adapter().map(|(_, bytes)| own_memory(bytes))
+    adapter().map(|adapter| own_memory(adapter.dedicated.unwrap_or(0)))
 }
 
 /// An adapter that reports less than this has no memory of its own: an integrated one, whose few hundred
@@ -255,9 +282,10 @@ fn own_memory(bytes: u64) -> u64 {
     }
 }
 
-static ADAPTER: Mutex<Option<Option<(String, u64)>>> = Mutex::new(None);
+static ADAPTER: Mutex<Option<Option<Adapter>>> = Mutex::new(None);
 
-fn adapter() -> Option<(String, u64)> {
+/// The adapter of `display_adapter` with its own memory. Probed once a process, and again by `probe_again`.
+pub(crate) fn adapter() -> Option<Adapter> {
     ADAPTER.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_or_insert_with(probe_adapter).clone()
 }
 
@@ -272,18 +300,23 @@ pub fn card_memory() -> u64 {
 }
 
 #[cfg(windows)]
-fn probe_adapter() -> Option<(String, u64)> {
+fn probe_adapter() -> Option<Adapter> {
     use std::os::windows::process::CommandExt;
     const CLASS: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
     let query = |value: &str| -> Option<String> {
         let output = std::process::Command::new("reg").args(["query", CLASS, "/s", "/v", value]).creation_flags(0x0800_0000).output().ok()?;
         output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
     };
-    best_adapter_with_memory(&query("DriverDesc")?, &query("HardwareInformation.qwMemorySize")?)
+    best_adapter(&query("DriverDesc")?, &query("HardwareInformation.qwMemorySize")?)
+}
+
+#[cfg(any(windows, test))]
+fn best_adapter(names: &str, sizes: &str) -> Option<Adapter> {
+    best_adapter_with_memory(names, sizes).map(|(name, bytes)| Adapter { name, dedicated: Some(bytes) })
 }
 
 /// Joins `reg query /s` listings of the adapter names and memory sizes by their subkey and keeps the adapter with the
-/// most memory that is not Microsoft's.
+/// most memory that is not Microsoft's; the size is the adapter's own memory.
 #[cfg(any(windows, test))]
 fn best_adapter_with_memory(names: &str, sizes: &str) -> Option<(String, u64)> {
     fn values(listing: &str) -> Vec<(String, String)> {
@@ -311,8 +344,10 @@ fn best_adapter_with_memory(names: &str, sizes: &str) -> Option<(String, u64)> {
         .max_by_key(|(_, bytes)| *bytes)
 }
 
+/// The first DRM card on PCI, unless a later one names more memory of its own: amdgpu tells it in
+/// `mem_info_vram_total`, other drivers leave it unknown.
 #[cfg(all(unix, not(target_os = "macos")))]
-fn probe_adapter() -> Option<(String, u64)> {
+fn probe_adapter() -> Option<Adapter> {
     let mut cards: Vec<std::path::PathBuf> = std::fs::read_dir("/sys/class/drm")
         .ok()?
         .flatten()
@@ -320,23 +355,28 @@ fn probe_adapter() -> Option<(String, u64)> {
         .filter(|path| path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("card") && n.len() > 4 && n[4..].chars().all(|c| c.is_ascii_digit())))
         .collect();
     cards.sort();
-    cards.into_iter().find_map(|path| {
-        let read = |name: &str| std::fs::read_to_string(path.join("device").join(name)).ok().map(|v| v.trim().to_owned());
-        let vendor = read("vendor")?;
-        let device = read("device").unwrap_or_default();
-        let who = match vendor.trim_start_matches("0x").to_ascii_lowercase().as_str() {
-            "8086" => "Intel",
-            "1002" | "1022" => "AMD",
-            "10de" => "NVIDIA",
-            _ => "PCI",
-        };
-        let bytes = read("mem_info_vram_total").and_then(|v| v.parse().ok()).unwrap_or(0);
-        Some((format!("{who} display adapter ({vendor}:{device})"), bytes))
-    })
+    let found: Vec<Adapter> = cards
+        .into_iter()
+        .filter_map(|path| {
+            let read = |name: &str| std::fs::read_to_string(path.join("device").join(name)).ok().map(|v| v.trim().to_owned());
+            let vendor = read("vendor")?;
+            let device = read("device").unwrap_or_default();
+            let who = match vendor.trim_start_matches("0x").to_ascii_lowercase().as_str() {
+                "8086" => "Intel",
+                "1002" | "1022" => "AMD",
+                "10de" => "NVIDIA",
+                _ => "PCI",
+            };
+            let dedicated = read("mem_info_vram_total").and_then(|bytes| bytes.parse::<u64>().ok());
+            Some(Adapter { name: format!("{who} display adapter ({vendor}:{device})"), dedicated })
+        })
+        .collect();
+    let first = found.first().cloned();
+    found.into_iter().filter(|adapter| adapter.dedicated.is_some()).max_by_key(|adapter| adapter.dedicated).or(first)
 }
 
 #[cfg(target_os = "macos")]
-fn probe_adapter() -> Option<(String, u64)> {
+fn probe_adapter() -> Option<Adapter> {
     None
 }
 
@@ -585,6 +625,20 @@ mod tests {
         assert_eq!(format!("{:.0}", rtx4090 as f64 / GIB), "24");
         let rtx4060 = 8_188u64 << 20;
         assert_eq!(format!("{:.0}", rtx4060 as f64 / GIB), "8");
+    }
+
+    #[test]
+    fn the_registry_names_the_adapter_with_the_most_memory_of_its_own() {
+        let key = r"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+        let names = format!(
+            "\r\n{key}\\0000\r\n    DriverDesc    REG_SZ    Intel(R) UHD Graphics 770\r\n\r\n{key}\\0001\r\n    DriverDesc    REG_SZ    AMD Radeon RX 7900 XTX\r\n\r\n{key}\\0002\r\n    DriverDesc    REG_SZ    Microsoft Basic Display Adapter\r\n"
+        );
+        let sizes = format!(
+            "\r\n{key}\\0000\r\n    HardwareInformation.qwMemorySize    REG_QWORD    0x8000000\r\n\r\n{key}\\0001\r\n    HardwareInformation.qwMemorySize    REG_QWORD    0x600000000\r\n\r\n{key}\\0002\r\n    HardwareInformation.qwMemorySize    REG_QWORD    0x800000000\r\n"
+        );
+        assert_eq!(best_adapter(&names, &sizes), Some(Adapter { name: "AMD Radeon RX 7900 XTX".into(), dedicated: Some(24 << 30) }));
+        let only_intel = format!("\r\n{key}\\0000\r\n    HardwareInformation.qwMemorySize    REG_QWORD    0x8000000\r\n");
+        assert_eq!(best_adapter(&names, &only_intel), Some(Adapter { name: "Intel(R) UHD Graphics 770".into(), dedicated: Some(128 << 20) }));
     }
 
 }

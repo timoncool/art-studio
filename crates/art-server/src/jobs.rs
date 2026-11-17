@@ -48,6 +48,9 @@ const STALL_GRACE: Duration = Duration::from_secs(15);
 /// What the limit of silence is now; read when a job starts, so a change of the setting needs no restart.
 pub type StallFn = Arc<dyn Fn() -> Duration + Send + Sync>;
 
+/// What a stalled job points at, asked by the watchdog while the body still runs.
+type SymptomsFn = Box<dyn Fn() -> Vec<Value> + Send + Sync>;
+
 /// Told how a job of a task ended, however it ended: the task keeps the state of its units.
 pub type UnitObserver = Arc<dyn Fn(&UnitEnd) + Send + Sync>;
 
@@ -161,13 +164,24 @@ pub enum JobKind {
     /// A pipeline or a batch run.
     Pipeline,
     Download,
+    /// Three short runs of a model that measure its plans.
+    Calibrate,
     /// The check of this machine: short runs of the models, nothing kept in the library.
     Benchmark,
 }
 
 impl JobKind {
-    const ALL: [JobKind; 8] =
-        [JobKind::Image, JobKind::Edit, JobKind::Upscale, JobKind::Caption, JobKind::Train, JobKind::Pipeline, JobKind::Download, JobKind::Benchmark];
+    const ALL: [JobKind; 9] = [
+        JobKind::Image,
+        JobKind::Edit,
+        JobKind::Upscale,
+        JobKind::Caption,
+        JobKind::Train,
+        JobKind::Pipeline,
+        JobKind::Download,
+        JobKind::Calibrate,
+        JobKind::Benchmark,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -178,6 +192,7 @@ impl JobKind {
             JobKind::Train => "train",
             JobKind::Pipeline => "pipeline",
             JobKind::Download => "download",
+            JobKind::Calibrate => "calibrate",
             JobKind::Benchmark => "benchmark",
         }
     }
@@ -191,7 +206,7 @@ impl JobKind {
     fn class(self) -> Option<&'static str> {
         match self {
             JobKind::Train | JobKind::Caption => Some("dataset"),
-            JobKind::Image | JobKind::Edit | JobKind::Upscale | JobKind::Pipeline | JobKind::Download | JobKind::Benchmark => None,
+            JobKind::Image | JobKind::Edit | JobKind::Upscale | JobKind::Pipeline | JobKind::Download | JobKind::Calibrate | JobKind::Benchmark => None,
         }
     }
 }
@@ -317,6 +332,8 @@ pub struct JobCtl {
     failure: std::sync::Mutex<Option<Value>>,
     /// Called once when the job is cancelled: how a body that waits inside an engine learns of it at once.
     on_cancel: std::sync::Mutex<Vec<Box<dyn Fn() + Send + Sync>>>,
+    /// Asked when the watchdog stops the job, while its body still runs: the symptoms the stall points at.
+    on_stall: std::sync::Mutex<Option<SymptomsFn>>,
     children: std::sync::Mutex<HashSet<u32>>,
     last: std::sync::Mutex<Option<Value>>,
     tx: broadcast::Sender<Value>,
@@ -343,6 +360,7 @@ impl JobCtl {
             cancel: AtomicBool::new(false),
             failure: std::sync::Mutex::new(None),
             on_cancel: std::sync::Mutex::new(Vec::new()),
+            on_stall: std::sync::Mutex::new(None),
             children: std::sync::Mutex::new(HashSet::new()),
             last: std::sync::Mutex::new(None),
             tx,
@@ -368,6 +386,10 @@ impl JobCtl {
 
     fn silent_for(&self) -> Duration {
         self.last_word.lock().unwrap_or_else(|p| p.into_inner()).elapsed()
+    }
+
+    fn stall_symptoms(&self) -> Vec<Value> {
+        self.on_stall.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(|told| told()).unwrap_or_default()
     }
 
     /// The watchdog's stop: the job is told to give up and ends as stalled, not as cancelled.
@@ -568,6 +590,12 @@ pub fn on_cancel(told: impl Fn() + Send + Sync + 'static) {
     } else {
         waiting.push(Box::new(told));
     }
+}
+
+/// What this thread's job points at if the watchdog stops it: asked at that moment, while the body still runs.
+pub fn on_stall(symptoms: impl Fn() -> Vec<Value> + Send + Sync + 'static) {
+    let Some(ctl) = current() else { return };
+    *ctl.on_stall.lock().unwrap_or_else(|p| p.into_inner()) = Some(Box::new(symptoms));
 }
 
 /// Cooperative cancellation point: Err(CANCELLED) when this thread's job was cancelled.
@@ -874,12 +902,14 @@ impl JobQueue {
                 });
                 let check = (after / 10).clamp(Duration::from_millis(20), Duration::from_secs(5));
                 let mut told_at: Option<Instant> = None;
+                let mut stall_symptoms: Vec<Value> = Vec::new();
                 let res = loop {
                     tokio::select! {
                         joined = &mut blocking => break joined.unwrap_or_else(|e| Err(format!("job panicked: {e}"))),
                         () = tokio::time::sleep(check) => match told_at {
                             None if ctl.silent_for() >= after => {
                                 tracing::warn!("[ERROR] job {job_id} ({kind:?}) said nothing for {}s: stopping it", after.as_secs());
+                                stall_symptoms = ctl.stall_symptoms();
                                 ctl.stall();
                                 told_at = Some(Instant::now());
                             }
@@ -901,7 +931,11 @@ impl JobQueue {
                         let (status, err, ev) = if stalled {
                             let text = t!("queue-engine-stalled", seconds = after.as_secs().to_string());
                             j.error = Some(text.clone());
-                            j.error_details = Some(json!({ "code": STALLED, "seconds": after.as_secs() }));
+                            let mut details = json!({ "code": STALLED, "seconds": after.as_secs() });
+                            if !stall_symptoms.is_empty() {
+                                details["symptoms"] = Value::Array(std::mem::take(&mut stall_symptoms));
+                            }
+                            j.error_details = Some(details);
                             code = Some(STALLED.to_string());
                             let ev = json!({ "type": "error", "error": text, "details": j.error_details });
                             (JobStatus::Error, Some(text), ev)

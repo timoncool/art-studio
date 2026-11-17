@@ -9,6 +9,7 @@ import { useCommands, type Command } from "../../lib/commands";
 import { useStore, type Activity } from "../../store";
 import type { JobKind } from "../../lib/api";
 import en from "../../locales/en.json";
+import MemoryPin from "./MemoryPin";
 import WhatsNew from "../WhatsNew";
 import HelpModal from "./HelpModal";
 import DownloadsMark from "../models/DownloadsMark";
@@ -185,6 +186,7 @@ export default function TopBar() {
       <StatusBar />
       {ready && <DownloadsMark />}
       {ready && <MoreMenu onHelp={() => setHelp(true)} onSettings={() => openSettingsAt("models")} />}
+      {ready && <MemoryPin />}
       <div className="hidden md:flex items-center gap-1.5 md:gap-2 shrink-0">
         <div id="dock-slot" className="flex items-center gap-2 shrink-0" />
         {ready && (

@@ -538,3 +538,48 @@ task is made whole again, a picture that was already made included. A task the s
     the plugin builds the found `Update` with no timeout, so the download of the installer is not limited by it.
     A timed-out check ends like any failed check (`updates::report_check_timed_out`, `check_failed`, round
     `failed`) with words that name the wait, and the window offers "Check for updates" again.
+84. **The working memory of a family is measured on the card** (replaces the "not measured" of decision 32 for
+    two families). RTX 4090, CUDA 12 build `b0d4b74`, the real contract test of `art-engine-sdcpp` at 768×768,
+    the card's used memory sampled every 100 ms and the memory before the run taken off: Krea 2 Turbo Q4_K_M
+    (model 7 216 993 376 B, Qwen3-VL 4B Q4_K_M encoder 2 497 282 240 B, Wan 2.1 VAE 253 815 318 B) peaked at
+    11 380 MiB, 1 874 MiB (1.96 GB) over its files; FLUX.3 Klein Q4_K_M (3 666 908 064 B, the same encoder,
+    FLUX.2 VAE 336 211 292 B) peaked at 7 532 MiB, 1 333 MiB (1.40 GB) over its files. The overhead includes the
+    CUDA context. Krea 2 Turbo's `work_bytes` becomes 2.0 GB; Klein keeps 1.5 GB. Larger sizes are not
+    extrapolated from this: a model's plans at other sizes come from its own runs (the calibration store,
+    `memory_calibrate`), and until those exist the family figure is the estimate.
+85. **A plan with the weights partly off the card counts what the engine takes above its budget.** sd.cpp fits its
+    weights to the `max_vram` it is given, and its CUDA context and the buffers of a run come on top. Measured on
+    the RTX 4090 (CUDA 12 build, Krea 2 Turbo Q4_K_M, 768², 8 GB limit setting, NVML sampling): 418 MiB and
+    389 MiB over the plan in two first runs. A model not yet run with its weights off the card is planned with
+    420 MiB and 5 % (441 MiB, `peak_overrun_source: "recorded"`); once one such run of it is measured, its own
+    overrun replaces the figure (`"measured"`). The figure is applied to every engine that computes on a card;
+    Vulkan and Metal were not measured.
+86. **A card the NVIDIA driver does not list is told integrated or discrete by its own memory.** The adapter's own
+    memory is read once a process: on Windows `HardwareInformation.qwMemorySize` of the display class in the
+    registry (the adapter with the most of it that is not Microsoft's), on Linux amdgpu's `mem_info_vram_total`.
+    Under 2 GiB of its own it is integrated graphics (Intel UHD/Iris report 128 MiB, AMD APUs their 512 MiB to
+    2 GiB carve-out): it is budgeted as half of the computer's memory with 4 GiB of that kept free (L26). From
+    2 GiB on it is a discrete card (the smallest card sd.cpp can draw on has 4 GB; an APU whose carve-out is set
+    above 2 GiB is then counted by its carve-out, which only makes its budget smaller): its own memory is its
+    total, the 4 GiB reserve of the computer's memory does not apply. A card whose own memory the system does not
+    tell (Intel on Linux, macOS) gets no card budget, as before integrated graphics was counted. Only an NVML card
+    is `live`: elsewhere no peak is sampled, what other programs hold is not measured, and the NVIDIA Sysmem
+    Fallback symptom is not offered.
+87. **Decoding in tiles is the engine's own retry on sd.cpp, not a way out.** sd.cpp's `decode_first_stage`
+    (`src/pipeline/diffusion_engine.cpp`, `backend_fit::prepare_vae_decode_retry_tiling`) retries a decode that
+    failed to allocate with tiles, halving them down to 4 latent pixels, by itself. A decode out of memory that
+    reaches the program has therefore already failed in the smallest tiles, and offering "decode in tiles" after it
+    would be an exit that cannot help. The adapter publishes no `tiled_decode` setting, so the program offers that
+    exit only for an engine that does; on sd.cpp a failed decode says `decode_too_large` (make the picture smaller)
+    and offers a smaller size.
+88. **The memory plans and the run journal answer together.** A plan's seconds are the engine's, else the
+    calibration store's (decisions 84, 85; `time_source` `measured` or `measured_other_start`), else the run
+    journal's of decision 48 (`time_source: journal`, not checked against the run, since the journal does not
+    tell a run that loaded the model from one that did not). The peak of a run is sampled through the arbiter's
+    probe: the driver's count of the process where it gives one (`peak_source: process`), else the card's use
+    above what other programs held (`card`); a test machine's probe counts no process. The catalogue, the
+    quantization a model runs with and its ways out judge the card by `Engines::card_for_choice` and
+    `card_for_fit` (the memory rules, the limit setting, integrated graphics by decision 86); the first run and
+    the set it offers keep `hw::card_memory` (decision 55), whose adapter is the same one decision 86 reads.
+    `setup::setup_status` asks for the card with the engines as their folders hold them, without the swap of a
+    staged build (decision 65), which only the start of the service makes.

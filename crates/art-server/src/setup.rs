@@ -456,11 +456,25 @@ pub(crate) fn take_neighbor_file(dest: &Path, size: u64, sha256: &str, cancel: &
     }
 }
 
-/// The video memory a loaded model takes, by component id; 0 for engines and runtimes. A model set names its own
-/// figure when its manifest entry is added.
+/// The video memory a loaded model takes, by component id: the weights of a quantization of the catalogue count
+/// with the encoder, the decoder and the working memory of their family; 0 for every other file.
 fn vram_estimate(id: &str) -> u64 {
-    let _ = id;
-    0
+    let doc = crate::families::doc();
+    let quant_of = |family: &'static crate::families::Family| family.variants.iter().find(|variant| variant.files.values().any(|file| file == id)).map(|variant| (family, variant.quant.as_str()));
+    match doc.families.iter().find_map(quant_of) {
+        Some((family, quant)) => crate::families::resident_bytes(doc, family, quant).unwrap_or(0),
+        None => 0,
+    }
+}
+
+/// The model a component is a quantization of: the family of the catalogue whose variant it is, else its id
+/// up to the first `-` (`alpha`, `alpha-q6_k`).
+pub(crate) fn model_group(id: &str) -> String {
+    crate::families::doc()
+        .families
+        .iter()
+        .find(|family| family.variants.iter().any(|variant| variant.files.values().any(|file| file == id)))
+        .map_or_else(|| id.split('-').next().unwrap_or(id).to_string(), |family| family.id.clone())
 }
 
 /// Файл на месте и (если размер задан) ровно этого размера. Ревизии закреплены, поэтому допуска нет:
@@ -2760,6 +2774,23 @@ mod tests {
         let n = ids.len();
         ids.dedup();
         assert_eq!(ids.len(), n, "id компонентов должны быть уникальны");
+    }
+
+    #[test]
+    fn each_quantization_of_the_catalogue_says_what_it_takes_on_the_card_and_groups_with_its_family() {
+        let doc = crate::families::doc();
+        let family = doc.family("qwen-image-21-turbo").unwrap();
+        let estimates: Vec<(String, u64)> = family.variants.iter().map(|variant| (variant.quant.clone(), vram_estimate(variant.files.values().next().unwrap()))).collect();
+        for (quant, bytes) in &estimates {
+            let weights: u64 = family.variants.iter().find(|variant| &variant.quant == quant).unwrap().files.values().map(|id| doc.file(id).unwrap().bytes).sum();
+            assert!(*bytes > weights + family.memory.work_bytes, "{quant}: {bytes} counts the encoder, the decoder and the work beside {weights}");
+        }
+        assert!(estimates.windows(2).all(|pair| pair[0].1 != pair[1].1), "{estimates:?}");
+        let ids: Vec<&str> = family.variants.iter().flat_map(|variant| variant.files.values().map(String::as_str)).collect();
+        assert!(ids.iter().all(|id| model_group(id) == "qwen-image-21-turbo"), "{ids:?}");
+        assert_ne!(model_group("image-krea2-turbo"), model_group(ids[0]), "two families are two choices");
+        assert_eq!(vram_estimate("image-vae-wan21"), 0, "a part of a model is not a model");
+        assert_eq!((model_group("alpha-q6_k"), vram_estimate("sd-engine-vulkan")), ("alpha".to_string(), 0));
     }
 
     #[test]

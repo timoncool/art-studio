@@ -1157,6 +1157,36 @@
         "reference": "Take the selected as references", "download": "Download the selected", "remove": "Move the selected to the trash"
       }
     },
+    "memory": {
+      "problem": {
+        "larger": "The model does not fit the card: it takes {{needed}} GB, the card has {{budget}} GB for it",
+        "ram": "The model does not fit the computer's memory: it takes {{needed}} GB, {{budget}} GB are free",
+        "work": "A picture this large does not fit the {{budget}} GB the model may use",
+        "ranOut": "The memory ran out"
+      },
+      "where": {
+        "card": {
+          "loading": "The card's memory ran short while the model was loading",
+          "drawing": "The card's memory ran short while the picture was drawn",
+          "decoding": "The card's memory ran short while the picture was decoded"
+        },
+        "ram": {
+          "loading": "The computer's memory ran short while the model was loading",
+          "drawing": "The computer's memory ran short while the picture was drawn",
+          "decoding": "The computer's memory ran short while the picture was decoded"
+        }
+      },
+      "exit": {
+        "ram": "With swapping (slower)",
+        "ramTimed": "With swapping ({{time}} per picture)",
+        "disk": "Read from the disk (much slower)",
+        "size": "Make it {{width}} × {{height}}",
+        "quant": "Take {{quant}} ({{size}} GB)",
+        "tiles": "Decode in tiles"
+      },
+      "whatToDo": "What to do",
+      "quantStarted": "{{quant}} is being downloaded. Create again when it is installed."
+    },
     "launch": {
       "vary": "Variations",
       "refine": "Refine",
@@ -1186,6 +1216,7 @@
       },
       "seconds": "~{{value}} s",
       "minutes": "~{{value}} min",
+      "otherStart": "{{time}}, measured on pictures that started otherwise (with or without loading the model)",
       "starting": "Starting the engine",
       "working": "Working",
       "picture": "Picture {{index}}/{{total}}",
@@ -1326,6 +1357,59 @@
       "aboutHint": "Version, links and the data folder",
       "privacy": "Privacy",
       "privacyHint": "Where data goes, anonymous statistics and news"
+    },
+    "memory": {
+      "title": "Memory",
+      "loading": "Reading the memory",
+      "now": "A model may take {{budget}} GB of the card now · {{free}} of {{total}} GB free",
+      "nowNoCard": "No graphics card is used: models run in the computer's memory, {{free}} GB free",
+      "shared": "the card shares the computer's memory, 4 GB of it stay free",
+      "mode": "When a model is larger than the card",
+      "modes": {
+        "auto": "Stop and ask",
+        "ram": "Use the computer's memory",
+        "disk": "Use the memory and the disk"
+      },
+      "modeHint": {
+        "auto": "The launch stops and offers the ways out. Nothing is slowed down without your choice.",
+        "ram": "What the card does not hold lies in the computer's memory and is fed to the card in parts. The picture is the same, it takes longer.",
+        "disk": "What the memory does not hold either is read from the disk as needed. The picture is the same, it takes much longer."
+      },
+      "reserve": "Memory left free on the card",
+      "reserveHint": "For the screen, other programs and the engine's peaks. A model gets the free memory less this.",
+      "limit": "Count the card as a smaller one",
+      "limitHint": "To see how the studio behaves on a card with less memory, or to leave a part of the card to another program.",
+      "limitOff": "No limit",
+      "idle": "Unload an idle model after",
+      "idleHint": "The card is then free for games and other programs while the window stays open.",
+      "idleNever": "Never",
+      "minutes_one": "{{count}} minute",
+      "minutes_other": "{{count}} minutes",
+      "pin": "Keep the model in memory",
+      "pinHint": "A pinned model is not unloaded for being idle.",
+      "pinNow": "Pin the model in memory",
+      "unpin": "Unpin the model",
+      "weights": "Weights",
+      "weightsQuant": "Quantized: faster and lighter",
+      "weightsFull": "Full: more exact, slower",
+      "weightsHint": {
+        "quant": "The quantization chosen for this card.",
+        "full": "Full weights are taken when they are installed. What the card does not hold is fed to it while the picture is computed; the time is measured on the first picture."
+      },
+      "calibration": "Calibrate the plans",
+      "calibrationHint": "Three short runs at 512, 768 and 1024 pixels measure the real memory peak and the time of a step on this card.",
+      "failed": "The memory settings were not read or changed: {{reason}}. Try again; if it repeats, restart the program.",
+      "measured_one": "Calibrated: {{count}} model",
+      "measured_other": "Calibrated: {{count}} models",
+      "calibrate": "Calibrate",
+      "calibrating": "Measuring…",
+      "stale": "Some measures were taken on another driver and may be out of date. Calibrate again.",
+      "peakOver": "The last picture took {{peak}} GB of the card, the plan said {{plan}} GB. Calibrate the model.",
+      "timeOff": "The last picture took {{took}} s, the plan said {{plan}} s. Calibrate the model.",
+      "quants": "Quantization chosen for a model",
+      "quantsHint": "Chosen by a way out of a memory problem. Automatic lets the card choose again.",
+      "quantWaiting": "not on disk yet: the model runs with its earlier quantization",
+      "quantAuto": "Automatic"
     },
     "uiLanguage": "Interface language",
     "uiLanguageHint": "Buttons, hints and messages of the studio",
@@ -1763,6 +1847,22 @@
   "float": {
     "dock": "Return to the header"
   },
+  "memory": {
+    "loaded": "In memory: {{model}}",
+    "leavesIn_one": "leaves in {{count}} minute",
+    "leavesIn_other": "leaves in {{count}} minutes",
+    "pinned": "pinned: stays until you free the card",
+    "pin": "Pin the model: do not unload it when idle",
+    "unpin": "Unpin the model: let it leave when idle",
+    "pinFailed": "The pin was not changed: {{reason}}. Try again or change it in Settings → Models → Memory.",
+    "modeFailed": "The memory mode did not change to “{{mode}}”: {{reason}}. Try again or choose it in Settings → Models → Memory.",
+    "quantFailed": "The quantization of {{model}} was not set back to automatic: {{reason}}. It stays {{quant}}; try again or press Automatic in Settings → Models → Memory.",
+    "readFailed": "The loaded model is not known: {{reason}}. It is asked again every few seconds.",
+    "quantAuto": "{{model}}: quantization back to automatic (now {{quant}})",
+    "retry": "Try again",
+    "calibrateLoaded": "Calibrate {{model}}: three short pictures measure its memory and time",
+    "calibrateFailed": "The calibration did not finish: {{reason}}. The earlier measures are kept; try again, or calibrate in Settings → Models → Memory."
+  },
   "monitor": {
     "popOut": "Detach the resource monitor",
     "title": "Resources",
@@ -1814,7 +1914,8 @@
       "train": "LoRA training",
       "pipeline": "Pipeline run",
       "benchmark": "Machine check",
-      "download": "Model download"
+      "download": "Model download",
+      "calibrate": "Memory calibration"
     }
   },
   "firstRun": {

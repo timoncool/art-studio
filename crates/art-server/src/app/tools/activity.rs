@@ -60,6 +60,7 @@ pub(super) const JOURNAL: &[(&str, &str, &str)] = &[
     ("styles_import", "import", "style"),
     ("style_render_preview", "create", "image"),
     ("engine_unload", "unload", "model"),
+    ("memory_calibrate", "update", "model"),
     ("studio_language_set", "update", "setting"),
     ("diagnostics_report", "create", "file"),
     ("project_create", "create", "project"),

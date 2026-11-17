@@ -20,7 +20,7 @@ const card = (id: string, change: Partial<ModelCard> = {}, caps: Partial<ModelCa
 const m1 = card("m1");
 const square = { width: 1024, height: 1024 };
 const none = { left: 0, right: 0, top: 0, bottom: 0 };
-const fits: PlanLine = { state: "ok", fit: "fits", seconds: 24, width: 1024, height: 1024 };
+const fits: PlanLine = { state: "ok", fit: "fits", seconds: 24, otherStart: false, width: 1024, height: 1024, problems: [] };
 
 const unit = (change: Partial<UnitView> = {}): UnitView => ({
   jobId: "j", index: 0, seed: 7, status: "running", position: null, stage: null, step: 0, steps: 0, pct: 0, frame: 0, work: null, size: square, error: null, refusal: {}, ...change,
@@ -173,7 +173,8 @@ describe("the strength being typed", () => {
 describe("routeOf", () => {
   const base = { model: m1, size: square, count: 4, plan: fits, shown: { width: 768, height: 512 }, factor: 2, sides: { left: 64, right: 64, top: 0, bottom: 0 } };
   it("gives a creation its model, size, count and the plan's time", () => {
-    expect(routeOf({ ...base, mode: null })).toEqual({ model: "M1", size: square, pictures: 4, seconds: 24, slower: false });
+    expect(routeOf({ ...base, mode: null })).toEqual({ model: "M1", size: square, pictures: 4, seconds: 24, otherStart: false, slower: false });
+    expect(routeOf({ ...base, mode: null, plan: { ...fits, otherStart: true } })).toMatchObject({ seconds: 24, otherStart: true });
     expect(routeOf({ ...base, mode: null, plan: { ...fits, fit: "with_offload" } as PlanLine }).slower).toBe(true);
     expect(routeOf({ ...base, mode: null, plan: { state: "asking" } }).seconds).toBeNull();
   });

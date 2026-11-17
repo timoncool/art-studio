@@ -51,7 +51,41 @@ export type Recipe = {
   template?: string;
 };
 export type Plan = { fit: "fits" | "with_offload" | "does_not_fit"; vram_bytes: number; ram_bytes: number; seconds: number | null; strategy: string };
-export type Planned = { recipe: Recipe; plan: Plan };
+/** One way out of a memory problem (`Exit` of `engines/advice.rs`): `kind` says which field the click applies. */
+export type MemoryExit = {
+  /** Seconds of a picture after the exit, where a run on this computer measured them. */
+  seconds?: number; text: string;
+} & (
+  | { kind: "weights_to_ram" | "weights_from_disk"; setting: { key: string; value: string } }
+  | { kind: "smaller_size"; size: Size }
+  /** `setting` chooses the quantization for the family; it is downloaded first when not `installed`. */
+  | { kind: "smaller_quant"; setting: { key: string; value: string }; quant: { family: string; quant: string; bytes: number; installed: boolean } }
+  | { kind: "tiled_decode"; raw: { key: string; value: unknown } }
+);
+/** What stops a picture for lack of memory: which memory, when, and the ways out. */
+export type MemoryProblem = {
+  code: "model_larger_than_card" | "memory_short" | "work_memory" | "out_of_memory";
+  blocks: boolean; memory: "card" | "ram"; when: "loading" | "drawing" | "decoding";
+  needed_bytes: number; budget_bytes: number; text: string; exits: MemoryExit[];
+};
+/** A known cause from the symptom guide, in the window's language. */
+export type Symptom = { code: string; text: string };
+export type Planned = { recipe: Recipe; plan: Plan; problems: MemoryProblem[]; time_source: "measured" | "measured_other_start" | "engine" | "journal" | "unknown"; time_stale: boolean };
+/** The memory rules of the settings as the service reads them. */
+export type MemoryRules = { mode: "auto" | "ram" | "disk"; reserve_bytes: number; limit_bytes: number | null; idle: number | null; pin: boolean; weights: "quant" | "full" };
+export type MemoryCard = { index: number; name: string; total_bytes: number; free_bytes: number; shared: boolean; live: boolean; counted_total_bytes: number; counted_free_bytes: number };
+export type MemoryMeasure = { engine: string; set: string; backend: string; offload: boolean; calibrated: boolean; driver: string | null; stale: boolean; runs: number; last_at: number | null };
+export type ChosenQuant = { family: string; name: string; quant: string; in_use: boolean };
+export type MemoryStatus = {
+  rules: MemoryRules;
+  limits: { vram_reserve_mb: [number, number]; vram_limit_mb: [number, number]; idle_unload_seconds: [number, number] };
+  cards: MemoryCard[]; ram: { total_bytes: number; free_bytes: number }; budget: { card_bytes: number | null; ram_bytes: number };
+  status: { busy: boolean; loaded: { engine: string; set: string; family: string; vram_bytes: number | null; idle_seconds: number; pinned: boolean; unloads_in_seconds: number | null } | null };
+  driver: string | null; measures: MemoryMeasure[];
+  /** The quantization a person chose per family; `in_use` is false while its files are not on disk. */
+  quants: ChosenQuant[];
+  last_run: { set: string; planned_vram_bytes: number; peak_vram_bytes: number | null; peak_within: boolean | null; planned_seconds: number | null; seconds: number; time_within: boolean | null; symptom: Symptom | null } | null;
+};
 /** A picture an installed file keeps with the prompt and the settings it was made with. */
 export type AssetExample = { n: number; url: string; prompt: string | null; negative: string | null; params: Record<string, unknown>; width: number | null; height: number | null; adult_level: number };
 /** A file of the library the program holds: a model, a LoRA, a decoder, an upscaler. */
@@ -81,7 +115,7 @@ export type Work = {
 };
 export type Size = { width: number; height: number };
 /** What a refusal carries beside its words: the size a model would take instead. */
-export type Refusal = { code?: string; requested?: Size; alternative?: Size };
+export type Refusal = { code?: string; requested?: Size; alternative?: Size; problems?: MemoryProblem[]; symptoms?: Symptom[] };
 export type ArtJobEvent =
   | { type: "queued"; position: number }
   | { type: "running" }
@@ -119,7 +153,12 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     let body: { error?: string; detail?: string } & Refusal & PromptFault = {};
     try { body = JSON.parse(text) as typeof body; } catch { body = { detail: text }; }
-    throw new ArtError(body.error ?? `http_${response.status}`, body.detail ?? text, { requested: body.requested, alternative: body.alternative }, { position: body.position, line: body.line, column: body.column, name: body.name, inner: body.inner });
+    throw new ArtError(
+      body.error ?? `http_${response.status}`,
+      body.detail ?? text,
+      { requested: body.requested, alternative: body.alternative, problems: body.problems, symptoms: body.symptoms },
+      { position: body.position, line: body.line, column: body.column, name: body.name, inner: body.inner },
+    );
   }
   return JSON.parse(text) as T;
 }
@@ -145,6 +184,11 @@ export type QueueTask = {
 export const art = {
   models: () => call<{ models: ModelCard[] }>("/models").then((answer) => answer.models),
   plan: (recipe: Recipe) => post<Planned>("/tasks/plan", recipe),
+  memory: () => call<MemoryStatus>("/memory"),
+  /** Runs the model at three sizes; its plans are then made from what the runs took. */
+  calibrate: (model: string) => post<{ memory: MemoryStatus }>("/memory/calibrate", { model }).then((answer) => answer.memory),
+  /** Starts the download of one quantization of a family of the catalogue. */
+  installQuant: (family: string, quant: string) => post<unknown>("/families/install", { family, quant }),
   assets: (query: { kind?: Asset["kind"]; family?: string; text?: string } = {}) => {
     const given = Object.entries(query).filter(([, value]) => value).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
     return call<{ assets: Asset[] }>(`/assets${given.length ? `?${given.join("&")}` : ""}`).then((answer) => answer.assets);

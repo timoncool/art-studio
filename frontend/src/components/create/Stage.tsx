@@ -1,8 +1,10 @@
 import type { CSSProperties, DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Brush, Download, Eraser, Heart, Image as ImageIcon, ImagePlus, MousePointerClick, SquareDashed, TriangleAlert, Type } from "lucide-react";
-import { art } from "../../lib/art";
+import { art, type Refusal } from "../../lib/art";
 import Grain from "./Grain";
+import { exitTime, exitWords, whereWords } from "./memoryExits";
+import { againOf, runMemoryExit, type Again } from "./useMemoryExit";
 import ExtendFrame from "./ExtendFrame";
 import { useCreate, type TaskView, type UnitView } from "./createStore";
 import { contextOf, dragWork } from "./feedDrag";
@@ -48,10 +50,45 @@ function Empty() {
   );
 }
 
+/**
+ * The ways out of a picture that failed for lack of memory, as buttons that send that picture again (`again`,
+ * its own recipe, not the form's), and what the symptom guide says.
+ */
+export function MemoryWays({ refusal, again }: { refusal: Refusal; again: Again | null }) {
+  const { t } = useTranslation();
+  const problems = refusal.problems;
+  const exits = problems?.flatMap((problem) => problem.exits);
+  const symptoms = refusal.symptoms;
+  if (!problems?.length && !symptoms?.length) return null;
+  return (
+    <>
+      {problems?.map((problem, at) => {
+        const where = whereWords(problem);
+        return <div key={at} className="cr-muted">{t(where.key, where.values ?? {})}</div>;
+      })}
+      {exits?.length ? (
+        <div className="cr-ways" role="group" aria-label={t("create.memory.whatToDo")}>
+          {exits.map((exit, at) => {
+            const timed = exitTime(exit);
+            const words = exitWords(exit, timed ? t(timed.key, timed.values ?? {}) : null);
+            return <button key={at} type="button" className="cr-chip" onClick={() => void runMemoryExit(exit, again)}>{t(words.key, words.values ?? {})}</button>;
+          })}
+        </div>
+      ) : null}
+      {symptoms?.length ? (
+        <div className="cr-guide">
+          <b>{t("create.memory.whatToDo")}</b>
+          <ul>{symptoms.map((symptom) => <li key={symptom.code}>{symptom.text}</li>)}</ul>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 function Hero({ task, unit }: { task: TaskView | null; unit: UnitView | null }) {
   const { t, i18n } = useTranslation();
   const set = useCreate((s) => s.set);
-  const submit = useCreate((s) => s.submit);
+  const enqueue = useCreate((s) => s.enqueue);
   const startFrom = useCreate((s) => s.startFrom);
   const mode = useCreate((s) => s.mode);
   const factor = useCreate((s) => s.factor);
@@ -60,6 +97,7 @@ function Hero({ task, unit }: { task: TaskView | null; unit: UnitView | null }) 
   const busy = working(unit);
   const now = useNow(busy);
   const alternative = unit?.refusal.alternative;
+  const again = unit?.status === "error" ? againOf(task, unit) : null;
   const finished = unit?.status === "done" ? unit.work : null;
   const decimal = (value: number) => value.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const line = task && unit && busy ? progressLine(task, unit, now, decimal).map((words) => t(words.key, words.values ?? {})).join(" · ") : "";
@@ -108,9 +146,10 @@ function Hero({ task, unit }: { task: TaskView | null; unit: UnitView | null }) 
         <div className="cr-empty">
           <TriangleAlert size={36} strokeWidth={1.5} />
           <div className="cr-failure">{unit.status === "cancelled" ? t("create.cancelled") : unit.error}</div>
-          {alternative && (
-            <button type="button" className="cr-chip" onClick={() => void submit(alternative)}>{t("create.useSize", { width: alternative.width, height: alternative.height })}</button>
+          {alternative && again && (
+            <button type="button" className="cr-chip" onClick={() => void enqueue({ ...again.recipe, width: alternative.width, height: alternative.height }, alternative)}>{t("create.useSize", { width: alternative.width, height: alternative.height })}</button>
           )}
+          {unit.status === "error" && <MemoryWays refusal={unit.refusal} again={again} />}
         </div>
       )}
     </div>

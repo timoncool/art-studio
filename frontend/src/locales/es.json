@@ -1167,6 +1167,36 @@
         "reference": "Usar lo seleccionado como referencias", "download": "Descargar lo seleccionado", "remove": "Mover lo seleccionado a la papelera"
       }
     },
+    "memory": {
+      "problem": {
+        "larger": "El modelo no cabe en la tarjeta: ocupa {{needed}} GB y la tarjeta tiene {{budget}} GB para él",
+        "ram": "El modelo no cabe en la memoria del equipo: ocupa {{needed}} GB y hay {{budget}} GB libres",
+        "work": "Una imagen tan grande no cabe en los {{budget}} GB que el modelo puede usar",
+        "ranOut": "Se agotó la memoria"
+      },
+      "where": {
+        "card": {
+          "loading": "La memoria de la tarjeta gráfica se agotó al cargar el modelo",
+          "drawing": "La memoria de la tarjeta gráfica se agotó al dibujar la imagen",
+          "decoding": "La memoria de la tarjeta gráfica se agotó al decodificar la imagen"
+        },
+        "ram": {
+          "loading": "La memoria del ordenador se agotó al cargar el modelo",
+          "drawing": "La memoria del ordenador se agotó al dibujar la imagen",
+          "decoding": "La memoria del ordenador se agotó al decodificar la imagen"
+        }
+      },
+      "exit": {
+        "ram": "Con intercambio (más lento)",
+        "ramTimed": "Con intercambio ({{time}} por imagen)",
+        "disk": "Leer del disco (mucho más lento)",
+        "size": "Hacerla de {{width}} × {{height}}",
+        "quant": "Usar {{quant}} ({{size}} GB)",
+        "tiles": "Decodificar por teselas"
+      },
+      "whatToDo": "Qué hacer",
+      "quantStarted": "{{quant}} se está descargando. Pulse «Crear» de nuevo cuando esté instalado."
+    },
     "launch": {
       "vary": "Variaciones",
       "refine": "Refinar",
@@ -1197,6 +1227,7 @@
       },
       "seconds": "~{{value}} s",
       "minutes": "~{{value}} min",
+      "otherStart": "{{time}}, medido en imágenes que empezaron de otro modo (con o sin cargar el modelo)",
       "starting": "Iniciando el motor",
       "working": "En curso",
       "picture": "Imagen {{index}}/{{total}}",
@@ -1339,6 +1370,61 @@
       "aboutHint": "Versión, enlaces y carpeta de datos",
       "privacy": "Privacidad",
       "privacyHint": "Adónde van los datos, estadísticas anónimas y noticias"
+    },
+    "memory": {
+      "title": "Memoria",
+      "loading": "Leyendo el estado de la memoria",
+      "now": "Ahora un modelo puede usar {{budget}} GB de la tarjeta · {{free}} de {{total}} GB libres",
+      "nowNoCard": "No se usa ninguna tarjeta gráfica: los modelos se calculan en la memoria del equipo, {{free}} GB libres",
+      "shared": "la tarjeta toma memoria del equipo y 4 GB de ella quedan libres",
+      "mode": "Cuando un modelo es mayor que la tarjeta",
+      "modes": {
+        "auto": "Detenerse y preguntar",
+        "ram": "Usar la memoria del equipo",
+        "disk": "Usar la memoria y el disco"
+      },
+      "modeHint": {
+        "auto": "El inicio se detiene y ofrece las salidas. Nada se ralentiza sin que usted lo elija.",
+        "ram": "Lo que no cabe en la tarjeta queda en la memoria del equipo y pasa a la tarjeta por partes. La imagen es la misma y tarda más.",
+        "disk": "Lo que tampoco cabe en la memoria se lee del disco según haga falta. La imagen es la misma y tarda mucho más."
+      },
+      "reserve": "Memoria que se deja libre en la tarjeta",
+      "reserveHint": "Para la pantalla, otros programas y los picos del motor. El modelo recibe la memoria libre menos esta reserva.",
+      "limit": "Contar la tarjeta como una más pequeña",
+      "limitHint": "Para ver cómo se comporta el estudio en una tarjeta con menos memoria, o para dejar parte de la tarjeta a otro programa.",
+      "limitOff": "Sin límite",
+      "idle": "Descargar un modelo inactivo tras",
+      "idleHint": "La tarjeta queda libre para juegos y otros programas mientras la ventana sigue abierta.",
+      "idleNever": "Nunca",
+      "minutes_one": "{{count}} minuto",
+      "minutes_many": "{{count}} de minutos",
+      "minutes_other": "{{count}} minutos",
+      "pin": "Mantener el modelo en memoria",
+      "pinHint": "Un modelo fijado no se descarga por estar inactivo.",
+      "pinNow": "Fijar el modelo en memoria",
+      "unpin": "Soltar el modelo",
+      "weights": "Pesos",
+      "weightsQuant": "Cuantizados: más rápidos y ligeros",
+      "weightsFull": "Completos: más exactos y más lentos",
+      "weightsHint": {
+        "quant": "La cuantización elegida para esta tarjeta.",
+        "full": "Se usan los pesos completos cuando están instalados. Lo que no cabe en la tarjeta se le pasa durante el cálculo; el tiempo se mide en la primera imagen."
+      },
+      "calibration": "Calibrar los planes",
+      "calibrationHint": "Tres pruebas cortas a 512, 768 y 1024 píxeles miden el pico real de memoria y el tiempo de un paso en esta tarjeta.",
+      "failed": "Los ajustes de memoria no se leyeron ni cambiaron: {{reason}}. Inténtelo de nuevo; si se repite, reinicie el programa.",
+      "measured_one": "Calibrado: {{count}} modelo",
+      "measured_many": "Calibrados: {{count}} de modelos",
+      "measured_other": "Calibrados: {{count}} modelos",
+      "calibrate": "Calibrar",
+      "calibrating": "Midiendo…",
+      "stale": "Algunas medidas se tomaron con otro controlador y pueden estar desfasadas. Calibre de nuevo.",
+      "peakOver": "La última imagen ocupó {{peak}} GB de la tarjeta y el plan decía {{plan}} GB. Calibre el modelo.",
+      "timeOff": "La última imagen tardó {{took}} s y el plan decía {{plan}} s. Calibre el modelo.",
+      "quants": "Cuantización elegida para un modelo",
+      "quantsHint": "Elegida como salida a un problema de memoria. Automática deja que la tarjeta vuelva a elegir.",
+      "quantWaiting": "todavía no está en el disco: el modelo sigue con su cuantización anterior",
+      "quantAuto": "Automática"
     },
     "uiLanguage": "Idioma de la interfaz",
     "uiLanguageHint": "Botones, pistas y mensajes del estudio",
@@ -1776,6 +1862,23 @@
   "float": {
     "dock": "Volver a la cabecera"
   },
+  "memory": {
+    "loaded": "En memoria: {{model}}",
+    "leavesIn_one": "sale en {{count}} minuto",
+    "leavesIn_many": "sale en {{count}} de minutos",
+    "leavesIn_other": "sale en {{count}} minutos",
+    "pinned": "fijado: se queda hasta que libere la tarjeta",
+    "pin": "Fijar el modelo: no descargarlo cuando esté inactivo",
+    "unpin": "Soltar el modelo: que salga cuando esté inactivo",
+    "pinFailed": "No se cambió la fijación: {{reason}}. Inténtelo de nuevo o cámbiela en Ajustes → Modelos → Memoria.",
+    "modeFailed": "El modo de memoria no cambió a «{{mode}}»: {{reason}}. Inténtelo de nuevo o elíjalo en Ajustes → Modelos → Memoria.",
+    "quantFailed": "La cuantización de {{model}} no volvió a automática: {{reason}}. Sigue en {{quant}}; inténtelo de nuevo o pulse «Automática» en Ajustes → Modelos → Memoria.",
+    "readFailed": "No se sabe qué modelo está cargado: {{reason}}. Se vuelve a consultar cada pocos segundos.",
+    "quantAuto": "{{model}}: cuantización de nuevo automática (ahora {{quant}})",
+    "retry": "Reintentar",
+    "calibrateLoaded": "Calibrar {{model}}: tres imágenes cortas miden su memoria y su tiempo",
+    "calibrateFailed": "La calibración no terminó: {{reason}}. Se conservan las medidas anteriores; inténtelo de nuevo o calibre en Ajustes → Modelos → Memoria."
+  },
   "monitor": {
     "popOut": "Separar el monitor de recursos",
     "title": "Recursos",
@@ -1827,7 +1930,8 @@
       "train": "Entrenamiento de LoRA",
       "pipeline": "Ejecución de pipeline",
       "benchmark": "Comprobación de la máquina",
-      "download": "Descarga de modelos"
+      "download": "Descarga de modelos",
+      "calibrate": "Calibración de memoria"
     }
   },
   "firstRun": {

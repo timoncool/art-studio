@@ -13,6 +13,7 @@ mod hub;
 mod journal;
 mod localize;
 mod machine_api;
+mod memory_api;
 mod network_api;
 mod projects_api;
 mod prompts_api;

@@ -1147,6 +1147,36 @@
         "reference": "将所选用作参考图", "download": "下载所选", "remove": "将所选移到回收站"
       }
     },
+    "memory": {
+      "problem": {
+        "larger": "模型装不进显卡：它需要 {{needed}} GB，显卡可给它 {{budget}} GB",
+        "ram": "模型装不进电脑内存：它需要 {{needed}} GB，空闲 {{budget}} GB",
+        "work": "这么大的图片装不进模型可用的 {{budget}} GB",
+        "ranOut": "内存不足"
+      },
+      "where": {
+        "card": {
+          "loading": "加载模型时显卡显存不足",
+          "drawing": "绘制图片时显卡显存不足",
+          "decoding": "解码图片时显卡显存不足"
+        },
+        "ram": {
+          "loading": "加载模型时电脑内存不足",
+          "drawing": "绘制图片时电脑内存不足",
+          "decoding": "解码图片时电脑内存不足"
+        }
+      },
+      "exit": {
+        "ram": "借用电脑内存计算（较慢）",
+        "ramTimed": "借用电脑内存计算（每张图片{{time}}）",
+        "disk": "从磁盘读取（慢得多）",
+        "size": "改为 {{width}} × {{height}}",
+        "quant": "改用 {{quant}}（{{size}} GB）",
+        "tiles": "分块解码"
+      },
+      "whatToDo": "怎么办",
+      "quantStarted": "正在下载 {{quant}}。安装完成后请再次点击“创建”。"
+    },
     "launch": {
       "vary": "变体",
       "refine": "细化",
@@ -1175,6 +1205,7 @@
       },
       "seconds": "约 {{value}} 秒",
       "minutes": "约 {{value}} 分钟",
+      "otherStart": "{{time}}，依据启动方式不同的图片测得（是否先加载模型）",
       "starting": "正在启动引擎",
       "working": "正在处理",
       "picture": "图片 {{index}}/{{total}}",
@@ -1313,6 +1344,57 @@
       "aboutHint": "版本、链接与数据文件夹",
       "privacy": "隐私",
       "privacyHint": "数据去向、匿名统计和新闻"
+    },
+    "memory": {
+      "title": "内存",
+      "loading": "正在读取内存状态",
+      "now": "模型现在可使用显卡的 {{budget}} GB · 共 {{total}} GB，空闲 {{free}} GB",
+      "nowNoCard": "未使用显卡：模型在电脑内存中运行，空闲 {{free}} GB",
+      "shared": "显卡占用电脑内存，其中 4 GB 保持空闲",
+      "mode": "模型比显卡大时",
+      "modes": {
+        "auto": "停下并询问",
+        "ram": "使用电脑内存",
+        "disk": "使用内存和磁盘"
+      },
+      "modeHint": {
+        "auto": "启动会停下并给出解决办法。未经你选择，不会放慢任何计算。",
+        "ram": "显卡装不下的部分放在电脑内存里，分批送入显卡。图片不变，耗时更长。",
+        "disk": "内存也装不下的部分按需从磁盘读取。图片不变，耗时长得多。"
+      },
+      "reserve": "显卡上保留的空闲内存",
+      "reserveHint": "留给屏幕、其他程序和引擎的峰值。模型可用的是空闲内存减去这部分。",
+      "limit": "把显卡当作更小的显卡",
+      "limitHint": "用来查看工作室在内存更少的显卡上的表现，或把显卡的一部分留给其他程序。",
+      "limitOff": "不限制",
+      "idle": "空闲多久后卸载模型",
+      "idleHint": "窗口保持打开，显卡则空出来给游戏和其他程序。",
+      "idleNever": "从不",
+      "minutes_other": "{{count}} 分钟",
+      "pin": "让模型留在内存中",
+      "pinHint": "已固定的模型不会因空闲而卸载。",
+      "pinNow": "把模型固定在内存中",
+      "unpin": "取消固定模型",
+      "weights": "权重",
+      "weightsQuant": "量化：更快更轻",
+      "weightsFull": "完整：更精确，更慢",
+      "weightsHint": {
+        "quant": "为这块显卡选择的量化版本。",
+        "full": "已安装完整权重时使用它。显卡装不下的部分在计算过程中送入显卡；耗时在第一张图片上测得。"
+      },
+      "calibration": "校准计划",
+      "calibrationHint": "在 512、768 和 1024 像素下各短跑一次，测出这块显卡上真实的内存峰值和每步耗时。",
+      "failed": "内存设置未能读取或更改：{{reason}}。请重试；如果再次出现，请重启程序。",
+      "measured_other": "已校准 {{count}} 个模型",
+      "calibrate": "校准",
+      "calibrating": "正在测量…",
+      "stale": "部分测量是在另一个驱动上做的，可能已过时。请重新校准。",
+      "peakOver": "上一张图片占用了显卡 {{peak}} GB，计划为 {{plan}} GB。请校准该模型。",
+      "timeOff": "上一张图片用了 {{took}} 秒，计划为 {{plan}} 秒。请校准该模型。",
+      "quants": "为模型选择的量化版本",
+      "quantsHint": "由内存不足时的解决办法选定。选“自动”后重新由显卡决定。",
+      "quantWaiting": "尚未下载到磁盘：模型仍使用原来的量化版本",
+      "quantAuto": "自动"
     },
     "uiLanguage": "界面语言",
     "uiLanguageHint": "工作室的按钮、提示和消息",
@@ -1750,6 +1832,21 @@
   "float": {
     "dock": "放回顶栏"
   },
+  "memory": {
+    "loaded": "内存中：{{model}}",
+    "leavesIn_other": "{{count}} 分钟后卸载",
+    "pinned": "已固定：在你释放显卡之前一直保留",
+    "pin": "固定模型：空闲时不卸载",
+    "unpin": "取消固定：空闲时让模型卸载",
+    "pinFailed": "固定状态未更改：{{reason}}。请重试，或在 设置 → 模型 → 内存 中更改。",
+    "modeFailed": "内存模式未切换为“{{mode}}”：{{reason}}。请重试，或在 设置 → 模型 → 内存 中选择。",
+    "quantFailed": "{{model}} 的量化版本未改回自动：{{reason}}。当前仍为 {{quant}}；请重试，或在 设置 → 模型 → 内存 中点击“自动”。",
+    "readFailed": "无法得知已加载的模型：{{reason}}。程序每隔几秒会再次查询。",
+    "quantAuto": "{{model}}：量化版本改回自动（当前 {{quant}}）",
+    "retry": "重试",
+    "calibrateLoaded": "校准 {{model}}：三张小图测量它的内存和时间",
+    "calibrateFailed": "校准未完成：{{reason}}。之前的测量已保留；请重试，或在 设置 → 模型 → 内存 中校准。"
+  },
   "monitor": {
     "popOut": "分离资源监视器",
     "title": "资源",
@@ -1801,7 +1898,8 @@
       "train": "LoRA 训练",
       "pipeline": "流水线运行",
       "benchmark": "本机检测",
-      "download": "下载模型"
+      "download": "下载模型",
+      "calibrate": "内存校准"
     }
   },
   "firstRun": {

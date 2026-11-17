@@ -90,3 +90,13 @@ fn a_small_card_gets_the_largest_quant_that_fits_and_no_model_it_cannot_hold() {
     assert!(comps.iter().all(|c| c.fits_vram.is_none()));
 }
 
+
+#[test]
+fn integrated_graphics_under_the_vulkan_build_are_judged_unless_the_processor_was_chosen() {
+    const GIB: u64 = 1 << 30;
+    assert!(judges_fit("cpu", false, 8 * GIB), "no CUDA build reads as cpu, yet the Vulkan build computes on the shared card");
+    assert!(!judges_fit("cpu", true, 8 * GIB), "the person chose the processor");
+    assert!(!judges_fit("cpu", false, 0), "no card any engine computes on");
+    assert!(judges_fit("vulkan", false, 8 * GIB) && judges_fit("gpu", false, 24 * GIB));
+}
+

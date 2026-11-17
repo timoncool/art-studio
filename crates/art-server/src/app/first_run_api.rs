@@ -44,7 +44,9 @@ fn report_now(state: &AppState) -> Result<Value, DlError> {
     );
     let store = crate::families::store();
     let disk = crate::families::Folder::new(&state.repo_root);
-    let overview = crate::families::overview(store.current(), store.refreshes(), crate::engines::hw::card_memory(), &disk, &EngineRuns::of(&state.engines));
+    let selection = crate::engines::selection::load_selection(&state.models_root);
+    let chosen = |family: &str| crate::models::chosen_quant(&selection, family);
+    let overview = crate::families::overview(store.current(), store.refreshes(), crate::engines::hw::card_memory(), &disk, &EngineRuns::of(&state.engines), &chosen);
     answer["sets"] = json!(overview.sets);
     Ok(answer)
 }

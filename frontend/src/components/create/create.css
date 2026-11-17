@@ -310,6 +310,11 @@
 .cr-problems ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .cr-problems li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
 .cr-problems li.note { color: var(--color-muted); }
+.cr-fixes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: none; max-width: 60%; }
+.cr-ways { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 560px; }
+.cr-guide { max-width: 560px; font-size: 13px; text-align: left; display: flex; flex-direction: column; gap: 6px; }
+.cr-guide b { font-weight: 500; color: var(--color-text); }
+.cr-guide ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .cr-start { width: 32px; height: 32px; flex: none; border-radius: 6px; object-fit: cover; }
 .cr-strength { display: inline-flex; align-items: center; gap: 8px; color: var(--color-muted); }
 .cr-strength input[type="range"] { width: 120px; accent-color: var(--color-accent); }
