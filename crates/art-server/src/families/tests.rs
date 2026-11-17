@@ -61,6 +61,34 @@ fn the_shipped_catalogue_names_every_file_with_its_revision_size_and_hash() {
     }
 }
 
+
+#[test]
+fn the_slots_of_a_family_are_the_slots_of_the_engines_recipe() {
+    let recipes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../art-engine-sdcpp/recipes");
+    let doc = shipped();
+    for family in doc.families.iter().filter(|family| !family.slots.is_empty()) {
+        let file = recipes.join(format!("{}.json", family.id));
+        let recipe: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()))).unwrap();
+        let declared: Vec<(&str, bool)> = recipe["slots"].as_array().unwrap().iter().map(|slot| (slot["id"].as_str().unwrap(), slot["required"].as_bool().unwrap())).collect();
+        for slot in &family.slots {
+            let required = declared.iter().find(|(id, _)| *id == slot.slot).unwrap_or_else(|| panic!("{}: the recipe has no slot {}", family.id, slot.slot)).1;
+            assert_eq!(slot.required, required, "{}: {}", family.id, slot.slot);
+        }
+        for (id, _) in declared.iter().filter(|(_, required)| *required) {
+            assert!(family.slots.iter().any(|slot| slot.slot == *id), "{}: the required slot {id} has no files", family.id);
+        }
+        let groups: Vec<Vec<&str>> = recipe["required_any"].as_array().into_iter().flatten().map(|group| group.as_array().unwrap().iter().map(|slot| slot.as_str().unwrap()).collect()).collect();
+        for group in &groups {
+            let members: Vec<&doc::Slot> = family.slots.iter().filter(|slot| group.contains(&slot.slot.as_str())).collect();
+            assert!(!members.is_empty(), "{}: no file for any of {group:?}", family.id);
+            assert!(members.iter().all(|slot| slot.one_of.is_some() && slot.one_of == members[0].one_of), "{}: {group:?} is one group", family.id);
+        }
+        for slot in family.slots.iter().filter(|slot| slot.one_of.is_some()) {
+            assert!(groups.iter().any(|group| group.contains(&slot.slot.as_str())), "{}: the recipe needs no one of a group with {}", family.id, slot.slot);
+        }
+    }
+}
+
 #[test]
 fn files_a_neighbour_program_has_keep_its_name_size_and_hash() {
     // Dungeon Ultimate's `du-server/src/setup.rs`: the same four values, or the neighbour's file is not taken

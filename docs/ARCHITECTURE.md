@@ -237,7 +237,12 @@ readers
 - **A refresh uninstalls nothing.** A model runs on the file at its place whatever the document pins now
   (`models::of_listed` asks whether a file is there); a file whose length is an earlier pin's is `outdated`, one of
   an unknown length `unrecognised`. `Store::take` carries the earlier pin of a file into `replaces` itself. An
-  outdated file is replaced only with `update: true`, through the recycle bin.
+  outdated file is replaced only with `update: true`, through the recycle bin, and it goes there only once the
+  download is sure to start (`Downloads::start_after`: its ids are known, nothing else downloads, the disk has
+  the space).
+- **Names.** The document names a model and a quantization (`Qwen3-VL-4B Q4_K_M`); what kind of part a file is
+  (text encoder, decoder, projector) is said in the window's language (`families::title`), in the download
+  manifest and in every answer.
 - **A document in use is leaked.** The manifest's records are `&'static` and outlive any lock, so a document
   that comes into use (at start, or a refresh with a higher revision) lives to the end of the process.
 - **The quantization for a card is a pure function** of the document, the card's memory in bytes (0: no card)
@@ -280,7 +285,9 @@ window / agent
 - **A link that expires.** A signed address of a site answers 403 or 410 when it runs out. For a loose file that
   is `link_expired`: `Downloads` asks the owner for the address again (`FileHooks::renewed` reads the page), keeps
   it with the job and runs the same files once more; the `.part` and its chunk manifest are keyed by the
-  destination, so only the chunks that had not come are fetched. At most five renewals per job.
+  destination, so only the chunks that had not come are fetched. At most five renewals per job; after them the
+  job fails as `link_expired`. When the site gives no other address, the 403 is the server's refusal of the file
+  (a key is missing, the repository is gated) and the job fails as `http_status`, not as an expired link.
 - **Marks.** `Entry::updates` reads a model's versions against the installed files: the anchor is the newest
   version one of whose files is here (by SHA-256); the card is `installed`, `outdated` (a newer version of the
   same base, named in `update`) or `newer_other_base`. An update is never a version of another base, and an

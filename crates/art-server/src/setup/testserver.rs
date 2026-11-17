@@ -46,7 +46,9 @@ fn answer(mut stream: TcpStream, body: &[u8], ranged: bool, heads: &Mutex<Vec<St
     if expiry.is_some_and(|expiry| head.lines().next().is_some_and(|line| line.contains("/signed/")) && signed_before >= expiry.alive) {
         // the refusal comes after the requests that were let through have been served whole, so a test knows
         // which chunks the download kept
-        std::thread::sleep(std::time::Duration::from_millis(1500));
+        if expiry.is_some_and(|expiry| expiry.alive > 0) {
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+        }
         return stream.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
     }
     let span = header(&head, "range: bytes=").filter(|_| ranged).and_then(|span| {

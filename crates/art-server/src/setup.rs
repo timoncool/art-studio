@@ -237,7 +237,7 @@ fn picture_components() -> Vec<Component> {
     let mut all: Vec<Component> = catalogue
         .downloads
         .iter()
-        .map(|download| downloaded(download.id, download.name.to_string(), crate::families::purpose(download.role, &catalogue.doc.users(download.id)), download.files, download.markers))
+        .map(|download| downloaded(download.id, crate::families::title(download.role, download.name), crate::families::purpose(download.role, &catalogue.doc.users(download.id)), download.files, download.markers))
         .collect();
     if cfg!(windows) {
         all.push(downloaded(
@@ -1790,7 +1790,7 @@ fn expired(error: DlError, files: &[LooseFile]) -> DlError {
     let url = error.details.as_ref().and_then(|details| details.get("url")).and_then(Value::as_str);
     match (error.code, status, url.and_then(|url| files.iter().find(|file| file.url == url))) {
         ("http_status", Some(403 | 410), Some(file)) => {
-            DlError::new(LINK_EXPIRED, t!("downloads-link-expired", file = file.dest_rel.clone())).with(json!({ "status": status, "url": file.url, "id": file.id }))
+            DlError::new(LINK_EXPIRED, t!("downloads-link-expired", file = file.dest_rel.clone())).with(json!({ "status": status, "url": file.url, "id": file.id, "cause": error.detail }))
         }
         _ => error,
     }

@@ -20,7 +20,7 @@ pub(crate) use doc::{Doc, Family, PartRole, Refused};
 pub(crate) use sets::{blocking, files_of, pick, plan, presence, union, Folder, PartFile, Presence};
 pub(crate) use store::{Loaded, Store, Taken, DEFAULT_URL};
 pub(crate) use view::overview;
-pub(crate) use words::purpose;
+pub(crate) use words::{purpose, title};
 
 static IN_USE: RwLock<Option<Arc<Store>>> = RwLock::new(None);
 

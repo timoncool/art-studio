@@ -53,6 +53,8 @@ async fn the_catalogue_is_answered_with_what_is_on_disk_and_an_install_is_refuse
     assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some("unknown_family")), "{refused}");
     let (status, refused) = call(&app, install(json!({ "family": "flux3-klein", "quant": "Q2_K" }))).await;
     assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some("unknown_quant")), "{refused}");
+    let (status, refused) = call(&app, install(json!({ "family": "flux3-klein", "only": ["image-no-such-file"] }))).await;
+    assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some("unknown_file")), "{refused}");
     let (status, refused) = call(&app, install(json!({ "family": "krea2-raw" }))).await;
     assert_eq!((status, refused["error"].as_str()), (StatusCode::CONFLICT, Some("nothing_listed")), "{refused}");
     let (status, refused) = call(&app, install(json!({ "set": "qwen-image-21", "quant": "Q8_0" }))).await;

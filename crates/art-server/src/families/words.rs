@@ -21,6 +21,15 @@ pub(crate) fn purpose(part: PartRole, models: &[&str]) -> String {
     t!("families-purpose", role = role(part), models = models.join(", "))
 }
 
+/// A file's name for a person. The document gives a model's own name and the quantization; what kind of part
+/// it is, is said in the window's language. A model itself is called by its name alone.
+pub(crate) fn title(part: PartRole, name: &str) -> String {
+    match part {
+        PartRole::Diffusion => name.to_string(),
+        _ => t!("families-part-name", role = role(part), name = name.to_string()),
+    }
+}
+
 /// "FLUX.3 Image Klein needs a file: VAE".
 pub(crate) fn needs(model: &str, part: PartRole) -> String {
     t!("families-needs-part", model = model.to_string(), part = role(part))

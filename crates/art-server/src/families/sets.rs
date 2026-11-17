@@ -224,7 +224,7 @@ pub(crate) struct PartFile {
 pub(crate) fn part_file(file: &FileEntry, slot: Option<&str>, required: bool, disk: &dyn Disk) -> PartFile {
     PartFile {
         id: file.id.clone(),
-        name: file.name.clone(),
+        name: super::words::title(file.role, &file.name),
         role: file.role,
         slot: slot.map(str::to_string),
         quant: file.quant.clone(),

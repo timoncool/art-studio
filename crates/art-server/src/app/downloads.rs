@@ -181,6 +181,13 @@ impl Downloads {
         if let Some((label, files)) = self.stopped_files(&ids) {
             return self.start_files(label, files);
         }
+        self.start_after(ids, || Ok(()))
+    }
+
+    /// Starts a download of components once `before` has run. `before` runs only when nothing refuses the
+    /// download (its ids are components, no other download runs, the disk has the space), so what it does to
+    /// make room for the download is never done for a download that does not start.
+    pub(crate) fn start_after(&self, ids: Vec<String>, before: impl FnOnce() -> Result<(), DlError>) -> Result<DownloadJob, DlError> {
         let known: Vec<String> = setup::manifest()
             .iter()
             .filter(|c| c.delivery == setup::Delivery::Download && ids.iter().any(|x| x == c.id))
@@ -194,6 +201,7 @@ impl Downloads {
             return Err(DlError::new("busy", t!("downloads-busy")));
         }
         setup::check_space(&self.inner.repo_root, &known)?;
+        before()?;
         self.begin(state, known.clone(), None, Vec::new(), Work::Components(known))
     }
 
@@ -342,13 +350,18 @@ impl Downloads {
             };
             // what came is in `.part` with its chunk manifest: the next round fetches only the rest, from the new address
             let id = error.details.as_ref().and_then(|details| details.get("id")).and_then(Value::as_str).map(str::to_string);
-            let Some(at) = files.iter().position(|file| Some(&file.id) == id.as_ref()) else { return Err(error) };
+            // the site gives no other address: the server refused the file, which is not a link that ran out
+            let refused = |error: &DlError| {
+                let details = error.details.clone().unwrap_or_default();
+                DlError::new("http_status", details["cause"].as_str().unwrap_or(&error.detail).to_string()).with(serde_json::json!({ "status": details["status"], "url": details["url"] }))
+            };
+            let Some(at) = files.iter().position(|file| Some(&file.id) == id.as_ref()) else { return Err(refused(&error)) };
             match hooks.as_ref().and_then(|hooks| hooks.renewed(&files[at])).filter(|url| url != &files[at].url) {
                 Some(url) => {
                     tracing::info!("the address of {} expired; the site gave a new one and the download goes on", files[at].dest_rel);
                     files[at].url = url;
                 }
-                None => return Err(error),
+                None => return Err(refused(&error)),
             }
             renewals += 1;
             let mut state = lock(&self.inner.state);
@@ -640,15 +653,65 @@ mod tests {
         assert_eq!(from_fresh.len(), 2, "only the two chunks that had not come are asked again: {from_fresh:?}");
         assert!(!from_fresh.contains(&kept[0]), "the chunk that came from the expired address is kept: {kept:?}");
 
-        // an address that keeps expiring ends the download with the code, after a bounded number of tries
+        // a server that refuses the file while the site gives the same address: that is the server's refusal,
+        // not a link that ran out
         let never = setup::testserver::serve_expiring(b"0123456789".to_vec(), 0);
         let dead = format!("{}/signed/dead.safetensors", never.url.trim_end_matches("/file.safetensors"));
+        let loose = |id: &str, url: &str| LooseFile { id: id.into(), url: url.into(), dest_rel: format!("models/lora/other/{id}.safetensors"), size: Some(10), sha256: None, key_of: None, meta: Value::Null };
         let d = Downloads::open(root.path());
         d.set_file_hooks(Arc::new(Renewing { fresh: dead.clone(), asked: Mutex::new(Vec::new()) }));
-        let file = LooseFile { id: "catalog:dead".into(), url: dead, dest_rel: "models/lora/other/dead.safetensors".into(), size: Some(10), sha256: None, key_of: None, meta: Value::Null };
-        d.start_files("Dead".into(), vec![file]).unwrap();
+        d.start_files("Refused".into(), vec![loose("refused", &dead)]).unwrap();
         let job = ended(&d);
-        assert_eq!((job.status, job.error_code.as_deref()), (DownloadStatus::Failed, Some("link_expired")));
+        assert_eq!((job.status, job.error_code.as_deref()), (DownloadStatus::Failed, Some("http_status")), "{:?}", job.error);
+
+        // every address the site gives runs out at once: the download ends with the code after a bounded number of tries
+        let d = Downloads::open(root.path());
+        let hooks = Arc::new(Rotating { base: format!("{}/signed/", never.url.trim_end_matches("/file.safetensors")), asked: std::sync::atomic::AtomicUsize::new(0) });
+        d.set_file_hooks(hooks.clone());
+        d.start_files("Expiring".into(), vec![loose("expiring", &format!("{}first", hooks.base))]).unwrap();
+        let job = ended(&d);
+        assert_eq!((job.status, job.error_code.as_deref()), (DownloadStatus::Failed, Some("link_expired")), "{:?}", job.error);
+        assert_eq!(hooks.asked.load(Ordering::SeqCst), MOST_RENEWALS);
+    }
+
+    /// A site that gives another address each time it is asked.
+    struct Rotating {
+        base: String,
+        asked: std::sync::atomic::AtomicUsize,
+    }
+
+    impl FileHooks for Rotating {
+        fn bearer(&self, _file: &LooseFile) -> Option<String> {
+            None
+        }
+
+        fn fetched(&self, _file: &LooseFile, _fetched: &Fetched) -> Result<(), DlError> {
+            Ok(())
+        }
+
+        fn renewed(&self, _file: &LooseFile) -> Option<String> {
+            Some(format!("{}{}", self.base, self.asked.fetch_add(1, Ordering::SeqCst)))
+        }
+    }
+
+    #[test]
+    fn what_makes_room_for_a_download_runs_only_when_the_download_starts() {
+        let root = tempfile::tempdir().unwrap();
+        let d = Downloads::open(root.path());
+        let ran = AtomicBool::new(false);
+        let make_room = || {
+            ran.store(true, Ordering::SeqCst);
+            Ok(())
+        };
+        assert_eq!(d.start_after(vec!["no-such-component".into()], make_room).unwrap_err().code, "nothing_to_download");
+        lock(&d.inner.state).active = Some(job(DownloadStatus::Downloading));
+        assert_eq!(d.start_after(vec!["test-variant".into()], make_room).unwrap_err().code, "busy");
+        assert!(!ran.load(Ordering::SeqCst), "nothing went to the bin for a download that did not start");
+        // a refusal of what makes room stops the download before it starts
+        lock(&d.inner.state).active = None;
+        let refused = d.start_after(vec!["test-variant".into()], || Err(DlError::new("bin_failed", "the bin is full"))).unwrap_err();
+        assert_eq!(refused.code, "bin_failed");
+        assert!(d.active().is_none());
     }
 
 

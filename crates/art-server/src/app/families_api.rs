@@ -121,7 +121,8 @@ fn engine_builds(target: Target<'_>, root: &Path) -> Vec<String> {
     ids
 }
 
-fn install_now(root: &Path, models_root: &Path, downloads: &Downloads, body: &Value) -> Result<Value, Failure> {
+/// `discard` takes files to the recycle bin.
+fn install_now(root: &Path, models_root: &Path, downloads: &Downloads, body: &Value, discard: &dyn Fn(&[std::path::PathBuf]) -> Result<(), String>) -> Result<Value, Failure> {
     let text = |name: &str| body.get(name).and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty());
     let Some(target) = text("family").map(Target::Family).or_else(|| text("set").map(Target::Set)) else {
         return Err(refused(StatusCode::BAD_REQUEST, "unknown_family", t!("families-unknown", id = String::new())));
@@ -132,22 +133,25 @@ fn install_now(root: &Path, models_root: &Path, downloads: &Downloads, body: &Va
         return Err(refused(StatusCode::CONFLICT, "offline", t!("families-offline")));
     }
     let files = wanted(target, text("quant"), root)?;
+    if let Some(unknown) = only.iter().flatten().find(|id| !files.iter().any(|file| &file.id == *id)) {
+        return Err(refused(StatusCode::BAD_REQUEST, "unknown_file", t!("families-unknown-file", id = unknown.clone())));
+    }
     let plan = families::plan(&files, only.as_deref(), update);
     let outdated = json!({ "files": plan.outdated, "text": (!plan.outdated.is_empty()).then(|| t!("families-update-needs-consent", files = plan.outdated.join(", "))) });
-    let mut ids = if only.is_some() { Vec::new() } else { engine_builds(target, root) };
-    ids.extend(plan.ids.iter().cloned());
+    let builds = if only.is_some() { Vec::new() } else { engine_builds(target, root) };
+    let build_bytes: u64 = crate::setup::manifest().iter().filter(|component| builds.iter().any(|id| id == component.id)).map(|component| component.size).sum();
+    let ids: Vec<String> = builds.into_iter().chain(plan.ids.iter().cloned()).collect();
     if ids.is_empty() {
         return Ok(json!({ "installed": true, "outdated": outdated }));
     }
-    if update {
-        // the earlier revision leaves through the recycle bin before its place is taken
-        let replaced: Vec<std::path::PathBuf> = files.iter().filter(|file| file.presence == families::Presence::Outdated && plan.ids.contains(&file.id)).map(|file| root.join(&file.file)).collect();
-        if !replaced.is_empty() {
-            trash::delete_all(&replaced).map_err(|error| refused(StatusCode::INTERNAL_SERVER_ERROR, "bin_failed", t!("assets-bin-failed", detail = error.to_string())))?;
-        }
-    }
-    let job = downloads.start(ids.clone()).map_err(Failure::Download)?;
-    Ok(json!({ "download": job, "ids": ids, "bytes": plan.bytes, "free_bytes": crate::setup::free_bytes(models_root), "outdated": outdated }))
+    // the earlier revision leaves through the recycle bin, and only once the download is sure to start
+    let replaced: Vec<std::path::PathBuf> = files.iter().filter(|file| file.presence == families::Presence::Outdated && plan.ids.contains(&file.id)).map(|file| root.join(&file.file)).collect();
+    let make_room = || match replaced.is_empty() {
+        true => Ok(()),
+        false => discard(&replaced).map_err(|error| DlError::new("bin_failed", t!("assets-bin-failed", detail = error))),
+    };
+    let job = downloads.start_after(ids.clone(), make_room).map_err(Failure::Download)?;
+    Ok(json!({ "download": job, "ids": ids, "bytes": plan.bytes + build_bytes, "free_bytes": crate::setup::free_bytes(models_root), "outdated": outdated }))
 }
 
 /// POST /families/install `{family | set, quant?, only?, update?}` — downloads everything the model or the set
@@ -155,7 +159,8 @@ fn install_now(root: &Path, models_root: &Path, downloads: &Downloads, body: &Va
 /// nothing is missing. `only` narrows it to the named downloads (one missing part); `update` also replaces the
 /// files that are an earlier revision, which without it are only listed in `outdated`.
 pub(super) async fn install(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
-    let answer = tokio::task::spawn_blocking(move || install_now(&state.repo_root, &state.models_root, &state.downloads, &body)).await;
+    let to_bin = |paths: &[std::path::PathBuf]| trash::delete_all(paths).map_err(|error| error.to_string());
+    let answer = tokio::task::spawn_blocking(move || install_now(&state.repo_root, &state.models_root, &state.downloads, &body, &to_bin)).await;
     match joined(answer) {
         Ok(Ok(answer)) => Json(answer).into_response(),
         Ok(Err(Failure::Refused(status, code, detail))) => refuse(status, code, detail),
