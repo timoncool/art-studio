@@ -39,6 +39,9 @@ pub(crate) struct Sample {
     /// The card's memory the plan of this run named; the peak above it is what a plan does not see.
     #[serde(default)]
     pub(crate) planned_bytes: Option<u64>,
+    /// The run came right after the model was loaded: its first steps also warm the card up.
+    #[serde(default)]
+    pub(crate) cold: bool,
     /// Unix seconds.
     pub(crate) at: u64,
 }
@@ -106,9 +109,11 @@ impl Entry {
 
     /// The seconds of a picture of `pixels` in `steps` steps once the model is loaded.
     pub(crate) fn seconds(&self, pixels: u64, steps: u32) -> Option<f32> {
+        // runs on a warm card are what a plan waits for; cold ones only until there are warm ones
+        let warm = self.samples.iter().any(|sample| !sample.cold);
         let mean = |of: &dyn Fn(&Sample) -> f64| -> Vec<(u64, f64)> {
             let mut sums: Vec<(u64, f64, u32)> = Vec::new();
-            for sample in &self.samples {
+            for sample in self.samples.iter().filter(|sample| !warm || !sample.cold) {
                 match sums.iter_mut().find(|(size, _, _)| *size == sample.pixels) {
                     Some((_, sum, count)) => {
                         *sum += of(sample);
@@ -246,7 +251,17 @@ mod tests {
     }
 
     fn sample(side: u64, step_ms: f64, peak_mib: u64) -> Sample {
-        Sample { pixels: side * side, steps: 4, step_ms, decode_ms: side, load_ms: 3000, peak_bytes: Some(peak_mib * MIB), planned_bytes: None, at: 1 }
+        Sample { pixels: side * side, steps: 4, step_ms, decode_ms: side, load_ms: 3000, peak_bytes: Some(peak_mib * MIB), planned_bytes: None, cold: false, at: 1 }
+    }
+
+    #[test]
+    fn a_run_right_after_the_load_counts_only_until_a_warm_one_is_measured() {
+        let entry = |samples: Vec<Sample>| Entry { key: key(), driver: None, calibrated: false, samples };
+        let cold = Sample { cold: true, ..sample(768, 1400.0, 2600) };
+        assert_eq!(entry(vec![cold]).seconds(768 * 768, 4).map(f32::round), Some(6.0), "4 cold steps of 1.4 s and 0.8 s decoding");
+        let both = entry(vec![cold, sample(768, 400.0, 2600)]);
+        assert_eq!(both.seconds(768 * 768, 4).map(f32::round), Some(2.0), "the warm run alone: 4 steps of 0.4 s and 0.8 s");
+        assert_eq!(entry(vec![Sample { planned_bytes: Some(2200 * MIB), ..cold }]).overrun_bytes(), Some((400.0 * MIB as f64 * 1.05) as u64));
     }
 
     #[test]

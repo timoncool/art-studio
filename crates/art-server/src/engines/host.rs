@@ -188,6 +188,13 @@ fn unix_now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs())
 }
 
+/// How a finished run went beside its output: the card's memory left at its peak, and whether the model was
+/// loaded for it.
+struct Ran {
+    free_at_peak: Option<u64>,
+    cold: bool,
+}
+
 struct Checked<'a> {
     entry: &'a Entry,
     manifest: EngineManifest,
@@ -306,9 +313,13 @@ impl Engines {
         self.helpers().iter().map(|helper| (helper.vram)()).sum()
     }
 
-    /// What the program holds on the card now and can give back.
-    fn freeable(&self) -> u64 {
-        self.model_bytes() + self.helper_bytes()
+    /// What the program holds on the card now and can give back. An engine names the weights it loaded; its
+    /// context and buffers live on the card too, so the card's use above what others held at the load counts
+    /// where it is more.
+    fn freeable(&self, machine: &Machine) -> u64 {
+        let others = self.held().as_ref().map(|held| held.others);
+        let measured = others.map_or(0, |others| arbiter::card_used(machine).saturating_sub(others));
+        self.model_bytes().max(measured) + self.helper_bytes()
     }
 
     fn checked(&self, model: &Model, request: &Request) -> Result<Checked<'_>, EngineError> {
@@ -429,7 +440,7 @@ impl Engines {
     pub(crate) fn plan(&self, model: &Model, request: &Request) -> Result<Advised, EngineError> {
         let checked = self.checked(model, request)?;
         let (rules, machine) = (self.rules(), self.machine(&checked));
-        let budget = self.budget(&machine, &rules, self.freeable());
+        let budget = self.budget(&machine, &rules, self.freeable(&machine));
         self.advise(&checked, model, request, &rules, &machine, budget)
     }
 
@@ -481,7 +492,7 @@ impl Engines {
         let rules = self.rules();
         let on_card = arbiter::computes_on_a_card(&checked.manifest);
         let mut machine = self.probe.now(on_card);
-        let mut budget = self.budget(&machine, &rules, self.freeable());
+        let mut budget = self.budget(&machine, &rules, self.freeable(&machine));
         let mut advised = self.advise(&checked, model, request, &rules, &machine, budget)?;
         if let Some(problem) = advised.problems.iter().find(|problem| problem.blocks) {
             return Err(EngineError::OutOfMemory { needed_bytes: problem.needed_bytes, budget_bytes: problem.budget_bytes });
@@ -495,7 +506,8 @@ impl Engines {
         }
         let has_card = budget.vram_bytes.is_some();
         let mut others = self.held().as_ref().map_or(0, |held| held.others);
-        if entry.engine.loaded().map(|loaded| loaded.set) != Some(model.set.id.clone()) {
+        let loaded_now = entry.engine.loaded().map(|loaded| loaded.set) != Some(model.set.id.clone());
+        if loaded_now {
             sink.progress(Progress { stage: Stage::Loading, step: 0, steps: 0, fraction: 0.0 });
             freed += entry.engine.loaded().and_then(|loaded| loaded.vram_bytes).unwrap_or(0);
             entry.engine.unload();
@@ -510,7 +522,7 @@ impl Engines {
                 }
                 // the budget is counted from what the card really answers once the unloaded memory is back
                 machine = self.wait_free(on_card, before.saturating_add(freed));
-                budget = self.budget(&machine, &rules, self.freeable());
+                budget = self.budget(&machine, &rules, self.freeable(&machine));
                 advised = self.advise(&checked, model, request, &rules, &machine, budget)?;
                 if let Some(problem) = advised.problems.iter().find(|problem| problem.blocks) {
                     return Err(EngineError::OutOfMemory { needed_bytes: problem.needed_bytes, budget_bytes: problem.budget_bytes });
@@ -532,7 +544,7 @@ impl Engines {
                 output.peak_vram_bytes = Some(peak.saturating_sub(others));
             }
             let free_at_peak = peak.and_then(|peak| machine.cards.first().map(|card| card.total.saturating_sub(peak)));
-            self.measured(&checked, model, request, &advised, output, free_at_peak);
+            self.measured(&checked, model, request, &advised, output, Ran { free_at_peak, cold: loaded_now });
         }
         if let Some(held) = self.held().as_mut() {
             held.last_used = Instant::now();
@@ -541,7 +553,8 @@ impl Engines {
     }
 
     /// Keeps what a finished run took and compares it with its plan.
-    fn measured(&self, checked: &Checked<'_>, model: &Model, request: &Request, advised: &Advised, output: &Output, free_at_peak: Option<u64>) {
+    fn measured(&self, checked: &Checked<'_>, model: &Model, request: &Request, advised: &Advised, output: &Output, ran: Ran) {
+        let Ran { free_at_peak, cold } = ran;
         // a picture that is only enlarged draws no steps: it says nothing about the model's time
         if request.operation == Operation::Upscale || request.steps == 0 {
             return;
@@ -583,6 +596,7 @@ impl Engines {
             load_ms: output.timings.load_ms,
             peak_bytes: peak,
             planned_bytes: Some(plan.vram_bytes - advised.peak_overrun_bytes.unwrap_or(0)),
+            cold,
             at: unix_now(),
         };
         // only a plain creation is a measure of the model: a refinement draws a part of the steps
@@ -643,6 +657,7 @@ impl Engines {
                 load_ms: output.timings.load_ms,
                 peak_bytes: output.peak_vram_bytes,
                 planned_bytes: None,
+                cold: false,
                 at: unix_now(),
             });
         }
@@ -679,7 +694,7 @@ impl Engines {
             }
         };
         let (rules, machine) = (self.rules(), self.machine(&checked));
-        let budget = self.budget(&machine, &rules, self.freeable());
+        let budget = self.budget(&machine, &rules, self.freeable(&machine));
         // a launch the rules stopped carries the plan's own problems; a run the engine ended carries what is tried next
         let before = match self.advise(&checked, model, request, &rules, &machine, budget) {
             Ok(advised) => advised.problems,
@@ -730,7 +745,7 @@ impl Engines {
         let rules = self.rules();
         let on_card = self.entries.iter().any(|entry| arbiter::computes_on_a_card(&entry.engine.describe()));
         let machine = self.probe.now(on_card);
-        let budget = self.budget(&machine, &rules, self.freeable());
+        let budget = self.budget(&machine, &rules, self.freeable(&machine));
         let driver = (self.driver)();
         let helpers: Vec<Value> = self.helpers().iter().map(|helper| json!({ "name": helper.name, "vram_bytes": (helper.vram)() })).collect();
         let measures: Vec<Value> = self
@@ -1208,8 +1223,16 @@ pub(crate) mod tests {
         if !calibration::peak_within(timed.plan.vram_bytes, second_peak) {
             failed.push(format!("second peak {} MiB against the plan's {} MiB", second_peak >> 20, timed.plan.vram_bytes >> 20));
         }
-        if !timed.plan.seconds.is_some_and(|planned| calibration::time_within(planned, took)) {
-            failed.push(format!("{took} s against {:?} s", timed.plan.seconds));
+        // the second plan has only the first, cold run to go by; the first run warmed the card up: the second, warm one is what plans are made from once it exists
+        let warm = engines.plan(&model, &request).unwrap();
+        let third = engines.run(&model, &request, &CancelFlag::new(), &mut Quiet).unwrap();
+        let took_warm = (third.timings.steps_ms + third.timings.decode_ms) as f32 / 1000.0;
+        println!("third: plan {} MiB, peak {:?} MiB, planned {:?} s, took {took_warm:.1} s (second took {took:.1} s)", warm.plan.vram_bytes >> 20, third.peak_vram_bytes.map(|bytes| bytes >> 20), warm.plan.seconds);
+        if !warm.plan.seconds.is_some_and(|planned| calibration::time_within(planned, took_warm)) {
+            failed.push(format!("{took_warm} s against {:?} s", warm.plan.seconds));
+        }
+        if !third.peak_vram_bytes.is_some_and(|peak| calibration::peak_within(warm.plan.vram_bytes, peak)) {
+            failed.push(format!("third peak {:?} against the plan's {}", third.peak_vram_bytes, warm.plan.vram_bytes));
         }
         engines.unload().unwrap();
         assert!(failed.is_empty(), "{failed:?}");
