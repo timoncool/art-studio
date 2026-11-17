@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Bookmark, Trash2, Undo2, X } from "lucide-react";
 import Hint from "../../Hint";
@@ -25,9 +25,12 @@ export function FormNotice() {
   const { t } = useTranslation();
   const notice = useKept((s) => s.notice);
   const say = useKept((s) => s.say);
+  const box = useRef<HTMLDivElement>(null);
+  // the panel scrolls and the control that was refused may be at its far end
+  useEffect(() => { if (notice) box.current?.scrollIntoView({ block: "nearest" }); }, [notice]);
   if (!notice) return null;
   return (
-    <div className="cr-undo cr-notice" role="alert">
+    <div ref={box} className="cr-undo cr-notice" role="alert">
       <span>{t(notice.key, notice.values ?? {})}</span>
       <button type="button" className="cr-icon cr-icon-s" title={t("create.form.noticeClose")} aria-label={t("create.form.noticeClose")} onClick={() => say(null)}><X size={15} /></button>
     </div>

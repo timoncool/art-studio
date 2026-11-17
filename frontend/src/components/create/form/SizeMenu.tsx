@@ -128,7 +128,7 @@ export default function SizeMenu({ model }: { model: ModelCard }) {
             );
           })}
           {own.map((one) => (
-            <span key={one.ratio} className={`cr-own-aspect${one.ratio === aspect ? " on" : ""}`}>
+            <span key={`own-${one.ratio}`} className={`cr-own-aspect${one.ratio === aspect ? " on" : ""}`}>
               <button type="button" aria-pressed={one.ratio === aspect} onClick={() => chooseAspect(one.ratio)}><b className="mono">{one.ratio}</b><small>{one.name}</small></button>
               <button type="button" className="cr-own-x" title={t("create.form.ownRemove", { name: one.name })} aria-label={t("create.form.ownRemove", { name: one.name })} onClick={() => removeAspect(one.ratio)}><X size={12} /></button>
             </span>

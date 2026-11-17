@@ -247,14 +247,14 @@
       "presetNeedsName": "The preset was not saved: it has no name. Type a name, then press Save.",
       "presetNeedsModel": "The preset was not saved: no model is chosen. Choose a model, then save again.",
       "hint": {
-        "model": "This model starts at {{width}} × {{height}} and {{steps}} steps. Choosing another model puts the megapixels and the settings back on that model's own values.",
+        "model": "Starts at {{width}} × {{height}} and {{steps}} steps. Another model puts megapixels and settings back on its own values.",
         "size": "The proportion and the megapixels give the pixels. This model's own size is {{width}} × {{height}}.",
         "count": "Pictures made by one press, from 1 to {{max}}. Each has its own seed.",
         "aspects": "A new proportion keeps the number of pixels. The model's own proportions come first.",
-        "megapixels": "The number of pixels: 1 MP is 1024 × 1024. More pixels take longer. 2K gives a long side of 2048.",
+        "megapixels": "The number of pixels: 1 MP is 1024 × 1024, and more pixels take longer. 2K gives a long side of 2048.",
         "exact": "Type either side, from {{min}} to {{max}} px. With the lock on, the other side keeps the proportion.",
         "ownAspect": "Keep a proportion of your own under a name, for example 21:9. Up to {{max}}.",
-        "quality": "Fast: half the steps and half the pixels. Quality: 1.5× of both, within the model's limit. Balanced: the model's own {{steps}} steps.",
+        "quality": "Fast halves the steps and the pixels; Quality takes 1.5× of both, within the model's limit. Balanced is the model's own {{steps}} steps.",
         "steps": "How many passes the model makes over the picture; time grows with them. The model's own is {{value}}.",
         "guidance": "How closely the picture follows the prompt: lower is freer, higher is stricter. The model's own is {{value}}.",
         "sampler": "The method of each step. The model's own is {{name}}; another one changes the picture at the same seed.",
@@ -262,7 +262,7 @@
         "seed": "The number a picture starts from: the same seed and settings give the same picture. A batch of 4 takes 4 seeds in a row.",
         "seedRecent": "Seeds of your latest pictures, up to {{max}}. A click locks that seed.",
         "advanced": "Settings of this model's family beyond the usual ones. Each starts on the family's own value; a dot marks a change.",
-        "presets": "A preset keeps the model, size, count, settings and seed mode under a name of up to 60 characters; the prompt only if you tick it."
+        "presets": "Keeps the model, size, count, settings and seed mode under a name of up to 60 characters. The prompt only if you tick it."
       },
       "command": {
         "quality": "Quality preset: {{name}}",
