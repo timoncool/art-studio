@@ -144,32 +144,31 @@ pub(crate) fn resample(image: &Pixels, width: u32, height: u32) -> Pixels {
     Pixels::new(width, height, image.channels, data).expect("the data is as long as the size says")
 }
 
-/// Whether a safetensors file holds 8-bit floating point weights (its header names them `F8_*`).
-pub(crate) fn holds_fp8(path: &Path) -> bool {
-    let Ok(mut file) = std::fs::File::open(path) else { return false };
+pub(crate) fn holds_fp8(path: &Path) -> Result<bool, EngineError> {
+    let gone = |_: std::io::Error| EngineError::MissingFile { path: path.display().to_string() };
+    let mut file = std::fs::File::open(path).map_err(gone)?;
+    // A file with no room for a header (or a header that is not one) is not a safetensors file with 8-bit weights.
     let mut length = [0u8; 8];
-    if file.read_exact(&mut length).is_err() {
-        return false;
+    match file.read_exact(&mut length) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(false),
+        Err(error) => return Err(gone(error)),
     }
     let length = u64::from_le_bytes(length);
     if length == 0 || length > 64 << 20 {
-        return false;
+        return Ok(false);
     }
     let mut header = vec![0u8; length as usize];
-    if file.read_exact(&mut header).is_err() {
-        return false;
+    match file.read_exact(&mut header) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(false),
+        Err(error) => return Err(gone(error)),
     }
-    String::from_utf8_lossy(&header).contains("\"F8_")
+    Ok(String::from_utf8_lossy(&header).contains("\"F8_"))
 }
 
-/// The bytes a file takes in memory once the engine has it: Vulkan computes 8-bit floating point weights
-/// through BF16, so such a file takes twice what it weighs on the disk; every other file takes its size.
-pub(crate) fn bytes_in_memory(path: &Path, bytes: u64, backend: BackendId) -> u64 {
-    if backend == BackendId::Vulkan && holds_fp8(path) {
-        bytes * 2
-    } else {
-        bytes
-    }
+pub(crate) fn bytes_in_memory(path: &Path, bytes: u64, backend: BackendId) -> Result<u64, EngineError> {
+    Ok(if backend == BackendId::Vulkan && holds_fp8(path)? { bytes * 2 } else { bytes })
 }
 
 /// A failure of the engine that a smaller memory budget cures: the device was lost, which on a card nearly full
@@ -237,10 +236,11 @@ mod tests {
         };
         let fp8 = file("fp8.safetensors", r#"{"w":{"dtype":"F8_E4M3","shape":[1],"data_offsets":[0,1]}}"#);
         let bf16 = file("bf16.safetensors", r#"{"w":{"dtype":"BF16","shape":[1],"data_offsets":[0,2]}}"#);
-        assert!(holds_fp8(&fp8) && !holds_fp8(&bf16) && !holds_fp8(&dir.join("gone")));
-        assert_eq!(bytes_in_memory(&fp8, 100, BackendId::Vulkan), 200);
-        assert_eq!(bytes_in_memory(&fp8, 100, BackendId::Cuda12), 100);
-        assert_eq!(bytes_in_memory(&bf16, 100, BackendId::Vulkan), 100);
+        assert!(holds_fp8(&fp8).unwrap() && !holds_fp8(&bf16).unwrap());
+        assert!(matches!(holds_fp8(&dir.join("gone")), Err(EngineError::MissingFile { .. })), "a file that cannot be read is an error, not a guess");
+        assert_eq!(bytes_in_memory(&fp8, 100, BackendId::Vulkan).unwrap(), 200);
+        assert_eq!(bytes_in_memory(&fp8, 100, BackendId::Cuda12).unwrap(), 100);
+        assert_eq!(bytes_in_memory(&bf16, 100, BackendId::Vulkan).unwrap(), 100);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

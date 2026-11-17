@@ -24,7 +24,6 @@ pub(crate) const STATUS_CANCELLED: c_int = 10;
 pub(crate) const TENSOR_U8: i32 = 1;
 
 pub(crate) const CANCEL_ALL: c_int = 0;
-pub(crate) const CANCEL_NEW_LATENTS: c_int = 1;
 pub(crate) const CANCEL_RESET: c_int = 2;
 
 const LOG_DEBUG: c_int = 0;

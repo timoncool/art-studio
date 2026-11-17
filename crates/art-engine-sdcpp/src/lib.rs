@@ -14,7 +14,6 @@ use std::io::Read;
 use std::os::raw::{c_int, c_void};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
@@ -352,8 +351,14 @@ impl SdcppEngine {
     }
 
     /// The memory the files take once loaded: Vulkan holds 8-bit float weights as BF16, twice their size.
-    fn weights(files: &BTreeMap<String, PathBuf>, backend: BackendId) -> u64 {
-        files.values().filter_map(|path| std::fs::metadata(path).ok().map(|meta| extras::bytes_in_memory(path, meta.len(), backend))).sum()
+    fn weights(files: &BTreeMap<String, PathBuf>, backend: BackendId) -> Result<u64, EngineError> {
+        files
+            .values()
+            .map(|path| {
+                let size = std::fs::metadata(path).map_err(|_| EngineError::MissingFile { path: path.display().to_string() })?.len();
+                extras::bytes_in_memory(path, size, backend)
+            })
+            .sum()
     }
 
     /// The build the next run goes through: the first whose library is on the disk.
@@ -491,7 +496,7 @@ impl Engine for SdcppEngine {
         let (_, known) = self.known(&set.family)?;
         validate(&known.family, request)?;
         let files = slots(&known.recipe, set)?;
-        let weights = Self::weights(&files, self.backend());
+        let weights = Self::weights(&files, self.backend())?;
         let hires = second_pass(&known.family, request)?;
         let (width, height) = hires.map_or((request.width, request.height), |hires| (hires.width, hires.height));
         let work = WORK_BASE_BYTES + width as u64 * height as u64 * WORK_BYTES_PER_PIXEL;
@@ -544,7 +549,7 @@ impl Engine for SdcppEngine {
         if status != library::STATUS_OK || context.is_null() {
             let detail = library.last_error();
             return Err(if status == library::STATUS_OUT_OF_MEMORY {
-                EngineError::OutOfMemory { needed_bytes: Self::weights(&files, self.backend()), budget_bytes: budget.vram_bytes.unwrap_or(budget.ram_bytes) }
+                EngineError::OutOfMemory { needed_bytes: Self::weights(&files, self.backend())?, budget_bytes: budget.vram_bytes.unwrap_or(budget.ram_bytes) }
             } else {
                 EngineError::Backend { code: if extras::device_lost(&detail) { "device_lost" } else { "load_failed" }.into(), detail }
             });
@@ -680,10 +685,10 @@ impl Engine for SdcppEngine {
             options.int("hires.target_width", hires.width as i64)?;
             options.int("hires.target_height", hires.height as i64)?;
             options.float("hires.denoising_strength", hires.denoise)?;
-            if hires.steps > 0 {
-                options.int("hires.steps", hires.steps as i64)?;
-            }
-            settings.insert("hires".into(), json!({ "width": hires.width, "height": hires.height, "denoise": hires.denoise, "steps": if hires.steps > 0 { hires.steps } else { request.steps } }));
+            // Left to the engine, a second pass of a refine would take the stretched schedule of the first pass.
+            let second_steps = if hires.steps > 0 { hires.steps } else { request.steps };
+            options.int("hires.steps", second_steps as i64)?;
+            settings.insert("hires".into(), json!({ "width": hires.width, "height": hires.height, "denoise": hires.denoise, "steps": second_steps }));
         }
         if let Some(cache) = extras::StepCache::of(&request.raw)? {
             options.string("cache.mode", &cache.mode)?;
@@ -727,22 +732,17 @@ impl Engine for SdcppEngine {
         };
         let stop = library.api.sd_cancel_generation;
         let stopped = context as usize;
-        // The engine looks at "no new latent" before each latent it starts, so one asked for before the first
-        // would end the run without a picture: the picture that is being made is the current one.
-        let sampling = Arc::new(AtomicBool::new(false));
-        let began = sampling.clone();
+        // The engine reads "no new latent" only before each latent of the batch, and a run is a batch of one:
+        // asked for while the latent is being prepared it ends the run with no picture, asked for later it
+        // changes nothing. The picture in hand is the current one, so only an abandon reaches the engine.
         let _watch = cancel.watch(move |kind| {
-            let mode = match kind {
-                CancelKind::Abandon => library::CANCEL_ALL,
-                CancelKind::AfterCurrent if began.load(Ordering::SeqCst) => library::CANCEL_NEW_LATENTS,
-                CancelKind::AfterCurrent => return,
-            };
-            unsafe { stop(stopped as *mut library::Ctx, mode) };
+            if kind == CancelKind::Abandon {
+                unsafe { stop(stopped as *mut library::Ctx, library::CANCEL_ALL) };
+            }
         });
 
         library::forget_logged_error();
         let mut outcome: *mut library::Outcome = std::ptr::null_mut();
-        sampling.store(true, Ordering::SeqCst);
         let status = unsafe { (library.api.sd_generate_image)(context, options.raw(), &mut outcome) };
         if status != library::STATUS_OK || outcome.is_null() {
             let detail = library.last_error();

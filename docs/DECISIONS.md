@@ -74,16 +74,25 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     on `steps - 1` whatever the rounding. A refine is limited to strength 0.95 (at 1 the engine drops the source
     and starts from noise); a fill keeps its 1. The longest schedule is a thousand steps (more where more steps
     are asked): a strength too small for that, or 0, is run at the smallest it allows, with the steps still exact. What the person sees as the strength, the scheduled steps and the
-    strength given to the engine are kept in the picture's settings.
+    strength given to the engine are kept in the picture's settings. The engine cuts whole steps, so the denoise it
+    really applies is `steps / scheduled` (at 4 steps and 0.9 the schedule is 5 and the denoise 0.8): the strength
+    shown is the one asked, `engine_strength` and `scheduled_steps` say what ran. A second pass of a refine is
+    given its steps explicitly (`hires_steps`, else the steps asked), never the stretched schedule.
 23. **A picture changed by words is a reference, not a start.** An edit by words passes its source to the engine
     as the first reference picture (`ref_images`) and sets no `init_image` and no strength, which is how FLUX.3
     Image Klein edits; the pictures a person adds follow it. Klein is offered one added picture (`references: 1`,
     the source and one: what was run on the card); more is raised when more was seen working.
+    Krea 2 Turbo is offered none: tried on the card with a reference and no edit LoRA, the engine takes the
+    picture in but returns a grid of patches (its edit presets, `docs/guides/edit.md`, are for community edit
+    LoRAs); references on Krea come with such a LoRA, which is not on this disk.
 24. **"Stop after the current picture" is a stop of the queue.** The engine's `SD_CANCEL_NEW_LATENTS` skips the
     batch members that have not started; the program makes one picture per run, so what it does for a task is
     cancel the units that wait and let the one in hand finish (`POST /tasks/{task}/cancel`, `when=after_current`;
-    `now` ends the one in hand too). The adapter still sends the engine `NEW_LATENTS` for a soft stop that
-    arrives while it samples, and never before the first latent (the engine would end the run with no picture).
+    `now` ends the one in hand too). The adapter never sends the engine `NEW_LATENTS`: the engine reads it only
+    before each latent of a batch and a run is a batch of one, so asked for while the latent is being prepared
+    (text encoding, weights read on the first run) it ends the run with no picture and `generation_failed`, and
+    asked for later it changes nothing. A soft stop reaching the adapter lets the picture finish; only an abandon
+    reaches the engine (`SD_CANCEL_ALL`). The testkit asks at every event of the preparation and while sampling.
 25. **The CUDA 12 build is a download of the pinned release** (`sd-engine-cuda12`, the asset of `engine-b0d4b74`,
     186 998 878 bytes, SHA-256 in `setup.rs`), chosen on an NVIDIA card the build and the driver run on
     (`hw::cuda_build`), else Vulkan. Its import `VCOMP140.DLL` belongs to the VC++ runtime the release script
