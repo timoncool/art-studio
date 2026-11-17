@@ -1,7 +1,7 @@
 import { ASPECTS, sizeFor, type Aspect, type ModelCard, type Recipe, type Sides, type Size } from "../../lib/art";
 import type { TaskView } from "./createStore";
 
-export const MAX_COUNT = 8;
+export const MAX_COUNT = 16;
 export type Mode = "upscale" | "extend" | "vary" | "refine" | null;
 export const EXTEND_ASPECTS = ["16:9", "3:2", "all", "9:16"] as const;
 export type ExtendAspect = (typeof EXTEND_ASPECTS)[number];

@@ -4,7 +4,7 @@ export const ALLOW: Allow = {
   tokens: new Set<string>([
     "OpenRouter", "GitHub", "Telegram", "X", "Claude Code", "Nerual Dreming",
     "Hugging Face", "HTTP", "HTTPS", "SOCKS5", "SOCKS4", "GPU", "VRAM", "RAM", "VRAM ·",
-    "v", "Studio",
+    "v", "Studio", "2K",
     "Content-Type",
     "YuE2 Studio", "MiniMax Music3 Studio", "ACE-Step Studio", "Dub Studio", "Speech Studio", "Art Studio", "Dungeon Ultimate", "Bulka", "VideoSOS",
   ]),
@@ -23,5 +23,5 @@ export const SAME_AS_EN: Record<"*" | "ru" | "zh" | "es" | "pt" | "fr", string[]
   zh: ["units.gb", "units.mb", "units.kb", "units.b"],
   es: ["settings.auto", "setup.error", "units.gb", "units.mb", "units.kb", "units.b", "units.watt", "hwPreset.ram", "journal.kind.proxy", "create.layer.control", "create.launch.seconds", "create.launch.minutes"],
   pt: ["settings.auto", "units.gb", "units.mb", "units.kb", "units.b", "units.watt", "hwPreset.ram", "journal.kind.download", "journal.kind.proxy", "create.launch.seconds", "create.launch.minutes"],
-  fr: ["settings.auto", "units.watt", "bridge.agent", "journal.kind.proxy", "create.layer.style", "create.operation.extend", "create.chain.extend", "models.page.description", "models.page.versions", "create.launch.seconds", "create.launch.minutes"],
+  fr: ["settings.auto", "units.watt", "bridge.agent", "journal.kind.proxy", "journal.kind.style", "create.layer.style", "create.operation.extend", "create.chain.extend", "models.page.description", "models.page.versions", "create.launch.seconds", "create.launch.minutes"],
 };

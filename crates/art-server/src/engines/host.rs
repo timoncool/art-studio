@@ -98,6 +98,14 @@ impl Engines {
         Self::new(Path::new("no-such-root"))
     }
 
+    /// The engines of `bare` and one more.
+    #[cfg(test)]
+    pub(crate) fn bare_with(entry: Entry) -> Self {
+        let mut engines = Self::bare();
+        engines.entries.push(entry);
+        engines
+    }
+
     pub(crate) fn root(&self) -> &Path {
         &self.root
     }
@@ -143,9 +151,18 @@ impl Engines {
         entry.engine.plan(&model.set, request, &budget)
     }
 
-    /// Runs one request on its model: plans, frees the card of another model, loads and runs.
+    #[cfg(test)]
     pub(crate) fn run(&self, model: &Model, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Output, EngineError> {
+        self.run_phased(model, request, cancel, sink, &|| {})
+    }
+
+    /// `run`, telling `started` once the card is this run's and before anything is loaded.
+    pub(crate) fn run_phased(&self, model: &Model, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink, started: &dyn Fn()) -> Result<Output, EngineError> {
         let _run = self.run.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if cancel.requested().is_some() {
+            return Err(EngineError::Cancelled);
+        }
+        started();
         let (entry, budget) = self.checked(model, request)?;
         let plan = entry.engine.plan(&model.set, request, &budget)?;
         if plan.fit == Fit::DoesNotFit {

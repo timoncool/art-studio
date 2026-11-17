@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { sizeFor, type ModelCard, type Size } from "../../lib/art";
+import type { ModelCard, Size } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
 import { openSettings } from "../../lib/settingsNav";
 import { typingIn } from "../../lib/shortcuts";
 import { mainLabel, sameAsTask, type MainLabel } from "./createLogic";
 import { useCreate, type TaskView } from "./createStore";
+import { useSize } from "./form/hooks";
 import { blocking, launchKey, launchProblems } from "./launch";
 import { fourVariants, openVariations, pickStartFile, refineShown, repeatExactly, repeatSettings, shownWork, varyNow } from "./launchActions";
 import { problemsOf, useSections, type Problem } from "./sections";
@@ -56,7 +57,7 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
   const variation = useCreate((s) => s.variation);
   const prompt = useCreate((s) => s.prompt);
   const modePrompt = useCreate((s) => s.modePrompt);
-  const aspect = useCreate((s) => s.aspect);
+  const size = useSize(model);
   const count = useCreate((s) => s.count);
   const plan = useCreate((s) => s.plan);
   const sides = useCreate((s) => s.sides);
@@ -89,7 +90,6 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
     void press();
   }
   if (listOpen && stops.length === 0) setListOpen(false);
-  const size = model ? sizeFor(model, aspect) : null;
   const base = t(LABEL_KEYS[mainLabel({ mode, busy, again: sameAsTask(task, { prompt, model: model?.id ?? null, count, size }) })]);
   const label = stops.length ? t("create.launch.problems", { label: base, count: stops.length }) : base;
   const reasons = stops.map((problem) => t(problem.words.key, problem.words.values ?? {})).join("; ");

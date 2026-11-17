@@ -123,6 +123,10 @@ pub async fn select_model(State(st): State<AppState>, Json(body): Json<Value>) -
             return (StatusCode::BAD_REQUEST, "empty value").into_response();
         }
         if !crate::engines::selection::is_selection_value(key, val) {
+            // an address refused for the key it carries is not repeated in the answer
+            if key == "families_url" {
+                return (StatusCode::BAD_REQUEST, "invalid value for families_url: it takes default or an https address without a login, a query or a fragment").into_response();
+            }
             return (StatusCode::BAD_REQUEST, format!("invalid value for {key}: {val:?}")).into_response();
         }
         if let Err(e) = crate::engines::selection::set_selection(&st.models_root, key, val) {

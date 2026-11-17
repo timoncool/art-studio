@@ -186,7 +186,10 @@ fn card(model: &Model) -> Card {
         access: Some(access(model)),
         url: format!("{SITE}/{}", model.id),
         installed: None,
+        mark: None,
         hashes: model.siblings.iter().flatten().filter_map(|sibling| sibling.lfs.as_ref()).map(|lfs| lfs.sha256.to_ascii_lowercase()).collect(),
+        // a repository is one version: the site lists no earlier ones to compare with
+        versions: Vec::new(),
     }
 }
 

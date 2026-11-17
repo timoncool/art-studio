@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowRight, Check, ChevronDown, Dices, Expand, Maximize2, Shuffle, SlidersHorizontal, Sparkles, TriangleAlert, X, type LucideIcon } from "lucide-react";
-import { sizeFor, type ModelCard } from "../../lib/art";
+import type { ModelCard } from "../../lib/art";
 import { useCreate } from "./createStore";
+import { useSize } from "./form/hooks";
 import { buttonMenu, estimateOf, ownsRecipe, routeOf, span, type MenuEntry } from "./launch";
 import { fourVariants, openVariations, refineShown, shownWork } from "./launchActions";
 import { shownOf } from "./taskViews";
@@ -143,8 +144,7 @@ export function MainButton({ launch }: { launch: Launch }) {
 export function RouteLine({ model, busy }: { model: ModelCard | undefined; busy: boolean }) {
   const { t } = useTranslation();
   const mode = useCreate((s) => s.mode);
-  const aspect = useCreate((s) => s.aspect);
-  const exactSize = useCreate((s) => s.exactSize);
+  const size = useSize(model);
   const count = useCreate((s) => s.count);
   const plan = useCreate((s) => s.plan);
   const factor = useCreate((s) => s.factor);
@@ -157,7 +157,7 @@ export function RouteLine({ model, busy }: { model: ModelCard | undefined; busy:
   const pictureModel = useCreate((s) => { const id = shownOf(s).task?.model; return id ? s.models.find((card) => card.id === id)?.name ?? id : null; });
   const now = useNow(busy);
   const route = routeOf({
-    mode, model, size: model ? exactSize ?? sizeFor(model, aspect) : null, count, plan, factor, sides,
+    mode, model, size, count, plan, factor, sides,
     shown: mode === "refine" && start ? start.size : shown?.status === "done" ? shown.size : null,
   });
   const left = busy && making ? estimateOf(making, now) : null;

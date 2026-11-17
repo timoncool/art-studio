@@ -145,7 +145,7 @@ describe("the main button", () => {
 
 describe("the fix 'Create at W × H' of a refused plan", () => {
   const model: ModelCard = {
-    id: "m1", name: "M1", engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
+    id: "m1", name: "M1", engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [], params: [],
     caps: { create: true, refine: true, mask: "native", edit_by_words: false, references: 0, lora: false, negative_prompt: false, preview: false, cancel: true, upscale: true },
     defaults: { width: 1024, height: 1024, steps: 20, guidance: null, sampler: null, scheduler: null },
     size: { min_side: 256, max_side: 2048, multiple: 16, max_pixels: 1024 * 1024 },

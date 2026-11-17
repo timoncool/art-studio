@@ -11,7 +11,7 @@ import type { Problem } from "../src/components/create/sections";
 import { applied } from "../src/components/create/taskViews";
 
 const card = (id: string, change: Partial<ModelCard> = {}, caps: Partial<ModelCard["caps"]> = {}): ModelCard => ({
-  id, name: id.toUpperCase(), engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
+  id, name: id.toUpperCase(), engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [], params: [],
   caps: { create: true, refine: true, mask: "native", edit_by_words: false, references: 0, lora: false, negative_prompt: false, preview: false, cancel: true, upscale: true, ...caps },
   defaults: { width: 1024, height: 1024, steps: 20, guidance: null, sampler: null, scheduler: null },
   size: { min_side: 256, max_side: 2048, multiple: 16, max_pixels: 1024 * 1024 },
@@ -422,7 +422,7 @@ describe("the press", () => {
   });
   it("asks for the first place in the queue on a Shift press", async () => {
     await useCreate.getState().press({ ahead: true });
-    expect(bodies[0].body.ahead).toBe(true);
+    expect(bodies[0].body.first).toBe(true);
   });
   it("makes a slight variation as a refinement of the picture on screen at 0.3 and a strong one at 0.6", async () => {
     useCreate.getState().setMode("vary");

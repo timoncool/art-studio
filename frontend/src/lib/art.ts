@@ -14,6 +14,15 @@ export type ModelCard = {
   caps: Caps;
   defaults: { width: number; height: number; steps: number; guidance: number | null; sampler: string | null; scheduler: string | null };
   size: SizeRule;
+  /** The settings of the family beyond the normalised ones; a recipe carries their values in `raw`. */
+  params: ParamSpec[];
+  /** What the model predicts at a step; absent while the service does not say it. */
+  prediction?: "eps" | "v" | "flow";
+};
+/** One setting a family describes as data (`ParamSpec` of the engine contract): the form draws a control for it. */
+export type ParamSpec = {
+  key: string; kind: "int" | "float" | "bool" | "choice" | "text";
+  min: number | null; max: number | null; step: number | null; default: unknown; choices: string[];
 };
 export type Operation = "create" | "refine" | "fill" | "edit" | "upscale" | "extend";
 /** Pixels added on each side of the source by an extension. */
@@ -88,8 +97,8 @@ const post = <T,>(path: string, body: unknown) => call<T>(path, { method: "POST"
 export const art = {
   models: () => call<{ models: ModelCard[] }>("/models").then((answer) => answer.models),
   plan: (recipe: Recipe) => post<Planned>("/tasks/plan", recipe),
-  /** `ahead` asks for the first place in the queue. */
-  create: (recipe: Recipe, options: { ahead?: boolean } = {}) => post<Task>("/tasks", options.ahead ? { ...recipe, ahead: true } : recipe),
+  /** `ahead` asks for the first place in the queue: the service reads it as `first`. */
+  create: (recipe: Recipe, options: { ahead?: boolean } = {}) => post<Task>("/tasks", options.ahead ? { ...recipe, first: true } : recipe),
   /** Hands a picture file to the service as the start of an operation. */
   addInput: (file: Blob) => call<{ id: string; width: number; height: number }>("/inputs", { method: "POST", body: file, headers: { "Content-Type": file.type || "application/octet-stream" } }),
   inputUrl: (id: string) => `${BASE}/inputs/${encodeURIComponent(id)}`,
