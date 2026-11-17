@@ -1,0 +1,122 @@
+import { useState, type CSSProperties } from "react";
+import { useTranslation } from "react-i18next";
+import { Check, Cloud, Images, LayoutGrid, List, TextCursorInput, X } from "lucide-react";
+import { named } from "../../lib/a11y";
+import { art, type ModelCard } from "../../lib/art";
+import type { Media } from "../../lib/catalog";
+import Cover from "../models/Cover";
+import "../models/models.css";
+import { useCreate } from "./createStore";
+import { takePrompt } from "./form/actions";
+import { isNotInstalled, unavailableKey } from "./modelDownload";
+import { InstallBar, InstallButton, InstallConfirm } from "./ModelInstall";
+import ModelList from "./ModelList";
+import { examplesOf, useModelPick, type ModelExample, type ModelView } from "./modelPick";
+import { useModelInstall } from "./useModelInstall";
+
+const COVER_WIDTH = 320;
+const EXAMPLE_WIDTH = 256;
+const TILE: CSSProperties & { "--md-tile": string } = { "--md-tile": "132px" };
+const VIEWS: { view: ModelView; Icon: typeof List; key: "create.pick.viewGrid" | "create.pick.viewList" }[] = [
+  { view: "grid", Icon: LayoutGrid, key: "create.pick.viewGrid" },
+  { view: "list", Icon: List, key: "create.pick.viewList" },
+];
+
+const reloadModels = () => { void useCreate.getState().load(); };
+const workCover = (work: string): Media => ({ url: art.thumbUrl(work, COVER_WIDTH), width: null, height: null, kind: "image", preview_url: null, adult_level: 0 });
+
+function Examples({ card, examples, pinned }: { card: ModelCard; examples: ModelExample[]; pinned: boolean }) {
+  const { t } = useTranslation();
+  const pin = useModelPick((s) => s.pin);
+  return (
+    <section className="cr-pick-examples" aria-label={t("create.pick.examplesOf", { name: card.name })}>
+      <div className="cr-pick-examples-head">
+        <span className="cr-label">{t("create.pick.examplesOf", { name: card.name })}</span>
+        {pinned && <button type="button" className="cr-icon cr-icon-s" {...named(t("create.pick.hideExamples"))} onClick={() => pin(null)}><X size={15} /></button>}
+      </div>
+      {examples.length === 0 && <p className="cr-note">{t("create.pick.noExamples")}</p>}
+      {examples.map((example) => (
+        <figure key={example.task} className="cr-pick-example">
+          <img src={art.thumbUrl(example.work, EXAMPLE_WIDTH)} alt="" loading="lazy" draggable={false} />
+          <figcaption>
+            <p title={example.prompt || undefined}>{example.prompt || t("create.pick.noPrompt")}</p>
+            {example.prompt && <button type="button" className="cr-chip cr-small" onClick={() => takePrompt(example.prompt)}><TextCursorInput size={14} />{t("create.pick.takePrompt")}</button>}
+          </figcaption>
+        </figure>
+      ))}
+    </section>
+  );
+}
+
+/** The models as cards: the newest picture made with a model is its cover; pointing at a card or its pictures button shows what was made with it. */
+function ModelGrid({ models, current, onPick, over, onOver }: { models: ModelCard[]; current: string | undefined; onPick: (id: string) => void; over: string | null; onOver: (id: string) => void }) {
+  const { t } = useTranslation();
+  const tasks = useCreate((s) => s.tasks);
+  const pinned = useModelPick((s) => s.pinned);
+  const pin = useModelPick((s) => s.pin);
+  const install = useModelInstall(reloadModels);
+  const shown = models.find((card) => card.id === (pinned ?? over));
+  return (
+    <>
+      <InstallConfirm install={install} />
+      <div className="cr-pick-grid" style={TILE}>
+        {models.map((card) => {
+          const view = isNotInstalled(card) ? install.view(card) : null;
+          const examples = examplesOf(card.id, tasks);
+          const cover = examples[0]?.work;
+          const on = card.id === current;
+          const why = view ? view.line : card.unavailable ? t(unavailableKey(card.unavailable.code)) : null;
+          return (
+            <div key={card.id} role="group" aria-label={card.name} className={`md-tile cr-pick-tile${on ? " on" : ""}${card.unavailable ? " off" : ""}`}
+              onMouseEnter={() => onOver(card.id)} onFocus={() => onOver(card.id)}>
+              <button type="button" className="cr-pick-main" disabled={!!card.unavailable} aria-pressed={on} aria-label={t("create.pick.choose", { name: card.name })}
+                title={card.unavailable ? card.unavailable.detail : t("create.pick.choose", { name: card.name })} onClick={() => onPick(card.id)}>
+                <Cover key={cover} media={cover ? workCover(cover) : null} blur={0} label={card.engine_name} />
+              </button>
+              <span className="md-marks">
+                {on && <span className="md-mark good" {...named(t("create.pick.chosen"))}><Check size={14} /></span>}
+                {card.place === "cloud" && <span className="md-mark" {...named(t("create.pick.cloud"))}><Cloud size={14} /></span>}
+              </span>
+              <span className="md-cap">
+                <b>{card.name}</b>
+                <small className={view?.failed || (!view && card.unavailable) ? "bad" : ""} title={view?.cause ?? card.unavailable?.detail}>{why ?? card.engine_name}</small>
+                {view?.running && <InstallBar pct={view.pct} />}
+                <span className="cr-pick-acts">
+                  {view && <InstallButton install={install} view={view} />}
+                  <button type="button" className="cr-chip cr-small" aria-pressed={pinned === card.id} {...named(t("create.pick.examplesOf", { name: card.name }))}
+                    onClick={() => pin(pinned === card.id ? null : card.id)}>
+                    <Images size={14} /><span className="mono">{examples.length}</span>
+                  </button>
+                </span>
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      {install.error && <div role="alert" className="cr-models-err">{install.error}</div>}
+      {shown && <Examples card={shown} examples={examplesOf(shown.id, tasks)} pinned={pinned === shown.id} />}
+    </>
+  );
+}
+
+/** The choice of a model in the Create panel: cards with covers first, the list of names as the other view. */
+export default function ModelPicker({ models, current, onPick }: { models: ModelCard[]; current: string | undefined; onPick: (id: string) => void }) {
+  const { t } = useTranslation();
+  const view = useModelPick((s) => s.view);
+  const setView = useModelPick((s) => s.setView);
+  const [over, setOver] = useState<string | null>(null);
+  return (
+    <div className="cr-model-pick" onMouseLeave={() => setOver(null)}
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOver(null); }}>
+      <div className="cr-pick-head">
+        <div className="cr-seg" role="group" aria-label={t("create.pick.view")}>
+          {VIEWS.map(({ view: one, Icon, key }) => (
+            <button key={one} type="button" className={view === one ? "on" : ""} aria-pressed={view === one} {...named(t(key))} onClick={() => setView(one)}><Icon size={15} /></button>
+          ))}
+        </div>
+      </div>
+      {models.length === 0 && <p className="cr-note">{t("create.pick.noModels")}</p>}
+      {view === "list" ? <ModelList models={models} current={current} onPick={onPick} /> : <ModelGrid models={models} current={current} onPick={onPick} over={over} onOver={setOver} />}
+    </div>
+  );
+}

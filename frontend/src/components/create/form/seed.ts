@@ -22,6 +22,14 @@ export function seedTyped(text: string): { seed: string } | { refused: string } 
   return digits.length > 16 || BigInt(digits) > BigInt(MAX_SEED) ? { refused: digits } : { seed: digits };
 }
 
+/** `seed + by` within the seed space, as the service's u64 counts it: no step of the sum leaves the exact integers. */
+export function seedPlus(seed: number, by: number): number {
+  const within = Math.abs(by) % SEED_SPACE;
+  const move = by >= 0 || within === 0 ? within : SEED_SPACE - within;
+  const room = SEED_SPACE - seed;
+  return move >= room ? move - room : seed + move;
+}
+
 /** The mode the form is in: an empty seed is always random, a seed with no walk is locked. */
 export function modeOf(mode: SeedMode, seed: string): SeedMode {
   if (seedNumber(seed) === undefined) return "random";
@@ -32,7 +40,7 @@ export function modeOf(mode: SeedMode, seed: string): SeedMode {
 export function nextSeeds(mode: SeedMode, seed: string, count: number): number[] | null {
   const first = seedNumber(seed);
   if (first === undefined || modeOf(mode, seed) === "random") return null;
-  return Array.from({ length: count }, (_, index) => (first % SEED_SPACE + index) % SEED_SPACE);
+  return Array.from({ length: count }, (_, index) => seedPlus(first, index));
 }
 
 /** The seed of the form after a batch of `made` pictures was started. */
@@ -40,8 +48,7 @@ export function seedAfter(mode: SeedMode, seed: string, made: number): string {
   const first = seedNumber(seed);
   const now = modeOf(mode, seed);
   if (first === undefined || now === "random" || now === "locked") return seed;
-  const moved = (first % SEED_SPACE) + (now === "up" ? made : -made);
-  return String(moved < 0 ? moved + SEED_SPACE : moved % SEED_SPACE);
+  return String(seedPlus(first, now === "up" ? made : -made));
 }
 
 export const randomSeed = (random: () => number = Math.random): number => Math.floor(random() * 2 ** 32);

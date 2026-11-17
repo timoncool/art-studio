@@ -129,6 +129,26 @@
     "stepsN_other": "{{count}} étapes",
     "mp": "{{value}} Mpx",
     "chooseModel": "Choisir un modèle",
+    "pick": {
+      "view": "Vue de la liste des modèles",
+      "viewGrid": "Cartes avec couverture",
+      "viewList": "Liste de noms",
+      "choose": "Choisir {{name}}",
+      "chosen": "Choisi",
+      "cloud": "Modèle dans le cloud",
+      "examplesOf": "Fait avec {{name}}",
+      "hideExamples": "Masquer les images",
+      "noExamples": "Aucune image faite avec ce modèle pour l'instant. Celles que vous ferez apparaîtront ici avec leurs descriptions.",
+      "noPrompt": "Sans description",
+      "takePrompt": "Reprendre la description",
+      "promptTaken": "La description de l'image est dans la demande.",
+      "noModels": "Aucun modèle pour l'instant. Installez-en un dans l'écran Modèles.",
+      "command": {
+        "viewGrid": "Liste des modèles : cartes avec couverture",
+        "viewList": "Liste des modèles : noms",
+        "examples": "Images faites avec {{name}}"
+      }
+    },
     "chooseSize": "Choisir une taille",
     "form": {
       "undo": "Annuler",
@@ -250,6 +270,10 @@
       "presetNeedsModel": "Le préréglage n'a pas été enregistré : aucun modèle n'est choisi. Choisissez un modèle, puis enregistrez de nouveau.",
       "seedTooLarge": "{{seed}} est trop grand pour une graine, la graine n'a donc pas changé. Saisissez un nombre de 0 à {{max}}.",
       "nothingChanged": "Rien à faire : tous les réglages sont sur leur valeur par défaut.",
+      "no2kAt": "Le 2K a été désactivé : en {{name}}, ce modèle ne dessine pas un côté de 2048 en une passe. La taille est revenue aux mégapixels du modèle ; choisissez une autre proportion pour le 2K.",
+      "numberOutside": "{{value}} n'a pas été pris. Saisissez un nombre de {{min}} à {{max}}.",
+      "numberBad": "{{value}} n'a pas été pris. Saisissez un nombre.",
+      "qualityNoModel": "Aucun modèle n'est choisi : il n'y a donc ni étapes ni échantillonneur à régler. Choisissez un modèle en haut du panneau.",
       "loopNotInMode": "Indisponible pendant l'agrandissement ou l'extension d'une image. Terminez ou annulez d'abord cette opération.",
       "hint": {
         "model": "Démarre à {{width}} × {{height}} et {{steps}} étapes. Un autre modèle remet les mégapixels et les réglages sur ses propres valeurs.",

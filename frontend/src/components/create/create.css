@@ -146,7 +146,28 @@
 .cr-model-card { width: 100%; height: 56px; justify-content: space-between; }
 .cr-model-who { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .cr-cover { width: 36px; height: 36px; flex: none; border-radius: 8px; object-fit: cover; }
-.cr-model-pick { margin-top: 8px; }
+.cr-model-pick { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.cr-pick-head { display: flex; justify-content: flex-end; }
+.cr-pick-head .cr-seg button { padding: 0 8px; display: inline-flex; align-items: center; }
+.cr-pick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.md-tile.cr-pick-tile { cursor: default; }
+.md-tile.cr-pick-tile.on { outline-color: var(--color-accent); }
+.md-tile.cr-pick-tile.off .md-cover, .md-tile.cr-pick-tile.off .md-ph { opacity: 0.5; }
+.cr-pick-main { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; cursor: pointer; }
+.cr-pick-main:disabled { cursor: default; }
+.cr-pick-tile .md-cap { padding: 32px 8px 8px; pointer-events: none; }
+.cr-pick-tile .md-cap small.bad { color: var(--color-bad); white-space: normal; }
+.cr-pick-acts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; pointer-events: auto; }
+.cr-pick-acts .cr-chip { min-height: 28px; height: 28px; padding: 0 8px; gap: 4px; font-size: 12px; }
+.cr-pick-acts .cr-chip[aria-pressed="true"] { border-color: var(--color-accent); }
+.cr-pick-examples { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); }
+.cr-pick-examples-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
+.cr-pick-examples-head .cr-label { margin-bottom: 0; overflow-wrap: anywhere; }
+.cr-pick-examples .cr-note { margin-top: 0; }
+.cr-pick-example { display: flex; gap: 8px; margin: 0; }
+.cr-pick-example img { width: 72px; height: 72px; flex: none; border-radius: 8px; object-fit: cover; background: var(--color-surface-2); }
+.cr-pick-example figcaption { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.cr-pick-example p { margin: 0; font-size: 12px; line-height: 1.4; color: var(--color-text); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .cr-wide { width: 100%; justify-content: space-between; }
 .cr-size-count { grid-template-columns: 1fr 104px; }
 .cr-layers { display: flex; flex-direction: column; }

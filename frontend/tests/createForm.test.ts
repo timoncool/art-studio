@@ -3,13 +3,14 @@ import type { ModelCard } from "../src/lib/art";
 import { formRecipe, useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
 import {
   applyPreset, chooseAspect, chooseQuality, chooseSeedMode, fixSize, followAllDefault, followDefault, followLaunches, makeAllDefault, makeDefault, resetSettings, resetSize,
-  lockShownSeed, savePreset, setField, setLoop, stepCount, swapSides, takeSeed, toggleSizeLock,
+  lockShownSeed, savePreset, setField, setLoop, stepCount, swapSides, takePrompt, takeSeed, toggleSizeLock,
 } from "../src/components/create/form/actions";
+import { examplesOf, MAX_EXAMPLES, useModelPick, viewOf } from "../src/components/create/modelPick";
 import { formFrom, presetOf, useKept, withPreset } from "../src/components/create/form/kept";
 import { fitting, SAMPLERS, SCHEDULERS } from "../src/components/create/form/sampling";
-import { MAX_SEED, modeOf, nextSeeds, recentSeeds, seedAfter, SEED_SPACE, seedTyped } from "../src/components/create/form/seed";
+import { MAX_SEED, modeOf, nextSeeds, recentSeeds, seedAfter, seedPlus, SEED_SPACE, seedTyped } from "../src/components/create/form/seed";
 import {
-  changedFields, dropDefault, fieldsOf, guidanceWord, isChanged, isTuned, keepDefault, NO_SETTINGS, QUALITIES, qualityNow, qualityOf, qualitySteps, settingsFrom, settingsPart, valueOf, withField,
+  changedFields, dropDefault, fieldsOf, guidanceWord, isChanged, isTuned, keepDefault, NO_SETTINGS, QUALITIES, qualityNow, qualityOf, qualitySteps, settingsFrom, settingsPart, typedNumber, valueOf, withField,
 } from "../src/components/create/form/settings";
 import {
   accepts, budgetsFor, canonicalSizes, choiceOf, MAX_OWN_ASPECTS, megapixels, nearest, ratioOf, reduced, reproportioned, size2k, sizeAt, sizeNow, swapped, typedSide, withOwnAspect, type OwnAspect,
@@ -123,6 +124,33 @@ describe("seed", () => {
     expect(nextSeeds("random", "", 3)).toBeNull();
     expect(nextSeeds("locked", "", 3)).toBeNull();
     expect(nextSeeds("locked", String(SEED_SPACE - 1), 2)).toEqual([SEED_SPACE - 1, 0]);
+  });
+
+  it("counts seeds past the end of the seed space exactly, as the service's whole numbers do", () => {
+    const service = (first: bigint, index: bigint) => Number((first % BigInt(SEED_SPACE) + index) % BigInt(SEED_SPACE));
+    expect(nextSeeds("locked", String(MAX_SEED), 4)).toEqual([MAX_SEED, 0, 1, 2]);
+    expect(nextSeeds("up", String(MAX_SEED - 1), 5)).toEqual([MAX_SEED - 1, MAX_SEED, 0, 1, 2]);
+    for (const first of [0, 1, 7, MAX_SEED - 5, MAX_SEED - 1, MAX_SEED]) {
+      expect(nextSeeds("locked", String(first), 16), String(first)).toEqual(Array.from({ length: 16 }, (_, index) => service(BigInt(first), BigInt(index))));
+    }
+    expect(seedAfter("up", String(MAX_SEED), 2)).toBe("1");
+    expect(seedAfter("up", String(MAX_SEED), 1)).toBe("0");
+    expect(seedAfter("up", String(MAX_SEED - 1), 16)).toBe("14");
+    expect(seedAfter("up", String(MAX_SEED - 3), 3)).toBe(String(MAX_SEED));
+    expect(seedAfter("down", "0", 1)).toBe(String(MAX_SEED));
+    expect(seedAfter("down", "1", 3)).toBe(String(MAX_SEED - 1));
+    expect(seedAfter("down", "3", 3)).toBe("0");
+    expect(seedAfter("down", String(MAX_SEED), 16)).toBe(String(MAX_SEED - 16));
+    expect(seedPlus(5, 0)).toBe(5);
+    expect(seedPlus(MAX_SEED, -MAX_SEED)).toBe(0);
+  });
+
+  it("does not repeat a seed of the last batch when the walk passes the end of the seed space", () => {
+    const first = String(MAX_SEED);
+    const batch = nextSeeds("up", first, 2);
+    const after = nextSeeds("up", seedAfter("up", first, 2), 2);
+    expect(batch).toEqual([MAX_SEED, 0]);
+    expect(after).toEqual([1, 2]);
   });
 
   it("walks the seed after a batch in the up and down modes only", () => {
@@ -572,5 +600,87 @@ describe("the form in the store", () => {
     await vi.waitFor(() => expect(useCreate.getState().loop).toBe(false));
     expect(useKept.getState().notice).toEqual({ key: "create.form.loopNeedsPrompt", values: undefined });
     stop();
+  });
+
+  it("turns 2K off, and says so, when the new proportion cannot be drawn at 2K", () => {
+    useCreate.getState().setForm({ budget: "2k" });
+    chooseAspect("16:9");
+    expect(form()).toMatchObject({ aspect: "16:9", budget: "2k" });
+    expect(sizeNow(model, useCreate.getState())).toEqual({ width: 2048, height: 1152 });
+    expect(useKept.getState().notice).toBeNull();
+    expect(size2k(model.size, "9:1")).toBeNull();
+    chooseAspect("9:1");
+    expect(form()).toMatchObject({ aspect: "9:1", budget: null, exactSize: null });
+    expect(useKept.getState().notice).toEqual({ key: "create.form.no2kAt", values: { name: "9:1" } });
+    expect(useCreate.getState().panelOpen).toBe(true);
+    expect(sizeNow(model, useCreate.getState())).toEqual(sizeAt(model, "9:1", null));
+  });
+
+  it("puts the prompt of a picture into the request and gives the old one back", () => {
+    takePrompt("a dog on a hill");
+    expect(useCreate.getState().prompt).toBe("a dog on a hill");
+    expect(useKept.getState().undo?.words).toEqual({ key: "create.pick.promptTaken" });
+    useKept.getState().takeBack();
+    expect(useCreate.getState().prompt).toBe("a cat");
+    takePrompt("a cat");
+    expect(useKept.getState().undo).toBeNull();
+  });
+});
+
+describe("a number box", () => {
+  it("takes a number of the range, waits while the box is empty and refuses the rest", () => {
+    expect(typedNumber("", 1, 60, 1)).toBe("empty");
+    expect(typedNumber("  ", 1, 60, 1)).toBe("empty");
+    expect(typedNumber("30", 1, 60, 1)).toBe(30);
+    expect(typedNumber("60", 1, 60, 1)).toBe(60);
+    expect(typedNumber("61", 1, 60, 1)).toBe("outside");
+    expect(typedNumber("0", 1, 60, 1)).toBe("outside");
+    expect(typedNumber("12.6", 1, 60, 1)).toBe(13);
+    expect(typedNumber("7.5", 1, 20, 0.5)).toBe(7.5);
+    expect(typedNumber("1e", 1, 20, 0.5)).toBe("outside");
+    expect(typedNumber("-3", null, null, null)).toBe(-3);
+    expect(typedNumber("9", null, 6, 1)).toBe("outside");
+  });
+});
+
+describe("the choice of a model", () => {
+  const made = (id: string, modelId: string, prompt: string, works: (string | null)[]) => ({ id, model: modelId, prompt, units: works.map((work) => ({ work })) });
+  const tasks = [
+    made("t5", "m", " a fox ", [null, "w5b"]),
+    made("t4", "small", "a ship", ["w4"]),
+    made("t3", "m", "still running", [null, null]),
+    made("t2", "m", "", ["w2"]),
+    made("t1", "m", "a tree", ["w1a", "w1b"]),
+  ];
+
+  it("shows what was made with a model: the newest first, one picture a task, with the prompt it was asked with", () => {
+    expect(examplesOf("m", tasks)).toEqual([
+      { work: "w5b", prompt: "a fox", task: "t5" },
+      { work: "w2", prompt: "", task: "t2" },
+      { work: "w1a", prompt: "a tree", task: "t1" },
+    ]);
+    expect(examplesOf("small", tasks)).toEqual([{ work: "w4", prompt: "a ship", task: "t4" }]);
+    expect(examplesOf("plain", tasks)).toEqual([]);
+    expect(examplesOf("m", tasks, 2).map((one) => one.task)).toEqual(["t5", "t2"]);
+    const many = Array.from({ length: 20 }, (_, index) => made(`t${index}`, "m", "p", [`w${index}`]));
+    expect(examplesOf("m", many)).toHaveLength(MAX_EXAMPLES);
+  });
+
+  it("opens as cards unless the list of names was the view kept", () => {
+    expect(viewOf(null)).toBe("grid");
+    expect(viewOf("list")).toBe("list");
+    expect(viewOf("grid")).toBe("grid");
+    expect(viewOf("table")).toBe("grid");
+  });
+
+  it("keeps the examples of one model open and changes the view", () => {
+    useModelPick.getState().pin("m");
+    expect(useModelPick.getState().pinned).toBe("m");
+    useModelPick.getState().pin(null);
+    expect(useModelPick.getState().pinned).toBeNull();
+    useModelPick.getState().setView("list");
+    expect(useModelPick.getState().view).toBe("list");
+    useModelPick.getState().setView("grid");
+    expect(useModelPick.getState().view).toBe("grid");
   });
 });

@@ -11,7 +11,7 @@ import { useField, useSettings, useSize } from "./hooks";
 import { useKept } from "./kept";
 import { fitting, SAMPLERS, SCHEDULERS } from "./sampling";
 import { MAX_SEED, modeOf, nextSeeds, RECENT_SEEDS, recentSeeds, SEED_MODES, seedTyped } from "./seed";
-import { changedFields, fieldsOf, GUIDANCE_MARKS, guidanceWord, isTuned, QUALITIES, qualityBase, qualityNow, qualityOf, qualitySteps, valueOf, type FieldId } from "./settings";
+import { changedFields, fieldsOf, GUIDANCE_MARKS, guidanceWord, isTuned, QUALITIES, qualityBase, qualityNow, qualityOf, qualitySteps, typedNumber, valueOf, type FieldId } from "./settings";
 import { megapixels, sizeAt } from "./size";
 
 /** A row of the panel that opens its body in place: the name, the dot of a change, the summary. */
@@ -44,7 +44,7 @@ export function QualityRow({ model }: { model: ModelCard | undefined }) {
   const exact = useCreate((s) => s.exactSize !== null);
   const kept = useKept((s) => (model ? s.defaults[model.id] : undefined));
   const size = useSize(model);
-  if (!model) return <Row name={t("create.layer.quality")} summary="" changed={false}>{null}</Row>;
+  if (!model) return <Row name={t("create.layer.quality")} summary={t("create.noModel")} changed={false}><p className="cr-note">{t("create.form.qualityNoModel")}</p></Row>;
   const fields = fieldsOf(model);
   const changed = changedFields(settings, model, kept);
   const steps = valueOf(settings, model, kept, "steps") as number;
@@ -162,18 +162,29 @@ function Switch({ model, param }: { model: ModelCard; param: ParamSpec }) {
 }
 
 function Typed({ model, param }: { model: ModelCard; param: ParamSpec }) {
+  const { t } = useTranslation();
   const field = `raw.${param.key}` as FieldId;
   const { value, put } = useField(model, field);
+  const [draft, setDraft] = useState<string | null>(null);
   const numeric = param.kind !== "text";
+  const step = param.kind === "int" ? 1 : param.step;
+  const refused = numeric && draft !== null && typedNumber(draft, param.min, param.max, step) === "outside" ? draft.trim() : null;
   const typed = (text: string) => {
     if (!numeric) return put(text);
-    const number = Number(text);
-    if (text.trim() !== "" && Number.isFinite(number)) put(param.kind === "int" ? Math.round(number) : number);
+    setDraft(text);
+    const number = typedNumber(text, param.min, param.max, step);
+    if (typeof number === "number") put(number);
   };
   return (
     <div className="cr-field">
       <div className="cr-field-head"><span className="cr-label mono">{param.key}</span><FieldDot model={model} field={field} /></div>
-      <input className="cr-input mono" type={numeric ? "number" : "text"} step={param.step ?? undefined} value={value == null ? "" : String(value)} aria-label={param.key} onChange={(event) => typed(event.target.value)} />
+      <input className="cr-input mono" type={numeric ? "number" : "text"} min={param.min ?? undefined} max={param.max ?? undefined} step={param.step ?? undefined} value={draft ?? (value == null ? "" : String(value))} aria-label={param.key} aria-invalid={refused !== null}
+        onChange={(event) => typed(event.target.value)} onBlur={() => setDraft(null)} />
+      {refused !== null && (
+        <div className="cr-note warn" role="alert">
+          {param.min != null && param.max != null ? t("create.form.numberOutside", { value: refused, min: param.min, max: param.max }) : t("create.form.numberBad", { value: refused })}
+        </div>
+      )}
     </div>
   );
 }

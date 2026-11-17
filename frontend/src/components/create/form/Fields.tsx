@@ -5,7 +5,7 @@ import { useEscapeLayer } from "../../../lib/escape";
 import Hint from "../../Hint";
 import { followDefault, makeDefault, setField } from "./actions";
 import { useField } from "./hooks";
-import type { FieldId } from "./settings";
+import { typedNumber, type FieldId } from "./settings";
 
 /** The dot of a field that differs from its default or has the person's own default; a click offers the ways back. */
 export function FieldDot({ model, field }: { model: ModelCard; field: FieldId }) {
@@ -37,13 +37,17 @@ type Mark = { value: number; label: string };
 export function RangeField({ model, field, label, hint, min, max, step, marks }: { model: ModelCard; field: FieldId; label: string; hint?: string; min: number; max: number; step: number; marks?: Mark[] }) {
   const { t } = useTranslation();
   const { value, recommended, put } = useField(model, field);
+  // what is being typed lives here until the box is left, so it can be emptied and typed again
+  const [draft, setDraft] = useState<string | null>(null);
   const shown = typeof value === "number" ? value : min;
   const most = Math.max(max, shown);
   // the centre of the slider's thumb travels between the two ends less half a thumb each
   const place = (at: number) => `calc(8px + (100% - 16px) * ${Math.min(1, Math.max(0, (at - min) / (most - min)))})`;
+  const refused = draft !== null && typedNumber(draft, min, max, step) === "outside" ? draft.trim() : null;
   const typed = (text: string) => {
-    const number = Number(text);
-    if (text.trim() !== "" && Number.isFinite(number) && number >= min) put(number);
+    setDraft(text);
+    const number = typedNumber(text, min, max, step);
+    if (typeof number === "number") put(number);
   };
   return (
     <div className="cr-field">
@@ -52,18 +56,20 @@ export function RangeField({ model, field, label, hint, min, max, step, marks }:
         {hint && <Hint text={hint} />}
         <FieldDot model={model} field={field} />
         <span className="cr-grow" />
-        <input className="cr-input cr-num mono" type="number" min={min} step={step} value={shown} aria-label={label} onChange={(event) => typed(event.target.value)} />
+        <input className="cr-input cr-num mono" type="number" min={min} max={max} step={step} value={draft ?? (typeof value === "number" ? value : "")} aria-label={label} aria-invalid={refused !== null}
+          onChange={(event) => typed(event.target.value)} onBlur={() => setDraft(null)} />
       </div>
+      {refused !== null && <div className="cr-note warn" role="alert">{t("create.form.numberOutside", { value: refused, min, max })}</div>}
       <div className="cr-range">
-        <input type="range" min={min} max={most} step={step} value={shown} aria-label={label} onChange={(event) => put(Number(event.target.value))} />
+        <input type="range" min={min} max={most} step={step} value={shown} aria-label={label} onChange={(event) => { setDraft(null); put(Number(event.target.value)); }} />
         {typeof recommended === "number" && (
-          <button type="button" className="cr-rec" style={{ left: place(recommended) }} title={t("create.form.recommended", { value: recommended })} aria-label={t("create.form.recommended", { value: recommended })} onClick={() => put(recommended)} />
+          <button type="button" className="cr-rec" style={{ left: place(recommended) }} title={t("create.form.recommended", { value: recommended })} aria-label={t("create.form.recommended", { value: recommended })} onClick={() => { setDraft(null); put(recommended); }} />
         )}
       </div>
       {marks && (
         <div className="cr-words">
           {marks.map((mark) => (
-            <button key={mark.value} type="button" className={shown === mark.value ? "on" : ""} aria-pressed={shown === mark.value} onClick={() => put(mark.value)}>
+            <button key={mark.value} type="button" className={shown === mark.value ? "on" : ""} aria-pressed={shown === mark.value} onClick={() => { setDraft(null); put(mark.value); }}>
               {mark.label} <span className="mono">{mark.value}</span>
             </button>
           ))}

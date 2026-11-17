@@ -129,6 +129,26 @@
     "stepsN_other": "{{count}} pasos",
     "mp": "{{value}} Mpx",
     "chooseModel": "Elegir un modelo",
+    "pick": {
+      "view": "Vista de la lista de modelos",
+      "viewGrid": "Tarjetas con portada",
+      "viewList": "Lista de nombres",
+      "choose": "Elegir {{name}}",
+      "chosen": "Elegido",
+      "cloud": "Modelo en la nube",
+      "examplesOf": "Hecho con {{name}}",
+      "hideExamples": "Ocultar las imágenes",
+      "noExamples": "Aún no hay imágenes hechas con este modelo. Las que hagas aparecerán aquí con sus descripciones.",
+      "noPrompt": "Sin descripción",
+      "takePrompt": "Usar la descripción",
+      "promptTaken": "La descripción de la imagen está en la solicitud.",
+      "noModels": "Aún no hay modelos. Instala uno en la pantalla Modelos.",
+      "command": {
+        "viewGrid": "Lista de modelos: tarjetas con portada",
+        "viewList": "Lista de modelos: nombres",
+        "examples": "Imágenes hechas con {{name}}"
+      }
+    },
     "chooseSize": "Elegir un tamaño",
     "form": {
       "undo": "Deshacer",
@@ -250,6 +270,10 @@
       "presetNeedsModel": "El preajuste no se guardó: no hay modelo elegido. Elige un modelo y guarda de nuevo.",
       "seedTooLarge": "{{seed}} es demasiado grande para una semilla, así que la semilla no cambió. Escribe un número de 0 a {{max}}.",
       "nothingChanged": "Nada que hacer: todos los ajustes están en su valor por defecto.",
+      "no2kAt": "2K se desactivó: con {{name}} este modelo no dibuja un lado de 2048 en una pasada. El tamaño volvió a los megapíxeles del modelo; elige otra proporción para usar 2K.",
+      "numberOutside": "{{value}} no se aceptó. Escribe un número de {{min}} a {{max}}.",
+      "numberBad": "{{value}} no se aceptó. Escribe un número.",
+      "qualityNoModel": "No hay modelo elegido, así que no hay pasos ni muestreador que ajustar. Elige un modelo en la parte superior del panel.",
       "loopNotInMode": "No disponible mientras se amplía o se extiende una imagen. Termina o cancela eso primero.",
       "hint": {
         "model": "Empieza en {{width}} × {{height}} y {{steps}} pasos. Otro modelo devuelve los megapíxeles y los ajustes a sus valores propios.",

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ChevronDown, Minus, PanelRightClose, Plus } from "lucide-react";
 import { art, type ModelCard } from "../../lib/art";
 import Hint from "../Hint";
-import ModelList from "./ModelList";
+import ModelPicker from "./ModelPicker";
 import { MAX_COUNT } from "./createLogic";
 import { useCreate } from "./createStore";
 import { followLaunches, setLoop } from "./form/actions";
@@ -68,12 +68,13 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
       if (useCreate.getState().loop) setLoop(false);
     };
   }, []);
-  useFormCommands(model, { sizes: () => setSizesOpen(true), presets: () => setPresetsOpen(true) });
+  useFormCommands(model, { sizes: () => setSizesOpen(true), presets: () => setPresetsOpen(true), models: () => setListOpen(true) });
   const onEscape = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || (!presetsOpen && !sizesOpen)) return;
+    if (event.key !== "Escape" || (!presetsOpen && !sizesOpen && !listOpen)) return;
     event.stopPropagation();
     if (presetsOpen) setPresetsOpen(false);
-    else setSizesOpen(false);
+    else if (sizesOpen) setSizesOpen(false);
+    else setListOpen(false);
   };
   return (
     <aside className="cr-panel" aria-label={t("create.settings")} aria-hidden={!open} inert={!open} onKeyDown={onEscape}>
@@ -100,7 +101,7 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
             </span>
             <ChevronDown size={16} />
           </button>
-          {listOpen && <div className="cr-model-pick"><ModelList models={models} current={model?.id} onPick={(id) => { set({ modelId: id }); setListOpen(false); }} /></div>}
+          {listOpen && <ModelPicker models={models} current={model?.id} onPick={(id) => { set({ modelId: id }); setListOpen(false); }} />}
         </div>
         <div className="cr-size-block">
           <div className="cr-pair cr-size-count">

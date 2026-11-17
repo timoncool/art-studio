@@ -54,6 +54,18 @@ export function valueOf(settings: Settings, model: ModelCard, kept: Kept | undef
   return typed === undefined ? defaultOf(model, kept, field) : typed;
 }
 
+/**
+ * What the text of a number box means: the number to take, "empty" while nothing is typed, "outside" for what is not
+ * a number of the range. A whole step makes the number whole.
+ */
+export function typedNumber(text: string, min: number | null, max: number | null, step: number | null): number | "empty" | "outside" {
+  if (text.trim() === "") return "empty";
+  const number = Number(text);
+  if (!Number.isFinite(number)) return "outside";
+  const taken = step != null && Number.isInteger(step) ? Math.round(number) : number;
+  return (min != null && taken < min) || (max != null && taken > max) ? "outside" : taken;
+}
+
 /** True while a field is typed and differs from what it would follow. */
 export function isChanged(settings: Settings, model: ModelCard, kept: Kept | undefined, field: FieldId): boolean {
   const typed = typedOf(settings, field);

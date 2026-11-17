@@ -127,6 +127,26 @@
     "stepsN_other": "{{count}} steps",
     "mp": "{{value}} MP",
     "chooseModel": "Choose a model",
+    "pick": {
+      "view": "View of the model list",
+      "viewGrid": "Cards with covers",
+      "viewList": "List of names",
+      "choose": "Choose {{name}}",
+      "chosen": "Chosen",
+      "cloud": "Cloud model",
+      "examplesOf": "Made with {{name}}",
+      "hideExamples": "Hide the pictures",
+      "noExamples": "No pictures made with this model yet. The ones you make appear here with their prompts.",
+      "noPrompt": "No prompt",
+      "takePrompt": "Use the prompt",
+      "promptTaken": "The prompt of the picture is in the request.",
+      "noModels": "No models yet. Install one on the Models screen.",
+      "command": {
+        "viewGrid": "Model list: cards with covers",
+        "viewList": "Model list: names",
+        "examples": "Pictures made with {{name}}"
+      }
+    },
     "chooseSize": "Choose a size",
     "form": {
       "undo": "Undo",
@@ -248,6 +268,10 @@
       "presetNeedsModel": "The preset was not saved: no model is chosen. Choose a model, then save again.",
       "seedTooLarge": "{{seed}} is too large for a seed, so the seed was not changed. Type a number from 0 to {{max}}.",
       "nothingChanged": "Nothing to do: every setting is on its default.",
+      "no2kAt": "2K was turned off: at {{name}} this model does not draw a 2048 side in one pass. The size is back on the model's megapixels; choose another proportion to use 2K.",
+      "numberOutside": "{{value}} was not taken. Type a number from {{min}} to {{max}}.",
+      "numberBad": "{{value}} was not taken. Type a number.",
+      "qualityNoModel": "No model is chosen, so there are no steps or sampler to set. Choose a model at the top of the panel.",
       "loopNotInMode": "Not while a picture is being enlarged or extended. Finish or cancel that first.",
       "hint": {
         "model": "Starts at {{width}} × {{height}} and {{steps}} steps. Another model puts megapixels and settings back on its own values.",

@@ -129,6 +129,26 @@
     "stepsN_other": "{{count}} passos",
     "mp": "{{value}} Mpx",
     "chooseModel": "Escolher um modelo",
+    "pick": {
+      "view": "Vista da lista de modelos",
+      "viewGrid": "Cartões com capa",
+      "viewList": "Lista de nomes",
+      "choose": "Escolher {{name}}",
+      "chosen": "Escolhido",
+      "cloud": "Modelo na nuvem",
+      "examplesOf": "Feito com {{name}}",
+      "hideExamples": "Ocultar as imagens",
+      "noExamples": "Ainda não há imagens feitas com este modelo. As que fizer aparecem aqui com as suas descrições.",
+      "noPrompt": "Sem descrição",
+      "takePrompt": "Usar a descrição",
+      "promptTaken": "A descrição da imagem está no pedido.",
+      "noModels": "Ainda não há modelos. Instale um no ecrã Modelos.",
+      "command": {
+        "viewGrid": "Lista de modelos: cartões com capa",
+        "viewList": "Lista de modelos: nomes",
+        "examples": "Imagens feitas com {{name}}"
+      }
+    },
     "chooseSize": "Escolher um tamanho",
     "form": {
       "undo": "Desfazer",
@@ -250,6 +270,10 @@
       "presetNeedsModel": "A predefinição não foi guardada: nenhum modelo está escolhido. Escolha um modelo e guarde de novo.",
       "seedTooLarge": "{{seed}} é demasiado grande para uma semente, por isso a semente não mudou. Escreva um número de 0 a {{max}}.",
       "nothingChanged": "Nada a fazer: todas as definições estão no valor padrão.",
+      "no2kAt": "O 2K foi desligado: em {{name}} este modelo não desenha um lado de 2048 numa só passagem. O tamanho voltou aos megapíxeis do modelo; escolha outra proporção para usar 2K.",
+      "numberOutside": "{{value}} não foi aceite. Escreva um número de {{min}} a {{max}}.",
+      "numberBad": "{{value}} não foi aceite. Escreva um número.",
+      "qualityNoModel": "Nenhum modelo está escolhido, por isso não há passos nem amostrador para ajustar. Escolha um modelo no topo do painel.",
       "loopNotInMode": "Indisponível enquanto uma imagem é ampliada ou estendida. Termine ou cancele isso primeiro.",
       "hint": {
         "model": "Começa em {{width}} × {{height}} e {{steps}} passos. Outro modelo repõe os megapíxeis e as definições nos seus valores próprios.",

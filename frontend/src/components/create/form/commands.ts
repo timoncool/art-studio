@@ -3,6 +3,7 @@ import type { ModelCard } from "../../../lib/art";
 import { useCommands, type Command } from "../../../lib/commands";
 import { MAX_COUNT } from "../createLogic";
 import { useCreate } from "../createStore";
+import { useModelPick } from "../modelPick";
 import { shownOf } from "../taskViews";
 import {
   applyPreset, chooseAspect, chooseBudget, chooseQuality, chooseSeedMode, fixSize, followAllDefault, followDefault, makeAllDefault, makeDefault,
@@ -21,8 +22,9 @@ const SIZE_RESETS: SizeReset[] = ["optimal", "model", "square"];
  * The palette's side of the form: every action of the panel that needs no typed text. A value that is typed (a seed,
  * exact pixels, the number of steps, a name) is reached by the command that opens its place.
  */
-export function useFormCommands(model: ModelCard | undefined, open: { sizes: () => void; presets: () => void }): void {
+export function useFormCommands(model: ModelCard | undefined, open: { sizes: () => void; presets: () => void; models: () => void }): void {
   const { t } = useTranslation();
+  const modelView = useModelPick((s) => s.view);
   const models = useCreate((s) => s.models);
   const aspect = useCreate((s) => s.aspect);
   const exactSize = useCreate((s) => s.exactSize);
@@ -49,6 +51,13 @@ export function useFormCommands(model: ModelCard | undefined, open: { sizes: () 
   const fixed = model && exactSize && !accepts(model.size, exactSize) ? nearest(model.size, exactSize) : null;
   const commands: Command[] = [
     ...models.map((card) => ({ id: `create.model.${card.id}`, label: t("create.form.command.model", { name: card.name }), group, run: () => set({ modelId: card.id }), disabled: card.id === model?.id })),
+    { id: "create.model.open", label: t("create.chooseModel"), group, run: () => { set({ panelOpen: true }); open.models(); } },
+    { id: "create.model.view.grid", label: t("create.pick.command.viewGrid"), group, run: () => { set({ panelOpen: true }); useModelPick.getState().setView("grid"); open.models(); }, disabled: modelView === "grid" },
+    { id: "create.model.view.list", label: t("create.pick.command.viewList"), group, run: () => { set({ panelOpen: true }); useModelPick.getState().setView("list"); open.models(); }, disabled: modelView === "list" },
+    ...models.map((card) => ({
+      id: `create.model.examples.${card.id}`, label: t("create.pick.command.examples", { name: card.name }), group,
+      run: () => { set({ panelOpen: true }); useModelPick.getState().setView("grid"); useModelPick.getState().pin(card.id); open.models(); },
+    })),
     { id: "create.count.more", label: t("create.more"), group, run: () => stepCount(1), disabled: count >= MAX_COUNT },
     { id: "create.count.fewer", label: t("create.fewer"), group, run: () => stepCount(-1), disabled: count <= 1 },
     { id: "create.size.open", label: t("create.chooseSize"), group, run: () => { set({ panelOpen: true }); open.sizes(); }, disabled: !model },

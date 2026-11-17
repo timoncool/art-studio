@@ -6,7 +6,7 @@ import { shownOf } from "../taskViews";
 import { formFrom, presetOf, useKept, type Preset } from "./kept";
 import { modeOf, randomSeed, seedAfter, seedNumber, type SeedMode } from "./seed";
 import { changedFields, NO_SETTINGS, qualityOf, valueOf, withField, type FieldId, type Quality, type Settings } from "./settings";
-import { accepts, nearest, reduced, reproportioned, swapped, swappedSize, type Budget } from "./size";
+import { accepts, nearest, reduced, reproportioned, size2k, swapped, swappedSize, type Budget } from "./size";
 
 const modelNow = (): ModelCard | undefined => {
   const state = useCreate.getState();
@@ -77,7 +77,12 @@ export function fixSize(): void {
 export function chooseAspect(aspect: string): void {
   const state = useCreate.getState();
   const model = modelNow();
-  state.setForm(model ? reproportioned(model, state, aspect) : { aspect, exactSize: null });
+  if (!model) return state.setForm({ aspect, exactSize: null });
+  const choice = reproportioned(model, state, aspect);
+  // 2K is a size of its own, not a number of pixels: a proportion the model cannot hold at 2048 goes back to the model's megapixels
+  if (choice.budget !== "2k" || size2k(model.size, aspect)) return state.setForm(choice);
+  state.setForm({ ...choice, budget: null });
+  tell("create.form.no2kAt", { name: aspect });
 }
 
 export function chooseBudget(budget: Budget): void {
@@ -120,6 +125,16 @@ export function takeSeed(seed: number): void {
   const state = useCreate.getState();
   const mode = modeOf(state.seedMode, state.seed);
   state.setForm({ seed: String(seed), seedMode: mode === "random" ? "locked" : mode });
+}
+
+
+/** Puts the prompt of a picture into the request; the note at the top of the panel takes it back. */
+export function takePrompt(prompt: string): void {
+  const state = useCreate.getState();
+  const before = state.prompt;
+  if (prompt === before) return;
+  state.set({ prompt, panelOpen: true });
+  useKept.getState().offerUndo({ words: { key: "create.pick.promptTaken" }, run: () => useCreate.getState().set({ prompt: before }) });
 }
 
 /** Locks the seed of the picture on screen, to make it again in another size; false when no picture is shown. */

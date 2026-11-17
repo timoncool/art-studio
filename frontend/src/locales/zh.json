@@ -125,6 +125,26 @@
     "stepsN_other": "{{count}} 步",
     "mp": "{{value}} 百万像素",
     "chooseModel": "选择模型",
+    "pick": {
+      "view": "模型列表的视图",
+      "viewGrid": "带封面的卡片",
+      "viewList": "名称列表",
+      "choose": "选择 {{name}}",
+      "chosen": "已选择",
+      "cloud": "云端模型",
+      "examplesOf": "用 {{name}} 制作",
+      "hideExamples": "隐藏图片",
+      "noExamples": "还没有用此模型制作的图片。你制作的图片会连同提示词显示在这里。",
+      "noPrompt": "无提示词",
+      "takePrompt": "使用提示词",
+      "promptTaken": "图片的提示词已填入请求。",
+      "noModels": "还没有模型。请在“模型”页面安装一个。",
+      "command": {
+        "viewGrid": "模型列表：带封面的卡片",
+        "viewList": "模型列表：名称",
+        "examples": "用 {{name}} 制作的图片"
+      }
+    },
     "chooseSize": "选择尺寸",
     "form": {
       "undo": "撤销",
@@ -246,6 +266,10 @@
       "presetNeedsModel": "预设未保存：尚未选择模型。请选择模型后再保存。",
       "seedTooLarge": "{{seed}} 作为种子过大，种子未更改。请输入 0 到 {{max}} 之间的数字。",
       "nothingChanged": "无需操作：所有设置都处于默认值。",
+      "no2kAt": "2K 已关闭：在 {{name}} 比例下，此模型无法一次绘制 2048 的边长。尺寸已回到模型自身的百万像素；要用 2K，请选择其他比例。",
+      "numberOutside": "{{value}} 未被采用。请输入 {{min}} 到 {{max}} 之间的数字。",
+      "numberBad": "{{value}} 未被采用。请输入数字。",
+      "qualityNoModel": "尚未选择模型，因此没有可设置的步数和采样器。请在面板顶部选择模型。",
       "loopNotInMode": "放大或扩展图片时不可用。请先完成或取消该操作。",
       "hint": {
         "model": "从 {{width}} × {{height}}、{{steps}} 步开始。换用其他模型时，百万像素和设置回到该模型自己的值。",
