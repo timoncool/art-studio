@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import { WORKS_CHANGED, type ChangeNotice } from "../../../../lib/mcpBridge";
 import { heard } from "../../../../lib/keyStore";
 import { useCreate } from "../../createStore";
+import { useSwitchNotice } from "../../modelSwitch";
 import Host from "./host";
 import { useLora } from "./store";
 
@@ -15,9 +16,14 @@ export function start(): void {
   running = true;
   useLora.getState().loadRecent();
   void useLora.getState().load();
-  useLora.getState().applyModel(modelOf(useCreate.getState()));
+  const follow = (model: ReturnType<typeof modelOf>) => {
+    const change = useLora.getState().applyModel(model);
+    if (change) useSwitchNotice.getState().join(change);
+  };
+  follow(modelOf(useCreate.getState()));
+  // a model switch of the form reaches the stack through `onModelSwitch`; this is a list of models read again
   useCreate.subscribe((state, before) => {
-    if (state.modelId !== before.modelId || state.models !== before.models) useLora.getState().applyModel(modelOf(state));
+    if (state.models !== before.models && (state.modelId === before.modelId || before.modelId === null)) follow(modelOf(state));
   });
   window.addEventListener(WORKS_CHANGED, (event) => {
     if ((event as CustomEvent<ChangeNotice>).detail.changed === "assets") void useLora.getState().load();

@@ -3,6 +3,7 @@ import type { ModelCard, Recipe } from "../src/lib/art";
 import { MAX_COUNT, aspectFor, recalled } from "../src/components/create/createLogic";
 import { useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
 import { fromTask } from "../src/components/create/taskViews";
+import { useSwitchNotice } from "../src/components/create/modelSwitch";
 import { useLora } from "../src/components/create/sections/lora/store";
 import { useReferences } from "../src/components/create/sections/references/store";
 
@@ -119,6 +120,7 @@ describe("recall", () => {
       asked.push({ url, answer: (body, status = 200) => resolve(new Response(JSON.stringify(body), { status })) });
     }));
     useCreate.setState(useCreate.getInitialState(), true);
+    useSwitchNotice.setState({ notice: null });
     useCreate.setState({
       models: [m1, coarse], modelId: "coarse", prompt: "typed", aspect: "4:3", count: 5, steps: "9", seed: "1234",
       tasks: [task("a", { units: [unit(null), unit("w-a", { width: 1360, height: 768 })] }), task("b"), task("up", { operation: "upscale" })],
@@ -134,12 +136,13 @@ describe("recall", () => {
   it("applies what the list knows at once and the rest after the answer, the seed untouched", async () => {
     useCreate.getState().select("a");
     const done = useCreate.getState().recall("a");
-    expect(form()).toEqual({ modelId: "m1", prompt: "prompt of a", aspect: "1:1", count: 5, steps: "9", seed: "1234" });
+    expect(form()).toEqual({ modelId: "m1", prompt: "prompt of a", aspect: "1:1", count: 5, steps: "", seed: "1234" });
     expect(asked).toHaveLength(1);
     expect(asked[0].url).toMatch(/\/works\/w-a$/);
     asked[0].answer(work({ model: "m1", prompt: "prompt of a", width: 1360, height: 768, steps: 32, seed: 7, count: 3 }));
     await done;
     expect(form()).toEqual({ modelId: "m1", prompt: "prompt of a", aspect: "16:9", count: 3, steps: "32", seed: "1234" });
+    expect(useSwitchNotice.getState().notice).toBeNull();
   });
 
   it("does not ask again on a second click and applies the kept recipe at once", async () => {
@@ -176,7 +179,7 @@ describe("recall", () => {
     useCreate.getState().select("up");
     asked[0].answer(work({ model: "m1", prompt: "prompt of a", width: 1360, height: 768, steps: 32, seed: 7, count: 3 }));
     await done;
-    expect(form()).toEqual({ modelId: "m1", prompt: "prompt of a", aspect: "1:1", count: 5, steps: "9", seed: "1234" });
+    expect(form()).toEqual({ modelId: "m1", prompt: "prompt of a", aspect: "1:1", count: 5, steps: "", seed: "1234" });
     expect(useCreate.getState().tasks.find((one) => one.id === "a")?.recipe?.count).toBe(3);
   });
 
@@ -186,8 +189,11 @@ describe("recall", () => {
     asked[0].answer({ error: "work_not_found", detail: "the work is gone" }, 404);
     await done;
     expect(useCreate.getState().submitError).toBe("the work is gone");
-    expect(form()).toEqual({ modelId: "m1", prompt: "prompt of a", aspect: "1:1", count: 5, steps: "9", seed: "1234" });
+    expect(useSwitchNotice.getState().notice?.lines.map((line) => line.key)).toEqual(["create.switch.defaults"]);
+    expect(form()).toEqual({ modelId: "m1", prompt: "prompt of a", aspect: "1:1", count: 5, steps: "", seed: "1234" });
     expect(useCreate.getState().tasks.find((one) => one.id === "a")?.recipe).toBeUndefined();
+    useSwitchNotice.getState().undo();
+    expect(useCreate.getState()).toMatchObject({ modelId: "coarse", steps: "9" });
   });
 
   it("takes a task's recipe that is not on the screen: the form, the LoRAs and the references, the seed untouched", () => {

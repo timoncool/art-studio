@@ -2,6 +2,7 @@ import type { ParseKeys } from "i18next";
 import type { ModelCard, Operation, Recipe, Sides, Size, Work } from "../../lib/art";
 import type { Mode } from "./createLogic";
 import type { PlanLine, TaskView, UnitView } from "./createStore";
+import { settingsFrom, type Kept, type Settings } from "./form/settings";
 import { isNotInstalled, unavailableKey } from "./modelDownload";
 import type { Problem, Words } from "./sections";
 
@@ -113,6 +114,12 @@ export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
 export const startOnStage = <Start,>(start: Start | null, unit: object | null): Start | null => (unit ? null : start);
 
 export const blocking = (problems: Problem[]): Problem[] => problems.filter((problem) => problem.blocks);
+
+const NO_FIXES: Fixes = { openPanel: () => {}, openModels: () => {}, focusPrompt: () => {}, useSize: () => {}, pickStart: () => {} };
+
+/** What stops a launch from words, as the main button reads it; the camera card's "four lights" is stopped by exactly these. */
+export const wordsStops = (form: { model: ModelCard | undefined; prompt: string; plan: PlanLine; sections: Problem[] }): Problem[] =>
+  blocking(launchProblems({ ...form, mode: null, variation: "slight", sides: { left: 0, right: 0, top: 0, bottom: 0 }, hasStart: false }, NO_FIXES));
 
 export type Route = {
   model: string | null;
@@ -311,19 +318,19 @@ export function exactRecipe(work: Pick<Work, "recipe" | "origin">): Recipe {
 
 /** What "Repeat the settings" gives the form: never a size, never a model that cannot run. */
 export type Repeated = {
-  patch: { prompt: string; negative: string; steps: string; seed: string; modelId?: string };
+  patch: Partial<Settings> & { prompt: string; negative: string; seed: string; modelId?: string };
   /** The name of the picture's model when it is not installed: the form keeps its own. */
   missingModel: string | null;
 };
 
-export function repeatedSettings(work: Pick<Work, "recipe" | "origin" | "prompt">, models: ModelCard[]): Repeated {
+export function repeatedSettings(work: Pick<Work, "recipe" | "origin" | "prompt">, models: ModelCard[], form: { kept?: Record<string, Kept> } = {}): Repeated {
   const card = models.find((one) => one.id === work.recipe.model);
   const usable = card && !card.unavailable ? card : null;
-  const steps = work.recipe.steps;
+  // the numbers of a model that cannot run are not put on another model: the form keeps its own
+  const settings = usable ? settingsFrom(work.recipe, usable, form.kept?.[usable.id]) : {};
   return {
     patch: {
-      prompt: work.recipe.prompt ?? work.prompt, negative: work.recipe.negative ?? "",
-      steps: steps == null || steps === usable?.defaults.steps ? "" : String(steps), seed: String(work.origin.seed),
+      prompt: work.recipe.prompt ?? work.prompt, negative: work.recipe.negative ?? "", ...settings, seed: String(work.origin.seed),
       ...(usable ? { modelId: usable.id } : {}),
     },
     missingModel: usable ? null : card?.name ?? work.origin.model ?? work.recipe.model,

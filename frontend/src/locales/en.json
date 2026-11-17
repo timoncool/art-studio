@@ -205,9 +205,8 @@
     },
     "undo": "Undo",
     "notice": {
-      "off": "Switched off, they do not fit this model: {{names}}",
-      "back": "Switched on again for this model: {{names}}",
-      "mixed": "Switched off, they do not fit this model: {{names}}. Switched on again: {{back}}",
+      "off": "LoRAs switched off, they do not fit this model: {{names}}",
+      "back": "LoRAs switched on again for this model: {{names}}",
       "removed": "Removed from the stack: {{names}}"
     },
     "cmd": {
@@ -273,6 +272,8 @@
       "soonFor": "{{name}}: not connected yet",
       "dice": "A random ready prompt",
       "diceFailed": "Could not get a prompt ({{detail}}).",
+      "diceBundled": "The studio gave no prompt ({{detail}}); an example of the program was put in. Try again for the studio's.",
+      "wildcardsFailed": "The wildcard names could not be read ({{detail}}), so they are not suggested.",
       "diceEmpty": "the source gave an empty prompt",
       "retry": "Try again",
       "replaced": "The prompt was replaced.",
@@ -323,8 +324,6 @@
       "photoFailed": "The picture could not be read ({{detail}}). Choose another file.",
       "fourLights": "Same frame, four lights",
       "fourLightsWhy": "Makes four pictures from this prompt on one seed, each with a different light (golden hour, window, neon, rim). Needs a model and a prompt.",
-      "lightsNoModel": "Pick a model that is loaded first.",
-      "lightsUnavailable": "This model cannot be used now: {{detail}}",
       "lightsNotQueued": "The four pictures were not queued: the model card is not loaded.",
       "opt": {
         "wideAngle": "Wide-angle",
@@ -458,7 +457,7 @@
     "size": "Size",
     "count": "Pictures",
     "fewer": "One fewer",
-    "more": "One more",
+    "oneMore": "One more",
     "steps": "Steps",
     "seed": "Seed",
     "seedNew": "a new one every time",
@@ -563,6 +562,7 @@
       "quality": "Quality"
     },
     "refs": {
+      "autoOff": "incompatible: off for this model, comes back with a model that takes it",
       "summary_one": "{{count}} reference",
       "summary_other": "{{count}} references",
       "add": "Add a picture",
@@ -603,6 +603,9 @@
       "recallNone": "That work was not made from words, so there is no prompt to bring back.",
       "recallFailed": "The work's prompt could not be read ({{code}}). Check that the studio is running, then drop it again.",
       "cut": "The model takes {{limit}} references at most: {{removed}} switched off from the end. Switch one on again to swap it in.",
+      "switchOff": "This model takes {{limit}} references at most: {{count}} switched off from the end. They come back with a model that takes more.",
+      "switchOffNone": "This model takes no references: {{count}} switched off. They come back with a model that takes them.",
+      "switchBack": "{{count}} references switched on again for this model.",
       "removed": "References removed: {{count}}.",
       "undo": "Undo",
       "dismiss": "Close the notice",
@@ -647,6 +650,13 @@
       }
     },
     "chooseSize": "Choose a size",
+    "switch": {
+      "defaults": "{{names}}: back to the defaults of {{model}}. What you set for {{previous}} returns with it.",
+      "restored": "{{names}}: what you set for {{model}} earlier.",
+      "size": "The size preset was dropped: {{model}} cannot hold it.",
+      "exactSize": "The size {{width}} × {{height}} was dropped: {{model}} cannot hold it.",
+      "undo": "Undo the model switch"
+    },
     "form": {
       "undo": "Undo",
       "wasReset": "Settings are back on the model's defaults",

@@ -21,6 +21,7 @@ import Stage from "./Stage";
 import Actions from "./Actions";
 import Composer from "./Composer";
 import Panel from "./Panel";
+import ModelSwitchNotice from "./ModelSwitchNotice";
 import { ConsentDialog, InstallTrouble } from "../models/FamilyBits";
 import { useFamilies } from "../models/familiesStore";
 import { useModelInstall } from "./useModelInstall";
@@ -105,6 +106,7 @@ export default function CreateScreen() {
       <FeedCommands tasks={tasks} unit={unit} />
       <PictureContext />
       <Panel model={model} open={panelOpen} install={install} />
+      <ModelSwitchNotice />
       <ConsentDialog onStarted={install.reload} />
       {viewing && task && (
         <Lightbox

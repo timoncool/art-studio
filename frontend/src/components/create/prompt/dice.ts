@@ -27,3 +27,23 @@ export function bundledSource(examples: string[], current: () => string, random:
     return pool[Math.floor(random() * pool.length)] ?? "";
   };
 }
+
+/** A source that asks the studio for ready prompts in `language`; never gives the one in the field now. */
+export function serviceSource(ask: (query: { count: number; lang: string }) => Promise<{ prompts: string[] }>, language: string, current: () => string): PromptSource {
+  return async () => {
+    const { prompts } = await ask({ count: 4, lang: language });
+    return prompts.find((prompt) => prompt.trim() !== current().trim()) ?? prompts[0] ?? "";
+  };
+}
+
+/** What a roll gave and, when the studio could not give it, why the program's own example stands in. */
+export type Rolled = { text: string; serviceFailure: unknown };
+
+/** The studio's prompt; when the studio answers an error, a bundled example is taken and the error is handed back to be shown. */
+export async function rollWithBundled(service: PromptSource, bundled: PromptSource): Promise<Rolled> {
+  try {
+    return { text: await rollPrompt(service), serviceFailure: null };
+  } catch (problem) {
+    return { text: await rollPrompt(bundled, 1), serviceFailure: problem };
+  }
+}

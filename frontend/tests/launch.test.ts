@@ -4,7 +4,7 @@ import { mainLabel } from "../src/components/create/createLogic";
 import { useCreate, type PlanLine, type TaskView, type UnitView } from "../src/components/create/createStore";
 import {
   blocking, buttonMenu, clock, exactRecipe, headerStatus, heldStrength, keptStrength, refineMax, launchProblems, leftOf, outcomeOf, paceAfter, progressLine, refineRecipe,
-  remaining, repeatedSettings, routeOf, span, stageKey, startOnStage, typedStrength, withNewSeeds, type Fixes, type LaunchState,
+  remaining, repeatedSettings, routeOf, span, stageKey, startOnStage, typedStrength, withNewSeeds, wordsStops, type Fixes, type LaunchState,
 } from "../src/components/create/launch";
 import { fourVariants, repeatExactly } from "../src/components/create/launchActions";
 import type { Problem } from "../src/components/create/sections";
@@ -362,10 +362,25 @@ describe("launches from a finished picture", () => {
   });
   it("repeats the settings without a size and takes the model only when it can run", () => {
     const taken = repeatedSettings(work, [m1]);
-    expect(taken).toEqual({ patch: { prompt: "a lake", negative: "", steps: "24", seed: "102", modelId: "m1" }, missingModel: null });
+    expect(taken).toEqual({ patch: { prompt: "a lake", negative: "", steps: "24", guidance: "", sampler: "", scheduler: "", raw: {}, seed: "102", modelId: "m1" }, missingModel: null });
     expect(Object.keys(taken.patch)).not.toContain("aspect");
     expect(Object.keys(taken.patch)).not.toContain("exactSize");
     expect(Object.keys(taken.patch)).not.toContain("count");
+  });
+  it("brings back guidance, sampler, scheduler and the engine's own settings of the picture", () => {
+    const tuned = card("m2", {
+      defaults: { width: 1024, height: 1024, steps: 20, guidance: 7, sampler: "euler", scheduler: null },
+      params: [{ key: "detail", kind: "int", min: 1, max: 6, step: 1, default: 4, choices: [] }],
+    });
+    const own = { ...work, recipe: { ...recipe, model: "m2", guidance: 4.5, sampler: "heun", scheduler: "karras", raw: { detail: 6 } } };
+    expect(repeatedSettings(own, [tuned]).patch).toMatchObject({ steps: "24", guidance: "4.5", sampler: "heun", scheduler: "karras", raw: { detail: 6 }, modelId: "m2" });
+    expect(repeatedSettings({ ...own, recipe: { model: "m2", prompt: "x" } }, [tuned], { kept: { m2: { steps: 12 } } }).patch).toMatchObject({ steps: "20", guidance: "", sampler: "", raw: {} });
+  });
+  it("does not put the numbers of a picture whose model is missing on the form's own model", () => {
+    const own = { ...work, recipe: { ...recipe, model: "gone", steps: 30, sampler: "heun" } };
+    const taken = repeatedSettings(own, [card("m3")]);
+    expect(taken.patch).toEqual({ prompt: "a lake", negative: "", seed: "102" });
+    expect(taken.missingModel).toBe("M1");
   });
   it("keeps the form's model when the picture's is not installed or unknown, and says which", () => {
     const absent = repeatedSettings(work, [card("m1", { unavailable: { code: "not_installed", detail: "" } })]);
@@ -501,5 +516,32 @@ describe("the start picture on the stage", () => {
     expect(startOnStage(start, unit({ status: "queued" }))).toBeNull();
     expect(startOnStage(start, unit({ status: "done", work: "w1" }))).toBeNull();
     expect(startOnStage(null, null)).toBeNull();
+  });
+});
+
+describe("the four lights share the main button's gate", () => {
+  const section: Problem = { id: "refs-at-zero", words: { key: "create.refs.cut" }, blocks: true };
+  const note: Problem = { id: "lora-note", words: { key: "lora.notice.off" }, blocks: false };
+  const words = (change: Partial<Parameters<typeof wordsStops>[0]> = {}) => ({ model: m1, prompt: "a lake", plan: fits, sections: [] as Problem[], ...change });
+
+  it("lets a form through that the main button lets through", () => {
+    expect(wordsStops(words())).toEqual([]);
+    expect(ids(blocking(launchProblems(form(), fixes)))).toEqual([]);
+  });
+
+  it("is stopped by every reason that stops the main button, a blocking section problem included", () => {
+    const cases: Partial<Parameters<typeof wordsStops>[0]>[] = [
+      { model: undefined }, { model: card("gone", { unavailable: { code: "no_vram", detail: "x" } as ModelCard["unavailable"] }) }, { prompt: "  " },
+      { plan: { state: "refused", text: "no", refusal: {} } }, { plan: { ...fits, fit: "does_not_fit" } }, { sections: [section] },
+    ];
+    for (const change of cases) {
+      const gate = ids(blocking(launchProblems(form({ mode: null, ...change }), fixes)));
+      expect(ids(wordsStops(words(change))), JSON.stringify(change)).toEqual(gate);
+      expect(gate.length, JSON.stringify(change)).toBeGreaterThan(0);
+    }
+  });
+
+  it("is not stopped by a section's note that does not block", () => {
+    expect(wordsStops(words({ sections: [note] }))).toEqual([]);
   });
 });

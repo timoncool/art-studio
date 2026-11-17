@@ -64,7 +64,7 @@ export async function recallWork(work: string): Promise<void> {
       setNotice({ key: "create.refs.recallNone" });
       return;
     }
-    useCreate.getState().set(given);
+    useCreate.getState().moveTo(given, true);
     recallSections(found.recipe);
   } catch (problem) {
     setNotice({ key: "create.refs.recallFailed", values: { code: codeOf(problem, "recall_failed") } });

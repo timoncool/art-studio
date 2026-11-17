@@ -205,9 +205,8 @@
     },
     "undo": "Desfazer",
     "notice": {
-      "off": "Desligadas, não servem a este modelo: {{names}}",
-      "back": "Ligadas de novo para este modelo: {{names}}",
-      "mixed": "Desligadas, não servem a este modelo: {{names}}. Ligadas de novo: {{back}}",
+      "off": "LoRAs desligadas, não servem a este modelo: {{names}}",
+      "back": "LoRAs ligadas de novo para este modelo: {{names}}",
       "removed": "Removidas da pilha: {{names}}"
     },
     "cmd": {
@@ -273,6 +272,8 @@
       "soonFor": "{{name}}: ainda não conectado",
       "dice": "Um prompt pronto aleatório",
       "diceFailed": "Não foi possível obter um prompt ({{detail}}).",
+      "diceBundled": "O estúdio não deu um prompt ({{detail}}); foi colocado um exemplo do programa. Tente de novo para obter o do estúdio.",
+      "wildcardsFailed": "Não foi possível ler os nomes dos wildcards ({{detail}}), por isso não são sugeridos.",
       "diceEmpty": "a fonte devolveu um prompt vazio",
       "retry": "Tentar de novo",
       "replaced": "O prompt foi substituído.",
@@ -323,8 +324,6 @@
       "photoFailed": "Não foi possível ler a imagem ({{detail}}). Escolha outro arquivo.",
       "fourLights": "O mesmo quadro com quatro luzes",
       "fourLightsWhy": "Cria quatro imagens a partir deste prompt com a mesma semente, cada uma com outra luz (hora dourada, janela, neon, contraluz). Precisa de um modelo e de um prompt.",
-      "lightsNoModel": "Escolha primeiro um modelo carregado.",
-      "lightsUnavailable": "Este modelo não pode ser usado agora: {{detail}}",
       "lightsNotQueued": "As quatro imagens não foram colocadas na fila: a ficha do modelo não está carregada.",
       "opt": {
         "wideAngle": "Grande angular",
@@ -458,7 +457,7 @@
     "size": "Tamanho",
     "count": "Quantidade",
     "fewer": "Uma a menos",
-    "more": "Uma a mais",
+    "oneMore": "Uma a mais",
     "steps": "Passos",
     "seed": "Semente",
     "seedNew": "uma nova a cada vez",
@@ -566,6 +565,7 @@
       "quality": "Qualidade"
     },
     "refs": {
+      "autoOff": "incompatível: desligada para este modelo, volta com um modelo que a aceite",
       "summary_one": "{{count}} referência",
       "summary_many": "{{count}} de referências",
       "summary_other": "{{count}} referências",
@@ -607,6 +607,9 @@
       "recallNone": "Essa obra não foi feita com palavras, então não há pedido para trazer de volta.",
       "recallFailed": "Não foi possível ler o pedido da obra ({{code}}). Verifique se o estúdio está em execução e solte-a de novo.",
       "cut": "O modelo aceita no máximo {{limit}} referências: {{removed}} desativadas do fim. Ative outra de novo para trocar.",
+      "switchOff": "Este modelo aceita no máximo {{limit}} referências: {{count}} desativadas do fim. Elas voltam com um modelo que aceite mais.",
+      "switchOffNone": "Este modelo não aceita referências: {{count}} desativadas. Elas voltam com um modelo que as aceite.",
+      "switchBack": "{{count}} referências ativadas de novo para este modelo.",
       "removed": "Referências removidas: {{count}}.",
       "undo": "Desfazer",
       "dismiss": "Fechar o aviso",
@@ -652,6 +655,13 @@
       }
     },
     "chooseSize": "Escolher um tamanho",
+    "switch": {
+      "defaults": "{{names}}: voltaram aos valores de {{model}}. O que você definiu para {{previous}} volta com ele.",
+      "restored": "{{names}}: o que você definiu antes para {{model}}.",
+      "size": "O tamanho foi descartado: {{model}} não o aceita.",
+      "exactSize": "O tamanho {{width}} × {{height}} foi descartado: {{model}} não o aceita.",
+      "undo": "Desfazer a troca de modelo"
+    },
     "form": {
       "undo": "Desfazer",
       "wasReset": "As definições voltaram aos valores do modelo",

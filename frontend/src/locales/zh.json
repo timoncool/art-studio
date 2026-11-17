@@ -205,9 +205,8 @@
     },
     "undo": "撤销",
     "notice": {
-      "off": "已关闭，它们不适用于此模型：{{names}}",
-      "back": "已为此模型重新开启：{{names}}",
-      "mixed": "已关闭，与此模型不兼容：{{names}}。已重新开启：{{back}}",
+      "off": "LoRA 已关闭，它们不适用于此模型：{{names}}",
+      "back": "已为此模型重新开启 LoRA：{{names}}",
       "removed": "已从叠加列表移除：{{names}}"
     },
     "cmd": {
@@ -273,6 +272,8 @@
       "soonFor": "{{name}}：尚未接入",
       "dice": "随机现成提示词",
       "diceFailed": "无法获取提示词（{{detail}}）。",
+      "diceBundled": "工作室没有给出提示词（{{detail}}），已放入程序自带的示例。再试一次可获取工作室的提示词。",
+      "wildcardsFailed": "无法读取通配符名称（{{detail}}），因此不会给出建议。",
       "diceEmpty": "来源返回了空提示词",
       "retry": "重试",
       "replaced": "提示词已被替换。",
@@ -323,8 +324,6 @@
       "photoFailed": "无法读取这张图片（{{detail}}）。请选择另一个文件。",
       "fourLights": "同一画面，四种光线",
       "fourLightsWhy": "用同一个种子根据此提示词生成四张图片，每张光线不同（黄金时刻、窗光、霓虹、轮廓光）。需要模型和提示词。",
-      "lightsNoModel": "请先选择一个已加载的模型。",
-      "lightsUnavailable": "此模型目前无法使用：{{detail}}",
       "lightsNotQueued": "四张图片未加入队列：模型卡片尚未加载。",
       "opt": {
         "wideAngle": "广角",
@@ -458,7 +457,7 @@
     "size": "尺寸",
     "count": "数量",
     "fewer": "减少一张",
-    "more": "增加一张",
+    "oneMore": "增加一张",
     "steps": "步数",
     "seed": "种子",
     "seedNew": "每次新的",
@@ -560,6 +559,7 @@
       "quality": "质量"
     },
     "refs": {
+      "autoOff": "不兼容：当前模型下已关闭，换成支持它的模型后会自动恢复",
       "summary_other": "{{count}} 张参考图",
       "add": "添加图片",
       "empty": "把图片拖到提示词上、粘贴，或添加文件。在提示词中用 @1、@2 指代。",
@@ -599,6 +599,9 @@
       "recallNone": "该作品不是由文字生成的，没有可调回的提示词。",
       "recallFailed": "无法读取该作品的提示词（{{code}}）。请确认工作室已运行，然后重新拖入。",
       "cut": "该模型最多接受 {{limit}} 张参考图：已从末尾关闭 {{removed}} 张。再次打开某一张即可替换。",
+      "switchOff": "该模型最多接受 {{limit}} 张参考图：已从末尾关闭 {{count}} 张。换到接受更多的模型时它们会回来。",
+      "switchOffNone": "该模型不接受参考图：已关闭 {{count}} 张。换到接受参考图的模型时它们会回来。",
+      "switchBack": "已为该模型重新开启 {{count}} 张参考图。",
       "removed": "已移除参考图：{{count}} 张。",
       "undo": "撤销",
       "dismiss": "关闭提示",
@@ -642,6 +645,13 @@
       }
     },
     "chooseSize": "选择尺寸",
+    "switch": {
+      "defaults": "{{names}}：已恢复为 {{model}} 的默认值。你为 {{previous}} 设置的值会随它一起回来。",
+      "restored": "{{names}}：你之前为 {{model}} 设置的值。",
+      "size": "尺寸已被舍弃：{{model}} 不支持该尺寸。",
+      "exactSize": "尺寸 {{width}} × {{height}} 已被舍弃：{{model}} 不支持该尺寸。",
+      "undo": "撤销模型切换"
+    },
     "form": {
       "undo": "撤销",
       "wasReset": "设置已恢复为模型默认值",

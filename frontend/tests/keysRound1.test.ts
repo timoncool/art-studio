@@ -124,6 +124,7 @@ describe("the interface scale is in the table", () => {
 describe("a stored value that cannot be read", () => {
   it("is named, and reset all clears it from the browser", async () => {
     vi.resetModules();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
     localStorage.setItem("art-studio:keys", "{not json");
     const fresh = await import("../src/lib/keyStore");
     expect(fresh.currentOverrides()).toEqual({});

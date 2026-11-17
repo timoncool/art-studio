@@ -93,6 +93,14 @@ export class ArtError extends Error {
   }
 }
 
+/** What `/prompts/random` answers: ready prompts and prompts that show the syntax, in `language`. */
+export type PromptSamples = { language: string; prompts: string[]; syntax: string[] };
+/** The words a prompt route reads; `seed` fixes the draw of `{a|b}` and wildcards. */
+export type WrittenPrompt = { prompt: string; negative?: string; styles?: string[]; model?: string; seed?: number };
+export type ComposedPrompt = { seed: number; prompt: string; negative?: string | null; template?: string | null; negative_dropped?: string[] };
+export type PromptVariants = { total: number; capped: boolean; variants: { n: number; prompt: string; negative?: string }[]; negative_dropped?: string[] };
+export type WildcardListing = { wildcards: { name: string; count: number }[]; total: number };
+
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("x-art-window", WINDOW_ID);
@@ -132,6 +140,18 @@ export const art = {
     const given = Object.entries(query).filter(([, value]) => value).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
     return call<{ assets: Asset[] }>(`/assets${given.length ? `?${given.join("&")}` : ""}`).then((answer) => answer.assets);
   },
+  /** Ready prompts to start from and prompts that show the syntax; the service's language when `lang` is not given. */
+  randomPrompts: (query: { count?: number; lang?: string } = {}) => {
+    const given = Object.entries(query).filter(([, value]) => value != null).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
+    return call<PromptSamples>(`/prompts/random${given.length ? `?${given.join("&")}` : ""}`);
+  },
+  composePrompt: (ask: WrittenPrompt) => post<ComposedPrompt>("/prompts/compose", ask),
+  promptVariants: (ask: WrittenPrompt & { mode?: "all" | "random"; first?: number; count?: number }) => post<PromptVariants>("/prompts/variants", ask),
+  wildcards: (query: { text?: string; limit?: number } = {}) => {
+    const given = Object.entries(query).filter(([, value]) => value != null && value !== "").map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
+    return call<WildcardListing>(`/prompts/wildcards${given.length ? `?${given.join("&")}` : ""}`);
+  },
+  wildcard: (name: string) => call<{ name: string; values: string[] }>(`/prompts/wildcards/one?name=${encodeURIComponent(name)}`),
   assetCoverUrl: (id: string, full = false) => `${BASE}/assets/${encodeURIComponent(id)}/cover${full ? "?size=full" : ""}`,
   assetExampleUrl: (id: string, n: number, full = false) => `${BASE}/assets/${encodeURIComponent(id)}/examples/${n}${full ? "?size=full" : ""}`,
   /** `ahead` asks for the first place in the queue: the service reads it as `first`. */

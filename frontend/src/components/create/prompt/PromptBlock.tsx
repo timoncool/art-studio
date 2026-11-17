@@ -1,11 +1,12 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { CircleHelp, Dices, Eraser, History, Palette, ScanSearch, Shuffle, Tag } from "lucide-react";
-import type { ModelCard } from "../../../lib/art";
+import { art, type ModelCard } from "../../../lib/art";
 import { useCommands } from "../../../lib/commands";
 import AvoidRow from "./AvoidRow";
 import { avoidState } from "./avoid";
-import { EmptyPromptError, bundledSource, rollPrompt } from "./dice";
+import { EmptyPromptError, bundledSource, rollWithBundled, serviceSource } from "./dice";
+import { useWildcardNames } from "./wildcardNames";
 import { replaceWith as replace, takeBack } from "./replace";
 import FrameCard from "./FrameCard";
 import GuidePanel from "./GuidePanel";
@@ -30,10 +31,12 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
   onChange: (text: string) => void;
   placeholder: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const view = usePromptUi((s) => s.view);
   const guideOpen = usePromptUi((s) => s.guideOpen);
   const diceError = usePromptUi((s) => s.diceError);
+  const diceBundled = usePromptUi((s) => s.diceBundled);
+  const wildcards = useWildcardNames();
   const editRefused = usePromptUi((s) => s.editRefused);
   const undo = usePromptUi((s) => s.undo);
   const { setView, toggleAvoid, toggleGuide, closeGuide, setDiceError } = usePromptUi.getState();
@@ -51,10 +54,14 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
   const roll = async () => {
     setDiceError(null);
     const examples = EXAMPLES.map((id) => t(`create.examples.${id}`));
+    const current = () => boxRef.current?.value ?? "";
+    const words = (problem: unknown) => (problem instanceof EmptyPromptError ? t("create.prompt.diceEmpty") : problem instanceof Error ? problem.message : String(problem));
     try {
-      replaceAll(await rollPrompt(bundledSource(examples, () => boxRef.current?.value ?? "")));
+      const rolled = await rollWithBundled(serviceSource(art.randomPrompts, i18n.language.split("-")[0], current), bundledSource(examples, current));
+      replaceAll(rolled.text);
+      if (rolled.serviceFailure !== null) setDiceError(words(rolled.serviceFailure), true);
     } catch (problem) {
-      setDiceError(problem instanceof EmptyPromptError ? t("create.prompt.diceEmpty") : problem instanceof Error ? problem.message : String(problem));
+      setDiceError(words(problem));
     }
   };
 
@@ -75,7 +82,7 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
     { id: "prompt.view.frame", label: t("create.prompt.viewFrame"), group, run: () => setView("frame") },
   ]);
 
-  if (mode) return <PromptField boxRef={boxRef} value={value} onChange={onChange} placeholder={placeholder} />;
+  if (mode) return <PromptField boxRef={boxRef} value={value} onChange={onChange} placeholder={placeholder} wildcards={wildcards.names} />;
   return (
     <>
       <div className="pf-bar">
@@ -98,7 +105,13 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
         <button type="button" className="cr-icon" title={t("create.prompt.clear")} aria-label={t("create.prompt.clear")} disabled={value === ""} onClick={clear}><Eraser size={16} /></button>
       </div>
       {view === "frame" && <FrameCard value={value} onChange={fromCard} />}
-      <PromptField boxRef={boxRef} value={value} onChange={onChange} placeholder={placeholder} />
+      <PromptField boxRef={boxRef} value={value} onChange={onChange} placeholder={placeholder} wildcards={wildcards.names} />
+      {wildcards.failure && (
+        <div className="pf-fail" role="alert">
+          <span>{t("create.prompt.wildcardsFailed", { detail: wildcards.failure })}</span>
+          <button type="button" className="cr-chip cr-small" onClick={wildcards.retry}>{t("create.prompt.retry")}</button>
+        </div>
+      )}
       {undo && (
         <div className="pf-note" role="status">
           <span>{t("create.prompt.replaced")}</span>
@@ -107,7 +120,7 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
       )}
       {diceError && (
         <div className="pf-fail" role="alert">
-          <span>{t("create.prompt.diceFailed", { detail: diceError })}</span>
+          <span>{t(diceBundled ? "create.prompt.diceBundled" : "create.prompt.diceFailed", { detail: diceError })}</span>
           <button type="button" className="cr-chip cr-small" onClick={() => void roll()}>{t("create.prompt.retry")}</button>
         </div>
       )}
