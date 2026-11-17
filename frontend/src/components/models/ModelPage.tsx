@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { BadgeDollarSign, ChevronLeft, ChevronRight, CircleSlash, Download, ExternalLink, FolderOpen, GitFork, KeyRound, Loader2, Sparkles, UserCheck, X } from "lucide-react";
+import { BadgeDollarSign, ChevronLeft, ChevronRight, CircleSlash, Download, ExternalLink, FolderOpen, GitFork, KeyRound, Loader2, RotateCw, Sparkles, UserCheck, X } from "lucide-react";
 import { named } from "../../lib/a11y";
 import type { Entry, Example, FileRef, Version } from "../../lib/catalog";
 import { useEscapeLayer } from "../../lib/escape";
@@ -20,7 +20,7 @@ import LoraSheet from "./LoraSheet";
 import { AccessMark } from "./ModelTile";
 import { baseWord, blurRadius, dateWord, exampleLoras, exampleRecipe, fileJobId, fileVerdict, picksSum, plainText, shownJob, versionMarks, type Family } from "./modelsLogic";
 import { MINE, useModels } from "./modelsStore";
-import { fileKey, usePicks } from "./picksStore";
+import { fileKey, ofPage, usePicks } from "./picksStore";
 import { addToPrompt, sendToCreate } from "./toCreate";
 
 const EXAMPLE_TILE = 220;
@@ -95,7 +95,7 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
   const aside = useAssets((s) => s.aside);
   const picks = usePicks((s) => s.picks);
   const seen = shownJob(install.status?.active, aside);
-  const batch = picksSum(picks, free);
+  const batch = picksSum(picks.filter(ofPage(entry)), free);
 
   const toCreate = (example: Example) => {
     if (exampleLoras(example).length > 0) return setLorasOf(example);
@@ -157,7 +157,9 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
           {version.files.map((file) => {
             const id = fileJobId({ source: entry.source, entry: entry.id, version: version.id, file: file.name });
             const job = seen && seen.ids.includes(id) ? seen : null;
-            const queued = waiting.some((one) => fileJobId(one.ask) === id);
+            const row = waiting.find((one) => fileJobId(one.ask) === id);
+            const queued = !!row;
+            const failed = !!row?.problem;
             const have = file.installed;
             const path = file.installed ? assets.find((asset) => asset.id === file.installed)?.file : undefined;
             const pct = job && job.total > 0 ? Math.round(Math.min(100, (job.downloaded / job.total) * 100)) : 0;
@@ -175,8 +177,8 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
                   <b title={file.name}>{file.name}</b>
                   <small>
                     {file.bytes > 0 ? fmtBytes(file.bytes) : t("models.install.notStated")}{file.quant && <span className="md-chip mono">{file.quant}</span>}
-                    <span className={file.installed ? "good" : ""}>
-                      {file.installed ? t("setup.installed") : job?.status === "downloading" ? `${t("downloads.phaseDownload")} ${pct}%` : job ? t("models.bar.stopped") : queued ? t("models.bar.waits") : t("create.notInstalled")}
+                    <span className={file.installed ? "good" : failed ? "bad" : ""}>
+                      {file.installed ? t("setup.installed") : job?.status === "downloading" ? `${t("downloads.phaseDownload")} ${pct}%` : job ? t("models.bar.stopped") : failed ? t("models.alert.failed") : queued ? t("models.bar.waits") : t("create.notInstalled")}
                     </span>
                   </small>
                   {path && <small className="mono" title={path}>{path}</small>}
@@ -190,12 +192,13 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
                 </span>
                 {have && <button type="button" className="md-btn" onClick={() => toMine(have)}><FolderOpen size={14} />{t("models.own.show")}</button>}
                 {idle && <button type="button" className="md-btn" onClick={() => setInstalling(file)}><Download size={14} />{t("setup.downloadOne")}</button>}
+                {row?.problem && !job && <button type="button" className="md-btn" title={row.problem.text ?? undefined} onClick={() => useAssets.getState().retry(row.ask)}><RotateCw size={14} />{t("models.error.retry")}</button>}
               </div>
             );
           })}
           {batch.ready > 0 && (
             <div className="md-acts">
-              <button type="button" className="md-btn main" disabled={batch.short > 0} onClick={usePicks.getState().download}><Download size={14} />{t("models.pick.download", { count: batch.ready, size: fmtBytes(batch.bytes) })}</button>
+              <button type="button" className="md-btn main" disabled={batch.short > 0} onClick={() => usePicks.getState().download(entry)}><Download size={14} />{t("models.pick.download", { count: batch.ready, size: fmtBytes(batch.bytes) })}</button>
               {batch.short > 0 && free !== null && <span className="md-quiet bad">{t("downloads.noSpace", { need: fmtBytes(batch.bytes), free: fmtBytes(free) })}</span>}
             </div>
           )}
@@ -226,6 +229,7 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
                     <b>{one.name}</b>
                     {marks[at].inLibrary && <span className="md-chip good">{t("models.mark.inLibrary")}</span>}
                     {marks[at].newer && <span className="md-chip">{t("models.mark.newer")}</span>}
+                    {marks[at].otherBase && <span className="md-chip" title={t("models.alert.otherBaseHint")}>{t("models.alert.otherBase")}</span>}
                     <AccessMark access={one.access} />
                   </span>
                   <small className="mono">{[date, hash?.slice(0, HASH_SHOWN)].filter(Boolean).join(" · ")}</small>

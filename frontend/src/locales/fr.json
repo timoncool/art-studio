@@ -793,7 +793,11 @@
       "unread": "L'état du téléchargeur n'a pas été lu",
       "unreadWhat": "Les téléchargements ne peuvent être ni affichés ni lancés tant que le service du studio ne répond pas. Vérifiez qu'il est en marche. ({{why}})",
       "refused": "Le téléchargement n'a pas démarré",
-      "retryFailed": "Réessayer les échecs ({{count}})"
+      "retryFailed": "Réessayer les échecs ({{count}})",
+      "failed": "Non téléchargé",
+      "terms": "Si le site ne donne le fichier qu'avec une clé ou après acceptation de ses conditions, définissez la clé ou acceptez les conditions sur la page du modèle, puis réessayez.",
+      "otherBase": "Plus récente pour une autre base",
+      "otherBaseHint": "Une version plus récente existe, mais pour un autre modèle de base : elle ne remplace pas le fichier installé."
     },
     "several": {
       "several": "Plusieurs",

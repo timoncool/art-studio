@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { Card, Entry, Media, SourceInfo } from "../../lib/catalog";
 import { catalog } from "../../lib/catalogClient";
 import { useCreate } from "../create/createStore";
-import { clampTile, failureView, filtersFor, hoverPictures, keptFilters, keptPresets, newestOf, offeredFamilies, presetOf, searchQuery, siteFamilies, TILE_DEFAULT, toggleFamily, withPreset, type FailureView, type Filters, type Hide, type Newest, type Preset } from "./modelsLogic";
+import { clampTile, failureView, filtersFor, hoverPictures, keptFilters, keptPresets, lineageOf, offeredFamilies, presetOf, searchQuery, siteFamilies, TILE_DEFAULT, toggleFamily, withPreset, type FailureView, type Filters, type Hide, type Lineage, type Preset } from "./modelsLogic";
 
 export const MINE = "mine";
 
@@ -66,8 +66,8 @@ type State = {
   entryPhase: Phase;
   entryProblem: FailureView | null;
   version: string | null;
-  /** The newest version of a model whose page was read, by `source:id`: a tile's frame says "outdated" by it. */
-  newest: Record<string, Newest>;
+  /** The versions of a model whose page was read, by `source:id`: a tile's frame says "outdated" or "newer for another base" by them. */
+  lineages: Record<string, Lineage>;
   /** The pictures a tile walks through under the pointer, by `source:id`, once the model was read. */
   pictures: Record<string, Media[]>;
   /** Why a model's pictures could not be read for its tile, by `source:id`. */
@@ -136,12 +136,11 @@ export const useModels = create<State>((set, get) => {
     keepFilters(filters);
     void get().search();
   };
-  /** What a read page tells the tiles: the newest version and the pictures of the model. */
+  /** What a read page tells the tiles: the versions and the pictures of the model. */
   const learned = (now: State, entry: Entry) => {
     const key = keyOf(entry);
-    const newest = newestOf(entry.versions);
     return {
-      newest: newest ? { ...now.newest, [key]: newest } : now.newest,
+      lineages: { ...now.lineages, [key]: lineageOf(entry.versions) },
       pictures: { ...now.pictures, [key]: hoverPictures(entry.versions) },
       pictureProblems: Object.fromEntries(Object.entries(now.pictureProblems).filter(([had]) => had !== key)),
     };
@@ -155,7 +154,7 @@ export const useModels = create<State>((set, get) => {
     adult: saved(ADULT_KEY) === "1", tile: clampTile(Number(saved(TILE_KEY) ?? TILE_DEFAULT)),
     items: [], next: null, phase: "idle", problem: null, loadingMore: false, moreProblem: null,
     opened: null, entry: null, entryPhase: "idle", entryProblem: null, version: null, keysOf: null,
-    newest: {}, pictures: {}, pictureProblems: {}, presets: keptPresets(savedJson(PRESETS_KEY)), presetProblem: null, hiddenBases: savedBases(),
+    lineages: {}, pictures: {}, pictureProblems: {}, presets: keptPresets(savedJson(PRESETS_KEY)), presetProblem: null, hiddenBases: savedBases(),
     hide: savedHide(), installing: null,
     init: async () => {
       if (!useCreate.getState().loaded) await useCreate.getState().load();

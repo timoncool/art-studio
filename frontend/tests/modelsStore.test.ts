@@ -8,7 +8,7 @@ vi.mock("../src/lib/catalogClient", () => ({
 }));
 vi.mock("../src/components/create/createStore", () => ({ useCreate: { getState: () => ({ models: [{ family: "krea2-turbo", name: "Krea", engine: "sd", place: "local" }, { family: "flux", name: "Flux", engine: "sd", place: "local" }], loaded: true }) } }));
 const enqueue = vi.fn();
-vi.mock("../src/components/models/assetsStore", () => ({ useAssets: { getState: () => ({ enqueue: (ask: FileAsk, name: string, bytes: number) => enqueue(ask, name, bytes) }) } }));
+vi.mock("../src/components/models/assetsStore", () => ({ useAssets: { getState: () => ({ enqueue: (ask: FileAsk, name: string, bytes: number, url: string | null) => enqueue(ask, name, bytes, url) }) } }));
 
 const { useModels } = await import("../src/components/models/modelsStore");
 const { usePicks } = await import("../src/components/models/picksStore");
@@ -17,7 +17,7 @@ const civitai = { id: "civitai", name: "Civitai", many_families: true, sorts: ["
 const file = (name: string, patch: object = {}) => ({ name, bytes: 100, sha256: "aa", needs_key: false, installed: null, primary: true, format: "safetensors", quant: null, url: name, ...patch });
 const picture = (url: string) => ({ media: { url, width: 1, height: 1, kind: "image", preview_url: null, adult_level: 0 }, prompt: null, negative: null, params: {} });
 const entry = (id: string, versions: string[] = ["9", "8"], patch: object = {}) => ({
-  source: "civitai", id, name: `Model ${id}`, installed: null,
+  source: "civitai", id, name: `Model ${id}`, installed: null, url: `https://site/${id}`,
   versions: versions.map((version) => ({ id: version, name: version, installed: null, files: [file(`${id}-${version}.safetensors`, patch)], examples: [picture(`${id}-${version}-a`), picture(`${id}-${version}-b`)] })),
 }) as unknown as Entry;
 const later = <T,>() => {
@@ -36,7 +36,7 @@ beforeEach(() => {
   search.mockResolvedValue({ items: [], next: null });
   useModels.setState({
     sources: [civitai], tab: "mine", filters: {}, adult: false, opened: null, entry: null, entryPhase: "idle", version: null,
-    newest: {}, pictures: {}, pictureProblems: {}, presets: {}, presetProblem: null, hiddenBases: [], hide: { installed: false, early: false, paid: false },
+    lineages: {}, pictures: {}, pictureProblems: {}, presets: {}, presetProblem: null, hiddenBases: [], hide: { installed: false, early: false, paid: false },
   });
   usePicks.setState({ picks: [] });
 });
@@ -82,7 +82,7 @@ describe("reading an open page again", () => {
   it("tells the tiles the newest version and the pictures of a page it read", async () => {
     entryOf.mockResolvedValue(entry("5"));
     await useModels.getState().open({ source: "civitai", id: "5" });
-    expect(useModels.getState().newest["civitai:5"]).toEqual({ version: "9", hashes: ["aa"] });
+    expect(useModels.getState().lineages["civitai:5"].map((one) => [one.version, one.hashes])).toEqual([["9", ["aa"]], ["8", ["aa"]]]);
     expect(useModels.getState().pictures["civitai:5"].map((one) => one.url)).toEqual(["5-9-a", "5-9-b"]);
   });
 });
@@ -215,7 +215,7 @@ describe("models and files chosen for a batch", () => {
     await vi.advanceTimersByTimeAsync(0);
     usePicks.getState().download();
     expect(enqueue).toHaveBeenCalledTimes(1);
-    expect(enqueue).toHaveBeenCalledWith({ source: "civitai", entry: "5", version: "9", file: "5-9.safetensors", adult: false, accept_unverified: false }, "Model 5 · 5-9.safetensors", 100);
+    expect(enqueue).toHaveBeenCalledWith({ source: "civitai", entry: "5", version: "9", file: "5-9.safetensors", adult: false, accept_unverified: false }, "Model 5 · 5-9.safetensors", 100, "https://site/5");
     expect(usePicks.getState().picks.map((one) => one.picked)).toEqual([{ state: "look", why: "unverified" }, { state: "look", why: "key" }]);
   });
 
@@ -229,5 +229,17 @@ describe("models and files chosen for a batch", () => {
     usePicks.getState().download();
     expect(enqueue.mock.calls.map((call) => [(call[0] as FileAsk).file, call[1], call[2]])).toEqual([["a.safetensors", "Five · a.safetensors", 100], ["b.gguf", "Five · b.gguf", 300]]);
     expect(usePicks.getState().picks).toEqual([]);
+  });
+
+  it("send from a model's page only the files ticked on that page, and leave the rest of the selection as it is", async () => {
+    entryOf.mockResolvedValueOnce(entry("6"));
+    usePicks.getState().add([{ source: "civitai", id: "6" }]);
+    await vi.advanceTimersByTimeAsync(0);
+    const model = { source: "civitai", id: "5", name: "Five", url: "https://site/5" };
+    usePicks.getState().toggleFile(model, "9", file("a.safetensors") as never);
+    usePicks.getState().toggleFile({ source: "civitai", id: "7", name: "Seven" }, "9", file("z.safetensors") as never);
+    usePicks.getState().download(model);
+    expect(enqueue.mock.calls.map((call) => [(call[0] as FileAsk).file, call[3]])).toEqual([["a.safetensors", "https://site/5"]]);
+    expect(usePicks.getState().picks.map((one) => one.key)).toEqual(["civitai:6", "civitai:7:9:z.safetensors"]);
   });
 });

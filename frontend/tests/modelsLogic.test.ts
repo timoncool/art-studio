@@ -6,7 +6,7 @@ import {
   baseWord, blurRadius, clampTile, columnsFor, coverWork, dateWord, DELETE_ARM_MS, deleteArmsIn, downloaderFree, downloadsSum, dueDeletes, exampleLoras, exampleRecipe, failureView,
   familiesFor, fileJobId, filtersFor, gridTakes, installCheck, isLink, keptFilters, linkArrived, loraCard, shownCards, matchesWord, PAGE_SIZE, plainText, primaryFile, programFamilies, recognise, rowsShown, searchQuery, setFor,
   shownAssets, siteFamilies, sizeAccepted, stepIndex, TILE_DEFAULT, TILE_MAX, TILE_MIN, tileMark, toggleFamily, UNDO_MS, versionMarks, wantsKey, withTriggers,
-  cardAsset, fileVerdict, hoverPictures, HOVER_PICTURES, keptPresets, loraSyntax, newestOf, offeredFamilies, pickOf, picksSum, presetOf, readLinks, shownJob, tilesInFrame, toggled, withPreset,
+  cardAsset, fileVerdict, hoverPictures, HOVER_PICTURES, keptPresets, loraSyntax, lineageOf, tileQuants, askOfJob, failedRow, keptQueue, withRow, failedFile, offeredFamilies, pickOf, picksSum, presetOf, readLinks, shownJob, tilesInFrame, toggled, withPreset,
   type Owned, type Picked,
 } from "../src/components/models/modelsLogic";
 
@@ -129,16 +129,28 @@ describe("tiles", () => {
 });
 
 describe("what is installed", () => {
+  const version = (installed: string | null, family: string | null = "sdxl", base: string | null = null) => ({ installed, family, base });
+
   it("marks the versions the service found in the library and the ones newer than them", () => {
-    expect(versionMarks([{ installed: null }, { installed: "asset-2" }, { installed: null }])).toEqual([
-      { inLibrary: false, newer: true }, { inLibrary: true, newer: false }, { inLibrary: false, newer: false },
+    expect(versionMarks([version(null), version("asset-2"), version(null)])).toEqual([
+      { inLibrary: false, newer: true, otherBase: false }, { inLibrary: true, newer: false, otherBase: false }, { inLibrary: false, newer: false, otherBase: false },
     ]);
-    expect(versionMarks([{ installed: null }, { installed: null }])).toEqual([{ inLibrary: false, newer: false }, { inLibrary: false, newer: false }]);
+    expect(versionMarks([version(null), version(null)])).toEqual([{ inLibrary: false, newer: false, otherBase: false }, { inLibrary: false, newer: false, otherBase: false }]);
+  });
+
+  it("marks a newer version for another base apart: it is no update of the installed file", () => {
+    const marks = versionMarks([version(null, "flux"), version(null, "sdxl"), version("asset-1", "sdxl"), version(null, "flux")]);
+    expect(marks.map((one) => [one.newer, one.otherBase])).toEqual([[false, true], [true, false], [false, false], [false, false]]);
+    expect(versionMarks([version(null, null, "Pony"), version("a", null, "SDXL 1.0")])[0]).toEqual({ inLibrary: false, newer: false, otherBase: true });
+    expect(versionMarks([version(null, null, null), version("a", "sdxl")])[0]).toEqual({ inLibrary: false, newer: true, otherBase: false });
+    const both = versionMarks([version(null, "flux"), version("f", "flux"), version("s", "sdxl")]);
+    expect(both[0]).toEqual({ inLibrary: false, newer: true, otherBase: false });
   });
 
   const card = (installed: string | null = null) => ({ source: "civitai", id: "5", installed });
-  const owned = (id: string, sha256: string, origin: { entry: string; version: string } | null) =>
-    ({ id, sha256, origin: origin ? { source: "civitai", file: "f", url: "u", ...origin } : null });
+  const owned = (id: string, sha256: string, origin: { entry: string; version: string } | null, family: string | null = null) =>
+    ({ id, sha256, family, base: null, origin: origin ? { source: "civitai", file: "f", url: "u", ...origin } : null });
+  const listed = (id: string, hashes: string[] = [], base: string | null = null) => ({ version: id, base, hashes, quants: [] });
 
   it("trusts a card's own mark only until the library is read", () => {
     expect(cardAsset(card("a"), null)).toBe("a");
@@ -155,28 +167,54 @@ describe("what is installed", () => {
 
   it("drops the frame of a tile whose file was deleted after the search", () => {
     expect(cardAsset(card("a"), [])).toBeNull();
-    expect(tileMark(card("a"), [], { version: "9", hashes: [] })).toBeNull();
+    expect(tileMark(card("a"), [], [listed("9")])).toBeNull();
     expect(tileMark(card("a"), [owned("b", "bb", { entry: "6", version: "1" })], undefined)).toBeNull();
   });
 
   it("frames a tile as outdated once its page names a newer version than the installed file's", () => {
     const old = [owned("a", "aa", { entry: "5", version: "8" })];
     expect(tileMark(card("a"), old, undefined)).toBe("installed");
-    expect(tileMark(card("a"), old, { version: "9", hashes: ["cc"] })).toBe("outdated");
-    expect(tileMark(card("a"), old, { version: "8", hashes: [] })).toBe("installed");
-    expect(tileMark(card("a"), [...old, owned("n", "cc", { entry: "5", version: "9" })], { version: "9", hashes: ["cc"] })).toBe("installed");
+    expect(tileMark(card("a"), old, [listed("9", ["cc"]), listed("8", ["aa"])])).toBe("outdated");
+    expect(tileMark(card("a"), old, [listed("9", ["cc"])])).toBe("outdated");
+    expect(tileMark(card("a"), old, [listed("8")])).toBe("installed");
+    expect(tileMark(card("a"), [...old, owned("n", "cc", { entry: "5", version: "9" })], [listed("9", ["cc"]), listed("8", ["aa"])])).toBe("installed");
   });
 
-  it("compares a file found by its hash with the newest version's hashes, and claims nothing when there are none", () => {
+  it("compares a file found by its hash with the page's hashes, and claims nothing when there are none", () => {
     const byHash = [owned("a", "AA", null)];
-    expect(tileMark(card("a"), byHash, { version: "9", hashes: ["aa"] })).toBe("installed");
-    expect(tileMark(card("a"), byHash, { version: "9", hashes: ["cc"] })).toBe("outdated");
-    expect(tileMark(card("a"), byHash, { version: "9", hashes: [] })).toBe("installed");
+    expect(tileMark(card("a"), byHash, [listed("9", ["aa"])])).toBe("installed");
+    expect(tileMark(card("a"), byHash, [listed("9", ["cc"])])).toBe("outdated");
+    expect(tileMark(card("a"), byHash, [listed("9", ["cc"]), listed("8", ["aa"])])).toBe("outdated");
+    expect(tileMark(card("a"), byHash, [listed("9")])).toBe("installed");
   });
 
-  it("reads the newest version of a page: its id and the hashes its files state", () => {
-    expect(newestOf([])).toBeNull();
-    expect(newestOf([{ id: "9", files: [{ sha256: "AB" }, { sha256: null }] }, { id: "8", files: [{ sha256: "cd" }] }] as Version[])).toEqual({ version: "9", hashes: ["ab"] });
+  it("does not call an installed file outdated for a newer version of another base", () => {
+    const sdxl = [owned("a", "aa", { entry: "5", version: "8" }, "sdxl")];
+    const page = [listed("10", ["ff"], "flux"), listed("8", ["aa"], "sdxl")];
+    expect(tileMark(card("a"), sdxl, page)).toBe("otherBase");
+    expect(tileMark(card("a"), sdxl, [listed("10", ["ff"], "flux"), listed("9", ["cc"], "sdxl"), listed("8", ["aa"], "sdxl")])).toBe("outdated");
+    expect(tileMark(card("a"), [...sdxl, owned("f", "ff", { entry: "5", version: "10" }, "flux")], page)).toBe("installed");
+  });
+
+  it("takes the base of an installed file from its version on the page, else from the file itself", () => {
+    const page = [listed("10", ["ff"], "flux"), listed("8", ["aa"], "sdxl")];
+    expect(tileMark(card("a"), [owned("a", "aa", null, "flux")], page)).toBe("otherBase");
+    expect(tileMark(card("a"), [owned("a", "zz", { entry: "5", version: "7" }, "sdxl")], page)).toBe("outdated");
+    expect(tileMark(card("a"), [owned("a", "zz", { entry: "5", version: "7" }, "pony")], page)).toBe("otherBase");
+    expect(tileMark(card("a"), [owned("a", "zz", { entry: "5", version: "7" }, null)], page)).toBe("outdated");
+  });
+
+  it("reads the versions of a page: the id, the base, the hashes and the quants each one's files state", () => {
+    expect(lineageOf([])).toEqual([]);
+    const versions = [
+      { id: "9", family: "flux", base: "Flux.1 D", files: [{ sha256: "AB", quant: "Q4_K_M" }, { sha256: null, quant: "Q4_K_M" }, { sha256: "ef", quant: "FP8" }] },
+      { id: "8", family: null, base: "Pony", files: [{ sha256: "cd", quant: null }] },
+    ] as Version[];
+    expect(lineageOf(versions)).toEqual([
+      { version: "9", base: "flux", hashes: ["ab", "ef"], quants: ["Q4_K_M", "FP8"] }, { version: "8", base: "Pony", hashes: ["cd"], quants: [] },
+    ]);
+    expect(tileQuants(lineageOf(versions))).toEqual(["Q4_K_M", "FP8"]);
+    expect(tileQuants(undefined)).toEqual([]);
   });
 
   it("shows the download a person did not set aside, and none that is over", () => {
@@ -250,7 +288,7 @@ describe("the filters a person left", () => {
   it("hide as installed what the library has now, not what the search said", () => {
     const cards = [{ source: "civitai", id: "1", installed: "a", access: null }, { source: "civitai", id: "2", installed: null, access: null }];
     const hide = { installed: true, early: false, paid: false };
-    const library = [{ id: "z", sha256: "zz", origin: { source: "civitai", entry: "2", version: "1", file: "f", url: "u" } }];
+    const library = [{ id: "z", sha256: "zz", family: null, base: null, origin: { source: "civitai", entry: "2", version: "1", file: "f", url: "u" } }];
     expect(shownCards(cards, hide, library).map((one) => one.id)).toEqual(["1"]);
     expect(shownCards(cards, hide, []).map((one) => one.id)).toEqual(["1", "2"]);
   });
@@ -361,7 +399,8 @@ describe("the grid that draws only what is near", () => {
 });
 
 describe("the downloads", () => {
-  const job = (status: DownloadJob["status"], downloaded: number, total: number, speedBps = 0) => ({ id: "j1", status, downloaded, total, speedBps });
+  const job = (status: DownloadJob["status"], downloaded: number, total: number, speedBps = 0, ids = ["krea2"]) => ({ id: "j1", ids, status, downloaded, total, speedBps });
+  const FILE = "catalog:hf:owner/name:main:lora.safetensors";
 
   it("names a file's download as the downloader does", () => {
     expect(fileJobId({ source: "civitai", entry: "5", version: "9", file: "a.safetensors" })).toBe("catalog:civitai:5:9:a.safetensors");
@@ -382,6 +421,55 @@ describe("the downloads", () => {
     expect(downloaderFree(job("failed", 0, 1), null)).toBe(false);
     expect(downloaderFree(job("failed", 0, 1), "j1")).toBe(true);
     expect(downloaderFree(job("downloading", 0, 1), "j1")).toBe(false);
+  });
+
+  it("does not hold the queue behind a site's file that failed: that file is a row of the queue, not the downloader's", () => {
+    const failed = job("failed", 10, 100, 0, [FILE]);
+    expect(failedFile(failed)).toBe(true);
+    expect(failedFile(job("failed", 0, 1))).toBe(false);
+    expect(failedFile(job("paused", 0, 1, 0, [FILE]))).toBe(false);
+    expect(downloaderFree(failed, null)).toBe(true);
+    expect(downloaderFree(job("paused", 10, 100, 0, [FILE]), null)).toBe(false);
+    expect(shownJob(failed, null)).toBeNull();
+    const parts = job("failed", 0, 1);
+    expect(shownJob(parts, null)).toBe(parts);
+    const row = failedRow({ ...failed, label: "Model · lora.safetensors", errorCode: "http_status", error: " 403 " }, undefined);
+    expect(downloadsSum(shownJob(failed, null), row ? [row] : [], null)).toMatchObject({ count: 1, total: 100, done: 0 });
+  });
+
+  it("reads the file of a download from its id, and none from a download of the program's parts", () => {
+    expect(askOfJob(FILE)).toEqual({ source: "hf", entry: "owner/name", version: "main", file: "lora.safetensors" });
+    expect(askOfJob("catalog:civitai:5:9:folder/a:b.safetensors")?.file).toBe("folder/a:b.safetensors");
+    expect(askOfJob("krea2")).toBeNull();
+    expect(askOfJob("")).toBeNull();
+  });
+
+  it("makes the queue's row of a failed download: with the question it was started from, or with what its id says", () => {
+    const failed = { ids: [FILE], label: "Model · lora.safetensors", total: 100, errorCode: "http_status", error: " 403 Forbidden " };
+    expect(failedRow(failed, undefined)).toEqual({
+      ask: { source: "hf", entry: "owner/name", version: "main", file: "lora.safetensors", adult: false, accept_unverified: false },
+      name: "Model · lora.safetensors", bytes: 100, url: null, ran: true,
+      problem: { code: "http_status", text: "403 Forbidden", seconds: null, keyOf: null, url: null },
+    });
+    const had = { ask: { source: "hf", entry: "owner/name", version: "main", file: "lora.safetensors", adult: true, accept_unverified: true }, name: "Mine", bytes: 90, url: "https://site/model", problem: null, ran: false };
+    expect(failedRow({ ...failed, error: null, errorCode: null }, had)).toEqual({ ...had, ran: true, problem: { code: null, text: null, seconds: null, keyOf: null, url: "https://site/model" } });
+    expect(failedRow({ ...failed, ids: ["krea2"] }, undefined)).toBeNull();
+    expect(failedRow({ ...failed, label: null }, undefined)?.name).toBe("lora.safetensors");
+  });
+
+  it("puts a row in place of the row of the same file, or at the end of the queue", () => {
+    const row = (file: string, name: string) => ({ ask: { source: "hf", entry: "o/n", version: "main", file, adult: false, accept_unverified: false }, name, bytes: 1, url: null, problem: null, ran: false });
+    expect(withRow([row("a", "A"), row("b", "B")], row("a", "A2")).map((one) => one.name)).toEqual(["A2", "B"]);
+    expect(withRow([row("a", "A")], row("c", "C")).map((one) => one.name)).toEqual(["A", "C"]);
+  });
+
+  it("reads the queue kept across a restart and leaves out what is not a row of it", () => {
+    const ask = { source: "hf", entry: "o/n", version: "main", file: "a.safetensors", adult: true, accept_unverified: false };
+    const good = { ask, name: "A", bytes: 5, url: "https://site/a", ran: true, problem: { code: "network", text: "reset", seconds: null, keyOf: null, url: null } };
+    const kept = JSON.parse(JSON.stringify([good, { ask, name: "B", bytes: 0 }, { ask: { ...ask, file: "" }, name: "C", bytes: 1 }, { name: "D", bytes: 1 }, "text", null, { ask, name: "E", bytes: -1 }])) as unknown;
+    expect(keptQueue(kept)).toEqual([good, { ask, name: "B", bytes: 0, url: null, ran: false, problem: null }]);
+    expect(keptQueue({ waiting: [] })).toEqual([]);
+    expect(keptQueue(null)).toEqual([]);
   });
 
   it("knows before a download what cannot be checked, whether a key is missing and whether the disk has room", () => {
@@ -540,6 +628,13 @@ describe("a batch of chosen models and files", () => {
     expect(pickOf([{ id: "9", installed: null, files: [file({ needs_key: true })] }] as Version[], keyless)).toEqual({ state: "look", why: "key" });
     expect(pickOf([{ id: "9", installed: null, files: [file({ sha256: null })] }] as Version[], keyless)).toEqual({ state: "look", why: "unverified" });
     expect(pickOf([{ id: "9", installed: "asset", files: [file()] }] as Version[], keyless)).toEqual({ state: "have" });
+  });
+
+  it("updates an installed model inside the base of the installed file, never onto another base", () => {
+    const of = (id: string, family: string, installed: string | null) => ({ id, family, base: null, installed, files: [file({ name: `${id}.safetensors`, primary: true })] });
+    expect(pickOf([of("10", "flux", null), of("9", "sdxl", null), of("8", "sdxl", "asset")] as Version[], keyless)).toEqual({ state: "ready", version: "9", file: "9.safetensors", bytes: 100 });
+    expect(pickOf([of("10", "flux", null), of("8", "sdxl", "asset")] as Version[], keyless)).toEqual({ state: "have" });
+    expect(pickOf([of("10", "flux", null), of("8", "sdxl", null)] as Version[], keyless)).toMatchObject({ state: "ready", version: "10" });
   });
 
   it("sums what can go to the queue against the free space", () => {

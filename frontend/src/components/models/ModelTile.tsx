@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowUpCircle, Check, CircleSlash, Clock, Coins, Download, Heart, ImageOff, Lock } from "lucide-react";
+import { ArrowUpCircle, Check, CircleSlash, Clock, Coins, Download, Heart, ImageOff, Lock, Split } from "lucide-react";
 import { named } from "../../lib/a11y";
 import type { Access, Card } from "../../lib/catalog";
 import Cover from "./Cover";
-import { baseWord, blurRadius, dateWord, HOVER_STEP_MS, menuAt, tileMark, type Family, type MenuAt, type Owned } from "./modelsLogic";
+import { baseWord, blurRadius, dateWord, HOVER_STEP_MS, menuAt, tileMark, tileQuants, type Family, type MenuAt, type Owned } from "./modelsLogic";
 import { useModels } from "./modelsStore";
 import { usePicks } from "./picksStore";
 
@@ -37,11 +37,12 @@ export default function ModelTile({ card, families, tile, adult, owned, onOpen, 
   const count = new Intl.NumberFormat(i18n.language, { notation: "compact", maximumFractionDigits: 1 });
   const base = baseWord(card, families);
   const key = `${card.source}:${card.id}`;
-  const newest = useModels((s) => s.newest[key]);
+  const lineage = useModels((s) => s.lineages[key]);
   const pictures = useModels((s) => s.pictures[key]);
   const unread = useModels((s) => s.pictureProblems[key]);
   const picked = usePicks((s) => s.picks.some((one) => one.key === key));
-  const mark = tileMark(card, owned, newest);
+  const mark = tileMark(card, owned, lineage);
+  const quants = tileQuants(lineage);
   const level = card.cover?.adult_level ?? card.adult_level;
   const still = card.cover?.kind !== "video";
   const walks = over && still && !!pictures && pictures.length > 1;
@@ -59,7 +60,7 @@ export default function ModelTile({ card, families, tile, adult, owned, onOpen, 
 
   // The first example is the cover as a rule, so the walk starts from the second.
   const shown = walks ? pictures[(step + 1) % pictures.length] : card.cover;
-  const toggle = () => usePicks.getState().toggle({ source: card.source, id: card.id, name: card.name });
+  const toggle = () => usePicks.getState().toggle({ source: card.source, id: card.id, name: card.name, url: card.url });
   return (
     <div className="md-tilebox">
       <button type="button" className={`md-tile${mark ? ` ${mark}` : ""}${picked ? " picked" : ""}`} data-tile={key} aria-label={card.author ? `${card.name}, ${card.author}` : card.name}
@@ -77,6 +78,7 @@ export default function ModelTile({ card, families, tile, adult, owned, onOpen, 
         <span className="md-marks">
         {mark === "installed" && <span className="md-mark good"><Check size={14} />{t("setup.installed")}</span>}
         {mark === "outdated" && <span className="md-mark warn"><ArrowUpCircle size={14} />{t("models.mark.outdated")}</span>}
+        {mark === "otherBase" && <span className="md-mark" title={t("models.alert.otherBaseHint")}><Check size={14} className="good" /><Split size={14} />{t("models.alert.otherBase")}</span>}
         {level > 0 && <span className="md-mark mono" {...named(t("models.adultLevel", { level }))}>18+</span>}
         <AccessMark access={card.access} />
         {!card.family && <span className="md-mark warn" {...named(t("models.noRecipe"))}><CircleSlash size={14} /></span>}
@@ -86,6 +88,7 @@ export default function ModelTile({ card, families, tile, adult, owned, onOpen, 
         <span className="md-chips">
           <span className="md-chip" title={card.sub_kind ?? undefined}>{t(`models.kind.${card.kind}`)}</span>
           {base && <span className="md-chip">{base}</span>}
+          {quants.map((quant) => <span key={quant} className="md-chip mono">{quant}</span>)}
         </span>
         <b>{card.name}</b>
         {card.author && <small>{card.author}</small>}

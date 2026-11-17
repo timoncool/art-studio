@@ -14,7 +14,7 @@ import { sendToCreate } from "./toCreate";
 type Found =
   | { state: "looking" }
   | { state: "installed" }
-  | { state: "found"; ask: FileAsk; label: string; bytes: number }
+  | { state: "found"; ask: FileAsk; label: string; bytes: number; url: string }
   /** The site has the LoRA, but its file needs a person's look first: a key, no stated hash, another base. */
   | { state: "manual"; page: Opened }
   | { state: "absent" }
@@ -34,7 +34,7 @@ export default function LoraSheet({ source, version, example, free, onClose }: {
     const site = models.sources.find((one) => one.id === source);
     const adult = models.adult && !!site?.adult_toggle;
     const look = async (name: string): Promise<Found> => {
-      if (!site) return { state: "absent" };
+      if (!site) return { state: "failed", why: null };
       const page = await catalog.search(searchQuery(site, { text: name, kind: "lora", families: version.family ? [version.family] : [], sort: site.sorts[0], period: "all_time" }, adult, null));
       const card = loraCard(name, page.items);
       if (!card) return { state: "absent" };
@@ -47,7 +47,7 @@ export default function LoraSheet({ source, version, example, free, onClose }: {
       if (file.installed) return { state: "installed" };
       const check = installCheck(file, site, null);
       if (check.needsKey || check.missing.length > 0) return { state: "manual", page: opened };
-      return { state: "found", bytes: file.bytes, label: `${entry.name} · ${file.name}`, ask: { source: card.source, entry: entry.id, version: own.id, file: file.name, adult, accept_unverified: false } };
+      return { state: "found", bytes: file.bytes, label: `${entry.name} · ${file.name}`, url: entry.url, ask: { source: card.source, entry: entry.id, version: own.id, file: file.name, adult, accept_unverified: false } };
     };
     void (async () => {
       for (const { name } of loras) {
@@ -66,7 +66,7 @@ export default function LoraSheet({ source, version, example, free, onClose }: {
   const bytes = wanted.reduce((sum, one) => sum + one.bytes, 0);
   const short = free !== null && bytes > free;
   const go = (install: boolean) => {
-    if (install) for (const one of wanted) useAssets.getState().enqueue(one.ask, one.label, one.bytes);
+    if (install) for (const one of wanted) useAssets.getState().enqueue(one.ask, one.label, one.bytes, one.url);
     if (sendToCreate(example, version.family)) useModels.getState().close();
     onClose();
   };

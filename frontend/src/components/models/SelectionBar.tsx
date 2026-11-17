@@ -41,7 +41,7 @@ export default function SelectionBar({ free }: { free: number | null }) {
         </span>
         {failed > 0 && <button type="button" className="md-btn" onClick={act.retry}><RotateCw size={14} />{t("models.pick.retry", { count: failed })}</button>}
         <button type="button" className="md-btn" onClick={act.clear}>{t("models.pick.clear")}</button>
-        <button type="button" className="md-btn main" disabled={sum.ready === 0 || sum.short > 0} onClick={act.download}>
+        <button type="button" className="md-btn main" disabled={sum.ready === 0 || sum.short > 0} onClick={() => act.download()}>
           <Download size={14} />{t("models.pick.download", { count: sum.ready, size: fmtBytes(sum.bytes) })}
         </button>
       </div>

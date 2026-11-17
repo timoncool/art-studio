@@ -3,16 +3,35 @@ import { create } from "zustand";
 import { api, type DownloadJob } from "../../lib/api";
 import type { Asset, FileAsk, Kind } from "../../lib/catalog";
 import { catalog } from "../../lib/catalogClient";
-import { ASSET_SORTS, downloaderFree, dueDeletes, failureView, fileJobId, UNDO_MS, type AssetSort, type FailureView, type Owned, type Staged, type Waiting } from "./modelsLogic";
+import { ASSET_SORTS, downloaderFree, dueDeletes, failedRow, failureView, fileJobId, keptQueue, UNDO_MS, withRow, type AssetSort, type FailureView, type Owned, type Staged, type Waiting } from "./modelsLogic";
 
 const SORT_KEY = "art-studio:models-mine-sort";
+const QUEUE_KEY = "art-studio:models-queue";
 const TIMER_SLACK_MS = 50;
 const QUEUE_POLL_MS = 2000;
 
 function savedSort(): AssetSort {
   let kept: string | null = null;
-  try { kept = localStorage.getItem(SORT_KEY); } catch { return ASSET_SORTS[0]; }
+  try { kept = localStorage.getItem(SORT_KEY); } catch (problem) { console.warn("[models] the kept order of the installed files was not read:", problem); }
   return ASSET_SORTS.find((sort) => sort === kept) ?? ASSET_SORTS[0];
+}
+
+type Kept = { waiting: Waiting[]; moved: string | null };
+
+/** The queue and the id of the failed download last made its row, as the window kept them before it was closed or reloaded. */
+function savedQueue(): Kept {
+  try {
+    const text = localStorage.getItem(QUEUE_KEY);
+    if (text === null) return { waiting: [], moved: null };
+    const kept = JSON.parse(text) as { waiting?: unknown; moved?: unknown } | null;
+    return { waiting: keptQueue(kept?.waiting), moved: typeof kept?.moved === "string" ? kept.moved : null };
+  } catch (problem) {
+    console.warn("[models] the kept queue of downloads was not read, the queue starts empty:", problem);
+    return { waiting: [], moved: null };
+  }
+}
+function keepQueue(kept: Kept): void {
+  try { localStorage.setItem(QUEUE_KEY, JSON.stringify(kept)); } catch (problem) { console.warn("[models] the queue of downloads was not kept, it will not survive a restart of the window:", problem); }
 }
 
 type State = {
@@ -38,18 +57,24 @@ type State = {
   choose: (chosen: string[], anchor?: string | null) => void;
   /** Why the downloader's state could not be read, in the service's or the browser's words; the queue stands until it can. */
   driveProblem: string | null;
-  /** Starts again every waiting file the service refused. */
+  /** Starts again every file of the queue that has a problem: refused at its start, or failed while it was downloaded. */
   retryFailed: () => void;
   staged: Staged[];
   deleteProblem: FailureView | null;
+  /** The queue. It is kept across a restart of the window, with the rows that need a person. */
   waiting: Waiting[];
+  /** The id of the failed download last made a row of the queue; kept with the queue, so a restart does not make the row again after a person removed it. */
+  movedJob: string | null;
   /** Where the downloader puts a file, under the data folder, by the file's job id. */
   placed: Record<string, string>;
   /** The id of a stopped download a person set aside: the bar hides it and the next file may start. */
   aside: string | null;
   setAside: (job: string | null) => void;
-  /** The downloader's job as it was just read: a job set aside is forgotten once it is gone, replaced, or runs again. */
-  seen: (job: Pick<DownloadJob, "id" | "status"> | null) => void;
+  /**
+   * The downloader's job as it was just read. A download of a site's file that failed becomes a row of the queue with the reason, once,
+   * so the files behind it go on. A job set aside is forgotten once it is gone, replaced, or runs again.
+   */
+  seen: (job: Seen | null) => void;
   /** Only the files that suit the set chosen on the Create screen are shown. */
   fits: boolean;
   setFits: (fits: boolean) => void;
@@ -69,16 +94,24 @@ type State = {
   undo: (ids: string[] | null) => void;
   /** Sends the deletions whose offer ended by `now`; `leaving` when the window is being closed and the requests must outlive it. */
   flush: (now: number, leaving?: boolean) => Promise<void>;
-  enqueue: (ask: FileAsk, name: string, bytes: number) => void;
+  /** `url` is the model's page on its site, for the row of a file that fails. */
+  enqueue: (ask: FileAsk, name: string, bytes: number, url: string | null) => void;
   drop: (ask: FileAsk) => void;
   retry: (ask: FileAsk) => void;
   /** Hands the next waiting file to the downloader when it is free; true when a download started. */
   pump: (job: DownloadJob | null) => Promise<boolean>;
 };
 
+type Seen = Pick<DownloadJob, "id" | "ids" | "status" | "label" | "total" | "errorCode" | "error">;
+
 const same = (a: FileAsk, b: FileAsk) => fileJobId(a) === fileJobId(b);
 
 export const useAssets = create<State>((set, get) => {
+  const kept = savedQueue();
+  /** The ids of the failed downloads that were made rows of the queue: a download becomes a row once, whatever a person does with the row after. */
+  const moved = new Set<string>(kept.moved === null ? [] : [kept.moved]);
+  /** The rows the downloads were started from, by the file's job id: a failed download gets its question and its name back from here. */
+  const sent = new Map<string, Waiting>();
   let loadAsk = 0;
   let starting = false;
   let driving = false;
@@ -86,11 +119,11 @@ export const useAssets = create<State>((set, get) => {
   let again: ReturnType<typeof setTimeout> | undefined;
   return {
     assets: [], phase: "idle", problem: null, scanning: false, pending: [], kind: null, sort: savedSort(), opened: null, asking: null,
-    staged: [], deleteProblem: null, waiting: [], placed: {}, aside: null, fits: false, starts: 0, chosen: [], anchor: null, several: false, driveProblem: null,
+    staged: [], deleteProblem: null, waiting: kept.waiting, movedJob: kept.moved, placed: {}, aside: null, fits: false, starts: 0, chosen: [], anchor: null, several: false, driveProblem: null,
     setSeveral: (several) => set(several ? { several } : { several, chosen: [], anchor: null }),
     choose: (chosen, anchor) => set((state) => ({ chosen, anchor: anchor === undefined ? state.anchor : anchor })),
     retryFailed: () => {
-      set((state) => ({ waiting: state.waiting.map((one) => (one.problem ? { ...one, problem: null } : one)) }));
+      set((state) => ({ waiting: state.waiting.map((one) => (one.problem ? { ...one, problem: null, ran: false } : one)) }));
       void get().drive();
     },
     setAside: (aside) => {
@@ -99,6 +132,14 @@ export const useAssets = create<State>((set, get) => {
       void get().drive();
     },
     seen: (job) => {
+      if (job && job.status === "failed" && !moved.has(job.id)) {
+        const row = failedRow(job, sent.get(job.ids[0] ?? ""));
+        if (row) {
+          moved.add(job.id);
+          set((state) => ({ waiting: withRow(state.waiting, row), movedJob: job.id }));
+          void get().drive();
+        }
+      }
       const { aside } = get();
       if (aside === null) return;
       if (!job || job.id !== aside) return set({ aside: null });
@@ -154,17 +195,15 @@ export const useAssets = create<State>((set, get) => {
       if (due.length === 0) return;
       const ids = new Set(due.map((one) => one.asset.id));
       set((state) => ({ staged: state.staged.filter((one) => !ids.has(one.asset.id)) }));
-      for (const { asset } of due) {
-        try {
-          await catalog.deleteAsset(asset.id, leaving);
-          set((state) => ({ assets: state.assets.filter((one) => one.id !== asset.id) }));
-        } catch (problem) {
-          set({ deleteProblem: failureView(problem) });
-        }
-      }
+      // Every request is issued before the first answer is awaited: a window that is being closed sends only what was started at once.
+      const sent = due.map(({ asset }) => catalog.deleteAsset(asset.id, leaving).then(
+        () => set((state) => ({ assets: state.assets.filter((one) => one.id !== asset.id) })),
+        (problem: unknown) => set({ deleteProblem: failureView(problem) }),
+      ));
+      await Promise.all(sent);
     },
-    enqueue: (ask, name, bytes) => {
-      set((state) => (state.waiting.some((one) => same(one.ask, ask)) ? state : { waiting: [...state.waiting, { ask, name, bytes, problem: null }] }));
+    enqueue: (ask, name, bytes, url) => {
+      set((state) => (state.waiting.some((one) => same(one.ask, ask)) ? state : { waiting: [...state.waiting, { ask, name, bytes, url, problem: null, ran: false }] }));
       void get().drive();
     },
     drop: (ask) => set((state) => {
@@ -172,7 +211,7 @@ export const useAssets = create<State>((set, get) => {
       return { waiting, driveProblem: waiting.some((one) => !one.problem) ? state.driveProblem : null };
     }),
     retry: (ask) => {
-      set((state) => ({ waiting: state.waiting.map((one) => (same(one.ask, ask) ? { ...one, problem: null } : one)) }));
+      set((state) => ({ waiting: state.waiting.map((one) => (same(one.ask, ask) ? { ...one, problem: null, ran: false } : one)) }));
       void get().drive();
     },
     drive: async () => {
@@ -203,6 +242,7 @@ export const useAssets = create<State>((set, get) => {
           await get().load();
           return false;
         }
+        sent.set(fileJobId(next.ask), next);
         set((state) => ({ placed: { ...state.placed, [fileJobId(next.ask)]: answer.file } }));
         return true;
       } catch (problem) {
@@ -217,6 +257,10 @@ export const useAssets = create<State>((set, get) => {
   };
 });
 
+useAssets.subscribe((state, before) => {
+  if (state.waiting !== before.waiting || state.movedJob !== before.movedJob) keepQueue({ waiting: state.waiting, moved: state.movedJob });
+});
+void useAssets.getState().drive();
 
 /** The installed files the marks of the site tiles go by: the library without the files being deleted; null until it is read. */
 export function useOwned(): Owned {

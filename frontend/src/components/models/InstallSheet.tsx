@@ -25,11 +25,14 @@ export default function InstallSheet({ entry, version, file, free, families, onC
   const readable = file.format === "safetensors";
   const [seen, setSeen] = useState<Seen>(readable ? { phase: "reading" } : { phase: "none" });
   const start = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const ask = { source: entry.source, entry: entry.id, version: version.id, file: file.name, adult: adult && !!source?.adult_toggle };
   const askKey = `${ask.source}:${ask.entry}:${ask.version}:${ask.file}:${ask.adult}`;
 
-  useEffect(() => { start.current?.focus(); }, []);
+  // A download that cannot be checked is started only by a press meant for it: Enter right after the sheet opened must not start it.
+  const unchecked = file.bytes === 0 || !file.sha256;
+  useEffect(() => { (unchecked ? cancel : start).current?.focus(); }, [unchecked]);
   useEffect(() => {
     if (!readable) return;
     let stale = false;
@@ -45,7 +48,7 @@ export default function InstallSheet({ entry, version, file, free, families, onC
   const base = baseWord(version, families);
   const blocked = check.needsKey || check.short > 0;
   const confirm = () => {
-    useAssets.getState().enqueue({ ...ask, accept_unverified: check.missing.length > 0 }, `${entry.name} · ${file.name}`, file.bytes);
+    useAssets.getState().enqueue({ ...ask, accept_unverified: check.missing.length > 0 }, `${entry.name} · ${file.name}`, file.bytes, entry.url);
     onClose();
   };
   const peek = seen.phase === "read" ? seen.peek : null;
@@ -98,7 +101,7 @@ export default function InstallSheet({ entry, version, file, free, families, onC
           </p>
         )}
         <div className="md-acts end">
-          <button type="button" className="md-btn" onClick={onClose}>{t("common.cancel")}</button>
+          <button ref={cancel} type="button" className="md-btn" onClick={onClose}>{t("common.cancel")}</button>
           <button ref={start} type="button" className="md-btn main" disabled={blocked} onClick={confirm}>
             <Download size={14} />
             {check.missing.length > 0 ? t("models.install.unchecked") : file.bytes > 0 ? t("models.install.start", { size: fmtBytes(file.bytes) }) : t("setup.downloadOne")}

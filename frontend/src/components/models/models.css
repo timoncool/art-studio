@@ -132,6 +132,7 @@
 .md-key-note { margin: 0; font-size: 12.5px; color: var(--color-good); }
 
 .md-tile.outdated { outline-color: color-mix(in oklab, var(--color-warn) 70%, transparent); }
+.md-tile.otherBase { outline-color: color-mix(in oklab, var(--color-good) 70%, transparent); outline-style: dashed; }
 .md-mark.good { color: var(--color-good); }
 .md-skel { display: block; aspect-ratio: 2 / 3; border-radius: 12px; background: linear-gradient(160deg, var(--color-surface-2), var(--color-surface)); animation: md-pulse 1.2s ease-in-out infinite alternate; }
 @keyframes md-pulse { from { opacity: 0.45; } to { opacity: 1; } }
