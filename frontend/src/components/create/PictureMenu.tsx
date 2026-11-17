@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  Columns2, Download, Ellipsis, Expand, FilePlus, Hash, ImagePlus, LayoutTemplate, Maximize2, Pencil, Quote, Search, Shuffle, SlidersHorizontal,
+  Columns2, Download, Ellipsis, Expand, FilePlus, Hash, ImagePlus, LayoutTemplate, Maximize2, Pencil, Quote, Ruler, Search, Shuffle, SlidersHorizontal,
   TextCursorInput, Trash2, ZoomIn, type LucideIcon,
 } from "lucide-react";
 import { pageZoom } from "../../lib/uiScale";
@@ -12,7 +12,7 @@ import { useMenu } from "./useMenu";
 
 const ICONS: Record<MenuItemId, LucideIcon> = {
   edit: Pencil, newProject: FilePlus, upscale: Maximize2, extend: Expand, reference: ImagePlus, control: SlidersHorizontal, template: LayoutTemplate,
-  similar: Shuffle, prompt: TextCursorInput, promptOnly: Quote, seed: Hash, compare: Columns2, gallery: Search, open: ZoomIn, download: Download, remove: Trash2,
+  similar: Shuffle, prompt: TextCursorInput, promptOnly: Quote, seed: Hash, size: Ruler, compare: Columns2, gallery: Search, open: ZoomIn, download: Download, remove: Trash2,
 };
 
 /** The groups of a picture's menu: Continue, Use as, Repeat, the rest. Where unavailable items are hidden, a group with none left goes too. */

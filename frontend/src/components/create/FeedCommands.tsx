@@ -1,7 +1,9 @@
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useCommands, type Command } from "../../lib/commands";
 import type { TaskView, UnitView } from "./createStore";
-import { batchFor, worksOf } from "./feedLogic";
+import { batchFor, cellOf, pendingOf, worksOf } from "./feedLogic";
+import { branchedFrom, promptsOf } from "./promptHistory";
 import { referencesReady, useFeed } from "./feedStore";
 import { menuOf, runMenuItem } from "./pictureActions";
 import { useCreate } from "./createStore";
@@ -12,8 +14,23 @@ export default function FeedCommands({ tasks, unit }: { tasks: TaskView[]; unit:
   const group = t("palette.groups.create");
   const selection = useFeed((s) => s.selection);
   const hidden = useFeed((s) => s.hidden);
+  const sent = useFeed((s) => s.sent);
   const feed = useFeed.getState();
   const toggleTasks = useCreate((s) => s.toggleTasks);
+  const activeTask = useCreate((s) => s.activeTask);
+  const prompt = useCreate((s) => s.prompt);
+  const failedTask = tasks.find((task) => task.id === activeTask && cellOf(task).phase === "failed" && task.recipe);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+      if (target?.tagName !== "TEXTAREA" || !target.closest(".cr-composer")) return;
+      event.preventDefault();
+      useFeed.getState().stepPrompt(event.key === "ArrowUp" ? "older" : "newer");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const order = tasks.map((task) => task.id);
   const works = worksOf(tasks, selection.cells);
   const batch = Object.fromEntries(batchFor(works.length, referencesReady).map((item) => [item.id, item.enabled]));
@@ -31,12 +48,17 @@ export default function FeedCommands({ tasks, unit }: { tasks: TaskView[]; unit:
     { id: "create-feed-sel-reference", label: t("create.feed.cmd.reference"), group, disabled: !batch.reference, run: () => feed.takeAsReference(works) },
     { id: "create-feed-sel-download", label: t("create.feed.cmd.download"), group, disabled: !batch.download, run: () => feed.saveWorks(works) },
     { id: "create-feed-sel-remove", label: t("create.feed.cmd.remove"), group, disabled: !batch.remove, run: () => { feed.removeWorks(works); feed.clearSelection(); } },
-    { id: "create-feed-undo", label: t("create.feed.undo"), group, disabled: hidden.length === 0, run: () => feed.undoRemove() },
+    { id: "create-feed-undo", label: t("create.feed.undo"), group, disabled: pendingOf(hidden, sent).length === 0, run: () => feed.undoRemove() },
     { id: "create-feed-density", label: t("create.feed.density"), group, run: () => feed.toggleDensity() },
     { id: "create-feed-tasks", label: t("create.tasksToggle"), group, run: toggleTasks },
     step(t("create.feed.step.repeat"), "create-feed-repeat", (work) => feed.repeatStep(work)),
     step(t("create.feed.step.branch"), "create-feed-branch", (work) => feed.branchFrom(work)),
+    { id: "create-feed-retry", label: t("create.feed.retry"), group, disabled: !failedTask, run: () => { if (failedTask?.recipe) void useCreate.getState().enqueue(failedTask.recipe, failedTask.units[0]?.size); } },
+    { id: "create-feed-prompt-older", label: t("create.feed.promptOlder"), group, disabled: promptsOf(tasks).length === 0, run: () => feed.stepPrompt("older") },
+    { id: "create-feed-prompt-newer", label: t("create.feed.promptNewer"), group, run: () => feed.stepPrompt("newer") },
+    { id: "create-feed-prompt-parent", label: t("create.feed.promptParent"), group, disabled: branchedFrom(tasks, prompt) === null, run: () => feed.promptParent() },
     picture("similar", t("create.feed.step.similar")),
+    picture("size", t("create.feed.menu.size")),
     picture("upscale", t("create.feed.menu.upscale")),
     picture("extend", t("create.feed.menu.extend")),
     picture("reference", t("create.feed.menu.reference")),

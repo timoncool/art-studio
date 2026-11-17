@@ -1,12 +1,13 @@
 import { useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, Clock, Link2, PanelLeftClose, PanelLeftOpen, Rows2, Rows3, TriangleAlert } from "lucide-react";
+import { Check, Clock, Link2, PanelLeftClose, PanelLeftOpen, RotateCcw, Rows2, Rows3, TriangleAlert } from "lucide-react";
 import { art } from "../../lib/art";
 import { pageZoom } from "../../lib/uiScale";
-import { useCreate, type TaskView } from "./createStore";
+import { useCreate, type TaskView, type UnitView } from "./createStore";
 import { dragWork } from "./feedDrag";
 import { cellOf, feedKey, shownWork, worksOf } from "./feedLogic";
 import { useFeed } from "./feedStore";
+import { runKeyItem } from "./pictureActions";
 import { useUnitLabel } from "./useUnitLabel";
 
 type Peek = { work: string; top: number; left: number };
@@ -25,9 +26,11 @@ function Cell({ task, order, active, selected, picking, roving, onPeek, onOpen }
   const failure = task.units.find((one) => one.status === "error" || one.status === "cancelled");
   const title = task.prompt || t(`create.operation.${task.operation === "upscale" || task.operation === "extend" ? task.operation : "create"}`);
   const name = models.find((card) => card.id === task.model)?.name ?? task.model;
+  const failureLine = (one: UnitView) => (one.status === "cancelled" ? t("create.cancelled") : t("create.feed.failed", { code: one.refusal.code ?? one.error ?? "?" }));
   const line = unit
     ? (unit.status === "queued" && cell.place ? t("create.queued", { position: cell.place }) : label(unit))
-    : cell.phase === "failed" && failure ? (failure.status === "cancelled" ? t("create.cancelled") : failure.error ?? "") : `${name} · ${t("create.pictures", { count: task.units.length })}`;
+    : cell.phase === "failed" && failure ? failureLine(failure) : `${name} · ${t("create.pictures", { count: task.units.length })}`;
+  const retry = cell.phase === "failed" ? task.recipe : undefined;
   const peek = (target: HTMLElement) => {
     if (!shown || cell.phase !== "done") return onPeek(null);
     const box = target.getBoundingClientRect();
@@ -58,13 +61,24 @@ function Cell({ task, order, active, selected, picking, roving, onPeek, onOpen }
           <span className="cr-n mono">{task.units.length}</span>
           {cell.running && cell.running.steps > 0 && <span className="cr-ov mono">{cell.running.step}/{cell.running.steps}</span>}
           {cell.phase === "waiting" && <span className="cr-ov mono"><Clock size={11} />{cell.place ?? ""}</span>}
-          {cell.failed > 0 && <span className="cr-ov bad" title={failure?.error ?? undefined}><TriangleAlert size={12} /></span>}
+          {cell.failed > 0 && failure && <span className="cr-ov bad" title={`${failureLine(failure)} ${t("create.feed.failedHint")}`}><TriangleAlert size={12} /></span>}
         </span>
         <span className="cr-ti">
           <b>{title}</b>
           <small className={cell.phase === "failed" ? "bad" : undefined}>{task.source && <Link2 size={11} aria-label={t("create.feed.madeFrom")} />}{line}</small>
+          {cell.phase === "failed" && <small className="bad">{t("create.feed.failedHint")}</small>}
         </span>
       </button>
+      {cell.phase === "failed" && (
+        <button
+          type="button"
+          className="cr-chip cr-small cr-retry"
+          disabled={!retry}
+          title={retry ? t("create.feed.retry") : t("create.feed.retryUnknown")}
+          tabIndex={roving ? 0 : -1}
+          onClick={() => { if (retry) void useCreate.getState().enqueue(retry, task.units[0]?.size); }}
+        ><RotateCcw size={14} /><span className="cr-rl">{t("create.feed.retry")}</span></button>
+      )}
       <PickBox id={task.id} title={title} order={order} selected={selected} roving={roving} />
     </li>
   );
@@ -127,7 +141,7 @@ export default function Strip({ tasks, active }: { tasks: TaskView[]; active: st
   const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
     const target = event.target as HTMLElement;
     const id = target.closest<HTMLElement>("[data-cell]")?.dataset.cell ?? null;
-    if (!id || (target.getAttribute("role") === "checkbox" && (event.key === "Enter" || event.key === " "))) return;
+    if (!id || ((target.getAttribute("role") === "checkbox" || target.classList.contains("cr-retry")) && (event.key === "Enter" || event.key === " "))) return;
     const act = feedKey(order, id, event, selection.cells.length > 0);
     if (!act) return;
     event.preventDefault();
@@ -142,6 +156,13 @@ export default function Strip({ tasks, active }: { tasks: TaskView[]; active: st
         const cells = selection.cells.length ? selection.cells : [id];
         removeWorks(worksOf(tasks, cells));
         clearSelection();
+        const next = order.find((one, at) => at > order.indexOf(id) && !cells.includes(one)) ?? [...order].reverse().find((one) => !cells.includes(one));
+        if (next) window.requestAnimationFrame(() => focusCell(next));
+        break;
+      }
+      case "item": {
+        const work = shownWork(tasks.find((one) => one.id === act.id) ?? tasks[0]);
+        if (work) runKeyItem(act.item, work);
         break;
       }
       case "all": selectEvery(order); break;

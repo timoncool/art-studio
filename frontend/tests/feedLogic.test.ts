@@ -80,6 +80,13 @@ describe("feedKey", () => {
     expect(feedKey(order, "c", key("End"), false)).toEqual({ do: "focus", id: "e", extend: false });
     expect(feedKey(order, "c", key("ArrowDown", { shiftKey: true }), false)).toEqual({ do: "focus", id: "d", extend: true });
   });
+  it("upscales with U, makes similar with V and edits with E, by the physical key and without modifiers", () => {
+    expect(feedKey(order, "c", key("u", { code: "KeyU" }), false)).toEqual({ do: "item", item: "upscale", id: "c" });
+    expect(feedKey(order, "c", key("м", { code: "KeyV" }), false)).toEqual({ do: "item", item: "similar", id: "c" });
+    expect(feedKey(order, "c", key("e", { code: "KeyE" }), false)).toEqual({ do: "item", item: "edit", id: "c" });
+    expect(feedKey(order, "c", key("v", { code: "KeyV", ctrlKey: true }), false)).toBeNull();
+    expect(feedKey(order, "c", key("U", { code: "KeyU", shiftKey: true }), false)).toBeNull();
+  });
   it("marks with Space, opens with Enter, deletes with Delete", () => {
     expect(feedKey(order, "c", key(" "), false)).toEqual({ do: "toggle", id: "c" });
     expect(feedKey(order, "c", key("Enter"), false)).toEqual({ do: "open", id: "c" });
@@ -149,26 +156,28 @@ describe("marksToFlip", () => {
 describe("menuFor", () => {
   const all = (facts: Parameters<typeof menuFor>[0]) => Object.fromEntries(menuFor(facts).flatMap((group) => group.items).map((item) => [item.id, item]));
   it("keeps the groups in order: Continue, Use as, Repeat, the rest", () => {
-    expect(menuFor({ canUpscale: true, canExtend: true, referencesReady: true, fromWords: true }).map((group) => group.id)).toEqual(["continue", "use", "repeat", "other"]);
+    expect(menuFor({ canUpscale: true, canExtend: true, referencesReady: true, fromWords: true, sizeKnown: true }).map((group) => group.id)).toEqual(["continue", "use", "repeat", "other"]);
   });
   it("dims the canvas and control items with the stage that brings them", () => {
-    const items = all({ canUpscale: true, canExtend: true, referencesReady: true, fromWords: true });
+    const items = all({ canUpscale: true, canExtend: true, referencesReady: true, fromWords: true, sizeKnown: true });
     expect(items.edit).toEqual({ id: "edit", enabled: false, reason: "create.feed.stage5" });
     expect(items.control).toEqual({ id: "control", enabled: false, reason: "create.feed.stage6" });
     expect(items.upscale.enabled).toBe(true);
     expect(items.reference.enabled).toBe(true);
+    expect(items.size).toEqual({ id: "size", enabled: true, reason: null });
   });
   it("dims what the model or the form cannot do, with the reason", () => {
-    const items = all({ canUpscale: false, canExtend: false, referencesReady: false, fromWords: false });
+    const items = all({ canUpscale: false, canExtend: false, referencesReady: false, fromWords: false, sizeKnown: false });
     expect(items.upscale.reason).toBe("create.modelCant");
     expect(items.extend.reason).toBe("create.modelCant");
     expect(items.reference.reason).toBe("create.feed.referencesMissing");
     expect(items.prompt.reason).toBe("create.feed.notFromWords");
     expect(items.promptOnly.reason).toBe("create.feed.notFromWords");
+    expect(items.size.reason).toBe("create.feed.sizeUnknown");
     expect(items.similar.enabled && items.seed.enabled && items.open.enabled && items.download.enabled && items.remove.enabled).toBe(true);
   });
   it("carries every item of the row: new project, template, compare and the gallery are present and dimmed", () => {
-    const items = all({ canUpscale: true, canExtend: true, referencesReady: true, fromWords: true });
+    const items = all({ canUpscale: true, canExtend: true, referencesReady: true, fromWords: true, sizeKnown: true });
     expect(items.newProject.reason).toBe("create.feed.stage5");
     for (const id of ["template", "compare", "gallery"] as const) expect(items[id]).toEqual({ id, enabled: false, reason: "create.soon" });
   });

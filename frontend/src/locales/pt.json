@@ -158,7 +158,7 @@
       "notFromWords": "Só uma imagem feita com palavras devolve o seu prompt",
       "group": { "continue": "Continuar", "use": "Usar como", "repeat": "Repetir", "other": "Outros" },
       "menu": {
-        "newProject": "Novo projeto a partir da imagem", "template": "Modelo de prompt", "promptOnly": "Só o prompt para o formulário", "seed": "Semente para o formulário",
+        "newProject": "Novo projeto a partir da imagem", "template": "Modelo de prompt", "promptOnly": "Só o prompt para o formulário", "seed": "Semente para o formulário", "size": "Tamanho para o formulário",
         "compare": "Comparar", "gallery": "Encontrar na galeria",
         "edit": "Editar na tela", "upscale": "Ampliar", "extend": "Estender", "reference": "Como referência", "control": "Como controle",
         "similar": "Criar uma parecida", "prompt": "Prompt e ajustes para o formulário", "open": "Abrir", "download": "Baixar", "remove": "Mover para a lixeira"
@@ -172,6 +172,17 @@
       "deleteFailed_one": "{{count}} imagem não foi movida para a lixeira. Tente de novo.",
       "deleteFailed_many": "{{count}} de imagens não foram movidas para a lixeira. Tente de novo.",
       "deleteFailed_other": "{{count}} imagens não foram movidas para a lixeira. Tente de novo.",
+      "undoTooLate_one": "{{count}} imagem já estava a caminho da lixeira: Desfazer chegou tarde.",
+      "undoTooLate_many": "{{count}} de imagens já estavam a caminho da lixeira: Desfazer chegou tarde.",
+      "undoTooLate_other": "{{count}} imagens já estavam a caminho da lixeira: Desfazer chegou tarde.",
+      "sizeUnknown": "O tamanho desta imagem é desconhecido",
+      "failed": "Não criada ({{code}})",
+      "failedHint": "Toque em Tentar de novo, ou mude os ajustes e crie outra vez.",
+      "retry": "Tentar de novo",
+      "retryUnknown": "Os ajustes desta tarefa são desconhecidos: crie de novo a partir do formulário",
+      "promptOlder": "Prompt anterior",
+      "promptNewer": "Prompt seguinte",
+      "promptParent": "O prompt do qual este foi ramificado",
       "cmd": {
         "selectAll": "Selecionar todas as tarefas", "clear": "Limpar a seleção", "like": "Marcar o selecionado como «Curtir»", "dislike": "Marcar o selecionado como «Não curtir»",
         "reference": "Usar o selecionado como referências", "download": "Baixar o selecionado", "remove": "Mover o selecionado para a lixeira"

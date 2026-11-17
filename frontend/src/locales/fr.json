@@ -158,7 +158,7 @@
       "notFromWords": "Seule une image créée à partir de mots rend sa description",
       "group": { "continue": "Continuer", "use": "Utiliser comme", "repeat": "Répéter", "other": "Autres" },
       "menu": {
-        "newProject": "Nouveau projet à partir de l'image", "template": "Modèle de description", "promptOnly": "Seulement la description vers le formulaire", "seed": "Graine vers le formulaire",
+        "newProject": "Nouveau projet à partir de l'image", "template": "Modèle de description", "promptOnly": "Seulement la description vers le formulaire", "seed": "Graine vers le formulaire", "size": "Taille vers le formulaire",
         "compare": "Comparer", "gallery": "Trouver dans la galerie",
         "edit": "Modifier sur le canevas", "upscale": "Agrandir", "extend": "Étendre", "reference": "Comme référence", "control": "Comme contrôle",
         "similar": "Créer une image proche", "prompt": "Description et réglages vers le formulaire", "open": "Ouvrir", "download": "Télécharger", "remove": "Mettre à la corbeille"
@@ -172,6 +172,17 @@
       "deleteFailed_one": "{{count}} image n'a pas été mise à la corbeille. Réessayez.",
       "deleteFailed_many": "{{count}} d'images n'ont pas été mises à la corbeille. Réessayez.",
       "deleteFailed_other": "{{count}} images n'ont pas été mises à la corbeille. Réessayez.",
+      "undoTooLate_one": "{{count}} image partait déjà à la corbeille : l'annulation est arrivée trop tard.",
+      "undoTooLate_many": "{{count}} d'images partaient déjà à la corbeille : l'annulation est arrivée trop tard.",
+      "undoTooLate_other": "{{count}} images partaient déjà à la corbeille : l'annulation est arrivée trop tard.",
+      "sizeUnknown": "La taille de cette image est inconnue",
+      "failed": "Non créée ({{code}})",
+      "failedHint": "Appuyez sur Réessayer, ou modifiez les réglages et créez de nouveau.",
+      "retry": "Réessayer",
+      "retryUnknown": "Les réglages de cette tâche sont inconnus : recréez-la depuis le formulaire",
+      "promptOlder": "Description précédente",
+      "promptNewer": "Description suivante",
+      "promptParent": "La description dont celle-ci est issue",
       "cmd": {
         "selectAll": "Sélectionner toutes les tâches", "clear": "Effacer la sélection", "like": "Marquer la sélection « J'aime »", "dislike": "Marquer la sélection « Je n'aime pas »",
         "reference": "Prendre la sélection comme références", "download": "Télécharger la sélection", "remove": "Mettre la sélection à la corbeille"

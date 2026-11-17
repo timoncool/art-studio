@@ -52,7 +52,7 @@ export default function CreateScreen() {
   const askPlan = useCreate((s) => s.askPlan);
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
   const sectionsRevision = useSections((s) => s.revision);
-  const planKey = useCreate((s) => [s.modelId, s.prompt.trim(), s.aspect, s.count, s.steps, sectionsRevision].join("|"));
+  const planKey = useCreate((s) => [s.modelId, s.prompt.trim(), s.aspect, s.exactSize ? `${s.exactSize.width}x${s.exactSize.height}` : "", s.count, s.steps, sectionsRevision].join("|"));
   useModeKeys();
   useEffect(() => () => { void useFeed.getState().flush(); }, []);
   useEffect(() => { void load(); }, [load]);

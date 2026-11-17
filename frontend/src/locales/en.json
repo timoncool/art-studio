@@ -154,7 +154,7 @@
       "notFromWords": "Only a picture made from words gives its prompt back",
       "group": { "continue": "Continue", "use": "Use as", "repeat": "Repeat", "other": "Other" },
       "menu": {
-        "newProject": "New project from the picture", "template": "Prompt template", "promptOnly": "Prompt only to the form", "seed": "Seed to the form",
+        "newProject": "New project from the picture", "template": "Prompt template", "promptOnly": "Prompt only to the form", "seed": "Seed to the form", "size": "Size to the form",
         "compare": "Compare", "gallery": "Find in the gallery",
         "edit": "Edit on the canvas", "upscale": "Enlarge", "extend": "Extend", "reference": "As reference", "control": "As control",
         "similar": "Create similar", "prompt": "Prompt and settings to the form", "open": "Open", "download": "Download", "remove": "Move to the trash"
@@ -167,6 +167,16 @@
       "readFailed": "The picture could not be read. Check that the studio service is running and try again.",
       "deleteFailed_one": "{{count}} picture was not moved to the trash. Try again.",
       "deleteFailed_other": "{{count}} pictures were not moved to the trash. Try again.",
+      "undoTooLate_one": "{{count}} picture was already on its way to the trash: Undo came too late for it.",
+      "undoTooLate_other": "{{count}} pictures were already on their way to the trash: Undo came too late for them.",
+      "sizeUnknown": "The size of this picture is not known",
+      "failed": "Not made ({{code}})",
+      "failedHint": "Press Retry, or change the settings and create again.",
+      "retry": "Retry",
+      "retryUnknown": "The settings of this task are not known: create it again from the form",
+      "promptOlder": "Earlier prompt",
+      "promptNewer": "Later prompt",
+      "promptParent": "The prompt this one was branched from",
       "cmd": {
         "selectAll": "Select all tasks", "clear": "Clear the selection", "like": "Like the selected", "dislike": "Dislike the selected",
         "reference": "Take the selected as references", "download": "Download the selected", "remove": "Move the selected to the trash"

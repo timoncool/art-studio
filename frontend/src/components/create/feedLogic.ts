@@ -10,6 +10,9 @@ export type Density = "comfortable" | "compact";
 /** How long a deletion waits for "Undo" before the files go to the trash. */
 export const UNDO_MS = 6500;
 
+/** The hidden works whose deletion has not been sent yet: only these can still be undone. */
+export const pendingOf = (hidden: string[], sent: string[]): string[] => hidden.filter((work) => !sent.includes(work));
+
 export type CellPhase = "running" | "waiting" | "failed" | "done";
 export type Cell = {
   phase: CellPhase;
@@ -90,8 +93,13 @@ export type FeedKey =
   | { do: "toggle"; id: string }
   | { do: "open"; id: string }
   | { do: "remove" }
+  | { do: "item"; item: KeyedItem; id: string }
   | { do: "all" }
   | { do: "clear" };
+
+/** The keys of the feed that act on the picture of the focused cell, by physical key so any layout works. */
+export type KeyedItem = "upscale" | "similar" | "edit";
+const ITEM_KEYS: Record<string, KeyedItem> = { KeyU: "upscale", KeyV: "similar", KeyE: "edit" };
 
 type KeyEvent = { key: string; code: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean };
 
@@ -102,6 +110,7 @@ export function feedKey(order: string[], focus: string | null, event: KeyEvent, 
   const current = at >= 0 ? order[at] : order[0];
   const ctrl = event.ctrlKey || event.metaKey;
   if (event.altKey) return null;
+  if (!ctrl && !event.shiftKey && event.code in ITEM_KEYS) return { do: "item", item: ITEM_KEYS[event.code], id: current };
   switch (event.key) {
     case "ArrowDown": case "ArrowRight": return { do: "focus", id: order[Math.min(order.length - 1, at + 1)], extend: event.shiftKey };
     case "ArrowUp": case "ArrowLeft": return { do: "focus", id: order[Math.max(0, at - 1)], extend: event.shiftKey };
@@ -149,13 +158,13 @@ export function marksToFlip(works: string[], marks: Record<string, Marks>, kind:
 
 export type MenuGroupId = "continue" | "use" | "repeat" | "other";
 export type MenuItemId =
-  | "edit" | "newProject" | "upscale" | "extend" | "reference" | "control" | "template" | "similar" | "prompt" | "promptOnly" | "seed"
+  | "edit" | "newProject" | "upscale" | "extend" | "reference" | "control" | "template" | "similar" | "prompt" | "promptOnly" | "seed" | "size"
   | "compare" | "gallery" | "open" | "download" | "remove";
 export type MenuItem = { id: MenuItemId } & Availability;
 export type MenuGroup = { id: MenuGroupId; items: MenuItem[] };
 
 /** The menu of a picture in groups. What cannot be done stays in its place, dimmed with the reason. */
-export function menuFor(facts: { canUpscale: boolean; canExtend: boolean; referencesReady: boolean; fromWords: boolean }): MenuGroup[] {
+export function menuFor(facts: { canUpscale: boolean; canExtend: boolean; referencesReady: boolean; fromWords: boolean; sizeKnown: boolean }): MenuGroup[] {
   const item = (id: MenuItemId, reason: string | null = null): MenuItem => ({ id, enabled: reason === null, reason });
   return [
     {
@@ -170,7 +179,7 @@ export function menuFor(facts: { canUpscale: boolean; canExtend: boolean; refere
       id: "repeat",
       items: [
         item("similar"), item("prompt", facts.fromWords ? null : "create.feed.notFromWords"),
-        item("promptOnly", facts.fromWords ? null : "create.feed.notFromWords"), item("seed"),
+        item("promptOnly", facts.fromWords ? null : "create.feed.notFromWords"), item("seed"), item("size", facts.sizeKnown ? null : "create.feed.sizeUnknown"),
       ],
     },
     { id: "other", items: [item("compare", "create.soon"), item("gallery", "create.soon"), item("open"), item("download"), item("remove")] },

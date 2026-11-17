@@ -48,7 +48,7 @@ export type Work = {
 };
 export type Size = { width: number; height: number };
 /** What a refusal carries beside its words: the size a model would take instead. */
-export type Refusal = { requested?: Size; alternative?: Size };
+export type Refusal = { code?: string; requested?: Size; alternative?: Size };
 export type ArtJobEvent =
   | { type: "queued"; position: number }
   | { type: "running" }

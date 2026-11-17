@@ -2,7 +2,7 @@ import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Download, Heart, ImagePlus, Trash2, Undo2, ThumbsDown, X, type LucideIcon } from "lucide-react";
 import type { TaskView } from "./createStore";
-import { batchFor, worksOf, type BatchId } from "./feedLogic";
+import { batchFor, pendingOf, worksOf, type BatchId } from "./feedLogic";
 import { referencesReady, useFeed } from "./feedStore";
 
 const ICONS: Record<BatchId, LucideIcon> = { like: Heart, dislike: ThumbsDown, reference: ImagePlus, download: Download, remove: Trash2 };
@@ -12,6 +12,7 @@ export default function BatchBar({ tasks }: { tasks: TaskView[] }) {
   const { t } = useTranslation();
   const selection = useFeed((s) => s.selection);
   const hidden = useFeed((s) => s.hidden);
+  const sent = useFeed((s) => s.sent);
   const notice = useFeed((s) => s.notice);
   const clearSelection = useFeed((s) => s.clearSelection);
   const prune = useFeed((s) => s.prune);
@@ -52,7 +53,7 @@ export default function BatchBar({ tasks }: { tasks: TaskView[] }) {
       {hidden.length > 0 && (
         <div className="cr-batch" role="status">
           <span>{t("create.feed.deleted", { count: hidden.length })}</span>
-          <button type="button" className="cr-chip cr-small" onClick={undoRemove}><Undo2 size={14} />{t("create.feed.undo")}</button>
+          {pendingOf(hidden, sent).length > 0 && <button type="button" className="cr-chip cr-small" onClick={undoRemove}><Undo2 size={14} />{t("create.feed.undo")}</button>}
         </div>
       )}
       {notice && (

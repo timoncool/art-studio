@@ -2,9 +2,10 @@ import { create } from "zustand";
 import { art, ArtError, type Recipe, type Work } from "../../lib/art";
 import { useCreate, type TaskView } from "./createStore";
 import {
-  activeAfter, extendTo, marksToFlip, mergedTasks, NO_SELECTION, pick, pruned, repeatRecipe, selectAll, similarRecipe, sizeOfWork, stepsOf, summaryOf, toggle, UNDO_MS, withoutWorks,
+  activeAfter, extendTo, marksToFlip, mergedTasks, NO_SELECTION, pendingOf, pick, pruned, repeatRecipe, selectAll, similarRecipe, sizeOfWork, stepsOf, summaryOf, toggle, UNDO_MS, withoutWorks,
   type Density, type Selection,
 } from "./feedLogic";
+import { branchedFrom, LIVE, promptsOf, stepHistory, type HistoryState } from "./promptHistory";
 import { fromWorks } from "./taskViews";
 import type { Words } from "./sections";
 
@@ -27,6 +28,8 @@ type FeedState = {
   selection: Selection;
   /** Works taken off the feed while their deletion waits for "Undo". */
   hidden: string[];
+  /** The part of `hidden` whose deletion is on its way: it can no longer be undone. */
+  sent: string[];
   /** Parents the service no longer has: a lineage ends there. */
   gone: string[];
   /** The menu of a picture opened with a right click, at the pointer. */
@@ -57,9 +60,14 @@ type FeedState = {
   /** Reads the parents of a work the feed does not know yet. */
   ensureLineage: (work: string) => Promise<void>;
   dismissNotice: () => void;
+  /** Puts an older or newer prompt of the feed into the prompt field. */
+  stepPrompt: (dir: "older" | "newer") => void;
+  /** Puts the prompt the current one was branched from into the prompt field. */
+  promptParent: () => void;
 };
 
 let timer: number | undefined;
+let promptSteps: HistoryState = LIVE;
 
 export const useFeed = create<FeedState>((set, get) => {
   const fail = (words: Words, problem: unknown) => set({ notice: failed(words, problem) });
@@ -96,8 +104,9 @@ export const useFeed = create<FeedState>((set, get) => {
   const commit = async (keepalive: boolean) => {
     window.clearTimeout(timer);
     timer = undefined;
-    const works = get().hidden;
+    const works = pendingOf(get().hidden, get().sent);
     if (works.length === 0) return;
+    set((state) => ({ sent: [...state.sent, ...works] }));
     const results = await Promise.allSettled(works.map((work) => art.deleteWork(work, keepalive)));
     const gone = works.filter((_, at) => results[at].status === "fulfilled");
     const refused = results.flatMap((result) => (result.status === "rejected" ? [result.reason as unknown] : []));
@@ -107,7 +116,8 @@ export const useFeed = create<FeedState>((set, get) => {
       marks: Object.fromEntries(Object.entries(state.marks).filter(([work]) => !gone.includes(work))),
     }));
     set((state) => ({
-      hidden: state.hidden.filter((work) => !gone.includes(work) && !works.includes(work)),
+      hidden: state.hidden.filter((work) => !works.includes(work)),
+      sent: state.sent.filter((work) => !works.includes(work)),
       notice: refused.length ? { words: { key: "create.feed.deleteFailed", values: { count: refused.length } }, detail: detailOf(refused[0]) } : state.notice,
     }));
   };
@@ -116,6 +126,7 @@ export const useFeed = create<FeedState>((set, get) => {
     density: savedDensity(),
     selection: NO_SELECTION,
     hidden: [],
+    sent: [],
     gone: [],
     context: null,
     openContext: (work, x, y) => set({ context: { work, x, y } }),
@@ -147,7 +158,11 @@ export const useFeed = create<FeedState>((set, get) => {
     undoRemove: () => {
       window.clearTimeout(timer);
       timer = undefined;
-      set({ hidden: [] });
+      const late = get().sent.length;
+      set((state) => ({
+        hidden: state.sent,
+        notice: late ? { words: { key: "create.feed.undoTooLate", values: { count: late } }, detail: null } : state.notice,
+      }));
     },
     flush: (keepalive = false) => commit(keepalive),
     markWorks: async (works, kind) => {
@@ -199,6 +214,19 @@ export const useFeed = create<FeedState>((set, get) => {
       }
     },
     dismissNotice: () => set({ notice: null }),
+    stepPrompt: (dir) => {
+      const create = useCreate.getState();
+      if (create.mode) return;
+      const step = stepHistory(promptsOf(create.tasks), promptSteps, create.prompt, dir);
+      if (!step) return;
+      promptSteps = step.state;
+      create.set({ prompt: step.text });
+    },
+    promptParent: () => {
+      const create = useCreate.getState();
+      const from = branchedFrom(create.tasks, create.prompt);
+      if (from) create.set({ prompt: from });
+    },
   };
 });
 

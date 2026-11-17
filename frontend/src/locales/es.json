@@ -158,7 +158,7 @@
       "notFromWords": "Solo una imagen hecha con palabras devuelve su prompt",
       "group": { "continue": "Continuar", "use": "Usar como", "repeat": "Repetir", "other": "Otros" },
       "menu": {
-        "newProject": "Nuevo proyecto a partir de la imagen", "template": "Plantilla de prompt", "promptOnly": "Solo el prompt al formulario", "seed": "Semilla al formulario",
+        "newProject": "Nuevo proyecto a partir de la imagen", "template": "Plantilla de prompt", "promptOnly": "Solo el prompt al formulario", "seed": "Semilla al formulario", "size": "Tamaño al formulario",
         "compare": "Comparar", "gallery": "Buscar en la galería",
         "edit": "Editar en el lienzo", "upscale": "Ampliar", "extend": "Extender", "reference": "Como referencia", "control": "Como control",
         "similar": "Crear una parecida", "prompt": "Prompt y ajustes al formulario", "open": "Abrir", "download": "Descargar", "remove": "Mover a la papelera"
@@ -172,6 +172,17 @@
       "deleteFailed_one": "{{count}} imagen no se movió a la papelera. Vuelve a intentarlo.",
       "deleteFailed_many": "{{count}} de imágenes no se movieron a la papelera. Vuelve a intentarlo.",
       "deleteFailed_other": "{{count}} imágenes no se movieron a la papelera. Vuelve a intentarlo.",
+      "undoTooLate_one": "{{count}} imagen ya iba de camino a la papelera: Deshacer llegó tarde.",
+      "undoTooLate_many": "{{count}} de imágenes ya iban de camino a la papelera: Deshacer llegó tarde.",
+      "undoTooLate_other": "{{count}} imágenes ya iban de camino a la papelera: Deshacer llegó tarde.",
+      "sizeUnknown": "Se desconoce el tamaño de esta imagen",
+      "failed": "No se creó ({{code}})",
+      "failedHint": "Pulsa Reintentar, o cambia los ajustes y crea de nuevo.",
+      "retry": "Reintentar",
+      "retryUnknown": "Se desconocen los ajustes de esta tarea: créala de nuevo desde el formulario",
+      "promptOlder": "Prompt anterior",
+      "promptNewer": "Prompt siguiente",
+      "promptParent": "El prompt del que se ramificó este",
       "cmd": {
         "selectAll": "Seleccionar todas las tareas", "clear": "Quitar la selección", "like": "Marcar lo seleccionado como «Me gusta»", "dislike": "Marcar lo seleccionado como «No me gusta»",
         "reference": "Usar lo seleccionado como referencias", "download": "Descargar lo seleccionado", "remove": "Mover lo seleccionado a la papelera"

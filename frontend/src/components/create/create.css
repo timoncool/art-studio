@@ -207,6 +207,8 @@
 .cr-cell:hover .cr-pick, .cr-cell:focus-within .cr-pick, .cr-cell.picking .cr-pick { opacity: 1; }
 .cr-cell.picked .cr-pick { background: var(--color-accent-fill); border-color: var(--color-accent-fill); }
 .cr-cell.picked .cr-tk { outline-color: var(--color-accent); }
+.cr-retry { position: absolute; right: 6px; bottom: 6px; z-index: 2; }
+.cr-screen:not(.tasks-open) .cr-rl { display: none; }
 .cr-tkbar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--color-accent-fill); transition: width 360ms linear; }
 .cr-ov { position: absolute; left: 4px; bottom: 4px; display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; line-height: 16px; padding: 0 4px; border-radius: 6px; background: color-mix(in oklab, var(--color-bg) 85%, transparent); }
 .cr-ov.bad { left: auto; right: 4px; top: 4px; bottom: auto; color: var(--color-bad); }
