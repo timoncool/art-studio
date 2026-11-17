@@ -190,30 +190,26 @@ mod tests {
         }
     }
 
-    /// A hub that answers every request and counts the ones that carry a report.
-    async fn fake_hub() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        let reports = std::sync::Arc::new(AtomicUsize::new(0));
-        let counted = reports.clone();
+    async fn fake_hub() -> (String, std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>) {
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = seen.clone();
         let app = axum::Router::new().fallback(move |request: axum::extract::Request| {
-            let counted = counted.clone();
+            let kept = kept.clone();
             async move {
-                if request.method() == axum::http::Method::POST {
-                    counted.fetch_add(1, Ordering::SeqCst);
-                }
+                kept.lock().unwrap().push((request.method().to_string(), request.uri().path().to_string()));
                 axum::Json(serde_json::json!({ "ok": true }))
             }
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        (url, reports)
+        (url, seen)
     }
 
     #[tokio::test]
     async fn nothing_is_sent_to_the_hub_until_the_box_is_ticked() {
-        use std::sync::atomic::Ordering;
-        let (url, reports) = fake_hub().await;
+        let (url, seen) = fake_hub().await;
+        let reports = || seen.lock().unwrap().iter().filter(|(method, _)| method != "GET").count();
         let data = tempfile::tempdir().unwrap();
         std::env::set_var("TIMONCOOL_SHARED_DIR", data.path().join("shared"));
         for name in ["STUDIO_HUB_URL", "DO_NOT_TRACK", "STUDIO_TELEMETRY"] {
@@ -230,6 +226,14 @@ mod tests {
             urls: vec![url],
         })
         .unwrap();
+        // the studio's start: the feed of notices is asked for at once, a plain GET that carries no identifier
+        hub.spawn();
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        {
+            let before = seen.lock().unwrap().clone();
+            assert!(!before.is_empty(), "the feed of notices was not asked for at the start");
+            assert!(before.iter().all(|(method, path)| method == "GET" && path == "/v1/feed/art"), "{before:?}");
+        }
         let send = |hub: studio_hub_client::Hub| async move {
             hub.count("image_done", 1);
             hub.setup_ready();
@@ -237,14 +241,14 @@ mod tests {
         };
         send(hub.clone()).await;
         assert!(!hub.telemetry_on());
-        assert_eq!(reports.load(Ordering::SeqCst), 0, "a report left before the person chose");
+        assert_eq!(reports(), 0, "a report left before the person chose");
         // the box seen and left empty is a choice too: still nothing
         hub.acknowledge(false);
         send(hub.clone()).await;
-        assert_eq!(reports.load(Ordering::SeqCst), 0, "a report left although the box stayed empty");
+        assert_eq!(reports(), 0, "a report left although the box stayed empty");
         hub.acknowledge(true);
         send(hub.clone()).await;
         assert!(hub.telemetry_on());
-        assert!(reports.load(Ordering::SeqCst) >= 1, "nothing was sent after the box was ticked");
+        assert!(reports() >= 1, "nothing was sent after the box was ticked");
     }
 }

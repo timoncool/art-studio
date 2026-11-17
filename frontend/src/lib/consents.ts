@@ -17,10 +17,10 @@ export function usePrivacy(): { privacy: Privacy | null; error: string | null } 
   return { privacy, error };
 }
 
-/** Whether a consent was given; null while it is not known yet. */
-export function useConsent(id: ConsentId): boolean | null {
-  const { privacy } = usePrivacy();
-  return privacy ? privacy.consents.find((c) => c.id === id)?.given ?? false : null;
+/** Whether a consent was given; one that cannot be read is not given, so the question is asked. */
+export function useConsent(id: ConsentId): { given: boolean; loading: boolean } {
+  const { privacy, error } = usePrivacy();
+  return { given: privacy?.consents.find((c) => c.id === id)?.given ?? false, loading: !privacy && !error };
 }
 
 export async function setConsent(id: ConsentId, given: boolean): Promise<void> {

@@ -13,7 +13,7 @@ export default function DownloadConfirm({ ids, status, onConfirm, onCancel }: {
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
-  const given = useConsent("download");
+  const { given, loading } = useConsent("download");
   const [dontAsk, setDontAsk] = useState(false);
   const comps = ids.map((id) => status.components.find((c) => c.id === id)).filter((c): c is SetupComponent => !!c);
   const size = comps.reduce((n, c) => n + Math.max(0, c.size - c.bytesOnDisk), 0);
@@ -21,14 +21,14 @@ export default function DownloadConfirm({ ids, status, onConfirm, onCancel }: {
   const vram = Math.max(0, ...comps.map((c) => c.vram ?? 0));
   const fits = status.freeBytes == null || need <= status.freeBytes;
   // a person who stopped being asked goes straight on, unless the disk cannot hold it: that is always said
-  const goesOn = given === true && fits;
+  const goesOn = given && fits;
   const went = useRef(false);
   useEffect(() => {
     if (!goesOn || went.current) return;
     went.current = true;
     onConfirm();
   }, [goesOn, onConfirm]);
-  if (given === null || goesOn) return null;
+  if (loading || goesOn) return null;
   const message = [
     t("settings.dlSize", { size: fmtBytes(size), need: fmtBytes(need) }),
     status.freeBytes != null ? t(fits ? "settings.dlFree" : "settings.dlNoSpace", { free: fmtBytes(status.freeBytes) }) : "",

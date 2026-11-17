@@ -45,7 +45,10 @@ export default function FirstRun() {
   const { status, adopt, refresh, downloading } = useSetupStatus(onSettled);
 
   // A person who chose the statistics box has seen the choice; one who did not has chosen "off", and nothing is sent either way.
-  const rememberStats = () => setTelemetry(statsOn, true).then(hubChanged);
+  // A hub that is not there (it did not start) must not hold the person in the first run: the failure goes to the journal and nothing is sent anyway.
+  const rememberStats = () => setTelemetry(statsOn, true).then(hubChanged).catch((e: Error) => {
+    useStore.getState().pushActivity(t("firstRun.actionFailed", { error: e.message }), "error");
+  });
   const leave = async (how: FirstRunHow) => {
     setBusy(true);
     setError(null);
@@ -114,7 +117,7 @@ export default function FirstRun() {
 
   if (step === "download") {
     return shell(
-      <DownloadStep report={report} active={status?.active ?? null} busy={busy || downloading} onStart={() => void start()} onPause={() => void pause()} onResume={(ids) => void resume(ids)}
+      <DownloadStep report={report} status={status} active={status?.active ?? null} busy={busy || downloading} onStart={() => void start()} onPause={() => void pause()} onResume={(ids) => void resume(ids)}
         onFolder={() => void folder()} onLook={() => void leave("look_around")} onNext={() => setStep("picture")} onBack={() => setStep("machine")} />,
     );
   }

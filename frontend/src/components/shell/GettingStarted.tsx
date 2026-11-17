@@ -17,24 +17,29 @@ export default function GettingStarted() {
   const [downloading, setDownloading] = useState(false);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
 
+  const done = made === true;
   useEffect(() => {
+    if (done) return;
     let alive = true;
     const look = () => {
-      Promise.all([api.firstRun(), art.works({ limit: 1 }), api.setupStatus()]).then(([first, works, setup]) => {
+      Promise.all([api.firstRun(), art.works({ limit: 1 }, true), api.setupStatus()]).then(([first, works, setup]) => {
         if (!alive) return;
         setReport(first);
         setMade(works.works.length > 0);
         setDownloading(setup.active?.status === "downloading");
-      }, (e: Error) => { if (alive) setError(e.message); });
+        setUnread(null);
+      }, (e: Error) => { if (alive) setUnread(e.message); });
     };
     look();
     const timer = window.setInterval(look, EVERY_MS);
     return () => { alive = false; window.clearInterval(timer); };
-  }, []);
+  }, [done]);
 
   const least = report?.minimum;
-  if (made !== false || !report || !least || report.mode !== "local" || report.verdict === "cannot") return null;
+  if (!report && unread) return <div role="alert" className="px-4 py-1.5 text-[12px] text-[var(--color-warn)] border-b border-[var(--color-border)] break-words">{t("strip.unread", { error: unread })}</div>;
+  if (done || !report || !least || report.mode !== "local" || report.verdict === "cannot") return null;
   const engine = least.builds.every((build) => build.installed);
   const models = least.files.every((file) => file.presence !== "missing");
   const say = (e: unknown) => setError(e instanceof SetupError ? `${e.detail}` : e instanceof Error ? e.message : String(e));

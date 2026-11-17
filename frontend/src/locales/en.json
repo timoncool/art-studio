@@ -1217,7 +1217,8 @@
     "downloading": "Downloading…",
     "example": "Create an example",
     "making": "Making…",
-    "failed": "The example was not started: {{error}}"
+    "failed": "The example was not started: {{error}}",
+    "unread": "The state of the first steps could not be read: {{error}}"
   },
   "firstRunCmd": {
     "group": "First run",

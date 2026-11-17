@@ -1207,7 +1207,8 @@
     "downloading": "下载中…",
     "example": "生成示例",
     "making": "生成中…",
-    "failed": "示例未能启动：{{error}}"
+    "failed": "示例未能启动：{{error}}",
+    "unread": "无法读取开始步骤的进度：{{error}}"
   },
   "firstRunCmd": {
     "group": "首次运行",

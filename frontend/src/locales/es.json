@@ -1227,7 +1227,8 @@
     "downloading": "Descargando…",
     "example": "Crear un ejemplo",
     "making": "Creando…",
-    "failed": "No se inició el ejemplo: {{error}}"
+    "failed": "No se inició el ejemplo: {{error}}",
+    "unread": "No se pudo leer el estado de los primeros pasos: {{error}}"
   },
   "firstRunCmd": {
     "group": "Primer inicio",

@@ -1,14 +1,16 @@
 import { useTranslation } from "react-i18next";
 import { Check, Download, FolderDown, Loader2 } from "lucide-react";
-import type { DownloadJob, FirstRunReport } from "../../lib/api";
+import type { DownloadJob, FirstRunReport, SetupStatus } from "../../lib/api";
+import ModelsFolder from "../ModelsFolder";
 import { fmtBytes } from "../../lib/format";
 import DownloadProgress from "../DownloadProgress";
 
 const CAN = ["create", "edit", "lora", "library"] as const;
 
 /** The second screen of the first run: what will be downloaded with sizes and their sum, the free space, and what the studio does meanwhile. */
-export default function DownloadStep({ report, active, busy, onStart, onPause, onResume, onFolder, onLook, onNext, onBack }: {
+export default function DownloadStep({ report, status, active, busy, onStart, onPause, onResume, onFolder, onLook, onNext, onBack }: {
   report: FirstRunReport;
+  status: SetupStatus | null;
   active: DownloadJob | null;
   busy: boolean;
   onStart: () => void;
@@ -42,9 +44,10 @@ export default function DownloadStep({ report, active, busy, onStart, onPause, o
           </li>
         ))}
       </ul>
+      {status && <ModelsFolder status={status} need={missing} />}
       <div className="text-[13px] text-[var(--color-muted)] space-y-0.5">
         {missing > 0 ? <div className="font-semibold text-[var(--color-text)]">{t("firstRun.total", { size: fmtBytes(missing) })}</div> : <div>{t("firstRun.nothingToFetch")}</div>}
-        {report.free_bytes != null && <div className={noSpace ? "text-[var(--color-warn)]" : ""}>{noSpace ? t("downloads.noSpace", { need: fmtBytes(missing), free: fmtBytes(report.free_bytes) }) : t("firstRun.free", { free: fmtBytes(report.free_bytes) })}</div>}
+        {!status && report.free_bytes != null && <div className={noSpace ? "text-[var(--color-warn)]" : ""}>{noSpace ? t("downloads.noSpace", { need: fmtBytes(missing), free: fmtBytes(report.free_bytes) }) : t("firstRun.free", { free: fmtBytes(report.free_bytes) })}</div>}
         <div>{t("firstRun.neighbours")}</div>
       </div>
       <div className="flex flex-wrap items-center gap-3">
