@@ -35,6 +35,22 @@ const GIB: u64 = 1 << 30;
 /// Memory a run takes beyond the weights. Estimates until the measurements of `docs/BENCH.md` replace them.
 const WORK_BASE_BYTES: u64 = GIB;
 const WORK_BYTES_PER_PIXEL: u64 = 1500;
+/// What the reference pictures of a run add to its work: the encoder's buffers once, and their tokens by pixel.
+/// Measured on the card (FLUX.3 Image Klein, 1024 x 1024, pictures of 1 MP): the peak grew by 0.56 GB with one,
+/// 1.05 GB with four and 1.70 GB with five (an edit's source and four).
+const REFERENCE_BASE_BYTES: u64 = 640 << 20;
+const REFERENCE_BYTES_PER_PIXEL: u64 = 320;
+
+/// The work the reference pictures of a request add, the source of an edit being one of them.
+fn reference_bytes(request: &Request) -> u64 {
+    let edited = request.source.as_ref().filter(|_| request.operation == Operation::Edit).map(|source| &source.image);
+    let pixels: u64 = edited.into_iter().chain(request.references.iter().map(|reference| &reference.image)).map(|image| image.width as u64 * image.height as u64).sum();
+    if pixels == 0 {
+        0
+    } else {
+        REFERENCE_BASE_BYTES + pixels * REFERENCE_BYTES_PER_PIXEL
+    }
+}
 
 /// One build of the engine on this computer.
 #[derive(Clone, Debug)]
@@ -138,8 +154,9 @@ fn keep_unmasked(image: &mut Pixels, source: &Pixels, mask: &Pixels) {
     }
 }
 
-/// The strongest a redraw of a whole picture may be: at 1 the engine drops the source and starts from noise.
-const MAX_REFINE_STRENGTH: f32 = 0.95;
+/// The strongest a redraw of a whole picture may be: at 1 the engine drops the source and starts from noise. The
+/// families publish it (`max_refine_strength`) and a refine above it is refused.
+pub(crate) const MAX_REFINE_STRENGTH: f32 = 0.95;
 const MAX_SCHEDULE_STEPS: u32 = 1000;
 
 /// The second pass a request asks for, held to the sizes the family takes: an enlargement past them is refused.
@@ -164,13 +181,12 @@ struct Schedule {
     scheduled: u32,
     /// The strength the engine is given.
     strength: f32,
-    /// The strength the person asked for, after the limit of a refine.
+    /// The strength the person asked for.
     asked: f32,
 }
 
 impl Schedule {
-    fn from_source(operation: Operation, steps: u32, strength: f32) -> Self {
-        let asked = if operation == Operation::Refine { strength.min(MAX_REFINE_STRENGTH) } else { strength };
+    fn from_source(steps: u32, asked: f32) -> Self {
         if asked >= 1.0 {
             return Schedule { scheduled: steps, strength: asked, asked };
         }
@@ -419,6 +435,11 @@ impl SdcppEngine {
                 (library.api.sd_result_free)(outcome);
                 made
             };
+            // The engine's upscaler has no way to be stopped inside a pass: an abandon asked during one is
+            // honoured as the pass returns, its picture dropped and no other pass started.
+            if cancel.abandoned() {
+                return Err(EngineError::Cancelled);
+            }
             let bigger = bigger.ok_or_else(|| EngineError::Backend { code: "upscale_failed".into(), detail: "the engine returned no picture".into() })?;
             let (width, height) = extras::upscaled_size(image.width, image.height, scale);
             if (bigger.width, bigger.height) != (width, height) {
@@ -499,7 +520,7 @@ impl Engine for SdcppEngine {
         let weights = Self::weights(&files, self.backend())?;
         let hires = second_pass(&known.family, request)?;
         let (width, height) = hires.map_or((request.width, request.height), |hires| (hires.width, hires.height));
-        let work = WORK_BASE_BYTES + width as u64 * height as u64 * WORK_BYTES_PER_PIXEL;
+        let work = WORK_BASE_BYTES + width as u64 * height as u64 * WORK_BYTES_PER_PIXEL + reference_bytes(request);
         let (fit, vram, strategy) = match budget.vram_bytes {
             Some(card) if weights + work <= card => (Fit::Fits, weights + work, "the whole model on the card"),
             Some(card) if work <= card && weights <= budget.ram_bytes => (Fit::WithOffload, card, "weights in memory, fed to the card in parts"),
@@ -605,7 +626,7 @@ impl Engine for SdcppEngine {
         options.int("batch_count", 1)?;
         // A picture changed by words is a reference of the engine, not the start of the denoising.
         let redrawn = request.source.as_ref().filter(|_| request.operation != Operation::Edit);
-        let from_source = redrawn.map(|source| Schedule::from_source(request.operation, request.steps, source.strength));
+        let from_source = redrawn.map(|source| Schedule::from_source(request.steps, source.strength));
         let scheduled = from_source.as_ref().map_or(request.steps, |schedule| schedule.scheduled);
         options.int("sample.steps", scheduled as i64)?;
         settings.insert("steps".into(), json!(request.steps));
@@ -998,7 +1019,7 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
         for steps in (1..=60u32).chain([999, 1000, 1001, 1500]) {
             for hundredths in 0..=99u32 {
                 let strength = hundredths as f32 / 100.0;
-                let schedule = Schedule::from_source(Operation::Fill, steps, strength);
+                let schedule = Schedule::from_source(steps, strength);
                 assert_eq!(schedule.engine_runs(), steps, "{steps} steps at strength {strength}: scheduled {}", schedule.scheduled);
                 assert!(schedule.scheduled <= steps.max(MAX_SCHEDULE_STEPS));
             }
@@ -1006,15 +1027,52 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
     }
 
     #[test]
-    fn a_refine_never_throws_its_source_away_and_a_full_strength_runs_the_whole_schedule() {
-        let refine = Schedule::from_source(Operation::Refine, 8, 1.0);
-        assert_eq!(refine.asked, MAX_REFINE_STRENGTH);
-        assert_eq!(refine.engine_runs(), 8);
-        let fill = Schedule::from_source(Operation::Fill, 8, 1.0);
+    fn a_refine_above_the_strongest_is_refused_and_a_full_strength_fill_runs_the_whole_schedule() {
+        for known in recipes::known() {
+            let family = &known.family;
+            assert_eq!(family.caps.max_refine_strength, Some(MAX_REFINE_STRENGTH), "{}", family.id);
+            let mut refine = Request::new(family.id.clone(), Operation::Refine, "a cat", family.defaults.width, family.defaults.height, 8, 1);
+            let source = |strength| Some(art_engine_api::Source { image: Pixels::filled(family.defaults.width, family.defaults.height, 3, 0), strength });
+            refine.source = source(MAX_REFINE_STRENGTH);
+            assert!(validate(family, &refine).is_ok(), "{}: the strongest itself is taken", family.id);
+            for strength in [0.96, 1.0] {
+                refine.source = source(strength);
+                let refused = validate(family, &refine).unwrap_err();
+                assert!(matches!(&refused, EngineError::OutOfRange { field, max: Some(max), .. } if field == "source.strength" && *max == 0.95), "{}: {refused:?}", family.id);
+            }
+        }
+        let strongest = Schedule::from_source(8, MAX_REFINE_STRENGTH);
+        assert_eq!((strongest.asked, strongest.engine_runs()), (MAX_REFINE_STRENGTH, 8), "never weaker than asked");
+        let fill = Schedule::from_source(8, 1.0);
         assert_eq!((fill.scheduled, fill.strength, fill.asked), (8, 1.0, 1.0));
         assert_eq!(fill.engine_runs(), 8);
-        let one = Schedule::from_source(Operation::Refine, 1, 0.3);
+        let one = Schedule::from_source(1, 0.3);
         assert_eq!(one.engine_runs(), 1);
+        let eight = Schedule::from_source(8, 0.5);
+        assert_eq!((eight.scheduled, eight.strength), (16, 0.46875), "8 steps at 0.5: a schedule of 16 at 7.5 / 16");
+    }
+
+    #[test]
+    fn reference_pictures_and_an_edit_s_source_add_to_the_planned_work_and_nothing_else_does() {
+        let picture = || Pixels::filled(1024, 1024, 3, 0);
+        let mut create = Request::new("f", Operation::Create, "x", 1024, 1024, 4, 1);
+        assert_eq!(reference_bytes(&create), 0);
+        create.references = vec![art_engine_api::Reference { image: picture(), weight: 1.0 }];
+        let one = reference_bytes(&create);
+        assert_eq!(one, REFERENCE_BASE_BYTES + 1024 * 1024 * REFERENCE_BYTES_PER_PIXEL);
+        create.references = (0..4).map(|_| art_engine_api::Reference { image: picture(), weight: 1.0 }).collect();
+        let mut edit = create.clone();
+        edit.operation = Operation::Edit;
+        edit.source = Some(art_engine_api::Source { image: picture(), strength: 1.0 });
+        assert_eq!(reference_bytes(&edit) - reference_bytes(&create), 1024 * 1024 * REFERENCE_BYTES_PER_PIXEL, "the source of an edit is one more reference");
+        let mut refine = Request::new("f", Operation::Refine, "x", 1024, 1024, 4, 1);
+        refine.source = Some(art_engine_api::Source { image: picture(), strength: 0.5 });
+        assert_eq!(reference_bytes(&refine), 0, "a refine's source is its start, not a reference");
+        // the peaks measured on the card at 1024 x 1024 above the run without references stay within this
+        for (pictures, grew) in [(1u64, 0.56f64), (4, 1.05), (5, 1.70)] {
+            let planned = (REFERENCE_BASE_BYTES + pictures * 1024 * 1024 * REFERENCE_BYTES_PER_PIXEL) as f64 / 1e9;
+            assert!(planned >= grew, "{pictures} pictures: planned {planned:.2} GB, measured {grew} GB");
+        }
     }
 
     #[test]
@@ -1075,6 +1133,22 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
                 looks_like_a_picture(&output.image).unwrap_or_else(|why| panic!("{name}: {why}"));
             }
         }
+
+        let mut strongest = base.clone();
+        strongest.operation = Operation::Refine;
+        strongest.prompt = "a wooden cabin by a lake, winter, snow, photograph".into();
+        strongest.source = Some(art_engine_api::Source { image: first.clone(), strength: MAX_REFINE_STRENGTH });
+        let mut steps = Steps(Vec::new());
+        let output = real.engine.run(&strongest, &CancelFlag::new(), &mut steps).expect("a refine at the strongest");
+        keep(&real.out, &format!("{family}-change-1-strongest.ppm"), &output.image);
+        assert_eq!(output.settings["strength"], json!(MAX_REFINE_STRENGTH), "run at the strength asked");
+        looks_like_a_picture(&output.image).expect("the strongest refine");
+        strongest.source = Some(art_engine_api::Source { image: first.clone(), strength: 0.96 });
+        let mut told = Steps(Vec::new());
+        let refused = real.engine.run(&strongest, &CancelFlag::new(), &mut told).unwrap_err();
+        println!("refine at 0.96: {refused:?}; progress told {}", told.0.len());
+        assert!(matches!(&refused, EngineError::OutOfRange { field, .. } if field == "source.strength"), "{refused:?}");
+        assert!(told.0.is_empty(), "a refused refine never starts");
 
         let mut fill = base.clone();
         fill.operation = Operation::Fill;
@@ -1154,6 +1228,57 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
         looks_like_a_picture(&from_reference.image).expect("the create with a reference");
     }
 
+    /// FLUX.3 Image Klein with as many reference pictures as its family offers, each of a subject of its own, by the
+    /// real library: a create with two, three and all of them, and an edit of a source with all of them. Every
+    /// picture is kept for a look (each subject must be seen in it). Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_takes_several_references() {
+        let real = Real::of("flux3-klein");
+        let family = real.family.clone();
+        let offered = real.engine.families.iter().find(|known| known.family.id == family).unwrap().family.caps.references as usize;
+        assert!(offered >= 2, "the family offers {offered} references");
+        let made = |prompt: &str, seed: u64| {
+            let request = Request::new(family.clone(), Operation::Create, prompt, 768, 768, real.steps, seed);
+            real.engine.run(&request, &CancelFlag::new(), &mut Quiet).expect("create").image
+        };
+        let subjects = [
+            ("fox", made("a red fox sitting on a plain grey studio floor, full body, photograph", 5)),
+            ("bicycle", made("a light blue vintage bicycle standing on a plain grey studio floor, photograph", 6)),
+            ("umbrella", made("an open bright yellow umbrella lying on a plain grey studio floor, photograph", 7)),
+            ("teapot", made("a green ceramic teapot on a plain grey studio floor, photograph", 8)),
+        ];
+        for (name, image) in &subjects {
+            keep(&real.out, &format!("refs-0-{name}.ppm"), image);
+        }
+        let cabin = made("a wooden cabin by a lake, autumn, photograph", 11);
+        keep(&real.out, "refs-0-cabin.ppm", &cabin);
+        let words = ["the red fox", "the blue bicycle", "the yellow umbrella", "the green teapot"];
+        for count in 2..=offered.min(subjects.len()) {
+            let mut create = Request::new(family.clone(), Operation::Create, "", 768, 768, real.steps, 21);
+            let named: Vec<String> = (0..count).map(|index| format!("{} from picture {}", words[index], index + 1)).collect();
+            create.prompt = format!("{} together on a sunny meadow, photograph", named.join(", "));
+            create.references = subjects[..count].iter().map(|(_, image)| art_engine_api::Reference { image: image.clone(), weight: 1.0 }).collect();
+            let started = Instant::now();
+            let output = real.engine.run(&create, &CancelFlag::new(), &mut Quiet).expect("create with references");
+            keep(&real.out, &format!("refs-1-create-{count}.ppm"), &output.image);
+            println!("create with {count} references in {:.1} s: {}", started.elapsed().as_secs_f32(), create.prompt);
+            assert_eq!(output.settings["references"], count, "every reference went in");
+            looks_like_a_picture(&output.image).unwrap_or_else(|why| panic!("{count} references: {why}"));
+        }
+        let added = offered.min(subjects.len());
+        let mut edit = Request::new(family.clone(), Operation::Edit, "", 768, 768, real.steps, 7);
+        let named: Vec<String> = (0..added).map(|index| format!("{} from picture {}", words[index], index + 2)).collect();
+        edit.prompt = format!("put {} on the grass in front of the cabin from picture 1", named.join(", "));
+        edit.source = Some(art_engine_api::Source { image: cabin.clone(), strength: 1.0 });
+        edit.references = subjects[..added].iter().map(|(_, image)| art_engine_api::Reference { image: image.clone(), weight: 1.0 }).collect();
+        let output = real.engine.run(&edit, &CancelFlag::new(), &mut Quiet).expect("edit with references");
+        keep(&real.out, &format!("refs-2-edit-{}.ppm", added + 1), &output.image);
+        println!("edit with the source and {added} references: {}", edit.prompt);
+        assert_eq!(output.settings["references"], added + 1, "the source and every reference went in");
+        looks_like_a_picture(&output.image).expect("the edit with references");
+    }
+
     fn mean_luma(image: &Pixels) -> f32 {
         let data = rgb(image);
         let (pixels, _) = data.as_chunks::<3>();
@@ -1225,6 +1350,36 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
         looks_like_a_picture(&with_fox.image).expect("the edit with the fox");
     }
 
+    /// A LoRA on FLUX.3 Image Klein, by the real library: `ART_SDCPP_LORA_KLEIN` is a style LoRA of the family's
+    /// tree (the Rider-Waite tarot LoRA of `diffusers-modular/flux3-tarot-lora`, trained on Klein Base, trigger
+    /// `trtcrd`). The same request with it at 1 and at 0.6 differs from the one without, more at 1, and the
+    /// engine's own record names it at the weight asked. Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_applies_a_lora_on_klein() {
+        let real = Real::of("flux3-klein");
+        let lora = PathBuf::from(std::env::var("ART_SDCPP_LORA_KLEIN").expect("ART_SDCPP_LORA_KLEIN"));
+        let base = Request::new(real.family.clone(), Operation::Create, "a trtcrd of a red fox sitting under an oak tree, \"the fox\" arcana, tarot style", 768, 1024, real.steps, 11);
+        let plain = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create").image;
+        keep(&real.out, "klein-lora-0-plain.ppm", &plain);
+        let difference = |other: &Pixels| rgb(&plain).iter().zip(rgb(other).iter()).map(|(a, b)| (*a as f32 - *b as f32).abs()).sum::<f32>() / rgb(&plain).len() as f32;
+        let mut seen = Vec::new();
+        for weight in [1.0f32, 0.6] {
+            let mut with = base.clone();
+            with.loras = vec![art_engine_api::Lora { path: lora.clone(), weight }];
+            let shaped = real.engine.run(&with, &CancelFlag::new(), &mut Quiet).expect("create with a LoRA");
+            keep(&real.out, &format!("klein-lora-1-weight-{weight}.ppm"), &shaped.image);
+            let changed = difference(&shaped.image);
+            let named = shaped.settings["resolved"]["loras"].as_array().expect("the engine's record lists its LoRAs");
+            println!("klein lora at {weight}: mean absolute difference {changed:.2}; resolved {named:?}");
+            assert!(named.iter().any(|named| named["multiplier"].as_f64().is_some_and(|multiplier| (multiplier - weight as f64).abs() < 1e-3)), "the LoRA at {weight}: {named:?}");
+            assert!(changed > 3.0, "the LoRA at {weight} must change the picture visibly: {changed:.2}");
+            looks_like_a_picture(&shaped.image).unwrap_or_else(|why| panic!("the LoRA at {weight}: {why}"));
+            seen.push(changed);
+        }
+        assert!(seen[0] > seen[1], "a LoRA at 1 changes the picture more than at 0.6: {seen:?}");
+    }
+
     /// The engine's own upscaler through `SdcppEngine::upscale`: `ART_SDCPP_UPSCALER` is an ESRGAN file. The size
     /// is the source's times the factor, by whole passes of the model and a resampling to the exact factor. Heavy.
     #[test]
@@ -1256,6 +1411,60 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
         gone.source = Some(art_engine_api::Source { image: small, strength: 1.0 });
         gone.upscale = Some(art_engine_api::Upscale { factor: 2, model: Some(model.with_file_name("no-such-upscaler.gguf")) });
         assert!(matches!(real.engine.run(&gone, &CancelFlag::new(), &mut Quiet), Err(EngineError::MissingFile { .. })), "a missing upscaler file is refused");
+
+        // trap 4: the engine builds no upscaler from a file that is not one and would hand the picture back as it
+        // went in; the probe refuses such a file before anything runs
+        let text = real.out.join("not-an-upscaler.gguf");
+        std::fs::write(&text, b"not a model").expect("a file that is not a model");
+        let vae = PathBuf::from(std::env::var("ART_SDCPP_MODELS").expect("ART_SDCPP_MODELS")).join("wan_2.1_vae.safetensors");
+        for wrong in [text, vae] {
+            gone.upscale = Some(art_engine_api::Upscale { factor: 2, model: Some(wrong.clone()) });
+            let mut told = Steps(Vec::new());
+            let refused = real.engine.run(&gone, &CancelFlag::new(), &mut told).unwrap_err();
+            println!("upscaler {}: {refused:?}", wrong.display());
+            assert!(matches!(&refused, EngineError::BadRequest { field, .. } if field == "upscale.model"), "{}: {refused:?}", wrong.display());
+            assert!(told.0.is_empty(), "nothing ran for {}", wrong.display());
+        }
+
+        struct StopAt {
+            cancel: CancelFlag,
+            stage: Stage,
+            after: std::time::Duration,
+            told: Vec<Progress>,
+        }
+        impl Sink for StopAt {
+            fn progress(&mut self, progress: Progress) {
+                if progress.stage == self.stage && self.told.iter().all(|seen| seen.stage != self.stage) {
+                    let (cancel, after) = (self.cancel.clone(), self.after);
+                    std::thread::spawn(move || {
+                        std::thread::sleep(after);
+                        cancel.request(art_engine_api::CancelKind::Abandon);
+                    });
+                }
+                self.told.push(progress);
+            }
+            fn preview(&mut self, _image: &Pixels) {}
+        }
+        let mut two = gone.clone();
+        two.upscale = Some(art_engine_api::Upscale { factor: 16, model: Some(model.clone()) });
+        let cancel = CancelFlag::new();
+        let mut between = StopAt { cancel: cancel.clone(), stage: Stage::Upscaling, after: std::time::Duration::ZERO, told: Vec::new() };
+        let ended = real.engine.run(&two, &cancel, &mut between);
+        let passes: Vec<u32> = between.told.iter().filter(|progress| progress.stage == Stage::Upscaling).map(|progress| progress.step).collect();
+        println!("abandon after the first of two passes: {ended:?}; passes told {passes:?}");
+        assert!(matches!(ended, Err(EngineError::Cancelled)), "an abandon between passes ends the upscale");
+        assert_eq!(passes, [1], "no second pass is started");
+
+        let mut one = gone.clone();
+        one.source = Some(art_engine_api::Source { image: extras::resample(&gone.source.as_ref().expect("the source").image, 1536, 1536), strength: 1.0 });
+        one.upscale = Some(art_engine_api::Upscale { factor: 4, model: Some(model.clone()) });
+        let cancel = CancelFlag::new();
+        let mut inside = StopAt { cancel: cancel.clone(), stage: Stage::Loading, after: std::time::Duration::from_millis(400), told: Vec::new() };
+        let started = Instant::now();
+        let ended = real.engine.run(&one, &cancel, &mut inside);
+        println!("abandon 400 ms into a one-pass upscale: {ended:?} after {:.2} s; told {:?}", started.elapsed().as_secs_f32(), inside.told.iter().map(|progress| (progress.stage, progress.step)).collect::<Vec<_>>());
+        assert!(matches!(ended, Err(EngineError::Cancelled)), "an abandon inside the pass ends the upscale with no picture");
+        assert!(inside.told.iter().all(|progress| progress.stage != Stage::Upscaling), "the abandoned pass's picture is never told as done");
     }
 
     /// The second pass at a larger size and the step cache, by the real library. Heavy.

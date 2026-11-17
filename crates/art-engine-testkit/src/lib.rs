@@ -217,8 +217,13 @@ fn the_plan_covers_the_peak_an_engine_measures(engine: &dyn Engine, set: &ModelS
     let plan = engine.plan(set, request, &card).expect("plan on a card");
     assert_eq!(plan.fit, Fit::Fits, "the request under test fits a card of a terabyte");
     let output = engine.run(request, &CancelFlag::new(), &mut Recorder::default()).expect("run");
-    if let Some(peak) = output.peak_vram_bytes {
-        assert_peak_within_plan(&plan, peak);
+    match (output.peak_vram_bytes, output.peak_source) {
+        (None, None) => {}
+        (Some(peak), Some("engine")) => {
+            assert!(peak > 0, "a run that made a picture held some memory: a measured peak of 0 measured nothing");
+            assert_peak_within_plan(&plan, peak);
+        }
+        (peak, source) => panic!("an engine names its own measured peak as `engine`, with the peak: {peak:?} by {source:?}"),
     }
 }
 

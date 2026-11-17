@@ -141,6 +141,12 @@ engine-unsupported = 此模型不支持：{ $feature }。
 engine-unknown-family = 引擎不认识模型系列 { $family }。
 engine-geometry-refused = 模型不接受尺寸 { $width }×{ $height }，可接受 { $alt_width }×{ $alt_height }。
 engine-bad-request = 请求有误，字段 { $field }：{ $detail }
+engine-strength-above-max = 此模型重绘图片的强度最多为 { $max }%：再高就会丢弃原图、从噪声开始。请把强度设为 { $max }% 或更低。
+engine-out-of-range = { $range ->
+    [max] 设置 { $field } 的取值最多为 { $max }。
+    [min] 设置 { $field } 的取值至少为 { $min }。
+   *[both] 设置 { $field } 的取值范围是 { $min } 到 { $max }。
+}
 engine-not-loaded = 尚未加载模型。
 engine-missing-file = 缺少模型文件：{ $path }
 engine-unreadable-file = 引擎无法读取此文件：{ $path }。{ $detail }

@@ -455,4 +455,43 @@ pub(crate) mod tests {
         println!("plan {after:.2} s, last run {actual:.2} s");
         assert!((after - actual).abs() / actual < 0.25, "the plan says {after:.2} s, a run took {actual:.2} s");
     }
+
+    /// FLUX.3 Image Klein with no, one, two and as many reference pictures as it offers, and an edit of a source
+    /// with all of them, through the host on the card: the peak of the card's memory stays within the plan of each.
+    /// The root is that of the test above. Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_with_references_runs_within_its_plan() {
+        let root = PathBuf::from(std::env::var("ART_STUDIO_REAL_ROOT").expect("ART_STUDIO_REAL_ROOT"));
+        let engines = Engines::new(&root);
+        let resolved = crate::models::resolve(&engines, "flux3-klein").expect("the model of the catalogue");
+        let offered = resolved.family.caps.references as usize;
+        let model = resolved.model;
+        let picture = |shade: u8| art_engine_api::Pixels::new(1024, 1024, 3, (0..1024 * 1024 * 3).map(|at| shade.wrapping_add((at % 251) as u8)).collect()).unwrap();
+        let mut asked = Vec::new();
+        for count in [0, 1, 2, offered] {
+            let mut create = Request::new("flux3-klein", Operation::Create, "the things of the pictures together on a meadow", 1024, 1024, 4, 7);
+            create.references = (0..count).map(|index| art_engine_api::Reference { image: picture(index as u8 * 40), weight: 1.0 }).collect();
+            asked.push((format!("create with {count}"), create));
+        }
+        let mut edit = asked.last().expect("a create").1.clone();
+        edit.operation = Operation::Edit;
+        edit.source = Some(art_engine_api::Source { image: picture(200), strength: 1.0 });
+        asked.push((format!("edit with the source and {offered}"), edit));
+        // the engine's own record of its buffers, beside the card's count that other programs on the card disturb
+        tracing_subscriber::fmt().with_max_level(tracing::Level::DEBUG).with_test_writer().init();
+        let mut seen = Vec::new();
+        for (name, request) in &asked {
+            let plan = engines.plan(&model, request).expect("plan");
+            println!("{name}: plan {:?} {} bytes", plan.fit, plan.vram_bytes);
+            let output = engines.run(&model, request, &CancelFlag::new(), &mut Quiet).expect("run");
+            let peak = output.peak_vram_bytes.expect("the host measured the peak");
+            println!("{name} references at 1024: peak {peak} by {:?}, plan {} bytes ({:+.1} %), {:?}", output.peak_source, plan.vram_bytes, (peak as f64 / plan.vram_bytes as f64 - 1.0) * 100.0, output.timings);
+            seen.push((name.clone(), plan, peak));
+        }
+        for (name, plan, peak) in &seen {
+            println!("checking {name}");
+            art_engine_testkit::assert_peak_within_plan(plan, *peak);
+        }
+    }
 }

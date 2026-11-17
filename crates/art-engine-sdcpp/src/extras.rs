@@ -58,20 +58,12 @@ pub(crate) struct Hires {
 }
 
 impl Hires {
-    /// `None` when the request asks for no second pass (no scale, or 1).
+    /// `None` when the request asks for no second pass (no scale, or 1). The ranges are the `params`' own, which
+    /// `validate` holds a request to before this reads it.
     pub(crate) fn of(raw: &Map<String, Value>, width: u32, height: u32, multiple: u32) -> Result<Option<Self>, EngineError> {
         let Some(scale) = number(raw, HIRES_SCALE)?.filter(|scale| *scale > 1.0) else { return Ok(None) };
-        if scale > MAX_HIRES_SCALE {
-            return Err(EngineError::BadRequest { field: HIRES_SCALE.into(), detail: format!("at most {MAX_HIRES_SCALE}") });
-        }
         let denoise = number(raw, HIRES_DENOISE)?.unwrap_or(DEFAULT_HIRES_DENOISE);
-        if !(0.0..=1.0).contains(&denoise) {
-            return Err(EngineError::BadRequest { field: HIRES_DENOISE.into(), detail: "from 0 to 1".into() });
-        }
         let steps = number(raw, HIRES_STEPS)?.unwrap_or(0.0);
-        if !(0.0..=1000.0).contains(&steps) {
-            return Err(EngineError::BadRequest { field: HIRES_STEPS.into(), detail: "0 or more".into() });
-        }
         let round = |side: u32| ((side as f64 * scale / multiple as f64).round() as u32).max(1) * multiple;
         Ok(Some(Hires { width: round(width), height: round(height), denoise, steps: steps as u32 }))
     }
@@ -94,9 +86,6 @@ impl StepCache {
             Some(_) => return Err(EngineError::BadRequest { field: CACHE_MODE.into(), detail: "disabled or easycache".into() }),
         };
         let threshold = number(raw, CACHE_THRESHOLD)?;
-        if threshold.is_some_and(|threshold| threshold <= 0.0) {
-            return Err(EngineError::BadRequest { field: CACHE_THRESHOLD.into(), detail: "above 0".into() });
-        }
         Ok(Some(StepCache { mode, threshold }))
     }
 }
@@ -195,9 +184,35 @@ mod tests {
         assert_eq!(hires.denoise, DEFAULT_HIRES_DENOISE);
         let odd = Hires::of(&raw(&[(HIRES_SCALE, json!(1.3)), (HIRES_STEPS, json!(6))]), 768, 768, 16).unwrap().unwrap();
         assert_eq!((odd.width % 16, odd.height % 16, odd.steps), (0, 0, 6));
-        assert_eq!(Hires::of(&raw(&[(HIRES_SCALE, json!(3.0))]), 768, 768, 16).unwrap_err().code(), "bad_request");
         assert_eq!(Hires::of(&raw(&[(HIRES_SCALE, json!("big"))]), 768, 768, 16).unwrap_err().code(), "bad_request");
-        assert_eq!(Hires::of(&raw(&[(HIRES_SCALE, json!(1.5)), (HIRES_DENOISE, json!(2.0))]), 768, 768, 16).unwrap_err().code(), "bad_request");
+    }
+
+    #[test]
+    fn every_setting_of_the_second_pass_and_the_cache_is_held_to_its_published_range() {
+        let family = art_engine_api::Family {
+            id: "f".into(),
+            name: "F".into(),
+            caps: art_engine_api::Capabilities { create: true, ..Default::default() },
+            defaults: Default::default(),
+            size: art_engine_api::SizeRule { min_side: 64, max_side: 4096, multiple: 16, max_pixels: 0 },
+            params: params(true, true),
+        };
+        let with = |pairs: &[(&str, Value)]| {
+            let mut request = art_engine_api::Request::new("f", art_engine_api::Operation::Create, "x", 768, 768, 8, 1);
+            request.raw = raw(pairs);
+            art_engine_api::validate(&family, &request)
+        };
+        for spec in &family.params {
+            let (Some(min), Some(max)) = (spec.min, spec.max) else { continue };
+            assert!(with(&[(spec.key.as_str(), json!(min))]).is_ok() && with(&[(spec.key.as_str(), json!(max))]).is_ok(), "{}", spec.key);
+            let step = spec.step.unwrap_or(1.0);
+            for outside in [min - step, max + step] {
+                assert!(matches!(with(&[(spec.key.as_str(), json!(outside))]), Err(EngineError::OutOfRange { field, .. }) if field == spec.key), "{} at {outside}", spec.key);
+            }
+        }
+        assert!(matches!(with(&[(HIRES_STEPS, json!(61))]), Err(EngineError::OutOfRange { max: Some(max), .. }) if max == 60.0), "hires_steps stops at 60");
+        assert!(matches!(with(&[(HIRES_SCALE, json!(3.0))]), Err(EngineError::OutOfRange { .. })));
+        assert!(matches!(with(&[(CACHE_MODE, json!("ucache"))]), Err(EngineError::BadRequest { field, .. }) if field == CACHE_MODE));
     }
 
     #[test]
@@ -207,7 +222,6 @@ mod tests {
         let cache = StepCache::of(&raw(&[(CACHE_MODE, json!("easycache")), (CACHE_THRESHOLD, json!(0.3))])).unwrap().unwrap();
         assert_eq!((cache.mode.as_str(), cache.threshold), ("easycache", Some(0.3)));
         assert_eq!(StepCache::of(&raw(&[(CACHE_MODE, json!("ucache"))])).unwrap_err().code(), "bad_request");
-        assert_eq!(StepCache::of(&raw(&[(CACHE_MODE, json!("easycache")), (CACHE_THRESHOLD, json!(0))])).unwrap_err().code(), "bad_request");
     }
 
     #[test]

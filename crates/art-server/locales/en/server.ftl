@@ -150,6 +150,12 @@ engine-unsupported = This model cannot do it: { $feature }.
 engine-unknown-family = The engine does not know the model family { $family }.
 engine-geometry-refused = The model does not take the size { $width }×{ $height }. It takes { $alt_width }×{ $alt_height }.
 engine-bad-request = The request is wrong in { $field }: { $detail }
+engine-strength-above-max = This model redraws a picture at a strength of at most { $max } %: stronger, it would drop the picture and start from noise. Set the strength to { $max } % or less.
+engine-out-of-range = { $range ->
+    [max] The setting { $field } takes values up to { $max }.
+    [min] The setting { $field } takes values from { $min }.
+   *[both] The setting { $field } takes values from { $min } to { $max }.
+}
 engine-not-loaded = No model is loaded.
 engine-missing-file = A file of the model is missing: { $path }
 engine-unreadable-file = The engine cannot read this file: { $path }. { $detail }

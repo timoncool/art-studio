@@ -89,6 +89,12 @@ impl CreateError {
                 details["requested"] = json!(requested);
                 details["alternative"] = json!(alternative);
             }
+            CreateError::Engine(EngineError::BadRequest { field, .. }) => details["field"] = json!(field),
+            CreateError::Engine(EngineError::OutOfRange { field, min, max }) => {
+                details["field"] = json!(field);
+                details["min"] = json!(min);
+                details["max"] = json!(max);
+            }
             CreateError::LoraNotInstalled(asset) => details["asset"] = json!(asset),
             CreateError::LoraWrongFamily { asset, lora_family, model_family, .. } => {
                 details["asset"] = json!(asset);
@@ -109,7 +115,11 @@ impl CreateError {
             CreateError::LoraNotInstalled(_) | CreateError::LoraWrongFamily { .. } | CreateError::LoraUnsupported { .. } => true,
             CreateError::Engine(error) => matches!(
                 error,
-                EngineError::Unsupported { .. } | EngineError::UnknownFamily { .. } | EngineError::GeometryRefused { .. } | EngineError::BadRequest { .. }
+                EngineError::Unsupported { .. }
+                    | EngineError::UnknownFamily { .. }
+                    | EngineError::GeometryRefused { .. }
+                    | EngineError::BadRequest { .. }
+                    | EngineError::OutOfRange { .. }
             ),
             CreateError::Library(error) => matches!(error, LibraryError::NotFound(_)),
             CreateError::Prompt(error) => error.is_refusal(),
@@ -504,6 +514,12 @@ mod tests {
         assert_eq!(refused(json!({ "model": "mock", "prompt": "x", "count": 0 })).await.code(), "bad_count");
         assert_eq!(refused(json!({ "model": "mock", "prompt": "x", "raw": { "nothing": 1 } })).await.code(), "unknown_setting");
         assert_eq!(refused(json!({ "model": "mock", "prompt": "x", "operation": "refine" })).await.code(), "bad_request");
+        let outside = refused(json!({ "model": "mock", "prompt": "x", "raw": { "detail": 9 } })).await;
+        assert_eq!((outside.code(), outside.is_refusal()), ("bad_request", true));
+        assert_eq!(outside.details(), json!({ "code": "bad_request", "field": "detail", "min": 1.0, "max": 6.0 }), "a setting outside its range is refused with the range");
+        let strongest = CreateError::Engine(EngineError::OutOfRange { field: "source.strength".into(), min: Some(0.0), max: Some(0.95) });
+        assert!(strongest.localize().contains("95") && !strongest.localize().contains("engine-"), "{}", strongest.localize());
+        assert_eq!(strongest.details()["max"], json!(0.95));
         assert_eq!(refused(json!({ "model": "mock", "prompt": "x", "source": { "work": "nothing" }, "operation": "refine" })).await.code(), "work_not_found");
         let wrong_size = refused(json!({ "model": "mock", "prompt": "x", "width": 65, "height": 64 })).await;
         assert_eq!(wrong_size.details()["alternative"], json!({ "width": 64, "height": 64 }));

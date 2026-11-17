@@ -153,6 +153,12 @@ engine-unsupported = Эта модель так не умеет: { $feature }.
 engine-unknown-family = Движок не знает семейство моделей { $family }.
 engine-geometry-refused = Модель не принимает размер { $width }×{ $height }. Принимает { $alt_width }×{ $alt_height }.
 engine-bad-request = Ошибка в запросе, поле { $field }: { $detail }
+engine-strength-above-max = Эта модель перерисовывает картинку с силой не больше { $max } %: при большей она отбросит картинку и начнёт с шума. Поставьте силу { $max } % или меньше.
+engine-out-of-range = { $range ->
+    [max] Настройка { $field } принимает значения до { $max }.
+    [min] Настройка { $field } принимает значения от { $min }.
+   *[both] Настройка { $field } принимает значения от { $min } до { $max }.
+}
 engine-not-loaded = Модель не загружена.
 engine-missing-file = Не хватает файла модели: { $path }
 engine-unreadable-file = Движок не читает этот файл: { $path }. { $detail }

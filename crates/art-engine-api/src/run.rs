@@ -221,8 +221,9 @@ pub struct Output {
     pub seed: u64,
     pub timings: Timings,
     pub peak_vram_bytes: Option<u64>,
-    /// How the peak was seen: `process` (the driver's count of the engine's own process) or `card` (the card's
-    /// memory in use above what other programs held). `None` where there is no peak.
+    /// How the peak was seen: `engine` (the engine counted what its own run held; the test engine does), or, set
+    /// by the host for an engine that does not measure, `process` (the driver's count of the program's process)
+    /// or `card` (the card's memory in use above what other programs held). `None` where there is no peak.
     pub peak_source: Option<&'static str>,
     /// The settings the engine really used, by its own keys, without any path of this computer.
     pub settings: Map<String, Value>,

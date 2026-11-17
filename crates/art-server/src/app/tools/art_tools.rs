@@ -18,7 +18,7 @@ fn recipe_properties() -> Value {
         "source_work": { "type": "string", "description": "the work to start from (works_list): every operation but create needs source_work or source_input" },
         "source_input": { "type": "string", "description": "an input picture to start from instead of a work (input_add)" },
         "source_of": { "type": "string", "description": "with source_input: the work that input was made from, kept as the parent of the result" },
-        "strength": { "type": "number", "minimum": 0, "maximum": 1, "description": "how far from the source: 0 keeps it, 1 ignores it; 0.6 by default" },
+        "strength": { "type": "number", "minimum": 0, "maximum": 1, "description": "how far from the source: 0 keeps it, 1 ignores it; 0.6 by default. A refine above the model's caps.max_refine_strength (image_models) is refused with bad_request on source.strength, never run weaker" },
         "mask_work": { "type": "string", "description": "for fill: a work of the source's size, white where the picture is redrawn" },
         "mask_input": { "type": "string", "description": "for fill: an input picture (input_add) of the source's size, white where the picture is redrawn" },
         "reference_works": { "type": "array", "items": { "type": "string" }, "description": "works the model looks at while it follows the words (a person, a thing, a style); only for a model whose caps.references is above 0" },

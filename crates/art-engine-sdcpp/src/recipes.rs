@@ -88,9 +88,9 @@ pub(crate) const CHECKED: &[Checked] = &[
         recipe: include_str!("../recipes/flux3-klein.json"),
         refine: true,
         mask: true,
-        lora: false,
+        lora: true,
         size_multiple: None,
-        references: 1,
+        references: 4,
         edit_by_words: true,
         reference_args: None,
         hires: true,
@@ -160,6 +160,7 @@ fn family_of(recipe: &Recipe, checked: &Checked) -> Family {
         caps: Capabilities {
             create: true,
             refine: checked.refine && !recipe.disabled("img2img"),
+            max_refine_strength: Some(crate::MAX_REFINE_STRENGTH),
             mask: if checked.mask && !recipe.disabled("mask_image") { MaskSupport::Native } else { MaskSupport::None },
             lora: checked.lora,
             references: checked.references,
@@ -233,12 +234,12 @@ mod tests {
             let caps = &family(id).caps;
             assert!(caps.create && caps.refine && caps.step_cache && caps.cancel);
             assert_eq!(caps.mask, MaskSupport::Native);
-            assert_eq!(caps.lora, id == "krea2-turbo", "{id}: only a LoRA that was run on the card is offered: the spec names one for Krea 2 Turbo and none for Klein");
+            assert!(caps.lora, "{id}: a LoRA of the family's tree was run on the card (Krea 2 Turbo: the spec's edit LoRA; Klein: a style LoRA of Klein Base)");
             assert!(!caps.upscale, "{id}: the engine upscaler has no model choice in the program yet (stage 6)");
             assert_eq!(keys(id), ["hires_scale", "hires_denoise", "hires_steps", "cache_mode", "cache_threshold"]);
         }
         assert_eq!((family("krea2-turbo").caps.references, family("krea2-turbo").caps.edit_by_words), (0, false));
-        assert_eq!((family("flux3-klein").caps.references, family("flux3-klein").caps.edit_by_words), (1, true));
+        assert_eq!((family("flux3-klein").caps.references, family("flux3-klein").caps.edit_by_words), (4, true));
     }
 
     #[test]

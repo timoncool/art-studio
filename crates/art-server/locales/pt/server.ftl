@@ -150,6 +150,12 @@ engine-unsupported = Este modelo não consegue fazer isto: { $feature }.
 engine-unknown-family = O motor não conhece a família de modelos { $family }.
 engine-geometry-refused = O modelo não aceita o tamanho { $width }×{ $height }. Aceita { $alt_width }×{ $alt_height }.
 engine-bad-request = O pedido tem um erro em { $field }: { $detail }
+engine-strength-above-max = Este modelo redesenha uma imagem com força de no máximo { $max } %: acima disso, descartaria a imagem e começaria do ruído. Defina a força em { $max } % ou menos.
+engine-out-of-range = { $range ->
+    [max] A configuração { $field } aceita valores até { $max }.
+    [min] A configuração { $field } aceita valores a partir de { $min }.
+   *[both] A configuração { $field } aceita valores de { $min } a { $max }.
+}
 engine-not-loaded = Nenhum modelo está carregado.
 engine-missing-file = Falta um arquivo do modelo: { $path }
 engine-unreadable-file = O motor não consegue ler este arquivo: { $path }. { $detail }
