@@ -410,7 +410,7 @@
     "settings": "Paramètres",
     "helpWindow": "Aide",
     "palette": "Palette de commandes",
-    "loraQuick": "Choix rapide d'une LoRA (écran Créer)"
+    "loraQuick": "Choix rapide d'une LoRA (dans le champ de description)"
   },
   "setup": {
     "takenFrom": "repris de {{app}} sans téléchargement",

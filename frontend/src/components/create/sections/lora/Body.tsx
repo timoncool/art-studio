@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Plus, RotateCcw, X } from "lucide-react";
 import type { Asset, ModelCard } from "../../../../lib/art";
-import { SHORTCUTS } from "../../../../lib/shortcuts";
 import { fmtBytes } from "../../../../lib/format";
 import Cover from "../../../models/Cover";
 import { blurRadius } from "../../../models/modelsLogic";
@@ -13,7 +12,6 @@ import { clampWeight, DEFAULT_WEIGHT, enabledOf, fitOf, hasWord, stops, triggers
 import { useLora } from "./store";
 import "./lora.css";
 
-const QUICK_KEY = SHORTCUTS.loraQuick;
 const SLIDER_MIN = -2;
 const SLIDER_MAX = 2;
 
@@ -145,7 +143,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
         </ul>
       )}
       <button type="button" className="cr-chip lr-add" disabled={cannot} title={cannot ? t("lora.reason.unsupported", { model: modelName }) : undefined} onClick={() => open(false)}>
-        <Plus size={16} />{t("lora.add")}<kbd className="mono lr-kbd">{QUICK_KEY}</kbd>
+        <Plus size={16} />{t("lora.add")}
       </button>
       {launched.added.length > 0 && <small className="lr-muted lr-length">{t("lora.willAdd", { words: launched.added.join(", ") })}</small>}
       {on.length > 0 && <small className="lr-muted lr-length">{t("lora.length", { chars: launched.prompt.length })}</small>}

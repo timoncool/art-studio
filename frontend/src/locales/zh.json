@@ -406,7 +406,7 @@
     "settings": "设置",
     "helpWindow": "帮助",
     "palette": "命令面板",
-    "loraQuick": "快速选择 LoRA（创作界面）"
+    "loraQuick": "快速选择 LoRA（在提示词输入框中）"
   },
   "setup": {
     "takenFrom": "已从 {{app}} 获取，无需下载",

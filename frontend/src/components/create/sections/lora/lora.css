@@ -27,7 +27,6 @@
 .lr-trigger.in { border-color: var(--color-accent); }
 .lr-trigger.pending { border-style: dashed; border-color: var(--color-muted); }
 .lr-add { align-self: flex-start; }
-.lr-kbd { margin-left: 4px; padding: 0 6px; border: 1px solid var(--color-border); border-radius: 4px; font-size: 11px; color: var(--color-muted); }
 .lr-length { display: block; }
 .lr-state { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; border: 1px solid var(--color-border); border-radius: 10px; font-size: 13px; }
 .lr-state p { margin: 0; }
