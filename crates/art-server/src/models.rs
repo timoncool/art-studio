@@ -113,6 +113,23 @@ pub(crate) fn chosen_quant(selection: &serde_json::Value, family: &str) -> Optio
     (!chosen.is_empty() && chosen != "auto").then(|| chosen.to_string())
 }
 
+/// What a family runs with: the quantization a person chose for it (`quant.<family>`) once on disk, which
+/// outranks the global `full` weights setting since it names this model; else full weights when `full` and all
+/// their files are on disk; else `families::in_use`.
+fn running<'a>(doc: &'a Doc, listed: &'a families::Family, vram: u64, disk: &dyn families::Disk, chosen: Option<&str>, full: bool) -> Option<families::Pick<'a>> {
+    let in_use = families::in_use(doc, listed, vram, disk, chosen);
+    if !full || in_use.as_ref().is_some_and(|picked| picked.reason == "chosen") {
+        return in_use;
+    }
+    listed
+        .variants
+        .iter()
+        .filter(|variant| families::format_of(Some(&variant.quant)) == "full")
+        .find_map(|variant| families::pick(doc, listed, vram, disk, Some(&variant.quant)))
+        .filter(|picked| picked.chosen.variant.files.values().all(|id| doc.file(id).is_some_and(|file| families::presence(file, disk) != Presence::Missing)))
+        .or(in_use)
+}
+
 /// A family of the catalogue as a model: the quantization chosen for it once on disk, else the one on disk,
 /// else the one chosen for a card of `vram` bytes, with a file for each slot. None when no engine of this build
 /// offers the family or it lists no files.
@@ -121,15 +138,7 @@ fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, root: &Pat
     let manifest = entry.engine.describe();
     let family = manifest.family(&listed.id)?;
     let disk = families::Folder::new(root);
-    // full weights are taken only when a person chose them in the settings and they are on disk
-    let full = (engines.rules().weights == crate::engines::rules::Weights::Full)
-        .then(|| listed.variants.iter().filter(|variant| families::format_of(Some(&variant.quant)) == "full").find_map(|variant| families::pick(doc, listed, vram, &disk, Some(&variant.quant))))
-        .flatten()
-        .filter(|picked| picked.chosen.variant.files.values().all(|id| doc.file(id).is_some_and(|file| families::presence(file, &disk) != Presence::Missing)));
-    let picked = match full {
-        Some(full) => full,
-        None => families::in_use(doc, listed, vram, &disk, chosen)?,
-    };
+    let picked = running(doc, listed, vram, &disk, chosen, engines.rules().weights == crate::engines::rules::Weights::Full)?;
     // a file of the set that takes no slot of the engine is not a part of the model
     let files: Vec<PartFile> = families::files_of(doc, listed, &picked.chosen, &disk).into_iter().filter(|file| file.slot.is_some()).collect();
     let mut missing: Vec<String> = families::blocking(listed, &files)
@@ -182,14 +191,14 @@ pub(crate) fn smaller_quant(engines: &Engines, family: &str) -> Option<crate::en
     let listed = doc.family(family)?;
     let selection = crate::engines::selection::load_selection(&crate::app::models_root(engines.root()));
     let chosen = chosen_quant(&selection, family);
-    smaller_quant_of(doc, listed, &families::Folder::new(engines.root()), engines.card_for_choice(), engines.card_for_fit(), chosen.as_deref())
+    smaller_quant_of(doc, listed, &families::Folder::new(engines.root()), engines.card_for_choice(), engines.card_for_fit(), chosen.as_deref(), engines.rules().weights == crate::engines::rules::Weights::Full)
 }
 
-/// `smaller_quant` on a catalogue `doc`: the quantization in use is the one the model resolves to (`in_use`
-/// with the card `choice_vram` and the person's `chosen`), the candidates are judged against `fit_vram` (the
-/// card under the limit).
-fn smaller_quant_of(doc: &Doc, listed: &families::Family, disk: &dyn families::Disk, choice_vram: u64, fit_vram: u64, chosen: Option<&str>) -> Option<crate::engines::Quant> {
-    let now = families::in_use(doc, listed, choice_vram, disk, chosen)?;
+/// `smaller_quant` on a catalogue `doc`: the weights in use are the ones the model runs with (`running` with
+/// the card `choice_vram`, the person's `chosen` and the `full` weights setting), the candidates are judged
+/// against `fit_vram` (the card under the limit).
+fn smaller_quant_of(doc: &Doc, listed: &families::Family, disk: &dyn families::Disk, choice_vram: u64, fit_vram: u64, chosen: Option<&str>, full: bool) -> Option<crate::engines::Quant> {
+    let now = running(doc, listed, choice_vram, disk, chosen, full)?;
     let bytes_of = |picked: &families::Pick<'_>| -> u64 { picked.chosen.variant.files.values().filter_map(|id| doc.file(id)).map(|file| file.bytes).sum() };
     let in_use = bytes_of(&now);
     listed
@@ -319,11 +328,11 @@ mod tests {
         assert_eq!(largest.chosen.variant.quant, "Q8_0", "the person's card holds the largest installed quantization");
         let holds = |vram: u64, quant: &str| families::pick(doc, listed, vram, &disk, Some(quant)).is_some_and(|picked| matches!(picked.fit, families::Fit::Fits | families::Fit::FitsWithSwap));
         let limit = (4..24).map(|gigabytes| gigabytes * GIB).find(|vram| !holds(*vram, "Q8_0") && holds(*vram, "Q4_K_S")).expect("a card that holds Q4_K_S and not Q8_0");
-        let offered = smaller_quant_of(doc, listed, &disk, 24 * GIB, limit, None).expect("a smaller quantization fits the limited card");
+        let offered = smaller_quant_of(doc, listed, &disk, 24 * GIB, limit, None, false).expect("a smaller quantization fits the limited card");
         let q8 = doc.file("image-qwen-image-21-turbo-q8_0").unwrap().bytes;
         assert!(offered.bytes < q8, "{offered:?}");
         assert_eq!(offered.family, "qwen-image-21-turbo");
-        let judged_under_the_limit = smaller_quant_of(doc, listed, &disk, limit, limit, None);
+        let judged_under_the_limit = smaller_quant_of(doc, listed, &disk, limit, limit, None, false);
         assert_ne!(judged_under_the_limit.map(|quant| quant.quant), Some(offered.quant.clone()), "judging the one in use under the limit would hide this exit");
 
         // the click chose it: the model runs with it, and the exit is not offered again
@@ -340,7 +349,7 @@ mod tests {
         let mut on_disk = disk.0.clone();
         if !offered.installed {
             assert_eq!(families::in_use(doc, listed, 24 * GIB, &disk, chosen.as_deref()).unwrap().chosen.variant.quant, "Q8_0");
-            let again = smaller_quant_of(doc, listed, &disk, 24 * GIB, limit, chosen.as_deref());
+            let again = smaller_quant_of(doc, listed, &disk, 24 * GIB, limit, chosen.as_deref(), false);
             assert_ne!(again.map(|quant| quant.quant), Some(offered.quant.clone()));
             let files = &listed.variants.iter().find(|variant| variant.quant == offered.quant).unwrap().files;
             on_disk.extend(files.values().map(|id| doc.file(id).unwrap()).map(|file| (file.dest.clone(), file.bytes)));
@@ -348,7 +357,7 @@ mod tests {
         // once they are, the unlimited card no longer swaps the choice for the larger quantization on disk
         let downloaded = Holding(on_disk);
         assert_eq!(families::in_use(doc, listed, 24 * GIB, &downloaded, chosen.as_deref()).unwrap().chosen.variant.quant, offered.quant);
-        let next = smaller_quant_of(doc, listed, &downloaded, 24 * GIB, limit, chosen.as_deref());
+        let next = smaller_quant_of(doc, listed, &downloaded, 24 * GIB, limit, chosen.as_deref(), false);
         assert!(next.as_ref().is_none_or(|quant| quant.bytes < offered.bytes), "{next:?}");
     }
 
@@ -374,7 +383,7 @@ mod tests {
         let request = art_engine_api::Request::new(model.set.family.clone(), art_engine_api::Operation::Create, "a red kite", 1024, 1024, 4, 7);
 
         let mut advised = engines.plan(&model, &request).unwrap();
-        let quant = smaller_quant_of(doc, listed, &disk, engines.card_for_choice(), engines.card_for_fit(), None);
+        let quant = smaller_quant_of(doc, listed, &disk, engines.card_for_choice(), engines.card_for_fit(), None, false);
         assert!(quant.as_ref().is_some_and(|quant| quant.installed), "{quant:?}");
         with_smaller_quant(&mut advised.problems, quant);
         assert_eq!(advised.problems.len(), 1, "Create · 1 problem");
@@ -384,5 +393,54 @@ mod tests {
         assert_eq!(exits, ["weights_to_ram", "weights_from_disk", "smaller_quant"]);
         let keys: Vec<&str> = problem.exits.iter().filter_map(|exit| exit.setting.as_ref()).map(|setting| setting.key.as_str()).collect();
         assert_eq!(keys, ["memory_mode", "memory_mode", "quant.qwen-image-21-turbo"], "each way out is a setting a click sets");
+    }
+
+    #[test]
+    fn with_full_weights_the_smaller_quantization_way_out_changes_what_runs() {
+        const GIB: u64 = 1 << 30;
+        const FAMILY: &str = "qwen-image-21-turbo";
+        const Q8: &str = "image-qwen-image-21-turbo-q8_0";
+        const F16: &str = "image-qwen-image-21-turbo-f16";
+        let mut doc = families::doc().clone();
+        let mut full = doc.file(Q8).unwrap().clone();
+        full.id = F16.into();
+        full.quant = Some("F16".into());
+        full.bytes *= 2;
+        full.dest = "models/image/qwen-image-21-turbo-F16.safetensors".into();
+        full.replaces.clear();
+        let family = doc.families.iter_mut().find(|listed| listed.id == FAMILY).unwrap();
+        let mut variant = family.variants.iter().find(|variant| variant.quant == "Q8_0").unwrap().clone();
+        variant.quant = "F16".into();
+        variant.files.values_mut().filter(|id| id.as_str() == Q8).for_each(|id| *id = F16.into());
+        family.variants.push(variant);
+        doc.files.push(full);
+        let doc = doc;
+        let listed = doc.family(FAMILY).unwrap();
+        let quantized = |id: &str| id.starts_with("image-qwen-image-21-turbo-") && id != F16;
+        let disk = Holding(doc.files.iter().filter(|file| !quantized(&file.id)).map(|file| (file.dest.clone(), file.bytes)).collect());
+
+        // full weights chosen in the settings and on disk: the model runs them
+        let runs = |disk: &Holding, chosen: Option<&str>| running(&doc, listed, 48 * GIB, disk, chosen, true).unwrap().chosen.variant.quant.clone();
+        assert_eq!(runs(&disk, None), "F16");
+        let bytes_of = |quant: &str| listed.variants.iter().find(|variant| variant.quant == quant).unwrap().files.values().filter_map(|id| doc.file(id)).map(|file| file.bytes).sum::<u64>();
+        let holds = |vram: u64, quant: &str| families::pick(&doc, listed, vram, &disk, Some(quant)).is_some_and(|picked| matches!(picked.fit, families::Fit::Fits | families::Fit::FitsWithSwap));
+        let limit = (4..64).map(|gigabytes| gigabytes * GIB).find(|vram| !holds(*vram, "F16") && holds(*vram, "Q8_0")).expect("a card that holds Q8_0 and not the full weights");
+        let offered = smaller_quant_of(&doc, listed, &disk, 48 * GIB, limit, None, true).expect("a quantization smaller than the full weights fits the limited card");
+        assert!(offered.bytes < bytes_of("F16") && !offered.installed, "{offered:?}");
+
+        // the click sets quant.<family>; once its files are on disk the model runs that quantization, not the full weights
+        let setting = crate::engines::Exit::quant(offered.clone()).setting.expect("the exit chooses the quantization");
+        let mut selection = serde_json::Map::new();
+        selection.insert(setting.key.clone(), serde_json::Value::String(setting.value.clone()));
+        let chosen = chosen_quant(&serde_json::Value::Object(selection), FAMILY);
+        assert_eq!(chosen.as_deref(), Some(offered.quant.as_str()));
+        assert_eq!(runs(&disk, chosen.as_deref()), "F16", "until its files land the model runs as it is");
+        let mut on_disk = disk.0.clone();
+        let files = &listed.variants.iter().find(|variant| variant.quant == offered.quant).unwrap().files;
+        on_disk.extend(files.values().map(|id| doc.file(id).unwrap()).map(|file| (file.dest.clone(), file.bytes)));
+        let downloaded = Holding(on_disk);
+        assert_eq!(runs(&downloaded, chosen.as_deref()), offered.quant, "the way out changed what runs");
+        let next = smaller_quant_of(&doc, listed, &downloaded, 48 * GIB, limit, chosen.as_deref(), true);
+        assert!(next.as_ref().is_none_or(|quant| quant.bytes < offered.bytes), "{next:?}");
     }
 }

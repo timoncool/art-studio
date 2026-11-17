@@ -5,7 +5,7 @@ import { useCreate } from "../src/components/create/createStore";
 import MemorySection from "../src/components/settings/MemorySection";
 import MemoryPin from "../src/components/shell/MemoryPin";
 import { failureOf } from "../src/components/shell/memoryPinLogic";
-import { ApiError } from "../src/lib/api";
+import { api, ApiError } from "../src/lib/api";
 import { art, ArtError, type MemoryStatus, type ModelCard } from "../src/lib/art";
 import { useAllCommands, type Command } from "../src/lib/commands";
 
@@ -93,6 +93,34 @@ describe("the loaded model in the header", () => {
     expect(alert?.textContent).toContain("(out_of_memory)");
     await act(async () => alert?.querySelector("button")?.click());
     expect(calibrate).toHaveBeenCalledTimes(2);
+  });
+
+  it("says in its own words which setting was refused: the memory mode, the quantization", async () => {
+    const chosen = { ...memory, quants: [{ family: "qwen-image-21-turbo", name: "Qwen-Image 2.1 Turbo", quant: "Q4_K_S", in_use: true }] } as MemoryStatus;
+    vi.spyOn(art, "memory").mockResolvedValue(chosen);
+    vi.spyOn(art, "models").mockResolvedValue([krea]);
+    const set = vi.spyOn(api, "setSelection").mockRejectedValue(new ApiError("bad_value", "the service refused it"));
+    await shown();
+
+    await act(async () => palette.commands.find((one) => one.id === "memory-mode-ram")?.run());
+    const mode = host.querySelector<HTMLElement>("[role=alert]");
+    expect(mode?.textContent).toContain("The memory mode did not change to “Use the computer's memory”: the service refused it.");
+    expect(mode?.textContent).toContain("(bad_value)");
+    expect(mode?.textContent).not.toContain("pin");
+    await act(async () => mode?.querySelector("button")?.click());
+    expect(set).toHaveBeenLastCalledWith("memory_mode", "ram");
+
+    await act(async () => palette.commands.find((one) => one.id === "memory-quant-auto-qwen-image-21-turbo")?.run());
+    const quant = host.querySelector<HTMLElement>("[role=alert]");
+    expect(quant?.textContent).toContain("The quantization of Qwen-Image 2.1 Turbo was not set back to automatic: the service refused it. It stays Q4_K_S");
+    expect(quant?.textContent).toContain("(bad_value)");
+    expect(quant?.textContent).not.toContain("pin");
+    expect(quant?.textContent).not.toContain("memory mode");
+    await act(async () => quant?.querySelector("button")?.click());
+    expect(set).toHaveBeenLastCalledWith("quant.qwen-image-21-turbo", "auto");
+
+    await act(async () => palette.commands.find((one) => one.id === "memory-pin")?.run());
+    expect(host.querySelector<HTMLElement>("[role=alert]")?.textContent).toContain("The pin was not changed: the service refused it.");
   });
 
   it("offers to read the memory again when it cannot be read", async () => {

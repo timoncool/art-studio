@@ -1200,6 +1200,8 @@
     "pin": "Épingler le modèle : ne pas le décharger au repos",
     "unpin": "Désépingler le modèle : le laisser partir au repos",
     "pinFailed": "L'épinglage n'a pas changé : {{reason}}. Réessayez ou changez-le dans Réglages → Modèles → Mémoire.",
+    "modeFailed": "Le mode mémoire n'est pas passé à « {{mode}} » : {{reason}}. Réessayez ou choisissez-le dans Réglages → Modèles → Mémoire.",
+    "quantFailed": "La quantification de {{model}} n'est pas revenue en automatique : {{reason}}. Elle reste {{quant}} ; réessayez ou cliquez sur « Automatique » dans Réglages → Modèles → Mémoire.",
     "readFailed": "Le modèle chargé est inconnu : {{reason}}. La question est reposée toutes les quelques secondes.",
     "quantAuto": "{{model}} : quantification de nouveau automatique (actuellement {{quant}})",
     "retry": "Réessayer",

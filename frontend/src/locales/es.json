@@ -1200,6 +1200,8 @@
     "pin": "Fijar el modelo: no descargarlo cuando esté inactivo",
     "unpin": "Soltar el modelo: que salga cuando esté inactivo",
     "pinFailed": "No se cambió la fijación: {{reason}}. Inténtelo de nuevo o cámbiela en Ajustes → Modelos → Memoria.",
+    "modeFailed": "El modo de memoria no cambió a «{{mode}}»: {{reason}}. Inténtelo de nuevo o elíjalo en Ajustes → Modelos → Memoria.",
+    "quantFailed": "La cuantización de {{model}} no volvió a automática: {{reason}}. Sigue en {{quant}}; inténtelo de nuevo o pulse «Automática» en Ajustes → Modelos → Memoria.",
     "readFailed": "No se sabe qué modelo está cargado: {{reason}}. Se vuelve a consultar cada pocos segundos.",
     "quantAuto": "{{model}}: cuantización de nuevo automática (ahora {{quant}})",
     "retry": "Reintentar",

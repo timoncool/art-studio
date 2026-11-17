@@ -74,7 +74,7 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   the run. The rules are settings: `settings_set` with `memory_mode`, `vram_reserve_mb`, `vram_limit_mb`,
   `idle_unload_seconds`, `pin_model`, `weights`, and `quant.<family>` for the quantization a model of the catalogue
   runs with (`memory_status.quants` lists the choices; `auto` sets one back; `families_list` marks a chosen one
-  that is on disk as `pick.reason: chosen`). A picture that does not fit is never made smaller by itself: `image_plan` answers `problems` with
+  that is on disk as `pick.reason: chosen`; once on disk it outranks `weights=full` for that model). A picture that does not fit is never made smaller by itself: `image_plan` answers `problems` with
   `exits` (each exit's `setting` is the `settings_set` a click makes; a `smaller_quant` exit whose quantization is
   not installed also needs `families_install`), and a failed job carries the same in its `error_details`
   (`problems`, `plan_error` when the memory could not be planned again, and `symptoms` from the guide of known

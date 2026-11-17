@@ -1187,6 +1187,8 @@
     "pin": "Pin the model: do not unload it when idle",
     "unpin": "Unpin the model: let it leave when idle",
     "pinFailed": "The pin was not changed: {{reason}}. Try again or change it in Settings → Models → Memory.",
+    "modeFailed": "The memory mode did not change to “{{mode}}”: {{reason}}. Try again or choose it in Settings → Models → Memory.",
+    "quantFailed": "The quantization of {{model}} was not set back to automatic: {{reason}}. It stays {{quant}}; try again or press Automatic in Settings → Models → Memory.",
     "readFailed": "The loaded model is not known: {{reason}}. It is asked again every few seconds.",
     "quantAuto": "{{model}}: quantization back to automatic (now {{quant}})",
     "retry": "Try again",

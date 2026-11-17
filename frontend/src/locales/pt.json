@@ -1200,6 +1200,8 @@
     "pin": "Fixar o modelo: não descarregar quando ocioso",
     "unpin": "Soltar o modelo: deixar sair quando ocioso",
     "pinFailed": "A fixação não mudou: {{reason}}. Tente de novo ou altere em Configurações → Modelos → Memória.",
+    "modeFailed": "O modo de memória não mudou para “{{mode}}”: {{reason}}. Tente de novo ou escolha-o em Configurações → Modelos → Memória.",
+    "quantFailed": "A quantização de {{model}} não voltou para automática: {{reason}}. Continua em {{quant}}; tente de novo ou clique em “Automática” em Configurações → Modelos → Memória.",
     "readFailed": "Não se sabe qual modelo está carregado: {{reason}}. A consulta se repete a cada poucos segundos.",
     "quantAuto": "{{model}}: quantização de volta para automática (agora {{quant}})",
     "retry": "Tentar de novo",
