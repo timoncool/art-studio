@@ -152,22 +152,23 @@ export function resetSettings(): void {
   useKept.getState().offerUndo({ words: { key: "create.form.wasReset" }, run: () => useCreate.getState().setForm(before) });
 }
 
-type Snapshot = { recipe: Recipe; seedMode: SeedMode; prompt: string; negative: string };
+/** The form as it stands: what a preset keeps and what a project saves. */
+export type Snapshot = { recipe: Recipe; seedMode: SeedMode; prompt: string; negative: string };
 
-function snapshot(): Snapshot | null {
+export function snapshot(): Snapshot | null {
   const state = useCreate.getState();
   const model = modelNow();
   return model ? { recipe: formRecipe(state, model), seedMode: modeOf(state.seedMode, state.seed), prompt: state.prompt, negative: state.negative } : null;
 }
 
 /** Gives the form a kept recipe: the model, the size, the settings, the sections; the prompt only when asked. */
-function applyRecipe(recipe: Recipe, seedMode: SeedMode, words: { prompt: string; negative: string } | null): boolean {
+export function applyRecipe(recipe: Recipe, seedMode: SeedMode, words: { prompt: string; negative: string } | null): boolean {
   const state = useCreate.getState();
   const model = state.models.find((card) => card.id === recipe.model);
   if (!model) return false;
   // choosing a model clears the negative prompt; a preset without words leaves the person's own
   const negative = words ? words.negative : state.negative;
-  state.set({ modelId: model.id, count: recipe.count ?? 1 });
+  state.moveTo({ modelId: model.id, count: recipe.count ?? 1 }, true);
   if (words) state.set({ prompt: words.prompt });
   useCreate.setState({ negative });
   state.setForm({ ...formFrom(recipe, model, useKept.getState()), seed: recipe.seed == null ? "" : String(recipe.seed), seedMode });

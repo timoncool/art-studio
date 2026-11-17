@@ -1,5 +1,8 @@
 use super::{files::*, jobs_api::*, setup_api::*, ui_api::*};
-use crate::app::{assets_api, catalog_api, create_api, diagnostics, endpoints, families_api, guard, hub, journal, memory_api, projects_api, prompts_api, queue_api, secrets_api, service, studio_settings, timings, tools};
+use crate::app::{
+    assets_api, catalog_api, create_api, diagnostics, endpoints, engines_api, families_api, first_run_api, guard, hub, journal, machine_api, memory_api, network_api, projects_api, prompts_api,
+    queue_api, secrets_api, service, studio_settings, timings, tools, updates_api,
+};
 use crate::{mcp, AppState};
 use axum::routing::{get, post};
 use axum::Router;
@@ -37,8 +40,18 @@ pub fn build_router(state: AppState) -> Router {
         .route("/setup/import", post(setup_import))
         .route("/pick-folder", post(pick_folder))
         .route("/hw/snapshot", get(studio_settings::hw_snapshot))
+        .route("/network", get(network_api::get))
+        .route("/machine/check", get(machine_api::last).post(machine_api::start))
+        .route("/launch", get(studio_settings::launch_place))
+        .route("/hub/outgoing", get(hub::outgoing_route))
+        .route("/updates", get(updates_api::get))
+        .route("/updates/check", post(updates_api::check))
+        .route("/updates/install", post(updates_api::install))
+        .route("/updates/postpone", post(updates_api::postpone))
+        .route("/updates/seen", post(updates_api::seen))
         .route("/timings", get(timings::route))
         .route("/diagnostics", get(diagnostics::get))
+        .route("/diagnostics/crash", get(diagnostics::crash))
         .route("/diagnostics/report", post(diagnostics::make_report))
         .route("/diagnostics/report/reveal", post(diagnostics::reveal_report))
         .route("/diagnostics/logs/reveal", post(diagnostics::reveal_logs))
@@ -73,6 +86,12 @@ pub fn build_router(state: AppState) -> Router {
         .route("/engines/unload", post(create_api::engines_unload))
         .route("/memory", get(memory_api::status))
         .route("/memory/calibrate", post(memory_api::calibrate))
+        .route("/engines/components", get(engines_api::components))
+        .route("/engines/components/update", post(engines_api::update))
+        .route("/engines/pin", post(engines_api::pin))
+        .route("/engines/rollback", post(engines_api::rollback))
+        .route("/engines/folder", axum::routing::put(engines_api::folder))
+        .route("/runs", get(create_api::runs_get))
         .route("/models", get(create_api::models_get))
         .route("/tasks", get(queue_api::tasks_list).post(create_api::task_create))
         .route("/tasks/plan", post(create_api::task_plan))
@@ -107,6 +126,15 @@ pub fn build_router(state: AppState) -> Router {
         .route("/families", get(families_api::list))
         .route("/families/install", post(families_api::install))
         .route("/families/refresh", post(families_api::refresh))
+        .route("/first-run", get(first_run_api::status))
+        .route("/first-run/recheck", post(first_run_api::recheck))
+        .route("/first-run/mode", post(first_run_api::set_mode))
+        .route("/first-run/low-memory", post(first_run_api::set_low_memory))
+        .route("/first-run/start", post(first_run_api::start))
+        .route("/first-run/recommended-set", post(first_run_api::recommended_set))
+        .route("/first-run/finish", post(first_run_api::finish))
+        .route("/privacy", get(first_run_api::privacy))
+        .route("/consents/{id}", post(first_run_api::set_consent))
         .route("/assets/{id}/examples/{n}", get(assets_api::example))
         .route("/prompts/wildcards", get(prompts_api::wildcards_list))
         .route("/prompts/wildcards/one", get(prompts_api::wildcard_get).put(prompts_api::wildcard_put))
@@ -124,6 +152,7 @@ pub fn build_router(state: AppState) -> Router {
         .fallback(spa_fallback)
         .layer(axum::extract::DefaultBodyLimit::disable())
         .layer(axum::middleware::from_fn(tools::track))
+        .layer(axum::middleware::from_fn_with_state(state.clone(), network_api::offline_guard))
         .merge(hub::router())
         .with_state(state);
     // counted before the MCP tools take the router, so an agent's calls count as the features they use

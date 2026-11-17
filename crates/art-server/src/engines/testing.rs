@@ -212,7 +212,9 @@ impl Engine for Heavy {
     }
 
     fn plan(&self, set: &ModelSet, request: &Request, budget: &MemoryBudget) -> Result<Plan, EngineError> {
-        self.inner.plan(set, request, budget)?;
+        let mut plain = request.clone();
+        plain.raw.remove("tiled_decode");
+        self.inner.plan(set, &plain, budget)?;
         let (weights, work) = (self.weights, self.work(request));
         let (fit, vram, strategy) = match budget.vram_bytes {
             Some(card) if weights + work <= card => (Fit::Fits, weights + work, "the whole model on the card"),

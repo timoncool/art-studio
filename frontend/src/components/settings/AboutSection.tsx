@@ -3,7 +3,10 @@ import { useTranslation } from "react-i18next";
 import { Check, Copy, ExternalLink, FolderOpen, Scale, Tag } from "lucide-react";
 import { api, type AppPaths } from "../../lib/api";
 import { LINKS } from "../../lib/links";
+import { enginesView, useShell } from "../../lib/shell";
 import AboutBlocks from "../shell/AboutBlocks";
+import { Problem } from "../shell/Problem";
+import { CompatTable } from "./EnginesSection";
 
 function PathRow({ label, path }: { label: string; path: string }) {
   const { t } = useTranslation();
@@ -37,6 +40,7 @@ function PathRow({ label, path }: { label: string; path: string }) {
 // "About": the studio, the author and the support (shared blocks), the release and license links, where the data lives.
 export default function AboutSection() {
   const { t } = useTranslation();
+  const engines = useShell(enginesView);
   const [paths, setPaths] = useState<AppPaths | null>(null);
   const [pathsError, setPathsError] = useState<string | null>(null);
   useEffect(() => {
@@ -58,6 +62,13 @@ export default function AboutSection() {
           <a href={LINKS.license} target="_blank" rel="noreferrer" className={link}><Scale size={13} />{t("prefs.license")}</a>
           <a href={LINKS.modelLicenses} target="_blank" rel="noreferrer" className={link}><ExternalLink size={13} />{t("prefs.modelLicenses")}</a>
         </div>
+      </section>
+
+      <section data-settings-part="compat">
+        <h4 className={heading}>{t("shell.engines.compat.title")}</h4>
+        <p className="mb-2 text-[11px] text-[var(--color-muted)]">{t("shell.engines.compat.hint", { program: engines.value?.program ?? "" })}</p>
+        {engines.error && <Problem problem={engines.error} actions={[{ label: t("shell.problem.retry"), run: engines.reload }]} />}
+        {engines.value && <CompatTable rows={engines.value.compat} />}
       </section>
 
       <section>

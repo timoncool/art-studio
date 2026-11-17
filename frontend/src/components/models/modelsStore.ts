@@ -5,6 +5,7 @@ import { useCreate } from "../create/createStore";
 import { authorKey, clampTile, failureView, favouriteOf, filtersFor, hoverPictures, keptFavourites, keptFilters, keptHide, keptPresets, keptWords, lineageOf, offeredFamilies, presetOf, searchQuery, siteFamilies, TILE_DEFAULT, toggleFamily, withPreset, type FailureView, type Filters, type Hide, type Lineage, type Preset } from "./modelsLogic";
 
 export const MINE = "mine";
+export const RECOMMENDED = "recommended";
 
 const ADULT_KEY = "art-studio:models-adult";
 const TILE_KEY = "art-studio:models-tile";
@@ -213,6 +214,7 @@ export const useModels = create<State>((set, get) => {
     setTab: (tab) => {
       const state = get();
       clearTimeout(typing);
+      if (tab === RECOMMENDED) return set({ tab: RECOMMENDED });
       const source = state.sources.find((one) => one.id === tab);
       if (!source) return set({ tab: MINE });
       const families = offered(state);

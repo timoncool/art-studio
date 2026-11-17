@@ -1,0 +1,105 @@
+import { create } from "zustand";
+import { art, type PromptStyle, type Recipe } from "../../../../lib/art";
+import { faultOf, type Fault } from "../../prompt/faults";
+import { touchSections } from "../../sections";
+import { moved, toRender, toggled } from "./logic";
+
+export type Phase = "idle" | "loading" | "ready" | "error";
+
+type State = {
+  chosen: string[];
+  list: PromptStyle[];
+  /** Per style, how many previews finished in this window: the cover address changes with it, so a cover made again under the same model and subject is fetched again. */
+  covers: Record<string, number>;
+  phase: Phase;
+  error: Fault | null;
+  picker: boolean;
+  /** Why the last "render previews" stopped, in the service's words. */
+  renderError: Fault | null;
+  /** True from the press of "make pictures" until every style is queued; a second press in that time does nothing. */
+  queuing: boolean;
+  /** What the covers show, in words; empty is the studio's own subject. */
+  subject: string;
+  setSubject: (subject: string) => void;
+  load: () => Promise<void>;
+  toggle: (id: string) => void;
+  move: (id: string, step: -1 | 1) => void;
+  remove: (id: string) => void;
+  clear: () => void;
+  recall: (recipe: Recipe) => void;
+  open: () => void;
+  close: () => void;
+  render: (modelId: string, all?: boolean) => Promise<void>;
+};
+
+/** The counts of finished previews after a new listing: a style whose preview job was running and is gone counts one more. */
+export function coversAfter(covers: Record<string, number>, before: PromptStyle[], after: PromptStyle[]): Record<string, number> {
+  const finished = after.filter((style) => !style.preview_job && before.some((old) => old.id === style.id && old.preview_job));
+  if (finished.length === 0) return covers;
+  const next = { ...covers };
+  for (const style of finished) next[style.id] = (next[style.id] ?? 0) + 1;
+  return next;
+}
+
+let reading = false;
+let askedAgain = false;
+
+export const useStyle = create<State>((set, get) => ({
+  chosen: [], list: [], covers: {}, phase: "idle", error: null, picker: false, renderError: null, queuing: false, subject: "",
+  load: async () => {
+    if (reading) {
+      askedAgain = true;
+      return;
+    }
+    reading = true;
+    try {
+      do {
+        askedAgain = false;
+        if (get().phase !== "ready") set({ phase: "loading", error: null });
+        try {
+          const list = await art.styles();
+          set((state) => ({ list, phase: "ready", error: null, covers: coversAfter(state.covers, state.list, list) }));
+        } catch (problem) {
+          set({ phase: "error", error: faultOf(problem) });
+        }
+      } while (askedAgain);
+    } finally {
+      reading = false;
+    }
+  },
+  toggle: (id) => set((state) => ({ chosen: toggled(state.chosen, id) })),
+  move: (id, step) => set((state) => ({ chosen: moved(state.chosen, id, step) })),
+  remove: (id) => set((state) => ({ chosen: state.chosen.filter((one) => one !== id) })),
+  clear: () => set({ chosen: [] }),
+  recall: (recipe) => set({ chosen: recipe.styles ?? [] }),
+  open: () => set({ picker: true }),
+  close: () => set({ picker: false }),
+  setSubject: (subject) => set({ subject }),
+  render: async (modelId, all = false) => {
+    if (get().queuing) return;
+    set({ queuing: true, renderError: null });
+    try {
+      const subject = get().subject.trim() || undefined;
+      const wanted = all ? get().list : toRender(get().list, modelId, subject);
+      const queued: string[] = [];
+      for (const style of wanted) {
+        try {
+          await art.previewStyle(style.id, { model: modelId, subject });
+          queued.push(style.id);
+        } catch (problem) {
+          set({ renderError: faultOf(problem) });
+          break;
+        }
+      }
+      await get().load();
+      const done = get().list.filter((style) => queued.includes(style.id) && !style.preview_job);
+      if (done.length > 0) set((state) => ({ covers: Object.fromEntries([...Object.entries(state.covers), ...done.map((style) => [style.id, (state.covers[style.id] ?? 0) + 1] as const)]) }));
+    } finally {
+      set({ queuing: false });
+    }
+  },
+}));
+
+useStyle.subscribe((state, before) => {
+  if (state.chosen !== before.chosen || state.list !== before.list || state.phase !== before.phase) touchSections();
+});

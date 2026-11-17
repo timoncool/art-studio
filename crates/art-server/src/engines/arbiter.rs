@@ -33,6 +33,11 @@ pub(crate) trait Probe: Send + Sync {
     /// `on_card` is false for an engine that computes on the processor: it has no card to budget.
     fn now(&self, on_card: bool) -> Machine;
 
+    /// What the driver counts this process holding on the card it computes on; None where it does not say.
+    fn process_held(&self) -> Option<u64> {
+        None
+    }
+
     /// Milliseconds on the clock the steps of a run are timed by, from any fixed moment.
     fn clock_ms(&self) -> f64 {
         static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -55,10 +60,14 @@ impl Probe for Drivers {
         }
         Machine { cards, total_ram, free_ram }
     }
+
+    fn process_held(&self) -> Option<u64> {
+        hw::process_vram()
+    }
 }
 
 /// An adapter with less memory of its own than this is integrated graphics: its own memory is a small window
-/// and it computes in the computer's memory (decision 46).
+/// and it computes in the computer's memory (decision 86).
 pub(crate) const INTEGRATED_BELOW: u64 = 2 << 30;
 
 /// The card of an adapter the NVIDIA driver does not list. Integrated graphics computes in the computer's
@@ -95,6 +104,10 @@ impl Probe for DrawingFirst {
             machine.cards.insert(0, drawing);
         }
         machine
+    }
+
+    fn process_held(&self) -> Option<u64> {
+        self.inner.process_held()
     }
 
     fn clock_ms(&self) -> f64 {

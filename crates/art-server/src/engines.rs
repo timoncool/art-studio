@@ -4,11 +4,15 @@
 
 mod advice;
 mod arbiter;
+pub(crate) mod benchmark;
+pub(crate) mod builds;
 mod calibration;
 // The placement waits for a card per load in the engine contract: a process computes on the one card
 // `CUDA_VISIBLE_DEVICES` leaves it, so nothing routes a task to another card yet.
 #[cfg_attr(not(test), allow(dead_code))]
 mod cards;
+pub(crate) mod compat;
+pub(crate) mod failures;
 mod host;
 pub(crate) mod hw;
 mod layout;
@@ -24,7 +28,7 @@ pub(crate) mod testing;
 pub(crate) fn card_for_fit(root: &std::path::Path) -> u64 {
     use arbiter::Probe;
     let drawing = arbiter::DrawingFirst { inner: std::sync::Arc::new(arbiter::Drivers), card: arbiter::drawing_card_of(std::env::var("CUDA_VISIBLE_DEVICES").ok().as_deref()) };
-    arbiter::card_judged(drawing.now(true), &rules::load(&crate::app::models_root(root)), registry::any_on_a_card(&registry::build(root)))
+    arbiter::card_judged(drawing.now(true), &rules::load(&crate::app::models_root(root)), registry::any_on_a_card(&registry::listed(root)))
 }
 
 /// Engines with the heavy test engine of `weights` bytes on a machine with one card of `card` bytes, under
@@ -38,5 +42,5 @@ pub(crate) fn heavy_bench(weights: u64, card: u64, models_root: &std::path::Path
 }
 
 pub(crate) use advice::{quant_slot, Exit, Problem, Quant, QUANT_SLOT};
-pub(crate) use host::{Advised, Busy, Doing, Engines, Measuring, Model};
-pub(crate) use registry::Entry;
+pub(crate) use host::{Advised, Busy, Doing, Engines, LibraryHeld, Measuring, Model};
+pub(crate) use registry::{probe_folder, Entry};

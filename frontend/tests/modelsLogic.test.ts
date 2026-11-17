@@ -6,7 +6,7 @@ import {
   baseWord, blurRadius, clampTile, columnsFor, coverWork, dateWord, DELETE_ARM_MS, deleteArmsIn, downloaderFree, downloadsSum, dueDeletes, exampleLoras, exampleRecipe, failureView,
   familiesFor, fileJobId, filtersFor, gridTakes, installCheck, isLink, keptFilters, linkArrived, loraCard, shownCards, matchesWord, PAGE_SIZE, plainText, primaryFile, programFamilies, recognise, rowsShown, searchQuery, setFor,
   shownAssets, siteFamilies, sizeAccepted, stepIndex, TILE_DEFAULT, TILE_MAX, TILE_MIN, tileMark, toggleFamily, UNDO_MS, versionMarks, wantsKey, withTriggers,
-  assetOf, authorKey, downloadsMark, earlierKey, earlierOf, favouriteCards, favouriteOf, finishedRow, ignoredModel, ignoredOf, ignoredVersion, keptFavourites, keptFinished, keptHide, keptWords, NOT_IGNORED, oldFiles, replacedBy, withFinished,
+  assetOf, authorKey, downloadsMark, earlierKey, failedDownloads, earlierOf, favouriteCards, favouriteOf, finishedRow, ignoredModel, ignoredOf, ignoredVersion, keptFavourites, keptFinished, keptHide, keptWords, NOT_IGNORED, oldFiles, replacedBy, withFinished,
   cardAsset, fileVerdict, hoverPictures, HOVER_PICTURES, keptPresets, loraSyntax, lineageOf, tileQuants, askOfJob, failedRow, keptQueue, withRow, failedFile, offeredFamilies, pickOf, picksSum, presetOf, readLinks, shownJob, tilesInFrame, toggled, withPreset,
   type Owned, type Picked,
 } from "../src/components/models/modelsLogic";
@@ -602,6 +602,18 @@ describe("the downloads", () => {
     expect(downloadsMark(job("failed", 0, 1), null, [], 0, true)).toMatchObject({ attention: 2 });
     expect(downloadsMark(job("failed", 0, 1, 0, [FILE]), null, [{ problem }], 0, false)).toMatchObject({ attention: 1 });
     expect(downloadsMark(null, null, [], 2, false)).toEqual({ running: false, pct: null, queued: 0, attention: 0, stopped: false, done: 2 });
+  });
+
+  it("counts the installs Home's empty library sends to Models: refused or failed files in the queue and a failed or interrupted job", () => {
+    const problem = { code: "network", text: null, seconds: null, keyOf: null, url: null };
+    const waiting = [{ problem }, { problem: null }, { problem: { ...problem, code: "lost" } }];
+    expect(failedDownloads(null, null, [])).toBe(0);
+    expect(failedDownloads(job("downloading", 1, 2), null, waiting)).toBe(2);
+    expect(failedDownloads(job("failed", 0, 1), null, waiting)).toBe(3);
+    expect(failedDownloads(job("interrupted", 1, 2), null, [])).toBe(1);
+    expect(failedDownloads(job("interrupted", 1, 2), "j1", [])).toBe(0);
+    expect(failedDownloads(job("failed", 0, 1, 0, [FILE]), null, [{ problem }])).toBe(1);
+    expect(failedDownloads(job("failed", 0, 1), null, waiting)).toBe(downloadsMark(job("failed", 0, 1), null, waiting, 0, false)?.attention);
   });
 
   it("knows before a download what cannot be checked, whether a key is missing and whether the disk has room", () => {

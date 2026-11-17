@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { ModelCard } from "../../lib/art";
+import { cardLacks } from "../models/familiesLogic";
 import { useCreate } from "./createStore";
 import { isNotInstalled, unavailableKey } from "./modelDownload";
 import { InstallBar, InstallButton, InstallConfirm } from "./ModelInstall";
@@ -13,12 +14,14 @@ export default function ModelList({ models, current, onPick }: { models: ModelCa
 
   const installable = (card: ModelCard) => {
     const view = install.view(card);
+    const names = !view.running && !view.paused && !view.failed ? cardLacks(card) : null;
+    const lacks = names !== null ? t("models.families.lacks", { names }) : null;
     return (
       <div key={card.id} className="cr-model dl">
         <span className="cr-model-mark" />
         <span className="cr-model-text">
           <b>{card.name}</b>
-          <small className={view.failed ? "bad" : ""} title={view.cause}>{view.line}</small>
+          <small className={lacks || view.failed ? "bad" : ""} title={view.cause}>{lacks ?? view.line}</small>
           {view.running && <InstallBar pct={view.pct} />}
         </span>
         <InstallButton install={install} view={view} />

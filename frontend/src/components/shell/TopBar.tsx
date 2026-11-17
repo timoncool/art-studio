@@ -1,7 +1,8 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
+import { lazy, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, ChevronDown, HelpCircle, Loader2, MoreHorizontal, ScrollText, Settings, type LucideIcon } from "lucide-react";
-import { OPEN_HELP_EVENT, OPEN_SETTINGS_EVENT, SETTINGS_SECTIONS } from "../../lib/settingsNav";
+import { Bot, ChevronDown, HelpCircle, Keyboard, Loader2, MoreHorizontal, ScrollText, Search, Settings, type LucideIcon } from "lucide-react";
+import { OPEN_HELP_EVENT, OPEN_SETTINGS_EVENT, SECTION_LABEL, SETTINGS_SECTIONS, openKeys } from "../../lib/settingsNav";
+import { keyLabel, runHandler, useKeymap, withKey } from "../../lib/keyStore";
 import { JOURNAL_CHANGED, bridgeError, takeArgs, textArg, useBridgeCommand, useChanged } from "../../lib/mcpBridge";
 import { errorText } from "../../lib/errorText";
 import { useCommands, type Command } from "../../lib/commands";
@@ -10,37 +11,12 @@ import type { JobKind } from "../../lib/api";
 import en from "../../locales/en.json";
 import MemoryPin from "./MemoryPin";
 import WhatsNew from "../WhatsNew";
-import ProxySection from "../ProxySection";
-import AgentPanel from "../AgentPanel";
-import OpenRouterKey from "../OpenRouterKey";
-import ModelsSection from "../setup/ModelsSection";
-import PresetsSection from "../setup/PresetsSection";
 import HelpModal from "./HelpModal";
 import DownloadsMark from "../models/DownloadsMark";
+import ProjectChip from "../projects/ProjectChip";
+import LazyPart from "../LazyPart";
 
-const SettingsModal = lazy(() => import("../settings/SettingsModal"));
-const MemorySection = lazy(() => import("../settings/MemorySection"));
-
-type NotLoadedProps = { children: ReactNode; onClose: () => void; say: (reason: string) => string; close: string };
-
-/** The settings come as a part of their own: when it cannot be fetched, this says so instead of an empty window. */
-class SettingsNotLoaded extends Component<NotLoadedProps, { reason: string | null }> {
-  state = { reason: null as string | null };
-
-  static getDerivedStateFromError(problem: unknown) {
-    return { reason: problem instanceof Error ? problem.message : String(problem) };
-  }
-
-  render() {
-    if (this.state.reason === null) return this.props.children;
-    return (
-      <div role="alert" className="fixed inset-x-0 top-14 mx-auto w-fit max-w-xl z-50 flex items-center gap-3 px-4 py-3 rounded-md bg-[var(--color-surface-2)] border border-[var(--color-border)] text-[var(--color-bad)] text-sm">
-        <span>{this.props.say(this.state.reason)}</span>
-        <button type="button" onClick={this.props.onClose} className="shrink-0 px-2 py-1 rounded border border-[var(--color-border)] text-[var(--color-text)]">{this.props.close}</button>
-      </div>
-    );
-  }
-}
+const SettingsHost = lazy(() => import("../settings/SettingsHost"));
 
 // The status line in the header: the app's current action, expanding on click into the full journal.
 function StatusBar() {
@@ -168,6 +144,7 @@ function MoreMenu({ onHelp, onSettings }: { onHelp: () => void; onSettings: () =
 export default function TopBar() {
   const { t } = useTranslation();
   const ready = useStore((s) => s.stage === "ready");
+  useKeymap();
   // The open settings: the target "section[:part]" and a request number, so asking for the same target again leads to it again.
   const [settings, setSettings] = useState<{ target: string; request: number } | null>(null);
   const [help, setHelp] = useState(false);
@@ -196,7 +173,7 @@ export default function TopBar() {
   const group = t("palette.groups.window");
   useCommands("topbar", [
     { id: "help", label: t("help.title"), group, run: () => setHelp(true) },
-    ...SETTINGS_SECTIONS.map((section): Command => ({ id: `settings-${section}`, label: `${t("prefs.title")}: ${t(`prefs.sections.${section}`)}`, group, run: () => openSettingsAt(section) })),
+    ...SETTINGS_SECTIONS.map((section): Command => ({ id: section === "models" ? "settings" : `settings-${section}`, label: `${t("prefs.title")}: ${t(SECTION_LABEL[section][0])}`, group, run: () => openSettingsAt(section) })),
   ]);
   return (
     <header className="flex items-center gap-2 px-3 md:gap-3 md:px-5 h-14 border-b border-[var(--color-border)] bg-[var(--color-surface)]">
@@ -205,26 +182,32 @@ export default function TopBar() {
         <span className="hidden sm:inline" aria-hidden="true">Studio</span>
         <span className="hidden lg:inline mono font-normal text-[11px] text-[var(--color-muted)] tracking-normal" title={t("app.name") + " v" + __APP_VERSION__}>v{__APP_VERSION__}</span>
       </span>
+      {ready && <ProjectChip />}
       <StatusBar />
       {ready && <DownloadsMark />}
       {ready && <MoreMenu onHelp={() => setHelp(true)} onSettings={() => openSettingsAt("models")} />}
       {ready && <MemoryPin />}
       <div className="hidden md:flex items-center gap-1.5 md:gap-2 shrink-0">
         <div id="dock-slot" className="flex items-center gap-2 shrink-0" />
+        {ready && (
+          <button type="button" onClick={() => runHandler("palette")} title={withKey(t("palette.title"), "palette")} aria-label={t("palette.title")}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-border)] px-2 py-1 text-[11px] text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors">
+            <Search size={13} /><kbd className="mono">{keyLabel("palette")}</kbd>
+          </button>
+        )}
         <WhatsNew />
-        <button onClick={() => setHelp(true)} title={t("help.title")} aria-label={t("help.title")}
+        <button onClick={openKeys} title={withKey(t("hotkeys.title"), "shortcuts")} aria-label={t("hotkeys.title")}
+          className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><Keyboard size={18} /></button>
+        <button onClick={() => setHelp(true)} title={withKey(t("help.title"), "help")} aria-label={t("help.title")}
           className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><HelpCircle size={18} /></button>
-        <button onClick={() => openSettingsAt("models")} title={t("prefs.title")} aria-label={t("prefs.title")}
+        <button onClick={() => openSettingsAt("models")} title={withKey(t("prefs.title"), "settings")} aria-label={t("prefs.title")}
           className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><Settings size={18} /></button>
       </div>
       {help && <HelpModal onClose={() => setHelp(false)} />}
       {settings !== null && (
-        <SettingsNotLoaded onClose={() => setSettings(null)} say={(reason) => t("prefs.notLoaded", { reason })} close={t("prefs.close")}>
-          <Suspense fallback={null}>
-            <SettingsModal target={settings.target} request={settings.request} onClose={() => setSettings(null)}
-              panes={{ models: <><PresetsSection /><ModelsSection /><MemorySection /></>, cloud: <div data-settings-part="key" className="max-w-2xl"><OpenRouterKey /></div>, network: <ProxySection />, agent: <AgentPanel /> }} />
-          </Suspense>
-        </SettingsNotLoaded>
+        <LazyPart floating onClose={() => setSettings(null)}>
+          <SettingsHost target={settings.target} request={settings.request} onClose={() => setSettings(null)} />
+        </LazyPart>
       )}
     </header>
   );

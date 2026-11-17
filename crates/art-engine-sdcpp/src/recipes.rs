@@ -62,27 +62,39 @@ pub(crate) struct Checked {
     /// How many reference pictures a request may carry (the family changes a picture by words with them), and
     /// the engine's preset for reading them, where the family needs one.
     pub references: u8,
+    /// A request may change a picture by words alone, the picture being the engine's one reference. Offered only
+    /// after a picture on the card showed the change asked for.
+    pub edit_by_words: bool,
     pub reference_args: Option<&'static str>,
+    /// The second pass at a larger size, and the step cache.
+    pub hires: bool,
+    pub cache: bool,
 }
 
 pub(crate) const CHECKED: &[Checked] = &[
     Checked {
         recipe: include_str!("../recipes/krea2-turbo.json"),
-        refine: false,
-        mask: false,
-        lora: false,
+        refine: true,
+        mask: true,
+        lora: true,
         size_multiple: Some(16),
         references: 0,
+        edit_by_words: false,
         reference_args: None,
+        hires: true,
+        cache: true,
     },
     Checked {
         recipe: include_str!("../recipes/flux3-klein.json"),
-        refine: false,
-        mask: false,
-        lora: false,
+        refine: true,
+        mask: true,
+        lora: true,
         size_multiple: None,
-        references: 0,
+        references: 4,
+        edit_by_words: true,
         reference_args: None,
+        hires: true,
+        cache: true,
     },
 ];
 
@@ -148,12 +160,14 @@ fn family_of(recipe: &Recipe, checked: &Checked) -> Family {
         caps: Capabilities {
             create: true,
             refine: checked.refine && !recipe.disabled("img2img"),
+            max_refine_strength: Some(crate::MAX_REFINE_STRENGTH),
             mask: if checked.mask && !recipe.disabled("mask_image") { MaskSupport::Native } else { MaskSupport::None },
             lora: checked.lora,
             references: checked.references,
-            edit_by_words: checked.references > 0,
+            edit_by_words: checked.edit_by_words,
             preview: !recipe.disabled("preview"),
             cancel: true,
+            step_cache: checked.cache,
             ..Default::default()
         },
         defaults: Defaults {
@@ -165,7 +179,7 @@ fn family_of(recipe: &Recipe, checked: &Checked) -> Family {
             scheduler: recipe.defaults.scheduler.clone(),
         },
         size: SizeRule { min_side: MIN_SIDE, max_side: MAX_SIDE, multiple, max_pixels: MAX_PIXELS },
-        params: Vec::new(),
+        params: crate::extras::params(checked.hires, checked.cache),
     }
 }
 
@@ -209,6 +223,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_family_offers_what_was_seen_working_on_the_card_and_nothing_else() {
+        let all = known();
+        let family = |id: &str| &all.iter().find(|known| known.family.id == id).unwrap().family;
+        let keys = |id: &str| family(id).params.iter().map(|param| param.key.as_str()).collect::<Vec<_>>();
+        for id in ["krea2-turbo", "flux3-klein"] {
+            let caps = &family(id).caps;
+            assert!(caps.create && caps.refine && caps.step_cache && caps.cancel);
+            assert_eq!(caps.mask, MaskSupport::Native);
+            assert!(caps.lora, "{id}: a LoRA of the family's tree was run on the card (Krea 2 Turbo: the spec's edit LoRA; Klein: a style LoRA of Klein Base)");
+            assert!(!caps.upscale, "{id}: the engine upscaler has no model choice in the program yet (stage 6)");
+            assert_eq!(keys(id), ["hires_scale", "hires_denoise", "hires_steps", "cache_mode", "cache_threshold"]);
+        }
+        assert_eq!((family("krea2-turbo").caps.references, family("krea2-turbo").caps.edit_by_words), (0, false));
+        assert_eq!((family("flux3-klein").caps.references, family("flux3-klein").caps.edit_by_words), (4, true));
     }
 
     #[test]

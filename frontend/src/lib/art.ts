@@ -3,6 +3,8 @@ import { BASE, WINDOW_ID } from "./api";
 /** What a model family can do through its engine: the zero value can do nothing. */
 export type Caps = {
   create: boolean; refine: boolean; mask: "none" | "native"; edit_by_words: boolean; references: number;
+  /** The strongest a refine may be, from 0 to 1; null or absent lets it go to 1. The service refuses a refine above it. */
+  max_refine_strength?: number | null;
   lora: boolean; negative_prompt: boolean; preview: boolean; cancel: boolean; upscale: boolean;
 };
 export type SizeRule = { min_side: number; max_side: number; multiple: number; max_pixels: number };
@@ -41,6 +43,12 @@ export type Recipe = {
   source?: { work?: string; input?: string; of?: string; strength?: number }; mask?: PictureRef;
   upscale?: { factor: number }; extend?: Sides;
   references?: PictureRef[]; loras?: LoraRef[]; raw?: Record<string, unknown>;
+  /** Ids of styles that wrap the prompt when the pictures are queued, the first innermost. */
+  styles?: string[];
+  /** `random` writes each picture's text from its seed, `all` takes the ways the prompt can be written in order; the service default is `random`. */
+  variants?: "random" | "all";
+  /** What was typed when it is not the text that ran; a recipe that has it is final and repeated as it is. */
+  template?: string;
 };
 export type Plan = { fit: "fits" | "with_offload" | "does_not_fit"; vram_bytes: number; ram_bytes: number; seconds: number | null; strategy: string };
 /** One way out of a memory problem (`Exit` of `engines/advice.rs`): `kind` says which field the click applies. */
@@ -62,7 +70,7 @@ export type MemoryProblem = {
 };
 /** A known cause from the symptom guide, in the window's language. */
 export type Symptom = { code: string; text: string };
-export type Planned = { recipe: Recipe; plan: Plan; problems: MemoryProblem[]; time_source: "measured" | "measured_other_start" | "engine" | "unknown"; time_stale: boolean };
+export type Planned = { recipe: Recipe; plan: Plan; problems: MemoryProblem[]; time_source: "measured" | "measured_other_start" | "engine" | "journal" | "unknown"; time_stale: boolean };
 /** The memory rules of the settings as the service reads them. */
 export type MemoryRules = { mode: "auto" | "ram" | "disk"; reserve_bytes: number; limit_bytes: number | null; idle: number | null; pin: boolean; weights: "quant" | "full" };
 export type MemoryCard = { index: number; name: string; total_bytes: number; free_bytes: number; shared: boolean; live: boolean; counted_total_bytes: number; counted_free_bytes: number };
@@ -90,10 +98,13 @@ export type Asset = {
   triggers: { word: string; from: string }[]; description: string | null; cover: boolean; examples: AssetExample[]; problems: string[];
 };
 export type Unit = { index: number; job_id: string; seed: number };
-export type Task = { id: string; recipe: Recipe; units: Unit[] };
+/** `history_error`: the prompt history could not keep the prompt; the pictures are made anyway. */
+export type Task = { id: string; recipe: Recipe; units: Unit[]; history_error?: { code: string; detail: string } };
 export type WorkSummary = {
   id: string; created_at: number; width: number; height: number; prompt: string; operation: Operation;
   model: string; seed: number; parent: string | null; task: string | null; favorite: boolean; disliked: boolean;
+  /** The project the work was made in; absent for a work made outside one. */
+  project?: string | null;
 };
 /** A whole work as its sidecar keeps it; the recipe is the prepared one, with every field the model needs filled. */
 export type Work = {
@@ -117,13 +128,21 @@ export type ArtJobEvent =
 export class ArtError extends Error {
   code: string;
   refusal: Refusal;
-  constructor(code: string, detail: string, refusal: Refusal) {
+  /** The rest of the refusal's body: where in the text it went wrong, the name that is missing. */
+  details: PromptFault;
+  constructor(code: string, detail: string, refusal: Refusal, details: PromptFault = {}) {
     super(detail);
     this.name = "ArtError";
     this.code = code;
     this.refusal = refusal;
+    this.details = details;
   }
 }
+
+/** Where a fault of a prompt is: characters counted from 0 for `position`, from 1 for `line` and `column`; a fault inside a wildcard or a style has none of its own and names it. */
+export type PromptFault = { position?: number; line?: number; column?: number; name?: string; inner?: PromptFault & { error?: string; code?: string } };
+/** What `/prompts/random` answers: ready prompts and prompts that show the syntax, in `language`. */
+export type PromptSamples = { language: string; prompts: string[]; syntax: string[] };
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
@@ -132,15 +151,36 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(BASE + path, { ...init, headers });
   const text = await response.text();
   if (!response.ok) {
-    let body: { error?: string; detail?: string } & Refusal = {};
+    let body: { error?: string; detail?: string } & Refusal & PromptFault = {};
     try { body = JSON.parse(text) as typeof body; } catch { body = { detail: text }; }
-    throw new ArtError(body.error ?? `http_${response.status}`, body.detail ?? text, { requested: body.requested, alternative: body.alternative, problems: body.problems, symptoms: body.symptoms });
+    throw new ArtError(
+      body.error ?? `http_${response.status}`,
+      body.detail ?? text,
+      { requested: body.requested, alternative: body.alternative, problems: body.problems, symptoms: body.symptoms },
+      { position: body.position, line: body.line, column: body.column, name: body.name, inner: body.inner },
+    );
   }
   return JSON.parse(text) as T;
 }
 
 const post = <T,>(path: string, body: unknown) => call<T>(path, { method: "POST", body: JSON.stringify(body) });
 
+/** The queue as a whole: the picture in hand, how many wait, how many were taken out and are parked. */
+export type QueueState = { paused: boolean; running: string | null; cancelling: boolean; waiting: number; removed: number };
+/** Where an order puts a task: the front (ahead of everything), one place up or down, or after this many other waiting pictures. */
+export type QueuePlace = "top" | "up" | "down" | number;
+export type QueueUnitStatus = "queued" | "running" | "done" | "error" | "cancelled" | "interrupted" | "removed";
+/** A picture of a task as the service tells it now: `position` counts the picture in hand, `error` is the stable code and `error_text` its words. */
+export type QueueUnit = {
+  index: number; seed: number; job_id: string; status: QueueUnitStatus; work: string | null; error: string | null; error_text?: string;
+  stage?: string | null; pct?: number | null; eta_s?: number | null; position?: number | null; cancelling?: boolean;
+};
+export type QueueTaskStatus = "running" | "queued" | "removed" | "interrupted" | "failed" | "cancelled" | "done" | "broken";
+/** A task of the queue; a `broken` one has no recipe and no pictures, only the code and the words of what is wrong with its record. */
+export type QueueTask = {
+  id: string; status: QueueTaskStatus; count: number; units: QueueUnit[]; created_at?: number; stopping?: boolean; partial?: boolean;
+  counts?: Record<string, number>; eta_s?: number | null; recipe?: Recipe; code?: string; error_text?: string;
+};
 export const art = {
   models: () => call<{ models: ModelCard[] }>("/models").then((answer) => answer.models),
   plan: (recipe: Recipe) => post<Planned>("/tasks/plan", recipe),
@@ -153,13 +193,20 @@ export const art = {
     const given = Object.entries(query).filter(([, value]) => value).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
     return call<{ assets: Asset[] }>(`/assets${given.length ? `?${given.join("&")}` : ""}`).then((answer) => answer.assets);
   },
+  /** Ready prompts to start from and prompts that show the syntax; the service's language when `lang` is not given. */
+  randomPrompts: (query: { count?: number; lang?: string } = {}) => {
+    const given = Object.entries(query).filter(([, value]) => value != null).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
+    return call<PromptSamples>(`/prompts/random${given.length ? `?${given.join("&")}` : ""}`);
+  },
   assetCoverUrl: (id: string, full = false) => `${BASE}/assets/${encodeURIComponent(id)}/cover${full ? "?size=full" : ""}`,
   assetExampleUrl: (id: string, n: number, full = false) => `${BASE}/assets/${encodeURIComponent(id)}/examples/${n}${full ? "?size=full" : ""}`,
   /** `ahead` asks for the first place in the queue: the service reads it as `first`. */
-  create: (recipe: Recipe, options: { ahead?: boolean } = {}) => post<Task>("/tasks", options.ahead ? { ...recipe, first: true } : recipe),
-  works: (query: { limit?: number; before?: number; task?: string } = {}) => {
+  create: (recipe: Recipe, options: { ahead?: boolean; project?: string | null } = {}) =>
+    post<Task>("/tasks", { ...recipe, ...(options.ahead ? { first: true } : {}), ...(options.project ? { project: options.project } : {}) }),
+  /** `polled`: the window asks by itself to keep a screen current, which the hub counts as no feature. */
+  works: (query: { limit?: number; before?: number; task?: string; project?: string } = {}, polled = false) => {
     const given = Object.entries(query).filter(([, value]) => value != null).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
-    return call<{ works: WorkSummary[]; next: number | null }>(`/works${given.length ? `?${given.join("&")}` : ""}`);
+    return call<{ works: WorkSummary[]; next: number | null }>(`/works${given.length ? `?${given.join("&")}` : ""}`, polled ? { headers: { "x-hub-skip": "1" } } : {});
   },
   work: (id: string) => call<Work>(`/works/${encodeURIComponent(id)}`),
   deleteWork: (id: string, keepalive = false) => call<{ deleted: string }>(`/works/${encodeURIComponent(id)}`, { method: "DELETE", keepalive }),
@@ -167,6 +214,20 @@ export const art = {
   markWork: (id: string, marks: { favorite?: boolean; disliked?: boolean }) =>
     call<{ favorite: boolean; disliked: boolean }>(`/works/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(marks) }),
   cancelJob: (jobId: string) => post<unknown>(`/jobs/${encodeURIComponent(jobId)}/cancel`, {}),
+  queueTasks: () => call<{ tasks: QueueTask[]; queue: QueueState }>("/tasks"),
+  queuePause: () => post<QueueState>("/queue/pause", {}),
+  queueResume: () => post<QueueState>("/queue/resume", {}),
+  queueClearFinished: () => post<{ jobs: number; tasks: number }>("/jobs/clear", {}),
+  queueCancel: () => post<{ waiting_cancelled: number; running_stopping: string[]; queue: QueueState }>("/queue/cancel", {}),
+  queueSave: (path: string) => post<{ path: string; tasks: number }>("/queue/save", { path }),
+  taskStop: (id: string, when: "after_current" | "now") => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/stop`, { when }),
+  taskMove: (id: string, to: QueuePlace) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/move`, { to }),
+  taskRemove: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/remove`, {}),
+  taskRestore: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/restore`, {}),
+  taskRepeat: (id: string) => post<Task>(`/tasks/${encodeURIComponent(id)}/repeat`, {}),
+  taskRetry: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/retry`, {}),
+  taskContinue: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/continue`, {}),
+  taskDiscard: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/discard`, {}),
   /** Keeps a picture (PNG, JPEG or WebP bytes) as an input a recipe can name; the same bytes give the same id. */
   addInput: (picture: Blob) => call<Input>("/inputs", { method: "POST", body: picture, headers: { "Content-Type": picture.type || "application/octet-stream" } }),
   inputUrl: (id: string) => `${BASE}/inputs/${encodeURIComponent(id)}`,
@@ -174,7 +235,52 @@ export const art = {
   thumbUrl: (id: string, width: number) => `${BASE}/works/${encodeURIComponent(id)}/thumb?width=${width}`,
   /** The frame number keeps the address new, so the picture is read again when the frame changes. */
   previewUrl: (jobId: string, frame: number) => `${BASE}/jobs/${encodeURIComponent(jobId)}/preview?frame=${frame}`,
+  wildcards: (query: { text?: string; limit?: number } = {}) => call<WildcardList>(`/prompts/wildcards${queryOf(query)}`),
+  wildcard: (name: string) => call<WildcardFile>(`/prompts/wildcards/one${queryOf({ name })}`),
+  putWildcard: (name: string, values: string[]) => call<WildcardSaved>("/prompts/wildcards/one", { method: "PUT", body: JSON.stringify({ name, values }) }),
+  deleteWildcards: (names: string[]) => post<{ deleted: string[]; missing: string[] }>("/prompts/wildcards/delete", { names }),
+  importWildcards: (path: string, conflict: ImportConflict) => post<WildcardImport>("/prompts/wildcards/import", { path, conflict }),
+  styles: (query: { text?: string; favorites?: boolean } = {}) =>
+    call<{ styles: PromptStyle[] }>(`/prompts/styles${queryOf({ text: query.text, favorites: query.favorites ? "1" : undefined })}`).then((answer) => answer.styles),
+  createStyle: (style: { name: string; prompt?: string; negative?: string; params?: Record<string, unknown>; from_work?: string }) => post<PromptStyle>("/prompts/styles", style),
+  exportStyles: (format: "csv" | "json") => call<{ format: "csv" | "json"; count: number; text: string }>(`/prompts/styles/export${queryOf({ format })}`),
+  importStyles: (path: string) => post<{ created: string[]; skipped: string[]; failed: { name: string; code: string; detail: string }[] }>("/prompts/styles/import", { path }),
+  updateStyle: (id: string, patch: { name?: string; prompt?: string; negative?: string | null; params?: Record<string, unknown>; favorite?: boolean }) =>
+    call<PromptStyle>(`/prompts/styles/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  deleteStyle: (id: string) => call<{ deleted: string }>(`/prompts/styles/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  /** The cover of a style; the note it was made with and the count of previews finished in the window keep the address new when the cover is made again. */
+  styleCoverUrl: (style: Pick<PromptStyle, "id" | "cover">, revision = 0) => `${BASE}/prompts/styles/${encodeURIComponent(style.id)}/cover?rev=${encodeURIComponent(`${style.cover?.model ?? ""}|${style.cover?.subject ?? ""}|${revision}`)}`,
+  previewStyle: (id: string, ask: { model: string; subject?: string; seed?: number }) =>
+    post<{ style: string; task: Task }>(`/prompts/styles/${encodeURIComponent(id)}/preview`, ask),
+  compose: (ask: PromptAsk) => post<Composed>("/prompts/compose", ask),
+  variants: (ask: PromptAsk & { mode?: "all" | "random"; first?: number; count?: number }) => post<VariantList>("/prompts/variants", ask),
 };
+
+function queryOf(query: Record<string, string | number | undefined>): string {
+  const given = Object.entries(query).filter(([, value]) => value !== undefined && value !== "").map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
+  return given.length ? `?${given.join("&")}` : "";
+}
+
+export type WildcardList = { wildcards: { name: string; count: number }[]; total: number };
+export type WildcardFile = { name: string; values: string[] };
+export type WildcardSaved = { name: string; count: number; created: boolean };
+export type ImportConflict = "skip" | "replace" | "keep_both";
+export type WildcardImport = {
+  created: string[]; replaced: string[]; skipped: string[]; renamed: { from: string; to: string }[];
+  failed: { file: string; name: string | null; code: string; detail: string }[]; ignored: string[];
+};
+/** A style as the service lists it: text that wraps a prompt, with the picture it is shown by. */
+export type PromptStyle = {
+  id: string; name: string; prompt: string; negative?: string; params?: Record<string, unknown>;
+  builtin: boolean; favorite: boolean; has_cover: boolean;
+  cover?: { model: string; subject: string };
+  preview_job?: string;
+  preview_error?: { job: string; code: string; detail: string };
+};
+/** What a text is asked of the service with: the typed prompt, its negative part, the styles and the model that will make it. */
+export type PromptAsk = { prompt: string; negative?: string; styles?: string[]; model?: string; seed?: number };
+export type Composed = { seed: number; prompt: string; negative?: string; template?: string; negative_dropped?: string[] };
+export type VariantList = { total: number; capped: boolean; variants: { n: number; prompt: string; negative?: string }[]; negative_dropped?: string[] };
 
 /** Follows a job's events until it ends. Returns the function that stops following. */
 export function followJob(jobId: string, on: (event: ArtJobEvent) => void): () => void {

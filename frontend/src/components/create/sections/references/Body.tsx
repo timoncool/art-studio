@@ -123,6 +123,7 @@ function Card({ slot, at, last }: { slot: Slot; at: number; last: boolean }) {
         </div>
       </div>
       {cropping && <CropEditor slot={slot} n={n} />}
+      {slot.autoOff && !slot.enabled && <p className="cr-muted cr-ref-line">{t("create.refs.autoOff")}</p>}
       {slot.sent.state === "pending" && <p className="cr-muted cr-ref-line">{t("create.refs.preparing")}</p>}
       {slot.pad !== null && (
         <p className="cr-muted cr-ref-line">

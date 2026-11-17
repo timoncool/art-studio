@@ -7,6 +7,7 @@ import {
   cutCount, withMention, worded, REDUCE_PIXELS, addVerdict, nudged, unworded, cropFrame, type Slot,
 } from "../src/components/create/sections/references/logic";
 import { art } from "../src/lib/art";
+import { useSwitchNotice } from "../src/components/create/modelSwitch";
 import { addFiles, addReference, copyTag, recallWork } from "../src/components/create/sections/references/actions";
 import { cutTo, keepFirst, move, recallRefs, remove, clear, undoRemoval, UNDO_MS, switchOffAll, toggle, useReferences } from "../src/components/create/sections/references/store";
 
@@ -438,6 +439,19 @@ describe("a work dropped on the prompt field", () => {
     await recallWork("w-5");
     expect(useCreate.getState().prompt).toBe("@2 next to @1");
     expect(useReferences.getState().slots.map((one) => one.source)).toEqual([{ work: "a" }, { work: "b" }]);
+  });
+
+  it("moves to the model of a work read by its id quietly: no notice for values the recipe sets right after", async () => {
+    const recipe: Recipe = { model: "qwen-image-21", prompt: "a lake", count: 2 };
+    vi.spyOn(art, "work").mockResolvedValue({
+      id: "w-4", created_at: "2026-01-01T00:00:00Z", width: 1024, height: 1024, prompt: recipe.prompt, recipe, favorite: false, disliked: false, task: null, parent: null,
+      origin: { model: "qwen-image-21", seed: 1 },
+    } as never);
+    useSwitchNotice.setState({ notice: null });
+    useCreate.setState({ models: [model("plain", 0), model("qwen-image-21", 3)], modelId: "plain", tasks: [], prompt: "", steps: "30" });
+    await recallWork("w-4");
+    expect(useCreate.getState().modelId).toBe("qwen-image-21");
+    expect(useSwitchNotice.getState().notice).toBeNull();
   });
 
   it("says so when the task of the work is not one made from words", async () => {

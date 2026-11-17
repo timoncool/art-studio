@@ -99,7 +99,15 @@ fn judges_fit(backend: &str, chosen_cpu: bool, card: u64) -> bool {
 }
 
 pub fn setup_status(repo_root: &Path) -> SetupStatus {
+    setup_status_gated(repo_root, &[])
+}
+
+/// The status with the components of `gate` (the least a first run needs, `first_run::gate`) made required.
+pub fn setup_status_gated(repo_root: &Path, gate: &[String]) -> SetupStatus {
     let mut comps: Vec<ComponentStatus> = manifest().iter().map(|c| component_status(repo_root, c)).collect();
+    for c in comps.iter_mut().filter(|c| gate.contains(&c.id)) {
+        c.requirement = Requirement::Required;
+    }
     let mroot = crate::app::models_root(repo_root);
     let card = crate::engines::card_for_fit(repo_root);
     let chosen_cpu = selection::load_selection(&mroot).get("local_backend").and_then(Value::as_str).map(str::trim) == Some("cpu");

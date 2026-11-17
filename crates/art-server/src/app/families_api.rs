@@ -211,6 +211,11 @@ fn install_now(doc: &Doc, root: &Path, models_root: &Path, downloads: &Downloads
 /// models of the install that do not work in this build, each with its reason. An error carries its code as
 /// `error` and as `code`.
 pub(super) async fn install(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    install_body(state, body).await
+}
+
+/// The install of `install`, for the routes that start one for the person (the first run's download).
+pub(super) async fn install_body(state: AppState, body: Value) -> Response {
     let to_bin = |paths: &[std::path::PathBuf]| trash::delete_all(paths).map_err(|error| error.to_string());
     let answer = tokio::task::spawn_blocking(move || install_now(families::doc(), &state.repo_root, &state.models_root, &state.downloads, &EngineRuns::of(&state.engines), state.engines.card_for_choice(), &body, &to_bin)).await;
     match joined(answer) {

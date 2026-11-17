@@ -4,6 +4,11 @@ use super::*;
 
 /// What a tool that changes something did, for the journal: the verb and the kind of thing (the window words them).
 pub(super) const JOURNAL: &[(&str, &str, &str)] = &[
+    ("engines_pin", "update", "engine"),
+    ("engines_update", "download", "engine"),
+    ("engines_rollback", "apply", "engine"),
+    ("engines_folder_set", "update", "engine"),
+    ("updates_install", "apply", "program"),
     ("models_download", "download", "model"),
     ("models_cancel_download", "cancel", "download"),
     ("models_remove", "delete", "model"),
@@ -17,6 +22,12 @@ pub(super) const JOURNAL: &[(&str, &str, &str)] = &[
     ("catalog_key_delete", "delete", "key"),
     ("catalog_install", "download", "model"),
     ("families_install", "download", "model"),
+    ("first_run_download", "download", "model"),
+    ("first_run_download_set", "download", "model"),
+    ("first_run_set_mode", "update", "setting"),
+    ("first_run_set_low_memory", "update", "setting"),
+    ("first_run_finish", "update", "setting"),
+    ("consent_set", "update", "setting"),
     ("asset_delete", "delete", "model"),
     ("assets_scan", "update", "model"),
     ("job_cancel", "cancel", "job"),

@@ -1,14 +1,20 @@
-import { useEffect, useState } from "react";
+import { lazy, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Keyboard, X } from "lucide-react";
-import { named } from "../../lib/a11y";
-import { openHelp, openSettings } from "../../lib/settingsNav";
+import { openHelp, openSettings, OPEN_KEYS_EVENT } from "../../lib/settingsNav";
 import { useCommands } from "../../lib/commands";
 import { modalOpen } from "../../lib/modal";
+import { areaAt, useTrackFocusArea } from "../../lib/keyArea";
+import { isPlainKey, resolveKey } from "../../lib/keymap";
+import { currentOverrides, hasHandler, isPaletteOpen, isRecording, keysOf, runHandler, setPaletteOpen, useKeyAction } from "../../lib/keyStore";
+import { comboOf, typingIn } from "../../lib/shortcuts";
+import { useStore, type Section } from "../../store";
+import { useCreate } from "../create/createStore";
+import LazyPart from "../LazyPart";
 import CommandPalette from "./CommandPalette";
-import { SHORTCUTS, matches, typingIn } from "../../lib/shortcuts";
+import { useProjects } from "../projects/projectStore";
+const KeysList = lazy(() => import("./KeysList"));
 
-// Focus in an input or an open modal: the window's hotkeys are not intercepted.
+// A select takes the keys of a list as a field does.
 function typing(e: KeyboardEvent): boolean {
   return typingIn(e.target) || e.target instanceof HTMLSelectElement;
 }
@@ -19,68 +25,82 @@ function toggleFullscreen() {
   else document.documentElement.requestFullscreen().catch((e: unknown) => console.warn("[hotkeys] fullscreen:", e));
 }
 
-function ShortcutsHelp({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation();
-  useEffect(() => {
-    const h = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h);
-  }, [onClose]);
-  const keys = SHORTCUTS;
-  const rows: [string, string][] = [
-    [keys.settings, t("hotkeys.settings")],
-    [keys.palette, t("hotkeys.palette")],
-    [keys.help, t("hotkeys.helpWindow")],
-    [keys.fullscreen, t("hotkeys.fsWindow")],
-    [keys.shortcuts, t("hotkeys.help")],
-    [keys.loraQuick, t("hotkeys.loraQuick")],
-    ["Esc", t("hotkeys.esc")],
-  ];
-  return (
-    <div className="fixed inset-0 z-[60] grid place-items-center glass-scrim anim-fade" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-labelledby="hotkeys-title" className="w-[min(92vw,480px)] rounded-xl glass-panel anim-pop overflow-hidden" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-2 px-4 py-3 border-b border-[var(--color-border)]">
-          <Keyboard size={16} className="text-[var(--color-accent)]" />
-          <span id="hotkeys-title" className="text-[14px] font-semibold">{t("hotkeys.title")}</span>
-          <button onClick={onClose} {...named(t("a11y.close"))} className="ml-auto text-[var(--color-muted)] hover:text-[var(--color-text)]"><X size={16} /></button>
-        </div>
-        <div className="p-2">
-          {rows.map(([key, act]) => (
-            <div key={key} className="flex items-center justify-between px-3 py-1.5 rounded-lg hover:bg-[var(--color-surface-2)] transition-colors">
-              <span className="text-[13px] text-[var(--color-text)]">{act}</span>
-              <kbd className="mono text-[11px] px-2 py-0.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border)] text-[var(--color-muted)] shrink-0 ml-4">{key}</kbd>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
+const SECTION_KEYS: Section[] = ["home", "create", "library", "models", "training", "scenarios", "plugins"];
+
+// Over a modal window these still act: the palette opens over dialogs (W9), fullscreen and the scale are the page's; the switcher's key is taken so the browser's print never opens, the switcher itself stays shut.
+const OVER_MODAL: ReadonlySet<string> = new Set(["palette", "fullscreen", "scale-up", "scale-down", "scale-reset", "projects"]);
+
+const SCALE: ReadonlySet<string> = new Set(["scale-up", "scale-down", "scale-reset"]);
+
+// Over the palette too, the browser's own action of these keys is held back; their handlers decide whether to act.
+const PRINT_KEPT: ReadonlySet<string> = new Set(["projects"]);
+
+// Held down, only the scale keeps going; the rest act once per press.
+const REPEATING: ReadonlySet<string> = new Set(["scale-up", "scale-down"]);
+
+function SectionKey({ section }: { section: Section }) {
+  const setSection = useStore((s) => s.setSection);
+  useKeyAction(`section-${section}`, () => setSection(section));
+  return null;
 }
 
-/** The window's own shortcuts: a fresh start, settings, help, full screen and the `?` list of them all. */
+function openSwitcher() {
+  if (!modalOpen() && !isPaletteOpen() && useStore.getState().stage === "ready") useProjects.getState().set({ switcher: true });
+}
+
+/** The window's shortcuts: one handler picks the action of a key by the area that has the focus; the `?` list and the palette read the same table. */
 export default function Hotkeys() {
   const { t } = useTranslation();
   const [shown, setShown] = useState(false);
   const [palette, setPalette] = useState(false);
+  const setSection = useStore((s) => s.setSection);
+  const ready = useStore((s) => s.stage === "ready");
   const group = t("palette.groups.window");
+  useTrackFocusArea();
+  useKeyAction("palette", () => setPalette(true));
+  useKeyAction("settings", () => openSettings("models"));
+  useKeyAction("help", openHelp);
+  useKeyAction("fullscreen", toggleFullscreen);
+  useKeyAction("shortcuts", () => setShown(true));
+  useKeyAction("projects", openSwitcher);
   useCommands("hotkeys", [
     { id: "fullscreen", label: t("hotkeys.fsWindow"), group, run: toggleFullscreen },
     { id: "shortcuts", label: t("hotkeys.title"), group, run: () => setShown(true) },
+    ...SECTION_KEYS.map((name) => ({ id: `section-${name}`, label: t("keys.openSection", { name: t(`rail.${name}`) }), group, run: () => setSection(name) })),
+    { id: "show-panel-create-settings", label: t("keys.showPanel", { name: t("create.settings") }), group, run: () => { setSection("create"); useCreate.getState().set({ panelOpen: true }); } },
   ]);
   useEffect(() => {
+    setPaletteOpen(palette);
+  }, [palette]);
+  useEffect(() => {
+    const open = () => setShown(true);
+    window.addEventListener(OPEN_KEYS_EVENT, open);
+    return () => window.removeEventListener(OPEN_KEYS_EVENT, open);
+  }, []);
+  useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if (matches(e, "fullscreen")) { e.preventDefault(); toggleFullscreen(); return; }
-      if (matches(e, "palette") && !modalOpen(true)) { e.preventDefault(); setPalette(true); return; }
-      if (typing(e) || modalOpen()) return;
-      if (matches(e, "help")) { e.preventDefault(); openHelp(); return; }
-      if (matches(e, "settings")) { e.preventDefault(); openSettings("models"); return; }
-      if (matches(e, "shortcuts")) setShown(true);
+      if (isRecording()) return;
+      const combo = comboOf(e);
+      if (combo === null) return;
+      if (isPaletteOpen()) {
+        if (keysOf("palette").includes(combo) && !(typing(e) && isPlainKey(combo))) { e.preventDefault(); setPalette(false); return; }
+      }
+      const area = areaAt(e.target instanceof Element ? e.target : null, useStore.getState().section);
+      const def = resolveKey(combo, { area, typing: typing(e) }, currentOverrides(), hasHandler);
+      if (!def) return;
+      if (isPaletteOpen() && !SCALE.has(def.id) && !PRINT_KEPT.has(def.id)) return;
+      if (!OVER_MODAL.has(def.id) && modalOpen()) return;
+      e.preventDefault();
+      if (e.repeat && !REPEATING.has(def.id)) return;
+      runHandler(def.id);
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, []);
   return (
     <>
-      {shown && <ShortcutsHelp onClose={() => setShown(false)} />}
+      {ready && SECTION_KEYS.map((name) => <SectionKey key={name} section={name} />)}
+      {shown && <LazyPart floating onClose={() => setShown(false)}><KeysList onClose={() => setShown(false)} /></LazyPart>}
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
     </>
   );

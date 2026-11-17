@@ -1,7 +1,8 @@
 import type { ParseKeys } from "i18next";
 import type { MemoryExit, ModelCard, Operation, Recipe, Sides, Size, Work } from "../../lib/art";
-import type { Mode } from "./createLogic";
+import { typedOf, type Mode } from "./createLogic";
 import type { PlanLine, TaskView, UnitView } from "./createStore";
+import { settingsFrom, type Kept, type Settings } from "./form/settings";
 import { memoryProblem } from "./memoryExits";
 import { isNotInstalled, unavailableKey } from "./modelDownload";
 import type { Problem, Words } from "./sections";
@@ -25,14 +26,23 @@ export type Fixes = {
   word?: (words: Words) => string;
 };
 
-/** The strength a control may hold: whole percents inside the range. */
-export const keptStrength = (value: number): number => Math.min(REFINE.max, Math.max(REFINE.min, Math.round(value)));
+/** The strongest refinement of a model in percent: the limit the model publishes (the service refuses above it), never above the window's own. */
+export function refineMax(model: ModelCard | undefined): number {
+  const published = model?.caps.max_refine_strength;
+  return published == null ? REFINE.max : Math.min(REFINE.max, Math.floor(published * 100 + 1e-6));
+}
 
-/** The strength a text being typed already names: a whole number inside the range, else null ("4" on the way to "40" is not one). */
-export function typedStrength(text: string): number | null {
+/** The strength a refinement of `model` runs at, in percent: what the person set, stopped at the model's strongest (the control shows the same). */
+export const heldStrength = (strength: number, model: ModelCard | undefined): number => Math.min(strength, refineMax(model));
+
+/** The strength a control may hold: whole percents from the least to `max`. */
+export const keptStrength = (value: number, max: number = REFINE.max): number => Math.min(max, Math.max(REFINE.min, Math.round(value)));
+
+/** The strength a text being typed already names: a whole number from the least to `max`, else null ("4" on the way to "40" is not one). */
+export function typedStrength(text: string, max: number = REFINE.max): number | null {
   if (!/^\d+$/.test(text.trim())) return null;
   const value = Number(text.trim());
-  return value >= REFINE.min && value <= REFINE.max ? value : null;
+  return value >= REFINE.min && value <= max ? value : null;
 }
 
 export type LaunchState = {
@@ -75,7 +85,8 @@ export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
   if (!model) {
     add("no-model", { key: "create.launch.problem.noModel" }, { words: { key: "create.launch.fix.chooseModel" }, run: fixes.openPanel });
   } else if (isNotInstalled(model)) {
-    add("model-unavailable", { key: "create.launch.problem.notInstalled", values: { name: model.name } }, { words: { key: "create.launch.fix.openModels" }, run: fixes.openModels });
+    const named = mode !== "upscale" && mode !== "extend" && state.sections.some((problem) => problem.id.startsWith("parts."));
+    if (!named) add("model-unavailable", { key: "create.launch.problem.notInstalled", values: { name: model.name } }, { words: { key: "create.launch.fix.openModels" }, run: fixes.openModels });
   } else if (model.unavailable) {
     add("model-unavailable", { key: unavailableKey(model.unavailable.code) }, anotherModel);
   } else {
@@ -111,6 +122,12 @@ export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
 export const startOnStage = <Start,>(start: Start | null, unit: object | null): Start | null => (unit ? null : start);
 
 export const blocking = (problems: Problem[]): Problem[] => problems.filter((problem) => problem.blocks);
+
+const NO_FIXES: Fixes = { openPanel: () => {}, openModels: () => {}, focusPrompt: () => {}, useSize: () => {}, pickStart: () => {} };
+
+/** What stops a launch from words, as the main button reads it; the camera card's "four lights" is stopped by exactly these. */
+export const wordsStops = (form: { model: ModelCard | undefined; prompt: string; plan: PlanLine; sections: Problem[] }): Problem[] =>
+  blocking(launchProblems({ ...form, mode: null, variation: "slight", sides: { left: 0, right: 0, top: 0, bottom: 0 }, hasStart: false }, NO_FIXES));
 
 export type Route = {
   model: string | null;
@@ -181,17 +198,6 @@ export function remaining(seconds: number): Words {
   const minutes = Math.max(1, Math.round(whole / 60));
   if (minutes < 60) return { key: "create.launch.leftMinutes", values: { value: minutes } };
   return { key: "create.launch.leftHours", values: { hours: Math.floor(minutes / 60), minutes: minutes % 60 } };
-}
-
-export type LaunchKey = "vary" | "upscale";
-type KeyFields = { key: string; code: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean; repeat: boolean };
-
-/** The single keys of a finished picture, by their place on the keyboard so any layout gives them: V opens its variations, U its enlargement. */
-export function launchKey(event: KeyFields): LaunchKey | null {
-  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.repeat) return null;
-  if (event.code === "KeyV" || (!event.code && event.key.toLowerCase() === "v")) return "vary";
-  if (event.code === "KeyU" || (!event.code && event.key.toLowerCase() === "u")) return "upscale";
-  return null;
 }
 
 type Paced = Pick<UnitView, "step" | "pace" | "stepAt">;
@@ -302,17 +308,6 @@ export function outcomeOf(task: TaskView): Outcome | null {
   return task.units.some((unit) => unit.status === "done") ? "done" : "failed";
 }
 
-/** The tasks that were being made at the last look and have ended since; `seen` is updated to this look. */
-export function endedSince(seen: Set<string>, tasks: TaskView[]): { task: TaskView; outcome: Outcome }[] {
-  const ended: { task: TaskView; outcome: Outcome }[] = [];
-  for (const task of tasks) {
-    const outcome = outcomeOf(task);
-    if (outcome === null) seen.add(task.id);
-    else if (seen.delete(task.id)) ended.push({ task, outcome });
-  }
-  return ended;
-}
-
 /** A past recipe ready for another launch: what the picture was made of, without its seed and its count. */
 function reusable(recipe: Recipe): Recipe {
   const kept = { ...recipe };
@@ -323,7 +318,12 @@ function reusable(recipe: Recipe): Recipe {
 
 /** "More like this" and "N variants with other seeds": the picture's own recipe with new seeds; typed words stand in for its prompt. */
 export function withNewSeeds(work: Pick<Work, "recipe">, count: number, prompt = ""): Recipe {
-  return { ...reusable(work.recipe), count, ...(prompt ? { prompt } : {}) };
+  const made = { ...reusable(work.recipe), count };
+  delete made.variants;
+  if (!prompt) return made;
+  // a recipe that keeps its template is final: new words must be written out and styled again, so the template goes
+  delete made.template;
+  return { ...made, prompt };
 }
 
 /** "Repeat exactly": the picture's recipe with the picture's own seed, once. */
@@ -333,19 +333,19 @@ export function exactRecipe(work: Pick<Work, "recipe" | "origin">): Recipe {
 
 /** What "Repeat the settings" gives the form: never a size, never a model that cannot run. */
 export type Repeated = {
-  patch: { prompt: string; negative: string; steps: string; seed: string; modelId?: string };
+  patch: Partial<Settings> & { prompt: string; negative: string; seed: string; modelId?: string };
   /** The name of the picture's model when it is not installed: the form keeps its own. */
   missingModel: string | null;
 };
 
-export function repeatedSettings(work: Pick<Work, "recipe" | "origin" | "prompt">, models: ModelCard[]): Repeated {
+export function repeatedSettings(work: Pick<Work, "recipe" | "origin" | "prompt">, models: ModelCard[], form: { kept?: Record<string, Kept> } = {}): Repeated {
   const card = models.find((one) => one.id === work.recipe.model);
   const usable = card && !card.unavailable ? card : null;
-  const steps = work.recipe.steps;
+  // the numbers of a model that cannot run are not put on another model: the form keeps its own
+  const settings = usable ? settingsFrom(work.recipe, usable, form.kept?.[usable.id]) : {};
   return {
     patch: {
-      prompt: work.recipe.prompt ?? work.prompt, negative: work.recipe.negative ?? "",
-      steps: steps == null || steps === usable?.defaults.steps ? "" : String(steps), seed: String(work.origin.seed),
+      prompt: typedOf(work.recipe, work.prompt), negative: work.recipe.negative ?? "", ...settings, seed: String(work.origin.seed),
       ...(usable ? { modelId: usable.id } : {}),
     },
     missingModel: usable ? null : card?.name ?? work.origin.model ?? work.recipe.model,

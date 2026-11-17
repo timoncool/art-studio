@@ -18,7 +18,7 @@ fn recipe_properties() -> Value {
         "source_work": { "type": "string", "description": "the work to start from (works_list): every operation but create needs source_work or source_input" },
         "source_input": { "type": "string", "description": "an input picture to start from instead of a work (input_add)" },
         "source_of": { "type": "string", "description": "with source_input: the work that input was made from, kept as the parent of the result" },
-        "strength": { "type": "number", "minimum": 0, "maximum": 1, "description": "how far from the source: 0 keeps it, 1 ignores it; 0.6 by default" },
+        "strength": { "type": "number", "minimum": 0, "maximum": 1, "description": "how far from the source: 0 keeps it, 1 ignores it; 0.6 by default. A refine above the model's caps.max_refine_strength (image_models) is refused with bad_request on source.strength, never run weaker" },
         "mask_work": { "type": "string", "description": "for fill: a work of the source's size, white where the picture is redrawn" },
         "mask_input": { "type": "string", "description": "for fill: an input picture (input_add) of the source's size, white where the picture is redrawn" },
         "reference_works": { "type": "array", "items": { "type": "string" }, "description": "works the model looks at while it follows the words (a person, a thing, a style); only for a model whose caps.references is above 0" },
@@ -174,7 +174,7 @@ pub(super) fn tools() -> Vec<Tool> {
         // ---------------------------------------------------------------- creating
         Tool {
             name: "image_plan",
-            description: "Check a picture before making it: answers the recipe with every default filled and the plan - whether it fits the memory (fits, with_offload, does_not_fit), the memory it takes and the seconds it should take (time_source: measured on this computer, measured_other_start when only runs that started otherwise answer the size (runs of a loaded model for a picture that loads it first, or the reverse; a loaded model is also timed by the steps after the first of the run that loaded it), engine, or unknown; time_stale when measured on another driver; with weights off the card, peak_overrun_bytes is the memory the engine takes above its budget, counted in the plan, and peak_overrun_source says whether it was measured on this model or is the recorded figure). problems lists what stops the launch for lack of memory: which memory (card or ram) and when (loading, drawing, decoding), the bytes needed and allowed, and the exits - weights_to_ram and weights_from_disk change the setting memory_mode (settings_set with exit.setting), smaller_size names a size that fits, smaller_quant a smaller quantization of the catalogue (settings_set with exit.setting, quant.<family>=<quant>, chooses it; when exit.quant.installed is false, families_install with its family and quant downloads it, and the model keeps its quantization until the files are on disk), tiled_decode a raw setting of the recipe. Nothing of these is ever applied by itself: a model larger than the card stops under memory_mode auto until a person or an agent chooses. memory is what the plan was made against (the card the engine computes on), weights_layout where the model lies (card, memory, disk) for a plan that runs. A recipe the model cannot honour is refused with the reason; a refused size comes with the size the model takes instead.",
+            description: "Check a picture before making it: answers the recipe with every default filled and the plan - whether it fits the memory (fits, with_offload, does_not_fit), the memory it takes and the seconds it should take (time_source: measured on this computer, measured_other_start when only runs that started otherwise answer the size (runs of a loaded model for a picture that loads it first, or the reverse; a loaded model is also timed by the steps after the first of the run that loaded it), engine, journal (from the pictures made here, for a recipe the engine and the measures do not time), or unknown; time_stale when measured on another driver; with weights off the card, peak_overrun_bytes is the memory the engine takes above its budget, counted in the plan, and peak_overrun_source says whether it was measured on this model or is the recorded figure). problems lists what stops the launch for lack of memory: which memory (card or ram) and when (loading, drawing, decoding), the bytes needed and allowed, and the exits - weights_to_ram and weights_from_disk change the setting memory_mode (settings_set with exit.setting), smaller_size names a size that fits, smaller_quant a smaller quantization of the catalogue (settings_set with exit.setting, quant.<family>=<quant>, chooses it; when exit.quant.installed is false, families_install with its family and quant downloads it, and the model keeps its quantization until the files are on disk), tiled_decode a raw setting of the recipe. Nothing of these is ever applied by itself: a model larger than the card stops under memory_mode auto until a person or an agent chooses. memory is what the plan was made against (the card the engine computes on), weights_layout where the model lies (card, memory, disk) for a plan that runs. A recipe the model cannot honour is refused with the reason; a refused size comes with the size the model takes instead.",
             schema: || object(recipe_properties(), &["model"]),
             call: |args| post("/tasks/plan".into(), recipe(args)?),
         },
@@ -203,6 +203,20 @@ pub(super) fn tools() -> Vec<Tool> {
             description: "The latest preview frame of a picture that is being made, as an image. There is none before the first step and after the job ended: then look at its work.",
             schema: || id_only("job_id", "job id image_create returned"),
             call: |args| get(format!("/jobs/{}/preview", segment(&text(args, "job_id")?))),
+        },
+        Tool {
+            name: "runs_list",
+            description: "The run journal: the latest pictures the engines made, oldest first, each with the time it took to load, to step and to decode, the memory of the card at its peak (and how it was seen: process or card), what the plan said beforehand and the settings the engine really applied; and beside them the medians by model, engine build and size. model narrows it to one model, last says how many runs (100 by default). image_plan's seconds come from these runs and are null until one of the same model, size and build was made.",
+            schema: || {
+                object(
+                    json!({
+                        "model": { "type": "string", "description": "a model id from image_models" },
+                        "last": { "type": "integer", "minimum": 0, "description": "how many of the latest runs, 100 by default" },
+                    }),
+                    &[],
+                )
+            },
+            call: |args| get(format!("/runs{}", query(&[("model", given(args, "model")), ("last", given(args, "last"))]))),
         },
         Tool {
             name: "input_add",
