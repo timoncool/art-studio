@@ -40,6 +40,10 @@ type State = {
   steps: string;
   /** Empty asks for a new seed for every task. */
   seed: string;
+  /** Carried from an example of the Models screen; sent only while the chosen model takes a negative prompt. */
+  negative: string;
+  /** The exact size of an example, used instead of the aspect's until an aspect or a model is picked. */
+  exactSize: Size | null;
   tasks: TaskView[];
   activeTask: string | null;
   activeUnit: number;
@@ -61,6 +65,8 @@ type State = {
   viewing: string | null;
   load: () => Promise<void>;
   set: (patch: Partial<Pick<State, "modelId" | "prompt" | "aspect" | "count" | "steps" | "seed" | "panelOpen" | "modePrompt" | "factor" | "sides" | "viewing">>) => void;
+  /** Takes an example's recipe from the Models screen: the prompt and the settings it carries replace the screen's. */
+  fill: (example: { modelId: string | null; prompt: string; negative: string; size: Size | null; steps: number | null; seed: number | null }) => void;
   askPlan: () => Promise<void>;
   submit: (size?: { width: number; height: number }) => Promise<void>;
   /** The main button: the mode's action, else a task from the prompt; false when there was nothing to start. */
@@ -88,8 +94,9 @@ const whole = (text: string): number | undefined => {
 function recipeOf(state: State, size?: { width: number; height: number }): Recipe | null {
   const model = state.models.find((card) => card.id === state.modelId);
   if (!model || !state.prompt.trim()) return null;
-  const { width, height } = size ?? sizeFor(model, state.aspect);
-  return { model: model.id, prompt: state.prompt.trim(), width, height, count: state.count, steps: whole(state.steps) || undefined, seed: whole(state.seed) };
+  const { width, height } = size ?? state.exactSize ?? sizeFor(model, state.aspect);
+  const negative = model.caps.negative_prompt && state.negative ? state.negative : undefined;
+  return { model: model.id, prompt: state.prompt.trim(), negative, width, height, count: state.count, steps: whole(state.steps) || undefined, seed: whole(state.seed) };
 }
 
 export const useCreate = create<State>((set, get) => {
@@ -123,7 +130,7 @@ export const useCreate = create<State>((set, get) => {
   const modelOf = (state: State) => state.models.find((card) => card.id === state.modelId);
   let planAsk = 0;
   return {
-    models: [], loaded: false, loadError: null, modelId: null, prompt: "", aspect: "1:1", count: 1, steps: "", seed: "",
+    models: [], loaded: false, loadError: null, modelId: null, prompt: "", aspect: "1:1", count: 1, steps: "", seed: "", negative: "", exactSize: null,
     tasks: [], activeTask: null, activeUnit: 0, plan: { state: "idle" }, submitting: false, submitError: null, panelOpen: false,
     tasksOpen: savedTasksOpen(), mode: null, modePrompt: "", factor: 2, extendAspect: "16:9", sides: { left: 0, right: 0, top: 0, bottom: 0 },
     marks: {}, lineage: {}, viewing: null,
@@ -146,7 +153,12 @@ export const useCreate = create<State>((set, get) => {
         set({ loaded: true, loadError: message(problem) });
       }
     },
-    set: (patch) => set(patch),
+    set: (patch) => set("aspect" in patch || "modelId" in patch ? { ...patch, exactSize: null, ...("modelId" in patch ? { negative: "" } : {}) } : patch),
+    fill: (example) => set((state) => ({
+      modelId: example.modelId ?? state.modelId, prompt: example.prompt, negative: example.negative, exactSize: example.size,
+      steps: example.steps === null ? "" : String(example.steps), seed: example.seed === null ? "" : String(example.seed),
+      mode: null, modePrompt: "",
+    })),
     askPlan: async () => {
       const recipe = recipeOf(get());
       const mine = ++planAsk;

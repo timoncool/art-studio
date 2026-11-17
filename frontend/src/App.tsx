@@ -15,6 +15,7 @@ import TopBar from "./components/shell/TopBar";
 import Rail from "./components/shell/Rail";
 import CreateScreen from "./components/create/CreateScreen";
 import LibraryScreen from "./components/library/LibraryScreen";
+import ModelsScreen from "./components/models/ModelsScreen";
 import Hotkeys from "./components/shell/Hotkeys";
 import FirstRun from "./components/setup/FirstRun";
 import { applyUiScale, scaleForKey, setUiScale, storedUiScale, UI_SCALE_EVENT } from "./lib/uiScale";
@@ -118,7 +119,7 @@ export default function App() {
         <div className="flex-1 min-h-0 flex">
           <Rail />
           <main data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
-            {section === "create" ? <CreateScreen /> : section === "library" ? <LibraryScreen /> : (
+            {section === "create" ? <CreateScreen /> : section === "library" ? <LibraryScreen /> : section === "models" ? <ModelsScreen /> : (
               <div className="flex-1 grid place-items-center text-center text-[var(--color-muted)]">
                 <div>
                   <div className="text-base font-semibold text-[var(--color-text)]">{t(`rail.${section}`)}</div>

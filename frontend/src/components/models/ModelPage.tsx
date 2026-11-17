@@ -1,0 +1,298 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { BadgeDollarSign, ChevronLeft, ChevronRight, CircleSlash, Download, ExternalLink, GitFork, KeyRound, Loader2, Sparkles, UserCheck, X } from "lucide-react";
+import { named } from "../../lib/a11y";
+import type { Entry, Example, Version } from "../../lib/catalog";
+import { useEscapeLayer } from "../../lib/escape";
+import { fmtBytes } from "../../lib/format";
+import { typingIn } from "../../lib/shortcuts";
+import { useStore } from "../../store";
+import { useCreate } from "../create/createStore";
+import { isNotInstalled } from "../create/modelDownload";
+import { InstallBar, InstallButton } from "../create/ModelInstall";
+import { askPromptFocus } from "../create/promptFocus";
+import type { ModelInstall } from "../create/useModelInstall";
+import Lightbox from "../viewer/Lightbox";
+import type { LightboxItem } from "../viewer/lightboxLogic";
+import Cover from "./Cover";
+import Failure from "./Failure";
+import { AccessMark } from "./ModelTile";
+import { baseWord, blurRadius, dateWord, exampleRecipe, fileInstalled, setFor, versionMarks, withTriggers, type Family } from "./modelsLogic";
+import { INSTALLED, useModels } from "./modelsStore";
+
+const EXAMPLE_TILE = 220;
+const LONG_LINES = 8;
+const LINE_LETTERS = 90;
+const HASH_SHOWN = 10;
+const FACTS = [
+  ["steps", "create.steps"], ["cfg", "viewer.guidance"], ["sampler", "viewer.sampler"], ["scheduler", "viewer.scheduler"], ["seed", "library.seed"], ["size", "library.size"],
+] as const;
+
+const isLong = (text: string) => text.split("\n").length > LONG_LINES || text.length > LONG_LINES * LINE_LETTERS;
+const plain = (value: unknown): string | null => (typeof value === "number" || (typeof value === "string" && value.trim() !== "") ? String(value) : null);
+const number = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
+const text = (value: unknown): string | undefined => (typeof value === "string" && value ? value : undefined);
+
+function viewerItem(example: Example, at: number): LightboxItem {
+  const { media, params } = example;
+  return {
+    id: String(at), prompt: example.prompt ?? "", width: media.width ?? 0, height: media.height ?? 0,
+    steps: number(params.steps), seed: number(params.seed), guidance: number(params.cfg), sampler: text(params.sampler), scheduler: text(params.scheduler),
+    remote: { file: media.url, thumb: media.preview_url ?? media.url },
+  };
+}
+
+function Licence({ entry }: { entry: Entry }) {
+  const { t } = useTranslation();
+  const { licence } = entry;
+  const rights = [
+    licence.commercial == null ? null : { on: licence.commercial, Icon: BadgeDollarSign, words: licence.commercial ? t("models.licence.commercialYes") : t("models.licence.commercialNo") },
+    licence.derivatives == null ? null : { on: licence.derivatives, Icon: GitFork, words: licence.derivatives ? t("models.licence.derivativesYes") : t("models.licence.derivativesNo") },
+    licence.credit_required == null ? null : { on: !licence.credit_required, Icon: UserCheck, words: licence.credit_required ? t("models.licence.creditYes") : t("models.licence.creditNo") },
+  ].filter((right) => right !== null);
+  if (rights.length === 0 && !licence.name) return <p className="md-quiet">{t("models.licence.unknown")}</p>;
+  return (
+    <div className="md-rights">
+      {rights.map(({ on, Icon, words }) => <span key={words} className={`md-right-mark${on ? "" : " off"}`} {...named(words)}><Icon size={18} /></span>)}
+      {licence.name && (licence.url
+        ? <a className="md-link" href={licence.url} target="_blank" rel="noreferrer">{licence.name}<ExternalLink size={12} /></a>
+        : <span className="md-quiet">{licence.name}</span>)}
+    </div>
+  );
+}
+
+function Body({ entry, version, install }: { entry: Entry; version: Version; install: ModelInstall }) {
+  const { t, i18n } = useTranslation();
+  const adult = useModels((s) => s.adult);
+  const sources = useModels((s) => s.sources);
+  const chosen = useModels((s) => s.version);
+  const sets = useCreate((s) => s.models);
+  const setSection = useStore((s) => s.setSection);
+  const [whole, setWhole] = useState(false);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [added, setAdded] = useState(false);
+  const source = sources.find((one) => one.id === entry.source);
+  const blurOf = (example: Example) => blurRadius(example.media.adult_level, EXAMPLE_TILE, adult);
+  const shown = useMemo(
+    () => version.examples.flatMap((example, at) => (example.media.kind === "image" && blurRadius(example.media.adult_level, EXAMPLE_TILE, adult) === 0 ? [viewerItem(example, at)] : [])),
+    [version, adult],
+  );
+  const marks = versionMarks(entry.versions, INSTALLED);
+  const own = sets.filter((set) => set.family === version.family);
+  const absent = own.length > 0 && own.every(isNotInstalled) ? own[0] : null;
+  const absentView = absent ? install.view(absent) : null;
+  const parts = absentView ? absentView.need.ids.flatMap((id) => install.status?.components.filter((part) => part.id === id).map((part) => part.name) ?? []) : [];
+
+  const toCreate = (example: Example) => {
+    const create = useCreate.getState();
+    const set = setFor(version.family, create.models, create.modelId);
+    const recipe = exampleRecipe(example, set);
+    if (!recipe) return;
+    create.fill({ modelId: set ? set.id : null, prompt: recipe.prompt, negative: recipe.negative, size: recipe.size, steps: recipe.steps, seed: recipe.seed });
+    askPromptFocus();
+    useModels.getState().close();
+    setSection("create");
+  };
+  const toPrompt = (words: string[]) => {
+    const create = useCreate.getState();
+    create.set({ prompt: withTriggers(create.prompt, words) });
+    setAdded(true);
+  };
+
+  return (
+    <div className="md-cols">
+      <div className="md-left">
+        {entry.description && (
+          <section className="md-block">
+            <span className="md-kick">{t("models.page.description")}</span>
+            <p className={`md-desc${whole || !isLong(entry.description) ? "" : " clamp"}`}>{entry.description}</p>
+            {isLong(entry.description) && <button type="button" className="md-more" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? t("models.page.less") : t("models.page.more")}</button>}
+          </section>
+        )}
+        <section className="md-block">
+          <span className="md-kick">{t("models.page.examples")}</span>
+          {version.examples.length === 0 && <p className="md-quiet">{t("models.page.noExamples")}</p>}
+          <div className="md-gallery">
+            {version.examples.map((example, at) => {
+              const recipe = exampleRecipe(example, null);
+              const facts = FACTS.flatMap(([field, label]) => { const value = plain(example.params[field]); return value ? [{ label, value }] : []; });
+              const viewable = shown.some((item) => item.id === String(at));
+              return (
+                <figure key={example.media.url} className="md-example">
+                  <button type="button" className="md-example-pic" disabled={!viewable} aria-label={example.prompt || t("viewer.open")} title={viewable ? t("viewer.open") : undefined}
+                    onClick={() => setViewing(String(at))}>
+                    <Cover media={example.media} blur={blurOf(example)} label={entry.name} />
+                  </button>
+                  {(example.prompt || facts.length > 0 || recipe) && (
+                    <figcaption>
+                      {example.prompt && <p className="md-prompt" title={example.prompt}>{example.prompt}</p>}
+                      {facts.length > 0 && <p className="md-facts mono">{facts.map(({ label, value }) => <span key={label}>{t(label)} {value}</span>)}</p>}
+                      {recipe && recipe.loras.length > 0 && <p className="md-quiet">{t("models.needs", { list: recipe.loras.join(", ") })}</p>}
+                      {recipe && <button type="button" className="md-btn" onClick={() => toCreate(example)}><Sparkles size={14} />{t("models.toCreate")}</button>}
+                    </figcaption>
+                  )}
+                </figure>
+              );
+            })}
+          </div>
+        </section>
+      </div>
+
+      <div className="md-right">
+        <section className="md-block">
+          <span className="md-kick">{t("models.page.download")}</span>
+          {version.files.map((file) => {
+            const have = fileInstalled(file, INSTALLED);
+            return (
+              <div key={file.url} className="md-file">
+                <span className="md-file-text">
+                  <b title={file.name}>{file.name}</b>
+                  <small>
+                    {fmtBytes(file.bytes)}{file.quant && <span className="md-chip mono">{file.quant}</span>}
+                    <span className={have ? "good" : ""}>{have ? t("setup.installed") : t("create.notInstalled")}</span>
+                  </small>
+                  {file.needs_key && (
+                    <small className="warn">
+                      <KeyRound size={12} />{t("models.needsKey")}
+                      {source && !source.key_set && <button type="button" className="md-more" onClick={() => useModels.getState().setKeysOf(source.id)}>{t("models.keys.open", { site: source.name })}</button>}
+                    </small>
+                  )}
+                </span>
+                {!have && <button type="button" className="md-btn" disabled title={t("create.soon")}><Download size={14} />{t("setup.downloadOne")}</button>}
+              </div>
+            );
+          })}
+        </section>
+
+        {version.triggers.length > 0 && (
+          <section className="md-block">
+            <span className="md-kick">{t("models.page.triggers")}</span>
+            <div className="md-words">
+              {version.triggers.map((word) => <button key={word} type="button" className="md-pick" onClick={() => toPrompt([word])}>{word}</button>)}
+            </div>
+            <div className="md-acts">
+              <button type="button" className="md-btn" onClick={() => toPrompt(version.triggers)}>{t("models.page.allToPrompt")}</button>
+              {added && <span className="md-quiet" role="status">{t("models.page.addedToPrompt")}</span>}
+            </div>
+          </section>
+        )}
+
+        <section className="md-block">
+          <span className="md-kick">{t("models.page.versions")}</span>
+          <div className="md-versions">
+            {entry.versions.map((one, at) => {
+              const date = dateWord(one.published, i18n.language);
+              const hash = one.files.find((file) => file.primary)?.sha256 ?? one.files[0]?.sha256;
+              return (
+                <button key={one.id} type="button" className={`md-version${one.id === chosen ? " on" : ""}`} aria-pressed={one.id === chosen} onClick={() => useModels.getState().setVersion(one.id)}>
+                  <span className="md-version-top">
+                    <b>{one.name}</b>
+                    {marks[at].inLibrary && <span className="md-chip good">{t("models.mark.inLibrary")}</span>}
+                    {marks[at].newer && <span className="md-chip">{t("models.mark.newer")}</span>}
+                    <AccessMark access={one.access} />
+                  </span>
+                  <small className="mono">{[date, hash?.slice(0, HASH_SHOWN)].filter(Boolean).join(" · ")}</small>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="md-block">
+          <span className="md-kick">{t("models.page.licence")}</span>
+          <Licence entry={entry} />
+        </section>
+
+        {(own.length === 0 || absent) && (
+          <section className="md-block">
+            <span className="md-kick">{t("models.page.missing")}</span>
+            {own.length === 0 && <p className="md-missing"><CircleSlash size={14} />{t("models.noRecipe")}</p>}
+            {absent && absentView && (
+              <div className="md-file">
+                <span className="md-file-text">
+                  <b>{absent.name}</b>
+                  <small className={absentView.failed ? "bad" : ""} title={absentView.cause}>{absentView.line}</small>
+                  {parts.length > 0 && <small>{parts.join(", ")}</small>}
+                  {absentView.running && <InstallBar pct={absentView.pct} />}
+                </span>
+                <InstallButton install={install} view={absentView} />
+              </div>
+            )}
+          </section>
+        )}
+      </div>
+
+      {viewing !== null && <Lightbox items={shown} currentId={viewing} onChange={setViewing} onClose={() => setViewing(null)} />}
+    </div>
+  );
+}
+
+/** A model's page over the grid: a sheet on the right, the whole screen in a narrow window. Left and right step to the neighbouring tiles, Escape closes. */
+export default function ModelPage({ families, install }: { families: Family[]; install: ModelInstall }) {
+  const { t } = useTranslation();
+  const opened = useModels((s) => s.opened);
+  const entry = useModels((s) => s.entry);
+  const phase = useModels((s) => s.entryPhase);
+  const problem = useModels((s) => s.entryProblem);
+  const chosen = useModels((s) => s.version);
+  const items = useModels((s) => s.items);
+  const act = useModels.getState();
+  const sheet = useRef<HTMLElement>(null);
+  const last = useRef(opened);
+  useEffect(() => { if (opened) last.current = opened; }, [opened]);
+  useEscapeLayer(act.close, true, false);
+
+  useEffect(() => {
+    sheet.current?.focus();
+    return () => {
+      const was = last.current;
+      if (was) document.querySelector<HTMLElement>(`[data-tile="${CSS.escape(`${was.source}:${was.id}`)}"]`)?.focus();
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typingIn(event.target)) return;
+      if (useModels.getState().keysOf || document.querySelector(".lx-overlay")) return;
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      useModels.getState().step(event.key === "ArrowLeft" ? -1 : 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  if (!opened) return null;
+  const at = items.findIndex((card) => card.source === opened.source && card.id === opened.id);
+  const card = entry ?? (at >= 0 ? items[at] : null);
+  const version = entry?.versions.find((one) => one.id === chosen);
+  const base = card ? baseWord(version ?? card, families) : null;
+  return (
+    <>
+      <div className="md-scrim" onClick={act.close} />
+      <aside ref={sheet} className="md-sheet" role="dialog" aria-modal="true" aria-label={card?.name ?? t("models.title")} tabIndex={-1}>
+        <header className="md-sheet-head">
+          <button type="button" className="md-icon" disabled={at <= 0} {...named(t("models.page.previous"))} onClick={() => act.step(-1)}><ChevronLeft size={18} /></button>
+          <button type="button" className="md-icon" disabled={at < 0 || at >= items.length - 1} {...named(t("models.page.next"))} onClick={() => act.step(1)}><ChevronRight size={18} /></button>
+          <div className="md-sheet-title">
+            {card && <b>{card.name}</b>}
+            {card && (
+              <span className="md-chips">
+                {card.author && <small>{card.author}</small>}
+                <span className="md-chip" title={card.sub_kind ?? undefined}>{t(`models.kind.${card.kind}`)}</span>
+                {base && <span className="md-chip">{base}</span>}
+                <AccessMark access={version?.access ?? card.access} />
+              </span>
+            )}
+          </div>
+          {card && <a className="md-btn" href={card.url} target="_blank" rel="noreferrer"><ExternalLink size={14} />{t("models.openSite")}</a>}
+          <button type="button" className="md-icon" {...named(t("a11y.close"))} onClick={act.close}><X size={18} /></button>
+        </header>
+        {phase === "loading" && <div className="md-rowline" role="status"><Loader2 size={16} className="animate-spin" />{t("models.loading")}</div>}
+        {phase === "failed" && problem && <Failure view={problem} onRetry={() => { void act.open(opened); }} />}
+        {phase === "ready" && entry && version && <Body key={`${entry.source}:${entry.id}:${version.id}`} entry={entry} version={version} install={install} />}
+        {phase === "ready" && entry && !version && <p className="md-quiet md-pad">{t("models.page.noVersions")}</p>}
+      </aside>
+    </>
+  );
+}

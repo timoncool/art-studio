@@ -20,6 +20,9 @@ const LABELS = {
   guidance: "viewer.guidance", sampler: "viewer.sampler", scheduler: "viewer.scheduler", made: "library.made",
 } as const satisfies Record<FactKey, string>;
 
+const fileOf = (item: LightboxItem) => item.remote?.file ?? art.fileUrl(item.id);
+const thumbOf = (item: LightboxItem) => item.remote?.thumb ?? art.thumbUrl(item.id, 192);
+
 const WIDE_WINDOW = 1100;
 const LINE_PIXELS = 33;
 const PAGE_PIXELS = 800;
@@ -162,11 +165,11 @@ function Picture({ item, setScale, ref }: { item: LightboxItem; setScale: (scale
           onTransform={(_api, state) => onTransform(state.scale)}
         >
           <TransformComponent wrapperStyle={{ width: "100%", height: "100%" }} contentStyle={{ width: dims.w, height: dims.h, position: "relative" }}>
-            {!loaded && <img className="lx-thumb" src={art.thumbUrl(item.id, 192)} alt="" draggable={false} />}
+            {!loaded && <img className="lx-thumb" src={thumbOf(item)} referrerPolicy="no-referrer" alt="" draggable={false} />}
             <img
               ref={listen}
               className={`lx-full${loaded ? " loaded" : ""}`}
-              src={art.fileUrl(item.id)}
+              src={fileOf(item)} referrerPolicy="no-referrer"
               alt={item.prompt}
               draggable={false}
               onLoad={(event) => arrived(event.currentTarget)}
@@ -175,7 +178,7 @@ function Picture({ item, setScale, ref }: { item: LightboxItem; setScale: (scale
           </TransformComponent>
         </TransformWrapper>
       ) : (
-        <img ref={listen} className="lx-probe" src={art.fileUrl(item.id)} alt="" onLoad={(event) => arrived(event.currentTarget)} onError={() => setFailed(true)} />
+        <img ref={listen} className="lx-probe" src={fileOf(item)} referrerPolicy="no-referrer" alt="" onLoad={(event) => arrived(event.currentTarget)} onError={() => setFailed(true)} />
       )}
       {failed && <p className="lx-failed">{t("viewer.failed")}</p>}
     </div>
@@ -204,7 +207,7 @@ function Filmstrip({ items, current, onPick }: { items: LightboxItem[]; current:
             aria-current={here ? "true" : undefined}
             onClick={() => onPick(one.id)}
           >
-            <img src={art.thumbUrl(one.id, 192)} alt="" style={one.width > 0 && one.height > 0 ? { aspectRatio: `${one.width} / ${one.height}` } : undefined} draggable={false} />
+            <img src={thumbOf(one)} referrerPolicy="no-referrer" alt="" style={one.width > 0 && one.height > 0 ? { aspectRatio: `${one.width} / ${one.height}` } : undefined} draggable={false} />
           </button>
         );
       })}
@@ -340,7 +343,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions 
         <div className="lx-stage">
           <Picture key={item.id} item={item} setScale={setScale} ref={picture} />
           <div className="lx-toolbar">
-            <a className="lx-btn" href={art.fileUrl(item.id)} download={`${item.id}.png`} title={t("viewer.download")} aria-label={t("viewer.download")}><Download size={18} /></a>
+            {!item.remote && <a className="lx-btn" href={art.fileUrl(item.id)} download={`${item.id}.png`} title={t("viewer.download")} aria-label={t("viewer.download")}><Download size={18} /></a>}
             <button type="button" className="lx-btn" title={t("viewer.zoomOut")} aria-label={t("viewer.zoomOut")} onClick={() => picture.current?.zoomOut()}><ZoomOut size={18} /></button>
             <button type="button" className="lx-btn lx-pct" title={t("viewer.toggleZoom")} aria-label={t("viewer.toggleZoom")} onClick={() => picture.current?.toggle()}>{`${Math.round(scale * 100)}%`}</button>
             <button type="button" className="lx-btn" title={t("viewer.zoomIn")} aria-label={t("viewer.zoomIn")} onClick={() => picture.current?.zoomIn()}><ZoomIn size={18} /></button>

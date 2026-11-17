@@ -536,5 +536,127 @@
     "groups": {
       "window": "Fenêtre"
     }
+  },
+  "models": {
+    "title": "Modèles",
+    "sources": "D'où viennent les modèles",
+    "mine": "Les miens",
+    "search": "Trouver ou ajouter",
+    "searchHint": "Un mot filtre la liste. Un lien vers la page d'un modèle sur Civitai ou Hugging Face, ou un id owner/name, ouvre ce modèle.",
+    "kindFilter": "Type",
+    "kinds": {
+      "all": "Tous",
+      "checkpoint": "Modèles",
+      "lora": "LoRA",
+      "vae": "VAE",
+      "upscaler": "Agrandisseurs"
+    },
+    "kind": {
+      "checkpoint": "Modèle",
+      "lora": "LoRA",
+      "vae": "VAE",
+      "upscaler": "Agrandisseur",
+      "embedding": "Plongement",
+      "other": "Autre"
+    },
+    "base": "Modèle de base",
+    "anyBase": "Toute base",
+    "sortLabel": "Ordre",
+    "sort": {
+      "downloads": "Les plus téléchargés",
+      "newest": "Les plus récents",
+      "rating": "Les mieux notés",
+      "relevance": "Les plus pertinents"
+    },
+    "periodLabel": "Période",
+    "period": {
+      "all_time": "Depuis toujours",
+      "year": "Année",
+      "month": "Mois",
+      "week": "Semaine",
+      "day": "Jour"
+    },
+    "adultHint": "Afficher le contenu pour adultes sans flou",
+    "tileSize": "Taille des vignettes",
+    "downloads": "Téléchargements",
+    "likes": "J'aime",
+    "access": {
+      "early": "Accès anticipé jusqu'au {{date}}",
+      "earlyOpen": "Accès anticipé",
+      "paid": "Payant",
+      "gated": "Sur demande : ses conditions s'acceptent d'abord sur le site"
+    },
+    "noRecipe": "Pas de recette pour cette famille : le studio ne sait pas encore l'exécuter",
+    "loading": "Chargement",
+    "loadingMore": "Chargement de la suite",
+    "end": "Il n'y a rien de plus",
+    "empty": {
+      "title": "Aucun résultat",
+      "hint": "Changez les filtres ou choisissez toute base."
+    },
+    "mineNoMatch": "Aucun ensemble du studio n'a ce mot dans son nom.",
+    "error": {
+      "offline": "Le service du studio n'a pas répondu. Vérifiez qu'il tourne et réessayez.",
+      "wait": "Il sera possible de réessayer dans {{seconds}} s.",
+      "retry": "Réessayer"
+    },
+    "openSite": "Ouvrir sur le site",
+    "toCreate": "Vers le générateur",
+    "needs": "Nécessite : {{list}}",
+    "needsKey": "Nécessite une clé du site",
+    "page": {
+      "previous": "Modèle précédent",
+      "next": "Modèle suivant",
+      "description": "Description",
+      "more": "Plus",
+      "less": "Moins",
+      "examples": "Exemples",
+      "noExamples": "Le site ne montre aucun exemple pour cette version.",
+      "download": "Téléchargement",
+      "triggers": "Mots déclencheurs",
+      "allToPrompt": "Tous dans le prompt",
+      "addedToPrompt": "Ajouté au prompt",
+      "versions": "Versions",
+      "licence": "Licence",
+      "missing": "Ce qui manque",
+      "noVersions": "Le site ne montre aucune version de ce modèle."
+    },
+    "mark": {
+      "inLibrary": "Dans la bibliothèque",
+      "newer": "Plus récente"
+    },
+    "licence": {
+      "commercialYes": "L'usage commercial est autorisé",
+      "commercialNo": "Pas d'usage commercial",
+      "derivativesYes": "Les œuvres dérivées sont autorisées",
+      "derivativesNo": "Pas d'œuvres dérivées",
+      "creditYes": "L'auteur doit être cité",
+      "creditNo": "Inutile de citer l'auteur",
+      "unknown": "Le site n'indique pas la licence."
+    },
+    "keys": {
+      "title": "Clé {{site}}",
+      "open": "Définir la clé {{site}}",
+      "for": {
+        "download": "{{site}} ne donne certains fichiers qu'à un compte connecté : avec la clé, le studio pourra les télécharger.",
+        "gated": "Un dépôt sur demande s'ouvre une fois ses conditions acceptées sur {{site}} : avec le jeton de ce compte, le studio pourra le lire.",
+        "private": "Un dépôt privé de {{site}} se lit avec le jeton d'un compte qui y a accès.",
+        "other": "{{site}} ne donne certaines choses qu'avec une clé."
+      },
+      "field": "Clé",
+      "placeholder": "Collez la clé",
+      "savedPlaceholder": "Une clé est enregistrée : collez-en une nouvelle pour la remplacer",
+      "fromEnv": "La clé vient de la variable d'environnement {{name}} : changez-la là-bas.",
+      "save": "Vérifier et enregistrer",
+      "delete": "Retirer",
+      "saved": "La clé fonctionne et est enregistrée",
+      "removed": "La clé est retirée"
+    },
+    "keysLine": {
+      "search": "chercher",
+      "move": "entre les vignettes",
+      "open": "ouvrir",
+      "close": "fermer"
+    }
   }
 }

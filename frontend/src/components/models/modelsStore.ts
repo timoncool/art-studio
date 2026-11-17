@@ -1,0 +1,192 @@
+import { create } from "zustand";
+import type { Card, Entry, SourceInfo } from "../../lib/catalog";
+import { catalog } from "../../lib/catalogClient";
+import { useCreate } from "../create/createStore";
+import {
+  clampTile, failureView, filtersFor, programFamilies, searchQuery, TILE_DEFAULT, toggleFamily,
+  type FailureView, type Filters, type InstalledFile,
+} from "./modelsLogic";
+
+export const MINE = "mine";
+/** The files of the sites the library holds. The service has no list of installed assets yet, so none is known. */
+export const INSTALLED: readonly InstalledFile[] = [];
+
+const ADULT_KEY = "art-studio:models-adult";
+const TILE_KEY = "art-studio:models-tile";
+const TYPING_PAUSE = 400;
+
+function saved(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function keep(key: string, value: string): void {
+  try { localStorage.setItem(key, value); } catch (problem) { console.warn("[models] a setting of the screen was not kept:", problem); }
+}
+
+export type Opened = { source: string; id: string };
+type Phase = "idle" | "loading" | "ready" | "failed";
+
+type State = {
+  sources: SourceInfo[];
+  sourcesPhase: Phase;
+  sourcesProblem: FailureView | null;
+  /** `MINE` or a source's id. */
+  tab: string;
+  /** The filters of each source's tab, made when the tab is first opened. */
+  filters: Record<string, Filters>;
+  mineText: string;
+  adult: boolean;
+  tile: number;
+  items: Card[];
+  next: string | null;
+  phase: Phase;
+  problem: FailureView | null;
+  loadingMore: boolean;
+  moreProblem: FailureView | null;
+  opened: Opened | null;
+  entry: Entry | null;
+  entryPhase: Phase;
+  entryProblem: FailureView | null;
+  version: string | null;
+  /** The source whose key sheet is open. */
+  keysOf: string | null;
+  init: () => Promise<void>;
+  loadSources: () => Promise<void>;
+  setTab: (tab: string) => void;
+  setText: (text: string) => void;
+  setFilters: (patch: Partial<Omit<Filters, "text" | "families">>) => void;
+  toggleFamily: (id: string) => void;
+  anyBase: () => void;
+  setAdult: (adult: boolean) => void;
+  setTile: (tile: number) => void;
+  search: () => Promise<void>;
+  more: () => Promise<void>;
+  retryMore: () => Promise<void>;
+  open: (opened: Opened) => Promise<void>;
+  close: () => void;
+  /** Opens the tile before or after the open one. */
+  step: (by: 1 | -1) => void;
+  setVersion: (id: string) => void;
+  setKeysOf: (source: string | null) => void;
+};
+
+export const useModels = create<State>((set, get) => {
+  let searchAsk = 0;
+  let entryAsk = 0;
+  let typing: ReturnType<typeof setTimeout> | undefined;
+  const sourceOf = (state: State) => state.sources.find((source) => source.id === state.tab);
+  const patchFilters = (change: (filters: Filters, source: SourceInfo) => Filters) => {
+    const state = get();
+    const source = sourceOf(state);
+    if (!source) return;
+    set({ filters: { ...state.filters, [source.id]: change(state.filters[source.id], source) } });
+    void get().search();
+  };
+  return {
+    sources: [], sourcesPhase: "idle", sourcesProblem: null, tab: MINE, filters: {}, mineText: "",
+    adult: saved(ADULT_KEY) === "1", tile: clampTile(Number(saved(TILE_KEY) ?? TILE_DEFAULT)),
+    items: [], next: null, phase: "idle", problem: null, loadingMore: false, moreProblem: null,
+    opened: null, entry: null, entryPhase: "idle", entryProblem: null, version: null, keysOf: null,
+    init: async () => {
+      if (!useCreate.getState().loaded) await useCreate.getState().load();
+      if (get().sourcesPhase === "idle") await get().loadSources();
+    },
+    loadSources: async () => {
+      set((state) => ({ sourcesPhase: state.sources.length ? "ready" : "loading", sourcesProblem: null }));
+      try {
+        set({ sources: await catalog.sources(), sourcesPhase: "ready" });
+      } catch (problem) {
+        set({ sourcesPhase: "failed", sourcesProblem: failureView(problem) });
+      }
+    },
+    setTab: (tab) => {
+      const state = get();
+      clearTimeout(typing);
+      const source = state.sources.find((one) => one.id === tab);
+      if (!source) return set({ tab: MINE });
+      const families = programFamilies(useCreate.getState().models).map((family) => family.id);
+      set({ tab, filters: state.filters[tab] ? state.filters : { ...state.filters, [tab]: filtersFor(source, families) } });
+      void get().search();
+    },
+    setText: (text) => {
+      const state = get();
+      const source = sourceOf(state);
+      if (!source) return set({ mineText: text });
+      set({ filters: { ...state.filters, [source.id]: { ...state.filters[source.id], text } } });
+      clearTimeout(typing);
+      typing = setTimeout(() => { void get().search(); }, TYPING_PAUSE);
+    },
+    setFilters: (patch) => patchFilters((filters) => ({ ...filters, ...patch })),
+    toggleFamily: (id) => patchFilters((filters, source) => ({ ...filters, families: toggleFamily(source, filters.families, id) })),
+    anyBase: () => patchFilters((filters) => ({ ...filters, families: [] })),
+    setAdult: (adult) => {
+      keep(ADULT_KEY, adult ? "1" : "0");
+      set({ adult });
+      if (sourceOf(get())?.adult_toggle) void get().search();
+    },
+    setTile: (value) => {
+      const tile = clampTile(value);
+      keep(TILE_KEY, String(tile));
+      set({ tile });
+    },
+    search: async () => {
+      const state = get();
+      const source = sourceOf(state);
+      if (!source) return;
+      clearTimeout(typing);
+      const mine = ++searchAsk;
+      set({ phase: "loading", problem: null, items: [], next: null, loadingMore: false, moreProblem: null });
+      try {
+        const page = await catalog.search(searchQuery(source, state.filters[source.id], state.adult, null));
+        if (mine === searchAsk) set({ phase: "ready", items: page.items, next: page.next });
+      } catch (problem) {
+        if (mine === searchAsk) set({ phase: "failed", problem: failureView(problem) });
+      }
+    },
+    more: async () => {
+      const state = get();
+      const source = sourceOf(state);
+      if (!source || !state.next || state.loadingMore || state.moreProblem || state.phase !== "ready") return;
+      const mine = searchAsk;
+      set({ loadingMore: true });
+      try {
+        const page = await catalog.search(searchQuery(source, state.filters[source.id], state.adult, state.next));
+        if (mine !== searchAsk) return;
+        set((now) => {
+          const have = new Set(now.items.map((card) => card.id));
+          return { loadingMore: false, items: [...now.items, ...page.items.filter((card) => !have.has(card.id))], next: page.next };
+        });
+      } catch (problem) {
+        if (mine === searchAsk) set({ loadingMore: false, moreProblem: failureView(problem) });
+      }
+    },
+    retryMore: async () => {
+      set({ moreProblem: null });
+      await get().more();
+    },
+    open: async (opened) => {
+      const state = get();
+      const mine = ++entryAsk;
+      set({ opened, entry: null, entryPhase: "loading", entryProblem: null, version: null });
+      const adult = state.adult && !!state.sources.find((source) => source.id === opened.source)?.adult_toggle;
+      try {
+        const entry = await catalog.entry(opened.source, opened.id, adult);
+        if (mine === entryAsk) set({ entry, entryPhase: "ready", version: entry.versions[0]?.id ?? null });
+      } catch (problem) {
+        if (mine === entryAsk) set({ entryPhase: "failed", entryProblem: failureView(problem) });
+      }
+    },
+    close: () => {
+      entryAsk++;
+      set({ opened: null, entry: null, entryPhase: "idle", entryProblem: null, version: null });
+    },
+    step: (by) => {
+      const { opened, items } = get();
+      if (!opened) return;
+      const at = items.findIndex((card) => card.source === opened.source && card.id === opened.id);
+      const to = at < 0 ? undefined : items[at + by];
+      if (to) void get().open({ source: to.source, id: to.id });
+    },
+    setVersion: (version) => set({ version }),
+    setKeysOf: (keysOf) => set({ keysOf }),
+  };
+});
