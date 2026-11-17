@@ -91,6 +91,25 @@ describe("saved layouts that cannot be read", () => {
     expect(document.querySelector("[data-layout-trouble]")).toBeNull();
   });
 
+  it("writes its journal line once, not again when the language changes", async () => {
+    localStorage.setItem(KEY, BROKEN);
+    await fresh();
+    const { default: LayoutMenu } = await import("../src/components/shell/LayoutMenu");
+    const { useStore } = await import("../src/store");
+    const { default: ru } = await import("../src/locales/ru.json");
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const i18n = createInstance();
+    await i18n.init({ resources: { en: { t: en }, ru: { t: ru } }, lng: "en", defaultNS: "t", interpolation: { escapeValue: false } });
+    await act(async () => root!.render(createElement(I18nextProvider, { i18n }, createElement(LayoutMenu, { words: true }))));
+    const lines = () => useStore.getState().activities.filter((line) => line.kind === "error" && line.text.includes("(layouts.unreadable)")).length;
+    expect(lines()).toBe(1);
+    await act(async () => { await i18n.changeLanguage("ru"); });
+    expect(document.querySelector<HTMLButtonElement>("button[aria-haspopup]")!.getAttribute("aria-label")).toContain(ru.frame.layout.unreadable);
+    expect(lines()).toBe(1);
+  });
+
   it("says so in the window when the storage refuses a write", async () => {
     const { useLayouts } = await fresh();
     const refuse = vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("quota"); });

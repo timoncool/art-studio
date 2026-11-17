@@ -9,6 +9,7 @@ import CommandPalette from "./CommandPalette";
 import { SHORTCUTS, comboOf, matches, typingIn } from "../../lib/shortcuts";
 import { SLOTS, applyLayoutSlot, slotKeys } from "../../lib/layouts";
 import { useUndo } from "../../lib/undo";
+import { useStore } from "../../store";
 
 // Focus in an input or an open modal: the window's hotkeys are not intercepted.
 function typing(e: KeyboardEvent): boolean {
@@ -77,7 +78,7 @@ export default function Hotkeys() {
       if (matches(e, "settings")) { e.preventDefault(); openSettings("models"); return; }
       if (matches(e, "shortcuts")) { setShown(true); return; }
       const combo = comboOf(e);
-      for (let slot = 1; slot <= SLOTS; slot++) {
+      for (let slot = 1; slot <= SLOTS && useStore.getState().section === "create"; slot++) {
         if (combo === slotKeys(slot)) { e.preventDefault(); applyLayoutSlot(slot); return; }
       }
       if (matches(e, "undo") && useUndo.getState().takeBackLast()) e.preventDefault();

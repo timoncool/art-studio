@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../src/locales/en.json";
 import { BUILT_IN_ID, registerPanel, useLayouts } from "../src/lib/layouts";
 import { useUndo } from "../src/lib/undo";
+import { useStore } from "../src/store";
 
 vi.mock("../src/lib/api", () => ({ api: {} }));
 vi.stubGlobal("fetch", () => new Promise(() => {}));
@@ -46,6 +47,7 @@ beforeEach(() => {
   for (const item of useUndo.getState().items) useUndo.getState().dismiss(item.id);
   Object.assign(open, { "create.tasks": false, "create.settings": false, help: false });
   useLayouts.setState({ kept: { custom: [], active: BUILT_IN_ID } });
+  useStore.setState({ section: "create" });
   stops = ["create.tasks", "create.settings", "help"].map((id) => registerPanel(port(id)));
 });
 
@@ -86,6 +88,16 @@ describe("the frame's keys", () => {
     const field = document.createElement("input");
     document.body.append(field);
     press({ key: "2", code: "Digit2", altKey: true }, field);
+    expect(useLayouts.getState().kept.active).toBe(BUILT_IN_ID);
+  });
+
+  it("keeps Alt+N to the Create section, where the layouts' tabs are", async () => {
+    port("create.settings").write(true);
+    useLayouts.getState().saveAs("Wide");
+    useLayouts.getState().apply(BUILT_IN_ID);
+    useStore.setState({ section: "library" });
+    await mount();
+    expect(press({ key: "2", code: "Digit2", altKey: true }).defaultPrevented).toBe(false);
     expect(useLayouts.getState().kept.active).toBe(BUILT_IN_ID);
   });
 
