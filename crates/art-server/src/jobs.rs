@@ -1122,7 +1122,6 @@ impl JobQueue {
             }
             JobStatus::Running => {
                 j.ctl.request_cancel();
-                let _ = j.ctl.tx.send(json!({ "type": "cancelling" }));
                 drop(g);
                 changed("cancelling", &[job_id.to_string()]);
                 Ok(json!({ "id": job_id, "status": "cancelling" }))
@@ -1222,7 +1221,6 @@ impl JobQueue {
             if let Some(j) = g.jobs.get_mut(id) {
                 j.removed = true;
                 j.parked_at = *at;
-                let _ = j.ctl.tx.send(json!({ "type": "removed" }));
             }
         }
         g.queue.retain(|id| !ids.contains(id));
@@ -1279,7 +1277,6 @@ impl JobQueue {
                 }
                 JobStatus::Running if now => {
                     j.ctl.request_cancel();
-                    let _ = j.ctl.tx.send(json!({ "type": "cancelling" }));
                     stopped.running_stopping.push(id.clone());
                 }
                 JobStatus::Running => stopped.running_finishing.push(id.clone()),
@@ -1671,6 +1668,50 @@ mod tests {
         assert_eq!(q.state().await["cancelling"], true);
         until_status(&q, &running, "cancelled").await;
         assert_eq!(q.snapshot(&running).await.unwrap()["cancelling"], false);
+    }
+
+    #[tokio::test]
+    async fn the_job_stream_carries_only_the_six_types_the_window_reads() {
+        const KNOWN: [&str; 6] = ["queued", "running", "progress", "done", "error", "cancelled"];
+        async fn drain(sub: Subscription) -> Vec<String> {
+            let mut rx = sub.rx;
+            let mut types: Vec<String> = sub.first.iter().filter_map(|e| e["type"].as_str().map(String::from)).collect();
+            while let Ok(Ok(ev)) = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await {
+                types.push(ev["type"].as_str().unwrap_or_default().to_string());
+                if is_terminal_event(&ev) {
+                    break;
+                }
+            }
+            types
+        }
+        let q = JobQueue::new();
+        let (_tx, running) = waiting_behind_a_gate(&q).await;
+        let removed = q.enqueue(JobMeta::new(JobKind::Image, None), Box::new(|_| Ok(json!(1)))).await.unwrap();
+        let running_sub = q.subscribe(&running).await.unwrap();
+        let removed_sub = q.subscribe(&removed).await.unwrap();
+        q.remove_waiting(&Target::Jobs(vec![removed.clone()])).await.unwrap();
+        q.restore(&Target::Jobs(vec![removed.clone()])).await.unwrap();
+        q.cancel(&running).await.unwrap();
+        let running_types = drain(running_sub).await;
+        until_status(&q, &removed, "done").await;
+        let removed_types = drain(removed_sub).await;
+        for t in running_types.iter().chain(&removed_types) {
+            assert!(KNOWN.contains(&t.as_str()), "unknown event type {t}");
+        }
+        assert_eq!(running_types.last().map(String::as_str), Some("cancelled"));
+
+        let slow: JobFn = Box::new(|_| {
+            while !cancelled() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(CANCELLED.to_string())
+        });
+        let now = q.enqueue(JobMeta::new(JobKind::Image, None).with_task("n"), slow).await.unwrap();
+        until_status(&q, &now, "running").await;
+        let now_sub = q.subscribe(&now).await.unwrap();
+        q.stop(&Target::Task("n".into()), true).await.unwrap();
+        let now_types = drain(now_sub).await;
+        assert!(now_types.iter().all(|t| KNOWN.contains(&t.as_str())), "{now_types:?}");
     }
 
     #[tokio::test]

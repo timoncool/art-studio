@@ -561,20 +561,23 @@ mod tests {
         let task = submit(&deps, recipe(json!({ "model": "mock", "prompt": "long", "width": 64, "height": 64, "steps": 4000, "count": 4 }))).await.unwrap();
         until_unit(&deps, &task.id, 0, "running").await;
         let mut events = deps.jobs.subscribe(&task.units[0].job_id).await.unwrap().rx;
+        let mut seen = 0;
+        while let Ok(event) = events.try_recv() {
+            seen = seen.max(event["step"].as_u64().unwrap_or(0));
+        }
         let stopped = stop_task(&deps, &task.id, true).await.unwrap();
         assert_eq!(stopped["stopped"]["running_stopping"].as_array().unwrap().len(), 1);
         assert_eq!(stopped["units"][0]["cancelling"], true);
-        let (mut told, mut steps_after) = (false, 0);
+        let mut steps_after = 0;
         loop {
             let event = tokio::time::timeout(std::time::Duration::from_secs(20), events.recv()).await.unwrap().unwrap();
             match event["type"].as_str().unwrap() {
-                "cancelling" => told = true,
-                "progress" if told => steps_after += 1,
+                "progress" => steps_after = steps_after.max(event["step"].as_u64().unwrap_or(0).saturating_sub(seen)),
                 "cancelled" => break,
-                other => assert_eq!(other, "progress", "{event}"),
+                other => panic!("unexpected event {other}: {event}"),
             }
         }
-        assert!(told && steps_after <= 1, "{steps_after} steps were reported after the stop");
+        assert!(steps_after <= 3, "{steps_after} steps were reported after the stop");
         until_unit(&deps, &task.id, 0, "cancelled").await;
         let view = task_view(&deps, &task.id).await.unwrap();
         assert_eq!(view["counts"]["cancelled"], 4);
