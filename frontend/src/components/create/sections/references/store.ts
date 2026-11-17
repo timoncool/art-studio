@@ -2,16 +2,20 @@ import { create } from "zustand";
 import { art, ArtError, type PictureRef, type Size } from "../../../../lib/art";
 import type { Words } from "../../sections";
 import { bitmapOf, rendered } from "./image";
-import { carried, moved, renderPlan, type Detail, type Meaning, type Rect, type Slot } from "./logic";
+import { cutCount, moved, renderPlan, type Detail, type Meaning, type Rect, type Slot } from "./logic";
 
 type State = {
   slots: Slot[];
   detail: Detail;
   /** What the person should know about the last change of the slots (a cut after a model switch, a refused file). */
   notice: Words | null;
+  /** Slots taken away a moment ago, with the places they had; null when there is nothing to take back. */
+  undo: { removed: { at: number; slot: Slot }[]; token: number } | null;
 };
 
-export const useReferences = create<State>(() => ({ slots: [], detail: "normal", notice: null }));
+export const UNDO_MS = 8000;
+
+export const useReferences = create<State>(() => ({ slots: [], detail: "normal", notice: null, undo: null }));
 
 const state = () => useReferences.getState();
 let counter = 0;
@@ -27,12 +31,24 @@ export const urlOf = (source: PictureRef): string => (source.work ? art.fileUrl(
 
 /** Makes the picture of a slot ready for the model: as it is, or drawn again (cropped, with margins, reduced) and kept as an input. */
 export async function prepare(id: string): Promise<void> {
-  const slot = state().slots.find((one) => one.id === id);
+  let slot = state().slots.find((one) => one.id === id);
   if (!slot) return;
   const ask = ++counter;
   asked.set(id, ask);
+  const unknownSize = slot.width === 0 || slot.height === 0;
+  const verify = unknownSize || slot.sent.state === "failed";
   patch(id, { sent: { state: "pending" } });
+  let reading = false;
   try {
+    if (verify) {
+      reading = true;
+      const bitmap = await bitmapOf(urlOf(slot.source));
+      reading = false;
+      if (asked.get(id) !== ask) return;
+      patch(id, { width: bitmap.width, height: bitmap.height });
+      slot = state().slots.find((one) => one.id === id);
+      if (!slot) return;
+    }
     const plan = renderPlan(slot, state().detail);
     let ref: PictureRef = slot.source;
     if (plan.kind === "render") {
@@ -41,7 +57,7 @@ export async function prepare(id: string): Promise<void> {
     }
     if (asked.get(id) === ask) patch(id, { sent: { state: "ready", ref } });
   } catch (problem) {
-    if (asked.get(id) === ask) patch(id, { sent: { state: "failed", code: problem instanceof ArtError ? problem.code : "prepare_failed", detail: message(problem) } });
+    if (asked.get(id) === ask) patch(id, { sent: { state: "failed", code: reading ? "picture_gone" : problem instanceof ArtError ? problem.code : "prepare_failed", detail: message(problem) } });
   }
 }
 
@@ -50,7 +66,7 @@ function open(source: PictureRef, size: Size, offer: boolean): Slot {
     id: `ref-${++counter}`, source, width: size.width, height: size.height, enabled: true, meaning: "none", crop: null, pad: null, offer,
     sent: { state: "pending" },
   };
-  useReferences.setState((now) => ({ slots: [...now.slots, slot], notice: null }));
+  useReferences.setState((now) => ({ slots: [...now.slots, slot], notice: null, undo: null }));
   void prepare(slot.id);
   return slot;
 }
@@ -84,14 +100,37 @@ export function noticeNotKept(problem: unknown): void {
   useReferences.setState({ notice: { key: "create.refs.notKept", values: { detail: message(problem) } } });
 }
 
+function takeAway(ids: string[]): void {
+  const removed = state().slots.flatMap((slot, at) => (ids.includes(slot.id) ? [{ at, slot }] : []));
+  if (removed.length === 0) return;
+  for (const { slot } of removed) asked.delete(slot.id);
+  const token = ++counter;
+  useReferences.setState((now) => ({
+    slots: now.slots.filter((slot) => !ids.includes(slot.id)),
+    notice: { key: "create.refs.removed", values: { count: removed.length } },
+    undo: { removed, token },
+  }));
+  setTimeout(() => {
+    if (state().undo?.token === token) useReferences.setState({ undo: null, notice: null });
+  }, UNDO_MS);
+}
+
 export function remove(id: string): void {
-  asked.delete(id);
-  useReferences.setState((now) => ({ slots: now.slots.filter((slot) => slot.id !== id) }));
+  takeAway([id]);
 }
 
 export function clear(): void {
-  asked.clear();
-  useReferences.setState({ slots: [], notice: null });
+  takeAway(state().slots.map((slot) => slot.id));
+}
+
+/** Puts back what the last removal took away, each at the place it had. */
+export function undoRemoval(): void {
+  const undo = state().undo;
+  if (!undo) return;
+  const slots = state().slots.slice();
+  for (const { at, slot } of undo.removed) slots.splice(Math.min(at, slots.length), 0, slot);
+  useReferences.setState({ slots, undo: null, notice: null });
+  for (const { slot } of undo.removed) if (slot.sent.state === "pending") void prepare(slot.id);
 }
 
 export function toggle(id: string): void {
@@ -144,18 +183,19 @@ export function setDetail(detail: Detail): void {
 }
 
 export function dismissNotice(): void {
-  useReferences.setState({ notice: null });
+  useReferences.setState({ notice: null, undo: null });
 }
 
 export function retry(id: string): void {
   void prepare(id);
 }
 
-/** Cuts the slots to what a model takes, with a notice of the cut. */
+/** Switches off the enabled slots a model cannot take (the later ones); nothing is deleted, a switch on brings one back. */
 export function cutTo(limit: number): void {
-  const { kept, cut } = carried(state().slots, limit);
+  const cut = cutCount(state().slots, limit);
   if (cut === 0) return;
-  useReferences.setState({ slots: kept, notice: { key: "create.refs.cut", values: { limit, removed: cut } } });
+  keepFirst(limit);
+  useReferences.setState({ notice: { key: "create.refs.cut", values: { limit, removed: cut } }, undo: null });
 }
 
 /** Gives the slots back what a past recipe sent; a recipe without references leaves none. */
@@ -164,13 +204,8 @@ export function recallRefs(refs: PictureRef[] | undefined): void {
   const list = (refs ?? []).filter((ref) => ref.work || ref.input);
   const slots: Slot[] = list.map((ref) => ({
     id: `ref-${++counter}`, source: ref, width: 0, height: 0, enabled: true, meaning: "none", crop: null, pad: null, offer: false,
-    sent: { state: "ready", ref },
+    sent: { state: "pending" },
   }));
-  useReferences.setState({ slots, notice: null });
-  for (const slot of slots) {
-    void bitmapOf(urlOf(slot.source)).then(
-      (bitmap) => patch(slot.id, { width: bitmap.width, height: bitmap.height }),
-      (problem: unknown) => patch(slot.id, { sent: { state: "failed", code: "picture_gone", detail: message(problem) } }),
-    );
-  }
+  useReferences.setState({ slots, notice: null, undo: null });
+  for (const slot of slots) void prepare(slot.id);
 }

@@ -150,7 +150,9 @@
       "offer": { "text": "The picture's shape is not the form's.", "crop": "Crop to the form", "fit": "Fit with margins", "keep": "Keep as it is" },
       "notPicture": "That file is not a picture. Add a PNG, JPEG or WebP file.",
       "notKept": "The picture was not kept: {{detail}}",
-      "cut": "The model takes {{limit}} references at most: {{removed}} removed from the end.",
+      "cut": "The model takes {{limit}} references at most: {{removed}} switched off from the end. Switch one on again to swap it in.",
+      "removed": "References removed: {{count}}.",
+      "undo": "Undo",
       "dismiss": "Close the notice",
       "problem": {
         "none": "The model takes no references.",

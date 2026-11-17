@@ -148,7 +148,9 @@
       "offer": { "text": "图片比例与表单不同。", "crop": "裁剪到表单比例", "fit": "加留白适配", "keep": "保持原样" },
       "notPicture": "该文件不是图片。请添加 PNG、JPEG 或 WebP 文件。",
       "notKept": "图片未能保存：{{detail}}",
-      "cut": "该模型最多接受 {{limit}} 张参考图：已从末尾移除 {{removed}} 张。",
+      "cut": "该模型最多接受 {{limit}} 张参考图：已从末尾关闭 {{removed}} 张。再次打开某一张即可替换。",
+      "removed": "已移除参考图：{{count}} 张。",
+      "undo": "撤销",
       "dismiss": "关闭提示",
       "problem": {
         "none": "该模型不接受参考图。",

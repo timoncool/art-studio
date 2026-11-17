@@ -152,7 +152,9 @@
       "offer": { "text": "La forme de l'image n'est pas celle du formulaire.", "crop": "Recadrer au formulaire", "fit": "Ajuster avec des marges", "keep": "Garder telle quelle" },
       "notPicture": "Ce fichier n'est pas une image. Ajoutez un fichier PNG, JPEG ou WebP.",
       "notKept": "L'image n'a pas été conservée : {{detail}}",
-      "cut": "Le modèle prend {{limit}} références au plus : {{removed}} retirées en fin de liste.",
+      "cut": "Le modèle prend {{limit}} références au plus : {{removed}} désactivées en fin de liste. Réactivez-en une pour l'échanger.",
+      "removed": "Références retirées : {{count}}.",
+      "undo": "Annuler",
       "dismiss": "Fermer l'avis",
       "problem": {
         "none": "Le modèle ne prend aucune référence.",

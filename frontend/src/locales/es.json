@@ -152,7 +152,9 @@
       "offer": { "text": "La proporción de la imagen no es la del formulario.", "crop": "Recortar al formulario", "fit": "Ajustar con márgenes", "keep": "Dejar como está" },
       "notPicture": "Ese archivo no es una imagen. Añade un archivo PNG, JPEG o WebP.",
       "notKept": "No se guardó la imagen: {{detail}}",
-      "cut": "El modelo admite {{limit}} referencias como máximo: se quitaron {{removed}} del final.",
+      "cut": "El modelo admite {{limit}} referencias como máximo: se desactivaron {{removed}} del final. Activa otra de nuevo para cambiarla.",
+      "removed": "Referencias quitadas: {{count}}.",
+      "undo": "Deshacer",
       "dismiss": "Cerrar el aviso",
       "problem": {
         "none": "El modelo no admite referencias.",

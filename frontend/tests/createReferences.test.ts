@@ -3,12 +3,12 @@ import type { ModelCard, Recipe } from "../src/lib/art";
 import { SECTIONS } from "../src/components/create/sections";
 import { useCreate } from "../src/components/create/createStore";
 import {
-  aspectOfShape, carried, cropToShape, dangling, dragged, mentionAt, moved, named, nearestAspect, offered, pasteIsPicture, problemList, referencesOf, reading, renderPlan, shapeOf,
-  withMention, worded, REDUCE_PIXELS, type Slot,
+  aspectOfShape, cropToShape, dangling, dragged, mentionAt, moved, named, nearestAspect, offered, pasteIsPicture, problemList, referencesOf, reading, renderPlan, shapeOf,
+  cutCount, withMention, worded, REDUCE_PIXELS, type Slot,
 } from "../src/components/create/sections/references/logic";
 import { art } from "../src/lib/art";
 import { addReference, copyTag } from "../src/components/create/sections/references/actions";
-import { cutTo, keepFirst, move, recallRefs, switchOffAll, toggle, useReferences } from "../src/components/create/sections/references/store";
+import { cutTo, keepFirst, move, recallRefs, remove, clear, undoRemoval, UNDO_MS, switchOffAll, toggle, useReferences } from "../src/components/create/sections/references/store";
 
 const slot = (id: string, change: Partial<Slot> = {}): Slot => ({
   id, source: { work: `w-${id}` }, width: 1000, height: 1000, enabled: true, meaning: "none", crop: null, pad: null, offer: false,
@@ -85,7 +85,7 @@ describe("references section", () => {
 
   it("recalls the references of a past recipe, and none for a recipe without", () => {
     recallRefs([{ work: "x" }, { input: "y" }]);
-    expect(useReferences.getState().slots.map((one) => one.sent)).toEqual([{ state: "ready", ref: { work: "x" } }, { state: "ready", ref: { input: "y" } }]);
+    expect(useReferences.getState().slots.map((one) => one.sent.state)).toEqual(["pending", "pending"]);
     section?.recall({ model: "m" });
     expect(useReferences.getState().slots).toEqual([]);
   });
@@ -125,12 +125,14 @@ describe("limits and problems", () => {
     expect(notes.map((note) => note.id)).toEqual(["references.failed.a", "references.pending.b", "references.token.3", "references.token.9"]);
     expect(notes[0].fix?.kind).toBe("retry");
   });
-  it("cuts the slots to the limit of a new model with a notice", () => {
-    useReferences.setState({ slots: three });
+  it("switches off what a new model cannot take, counting only enabled slots, and deletes nothing", () => {
+    useReferences.setState({ slots: [slot("a"), slot("b", { enabled: false }), slot("c"), slot("d")] });
     cutTo(2);
-    expect(useReferences.getState().slots.map((one) => one.id)).toEqual(["a", "b"]);
-    expect(useReferences.getState().notice).toEqual({ key: "create.refs.cut", values: { limit: 2, removed: 1 } });
-    expect(carried(three, 0)).toEqual({ kept: three, cut: 0 });
+    const now = useReferences.getState();
+    expect(now.slots.map((one) => [one.id, one.enabled])).toEqual([["a", true], ["b", false], ["c", true], ["d", false]]);
+    expect(now.notice).toEqual({ key: "create.refs.cut", values: { limit: 2, removed: 1 } });
+    cutTo(2);
+    expect(cutCount(three, 0)).toBe(0);
   });
 });
 
@@ -258,5 +260,31 @@ describe("crop, margins and size", () => {
     expect(cropped).toEqual({ kind: "render", from: { x: 250, y: 0, width: 500, height: 1000 }, canvas: { width: 500, height: 1000 }, out: { width: 500, height: 1000 } });
     const margins = renderPlan({ width: 1000, height: 500, crop: null, pad: 1 }, "normal");
     expect(margins).toEqual({ kind: "render", from: { x: 0, y: 0, width: 1000, height: 500 }, canvas: { width: 1000, height: 1000 }, out: { width: 1000, height: 1000 } });
+  });
+});
+
+describe("taking a removal back", () => {
+  afterEach(() => vi.useRealTimers());
+  it("puts a removed slot back at its place, and all after a clear", () => {
+    useReferences.setState({ slots: [slot("a"), slot("b"), slot("c")] });
+    remove("b");
+    expect(useReferences.getState().slots.map((one) => one.id)).toEqual(["a", "c"]);
+    undoRemoval();
+    expect(useReferences.getState().slots.map((one) => one.id)).toEqual(["a", "b", "c"]);
+    clear();
+    expect(useReferences.getState().slots).toEqual([]);
+    undoRemoval();
+    expect(useReferences.getState().slots.map((one) => one.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("offers the undo for at least six seconds, then lets it go", () => {
+    vi.useFakeTimers();
+    useReferences.setState({ slots: [slot("a")] });
+    remove("a");
+    expect(UNDO_MS).toBeGreaterThanOrEqual(6000);
+    vi.advanceTimersByTime(UNDO_MS - 1);
+    expect(useReferences.getState().undo).not.toBeNull();
+    vi.advanceTimersByTime(2);
+    expect(useReferences.getState().undo).toBeNull();
   });
 });

@@ -6,7 +6,7 @@ import { useCommands } from "../../../../lib/commands";
 import { useCreate } from "../../createStore";
 import { addFiles, addReference, copyTag, cropToForm, fitToForm } from "./actions";
 import { limitOf, mentionAt, offered, pasteIsPicture, problemList, withMention, type Mention } from "./logic";
-import { applyFix, clear, cutTo, dismissNotice, dismissOffer, urlOf, useReferences } from "./store";
+import { applyFix, clear, cutTo, dismissNotice, dismissOffer, undoRemoval, urlOf, useReferences } from "./store";
 
 const PICK = "art:pick-reference";
 export const WORK_TYPE = "application/x-art-work";
@@ -57,6 +57,7 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
   const [mention, setMention] = useState<Mention | null>(null);
   const [chosen, setChosen] = useState(0);
   const notice = useReferences((s) => s.notice);
+  const undo = useReferences((s) => s.undo !== null);
   const prompt = useCreate((s) => s.prompt);
   const limit = model ? limitOf(model.caps) : 0;
   const notes = problemList(slots, model ? limit : undefined, prompt);
@@ -208,6 +209,7 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
       {notice && (
         <p className="cr-ref-line cr-ref-notice" role="status">
           <span>{t(notice.key, notice.values ?? {})}</span>
+          {undo && <button type="button" className="cr-link" onClick={undoRemoval}>{t("create.refs.undo")}</button>}
           <button type="button" className="cr-icon cr-small-icon" title={t("create.refs.dismiss")} aria-label={t("create.refs.dismiss")} onClick={dismissNotice}><X size={14} /></button>
         </p>
       )}

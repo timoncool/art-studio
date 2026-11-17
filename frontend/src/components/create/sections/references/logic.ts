@@ -130,7 +130,6 @@ const FAMILY_TAGS: Record<string, (k: number) => string> = {
   "qwen-image-21": (k) => `<image${k}>`,
   "qwen-image-21-turbo": (k) => `<image${k}>`,
   "fibo2-dev": (k) => `<image_${k}>`,
-  "fibo2-edit-turbo": (k) => `<image_${k}>`,
   "minimax-h3-image": (k) => `<Picture ${k}>`,
 };
 
@@ -209,10 +208,10 @@ export function moved<T>(items: T[], at: number, step: -1 | 1): T[] {
   return next;
 }
 
-/** What a model that takes fewer pictures keeps: the first `limit` slots; the rest are cut. A limit of 0 keeps all, the model takes none. */
-export function carried(slots: Slot[], limit: number): { kept: Slot[]; cut: number } {
-  if (limit <= 0 || slots.length <= limit) return { kept: slots, cut: 0 };
-  return { kept: slots.slice(0, limit), cut: slots.length - limit };
+/** How many enabled slots a model of `limit` pictures cannot take; a limit of 0 cuts none, the model takes none. */
+export function cutCount(slots: Slot[], limit: number): number {
+  if (limit <= 0) return 0;
+  return Math.max(0, slots.filter((slot) => slot.enabled).length - limit);
 }
 
 export function limitOf(caps: { references: number }): number {
