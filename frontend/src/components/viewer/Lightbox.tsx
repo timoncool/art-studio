@@ -15,7 +15,8 @@ import {
   centerOn, clampPan, fileOf, fitScale, isOriginalKey, keyAction, MAX_ZOOM, neighbours, nextZoom, ROOM, toggleTarget, wheelZoom, zoomAround,
   type KeyAction, type LightboxItem,
 } from "./lightboxLogic";
-import { type CompareMode, type RecallPart } from "./viewerLogic";
+import type { RecallPart } from "../create/createLogic";
+import type { CompareMode } from "./viewerLogic";
 import "./lightbox.css";
 
 type PictureApi = { zoomIn: () => void; zoomOut: () => void; fit: () => void; actual: () => void; toggle: () => void };
@@ -218,7 +219,8 @@ function Filmstrip({ items, current, onPick }: { items: LightboxItem[]; current:
 
 /** The next steps a place offers on a picture; a step the place cannot run is absent and shows its reason. */
 export type ViewerSteps = {
-  upscale?: (item: LightboxItem) => boolean;
+  /** Runs the step; the key of the reason when it cannot, with the viewer left open. */
+  upscale?: (item: LightboxItem) => ParseKeys | null;
   repeat?: (work: Work, part: RecallPart) => boolean;
 };
 
@@ -318,7 +320,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
 
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
-      if (!event.repeat && isOriginalKey(event) && !typingIn(event.target)) { event.preventDefault(); setHolding(true); }
+      if (!event.repeat && isOriginalKey(event) && !typingIn(event.target) && !(event.target instanceof HTMLSelectElement)) { event.preventDefault(); setHolding(true); }
     };
     const up = (event: KeyboardEvent) => { if (isOriginalKey(event)) setHolding(false); };
     const off = () => setHolding(false);
@@ -337,12 +339,14 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   };
   const repeat = (part: RecallPart) => {
     setMenu(false);
-    if (!steps?.repeat || !info.work) return setSay(t("viewer.steps.cannotRepeat"));
+    if (!steps?.repeat) return setSay(t("viewer.steps.cannotRepeat"));
+    if (!info.work) return setSay(t(info.error === null ? "viewer.steps.repeatWait" : "viewer.steps.repeatFailed"));
     setSay(steps.repeat(info.work, part) ? t("viewer.steps.repeated") : t("viewer.steps.cannotRepeat"));
   };
   const upscale = () => {
     if (!item || !steps?.upscale) return;
-    if (!steps.upscale(item)) setSay(t("viewer.steps.cannotUpscale"));
+    const reason = steps.upscale(item);
+    if (reason) setSay(t(reason));
   };
   const openCompare = (to?: CompareMode) => {
     if (to) setMode(to);
@@ -351,7 +355,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   const onKey = useRef<(event: KeyboardEvent) => void>(() => undefined);
   useLayoutEffect(() => {
     onKey.current = (event) => {
-      if (event.defaultPrevented || typingIn(event.target)) return;
+      if (event.defaultPrevented || typingIn(event.target) || event.target instanceof HTMLSelectElement) return;
       const action = keyAction(event);
       if (!action) return;
       event.preventDefault();

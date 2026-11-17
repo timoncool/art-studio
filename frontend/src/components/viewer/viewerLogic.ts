@@ -1,4 +1,5 @@
-import type { ModelCard, Work } from "../../lib/art";
+import type { ParseKeys, TFunction } from "i18next";
+import { ArtError, type Work } from "../../lib/art";
 
 export const COMPARE_MODES = ["curtain", "flicker", "difference"] as const;
 export type CompareMode = (typeof COMPARE_MODES)[number];
@@ -25,7 +26,6 @@ export function dividerAt(x: number, left: number, width: number): number {
   return Math.min(100, Math.max(0, ((x - left) / width) * 100));
 }
 
-/** The next mode when the compare key is pressed again: the modes go round. */
 /** The picture of the pixel difference of two equally sized RGBA buffers, and how many pixels differ at all. */
 export function differenceOf(a: Uint8ClampedArray, b: Uint8ClampedArray, gain = 1): { data: Uint8ClampedArray<ArrayBuffer>; changed: number } {
   if (a.length !== b.length || a.length % 4 !== 0) throw new Error(`pictures of different size: ${a.length} and ${b.length} bytes`);
@@ -44,20 +44,50 @@ export function differenceOf(a: Uint8ClampedArray, b: Uint8ClampedArray, gain = 
   return { data, changed };
 }
 
-/** The text chunks of a PNG by keyword. */
-export function pngText(bytes: Uint8Array): Record<string, string> {
+/** A problem the person is told about in words of the window: the key of its text and what the text names. */
+export class ViewerError extends Error {
+  key: ParseKeys;
+  values: Record<string, string | number>;
+  constructor(key: ParseKeys, values: Record<string, string | number> = {}) {
+    super(key);
+    this.name = "ViewerError";
+    this.key = key;
+    this.values = values;
+  }
+}
+
+/** The words for a failure: a known problem by its own text, anything else as an unexpected one, the cause kept in the console. */
+export function reasonOf(error: unknown, t: TFunction): string {
+  if (error instanceof ViewerError) return t(error.key, error.values);
+  if (error instanceof ArtError) return error.message;
+  if (error instanceof TypeError) return t("viewer.error.network");
+  console.warn("[viewer] unexpected failure:", error);
+  return t("viewer.error.unexpected");
+}
+
+/** Whether two pictures have the same shape, so one can stand for the other pixel by pixel. */
+export function sameShape(aw: number, ah: number, bw: number, bh: number, tolerance = 0.01): boolean {
+  if (!(aw > 0 && ah > 0 && bw > 0 && bh > 0)) return false;
+  return Math.abs(aw / ah - bw / bh) <= (aw / ah) * tolerance;
+}
+
+export type PngTexts = { text: Record<string, string>; compressed: string[] };
+
+/** The text chunks of a PNG by keyword, and the keywords of the chunks that are compressed and so not read. */
+export function pngText(bytes: Uint8Array): PngTexts {
   const signature = [137, 80, 78, 71, 13, 10, 26, 10];
-  if (bytes.length < 8 || signature.some((value, at) => bytes[at] !== value)) throw new Error("not a PNG file");
+  if (bytes.length < 8 || signature.some((value, at) => bytes[at] !== value)) throw new ViewerError("viewer.error.notPng");
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const latin = new TextDecoder("latin1");
   const utf8 = new TextDecoder("utf-8");
   const found: Record<string, string> = {};
+  const compressed: string[] = [];
   let at = 8;
   while (at + 8 <= bytes.length) {
     const size = view.getUint32(at);
     const type = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
     const start = at + 8;
-    if (start + size > bytes.length) throw new Error(`the ${type} chunk is cut off`);
+    if (start + size > bytes.length) throw new ViewerError("viewer.error.cutOff", { chunk: type });
     const body = bytes.subarray(start, start + size);
     if (type === "tEXt") {
       const zero = body.indexOf(0);
@@ -65,17 +95,21 @@ export function pngText(bytes: Uint8Array): Record<string, string> {
     } else if (type === "iTXt") {
       const zero = body.indexOf(0);
       if (zero > 0) {
-        if (body[zero + 1] !== 0) throw new Error(`the text "${latin.decode(body.subarray(0, zero))}" is compressed`);
-        const tagEnd = body.indexOf(0, zero + 3);
-        const translatedEnd = tagEnd < 0 ? -1 : body.indexOf(0, tagEnd + 1);
-        if (translatedEnd >= 0) found[latin.decode(body.subarray(0, zero))] = utf8.decode(body.subarray(translatedEnd + 1));
+        const keyword = latin.decode(body.subarray(0, zero));
+        if (body[zero + 1] !== 0) {
+          compressed.push(keyword);
+        } else {
+          const tagEnd = body.indexOf(0, zero + 3);
+          const translatedEnd = tagEnd < 0 ? -1 : body.indexOf(0, tagEnd + 1);
+          if (translatedEnd >= 0) found[keyword] = utf8.decode(body.subarray(translatedEnd + 1));
+        }
       }
     } else if (type === "IDAT") {
       break;
     }
     at = start + size + 4;
   }
-  return found;
+  return { text: found, compressed };
 }
 
 export type AppliedKey = "model" | "family" | "engine" | "place" | "hash" | "size" | "seed" | "steps" | "guidance" | "sampler" | "scheduler" | "loras" | "time";
@@ -118,27 +152,4 @@ export function appliedRows(work: Work): AppliedRow[] {
   const total = work.timings.load_ms + work.timings.steps_ms + work.timings.decode_ms;
   add("time", total > 0 ? `${(total / 1000).toFixed(1)} s` : null);
   return rows;
-}
-
-export type RecallPart = "all" | "noSeed" | "prompt" | "seed" | "size";
-export type Recall = { modelId: string | null; prompt: string; negative: string; size: { width: number; height: number } | null; steps: number | null; seed: number | null };
-
-/** What the form takes from a work for one of the repeat commands; null when the work cannot be repeated that way. */
-export function recallOfWork(work: Work, part: RecallPart, models: ModelCard[]): Partial<Recall> | null {
-  const card = models.find((one) => one.id === work.recipe.model);
-  const full: Recall = {
-    modelId: card ? card.id : null,
-    prompt: work.recipe.prompt ?? work.prompt,
-    negative: work.recipe.negative ?? "",
-    size: work.width > 0 && work.height > 0 ? { width: work.width, height: work.height } : null,
-    steps: work.recipe.steps ?? null,
-    seed: finite(work.origin.seed),
-  };
-  switch (part) {
-    case "all": return full;
-    case "noSeed": return { ...full, seed: null };
-    case "prompt": return { prompt: full.prompt, negative: full.negative };
-    case "seed": return full.seed === null ? null : { seed: full.seed };
-    case "size": return full.size ? { size: full.size } : null;
-  }
 }

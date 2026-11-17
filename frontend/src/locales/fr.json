@@ -85,7 +85,7 @@
     "extend": "Étendre",
     "scenario": "Scénario",
     "compare": "Comparer",
-    "cell": { "save": "Garder cette image", "download": "Télécharger cette image", "toReference": "Utiliser comme référence" },
+    "cell": { "download": "Télécharger cette image", "toReference": "Utiliser comme référence" },
     "more": "Plus",
     "again": "Une autre série",
     "enqueue": "Mettre en file",
@@ -177,6 +177,7 @@
     "noOriginal": "Cette image n'a pas d'original à montrer.",
     "strip": { "toggle": "Bande d'images" },
     "info": { "loading": "Lecture de l'enregistrement de l'image", "failed": "L'enregistrement n'a pas pu être lu : {{reason}}", "retry": "Réessayer" },
+    "error": { "notPng": "Le fichier n'est pas une image PNG. Téléchargez-le de nouveau ou choisissez une autre image.", "cutOff": "Le fichier est coupé dans la partie {{chunk}}. Téléchargez-le de nouveau.", "compressed": "Le réglage {{name}} du fichier est compressé et ne peut pas être lu ici. Copiez-le depuis le fichier avec un autre programme.", "http": "Le service a répondu {{status}} pour le fichier. Rechargez la liste des images et réessayez.", "notJson": "L'enregistrement du programme dans le fichier est endommagé. Le texte A1111 montre toujours ce qui a été utilisé.", "noCanvas": "La fenêtre ne peut pas dessiner les images pour la différence. Redémarrez le programme.", "network": "Le fichier de l'image est inaccessible. Vérifiez que le service du programme fonctionne et réessayez.", "unexpected": "Une erreur inattendue s'est produite. Réessayez ; les détails sont dans la console." },
     "applied": { "identity": "Modèle", "title": "Ce qui a été appliqué", "family": "Famille", "engine": "Moteur", "place": "Où il a tourné", "hash": "Empreinte du contenu", "loras": "LoRA", "time": "Durée" },
     "file": { "title": "Réglages dans le fichier", "reading": "Lecture du fichier", "failed": "Le fichier n'a pas pu être lu : {{reason}}", "none": "Le fichier ne contient aucun réglage.", "a1111": "Texte A1111", "copyA1111": "Copier le texte A1111", "own": "Enregistrement du programme", "copyOwn": "Copier l'enregistrement" },
     "steps": {
@@ -184,13 +185,15 @@
       "repeatAll": "Tout répéter", "repeatNoSeed": "Répéter sans la graine", "repeatPrompt": "Répéter le prompt", "repeatSeed": "Répéter la graine", "repeatSize": "Répéter la taille",
       "repeated": "Les réglages sont dans le formulaire.", "cannotRepeat": "Cette image n'a pas ce réglage à répéter.", "cannotUpscale": "Cette image ne peut pas être agrandie maintenant.",
       "openInCreate": "Ouvrez l'image dans Créer pour l'agrandir.", "stage5": "Arrive avec le canevas.", "stage6": "Arrive avec le contrôle par image.",
-      "referenceSoon": "La section des références n'est pas encore prête.", "repeatWait": "L'enregistrement de l'image est encore en cours de lecture."
+      "referenceSoon": "La section des références n'est pas encore prête.", "repeatWait": "L'enregistrement de l'image est encore en cours de lecture.",
+      "modelCannotUpscale": "Le modèle choisi ne peut pas agrandir les images. Choisissez un autre modèle dans Créer.", "repeatFailed": "L'enregistrement de l'image n'a pas pu être lu, ses réglages ne peuvent donc pas être répétés. Rouvrez l'image."
     },
     "compare": {
       "title": "Comparer", "toggle": "Comparer deux images", "mode": "Mode de comparaison", "curtain": "Rideau", "flicker": "Clignotement", "difference": "Différence",
       "with": "Avec", "choose": "Choisir une image", "parent": "L'original", "none": "Rien à comparer. Choisissez une autre image dans la bande ou ouvrez une image qui a un original.",
       "close": "Fermer la comparaison", "handle": "Séparateur entre les deux images", "working": "Calcul de la différence", "failed": "La différence n'a pas pu être calculée : {{reason}}",
-      "identical": "Les images sont identiques.", "changed": "{{percent}} % des pixels diffèrent.", "this": "Cette image", "other": "L'autre image", "differenceImage": "Différence pixel par pixel des deux images"
+      "identical": "Les images sont identiques.", "changed": "{{percent}} % des pixels diffèrent.", "this": "Cette image", "other": "L'autre image", "differenceImage": "Différence pixel par pixel des deux images",
+      "differentShape": "Les deux images n'ont pas les mêmes proportions ({{a}} et {{b}}), la différence de pixels serait donc fausse. Comparez des images de même forme, par exemple une image et sa copie agrandie.", "pictureFailed": "L'autre image n'a pas pu être chargée. Choisissez-en une autre."
     }
   },
   "statusline": {

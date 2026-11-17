@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { appliedRows, differenceOf, dividerAt, moveDivider, pngText, recallOfWork } from "../src/components/viewer/viewerLogic";
+import { appliedRows, differenceOf, dividerAt, moveDivider, pngText, sameShape, ViewerError } from "../src/components/viewer/viewerLogic";
 import { isOriginalKey, keyAction } from "../src/components/viewer/lightboxLogic";
-import type { ModelCard, Work } from "../src/lib/art";
+import type { Work } from "../src/lib/art";
 
 const key = (code: string, extra: { shiftKey?: boolean; ctrlKey?: boolean } = {}) =>
   ({ key: code.replace("Key", ""), code, ctrlKey: false, metaKey: false, altKey: false, ...extra });
@@ -92,19 +92,11 @@ describe("appliedRows", () => {
   });
 });
 
-describe("recallOfWork", () => {
-  const models = [{ id: "m1" } as ModelCard];
-  it("takes everything with the seed, or without it", () => {
-    expect(recallOfWork(work(), "all", models)).toMatchObject({ modelId: "m1", prompt: "a lake", negative: "blur", steps: 20, seed: 7, size: { width: 1024, height: 768 } });
-    expect(recallOfWork(work(), "noSeed", models)?.seed).toBeNull();
-  });
-  it("takes one part", () => {
-    expect(recallOfWork(work(), "seed", models)).toEqual({ seed: 7 });
-    expect(recallOfWork(work(), "size", models)).toEqual({ size: { width: 1024, height: 768 } });
-    expect(recallOfWork(work(), "prompt", models)).toEqual({ prompt: "a lake", negative: "blur" });
-  });
-  it("has no model when the model is not installed here", () => {
-    expect(recallOfWork(work(), "all", [])?.modelId).toBeNull();
+describe("sameShape", () => {
+  it("accepts a copy at another scale and refuses another proportion", () => {
+    expect(sameShape(1024, 768, 2048, 1536)).toBe(true);
+    expect(sameShape(1024, 768, 1360, 768)).toBe(false);
+    expect(sameShape(0, 768, 1024, 768)).toBe(false);
   });
 });
 
@@ -117,13 +109,18 @@ describe("pngText", () => {
   const itxt = (keyword: string, value: string) => chunk("iTXt", [...text(keyword), 0, 0, 0, 0, 0, ...text(value)]);
   const png = (...chunks: number[][]) => new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, ...chunks.flat(), ...chunk("IDAT", [1])]);
   it("reads the A1111 text and the own record before the image data", () => {
-    const found = pngText(png(itxt("parameters", "a lake\nSteps: 20"), itxt("art-studio", "{\"id\":\"w1\"}"), chunk("tEXt", [...text("Software"), 0, ...text("x")])));
+    const { text: found } = pngText(png(itxt("parameters", "a lake\nSteps: 20"), itxt("art-studio", "{\"id\":\"w1\"}"), chunk("tEXt", [...text("Software"), 0, ...text("x")])));
     expect(found.parameters).toBe("a lake\nSteps: 20");
     expect(found["art-studio"]).toBe("{\"id\":\"w1\"}");
     expect(found.Software).toBe("x");
   });
-  it("refuses what is not a PNG and a compressed text", () => {
-    expect(() => pngText(new Uint8Array([1, 2, 3]))).toThrow("not a PNG");
-    expect(() => pngText(png(chunk("iTXt", [...text("parameters"), 0, 1, 0, 0, 0, 9])))).toThrow("compressed");
+  it("refuses what is not a PNG with a problem that names its text", () => {
+    expect(() => pngText(new Uint8Array([1, 2, 3]))).toThrow(ViewerError);
+    try { pngText(new Uint8Array([1, 2, 3])); } catch (error) { expect((error as ViewerError).key).toBe("viewer.error.notPng"); }
+  });
+  it("reports a compressed text by its keyword and still reads the others", () => {
+    const read = pngText(png(chunk("iTXt", [...text("Other"), 0, 1, 0, 0, 0, 9]), itxt("parameters", "a lake")));
+    expect(read.compressed).toEqual(["Other"]);
+    expect(read.text.parameters).toBe("a lake");
   });
 });

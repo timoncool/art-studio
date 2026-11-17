@@ -2,66 +2,77 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { useTranslation } from "react-i18next";
 import { Columns2, Contrast, SplitSquareHorizontal, X } from "lucide-react";
 import { fileOf, fitScale, ROOM, type LightboxItem } from "./lightboxLogic";
-import { COMPARE_MODES, differenceOf, DIFFERENCE_GAIN, dividerAt, FLICKER_MS, moveDivider, type CompareMode } from "./viewerLogic";
+import { COMPARE_MODES, differenceOf, DIFFERENCE_GAIN, dividerAt, FLICKER_MS, moveDivider, reasonOf, sameShape, ViewerError, type CompareMode } from "./viewerLogic";
 
 const MAX_SIDE = 2048;
 const BAR_ROOM = 72;
 const ICONS = { curtain: SplitSquareHorizontal, flicker: Columns2, difference: Contrast } as const;
+const SHAPE = "viewer.compare.differentShape";
 
 type Box = { w: number; h: number };
 export type CompareOption = { id: string; label: string };
 
-async function pixelsOf(url: string, w: number, h: number): Promise<Uint8ClampedArray> {
+async function bitmapOf(url: string): Promise<ImageBitmap> {
   const answer = await fetch(url);
-  if (!answer.ok) throw new Error(`${answer.status} ${url}`);
-  const bitmap = await createImageBitmap(await answer.blob());
-  try {
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    if (!context) throw new Error("no 2d canvas");
-    context.drawImage(bitmap, 0, 0, w, h);
-    return context.getImageData(0, 0, w, h).data;
-  } finally {
-    bitmap.close();
-  }
+  if (!answer.ok) throw new ViewerError("viewer.error.http", { status: answer.status });
+  return createImageBitmap(await answer.blob());
 }
+
+function pixelsOf(bitmap: ImageBitmap, w: number, h: number): Uint8ClampedArray {
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new ViewerError("viewer.error.noCanvas");
+  context.drawImage(bitmap, 0, 0, w, h);
+  return context.getImageData(0, 0, w, h).data;
+}
+
+type Outcome = { key: string; changed: number; total: number } | { key: string; failed: string };
 
 function Difference({ base, other, box }: { base: LightboxItem; other: LightboxItem; box: Box }) {
   const { t } = useTranslation();
   const canvas = useRef<HTMLCanvasElement>(null);
   const baseUrl = fileOf(base);
   const otherUrl = fileOf(other);
-  const width = base.width > 0 ? base.width : 1024;
-  const height = base.height > 0 ? base.height : 1024;
-  const key = `${baseUrl}|${otherUrl}|${width}x${height}`;
-  const [done, setDone] = useState<{ key: string; changed: number; total: number } | { key: string; failed: string } | null>(null);
+  const key = `${baseUrl}|${otherUrl}`;
+  const [done, setDone] = useState<Outcome | null>(null);
   useEffect(() => {
     let current = true;
-    const shrink = Math.min(1, MAX_SIDE / Math.max(width, height));
-    const w = Math.max(1, Math.round(width * shrink));
-    const h = Math.max(1, Math.round(height * shrink));
-    Promise.all([pixelsOf(baseUrl, w, h), pixelsOf(otherUrl, w, h)])
+    Promise.all([bitmapOf(baseUrl), bitmapOf(otherUrl)])
       .then(([a, b]) => {
-        if (!current || !canvas.current) return;
-        const { data, changed } = differenceOf(a, b, DIFFERENCE_GAIN);
-        canvas.current.width = w;
-        canvas.current.height = h;
-        canvas.current.getContext("2d")?.putImageData(new ImageData(data, w, h), 0, 0);
-        setDone({ key, changed, total: w * h });
+        try {
+          if (!sameShape(a.width, a.height, b.width, b.height)) {
+            throw new ViewerError(SHAPE, { a: `${a.width} × ${a.height}`, b: `${b.width} × ${b.height}` });
+          }
+          const shrink = Math.min(1, MAX_SIDE / Math.max(a.width, a.height));
+          const w = Math.max(1, Math.round(a.width * shrink));
+          const h = Math.max(1, Math.round(a.height * shrink));
+          const { data, changed } = differenceOf(pixelsOf(a, w, h), pixelsOf(b, w, h), DIFFERENCE_GAIN);
+          if (!current || !canvas.current) return;
+          canvas.current.width = w;
+          canvas.current.height = h;
+          canvas.current.getContext("2d")?.putImageData(new ImageData(data, w, h), 0, 0);
+          setDone({ key, changed, total: w * h });
+        } finally {
+          a.close();
+          b.close();
+        }
       })
       .catch((error: unknown) => {
-        if (current) setDone({ key, failed: error instanceof Error ? error.message : String(error) });
+        if (!current) return;
+        const reason = reasonOf(error, t);
+        setDone({ key, failed: error instanceof ViewerError && error.key === SHAPE ? reason : t("viewer.compare.failed", { reason }) });
       });
     return () => { current = false; };
-  }, [baseUrl, otherUrl, width, height, key]);
+  }, [baseUrl, otherUrl, key, t]);
   const state = done && done.key === key ? done : null;
+  const failed = state && "failed" in state;
   return (
     <>
-      <canvas ref={canvas} className="lx-diff" style={{ width: box.w, height: box.h }} aria-label={t("viewer.compare.differenceImage")} />
+      <canvas ref={canvas} className="lx-diff" style={{ width: box.w, height: box.h, visibility: failed ? "hidden" : "visible" }} aria-label={t("viewer.compare.differenceImage")} />
       {!state && <p className="lx-cmp-note">{t("viewer.compare.working")}</p>}
-      {state && "failed" in state && <p className="lx-cmp-note bad" role="alert">{t("viewer.compare.failed", { reason: state.failed })}</p>}
+      {state && "failed" in state && <p className="lx-cmp-note bad" role="alert">{state.failed}</p>}
       {state && "changed" in state && (
         <p className="lx-cmp-note" role="status">
           {state.changed === 0 ? t("viewer.compare.identical") : t("viewer.compare.changed", { percent: ((state.changed / state.total) * 100).toFixed(1) })}
@@ -71,7 +82,9 @@ function Difference({ base, other, box }: { base: LightboxItem; other: LightboxI
   );
 }
 
-function Curtain({ base, other, box }: { base: LightboxItem; other: LightboxItem; box: Box }) {
+type Pair = { base: LightboxItem; other: LightboxItem; box: Box; onBroken: () => void };
+
+function Curtain({ base, other, box, onBroken }: Pair) {
   const { t } = useTranslation();
   const [position, setPosition] = useState(50);
   const frame = useRef<HTMLDivElement>(null);
@@ -88,8 +101,8 @@ function Curtain({ base, other, box }: { base: LightboxItem; other: LightboxItem
   };
   return (
     <div ref={frame} className="lx-cmp-frame" style={{ width: box.w, height: box.h }}>
-      <img src={fileOf(base)} alt="" draggable={false} referrerPolicy="no-referrer" />
-      <img src={fileOf(other)} alt="" draggable={false} referrerPolicy="no-referrer" style={{ clipPath: `inset(0 0 0 ${position}%)` }} />
+      <img src={fileOf(base)} alt="" draggable={false} referrerPolicy="no-referrer" onError={onBroken} />
+      <img src={fileOf(other)} alt="" draggable={false} referrerPolicy="no-referrer" style={{ clipPath: `inset(0 0 0 ${position}%)` }} onError={onBroken} />
       <div
         className="lx-handle"
         style={{ left: `${position}%` }}
@@ -112,7 +125,7 @@ function Curtain({ base, other, box }: { base: LightboxItem; other: LightboxItem
   );
 }
 
-function Flicker({ base, other, box }: { base: LightboxItem; other: LightboxItem; box: Box }) {
+function Flicker({ base, other, box, onBroken }: Pair) {
   const { t } = useTranslation();
   const [second, setSecond] = useState(false);
   useEffect(() => {
@@ -121,8 +134,8 @@ function Flicker({ base, other, box }: { base: LightboxItem; other: LightboxItem
   }, []);
   return (
     <div className="lx-cmp-frame" style={{ width: box.w, height: box.h }}>
-      <img src={fileOf(base)} alt="" draggable={false} referrerPolicy="no-referrer" />
-      <img src={fileOf(other)} alt="" draggable={false} referrerPolicy="no-referrer" style={{ opacity: second ? 1 : 0 }} />
+      <img src={fileOf(base)} alt="" draggable={false} referrerPolicy="no-referrer" onError={onBroken} />
+      <img src={fileOf(other)} alt="" draggable={false} referrerPolicy="no-referrer" style={{ opacity: second ? 1 : 0 }} onError={onBroken} />
       <p className="lx-cmp-note" role="status">{second ? t("viewer.compare.other") : t("viewer.compare.this")}</p>
     </div>
   );
@@ -138,11 +151,12 @@ export type CompareProps = {
   onClose: () => void;
 };
 
-/** The two pictures over each other inside the viewer's stage: curtain, flicker or pixel difference. */
+/** The two pictures over each other inside the viewer's stage: curtain, flicker or pixel difference. Each picture keeps its own proportion inside the shared box. */
 export default function Compare({ base, other, options, onOther, mode, onMode, onClose }: CompareProps) {
   const { t } = useTranslation();
   const area = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<Box | null>(null);
+  const [broken, setBroken] = useState<string | null>(null);
   useLayoutEffect(() => {
     const el = area.current;
     if (!el) return;
@@ -153,6 +167,7 @@ export default function Compare({ base, other, options, onOther, mode, onMode, o
   const dims = base.width > 0 && base.height > 0 ? { w: base.width, h: base.height } : { w: 1024, h: 1024 };
   const scale = room ? fitScale(dims.w, dims.h, room.w, room.h, { ...ROOM, bottom: BAR_ROOM }) : 1;
   const box = { w: Math.round(dims.w * scale), h: Math.round(dims.h * scale) };
+  const lost = other !== null && broken === other.id;
   return (
     <div className="lx-cmp" ref={area}>
       <div className="lx-cmp-bar" role="toolbar" aria-label={t("viewer.compare.title")}>
@@ -176,8 +191,9 @@ export default function Compare({ base, other, options, onOther, mode, onMode, o
         <button type="button" className="lx-btn" title={t("viewer.compare.close")} aria-label={t("viewer.compare.close")} onClick={onClose}><X size={18} /></button>
       </div>
       {!other && <p className="lx-cmp-empty">{t("viewer.compare.none")}</p>}
-      {other && mode === "curtain" && <Curtain base={base} other={other} box={box} />}
-      {other && mode === "flicker" && <Flicker base={base} other={other} box={box} />}
+      {lost && <p className="lx-cmp-note bad" role="alert">{t("viewer.compare.pictureFailed")}</p>}
+      {other && mode === "curtain" && <Curtain base={base} other={other} box={box} onBroken={() => setBroken(other.id)} />}
+      {other && mode === "flicker" && <Flicker base={base} other={other} box={box} onBroken={() => setBroken(other.id)} />}
       {other && mode === "difference" && <Difference base={base} other={other} box={box} />}
     </div>
   );

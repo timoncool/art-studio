@@ -1,7 +1,7 @@
 import { create } from "zustand";
-import { art, ArtError, followJob, sizeFor, type Aspect, type ModelCard, type Recipe, type Refusal, type Sides, type Size } from "../../lib/art";
+import { art, ArtError, followJob, sizeFor, type Aspect, type ModelCard, type Recipe, type Refusal, type Sides, type Size, type Work } from "../../lib/art";
 import { contributed, recallSections } from "./sections";
-import { NO_MARKS, recalled, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode } from "./createLogic";
+import { NO_MARKS, modelCan, recalled, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallPart } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, marksOf, shownOf } from "./taskViews";
 
 export type UnitView = {
@@ -81,6 +81,8 @@ type State = {
   select: (task: string, unit?: number) => void;
   /** Gives the form the prompt and the settings a past task was made with; the seed stays the person's. */
   recall: (task: string) => Promise<void>;
+  /** Gives the form one part of the settings a picture was made with; false when the picture has no such part. */
+  recallWork: (work: Work, part: RecallPart) => boolean;
   stop: (task: string, unit: number) => Promise<void>;
   remove: (task: string, unit: number) => Promise<void>;
 };
@@ -136,10 +138,13 @@ export const useCreate = create<State>((set, get) => {
   const modelOf = (state: State) => state.models.find((card) => card.id === state.modelId);
   let planAsk = 0;
   let recallAsk = 0;
+  const take = (given: Recalled, recipe: Recipe | null) => {
+    set({ ...given, ...(given.aspect ? { exactSize: null } : {}), mode: null, modePrompt: "" });
+    if (recipe) recallSections(recipe);
+  };
   const recallFrom = (task: TaskView, recipe: Recipe | null) => {
     const given = recalled(task, recipe, get().models);
-    if (given) set(given);
-    if (given && recipe) recallSections(recipe);
+    if (given) take(given, recipe);
     return given !== null;
   };
   return {
@@ -217,7 +222,7 @@ export const useCreate = create<State>((set, get) => {
       const state = get();
       const { unit } = shownOf(state);
       const model = modelOf(state);
-      if (mode && (unit?.status !== "done" || !unit.work || !model)) return;
+      if (mode && (unit?.status !== "done" || !unit.work || !modelCan(model, mode))) return;
       const sides = mode === "extend" && unit && model ? sidesFor(unit.size, state.extendAspect, model.size) : state.sides;
       set({ mode, modePrompt: "", sides });
     },
@@ -260,6 +265,12 @@ export const useCreate = create<State>((set, get) => {
       } catch (problem) {
         set({ submitError: message(problem) });
       }
+    },
+    recallWork: (work, part) => {
+      const given = recalledOfWork(work, part, get().models);
+      if (!given) return false;
+      take(given, part === "all" || part === "noSeed" ? work.recipe : null);
+      return true;
     },
     stop: async (taskId, index) => {
       const unit = get().tasks.find((task) => task.id === taskId)?.units.find((one) => one.index === index);

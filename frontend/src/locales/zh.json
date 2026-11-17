@@ -83,7 +83,7 @@
     "extend": "扩展",
     "scenario": "流程",
     "compare": "对比",
-    "cell": { "save": "保留这张图片", "download": "下载这张图片", "toReference": "用作参考" },
+    "cell": { "download": "下载这张图片", "toReference": "用作参考" },
     "more": "更多",
     "again": "再来一批",
     "enqueue": "加入队列",
@@ -173,6 +173,7 @@
     "noOriginal": "这张图片没有可显示的原图。",
     "strip": { "toggle": "胶片条" },
     "info": { "loading": "正在读取图片记录", "failed": "无法读取记录：{{reason}}", "retry": "重试" },
+    "error": { "notPng": "该文件不是 PNG 图片。请重新下载或换一张图片。", "cutOff": "文件在 {{chunk}} 部分被截断。请重新下载。", "compressed": "文件中的设置 {{name}} 已被压缩，这里无法读取。请用其他程序从文件中复制。", "http": "服务对该文件返回了 {{status}}。请刷新图片列表后重试。", "notJson": "文件中的程序记录已损坏。A1111 文本仍显示所用的设置。", "noCanvas": "窗口无法为差异绘制图片。请重启程序。", "network": "无法访问图片文件。请确认程序的服务正在运行，然后重试。", "unexpected": "出现了意外错误。请重试；详情见控制台。" },
     "applied": { "identity": "模型", "title": "实际应用的设置", "family": "系列", "engine": "引擎", "place": "运行位置", "hash": "内容哈希", "loras": "LoRA", "time": "用时" },
     "file": { "title": "文件中的设置", "reading": "正在读取文件", "failed": "无法读取文件：{{reason}}", "none": "文件中没有设置。", "a1111": "A1111 文本", "copyA1111": "复制 A1111 文本", "own": "程序的记录", "copyOwn": "复制记录" },
     "steps": {
@@ -180,13 +181,15 @@
       "repeatAll": "重复全部", "repeatNoSeed": "重复（不含种子）", "repeatPrompt": "重复提示词", "repeatSeed": "重复种子", "repeatSize": "重复尺寸",
       "repeated": "设置已填入表单。", "cannotRepeat": "这张图片没有可重复的此项设置。", "cannotUpscale": "现在无法放大这张图片。",
       "openInCreate": "请在“创作”中打开图片后再放大。", "stage5": "随画布一同提供。", "stage6": "随图片控制一同提供。",
-      "referenceSoon": "参考图部分尚未完成。", "repeatWait": "仍在读取图片记录。"
+      "referenceSoon": "参考图部分尚未完成。", "repeatWait": "仍在读取图片记录。",
+      "modelCannotUpscale": "所选模型无法放大图片。请在“创建”中换一个模型。", "repeatFailed": "无法读取这张图片的记录，因此不能重复它的设置。请重新打开图片。"
     },
     "compare": {
       "title": "对比", "toggle": "对比两张图片", "mode": "对比方式", "curtain": "拉帘", "flicker": "闪烁", "difference": "差异",
       "with": "对比对象", "choose": "选择图片", "parent": "原图", "none": "没有可对比的图片。请在胶片条中选择另一张，或打开带原图的图片。",
       "close": "关闭对比", "handle": "两张图片之间的分隔线", "working": "正在计算差异", "failed": "无法计算差异：{{reason}}",
-      "identical": "两张图片完全相同。", "changed": "{{percent}}% 的像素不同。", "this": "这张图片", "other": "另一张图片", "differenceImage": "两张图片的逐像素差异"
+      "identical": "两张图片完全相同。", "changed": "{{percent}}% 的像素不同。", "this": "这张图片", "other": "另一张图片", "differenceImage": "两张图片的逐像素差异",
+      "differentShape": "两张图片的比例不同（{{a}} 和 {{b}}），逐像素差异会不准确。请比较形状相同的图片，例如一张图片和它的放大副本。", "pictureFailed": "另一张图片无法加载。请换一张。"
     }
   },
   "statusline": {

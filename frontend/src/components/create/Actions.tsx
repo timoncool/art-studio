@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Columns2, Ellipsis, Expand, Heart, Maximize2, Square, ThumbsDown, Trash2, Workflow, ZoomIn } from "lucide-react";
-import { actionsFor, chainOf, NO_MARKS } from "./createLogic";
+import { actionsFor, chainOf, modelCan, NO_MARKS } from "./createLogic";
 import { useCreate, type TaskView, type UnitView } from "./createStore";
 
 const CHAIN = ["create", "refine", "fill", "edit", "upscale", "extend"] as const;
@@ -63,8 +63,8 @@ export default function Actions({ task, unit }: { task: TaskView; unit: UnitView
   const marks = useCreate((s) => (unit.work ? s.marks[unit.work] ?? NO_MARKS : NO_MARKS));
   const shown = actionsFor(unit.status, !!unit.work, mode);
   const work = unit.work;
-  const canUpscale = !!model?.caps.upscale;
-  const canExtend = !!model && model.caps.mask !== "none";
+  const canUpscale = modelCan(model, "upscale");
+  const canExtend = modelCan(model, "extend");
   return (
     <div className="cr-under">
       {work && unit.status === "done" && <Steps task={task} work={work} />}

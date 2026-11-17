@@ -4,7 +4,7 @@ import { Check, Copy, RefreshCw } from "lucide-react";
 import { art } from "../../lib/art";
 import { factRows, type FactKey, type LightboxItem } from "./lightboxLogic";
 import type { WorkState } from "./useWork";
-import { appliedRows, pngText, type AppliedKey } from "./viewerLogic";
+import { appliedRows, pngText, reasonOf, ViewerError, type AppliedKey } from "./viewerLogic";
 
 const FACT_LABELS = {
   model: "library.model", size: "library.size", steps: "create.steps", seed: "library.seed",
@@ -57,16 +57,18 @@ function FileSettings({ id }: { id: string }) {
     setState({ kind: "reading" });
     fetch(art.fileUrl(id))
       .then(async (answer) => {
-        if (!answer.ok) throw new Error(`${answer.status}`);
-        const text = pngText(new Uint8Array(await answer.arrayBuffer()));
+        if (!answer.ok) throw new ViewerError("viewer.error.http", { status: answer.status });
+        const { text, compressed } = pngText(new Uint8Array(await answer.arrayBuffer()));
+        const unread = [A1111, OWN].find((keyword) => compressed.includes(keyword));
+        if (unread) throw new ViewerError("viewer.error.compressed", { name: unread });
         const own = text[OWN];
         let pretty: string | null = null;
         if (own !== undefined) {
-          try { pretty = JSON.stringify(JSON.parse(own), null, 2); } catch (error) { throw new Error("the record of the program is not JSON", { cause: error }); }
+          try { pretty = JSON.stringify(JSON.parse(own), null, 2); } catch (error) { console.warn("[viewer] the record of the program is not JSON:", error); throw new ViewerError("viewer.error.notJson"); }
         }
         if (alive.current) setState({ kind: "done", a1111: text[A1111] ?? null, own: pretty });
       })
-      .catch((error: unknown) => { if (alive.current) setState({ kind: "failed", text: error instanceof Error ? error.message : String(error) }); });
+      .catch((error: unknown) => { if (alive.current) setState({ kind: "failed", text: reasonOf(error, t) }); });
   };
   return (
     <details className="lx-file" onToggle={(event) => { if (event.currentTarget.open && state.kind === "idle") load(); }}>
@@ -146,10 +148,10 @@ export default function Details({ item, info, variant, actions }: DetailsProps) 
         </section>
       )}
       {item.remote && <Facts rows={remoteRows.map((row) => ({ key: row.key, value: row.value, mono: row.key !== "model" && row.key !== "made", name: t(FACT_LABELS[row.key]) }))} />}
-      {!item.remote && !info.work && !info.error && <p className="lx-note" role="status">{t("viewer.info.loading")}</p>}
-      {info.error && (
+      {!item.remote && !info.work && info.error === null && <p className="lx-note" role="status">{t("viewer.info.loading")}</p>}
+      {info.error !== null && (
         <div className="lx-note bad" role="alert">
-          <p>{t("viewer.info.failed", { reason: info.error })}</p>
+          <p>{t("viewer.info.failed", { reason: reasonOf(info.error, t) })}</p>
           <button type="button" className="lx-link" onClick={info.reload}><RefreshCw size={14} />{t("viewer.info.retry")}</button>
         </div>
       )}

@@ -130,7 +130,7 @@ function Thumbs({ task, active }: { task: TaskView; active: number }) {
             </button>
             {unit.work && unit.status === "done" && (
               <div className="cr-cell-acts">
-                <button type="button" className="cr-cell-act" aria-pressed={liked} title={t("create.cell.save")} aria-label={t("create.cell.save")} onClick={() => void mark(unit.work as string, "favorite")}><Heart size={13} /></button>
+                <button type="button" className="cr-cell-act" aria-pressed={liked} title={t("create.like")} aria-label={t("create.like")} onClick={() => void mark(unit.work as string, "favorite")}><Heart size={13} /></button>
                 <a className="cr-cell-act" href={art.fileUrl(unit.work)} download={`${unit.work}.png`} title={t("create.cell.download")} aria-label={t("create.cell.download")}><Download size={13} /></a>
                 <button type="button" className="cr-cell-act" aria-disabled="true" title={t("viewer.steps.referenceSoon")} aria-label={t("create.cell.toReference")}><ImageIcon size={13} /></button>
               </div>
