@@ -66,8 +66,8 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Engines: `engines_status`, `engine_unload`, `runs_list` (the run journal: load, step and decode times, the memory at
   the peak and how it was seen (`peak_source`: `engine` counted by the engine itself, `process` the driver's count of
   the program, `card` the card's use above what other programs held), the plan beforehand, the settings the engine really applied, medians by model, build and
-  size; the seconds `image_plan` gives come from these and are null until a run of the same model, size and build was
-  made). The answer also carries `unreadable_lines` (lines of the file that did not read) and `read_error` (why an
+  size; the seconds `image_plan` gives come from these and are null until a run of the same model, size, build and
+  number of reference pictures was made, and for a request with a LoRA or a setting of the model's own changed). The answer also carries `unreadable_lines` (lines of the file that did not read) and `read_error` (why an
   existing journal file could not be read at all; null when it read or did not exist yet).
 - Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
 - The queue: `queue_status`, `queue_pause` (finish the picture in hand, take no new one), `queue_resume`,

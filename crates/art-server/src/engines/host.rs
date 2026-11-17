@@ -185,13 +185,16 @@ impl Engines {
             return None;
         }
         let backend = Self::backend_of(entry)?;
-        let references = !request.references.is_empty() || request.operation == art_engine_api::Operation::Edit;
-        self.runs.seconds(&request.family, &backend, request.width, request.height, references, request.steps)
+        self.runs.seconds(&request.family, &backend, request.width, request.height, crate::runs::reference_count(request), request.steps)
     }
 
-    /// Whether the request carries settings of the model's own that differ from their defaults (a second pass,
-    /// a step cache): such a run takes a time of its own, which no run of the plain request says.
+    /// Whether the request carries LoRAs or settings of the model's own that differ from their defaults (a second
+    /// pass, a step cache): such a run takes a time of its own, which no run of the plain request says (a LoRA
+    /// made Klein's steps half as slow again on the card: 4.5 against 3.0 a second).
     pub(crate) fn tuned(entry: &Entry, request: &Request) -> bool {
+        if !request.loras.is_empty() {
+            return true;
+        }
         let manifest = entry.engine.describe();
         let Some(family) = manifest.family(&request.family) else { return !request.raw.is_empty() };
         request.raw.iter().any(|(key, value)| {
@@ -404,6 +407,9 @@ pub(crate) mod tests {
         let mut odd = plain.clone();
         odd.raw.insert("no_such_setting".into(), serde_json::json!(1));
         assert!(Engines::tuned(entry, &odd), "a key the family does not list is not its default");
+        let mut with_lora = plain.clone();
+        with_lora.loras.push(art_engine_api::Lora { path: "style.safetensors".into(), weight: 1.0 });
+        assert!(Engines::tuned(entry, &with_lora), "a LoRA slows every step");
         let timed = crate::runs::Run { family: plain.family.clone(), backend: engines.backend_named(&model.engine), width: 64, height: 64, steps_ms: 400, decode_ms: 100, steps: 2, ..Default::default() };
         engines.runs().record(timed).unwrap();
         assert!(engines.measured_seconds(entry, &plain).is_some(), "a plain request is timed from the runs");
@@ -478,8 +484,6 @@ pub(crate) mod tests {
         edit.operation = Operation::Edit;
         edit.source = Some(art_engine_api::Source { image: picture(200), strength: 1.0 });
         asked.push((format!("edit with the source and {offered}"), edit));
-        // the engine's own record of its buffers, beside the card's count that other programs on the card disturb
-        tracing_subscriber::fmt().with_max_level(tracing::Level::DEBUG).with_test_writer().init();
         let mut seen = Vec::new();
         for (name, request) in &asked {
             let plan = engines.plan(&model, request).expect("plan");

@@ -58,14 +58,20 @@ impl Run {
         (self.steps > 0).then(|| self.steps_ms as f64 / self.steps as f64)
     }
 
-    fn measured_as(&self, family: &str, backend: &str, width: u32, height: u32, references: bool) -> bool {
+    fn measured_as(&self, family: &str, backend: &str, width: u32, height: u32, references: u32) -> bool {
         self.family == family
             && self.backend.as_deref() == Some(backend)
             && (self.width, self.height) == (width, height)
-            && (self.references > 0) == references
+            && self.references == references
             && !self.tuned
             && self.steps_ms > 0
     }
+}
+
+/// The reference pictures a request hands the engine, the source of an edit being one of them: runs are timed
+/// against runs of the same number.
+pub(crate) fn reference_count(request: &art_engine_api::Request) -> u32 {
+    (request.references.len() + usize::from(request.operation == art_engine_api::Operation::Edit)) as u32
 }
 
 pub(crate) struct Runs {
@@ -141,9 +147,10 @@ impl Runs {
         written
     }
 
-    /// The seconds a request takes once its model is loaded, from what runs of the same family, size and build
-    /// took on this computer; `None` before any was measured.
-    pub(crate) fn seconds(&self, family: &str, backend: &str, width: u32, height: u32, references: bool, steps: u32) -> Option<f32> {
+    /// The seconds a request takes once its model is loaded, from what runs of the same family, size, build and
+    /// number of reference pictures took on this computer (each picture lengthens every step); `None` before any
+    /// was measured.
+    pub(crate) fn seconds(&self, family: &str, backend: &str, width: u32, height: u32, references: u32, steps: u32) -> Option<f32> {
         let lines = self.held();
         let same: Vec<&Run> = lines.iter().rev().filter(|run| run.measured_as(family, backend, width, height, references)).take(MEASURED_FROM).collect();
         let step_ms = median(same.iter().filter_map(|run| run.step_ms()).collect())?;
@@ -202,16 +209,21 @@ mod tests {
     #[test]
     fn a_time_is_unknown_until_a_run_of_the_same_family_size_and_build_was_measured() {
         let runs = Runs::memory();
-        assert_eq!(runs.seconds("f", "cuda12", 768, 768, false, 8), None);
+        assert_eq!(runs.seconds("f", "cuda12", 768, 768, 0, 8), None);
         runs.record(run(3000, 8)).unwrap();
-        assert_eq!(runs.seconds("f", "vulkan", 768, 768, false, 8), None, "another build");
-        assert_eq!(runs.seconds("f", "cuda12", 1024, 768, false, 8), None, "another size");
-        assert_eq!(runs.seconds("f", "cuda12", 768, 768, true, 8), None, "references cost more");
-        assert_eq!(runs.seconds("g", "cuda12", 768, 768, false, 8), None, "another family");
+        assert_eq!(runs.seconds("f", "vulkan", 768, 768, 0, 8), None, "another build");
+        assert_eq!(runs.seconds("f", "cuda12", 1024, 768, 0, 8), None, "another size");
+        assert_eq!(runs.seconds("f", "cuda12", 768, 768, 1, 8), None, "references cost more");
+        let mut one = run(4000, 8);
+        one.references = 1;
+        runs.record(one).unwrap();
+        assert!(runs.seconds("f", "cuda12", 768, 768, 1, 8).is_some(), "a run with one reference times another with one");
+        assert_eq!(runs.seconds("f", "cuda12", 768, 768, 4, 8), None, "four references take longer than one: measured on the card, 3.0 s against 10 s");
+        assert_eq!(runs.seconds("g", "cuda12", 768, 768, 0, 8), None, "another family");
         let mut tuned = run(30000, 8);
         tuned.tuned = true;
         runs.record(tuned).unwrap();
-        let seconds = runs.seconds("f", "cuda12", 768, 768, false, 16).unwrap();
+        let seconds = runs.seconds("f", "cuda12", 768, 768, 0, 16).unwrap();
         assert!((seconds - 6.3).abs() < 1e-3, "16 steps of 375 ms and a decode of 300 ms: {seconds}");
     }
 
@@ -221,7 +233,7 @@ mod tests {
         for ms in [800, 800, 800, 800, 9000] {
             runs.record(run(ms, 8)).unwrap();
         }
-        let seconds = runs.seconds("f", "cuda12", 768, 768, false, 10).unwrap();
+        let seconds = runs.seconds("f", "cuda12", 768, 768, 0, 10).unwrap();
         assert!((seconds - 1.3).abs() < 1e-3, "{seconds}");
     }
 

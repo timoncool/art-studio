@@ -318,8 +318,10 @@ task is made whole again, a picture that was already made included. A task the s
     library loaded by a full path does not look in the program's folder, the adapter puts that folder on the
     search path. A test keeps the release script naming `VCOMP140.DLL`.
 48. **A time is known or it is unknown.** `plan().seconds` is the median step time of the latest runs of the same
-    family, size, build and kind (with references or not) times the steps, plus the median decode, from the run
-    journal `runs.jsonl`; with no such run it is `null`. The peak memory of a run is read by the host from the
+    family, size, build and number of reference pictures (an edit's source counted; on the card four steps at
+    1024 took 3.0 s with one picture, 10 s with four, 12.3 s with five) times the steps, plus the median decode,
+    from the run journal `runs.jsonl`; with no such run it is `null`, and so is it for a request with a LoRA or a
+    setting of the model's own away from its default (a LoRA made Klein's steps 4.5 a second instead of 3.0). The peak memory of a run is read by the host from the
     driver's count of the process where it gives one (Linux; NVML answers "not available" on a Windows card in
     WDDM mode) and else from the card's memory in use above what other programs held, and the journal says which.
 49. **Second pass and step cache are settings of a family, offered after they ran on the card.** `hires_scale`
