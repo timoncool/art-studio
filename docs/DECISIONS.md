@@ -67,3 +67,14 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     defaults are compared with the model authors' cards before a family is turned on.
 21. **A model of the catalogue names its files as the neighbour names them.** A file Dungeon Ultimate or another
     studio also downloads has the same address, name, size and checksum, so the shared folder serves one copy.
+22. **A reference is named in the prompt by `@N`, and the window words it for the model.** `@N` is the number on the
+    reference's card. Before sending, the window turns each `@N` into the words of the model's family for the
+    picture's place among those sent (switched-off references do not count): `Picture K` for the Qwen-Image
+    family, `<Picture K>` for MiniMax H3, `<ref_image_K-1>` for FLUX.3, `image K` for the rest (source:
+    `notes\editors-canvas.md`, `notes\classic-generation.md`; not yet checked on a real engine). The meaning of a
+    reference ("composition", "object") has no field in the recipe (`PictureRef` is a work or an input and
+    refuses anything else), so it only changes the words of its `@N` ("the composition of Picture 2").
+23. **References are handed to the model at about 1 MP, by the window.** The service reads a reference at full
+    size, so the window sends a work as it is only when it is uncropped, has no margins and holds at most 1 MiPx;
+    anything else is drawn again on a canvas (crop, margins of mid grey, scale down) and kept as an input. The
+    switch "Detail of references: normal / full" turns the reduction off.

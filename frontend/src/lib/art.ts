@@ -20,6 +20,8 @@ export type Operation = "create" | "refine" | "fill" | "edit" | "upscale" | "ext
 export type Sides = { left: number; right: number; top: number; bottom: number };
 /** A picture a recipe names: a work of the library or an uploaded input, by id. */
 export type PictureRef = { work?: string; input?: string };
+/** A picture kept as an input of the library, with its size. */
+export type Input = { id: string; width: number; height: number };
 /** A LoRA by the id of its installed asset; an absent weight is the asset's own. */
 export type LoraRef = { asset: string; weight?: number };
 /** The request as the service takes it (`Recipe` of `create/recipe.rs`); an unknown field is refused there. */
@@ -72,7 +74,7 @@ export class ArtError extends Error {
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("x-art-window", WINDOW_ID);
-  if (init.body) headers.set("Content-Type", "application/json");
+  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   const response = await fetch(BASE + path, { ...init, headers });
   const text = await response.text();
   if (!response.ok) {
@@ -99,6 +101,9 @@ export const art = {
   markWork: (id: string, marks: { favorite?: boolean; disliked?: boolean }) =>
     call<{ favorite: boolean; disliked: boolean }>(`/works/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(marks) }),
   cancelJob: (jobId: string) => post<unknown>(`/jobs/${encodeURIComponent(jobId)}/cancel`, {}),
+  /** Keeps a picture (PNG, JPEG or WebP bytes) as an input a recipe can name; the same bytes give the same id. */
+  addInput: (picture: Blob) => call<Input>("/inputs", { method: "POST", body: picture, headers: { "Content-Type": picture.type || "application/octet-stream" } }),
+  inputUrl: (id: string) => `${BASE}/inputs/${encodeURIComponent(id)}`,
   fileUrl: (id: string) => `${BASE}/works/${encodeURIComponent(id)}/file`,
   thumbUrl: (id: string, width: number) => `${BASE}/works/${encodeURIComponent(id)}/thumb?width=${width}`,
   /** The frame number keeps the address new, so the picture is read again when the frame changes. */

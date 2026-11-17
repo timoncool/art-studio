@@ -1,0 +1,239 @@
+import type { ParseKeys } from "i18next";
+import { ASPECTS, type Aspect, type PictureRef, type Size } from "../../../../lib/art";
+
+export type Meaning = "none" | "composition" | "object";
+export type Detail = "normal" | "full";
+/** A part of a picture in fractions of its sides. */
+export type Rect = { x: number; y: number; w: number; h: number };
+
+export type Sent =
+  | { state: "pending" }
+  | { state: "ready"; ref: PictureRef }
+  | { state: "failed"; code: string; detail: string };
+
+export type Slot = {
+  id: string;
+  /** The picture the slot was made from: a work or an input of the library. */
+  source: PictureRef;
+  width: number;
+  height: number;
+  enabled: boolean;
+  meaning: Meaning;
+  crop: Rect | null;
+  /** Width over height of the canvas the picture is set on with margins; null leaves the picture as it is. */
+  pad: number | null;
+  /** The shape of the picture differs from the form's size and the person has not chosen yet. */
+  offer: boolean;
+  sent: Sent;
+};
+
+/** About one megapixel: the size the references are handed to the model in. */
+export const REDUCE_PIXELS = 1_048_576;
+export const MIN_CROP = 0.04;
+const SAME_SHAPE = 0.01;
+
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+
+export function whole(): Rect {
+  return { x: 0, y: 0, w: 1, h: 1 };
+}
+
+/** A rectangle dragged between two points of a picture, kept inside it and no smaller than the least crop. */
+export function dragged(from: { x: number; y: number }, to: { x: number; y: number }): Rect {
+  const x0 = clamp(Math.min(from.x, to.x), 0, 1);
+  const y0 = clamp(Math.min(from.y, to.y), 0, 1);
+  const x1 = clamp(Math.max(from.x, to.x), 0, 1);
+  const y1 = clamp(Math.max(from.y, to.y), 0, 1);
+  const w = Math.max(MIN_CROP, x1 - x0);
+  const h = Math.max(MIN_CROP, y1 - y0);
+  return { x: Math.min(x0, 1 - w), y: Math.min(y0, 1 - h), w, h };
+}
+
+/** The picture's own size after the crop, in whole pixels. */
+export function croppedSize(slot: Pick<Slot, "width" | "height" | "crop">): Size {
+  const crop = slot.crop ?? whole();
+  return { width: Math.max(1, Math.round(slot.width * crop.w)), height: Math.max(1, Math.round(slot.height * crop.h)) };
+}
+
+/** The shape the model will see: the cropped picture, or the canvas with margins when there is one. */
+export function shapeOf(slot: Pick<Slot, "width" | "height" | "crop" | "pad">): number {
+  if (slot.pad) return slot.pad;
+  const size = croppedSize(slot);
+  return size.width / size.height;
+}
+
+/** The centred part of a picture that has the given shape. */
+export function cropToShape(width: number, height: number, shape: number): Rect {
+  const own = width / height;
+  if (Math.abs(own - shape) / shape < SAME_SHAPE) return whole();
+  if (own > shape) {
+    const w = (height * shape) / width;
+    return { x: (1 - w) / 2, y: 0, w, h: 1 };
+  }
+  const h = width / shape / height;
+  return { x: 0, y: (1 - h) / 2, w: 1, h };
+}
+
+export function sameShape(left: number, right: number): boolean {
+  return Math.abs(left - right) / right < SAME_SHAPE;
+}
+
+/** The aspect of the form closest to a shape. */
+export function nearestAspect(shape: number): Aspect {
+  let best: Aspect = ASPECTS[0];
+  let gap = Infinity;
+  for (const aspect of ASPECTS) {
+    const [across, down] = aspect.split(":").map(Number);
+    const off = Math.abs(Math.log(shape / (across / down)));
+    if (off < gap) {
+      gap = off;
+      best = aspect;
+    }
+  }
+  return best;
+}
+
+export type Render =
+  | { kind: "asis" }
+  | { kind: "render"; from: { x: number; y: number; width: number; height: number }; canvas: Size; out: Size };
+
+/**
+ * What has to be done to a picture before the model gets it. A work that is not cropped, not set on a canvas
+ * and not above the size limit goes as it is; anything else is drawn again and handed over as an input.
+ */
+export function renderPlan(slot: Pick<Slot, "width" | "height" | "crop" | "pad">, detail: Detail): Render {
+  const crop = slot.crop ?? whole();
+  const from = {
+    x: Math.round(slot.width * crop.x),
+    y: Math.round(slot.height * crop.y),
+    width: Math.max(1, Math.min(slot.width, Math.round(slot.width * crop.w))),
+    height: Math.max(1, Math.min(slot.height, Math.round(slot.height * crop.h))),
+  };
+  let canvas: Size = { width: from.width, height: from.height };
+  if (slot.pad) {
+    canvas = from.width / from.height < slot.pad
+      ? { width: Math.max(from.width, Math.round(from.height * slot.pad)), height: from.height }
+      : { width: from.width, height: Math.max(from.height, Math.round(from.width / slot.pad)) };
+  }
+  const pixels = canvas.width * canvas.height;
+  const scale = detail === "full" || pixels <= REDUCE_PIXELS ? 1 : Math.sqrt(REDUCE_PIXELS / pixels);
+  const out = scale === 1 ? canvas : { width: Math.max(1, Math.round(canvas.width * scale)), height: Math.max(1, Math.round(canvas.height * scale)) };
+  const untouched = slot.crop === null && slot.pad === null && scale === 1;
+  return untouched ? { kind: "asis" } : { kind: "render", from, canvas, out };
+}
+
+/** The key of everything that decides what is sent for a slot: a change of it means a new picture to prepare. */
+export function renderKey(slot: Pick<Slot, "source" | "width" | "height" | "crop" | "pad">, detail: Detail): string {
+  return JSON.stringify([slot.source, slot.crop, slot.pad, detail]);
+}
+
+/** The words that name the number `k` (from 1) picture in the prompt, the way the family's model is taught to read them. */
+export function reading(family: string, k: number, meaning: Meaning): string {
+  const name = family.startsWith("flux3") ? `<ref_image_${k - 1}>` : family.startsWith("minimax-h3") ? `<Picture ${k}>` : family.startsWith("qwen-image") ? `Picture ${k}` : `image ${k}`;
+  if (meaning === "composition") return `the composition of ${name}`;
+  if (meaning === "object") return `the object from ${name}`;
+  return name;
+}
+
+/** The slots that go to the model, in order. */
+export function sendable(slots: Slot[]): Slot[] {
+  return slots.filter((slot) => slot.enabled && slot.sent.state === "ready");
+}
+
+export function referencesOf(slots: Slot[]): PictureRef[] {
+  return sendable(slots).map((slot) => (slot.sent.state === "ready" ? slot.sent.ref : {}));
+}
+
+const TOKEN = /@(\d+)(?!\d)/g;
+
+/** The numbers of the slots the prompt names with `@`. */
+export function named(prompt: string): number[] {
+  return [...prompt.matchAll(TOKEN)].map((match) => Number(match[1]));
+}
+
+/** The prompt with each `@N` turned into the family's words for the picture's place among those sent. A token that points at nothing sent stays. */
+export function worded(prompt: string, slots: Slot[], family: string): string {
+  const order = sendable(slots);
+  return prompt.replace(TOKEN, (token, digits: string) => {
+    const slot = slots[Number(digits) - 1];
+    const at = slot ? order.indexOf(slot) : -1;
+    return at < 0 ? token : reading(family, at + 1, slot.meaning);
+  });
+}
+
+/** Numbers named in the prompt that point at no slot or at a slot that is off. */
+export function dangling(prompt: string, slots: Slot[]): number[] {
+  return [...new Set(named(prompt))].filter((number) => !slots[number - 1]?.enabled);
+}
+
+export type Mention = { from: number; to: number; query: string };
+
+/** The `@` word under the caret, when the caret stands at its end. */
+export function mentionAt(text: string, caret: number): Mention | null {
+  const before = text.slice(0, caret);
+  const match = /(^|\s)@(\w*)$/.exec(before);
+  if (!match) return null;
+  return { from: caret - match[2].length - 1, to: caret, query: match[2] };
+}
+
+/** The slots a mention offers: those whose number starts with what was typed after `@`. */
+export function offered(slots: Slot[], query: string): number[] {
+  return slots.map((_, at) => at + 1).filter((number) => String(number).startsWith(query));
+}
+
+export function withMention(text: string, mention: Mention, number: number): { text: string; caret: number } {
+  const tail = text.slice(mention.to);
+  const inserted = `@${number}${tail.startsWith(" ") ? "" : " "}`;
+  return { text: text.slice(0, mention.from) + inserted + tail, caret: mention.from + inserted.length };
+}
+
+/** The slot at `at` moved one place earlier (-1) or later (+1); out of range leaves the order. */
+export function moved<T>(items: T[], at: number, step: -1 | 1): T[] {
+  const to = at + step;
+  if (at < 0 || at >= items.length || to < 0 || to >= items.length) return items;
+  const next = items.slice();
+  [next[at], next[to]] = [next[to], next[at]];
+  return next;
+}
+
+/** What a model that takes fewer pictures keeps: the first `limit` slots; the rest are cut. A limit of 0 keeps all, the model takes none. */
+export function carried(slots: Slot[], limit: number): { kept: Slot[]; cut: number } {
+  if (limit <= 0 || slots.length <= limit) return { kept: slots, cut: 0 };
+  return { kept: slots.slice(0, limit), cut: slots.length - limit };
+}
+
+export function limitOf(caps: { references: number } | undefined): number {
+  return caps?.references ?? 0;
+}
+
+export type ProblemNote = {
+  id: string;
+  key: ParseKeys;
+  values?: Record<string, string | number>;
+  fix?: { key: ParseKeys; values?: Record<string, string | number>; kind: "off" | "first" | "retry"; slot?: string };
+};
+
+/** What stops a launch with these references; every note is one a click can mend or the words say how. */
+export function problemList(slots: Slot[], limit: number | undefined, prompt: string): ProblemNote[] {
+  const notes: ProblemNote[] = [];
+  const on = slots.filter((slot) => slot.enabled);
+  if (limit !== undefined && on.length > 0) {
+    if (limit === 0) {
+      notes.push({ id: "references.none", key: "create.refs.problem.none", fix: { key: "create.refs.fix.off", kind: "off" } });
+    } else if (on.length > limit) {
+      notes.push({ id: "references.many", key: "create.refs.problem.many", values: { on: on.length, limit }, fix: { key: "create.refs.fix.first", values: { limit }, kind: "first" } });
+    }
+  }
+  slots.forEach((slot, at) => {
+    if (!slot.enabled) return;
+    if (slot.sent.state === "failed") {
+      notes.push({ id: `references.failed.${slot.id}`, key: "create.refs.problem.failed", values: { n: at + 1, detail: slot.sent.detail }, fix: { key: "create.refs.fix.retry", kind: "retry", slot: slot.id } });
+    } else if (slot.sent.state === "pending") {
+      notes.push({ id: `references.pending.${slot.id}`, key: "create.refs.problem.pending", values: { n: at + 1 } });
+    }
+  });
+  for (const number of dangling(prompt, slots)) {
+    notes.push({ id: `references.token.${number}`, key: "create.refs.problem.token", values: { n: number } });
+  }
+  return notes;
+}

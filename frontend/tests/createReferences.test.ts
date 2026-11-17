@@ -1,0 +1,179 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { ModelCard, Recipe } from "../src/lib/art";
+import { SECTIONS } from "../src/components/create/sections";
+import { useCreate } from "../src/components/create/createStore";
+import {
+  carried, cropToShape, dangling, dragged, mentionAt, moved, nearestAspect, offered, problemList, referencesOf, reading, renderPlan, shapeOf,
+  withMention, worded, REDUCE_PIXELS, type Slot,
+} from "../src/components/create/sections/references/logic";
+import { cutTo, keepFirst, move, recallRefs, switchOffAll, toggle, useReferences } from "../src/components/create/sections/references/store";
+
+const slot = (id: string, change: Partial<Slot> = {}): Slot => ({
+  id, source: { work: `w-${id}` }, width: 1000, height: 1000, enabled: true, meaning: "none", crop: null, pad: null, offer: false,
+  sent: { state: "ready", ref: { work: `w-${id}` } }, ...change,
+});
+
+const model = (family: string, references: number): ModelCard => ({
+  id: family, name: family, engine: "mock", engine_name: "Mock", family, place: "local", unavailable: null, components: [],
+  caps: { create: true, refine: false, mask: "none", edit_by_words: references > 0, references, lora: false, negative_prompt: false, preview: false, cancel: true, upscale: false },
+  defaults: { width: 1024, height: 1024, steps: 20, guidance: null, sampler: null, scheduler: null },
+  size: { min_side: 256, max_side: 2048, multiple: 16, max_pixels: 1024 * 1024 },
+});
+
+const section = SECTIONS.find((one) => one.id === "references");
+
+beforeEach(() => {
+  useReferences.setState({ slots: [], detail: "normal", notice: null });
+  useCreate.setState({ prompt: "" });
+});
+
+describe("references section", () => {
+  it("is found in the sections folder", () => {
+    expect(section).toBeDefined();
+  });
+
+  it("sends the slots that are on and ready, in order, and leaves the recipe alone without any", () => {
+    const base: Recipe = { model: "m", prompt: "a cat" };
+    expect(section?.contribute(base, model("m", 2))).toBe(base);
+    useReferences.setState({ slots: [slot("a"), slot("b", { enabled: false }), slot("c", { sent: { state: "ready", ref: { input: "in-c" } } }), slot("d", { sent: { state: "pending" } })] });
+    expect(section?.contribute(base, model("m", 4)).references).toEqual([{ work: "w-a" }, { input: "in-c" }]);
+  });
+
+  it("names pictures in the prompt by their place among those sent", () => {
+    useReferences.setState({ slots: [slot("a"), slot("b", { enabled: false }), slot("c")] });
+    const made = section?.contribute({ model: "m", prompt: "the jacket from @3, the face of @1" }, model("generic", 3));
+    expect(made?.prompt).toBe("the jacket from image 2, the face of image 1");
+  });
+
+  it("tells the changes through the form's revision and summarises the count", () => {
+    expect(section?.summary(undefined)).toBeNull();
+    expect(section?.changed()).toBe(false);
+    useReferences.setState({ slots: [slot("a"), slot("b", { enabled: false })] });
+    expect(section?.summary(undefined)).toEqual({ key: "create.refs.summary", values: { count: 1 } });
+    expect(section?.changed()).toBe(true);
+  });
+
+  it("reports each problem with its fix", () => {
+    useReferences.setState({ slots: [slot("a"), slot("b")] });
+    const none = section?.problems(model("m", 0)) ?? [];
+    expect(none.map((one) => one.id)).toEqual(["references.none"]);
+    none[0].fix?.run();
+    expect(useReferences.getState().slots.every((one) => !one.enabled)).toBe(true);
+    expect(section?.problems(model("m", 0))).toEqual([]);
+  });
+
+  it("recalls the references of a past recipe, and none for a recipe without", () => {
+    recallRefs([{ work: "x" }, { input: "y" }]);
+    expect(useReferences.getState().slots.map((one) => one.sent)).toEqual([{ state: "ready", ref: { work: "x" } }, { state: "ready", ref: { input: "y" } }]);
+    section?.recall({ model: "m" });
+    expect(useReferences.getState().slots).toEqual([]);
+  });
+});
+
+describe("limits and problems", () => {
+  const three = [slot("a"), slot("b"), slot("c")];
+  it("has no problem within the limit", () => {
+    expect(problemList(three, 3, "")).toEqual([]);
+    expect(problemList([], 0, "")).toEqual([]);
+  });
+  it("blocks more references than the model takes, with a fix that keeps the first", () => {
+    const notes = problemList(three, 2, "");
+    expect(notes).toHaveLength(1);
+    expect(notes[0].values).toEqual({ on: 3, limit: 2 });
+    useReferences.setState({ slots: three });
+    keepFirst(2);
+    expect(useReferences.getState().slots.map((one) => one.enabled)).toEqual([true, true, false]);
+  });
+  it("blocks a model that takes none", () => {
+    expect(problemList(three, 0, "").map((note) => note.id)).toEqual(["references.none"]);
+    useReferences.setState({ slots: three });
+    switchOffAll();
+    expect(problemList(useReferences.getState().slots, 0, "")).toEqual([]);
+  });
+  it("blocks a reference that failed or is not ready, and a token that points at nothing", () => {
+    const notes = problemList([slot("a", { sent: { state: "failed", code: "x", detail: "boom" } }), slot("b", { sent: { state: "pending" } }), slot("c", { enabled: false })], 4, "see @3 and @9");
+    expect(notes.map((note) => note.id)).toEqual(["references.failed.a", "references.pending.b", "references.token.3", "references.token.9"]);
+    expect(notes[0].fix?.kind).toBe("retry");
+  });
+  it("cuts the slots to the limit of a new model with a notice", () => {
+    useReferences.setState({ slots: three });
+    cutTo(2);
+    expect(useReferences.getState().slots.map((one) => one.id)).toEqual(["a", "b"]);
+    expect(useReferences.getState().notice).toEqual({ key: "create.refs.cut", values: { limit: 2, removed: 1 } });
+    expect(carried(three, 0)).toEqual({ kept: three, cut: 0 });
+  });
+});
+
+describe("order and on/off", () => {
+  it("moves a slot by one place and stops at the ends", () => {
+    expect(moved([1, 2, 3], 1, -1)).toEqual([2, 1, 3]);
+    const same = [1, 2, 3];
+    expect(moved(same, 0, -1)).toBe(same);
+    expect(moved(same, 2, 1)).toBe(same);
+    useReferences.setState({ slots: [slot("a"), slot("b")] });
+    move("b", -1);
+    expect(useReferences.getState().slots.map((one) => one.id)).toEqual(["b", "a"]);
+    toggle("b");
+    expect(referencesOf(useReferences.getState().slots)).toEqual([{ work: "w-a" }]);
+  });
+});
+
+describe("@ in the prompt", () => {
+  it("finds the mention under the caret only at the end of an @ word", () => {
+    expect(mentionAt("a girl in @", 11)).toEqual({ from: 10, to: 11, query: "" });
+    expect(mentionAt("a girl in @2", 12)).toEqual({ from: 10, to: 12, query: "2" });
+    expect(mentionAt("mail me@x", 9)).toBeNull();
+    expect(mentionAt("a girl", 6)).toBeNull();
+  });
+  it("offers the slots whose number starts with what was typed", () => {
+    const slots = Array.from({ length: 12 }, (_, at) => slot(String(at)));
+    expect(offered(slots, "")).toHaveLength(12);
+    expect(offered(slots, "1")).toEqual([1, 10, 11, 12]);
+    expect(offered(slots, "3")).toEqual([3]);
+  });
+  it("inserts the tag and puts the caret after it", () => {
+    const mention = mentionAt("jacket from @", 13);
+    expect(mention).not.toBeNull();
+    if (mention) expect(withMention("jacket from @", mention, 2)).toEqual({ text: "jacket from @2 ", caret: 15 });
+  });
+  it("words a token the way the family reads pictures and keeps a token that points at nothing", () => {
+    const slots = [slot("a", { meaning: "composition" }), slot("b", { meaning: "object" })];
+    expect(worded("@1 and @2 and @5", slots, "qwen-image-21")).toBe("the composition of Picture 1 and the object from Picture 2 and @5");
+    expect(reading("flux3-klein", 2, "none")).toBe("<ref_image_1>");
+    expect(reading("minimax-h3-image", 1, "none")).toBe("<Picture 1>");
+    expect(dangling("@1 @2 @3", [slot("a"), slot("b", { enabled: false })])).toEqual([2, 3]);
+  });
+});
+
+describe("crop, margins and size", () => {
+  it("keeps a drag inside the picture and no smaller than the least crop", () => {
+    expect(dragged({ x: 0.5, y: 0.5 }, { x: 0.2, y: 0.9 })).toEqual({ x: 0.2, y: 0.5, w: 0.3, h: 0.4 });
+    const tiny = dragged({ x: 0.99, y: 0.99 }, { x: 1.4, y: 1.4 });
+    expect(tiny.x + tiny.w).toBeLessThanOrEqual(1);
+    expect(tiny.w).toBeGreaterThan(0);
+  });
+  it("crops to the centre part of a shape", () => {
+    expect(cropToShape(2000, 1000, 1)).toEqual({ x: 0.25, y: 0, w: 0.5, h: 1 });
+    expect(cropToShape(1000, 2000, 1)).toEqual({ x: 0, y: 0.25, w: 1, h: 0.5 });
+    expect(cropToShape(1000, 1000, 1)).toEqual({ x: 0, y: 0, w: 1, h: 1 });
+  });
+  it("gives the aspect of the form nearest to the shape of the reference as it will be sent", () => {
+    expect(nearestAspect(1)).toBe("1:1");
+    expect(nearestAspect(1.7)).toBe("16:9");
+    expect(nearestAspect(0.55)).toBe("9:16");
+    expect(nearestAspect(shapeOf({ width: 3000, height: 2000, crop: null, pad: null }))).toBe("3:2");
+    expect(nearestAspect(shapeOf({ width: 3000, height: 2000, crop: { x: 0, y: 0, w: 0.5, h: 1 }, pad: null }))).toBe("3:4");
+    expect(nearestAspect(shapeOf({ width: 3000, height: 2000, crop: null, pad: 1 }))).toBe("1:1");
+  });
+  it("sends a small work as it is and draws again what is cropped, set on margins or too large", () => {
+    expect(renderPlan({ width: 1000, height: 1000, crop: null, pad: null }, "normal")).toEqual({ kind: "asis" });
+    const big = renderPlan({ width: 4000, height: 3000, crop: null, pad: null }, "normal");
+    expect(big.kind).toBe("render");
+    if (big.kind === "render") expect(big.out.width * big.out.height).toBeLessThanOrEqual(REDUCE_PIXELS);
+    expect(renderPlan({ width: 4000, height: 3000, crop: null, pad: null }, "full")).toEqual({ kind: "asis" });
+    const cropped = renderPlan({ width: 1000, height: 1000, crop: { x: 0.25, y: 0, w: 0.5, h: 1 }, pad: null }, "normal");
+    expect(cropped).toEqual({ kind: "render", from: { x: 250, y: 0, width: 500, height: 1000 }, canvas: { width: 500, height: 1000 }, out: { width: 500, height: 1000 } });
+    const margins = renderPlan({ width: 1000, height: 500, crop: null, pad: 1 }, "normal");
+    expect(margins).toEqual({ kind: "render", from: { x: 0, y: 0, width: 1000, height: 500 }, canvas: { width: 1000, height: 1000 }, out: { width: 1000, height: 1000 } });
+  });
+});
