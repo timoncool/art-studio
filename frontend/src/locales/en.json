@@ -1210,6 +1210,7 @@
     "none": "Nothing found",
     "groups": {
       "window": "Window",
+      "models": "Models",
       "create": "Create"
     }
   },
@@ -1299,7 +1300,95 @@
     },
     "mark": {
       "inLibrary": "In the library",
-      "newer": "Newer"
+      "newer": "Newer",
+      "outdated": "A newer version is out"
+    },
+    "adultLevel": "Adult level {{level}}",
+    "nothingFor": "Nothing for “{{word}}”.",
+    "resetFilters": "Reset the filters",
+    "forChosen": "For {{name}}",
+    "forChosenHint": "Only what suits the model chosen on the Create screen",
+    "hide": {
+      "label": "Hide",
+      "installed": "Hide installed",
+      "early": "Hide early access",
+      "paid": "Hide paid"
+    },
+    "command": {
+      "download": "Download the file of the open model",
+      "delete": "Delete the open file",
+      "tab": "Models: {{name}}",
+      "pause": "Pause the download",
+      "resume": "Continue the download"
+    },
+    "own": {
+      "sets": "Sets of the studio",
+      "files": "Files from the sites",
+      "file": "File",
+      "sort": {
+        "date": "Newest first",
+        "name": "By name",
+        "size": "Largest first"
+      },
+      "sum": "Files: {{count}} · {{size}}",
+      "rescan": "Rescan the folders",
+      "rescanHint": "Take the files put into the models folders by hand",
+      "pending": "New files still being written: {{count}}. Rescan once they are whole.",
+      "emptyTitle": "No files from the sites yet",
+      "emptyHint": "Find a model or a LoRA on a site, or put a file into the models folder and rescan.",
+      "find": "Search {{site}}",
+      "verified": "Checked against the hash the site stated",
+      "unverified": "Not checked against a hash of the site",
+      "copies": "More copies of this file: {{count}}",
+      "page": "Page in the catalogue",
+      "show": "Show in Mine",
+      "noExamples": "No examples are kept with this file."
+    },
+    "delete": {
+      "title": "Delete {{name}}?",
+      "frees": "This frees {{size}}.",
+      "toBin": "The file goes to the system's recycle bin.",
+      "confirm": "Delete",
+      "ask": "Delete · frees {{size}}",
+      "done": "Deleted: {{name}}",
+      "undo": "Undo",
+      "failed": "The file was not deleted: {{why}}"
+    },
+    "bar": {
+      "title": "Downloads",
+      "program": "Parts of the studio",
+      "sum": "{{count}} · {{done}} of {{total}}",
+      "waits": "Waits in the queue",
+      "stopped": "Stopped",
+      "to": "to {{path}}",
+      "drop": "Remove from the queue",
+      "dropTitle": "Remove “{{name}}” from the queue?",
+      "dropPart": "The download stops. The {{size}} already downloaded stay in the models folder as an unfinished file.",
+      "clear": "Clear the queue ({{count}})"
+    },
+    "install": {
+      "title": "Download the file",
+      "notStated": "not stated by the site",
+      "hash": "Hash it is checked against",
+      "inFile": "The file itself says",
+      "reading": "Reading the file's header…",
+      "unread": "The file's header was not read: {{why}}",
+      "unverified": "The site did not state {{what}}: the download cannot be checked against it.",
+      "missing": {
+        "size": "the size",
+        "sha256": "the SHA-256 hash"
+      },
+      "unchecked": "Download without the check",
+      "start": "Download · {{size}}"
+    },
+    "loras": {
+      "title": "LoRAs of the example",
+      "why": "The example was made with these LoRAs. The ones the library lacks can be downloaded first.",
+      "looking": "Looking on the site…",
+      "manual": "Look at its page before the download",
+      "absent": "The site has no LoRA with exactly this name",
+      "without": "To the generator without them",
+      "install": "Download {{count}} · {{size}} and open"
     },
     "licence": {
       "commercialYes": "Commercial use is allowed",
@@ -1328,10 +1417,140 @@
       "saved": "The key works and is saved",
       "removed": "The key is removed"
     },
+    "picturesUnread": "The examples were not read: {{why}}",
+    "copied": "Copied",
+    "copyFailed": "Not copied: {{why}}",
+    "baseDiffers": "The file says its base is {{file}}, the site says {{site}}: it may not suit this model.",
+    "selectKey": "select",
+    "pick": {
+      "tile": "Select {{name}} for a batch download",
+      "title": "Selected",
+      "sum": "{{count}} · {{size}} to download",
+      "reading": "Pages being read: {{count}}",
+      "download": "Download selected ({{count}} · {{size}})",
+      "clear": "Clear the selection",
+      "retry": "Read again ({{count}})",
+      "unverified": "The site states no size or hash: look at the file before the download",
+      "nothing": "The site lists no file to download"
+    },
+    "links": {
+      "open": "By links",
+      "title": "Add models by links",
+      "hint": "One link per line: model pages of Civitai or Hugging Face, or owner/name ids. Each model goes to the selection with its main file; nothing is downloaded until you press “Download selected”.",
+      "add": "Add to the selection",
+      "bad": "Not a model page ({{count}}): fix these lines or remove them."
+    },
+    "presets": {
+      "title": "Presets",
+      "none": "No filters are kept yet.",
+      "name": "Name of the preset",
+      "save": "Keep the filters",
+      "drop": "Remove the preset “{{name}}”",
+      "stale": "“{{name}}” no longer fits this site: its order is gone. Keep the filters again."
+    },
+    "bases": {
+      "title": "Bases shown",
+      "hint": "A base without a tick is not offered among the filters."
+    },
+    "menu": {
+      "title": "Actions: {{name}}",
+      "open": "Open",
+      "pick": "Select for a batch download",
+      "select": "Select",
+      "unpick": "Remove from the selection",
+      "copyLink": "Copy the link",
+      "copySyntax": "Copy the LoRA's call for a prompt",
+      "copyPath": "Copy the file's path",
+      "example": "To the generator with its example",
+      "triggers": "Trigger words into the prompt"
+    },
+    "alert": {
+      "unread": "The downloader's state was not read",
+      "unreadWhat": "Downloads cannot be shown or started until the studio's service answers. Check that it is running. ({{why}})",
+      "refused": "The download was not started",
+      "retryFailed": "Retry the failed ({{count}})",
+      "failed": "Did not download",
+      "terms": "If the site keeps the file behind a key or behind terms to accept, set the key or accept the terms on the model's page, then retry.",
+      "otherBase": "Newer for another base",
+      "otherBaseHint": "A newer version exists, but for another base model: it does not replace the installed file."
+    },
+    "several": {
+      "several": "Several",
+      "severalHint": "A click ticks a tile, the mouse draws a frame, Ctrl+A takes all (B)",
+      "tick": "Select {{name}}",
+      "chosen": "{{count}} · frees {{size}}",
+      "deleteChosen": "Delete the selected",
+      "titleMany": "Delete {{count}} files?",
+      "doneMany": "Deleted: {{count}} files"
+    },
+    "batch": {
+      "retryFailed": "Retry the failed downloads",
+      "pickOpen": "Select or unselect the open model for a batch download",
+      "pickDownload": "Download the selected models",
+      "several": "Models: tick several installed files",
+      "selectAll": "Models: select every installed file",
+      "preset": "Models: preset “{{name}}”"
+    },
+    "done": {
+      "sum": "Downloaded: {{done}} · failed: {{failed}}",
+      "mark": "Downloaded",
+      "clear": "Clear finished ({{count}})",
+      "clearCommand": "Models: clear the finished downloads",
+      "drop": "Remove from the list",
+      "lost": "The download stopped without a result: the studio's service no longer has it. Try again.",
+      "oldAsk": "The older version is still installed: {{names}}",
+      "oldBin": "Older one to the bin · frees {{size}}",
+      "oldKeep": "Keep both",
+      "oldTitle": "The older version that is installed ({{names}})",
+      "oldKeepChoice": "Stays next to the new file",
+      "oldBinChoice": "Goes to the bin once the new file is installed · frees {{size}}",
+      "earlier": "Downloaded earlier",
+      "pageStale": "The page was not read again. What is shown was read before."
+    },
+    "frame": {
+      "open": "Downloads",
+      "running": "downloading",
+      "runningAt": "downloading, {{pct}}%",
+      "stopped": "a download is stopped",
+      "queued": "in the queue: {{count}}",
+      "attention": "need attention: {{count}}",
+      "done": "downloaded: {{count}}"
+    },
+    "fav": {
+      "only": "Favourites only",
+      "onlyHint": "Show the models you marked on this site instead of a search",
+      "add": "Add to favourites",
+      "remove": "Remove from favourites",
+      "mark": "In favourites",
+      "none": "No favourites on {{site}} yet",
+      "noneHint": "Mark a model from its tile's menu or on its page.",
+      "all": "Show all models",
+      "command": "Models: favourites only, on or off",
+      "openCommand": "Models: add the open model to favourites or remove it"
+    },
+    "authors": {
+      "title": "Hidden authors ({{count}})",
+      "hide": "Hide the models of {{author}}",
+      "show": "Show the models of {{author}} again",
+      "none": "No author is hidden. Hide one from the menu of a tile or on a model's page.",
+      "on": "Hide their models",
+      "drop": "Show {{author}} again",
+      "openCommand": "Models: hide or show the author of the open model"
+    },
+    "ignore": {
+      "version": "Ignore this version",
+      "versionStop": "Stop ignoring this version",
+      "model": "Ignore updates of this model",
+      "modelStop": "Stop ignoring updates of this model",
+      "mark": "Ignored",
+      "modelOn": "Updates of this model are ignored",
+      "openCommand": "Models: ignore updates of the open model, or stop ignoring them"
+    },
     "keysLine": {
       "search": "search",
       "move": "between tiles",
       "open": "open",
+      "delete": "delete",
       "close": "close"
     }
   }

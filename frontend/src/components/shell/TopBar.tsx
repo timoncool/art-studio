@@ -16,6 +16,7 @@ import OpenRouterKey from "../OpenRouterKey";
 import ModelsSection from "../setup/ModelsSection";
 import PresetsSection from "../setup/PresetsSection";
 import HelpModal from "./HelpModal";
+import DownloadsMark from "../models/DownloadsMark";
 
 // The status line in the header: the app's current action, expanding on click into the full journal.
 function StatusBar() {
@@ -181,6 +182,7 @@ export default function TopBar() {
         <span className="hidden lg:inline mono font-normal text-[11px] text-[var(--color-muted)] tracking-normal" title={t("app.name") + " v" + __APP_VERSION__}>v{__APP_VERSION__}</span>
       </span>
       <StatusBar />
+      {ready && <DownloadsMark />}
       {ready && <MoreMenu onHelp={() => setHelp(true)} onSettings={() => openSettingsAt("models")} />}
       <div className="hidden md:flex items-center gap-1.5 md:gap-2 shrink-0">
         <div id="dock-slot" className="flex items-center gap-2 shrink-0" />

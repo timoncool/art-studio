@@ -492,6 +492,7 @@ export const SETTINGS_CHANGED = "art:settings-changed";
 export const JOBS_CHANGED = "art:jobs-changed";
 export const JOURNAL_CHANGED = "art:journal-changed";
 export const WORKS_CHANGED = "art:works-changed";
+export const ASSETS_CHANGED = "art:assets-changed";
 
 /** A notice of the studio: what changed, which project, its revision, who changed it, a job's facts, a work and its task. */
 export type ChangeNotice = { changed: string; pid?: string | null; rev?: number; by?: string; job?: boolean; job_id?: string; kind?: string; project_id?: string | null; deleted?: boolean; work?: string; task?: string };
@@ -519,8 +520,9 @@ const EVENTS: Record<string, string[]> = {
   jobs: [JOBS_CHANGED],
   journal: [JOURNAL_CHANGED],
   works: [WORKS_CHANGED],
+  assets: [ASSETS_CHANGED],
 };
-const EVERYTHING = [PROJECT_CHANGED, PROJECTS_CHANGED, SETTINGS_CHANGED, JOURNAL_CHANGED, WORKS_CHANGED];
+const EVERYTHING = [PROJECT_CHANGED, PROJECTS_CHANGED, SETTINGS_CHANGED, JOURNAL_CHANGED, WORKS_CHANGED, ASSETS_CHANGED];
 
 function changed(notice: ChangeNotice): void {
   // a job this window started is followed by the window itself; its own list and settings changes it already shows

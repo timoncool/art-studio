@@ -1,0 +1,151 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { ExternalLink, FileSearch, ShieldAlert, ShieldCheck, Sparkles, Trash2, TriangleAlert, X } from "lucide-react";
+import { named } from "../../lib/a11y";
+import type { Asset, KeptExample, Media } from "../../lib/catalog";
+import { catalog } from "../../lib/catalogClient";
+import { useEscapeLayer } from "../../lib/escape";
+import { fmtBytes } from "../../lib/format";
+import Lightbox from "../viewer/Lightbox";
+import type { LightboxItem } from "../viewer/lightboxLogic";
+import { useAssets } from "./assetsStore";
+import Cover from "./Cover";
+import { baseWord, blurRadius, exampleRecipe, plainText, type Family } from "./modelsLogic";
+import { useModels } from "./modelsStore";
+import { addToPrompt, sendToCreate } from "./toCreate";
+
+const EXAMPLE_TILE = 220;
+const HASH_SHOWN = 16;
+
+const mediaOf = (asset: Asset, example: KeptExample): Media => ({
+  url: catalog.exampleUrl(asset.id, example.n, true), preview_url: catalog.exampleUrl(asset.id, example.n), width: example.width, height: example.height, kind: "image", adult_level: example.adult_level,
+});
+
+/** An installed file's page: what it is, where it lies and came from, its trigger words and the examples kept on the disk with it. */
+export default function AssetPage({ asset, families }: { asset: Asset; families: Family[] }) {
+  const { t, i18n } = useTranslation();
+  const adult = useModels((s) => s.adult);
+  const close = () => useAssets.getState().open(null);
+  useEscapeLayer(close, true, false);
+  const sheet = useRef<HTMLElement>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [added, setAdded] = useState(false);
+  useEffect(() => {
+    sheet.current?.focus();
+    const id = asset.id;
+    return () => { document.querySelector<HTMLElement>(`[data-tile="${CSS.escape(`asset:${id}`)}"]`)?.focus(); };
+  }, [asset.id]);
+
+  const description = useMemo(() => (asset.description ? plainText(asset.description) : ""), [asset.description]);
+  const shown: LightboxItem[] = useMemo(
+    () => asset.examples.filter((example) => blurRadius(example.adult_level, EXAMPLE_TILE, adult) === 0).map((example) => ({
+      id: String(example.n), prompt: example.prompt ?? "", width: example.width ?? 0, height: example.height ?? 0,
+      remote: { file: catalog.exampleUrl(asset.id, example.n, true), thumb: catalog.exampleUrl(asset.id, example.n) },
+    })),
+    [asset, adult],
+  );
+  const base = baseWord(asset, families);
+  const words = asset.triggers.map((one) => one.word);
+  const date = asset.installed_at === null ? null : new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" }).format(asset.installed_at * 1000);
+  const { origin } = asset;
+  const toSite = () => {
+    if (!origin) return;
+    close();
+    void useModels.getState().open({ source: origin.source, id: origin.entry });
+  };
+  const toCreate = (example: KeptExample) => {
+    if (!sendToCreate(example, asset.family)) return;
+    close();
+  };
+
+  return (
+    <>
+      <div className="md-scrim" onClick={close} />
+      <aside ref={sheet} className="md-sheet" role="dialog" aria-label={asset.name} tabIndex={-1}>
+        <header className="md-sheet-head">
+          <div className="md-sheet-title">
+            <b>{asset.name}</b>
+            <span className="md-chips">
+              <span className="md-chip" title={asset.sub_kind ?? undefined}>{t(`models.kind.${asset.kind}`)}</span>
+              {base && <span className="md-chip">{base}</span>}
+              <span className="md-chip good">{t("setup.installed")}</span>
+            </span>
+          </div>
+          {origin && <button type="button" className="md-btn" onClick={toSite}><FileSearch size={14} />{t("models.own.page")}</button>}
+          {origin && <a className="md-btn" href={origin.url} target="_blank" rel="noreferrer"><ExternalLink size={14} />{t("models.openSite")}</a>}
+          <button type="button" className="md-icon" {...named(t("a11y.close"))} onClick={close}><X size={18} /></button>
+        </header>
+        <div className="md-cols">
+          <div className="md-left">
+            {description && (
+              <section className="md-block">
+                <span className="md-kick">{t("models.page.description")}</span>
+                <p className="md-desc">{description}</p>
+              </section>
+            )}
+            <section className="md-block">
+              <span className="md-kick">{t("models.page.examples")}</span>
+              {asset.examples.length === 0 && <p className="md-quiet">{t("models.own.noExamples")}</p>}
+              <div className="md-gallery">
+                {asset.examples.map((example) => {
+                  const viewable = shown.some((item) => item.id === String(example.n));
+                  const usable = exampleRecipe(example, null) !== null;
+                  return (
+                    <figure key={example.n} className="md-example">
+                      <button type="button" className="md-example-pic" disabled={!viewable} aria-label={example.prompt || t("viewer.open")} title={viewable ? t("viewer.open") : undefined}
+                        onClick={() => setViewing(String(example.n))}>
+                        <Cover media={mediaOf(asset, example)} blur={blurRadius(example.adult_level, EXAMPLE_TILE, adult)} label={asset.name} />
+                      </button>
+                      {(example.prompt || usable) && (
+                        <figcaption>
+                          {example.prompt && <p className="md-prompt" title={example.prompt}>{example.prompt}</p>}
+                          {usable && <button type="button" className="md-btn" onClick={() => toCreate(example)}><Sparkles size={14} />{t("models.toCreate")}</button>}
+                        </figcaption>
+                      )}
+                    </figure>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
+          <div className="md-right">
+            <section className="md-block">
+              <span className="md-kick">{t("models.own.file")}</span>
+              <div className="md-file">
+                <span className="md-file-text">
+                  <b className="mono" title={asset.file}>{asset.file}</b>
+                  <small>
+                    <span className="mono">{fmtBytes(asset.bytes)}</span>
+                    {date && <span>{date}</span>}
+                    <span className="mono" title={asset.sha256}>{asset.sha256.slice(0, HASH_SHOWN)}</span>
+                  </small>
+                  <small className={asset.verified ? "good" : "warn"}>
+                    {asset.verified ? <ShieldCheck size={12} /> : <ShieldAlert size={12} />}{asset.verified ? t("models.own.verified") : t("models.own.unverified")}
+                  </small>
+                  {asset.copies.length > 0 && <small title={asset.copies.join("\n")}>{t("models.own.copies", { count: asset.copies.length })}</small>}
+                </span>
+              </div>
+              {asset.problems.map((problem) => <p key={problem} className="md-missing"><TriangleAlert size={14} />{problem}</p>)}
+            </section>
+            {words.length > 0 && (
+              <section className="md-block">
+                <span className="md-kick">{t("models.page.triggers")}</span>
+                <div className="md-words">
+                  {words.map((word) => <button key={word} type="button" className="md-pick" onClick={() => { addToPrompt([word]); setAdded(true); }}>{word}</button>)}
+                </div>
+                <div className="md-acts">
+                  <button type="button" className="md-btn" onClick={() => { addToPrompt(words); setAdded(true); }}>{t("models.page.allToPrompt")}</button>
+                  {added && <span className="md-quiet" role="status">{t("models.page.addedToPrompt")}</span>}
+                </div>
+              </section>
+            )}
+            <section className="md-block">
+              <button type="button" className="md-btn danger" onClick={() => useAssets.getState().askDelete([asset])}><Trash2 size={14} />{t("models.delete.ask", { size: fmtBytes(asset.bytes) })}</button>
+            </section>
+          </div>
+        </div>
+        {viewing !== null && <Lightbox items={shown} currentId={viewing} onChange={setViewing} onClose={() => setViewing(null)} />}
+      </aside>
+    </>
+  );
+}

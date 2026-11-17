@@ -1220,6 +1220,7 @@
     "none": "Aucun résultat",
     "groups": {
       "window": "Fenêtre",
+      "models": "Modèles",
       "create": "Créer"
     }
   },
@@ -1309,7 +1310,95 @@
     },
     "mark": {
       "inLibrary": "Dans la bibliothèque",
-      "newer": "Plus récente"
+      "newer": "Plus récente",
+      "outdated": "Une version plus récente existe"
+    },
+    "adultLevel": "Niveau adulte {{level}}",
+    "nothingFor": "Rien pour « {{word}} ».",
+    "resetFilters": "Réinitialiser les filtres",
+    "forChosen": "Pour {{name}}",
+    "forChosenHint": "Seulement ce qui convient au modèle choisi sur l'écran Créer",
+    "hide": {
+      "label": "Masquer",
+      "installed": "Masquer les installés",
+      "early": "Masquer l'accès anticipé",
+      "paid": "Masquer les payants"
+    },
+    "command": {
+      "download": "Télécharger le fichier du modèle ouvert",
+      "delete": "Supprimer le fichier ouvert",
+      "tab": "Modèles : {{name}}",
+      "pause": "Mettre le téléchargement en pause",
+      "resume": "Reprendre le téléchargement"
+    },
+    "own": {
+      "sets": "Ensembles du studio",
+      "files": "Fichiers venus des sites",
+      "file": "Fichier",
+      "sort": {
+        "date": "Les plus récents d'abord",
+        "name": "Par nom",
+        "size": "Les plus gros d'abord"
+      },
+      "sum": "Fichiers : {{count}} · {{size}}",
+      "rescan": "Relire les dossiers",
+      "rescanHint": "Prendre les fichiers placés à la main dans les dossiers de modèles",
+      "pending": "Nouveaux fichiers encore en cours d'écriture : {{count}}. Relisez les dossiers quand ils seront complets.",
+      "emptyTitle": "Pas encore de fichiers venus des sites",
+      "emptyHint": "Trouvez un modèle ou un LoRA sur un site, ou placez un fichier dans le dossier des modèles puis relisez les dossiers.",
+      "find": "Chercher sur {{site}}",
+      "verified": "Vérifié avec le hash indiqué par le site",
+      "unverified": "Non vérifié avec un hash du site",
+      "copies": "Autres copies de ce fichier : {{count}}",
+      "page": "Page dans le catalogue",
+      "show": "Afficher dans Mes modèles",
+      "noExamples": "Aucun exemple n'est conservé avec ce fichier."
+    },
+    "delete": {
+      "title": "Supprimer {{name}} ?",
+      "frees": "Cela libère {{size}}.",
+      "toBin": "Le fichier va dans la corbeille du système.",
+      "confirm": "Supprimer",
+      "ask": "Supprimer · libère {{size}}",
+      "done": "Supprimé : {{name}}",
+      "undo": "Annuler",
+      "failed": "Le fichier n'a pas été supprimé : {{why}}"
+    },
+    "bar": {
+      "title": "Téléchargements",
+      "program": "Composants du studio",
+      "sum": "{{count}} · {{done}} sur {{total}}",
+      "waits": "Attend dans la file",
+      "stopped": "Arrêté",
+      "to": "vers {{path}}",
+      "drop": "Retirer de la file",
+      "dropTitle": "Retirer « {{name}} » de la file ?",
+      "dropPart": "Le téléchargement s'arrête. Les {{size}} déjà téléchargés restent dans le dossier des modèles sous forme de fichier incomplet.",
+      "clear": "Vider la file ({{count}})"
+    },
+    "install": {
+      "title": "Télécharger le fichier",
+      "notStated": "non indiqué par le site",
+      "hash": "Hash de vérification",
+      "inFile": "Le fichier lui-même indique",
+      "reading": "Lecture de l'en-tête du fichier…",
+      "unread": "L'en-tête du fichier n'a pas été lu : {{why}}",
+      "unverified": "Le site n'a pas indiqué {{what}} : le téléchargement ne peut pas être vérifié.",
+      "missing": {
+        "size": "la taille",
+        "sha256": "le hash SHA-256"
+      },
+      "unchecked": "Télécharger sans vérification",
+      "start": "Télécharger · {{size}}"
+    },
+    "loras": {
+      "title": "LoRA de l'exemple",
+      "why": "L'exemple a été fait avec ces LoRA. Ceux qui manquent à la bibliothèque peuvent être téléchargés d'abord.",
+      "looking": "Recherche sur le site…",
+      "manual": "Regardez sa page avant de télécharger",
+      "absent": "Le site n'a pas de LoRA portant exactement ce nom",
+      "without": "Vers le générateur sans eux",
+      "install": "Télécharger {{count}} · {{size}} et ouvrir"
     },
     "licence": {
       "commercialYes": "L'usage commercial est autorisé",
@@ -1338,10 +1427,140 @@
       "saved": "La clé fonctionne et est enregistrée",
       "removed": "La clé est retirée"
     },
+    "picturesUnread": "Les exemples n'ont pas été lus : {{why}}",
+    "copied": "Copié",
+    "copyFailed": "Non copié : {{why}}",
+    "baseDiffers": "Le fichier indique la base {{file}}, le site indique {{site}} : il peut ne pas convenir à ce modèle.",
+    "selectKey": "cocher",
+    "pick": {
+      "tile": "Cocher « {{name}} » pour un téléchargement groupé",
+      "title": "Sélection",
+      "sum": "{{count}} · {{size}} à télécharger",
+      "reading": "Pages en cours de lecture : {{count}}",
+      "download": "Télécharger la sélection ({{count}} · {{size}})",
+      "clear": "Vider la sélection",
+      "retry": "Relire ({{count}})",
+      "unverified": "Le site n'indique ni taille ni hash : regardez le fichier avant de le télécharger",
+      "nothing": "Le site ne propose aucun fichier à télécharger"
+    },
+    "links": {
+      "open": "Par liens",
+      "title": "Ajouter des modèles par liens",
+      "hint": "Un lien par ligne : pages de modèles de Civitai ou Hugging Face, ou un identifiant propriétaire/nom. Chaque modèle rejoint la sélection avec son fichier principal ; rien n'est téléchargé tant que vous n'appuyez pas sur « Télécharger la sélection ».",
+      "add": "Ajouter à la sélection",
+      "bad": "Pas une page de modèle ({{count}}) : corrigez ces lignes ou retirez-les."
+    },
+    "presets": {
+      "title": "Préréglages",
+      "none": "Aucun filtre n'est encore enregistré.",
+      "name": "Nom du préréglage",
+      "save": "Enregistrer les filtres",
+      "drop": "Supprimer le préréglage « {{name}} »",
+      "stale": "« {{name}} » ne convient plus à ce site : son tri n'existe plus. Enregistrez de nouveau les filtres."
+    },
+    "bases": {
+      "title": "Bases affichées",
+      "hint": "Une base non cochée n'est pas proposée parmi les filtres."
+    },
+    "menu": {
+      "title": "Actions : {{name}}",
+      "open": "Ouvrir",
+      "pick": "Cocher pour un téléchargement groupé",
+      "select": "Cocher",
+      "unpick": "Retirer de la sélection",
+      "copyLink": "Copier le lien",
+      "copySyntax": "Copier l'appel du LoRA pour un prompt",
+      "copyPath": "Copier le chemin du fichier",
+      "example": "Vers le générateur avec son exemple",
+      "triggers": "Mots déclencheurs dans le prompt"
+    },
+    "alert": {
+      "unread": "L'état du téléchargeur n'a pas été lu",
+      "unreadWhat": "Les téléchargements ne peuvent être ni affichés ni lancés tant que le service du studio ne répond pas. Vérifiez qu'il est en marche. ({{why}})",
+      "refused": "Le téléchargement n'a pas démarré",
+      "retryFailed": "Réessayer les échecs ({{count}})",
+      "failed": "Non téléchargé",
+      "terms": "Si le site ne donne le fichier qu'avec une clé ou après acceptation de ses conditions, définissez la clé ou acceptez les conditions sur la page du modèle, puis réessayez.",
+      "otherBase": "Plus récente pour une autre base",
+      "otherBaseHint": "Une version plus récente existe, mais pour un autre modèle de base : elle ne remplace pas le fichier installé."
+    },
+    "several": {
+      "several": "Plusieurs",
+      "severalHint": "Un clic coche une tuile, la souris trace un cadre, Ctrl+A prend tout (B)",
+      "tick": "Cocher « {{name}} »",
+      "chosen": "{{count}} · libère {{size}}",
+      "deleteChosen": "Supprimer la sélection",
+      "titleMany": "Supprimer {{count}} fichiers ?",
+      "doneMany": "Fichiers supprimés : {{count}}"
+    },
+    "batch": {
+      "retryFailed": "Réessayer les téléchargements échoués",
+      "pickOpen": "Cocher ou décocher le modèle ouvert pour un téléchargement groupé",
+      "pickDownload": "Télécharger les modèles sélectionnés",
+      "several": "Modèles : cocher plusieurs fichiers installés",
+      "selectAll": "Modèles : cocher tous les fichiers installés",
+      "preset": "Modèles : préréglage « {{name}} »"
+    },
+    "done": {
+      "sum": "Téléchargés : {{done}} · en échec : {{failed}}",
+      "mark": "Téléchargé",
+      "clear": "Effacer les terminés ({{count}})",
+      "clearCommand": "Modèles : effacer les téléchargements terminés",
+      "drop": "Retirer de la liste",
+      "lost": "Le téléchargement s'est interrompu sans résultat : le service du studio ne l'a plus. Réessayez.",
+      "oldAsk": "L'ancienne version est toujours installée : {{names}}",
+      "oldBin": "L'ancienne à la corbeille · libère {{size}}",
+      "oldKeep": "Garder les deux",
+      "oldTitle": "L'ancienne version installée ({{names}})",
+      "oldKeepChoice": "Reste à côté du nouveau fichier",
+      "oldBinChoice": "Part à la corbeille une fois le nouveau fichier installé · libère {{size}}",
+      "earlier": "Déjà téléchargée",
+      "pageStale": "La page n'a pas pu être relue. Ce qui est affiché a été lu auparavant."
+    },
+    "frame": {
+      "open": "Téléchargements",
+      "running": "téléchargement en cours",
+      "runningAt": "téléchargement en cours, {{pct}} %",
+      "stopped": "un téléchargement est arrêté",
+      "queued": "en file : {{count}}",
+      "attention": "à traiter : {{count}}",
+      "done": "téléchargés : {{count}}"
+    },
+    "fav": {
+      "only": "Favoris seulement",
+      "onlyHint": "Affiche les modèles que vous avez marqués sur ce site au lieu d'une recherche",
+      "add": "Ajouter aux favoris",
+      "remove": "Retirer des favoris",
+      "mark": "Dans les favoris",
+      "none": "Pas encore de favoris sur {{site}}",
+      "noneHint": "Marquez un modèle depuis le menu de sa vignette ou sur sa page.",
+      "all": "Afficher tous les modèles",
+      "command": "Modèles : favoris seulement, activer ou désactiver",
+      "openCommand": "Modèles : ajouter le modèle ouvert aux favoris ou l'en retirer"
+    },
+    "authors": {
+      "title": "Auteurs masqués ({{count}})",
+      "hide": "Masquer les modèles de {{author}}",
+      "show": "Afficher de nouveau les modèles de {{author}}",
+      "none": "Aucun auteur n'est masqué. Masquez-en un depuis le menu d'une vignette ou sur la page d'un modèle.",
+      "on": "Masquer leurs modèles",
+      "drop": "Afficher de nouveau {{author}}",
+      "openCommand": "Modèles : masquer ou afficher l'auteur du modèle ouvert"
+    },
+    "ignore": {
+      "version": "Ignorer cette version",
+      "versionStop": "Ne plus ignorer cette version",
+      "model": "Ignorer les mises à jour de ce modèle",
+      "modelStop": "Ne plus ignorer les mises à jour de ce modèle",
+      "mark": "Ignorée",
+      "modelOn": "Les mises à jour de ce modèle sont ignorées",
+      "openCommand": "Modèles : ignorer les mises à jour du modèle ouvert, ou ne plus les ignorer"
+    },
     "keysLine": {
       "search": "chercher",
       "move": "entre les vignettes",
       "open": "ouvrir",
+      "delete": "supprimer",
       "close": "fermer"
     }
   }

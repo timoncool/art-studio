@@ -29,14 +29,16 @@ export function useSetupStatus(onSettled?: (job: DownloadJob, status: SetupStatu
   // A request error is both shown (error) and handed to the caller.
   const refresh = useCallback(() => api.setupStatus().then(apply, (e: unknown) => { fail(e); throw e; }), [apply, fail]);
 
+  /** Reads the status again; a request error is shown (error), not thrown. */
+  const reload = useCallback(() => { api.setupStatus().then(apply, fail); }, [apply, fail]);
+
   const downloading = status?.active?.status === "downloading";
   useEffect(() => {
-    const load = () => { api.setupStatus().then(apply, fail); };
-    load();
+    reload();
     if (!downloading) return;
-    const id = setInterval(load, 1000);
+    const id = setInterval(reload, 1000);
     return () => clearInterval(id);
-  }, [downloading, apply, fail]);
+  }, [downloading, reload]);
 
   // The status came from another route's answer (removal / import): accepted without a download transition.
   const adopt = useCallback((s: SetupStatus) => {
@@ -44,5 +46,5 @@ export function useSetupStatus(onSettled?: (job: DownloadJob, status: SetupStatu
     wasRunning.current = s.active?.status === "downloading";
   }, []);
 
-  return { status, error, refresh, adopt, downloading };
+  return { status, error, refresh, reload, adopt, downloading };
 }

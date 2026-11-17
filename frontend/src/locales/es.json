@@ -1220,6 +1220,7 @@
     "none": "No se encontró nada",
     "groups": {
       "window": "Ventana",
+      "models": "Modelos",
       "create": "Crear"
     }
   },
@@ -1309,7 +1310,95 @@
     },
     "mark": {
       "inLibrary": "En la biblioteca",
-      "newer": "Más nueva"
+      "newer": "Más nueva",
+      "outdated": "Hay una versión más nueva"
+    },
+    "adultLevel": "Nivel adulto {{level}}",
+    "nothingFor": "Nada para «{{word}}».",
+    "resetFilters": "Restablecer los filtros",
+    "forChosen": "Para {{name}}",
+    "forChosenHint": "Solo lo que sirve para el modelo elegido en la pantalla Crear",
+    "hide": {
+      "label": "Ocultar",
+      "installed": "Ocultar instalados",
+      "early": "Ocultar acceso anticipado",
+      "paid": "Ocultar de pago"
+    },
+    "command": {
+      "download": "Descargar el archivo del modelo abierto",
+      "delete": "Eliminar el archivo abierto",
+      "tab": "Modelos: {{name}}",
+      "pause": "Pausar la descarga",
+      "resume": "Continuar la descarga"
+    },
+    "own": {
+      "sets": "Conjuntos del estudio",
+      "files": "Archivos de los sitios",
+      "file": "Archivo",
+      "sort": {
+        "date": "Primero los nuevos",
+        "name": "Por nombre",
+        "size": "Primero los grandes"
+      },
+      "sum": "Archivos: {{count}} · {{size}}",
+      "rescan": "Revisar las carpetas",
+      "rescanHint": "Tomar los archivos puestos a mano en las carpetas de modelos",
+      "pending": "Archivos nuevos que aún se están escribiendo: {{count}}. Revisa las carpetas cuando estén completos.",
+      "emptyTitle": "Aún no hay archivos de los sitios",
+      "emptyHint": "Busca un modelo o un LoRA en un sitio, o pon un archivo en la carpeta de modelos y revisa las carpetas.",
+      "find": "Buscar en {{site}}",
+      "verified": "Comprobado con el hash que indicó el sitio",
+      "unverified": "Sin comprobar con un hash del sitio",
+      "copies": "Otras copias de este archivo: {{count}}",
+      "page": "Página en el catálogo",
+      "show": "Mostrar en Míos",
+      "noExamples": "No se guardaron ejemplos con este archivo."
+    },
+    "delete": {
+      "title": "¿Eliminar {{name}}?",
+      "frees": "Libera {{size}}.",
+      "toBin": "El archivo va a la papelera del sistema.",
+      "confirm": "Eliminar",
+      "ask": "Eliminar · libera {{size}}",
+      "done": "Eliminado: {{name}}",
+      "undo": "Deshacer",
+      "failed": "El archivo no se eliminó: {{why}}"
+    },
+    "bar": {
+      "title": "Descargas",
+      "program": "Partes del estudio",
+      "sum": "{{count}} · {{done}} de {{total}}",
+      "waits": "Espera en la cola",
+      "stopped": "Detenida",
+      "to": "a {{path}}",
+      "drop": "Quitar de la cola",
+      "dropTitle": "¿Quitar «{{name}}» de la cola?",
+      "dropPart": "La descarga se detiene. Los {{size}} ya descargados quedan en la carpeta de modelos como archivo incompleto.",
+      "clear": "Vaciar la cola ({{count}})"
+    },
+    "install": {
+      "title": "Descargar el archivo",
+      "notStated": "el sitio no lo indica",
+      "hash": "Hash de comprobación",
+      "inFile": "El propio archivo dice",
+      "reading": "Leyendo la cabecera del archivo…",
+      "unread": "No se leyó la cabecera del archivo: {{why}}",
+      "unverified": "El sitio no indicó {{what}}: la descarga no se puede comprobar.",
+      "missing": {
+        "size": "el tamaño",
+        "sha256": "el hash SHA-256"
+      },
+      "unchecked": "Descargar sin comprobar",
+      "start": "Descargar · {{size}}"
+    },
+    "loras": {
+      "title": "LoRA del ejemplo",
+      "why": "El ejemplo se hizo con estos LoRA. Los que faltan en la biblioteca se pueden descargar antes.",
+      "looking": "Buscando en el sitio…",
+      "manual": "Mira su página antes de descargar",
+      "absent": "El sitio no tiene un LoRA con exactamente este nombre",
+      "without": "Al generador sin ellos",
+      "install": "Descargar {{count}} · {{size}} y abrir"
     },
     "licence": {
       "commercialYes": "Se permite el uso comercial",
@@ -1338,10 +1427,140 @@
       "saved": "La clave funciona y está guardada",
       "removed": "La clave se ha quitado"
     },
+    "picturesUnread": "No se leyeron los ejemplos: {{why}}",
+    "copied": "Copiado",
+    "copyFailed": "No se copió: {{why}}",
+    "baseDiffers": "El archivo dice que su base es {{file}}, el sitio dice {{site}}: puede no servir para este modelo.",
+    "selectKey": "marcar",
+    "pick": {
+      "tile": "Marcar «{{name}}» para una descarga por lotes",
+      "title": "Seleccionado",
+      "sum": "{{count}} · {{size}} por descargar",
+      "reading": "Páginas en lectura: {{count}}",
+      "download": "Descargar lo seleccionado ({{count}} · {{size}})",
+      "clear": "Quitar la selección",
+      "retry": "Leer de nuevo ({{count}})",
+      "unverified": "El sitio no indica tamaño o hash: revise el archivo antes de descargarlo",
+      "nothing": "El sitio no ofrece ningún archivo para descargar"
+    },
+    "links": {
+      "open": "Por enlaces",
+      "title": "Añadir modelos por enlaces",
+      "hint": "Un enlace por línea: páginas de modelos de Civitai o Hugging Face, o un id propietario/nombre. Cada modelo pasa a la selección con su archivo principal; no se descarga nada hasta que pulse «Descargar lo seleccionado».",
+      "add": "Añadir a la selección",
+      "bad": "No es la página de un modelo ({{count}}): corrija estas líneas o quítelas."
+    },
+    "presets": {
+      "title": "Ajustes guardados",
+      "none": "Aún no hay filtros guardados.",
+      "name": "Nombre del ajuste",
+      "save": "Guardar los filtros",
+      "drop": "Quitar el ajuste «{{name}}»",
+      "stale": "«{{name}}» ya no sirve para este sitio: su orden ya no existe. Guarde los filtros de nuevo."
+    },
+    "bases": {
+      "title": "Bases visibles",
+      "hint": "Una base sin marca no se ofrece entre los filtros."
+    },
+    "menu": {
+      "title": "Acciones: {{name}}",
+      "open": "Abrir",
+      "pick": "Marcar para una descarga por lotes",
+      "select": "Marcar",
+      "unpick": "Quitar de la selección",
+      "copyLink": "Copiar el enlace",
+      "copySyntax": "Copiar la llamada del LoRA para un prompt",
+      "copyPath": "Copiar la ruta del archivo",
+      "example": "Al generador con su ejemplo",
+      "triggers": "Palabras de activación al prompt"
+    },
+    "alert": {
+      "unread": "No se leyó el estado del descargador",
+      "unreadWhat": "Las descargas no se pueden mostrar ni iniciar hasta que el servicio del estudio responda. Compruebe que está en marcha. ({{why}})",
+      "refused": "La descarga no se inició",
+      "retryFailed": "Reintentar las fallidas ({{count}})",
+      "failed": "No se descargó",
+      "terms": "Si el sitio solo da el archivo con una clave o tras aceptar sus condiciones, pon la clave o acepta las condiciones en la página del modelo y reintenta.",
+      "otherBase": "Más nueva para otra base",
+      "otherBaseHint": "Hay una versión más nueva, pero para otro modelo base: no sustituye al archivo instalado."
+    },
+    "several": {
+      "several": "Varios",
+      "severalHint": "Un clic marca una tesela, el ratón dibuja un marco, Ctrl+A toma todas (B)",
+      "tick": "Marcar «{{name}}»",
+      "chosen": "{{count}} · libera {{size}}",
+      "deleteChosen": "Eliminar lo seleccionado",
+      "titleMany": "¿Eliminar {{count}} archivos?",
+      "doneMany": "Archivos eliminados: {{count}}"
+    },
+    "batch": {
+      "retryFailed": "Reintentar las descargas fallidas",
+      "pickOpen": "Marcar o desmarcar el modelo abierto para una descarga por lotes",
+      "pickDownload": "Descargar los modelos seleccionados",
+      "several": "Modelos: marcar varios archivos instalados",
+      "selectAll": "Modelos: marcar todos los archivos instalados",
+      "preset": "Modelos: ajuste guardado «{{name}}»"
+    },
+    "done": {
+      "sum": "Descargados: {{done}} · fallidos: {{failed}}",
+      "mark": "Descargado",
+      "clear": "Limpiar terminados ({{count}})",
+      "clearCommand": "Modelos: limpiar las descargas terminadas",
+      "drop": "Quitar de la lista",
+      "lost": "La descarga se cortó sin resultado: el servicio del estudio ya no la tiene. Inténtalo de nuevo.",
+      "oldAsk": "La versión anterior sigue instalada: {{names}}",
+      "oldBin": "La anterior a la papelera · libera {{size}}",
+      "oldKeep": "Conservar ambas",
+      "oldTitle": "La versión anterior instalada ({{names}})",
+      "oldKeepChoice": "Se queda junto al archivo nuevo",
+      "oldBinChoice": "Va a la papelera cuando el archivo nuevo esté instalado · libera {{size}}",
+      "earlier": "Descargada antes",
+      "pageStale": "No se pudo volver a leer la página. Se muestra lo leído antes."
+    },
+    "frame": {
+      "open": "Descargas",
+      "running": "descargando",
+      "runningAt": "descargando, {{pct}} %",
+      "stopped": "hay una descarga detenida",
+      "queued": "en cola: {{count}}",
+      "attention": "requieren atención: {{count}}",
+      "done": "descargados: {{count}}"
+    },
+    "fav": {
+      "only": "Solo favoritos",
+      "onlyHint": "Muestra los modelos que marcaste en este sitio en lugar de una búsqueda",
+      "add": "Añadir a favoritos",
+      "remove": "Quitar de favoritos",
+      "mark": "En favoritos",
+      "none": "Aún no hay favoritos en {{site}}",
+      "noneHint": "Marca un modelo desde el menú de su mosaico o en su página.",
+      "all": "Mostrar todos los modelos",
+      "command": "Modelos: solo favoritos, activar o desactivar",
+      "openCommand": "Modelos: añadir el modelo abierto a favoritos o quitarlo"
+    },
+    "authors": {
+      "title": "Autores ocultos ({{count}})",
+      "hide": "Ocultar los modelos de {{author}}",
+      "show": "Volver a mostrar los modelos de {{author}}",
+      "none": "No hay autores ocultos. Oculta uno desde el menú de un mosaico o en la página de un modelo.",
+      "on": "Ocultar sus modelos",
+      "drop": "Volver a mostrar a {{author}}",
+      "openCommand": "Modelos: ocultar o mostrar al autor del modelo abierto"
+    },
+    "ignore": {
+      "version": "Ignorar esta versión",
+      "versionStop": "Dejar de ignorar esta versión",
+      "model": "Ignorar las actualizaciones de este modelo",
+      "modelStop": "Dejar de ignorar las actualizaciones de este modelo",
+      "mark": "Ignorada",
+      "modelOn": "Las actualizaciones de este modelo se ignoran",
+      "openCommand": "Modelos: ignorar las actualizaciones del modelo abierto o dejar de ignorarlas"
+    },
     "keysLine": {
       "search": "buscar",
       "move": "entre tarjetas",
       "open": "abrir",
+      "delete": "eliminar",
       "close": "cerrar"
     }
   }
