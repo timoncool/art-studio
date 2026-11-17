@@ -132,7 +132,6 @@ const FAMILY_TAGS: Record<string, (k: number) => string> = {
   "fibo2-dev": (k) => `<image_${k}>`,
   "fibo2-edit-turbo": (k) => `<image_${k}>`,
   "minimax-h3-image": (k) => `<Picture ${k}>`,
-  "p-h3-image": (k) => `<Picture ${k}>`,
 };
 
 /** The name of picture `k` among those sent, in the way the family reads it. */

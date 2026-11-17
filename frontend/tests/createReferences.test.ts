@@ -6,6 +6,8 @@ import {
   aspectOfShape, carried, cropToShape, dangling, dragged, mentionAt, moved, named, nearestAspect, offered, pasteIsPicture, problemList, referencesOf, reading, renderPlan, shapeOf,
   withMention, worded, REDUCE_PIXELS, type Slot,
 } from "../src/components/create/sections/references/logic";
+import { art } from "../src/lib/art";
+import { addReference, copyTag } from "../src/components/create/sections/references/actions";
 import { cutTo, keepFirst, move, recallRefs, switchOffAll, toggle, useReferences } from "../src/components/create/sections/references/store";
 
 const slot = (id: string, change: Partial<Slot> = {}): Slot => ({
@@ -29,6 +31,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -190,6 +193,38 @@ describe("smart send and paste", () => {
     expect(pasteIsPicture(true, false, 1)).toBe(true);
     expect(pasteIsPicture(false, true, 1)).toBe(true);
     expect(pasteIsPicture(true, false, 0)).toBe(false);
+  });
+});
+
+describe("sending a work and copying a tag", () => {
+  const found = (width: number, height: number) => vi.spyOn(art, "work").mockResolvedValue({ width, height } as Awaited<ReturnType<typeof art.work>>);
+  const prepared = (id: string) => vi.spyOn(art, "addInput").mockResolvedValue({ id, width: 1, height: 1 });
+
+  it("switches the form to the aspect of the picture's shape, at any resolution", async () => {
+    useCreate.setState({ models: [model("flux3-klein", 2)], modelId: "flux3-klein", aspect: "16:9" });
+    found(2048, 2048);
+    await addReference("w1");
+    expect(useCreate.getState().aspect).toBe("1:1");
+    expect(useReferences.getState().slots[0].offer).toBe(false);
+  });
+
+  it("keeps the form and the offer when no preset has the shape", async () => {
+    useCreate.setState({ models: [model("flux3-klein", 2)], modelId: "flux3-klein", aspect: "16:9" });
+    found(2700, 1000);
+    prepared("x");
+    await addReference("w2");
+    expect(useCreate.getState().aspect).toBe("16:9");
+    expect(useReferences.getState().slots[0].offer).toBe(true);
+  });
+
+  it("copies the tag and says so, or says why it was not copied", async () => {
+    const write = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("denied"));
+    vi.stubGlobal("navigator", { clipboard: { writeText: write } });
+    await copyTag(2);
+    expect(write).toHaveBeenCalledWith("@2");
+    expect(useReferences.getState().notice).toEqual({ key: "create.refs.copied", values: { tag: "@2" } });
+    await copyTag(2);
+    expect(useReferences.getState().notice).toEqual({ key: "create.refs.notCopied", values: { tag: "@2", detail: "denied" } });
   });
 });
 

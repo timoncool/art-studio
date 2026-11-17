@@ -72,8 +72,8 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     is the picture's place among those sent (switched-off references do not count). Sources: Qwen-Image 2.1 and its
     Turbo take `<image1>`, `<image2>` (kokon, `notes/model-defaults.md` 1.3; Turbo is the same line); Fibo 2.0 takes
     `<image_1>`, `<image_2>` (`notes/model-defaults.md` 1.8, the engine's `docs/models/fibo2.md`); MiniMax H3 Image
-    and P-H3 take `<Picture 1>`, `<Picture 2>` in order (the author's README, `notes/model-defaults.md` 1.10,
-    `notes/engine.md`). FLUX.3 Klein, Krea 2 and Ideogram 4 have no documented syntax, so they get plain words,
+    takes `<Picture 1>`, `<Picture 2>` in order (the author's README, `notes/model-defaults.md` 1.10,
+    `notes/engine.md`; P-H3 reads the same way, its family id is added when a recipe for it exists). FLUX.3 Klein, Krea 2 and Ideogram 4 have no documented syntax, so they get plain words,
     `image K`. The table is `FAMILY_TAGS` in `sections/references/logic.ts`; a family is added there when its
     notes give a syntax. `<ref_image_N>` of InvokeAI is that program's tag and is not used.
     The meaning of a reference ("composition", "object") has no field in the recipe (`PictureRef` is a work or an
