@@ -1,7 +1,7 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, ChevronUp, Crop, ImagePlus, AtSign, Ratio, X } from "lucide-react";
-import { addFiles, insertTag, takeSizeFrom } from "./actions";
+import { ChevronDown, ChevronUp, Copy, Crop, ImagePlus, AtSign, Ratio, X } from "lucide-react";
+import { addFiles, copyTag, insertTag, takeSizeFrom } from "./actions";
 import { dragged, whole, type Detail, type Meaning, type Slot } from "./logic";
 import { move, remove, setCrop, setDetail, setMeaning, setPad, toggle, urlOf, useReferences } from "./store";
 
@@ -74,6 +74,7 @@ function Card({ slot, at, last }: { slot: Slot; at: number; last: boolean }) {
           <div className="cr-ref-tools">
             <button type="button" className="cr-icon cr-small-icon" title={t("create.refs.crop", { n })} aria-label={t("create.refs.crop", { n })} aria-expanded={cropping} onClick={() => setCropping(!cropping)}><Crop size={16} /></button>
             <button type="button" className="cr-icon cr-small-icon" title={t("create.refs.useSize", { n })} aria-label={t("create.refs.useSize", { n })} onClick={() => takeSizeFrom(slot)}><Ratio size={16} /></button>
+            <button type="button" className="cr-icon cr-small-icon" title={t("create.refs.copy", { n })} aria-label={t("create.refs.copy", { n })} onClick={() => void copyTag(n)}><Copy size={16} /></button>
             <button type="button" className="cr-icon cr-small-icon" title={t("create.refs.insert", { n })} aria-label={t("create.refs.insert", { n })} onClick={() => insertTag(n)}><AtSign size={16} /></button>
             <span className="cr-grow" />
             <button type="button" className="cr-icon cr-small-icon" title={t("create.refs.earlier")} aria-label={t("create.refs.earlier")} disabled={at === 0} onClick={() => move(slot.id, -1)}><ChevronUp size={16} /></button>

@@ -122,12 +122,31 @@ export function renderPlan(slot: Pick<Slot, "width" | "height" | "crop" | "pad">
   return untouched ? { kind: "asis" } : { kind: "render", from, canvas, out };
 }
 
-/** The key of everything that decides what is sent for a slot: a change of it means a new picture to prepare. */
-/** The words that name the picture number `k` (from 1) among those sent: plain words every edit model follows. */
-export function reading(k: number, meaning: Meaning): string {
-  if (meaning === "composition") return `the composition of image ${k}`;
-  if (meaning === "object") return `the object from image ${k}`;
-  return `image ${k}`;
+/**
+ * How a family of edit models names the picture number `k` (from 1) in the prompt, as its authors and the engine's
+ * documents give it. A family absent here has no syntax of its own and gets plain words.
+ */
+const FAMILY_TAGS: Record<string, (k: number) => string> = {
+  "qwen-image-21": (k) => `<image${k}>`,
+  "qwen-image-21-turbo": (k) => `<image${k}>`,
+  "fibo2-dev": (k) => `<image_${k}>`,
+  "fibo2-edit-turbo": (k) => `<image_${k}>`,
+  "minimax-h3-image": (k) => `<Picture ${k}>`,
+  "p-h3-image": (k) => `<Picture ${k}>`,
+};
+
+/** The name of picture `k` among those sent, in the way the family reads it. */
+export function tagOf(k: number, family?: string): string {
+  const own = family ? FAMILY_TAGS[family] : undefined;
+  return own ? own(k) : `image ${k}`;
+}
+
+/** The words that name picture number `k` (from 1) among those sent. */
+export function reading(k: number, meaning: Meaning, family?: string): string {
+  const name = tagOf(k, family);
+  if (meaning === "composition") return `the composition of ${name}`;
+  if (meaning === "object") return `the object from ${name}`;
+  return name;
 }
 
 /** The slots that go to the model, in order. */
@@ -136,10 +155,10 @@ export function sendable(slots: Slot[]): Slot[] {
 }
 
 export function referencesOf(slots: Slot[]): PictureRef[] {
-  return sendable(slots).map((slot) => (slot.sent.state === "ready" ? slot.sent.ref : {}));
+  return sendable(slots).flatMap((slot) => (slot.sent.state === "ready" ? [slot.sent.ref] : []));
 }
 
-const TOKEN = /@(\d+)(?!\d)/g;
+const TOKEN = /@(\d+)(?![\w])/g;
 
 /** The numbers of the slots the prompt names with `@`. */
 export function named(prompt: string): number[] {
@@ -147,12 +166,12 @@ export function named(prompt: string): number[] {
 }
 
 /** The prompt with each `@N` turned into the words for the picture's place among those sent. A token that points at nothing sent stays. */
-export function worded(prompt: string, slots: Slot[]): string {
+export function worded(prompt: string, slots: Slot[], family?: string): string {
   const order = sendable(slots);
   return prompt.replace(TOKEN, (token, digits: string) => {
     const slot = slots[Number(digits) - 1];
     const at = slot ? order.indexOf(slot) : -1;
-    return at < 0 ? token : reading(at + 1, slot.meaning);
+    return at < 0 ? token : reading(at + 1, slot.meaning, family);
   });
 }
 
@@ -197,8 +216,30 @@ export function carried(slots: Slot[], limit: number): { kept: Slot[]; cut: numb
   return { kept: slots.slice(0, limit), cut: slots.length - limit };
 }
 
-export function limitOf(caps: { references: number } | undefined): number {
-  return caps?.references ?? 0;
+export function limitOf(caps: { references: number }): number {
+  return caps.references;
+}
+
+/** The aspect whose size has the shape of a picture (within the tolerance of `sameShape`), the closest one when several do. */
+export function aspectOfShape(shape: number, sizeOf: (aspect: Aspect) => Size): Aspect | null {
+  let best: Aspect | null = null;
+  let gap = Infinity;
+  for (const aspect of ASPECTS) {
+    const size = sizeOf(aspect);
+    const own = size.width / size.height;
+    if (!sameShape(shape, own)) continue;
+    const off = Math.abs(Math.log(shape / own));
+    if (off < gap) {
+      gap = off;
+      best = aspect;
+    }
+  }
+  return best;
+}
+
+/** Whether a paste into the prompt field is taken as a picture: only when the clipboard carries no text to paste. */
+export function pasteIsPicture(inField: boolean, hasText: boolean, pictures: number): boolean {
+  return pictures > 0 && !(inField && hasText);
 }
 
 export type ProblemNote = {

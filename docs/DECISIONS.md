@@ -68,10 +68,14 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
 21. **A model of the catalogue names its files as the neighbour names them.** A file Dungeon Ultimate or another
     studio also downloads has the same address, name, size and checksum, so the shared folder serves one copy.
 22. **A reference is named in the prompt by `@N`, and the window words it for the model.** `@N` is the number on the
-    reference's card. Before sending, the window turns each `@N` into plain words, `image K`, where K is the
-    picture's place among those sent (switched-off references do not count). The edit models read references by
-    instruction in the prompt ("the jacket from the first image"); `<ref_image_N>` and `<Picture N>` are tags of
-    other programs' interfaces (InvokeAI, SwarmUI), not syntax of the models, so no family has its own wording.
+    reference's card. Before sending, the window turns each `@N` into the family's own name for the picture, where K
+    is the picture's place among those sent (switched-off references do not count). Sources: Qwen-Image 2.1 and its
+    Turbo take `<image1>`, `<image2>` (kokon, `notes/model-defaults.md` 1.3; Turbo is the same line); Fibo 2.0 takes
+    `<image_1>`, `<image_2>` (`notes/model-defaults.md` 1.8, the engine's `docs/models/fibo2.md`); MiniMax H3 Image
+    and P-H3 take `<Picture 1>`, `<Picture 2>` in order (the author's README, `notes/model-defaults.md` 1.10,
+    `notes/engine.md`). FLUX.3 Klein, Krea 2 and Ideogram 4 have no documented syntax, so they get plain words,
+    `image K`. The table is `FAMILY_TAGS` in `sections/references/logic.ts`; a family is added there when its
+    notes give a syntax. `<ref_image_N>` of InvokeAI is that program's tag and is not used.
     The meaning of a reference ("composition", "object") has no field in the recipe (`PictureRef` is a work or an
     input and refuses anything else), so it only changes the words of its `@N` ("the composition of image 2").
 23. **References are handed to the model at about 1 MP, by the window.** The service reads a reference at full

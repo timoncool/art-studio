@@ -4,8 +4,8 @@ import { ImagePlus, X } from "lucide-react";
 import type { ModelCard } from "../../../../lib/art";
 import { useCommands } from "../../../../lib/commands";
 import { useCreate } from "../../createStore";
-import { addFiles, addReference, cropToForm, fitToForm, insertTag } from "./actions";
-import { limitOf, mentionAt, offered, problemList, withMention, type Mention } from "./logic";
+import { addFiles, addReference, copyTag, cropToForm, fitToForm } from "./actions";
+import { limitOf, mentionAt, offered, pasteIsPicture, problemList, withMention, type Mention } from "./logic";
 import { applyFix, clear, cutTo, dismissNotice, dismissOffer, urlOf, useReferences } from "./store";
 
 const PICK = "art:pick-reference";
@@ -111,9 +111,9 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
     const onPaste = (event: ClipboardEvent) => {
       if (document.querySelector('[aria-modal="true"]')) return;
       const files = pictures(Array.from(event.clipboardData?.files ?? []));
-      if (files.length === 0) return;
       const target = event.target;
       const inField = target === box.current;
+      if (!pasteIsPicture(inField, (event.clipboardData?.getData("text/plain") ?? "") !== "", files.length)) return;
       const typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable);
       if (typing && !inField) return;
       event.preventDefault();
@@ -194,9 +194,9 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
               <button
                 type="button"
                 className={`cr-ref-chip ${slot.sent.state}`}
-                title={t("create.refs.insert", { n: at + 1 })}
-                aria-label={t("create.refs.insert", { n: at + 1 })}
-                onClick={() => insertTag(at + 1)}
+                title={t("create.refs.copy", { n: at + 1 })}
+                aria-label={t("create.refs.copy", { n: at + 1 })}
+                onClick={() => void copyTag(at + 1)}
               >
                 <img src={urlOf(slot.source)} alt="" draggable={false} />
                 <b className="mono">@{at + 1}</b>

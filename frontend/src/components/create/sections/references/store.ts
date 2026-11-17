@@ -76,6 +76,10 @@ export async function addFile(file: Blob): Promise<Slot | null> {
   }
 }
 
+export function setNotice(notice: Words): void {
+  useReferences.setState({ notice });
+}
+
 export function noticeNotKept(problem: unknown): void {
   useReferences.setState({ notice: { key: "create.refs.notKept", values: { detail: message(problem) } } });
 }

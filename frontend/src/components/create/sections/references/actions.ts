@@ -1,8 +1,7 @@
 import { sizeFor } from "../../../../lib/art";
-import { aspectFor } from "../../createLogic";
 import { useCreate } from "../../createStore";
-import { cropToShape, nearestAspect, sameShape, shapeOf, type Slot } from "./logic";
-import { addFile, addWork, dismissOffer, noticeNotKept, setCrop, setPad } from "./store";
+import { aspectOfShape, cropToShape, nearestAspect, sameShape, shapeOf, type Slot } from "./logic";
+import { addFile, addWork, dismissOffer, noticeNotKept, setCrop, setPad, setNotice } from "./store";
 
 const formModel = () => {
   const form = useCreate.getState();
@@ -23,7 +22,7 @@ export async function addReference(work: string): Promise<void> {
   }
   const { form, model } = formModel();
   if (!model) return;
-  const own = aspectFor(model, { width: slot.width, height: slot.height });
+  const own = aspectOfShape(slot.width / slot.height, (aspect) => sizeFor(model, aspect));
   if (own) {
     form.set({ aspect: own });
     dismissOffer(slot.id);
@@ -31,6 +30,17 @@ export async function addReference(work: string): Promise<void> {
   }
   const target = sizeFor(model, form.aspect);
   if (sameShape(slot.width / slot.height, target.width / target.height)) dismissOffer(slot.id);
+}
+
+/** Copies the tag of a reference (`@N`) to the clipboard and says whether it was copied. */
+export async function copyTag(number: number): Promise<void> {
+  const tag = `@${number}`;
+  try {
+    await navigator.clipboard.writeText(tag);
+    setNotice({ key: "create.refs.copied", values: { tag } });
+  } catch (problem) {
+    setNotice({ key: "create.refs.notCopied", values: { tag, detail: problem instanceof Error ? problem.message : String(problem) } });
+  }
 }
 
 /** Puts the tag of a reference at the end of the prompt. */

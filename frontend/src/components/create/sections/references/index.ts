@@ -11,11 +11,11 @@ const enabledCount = () => useReferences.getState().slots.filter((slot) => slot.
 export const section: Section = {
   id: "references",
   order: 10,
-  contribute: (recipe) => {
+  contribute: (recipe, model) => {
     const { slots } = useReferences.getState();
     const references = referencesOf(slots);
     if (references.length === 0) return recipe;
-    return { ...recipe, prompt: recipe.prompt ? worded(recipe.prompt, slots) : recipe.prompt, references };
+    return { ...recipe, prompt: recipe.prompt ? worded(recipe.prompt, slots, model.family) : recipe.prompt, references };
   },
   summary: () => {
     const count = enabledCount();

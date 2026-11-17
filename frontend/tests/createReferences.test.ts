@@ -3,7 +3,7 @@ import type { ModelCard, Recipe } from "../src/lib/art";
 import { SECTIONS } from "../src/components/create/sections";
 import { useCreate } from "../src/components/create/createStore";
 import {
-  carried, cropToShape, dangling, dragged, mentionAt, moved, nearestAspect, offered, problemList, referencesOf, reading, renderPlan, shapeOf,
+  aspectOfShape, carried, cropToShape, dangling, dragged, mentionAt, moved, named, nearestAspect, offered, pasteIsPicture, problemList, referencesOf, reading, renderPlan, shapeOf,
   withMention, worded, REDUCE_PIXELS, type Slot,
 } from "../src/components/create/sections/references/logic";
 import { cutTo, keepFirst, move, recallRefs, switchOffAll, toggle, useReferences } from "../src/components/create/sections/references/store";
@@ -48,6 +48,19 @@ describe("references section", () => {
     useReferences.setState({ slots: [slot("a"), slot("b", { enabled: false }), slot("c")] });
     const made = section?.contribute({ model: "m", prompt: "the jacket from @3, the face of @1" }, model("generic", 3));
     expect(made?.prompt).toBe("the jacket from image 2, the face of image 1");
+  });
+
+  it("words a picture the way the family of the model reads it", () => {
+    useReferences.setState({ slots: [slot("a"), slot("b", { meaning: "object" })] });
+    const words = (family: string) => section?.contribute({ model: "m", prompt: "@1 and @2" }, model(family, 4)).prompt;
+    expect(words("qwen-image-21")).toBe("<image1> and the object from <image2>");
+    expect(words("fibo2-dev")).toBe("<image_1> and the object from <image_2>");
+    expect(words("minimax-h3-image")).toBe("<Picture 1> and the object from <Picture 2>");
+    expect(words("flux3-klein")).toBe("image 1 and the object from image 2");
+  });
+
+  it("does not take a size like @2x for a token", () => {
+    expect(named("@2x and @2")).toEqual([2]);
   });
 
   it("tells the changes through the form's revision and summarises the count", () => {
@@ -156,6 +169,27 @@ describe("@ in the prompt", () => {
     expect(reading(2, "none")).toBe("image 2");
     expect(reading(1, "object")).toBe("the object from image 1");
     expect(dangling("@1 @2 @3", [slot("a"), slot("b", { enabled: false })])).toEqual([2, 3]);
+  });
+});
+
+describe("smart send and paste", () => {
+  const sizeOf = (aspect: string) => {
+    const [across, down] = aspect.split(":").map(Number);
+    return across >= down ? { width: 1024, height: Math.round((1024 * down) / across / 16) * 16 } : { width: Math.round((1024 * across) / down / 16) * 16, height: 1024 };
+  };
+  it("matches a picture of any resolution to the aspect of the model with its shape", () => {
+    expect(aspectOfShape(2048 / 2048, sizeOf)).toBe("1:1");
+    expect(aspectOfShape(2752 / 1536, sizeOf)).toBe("16:9");
+    expect(aspectOfShape(1536 / 2752, sizeOf)).toBe("9:16");
+  });
+  it("has no aspect for a shape no preset has", () => {
+    expect(aspectOfShape(2.7, sizeOf)).toBeNull();
+  });
+  it("leaves the text of a clipboard that carries text and a picture to the field", () => {
+    expect(pasteIsPicture(true, true, 1)).toBe(false);
+    expect(pasteIsPicture(true, false, 1)).toBe(true);
+    expect(pasteIsPicture(false, true, 1)).toBe(true);
+    expect(pasteIsPicture(true, false, 0)).toBe(false);
   });
 });
 
