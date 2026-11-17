@@ -4,6 +4,7 @@ import { Check, Cloud, Images, LayoutGrid, List, TextCursorInput, X } from "luci
 import { named } from "../../lib/a11y";
 import { art, type ModelCard } from "../../lib/art";
 import type { Media } from "../../lib/catalog";
+import Hint from "../Hint";
 import Cover from "../models/Cover";
 import "../models/models.css";
 import { useCreate } from "./createStore";
@@ -11,7 +12,7 @@ import { takePrompt } from "./form/actions";
 import { isNotInstalled, unavailableKey } from "./modelDownload";
 import { InstallBar, InstallButton, InstallConfirm } from "./ModelInstall";
 import ModelList from "./ModelList";
-import { examplesOf, useModelPick, type ModelExample, type ModelView } from "./modelPick";
+import { examplesOf, MAX_EXAMPLES, useModelPick, type ModelExample, type ModelView } from "./modelPick";
 import { useModelInstall } from "./useModelInstall";
 
 const COVER_WIDTH = 320;
@@ -109,6 +110,7 @@ export default function ModelPicker({ models, current, onPick }: { models: Model
     <div className="cr-model-pick" onMouseLeave={() => setOver(null)}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOver(null); }}>
       <div className="cr-pick-head">
+        <Hint text={t("create.pick.hint", { max: MAX_EXAMPLES })} />
         <div className="cr-seg" role="group" aria-label={t("create.pick.view")}>
           {VIEWS.map(({ view: one, Icon, key }) => (
             <button key={one} type="button" className={view === one ? "on" : ""} aria-pressed={view === one} {...named(t(key))} onClick={() => setView(one)}><Icon size={15} /></button>

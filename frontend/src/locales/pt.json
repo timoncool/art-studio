@@ -130,6 +130,7 @@
     "mp": "{{value}} Mpx",
     "chooseModel": "Escolher um modelo",
     "pick": {
+      "hint": "A capa de um modelo é a imagem mais recente que fez com ele. Aponte para um cartão para ver até {{max}} das suas imagens com as descrições.",
       "view": "Vista da lista de modelos",
       "viewGrid": "Cartões com capa",
       "viewList": "Lista de nomes",

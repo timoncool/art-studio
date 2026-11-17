@@ -616,6 +616,14 @@ describe("the form in the store", () => {
     expect(sizeNow(model, useCreate.getState())).toEqual(sizeAt(model, "9:1", null));
   });
 
+  it("says nothing about 2K when the size is an exact one: only the stale 2K choice goes", () => {
+    useCreate.getState().setForm({ aspect: "16:9", budget: "2k", exactSize: { width: 1280, height: 720 } });
+    chooseAspect("9:1");
+    expect(form()).toMatchObject({ aspect: "9:1", budget: null });
+    expect(form().exactSize).not.toBeNull();
+    expect(useKept.getState().notice).toBeNull();
+  });
+
   it("puts the prompt of a picture into the request and gives the old one back", () => {
     takePrompt("a dog on a hill");
     expect(useCreate.getState().prompt).toBe("a dog on a hill");

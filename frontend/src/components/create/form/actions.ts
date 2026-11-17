@@ -82,7 +82,7 @@ export function chooseAspect(aspect: string): void {
   // 2K is a size of its own, not a number of pixels: a proportion the model cannot hold at 2048 goes back to the model's megapixels
   if (choice.budget !== "2k" || size2k(model.size, aspect)) return state.setForm(choice);
   state.setForm({ ...choice, budget: null });
-  tell("create.form.no2kAt", { name: aspect });
+  if (!choice.exactSize) tell("create.form.no2kAt", { name: aspect });
 }
 
 export function chooseBudget(budget: Budget): void {

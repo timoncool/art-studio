@@ -130,6 +130,7 @@
     "mp": "{{value}} Mpx",
     "chooseModel": "Elegir un modelo",
     "pick": {
+      "hint": "La portada de un modelo es la última imagen que hiciste con él. Señala una tarjeta para ver hasta {{max}} de sus imágenes con sus descripciones.",
       "view": "Vista de la lista de modelos",
       "viewGrid": "Tarjetas con portada",
       "viewList": "Lista de nombres",

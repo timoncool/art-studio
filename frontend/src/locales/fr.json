@@ -130,6 +130,7 @@
     "mp": "{{value}} Mpx",
     "chooseModel": "Choisir un modèle",
     "pick": {
+      "hint": "La couverture d'un modèle est la dernière image faite avec lui. Pointez une carte pour voir jusqu'à {{max}} de ses images avec leurs descriptions.",
       "view": "Vue de la liste des modèles",
       "viewGrid": "Cartes avec couverture",
       "viewList": "Liste de noms",

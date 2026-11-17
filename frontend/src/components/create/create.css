@@ -147,7 +147,7 @@
 .cr-model-who { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .cr-cover { width: 36px; height: 36px; flex: none; border-radius: 8px; object-fit: cover; }
 .cr-model-pick { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
-.cr-pick-head { display: flex; justify-content: flex-end; }
+.cr-pick-head { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .cr-pick-head .cr-seg button { padding: 0 8px; display: inline-flex; align-items: center; }
 .cr-pick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .md-tile.cr-pick-tile { cursor: default; }

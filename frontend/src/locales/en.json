@@ -128,6 +128,7 @@
     "mp": "{{value}} MP",
     "chooseModel": "Choose a model",
     "pick": {
+      "hint": "The cover of a model is the newest picture you made with it. Point at a card to see up to {{max}} of its pictures with their prompts.",
       "view": "View of the model list",
       "viewGrid": "Cards with covers",
       "viewList": "List of names",

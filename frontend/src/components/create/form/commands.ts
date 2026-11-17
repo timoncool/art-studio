@@ -25,6 +25,7 @@ const SIZE_RESETS: SizeReset[] = ["optimal", "model", "square"];
 export function useFormCommands(model: ModelCard | undefined, open: { sizes: () => void; presets: () => void; models: () => void }): void {
   const { t } = useTranslation();
   const modelView = useModelPick((s) => s.view);
+  const pinnedModel = useModelPick((s) => s.pinned);
   const models = useCreate((s) => s.models);
   const aspect = useCreate((s) => s.aspect);
   const exactSize = useCreate((s) => s.exactSize);
@@ -58,6 +59,7 @@ export function useFormCommands(model: ModelCard | undefined, open: { sizes: () 
       id: `create.model.examples.${card.id}`, label: t("create.pick.command.examples", { name: card.name }), group,
       run: () => { set({ panelOpen: true }); useModelPick.getState().setView("grid"); useModelPick.getState().pin(card.id); open.models(); },
     })),
+    { id: "create.model.examples.hide", label: t("create.pick.hideExamples"), group, run: () => useModelPick.getState().pin(null), disabled: pinnedModel === null },
     { id: "create.count.more", label: t("create.more"), group, run: () => stepCount(1), disabled: count >= MAX_COUNT },
     { id: "create.count.fewer", label: t("create.fewer"), group, run: () => stepCount(-1), disabled: count <= 1 },
     { id: "create.size.open", label: t("create.chooseSize"), group, run: () => { set({ panelOpen: true }); open.sizes(); }, disabled: !model },
