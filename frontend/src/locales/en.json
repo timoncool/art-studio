@@ -54,7 +54,9 @@
     "undo": "Undo",
     "notice": {
       "off": "Switched off, they do not fit this model: {{names}}",
-      "back": "Switched on again for this model: {{names}}"
+      "back": "Switched on again for this model: {{names}}",
+      "mixed": "Switched off, they do not fit this model: {{names}}. Switched on again: {{back}}",
+      "removed": "Removed from the stack: {{names}}"
     },
     "cmd": {
       "add": "Add LoRA",
@@ -69,9 +71,11 @@
       "unsupported": "{{model}} cannot take LoRAs, but some are on.",
       "missing": "{{name}} is not installed any more.",
       "wrongFamily": "{{name}} is made for {{base}} and does not fit {{model}}.",
-      "unknownBase": "{{name}}: the base is not stated, so it may not fit the model."
+      "unknownBase": "{{name}}: the base is not stated, so it may not fit the model.",
+      "host": "The LoRA picker and quick keys did not start: {{detail}}"
     },
     "fix": {
+      "retry": "Try again",
       "switchOffAll": "Switch off all LoRAs",
       "remove": "Remove it",
       "switchOff": "Switch it off"

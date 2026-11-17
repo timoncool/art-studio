@@ -4,22 +4,16 @@ import Body from "./Body";
 import { enabledOf, fitOf, lorasOf, summaryOf, triggersOf, withTriggers } from "./logic";
 import { useLora } from "./store";
 
-let started = false;
-
-/** Brings up what must live while the row is closed (the picker, the notice, the keys, the commands); asked only when the form draws the row, never by the pure calls that build a recipe. */
-function ensure(): void {
-  if (started || typeof window === "undefined" || typeof document === "undefined") return;
-  started = true;
-  // the form calls a section while it draws: the first state change waits until it has finished
-  queueMicrotask(() => {
-    import("./watch").then((watch) => watch.start()).catch((problem: unknown) => console.error("[lora] the LoRA host did not start:", problem));
-  });
-}
-
 function problems(model: ModelCard | undefined): Problem[] {
-  if (!model) return [];
-  const { entries, assets, phase } = useLora.getState();
+  const { entries, assets, phase, bootError } = useLora.getState();
   const found: Problem[] = [];
+  if (bootError !== null) {
+    found.push({
+      id: "lora.host", blocks: false, words: { key: "lora.problem.host", values: { detail: bootError } },
+      fix: { words: { key: "lora.fix.retry" }, run: () => useLora.getState().boot() },
+    });
+  }
+  if (!model) return found;
   const on = enabledOf(entries);
   if (!model.caps.lora && on.length > 0) {
     found.push({
@@ -61,7 +55,7 @@ export const section: Section = {
     return { ...recipe, prompt, loras };
   },
   summary: () => {
-    ensure();
+    useLora.getState().boot();
     const line = summaryOf(useLora.getState().entries);
     return line ? { key: "lora.summary", values: line } : null;
   },

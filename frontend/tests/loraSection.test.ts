@@ -117,7 +117,7 @@ describe("switching the model", () => {
     useLora.getState().applyModel(flux);
     const { entries, notice } = useLora.getState();
     expect(entries.map((entry) => [entry.asset, entry.enabled, entry.autoOff])).toEqual([["detail", false, true], ["other", true, false]]);
-    expect(notice).toMatchObject({ kind: "off", names: ["Detail"], undo: ["detail"] });
+    expect(notice).toMatchObject({ kind: "off", names: ["Detail"], off: ["detail"] });
     useLora.getState().undo();
     expect(useLora.getState().entries.map((entry) => [entry.asset, entry.enabled, entry.autoOff])).toEqual([["detail", true, false], ["other", true, false]]);
     expect(useLora.getState().notice).toBeNull();
@@ -157,7 +157,7 @@ describe("switching the model", () => {
     useLora.getState().add(detail);
     useLora.getState().applyModel(flux);
     useLora.getState().applyModel(krea);
-    expect(useLora.getState().notice).toMatchObject({ kind: "back", undo: ["detail"] });
+    expect(useLora.getState().notice).toMatchObject({ kind: "back", names: ["Detail"], back: ["detail"] });
     useLora.getState().undo();
     expect(useLora.getState().entries[0]).toMatchObject({ enabled: false, autoOff: false });
   });
@@ -218,6 +218,56 @@ describe("trigger words", () => {
     expect(withoutWord("ink, a cat", "ink")).toBe("a cat");
     expect(withoutWord("a cat, ink", "ink")).toBe("a cat");
     expect(withoutWord("a cat", "ink")).toBe("a cat");
+    expect(withoutWord("ink", "ink")).toBe("");
+    expect(withoutWord("a ink b", "ink")).toBe("a b");
+  });
+
+  it("leaves blank lines and runs of spaces of the rest of the prompt as written", () => {
+    expect(withoutWord("a portrait of a fox\n\nlighting:  soft rim light, inkwash", "inkwash")).toBe("a portrait of a fox\n\nlighting:  soft rim light");
+    expect(withoutWord("a  fox\n\nink,\nsunny  day", "ink")).toBe("a  fox\n\n\nsunny  day");
+  });
+});
+
+describe("what is removed and what is switched off by a model can be taken back", () => {
+  it("puts a removed LoRA back at its place with its weight and switch", () => {
+    useLora.getState().add(detail);
+    useLora.getState().add(style);
+    useLora.getState().add(other);
+    useLora.getState().setWeight("style", 1.5);
+    useLora.getState().toggle("style");
+    useLora.getState().remove("style");
+    expect(useLora.getState().entries.map((entry) => entry.asset)).toEqual(["detail", "other"]);
+    expect(useLora.getState().notice).toMatchObject({ kind: "removed", names: ["Style"] });
+    useLora.getState().undo();
+    expect(useLora.getState().entries.map((entry) => [entry.asset, entry.weight, entry.enabled])).toEqual([["detail", 0.75, true], ["style", 1.5, false], ["other", 0.75, true]]);
+    expect(useLora.getState().notice).toBeNull();
+  });
+
+  it("puts the whole stack back after Clear, without doubling one added since", () => {
+    useLora.getState().add(detail);
+    useLora.getState().add(style);
+    useLora.getState().clear();
+    expect(useLora.getState().entries).toEqual([]);
+    useLora.getState().add(style);
+    useLora.getState().undo();
+    expect(useLora.getState().entries.map((entry) => entry.asset)).toEqual(["detail", "style"]);
+  });
+
+  it("says nothing when there is nothing to clear", () => {
+    useLora.getState().clear();
+    expect(useLora.getState().notice).toBeNull();
+  });
+
+  it("names both sides of a switch that turns some off and others on, and Undo reverses both", () => {
+    useLora.getState().add(detail);
+    useLora.getState().applyModel(flux);
+    useLora.getState().add(other);
+    useLora.getState().applyModel(krea);
+    const state = useLora.getState();
+    expect(state.entries.map((entry) => [entry.asset, entry.enabled])).toEqual([["detail", true], ["other", false]]);
+    expect(state.notice).toMatchObject({ kind: "mixed", names: ["Other"], backNames: ["Detail"] });
+    state.undo();
+    expect(useLora.getState().entries.map((entry) => [entry.asset, entry.enabled])).toEqual([["detail", false], ["other", true]]);
   });
 });
 

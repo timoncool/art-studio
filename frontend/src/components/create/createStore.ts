@@ -164,7 +164,7 @@ export const useCreate = create<State>((set, get) => {
         set({ loaded: true, loadError: message(problem) });
       }
     },
-    set: (patch) => set("aspect" in patch || "modelId" in patch ? { ...patch, exactSize: null, ...("modelId" in patch ? { negative: "" } : {}) } : patch),
+    set: (patch) => set("aspect" in patch || "modelId" in patch ? { ...patch, exactSize: null } : patch),
     fill: (example) => set((state) => ({
       modelId: example.modelId ?? state.modelId, prompt: example.prompt, negative: example.negative, exactSize: example.size,
       steps: example.steps === null ? "" : String(example.steps), seed: example.seed === null ? "" : String(example.seed),

@@ -115,6 +115,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
   const assets = useLora((s) => s.assets);
   const phase = useLora((s) => s.phase);
   const error = useLora((s) => s.error);
+  const bootError = useLora((s) => s.bootError);
   const open = useLora((s) => s.open);
   const prompt = useCreate((s) => s.prompt);
   const cannot = !!model && !model.caps.lora;
@@ -123,6 +124,12 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
   const launched = withTriggers(prompt, triggersOf(entries));
   return (
     <div className="lr-body">
+      {bootError !== null && (
+        <div className="lr-state bad" role="alert">
+          <p>{t("lora.problem.host", { detail: bootError })}</p>
+          <button type="button" className="cr-chip" onClick={() => useLora.getState().boot()}>{t("lora.fix.retry")}</button>
+        </div>
+      )}
       {phase === "error" && (
         <div className="lr-state bad" role="alert">
           <p>{t("lora.picker.error", { error: error ? error : "" })}</p>

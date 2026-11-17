@@ -6,7 +6,16 @@ import { clampWeight, DEFAULT_WEIGHT, entryOf, reconcile, refreshed, type Entry 
 const RECENT_KEY = "art-studio:lora-recent";
 const RECENT_KEPT = 12;
 
-export type Notice = { id: number; kind: "off" | "back"; names: string[]; undo: string[] };
+/** `off` and `back` hold the ids a model switch changed; `removed` the entries a removal took out, with the place each had. */
+export type Notice = {
+  id: number;
+  kind: "off" | "back" | "mixed" | "removed";
+  names: string[];
+  backNames: string[];
+  off: string[];
+  back: string[];
+  removed: { entry: Entry; index: number }[];
+};
 export type Picker = { quick: boolean } | null;
 export type Phase = "idle" | "loading" | "ready" | "error";
 
@@ -28,6 +37,10 @@ type State = {
   setWeight: (id: string, weight: number) => void;
   remove: (id: string) => void;
   clear: () => void;
+  take: (which: (entry: Entry) => boolean) => void;
+  /** Brings up the picker host, the keys and the model watch; a failed start is kept in `bootError` and tried again by the next call. */
+  boot: () => void;
+  bootError: string | null;
   switchOff: (ids: string[]) => void;
   applyModel: (model: ModelCard | undefined) => void;
   undo: () => void;
@@ -40,12 +53,13 @@ type State = {
 let noticeId = 0;
 let reading = false;
 let askedAgain = false;
+let booted = false;
 const message = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
 
 const patch = (entries: Entry[], id: string, change: (entry: Entry) => Entry): Entry[] => entries.map((entry) => (entry.asset === id ? change(entry) : entry));
 
 export const useLora = create<State>((set, get) => ({
-  entries: [], assets: [], phase: "idle", error: null, notice: null, recent: [], picker: null, modelKey: null,
+  entries: [], assets: [], phase: "idle", error: null, notice: null, recent: [], picker: null, modelKey: null, bootError: null,
   load: async () => {
     if (reading) {
       askedAgain = true;
@@ -88,8 +102,28 @@ export const useLora = create<State>((set, get) => ({
   },
   toggle: (id) => set((state) => ({ entries: patch(state.entries, id, (entry) => ({ ...entry, enabled: !entry.enabled, autoOff: false })) })),
   setWeight: (id, weight) => set((state) => ({ entries: patch(state.entries, id, (entry) => ({ ...entry, weight: clampWeight(weight) })) })),
-  remove: (id) => set((state) => ({ entries: state.entries.filter((entry) => entry.asset !== id) })),
-  clear: () => set({ entries: [] }),
+  remove: (id) => get().take((entry) => entry.asset === id),
+  clear: () => get().take(() => true),
+  take: (which) => {
+    const removed = get().entries.flatMap((entry, index) => (which(entry) ? [{ entry, index }] : []));
+    if (removed.length === 0) return;
+    set((state) => ({
+      entries: state.entries.filter((entry) => !which(entry)),
+      notice: { id: ++noticeId, kind: "removed", names: removed.map((one) => one.entry.name), backNames: [], off: [], back: [], removed },
+    }));
+  },
+  boot: () => {
+    if (booted || typeof window === "undefined" || typeof document === "undefined") return;
+    booted = true;
+    // the form calls a section while it draws: the first state change waits until it has finished
+    queueMicrotask(() => {
+      if (get().bootError !== null) set({ bootError: null });
+      import("./watch").then((watch) => watch.start()).catch((problem: unknown) => {
+        booted = false;
+        set({ bootError: message(problem) });
+      });
+    });
+  },
   switchOff: (ids) => set((state) => ({ entries: state.entries.map((entry) => (ids.includes(entry.asset) ? { ...entry, enabled: false, autoOff: false } : entry)) })),
   applyModel: (model) => {
     if (!model) return;
@@ -98,15 +132,35 @@ export const useLora = create<State>((set, get) => ({
     set({ modelKey: key });
     const { entries, off, back } = reconcile(get().entries, model);
     if (off.length === 0 && back.length === 0) return;
-    const kind = off.length > 0 ? "off" : "back";
-    const named = kind === "off" ? off : back;
-    set({ entries, notice: { id: ++noticeId, kind, names: named.map((entry) => entry.name), undo: named.map((entry) => entry.asset) } });
+    const kind = off.length > 0 && back.length > 0 ? "mixed" : off.length > 0 ? "off" : "back";
+    set({
+      entries,
+      notice: {
+        id: ++noticeId, kind, names: (kind === "back" ? back : off).map((entry) => entry.name), backNames: kind === "mixed" ? back.map((entry) => entry.name) : [],
+        off: off.map((entry) => entry.asset), back: back.map((entry) => entry.asset), removed: [],
+      },
+    });
   },
   undo: () => {
     const notice = get().notice;
     if (!notice) return;
-    const enabled = notice.kind === "off";
-    set((state) => ({ notice: null, entries: state.entries.map((entry) => (notice.undo.includes(entry.asset) ? { ...entry, enabled, autoOff: false } : entry)) }));
+    set((state) => {
+      if (notice.kind === "removed") {
+        const entries = [...state.entries];
+        for (const { entry, index } of notice.removed) {
+          if (!entries.some((one) => one.asset === entry.asset)) entries.splice(Math.min(index, entries.length), 0, entry);
+        }
+        return { notice: null, entries };
+      }
+      return {
+        notice: null,
+        entries: state.entries.map((entry) => {
+          if (notice.off.includes(entry.asset)) return { ...entry, enabled: true, autoOff: false };
+          if (notice.back.includes(entry.asset)) return { ...entry, enabled: false, autoOff: false };
+          return entry;
+        }),
+      };
+    });
   },
   dismiss: () => set({ notice: null }),
   open: (quick) => set({ picker: { quick } }),
@@ -126,5 +180,5 @@ export const useLora = create<State>((set, get) => ({
 }));
 
 useLora.subscribe((state, before) => {
-  if (state.entries !== before.entries || state.phase !== before.phase) touchSections();
+  if (state.entries !== before.entries || state.phase !== before.phase || state.bootError !== before.bootError) touchSections();
 });

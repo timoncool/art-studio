@@ -23,7 +23,8 @@ export function start(): void {
     if ((event as CustomEvent<ChangeNotice>).detail.changed === "assets") void useLora.getState().load();
   });
   window.addEventListener("keydown", (event) => {
-    if (comboOf(event) !== SHORTCUTS.loraQuick || !document.querySelector(".cr-screen") || document.querySelector('[aria-modal="true"]')) return;
+    if (comboOf(event) !== SHORTCUTS.loraQuick || document.querySelector('[aria-modal="true"]')) return;
+    if (!(event.target instanceof Element) || !event.target.matches(".cr-composer textarea")) return;
     if (modelOf(useCreate.getState())?.caps.lora !== true) return;
     event.preventDefault();
     useLora.getState().open(true);

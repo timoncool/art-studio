@@ -54,7 +54,9 @@
     "undo": "Desfazer",
     "notice": {
       "off": "Desligadas, não servem a este modelo: {{names}}",
-      "back": "Ligadas de novo para este modelo: {{names}}"
+      "back": "Ligadas de novo para este modelo: {{names}}",
+      "mixed": "Desligadas, não servem a este modelo: {{names}}. Ligadas de novo: {{back}}",
+      "removed": "Removidas da pilha: {{names}}"
     },
     "cmd": {
       "add": "Adicionar LoRA",
@@ -69,9 +71,11 @@
       "unsupported": "{{model}} não aceita LoRA, mas algumas estão ligadas.",
       "missing": "{{name}} não está mais instalada.",
       "wrongFamily": "{{name}} foi feita para {{base}} e não serve a {{model}}.",
-      "unknownBase": "{{name}}: a base não foi informada, então pode não servir ao modelo."
+      "unknownBase": "{{name}}: a base não foi informada, então pode não servir ao modelo.",
+      "host": "O seletor de LoRA e as teclas rápidas não iniciaram: {{detail}}"
     },
     "fix": {
+      "retry": "Tentar de novo",
       "switchOffAll": "Desligar todas as LoRA",
       "remove": "Tirá-la",
       "switchOff": "Desligá-la"

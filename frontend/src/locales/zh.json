@@ -54,7 +54,9 @@
     "undo": "撤销",
     "notice": {
       "off": "已关闭，它们不适用于此模型：{{names}}",
-      "back": "已为此模型重新开启：{{names}}"
+      "back": "已为此模型重新开启：{{names}}",
+      "mixed": "已关闭，与此模型不兼容：{{names}}。已重新开启：{{back}}",
+      "removed": "已从叠加列表移除：{{names}}"
     },
     "cmd": {
       "add": "添加 LoRA",
@@ -69,9 +71,11 @@
       "unsupported": "{{model}} 不支持 LoRA，但有 LoRA 处于开启状态。",
       "missing": "{{name}} 已不再安装。",
       "wrongFamily": "{{name}} 是为 {{base}} 制作的，不适用于 {{model}}。",
-      "unknownBase": "{{name}}：未标明底模，可能与该模型不兼容。"
+      "unknownBase": "{{name}}：未标明底模，可能与该模型不兼容。",
+      "host": "LoRA 选择器和快捷键未能启动：{{detail}}"
     },
     "fix": {
+      "retry": "重试",
       "switchOffAll": "关闭所有 LoRA",
       "remove": "移除它",
       "switchOff": "关闭它"

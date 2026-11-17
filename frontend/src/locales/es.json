@@ -54,7 +54,9 @@
     "undo": "Deshacer",
     "notice": {
       "off": "Desactivadas, no encajan con este modelo: {{names}}",
-      "back": "Activadas de nuevo para este modelo: {{names}}"
+      "back": "Activadas de nuevo para este modelo: {{names}}",
+      "mixed": "Desactivadas, no encajan con este modelo: {{names}}. Activadas de nuevo: {{back}}",
+      "removed": "Quitadas de la pila: {{names}}"
     },
     "cmd": {
       "add": "Añadir LoRA",
@@ -69,9 +71,11 @@
       "unsupported": "{{model}} no admite LoRA, pero hay algunas activadas.",
       "missing": "{{name}} ya no está instalada.",
       "wrongFamily": "{{name}} está hecha para {{base}} y no encaja con {{model}}.",
-      "unknownBase": "{{name}}: no se indica la base, así que puede no encajar con el modelo."
+      "unknownBase": "{{name}}: no se indica la base, así que puede no encajar con el modelo.",
+      "host": "El selector de LoRA y las teclas rápidas no se iniciaron: {{detail}}"
     },
     "fix": {
+      "retry": "Reintentar",
       "switchOffAll": "Desactivar todas las LoRA",
       "remove": "Quitarla",
       "switchOff": "Desactivarla"

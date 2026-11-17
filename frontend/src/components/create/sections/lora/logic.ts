@@ -64,10 +64,22 @@ export function withTriggers(prompt: string, words: string[]): { prompt: string;
   return { prompt: base ? `${base}, ${added.join(", ")}` : added.join(", "), added };
 }
 
-/** The prompt without the phrase and without the comma it leaves behind. */
+/** The prompt without the phrase and the one separator next to it (a comma, or the spaces of a plain run); the rest of the text stays as written. */
 export function withoutWord(prompt: string, word: string): string {
-  if (!hasWord(prompt, word)) return prompt;
-  return prompt.replace(pattern(word), "$1").replace(/,(\s*,)+/g, ",").replace(/\s+,/g, ",").replace(/^[\s,]+|[\s,]+$/g, "").replace(/\s{2,}/g, " ");
+  if (word.trim() === "") return prompt;
+  const found = pattern(word).exec(prompt);
+  if (!found) return prompt;
+  const start = found.index + found[1].length;
+  const end = found.index + found[0].length;
+  const before = prompt.slice(0, start);
+  const after = prompt.slice(end);
+  const comma = after.match(/^[ \t]*,[ \t]*/);
+  if (comma) return before + after.slice(comma[0].length);
+  const lead = before.match(/[ \t]*,[ \t]*$/);
+  if (lead) return before.slice(0, before.length - lead[0].length) + after;
+  const space = after.match(/^[ \t]+/);
+  if (space) return before + after.slice(space[0].length);
+  return before.replace(/[ \t]+$/, "") + after;
 }
 
 export const enabledOf = (entries: Entry[]): Entry[] => entries.filter((entry) => entry.enabled);

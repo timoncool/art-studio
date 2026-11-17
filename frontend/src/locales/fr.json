@@ -54,7 +54,9 @@
     "undo": "Annuler",
     "notice": {
       "off": "Désactivées, elles ne conviennent pas à ce modèle : {{names}}",
-      "back": "Réactivées pour ce modèle : {{names}}"
+      "back": "Réactivées pour ce modèle : {{names}}",
+      "mixed": "Désactivées, elles ne conviennent pas à ce modèle : {{names}}. Réactivées : {{back}}",
+      "removed": "Retirées de la pile : {{names}}"
     },
     "cmd": {
       "add": "Ajouter une LoRA",
@@ -69,9 +71,11 @@
       "unsupported": "{{model}} n'accepte pas les LoRA, mais certaines sont activées.",
       "missing": "{{name}} n'est plus installée.",
       "wrongFamily": "{{name}} est faite pour {{base}} et ne convient pas à {{model}}.",
-      "unknownBase": "{{name}} : la base n'est pas indiquée, elle peut donc ne pas convenir au modèle."
+      "unknownBase": "{{name}} : la base n'est pas indiquée, elle peut donc ne pas convenir au modèle.",
+      "host": "Le sélecteur de LoRA et les raccourcis n'ont pas démarré : {{detail}}"
     },
     "fix": {
+      "retry": "Réessayer",
       "switchOffAll": "Désactiver toutes les LoRA",
       "remove": "La retirer",
       "switchOff": "La désactiver"
