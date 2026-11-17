@@ -10,10 +10,10 @@ describe("switching the model in the Create form", () => {
     exactSize: { width: 640, height: 480 },
   });
 
-  it("keeps the prompt, the negative prompt, the steps, the seed, the count and an exact size the new model accepts", () => {
+  it("keeps the prompt, the negative prompt, the seed, the count and an exact size the new model accepts", () => {
     start();
     useCreate.getState().set({ modelId: "fine" });
-    expect(useCreate.getState()).toMatchObject({ modelId: "fine", prompt: "a cat", negative: "blurry", steps: "30", seed: "7", count: 3, aspect: "16:9", exactSize: { width: 640, height: 480 } });
+    expect(useCreate.getState()).toMatchObject({ modelId: "fine", prompt: "a cat", negative: "blurry", seed: "7", count: 3, aspect: "16:9", exactSize: { width: 640, height: 480 } });
   });
 
   it("drops an exact size the new model refuses and keeps the rest", () => {

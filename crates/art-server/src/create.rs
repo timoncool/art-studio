@@ -3,7 +3,9 @@
 //! on the model's engine through the one owner of the card and ends as a work of the library.
 
 mod preview;
+mod prompting;
 mod recipe;
+mod tasks;
 
 use std::sync::Arc;
 
@@ -14,12 +16,17 @@ use serde_json::{json, Value};
 pub(crate) use preview::Previews;
 pub(crate) use recipe::Recipe;
 use recipe::{prepare, seed_of, LoraNote, Op, Prepared};
+pub(crate) use tasks::{
+    clear_finished as clear_history, discard as discard_task, duplicate as duplicate_task, list as list_tasks, move_task, remove_task, repeat as repeat_task,
+    restore_task, load_queue, save_queue, resume as resume_task, retry as retry_task, stop as stop_task, view_of as task_view, TaskError, Tasks,
+};
 
 use crate::app::Localize;
 use crate::assets::{AssetError, Assets};
 use crate::engines::Engines;
-use crate::jobs::{self, JobKind, JobMeta, JobQueue, ProgressFn};
+use crate::jobs::{self, JobKind, JobQueue, ProgressFn};
 use crate::library::{Library, LibraryError, NewWork, Origin, Parent};
+use crate::prompts::{PromptError, Prompts};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum CreateError {
@@ -37,7 +44,15 @@ pub(crate) enum CreateError {
     Engine(EngineError),
     Library(LibraryError),
     Assets(AssetError),
+    /// The words of the prompt cannot be written: its syntax, a wildcard, a style, the ways it can be read.
+    Prompt(PromptError),
     Queue(String),
+}
+
+impl From<PromptError> for CreateError {
+    fn from(error: PromptError) -> Self {
+        CreateError::Prompt(error)
+    }
 }
 
 impl From<LibraryError> for CreateError {
@@ -59,6 +74,7 @@ impl CreateError {
             CreateError::Engine(error) => error.code(),
             CreateError::Library(error) => error.code(),
             CreateError::Assets(error) => error.code(),
+            CreateError::Prompt(error) => error.code(),
             CreateError::Queue(_) => "queue",
         }
     }
@@ -79,6 +95,7 @@ impl CreateError {
                 details["model_family"] = json!(model_family);
             }
             CreateError::LoraUnsupported { family } => details["model_family"] = json!(family),
+            CreateError::Prompt(error) => return error.details(),
             _ => {}
         }
         details
@@ -94,6 +111,7 @@ impl CreateError {
                 EngineError::Unsupported { .. } | EngineError::UnknownFamily { .. } | EngineError::GeometryRefused { .. } | EngineError::BadRequest { .. }
             ),
             CreateError::Library(error) => matches!(error, LibraryError::NotFound(_)),
+            CreateError::Prompt(error) => error.is_refusal(),
             CreateError::Assets(_) | CreateError::Queue(_) => false,
         }
     }
@@ -114,6 +132,7 @@ impl Localize for CreateError {
             CreateError::Engine(error) => error.localize(),
             CreateError::Library(error) => error.localize(),
             CreateError::Assets(error) => error.localize(),
+            CreateError::Prompt(error) => error.localize(),
             CreateError::Queue(detail) => detail.clone(),
         }
     }
@@ -127,6 +146,8 @@ pub(crate) struct Deps {
     pub(crate) library: Arc<Library>,
     pub(crate) assets: Arc<Assets>,
     pub(crate) previews: Previews,
+    pub(crate) tasks: Tasks,
+    pub(crate) prompts: Arc<Prompts>,
 }
 
 /// One press of the button: the recipe as it was prepared and a unit of the queue per picture.
@@ -135,6 +156,9 @@ pub(crate) struct Task {
     pub(crate) id: String,
     pub(crate) recipe: Recipe,
     pub(crate) units: Vec<Unit>,
+    /// Ids of the styles whose negative part was left out: the model takes no negative prompt.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) negative_dropped: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -151,13 +175,25 @@ pub(crate) struct Planned {
     /// The recipe's LoRAs as they were found; one whose family is not known says so.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) loras: Vec<LoraNote>,
+    /// Ids of the styles whose negative part was left out: the model takes no negative prompt.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) negative_dropped: Vec<String>,
+}
+
+/// The seed of each picture of a prepared recipe.
+fn seeds_of(recipe: &Recipe) -> Vec<u64> {
+    let first = recipe.seed.expect("a prepared recipe has its seed");
+    (0..recipe.count).map(|index| seed_of(first, index)).collect()
 }
 
 /// Memory and time of a recipe before anything is queued or loaded.
-pub(crate) fn plan(asked: Recipe, library: &Library, engines: &Engines, assets: &Assets) -> Result<Planned, CreateError> {
+pub(crate) fn plan(asked: Recipe, library: &Library, engines: &Engines, assets: &Assets, prompts: &Prompts) -> Result<Planned, CreateError> {
+    let asked = prompting::with_style_params(asked, prompts)?;
     let prepared = prepare(asked, library, engines, assets)?;
+    let written = prompting::texts(&prepared, prompts, &seeds_of(&prepared.recipe))?;
     let plan = engines.plan(&prepared.model.model, &recipe::planned(&prepared))?;
-    Ok(Planned { recipe: prepared.recipe, plan, loras: prepared.lora_notes })
+    let negative_dropped = written.first().map(|launch| launch.negative_dropped.clone()).unwrap_or_default();
+    Ok(Planned { recipe: prepared.recipe, plan, loras: prepared.lora_notes, negative_dropped })
 }
 
 fn kind_of(operation: Op) -> JobKind {
@@ -168,43 +204,65 @@ fn kind_of(operation: Op) -> JobKind {
     }
 }
 
-/// Checks a recipe and queues its pictures. A picture made from another one goes ahead of the pictures that
-/// wait in turn.
-pub(crate) async fn submit(deps: &Deps, asked: Recipe) -> Result<Task, CreateError> {
-    let (library, engines, assets) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone());
-    let prepared = tokio::task::spawn_blocking(move || prepare(asked, &library, &engines, &assets)).await.map_err(|error| CreateError::Queue(error.to_string()))??;
+/// Checks a recipe and queues its pictures outside any project.
+#[cfg(test)]
+pub(crate) async fn submit(deps: &Deps, asked: Recipe, first: bool) -> Result<Task, CreateError> {
+    submit_in(deps, asked, None, first).await
+}
+
+/// Checks a recipe and queues its pictures; the works of the task are the project's. A picture made from another
+/// one, and every picture of a task asked `first`, goes ahead of the pictures that wait in turn.
+pub(crate) async fn submit_in(deps: &Deps, asked: Recipe, project: Option<String>, first: bool) -> Result<Task, CreateError> {
+    submit_with(deps, asked, project, first, None).await
+}
+
+/// The purpose of the picture that becomes the cover of a style.
+pub(crate) const STYLE_PREVIEW: &str = "style_preview";
+
+/// `submit_in` for pictures the program makes for its own sake, outside any project; their works carry the purpose
+/// and stay out of the library's lists unless asked for.
+pub(crate) async fn submit_for(deps: &Deps, asked: Recipe, purpose: Option<&'static str>) -> Result<Task, CreateError> {
+    submit_with(deps, asked, None, false, purpose).await
+}
+
+async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first: bool, purpose: Option<&'static str>) -> Result<Task, CreateError> {
+    let (library, engines, assets, prompts) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone(), deps.prompts.clone());
+    let (mut prepared, written) = tokio::task::spawn_blocking(move || {
+        let prepared = prepare(prompting::with_style_params(asked, &prompts)?, &library, &engines, &assets)?;
+        let written = prompting::texts(&prepared, &prompts, &seeds_of(&prepared.recipe))?;
+        Ok::<_, CreateError>((prepared, written))
+    })
+    .await
+    .map_err(|error| CreateError::Queue(error.to_string()))??;
+    prepared.purpose = purpose.map(str::to_string);
+    let negative_dropped = written.first().map(|launch| launch.negative_dropped.clone()).unwrap_or_default();
     let task = crate::platform::ids::new_id();
-    let first = prepared.recipe.seed.expect("a prepared recipe has its seed");
+    let first_seed = prepared.recipe.seed.expect("a prepared recipe has its seed");
     let count = prepared.recipe.count;
-    let mut units = Vec::with_capacity(count as usize);
-    for index in 0..count {
-        let seed = seed_of(first, index);
+    let mut batch = tasks::new_batch(&task, prepared.recipe.clone(), project.clone(), first || prepared.recipe.source.is_some(), first_seed, count);
+    batch.purpose = prepared.purpose.clone();
+    let ahead = batch.ahead;
+    let seeds: Vec<u64> = batch.units.iter().map(|unit| unit.seed).collect();
+    deps.tasks.create(batch).map_err(|detail| CreateError::Queue(t!("queue-store-failed", detail = detail)))?;
+    let mut units: Vec<Unit> = Vec::with_capacity(count as usize);
+    for ((index, seed), launch) in (0..count).zip(seeds).zip(written) {
         let mut one = prepared.clone();
-        one.recipe.seed = Some(seed);
-        one.recipe.count = 1;
-        let info = json!({
-            "task": task,
-            "index": index,
-            "count": count,
-            "operation": one.recipe.operation.name(),
-            "model": one.recipe.model,
-            "prompt": one.recipe.prompt,
-            "width": one.recipe.width,
-            "height": one.recipe.height,
-            "seed": seed,
-        });
-        let mut meta = JobMeta::new(kind_of(one.recipe.operation), None).with_info(info);
-        if one.recipe.source.is_some() {
-            meta = meta.ahead();
+        prompting::apply(&mut one, launch);
+        match tasks::enqueue_unit(deps, &task, &one, project.as_deref(), index, seed, ahead).await {
+            Ok(job_id) => {
+                deps.tasks.set_unit(&task, index, |unit| unit.job_id = job_id.clone());
+                units.push(Unit { index, job_id, seed });
+            }
+            Err(error) => {
+                for unit in &units {
+                    let _ = deps.jobs.cancel(&unit.job_id).await;
+                }
+                deps.tasks.discard(&task);
+                return Err(error);
+            }
         }
-        let slot = Arc::new(preview::Slot::default());
-        let (unit_deps, unit_task, unit_slot) = (deps.clone(), task.clone(), slot.clone());
-        let body: jobs::JobFn = Box::new(move |progress| run_unit(&unit_deps, &one, &unit_task, index, &unit_slot, progress));
-        let job_id = deps.jobs.enqueue(meta, body).await.map_err(|error| CreateError::Queue(format!("{error:?}")))?;
-        deps.previews.bind(&job_id, &slot);
-        units.push(Unit { index, job_id, seed });
     }
-    Ok(Task { id: task, recipe: prepared.recipe, units })
+    Ok(Task { id: task, recipe: prepared.recipe, units, negative_dropped })
 }
 
 fn stage_name(stage: Stage) -> &'static str {
@@ -284,15 +342,18 @@ fn failed(error: CreateError) -> String {
 }
 
 /// Makes one picture of a task and keeps it as a work.
-fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, index: u32, slot: &preview::Slot, progress: ProgressFn) -> Result<Value, String> {
+fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>, index: u32, slot: &preview::Slot, progress: ProgressFn) -> Result<Value, String> {
     let recipe = &prepared.recipe;
-    let request = recipe::request(prepared, &deps.library).map_err(failed)?;
     let cancel = CancelFlag::new();
     let told = cancel.clone();
     jobs::on_cancel(move || told.request(CancelKind::Abandon));
+    progress(json!({ "stage": "preparing" }));
+    let request = recipe::request(prepared, &deps.library).map_err(failed)?;
     let saving = progress.clone();
+    let starting = progress.clone();
+    progress(json!({ "stage": "waiting_card" }));
     let mut sink = UnitSink { progress, slot, frame: 0 };
-    let output = match deps.engines.run(&prepared.model.model, &request, &cancel, &mut sink) {
+    let output = match deps.engines.run_phased(&prepared.model.model, &request, &cancel, &mut sink, &|| starting(json!({ "stage": "starting_engine" }))) {
         Ok(output) => output,
         Err(EngineError::Cancelled) => return Err(jobs::CANCELLED.to_string()),
         Err(error) => return Err(failed(CreateError::Engine(error))),
@@ -336,11 +397,12 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, index: u32, slot: &pre
             timings: output.timings,
             parent: kept.source.as_ref().and_then(|source| source.parent()).map(|work| Parent { work: work.to_string(), relation: kept.operation.name().to_string() }),
             task: Some(task.to_string()),
-            project: None,
+            project: project.map(str::to_string),
+            purpose: prepared.purpose.clone(),
             image: output.image,
         })
         .map_err(|error| failed(CreateError::Library(error)))?;
-    crate::app::publish(json!({ "changed": "works", "work": work.id, "task": task }));
+    crate::app::publish(json!({ "changed": "works", "work": work.id, "task": task, "purpose": work.purpose }));
     Ok(json!({ "work": work.id, "task": task, "index": index, "seed": output.seed, "width": work.width, "height": work.height }))
 }
 
@@ -350,7 +412,15 @@ mod tests {
     use crate::library::Query;
 
     fn deps(root: &std::path::Path) -> Deps {
-        Deps { jobs: JobQueue::new(), engines: Arc::new(Engines::bare()), library: Arc::new(Library::new(root.join("data"))), assets: Arc::new(Assets::new(root)), previews: Previews::default() }
+        let jobs = JobQueue::new();
+        let library = Arc::new(Library::new(root.join("data")));
+        let (tasks, _) = Tasks::open(&root.join("data"), &library);
+        tasks.attach(&jobs);
+        Deps { jobs, engines: Arc::new(Engines::bare()), library, assets: Arc::new(Assets::new(root)), previews: Previews::default(), tasks, prompts: Arc::new(Prompts::new(root.join("data"))) }
+    }
+
+    async fn submit(deps: &Deps, asked: Recipe) -> Result<Task, CreateError> {
+        super::submit(deps, asked, false).await
     }
 
     fn recipe(json: Value) -> Recipe {
@@ -497,9 +567,720 @@ mod tests {
         assert!(deps.library.list(&Query { limit: 9, ..Default::default() }).unwrap().works.is_empty());
     }
 
+    async fn status_of_unit(deps: &Deps, task: &str, index: usize) -> String {
+        let view = task_view(deps, task).await.unwrap();
+        view["units"][index]["status"].as_str().unwrap().to_string()
+    }
+
+    async fn until_unit(deps: &Deps, task: &str, index: usize, status: &str) {
+        for _ in 0..1000 {
+            if status_of_unit(deps, task, index).await == status {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("unit {index} of {task} did not reach {status}: {}", task_view(deps, task).await.unwrap());
+    }
+
+    async fn works_of(deps: &Deps, task: &str) -> Vec<String> {
+        let mut ids: Vec<String> = deps.library.list(&Query { limit: 99, task: Some(task.to_string()), ..Default::default() }).unwrap().works.into_iter().map(|work| work.id).collect();
+        ids.sort();
+        ids
+    }
+
+    #[tokio::test]
+    async fn stopping_a_batch_after_the_current_picture_keeps_what_was_made_and_cancels_the_rest() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        let task = submit(&deps, recipe(json!({ "model": "mock", "prompt": "four", "width": 64, "height": 64, "steps": 100, "seed": 1, "count": 4 }))).await.unwrap();
+        until_unit(&deps, &task.id, 0, "running").await;
+        let stopped = stop_task(&deps, &task.id, false).await.unwrap();
+        let cancelled = stopped["stopped"]["waiting_cancelled"].as_u64().unwrap();
+        if cancelled == 0 {
+            // the machine stalled so long that the last picture was already in hand: nothing was left to cancel
+            until_unit(&deps, &task.id, 3, "done").await;
+            return;
+        }
+        assert!(cancelled <= 3, "{stopped}");
+        // the picture in hand may be any of the first ones by the time the stop lands: what is fixed is that the
+        // pictures made are a prefix, the rest is cancelled and nothing is lost
+        let done = 4 - cancelled as usize;
+        until_unit(&deps, &task.id, done - 1, "done").await;
+        let view = task_view(&deps, &task.id).await.unwrap();
+        assert_eq!((view["status"].as_str(), view["partial"].as_bool()), (Some("cancelled"), Some(true)));
+        assert_eq!((view["counts"]["done"].as_u64(), view["counts"]["cancelled"].as_u64()), (Some(done as u64), Some(cancelled)));
+        for index in 0..4 {
+            assert_eq!(view["units"][index]["status"], if index < done { "done" } else { "cancelled" }, "{view}");
+        }
+        assert_eq!(works_of(&deps, &task.id).await.len(), done);
+        assert_eq!(retry_task(&deps, &task.id).await.unwrap_err().code(), "nothing_to_do");
+        assert_eq!(stop_task(&deps, &task.id, false).await.unwrap_err().code(), "nothing_to_do");
+    }
+
+    #[tokio::test]
+    async fn stopping_a_batch_now_ends_the_picture_in_hand_within_a_step_and_shows_cancelling_first() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        let task = submit(&deps, recipe(json!({ "model": "mock", "prompt": "long", "width": 64, "height": 64, "steps": 4000, "count": 4 }))).await.unwrap();
+        until_unit(&deps, &task.id, 0, "running").await;
+        let mut events = deps.jobs.subscribe(&task.units[0].job_id).await.unwrap().rx;
+        let mut reached = loop {
+            let event = tokio::time::timeout(std::time::Duration::from_secs(20), events.recv()).await.unwrap().unwrap();
+            let step = event["step"].as_u64().unwrap_or(0);
+            if event["type"] == "progress" && event["stage"] == "sampling" && step >= 1 {
+                break step;
+            }
+        };
+        let stopped = stop_task(&deps, &task.id, true).await.unwrap();
+        assert_eq!(stopped["stopped"]["running_stopping"].as_array().unwrap().len(), 1);
+        assert_eq!(stopped["units"][0]["cancelling"], true);
+        // the flag was set when stop_task returned: the steps already queued in the channel were made before or
+        // while the stop was told, and what comes after them is what the engine did after the stop
+        while let Ok(event) = events.try_recv() {
+            if event["type"] == "progress" {
+                reached = reached.max(event["step"].as_u64().unwrap_or(0));
+            }
+        }
+        assert!(reached >= 1);
+        let mut last = reached;
+        loop {
+            let event = tokio::time::timeout(std::time::Duration::from_secs(20), events.recv()).await.unwrap().unwrap();
+            match event["type"].as_str().unwrap() {
+                "progress" => last = last.max(event["step"].as_u64().unwrap_or(0)),
+                "cancelled" => break,
+                other => panic!("unexpected event {other}: {event}"),
+            }
+        }
+        assert!(last - reached <= 1, "the picture went on from step {reached} to step {last} after the stop");
+        until_unit(&deps, &task.id, 0, "cancelled").await;
+        let view = task_view(&deps, &task.id).await.unwrap();
+        assert_eq!(view["counts"]["cancelled"], 4);
+        assert!(works_of(&deps, &task.id).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_batch_cut_by_a_restart_comes_back_interrupted_and_continues_without_making_the_finished_again() {
+        let root = tempfile::tempdir().unwrap();
+        let before = deps(root.path());
+        before.jobs.set_paused(true).await;
+        let task = submit(&before, recipe(json!({ "model": "mock", "prompt": "batch", "width": 64, "height": 64, "steps": 5, "seed": 10, "count": 4 }))).await.unwrap();
+        // the last two pictures never run in this process: the state on disk is that of a process cut after two
+        before.jobs.remove_waiting(&crate::jobs::Target::Jobs(vec![task.units[2].job_id.clone(), task.units[3].job_id.clone()])).await.unwrap();
+        before.jobs.set_paused(false).await;
+        until_unit(&before, &task.id, 1, "done").await;
+        let finished = works_of(&before, &task.id).await;
+        assert_eq!(finished.len(), 2);
+        let first_pictures = (before.library.pixels(&finished[0]).unwrap(), before.library.pixels(&finished[1]).unwrap());
+
+        let after = deps(root.path());
+        let view = task_view(&after, &task.id).await.unwrap();
+        assert_eq!((view["status"].as_str(), view["counts"]["done"].as_u64(), view["counts"]["interrupted"].as_u64()), (Some("interrupted"), Some(2), Some(2)));
+        assert_eq!(view["units"][2]["seed"], 12);
+        let resumed = resume_task(&after, &task.id).await.unwrap();
+        assert_eq!(resumed["units"][0]["status"], "done");
+        until_unit(&after, &task.id, 3, "done").await;
+        until_unit(&after, &task.id, 2, "done").await;
+        let all = works_of(&after, &task.id).await;
+        assert_eq!(all.len(), 4);
+        assert!(finished.iter().all(|id| all.contains(id)));
+        assert_eq!(after.library.pixels(&finished[0]).unwrap(), first_pictures.0);
+        assert_eq!(after.library.pixels(&finished[1]).unwrap(), first_pictures.1);
+        let mut seeds: Vec<u64> = all.iter().map(|id| after.library.get(id).unwrap().work.origin.seed).collect();
+        seeds.sort();
+        assert_eq!(seeds, [10, 11, 12, 13]);
+        let record = crate::jobs::store::read(&after.tasks.unit_dir(&task.id, 2)).unwrap().unwrap();
+        assert_eq!((record.state.as_str(), record.resumes), ("done", 1));
+        assert_eq!(resume_task(&after, &task.id).await.unwrap_err().code(), "nothing_to_do");
+        let file = root.path().join("data").join("tasks").join(&task.id).join("batch.json");
+        for _ in 0..300 {
+            let batch: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+            if batch["units"].as_array().unwrap().iter().all(|unit| unit["state"] == "done") {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("batch.json does not say every unit is done: {}", std::fs::read_to_string(&file).unwrap());
+    }
+
+    #[tokio::test]
+    async fn the_interrupted_pictures_of_a_restart_can_be_given_up() {
+        let root = tempfile::tempdir().unwrap();
+        let before = deps(root.path());
+        before.jobs.set_paused(true).await;
+        let task = submit(&before, recipe(json!({ "model": "mock", "prompt": "three", "width": 64, "height": 64, "steps": 5, "seed": 20, "count": 3 }))).await.unwrap();
+        before.jobs.remove_waiting(&crate::jobs::Target::Jobs(vec![task.units[1].job_id.clone(), task.units[2].job_id.clone()])).await.unwrap();
+        before.jobs.set_paused(false).await;
+        until_unit(&before, &task.id, 0, "done").await;
+
+        let after = deps(root.path());
+        assert_eq!(task_view(&after, &task.id).await.unwrap()["counts"]["interrupted"], 2);
+        let given_up = discard_task(&after, &task.id).await.unwrap();
+        assert_eq!((given_up["status"].as_str(), given_up["counts"]["cancelled"].as_u64(), given_up["counts"]["done"].as_u64()), (Some("cancelled"), Some(2), Some(1)));
+        assert_eq!(crate::jobs::store::read(&after.tasks.unit_dir(&task.id, 1)).unwrap().unwrap().state, "cancelled");
+        assert_eq!(discard_task(&after, &task.id).await.unwrap_err().code(), "nothing_to_do");
+        assert_eq!(resume_task(&after, &task.id).await.unwrap_err().code(), "nothing_to_do");
+        assert_eq!(works_of(&after, &task.id).await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_pictures_of_a_project_continued_after_a_restart_stay_the_projects() {
+        let root = tempfile::tempdir().unwrap();
+        let before = deps(root.path());
+        before.jobs.set_paused(true).await;
+        let task = submit_in(&before, recipe(json!({ "model": "mock", "prompt": "kept", "width": 64, "height": 64, "steps": 3, "seed": 90, "count": 2 })), Some("p1".into()), false).await.unwrap();
+        before.jobs.remove_waiting(&crate::jobs::Target::Jobs(task.units.iter().map(|unit| unit.job_id.clone()).collect())).await.unwrap();
+        before.jobs.set_paused(false).await;
+
+        let after = deps(root.path());
+        resume_task(&after, &task.id).await.unwrap();
+        for index in 0..2 {
+            until_unit(&after, &task.id, index, "done").await;
+        }
+        let works = works_of(&after, &task.id).await;
+        assert_eq!(works.len(), 2);
+        for work in works {
+            let kept = after.library.get(&work).unwrap();
+            assert_eq!(kept.work.project.as_deref(), Some("p1"), "a continued picture loses its project");
+        }
+    }
+
+    #[tokio::test]
+    async fn pictures_continued_after_a_restart_keep_the_text_of_their_seed_and_their_purpose() {
+        let asked = || recipe(json!({ "model": "mock", "prompt": "a {red|green|blue|white|black|grey} kite # note", "width": 64, "height": 64, "steps": 3, "seed": 10, "count": 4 }));
+        let straight = tempfile::tempdir().unwrap();
+        let once = deps(straight.path());
+        let made = submit(&once, asked()).await.unwrap();
+        let mut expected: Vec<(u64, String)> = made_works(&once, &made).await.into_iter().map(|work| (work.origin.seed, work.prompt)).collect();
+        expected.sort();
+
+        let root = tempfile::tempdir().unwrap();
+        let before = deps(root.path());
+        before.jobs.set_paused(true).await;
+        let task = submit_for(&before, asked(), Some(STYLE_PREVIEW)).await.unwrap();
+        before.jobs.remove_waiting(&crate::jobs::Target::Jobs(task.units.iter().map(|unit| unit.job_id.clone()).collect())).await.unwrap();
+        before.jobs.set_paused(false).await;
+
+        let after = deps(root.path());
+        resume_task(&after, &task.id).await.unwrap();
+        for index in 0..4 {
+            until_unit(&after, &task.id, index, "done").await;
+        }
+        let listed = after.library.list(&Query { limit: 9, task: Some(task.id.clone()), with_purposes: true, ..Default::default() }).unwrap().works;
+        let kept: Vec<crate::library::Work> = listed.iter().map(|summary| after.library.get(&summary.id).unwrap().work).collect();
+        assert!(kept.iter().all(|work| work.purpose.as_deref() == Some(STYLE_PREVIEW)), "a continued preview loses its purpose");
+        let mut continued: Vec<(u64, String)> = kept.into_iter().map(|work| (work.origin.seed, work.prompt)).collect();
+        continued.sort();
+        assert_eq!(continued, expected);
+        assert!(continued.iter().all(|(_, prompt)| !prompt.contains('{') && !prompt.contains('#')), "{continued:?}");
+    }
+
+    #[tokio::test]
+    async fn two_orders_that_overlap_queue_each_interrupted_picture_once() {
+        let root = tempfile::tempdir().unwrap();
+        let before = deps(root.path());
+        before.jobs.set_paused(true).await;
+        let task = submit(&before, recipe(json!({ "model": "mock", "prompt": "twice", "width": 64, "height": 64, "steps": 5, "seed": 60, "count": 4 }))).await.unwrap();
+        before.jobs.remove_waiting(&crate::jobs::Target::Jobs(task.units.iter().map(|unit| unit.job_id.clone()).collect())).await.unwrap();
+        before.jobs.set_paused(false).await;
+
+        let after = deps(root.path());
+        assert_eq!(task_view(&after, &task.id).await.unwrap()["counts"]["interrupted"], 4);
+        let (first, second) = tokio::join!(resume_task(&after, &task.id), resume_task(&after, &task.id));
+        let outcomes = [first.map(|_| ()).map_err(|error| error.code()), second.map(|_| ()).map_err(|error| error.code())];
+        assert_eq!(outcomes.iter().filter(|outcome| outcome.is_ok()).count(), 1, "{outcomes:?}");
+        assert!(outcomes.contains(&Err("nothing_to_do")), "{outcomes:?}");
+        for index in 0..4 {
+            until_unit(&after, &task.id, index, "done").await;
+        }
+        assert_eq!(works_of(&after, &task.id).await.len(), 4);
+        for index in 0..4 {
+            let record = crate::jobs::store::read(&after.tasks.unit_dir(&task.id, index)).unwrap().unwrap();
+            assert_eq!((record.state.as_str(), record.resumes), ("done", 1));
+        }
+
+        let again = deps(root.path());
+        let (kept, given_up) = tokio::join!(retry_task(&again, &task.id), discard_task(&again, &task.id));
+        assert_eq!(kept.unwrap_err().code(), "nothing_to_do");
+        assert_eq!(given_up.unwrap_err().code(), "nothing_to_do");
+    }
+
+    #[tokio::test]
+    async fn the_waiting_tasks_are_saved_to_a_file_and_queued_again_from_it() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        let file = root.path().join("queue.json");
+        assert_eq!(save_queue(&deps, &file).await.unwrap_err().code(), "nothing_to_do");
+        deps.jobs.set_paused(true).await;
+        let one = submit(&deps, recipe(json!({ "model": "mock", "prompt": "one", "width": 64, "height": 64, "steps": 2, "seed": 70, "count": 2 }))).await.unwrap();
+        let two = super::submit(&deps, recipe(json!({ "model": "mock", "prompt": "two", "width": 64, "height": 64, "steps": 2, "seed": 80 })), true).await.unwrap();
+        let saved = save_queue(&deps, &file).await.unwrap();
+        assert_eq!(saved["tasks"], 2);
+        assert_eq!(save_queue(&deps, &file).await.unwrap_err().code(), "queue_file");
+
+        let later = tempfile::tempdir().unwrap();
+        let fresh = super::tests::deps(later.path());
+        let loaded = load_queue(&fresh, &file).await.unwrap();
+        assert_eq!(loaded["refused"].as_array().unwrap().len(), 0);
+        let queued = loaded["queued"].as_array().unwrap();
+        assert_eq!(queued.len(), 2);
+        // the task made first runs first, so it is first in the file
+        assert_eq!((queued[0]["units"][0]["seed"].as_u64(), queued[1]["units"][1]["seed"].as_u64()), (Some(80), Some(71)));
+        assert_ne!(queued[0]["id"], json!(two.id));
+        assert_ne!(queued[1]["id"], json!(one.id));
+        assert_eq!(task_view(&fresh, queued[0]["id"].as_str().unwrap()).await.unwrap()["recipe"]["prompt"], "two");
+
+        std::fs::write(root.path().join("bad.json"), b"{\"format\":\"other\"}").unwrap();
+        assert_eq!(load_queue(&fresh, &root.path().join("bad.json")).await.unwrap_err().code(), "queue_file");
+        assert_eq!(load_queue(&fresh, &root.path().join("missing.json")).await.unwrap_err().code(), "queue_file");
+    }
+
+    #[tokio::test]
+    async fn a_picture_saved_before_its_record_said_so_is_done_after_a_restart() {
+        let root = tempfile::tempdir().unwrap();
+        let before = deps(root.path());
+        let task = submit(&before, recipe(json!({ "model": "mock", "prompt": "saved", "width": 64, "height": 64, "steps": 3, "seed": 30, "count": 2 }))).await.unwrap();
+        until_unit(&before, &task.id, 1, "done").await;
+        let works = works_of(&before, &task.id).await;
+        for index in [0, 1] {
+            crate::jobs::store::update(&before.tasks.unit_dir(&task.id, index), |record| {
+                record.state = crate::jobs::store::STATE_RUNNING.into();
+                record.result = None;
+            })
+            .unwrap();
+        }
+        let after = deps(root.path());
+        let view = task_view(&after, &task.id).await.unwrap();
+        assert_eq!((view["status"].as_str(), view["counts"]["done"].as_u64()), (Some("done"), Some(2)));
+        let mut kept: Vec<String> = view["units"].as_array().unwrap().iter().map(|unit| unit["work"].as_str().unwrap().to_string()).collect();
+        kept.sort();
+        assert_eq!(kept, works);
+        assert_eq!(resume_task(&after, &task.id).await.unwrap_err().code(), "nothing_to_do");
+        assert_eq!(works_of(&after, &task.id).await, works);
+    }
+
+    #[tokio::test]
+    async fn a_preview_picture_saved_before_its_record_said_so_is_done_after_a_restart() {
+        let root = tempfile::tempdir().unwrap();
+        let before = deps(root.path());
+        let task = submit_for(&before, recipe(json!({ "model": "mock", "prompt": "saved", "width": 64, "height": 64, "steps": 3, "seed": 30 })), Some(STYLE_PREVIEW)).await.unwrap();
+        until_unit(&before, &task.id, 0, "done").await;
+        crate::jobs::store::update(&before.tasks.unit_dir(&task.id, 0), |record| {
+            record.state = crate::jobs::store::STATE_RUNNING.into();
+            record.result = None;
+        })
+        .unwrap();
+        let after = deps(root.path());
+        let view = task_view(&after, &task.id).await.unwrap();
+        assert_eq!((view["status"].as_str(), view["counts"]["done"].as_u64()), (Some("done"), Some(1)));
+        assert_eq!(resume_task(&after, &task.id).await.unwrap_err().code(), "nothing_to_do");
+        let listed = after.library.list(&Query { limit: 9, task: Some(task.id.clone()), with_purposes: true, ..Default::default() }).unwrap().works;
+        assert_eq!(listed.len(), 1, "a preview picture is made twice");
+    }
+
+    #[tokio::test]
+    async fn a_restart_that_cannot_read_the_library_keeps_the_pictures_interrupted_and_refuses_to_continue_them() {
+        let root = tempfile::tempdir().unwrap();
+        let before = deps(root.path());
+        let task = submit(&before, recipe(json!({ "model": "mock", "prompt": "saved", "width": 64, "height": 64, "steps": 3, "seed": 40, "count": 2 }))).await.unwrap();
+        until_unit(&before, &task.id, 1, "done").await;
+        let works = works_of(&before, &task.id).await;
+        for index in [0, 1] {
+            crate::jobs::store::update(&before.tasks.unit_dir(&task.id, index), |record| {
+                record.state = crate::jobs::store::STATE_RUNNING.into();
+                record.result = None;
+            })
+            .unwrap();
+        }
+        let unreadable = root.path().join("unreadable");
+        std::fs::create_dir_all(unreadable.join("library.db")).unwrap();
+        let library = Arc::new(Library::new(unreadable));
+        let jobs = JobQueue::new();
+        let (tasks, _) = Tasks::open(&root.path().join("data"), &library);
+        tasks.attach(&jobs);
+        let blind = Deps { jobs, engines: Arc::new(Engines::bare()), library, assets: Arc::new(Assets::new(root.path())), previews: Previews::default(), tasks, prompts: Arc::new(Prompts::new(root.path().join("data"))) };
+        assert_eq!(task_view(&blind, &task.id).await.unwrap()["counts"]["interrupted"], 2);
+        assert_eq!(resume_task(&blind, &task.id).await.unwrap_err().code(), "library_index");
+        assert!(blind.jobs.list(None).await.is_empty());
+
+        let seeing = Deps { library: before.library.clone(), ..blind.clone() };
+        assert_eq!(resume_task(&seeing, &task.id).await.unwrap_err().code(), "nothing_to_do");
+        let view = task_view(&seeing, &task.id).await.unwrap();
+        assert_eq!((view["status"].as_str(), view["counts"]["done"].as_u64()), (Some("done"), Some(2)));
+        assert!(seeing.jobs.list(None).await.is_empty());
+        assert_eq!(works_of(&seeing, &task.id).await, works);
+    }
+
+    #[tokio::test]
+    async fn a_task_that_could_not_be_recorded_leaves_nothing_to_come_back_after_a_restart() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let library = Library::new(data.clone());
+        let (tasks, _) = Tasks::open(&data, &library);
+        std::fs::create_dir_all(data.join("tasks").join("t1")).unwrap();
+        std::fs::write(data.join("tasks").join("t1").join("0"), b"in the way").unwrap();
+        assert!(tasks.create(tasks::new_batch("t1", recipe(json!({ "model": "mock" })), None, false, 5, 2)).is_err());
+        assert!(tasks.get("t1").is_none());
+        assert!(!data.join("tasks").join("t1").exists());
+        let (again, interrupted) = Tasks::open(&data, &library);
+        assert_eq!(interrupted, 0);
+        assert!(again.get("t1").is_none() && again.broken().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_task_record_that_cannot_be_read_is_listed_as_broken_and_can_be_given_up() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("data").join("tasks").join("bad1");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("batch.json"), b"{ not json").unwrap();
+        let deps = deps(root.path());
+        let listed = list_tasks(&deps).await;
+        let entry = listed["tasks"].as_array().unwrap().iter().find(|task| task["id"] == "bad1").expect("the broken task is listed");
+        assert_eq!((entry["status"].as_str(), entry["code"].as_str()), (Some("broken"), Some("task_record_broken")));
+        assert!(entry["error_text"].as_str().is_some_and(|text| text.contains("batch.json")), "{entry}");
+        assert_eq!(task_view(&deps, "bad1").await.unwrap()["status"], "broken");
+        assert_eq!(resume_task(&deps, "bad1").await.unwrap_err().code(), "task_record_broken");
+        assert_eq!(retry_task(&deps, "bad1").await.unwrap_err().code(), "task_record_broken");
+        assert_eq!(stop_task(&deps, "bad1", false).await.unwrap_err().code(), "task_record_broken");
+        discard_task(&deps, "bad1").await.unwrap();
+        assert!(!folder.exists());
+        assert!(list_tasks(&deps).await["tasks"].as_array().unwrap().is_empty());
+        assert_eq!(discard_task(&deps, "bad1").await.unwrap_err().code(), "not_found");
+    }
+
+    #[tokio::test]
+    async fn the_file_of_the_queue_follows_the_order_the_queue_runs_and_leaves_out_what_is_in_hand() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        let file = root.path().join("queue.json");
+        let one = submit(&deps, recipe(json!({ "model": "mock", "prompt": "alone", "width": 64, "height": 64, "steps": 4000, "seed": 1 }))).await.unwrap();
+        until_unit(&deps, &one.id, 0, "running").await;
+        assert_eq!(save_queue(&deps, &file).await.unwrap_err().code(), "nothing_to_do");
+        assert!(!file.exists());
+
+        deps.jobs.stop(&crate::jobs::Target::All, true).await.unwrap();
+        until_unit(&deps, &one.id, 0, "cancelled").await;
+
+        let a = submit(&deps, recipe(json!({ "model": "mock", "prompt": "after", "width": 64, "height": 64, "steps": 4000, "seed": 10, "count": 3 }))).await.unwrap();
+        until_unit(&deps, &a.id, 0, "running").await;
+        assert_eq!(status_of_unit(&deps, &a.id, 1).await, "queued");
+        let b = submit(&deps, recipe(json!({ "model": "mock", "prompt": "behind", "width": 64, "height": 64, "steps": 4000, "seed": 20 }))).await.unwrap();
+        assert_eq!(save_queue(&deps, &file).await.unwrap()["tasks"], 2);
+        let saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let prompts: Vec<&str> = saved["tasks"].as_array().unwrap().iter().map(|task| task["recipe"]["prompt"].as_str().unwrap()).collect();
+        assert_eq!(prompts, ["after", "behind"]);
+
+        deps.jobs.stop(&crate::jobs::Target::All, true).await.unwrap();
+        until_unit(&deps, &a.id, 0, "cancelled").await;
+        assert_eq!((task_view(&deps, &a.id).await.unwrap()["status"].as_str(), task_view(&deps, &b.id).await.unwrap()["status"].as_str()), (Some("cancelled"), Some("cancelled")));
+    }
+
+    #[tokio::test]
+    async fn a_variation_of_a_picture_of_a_running_batch_goes_ahead_of_the_batchs_waiting_pictures() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        let batch = submit(&deps, recipe(json!({ "model": "mock", "prompt": "batch", "width": 64, "height": 64, "steps": 200, "seed": 50, "count": 4 }))).await.unwrap();
+        until_unit(&deps, &batch.id, 0, "done").await;
+        deps.jobs.set_paused(true).await;
+        let source = task_view(&deps, &batch.id).await.unwrap()["units"][0]["work"].as_str().unwrap().to_string();
+        let variation = submit(&deps, recipe(json!({ "model": "mock", "prompt": "variation", "operation": "refine", "steps": 2, "source": { "work": source } }))).await.unwrap();
+        let place = |job: String| {
+            let deps = deps.clone();
+            async move { deps.jobs.snapshot(&job).await.unwrap()["position"].as_u64() }
+        };
+        let ours = place(variation.units[0].job_id.clone()).await.expect("the variation waits");
+        for unit in &batch.units[2..] {
+            let theirs = place(unit.job_id.clone()).await.expect("a later picture of the batch waits");
+            assert!(ours < theirs, "the variation stands at {ours}, behind a picture of the batch at {theirs}");
+        }
+        deps.jobs.set_paused(false).await;
+        until_unit(&deps, &variation.id, 0, "done").await;
+        deps.jobs.stop(&crate::jobs::Target::All, true).await.ok();
+    }
+
+    #[tokio::test]
+    async fn repeating_a_task_makes_the_same_pictures_and_duplicating_changes_only_what_the_patch_names() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        let task = submit(&deps, recipe(json!({ "model": "mock", "prompt": "kite", "width": 64, "height": 64, "steps": 3, "seed": 7, "count": 2 }))).await.unwrap();
+        until_unit(&deps, &task.id, 1, "done").await;
+        let again = repeat_task(&deps, &task.id).await.unwrap();
+        assert_ne!(again.id, task.id);
+        assert_eq!(again.units.iter().map(|unit| unit.seed).collect::<Vec<_>>(), [7, 8]);
+        until_unit(&deps, &again.id, 1, "done").await;
+        let (old, new) = (task_view(&deps, &task.id).await.unwrap(), task_view(&deps, &again.id).await.unwrap());
+        for index in 0..2 {
+            let (a, b) = (old["units"][index]["work"].as_str().unwrap(), new["units"][index]["work"].as_str().unwrap());
+            assert_ne!(a, b);
+            assert_eq!(deps.library.pixels(a).unwrap(), deps.library.pixels(b).unwrap());
+        }
+
+        let changed = duplicate_task(&deps, &task.id, &json!({ "prompt": "kite at dusk", "count": 1 })).await.unwrap();
+        assert_eq!((changed.recipe.prompt.as_str(), changed.recipe.seed, changed.units.len()), ("kite at dusk", Some(7), 1));
+        until_unit(&deps, &changed.id, 0, "done").await;
+        let work = task_view(&deps, &changed.id).await.unwrap()["units"][0]["work"].as_str().unwrap().to_string();
+        assert_ne!(deps.library.pixels(&work).unwrap(), deps.library.pixels(old["units"][0]["work"].as_str().unwrap()).unwrap());
+
+        let fresh = duplicate_task(&deps, &task.id, &json!({ "seed": null, "count": 1 })).await.unwrap();
+        assert_eq!(fresh.units.len(), 1);
+        assert_eq!(duplicate_task(&deps, &task.id, &json!({ "unknown_field": 1 })).await.unwrap_err().code(), "bad_patch");
+        assert_eq!(duplicate_task(&deps, &task.id, &json!(null)).await.unwrap_err().code(), "bad_patch");
+        assert_eq!(repeat_task(&deps, "nothing").await.unwrap_err().code(), "not_found");
+    }
+
+    #[tokio::test]
+    async fn a_failed_task_is_retried_unit_by_unit_with_the_same_seeds_after_the_cause_is_gone() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        let made = submit(&deps, recipe(json!({ "model": "mock", "prompt": "source", "width": 64, "height": 64, "steps": 2 }))).await.unwrap();
+        until_unit(&deps, &made.id, 0, "done").await;
+        let source = works_of(&deps, &made.id).await.remove(0);
+        let file = deps.library.image(&source).unwrap();
+        let kept = std::fs::read(&file).unwrap();
+        deps.jobs.set_paused(true).await;
+        let task = submit(&deps, recipe(json!({ "model": "mock", "prompt": "again", "operation": "refine", "steps": 2, "seed": 40, "count": 2, "source": { "work": source } }))).await.unwrap();
+        std::fs::remove_file(&file).unwrap();
+        deps.jobs.set_paused(false).await;
+        until_unit(&deps, &task.id, 1, "error").await;
+        let view = task_view(&deps, &task.id).await.unwrap();
+        assert_eq!((view["status"].as_str(), view["units"][0]["error"].as_str()), (Some("failed"), Some("work_file_missing")));
+        let record = crate::jobs::store::read(&deps.tasks.unit_dir(&task.id, 0)).unwrap().unwrap();
+        assert_eq!((record.state.as_str(), record.error.unwrap().code.as_str()), ("failed", "work_file_missing"));
+
+        std::fs::write(&file, kept).unwrap();
+        let retried = retry_task(&deps, &task.id).await.unwrap();
+        assert_eq!(retried["units"][1]["seed"], 41);
+        until_unit(&deps, &task.id, 1, "done").await;
+        until_unit(&deps, &task.id, 0, "done").await;
+        assert_eq!(works_of(&deps, &task.id).await.len(), 2);
+        assert_eq!(retry_task(&deps, &task.id).await.unwrap_err().code(), "nothing_to_do");
+        let record = crate::jobs::store::read(&deps.tasks.unit_dir(&task.id, 0)).unwrap().unwrap();
+        assert_eq!(record.resumes, 1);
+    }
+
+    #[tokio::test]
+    async fn a_task_made_first_runs_before_the_tasks_that_wait() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        deps.jobs.set_paused(true).await;
+        let waiting = submit(&deps, recipe(json!({ "model": "mock", "prompt": "waits", "width": 64, "height": 64, "steps": 3 }))).await.unwrap();
+        let first = super::submit(&deps, recipe(json!({ "model": "mock", "prompt": "first", "width": 64, "height": 64, "steps": 3 })), true).await.unwrap();
+        deps.jobs.set_paused(false).await;
+        until_unit(&deps, &waiting.id, 0, "done").await;
+        let started = |task: &Task| {
+            let deps = deps.clone();
+            let job = task.units[0].job_id.clone();
+            async move { deps.jobs.snapshot(&job).await.unwrap()["started_at"].as_u64().unwrap() }
+        };
+        assert!(started(&first).await <= started(&waiting).await);
+        let order = deps.jobs.list(None).await;
+        assert_eq!(order.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_picture_reports_its_phases_from_the_first_moment_and_the_seconds_left_after_two_steps() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        deps.jobs.set_paused(true).await;
+        let task = submit(&deps, recipe(json!({ "model": "mock", "prompt": "phases", "width": 64, "height": 64, "steps": 12 }))).await.unwrap();
+        let mut events = deps.jobs.subscribe(&task.units[0].job_id).await.unwrap().rx;
+        deps.jobs.set_paused(false).await;
+        let mut stages: Vec<String> = Vec::new();
+        let mut estimate = None;
+        let mut first_estimate_step = None;
+        loop {
+            let event = tokio::time::timeout(std::time::Duration::from_secs(20), events.recv()).await.unwrap().unwrap();
+            if crate::jobs::is_terminal_event(&event) {
+                assert_eq!(event["type"], "done", "{event}");
+                break;
+            }
+            if event["type"] != "progress" {
+                continue;
+            }
+            let stage = event["stage"].as_str().unwrap().to_string();
+            if stages.last() != Some(&stage) {
+                stages.push(stage.clone());
+            }
+            if stage == "sampling" && event["eta_s"].is_number() && first_estimate_step.is_none() {
+                first_estimate_step = event["step"].as_u64();
+                estimate = event["eta_s"].as_u64();
+            }
+            if stage == "sampling" && first_estimate_step.is_none() {
+                assert!(event["eta_s"].is_null(), "an estimate before two steps: {event}");
+            }
+            if stage == "preparing" || stage == "waiting_card" || stage == "starting_engine" {
+                assert!(event["pct"].is_null(), "a percent invented for {stage}: {event}");
+            }
+        }
+        assert_eq!(&stages[..3], ["preparing", "waiting_card", "starting_engine"], "{stages:?}");
+        assert!(stages.iter().any(|stage| stage == "sampling") && stages.last().map(String::as_str) == Some("saving"), "{stages:?}");
+        assert!(first_estimate_step.is_some_and(|step| step >= 2), "{first_estimate_step:?}");
+        assert!(estimate.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_task_that_cannot_be_recorded_queues_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("data")).unwrap();
+        std::fs::write(root.path().join("data").join("tasks"), b"not a folder").unwrap();
+        let deps = deps(root.path());
+        let refused = submit(&deps, recipe(json!({ "model": "mock", "prompt": "x", "steps": 2, "count": 3 }))).await.unwrap_err();
+        assert_eq!(refused.code(), "queue");
+        assert!(deps.jobs.list(None).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_order_of_a_task_moves_removes_and_restores_its_waiting_pictures_together() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        deps.jobs.set_paused(true).await;
+        let a = submit(&deps, recipe(json!({ "model": "mock", "prompt": "a", "width": 64, "height": 64, "steps": 3, "count": 2 }))).await.unwrap();
+        let b = submit(&deps, recipe(json!({ "model": "mock", "prompt": "b", "width": 64, "height": 64, "steps": 3, "count": 2 }))).await.unwrap();
+        let moved = move_task(&deps, &b.id, crate::jobs::MoveTo::Top).await.unwrap();
+        assert_eq!((moved["units"][0]["position"].as_u64(), moved["units"][1]["position"].as_u64()), (Some(0), Some(1)));
+        let removed = remove_task(&deps, &b.id).await.unwrap();
+        assert_eq!(removed["status"], "removed");
+        assert_eq!(task_view(&deps, &a.id).await.unwrap()["units"][0]["position"], 0);
+        assert_eq!(move_task(&deps, &b.id, crate::jobs::MoveTo::Top).await.unwrap_err().code(), "nothing_to_do");
+        let restored = restore_task(&deps, &b.id).await.unwrap();
+        assert_eq!(restored["status"], "queued");
+        deps.jobs.set_paused(false).await;
+        until_unit(&deps, &a.id, 1, "done").await;
+        until_unit(&deps, &b.id, 1, "done").await;
+        let cleared = clear_history(&deps).await;
+        assert_eq!(cleared["tasks"], 2);
+        assert!(list_tasks(&deps).await["tasks"].as_array().unwrap().is_empty());
+        assert!(!root.path().join("data").join("tasks").join(&a.id).exists());
+    }
+
     #[test]
     fn the_shared_text_is_what_other_programs_read() {
         let asked = recipe(json!({ "model": "mock", "prompt": "a kite", "negative": "blur", "width": 64, "height": 48, "steps": 8, "seed": 5, "guidance": 3.5 }));
         assert_eq!(shared_text(&asked, "Test, engine"), "a kite\nNegative prompt: blur\nSteps: 8, CFG scale: 3.5, Seed: 5, Size: 64x48, Model: \"Test, engine\", Version: Art Studio 0.1.0");
+    }
+
+    fn animals(deps: &Deps) {
+        deps.prompts.wildcards.put("animal", &["cat".into(), "dog".into(), "fox".into(), "owl".into()]).unwrap();
+    }
+
+    async fn made_works(deps: &Deps, task: &Task) -> Vec<crate::library::Work> {
+        let ended = finished(deps, task).await;
+        assert!(ended.iter().all(|job| job["status"] == "done"), "{ended:?}");
+        ended.iter().map(|job| deps.library.get(job["result"]["work"].as_str().unwrap()).unwrap().work).collect()
+    }
+
+    #[tokio::test]
+    async fn every_picture_of_a_batch_gets_its_own_text_and_its_work_keeps_the_template_and_what_ran() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        animals(&deps);
+        let asked = recipe(json!({ "model": "mock", "prompt": "a __animal__ in a {red|green|blue} hat # a note", "width": 64, "height": 64, "steps": 2, "seed": 7, "count": 4 }));
+        let task = submit(&deps, asked).await.unwrap();
+        let works = made_works(&deps, &task).await;
+        let expected = deps.prompts.launches(&crate::prompts::Ask { prompt: "a __animal__ in a {red|green|blue} hat # a note", negative: None, styles: &[], takes_negative: true }, &[7, 8, 9, 10]).unwrap();
+        assert_eq!(works.len(), 4);
+        for (work, launch) in works.iter().zip(&expected) {
+            assert_eq!(work.prompt, launch.prompt);
+            assert_eq!(work.recipe["prompt"], json!(launch.prompt));
+            assert_eq!(work.recipe["template"], "a __animal__ in a {red|green|blue} hat");
+            assert!(!work.prompt.contains(['#', '{', '_']), "{}", work.prompt);
+        }
+        assert!(works.iter().map(|work| work.prompt.as_str()).collect::<std::collections::HashSet<_>>().len() > 1, "four pictures, not one text four times");
+
+        let plain = submit(&deps, recipe(json!({ "model": "mock", "prompt": "a red kite", "width": 64, "height": 64, "steps": 2 }))).await.unwrap();
+        let work = &made_works(&deps, &plain).await[0];
+        assert!(work.recipe.get("template").is_none() && work.prompt == "a red kite");
+    }
+
+    #[tokio::test]
+    async fn a_kept_recipe_with_styles_repeats_the_same_text_and_is_not_styled_twice() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        animals(&deps);
+        let ink = deps.prompts.styles.create(crate::prompts::NewStyle { name: "Ink".into(), prompt: "ink drawing of {prompt}".into(), negative: Some("color".into()), params: Default::default(), loras: Vec::new() }).unwrap().style.id;
+        let asked = recipe(json!({ "model": "mock", "prompt": "a {red|blue} __animal__ // c", "negative": "bad hands", "styles": [ink], "width": 64, "height": 64, "steps": 2, "seed": 5 }));
+        let first = made_works(&deps, &submit(&deps, asked).await.unwrap()).await.remove(0);
+        assert!(first.prompt.starts_with("ink drawing of a ") && !first.prompt.contains(['{', '_', '/']), "{}", first.prompt);
+        assert_eq!(first.recipe["negative"], "bad hands, color");
+        assert_eq!(first.recipe["template"], "a {red|blue} __animal__");
+        assert_eq!(first.recipe["styles"], json!([ink]));
+
+        let kept: Recipe = serde_json::from_value(first.recipe.clone()).unwrap();
+        let again = made_works(&deps, &submit(&deps, kept).await.unwrap()).await.remove(0);
+        assert_eq!((again.prompt.as_str(), again.recipe["negative"].clone(), again.recipe["template"].clone()), (first.prompt.as_str(), first.recipe["negative"].clone(), first.recipe["template"].clone()));
+        assert_eq!(deps.library.pixels(&again.id).unwrap(), deps.library.pixels(&first.id).unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_model_without_a_negative_prompt_leaves_out_the_negative_part_of_a_style_and_says_so() {
+        let root = tempfile::tempdir().unwrap();
+        let mut deps = deps(root.path());
+        deps.engines = Arc::new(Engines::bare_with(crate::engines::testing::without_negative()));
+        let plain = crate::engines::testing::MODEL;
+        let shipped = ["builtin-anime".to_string()];
+        assert!(deps.prompts.styles.resolve(&shipped).unwrap()[0].negative.as_deref().is_some_and(|text| !text.is_empty()), "a shipped style has a negative part");
+
+        let asked = |model: &str| recipe(json!({ "model": model, "prompt": "a red kite", "styles": shipped, "width": 64, "height": 64, "steps": 2, "seed": 3 }));
+        let planned = plan(asked(plain), &deps.library, &deps.engines, &deps.assets, &deps.prompts).unwrap();
+        assert_eq!(planned.negative_dropped, shipped);
+        assert!(planned.recipe.negative.is_none());
+
+        let task = submit(&deps, asked(plain)).await.unwrap();
+        assert_eq!(task.negative_dropped, shipped, "the answer says the negative part was left out");
+        let work = made_works(&deps, &task).await.remove(0);
+        assert!(work.recipe.get("negative").is_none_or(Value::is_null), "{}", work.recipe);
+        assert!(work.prompt.contains("a red kite"), "{}", work.prompt);
+
+        let typed = submit(&deps, recipe(json!({ "model": plain, "prompt": "x", "negative": "blur", "styles": shipped }))).await.unwrap_err();
+        assert_eq!((typed.code(), typed.is_refusal()), ("unsupported", true), "a negative the person typed is still refused");
+
+        let task = submit(&deps, asked("mock")).await.unwrap();
+        assert!(task.negative_dropped.is_empty(), "a model that takes a negative prompt keeps it");
+        assert!(made_works(&deps, &task).await.remove(0).recipe["negative"].as_str().is_some_and(|text| !text.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn a_prompt_that_cannot_be_written_is_refused_before_any_picture_is_queued() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        animals(&deps);
+        let refused = |json: Value| {
+            let deps = deps.clone();
+            async move { submit(&deps, recipe(json)).await.unwrap_err() }
+        };
+        let unknown = refused(json!({ "model": "mock", "prompt": "a {red|__missing__}", "count": 8, "seed": 1 })).await;
+        assert_eq!((unknown.code(), unknown.details()["column"].as_u64(), unknown.is_refusal()), ("wildcard_unknown", Some(8), true));
+        assert_eq!(refused(json!({ "model": "mock", "prompt": "a {red|blue", "count": 3 })).await.details()["position"], 2);
+        assert_eq!(refused(json!({ "model": "mock", "prompt": "x", "styles": ["nothing"] })).await.code(), "style_not_found");
+        assert_eq!(refused(json!({ "model": "mock", "prompt": "__animal__", "variants": "all", "count": 5 })).await.code(), "variants_fewer");
+        assert!(deps.jobs.list(None).await.is_empty());
+        let planned = plan(recipe(json!({ "model": "mock", "prompt": "a {red|__missing__}" })), &deps.library, &deps.engines, &deps.assets, &deps.prompts).unwrap_err();
+        assert_eq!(planned.code(), "wildcard_unknown");
+        let planned = plan(recipe(json!({ "model": "mock", "prompt": "__animal__", "variants": "all", "count": 5 })), &deps.library, &deps.engines, &deps.assets, &deps.prompts).unwrap_err();
+        assert_eq!(planned.code(), "variants_fewer", "the plan is refused as the task is");
+    }
+
+    #[tokio::test]
+    async fn all_ways_of_a_prompt_make_its_pictures_in_order() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        animals(&deps);
+        let task = submit(&deps, recipe(json!({ "model": "mock", "prompt": "a __animal__", "variants": "all", "count": 3, "width": 64, "height": 64, "steps": 2, "seed": 1 }))).await.unwrap();
+        let works = made_works(&deps, &task).await;
+        assert_eq!(works.iter().map(|work| work.prompt.as_str()).collect::<Vec<_>>(), ["a cat", "a dog", "a fox"]);
+        assert_eq!(works[0].recipe["variants"], "all");
+    }
+
+    #[tokio::test]
+    async fn the_settings_of_a_style_fill_only_what_the_recipe_leaves_out() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        let params = json!({ "steps": 3, "guidance": 4.5 }).as_object().unwrap().clone();
+        let style = deps.prompts.styles.create(crate::prompts::NewStyle { name: "Quick".into(), prompt: "{prompt}, quick".into(), negative: None, params, loras: Vec::new() }).unwrap().style.id;
+        let filled = submit(&deps, recipe(json!({ "model": "mock", "prompt": "x", "styles": [style], "width": 64, "height": 64 }))).await.unwrap();
+        assert_eq!((filled.recipe.steps, filled.recipe.guidance), (Some(3), Some(4.5)));
+        let own = submit(&deps, recipe(json!({ "model": "mock", "prompt": "x", "styles": [style], "width": 64, "height": 64, "steps": 5 }))).await.unwrap();
+        assert_eq!(own.recipe.steps, Some(5));
+        finished(&deps, &filled).await;
+        finished(&deps, &own).await;
     }
 }

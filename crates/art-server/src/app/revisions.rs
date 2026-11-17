@@ -13,15 +13,12 @@ pub(crate) const PROJECT_CHANGED: &str = "project_changed";
 #[derive(Default)]
 struct Saves {
     rev: u64,
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by project saves (projects stage)"))]
     last: String,
     /// The latest revision saved by anyone other than `last`.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by project saves (projects stage)"))]
     other: u64,
 }
 
 impl Saves {
-    #[cfg_attr(not(test), expect(dead_code, reason = "called by project saves (projects stage)"))]
     fn record(&mut self, actor: &str) -> u64 {
         if self.last != actor {
             self.other = self.rev;
@@ -31,7 +28,6 @@ impl Saves {
         self.rev
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "called by project saves (projects stage)"))]
     fn only_by_since(&self, actor: &str, base: u64) -> bool {
         // A future base never matches; intervening saves must all belong to this actor.
         let others = if self.last == actor { self.other } else { self.rev };
@@ -51,8 +47,23 @@ pub(crate) fn revision(pid: &str) -> u64 {
     revisions().get(pid).map(|saves| saves.rev).unwrap_or(0)
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "wraps project writes (projects stage)"))]
-pub(crate) fn save_with_revision(dir: &Path, write: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+/// Who saved the project last, as the revision counter knows it.
+pub(crate) fn last_author(pid: &str) -> Option<String> {
+    revisions().get(pid).map(|saves| saves.last.clone()).filter(|last| !last.is_empty())
+}
+
+/// Takes the revision a project was saved at before the service started, so the counter goes on from it. A project
+/// the counter already knows keeps its own count. After a restart only a save made on the latest revision passes.
+pub(crate) fn seed(pid: &str, rev: u64, author: &str) {
+    let mut revisions = revisions();
+    if !revisions.contains_key(pid) {
+        revisions.insert(pid.to_string(), Saves { rev, last: author.to_string(), other: rev });
+    }
+}
+
+/// Writes through `write(revision, author)`, handing it the revision the save will have, unless the request was made
+/// on a state someone else saved over.
+pub(crate) fn save_with_revision(dir: &Path, write: impl FnOnce(u64, &str) -> Result<(), String>) -> Result<(), String> {
     let pid = dir.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let context::SaveOrigin { actor, expected, job } = context::save_origin();
     let rev = {
@@ -62,7 +73,7 @@ pub(crate) fn save_with_revision(dir: &Path, write: impl FnOnce() -> Result<(), 
             context::record_conflict();
             return Err(format!("{PROJECT_CHANGED}: project {pid} is at revision {}", saves.rev));
         }
-        write()?;
+        write(saves.rev + 1, &actor)?;
         saves.record(&actor)
     };
     context::record_save(rev);
@@ -97,11 +108,11 @@ mod tests {
         let outcome = request.outcome();
         request
             .run(async {
-                assert_eq!(save_with_revision(&dir, || Err("disk full".into())), Err("disk full".into()));
+                assert_eq!(save_with_revision(&dir, |_, _| Err("disk full".into())), Err("disk full".into()));
                 assert_eq!(revision(pid), 0);
                 assert_eq!(outcome.saved_revision(), None);
                 assert!(!outcome.conflicted());
-                save_with_revision(&dir, || Ok(())).unwrap();
+                save_with_revision(&dir, |_, _| Ok(())).unwrap();
             })
             .await;
         assert_eq!(revision(pid), 1);
@@ -113,7 +124,7 @@ mod tests {
         let dir = std::path::PathBuf::from(uuid::Uuid::new_v4().simple().to_string());
         context::RequestContext::new("agent".into(), None)
             .run(async {
-                save_with_revision(&dir, || Ok(())).unwrap();
+                save_with_revision(&dir, |_, _| Ok(())).unwrap();
             })
             .await;
         let request = context::RequestContext::new("window:one".into(), Some(0));
@@ -121,7 +132,7 @@ mod tests {
         let called = std::cell::Cell::new(false);
         let result = request
             .run(async {
-                save_with_revision(&dir, || {
+                save_with_revision(&dir, |_, _| {
                     called.set(true);
                     Ok(())
                 })

@@ -32,6 +32,7 @@ pub async fn serve(state: AppState, listener: std::net::TcpListener) -> anyhow::
             tracing::info!("model {id} taken from {app}, not downloaded");
         }
     });
+    super::families_api::keep_fresh(state.models_root.clone());
     // a model nothing has used for a while leaves the card to other programs
     let engines = state.engines.clone();
     tokio::spawn(async move {

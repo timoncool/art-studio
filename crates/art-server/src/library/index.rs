@@ -9,7 +9,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use super::files;
 use super::work::{LibraryError, Summary, Work};
 
-const SCHEMA: i32 = 2;
+const SCHEMA: i32 = 3;
 pub(super) const FILE: &str = "library.db";
 
 fn failed(error: rusqlite::Error) -> LibraryError {
@@ -54,6 +54,9 @@ fn migrate(conn: &Connection, from: i32) -> Result<(), LibraryError> {
     if from < 2 {
         conn.execute_batch("ALTER TABLE works ADD COLUMN disliked INTEGER NOT NULL DEFAULT 0;").map_err(failed)?;
     }
+    if from < 3 {
+        conn.execute_batch("ALTER TABLE works ADD COLUMN purpose TEXT;").map_err(failed)?;
+    }
     conn.pragma_update(None, "user_version", SCHEMA).map_err(failed)
 }
 
@@ -90,10 +93,10 @@ pub(super) fn open(data: &Path, works: &Path) -> Result<Connection, LibraryError
 /// Writes a work's row, keeping what the person marked on a row that is already there.
 pub(super) fn upsert(conn: &Connection, work: &Work) -> Result<(), LibraryError> {
     conn.execute(
-        "INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed, parent, task, project)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+        "INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed, parent, task, project, purpose)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
          ON CONFLICT(id) DO UPDATE SET created_at = ?2, file = ?3, width = ?4, height = ?5, prompt = ?6, operation = ?7,
-            model = ?8, seed = ?9, parent = ?10, task = ?11, project = ?12",
+            model = ?8, seed = ?9, parent = ?10, task = ?11, project = ?12, purpose = ?13",
         params![
             work.id,
             work.created_at as i64,
@@ -107,6 +110,7 @@ pub(super) fn upsert(conn: &Connection, work: &Work) -> Result<(), LibraryError>
             work.parent.as_ref().map(|parent| parent.work.as_str()),
             work.task,
             work.project,
+            work.purpose,
         ],
     )
     .map_err(failed)?;
@@ -164,18 +168,21 @@ pub(crate) struct Query {
     pub(crate) before: Option<i64>,
     pub(crate) task: Option<String>,
     pub(crate) project: Option<String>,
+    /// Also the works the program made for its own sake (style previews).
+    pub(crate) with_purposes: bool,
 }
 
 pub(super) fn list(conn: &Connection, query: &Query) -> Result<(Vec<Summary>, Option<i64>), LibraryError> {
     let mut statement = conn
         .prepare(
-            "SELECT n, id, created_at, width, height, prompt, operation, model, seed, parent, task, project, favorite, disliked FROM works
+            "SELECT n, id, created_at, width, height, prompt, operation, model, seed, parent, task, project, favorite, disliked, purpose FROM works
              WHERE (?1 IS NULL OR n < ?1) AND (?2 IS NULL OR task = ?2) AND (?3 IS NULL OR project = ?3)
+               AND (?5 OR purpose IS NULL)
              ORDER BY n DESC LIMIT ?4",
         )
         .map_err(failed)?;
     let rows = statement
-        .query_map(params![query.before, query.task, query.project, query.limit + 1], |row| {
+        .query_map(params![query.before, query.task, query.project, query.limit + 1, query.with_purposes], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 Summary {
@@ -192,6 +199,7 @@ pub(super) fn list(conn: &Connection, query: &Query) -> Result<(Vec<Summary>, Op
                     project: row.get(11)?,
                     favorite: row.get(12)?,
                     disliked: row.get(13)?,
+                    purpose: row.get(14)?,
                 },
             ))
         })

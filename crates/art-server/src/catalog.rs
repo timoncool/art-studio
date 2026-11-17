@@ -21,7 +21,7 @@ use crate::platform::credentials::{self, CredentialSource};
 
 #[cfg(test)]
 pub(crate) use net::{Fake, Reply};
-pub(crate) use families::{is_family, of_civitai as family_of_civitai_base};
+pub(crate) use families::is_family;
 pub(crate) use net::Transport;
 use source::{Ctx, Source};
 
@@ -179,7 +179,8 @@ pub(crate) struct Media {
 pub(crate) enum Access {
     Open,
     /// Paid until the date, free after it.
-    EarlyAccess { until: Option<String> },
+    #[serde(rename = "early_access")]
+    Early { until: Option<String> },
     Paid,
     /// The repository's terms are accepted on its page first.
     Gated,
@@ -209,9 +210,57 @@ pub(crate) struct Card {
     pub(crate) url: String,
     /// The asset this card is on this computer; filled by `mark_installed`, none from a site.
     pub(crate) installed: Option<String>,
+    /// `installed`, `outdated` or `newer_other_base` against the files on this computer (see `Updates`); filled
+    /// by `mark_installed`. A site that lists no versions with its cards gives `installed` only.
+    pub(crate) mark: Option<&'static str>,
     /// SHA-256 of the files the site listed with the card, to find it among the installed; not answered.
     #[serde(skip)]
     pub(crate) hashes: Vec<String>,
+    /// The versions the site listed with the card, newest first, for the mark; not answered.
+    #[serde(skip)]
+    pub(crate) versions: Vec<Listed>,
+}
+
+/// A version as a site lists it with a card of a search.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Listed {
+    pub(crate) base: Option<String>,
+    pub(crate) family: Option<String>,
+    pub(crate) hashes: Vec<String>,
+}
+
+/// A version as the marks read it.
+struct Seen<'a> {
+    installed: bool,
+    family: Option<&'a str>,
+    base: Option<&'a str>,
+}
+
+/// The mark of a model and of each of its versions, newest first; none when no version is installed. The
+/// anchor is the newest installed version; an update is only ever a newer version of the anchor's base.
+fn marks(versions: &[Seen<'_>]) -> Option<(&'static str, Vec<&'static str>)> {
+    let anchor = versions.iter().position(|version| version.installed)?;
+    let installed = &versions[anchor];
+    let same_base = |version: &Seen<'_>| match (version.family, installed.family) {
+        (Some(family), Some(other)) => family == other,
+        _ => version.base.map(str::to_lowercase) == installed.base.map(str::to_lowercase),
+    };
+    let each: Vec<&'static str> = versions
+        .iter()
+        .enumerate()
+        .map(|(at, version)| match () {
+            _ if version.installed => "installed",
+            _ if at > anchor => "older",
+            _ if same_base(version) => "newer",
+            _ => "newer_other_base",
+        })
+        .collect();
+    let mark = match () {
+        _ if each.contains(&"newer") => "outdated",
+        _ if each.contains(&"newer_other_base") => "newer_other_base",
+        _ => "installed",
+    };
+    Some((mark, each))
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -297,6 +346,8 @@ pub(crate) trait Installed {
 impl Card {
     pub(crate) fn mark_installed(&mut self, installed: &dyn Installed) {
         self.installed = self.hashes.iter().find_map(|hash| installed.by_sha256(hash)).or_else(|| installed.by_page(self.source, &self.id));
+        let seen: Vec<Seen<'_>> = self.versions.iter().map(|version| Seen { installed: version.hashes.iter().any(|hash| installed.by_sha256(hash).is_some()), family: version.family.as_deref(), base: version.base.as_deref() }).collect();
+        self.mark = marks(&seen).map(|(mark, _)| mark).or_else(|| self.installed.is_some().then_some("installed"));
     }
 }
 
@@ -318,6 +369,36 @@ impl Entry {
             version.installed = version.files.iter().find_map(|file| file.installed.clone());
         }
         self.card.installed = self.versions.iter().find_map(|version| version.installed.clone()).or_else(|| installed.by_page(self.card.source, &self.card.id));
+        self.card.mark = self.updates().mark;
+    }
+}
+
+
+/// A model's versions against the one on this computer. The anchor is the newest version one of whose files
+/// is installed (told by the file's SHA-256); an update is only ever a version of the anchor's base.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub(crate) struct Updates {
+    /// `installed`, `outdated` (a newer version of the same base exists) or `newer_other_base` (newer versions
+    /// exist, none of the same base); none when no version is installed.
+    pub(crate) mark: Option<&'static str>,
+    /// The newest version of the installed one's base, when it is newer than the installed one.
+    pub(crate) update: Option<String>,
+    /// Every version, newest first, with `installed`, `newer`, `newer_other_base` or `older`; none when no
+    /// version is installed.
+    pub(crate) versions: Vec<(String, Option<&'static str>)>,
+}
+
+impl Entry {
+    /// Reads the marks after `mark_installed`.
+    pub(crate) fn updates(&self) -> Updates {
+        let seen: Vec<Seen<'_>> = self.versions.iter().map(|version| Seen { installed: version.installed.is_some(), family: version.family.as_deref(), base: version.base.as_deref() }).collect();
+        let Some((mark, each)) = marks(&seen) else {
+            let mark = self.card.installed.is_some().then_some("installed");
+            return Updates { mark, update: None, versions: self.versions.iter().map(|version| (version.id.clone(), None)).collect() };
+        };
+        let versions: Vec<(String, Option<&'static str>)> = self.versions.iter().zip(each).map(|(version, mark)| (version.id.clone(), Some(mark))).collect();
+        let update = versions.iter().find(|(_, mark)| *mark == Some("newer")).map(|(id, _)| id.clone());
+        Updates { mark: Some(mark), update, versions }
     }
 }
 
@@ -502,12 +583,23 @@ impl Catalog {
 
     /// One file of a model's page by what the page names it with: the version's id and the file's name.
     pub(crate) async fn pick(&self, source: &str, entry: &str, version: &str, file: &str, adult: bool) -> Result<Picked, CatalogError> {
+        let mut picked = self.picks(source, entry, version, &[file.to_string()], adult).await?;
+        Ok(picked.remove(0))
+    }
+
+    /// Several files of one version, read with one look at the model's page; in the order asked.
+    pub(crate) async fn picks(&self, source: &str, entry: &str, version: &str, files: &[String], adult: bool) -> Result<Vec<Picked>, CatalogError> {
         let id = entry.trim();
         let entry = self.entry(source, id, adult).await?;
-        let missing = || CatalogError::NotFound { source: source.to_string(), id: format!("{id} / {version} / {file}") };
-        let version_at = entry.versions.iter().position(|one| one.id == version).ok_or_else(missing)?;
-        let file_at = entry.versions[version_at].files.iter().position(|one| one.name == file).ok_or_else(missing)?;
-        Ok(Picked { entry, version: version_at, file: file_at })
+        let missing = |file: &str| CatalogError::NotFound { source: source.to_string(), id: format!("{id} / {version} / {file}") };
+        let version_at = entry.versions.iter().position(|one| one.id == version).ok_or_else(|| missing(files.first().map_or("", String::as_str)))?;
+        files
+            .iter()
+            .map(|file| {
+                let file_at = entry.versions[version_at].files.iter().position(|one| &one.name == file).ok_or_else(|| missing(file))?;
+                Ok(Picked { entry: entry.clone(), version: version_at, file: file_at })
+            })
+            .collect()
     }
 
     /// The key a download of `url` may carry: the site's stored key, only when the address is on the site's own
