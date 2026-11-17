@@ -11,7 +11,6 @@ const appVersion = JSON.parse(readFileSync(new URL("../desktop/src-tauri/tauri.c
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   base: "./", // portable: assets load from any path (FastAPI-served / file://)
-  build: { chunkSizeWarningLimit: 1000 },
   server: {
     port: 5173,
     fs: { allow: [searchForWorkspaceRoot(process.cwd()), fileURLToPath(new URL("../CHANGELOG.md", import.meta.url))] },

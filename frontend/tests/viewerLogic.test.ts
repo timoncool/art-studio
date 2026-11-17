@@ -72,19 +72,44 @@ describe("differenceOf", () => {
   });
 });
 
+const resolvedRecord = {
+  schema: "sdcpp.generation/v1",
+  seed: "7",
+  sample_params: { sample_method: "euler", sample_steps: 8, scheduler: "simple", guidance: { txt_cfg: 1.5 } },
+  loras: [{ path: "style.safetensors", multiplier: 0.8 }, { path: "face.safetensors", multiplier: 1 }],
+  models: { vae: "wan_2.1_vae.safetensors" },
+};
+
 describe("appliedRows", () => {
-  it("lists only what the engine reported", () => {
-    const rows = appliedRows(work({}, { sample_params: { sample_method: "euler", sample_steps: 8 }, loras: [{ path: "style.safetensors", multiplier: 0.8 }] }));
+  it("takes the engine's own record as what was applied", () => {
+    const rows = appliedRows(work({}, { steps: 20, sampler: "dpm++2m", scheduler: "karras", cfg_scale: 4, loras: [{ file: "other.safetensors", weight: 0.1 }], resolved: resolvedRecord }));
     const by = Object.fromEntries(rows.map((row) => [row.key, row.value]));
     expect(by.model).toBe("Krea");
     expect(by.sampler).toBe("euler");
     expect(by.steps).toBe("8");
-    expect(by.loras).toBe("style.safetensors × 0.8");
+    expect(by.scheduler).toBe("simple");
+    expect(by.guidance).toBe("1.5");
+    expect(by.loras).toBe("style.safetensors × 0.8, face.safetensors × 1");
     expect(by.seed).toBe("7");
     expect(by.time).toBe("3.5 s");
+    expect(by.hash).toBeUndefined();
+  });
+  it("falls back to the keys the adapter writes at the top level when the engine gave no record", () => {
+    const rows = appliedRows(work({}, { steps: 12, scheduled_steps: 24, sampler: "euler", scheduler: "simple", cfg_scale: 3.5, loras: [{ file: "style.safetensors", weight: 0.8 }] }));
+    const by = Object.fromEntries(rows.map((row) => [row.key, row.value]));
+    expect(by.steps).toBe("12");
+    expect(by.sampler).toBe("euler");
+    expect(by.scheduler).toBe("simple");
+    expect(by.guidance).toBe("3.5");
+    expect(by.loras).toBe("style.safetensors × 0.8");
+  });
+  it("has no row for a value neither the record nor the adapter reported", () => {
+    const rows = appliedRows(work({}, { sampler: "euler" }));
+    const by = Object.fromEntries(rows.map((row) => [row.key, row.value]));
+    expect(by.sampler).toBe("euler");
     expect(by.guidance).toBeUndefined();
     expect(by.scheduler).toBeUndefined();
-    expect(by.hash).toBeUndefined();
+    expect(by.loras).toBeUndefined();
   });
   it("does not take the requested steps for applied ones", () => {
     expect(appliedRows(work()).some((row) => row.key === "steps")).toBe(false);

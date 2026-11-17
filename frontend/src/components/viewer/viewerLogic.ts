@@ -124,7 +124,8 @@ export function appliedRows(work: Work): AppliedRow[] {
   const rows: AppliedRow[] = [];
   const add = (key: AppliedKey, value: string | null) => { if (value !== null) rows.push({ key, value }); };
   const settings = record(work.origin.settings) ?? {};
-  const sample = record(settings.sample_params) ?? {};
+  const resolved = record(settings.resolved) ?? {};
+  const sample = record(resolved.sample_params) ?? {};
   const guidance = record(sample.guidance);
   add("model", word(work.origin.model));
   add("family", word(work.origin.family));
@@ -133,21 +134,27 @@ export function appliedRows(work: Work): AppliedRow[] {
   add("hash", word(settings.model_hash) ?? word(record(settings.models)?.model_hash));
   if (work.width > 0 && work.height > 0) add("size", `${work.width} × ${work.height}`);
   add("seed", finite(work.origin.seed) !== null ? String(finite(work.origin.seed)) : null);
-  const steps = finite(sample.sample_steps);
+  const steps = finite(sample.sample_steps) ?? finite(settings.steps);
   add("steps", steps !== null && steps > 0 ? String(steps) : null);
-  const scale = finite(guidance?.txt_cfg) ?? finite(sample.cfg_scale);
+  const scale = finite(guidance?.txt_cfg) ?? finite(settings.cfg_scale);
   add("guidance", scale !== null ? String(scale) : null);
-  add("sampler", word(sample.sample_method));
-  add("scheduler", word(sample.scheduler));
-  const loras = Array.isArray(settings.loras)
-    ? settings.loras.flatMap((one) => {
+  add("sampler", word(sample.sample_method) ?? word(settings.sampler));
+  add("scheduler", word(sample.scheduler) ?? word(settings.scheduler));
+  const fromResolved = Array.isArray(resolved.loras)
+    ? resolved.loras.flatMap((one) => {
       const lora = record(one);
       const path = word(lora?.path);
-      if (!path) return [];
-      const multiplier = finite(lora?.multiplier);
-      return [multiplier === null ? path : `${path} × ${multiplier}`];
+      return path ? [{ name: path, weight: finite(lora?.multiplier) }] : [];
     })
     : [];
+  const fromAdapter = Array.isArray(settings.loras)
+    ? settings.loras.flatMap((one) => {
+      const lora = record(one);
+      const file = word(lora?.file);
+      return file ? [{ name: file, weight: finite(lora?.weight) }] : [];
+    })
+    : [];
+  const loras = (fromResolved.length ? fromResolved : fromAdapter).map(({ name, weight }) => (weight === null ? name : `${name} × ${weight}`));
   add("loras", loras.length ? loras.join(", ") : null);
   const total = work.timings.load_ms + work.timings.steps_ms + work.timings.decode_ms;
   add("time", total > 0 ? `${(total / 1000).toFixed(1)} s` : null);
