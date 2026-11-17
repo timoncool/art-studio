@@ -204,3 +204,58 @@ async fn a_download_by_ids_leaves_a_file_at_a_catalogue_place_as_it_is() {
     assert!(downloads.active().is_none(), "nothing started");
     assert!(!place.with_extension("part").exists() && std::fs::read_dir(place.parent().unwrap()).unwrap().count() == 1, "nothing was written beside it");
 }
+
+
+#[test]
+fn an_install_with_update_reads_a_file_before_it_replaces_it() {
+    use std::sync::Mutex;
+    let root = tempfile::tempdir().unwrap();
+    let models_root = root.path().join("models");
+    let downloads = crate::app::Downloads::open(root.path());
+    let mut doc = crate::families::doc().clone();
+    let tae = doc.files.iter_mut().find(|file| file.id == "image-tae-flux2").unwrap();
+    let (dest, place) = (tae.dest.clone(), root.path().join(&tae.dest));
+    std::fs::create_dir_all(place.parent().unwrap()).unwrap();
+    std::fs::write(&place, b"revision1").unwrap();
+    let earlier = crate::setup::sha256_file(&place, &|| false).unwrap().unwrap();
+    tae.replaces.push(crate::families::Earlier { bytes: 9, sha256: earlier });
+    let binned: Mutex<Vec<std::path::PathBuf>> = Mutex::default();
+    let full_bin = |paths: &[std::path::PathBuf]| {
+        binned.lock().unwrap().extend_from_slice(paths);
+        Err("the bin is full".to_string())
+    };
+    let runs = super::EngineRuns { families: Vec::new() };
+    let ask = |update: bool| {
+        let body = json!({ "family": "flux3-klein", "only": ["image-tae-flux2"], "update": update });
+        super::install_now(&doc, root.path(), &models_root, &downloads, &runs, &body, &full_bin).map_err(|failure| match failure {
+            super::Failure::Refused(_, code, detail) => (code, detail, None),
+            super::Failure::Download(error) => (error.code, error.detail, error.details),
+        })
+    };
+
+    // the person's own file of the earlier revision's length, never read: a look tells it by its length
+    std::fs::write(&place, b"my own 9!").unwrap();
+    let looked = ask(false).unwrap();
+    assert_eq!((looked["installed"].as_bool(), &looked["outdated"]["files"]), (Some(true), &json!([dest])), "{looked}");
+    assert!(!root.path().join(format!("{dest}.json")).exists(), "a look reads nothing");
+    // consent to an update is not consent to replace it: the file is read first and is not that revision
+    let (code, detail, details) = ask(true).unwrap_err();
+    assert_eq!(code, "unrecognised_file", "{detail}");
+    assert_eq!(details, Some(json!({ "outdated": [], "unrecognised": [dest] })));
+    assert!(detail.contains(&dest) && !detail.starts_with("families-"), "{detail}");
+    assert!(binned.lock().unwrap().is_empty(), "nothing went to the bin");
+    assert_eq!(std::fs::read(&place).unwrap(), b"my own 9!");
+    assert!(downloads.active().is_none(), "nothing started");
+    // once read it is not called an earlier revision by a look either
+    let (code, _, _) = ask(false).unwrap_err();
+    assert_eq!(code, "unrecognised_file");
+
+    // the earlier revision itself is replaced with consent, through the bin; a bin that refuses stops the download
+    std::fs::write(&place, b"revision1").unwrap();
+    std::fs::File::options().write(true).open(&place).unwrap().set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(90)).unwrap();
+    let (code, detail, _) = ask(true).unwrap_err();
+    assert_eq!(code, "bin_failed", "{detail}");
+    assert_eq!(*binned.lock().unwrap(), std::slice::from_ref(&place));
+    assert!(downloads.active().is_none(), "nothing started");
+    assert_eq!(std::fs::read(&place).unwrap(), b"revision1");
+}

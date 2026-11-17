@@ -217,7 +217,7 @@ and every six hours, and by `POST /families/refresh`.
 ```
 window / agent
   GET  /families                  families::overview(document, card memory, file lengths and kept hashes, what the engines run)
-  POST /families/install          families::pick -> files_of -> plan -> Downloads::start(ids of the manifest)
+  POST /families/install          families::pick -> files_of -> read_outdated (with update) -> plan -> Downloads::start(ids of the manifest)
   POST /families/refresh          families::refresh -> Store::refresh -> doc::parse -> Store::take
 readers
   setup::manifest()               one record per file of the document (families::current().downloads)
@@ -238,7 +238,7 @@ readers
   (`models::of_listed` asks whether a file is there); a file whose length is an earlier pin's is `outdated`, one of
   an unknown length `unrecognised`. A file of a pinned length is told by its SHA-256 once it was read whole
   (`setup::kept_sha256`, the install record beside the file; `/setup/download` reads an unread one before it
-  decides), so the same length with another hash is `unrecognised` too. `Store::take` carries the earlier pin of a file into `replaces` itself. An
+  decides, `/families/install` with `update` reads the ones it would replace), so the same length with another hash is `unrecognised` too. `Store::take` carries the earlier pin of a file into `replaces` itself. An
   outdated file is replaced only with `update: true`, through the recycle bin, and it goes there only once the
   download is sure to start (`Downloads::start_after`: its ids are known, nothing else downloads, the disk has
   the space).

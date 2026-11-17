@@ -13,7 +13,7 @@ use super::http::joined;
 use super::setup_api::install_error_response;
 use super::Downloads;
 use crate::engines::Engines;
-use crate::families::{self, Folder, PartFile, Refused, Runs};
+use crate::families::{self, Doc, Folder, PartFile, Refused, Runs};
 use crate::setup::DlError;
 use crate::AppState;
 
@@ -78,8 +78,7 @@ enum Target<'a> {
 }
 
 /// The families of a target; none when the catalogue has no such family or set.
-fn members(target: Target<'_>) -> Option<Vec<&'static families::Family>> {
-    let doc = families::doc();
+fn members<'d>(doc: &'d Doc, target: Target<'_>) -> Option<Vec<&'d families::Family>> {
     match target {
         Target::Family(id) => doc.family(id).map(|family| vec![family]),
         Target::Set(id) => doc.set(id).map(|set| set.families.iter().filter_map(|id| doc.family(id)).collect()),
@@ -87,10 +86,9 @@ fn members(target: Target<'_>) -> Option<Vec<&'static families::Family>> {
 }
 
 /// The files an install of `target` puts on disk, for this card or, for a family, for the named quantization.
-fn wanted(target: Target<'_>, quant: Option<&str>, root: &Path) -> Result<Vec<PartFile>, Failure> {
-    let doc = families::doc();
+fn wanted(doc: &Doc, target: Target<'_>, quant: Option<&str>, root: &Path) -> Result<Vec<PartFile>, Failure> {
     let unknown_quant = |name: &str| refused(StatusCode::BAD_REQUEST, "unknown_quant", t!("families-unknown-quant", family = name.to_string(), quant = quant.unwrap_or_default().to_string()));
-    let members = match (target, members(target)) {
+    let members = match (target, members(doc, target)) {
         (Target::Family(id) | Target::Set(id), None) => return Err(refused(StatusCode::NOT_FOUND, "unknown_family", t!("families-unknown", id = id.to_string()))),
         (Target::Set(id), Some(_)) if quant.is_some() => return Err(unknown_quant(id)),
         (_, Some(members)) => members,
@@ -109,10 +107,10 @@ fn wanted(target: Target<'_>, quant: Option<&str>, root: &Path) -> Result<Vec<Pa
 
 /// The engine builds the models of `target` run on that are not on disk: a model is installed with what runs
 /// it.
-fn engine_builds(target: Target<'_>, root: &Path) -> Vec<String> {
+fn engine_builds(doc: &Doc, target: Target<'_>, root: &Path) -> Vec<String> {
     let manifest = crate::setup::manifest();
     let mut ids: Vec<String> = Vec::new();
-    for id in members(target).unwrap_or_default().into_iter().flat_map(|family| crate::models::engine_downloads(&family.engine)) {
+    for id in members(doc, target).unwrap_or_default().into_iter().flat_map(|family| crate::models::engine_downloads(&family.engine)) {
         let missing = manifest.iter().find(|component| component.id == id).is_some_and(|component| !crate::setup::component_status(root, component).installed);
         if missing && !ids.iter().any(|known| known == id) {
             ids.push(id.to_string());
@@ -122,7 +120,7 @@ fn engine_builds(target: Target<'_>, root: &Path) -> Vec<String> {
 }
 
 /// `discard` takes files to the recycle bin.
-fn install_now(root: &Path, models_root: &Path, downloads: &Downloads, runs: &dyn Runs, body: &Value, discard: &dyn Fn(&[std::path::PathBuf]) -> Result<(), String>) -> Result<Value, Failure> {
+fn install_now(doc: &Doc, root: &Path, models_root: &Path, downloads: &Downloads, runs: &dyn Runs, body: &Value, discard: &dyn Fn(&[std::path::PathBuf]) -> Result<(), String>) -> Result<Value, Failure> {
     let text = |name: &str| body.get(name).and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty());
     let wrong = |field: &str, detail: &str| refused(StatusCode::BAD_REQUEST, "bad_request", t!("engine-bad-request", field = field.to_string(), detail = detail.to_string()));
     if text("family").is_some() && text("set").is_some() {
@@ -145,26 +143,35 @@ fn install_now(root: &Path, models_root: &Path, downloads: &Downloads, runs: &dy
     if families::network(models_root).offline {
         return Err(refused(StatusCode::CONFLICT, "offline", t!("families-offline")));
     }
-    let files = wanted(target, text("quant"), root)?;
+    let mut files = wanted(doc, target, text("quant"), root)?;
     if let Some(unknown) = only.iter().flatten().find(|id| !files.iter().any(|file| &file.id == *id)) {
         return Err(refused(StatusCode::BAD_REQUEST, "unknown_file", t!("families-unknown-file", id = unknown.clone())));
     }
     // a model that installs and will not run is installed all the same, and the answer says so
-    let wont_run: Vec<Value> = members(target)
+    let wont_run: Vec<Value> = members(doc, target)
         .unwrap_or_default()
         .into_iter()
         .map(|family| (family, families::family_compat(family, runs)))
         .filter(|(_, compat)| compat.state != families::State::Works)
         .map(|(family, compat)| json!({ "family": family.id, "state": compat.state, "reason": compat.reason, "text": compat.text }))
         .collect();
+    if update {
+        // an update writes over the file at the place, so a file told by its length alone is read first
+        families::read_outdated(doc, &mut files, only.as_deref(), &Folder::reading(root));
+    }
     let plan = families::plan(&files, only.as_deref(), update);
+    let unrecognised_text = (!plan.unrecognised.is_empty()).then(|| t!("families-unrecognised-file", files = plan.unrecognised.join(", ")));
     let outdated = json!({ "files": plan.outdated, "text": (!plan.outdated.is_empty()).then(|| t!("families-update-needs-consent", files = plan.outdated.join(", "))) });
-    let builds = if only.is_some() { Vec::new() } else { engine_builds(target, root) };
+    let builds = if only.is_some() { Vec::new() } else { engine_builds(doc, target, root) };
     let build_bytes: u64 = crate::setup::manifest().iter().filter(|component| builds.iter().any(|id| id == component.id)).map(|component| component.size).sum();
     let ids: Vec<String> = builds.into_iter().chain(plan.ids.iter().cloned()).collect();
     if ids.is_empty() {
-        return Ok(json!({ "installed": true, "outdated": outdated, "wont_run": wont_run }));
+        return match unrecognised_text {
+            Some(text) => Err(Failure::Download(DlError::new("unrecognised_file", text).with(json!({ "outdated": plan.outdated, "unrecognised": plan.unrecognised })))),
+            None => Ok(json!({ "installed": true, "outdated": outdated, "wont_run": wont_run })),
+        };
     }
+    let unrecognised = json!({ "files": plan.unrecognised, "text": unrecognised_text });
     // the earlier revision leaves through the recycle bin, and only once the download is sure to start
     let replaced: Vec<std::path::PathBuf> = files.iter().filter(|file| file.presence == families::Presence::Outdated && plan.ids.contains(&file.id)).map(|file| root.join(&file.file)).collect();
     let make_room = || match replaced.is_empty() {
@@ -172,18 +179,21 @@ fn install_now(root: &Path, models_root: &Path, downloads: &Downloads, runs: &dy
         false => discard(&replaced).map_err(|error| DlError::new("bin_failed", t!("assets-bin-failed", detail = error))),
     };
     let job = downloads.start_after(ids.clone(), make_room).map_err(Failure::Download)?;
-    Ok(json!({ "download": job, "ids": ids, "bytes": plan.bytes + build_bytes, "free_bytes": crate::setup::free_bytes(models_root), "outdated": outdated, "wont_run": wont_run }))
+    Ok(json!({ "download": job, "ids": ids, "bytes": plan.bytes + build_bytes, "free_bytes": crate::setup::free_bytes(models_root), "outdated": outdated, "unrecognised": unrecognised, "wont_run": wont_run }))
 }
 
 /// POST /families/install `{family | set, quant?, only?, update?}` — downloads everything the model or the set
 /// is missing as one job of the downloader: `{download, ids, bytes, free_bytes}`; `{installed: true}` when
 /// nothing is missing. `only` narrows it to the named downloads (one missing part; an empty list is refused); `update` also replaces the
-/// files that are an earlier revision, which without it are only listed in `outdated`. `wont_run` names the
+/// files that are an earlier revision, which without it are only listed in `outdated`; such a file is read
+/// first, and one that is not that revision is left as it is. A file the catalogue does not know at a place of
+/// the install is never fetched over: it is named in `unrecognised`, and when nothing else is left to fetch the
+/// request is refused with 409 `unrecognised_file`, as `/setup/download` does. `wont_run` names the
 /// models of the install that do not work in this build, each with its reason. An error carries its code as
 /// `error` and as `code`.
 pub(super) async fn install(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
     let to_bin = |paths: &[std::path::PathBuf]| trash::delete_all(paths).map_err(|error| error.to_string());
-    let answer = tokio::task::spawn_blocking(move || install_now(&state.repo_root, &state.models_root, &state.downloads, &EngineRuns::of(&state.engines), &body, &to_bin)).await;
+    let answer = tokio::task::spawn_blocking(move || install_now(families::doc(), &state.repo_root, &state.models_root, &state.downloads, &EngineRuns::of(&state.engines), &body, &to_bin)).await;
     match joined(answer) {
         Ok(Ok(answer)) => Json(answer).into_response(),
         Ok(Err(Failure::Refused(status, code, detail))) => (status, Json(json!({ "error": code, "code": code, "detail": detail }))).into_response(),

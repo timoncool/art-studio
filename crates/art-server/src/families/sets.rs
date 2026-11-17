@@ -412,6 +412,8 @@ pub(crate) struct Plan {
     pub(crate) bytes: u64,
     /// Files on disk that are an earlier revision, under the data folder: replaced only with consent.
     pub(crate) outdated: Vec<String>,
+    /// Files on disk the catalogue does not know, under the data folder: never fetched over.
+    pub(crate) unrecognised: Vec<String>,
 }
 
 /// `only` narrows the install to the named downloads; `update` takes the outdated files too.
@@ -424,7 +426,11 @@ pub(crate) fn plan(files: &[PartFile], only: Option<&[String]>, update: bool) ->
                 plan.outdated.push(file.file.clone());
                 update
             }
-            Presence::Installed | Presence::Unrecognised => false,
+            Presence::Unrecognised => {
+                plan.unrecognised.push(file.file.clone());
+                false
+            }
+            Presence::Installed => false,
         };
         if fetch && !plan.ids.contains(&file.id) {
             plan.ids.push(file.id.clone());
@@ -432,6 +438,17 @@ pub(crate) fn plan(files: &[PartFile], only: Option<&[String]>, update: bool) ->
         }
     }
     plan
+}
+
+/// Reads the files an update would replace, through a `disk` that reads (`Folder::reading`): an earlier
+/// revision is one by its hash, so a file of the person's that only has its length is told apart before the
+/// plan sends anything to the recycle bin.
+pub(crate) fn read_outdated(doc: &Doc, files: &mut [PartFile], only: Option<&[String]>, disk: &dyn Disk) {
+    for file in files.iter_mut().filter(|file| file.presence == Presence::Outdated && only.is_none_or(|only| only.contains(&file.id))) {
+        if let Some(entry) = doc.file(&file.id) {
+            file.presence = presence(entry, disk);
+        }
+    }
 }
 
 

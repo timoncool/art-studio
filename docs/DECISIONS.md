@@ -134,7 +134,10 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     look would take minutes, so a look reads nothing: it uses the hash kept beside the file
     (`<file>.json`, the install record of `setup`, with the file's length and time of change; a file changed
     since is unknown again). The hash is kept by every download of a catalogue file (fetched, found in place
-    or taken from a neighbour: each is read whole there) and by `/setup/download`, which reads a file of a
-    pinned length that has no kept hash before it decides (a download may write over the file). With the
+    or taken from a neighbour: each is read whole there) and by the two routes that may write over a file:
+    `/setup/download` reads a file of a pinned length that has no kept hash before it decides, and
+    `/families/install` with `update` reads the files it would replace before one goes to the recycle bin
+    (the rest of its plan is the look `GET /families` showed). Both answer the same file the same way:
+    named in `unrecognised`, and 409 `unrecognised_file` when nothing else is left to fetch. With the
     hash known, the same length with another hash is `unrecognised` (never written over), with an earlier
     pin's hash `outdated` (replaced only with consent); a file never read whole is still told by its length.

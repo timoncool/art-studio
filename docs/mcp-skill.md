@@ -41,7 +41,8 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   it works here in three honest states, the smallest card it draws on; the sets, whether all models of a set
   work here, and the one recommended for this card, which is always a set that works; weight formats in plain
   words), `families_install` (download everything a model or a set is missing, or one missing part with `only`, which is never an empty list; an outdated
-  file is replaced only with `update`; `wont_run` names the models that are downloaded and will not run in this
+  file is replaced only with `update`, after it was read; a file the catalogue does not know is never
+  downloaded over, it is named in `unrecognised` and alone refuses the call with `unrecognised_file`; `wont_run` names the models that are downloaded and will not run in this
   build), `families_refresh` (fetch the catalogue now; nothing is asked in the
   mode without the network, setting `offline`).
 - Installed model files (LoRAs first; checkpoints, VAEs, upscalers and embeddings the same way): `assets_list`,
