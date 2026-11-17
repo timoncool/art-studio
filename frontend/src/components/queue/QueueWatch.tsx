@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
+import { lazy, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { ParseKeys } from "i18next";
 import { Undo2 } from "lucide-react";
@@ -8,6 +8,7 @@ import { useStore } from "../../store";
 import { useNow } from "../create/useLaunch";
 import type { TFunction } from "i18next";
 import ConfirmDialog from "../ConfirmDialog";
+import LazyPart from "../LazyPart";
 import type { Operation } from "../../lib/art";
 import { actionsOf, countsOf, livingUndo, queued, rowsOf, stopAllLosses, type Action, type QueueRow } from "./queueLogic";
 import { runAction } from "./queueActions";
@@ -150,7 +151,7 @@ export default function QueueWatch() {
   useCommands("queue", commands);
   return (
     <>
-      {panelOpen && <Suspense fallback={null}><QueuePanel /></Suspense>}
+      {panelOpen && <LazyPart floating onClose={() => useQueue.getState().setPanel(false)}><QueuePanel /></LazyPart>}
       <Undone />
       <Confirming />
     </>

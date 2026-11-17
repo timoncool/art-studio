@@ -222,6 +222,10 @@ export function stepIndex(index: number, key: string, columns: number, count: nu
   return to < 0 || to >= count ? index : to;
 }
 
+/** The actions the grid of My models reads, and those Shift extends (`pickKey`). */
+export const MINE_KEYS: readonly string[] = ["models-select-all", "models-delete", "models-open", "models-mark", "models-several", "models-up", "models-down", "models-left", "models-right"];
+export const MINE_LOOSE: readonly string[] = ["models-delete", "models-mark", "models-up", "models-down", "models-left", "models-right"];
+
 /**
  * Whether a key pressed outside the grid goes to the grid's first tile. With the focus on nothing, the arrows and Enter do.
  * From a button of the screen, only the arrows do, since Enter presses that button, and a tab keeps its own left and right.

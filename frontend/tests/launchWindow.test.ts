@@ -280,6 +280,7 @@ describe("the keys V and U of a finished picture", () => {
     return event;
   };
   beforeEach(() => {
+    useStore.setState({ section: "create" });
     useCreate.setState({ tasks: [done], activeTask: "t1", activeUnit: 0, mode: null, start: null, viewing: null });
     show(createElement(Keys));
   });
@@ -304,6 +305,7 @@ describe("the keys V and U of a finished picture", () => {
   });
   it("works on the picture open in the viewer and leaves the viewer, and keeps out of another dialog", () => {
     const dialog = document.createElement("div");
+    dialog.className = "lx-overlay";
     dialog.setAttribute("aria-modal", "true");
     host.append(dialog);
     key("KeyV");

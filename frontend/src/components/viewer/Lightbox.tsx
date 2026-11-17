@@ -7,6 +7,7 @@ import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef 
 import { art, type Work } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
 import { useEscapeLayer } from "../../lib/escape";
+import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
 import { typingIn } from "../../lib/shortcuts";
 import Compare, { type CompareOption } from "./Compare";
 import Details from "./Details";
@@ -240,12 +241,12 @@ export type LightboxProps = {
   startCompare?: boolean;
 };
 
-const REPEATS: { part: RecallPart; action: KeyAction; keys: string; label: ParseKeys }[] = [
-  { part: "all", action: "repeatAll", keys: "Shift+A", label: "viewer.steps.repeatAll" },
-  { part: "noSeed", action: "repeatNoSeed", keys: "Shift+R", label: "viewer.steps.repeatNoSeed" },
-  { part: "prompt", action: "repeatPrompt", keys: "Shift+P", label: "viewer.steps.repeatPrompt" },
-  { part: "seed", action: "repeatSeed", keys: "Shift+S", label: "viewer.steps.repeatSeed" },
-  { part: "size", action: "repeatSize", keys: "Shift+D", label: "viewer.steps.repeatSize" },
+const REPEATS: { part: RecallPart; action: KeyAction; id: string; label: ParseKeys }[] = [
+  { part: "all", action: "repeatAll", id: "viewer-repeat-all", label: "viewer.steps.repeatAll" },
+  { part: "noSeed", action: "repeatNoSeed", id: "viewer-repeat-no-seed", label: "viewer.steps.repeatNoSeed" },
+  { part: "prompt", action: "repeatPrompt", id: "viewer-repeat-prompt", label: "viewer.steps.repeatPrompt" },
+  { part: "seed", action: "repeatSeed", id: "viewer-repeat-seed", label: "viewer.steps.repeatSeed" },
+  { part: "size", action: "repeatSize", id: "viewer-repeat-size", label: "viewer.steps.repeatSize" },
 ];
 
 export default function Lightbox({ items, currentId, onChange, onClose, actions, steps, startCompare = false }: LightboxProps) {
@@ -279,6 +280,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   const mates = item?.group ? items.filter((one) => one.group === item.group) : [];
   const variant = item ? { n: mates.findIndex((one) => one.id === item.id) + 1, total: mates.length } : null;
 
+  useKeymap();
   const toggleFull = useCallback(() => {
     const el = root.current;
     if (!el) return;
@@ -323,11 +325,12 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   }, [menu]);
 
   useEffect(() => {
+    let heldCode: string | null = null;
     const down = (event: KeyboardEvent) => {
-      if (!event.repeat && isOriginalKey(event) && !typingIn(event.target) && !(event.target instanceof HTMLSelectElement)) { event.preventDefault(); setHolding(true); }
+      if (!event.repeat && isOriginalKey(event) && !typingIn(event.target) && !(event.target instanceof HTMLSelectElement)) { event.preventDefault(); heldCode = event.code; setHolding(true); }
     };
-    const up = (event: KeyboardEvent) => { if (isOriginalKey(event)) setHolding(false); };
-    const off = () => setHolding(false);
+    const up = (event: KeyboardEvent) => { if (event.code === heldCode) { heldCode = null; setHolding(false); } };
+    const off = () => { heldCode = null; setHolding(false); };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     window.addEventListener("blur", off);
@@ -374,7 +377,6 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
         case "zoomOut": picture.current?.zoomOut(); break;
         case "fit": picture.current?.fit(); break;
         case "actual": picture.current?.actual(); break;
-        case "fullscreen": toggleFull(); break;
         case "panel": setPanel((shown) => !shown); break;
         case "compare": openCompare(); break;
         case "strip": setStrip((shown) => !shown); break;
@@ -394,12 +396,14 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
 
   const canRepeat = !!steps?.repeat && !!info.work;
   useCommands("viewer", [
-    { id: "viewer.compare", label: t("viewer.compare.toggle"), group: t("viewer.title"), run: () => openCompare() },
+    { id: "viewer.compare", action: "viewer-compare", label: t("viewer.compare.toggle"), group: t("viewer.title"), run: () => openCompare() },
     ...(["curtain", "flicker", "difference"] as const).map((one) => ({ id: `viewer.compare.${one}`, label: t(`viewer.compare.${one}`), group: t("viewer.title"), run: () => openCompare(one) })),
-    { id: "viewer.strip", label: t("viewer.strip.toggle"), group: t("viewer.title"), run: () => setStrip((shown) => !shown) },
-    { id: "viewer.panel", label: t("viewer.parameters"), group: t("viewer.title"), run: () => setPanel((shown) => !shown) },
-    { id: "viewer.upscale", label: t("create.upscale"), group: t("viewer.title"), run: upscale, disabled: !steps?.upscale || !!upscaleWhy },
-    ...REPEATS.map((one) => ({ id: `viewer.${one.action}`, label: t(one.label), group: t("viewer.title"), run: () => void repeat(one.part), disabled: !canRepeat })),
+    { id: "viewer.strip", action: "viewer-strip", label: t("viewer.strip.toggle"), group: t("viewer.title"), run: () => setStrip((shown) => !shown) },
+    { id: "viewer.panel", action: "viewer-panel", label: t("viewer.parameters"), group: t("viewer.title"), run: () => setPanel((shown) => !shown) },
+    { id: "viewer.strip.show", action: "viewer-strip", label: t("keys.showPanel", { name: t("viewer.strip.toggle") }), group: t("viewer.title"), run: () => setStrip(true) },
+    { id: "viewer.panel.show", action: "viewer-panel", label: t("keys.showPanel", { name: t("viewer.parameters") }), group: t("viewer.title"), run: () => setPanel(true) },
+    { id: "viewer.upscale", action: "viewer-upscale", label: t("create.upscale"), group: t("viewer.title"), run: upscale, disabled: !steps?.upscale || !!upscaleWhy },
+    ...REPEATS.map((one) => ({ id: `viewer.${one.action}`, action: one.id, label: t(one.label), group: t("viewer.title"), run: () => void repeat(one.part), disabled: !canRepeat })),
   ]);
 
   if (!item) return null;
@@ -417,7 +421,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
           )}
           {steps && !item.remote && (
             <div className="lx-steps" role="toolbar" aria-label={t("viewer.steps.title")}>
-              <button type="button" className="lx-step" aria-disabled={!steps.upscale || !!upscaleWhy} title={upscaleWhy ? t(upscaleWhy) : steps.upscale ? undefined : t("viewer.steps.openInCreate")} onClick={upscale}><Maximize2 size={16} /><span>{t("create.upscale")}</span></button>
+              <button type="button" className="lx-step" aria-disabled={!steps.upscale || !!upscaleWhy} title={upscaleWhy ? t(upscaleWhy) : steps.upscale ? withKey(t("create.upscale"), "viewer-upscale") : t("viewer.steps.openInCreate")} onClick={upscale}><Maximize2 size={16} /><span>{t("create.upscale")}</span></button>
               <button type="button" className="lx-step" aria-disabled="true" title={t("viewer.steps.stage5")} onClick={refuse(t("viewer.steps.stage5"))}><SquareDashedMousePointer size={16} /><span>{t("viewer.steps.editCanvas")}</span></button>
               <button type="button" className="lx-step" aria-disabled="true" title={t("viewer.steps.referenceSoon")} onClick={refuse(t("viewer.steps.referenceSoon"))}><ImageIcon size={16} /><span>{t("viewer.steps.asReference")}</span></button>
               <button type="button" className="lx-step" aria-disabled="true" title={t("viewer.steps.stage6")} onClick={refuse(t("viewer.steps.stage6"))}><Expand size={16} /><span>{t("viewer.steps.asControl")}</span></button>
@@ -426,7 +430,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
                 {menu && (
                   <div className="lx-menu" role="menu">
                     {REPEATS.map((one) => (
-                      <button key={one.part} type="button" role="menuitem" onClick={() => void repeat(one.part)}><Sparkles size={14} /><span>{t(one.label)}</span><kbd>{one.keys}</kbd></button>
+                      <button key={one.part} type="button" role="menuitem" onClick={() => void repeat(one.part)}><Sparkles size={14} /><span>{t(one.label)}</span><kbd>{keyLabel(one.id)}</kbd></button>
                     ))}
                   </div>
                 )}
@@ -436,17 +440,17 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
           {say && <p className="lx-say" role="status">{say}</p>}
           <div className="lx-toolbar">
             {!item.remote && <a className="lx-btn" href={art.fileUrl(item.id)} download={`${item.id}.png`} title={t("viewer.download")} aria-label={t("viewer.download")}><Download size={18} /></a>}
-            <button type="button" className="lx-btn" title={t("viewer.zoomOut")} aria-label={t("viewer.zoomOut")} onClick={() => picture.current?.zoomOut()}><ZoomOut size={18} /></button>
+            <button type="button" className="lx-btn" title={withKey(t("viewer.zoomOut"), "viewer-zoom-out")} aria-label={t("viewer.zoomOut")} onClick={() => picture.current?.zoomOut()}><ZoomOut size={18} /></button>
             <button type="button" className="lx-btn lx-pct" title={t("viewer.toggleZoom")} aria-label={t("viewer.toggleZoom")} onClick={() => picture.current?.toggle()}>{`${Math.round(scale * 100)}%`}</button>
-            <button type="button" className="lx-btn" title={t("viewer.zoomIn")} aria-label={t("viewer.zoomIn")} onClick={() => picture.current?.zoomIn()}><ZoomIn size={18} /></button>
-            <button type="button" className="lx-btn" title={t("viewer.compare.toggle")} aria-label={t("viewer.compare.toggle")} aria-pressed={compare} onClick={() => openCompare()}><Columns2 size={18} /></button>
-            <button type="button" className="lx-btn" title={t("viewer.strip.toggle")} aria-label={t("viewer.strip.toggle")} aria-pressed={strip} onClick={() => setStrip((shown) => !shown)}><Film size={18} /></button>
-            <button type="button" className="lx-btn" title={t("viewer.parameters")} aria-label={t("viewer.parameters")} aria-pressed={panel} onClick={() => setPanel((shown) => !shown)}><PanelRight size={18} /></button>
-            <button type="button" className="lx-btn" title={full ? t("viewer.exitFullscreen") : t("viewer.fullscreen")} aria-label={full ? t("viewer.exitFullscreen") : t("viewer.fullscreen")} aria-pressed={full} onClick={toggleFull}>{full ? <Minimize size={18} /> : <Maximize size={18} />}</button>
+            <button type="button" className="lx-btn" title={withKey(t("viewer.zoomIn"), "viewer-zoom-in")} aria-label={t("viewer.zoomIn")} onClick={() => picture.current?.zoomIn()}><ZoomIn size={18} /></button>
+            <button type="button" className="lx-btn" title={withKey(t("viewer.compare.toggle"), "viewer-compare")} aria-label={t("viewer.compare.toggle")} aria-pressed={compare} onClick={() => openCompare()}><Columns2 size={18} /></button>
+            <button type="button" className="lx-btn" title={withKey(t("viewer.strip.toggle"), "viewer-strip")} aria-label={t("viewer.strip.toggle")} aria-pressed={strip} onClick={() => setStrip((shown) => !shown)}><Film size={18} /></button>
+            <button type="button" className="lx-btn" title={withKey(t("viewer.parameters"), "viewer-panel")} aria-label={t("viewer.parameters")} aria-pressed={panel} onClick={() => setPanel((shown) => !shown)}><PanelRight size={18} /></button>
+            <button type="button" className="lx-btn" title={withKey(full ? t("viewer.exitFullscreen") : t("viewer.fullscreen"), "fullscreen")} aria-label={full ? t("viewer.exitFullscreen") : t("viewer.fullscreen")} aria-pressed={full} onClick={toggleFull}>{full ? <Minimize size={18} /> : <Maximize size={18} />}</button>
             <button type="button" className="lx-btn" title={t("a11y.close")} aria-label={t("a11y.close")} onClick={onClose}><X size={18} /></button>
           </div>
-          {prev !== null && <button type="button" className="lx-nav lx-prev" title={t("viewer.previous")} aria-label={t("viewer.previous")} onClick={() => go(prev)}><ChevronLeft size={26} /></button>}
-          {next !== null && <button type="button" className="lx-nav lx-next" title={t("viewer.next")} aria-label={t("viewer.next")} onClick={() => go(next)}><ChevronRight size={26} /></button>}
+          {prev !== null && <button type="button" className="lx-nav lx-prev" title={withKey(t("viewer.previous"), "viewer-prev")} aria-label={t("viewer.previous")} onClick={() => go(prev)}><ChevronLeft size={26} /></button>}
+          {next !== null && <button type="button" className="lx-nav lx-next" title={withKey(t("viewer.next"), "viewer-next")} aria-label={t("viewer.next")} onClick={() => go(next)}><ChevronRight size={26} /></button>}
         </div>
         {strip && items.length > 1 && <Filmstrip items={items} current={item.id} onPick={onChange} />}
       </div>

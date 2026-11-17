@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useCommands, type Command } from "../../lib/commands";
+import { heard } from "../../lib/keyStore";
 import type { TaskView, UnitView } from "./createStore";
 import { batchFor, cellOf, pendingOf, worksOf } from "./feedLogic";
 import { branchedFrom, branchesOf, promptsOf } from "./promptHistory";
@@ -23,10 +24,11 @@ export default function FeedCommands({ tasks, unit }: { tasks: TaskView[]; unit:
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+      const older = heard(event, "create-feed-prompt-older");
+      if (!older && !heard(event, "create-feed-prompt-newer")) return;
       if (target?.tagName !== "TEXTAREA" || !target.closest(".cr-composer")) return;
       event.preventDefault();
-      useFeed.getState().stepPrompt(event.key === "ArrowUp" ? "older" : "newer");
+      useFeed.getState().stepPrompt(older ? "older" : "newer");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -41,8 +43,8 @@ export default function FeedCommands({ tasks, unit }: { tasks: TaskView[]; unit:
   });
   const step = (label: string, id: string, run: (work: string) => unknown): Command => ({ id, label, group, disabled: !shown, run: () => { if (shown) void run(shown); } });
   useCommands("create-feed", [
-    { id: "create-feed-all", label: t("create.feed.cmd.selectAll"), group, disabled: order.length === 0, run: () => feed.selectEvery(order) },
-    { id: "create-feed-clear", label: t("create.feed.cmd.clear"), group, disabled: selection.cells.length === 0, run: () => feed.clearSelection() },
+    { id: "create-feed-all", action: "feed-select-all", label: t("create.feed.cmd.selectAll"), group, disabled: order.length === 0, run: () => feed.selectEvery(order) },
+    { id: "create-feed-clear", action: "feed-clear-selection", label: t("create.feed.cmd.clear"), group, disabled: selection.cells.length === 0, run: () => feed.clearSelection() },
     { id: "create-feed-sel-like", label: t("create.feed.cmd.like"), group, disabled: !batch.like, run: () => { void feed.markWorks(works, "favorite"); } },
     { id: "create-feed-sel-dislike", label: t("create.feed.cmd.dislike"), group, disabled: !batch.dislike, run: () => { void feed.markWorks(works, "disliked"); } },
     { id: "create-feed-sel-reference", label: t("create.feed.cmd.reference"), group, disabled: !batch.reference, run: () => feed.takeAsReference(works) },
@@ -51,6 +53,7 @@ export default function FeedCommands({ tasks, unit }: { tasks: TaskView[]; unit:
     { id: "create-feed-undo", label: t("create.feed.undo"), group, disabled: pendingOf(hidden, sent).length === 0, run: () => feed.undoRemove() },
     { id: "create-feed-density", label: t("create.feed.density"), group, run: () => feed.toggleDensity() },
     { id: "create-feed-tasks", label: t("create.tasksToggle"), group, run: toggleTasks },
+    { id: "create-feed-tasks-show", label: t("keys.showPanel", { name: t("create.tasks") }), group, run: () => { if (!useCreate.getState().tasksOpen) toggleTasks(); } },
     step(t("create.feed.step.repeat"), "create-feed-repeat", (work) => feed.repeatStep(work)),
     step(t("create.feed.step.branch"), "create-feed-branch", (work) => feed.branchFrom(work)),
     { id: "create-feed-retry", label: t("create.feed.retry"), group, disabled: !failedTask, run: () => { if (failedTask?.recipe) void useCreate.getState().enqueue(failedTask.recipe, failedTask.units[0]?.size); } },

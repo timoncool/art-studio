@@ -5,6 +5,7 @@ import { named } from "../../lib/a11y";
 import type { Card } from "../../lib/catalog";
 import { useCommands } from "../../lib/commands";
 import { ASSETS_CHANGED, useChanged } from "../../lib/mcpBridge";
+import { arrowOf, heard, keyLabel, MODELS_ARROWS, useKeymap } from "../../lib/keyStore";
 import { typingIn } from "../../lib/shortcuts";
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
@@ -142,38 +143,40 @@ export default function ModelsScreen() {
   };
 
   const setStatusKeys = useStore((s) => s.setStatusKeys);
+  const { overrides } = useKeymap();
   useEffect(() => {
     setStatusKeys([
       ...(tab === RECOMMENDED ? [] : [
-        { keys: "/", label: t("models.keysLine.search") },
-        { keys: "← → ↑ ↓", label: t("models.keysLine.move") },
-        { keys: "Enter", label: t("models.keysLine.open") },
-        { keys: "Space", label: t("models.selectKey") },
+        { keys: keyLabel("models-search"), label: t("models.keysLine.search") },
+        { keys: ["models-left", "models-right", "models-up", "models-down"].map(keyLabel).join(" "), label: t("models.keysLine.move") },
+        { keys: keyLabel("models-open"), label: t("models.keysLine.open") },
+        { keys: keyLabel("models-mark"), label: t("models.selectKey") },
       ]),
-      ...(tab === MINE || tab === RECOMMENDED ? [] : [{ keys: "Ctrl+Enter", label: t("models.batch.pickDownload") }]),
-      ...(tab === MINE ? [{ keys: "Del", label: t("models.keysLine.delete") }] : []),
+      ...(tab === MINE || tab === RECOMMENDED ? [] : [{ keys: keyLabel("models-download"), label: t("models.batch.pickDownload") }]),
+      ...(tab === MINE ? [{ keys: keyLabel("models-delete"), label: t("models.keysLine.delete") }] : []),
       { keys: "Esc", label: t("models.keysLine.close") },
     ]);
     return () => setStatusKeys(null);
-  }, [setStatusKeys, t, tab]);
+  }, [setStatusKeys, t, tab, overrides]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || typingIn(event.target)) return;
+      if (event.defaultPrevented || typingIn(event.target)) return;
       const now = useModels.getState();
       if (now.opened || now.keysOf || useAssets.getState().opened || document.querySelector('.md-dialog, .md-menu, [aria-modal="true"]')) return;
-      if (event.key === "/" || event.code === "Slash") {
+      if (heard(event, "models-search")) {
         if (!search.current) return;
         event.preventDefault();
         search.current.focus();
         search.current.select();
         return;
       }
+      const taken = arrowOf(event, MODELS_ARROWS, heard) ?? (heard(event, "models-open") ? "Enter" : null);
       const first = body.current?.querySelector<HTMLElement>("[data-tile]");
-      if (!first || !gridTakes(event.key, document.activeElement, screen.current, body.current)) return;
+      if (!taken || !first || !gridTakes(taken, document.activeElement, screen.current, body.current)) return;
       event.preventDefault();
       first.focus();
-      if (event.key === "Enter") first.click();
+      if (taken === "Enter") first.click();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -301,7 +304,7 @@ export default function ModelsScreen() {
                 if (openFound(text)) act.setText("");
                 else if (source) void act.search();
               }} />
-            <kbd className="mono">/</kbd>
+            <kbd className="mono">{keyLabel("models-search")}</kbd>
           </label>}
           <button type="button" className="md-btn" title={t("models.links.hint")} onClick={() => setLinking(true)}><ListPlus size={14} />{t("models.links.open")}</button>
           <span className="md-grow" />

@@ -387,3 +387,49 @@ task is made whole again, a picture that was already made included. A task the s
     names it, `ready` is false and the window shows the error with "Try again", so `/setup/remove`, `/browse`
     and `/import` still answer after their action. The record and the consents are changed read-modify-write
     under one lock of the process and written to a temporary file of a unique name renamed into place.
+59. **One table of keys; the window reads it, the editor changes it.** `lib/keymap.ts` holds the defaults of
+    `SCREENS.md` section 18 by area, the choice of an action for a key (the focused area's own wins over "Everywhere";
+    a plain key is silent while a field has the focus) and the checks of a new key: red (refused) when another action
+    is heard in an area where this one is also heard, "Everywhere" counting for all and the library for the feed's
+    keys except creating; yellow (allowed, marked) for the same key in an apart area. What the person changed is kept
+    in `localStorage` under `art-studio:keys`, overrides only; an unreadable value is named in the editor and the
+    defaults are used. The service has no settings route for this, so none was added.
+    The area is read from the focus: the open viewer, then `data-key-area`, then known parts of the screens, then the
+    screen. The Ctrl+K palette opens over any window, a field and a dialog included (W9); it replaces the earlier rule
+    that kept it shut over a dialog. F10 (fullscreen) and `?` (the list) are kept as actions outside the table; F11 is
+    "work only" and stays unbound until the frame task binds it.
+60. **Keys, fix round 1.** Every handler of a screen that exists today reads the table (`pressed` on an element,
+    `heard` on the window, which also checks the area and the plain-key rule): the feed, the viewer, the models
+    screen, Create's launch keys, the scale. Moves are one action per direction (`feed-prev`, `feed-next`,
+    `models-up/down/left/right`). Shift extends a walk or a range of ticks and is not part of the key.
+    The viewer follows section 18: F fits, 1 is 100 %, T the film strip; 0 no longer fits and F no longer toggles
+    fullscreen (F10 and the toolbar button do). The details panel stays on I as the extra action `viewer-panel`.
+    The viewer's V and U are `viewer-vary` and `viewer-upscale`; `=` and `_` count as `+` and `-` there.
+    The interface scale is three actions of "Everywhere": `scale-up` (Ctrl++, Ctrl+=), `scale-down` (Ctrl+-, Ctrl+_),
+    `scale-reset` (Ctrl+0). Ctrl+0 is also `canvas-fit`: the area's own action wins in the canvas, so the pair is
+    allowed (yellow); any other action of "Everywhere" on these keys is refused. Not read by a key: Esc of the viewer
+    (a layer closes by Esc), the mention list of the prompt (its arrows, Enter, Tab and Esc belong to the open list,
+    `@` is typed text and no key can replace it), so `prompt-attach` and `viewer-back` stay marked "not read yet".
+61. **Keys, fix round 2.** A plain key (no Ctrl or Alt) cannot be set for an action of the prompt field: the editor
+    refuses it with the reason, and the handlers (`heard`) stay silent in a field if one is stored. `prompt-attach` is
+    the exception, its key is typed text. Keys the window already acted on outside the table are extra actions of
+    their area, beyond section 18: `feed-first` (Home), `feed-last` (End), `feed-select-all` (Ctrl+A),
+    `feed-clear-selection` (Escape), `models-select-all` (Ctrl+A), `models-several` (B). They are remappable, listed
+    and checked for conflicts like the rest. A palette command whose id is not its action's id names the action in
+    the optional `action` field of `Command`; the palette shows and searches that action's keys. Keys that stay
+    outside the table belong to an open widget, not to an area: the lists of menus, the model picker, the mention
+    list, the size and name fields (Enter), the extend frame's arrows, and Esc that closes a popup.
+62. **Keys, fix round 4; one boundary for every part loaded on demand.** An action of "Everywhere" takes only Ctrl or
+    Alt chords and F keys (section 18); the editor refuses a plain key for it, except a plain key of its own defaults
+    (`?` of the keys list). Resetting one action checks each default key like a recorded one and is refused, with the
+    holder named, when another action of a shared area holds it now; a red conflict already stored is shown red on
+    both rows. A handler that reads several actions with Shift extending some of them picks with `pickKey`: an exact
+    key of any of its actions first, then the press without Shift among the extending ones, one action per press.
+    Every `React.lazy` import of the window is mounted inside `components/LazyPart.tsx` (in place of a bare
+    `Suspense`): it shows nothing for the first second of loading (section 15), then says the part is loading, and when the file cannot be loaded or the part fails to draw it names
+    the failure with the code `window.part_failed` and offers "Reload the window"; the rest of the window stays. A
+    part that is a window over the page passes `floating` and `onClose`. In the key editor a refusal (a key two
+    actions would hear together, a plain key typed in a field or everywhere, a refused reset) is drawn red with the
+    stop icon; only the neutral notes (the key is already there, too many keys) are yellow (W10). The first run, the
+    Models and Queue screens and the Queue panel load through it too. The Queue section has no key in section 18, so
+    its rail button names none.

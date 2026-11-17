@@ -1,10 +1,10 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, RefreshCw } from "lucide-react";
 import { api, SELECTION_CHANGED, SetupError, slot } from "./lib/api";
 import { SETTINGS_CHANGED } from "./lib/mcpBridge";
 import { useStore } from "./store";
-import { SHORTCUTS } from "./lib/shortcuts";
+import KeysChip from "./components/shell/KeysChip";
 import { hubChanged, showsNow, useHubState, type HubView } from "./lib/studioHub";
 import { HubBars } from "./components/HubBars";
 import HubPopup from "./components/HubPopup";
@@ -16,12 +16,14 @@ import Rail from "./components/shell/Rail";
 import CreateScreen from "./components/create/CreateScreen";
 import LaunchWatch from "./components/create/LaunchWatch";
 import LibraryScreen from "./components/library/LibraryScreen";
+import LazyPart from "./components/LazyPart";
 import QueueMark from "./components/queue/QueueMark";
 import QueueWatch from "./components/queue/QueueWatch";
 import Hotkeys from "./components/shell/Hotkeys";
 import GettingStarted from "./components/shell/GettingStarted";
 import FirstRunCommands from "./components/shell/FirstRunCommands";
 import { stageOf } from "./lib/firstRunStage";
+import { bindKeyAction } from "./lib/keyStore";
 import { applyUiScale, scaleForKey, setUiScale, storedUiScale, UI_SCALE_EVENT } from "./lib/uiScale";
 
 const FirstRun = lazy(() => import("./components/setup/FirstRun"));
@@ -42,24 +44,21 @@ export default function App() {
       if (next === null || next === scale) return;
       scale = setUiScale(next);
     };
-    const onKey = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-      const next = scaleForKey(event.key, scale);
-      if (next === null) return;
-      event.preventDefault();
-      change(next);
-    };
+    const unbind = [
+      bindKeyAction("scale-up", () => change(scaleForKey("+", scale))),
+      bindKeyAction("scale-down", () => change(scaleForKey("-", scale))),
+      bindKeyAction("scale-reset", () => change(scaleForKey("0", scale))),
+    ];
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey || event.deltaY === 0) return;
       event.preventDefault();
       change(scaleForKey(event.deltaY < 0 ? "+" : "-", scale));
     };
     const onScale = (event: Event) => { scale = (event as CustomEvent<number>).detail; };
-    window.addEventListener("keydown", onKey);
     window.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener(UI_SCALE_EVENT, onScale);
     return () => {
-      window.removeEventListener("keydown", onKey);
+      unbind.forEach((off) => off());
       window.removeEventListener("wheel", onWheel);
       window.removeEventListener(UI_SCALE_EVENT, onScale);
     };
@@ -137,16 +136,16 @@ export default function App() {
         </div>
       )}
       {stage === "setup" && (
-        <Suspense fallback={<div className="flex-1 grid place-items-center"><Loader2 size={22} className="animate-spin text-[var(--color-muted)]" /></div>}>
+        <LazyPart>
           <FirstRun />
-        </Suspense>
+        </LazyPart>
       )}
       {stage === "ready" && (
         <div className="flex-1 min-h-0 flex">
           <Rail />
           <main data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
             <GettingStarted />
-            {section === "create" ? <CreateScreen /> : section === "library" ? <LibraryScreen /> : section === "models" ? <Suspense fallback={<div className="flex-1 grid place-items-center" role="status" aria-label={t("models.loading")}><Loader2 className="animate-spin" /></div>}><ModelsScreen /></Suspense> : section === "queue" ? <Suspense fallback={null}><QueueScreen /></Suspense> : (
+            {section === "create" ? <CreateScreen /> : section === "library" ? <LibraryScreen /> : section === "models" ? <LazyPart><ModelsScreen /></LazyPart> : section === "queue" ? <LazyPart><QueueScreen /></LazyPart> : (
               <div className="flex-1 grid place-items-center text-center text-[var(--color-muted)]">
                 <div>
                   <div className="text-base font-semibold text-[var(--color-text)]">{t(`rail.${section}`)}</div>
@@ -169,10 +168,7 @@ export default function App() {
           </span>
         )}
         {stage === "ready" && !statusKeys && (
-          <span className="hidden md:inline whitespace-nowrap">
-            {section === "create" && <><b className="font-normal text-[var(--color-text)]">{SHORTCUTS.create}</b> {t("statusline.create")} · </>}
-            <b className="font-normal text-[var(--color-text)]">{SHORTCUTS.palette}</b> {t("statusline.palette")} · <b className="font-normal text-[var(--color-text)]">{SHORTCUTS.help}</b> {t("statusline.help")}
-          </span>
+          <span className="hidden md:inline whitespace-nowrap"><KeysChip /></span>
         )}
       </footer>
       <BridgeHost />
