@@ -1,4 +1,6 @@
 import type { ParseKeys } from "i18next";
+import type { SetupComponent } from "../../lib/api";
+import type { ModelCard } from "../../lib/art";
 import type { CompatState, FamilyView, Fit, InstallAsk, Overview, PartFile, SetView, Variant } from "../../lib/families";
 
 const GIB = 1024 ** 3;
@@ -68,26 +70,90 @@ export function quantAsk(family: FamilyView, chosen: string | null): string | un
   return variant && picked && variant.quant !== picked.quant ? variant.quant : undefined;
 }
 
+/** The engine builds an install without `only` fetches ahead of the model's files: the downloads not on disk, each with its size. */
+export type EngineNeed = { id: string; name: string; size: number }[];
+
+type CardParts = Pick<ModelCard, "family" | "components">;
+type SetupParts = Pick<SetupComponent, "id" | "name" | "size" | "installed">;
+
+/** The downloads of a family's cards that are not its files (the engine builds) and are not installed. */
+export function engineNeed(family: FamilyView, cards: CardParts[], components: SetupParts[]): EngineNeed {
+  const own = new Set([...family.files, ...family.variants.flatMap((variant) => variant.files), ...family.slots.flatMap((slot) => slot.choices)].map((file) => file.id));
+  const ids = [...new Set(cards.filter((card) => card.family === family.id).flatMap((card) => card.components))].filter((id) => !own.has(id));
+  return ids
+    .map((id) => components.find((component) => component.id === id))
+    .filter((component): component is SetupParts => !!component && !component.installed)
+    .map((component) => ({ id: component.id, name: component.name, size: component.size }));
+}
+
+/** What a consent asks for: the builds of the families once each, as the service counts them. */
+export function mergeEngines(needs: EngineNeed[]): EngineNeed {
+  const merged: EngineNeed = [];
+  for (const part of needs.flat()) if (!merged.some((one) => one.id === part.id)) merged.push(part);
+  return merged;
+}
+
 /** What one click installs, as the question before it shows it. */
 export type Consent = { ask: InstallAsk; name: string; bytes: number; free: number | null; fits: boolean; files: string[] };
 
-export function consentFor(overview: Pick<Overview, "free_bytes">, ask: InstallAsk, name: string, files: PartFile[]): Consent {
+/** A consent with nothing to fetch asks for nothing: the dialog does not offer it. */
+export const isEmpty = (consent: Pick<Consent, "files">): boolean => consent.files.length === 0;
+
+export function consentFor(overview: Pick<Overview, "free_bytes">, ask: InstallAsk, name: string, files: PartFile[], engine: EngineNeed = [], update = false): Consent {
   const wanted = ask.only ? files.filter((file) => ask.only?.includes(file.id)) : files;
-  const bytes = sumBytes(absent(wanted));
+  const fetched = wanted.filter((file) => file.presence === "missing" || (update && file.presence === "outdated"));
+  const builds = ask.only ? [] : engine;
+  const bytes = sumBytes(fetched) + builds.reduce((n, part) => n + part.size, 0);
   const free = overview.free_bytes;
-  return { ask, name, bytes, free, fits: free === null || bytes <= free, files: absent(wanted).map((file) => file.name) };
+  return { ask, name, bytes, free, fits: free === null || bytes <= free, files: [...builds.map((part) => part.name), ...fetched.map((file) => file.name)] };
 }
 
-/** The consent for the whole of a family with the quantization chosen. */
-export function consentOfFamily(overview: Overview, family: FamilyView, chosen: string | null, only?: string[]): Consent {
+/** What a family asks for at a quantization: the files its install puts on disk, what of them is missing, and the count of its card. */
+export type Wanted = { variant: Variant | null; files: PartFile[]; missing: PartFile[]; missingBytes: number; done: number; total: number; complete: boolean };
+export function wantedOf(family: FamilyView, chosen: string | null): Wanted {
   const variant = chosenVariant(family, chosen);
-  const quant = quantAsk(family, chosen);
   const files = variant ? filesWith(family, variant) : family.files;
-  return consentFor(overview, { family: family.id, ...(quant ? { quant } : {}), ...(only ? { only } : {}) }, family.name, files);
+  const missing = absent(files);
+  return { variant, files, missing, missingBytes: sumBytes(missing), done: files.length - missing.length, total: files.length, complete: missing.length === 0 };
 }
 
-export function consentOfSet(overview: Overview, set: SetView, families: FamilyView[]): Consent {
-  return consentFor(overview, { set: set.id }, set.name, set.missing.length > 0 ? set.missing : families.flatMap((family) => family.missing));
+/** The consent for a family with the quantization chosen. */
+export function consentOfFamily(overview: Overview, family: FamilyView, chosen: string | null, only?: string[], engine: EngineNeed = []): Consent {
+  const quant = quantAsk(family, chosen);
+  return consentFor(overview, { family: family.id, ...(quant ? { quant } : {}), ...(only ? { only } : {}) }, family.name, wantedOf(family, chosen).files, engine);
+}
+
+export function consentOfSet(overview: Overview, set: SetView, families: FamilyView[], engine: EngineNeed = []): Consent {
+  return consentFor(overview, { set: set.id }, set.name, set.missing.length > 0 ? set.missing : families.flatMap((family) => family.missing), engine);
+}
+
+/** The engine builds the install of `ask` fetches: the family's, or those of every family of the set. */
+export function engineOf(overview: Overview, ask: InstallAsk, cards: CardParts[], components: SetupParts[]): EngineNeed {
+  if (ask.only) return [];
+  const set = overview.sets.find((one) => one.id === ask.set);
+  const members = ask.family ? [familyOf(overview, ask.family)] : set ? membersOf(overview, set) : [];
+  return mergeEngines(members.filter((one): one is FamilyView => !!one).map((one) => engineNeed(one, cards, components)));
+}
+
+/** The question "update the files that are an earlier revision" for an install that was answered: the same target with `update` on. */
+export function consentOfUpdate(overview: Overview, last: Consent, engine: EngineNeed): Consent | null {
+  const ask = { ...last.ask, update: true };
+  const set = overview.sets.find((one) => one.id === ask.set);
+  const family = familyOf(overview, ask.family);
+  if (ask.family ? !family : !set) return null;
+  const files = family ? wantedOf(family, ask.quant ?? null).files : set ? membersOf(overview, set).flatMap((member) => member.files) : [];
+  return consentFor(overview, ask, last.name, files, engine, true);
+}
+
+/** The card of an installed model of the family that can run, which "Apply settings" puts in the Create form. */
+export function usableCard<Card extends Pick<ModelCard, "family" | "unavailable">>(family: Pick<FamilyView, "id">, cards: Card[]): Card | null {
+  return cards.find((card) => card.family === family.id && !card.unavailable) ?? null;
+}
+
+/** The values "Apply settings" gives the Create form for a family: its own steps, guidance and sampler, empty where it names none. */
+export function settingsOf(family: Pick<FamilyView, "defaults">): { steps: string; guidance: string; sampler: string } {
+  const { steps, guidance, sampler } = family.defaults;
+  return { steps: steps === null ? "" : String(steps), guidance: guidance === null ? "" : String(guidance), sampler: sampler ?? "" };
 }
 
 /** The files an install of `variant` puts on disk: its own files and the parts the program's pick shares with it. */

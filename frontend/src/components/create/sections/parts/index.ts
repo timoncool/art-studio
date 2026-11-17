@@ -1,25 +1,27 @@
 import type { ModelCard, Recipe } from "../../../../lib/art";
 import { fmtBytes } from "../../../../lib/format";
-import { consentOfFamily, familyOf, stopsOf } from "../../../models/familiesLogic";
+import { isNotInstalled } from "../../modelDownload";
+import { familyOf, stopsOf, wantedOf } from "../../../models/familiesLogic";
 import { useFamilies } from "../../../models/familiesStore";
 import { touchSections, type Problem, type Section, type Words } from "../../sections";
 import Body from "./Body";
 
 useFamilies.subscribe((state, before) => {
-  if (state.overview !== before.overview) touchSections();
+  if (state.overview !== before.overview || state.quants !== before.quants) touchSections();
 });
 
+/** A model that is not installed is the case this section speaks for: its missing required part is named here; any other reason it cannot run is the launch's own. */
 function problems(model: ModelCard | undefined): Problem[] {
-  const { overview, quants } = useFamilies.getState();
-  const family = model && !model.unavailable ? familyOf(overview, model.family) : null;
+  const { overview } = useFamilies.getState();
+  const family = model && (!model.unavailable || isNotInstalled(model)) ? familyOf(overview, model.family) : null;
   if (!overview || !family) return [];
   return stopsOf(family).map((stop) => ({
     id: `parts.${stop.slot}`,
     blocks: true,
     words: { key: "create.parts.problem", values: { text: stop.text } },
-    fix: stop.ids.length === 0 ? undefined : {
-      words: { key: "create.parts.fix", values: { size: fmtBytes(family.missing.filter((file) => stop.ids.includes(file.id)).reduce((n, file) => n + file.bytes, 0)) } },
-      run: () => useFamilies.getState().ask(consentOfFamily(overview, family, quants[family.id] ?? null, stop.ids)),
+    fix: {
+      words: { key: "create.parts.fix", values: { size: fmtBytes(stop.ids.length === 0 ? family.missing_bytes : family.missing.filter((file) => stop.ids.includes(file.id)).reduce((n, file) => n + file.bytes, 0)) } },
+      run: () => useFamilies.getState().askFamily(family.id, stop.ids.length === 0 ? undefined : stop.ids, true),
     },
   }));
 }
@@ -31,8 +33,9 @@ export const section: Section = {
   summary: (model): Words | null => {
     const family = familyOf(useFamilies.getState().overview, model?.family);
     if (!family || family.files_total === 0) return null;
-    if (family.complete) return { key: "create.parts.summaryDone", values: { total: family.files_total } };
-    return { key: "create.parts.summaryMissing", values: { done: family.files_on_disk, total: family.files_total } };
+    const wanted = wantedOf(family, model ? useFamilies.getState().quants[model.family] ?? null : null);
+    if (wanted.complete) return { key: "create.parts.summaryDone", values: { total: wanted.total } };
+    return { key: "create.parts.summaryMissing", values: { done: wanted.done, total: wanted.total } };
   },
   changed: () => false,
   problems,

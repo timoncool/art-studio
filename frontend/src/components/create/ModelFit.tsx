@@ -3,9 +3,9 @@ import { useTranslation } from "react-i18next";
 import type { ModelCard } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
 import { ASSETS_CHANGED, useChanged } from "../../lib/mcpBridge";
-import { consentOfFamily, familyOf, leastGb } from "../models/familiesLogic";
+import { familyOf, leastGb, wantedOf } from "../models/familiesLogic";
 import { useFamilies } from "../models/familiesStore";
-import { ConsentDialog, FitBadge } from "../models/FamilyBits";
+import { CatalogueState, ConsentDialog, FitBadge, InstallTrouble } from "../models/FamilyBits";
 
 /** Under the model's name: how it stands on this card and how much memory it asks for. The question before its missing parts are fetched and the palette commands of the parts live here too. */
 export default function ModelFit({ model }: { model: ModelCard | undefined }) {
@@ -16,24 +16,29 @@ export default function ModelFit({ model }: { model: ModelCard | undefined }) {
   useEffect(() => { if (phase === "idle") void useFamilies.getState().load(); }, [phase]);
   useChanged(ASSETS_CHANGED, () => { void useFamilies.getState().load(); });
   const family = familyOf(overview, model?.family);
-  const lacking = !!family && family.missing.length > 0;
+  const wanted = family ? wantedOf(family, chosen) : null;
+  const lacking = !!wanted && wanted.missing.length > 0;
   const group = t("palette.groups.create");
   useCommands("create-parts", [
     {
-      id: "parts-install-missing", label: t("create.parts.command"), group, disabled: !overview || !family || !lacking,
-      run: () => { if (overview && family) useFamilies.getState().ask(consentOfFamily(overview, family, chosen)); },
+      id: "parts-install-missing", label: t("create.parts.command"), group, disabled: !family || !lacking,
+      run: () => { if (family) useFamilies.getState().askFamily(family.id); },
     },
   ]);
-  if (!model || !family?.pick) return <ConsentDialog onStarted={() => undefined} />;
-  const gb = leastGb(family.memory_min_bytes);
+  const gb = family ? leastGb(family.memory_min_bytes) : null;
+  const fit = wanted?.variant?.fit ?? family?.pick?.fit ?? null;
   return (
     <>
-      <small className="fm-fit-line">
-        <FitBadge fit={family.pick.fit} title={family.pick.text} />
-        {gb !== null && <span>{t("models.families.memory", { gb })}</span>}
-        {lacking && <span className="bad">{t("create.parts.lacks", { files: family.missing.length })}</span>}
-      </small>
+      {model && !family && <CatalogueState />}
+      {model && family && fit && (
+        <small className="fm-fit-line">
+          <FitBadge fit={fit} title={family.pick?.text} />
+          {gb !== null && <span>{t("models.families.memory", { gb })}</span>}
+          {wanted && lacking && <span className="bad">{t("create.parts.lacks", { files: wanted.missing.length })}</span>}
+        </small>
+      )}
       <ConsentDialog onStarted={() => undefined} />
+      <InstallTrouble />
     </>
   );
 }

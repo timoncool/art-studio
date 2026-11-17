@@ -71,7 +71,8 @@ export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
   if (!model) {
     add("no-model", { key: "create.launch.problem.noModel" }, { words: { key: "create.launch.fix.chooseModel" }, run: fixes.openPanel });
   } else if (isNotInstalled(model)) {
-    add("model-unavailable", { key: "create.launch.problem.notInstalled", values: { name: model.name } }, { words: { key: "create.launch.fix.openModels" }, run: fixes.openModels });
+    const named = mode !== "upscale" && mode !== "extend" && state.sections.some((problem) => problem.id.startsWith("parts."));
+    if (!named) add("model-unavailable", { key: "create.launch.problem.notInstalled", values: { name: model.name } }, { words: { key: "create.launch.fix.openModels" }, run: fixes.openModels });
   } else if (model.unavailable) {
     add("model-unavailable", { key: unavailableKey(model.unavailable.code) }, anotherModel);
   } else {

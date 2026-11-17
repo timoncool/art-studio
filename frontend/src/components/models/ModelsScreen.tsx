@@ -17,6 +17,7 @@ import DownloadsBar from "./DownloadsBar";
 import { useFamilies } from "./familiesStore";
 import { useFamilyCommands } from "./familyCommands";
 import FamilyBlock from "./FamilyBlock";
+import { ConsentDialog, InstallTrouble } from "./FamilyBits";
 import Failure from "./Failure";
 import { AuthorsMenu, BasesMenu, PresetsMenu } from "./FilterMenus";
 import KeySheet from "./KeySheet";
@@ -28,7 +29,7 @@ import SelectionBar, { MineBar } from "./SelectionBar";
 import SetTiles from "./SetTiles";
 import TileMenu, { type MenuItem } from "./TileMenu";
 import { authorKey, cardAsset, favouriteCards, gridTakes, ignoredModel, ignoredOf, KINDS, linkArrived, matchesWord, offeredFamilies, PERIODS, primaryFile, programFamilies, recognise, shownCards, shownJob, siteFamilies, stepIndex, TILE_MAX, TILE_MIN, wantsKey, type MenuAt } from "./modelsLogic";
-import { MINE, useModels } from "./modelsStore";
+import { MINE, RECOMMENDED, useModels } from "./modelsStore";
 import { usePicks } from "./picksStore";
 import "./models.css";
 
@@ -147,7 +148,7 @@ export default function ModelsScreen() {
       { keys: "← → ↑ ↓", label: t("models.keysLine.move") },
       { keys: "Enter", label: t("models.keysLine.open") },
       { keys: "Space", label: t("models.selectKey") },
-      ...(tab === MINE ? [] : [{ keys: "Ctrl+Enter", label: t("models.batch.pickDownload") }]),
+      ...(tab === MINE || tab === RECOMMENDED ? [] : [{ keys: "Ctrl+Enter", label: t("models.batch.pickDownload") }]),
       ...(tab === MINE ? [{ keys: "Del", label: t("models.keysLine.delete") }] : []),
       { keys: "Esc", label: t("models.keysLine.close") },
     ]);
@@ -213,9 +214,10 @@ export default function ModelsScreen() {
   const fileToGet = opened && version ? primaryFile(version.files.filter((file) => !file.installed)) : null;
 
   const group = t("palette.groups.models");
-  const familyCommands = useFamilyCommands(group);
+  const familyCommands = useFamilyCommands(group, () => act.setTab(MINE));
   useCommands("models", [
     { id: "models-mine", label: t("models.command.tab", { name: t("models.mine") }), group, run: () => act.setTab(MINE) },
+    { id: "models-recommended", label: t("models.command.tab", { name: t("models.recommended") }), group, run: () => act.setTab(RECOMMENDED) },
     ...sources.map((one) => ({ id: `models-tab-${one.id}`, label: t("models.command.tab", { name: one.name }), group, run: () => act.setTab(one.id) })),
     ...sources.filter(wantsKey).map((one) => ({ id: `models-key-${one.id}`, label: t("models.keys.open", { site: one.name }), group, run: () => act.setKeysOf(one.id) })),
     ...familyCommands,
@@ -271,6 +273,7 @@ export default function ModelsScreen() {
           <span className="md-kick">{t("models.title")}</span>
           <div className="md-seg" role="tablist" aria-label={t("models.sources")}>
             <button type="button" role="tab" aria-selected={tab === MINE} className={tab === MINE ? "on" : ""} onClick={(event) => toTab(MINE, event.detail > 0)}>{t("models.mine")}</button>
+            <button type="button" role="tab" aria-selected={tab === RECOMMENDED} className={tab === RECOMMENDED ? "on" : ""} onClick={(event) => toTab(RECOMMENDED, event.detail > 0)}>{t("models.recommended")}</button>
             {sources.map((one) => (
               <span key={one.id} className="md-tab">
                 <button type="button" role="tab" aria-selected={tab === one.id} className={tab === one.id ? "on" : ""} onClick={(event) => toTab(one.id, event.detail > 0)}>{one.name}</button>
@@ -352,10 +355,13 @@ export default function ModelsScreen() {
 
       <div ref={body} className="md-body" tabIndex={-1}>
         {sourcesProblem && <Failure row view={sourcesProblem} onRetry={() => { void act.loadSources(); }} />}
-        {!source && (
+        <ConsentDialog onStarted={reload} />
+        <InstallTrouble />
+        {tab === RECOMMENDED && <FamilyBlock recommendedOnly />}
+        {tab === MINE && (
           <>
             {setsError && <p className="md-note bad" role="alert">{setsError}</p>}
-            <FamilyBlock onStarted={reload} />
+            <FamilyBlock />
             {sets.length > 0 && <span className="md-kick">{t("models.own.sets")}</span>}
             {shownSets.length > 0 && <div className="md-grid" onKeyDown={gridKey}><SetTiles sets={shownSets} families={setFamilies} install={install} /></div>}
             {sets.length > 0 && shownSets.length === 0 && <p className="md-quiet">{t("models.mineNoMatch")}</p>}
@@ -399,7 +405,7 @@ export default function ModelsScreen() {
       </div>
 
       <SelectionBar free={free} />
-      {!source && <MineBar />}
+      {tab === MINE && <MineBar />}
       <DownloadsBar install={install} />
       {note && <div className="md-toasts note" role="status"><div className="md-toast"><span>{note.words}</span></div></div>}
       {opened && <ModelPage families={families} install={install} />}

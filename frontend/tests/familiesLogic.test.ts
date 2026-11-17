@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FamilyView, Overview, PartFile, SetView, Variant } from "../src/lib/families";
-import { absent, chosenVariant, compatMark, consentFor, consentOfFamily, countOf, criteriaOf, familyOf, filesWith, fitMark, leastGb, quantAsk, quantMark, recommendedIn, slotChoices, stopsOf } from "../src/components/models/familiesLogic";
+import { absent, chosenVariant, compatMark, consentFor, consentOfFamily, consentOfUpdate, countOf, criteriaOf, engineNeed, familyOf, filesWith, fitMark, isEmpty, leastGb, mergeEngines, quantAsk, quantMark, recommendedIn, settingsOf, slotChoices, stopsOf, usableCard, wantedOf } from "../src/components/models/familiesLogic";
 import en from "../src/locales/en.json";
 
 const GIB = 1024 ** 3;
@@ -123,6 +123,70 @@ describe("the question before a download", () => {
     const other = consentOfFamily(overview([family()]), family(), "Q8");
     expect(other.ask).toEqual({ family: "fam", quant: "Q8" });
     expect(other.bytes).toBe(50);
+  });
+});
+
+describe("a family at the quantization the person chose", () => {
+  it("counts, lists the missing parts and sizes them for the chosen quantization, not the pick", () => {
+    const pick = wantedOf(family(), null);
+    expect(pick.missing.map((one) => one.id)).toEqual(["enc", "m-q4"]);
+    expect(pick).toMatchObject({ done: 1, total: 3, complete: false, missingBytes: 450 });
+    const other = wantedOf(family(), "Q8");
+    expect(other.missing.map((one) => one.id)).toEqual(["enc"]);
+    expect(other).toMatchObject({ done: 2, total: 3, missingBytes: 50 });
+  });
+
+  it("never lets a part of another quantization into the consent of the chosen one", () => {
+    const stale = consentOfFamily(overview([family()]), family(), "Q8", ["m-q4"]);
+    expect(stale.files).toEqual([]);
+    expect(isEmpty(stale)).toBe(true);
+    expect(isEmpty(consentOfFamily(overview([family()]), family(), "Q8", ["enc"]))).toBe(false);
+  });
+});
+
+describe("the engine builds of an install", () => {
+  const cards = [{ family: "fam", components: ["sd-engine-cuda12", "cuda12-runtime", "m-q4", "enc"] }, { family: "other", components: ["x"] }];
+  const components = [
+    { id: "sd-engine-cuda12", name: "Engine", size: 700, installed: false },
+    { id: "cuda12-runtime", name: "Runtime", size: 300, installed: true },
+    { id: "m-q4", name: "m-q4", size: 400, installed: false },
+  ];
+
+  it("takes the family's cards' downloads that are not its files and are not on disk", () => {
+    expect(engineNeed(family(), cards, components)).toEqual([{ id: "sd-engine-cuda12", name: "Engine", size: 700 }]);
+  });
+
+  it("adds them to the size and the free-space check, except for a single named part", () => {
+    const need = engineNeed(family(), cards, components);
+    const all = consentOfFamily(overview([family()], [], { free_bytes: 1000 }), family(), null, undefined, need);
+    expect(all).toMatchObject({ bytes: 1150, fits: false });
+    expect(all.files[0]).toBe("Engine");
+    const part = consentOfFamily(overview([family()], [], { free_bytes: 1000 }), family(), null, ["enc"], need);
+    expect(part).toMatchObject({ bytes: 50, fits: true });
+  });
+
+  it("counts a build shared by two families of a set once", () => {
+    const merged = mergeEngines([[{ id: "a", name: "A", size: 5 }], [{ id: "a", name: "A", size: 5 }, { id: "b", name: "B", size: 7 }]]);
+    expect(merged.map((one) => one.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("the update of earlier revisions", () => {
+  it("asks again for the same target with update on and counts the outdated files", () => {
+    const old = family({ files: [file("o", "outdated", 70), vae], variants: [variant("Q4", [], { picked: true })] });
+    const first = consentOfFamily(overview([old]), old, null);
+    const again = consentOfUpdate(overview([old]), first, []);
+    expect(again?.ask).toEqual({ family: "fam", update: true });
+    expect(again).toMatchObject({ bytes: 70, files: ["o"] });
+  });
+});
+
+describe("applying the settings of a family", () => {
+  it("gives the form the family's own values and finds a model that can run", () => {
+    expect(settingsOf(family())).toEqual({ steps: "8", guidance: "", sampler: "" });
+    const cards = [{ family: "fam", unavailable: { code: "not_installed", detail: "" } }, { family: "fam", unavailable: null }];
+    expect(usableCard(family(), cards)).toBe(cards[1]);
+    expect(usableCard(family(), [cards[0]])).toBeNull();
   });
 });
 

@@ -1,18 +1,18 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, ChevronRight, Download, ExternalLink, RefreshCw, Star } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Download, ExternalLink, RefreshCw, SlidersHorizontal, Star } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { fmtBytes } from "../../lib/format";
 import type { FamilyView, Overview, SetView } from "../../lib/families";
-import { chosenVariant, consentOfFamily, consentOfSet, countOf, criteriaOf, formatText, leastGb, membersOf, quantMark, recommendedIn, slotChoices } from "./familiesLogic";
+import { applySettings } from "./applySettings";
+import { chosenVariant, countOf, criteriaOf, formatText, leastGb, membersOf, quantMark, recommendedIn, slotChoices, usableCard, wantedOf } from "./familiesLogic";
 import { useFamilies } from "./familiesStore";
-import { CompatPlate, ConsentDialog, FitBadge, InstallTrouble, PartsList } from "./FamilyBits";
+import { CompatPlate, FitBadge, PartsList } from "./FamilyBits";
 import Failure from "./Failure";
 import "./families.css";
 
-function Count({ one }: { one: Pick<FamilyView | SetView, "files_on_disk" | "files_total" | "complete"> }) {
+function Count({ count }: { count: { done: number; total: number; complete: boolean } }) {
   const { t } = useTranslation();
-  const count = countOf(one);
   if (count.total === 0) return <small className="md-quiet">{t("models.families.noFiles")}</small>;
   return <small className={`fm-count${count.complete ? " done" : ""}`}>{count.complete ? <><Check size={12} />{t("models.families.whole")}</> : t("models.families.filesOf", { done: count.done, total: count.total })}</small>;
 }
@@ -47,23 +47,26 @@ function Quants({ overview, family }: { overview: Overview; family: FamilyView }
 function Detail({ overview, family }: { overview: Overview; family: FamilyView }) {
   const { t } = useTranslation();
   const chosen = useFamilies((s) => s.quants[family.id] ?? null);
+  const cards = useFamilies((s) => s.cards);
+  const wanted = wantedOf(family, chosen);
   const criteria = criteriaOf(family, chosen);
   const gb = leastGb(family.memory_min_bytes);
   const choices = slotChoices(family);
+  const usable = usableCard(family, cards);
   return (
     <div className="fm-detail">
       {gb !== null && <p className="fm-memory">{t("models.families.memory", { gb })}</p>}
       {family.variants.length > 0 && <Quants overview={overview} family={family} />}
       <section className="fm-section">
         <span className="md-kick">{t("models.families.parts")}</span>
-        <PartsList files={family.files} />
+        <PartsList files={wanted.files} />
         {choices.map((choice) => (
           <p key={choice.slot} className="md-quiet">{t("models.families.choices", { slot: choice.label, taken: choice.taken?.name ?? "", others: choice.others.map((file) => file.name).join(", ") })}</p>
         ))}
-        {family.missing.length > 0 && (
+        {wanted.missing.length > 0 && (
           <div className="fm-row">
-            {family.missing.map((file) => (
-              <button key={file.id} type="button" className="cr-chip" onClick={() => useFamilies.getState().ask(consentOfFamily(overview, family, chosen, [file.id]))}>
+            {wanted.missing.map((file) => (
+              <button key={file.id} type="button" className="cr-chip" onClick={() => useFamilies.getState().askFamily(family.id, [file.id])}>
                 <Download size={14} />{t("models.families.getPart", { name: file.name, size: fmtBytes(file.bytes) })}
               </button>
             ))}
@@ -81,6 +84,11 @@ function Detail({ overview, family }: { overview: Overview; family: FamilyView }
       </section>
       <p className="md-quiet">{overview.lora_any_format}</p>
       <p className="md-quiet">{family.compat.text}</p>
+      <div className="fm-row">
+        <button type="button" className="md-btn" disabled={!usable} title={usable ? t("models.families.applyHint", { name: family.name }) : t("models.families.applyNone")} onClick={() => applySettings(family)}>
+          <SlidersHorizontal size={14} />{t("models.families.apply")}
+        </button>
+      </div>
     </div>
   );
 }
@@ -89,12 +97,12 @@ function FamilyCard({ overview, family }: { overview: Overview; family: FamilyVi
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const chosen = useFamilies((s) => s.quants[family.id] ?? null);
-  const taken = chosenVariant(family, chosen);
-  const fit = taken?.fit ?? family.pick?.fit ?? null;
-  const missing = family.missing.length;
-  const lacks = family.missing.map((file) => file.name).join(", ");
+  const wanted = wantedOf(family, chosen);
+  const fit = wanted.variant?.fit ?? family.pick?.fit ?? null;
+  const missing = wanted.missing.length;
+  const lacks = wanted.missing.map((file) => file.name).join(", ");
   return (
-    <article className={`fm-card${family.complete ? "" : " incomplete"}`} aria-label={family.name} data-family={family.id}>
+    <article className={`fm-card${wanted.complete ? "" : " incomplete"}`} aria-label={family.name} data-family={family.id}>
       <header className="fm-head">
         <button type="button" className="fm-open" aria-expanded={open} {...named(t("models.families.details", { name: family.name }))} onClick={() => setOpen(!open)}>
           {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}<b>{family.name}</b>
@@ -102,23 +110,22 @@ function FamilyCard({ overview, family }: { overview: Overview; family: FamilyVi
         {recommendedIn(overview, family) && <span className="fm-reco" title={t("models.families.recommendedHint")}><Star size={12} />{t("models.families.recommended")}</span>}
         <CompatPlate state={family.compat.state} text={family.compat.text} />
         {fit && <FitBadge fit={fit} title={family.pick?.text} />}
-        <Count one={family} />
+        <Count count={wanted} />
         <span className="md-grow" />
         {missing > 0 && (
-          <button type="button" className="md-btn main" onClick={() => useFamilies.getState().ask(consentOfFamily(overview, family, chosen))}>
-            <Download size={14} />{t("models.families.getAll", { size: fmtBytes(family.missing_bytes) })}
+          <button type="button" className="md-btn main" onClick={() => useFamilies.getState().askFamily(family.id)}>
+            <Download size={14} />{t("models.families.getAll", { size: fmtBytes(wanted.missingBytes) })}
           </button>
         )}
       </header>
-      {missing > 0 && !family.complete && <p className="fm-lacks">{t("models.families.lacks", { names: lacks })}</p>}
+      {missing > 0 && <p className="fm-lacks">{t("models.families.lacks", { names: lacks })}</p>}
       {open && <Detail overview={overview} family={family} />}
     </article>
   );
 }
 
-function SetHead({ overview, set }: { overview: Overview; set: SetView }) {
+function SetHead({ set }: { set: SetView }) {
   const { t } = useTranslation();
-  const members = membersOf(overview, set);
   return (
     <div className="fm-sethead">
       <div className="fm-row">
@@ -126,10 +133,10 @@ function SetHead({ overview, set }: { overview: Overview; set: SetView }) {
         {set.recommended && <span className="fm-reco" title={t("models.families.recommendedHint")}><Star size={12} />{t("models.families.recommended")}</span>}
         <CompatPlate state={set.compat.state} text={set.compat.text} />
         {set.fit && <FitBadge fit={set.fit} />}
-        <Count one={set} />
+        <Count count={countOf(set)} />
         <span className="md-grow" />
         {!set.complete && set.missing.length > 0 && (
-          <button type="button" className="md-btn main" onClick={() => useFamilies.getState().ask(consentOfSet(overview, set, members))}>
+          <button type="button" className="md-btn main" onClick={() => useFamilies.getState().askSet(set.id)}>
             <Download size={14} />{t("models.families.installSet", { name: set.name, size: fmtBytes(set.missing_bytes) })}
           </button>
         )}
@@ -140,7 +147,7 @@ function SetHead({ overview, set }: { overview: Overview; set: SetView }) {
 }
 
 /** The catalogue of families on the Models screen: chips of the sets with "the whole set installed", the chosen set's models as cards with their files, memory, quantizations and formats. */
-export default function FamilyBlock({ onStarted }: { onStarted: () => void }) {
+export default function FamilyBlock({ recommendedOnly = false }: { recommendedOnly?: boolean }) {
   const { t } = useTranslation();
   const overview = useFamilies((s) => s.overview);
   const phase = useFamilies((s) => s.phase);
@@ -151,12 +158,13 @@ export default function FamilyBlock({ onStarted }: { onStarted: () => void }) {
   if (phase === "failed" && problem) return <Failure row view={{ code: problem.code, text: problem.detail, seconds: null, keyOf: null, url: null }} onRetry={() => { void useFamilies.getState().load(); }} />;
   if (!overview) return <div className="md-rowline" role="status">{t("models.loading")}</div>;
   if (overview.sets.length === 0) return <p className="md-quiet">{t("models.families.none")}</p>;
-  const set = overview.sets.find((one) => one.id === picked) ?? overview.sets.find((one) => one.id === overview.recommended_set) ?? overview.sets[0];
+  const reco = overview.sets.find((one) => one.id === overview.recommended_set) ?? null;
+  if (recommendedOnly && !reco) return <p className="md-quiet">{t("models.families.noRecommended")}</p>;
+  const set = (recommendedOnly ? reco : overview.sets.find((one) => one.id === picked) ?? reco ?? overview.sets[0]) ?? overview.sets[0];
   return (
     <section className="fm-block" aria-label={t("models.families.title")}>
-      <ConsentDialog onStarted={onStarted} />
       <div className="fm-row">
-        <span className="md-kick">{t("models.families.title")}</span>
+        <span className="md-kick">{t(recommendedOnly ? "models.recommended" : "models.families.title")}</span>
         <span className="md-quiet fm-space">{t("models.families.space", { used: fmtBytes(overview.on_disk_bytes), free: overview.free_bytes === null ? "?" : fmtBytes(overview.free_bytes) })}</span>
         <span className="md-grow" />
         <button type="button" className="md-btn" disabled={refreshing || overview.offline} title={overview.offline ? t("models.families.offline") : t("models.families.refreshHint")} onClick={() => { void useFamilies.getState().refresh(); }}>
@@ -164,18 +172,19 @@ export default function FamilyBlock({ onStarted }: { onStarted: () => void }) {
         </button>
       </div>
       {overview.refused && <p className="md-note bad" role="alert">{t("models.families.refused", { detail: overview.refused.detail })} <span className="mono">({overview.refused.code})</span></p>}
-      <div className="md-bases" role="group" aria-label={t("models.families.sets")}>
-        {overview.sets.map((one) => (
-          <button key={one.id} type="button" className={`md-pick${one.id === set.id ? " on" : ""}`} aria-pressed={one.id === set.id} onClick={() => setPicked(one.id)}>
-            {one.complete && <Check size={12} {...named(t("models.families.whole"))} />}{one.name}
-          </button>
-        ))}
-      </div>
-      <SetHead overview={overview} set={set} />
+      {!recommendedOnly && (
+        <div className="md-bases" role="group" aria-label={t("models.families.sets")}>
+          {overview.sets.map((one) => (
+            <button key={one.id} type="button" className={`md-pick${one.id === set.id ? " on" : ""}`} aria-pressed={one.id === set.id} onClick={() => setPicked(one.id)}>
+              {one.complete && <Check size={12} {...named(t("models.families.whole"))} />}{one.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <SetHead set={set} />
       <div className="fm-cards">
         {membersOf(overview, set).map((family) => <FamilyCard key={family.id} overview={overview} family={family} />)}
       </div>
-      <InstallTrouble />
     </section>
   );
 }
