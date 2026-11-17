@@ -2,7 +2,7 @@ import { createElement, createRef, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { art, ArtError } from "../src/lib/art";
-import { PROMPTS_CHANGED } from "../src/lib/mcpBridge";
+import { PROMPTS_CHANGED, startBridge } from "../src/lib/mcpBridge";
 import { problemsOf } from "../src/components/create/sections";
 import { usePromptTools } from "../src/components/create/prompt/usePromptTools";
 import { useVariants } from "../src/components/create/prompt/variantsStore";
@@ -129,6 +129,53 @@ describe("a refusal of the prompt after the lists or styles it names change", ()
     expect(blocking()).toHaveLength(0);
     act(() => root?.unmount());
     host.remove();
+  });
+
+  it("reads nothing again on a change of the queue, the prompt history or the families coming from the studio", async () => {
+    class Stream {
+      static last: Stream | null = null;
+      onmessage: ((message: { data: string }) => void | Promise<void>) | null = null;
+      onerror: (() => void) | null = null;
+      constructor() {
+        Stream.last = this;
+      }
+      close() {}
+    }
+    vi.stubGlobal("EventSource", Stream);
+    startBridge();
+    const send = async (notice: Record<string, unknown>) => {
+      await act(async () => {
+        await Stream.last!.onmessage?.({ data: JSON.stringify(notice) });
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+    };
+    let root: Root | null = null;
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    function Tools() {
+      usePromptTools(undefined, false, "a {red|blue} kite");
+      return null;
+    }
+    vi.mocked(art.variants).mockResolvedValue({ total: 2, capped: false, variants: [] });
+    await act(async () => {
+      root = createRoot(host);
+      root.render(createElement(Tools));
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(useVariants.getState()).toMatchObject({ phase: "ready", total: 2 });
+    const asked = () => [vi.mocked(art.styles).mock.calls.length, vi.mocked(art.wildcards).mock.calls.length, vi.mocked(art.variants).mock.calls.length];
+    const before = asked();
+    await send({ changed: "queue", why: "finished", jobs: ["j1"] });
+    await send({ changed: "queue", why: "discarded", task: "t1" });
+    await send({ changed: "history", pid: "p1", by: "agent" });
+    await send({ changed: "families" });
+    expect(asked()).toEqual(before);
+    await send({ changed: "wildcards", name: "animal" });
+    const [styles, lists, checks] = asked();
+    expect([styles, lists > before[1], checks > before[2]]).toEqual([before[0], true, true]);
+    act(() => root?.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
   });
 });
 

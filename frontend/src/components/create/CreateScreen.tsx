@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { SlidersHorizontal } from "lucide-react";
-import { useChanged, WORKS_CHANGED } from "../../lib/mcpBridge";
+import { FAMILIES_CHANGED, QUEUE_CHANGED, useChanged, WORKS_CHANGED, type ChangeNotice } from "../../lib/mcpBridge";
 import { useStore } from "../../store";
 import Lightbox from "../viewer/Lightbox";
 import { itemsOfTask } from "../viewer/lightboxLogic";
@@ -63,10 +63,13 @@ export default function CreateScreen() {
   useLaunchKeys();
   useEffect(() => () => { void useFeed.getState().flush(); }, []);
   useEffect(() => { void load(); }, [load]);
-  useChanged(WORKS_CHANGED, (notice) => {
+  const madeElsewhere = (notice: ChangeNotice) => {
     const known = useCreate.getState().tasks.some((one) => one.id === notice.task || one.units.some((made) => made.work === notice.work));
     if (!known && !notice.deleted) void load();
-  });
+  };
+  useChanged(WORKS_CHANGED, madeElsewhere);
+  useChanged(QUEUE_CHANGED, madeElsewhere);
+  useChanged(FAMILIES_CHANGED, () => void load());
   const asked = useRef("");
   useEffect(() => {
     if (!loaded || asked.current === planKey) return;

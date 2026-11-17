@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { WINDOW_ID } from "../src/lib/api";
-import { PROJECT_CHANGED, PROMPTS_CHANGED, SETTINGS_CHANGED, maskSecret, readPage, showChosenOptions, startBridge, takeArgs } from "../src/lib/mcpBridge";
+import {
+  ASSETS_CHANGED, FAMILIES_CHANGED, HISTORY_CHANGED, JOBS_CHANGED, JOURNAL_CHANGED, PROJECT_CHANGED, PROJECTS_CHANGED, PROMPTS_CHANGED, QUEUE_CHANGED, SETTINGS_CHANGED, WORKS_CHANGED,
+  maskSecret, readPage, showChosenOptions, startBridge, takeArgs } from "../src/lib/mcpBridge";
 
 /** The stream the studio opens to the page, driven by the test. */
 class FakeStream {
@@ -125,6 +127,47 @@ describe("the page's side of the bridge", () => {
     window.addEventListener(PROMPTS_CHANGED, (e) => prompts.push((e as CustomEvent).detail));
     await stream.send({ changed: "everything" });
     expect(prompts).toEqual([{ changed: "everything" }]);
+  });
+
+  describe("which screens hear a notice of the studio", () => {
+    const ALL = { PROJECT_CHANGED, PROJECTS_CHANGED, SETTINGS_CHANGED, JOBS_CHANGED, JOURNAL_CHANGED, WORKS_CHANGED, ASSETS_CHANGED, PROMPTS_CHANGED, QUEUE_CHANGED, HISTORY_CHANGED, FAMILIES_CHANGED };
+    /** The events a notice sent through the stream reaches, by their constant's name. */
+    const heard = async (notice: Record<string, unknown>): Promise<string[]> => {
+      const names: string[] = [];
+      const listeners = Object.entries(ALL).map(([name, event]) => {
+        const listener = () => names.push(name);
+        window.addEventListener(event, listener);
+        return () => window.removeEventListener(event, listener);
+      });
+      await FakeStream.last!.send(notice);
+      listeners.forEach((stop) => stop());
+      return names.sort();
+    };
+
+    it("tells the queue's readers of a change of the queue, and not the prompt tools", async () => {
+      expect(await heard({ changed: "queue", why: "finished", jobs: ["j1"] })).toEqual(["QUEUE_CHANGED"]);
+      expect(await heard({ changed: "queue", why: "discarded", task: "t1" })).toEqual(["QUEUE_CHANGED"]);
+    });
+
+    it("tells the history's readers of a prompt kept in the history, and not the prompt tools", async () => {
+      expect(await heard({ changed: "history", pid: "p1", by: "agent" })).toEqual(["HISTORY_CHANGED"]);
+      expect(await heard({ changed: "history", pid: "p1", by: `window:${WINDOW_ID}` })).toEqual([]);
+    });
+
+    it("tells the readers of models, files and setup of a new catalogue of families, and not the prompt tools", async () => {
+      expect(await heard({ changed: "families" })).toEqual(["ASSETS_CHANGED", "FAMILIES_CHANGED", "SETTINGS_CHANGED"]);
+    });
+
+    it("tells the prompt tools only of styles and wildcards among the known kinds", async () => {
+      expect(await heard({ changed: "styles", style: "s1" })).toEqual(["PROMPTS_CHANGED"]);
+      expect(await heard({ changed: "wildcards", name: "animal" })).toEqual(["PROMPTS_CHANGED"]);
+    });
+
+    it("tells every screen when everything may have changed or the kind is not known", async () => {
+      const everyone = Object.keys(ALL).filter((name) => name !== "JOBS_CHANGED").sort();
+      expect(await heard({ changed: "everything", missed: 3 })).toEqual(everyone);
+      expect(await heard({ changed: "zzz" })).toEqual(everyone);
+    });
   });
 });
 
