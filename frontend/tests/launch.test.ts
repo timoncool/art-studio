@@ -378,10 +378,27 @@ describe("launches from a finished picture", () => {
   });
   it("repeats the settings without a size and takes the model only when it can run", () => {
     const taken = repeatedSettings(work, [m1]);
-    expect(taken).toEqual({ patch: { prompt: "a lake", negative: "", steps: "24", seed: "102", modelId: "m1" }, missingModel: null });
+    expect(taken).toEqual({ patch: { prompt: "a lake", negative: "", steps: "24", guidance: "", sampler: "", scheduler: "", raw: {}, seed: "102", modelId: "m1" }, missingModel: null });
     expect(Object.keys(taken.patch)).not.toContain("aspect");
     expect(Object.keys(taken.patch)).not.toContain("exactSize");
     expect(Object.keys(taken.patch)).not.toContain("count");
+  });
+  it("brings back guidance, sampler, scheduler and the engine's own settings of the picture", () => {
+    const tuned = card("m2", {
+      defaults: { width: 1024, height: 1024, steps: 20, guidance: 7, sampler: "euler", scheduler: null },
+      params: [{ key: "detail", kind: "int", min: 1, max: 6, step: 1, default: 4, choices: [] }],
+    });
+    const own = { ...work, recipe: { ...recipe, model: "m2", guidance: 4.5, sampler: "heun", scheduler: "karras", raw: { detail: 6 } } };
+    expect(repeatedSettings(own, [tuned]).patch).toMatchObject({ steps: "24", guidance: "4.5", sampler: "heun", scheduler: "karras", raw: { detail: 6 }, modelId: "m2" });
+    expect(repeatedSettings({ ...own, recipe: { model: "m2", prompt: "x" } }, [tuned], { kept: { m2: { steps: 12 } } }).patch).toMatchObject({ steps: "20", guidance: "", sampler: "", raw: {} });
+  });
+  it("puts the settings of a picture whose model is missing on the form's own model", () => {
+    const own = { ...work, recipe: { ...recipe, model: "gone", steps: 30, sampler: "heun" } };
+    const form = card("m3", { defaults: { width: 1024, height: 1024, steps: 20, guidance: 7, sampler: "euler", scheduler: null } });
+    const taken = repeatedSettings(own, [form], { model: form });
+    expect(taken.patch).toMatchObject({ steps: "30", guidance: "3.5", sampler: "heun" });
+    expect(taken.patch.modelId).toBeUndefined();
+    expect(repeatedSettings(own, [], {}).patch.steps).toBe("30");
   });
   it("keeps the form's model when the picture's is not installed or unknown, and says which", () => {
     const absent = repeatedSettings(work, [card("m1", { unavailable: { code: "not_installed", detail: "" } })]);

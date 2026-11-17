@@ -1,6 +1,6 @@
 import { art, type Size } from "../../lib/art";
 import { useCreate } from "./createStore";
-import { NO_SETTINGS } from "./form/settings";
+import { useKept } from "./form/kept";
 import { exactRecipe, repeatedSettings, withNewSeeds, type Variation } from "./launch";
 import { recallSections } from "./sections";
 import { shownOf } from "./taskViews";
@@ -30,10 +30,10 @@ export async function repeatExactly(work: string, options: { ahead?: boolean } =
 export async function repeatSettings(work: string): Promise<void> {
   try {
     const whole = await art.work(work);
-    const { patch, missingModel } = repeatedSettings(whole, useCreate.getState().models);
-    const otherModel = patch.modelId !== undefined && patch.modelId !== useCreate.getState().modelId;
+    const form = useCreate.getState();
+    const { patch, missingModel } = repeatedSettings(whole, form.models, { model: form.models.find((card) => card.id === form.modelId), kept: useKept.getState().defaults });
     useCreate.setState({
-      ...(otherModel ? NO_SETTINGS : {}), ...patch, mode: null, modePrompt: "", start: null, submitError: null,
+      ...patch, mode: null, modePrompt: "", start: null, submitError: null,
       notice: missingModel ? { key: "create.launch.modelKept", values: { name: missingModel } } : null,
     });
     recallSections(whole.recipe);
