@@ -21,7 +21,7 @@ export function fromTask(task: Task, expected?: Size): TaskView {
   const size = { width: task.recipe.width ?? expected?.width ?? 0, height: task.recipe.height ?? expected?.height ?? 0 };
   return {
     id: task.id, prompt: task.recipe.prompt ?? "", model: task.recipe.model, operation: task.recipe.operation ?? "create",
-    source: task.recipe.source?.work ?? task.recipe.source?.of ?? null,
+    source: task.recipe.source?.work ?? task.recipe.source?.of ?? null, recipe: task.recipe,
     units: task.units.map((unit) => ({
       jobId: unit.job_id, index: unit.index, seed: unit.seed, status: "queued", position: null, stage: null, step: 0, steps: 0, pct: 0, frame: 0,
       work: null, size, error: null, refusal: {},

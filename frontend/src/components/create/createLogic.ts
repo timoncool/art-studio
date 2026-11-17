@@ -1,5 +1,7 @@
-import type { ModelCard, Sides, Size } from "../../lib/art";
+import { ASPECTS, sizeFor, type Aspect, type ModelCard, type Recipe, type Sides, type Size } from "../../lib/art";
+import type { TaskView } from "./createStore";
 
+export const MAX_COUNT = 8;
 export type Mode = "upscale" | "extend" | null;
 export const EXTEND_ASPECTS = ["16:9", "3:2", "all", "9:16"] as const;
 export type ExtendAspect = (typeof EXTEND_ASPECTS)[number];
@@ -27,6 +29,37 @@ export function sameAsTask(
   const first = task.units[0]?.size;
   return task.prompt === wanted.prompt.trim() && task.model === wanted.model && task.units.length === wanted.count
     && !!first && first.width === wanted.size.width && first.height === wanted.size.height;
+}
+
+
+/** The aspect whose size for the model is exactly this size. */
+export function aspectFor(model: ModelCard, size: Size): Aspect | null {
+  for (const aspect of ASPECTS) {
+    const own = sizeFor(model, aspect);
+    if (own.width === size.width && own.height === size.height) return aspect;
+  }
+  return null;
+}
+
+/** What a past generation gives back to the form; an absent field leaves the form's own value. */
+export type Recalled = { prompt: string; modelId?: string; aspect?: Aspect; count?: number; steps?: string };
+
+/** The form of a past generation made from words; the count and the steps are known only with its recipe. */
+export function recalled(task: TaskView, recipe: Recipe | null, models: ModelCard[]): Recalled | null {
+  if (task.operation !== "create") return null;
+  const given: Recalled = { prompt: task.prompt };
+  const card = models.find((one) => one.id === task.model);
+  if (card) {
+    given.modelId = card.id;
+    const size = recipe?.width != null && recipe.height != null ? { width: recipe.width, height: recipe.height } : task.units[0]?.size;
+    const aspect = size ? aspectFor(card, size) : null;
+    if (aspect) given.aspect = aspect;
+  }
+  if (recipe) {
+    given.count = Math.min(MAX_COUNT, Math.max(1, recipe.count ?? 1));
+    given.steps = recipe.steps == null || recipe.steps === card?.defaults.steps ? "" : String(recipe.steps);
+  }
+  return given;
 }
 
 type Grid = Pick<ModelCard["size"], "multiple" | "max_side">;

@@ -3,10 +3,10 @@ import { useTranslation } from "react-i18next";
 import { ChevronDown, Minus, PanelRightClose, Plus } from "lucide-react";
 import { art, ASPECTS, sizeFor, type ModelCard } from "../../lib/art";
 import ModelList from "./ModelList";
+import { MAX_COUNT } from "./createLogic";
 import { useCreate } from "./createStore";
 import { unavailableKey } from "./modelDownload";
 
-const MAX_COUNT = 8;
 const LAYERS = ["references", "style", "lora", "post", "control"] as const;
 
 /** The newest picture made with the model, the model's look while it has none. */
