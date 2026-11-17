@@ -16,12 +16,12 @@ use crate::engines::Busy;
 use crate::library::{self, LibraryError};
 use crate::{models, AppState};
 
-fn deps(state: &AppState) -> create::Deps {
-    create::Deps { jobs: state.jobs.clone(), engines: state.engines.clone(), library: state.library.clone(), assets: state.assets.clone(), previews: state.previews.clone() }
+pub(super) fn deps(state: &AppState) -> create::Deps {
+    create::Deps { jobs: state.jobs.clone(), engines: state.engines.clone(), library: state.library.clone(), assets: state.assets.clone(), previews: state.previews.clone(), tasks: state.tasks.clone() }
 }
 
 /// A refusal as the window reads it: the code, the words in its language, and what it can offer instead.
-fn refused(error: &CreateError) -> Response {
+pub(super) fn refused(error: &CreateError) -> Response {
     let status = match error {
         CreateError::Library(LibraryError::NotFound(_)) | CreateError::UnknownModel(_) | CreateError::LoraNotInstalled(_) => StatusCode::NOT_FOUND,
         other if other.is_refusal() => StatusCode::BAD_REQUEST,
@@ -75,12 +75,18 @@ pub(super) async fn models_get(State(state): State<AppState>) -> Response {
     }
 }
 
-pub(super) async fn task_create(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+pub(super) async fn task_create(State(state): State<AppState>, Json(mut body): Json<Value>) -> Response {
+    // `first` is how the task goes into the queue, not a part of the recipe: it is not kept in the works
+    let first = match body.as_object_mut().and_then(|fields| fields.remove("first")) {
+        None => false,
+        Some(Value::Bool(first)) => first,
+        Some(_) => return refuse(StatusCode::BAD_REQUEST, "bad_request", "first: true or false"),
+    };
     let recipe = match recipe_of(body) {
         Ok(recipe) => recipe,
         Err(response) => return response,
     };
-    match create::submit(&deps(&state), recipe).await {
+    match create::submit(&deps(&state), recipe, first).await {
         Ok(task) => Json(task).into_response(),
         Err(error) => refused(&error),
     }

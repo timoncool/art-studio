@@ -67,3 +67,16 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     defaults are compared with the model authors' cards before a family is turned on.
 21. **A model of the catalogue names its files as the neighbour names them.** A file Dungeon Ultimate or another
     studio also downloads has the same address, name, size and checksum, so the shared folder serves one copy.
+22. **The stall limit of a running picture is 600 seconds** (the setting `stall_seconds`, 30 to 86400, read when a
+    job starts). An engine reports once when it starts loading and then says nothing until its first step: a large
+    model read from a hard disk, or a first step with weights offloaded, can be silent for minutes, and a limit
+    that stops a slow but working run is worse than a run that is stopped late. After the stop is asked the body
+    has 15 seconds to return; if it does not, the queue goes on without it and the job is an error
+    `engine_stalled`.
+23. **A unit's record is its own `job.json`; the task's `batch.json` keeps a copy of the states.** Units live under
+    `data/tasks/<task>/<index>/` (Speech has no batch layout to follow: its `batch.json` hit is a speech
+    request). The copy is updated as the queue tells the task how a unit ended, under the queue's lock, so no
+    reader sees a unit ended before its task knows it; on a start the unit's own record wins.
+24. **Order is counted among the jobs that wait**, from 0: `top` runs next, `up` and `down` move one place,
+    `position` n puts a job after n others. A job moved to the top is marked as put ahead, so a later change to a
+    picture does not slip in front of what the person put first.

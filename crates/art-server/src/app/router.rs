@@ -1,5 +1,5 @@
 use super::{files::*, jobs_api::*, setup_api::*, ui_api::*};
-use crate::app::{assets_api, catalog_api, create_api, diagnostics, endpoints, guard, hub, journal, secrets_api, service, studio_settings, timings, tools};
+use crate::app::{assets_api, catalog_api, create_api, diagnostics, endpoints, guard, hub, journal, queue_api, secrets_api, service, studio_settings, timings, tools};
 use crate::{mcp, AppState};
 use axum::routing::{get, post};
 use axum::Router;
@@ -49,10 +49,28 @@ pub fn build_router(state: AppState) -> Router {
         .route("/jobs/{job_id}/cancel", post(job_cancel))
         .route("/jobs/{job_id}/events", get(job_events))
         .route("/jobs/{job_id}/preview", get(create_api::job_preview))
+        .route("/jobs/{job_id}/move", post(queue_api::job_move))
+        .route("/jobs/{job_id}/remove", post(queue_api::job_remove))
+        .route("/jobs/{job_id}/restore", post(queue_api::job_restore))
+        .route("/jobs/clear", post(queue_api::history_clear))
+        .route("/queue", get(queue_api::queue_get))
+        .route("/queue/pause", post(queue_api::queue_pause))
+        .route("/queue/resume", post(queue_api::queue_resume))
+        .route("/queue/cancel", post(queue_api::queue_cancel))
+        .route("/tasks/{id}", get(queue_api::task_get))
+        .route("/tasks/{id}/stop", post(queue_api::task_stop))
+        .route("/tasks/{id}/move", post(queue_api::task_move))
+        .route("/tasks/{id}/remove", post(queue_api::task_remove))
+        .route("/tasks/{id}/restore", post(queue_api::task_restore))
+        .route("/tasks/{id}/repeat", post(queue_api::task_repeat))
+        .route("/tasks/{id}/duplicate", post(queue_api::task_duplicate))
+        .route("/tasks/{id}/retry", post(queue_api::task_retry))
+        .route("/tasks/{id}/continue", post(queue_api::task_continue))
+        .route("/tasks/{id}/discard", post(queue_api::task_discard))
         .route("/engines", get(create_api::engines_get))
         .route("/engines/unload", post(create_api::engines_unload))
         .route("/models", get(create_api::models_get))
-        .route("/tasks", post(create_api::task_create))
+        .route("/tasks", get(queue_api::tasks_list).post(create_api::task_create))
         .route("/tasks/plan", post(create_api::task_plan))
         .route("/inputs", post(create_api::input_add))
         .route("/inputs/{id}", get(create_api::input_file))

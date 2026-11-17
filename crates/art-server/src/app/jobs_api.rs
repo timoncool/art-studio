@@ -57,7 +57,7 @@ pub(super) async fn jobs_list(State(st): State<AppState>, Query(q): Query<HashMa
         }
         None => Value::Null,
     };
-    Json(json!({ "jobs": st.jobs.list(pid).await, "project_job": project_job })).into_response()
+    Json(json!({ "jobs": st.jobs.list(pid).await, "project_job": project_job, "queue": st.jobs.state().await })).into_response()
 }
 
 /// Снапшот джобы {id, kind, pid, status, stage, msg, pct, position?, result|error}. `wait=N` (сек,

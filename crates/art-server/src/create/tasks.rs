@@ -1,0 +1,656 @@
+//! The tasks of the queue: a task is one press of the button, and its record `data/tasks/<task>/batch.json` lists
+//! its units. A unit is a persistent job whose record `data/tasks/<task>/<index>/job.json` says what became of it,
+//! so a restart finds the unfinished units `interrupted` and `continue` queues only those.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use super::{kind_of, prepare, run_unit, preview, CreateError, Deps, Prepared, Recipe};
+use crate::app::Localize;
+use crate::jobs::store as job_store;
+use crate::jobs::{EnqueueError, JobMeta, MoveTo, QueueError, Target, UnitEnd};
+use crate::library::{Library, Query};
+
+const BATCH: &str = "batch.json";
+/// How many finished tasks the folder keeps: the oldest go when a restart finds more.
+const KEPT_FINISHED: usize = 200;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(super) struct Batch {
+    pub(super) id: String,
+    pub(super) created_at: u64,
+    /// The prepared recipe of the whole task: repeating it makes the same pictures, seeds included.
+    pub(super) recipe: Recipe,
+    /// The units go before the pictures that wait in turn.
+    pub(super) ahead: bool,
+    pub(super) units: Vec<UnitRec>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(super) struct UnitRec {
+    pub(super) index: u32,
+    pub(super) seed: u64,
+    #[serde(default)]
+    pub(super) job_id: String,
+    /// queued, done, error, cancelled or interrupted; the unit's `job.json` is the truth, this is its copy.
+    pub(super) state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) work: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) error: Option<String>,
+}
+
+impl UnitRec {
+    fn is_finished(&self) -> bool {
+        matches!(self.state.as_str(), "done" | "error" | "cancelled")
+    }
+}
+
+/// The tasks the service knows: the ones of this run and the ones the folder kept.
+#[derive(Clone)]
+pub(crate) struct Tasks {
+    shared: Arc<Shared>,
+    /// Tasks whose units changed state: a writer thread copies them to their `batch.json`, so the queue never
+    /// waits for the disk while it tells a task how a unit ended.
+    changed: std::sync::mpsc::Sender<String>,
+}
+
+struct Shared {
+    dir: PathBuf,
+    batches: Mutex<HashMap<String, Batch>>,
+    /// Held from taking a task's latest state to the end of writing it: the last write is the latest state.
+    files: Mutex<()>,
+}
+
+fn state_of_record(record: &job_store::JobRecord) -> &'static str {
+    match record.state.as_str() {
+        job_store::STATE_DONE => "done",
+        job_store::STATE_FAILED => "error",
+        job_store::STATE_CANCELLED => "cancelled",
+        _ => "interrupted",
+    }
+}
+
+fn now_secs() -> u64 {
+    crate::platform::time::unix_seconds()
+}
+
+impl Tasks {
+    /// Reads what the folder kept. A unit that was queued or running when the process ended becomes
+    /// `interrupted`; a unit whose picture was saved before its record said so becomes `done`.
+    pub(crate) fn open(data: &Path, library: &Library) -> (Tasks, usize) {
+        let dir = data.join("tasks");
+        let mut batches = HashMap::new();
+        let mut interrupted = 0;
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten().filter(|entry| entry.path().is_dir()) {
+                let folder = entry.path();
+                let mut batch = match read_batch(&folder) {
+                    Ok(batch) => batch,
+                    Err(error) => {
+                        tracing::error!("[ERROR] {error}");
+                        continue;
+                    }
+                };
+                interrupted += job_store::recover(&folder);
+                let saved = library.list(&Query { limit: 200, task: Some(batch.id.clone()), ..Default::default() }).map(|page| page.works).unwrap_or_default();
+                for unit in &mut batch.units {
+                    let unit_dir = folder.join(unit.index.to_string());
+                    match job_store::read(&unit_dir) {
+                        Ok(Some(record)) => {
+                            unit.job_id = record.job_id.clone();
+                            unit.state = state_of_record(&record).into();
+                            unit.work = record.result.as_ref().and_then(|result| result["work"].as_str()).map(str::to_string);
+                            unit.error = record.error.as_ref().map(|error| error.code.clone());
+                        }
+                        Ok(None) => unit.state = "interrupted".into(),
+                        Err(error) => {
+                            tracing::error!("[ERROR] {error}");
+                            unit.state = "interrupted".into();
+                        }
+                    }
+                    if unit.state == "interrupted" {
+                        if let Some(work) = saved.iter().find(|work| work.seed == unit.seed) {
+                            unit.state = "done".into();
+                            unit.work = Some(work.id.clone());
+                            let id = work.id.clone();
+                            if let Err(error) = job_store::update(&unit_dir, |record| {
+                                record.state = job_store::STATE_DONE.into();
+                                record.error = None;
+                                record.result = Some(json!({ "work": id }));
+                            }) {
+                                tracing::error!("[ERROR] {error}");
+                            }
+                        }
+                    }
+                }
+                batches.insert(batch.id.clone(), batch);
+            }
+        }
+        let ids: Vec<String> = batches.keys().cloned().collect();
+        let shared = Arc::new(Shared { dir, batches: Mutex::new(batches), files: Mutex::new(()) });
+        let (changed, told) = std::sync::mpsc::channel::<String>();
+        let writer = shared.clone();
+        let spawned = std::thread::Builder::new().name("task-records".into()).spawn(move || {
+            while let Ok(first) = told.recv() {
+                let mut tasks = vec![first];
+                tasks.extend(told.try_iter());
+                tasks.sort();
+                tasks.dedup();
+                for id in tasks {
+                    if let Err(error) = Self::persist_in(&writer, &id) {
+                        tracing::error!("[ERROR] {error}");
+                    }
+                }
+            }
+        });
+        if let Err(error) = spawned {
+            tracing::error!("[ERROR] the writer of task records did not start: {error}");
+        }
+        let tasks = Tasks { shared, changed };
+        for id in &ids {
+            if let Err(error) = tasks.persist(id) {
+                tracing::error!("[ERROR] {error}");
+            }
+        }
+        tasks.forget_oldest_finished();
+        (tasks, interrupted)
+    }
+
+    /// The tasks learn how their units end from the queue.
+    pub(crate) fn attach(&self, jobs: &crate::jobs::JobQueue) {
+        let tasks = self.clone();
+        jobs.set_unit_observer(move |end| tasks.note(end));
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Batch>> {
+        self.shared.batches.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Writes the task's latest state to its `batch.json`.
+    fn persist(&self, id: &str) -> Result<(), String> {
+        Self::persist_in(&self.shared, id)
+    }
+
+    fn persist_in(shared: &Shared, id: &str) -> Result<(), String> {
+        let _writing = shared.files.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let batch = shared.batches.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(id).cloned();
+        match batch {
+            Some(batch) => write_batch(&shared.dir, &batch),
+            None => Ok(()),
+        }
+    }
+
+    pub(super) fn unit_dir(&self, task: &str, index: u32) -> PathBuf {
+        self.shared.dir.join(task).join(index.to_string())
+    }
+
+    fn note(&self, end: &UnitEnd) {
+        {
+            let mut all = self.lock();
+            let Some(batch) = all.get_mut(&end.task) else { return };
+            let Some(unit) = batch.units.iter_mut().find(|unit| unit.job_id == end.job_id) else { return };
+            unit.state = end.status.to_string();
+            unit.work = end.result.as_ref().and_then(|result| result["work"].as_str()).map(str::to_string);
+            unit.error = end.error_code.clone();
+        }
+        if self.changed.send(end.task.clone()).is_err() {
+            tracing::error!("[ERROR] the writer of task records has stopped: {} is not written", end.task);
+        }
+    }
+
+    pub(super) fn create(&self, batch: Batch) -> Result<(), String> {
+        let (id, units) = (batch.id.clone(), batch.units.len() as u32);
+        self.lock().insert(id.clone(), batch);
+        let made = self.persist(&id).and_then(|()| {
+            (0..units).try_for_each(|index| {
+                let folder = self.unit_dir(&id, index);
+                std::fs::create_dir_all(&folder).map_err(|error| t!("common-read", path = folder.display().to_string(), error = error.to_string()))
+            })
+        });
+        if made.is_err() {
+            self.lock().remove(&id);
+        }
+        made
+    }
+
+    pub(super) fn get(&self, id: &str) -> Option<Batch> {
+        self.lock().get(id).cloned()
+    }
+
+    fn newest_first(&self) -> Vec<Batch> {
+        let mut all: Vec<Batch> = self.lock().values().cloned().collect();
+        all.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| b.id.cmp(&a.id)));
+        all
+    }
+
+    pub(super) fn set_unit(&self, task: &str, index: u32, change: impl FnOnce(&mut UnitRec)) {
+        {
+            let mut all = self.lock();
+            let Some(batch) = all.get_mut(task) else { return };
+            if let Some(unit) = batch.units.iter_mut().find(|unit| unit.index == index) {
+                change(unit);
+            }
+        }
+        if let Err(error) = self.persist(task) {
+            tracing::error!("[ERROR] {error}");
+        }
+    }
+
+    pub(super) fn discard(&self, task: &str) {
+        let _writing = self.shared.files.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.lock().remove(task);
+        remove_folder(&self.shared.dir.join(task));
+    }
+
+    /// Drops the records of the tasks that are all over: nothing of theirs waits, runs or can be continued.
+    pub(crate) fn clear_finished(&self) -> usize {
+        let gone: Vec<String> = self.lock().values().filter(|batch| batch.units.iter().all(UnitRec::is_finished)).map(|batch| batch.id.clone()).collect();
+        for id in &gone {
+            self.discard(id);
+        }
+        gone.len()
+    }
+
+    fn forget_oldest_finished(&self) {
+        let finished: Vec<String> = self.newest_first().into_iter().filter(|batch| batch.units.iter().all(UnitRec::is_finished)).map(|batch| batch.id).collect();
+        for id in finished.iter().skip(KEPT_FINISHED) {
+            self.discard(id);
+        }
+    }
+}
+
+fn read_batch(folder: &Path) -> Result<Batch, String> {
+    let path = folder.join(BATCH);
+    let text = std::fs::read_to_string(&path).map_err(|error| t!("common-read", path = path.display().to_string(), error = error.to_string()))?;
+    serde_json::from_str(&text).map_err(|error| t!("common-parse", path = path.display().to_string(), error = error.to_string()))
+}
+
+fn write_batch(root: &Path, batch: &Batch) -> Result<(), String> {
+    let folder = root.join(&batch.id);
+    std::fs::create_dir_all(&folder).map_err(|error| t!("common-read", path = folder.display().to_string(), error = error.to_string()))?;
+    let body = serde_json::to_vec_pretty(batch).map_err(|error| t!("jobs-serialize-record", error = error.to_string()))?;
+    crate::platform::fs::write_atomic(&folder.join(BATCH), &body)
+}
+
+/// The queue's own record of a task: nothing of the person's is in it, the pictures are works of the library.
+fn remove_folder(folder: &Path) {
+    if let Err(error) = std::fs::remove_dir_all(folder) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            tracing::error!("[ERROR] {}: {error}", folder.display());
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum TaskError {
+    NotFound(String),
+    /// What the order was about found nothing to act on.
+    Nothing(&'static str),
+    BadPatch(String),
+    Queue(QueueError),
+    Create(CreateError),
+}
+
+impl From<CreateError> for TaskError {
+    fn from(error: CreateError) -> Self {
+        TaskError::Create(error)
+    }
+}
+
+impl TaskError {
+    pub(crate) fn code(&self) -> &'static str {
+        match self {
+            TaskError::NotFound(_) | TaskError::Queue(QueueError::NotFound(_)) => "not_found",
+            TaskError::Nothing(_) | TaskError::Queue(QueueError::Nothing) => "nothing_to_do",
+            TaskError::BadPatch(_) => "bad_patch",
+            TaskError::Queue(QueueError::NotWaiting(_)) => "not_waiting",
+            TaskError::Queue(QueueError::NotRemoved(_)) => "not_removed",
+            TaskError::Create(error) => error.code(),
+        }
+    }
+}
+
+impl Localize for TaskError {
+    fn localize(&self) -> String {
+        match self {
+            TaskError::NotFound(id) | TaskError::Queue(QueueError::NotFound(id)) => t!("queue-not-found", id = id.clone()),
+            TaskError::Nothing(order) => match *order {
+                "stop" => t!("queue-nothing-stop"),
+                "move" => t!("queue-nothing-move"),
+                "remove" => t!("queue-nothing-remove"),
+                "restore" => t!("queue-nothing-restore"),
+                "retry" => t!("queue-nothing-retry"),
+                "continue" => t!("queue-nothing-continue"),
+                _ => t!("queue-nothing-discard"),
+            },
+            TaskError::Queue(QueueError::Nothing) => t!("queue-nothing-stop"),
+            TaskError::BadPatch(detail) => t!("queue-bad-patch", detail = detail.clone()),
+            TaskError::Queue(QueueError::NotWaiting(id)) => t!("queue-not-waiting", id = id.clone()),
+            TaskError::Queue(QueueError::NotRemoved(id)) => t!("queue-not-removed", id = id.clone()),
+            TaskError::Create(error) => error.localize(),
+        }
+    }
+}
+
+/// An order of the queue over a task: a refusal says which order found nothing.
+fn about(order: &'static str, error: QueueError) -> TaskError {
+    match error {
+        QueueError::Nothing | QueueError::NotFound(_) => TaskError::Nothing(order),
+        other => TaskError::Queue(other),
+    }
+}
+
+fn queue_error(error: EnqueueError) -> CreateError {
+    match error {
+        EnqueueError::Store(detail) => CreateError::Queue(t!("queue-store-failed", detail = detail)),
+        EnqueueError::Conflict { job_id, .. } => CreateError::Queue(t!("queue-conflict", job = job_id)),
+    }
+}
+
+/// Queues one picture of a task as a job that keeps its record, and answers the job's id.
+pub(super) async fn enqueue_unit(deps: &Deps, task: &str, prepared: &Prepared, index: u32, seed: u64, ahead: bool) -> Result<String, CreateError> {
+    let mut one = prepared.clone();
+    one.recipe.seed = Some(seed);
+    one.recipe.count = 1;
+    let info = json!({
+        "task": task,
+        "index": index,
+        "count": prepared.recipe.count,
+        "operation": one.recipe.operation.name(),
+        "model": one.recipe.model,
+        "prompt": one.recipe.prompt,
+        "width": one.recipe.width,
+        "height": one.recipe.height,
+        "seed": seed,
+    });
+    let args = json!({ "task": task, "index": index, "recipe": one.recipe });
+    let mut meta = JobMeta::new(kind_of(one.recipe.operation), None).with_task(task).with_info(info).stored(deps.tasks.unit_dir(task, index), args);
+    if ahead || one.recipe.source.is_some() {
+        meta = meta.ahead();
+    }
+    let slot = Arc::new(preview::Slot::default());
+    let (unit_deps, unit_task, unit_slot) = (deps.clone(), task.to_string(), slot.clone());
+    let body: crate::jobs::JobFn = Box::new(move |progress| run_unit(&unit_deps, &one, &unit_task, index, &unit_slot, progress));
+    let job_id = deps.jobs.enqueue(meta, body).await.map_err(queue_error)?;
+    deps.previews.bind(&job_id, &slot);
+    Ok(job_id)
+}
+
+/// Queues the given units of a task again, each with its own seed and the task's recipe.
+async fn requeue(deps: &Deps, batch: &Batch, which: &[u32]) -> Result<(), TaskError> {
+    let (library, engines, assets, recipe) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone(), batch.recipe.clone());
+    let prepared = tokio::task::spawn_blocking(move || prepare(recipe, &library, &engines, &assets))
+        .await
+        .map_err(|error| CreateError::Queue(error.to_string()))??;
+    for &index in which {
+        let Some(unit) = batch.units.iter().find(|unit| unit.index == index) else { continue };
+        let job_id = enqueue_unit(deps, &batch.id, &prepared, index, unit.seed, batch.ahead).await?;
+        deps.tasks.set_unit(&batch.id, index, |unit| {
+            unit.job_id = job_id;
+            unit.state = "queued".into();
+            unit.work = None;
+            unit.error = None;
+        });
+    }
+    Ok(())
+}
+
+/// The units of the given state, as the task keeps them now.
+fn indexes_in(batch: &Batch, state: &str) -> Vec<u32> {
+    batch.units.iter().filter(|unit| unit.state == state).map(|unit| unit.index).collect()
+}
+
+fn known(deps: &Deps, id: &str) -> Result<Batch, TaskError> {
+    deps.tasks.get(id).ok_or_else(|| TaskError::NotFound(id.to_string()))
+}
+
+/// Queues again the pictures of a task that failed; the pictures that were made are not made again.
+pub(crate) async fn retry(deps: &Deps, id: &str) -> Result<Value, TaskError> {
+    let batch = known(deps, id)?;
+    let failed = indexes_in(&batch, "error");
+    if failed.is_empty() {
+        return Err(TaskError::Nothing("retry"));
+    }
+    requeue(deps, &batch, &failed).await?;
+    view_of(deps, id).await
+}
+
+/// Queues again the pictures a restart interrupted; the pictures that were made are not made again.
+pub(crate) async fn resume(deps: &Deps, id: &str) -> Result<Value, TaskError> {
+    let batch = known(deps, id)?;
+    let interrupted = indexes_in(&batch, "interrupted");
+    if interrupted.is_empty() {
+        return Err(TaskError::Nothing("continue"));
+    }
+    requeue(deps, &batch, &interrupted).await?;
+    view_of(deps, id).await
+}
+
+/// Gives up the pictures a restart interrupted: they end as cancelled and stay in the history.
+pub(crate) async fn discard(deps: &Deps, id: &str) -> Result<Value, TaskError> {
+    let batch = known(deps, id)?;
+    let interrupted = indexes_in(&batch, "interrupted");
+    if interrupted.is_empty() {
+        return Err(TaskError::Nothing("discard"));
+    }
+    for index in interrupted {
+        let dir = deps.tasks.unit_dir(id, index);
+        match job_store::read(&dir) {
+            Ok(Some(_)) => {
+                if let Err(error) = job_store::update(&dir, |record| record.state = job_store::STATE_CANCELLED.into()) {
+                    return Err(TaskError::Create(CreateError::Queue(error)));
+                }
+            }
+            Ok(None) => {}
+            Err(error) => return Err(TaskError::Create(CreateError::Queue(error))),
+        }
+        deps.tasks.set_unit(id, index, |unit| unit.state = "cancelled".into());
+    }
+    crate::app::publish(json!({ "changed": "queue", "why": "discarded", "task": id }));
+    view_of(deps, id).await
+}
+
+/// The same task again, seeds included: the recipe as it was kept.
+pub(crate) async fn repeat(deps: &Deps, id: &str) -> Result<super::Task, TaskError> {
+    let batch = known(deps, id)?;
+    Ok(super::submit(deps, batch.recipe, false).await?)
+}
+
+/// A task made from this one's recipe with changes: `patch` is a JSON merge patch (a null removes a field, so a
+/// removed seed asks for new ones).
+pub(crate) async fn duplicate(deps: &Deps, id: &str, patch: &Value) -> Result<super::Task, TaskError> {
+    let batch = known(deps, id)?;
+    if !patch.is_object() {
+        return Err(TaskError::BadPatch(t!("queue-patch-not-object")));
+    }
+    let mut recipe = serde_json::to_value(&batch.recipe).map_err(|error| TaskError::BadPatch(error.to_string()))?;
+    merge_patch(&mut recipe, patch);
+    let changed: Recipe = serde_json::from_value(recipe).map_err(|error| TaskError::BadPatch(error.to_string()))?;
+    Ok(super::submit(deps, changed, false).await?)
+}
+
+fn merge_patch(target: &mut Value, patch: &Value) {
+    let Value::Object(changes) = patch else {
+        *target = patch.clone();
+        return;
+    };
+    if !target.is_object() {
+        *target = json!({});
+    }
+    if let Value::Object(fields) = target {
+        for (key, change) in changes {
+            if change.is_null() {
+                fields.remove(key);
+            } else {
+                merge_patch(fields.entry(key.clone()).or_insert(Value::Null), change);
+            }
+        }
+    }
+}
+
+/// How a stop reaches the task: `now` tells the picture in hand to stop at its next step.
+pub(crate) async fn stop(deps: &Deps, id: &str, now: bool) -> Result<Value, TaskError> {
+    known(deps, id)?;
+    let stopped = deps.jobs.stop(&Target::Task(id.to_string()), now).await.map_err(|error| about("stop", error))?;
+    let mut answer = view_of(deps, id).await?;
+    answer["stopped"] = json!({
+        "waiting_cancelled": stopped.waiting_cancelled.len(),
+        "running_stopping": stopped.running_stopping,
+        "running_finishing": stopped.running_finishing,
+    });
+    Ok(answer)
+}
+
+pub(crate) async fn move_task(deps: &Deps, id: &str, to: MoveTo) -> Result<Value, TaskError> {
+    known(deps, id)?;
+    deps.jobs.move_jobs(&Target::Task(id.to_string()), to).await.map_err(|error| about("move", error))?;
+    view_of(deps, id).await
+}
+
+pub(crate) async fn remove_task(deps: &Deps, id: &str) -> Result<Value, TaskError> {
+    known(deps, id)?;
+    deps.jobs.remove_waiting(&Target::Task(id.to_string())).await.map_err(|error| about("remove", error))?;
+    view_of(deps, id).await
+}
+
+pub(crate) async fn restore_task(deps: &Deps, id: &str) -> Result<Value, TaskError> {
+    known(deps, id)?;
+    deps.jobs.restore(&Target::Task(id.to_string())).await.map_err(|error| about("restore", error))?;
+    view_of(deps, id).await
+}
+
+/// Empties the history of the queue: the finished jobs and the records of the tasks that are all over.
+pub(crate) async fn clear_finished(deps: &Deps) -> Value {
+    let jobs = deps.jobs.clear_finished().await;
+    let tasks = deps.tasks.clear_finished();
+    json!({ "jobs": jobs.len(), "tasks": tasks })
+}
+
+pub(crate) async fn list(deps: &Deps) -> Value {
+    let mut tasks = Vec::new();
+    for batch in deps.tasks.newest_first() {
+        tasks.push(view(deps, &batch).await);
+    }
+    json!({ "tasks": tasks, "queue": deps.jobs.state().await })
+}
+
+pub(crate) async fn view_of(deps: &Deps, id: &str) -> Result<Value, TaskError> {
+    Ok(view(deps, &known(deps, id)?).await)
+}
+
+fn status_of(counts: &HashMap<String, u64>) -> &'static str {
+    let has = |state: &str| counts.get(state).copied().unwrap_or(0) > 0;
+    if has("running") {
+        "running"
+    } else if has("queued") {
+        "queued"
+    } else if has("removed") {
+        "removed"
+    } else if has("interrupted") {
+        "interrupted"
+    } else if has("error") {
+        "failed"
+    } else if has("cancelled") {
+        "cancelled"
+    } else {
+        "done"
+    }
+}
+
+/// A task as the window and the agent read it: the status of the whole, then each unit with what is known of
+/// it now (the job's own state while the queue still has the job, the kept one after).
+async fn view(deps: &Deps, batch: &Batch) -> Value {
+    let mut counts: HashMap<String, u64> = HashMap::new();
+    let mut units = Vec::with_capacity(batch.units.len());
+    let (mut eta, mut cancelling) = (None, false);
+    for unit in &batch.units {
+        let live = if unit.job_id.is_empty() { None } else { deps.jobs.snapshot(&unit.job_id).await };
+        let mut row = json!({ "index": unit.index, "seed": unit.seed, "job_id": unit.job_id, "status": unit.state, "work": unit.work, "error": unit.error });
+        if let Some(live) = live {
+            for key in ["status", "stage", "pct", "eta_s", "position", "cancelling", "error_details"] {
+                if !live[key].is_null() {
+                    row[key] = live[key].clone();
+                }
+            }
+            if let Some(work) = live["result"]["work"].as_str() {
+                row["work"] = json!(work);
+            }
+            if let Some(code) = live["error_details"]["code"].as_str() {
+                row["error"] = json!(code);
+            }
+            if live["error"].is_string() {
+                row["error_text"] = live["error"].clone();
+            }
+            if live["status"] == "running" {
+                eta = live["eta_s"].as_u64().or(eta);
+                cancelling |= live["cancelling"] == true;
+            }
+        }
+        *counts.entry(row["status"].as_str().unwrap_or("queued").to_string()).or_default() += 1;
+        units.push(row);
+    }
+    let done = counts.get("done").copied().unwrap_or(0);
+    json!({
+        "id": batch.id,
+        "created_at": batch.created_at,
+        "status": status_of(&counts),
+        "stopping": cancelling,
+        "partial": done > 0 && (done as usize) < batch.units.len(),
+        "count": batch.units.len(),
+        "counts": counts,
+        "eta_s": eta,
+        "recipe": batch.recipe,
+        "units": units,
+    })
+}
+
+/// Writes a new task's record before any unit is queued: a unit whose record cannot be written is never run.
+pub(super) fn new_batch(id: &str, recipe: Recipe, ahead: bool, first_seed: u64, count: u32) -> Batch {
+    let units = (0..count).map(|index| UnitRec { index, seed: super::seed_of(first_seed, index), job_id: String::new(), state: "queued".into(), work: None, error: None }).collect();
+    Batch { id: id.to_string(), created_at: now_secs(), recipe, ahead, units }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unit(index: u32, state: &str) -> UnitRec {
+        UnitRec { index, seed: u64::from(index), job_id: String::new(), state: state.into(), work: None, error: None }
+    }
+
+    #[test]
+    fn only_the_units_in_the_asked_state_are_picked() {
+        let batch = Batch {
+            id: "t".into(),
+            created_at: 0,
+            recipe: serde_json::from_value(json!({ "model": "mock" })).unwrap(),
+            ahead: false,
+            units: vec![unit(0, "done"), unit(1, "error"), unit(2, "cancelled"), unit(3, "error"), unit(4, "interrupted")],
+        };
+        assert_eq!(indexes_in(&batch, "error"), [1, 3]);
+        assert_eq!(indexes_in(&batch, "interrupted"), [4]);
+    }
+
+    #[test]
+    fn a_patch_changes_what_it_names_and_a_null_removes() {
+        let mut recipe = json!({ "model": "mock", "prompt": "a", "seed": 5, "raw": { "detail": 2, "x": 1 } });
+        merge_patch(&mut recipe, &json!({ "prompt": "b", "seed": null, "raw": { "detail": 3 } }));
+        assert_eq!(recipe, json!({ "model": "mock", "prompt": "b", "raw": { "detail": 3, "x": 1 } }));
+    }
+
+    #[test]
+    fn the_status_of_a_task_follows_its_units() {
+        let of = |pairs: &[(&str, u64)]| status_of(&pairs.iter().map(|(state, n)| (state.to_string(), *n)).collect());
+        assert_eq!(of(&[("done", 2), ("running", 1)]), "running");
+        assert_eq!(of(&[("done", 2), ("queued", 1)]), "queued");
+        assert_eq!(of(&[("done", 2), ("interrupted", 2)]), "interrupted");
+        assert_eq!(of(&[("done", 1), ("error", 1), ("cancelled", 1)]), "failed");
+        assert_eq!(of(&[("done", 1), ("cancelled", 3)]), "cancelled");
+        assert_eq!(of(&[("done", 4)]), "done");
+    }
+}

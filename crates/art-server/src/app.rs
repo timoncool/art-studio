@@ -9,6 +9,7 @@ mod guard;
 mod hub;
 mod journal;
 mod localize;
+mod queue_api;
 mod revisions;
 mod secrets_api;
 pub mod service;
