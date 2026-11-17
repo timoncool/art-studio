@@ -51,14 +51,19 @@ fn engine_role(role: PartRole) -> Role {
 }
 
 /// The downloads of the engine build a listed model runs on at this computer, ahead of the model's own. The
-/// CUDA build is taken when the manifest of downloads has it and the computer has a card it runs on; else the
-/// Vulkan build, which runs on any card with a driver.
+/// CUDA 12 build is taken when the manifest of downloads has it and the card is an NVIDIA one the build and the
+/// driver run on (`hw::cuda_build`; a card the CUDA 13 build would take runs the CUDA 12 one too, which is the only
+/// one there is); else the Vulkan build, which runs on any card with a driver.
 pub(crate) fn engine_downloads(engine: &str) -> Vec<&'static str> {
+    let listed: Vec<&str> = crate::setup::manifest().iter().map(|component| component.id).collect();
+    engine_downloads_for(engine, &listed, crate::engines::hw::gpu_report().cuda_build.is_some())
+}
+
+fn engine_downloads_for(engine: &str, listed: &[&str], runs_cuda: bool) -> Vec<&'static str> {
     if engine != art_engine_sdcpp::ENGINE_ID {
         return Vec::new();
     }
-    let listed: Vec<&str> = crate::setup::manifest().iter().map(|component| component.id).collect();
-    if listed.contains(&"sd-engine-cuda12") && crate::engines::hw::total_vram() > 0 {
+    if listed.contains(&"sd-engine-cuda12") && runs_cuda {
         vec!["sd-engine-cuda12", "cuda12-runtime"]
     } else {
         vec!["sd-engine-vulkan"]
@@ -141,7 +146,7 @@ fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, root: &Pat
 }
 
 fn all(engines: &Engines) -> Vec<(Card, Resolved)> {
-    let (root, doc, vram) = (engines.root(), families::doc(), crate::engines::hw::total_vram());
+    let (root, doc, vram) = (engines.root(), families::doc(), crate::engines::hw::card_memory());
     doc.families.iter().filter_map(|listed| of_listed(doc, listed, engines, root, vram)).chain(engines.entries().iter().flat_map(of_entry)).collect()
 }
 
@@ -221,5 +226,15 @@ mod tests {
         std::fs::remove_file(root.path().join("models/image/krea2-turbo-Q4_K_M.gguf")).unwrap();
         let (card, _) = of_listed(&doc, &listed, &engines, root.path(), 0).unwrap();
         assert!(card.unavailable.is_some_and(|reason| reason.code == "not_installed" && reason.detail.contains("krea2-turbo-Q4_K_M.gguf")));
+    }
+
+    #[test]
+    fn an_nvidia_card_the_cuda_build_runs_on_takes_it_and_every_other_card_takes_vulkan() {
+        let with_cuda = ["sd-engine-vulkan", "sd-engine-cuda12", "cuda12-runtime"];
+        let id = art_engine_sdcpp::ENGINE_ID;
+        assert_eq!(engine_downloads_for(id, &with_cuda, true), ["sd-engine-cuda12", "cuda12-runtime"]);
+        assert_eq!(engine_downloads_for(id, &with_cuda, false), ["sd-engine-vulkan"]);
+        assert_eq!(engine_downloads_for(id, &["sd-engine-vulkan"], true), ["sd-engine-vulkan"]);
+        assert!(engine_downloads_for("another", &with_cuda, true).is_empty());
     }
 }

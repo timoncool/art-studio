@@ -1,0 +1,126 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { stageOf } from "../src/lib/firstRunStage";
+import { downloadPlan, howInstalled } from "../src/lib/firstRunPlan";
+import { statsBoxValue, statsToRecord } from "../src/lib/studioHub";
+import type { FirstRunReport } from "../src/lib/api";
+
+const source = (file: string) => readFileSync(join(import.meta.dirname, "..", "src", file), "utf8");
+
+describe("the first run is shown until pictures can be made or the person left it", () => {
+  it("shows it on a clean folder", () => {
+    expect(stageOf({ ready: false, firstRun: { passed: false, waitsForExit: false } })).toBe("setup");
+  });
+  it("opens the studio when what it needs is on disk", () => {
+    expect(stageOf({ ready: true, firstRun: { passed: false, waitsForExit: false } })).toBe("ready");
+  });
+  it("opens the studio for a person who went on without the models", () => {
+    expect(stageOf({ ready: false, firstRun: { passed: true, waitsForExit: false } })).toBe("ready");
+  });
+  it("shows it on a computer that cannot run the least model, although nothing is required there", () => {
+    expect(stageOf({ ready: true, firstRun: { passed: false, waitsForExit: true } })).toBe("setup");
+  });
+  it("lets a person who took one of its exits in", () => {
+    expect(stageOf({ ready: true, firstRun: { passed: true, waitsForExit: false } })).toBe("ready");
+  });
+});
+
+const report = (minimum: Partial<NonNullable<FirstRunReport["minimum"]>>): FirstRunReport => ({
+  passed: false, how: null, low_memory: false, mode: "local", gpu: { name: "Card", vram_bytes: 24 * 2 ** 30 }, ram_bytes: 0, verdict: "ready", reason: "", exits: ["look_around"],
+  recommended_set: null, free_bytes: null, sets: [],
+  minimum: {
+    set: "s", family: "least", name: "Least", quant: "q", fit: "fits", files: [{ id: "f1", name: "Model file", role: "diffusion", bytes: 10, presence: "missing", required: true }],
+    builds: [{ id: "engine", name: "Build", bytes: 5, installed: false }], missing_bytes: 15, gated: true, models_ready: false, picture_family: "least", picture_name: "Least", ...minimum,
+  },
+});
+
+describe("the download screen follows what is on disk", () => {
+  it("lists the engine and the files of the least model, with where a neighbour gave them", () => {
+    const plan = downloadPlan(report({}), "Engine", [{ id: "f1", takenFrom: "yue2" }]);
+    expect(plan.rows.map((row) => [row.id, row.takenFrom])).toEqual([["engine", null], ["f1", "yue2"]]);
+    expect(plan.rows[0].name).toBe("Engine: Build");
+    expect([plan.missing, plan.family, plan.found]).toEqual([15, "least", null]);
+  });
+  it("lists the files of the model that was brought and names it when it is not the least one", () => {
+    const brought = { id: "b1", name: "Brought file", role: "diffusion", bytes: 20, presence: "installed" as const, required: true };
+    const plan = downloadPlan(report({ models_ready: true, picture_family: "brought", picture_name: "Brought", files: [brought], missing_bytes: 5 }), "Engine", []);
+    expect(plan.rows.map((row) => [row.id, row.done])).toEqual([["engine", false], ["b1", true]]);
+    expect([plan.missing, plan.family, plan.found]).toEqual([5, "brought", "Brought"]);
+  });
+  it("keeps the rows and the neighbour's label when the least model itself is whole", () => {
+    const whole = { id: "f1", name: "Model file", role: "diffusion", bytes: 10, presence: "installed" as const, required: true };
+    const plan = downloadPlan(report({ models_ready: true, files: [whole], missing_bytes: 0 }), "Engine", [{ id: "f1", takenFrom: "yue2" }]);
+    expect(plan.rows.map((row) => [row.id, row.done, row.takenFrom])).toEqual([["engine", false, null], ["f1", true, "yue2"]]);
+    expect(plan.found).toBeNull();
+  });
+  it("records the models of the person when they were there at the start or were imported", () => {
+    expect(howInstalled(false, false)).toBe("installed");
+    expect(howInstalled(true, false)).toBe("own_models");
+    expect(howInstalled(false, true)).toBe("own_models");
+  });
+});
+
+describe("the statistics box of the first run follows what is recorded", () => {
+  const recorded = (acknowledged: boolean, enabled: boolean) => ({ enabled, acknowledged, disabledByEnv: false, install: null });
+  it("starts unticked when nothing was answered, whatever the hub's default says", () => {
+    expect(statsBoxValue(recorded(false, true), null)).toBe(false);
+    expect(statsBoxValue(undefined, null)).toBe(false);
+  });
+  it("starts ticked for a person who ticked it before, so reopening the run does not take the tick away", () => {
+    expect(statsBoxValue(recorded(true, true), null)).toBe(true);
+    expect(statsToRecord(recorded(true, true), null)).toBeNull();
+  });
+  it("records the box only when the person changed it, or when nothing was ever answered", () => {
+    expect(statsToRecord(recorded(true, true), false)).toBe(false);
+    expect(statsToRecord(recorded(false, true), true)).toBe(true);
+    expect(statsToRecord(recorded(false, true), null)).toBe(false);
+    expect(statsToRecord(recorded(true, false), null)).toBeNull();
+  });
+  it("records nothing until the hub's state is known", () => {
+    expect(statsToRecord(undefined, null)).toBeNull();
+    expect(statsToRecord(undefined, true)).toBeNull();
+  });
+  it("records nothing while DO_NOT_TRACK or STUDIO_TELEMETRY=0 turn statistics off, and shows the box unticked", () => {
+    const byEnv = { enabled: false, acknowledged: false, disabledByEnv: true, install: null };
+    expect(statsToRecord(byEnv, true)).toBeNull();
+    expect(statsToRecord(byEnv, null)).toBeNull();
+    expect(statsBoxValue(byEnv, null)).toBe(false);
+    const run = source("components/setup/FirstRun.tsx");
+    expect(run).toContain("disabled={!hub || byEnv}");
+    expect(run).toContain('byEnv ? t("hub.byEnv")');
+  });
+  it("records no statistics choice on the person's behalf when the window starts", () => {
+    expect(source("App.tsx")).not.toContain("setTelemetry");
+  });
+  it("shows the box in Settings ticked only after the choice was recorded", () => {
+    expect(source("components/settings/PrivacySection.tsx")).toContain("tel?.enabled && tel.acknowledged");
+  });
+});
+
+describe("the first run records the statistics answer and the strip shows its errors", () => {
+  it("records the box when Next goes to the download, before the mode is saved", () => {
+    const run = source("components/setup/FirstRun.tsx");
+    const next = run.slice(run.indexOf("const next = async"));
+    expect(next.indexOf("await rememberStats()")).toBeGreaterThan(-1);
+    expect(next.indexOf("await rememberStats()")).toBeLessThan(next.indexOf('firstRunMode("local")'));
+  });
+  it("keeps the screen on a failed look and offers Try again, and the way out when nothing was read yet", () => {
+    const run = source("components/setup/FirstRun.tsx");
+    expect(run).not.toMatch(/if \(lastError\) return/);
+    expect(run).toContain("if (!report && lastError) return shell(null);");
+    const banner = run.slice(run.indexOf("{lastError && ("), run.indexOf("{body}"));
+    expect(banner).toContain("onClick={() => void loadReport()}");
+    expect(banner).toContain('leave("look_around")');
+  });
+  it("shows an unreadable first-run record as the failed stage with its code", () => {
+    const app = source("App.tsx");
+    expect(app).toContain('setStage(unread ? "failed" : stageOf(s))');
+    expect(app).toContain("(${unread.code})");
+  });
+  it("keeps polling after a failed look and shows the error with the strip", () => {
+    const strip = source("components/shell/GettingStarted.tsx");
+    expect(strip).toMatch(/setUnread\(e\.message\);\s*timer = window\.setTimeout\(look/);
+    expect(strip).toContain("{unreadBanner}");
+  });
+});

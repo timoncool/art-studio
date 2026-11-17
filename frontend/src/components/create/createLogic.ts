@@ -41,13 +41,16 @@ export function aspectFor(model: ModelCard, size: Size): Aspect | null {
   return null;
 }
 
+/** What was typed for a picture: its template when it keeps one (the text that ran is only what one draw of it gave), else the text that ran. */
+export const typedOf = (recipe: Pick<Recipe, "prompt" | "template">, ran: string): string => recipe.template ?? recipe.prompt ?? ran;
+
 /** What a past generation gives back to the form; an absent field leaves the form's own value. */
 export type Recalled = { prompt?: string; modelId?: string; aspect?: Aspect; count?: number; steps?: string; negative?: string; seed?: string; exactSize?: Size };
 
 type Own = { prompt: string; model: string; size: Size | undefined; units: number };
 
 function formOf(recipe: Recipe | null, own: Own, models: ModelCard[]): Recalled {
-  const given: Recalled = { prompt: own.prompt };
+  const given: Recalled = { prompt: recipe?.template ?? own.prompt };
   const card = models.find((one) => one.id === own.model);
   if (card) {
     given.modelId = card.id;
@@ -69,6 +72,21 @@ export function recalled(task: TaskView, recipe: Recipe | null, models: ModelCar
   return formOf(recipe, { prompt: task.prompt, model: task.model, size: task.units[0]?.size, units: task.units.length }, models);
 }
 
+/** Why a task's recipe could not be given back to the form: its model is not in the list, its source picture is not among the pictures of the screen, the model cannot do the operation, or the form has no mode for it. */
+export type RecallFailure =
+  | { why: "model"; model: string }
+  | { why: "source" }
+  | { why: "mode"; model: string }
+  | { why: "operation"; operation: string };
+
+/** What a task's recipe gives back to the form when the task is not on this screen (made by an agent, or before a restart). The seed stays the person's. */
+export function recalledOfRecipe(recipe: Recipe, models: ModelCard[]): Recalled {
+  const size = recipe.width != null && recipe.height != null ? { width: recipe.width, height: recipe.height } : undefined;
+  const given = formOf(recipe, { prompt: recipe.prompt ?? "", model: recipe.model, size, units: recipe.count ?? 1 }, models);
+  if (!given.aspect && size) given.exactSize = size;
+  return given;
+}
+
 export type RecallPart = "all" | "noSeed" | "prompt" | "seed" | "size";
 
 /** What one picture gives back to the form for a repeat command; null when it has no such part to give. */
@@ -76,7 +94,7 @@ export function recalledOfWork(work: Work, part: RecallPart, models: ModelCard[]
   const recipe = work.recipe;
   const size = work.width > 0 && work.height > 0 ? { width: work.width, height: work.height } : undefined;
   const seed = Number.isFinite(work.origin.seed) ? String(work.origin.seed) : null;
-  const prompt = recipe.prompt ?? work.prompt;
+  const prompt = typedOf(recipe, work.prompt);
   switch (part) {
     case "all":
     case "noSeed": {

@@ -1,0 +1,224 @@
+//! The engine's builds on the disk as the Engines screen manages them: a build held back from updates, the copy of
+//! the build an update replaced (to go back to), and a folder of the person's own. The engine's library stays
+//! loaded in the process, so a swap of folders is staged and done at the next start, before anything loads it.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use art_engine_api::BackendId;
+use serde::{Deserialize, Serialize};
+
+use super::registry::{SDCPP_CUDA12_DIR, SDCPP_VULKAN_DIR};
+
+pub(crate) const FILE: &str = "engines.json";
+
+/// A build of an engine the program downloads: the manifest component, what it computes on and where it lies.
+pub(crate) struct Build {
+    pub(crate) engine: &'static str,
+    pub(crate) component: &'static str,
+    pub(crate) backend: BackendId,
+    pub(crate) dir: &'static str,
+}
+
+pub(crate) const BUILDS: &[Build] = &[
+    Build { engine: art_engine_sdcpp::ENGINE_ID, component: "sd-engine-cuda12", backend: BackendId::Cuda12, dir: SDCPP_CUDA12_DIR },
+    Build { engine: art_engine_sdcpp::ENGINE_ID, component: "sd-engine-vulkan", backend: BackendId::Vulkan, dir: SDCPP_VULKAN_DIR },
+];
+
+pub(crate) fn build_of(component: &str) -> Option<&'static Build> {
+    BUILDS.iter().find(|build| build.component == component)
+}
+
+/// The revision of a component's build on the disk: the one a rollback left, else the one its install record names
+/// (an older build of an earlier release has its own address there, whatever the manifest lists now).
+pub(crate) fn installed_commit(root: &Path, component: &str, settings: &Settings) -> Option<String> {
+    settings.active.get(component).cloned().or_else(|| {
+        let listed = crate::setup::manifest().into_iter().find(|c| c.id == component)?;
+        let file = listed.files.first()?;
+        crate::setup::recorded_url(root, file).and_then(|url| commit_of_url(&url))
+    })
+}
+
+/// An engine build of this release that replaces an earlier one on the disk.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Pending {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) reason: String,
+    /// What is still to be downloaded, in bytes.
+    pub(crate) bytes: u64,
+}
+
+/// The builds whose earlier version is on the disk and not held: updates of this release the window offers. A build
+/// that is not on the disk at all is a download of the Models screen, not an update.
+pub(crate) fn pending_updates(root: &Path, settings: &Settings) -> Vec<Pending> {
+    crate::setup::manifest()
+        .into_iter()
+        .filter(|component| build_of(component.id).is_some() && component.delivery == crate::setup::Delivery::Download && !settings.held.contains(component.id))
+        .filter_map(|component| {
+            let status = crate::setup::component_status(root, &component);
+            (!status.installed && crate::setup::has_earlier_version(root, &component)).then(|| Pending {
+                id: component.id.to_string(),
+                name: component.name.clone(),
+                reason: crate::setup::update_reason(component.id),
+                bytes: status.size.saturating_sub(status.bytes_on_disk),
+            })
+        })
+        .collect()
+}
+
+/// The revision the manifest of this release lists for a component.
+pub(crate) fn listed_commit(component: &str) -> Option<String> {
+    crate::setup::manifest().into_iter().find(|c| c.id == component).and_then(|c| c.files.first().and_then(|file| commit_of_url(file.url)))
+}
+
+/// A folder of the person's own that holds an engine's library.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct OwnFolder {
+    pub(crate) backend: BackendId,
+    pub(crate) dir: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Settings {
+    /// Components held where they are: an update of them is not offered.
+    #[serde(default)]
+    pub(crate) held: BTreeSet<String>,
+    /// Component id to the revision of the build on the disk, where it is not the one the manifest lists (after
+    /// going back).
+    #[serde(default)]
+    pub(crate) active: BTreeMap<String, String>,
+    /// Engine id to the folder the person pointed it at.
+    #[serde(default)]
+    pub(crate) folders: BTreeMap<String, OwnFolder>,
+    /// Components whose earlier build is swapped in at the next start.
+    #[serde(default)]
+    pub(crate) rollback: Vec<String>,
+}
+
+impl Settings {
+    /// The settings on disk; a file that does not parse is an error, not an empty state.
+    pub(crate) fn load(root: &Path) -> Result<Settings, String> {
+        let path = root.join(FILE);
+        match std::fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
+            Err(e) => Err(format!("{}: {e}", path.display())),
+        }
+    }
+
+    pub(crate) fn save(&self, root: &Path) -> Result<(), String> {
+        let text = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        crate::platform::fs::write_atomic(&root.join(FILE), &text)
+    }
+}
+
+/// The revision of an engine's build as its download address names it: `.../engine-b0d4b74/sd-b0d4b74-...`.
+pub(crate) fn commit_of_url(url: &str) -> Option<String> {
+    let tag = url.split('/').find_map(|part| part.strip_prefix("engine-"))?;
+    (!tag.is_empty() && tag.chars().all(|c| c.is_ascii_hexdigit())).then(|| tag.to_string())
+}
+
+fn sibling(dir: &Path, suffix: &str) -> PathBuf {
+    let mut name = dir.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    name.push(suffix);
+    dir.with_file_name(name)
+}
+
+const KEPT: &str = "kept.json";
+
+#[derive(Serialize, Deserialize)]
+struct Kept {
+    commit: String,
+}
+
+fn write_kept(folder: &Path, commit: &str) -> Result<(), String> {
+    let marker = serde_json::to_vec(&Kept { commit: commit.to_string() }).map_err(|e| e.to_string())?;
+    crate::platform::fs::write_atomic(&folder.join(KEPT), &marker)
+}
+
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
+/// Keeps the build in `dir` (of revision `commit`) as its `.previous` before an update replaces it; the copy that
+/// was kept before goes to the system trash. `false` when there is no folder to keep.
+pub(crate) fn keep_previous(dir: &Path, commit: &str) -> Result<bool, String> {
+    if !dir.is_dir() {
+        return Ok(false);
+    }
+    let previous = sibling(dir, ".previous");
+    if previous.exists() {
+        trash::delete(&previous).map_err(|e| format!("{}: {e}", previous.display()))?;
+    }
+    copy_dir(dir, &previous).map_err(|e| format!("{}: {e}", previous.display()))?;
+    write_kept(&previous, commit)?;
+    Ok(true)
+}
+
+/// The revision of the kept earlier build, when there is one.
+pub(crate) fn previous_commit(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(sibling(dir, ".previous").join(KEPT)).ok()?;
+    serde_json::from_str::<Kept>(&text).ok().map(|kept| kept.commit)
+}
+
+/// Swaps the build in `dir` (of revision `current`) with the kept one: the replaced build becomes the new
+/// `.previous`, so going back can be undone. Only before anything loads the library.
+pub(crate) fn swap_with_previous(dir: &Path, current: &str) -> Result<(), String> {
+    let previous = sibling(dir, ".previous");
+    if !previous.is_dir() {
+        return Err(format!("{}: no earlier build is kept", previous.display()));
+    }
+    let swapping = sibling(dir, ".swapping");
+    let step = |from: &Path, to: &Path| std::fs::rename(from, to).map_err(|e| format!("{} -> {}: {e}", from.display(), to.display()));
+    step(dir, &swapping)?;
+    step(&previous, dir)?;
+    step(&swapping, &previous)?;
+    write_kept(&previous, current)
+}
+
+/// Does the swaps the settings stage, once. `current` gives the revision of the build in a component's folder.
+/// A swap that failed stays staged and its error is returned.
+pub(crate) fn apply_pending(root: &Path, current: &dyn Fn(&str, &Settings) -> Option<String>) -> Result<Vec<String>, String> {
+    let mut settings = Settings::load(root)?;
+    if settings.rollback.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (mut done, mut failed) = (Vec::new(), Vec::new());
+    for component in std::mem::take(&mut settings.rollback) {
+        let Some(build) = build_of(&component) else { continue };
+        let dir = root.join(build.dir);
+        let now = current(&component, &settings).unwrap_or_default();
+        let back_to = previous_commit(&dir);
+        match swap_with_previous(&dir, &now) {
+            Ok(()) => {
+                match back_to {
+                    Some(commit) => settings.active.insert(component.clone(), commit),
+                    None => settings.active.remove(&component),
+                };
+                settings.held.insert(component.clone());
+                done.push(component);
+            }
+            Err(e) => failed.push((component, e)),
+        }
+    }
+    settings.rollback = failed.iter().map(|(component, _)| component.clone()).collect();
+    settings.save(root)?;
+    match failed.first() {
+        Some((_, e)) => Err(e.clone()),
+        None => Ok(done),
+    }
+}
+
+#[cfg(test)]
+mod tests;

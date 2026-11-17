@@ -8,6 +8,13 @@ A desktop studio for creating and editing images on your own computer. In develo
 - Where copied code comes from: [docs/SOURCES.md](docs/SOURCES.md)
 - Driving the studio through MCP: [docs/mcp-skill.md](docs/mcp-skill.md)
 
+## Going back to an earlier version
+
+Before an update changes the library index, the studio copies it beside itself as `library.db.schema-N.bak` (in the
+data folder, in its `data` subfolder) and never deletes the copy. To go back: close the studio, install the earlier
+version, delete `library.db` and the `library.db-wal` and `library.db-shm` files beside it, and rename the copy to
+`library.db`. The pictures and their records are not touched by an update. The same text is in the studio's help (F1).
+
 ## Build
 
 ```bash

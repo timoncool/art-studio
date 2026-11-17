@@ -1,9 +1,9 @@
 import { create } from "zustand";
-import { art, type PictureRef, type Size } from "../../../../lib/art";
+import { art, type ModelCard, type PictureRef, type Size } from "../../../../lib/art";
 import { useCreate } from "../../createStore";
-import type { Words } from "../../sections";
+import type { SwitchChange, SwitchLine, Words } from "../../sections";
 import { bitmapOf, rendered } from "./image";
-import { codeOf, cutCount, moved, orderMap, renderPlan, renumbered, unworded, type Detail, type Meaning, type Rect, type Slot } from "./logic";
+import { codeOf, cutCount, followLimit, limitOf, moved, orderMap, renderPlan, renumbered, unworded, type Detail, type Meaning, type Rect, type Slot } from "./logic";
 
 type State = {
   slots: Slot[];
@@ -142,12 +142,19 @@ export function undoRemoval(): void {
   for (const { slot } of undo.removed) if (slot.sent.state === "pending") void prepare(slot.id);
 }
 
+/** What the person chose stands against a later model switch: the slot no longer comes back by itself. */
+const decided = (slot: Slot, enabled: boolean): Slot => {
+  const made: Slot = { ...slot, enabled };
+  delete made.autoOff;
+  return made;
+};
+
 export function toggle(id: string): void {
-  useReferences.setState((now) => ({ slots: now.slots.map((slot) => (slot.id === id ? { ...slot, enabled: !slot.enabled } : slot)) }));
+  useReferences.setState((now) => ({ slots: now.slots.map((slot) => (slot.id === id ? decided(slot, !slot.enabled) : slot)) }));
 }
 
 export function switchOffAll(): void {
-  useReferences.setState((now) => ({ slots: now.slots.map((slot) => ({ ...slot, enabled: false })) }));
+  useReferences.setState((now) => ({ slots: now.slots.map((slot) => decided(slot, false)) }));
 }
 
 /** Leaves the first `limit` references on and switches the later ones off. */
@@ -213,6 +220,33 @@ export function cutTo(limit: number): void {
   if (cut === 0) return;
   keepFirst(limit);
   useReferences.setState({ notice: { key: "create.refs.cut", values: { limit, removed: cut } }, undo: null });
+}
+
+/** Puts the slots in line with the model the form moved to: what it cannot take goes off, what an earlier switch turned off comes back. */
+export function followModel(model: ModelCard | undefined): SwitchChange | null {
+  if (!model) return null;
+  const limit = limitOf(model.caps);
+  const before = state().slots;
+  const { slots, off, back } = followLimit(before, limit);
+  if (off.length === 0 && back.length === 0) return null;
+  useReferences.setState({ slots });
+  const lines: SwitchLine[] = [];
+  if (off.length > 0) lines.push({ key: limit > 0 ? "create.refs.switchOff" : "create.refs.switchOffNone", values: { count: off.length, limit } });
+  if (back.length > 0) lines.push({ key: "create.refs.switchBack", values: { count: back.length } });
+  const was = new Map(before.map((slot) => [slot.id, { enabled: slot.enabled, autoOff: slot.autoOff }]));
+  return {
+    lines,
+    undo: () => useReferences.setState((now) => ({
+      slots: now.slots.map((slot) => {
+        const own = was.get(slot.id);
+        if (!own) return slot;
+        const restored: Slot = { ...slot, enabled: own.enabled };
+        if (own.autoOff) restored.autoOff = true;
+        else delete restored.autoOff;
+        return restored;
+      }),
+    })),
+  };
 }
 
 /** Gives the slots back what a past recipe sent; a recipe without references leaves none. */

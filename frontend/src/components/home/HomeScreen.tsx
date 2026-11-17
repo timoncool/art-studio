@@ -4,6 +4,7 @@ import { ArrowRight, Frame, GraduationCap, ImageUp, Maximize2, Mic, Pin, Triangl
 import { named } from "../../lib/a11y";
 import { api, SELECTION_CHANGED, slot } from "../../lib/api";
 import { codedText } from "../../lib/errorText";
+import { pressed } from "../../lib/keyStore";
 import { SETTINGS_CHANGED } from "../../lib/mcpBridge";
 import type { ProjectSummary } from "../../lib/projectsApi";
 import { useStore, type Section } from "../../store";
@@ -125,15 +126,16 @@ function HomeStart() {
   };
   const onKey = (event: KeyboardEvent) => {
     if (document.querySelector('[aria-modal="true"]')) return;
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.altKey) {
+    const ahead = pressed(event, "create-first");
+    if (ahead || pressed(event, "prompt-create") || pressed(event, "create-go")) {
       event.preventDefault();
-      void go(event.shiftKey);
+      void go(ahead);
       return;
     }
-    const arrow = event.key === "ArrowUp" || event.key === "ArrowDown";
-    if (arrow && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.target instanceof HTMLTextAreaElement) {
+    const older = pressed(event, "create-feed-prompt-older");
+    if ((older || pressed(event, "create-feed-prompt-newer")) && event.target instanceof HTMLTextAreaElement) {
       event.preventDefault();
-      useFeed.getState().stepPrompt(event.key === "ArrowUp" ? "older" : "newer");
+      useFeed.getState().stepPrompt(older ? "older" : "newer");
     }
   };
   const cards = continueCards(projects, resume);

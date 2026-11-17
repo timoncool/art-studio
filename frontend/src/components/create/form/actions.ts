@@ -168,7 +168,7 @@ export function applyRecipe(recipe: Recipe, seedMode: SeedMode, words: { prompt:
   if (!model) return false;
   // choosing a model clears the negative prompt; a preset without words leaves the person's own
   const negative = words ? words.negative : state.negative;
-  state.set({ modelId: model.id, count: recipe.count ?? 1 });
+  state.moveTo({ modelId: model.id, count: recipe.count ?? 1 }, true);
   if (words) state.set({ prompt: words.prompt });
   useCreate.setState({ negative });
   state.setForm({ ...formFrom(recipe, model, useKept.getState()), seed: recipe.seed == null ? "" : String(recipe.seed), seedMode });

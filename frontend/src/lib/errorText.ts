@@ -9,3 +9,8 @@ export function codedText(problem: unknown): string {
   if (problem instanceof ApiError || problem instanceof SetupError) return problem.detail ? `${problem.detail} (${problem.code})` : `(${problem.code})`;
   return problem instanceof Error ? problem.message : String(problem);
 }
+
+/** An error as the window shows it: the words of the service (what happened, what to do) and its stable code. */
+export type Shown = { text: string; code: string | null };
+
+export const shown = (e: unknown): Shown => (e instanceof ApiError ? { text: e.detail || e.code, code: e.code } : { text: errorText(e), code: null });

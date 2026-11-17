@@ -1,15 +1,16 @@
 import { create } from "zustand";
 import { art, ArtError, followJob, type ModelCard, type Recipe, type Refusal, type Sides, type Size, type Work } from "../../lib/art";
 import { sizeAccepted } from "../models/modelsLogic";
-import { contributed, recallSections, touchSections, type Words } from "./sections";
-import { ownsRecipe, REFINE, refineRecipe, VARIATION_STRENGTH, withNewSeeds, type Variation } from "./launch";
+import { contributed, recallSections, switchSections, touchSections, type Words } from "./sections";
+import { budgetFor, settingsLines, settingsOf, useSwitchNotice } from "./modelSwitch";
+import { heldStrength, ownsRecipe, REFINE, refineMax, refineRecipe, VARIATION_STRENGTH, withNewSeeds, type Variation } from "./launch";
 import { formFrom, useKept } from "./form/kept";
 import type { SeedMode } from "./form/seed";
-import { NO_SETTINGS, settingsPart } from "./form/settings";
+import { NO_SETTINGS, settingsPart, type Settings } from "./form/settings";
 import { sizeNow, type Budget } from "./form/size";
 import { avoidState } from "./prompt/avoid";
 import { stripComments } from "./prompt/syntax";
-import { NO_MARKS, modelCan, recalled, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallPart } from "./createLogic";
+import { NO_MARKS, modelCan, recalled, recalledOfRecipe, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallFailure, type RecallPart } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, marksOf, shownOf } from "./taskViews";
 import { currentProjectId } from "../projects/current";
 import { usePromptHistory } from "../projects/historyStore";
@@ -117,6 +118,12 @@ type State = {
   load: () => Promise<void>;
   set: (patch: Partial<Pick<State, "modelId" | "prompt" | "aspect" | "count" | "steps" | "seed" | "negative" | "panelOpen" | "modePrompt" | "factor" | "sides" | "viewing" | "viewingCompare" | "variation" | "strength" | "notice">>) => void;
   /**
+   * Sets a patch that may name another model. Moving to another model keeps the person's intent, gives the new model its own
+   * numbers (what was typed for it earlier comes back) and shows one notice with one Undo. `quiet` is for a caller whose recipe
+   * sets the settings and sections right after: it shows nothing and clears the notice of an earlier switch.
+   */
+  moveTo: (patch: Partial<State>, quiet?: boolean) => void;
+  /**
    * Sends a recipe as a new task and follows it; a refusal lands in `submitError` and the answer is false.
    * A recipe that has to be fetched first is given as a function, so `submitting` covers the fetch and a second press starts nothing.
    */
@@ -138,6 +145,12 @@ type State = {
   select: (task: string, unit?: number) => void;
   /** Gives the form the prompt and the settings a past task was made with; the seed stays the person's. */
   recall: (task: string) => Promise<void>;
+  /**
+   * Gives the form a task's recipe, LoRAs and references included; a refinement, an enlargement or an extension also opens its mode on
+   * the source picture. Null when it was done, else why not. A missing model, operation or source changes nothing; a mode
+   * the form refuses to open is found only after the model and the source picture were chosen.
+   */
+  recallRecipe: (recipe: Recipe) => RecallFailure | null;
   /** Gives the form one part of the settings a picture was made with; false when the picture has no such part. */
   recallWork: (work: Work, part: RecallPart) => boolean;
   stop: (task: string, unit: number) => Promise<void>;
@@ -155,6 +168,12 @@ const whole = (text: string): number | undefined => {
   const value = Number(text.trim());
   return text.trim() !== "" && Number.isInteger(value) && value >= 0 ? value : undefined;
 };
+
+/** The exact size of an example stays while the model the form moves to accepts it and no proportion was asked for. */
+function keptSize(state: State, patch: Partial<State>): Size | null {
+  const next = state.models.find((card) => card.id === patch.modelId);
+  return !("aspect" in patch) && state.exactSize !== null && next !== undefined && sizeAccepted(state.exactSize, next.size) ? state.exactSize : null;
+}
 
 function recipeOf(state: State, size?: { width: number; height: number }): Recipe | null {
   const model = state.models.find((card) => card.id === state.modelId);
@@ -211,11 +230,37 @@ export const useCreate = create<State>((set, get) => {
       return false;
     }
   };
-  const modelOf = (state: State) => state.models.find((card) => card.id === state.modelId);
-  let planAsk = 0;
   let recallAsk = 0;
+  const modelOf = (state: State) => state.models.find((card) => card.id === state.modelId);
+  const switchModel = (before: State, patch: Partial<State>, quiet: boolean) => {
+    const kept = useKept.getState();
+    const typedBefore = kept.typed;
+    if (before.modelId !== null) kept.keepTyped(before.modelId, settingsOf(before));
+    const next = before.models.find((card) => card.id === patch.modelId);
+    const given = patch.modelId != null ? useKept.getState().typed[patch.modelId] : undefined;
+    const budget = budgetFor(next, before.budget);
+    set({ ...(given ?? NO_SETTINGS), budget, ...patch, exactSize: "exactSize" in patch ? (patch.exactSize ?? null) : keptSize(before, patch) });
+    const sections = switchSections(next);
+    if (quiet) return useSwitchNotice.getState().show([], []);
+    const now = get();
+    const named = (id: string | null) => before.models.find((card) => card.id === id)?.name ?? id ?? "";
+    // a value the patch itself wrote (an example's steps) is not one the switch changed
+    const written: Settings = { ...settingsOf(now) };
+    for (const field of ["steps", "guidance", "sampler", "scheduler", "raw"] as const) if (field in patch) Object.assign(written, { [field]: before[field] });
+    const lost = !("exactSize" in patch) && !("aspect" in patch) && now.exactSize === null ? before.exactSize : null;
+    const own = settingsLines(settingsOf(before), written, { before: before.budget, after: "budget" in patch ? before.budget : now.budget, lost }, { from: named(before.modelId), to: named(now.modelId) });
+    const wrote = Object.fromEntries(Object.keys(patch).map((key) => [key, before[key as keyof State]]));
+    const back = () => {
+      recallAsk += 1;
+      useKept.setState({ typed: typedBefore });
+      set({ ...wrote, ...settingsOf(before), budget: before.budget, exactSize: before.exactSize, modelId: before.modelId });
+      touchSections();
+    };
+    useSwitchNotice.getState().show([...own, ...sections.flatMap((change) => change.lines)], [...sections.map((change) => change.undo), back]);
+  };
+  let planAsk = 0;
   const take = (given: Recalled, recipe: Recipe | null) => {
-    set({ ...given, ...(given.aspect ? { exactSize: null } : {}), mode: null, modePrompt: "" });
+    get().moveTo({ ...given, ...(given.aspect ? { exactSize: null } : {}), mode: null, modePrompt: "" }, recipe !== null);
     const card = get().models.find((one) => one.id === given.modelId);
     if (recipe && card) get().setForm(formFrom(recipe, card, useKept.getState()));
     if (recipe) recallSections(recipe);
@@ -262,21 +307,22 @@ export const useCreate = create<State>((set, get) => {
         set({ loaded: true, loadError: message(problem) });
       }
     },
-    set: (patch) => set((state) => {
-      if (!("aspect" in patch || "modelId" in patch)) return patch;
-      if (!("modelId" in patch)) return { ...patch, exactSize: null };
-      // another model starts from its own defaults: what was typed for the last one is not carried over
-      const other = patch.modelId !== state.modelId ? { ...NO_SETTINGS, budget: null } : {};
-      const next = state.models.find((card) => card.id === patch.modelId);
-      const keep = !("aspect" in patch) && state.exactSize !== null && next !== undefined && sizeAccepted(state.exactSize, next.size);
-      return { ...other, ...patch, exactSize: keep ? state.exactSize : null };
-    }),
-    fill: (example) => set((state) => ({
-      ...(example.modelId && example.modelId !== state.modelId ? { ...NO_SETTINGS, budget: null } : {}),
-      modelId: example.modelId ?? state.modelId, prompt: example.prompt, negative: example.negative, exactSize: example.size,
-      steps: example.steps === null ? "" : String(example.steps), seed: example.seed === null ? "" : String(example.seed),
-      mode: null, modePrompt: "",
-    })),
+    set: (patch) => get().moveTo(patch),
+    moveTo: (patch, quiet = false) => {
+      const before = get();
+      if (quiet) useSwitchNotice.getState().dismiss();
+      if ("modelId" in patch && patch.modelId !== before.modelId) return switchModel(before, patch, quiet);
+      if ("exactSize" in patch || !("aspect" in patch || "modelId" in patch)) return set(patch);
+      set({ ...patch, exactSize: "modelId" in patch ? keptSize(before, patch) : null });
+    },
+    fill: (example) => {
+      const state = get();
+      state.moveTo({
+        modelId: example.modelId ?? state.modelId, prompt: example.prompt, negative: example.negative, exactSize: example.size,
+        steps: example.steps === null ? "" : String(example.steps), seed: example.seed === null ? "" : String(example.seed),
+        mode: null, modePrompt: "",
+      });
+    },
     askPlan: async () => {
       const recipe = recipeOf(get());
       const mine = ++planAsk;
@@ -318,7 +364,7 @@ export const useCreate = create<State>((set, get) => {
         if (!model || (!work && !start)) return false;
         if (start) {
           const words = typed || stripComments(state.prompt).trim();
-          return sent(await queue(refineRecipe(formRecipe({ ...state, prompt: words }, model), { input: start.input }, state.strength / 100, words), start.size, { ahead }));
+          return sent(await queue(refineRecipe(formRecipe({ ...state, prompt: words }, model), { input: start.input }, heldStrength(state.strength, model) / 100, words), start.size, { ahead }));
         }
         if (!work || !unit) return false;
         const source = { work };
@@ -329,7 +375,9 @@ export const useCreate = create<State>((set, get) => {
         if (state.mode === "extend") {
           return sent(await queue({ model: model.id, operation: "extend", prompt: words, source, extend: state.sides }, extended(unit.size, state.sides), { ahead }));
         }
-        const strength = state.mode === "vary" ? VARIATION_STRENGTH[state.variation === "strong" ? "strong" : "slight"] : state.strength / 100;
+        const strength = state.mode === "vary"
+          ? Math.min(VARIATION_STRENGTH[state.variation === "strong" ? "strong" : "slight"], refineMax(model) / 100)
+          : heldStrength(state.strength, model) / 100;
         return sent(await queue(refineRecipe(formRecipe({ ...state, prompt: words }, model), source, strength, words), unit.size, { ahead }));
       }
       const recipe = recipeOf(state);
@@ -393,16 +441,46 @@ export const useCreate = create<State>((set, get) => {
       if (!task) return;
       const mine = ++recallAsk;
       if (!recallFrom(task, task.recipe ?? null) || task.recipe) return;
+      const movedTo = get().modelId;
       const work = task.units.find((unit) => unit.work)?.work;
       if (!work) return;
       try {
         const { recipe } = await art.work(work);
         set((state) => ({ tasks: state.tasks.map((one) => (one.id === id ? { ...one, recipe } : one)) }));
         const now = get().tasks.find((one) => one.id === id);
-        if (now && mine === recallAsk && get().activeTask === id) recallFrom(now, recipe);
+        if (now && mine === recallAsk && get().activeTask === id && get().modelId === movedTo) recallFrom(now, recipe);
       } catch (problem) {
         set({ submitError: message(problem) });
       }
+    },
+    recallRecipe: (recipe) => {
+      const operation = recipe.operation ?? "create";
+      const card = get().models.find((one) => one.id === recipe.model);
+      if (!card) return { why: "model", model: recipe.model };
+      if (operation === "create") {
+        take(recalledOfRecipe(recipe, get().models), recipe);
+        return null;
+      }
+      if (operation !== "refine" && operation !== "upscale" && operation !== "extend") return { why: "operation", operation };
+      const input = operation === "refine" ? recipe.source?.input : undefined;
+      const work = recipe.source?.work;
+      const owner = work ? get().tasks.find((task) => task.units.some((unit) => unit.work === work)) : undefined;
+      const picture = owner?.units.find((unit) => unit.work === work);
+      const start = input && recipe.width != null && recipe.height != null ? { input, size: { width: recipe.width, height: recipe.height } } : null;
+      if (!start && (!owner || !picture)) return { why: "source" };
+      if ((operation === "upscale" || operation === "extend") && !modelCan(card, operation)) return { why: "mode", model: card.name };
+      if (owner && picture && !start) get().select(owner.id, picture.index);
+      if (operation === "refine") take(recalledOfRecipe(recipe, get().models), recipe);
+      else get().moveTo({ modelId: card.id }, true);
+      if (start) set({ start, mode: "refine", modePrompt: "" });
+      else get().setMode(operation);
+      if (get().mode !== operation) return { why: "mode", model: card.name };
+      if (operation === "refine") {
+        const percent = Math.round((recipe.source?.strength ?? REFINE.initial / 100) * 100);
+        set({ strength: Math.min(REFINE.max, Math.max(REFINE.min, percent)) });
+      } else if (operation === "upscale") set({ factor: recipe.upscale?.factor === 4 ? 4 : 2 });
+      else if (recipe.extend) set({ sides: recipe.extend });
+      return null;
     },
     recallWork: (work, part) => {
       const given = recalledOfWork(work, part, get().models);

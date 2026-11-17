@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { SlidersHorizontal } from "lucide-react";
-import { useChanged, WORKS_CHANGED } from "../../lib/mcpBridge";
+import { FAMILIES_CHANGED, QUEUE_CHANGED, useChanged, WORKS_CHANGED, type ChangeNotice } from "../../lib/mcpBridge";
 import { useStore } from "../../store";
 import Lightbox from "../viewer/Lightbox";
 import { itemsOfTask } from "../viewer/lightboxLogic";
@@ -22,7 +22,16 @@ import Stage from "./Stage";
 import Actions from "./Actions";
 import Composer from "./Composer";
 import Panel from "./Panel";
+import ModelSwitchNotice from "./ModelSwitchNotice";
+import { ConsentDialog, InstallTrouble } from "../models/FamilyBits";
+import { useFamilies } from "../models/familiesStore";
+import { useModelInstall } from "./useModelInstall";
 import "./create.css";
+
+const modelsInstalled = () => {
+  void useFamilies.getState().load();
+  void useCreate.getState().load();
+};
 
 const MODE_KEYS = { upscale: "create.keys.upscale", extend: "create.keys.extend", vary: "create.launch.keys.vary", refine: "create.launch.keys.refine" } as const;
 
@@ -57,14 +66,18 @@ export default function CreateScreen() {
   const viewingCompare = useCreate((s) => s.viewingCompare);
   const set = useCreate((s) => s.set);
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
+  const install = useModelInstall(modelsInstalled);
   useModeKeys();
   useLaunchKeys();
   useEffect(() => () => { void useFeed.getState().flush(); }, []);
   useEffect(() => { void load(); }, [load]);
-  useChanged(WORKS_CHANGED, (notice) => {
+  const madeElsewhere = (notice: ChangeNotice) => {
     const known = useCreate.getState().tasks.some((one) => one.id === notice.task || one.units.some((made) => made.work === notice.work));
     if (!known && !notice.deleted) void load();
-  });
+  };
+  useChanged(WORKS_CHANGED, madeElsewhere);
+  useChanged(QUEUE_CHANGED, madeElsewhere);
+  useChanged(FAMILIES_CHANGED, () => void load());
   usePlanAsk();
   const { task, unit } = shownOf({ tasks, activeTask, activeUnit });
   const units = tasks.flatMap((one) => one.units);
@@ -83,11 +96,14 @@ export default function CreateScreen() {
         <BatchBar tasks={tasks} />
         <Stage task={task} unit={unit} />
         {task && unit ? <Actions task={task} unit={unit} /> : <div className="cr-under" />}
+        <InstallTrouble />
         <Composer model={model} task={task} busy={busy} busyPct={running ? running.pct : null} />
       </section>
       <FeedCommands tasks={tasks} unit={unit} />
       <PictureContext />
-      <Panel model={model} open={panelOpen} />
+      <Panel model={model} open={panelOpen} install={install} />
+      <ModelSwitchNotice />
+      <ConsentDialog onStarted={install.reload} />
       {viewing && task && (
         <Lightbox
           items={itemsOfTask(task)}

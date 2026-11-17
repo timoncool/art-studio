@@ -15,6 +15,10 @@ export default function HelpModal({ onClose }: { onClose: () => void }) {
           <button onClick={onClose} {...named(t("a11y.close"))} className="text-[var(--color-muted)] hover:text-[var(--color-text)]"><X size={16} /></button>
         </div>
         <AboutBlocks />
+        <section className="mt-4" data-help-part="rollback">
+          <h4 className="text-[11px] uppercase tracking-[0.14em] text-[var(--color-muted)] mb-1.5">{t("shell.help.rollbackTitle")}</h4>
+          <p className="text-[12px] leading-relaxed text-[var(--color-muted)]">{t("shell.help.rollbackBody")}</p>
+        </section>
       </div>
     </div>
   );

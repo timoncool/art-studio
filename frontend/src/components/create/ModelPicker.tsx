@@ -8,6 +8,7 @@ import Hint from "../Hint";
 import Cover from "../models/Cover";
 import "../models/models.css";
 import { useCreate } from "./createStore";
+import { cardLacks } from "../models/familiesLogic";
 import { isNotInstalled, unavailableKey } from "./modelDownload";
 import { InstallBar, InstallButton, InstallConfirm } from "./ModelInstall";
 import ModelList from "./ModelList";
@@ -64,7 +65,9 @@ function ModelGrid({ models, current, onPick, over, onOver }: { models: ModelCar
           const examples = examplesOf(card.id, tasks);
           const cover = examples[0]?.work;
           const on = card.id === current;
-          const why = view ? view.line : card.unavailable ? t(unavailableKey(card.unavailable.code)) : null;
+          const names = view && !view.running && !view.paused && !view.failed ? cardLacks(card) : null;
+          const lacks = names !== null ? t("models.families.lacks", { names }) : null;
+          const why = lacks ?? (view ? view.line : card.unavailable ? t(unavailableKey(card.unavailable.code)) : null);
           return (
             <div key={card.id} role="group" aria-label={card.name} className={`md-tile cr-pick-tile${on ? " on" : ""}${card.unavailable ? " off" : ""}`}
               onMouseEnter={() => onOver(card.id)} onFocus={() => onOver(card.id)}>
@@ -78,7 +81,7 @@ function ModelGrid({ models, current, onPick, over, onOver }: { models: ModelCar
               </span>
               <span className="md-cap">
                 <b>{card.name}</b>
-                <small className={view?.failed || (!view && card.unavailable) ? "bad" : ""} title={view?.cause ?? card.unavailable?.detail}>{why ?? card.engine_name}</small>
+                <small className={lacks || view?.failed || (!view && card.unavailable) ? "bad" : ""} title={view?.cause ?? card.unavailable?.detail}>{why ?? card.engine_name}</small>
                 {view?.running && <InstallBar pct={view.pct} />}
                 <span className="cr-pick-acts">
                   {view && <InstallButton install={install} view={view} />}

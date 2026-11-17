@@ -1,11 +1,16 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { lazy, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Boxes, Cloud, Gauge, Globe, Info, Languages, Plug, X, type LucideIcon, BarChart3 } from "lucide-react";
-import { parseSettingsTarget, type SettingsSection } from "../../lib/settingsNav";
+import { Boxes, Cloud, Cpu, Gauge, Globe, Info, Keyboard, Languages, Plug, X, type LucideIcon, BarChart3 } from "lucide-react";
+import { parseSettingsTarget, SECTION_LABEL, type SettingsSection } from "../../lib/settingsNav";
 import { useEscapeLayer } from "../../lib/escape";
+import { dropUnsaved, hasUnsaved } from "../../lib/unsaved";
+import ConfirmDialog from "../ConfirmDialog";
 import DiagnosticsPanel from "./DiagnosticsPanel";
+import EnginesSection from "./EnginesSection";
 import InterfaceSection from "./InterfaceSection";
+const KeysSection = lazy(() => import("./KeysSection"));
 import AboutSection from "./AboutSection";
+import LazyPart from "../LazyPart";
 import PrivacySection from "./PrivacySection";
 
 // Sections whose content the settings window receives from its caller: those components live next to their own state (models, cloud, network). agent appears when its panel is passed.
@@ -15,27 +20,24 @@ const SECTIONS: { id: SettingsSection; icon: LucideIcon }[] = [
   { id: "models", icon: Boxes },
   { id: "cloud", icon: Cloud },
   { id: "network", icon: Globe },
+  { id: "engines", icon: Cpu },
   { id: "interface", icon: Languages },
+  { id: "keys", icon: Keyboard },
   { id: "agent", icon: Plug },
   { id: "privacy", icon: BarChart3 },
   { id: "quality", icon: Gauge },
   { id: "about", icon: Info },
 ];
 
-const LABEL = {
-  models: ["prefs.sections.models", "prefs.sections.modelsHint"],
-  cloud: ["prefs.sections.cloud", "prefs.sections.cloudHint"],
-  network: ["prefs.sections.network", "prefs.sections.networkHint"],
-  interface: ["prefs.sections.interface", "prefs.sections.interfaceHint"],
-  agent: ["prefs.sections.agent", "prefs.sections.agentHint"],
-  privacy: ["prefs.sections.privacy", "prefs.sections.privacyHint"],
-  quality: ["prefs.sections.quality", "prefs.sections.qualityHint"],
-  about: ["prefs.sections.about", "prefs.sections.aboutHint"],
-} as const satisfies Record<SettingsSection, readonly [string, string]>;
+const LABEL = SECTION_LABEL;
 
 // Settings by section: navigation on the left (a row of chips on a narrow window), the header of the active section; Escape and a click on the backdrop close. target is "section" or "section:part"; a part is a block with data-settings-part that the window scrolls to and focuses. request changes with every new ask to open a target, even the same one.
-export default function SettingsModal({ target, request, panes, onClose }: { target: string; request: number; panes: SettingsPanes; onClose: () => void }) {
+export default function SettingsModal({ target, request, panes, onClose: closeNow }: { target: string; request: number; panes: SettingsPanes; onClose: () => void }) {
   const { t } = useTranslation();
+  // what leaves the settings or their section asks first while an edit is not saved
+  const [asking, setAsking] = useState<(() => void) | null>(null);
+  const guarded = (go: () => void) => { if (hasUnsaved()) setAsking(() => go); else go(); };
+  const onClose = () => guarded(() => { dropUnsaved(); closeNow(); });
   const available = SECTIONS.filter((s) => s.id !== "agent" || panes.agent !== undefined);
   const ids = available.map((s) => s.id);
   const initial = parseSettingsTarget(target, ids);
@@ -70,7 +72,7 @@ export default function SettingsModal({ target, request, panes, onClose }: { tar
     return () => watch.disconnect();
   }, [focus, section]);
 
-  const choose = (id: SettingsSection) => { setSection(id); setFocus(null); };
+  const choose = (id: SettingsSection) => guarded(() => { dropUnsaved(); setSection(id); setFocus(null); });
   const [label, hint] = LABEL[section];
 
   return (
@@ -111,7 +113,9 @@ export default function SettingsModal({ target, request, panes, onClose }: { tar
             {section === "models" && panes.models}
             {section === "cloud" && panes.cloud}
             {section === "network" && panes.network}
+            {section === "engines" && <EnginesSection />}
             {section === "interface" && <InterfaceSection />}
+            {section === "keys" && <LazyPart><KeysSection /></LazyPart>}
             {section === "agent" && panes.agent}
             {section === "privacy" && <PrivacySection />}
             {section === "quality" && <DiagnosticsPanel />}
@@ -126,6 +130,10 @@ export default function SettingsModal({ target, request, panes, onClose }: { tar
           </div>
         </div>
       </div>
+      {asking && (
+        <ConfirmDialog title={t("shell.unsaved.title")} message={t("shell.unsaved.message")} confirmLabel={t("shell.unsaved.leave")} danger
+          onConfirm={() => { const go = asking; setAsking(null); go(); }} onCancel={() => setAsking(null)} />
+      )}
     </div>
   );
 }

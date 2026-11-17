@@ -85,6 +85,9 @@ pub struct Family {
 pub struct Capabilities {
     pub create: bool,
     pub refine: bool,
+    /// The strongest a refine may redraw its source, from 0 to 1; `None` lets it go to 1. A refine asked above it
+    /// is refused, never run weaker than asked.
+    pub max_refine_strength: Option<f32>,
     pub mask: MaskSupport,
     pub edit_by_words: bool,
     /// How many reference pictures a request may carry.
@@ -170,8 +173,8 @@ impl SizeRule {
             && height >= self.min_side
             && width <= self.max_side
             && height <= self.max_side
-            && width % multiple == 0
-            && height % multiple == 0
+            && width.is_multiple_of(multiple)
+            && height.is_multiple_of(multiple)
             && (self.max_pixels == 0 || (width as u64) * (height as u64) <= self.max_pixels)
     }
 }

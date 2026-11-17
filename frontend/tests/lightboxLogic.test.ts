@@ -96,38 +96,31 @@ describe("pan", () => {
 });
 
 describe("keyAction", () => {
-  const press = (key: string, code = "", extra: Partial<Record<"ctrlKey" | "metaKey" | "altKey", boolean>> = {}) =>
-    keyAction({ key, code, ctrlKey: false, metaKey: false, altKey: false, ...extra });
+  const press = (key: string, code = "", extra: Partial<Record<"ctrlKey" | "metaKey" | "altKey" | "shiftKey", boolean>> = {}) =>
+    keyAction({ key, code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...extra });
   it("maps the arrows", () => {
     expect(press("ArrowLeft", "ArrowLeft")).toBe("prev");
     expect(press("ArrowRight", "ArrowRight")).toBe("next");
   });
-  it("zooms in on plus and equals by key or by code, with or without Shift", () => {
+  it("zooms in on plus and equals, on the numpad too", () => {
     expect(press("+")).toBe("zoomIn");
     expect(press("=")).toBe("zoomIn");
-    expect(press("", "Equal")).toBe("zoomIn");
-    expect(press("+", "Equal")).toBe("zoomIn");
+    expect(press("+", "Equal", { shiftKey: true })).toBe("zoomIn");
     expect(press("+", "NumpadAdd")).toBe("zoomIn");
-    expect(press("", "NumpadAdd")).toBe("zoomIn");
   });
-  it("zooms out on minus and underscore by key or by code", () => {
+  it("zooms out on minus and underscore, on the numpad too", () => {
     expect(press("-")).toBe("zoomOut");
-    expect(press("_")).toBe("zoomOut");
-    expect(press("", "Minus")).toBe("zoomOut");
+    expect(press("_", "Minus", { shiftKey: true })).toBe("zoomOut");
     expect(press("-", "NumpadSubtract")).toBe("zoomOut");
-    expect(press("", "NumpadSubtract")).toBe("zoomOut");
   });
-  it("maps fit, real pixels, full screen and the panel, in any keyboard layout", () => {
-    expect(press("0", "Digit0")).toBe("fit");
-    expect(press("0", "Numpad0")).toBe("fit");
+  it("maps fit on F, real pixels on 1 and the panel on I, in any keyboard layout (section 18)", () => {
+    expect(press("f", "KeyF")).toBe("fit");
+    expect(press("а", "KeyF")).toBe("fit");
     expect(press("1", "Digit1")).toBe("actual");
     expect(press("1", "Numpad1")).toBe("actual");
-    expect(press("f", "KeyF")).toBe("fullscreen");
-    expect(press("а", "KeyF")).toBe("fullscreen");
-    expect(press("F")).toBe("fullscreen");
+    expect(press("0", "Digit0")).toBeNull();
     expect(press("i", "KeyI")).toBe("panel");
     expect(press("ш", "KeyI")).toBe("panel");
-    expect(press("I")).toBe("panel");
   });
   it("ignores other keys and any key with Ctrl, Meta or Alt held", () => {
     expect(press("a", "KeyA")).toBeNull();

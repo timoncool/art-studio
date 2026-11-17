@@ -28,6 +28,12 @@ pub trait Engine: Send + Sync {
 
     fn unload(&self);
 
+    /// Whether the engine's native library is mapped into the process for the rest of the run: `unload` does not
+    /// release it, and its files cannot be replaced while it is.
+    fn library_in_use(&self) -> bool {
+        false
+    }
+
     fn loaded(&self) -> Option<Loaded>;
 
     /// Makes one picture. Progress never goes back; a cancelled run ends with [`EngineError::Cancelled`].
@@ -221,6 +227,10 @@ pub struct Output {
     pub seed: u64,
     pub timings: Timings,
     pub peak_vram_bytes: Option<u64>,
+    /// How the peak was seen: `engine` (the engine counted what its own run held; the test engine does), or, set
+    /// by the host for an engine that does not measure, `process` (the driver's count of the program's process)
+    /// or `card` (the card's memory in use above what other programs held). `None` where there is no peak.
+    pub peak_source: Option<&'static str>,
     /// The settings the engine really used, by its own keys, without any path of this computer.
     pub settings: Map<String, Value>,
 }

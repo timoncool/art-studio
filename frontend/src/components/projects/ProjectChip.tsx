@@ -3,7 +3,7 @@ import { ChevronDown, FolderOpen, LayoutGrid } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { useCommands, type Command } from "../../lib/commands";
 import { isMine, PROJECT_CHANGED, PROJECTS_CHANGED, useChanged } from "../../lib/mcpBridge";
-import { SHORTCUTS } from "../../lib/shortcuts";
+import { keyLabel, useKeymap } from "../../lib/keyStore";
 import { useStore } from "../../store";
 import BoardsDialog from "./BoardsDialog";
 import ProjectSwitcher from "./ProjectSwitcher";
@@ -24,6 +24,8 @@ export default function ProjectChip() {
   const projects = useProjects((s) => s.projects);
   const tasks = useCreate((s) => s.tasks);
   const running = current ? runningOf(current.id, projects, tasks) : 0;
+  useKeymap();
+  const switchKey = keyLabel("projects");
   useChanged(PROJECT_CHANGED, (notice) => {
     if (isMine(notice)) return;
     const store = useProjects.getState();
@@ -39,7 +41,7 @@ export default function ProjectChip() {
   };
   const onCurrent = (id: string, label: string, run: (pid: string) => void): Command => ({ id, label, group, disabled: !current, run: () => { if (current) run(current.id); } });
   useCommands("projects", [
-    { id: "projects-switch", label: t("projects.command.switch", { keys: SHORTCUTS.projects }), group, run: () => store.set({ switcher: true }) },
+    { id: "projects-switch", label: t("projects.command.switch", { keys: switchKey }), group, run: () => store.set({ switcher: true }) },
     { id: "projects-new", label: t("projects.command.new"), group, run: () => void store.createProject().then((made) => { if (made) setSection("create"); }) },
     { id: "projects-page", label: t("projects.command.page"), group, run: () => toPage() },
     { id: "projects-home", label: t("projects.command.home"), group, run: () => { store.set({ page: false }); setSection("home"); } },
@@ -60,7 +62,7 @@ export default function ProjectChip() {
   const words = status === "failed" && failure ? t("projects.save.failedWhy", { detail: failure }) : t(`projects.save.${status}`);
   return (
     <div className="pj-chipbox">
-      <button type="button" className="pj-chip" aria-haspopup="dialog" aria-expanded={switcher} title={t("projects.command.switch", { keys: SHORTCUTS.projects })} onClick={() => store.set({ switcher: true })}>
+      <button type="button" className="pj-chip" aria-haspopup="dialog" aria-expanded={switcher} title={t("projects.command.switch", { keys: switchKey })} onClick={() => store.set({ switcher: true })}>
         <FolderOpen size={14} aria-hidden="true" />
         <span className="pj-chip-name">{current?.name ?? t("projects.none")}</span>
         <ChevronDown size={13} aria-hidden="true" />

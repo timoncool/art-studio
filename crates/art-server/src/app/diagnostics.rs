@@ -227,10 +227,10 @@ fn recent_log() -> Vec<String> {
 }
 
 /// The diagnostics as data.
-fn report(root: &Path) -> Value {
+fn report(root: &Path, gate: &Result<Vec<String>, String>) -> Value {
     let gpu = crate::engines::hw::gpu_report();
     let hw = crate::engines::hw::snapshot();
-    let setup = super::engine_setup::setup_status(root);
+    let setup = super::engine_setup::setup_status_gated(root, gate.as_deref().unwrap_or_default());
     let components: Vec<Value> = setup.components.iter().map(|c| json!({ "id": c.id, "installed": c.installed, "size": c.size, "on_disk": c.bytes_on_disk })).collect();
     #[cfg(windows)]
     // ffmpeg found on PATH counts as installed (setup's rule), so its own files are not checked
@@ -250,7 +250,8 @@ fn report(root: &Path) -> Value {
         "ffmpeg_on_path": crate::setup::ffmpeg_on_path(),
         "models_dir": setup.models_dir,
         "free_bytes": setup.free_bytes,
-        "ready": setup.ready,
+        "ready": gate.is_ok().then_some(setup.ready),
+        "first_run_error": gate.as_ref().err(),
         "components": components,
         "dll_missing": dll,
         "data_dir": root.to_string_lossy(),
@@ -276,6 +277,9 @@ fn text(report: &Value, log: &[String]) -> String {
     out.push_str(&format!("VRAM: {} free of {} · RAM: {} used of {}\n", gib(&report["memory"]["vram_free"]), gib(&report["memory"]["vram_total"]), gib(&report["memory"]["ram_used"]), gib(&report["memory"]["ram_total"])));
     out.push_str(&format!("ffmpeg on PATH: {}\n", report["ffmpeg_on_path"]));
     out.push_str(&format!("Models: {} · free {} · ready: {}\n", report["models_dir"].as_str().unwrap_or_default(), gb(&report["free_bytes"]), report["ready"]));
+    if let Some(error) = report["first_run_error"].as_str() {
+        out.push_str(&format!("First run record unreadable: {error}\n"));
+    }
     out.push_str("Components:\n");
     for c in report["components"].as_array().into_iter().flatten() {
         out.push_str(&format!("  {} {}\n", if c["installed"] == true { "[OK]" } else { "[--]" }, c["id"].as_str().unwrap_or_default()));
@@ -292,8 +296,7 @@ fn text(report: &Value, log: &[String]) -> String {
 
 /// GET /diagnostics: the report and its text.
 pub async fn get(State(st): State<AppState>) -> Response {
-    let root = st.repo_root.clone();
-    match tokio::task::spawn_blocking(move || report(&root)).await {
+    match tokio::task::spawn_blocking(move || report(&st.repo_root, &gate_of(&st))).await {
         Ok(report) => {
             let log = recent_log();
             Json(json!({ "text": text(&report, &log), "report": report })).into_response()
@@ -302,8 +305,46 @@ pub async fn get(State(st): State<AppState>) -> Response {
     }
 }
 
-fn pack(root: &Path) -> Result<PathBuf, String> {
-    let report = report(root);
+fn previous_crash(root: &Path) -> Option<crate::engines::failures::Crash> {
+    let read = |name: &str| match std::fs::read_to_string(root.join("logs").join(name)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => {
+            tracing::error!("[ERROR] the log {name} is unreadable, so a crash in it is not seen: {e}");
+            String::new()
+        }
+    };
+    crate::engines::failures::previous_run_crash(&format!("{}\n{}", read(LOG_FILE_OLD), read(LOG_FILE)))
+}
+
+/// The answer of `GET /diagnostics/crash`: the crash of the previous run with its words, and the whole table.
+fn crash_answer(crash: Option<crate::engines::failures::Crash>) -> Value {
+    let last = crash.map(|crash| {
+        let explained = crash.code.as_deref().and_then(crate::engines::failures::explain_exception);
+        json!({ "crash": crash, "explained": explained })
+    });
+    let table: Vec<Value> = crate::engines::failures::crash_table().into_iter().map(|(code, explained)| json!({ "code": code, "cause": explained.cause, "text": explained.text })).collect();
+    json!({ "last": last, "table": table })
+}
+
+/// GET /diagnostics/crash: whether the previous run ended in a crash, what its code means, and the table of codes.
+pub async fn crash(State(st): State<AppState>) -> Response {
+    let root = st.repo_root.clone();
+    match tokio::task::spawn_blocking(move || crash_answer(previous_crash(&root))).await {
+        Ok(answer) => Json(answer).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+/// What the first run waits for on this computer, so that `ready` here is the one of `/setup/status`; the record
+/// of the first run that cannot be read is named in the report, which is still made.
+fn gate_of(st: &AppState) -> Result<Vec<String>, String> {
+    let saved = crate::first_run::saved(&st.repo_root).map_err(|e| e.detail)?;
+    Ok(crate::first_run::gate(&st.repo_root, &st.models_root, &super::families_api::EngineRuns::of(&st.engines), saved.low_memory))
+}
+
+fn pack(root: &Path, gate: &Result<Vec<String>, String>) -> Result<PathBuf, String> {
+    let report = report(root, gate);
     let log = recent_log();
     let dir = root.join("reports");
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -331,8 +372,7 @@ fn pack(root: &Path) -> Result<PathBuf, String> {
 
 /// POST /diagnostics/report: packs the bug report into the data folder and answers its path.
 pub async fn make_report(State(st): State<AppState>) -> Response {
-    let root = st.repo_root.clone();
-    match tokio::task::spawn_blocking(move || pack(&root)).await {
+    match tokio::task::spawn_blocking(move || pack(&st.repo_root, &gate_of(&st))).await {
         Ok(Ok(path)) => Json(json!({ "path": path.to_string_lossy() })).into_response(),
         Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "report_failed", "detail": e }))).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
@@ -388,6 +428,24 @@ mod tests {
         std::fs::write(dir.path().join(LOG_FILE), b"small").unwrap();
         let sink = open_sink(dir.path(), true).unwrap();
         assert_eq!(sink.written, 5, "a small log is kept and appended to");
+    }
+
+    #[test]
+    fn the_crash_of_the_previous_run_is_told_with_its_words_and_the_table_comes_with_it() {
+        let _language = crate::i18n::test_language("en");
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("logs")).unwrap();
+        std::fs::write(
+            root.path().join("logs").join(LOG_FILE),
+            "==== Art Studio 1 started t (pid 1)\n2026-11-17 10:05:00 [CRASH] exception 0xc0000135 in C:\\a\\x.dll at offset 0x1, thread t\n==== Art Studio 1 started t (pid 2)\nfine\n",
+        )
+        .unwrap();
+        let answer = crash_answer(previous_crash(root.path()));
+        assert_eq!(answer["last"]["crash"]["code"], "0xC0000135");
+        assert!(answer["last"]["explained"]["text"].as_str().unwrap().contains("Visual C++"), "{answer}");
+        assert!(answer["table"].as_array().unwrap().len() >= 9);
+        let clean = crash_answer(None);
+        assert!(clean["last"].is_null() && !clean["table"].as_array().unwrap().is_empty());
     }
 
     #[test]
