@@ -1321,17 +1321,30 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
         looks_like_a_picture(&output.image).expect("the edit with references");
     }
 
-    /// FLUX.3 Image Klein with five, seven and ten reference pictures at 1024 x 1024, each of a subject of its own:
-    /// every subject must be seen in the picture made, and an edit keeps its source. `ART_SDCPP_REF_COUNTS` (comma
-    /// separated, `5,7,10` when absent) names the counts. Heavy.
+    /// FLUX.3 Image Klein with many reference pictures at 1024 x 1024, each of a subject of its own: every subject
+    /// must be seen in the picture made (looked at), and an edit keeps its source. `ART_SDCPP_REF_COUNTS` (comma
+    /// separated, `5,7,10` when absent) names the counts, `ART_SDCPP_REF_SIDE` the side of the subject pictures
+    /// (1024 when absent), `ART_SDCPP_REF_SEED` the seed of the creates (21), `ART_SDCPP_REF_EDIT=0` leaves the
+    /// edit out. Subject pictures kept by an earlier run in `ART_SDCPP_OUT` are taken again. With
+    /// `ART_SDCPP_REF_PROBE=1` the family is opened up to the largest count asked, to find where the engine stops;
+    /// without it a count above what the family offers is a failure. Heavy.
     #[test]
     #[ignore]
     fn the_real_engine_takes_many_references() {
-        let real = Real::of("flux3-klein");
+        let mut real = Real::of("flux3-klein");
         let family = real.family.clone();
+        let var = |name: &str| std::env::var(name).ok().filter(|value| !value.trim().is_empty());
+        let counts: Vec<usize> = var("ART_SDCPP_REF_COUNTS").unwrap_or_else(|| "5,7,10".into()).split(',').map(|count| count.trim().parse().expect("a count")).collect();
+        let side: u32 = var("ART_SDCPP_REF_SIDE").map_or(1024, |side| side.parse().expect("a side"));
+        let seed: u64 = var("ART_SDCPP_REF_SEED").map_or(21, |seed| seed.parse().expect("a seed"));
+        let most = *counts.iter().max().expect("a count");
+        if var("ART_SDCPP_REF_PROBE").as_deref() == Some("1") {
+            for known in real.engine.families.iter_mut().filter(|known| known.family.id == family) {
+                known.family.caps.references = known.family.caps.references.max(most as u8);
+            }
+        }
         let offered = real.engine.families.iter().find(|known| known.family.id == family).unwrap().family.caps.references as usize;
-        let counts: Vec<usize> = std::env::var("ART_SDCPP_REF_COUNTS").unwrap_or_else(|_| "5,7,10".into()).split(',').map(|count| count.trim().parse().expect("a count")).collect();
-        assert!(counts.iter().all(|count| *count <= offered), "the family offers {offered} references, the run asks for {counts:?}");
+        assert!(most <= offered, "the family offers {offered} references, the run asks for {counts:?}");
         let subjects = [
             ("fox", "the red fox", "a red fox sitting on a plain grey studio floor, full body, photograph"),
             ("bicycle", "the blue bicycle", "a light blue vintage bicycle standing on a plain grey studio floor, photograph"),
@@ -1344,37 +1357,84 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
             ("bear", "the brown teddy bear", "a brown teddy bear sitting on a plain grey studio floor, photograph"),
             ("rocket", "the silver toy rocket", "a silver toy rocket on a plain grey studio floor, photograph"),
         ];
+        let read_ppm = |path: &Path| -> Option<Pixels> {
+            let bytes = std::fs::read(path).ok()?;
+            let mut fields = Vec::new();
+            let mut at = 0;
+            while fields.len() < 4 {
+                while bytes.get(at)?.is_ascii_whitespace() {
+                    at += 1;
+                }
+                let start = at;
+                while !bytes.get(at)?.is_ascii_whitespace() {
+                    at += 1;
+                }
+                fields.push(String::from_utf8(bytes[start..at].to_vec()).ok()?);
+            }
+            let (width, height): (u32, u32) = (fields[1].parse().ok()?, fields[2].parse().ok()?);
+            Pixels::new(width, height, 3, bytes[at + 1..].to_vec())
+        };
+        let shrink = |image: &Pixels, to: u32| -> Pixels {
+            if image.width == to {
+                return image.clone();
+            }
+            let data = rgb(image);
+            let step = image.width / to;
+            let mut out = Vec::with_capacity((to * to * 3) as usize);
+            for y in 0..to {
+                for x in 0..to {
+                    for channel in 0..3 {
+                        let mut sum = 0u32;
+                        for dy in 0..step {
+                            for dx in 0..step {
+                                sum += data[(((y * step + dy) * image.width + x * step + dx) * 3 + channel) as usize] as u32;
+                            }
+                        }
+                        out.push((sum / (step * step)) as u8);
+                    }
+                }
+            }
+            Pixels::new(to, to, 3, out).expect("a shrunk picture")
+        };
         let made: Vec<(&str, &str, Pixels)> = subjects
             .iter()
+            .take(most)
             .enumerate()
             .map(|(index, (name, words, prompt))| {
-                let request = Request::new(family.clone(), Operation::Create, *prompt, 1024, 1024, real.steps, 5 + index as u64);
-                let image = real.engine.run(&request, &CancelFlag::new(), &mut Quiet).expect("create a subject").image;
-                keep(&real.out, &format!("many-0-{name}.ppm"), &image);
-                (*name, *words, image)
+                let kept = real.out.join(format!("many-0-{name}.ppm"));
+                let image = read_ppm(&kept).filter(|image| image.width == 1024 && image.height == 1024).unwrap_or_else(|| {
+                    let request = Request::new(family.clone(), Operation::Create, *prompt, 1024, 1024, real.steps, 5 + index as u64);
+                    let image = real.engine.run(&request, &CancelFlag::new(), &mut Quiet).expect("create a subject").image;
+                    keep(&real.out, &format!("many-0-{name}.ppm"), &image);
+                    image
+                });
+                (*name, *words, shrink(&image, side))
             })
             .collect();
         for count in &counts {
             let started = Instant::now();
             let named: Vec<String> = made[..*count].iter().enumerate().map(|(index, (_, words, _))| format!("{words} from picture {}", index + 1)).collect();
-            let mut create = Request::new(family.clone(), Operation::Create, format!("{} together on a sunny meadow, photograph", named.join(", ")), 1024, 1024, real.steps, 21);
+            let mut create = Request::new(family.clone(), Operation::Create, format!("{} together on a sunny meadow, photograph", named.join(", ")), 1024, 1024, real.steps, seed);
             create.references = made[..*count].iter().map(|(_, _, image)| art_engine_api::Reference { image: image.clone(), weight: 1.0 }).collect();
             let output = real.engine.run(&create, &CancelFlag::new(), &mut Quiet).expect("create with references");
-            keep(&real.out, &format!("many-1-create-{count}.ppm"), &output.image);
-            println!("create with {count} references in {:.1} s, steps {} ms: {}", started.elapsed().as_secs_f32(), output.timings.steps_ms, create.prompt);
+            let name = format!("many-1-create-{count}-side-{side}-seed-{seed}.ppm");
+            keep(&real.out, &name, &output.image);
+            println!("create with {count} references of {side} px, seed {seed}, in {:.1} s, steps {} ms -> {name}: {}", started.elapsed().as_secs_f32(), output.timings.steps_ms, create.prompt);
             assert_eq!(output.settings["references"], *count, "every reference went in");
-            looks_like_a_picture(&output.image).unwrap_or_else(|why| panic!("{count} references: {why}"));
+            looks_like_a_picture(&output.image).unwrap_or_else(|why| panic!("{count} references of {side} px: {why}"));
+        }
+        if var("ART_SDCPP_REF_EDIT").as_deref() == Some("0") {
+            return;
         }
         let cabin = real.engine.run(&Request::new(family.clone(), Operation::Create, "a wooden cabin by a lake, autumn, photograph", 1024, 1024, real.steps, 11), &CancelFlag::new(), &mut Quiet).expect("create the cabin").image;
         keep(&real.out, "many-0-cabin.ppm", &cabin);
-        let most = *counts.iter().max().expect("a count");
         let named: Vec<String> = made[..most].iter().enumerate().map(|(index, (_, words, _))| format!("{words} from picture {}", index + 2)).collect();
         let mut edit = Request::new(family.clone(), Operation::Edit, format!("put {} on the grass in front of the cabin from picture 1", named.join(", ")), 1024, 1024, real.steps, 7);
         edit.source = Some(art_engine_api::Source { image: cabin, strength: 1.0 });
         edit.references = made[..most].iter().map(|(_, _, image)| art_engine_api::Reference { image: image.clone(), weight: 1.0 }).collect();
         let output = real.engine.run(&edit, &CancelFlag::new(), &mut Quiet).expect("edit with references");
-        keep(&real.out, &format!("many-2-edit-{most}.ppm"), &output.image);
-        println!("edit with the source and {most} references: {}", edit.prompt);
+        keep(&real.out, &format!("many-2-edit-{most}-side-{side}.ppm"), &output.image);
+        println!("edit with the source and {most} references of {side} px: {}", edit.prompt);
         assert_eq!(output.settings["references"], most + 1, "the source and every reference went in");
         looks_like_a_picture(&output.image).expect("the edit with references");
     }
