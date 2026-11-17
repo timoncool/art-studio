@@ -221,6 +221,13 @@ export function leftOf(task: TaskView, now: number): number | null {
   return Math.max(0, Math.round(Math.max(0, own) + waiting * (each ?? 0)));
 }
 
+
+/** What is left of the task as words; nothing once the task outlives its estimate, so no "~5 s left" stands still. */
+export function estimateOf(task: TaskView, now: number): Words | null {
+  const left = leftOf(task, now);
+  return left == null || left <= 0 ? null : remaining(left);
+}
+
 const STAGE_KEYS = {
   loading: "create.stage.loading", encoding: "create.stage.encoding", sampling: "create.stage.sampling",
   decoding: "create.stage.decoding", upscaling: "create.stage.upscaling", saving: "create.stage.saving",
@@ -245,8 +252,8 @@ export function progressLine(task: TaskView, unit: UnitView, now: number, decima
     const lasted = unit.stageAt == null ? 0 : (now - unit.stageAt) / 1000;
     if (lasted >= 3) parts.push({ key: "create.launch.elapsed", values: { time: clock(lasted) } });
   }
-  const left = leftOf(task, now);
-  if (left != null) parts.push(remaining(left));
+  const left = estimateOf(task, now);
+  if (left) parts.push(left);
   return parts;
 }
 
@@ -272,9 +279,8 @@ export function headerStatus(tasks: TaskView[], now: number): HeaderStatus | nul
   if (unit.status === "queued") words.push(unit.position ? { key: "create.queued", values: { position: unit.position } } : { key: "create.waiting" });
   else if (unit.stage === "sampling" && unit.steps > 0) words.push({ key: "create.launch.stepOfLong", values: { step: unit.step, steps: unit.steps } });
   else words.push({ key: stageKey(unit.stage) });
-  const left = leftOf(task, now);
   const done = task.units.filter((one) => one.status === "done").length;
-  return { words, left: left == null ? null : remaining(left), pct: Math.round((done * 100 + (unit.status === "running" ? unit.pct : 0)) / task.units.length) };
+  return { words, left: estimateOf(task, now), pct: Math.round((done * 100 + (unit.status === "running" ? unit.pct : 0)) / task.units.length) };
 }
 
 export type Outcome = "done" | "failed" | "stopped";

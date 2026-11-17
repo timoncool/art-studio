@@ -120,6 +120,8 @@ export function useLaunchCommands(launch: Launch) {
   useCommands("create-launch", [
     { id: "create-go", label: launch.label, group, run: () => launch.go() },
     { id: "create-first", label: t("create.launch.first"), group, run: () => launch.go({ ahead: true }) },
+    { id: "create-vary", label: t("create.launch.vary"), group, disabled: !has, run: () => openVariations() },
+    { id: "create-upscale", label: t("create.upscale"), group, disabled: !has, run: () => useCreate.getState().setMode("upscale") },
     ...(["slight", "strong", "alike"] as const).map((kind) => ({
       id: `create-vary-${kind}`, label: `${t("create.launch.vary")}: ${t(KINDS[kind])}`, group, disabled: !has, run: () => void varyNow(kind),
     })),

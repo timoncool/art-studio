@@ -320,6 +320,11 @@ describe("headerStatus", () => {
       pct: 35,
     });
   });
+  it("gives no estimate once the task outlives it, instead of a number that stands still", () => {
+    const late = task([unit({ eta: 3, etaAt: 1000 })]);
+    expect(headerStatus([late], 60_000)?.left).toBeNull();
+    expect(progressLine(late, late.units[0], 60_000, String)).toEqual([{ key: "create.launch.starting" }]);
+  });
   it("gives the estimate of what is left apart from the words, rounded", () => {
     const running = unit({ stage: "sampling", step: 5, steps: 20, pace: 2.2, stepAt: 1000 });
     const status = headerStatus([task([running])], 1000);
