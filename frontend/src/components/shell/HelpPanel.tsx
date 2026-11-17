@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowLeft, ChevronRight, CircleHelp, Move, PanelRightClose, PictureInPicture2, Search, X } from "lucide-react";
 import { useFrame } from "../../lib/frame";
 import { CHECKED_ON, HELP_TOPICS, NVIDIA_DRIVER_FLOOR, searchHelp } from "../../lib/helpTopics";
-import { SHORTCUTS } from "../../lib/shortcuts";
+import { keyLabel, useKeymap } from "../../lib/keyStore";
 import { UNDO_MIN_MS } from "../../lib/undo";
 import { useFloatable } from "../../lib/useFloatable";
 import AboutBlocks from "./AboutBlocks";
@@ -27,10 +27,12 @@ export default function HelpPanel() {
     useFrame.getState().helpFocused();
   }, [open, focus]);
 
+  useKeymap();
+  const [create, palette, help, settings, shortcuts] = ["create-go", "palette", "help", "settings", "shortcuts"].map(keyLabel);
   const values = useMemo(() => ({
-    create: SHORTCUTS.create, palette: SHORTCUTS.palette, help: SHORTCUTS.help, settings: SHORTCUTS.settings, shortcuts: SHORTCUTS.shortcuts,
+    create, palette, help, settings, shortcuts,
     seconds: UNDO_MIN_MS / 1000, driver: NVIDIA_DRIVER_FLOOR, ...CHECKED_ON,
-  }), []);
+  }), [create, palette, help, settings, shortcuts]);
   const entries = useMemo(() => HELP_TOPICS.map((topic) => ({
     id: topic.id,
     title: t(topic.title),
@@ -102,6 +104,10 @@ export default function HelpPanel() {
               <>
                 <p className="mt-4 border-t border-[var(--color-border)] pt-3 text-[11px] leading-snug text-[var(--color-muted)]">{t("frame.help.offline")}</p>
                 <div className="mt-4"><AboutBlocks /></div>
+                <section className="mt-4" data-help-part="rollback">
+                  <h4 className="mb-1.5 text-[11px] uppercase tracking-[0.14em] text-[var(--color-muted)]">{t("shell.help.rollbackTitle")}</h4>
+                  <p className="text-[12px] leading-relaxed text-[var(--color-muted)]">{t("shell.help.rollbackBody")}</p>
+                </section>
               </>
             )}
           </>

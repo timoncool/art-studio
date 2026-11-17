@@ -222,6 +222,13 @@ fn picture_components() -> Vec<Component> {
         sha256: "fe01ff0de3da7bfe9a81804f48685079c294891ca33d3905a60ea2029049dea6",
         extract: Extract::Flat,
     }];
+    const SD_ENGINE_CUDA12: &[FileSpec] = &[FileSpec {
+        url: "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-b0d4b74/sd-b0d4b74-win-cuda12-x64.zip",
+        dest_rel: "models/engine/sd-cuda12/_engine.zip",
+        size: 186_998_878,
+        sha256: "0fe3a6789b874df4ce440610e60ed42513ca8f70e6634cea75aa80ad1514d827",
+        extract: Extract::Flat,
+    }];
     let downloaded = |id: &'static str, name: String, purpose: String, files: &'static [FileSpec], markers: &'static [Marker]| Component {
         id,
         name,
@@ -246,6 +253,13 @@ fn picture_components() -> Vec<Component> {
             t!("setup-comp-sd-engine-vulkan-purpose"),
             SD_ENGINE_VULKAN,
             &[Marker { rel: "models/engine/sd-vulkan/stable-diffusion.dll", expect: 80_613_376 }],
+        ));
+        all.push(downloaded(
+            "sd-engine-cuda12",
+            t!("setup-comp-sd-engine-cuda12-name"),
+            t!("setup-comp-sd-engine-cuda12-purpose"),
+            SD_ENGINE_CUDA12,
+            &[Marker { rel: "models/engine/sd-cuda12/stable-diffusion.dll", expect: 266_308_096 }],
         ));
         all.push(downloaded(
             "cuda12-runtime",
@@ -442,11 +456,25 @@ pub(crate) fn take_neighbor_file(dest: &Path, size: u64, sha256: &str, cancel: &
     }
 }
 
-/// The video memory a loaded model takes, by component id; 0 for engines and runtimes. A model set names its own
-/// figure when its manifest entry is added.
+/// The video memory a loaded model takes, by component id: the weights of a quantization of the catalogue count
+/// with the encoder, the decoder and the working memory of their family; 0 for every other file.
 fn vram_estimate(id: &str) -> u64 {
-    let _ = id;
-    0
+    let doc = crate::families::doc();
+    let quant_of = |family: &'static crate::families::Family| family.variants.iter().find(|variant| variant.files.values().any(|file| file == id)).map(|variant| (family, variant.quant.as_str()));
+    match doc.families.iter().find_map(quant_of) {
+        Some((family, quant)) => crate::families::resident_bytes(doc, family, quant).unwrap_or(0),
+        None => 0,
+    }
+}
+
+/// The model a component is a quantization of: the family of the catalogue whose variant it is, else its id
+/// up to the first `-` (`alpha`, `alpha-q6_k`).
+pub(crate) fn model_group(id: &str) -> String {
+    crate::families::doc()
+        .families
+        .iter()
+        .find(|family| family.variants.iter().any(|variant| variant.files.values().any(|file| file == id)))
+        .map_or_else(|| id.split('-').next().unwrap_or(id).to_string(), |family| family.id.clone())
 }
 
 /// Файл на месте и (если размер задан) ровно этого размера. Ревизии закреплены, поэтому допуска нет:
@@ -571,6 +599,11 @@ fn record_path(repo_root: &Path, f: &FileSpec) -> PathBuf {
 
 fn read_record(repo_root: &Path, f: &FileSpec) -> Option<ArchiveRecord> {
     read_record_at(&record_path(repo_root, f))
+}
+
+/// The address of the archive the install record of `f` names: what is on the disk, whatever the manifest lists now.
+pub(crate) fn recorded_url(repo_root: &Path, f: &FileSpec) -> Option<String> {
+    read_record(repo_root, f).map(|record| record.url)
 }
 
 fn read_record_at(p: &Path) -> Option<ArchiveRecord> {
@@ -1485,6 +1518,7 @@ fn download_range_once(
         offset += n as u64;
         *got += n as u64;
         downloaded.fetch_add(n as u64, Ordering::Relaxed);
+        sleep_or_stop(crate::netpolicy::reserve(n as u64), stop)?;
     }
     Ok(())
 }
@@ -1523,6 +1557,7 @@ fn download_whole(
                 file.write_all(&buf[..n]).map_err(|e| DlError::new("io", t!("setup-write", error = e.to_string())))?;
                 got += n as u64;
                 downloaded.fetch_add(n as u64, Ordering::Relaxed);
+                sleep_or_stop(crate::netpolicy::reserve(n as u64), &stop)?;
             }
             file.flush().map_err(|e| DlError::new("io", format!("flush: {e}")))
         })();
@@ -1856,8 +1891,8 @@ struct Planned<'a> {
     part: PathBuf,
 }
 
-/// Downloads, verifies and publishes the planned files; `part_ids[ci]` names a part in the progress. Answers
-/// the SHA-256 of every file, in the order planned.
+/// [`fetch_planned_run`] that also stops, with the code `offline`, when the mode without the network is switched on
+/// while it runs; what was read stays in `.part` for the next round.
 fn fetch_planned(
     repo_root: &Path,
     agent: &ureq::Agent,
@@ -1866,6 +1901,37 @@ fn fetch_planned(
     cancel: &dyn Fn() -> bool,
     progress: &ProgressCb,
 ) -> Result<Vec<String>, DlError> {
+    let models_root = crate::app::models_root(repo_root);
+    let went_offline = AtomicBool::new(false);
+    let guarded = || {
+        if cancel() {
+            return true;
+        }
+        if crate::netpolicy::following() && crate::netpolicy::offline(&models_root) {
+            went_offline.store(true, Ordering::SeqCst);
+            return true;
+        }
+        false
+    };
+    match fetch_planned_run(repo_root, agent, planned, part_ids, &guarded, progress) {
+        Err(error) if error.code == CANCELLED && went_offline.load(Ordering::SeqCst) && !cancel() => Err(DlError::new("offline", t!("network-offline"))),
+        other => other,
+    }
+}
+
+/// Downloads, verifies and publishes the planned files; `part_ids[ci]` names a part in the progress. Answers
+/// the SHA-256 of every file, in the order planned.
+fn fetch_planned_run(
+    repo_root: &Path,
+    agent: &ureq::Agent,
+    planned: &[Planned],
+    part_ids: &[&str],
+    cancel: &dyn Fn() -> bool,
+    progress: &ProgressCb,
+) -> Result<Vec<String>, DlError> {
+    let models_root = crate::app::models_root(repo_root);
+    crate::netpolicy::ensure_online(&models_root)?;
+    crate::netpolicy::apply_limit(&models_root);
     let need: u64 = planned
         .iter()
         .map(|p| match p.f.pinned {
@@ -2436,7 +2502,8 @@ mod tests {
         std::fs::write(neighbor.join("models/same/other.bin"), bytes).unwrap();
         let studios = serde_json::json!({ "studios": [{ "app": "yue2", "version": "1", "data_dir": neighbor, "seen": 1 }] });
         std::fs::write(shared.join("studios.json"), studios.to_string()).unwrap();
-        std::env::set_var("TIMONCOOL_SHARED_DIR", &shared);
+        let mut env = crate::test_env::EnvGuard::take_blocking();
+        env.set("TIMONCOOL_SHARED_DIR", &shared);
         std::fs::create_dir_all(tmp.path().join("art")).unwrap();
         studio_hub_client::neighbors::register("art", "test", &tmp.path().join("art"));
         let sha: &'static str = Box::leak(<sha2::Sha256 as sha2::Digest>::digest(bytes).iter().map(|b| format!("{b:02x}")).collect::<String>().into_boxed_str());
@@ -2448,7 +2515,6 @@ mod tests {
         assert!(!other.exists() && !PathBuf::from(format!("{}.neighbor", other.display())).exists());
         assert_eq!(take_from_neighbor(&dest, &spec, &|| false).as_deref(), Some("yue2"));
         assert_eq!(std::fs::read(&dest).unwrap(), bytes);
-        std::env::remove_var("TIMONCOOL_SHARED_DIR");
     }
 
     fn download_proxy(address: &str, kind: dub_llm::net::ProxyKind) -> Result<ureq::Proxy, String> {
@@ -2647,13 +2713,15 @@ mod tests {
             .filter(|name| system.as_ref().is_some_and(|dir| dir.join(name).is_file()))
             .collect();
         let provided: Vec<&str> = from_system.iter().map(String::as_str).collect();
+        // the engine loaded into the process: its folders must ask for ggml by a name of their own (rule 15)
+        let engine_folders: Vec<&str> = crate::engines::builds::BUILDS.iter().map(|build| build.dir).collect();
         let how = dub_core::compat::Tree {
             path_folders: &["tools/ffmpeg", "models/cuda12-runtime", "models/engine-runtime"],
             provided: &provided,
             maps,
             vendor_dispatched: VENDOR_DISPATCHED,
             unused: NEVER_LOADED,
-            own_ggml: &["models/engine-runtime"],
+            own_ggml: &engine_folders,
         };
         let found = dub_core::compat::check_tree(&root, &how).unwrap();
         let mut lines: Vec<String> = Vec::new();
@@ -2682,6 +2750,22 @@ mod tests {
     }
 
     #[test]
+    fn the_engine_builds_are_assets_of_the_pinned_release_and_their_runtime_comes_with_the_program() {
+        let pin = art_engine_sdcpp::PINS[0];
+        let wanted = [("sd-engine-vulkan", "vulkan", "sd-vulkan"), ("sd-engine-cuda12", "cuda12", "sd-cuda12")];
+        for (id, build, folder) in wanted.into_iter().filter(|_| cfg!(windows)) {
+            let component = manifest().into_iter().find(|c| c.id == id).unwrap_or_else(|| panic!("{id} is in the manifest of Windows"));
+            let file = &component.files[0];
+            assert_eq!(file.url, format!("https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-{pin}/sd-{pin}-win-{build}-x64.zip"));
+            assert_eq!(file.dest_rel, format!("models/engine/{folder}/_engine.zip"));
+            assert_eq!(component.markers[0].rel, format!("models/engine/{folder}/stable-diffusion.dll"));
+            assert_eq!(component.size, file.size);
+        }
+        let release = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/build-release.ps1")).expect("the release script");
+        assert!(release.contains("'VCOMP140.DLL'"), "the CUDA build imports VCOMP140.DLL; the release brings it beside the executable");
+    }
+
+    #[test]
     fn manifest_ids_unique_and_nonempty() {
         let m = manifest();
         assert!(!m.is_empty());
@@ -2690,6 +2774,23 @@ mod tests {
         let n = ids.len();
         ids.dedup();
         assert_eq!(ids.len(), n, "id компонентов должны быть уникальны");
+    }
+
+    #[test]
+    fn each_quantization_of_the_catalogue_says_what_it_takes_on_the_card_and_groups_with_its_family() {
+        let doc = crate::families::doc();
+        let family = doc.family("qwen-image-21-turbo").unwrap();
+        let estimates: Vec<(String, u64)> = family.variants.iter().map(|variant| (variant.quant.clone(), vram_estimate(variant.files.values().next().unwrap()))).collect();
+        for (quant, bytes) in &estimates {
+            let weights: u64 = family.variants.iter().find(|variant| &variant.quant == quant).unwrap().files.values().map(|id| doc.file(id).unwrap().bytes).sum();
+            assert!(*bytes > weights + family.memory.work_bytes, "{quant}: {bytes} counts the encoder, the decoder and the work beside {weights}");
+        }
+        assert!(estimates.windows(2).all(|pair| pair[0].1 != pair[1].1), "{estimates:?}");
+        let ids: Vec<&str> = family.variants.iter().flat_map(|variant| variant.files.values().map(String::as_str)).collect();
+        assert!(ids.iter().all(|id| model_group(id) == "qwen-image-21-turbo"), "{ids:?}");
+        assert_ne!(model_group("image-krea2-turbo"), model_group(ids[0]), "two families are two choices");
+        assert_eq!(vram_estimate("image-vae-wan21"), 0, "a part of a model is not a model");
+        assert_eq!((model_group("alpha-q6_k"), vram_estimate("sd-engine-vulkan")), ("alpha".to_string(), 0));
     }
 
     #[test]

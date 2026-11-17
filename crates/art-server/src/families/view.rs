@@ -18,6 +18,8 @@ pub(crate) struct VariantView {
     pub(crate) files: Vec<PartFile>,
     pub(crate) need: Need,
     pub(crate) fit: Fit,
+    /// The smallest card, in gigabytes, that keeps it on the card whole; none when no card sold does.
+    pub(crate) runs_well_on_gb: Option<u32>,
     /// With `fits_with_offload` only: what the card holds and what lies in the computer's memory.
     pub(crate) offload: Option<Offload>,
     pub(crate) installed: bool,
@@ -156,6 +158,7 @@ fn variants(doc: &Doc, family: &Family, vram: u64, disk: &dyn Disk, picked: Opti
                 bytes: files.iter().map(|file| file.bytes).sum(),
                 installed: !files.is_empty() && files.iter().all(|file| file.presence != Presence::Missing),
                 picked: picked.is_some_and(|picked| picked.chosen.variant.quant == variant.quant),
+                runs_well_on_gb: sets::runs_well_on_gb(doc, family, disk, &variant.quant),
                 need: with.need,
                 fit: with.fit,
                 offload: with.offload,
@@ -182,8 +185,25 @@ fn slots(doc: &Doc, family: &Family, disk: &dyn Disk) -> Vec<SlotView> {
         .collect()
 }
 
-pub(crate) fn family(doc: &Doc, family: &Family, vram: u64, disk: &dyn Disk, runs: &dyn Runs) -> FamilyView {
-    let picked = sets::pick(doc, family, vram, disk, None);
+/// The card twice: `choice` (without the memory limit of the settings) chooses the quantization that runs,
+/// `fit` (with it) judges how each quantization fits, so the limit stops a model with its ways out and never
+/// swaps the quantization in use.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Cards {
+    pub(crate) choice: u64,
+    pub(crate) fit: u64,
+}
+
+impl From<u64> for Cards {
+    fn from(vram: u64) -> Self {
+        Cards { choice: vram, fit: vram }
+    }
+}
+
+/// `chosen`: the quantization a person chose for the family (`quant.<family>`), picked once it is on disk.
+pub(crate) fn family(doc: &Doc, family: &Family, cards: impl Into<Cards>, disk: &dyn Disk, runs: &dyn Runs, chosen: Option<&str>) -> FamilyView {
+    let Cards { choice, fit: vram } = cards.into();
+    let picked = sets::in_use(doc, family, choice, disk, chosen).map(|picked| sets::judged_on(doc, family, picked, vram));
     let files = picked.as_ref().map(|picked| sets::files_of(doc, family, &picked.chosen, disk)).unwrap_or_default();
     let blocking = match &picked {
         Some(_) => sets::blocking(family, &files),
@@ -250,9 +270,12 @@ fn set(doc: &Doc, set: &Set, families: &[FamilyView], recommended: Option<&str>,
     }
 }
 
-pub(crate) fn overview(loaded: &super::store::Loaded, refreshes: super::store::Refreshes, vram: u64, disk: &dyn Disk, runs: &dyn Runs) -> Overview {
+/// `chosen` names the quantization a person chose for a family, by the family's id.
+pub(crate) fn overview(loaded: &super::store::Loaded, refreshes: super::store::Refreshes, cards: impl Into<Cards>, disk: &dyn Disk, runs: &dyn Runs, chosen: &dyn Fn(&str) -> Option<String>) -> Overview {
     let doc = loaded.doc;
-    let families: Vec<FamilyView> = doc.families.iter().map(|one| family(doc, one, vram, disk, runs)).collect();
+    let cards = cards.into();
+    let vram = cards.fit;
+    let families: Vec<FamilyView> = doc.families.iter().map(|one| family(doc, one, cards, disk, runs, chosen(&one.id).as_deref())).collect();
     let recommended = sets::recommended(doc, vram, runs).map(|set| set.id.clone());
     Overview {
         schema_version: doc.schema_version,

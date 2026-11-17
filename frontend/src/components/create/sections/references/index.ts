@@ -2,7 +2,7 @@ import { touchSections, type Problem, type Section } from "../../sections";
 import { useCreate } from "../../createStore";
 import Body from "./Body";
 import { problemList, referencesOf, worded } from "./logic";
-import { applyFix, recallRefs, useReferences } from "./store";
+import { applyFix, followModel, recallRefs, useReferences } from "./store";
 
 useReferences.subscribe(() => touchSections());
 
@@ -33,5 +33,6 @@ export const section: Section = {
       },
     })),
   recall: (recipe) => recallRefs(recipe.references, useCreate.getState().models.find((card) => card.id === recipe.model)?.family),
+  onModelSwitch: (model) => followModel(model),
   Body,
 };

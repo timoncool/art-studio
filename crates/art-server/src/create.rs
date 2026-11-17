@@ -9,7 +9,7 @@ mod tasks;
 
 use std::sync::Arc;
 
-use art_engine_api::{CancelFlag, CancelKind, EngineError, Pixels, Place, Plan, Progress, Sink, Stage};
+use art_engine_api::{CancelFlag, CancelKind, EngineError, Pixels, Place, Progress, Sink, Stage};
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -23,10 +23,12 @@ pub(crate) use tasks::{
 
 use crate::app::Localize;
 use crate::assets::{AssetError, Assets};
-use crate::engines::Engines;
+use crate::engines::{Advised, Engines, Exit};
 use crate::jobs::{self, JobKind, JobQueue, ProgressFn};
 use crate::library::{Library, LibraryError, NewWork, Origin, Parent};
+use crate::models;
 use crate::prompts::{PromptError, Prompts};
+use crate::runs::Run;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum CreateError {
@@ -88,6 +90,12 @@ impl CreateError {
                 details["requested"] = json!(requested);
                 details["alternative"] = json!(alternative);
             }
+            CreateError::Engine(EngineError::BadRequest { field, .. }) => details["field"] = json!(field),
+            CreateError::Engine(EngineError::OutOfRange { field, min, max }) => {
+                details["field"] = json!(field);
+                details["min"] = json!(min);
+                details["max"] = json!(max);
+            }
             CreateError::LoraNotInstalled(asset) => details["asset"] = json!(asset),
             CreateError::LoraWrongFamily { asset, lora_family, model_family, .. } => {
                 details["asset"] = json!(asset);
@@ -108,7 +116,11 @@ impl CreateError {
             CreateError::LoraNotInstalled(_) | CreateError::LoraWrongFamily { .. } | CreateError::LoraUnsupported { .. } => true,
             CreateError::Engine(error) => matches!(
                 error,
-                EngineError::Unsupported { .. } | EngineError::UnknownFamily { .. } | EngineError::GeometryRefused { .. } | EngineError::BadRequest { .. }
+                EngineError::Unsupported { .. }
+                    | EngineError::UnknownFamily { .. }
+                    | EngineError::GeometryRefused { .. }
+                    | EngineError::BadRequest { .. }
+                    | EngineError::OutOfRange { .. }
             ),
             CreateError::Library(error) => matches!(error, LibraryError::NotFound(_)),
             CreateError::Prompt(error) => error.is_refusal(),
@@ -171,7 +183,9 @@ pub(crate) struct Unit {
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct Planned {
     pub(crate) recipe: Recipe,
-    pub(crate) plan: Plan,
+    /// The plan, what stops it for lack of memory with the ways out, and the memory it was made against.
+    #[serde(flatten)]
+    pub(crate) advised: Advised,
     /// The recipe's LoRAs as they were found; one whose family is not known says so.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) loras: Vec<LoraNote>,
@@ -191,9 +205,12 @@ pub(crate) fn plan(asked: Recipe, library: &Library, engines: &Engines, assets: 
     let asked = prompting::with_style_params(asked, prompts)?;
     let prepared = prepare(asked, library, engines, assets)?;
     let written = prompting::texts(&prepared, prompts, &seeds_of(&prepared.recipe))?;
-    let plan = engines.plan(&prepared.model.model, &recipe::planned(&prepared))?;
+    let mut advised = engines.plan(&prepared.model.model, &recipe::planned(&prepared))?;
+    if advised.problems.iter().any(|problem| models::quant_helps(problem.code, problem.when)) {
+        models::with_smaller_quant(&mut advised.problems, models::smaller_quant(engines, &prepared.model.family.id));
+    }
     let negative_dropped = written.first().map(|launch| launch.negative_dropped.clone()).unwrap_or_default();
-    Ok(Planned { recipe: prepared.recipe, plan, loras: prepared.lora_notes, negative_dropped })
+    Ok(Planned { recipe: prepared.recipe, advised, loras: prepared.lora_notes, negative_dropped })
 }
 
 fn kind_of(operation: Op) -> JobKind {
@@ -265,7 +282,7 @@ async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first:
     Ok(Task { id: task, recipe: prepared.recipe, units, negative_dropped })
 }
 
-fn stage_name(stage: Stage) -> &'static str {
+pub(crate) fn stage_name(stage: Stage) -> &'static str {
     match stage {
         Stage::Loading => "loading",
         Stage::Encoding => "encoding",
@@ -279,10 +296,13 @@ struct UnitSink<'a> {
     progress: ProgressFn,
     slot: &'a preview::Slot,
     frame: u32,
+    /// The last stage the engine reported: a failure is told by when it happened.
+    stage: Option<Stage>,
 }
 
 impl Sink for UnitSink<'_> {
     fn progress(&mut self, progress: Progress) {
+        self.stage = Some(progress.stage);
         (self.progress)(json!({
             "stage": stage_name(progress.stage),
             "step": progress.step,
@@ -341,22 +361,57 @@ fn failed(error: CreateError) -> String {
     error.localize()
 }
 
+/// What a failed run means for the memory: the problem with its ways out, and the symptoms the guide knows.
+fn memory_details(deps: &Deps, prepared: &Prepared, request: &art_engine_api::Request, error: &EngineError, stage: Option<Stage>) -> Value {
+    let mut details = deps.engines.explain(&prepared.model.model, request, error, stage);
+    if let Some(found) = details.get("problems").cloned() {
+        // the problems go through their type so the quantization is added the way a plan adds it
+        match serde_json::from_value::<Vec<Value>>(found) {
+            Ok(mut listed) => {
+                if let Some(quant) = models::smaller_quant(&deps.engines, &prepared.model.family.id) {
+                    let helps = |problem: &Value| models::quant_helps(problem["code"].as_str().unwrap_or_default(), problem["when"].as_str().unwrap_or_default());
+                    for problem in listed.iter_mut().filter(|problem| helps(problem)) {
+                        if let Some(exits) = problem.get_mut("exits").and_then(Value::as_array_mut) {
+                            exits.push(json!(Exit::quant(quant.clone())));
+                        }
+                    }
+                }
+                details["problems"] = Value::Array(listed);
+            }
+            Err(error) => tracing::error!("[ERROR] the memory problems of a failed run are not a list: {error}"),
+        }
+    }
+    details
+}
+
 /// Makes one picture of a task and keeps it as a work.
 fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>, index: u32, slot: &preview::Slot, progress: ProgressFn) -> Result<Value, String> {
     let recipe = &prepared.recipe;
     let cancel = CancelFlag::new();
     let told = cancel.clone();
     jobs::on_cancel(move || told.request(CancelKind::Abandon));
+    let engines = deps.engines.clone();
+    jobs::on_stall(move || engines.stall_symptoms().into_iter().map(|symptom| json!(symptom)).collect());
     progress(json!({ "stage": "preparing" }));
     let request = recipe::request(prepared, &deps.library).map_err(failed)?;
     let saving = progress.clone();
     let starting = progress.clone();
     progress(json!({ "stage": "waiting_card" }));
-    let mut sink = UnitSink { progress, slot, frame: 0 };
+    let mut sink = UnitSink { progress, slot, frame: 0, stage: None };
+    let planned = deps.engines.plan(&prepared.model.model, &request).map_err(|error| failed(CreateError::Engine(error)))?.plan;
     let output = match deps.engines.run_phased(&prepared.model.model, &request, &cancel, &mut sink, &|| starting(json!({ "stage": "starting_engine" }))) {
         Ok(output) => output,
         Err(EngineError::Cancelled) => return Err(jobs::CANCELLED.to_string()),
-        Err(error) => return Err(failed(CreateError::Engine(error))),
+        Err(error) => {
+            let memory = memory_details(deps, prepared, &request, &error, sink.stage);
+            let error = CreateError::Engine(error);
+            let mut details = error.details();
+            if let (Some(details), Value::Object(memory)) = (details.as_object_mut(), memory) {
+                details.extend(memory);
+            }
+            jobs::fail_details(details);
+            return Err(error.localize());
+        }
     };
     saving(json!({ "stage": "saving", "pct": 100, "preview": sink.frame }));
     crate::app::note_timing(json!({
@@ -370,8 +425,21 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
         "steps_ms": output.timings.steps_ms,
         "decode_ms": output.timings.decode_ms,
         "peak_vram_bytes": output.peak_vram_bytes,
+        "peak_source": output.peak_source,
         "at": crate::platform::time::unix_seconds(),
     }));
+    if prepared.model.place == Place::Local {
+        crate::app::hub_unit_done(&crate::app::HubUnitWork {
+            kind: kind_of(recipe.operation).as_str(),
+            set: &prepared.model.model.set.id,
+            components: prepared.model.model.set.parts.iter().filter_map(|part| part.path.file_name()).map(|name| name.to_string_lossy().into_owned()).collect(),
+            width: output.image.width,
+            height: output.image.height,
+            steps: request.steps,
+            engine: std::time::Duration::from_millis(output.timings.load_ms + output.timings.steps_ms + output.timings.decode_ms),
+        });
+    }
+    let applied = output.settings.clone();
     let mut kept = recipe.clone();
     kept.seed = Some(output.seed);
     let work = deps
@@ -402,8 +470,38 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
             image: output.image,
         })
         .map_err(|error| failed(CreateError::Library(error)))?;
+    let run = Run {
+        at: crate::platform::time::unix_seconds(),
+        task: Some(task.to_string()),
+        work: work.id.clone(),
+        operation: kept.operation.name().to_string(),
+        engine: prepared.model.model.engine.clone(),
+        engine_version: prepared.model.engine_version.clone(),
+        backend: deps.engines.backend_named(&prepared.model.model.engine),
+        model: kept.model.clone(),
+        family: prepared.model.family.id.clone(),
+        width: work.width,
+        height: work.height,
+        steps: request.steps,
+        seed: output.seed,
+        references: crate::runs::reference_count(&request),
+        tuned: deps.engines.tuned_on(&prepared.model.model.engine, &request),
+        load_ms: output.timings.load_ms,
+        steps_ms: output.timings.steps_ms,
+        decode_ms: output.timings.decode_ms,
+        peak_vram_bytes: output.peak_vram_bytes,
+        peak_source: output.peak_source.map(str::to_string),
+        plan_vram_bytes: Some(planned.vram_bytes),
+        plan_seconds: planned.seconds,
+        settings: Value::Object(applied),
+    };
+    let mut answer = json!({ "work": work.id, "task": task, "index": index, "seed": output.seed, "width": work.width, "height": work.height });
+    if let Err(detail) = deps.engines.runs().record(run) {
+        tracing::error!("[ERROR] the run journal: {detail}");
+        answer["run_journal_error"] = json!({ "code": "run_journal_unwritable", "detail": detail });
+    }
     crate::app::publish(json!({ "changed": "works", "work": work.id, "task": task, "purpose": work.purpose }));
-    Ok(json!({ "work": work.id, "task": task, "index": index, "seed": output.seed, "width": work.width, "height": work.height }))
+    Ok(answer)
 }
 
 #[cfg(test)]
@@ -470,6 +568,12 @@ mod tests {
         assert_eq!(refused(json!({ "model": "mock", "prompt": "x", "count": 0 })).await.code(), "bad_count");
         assert_eq!(refused(json!({ "model": "mock", "prompt": "x", "raw": { "nothing": 1 } })).await.code(), "unknown_setting");
         assert_eq!(refused(json!({ "model": "mock", "prompt": "x", "operation": "refine" })).await.code(), "bad_request");
+        let outside = refused(json!({ "model": "mock", "prompt": "x", "raw": { "detail": 9 } })).await;
+        assert_eq!((outside.code(), outside.is_refusal()), ("bad_request", true));
+        assert_eq!(outside.details(), json!({ "code": "bad_request", "field": "detail", "min": 1.0, "max": 6.0 }), "a setting outside its range is refused with the range");
+        let strongest = CreateError::Engine(EngineError::OutOfRange { field: "source.strength".into(), min: Some(0.0), max: Some(0.95) });
+        assert!(strongest.localize().contains("95") && !strongest.localize().contains("engine-"), "{}", strongest.localize());
+        assert_eq!(strongest.details()["max"], json!(0.95));
         assert_eq!(refused(json!({ "model": "mock", "prompt": "x", "source": { "work": "nothing" }, "operation": "refine" })).await.code(), "work_not_found");
         let wrong_size = refused(json!({ "model": "mock", "prompt": "x", "width": 65, "height": 64 })).await;
         assert_eq!(wrong_size.details()["alternative"], json!({ "width": 64, "height": 64 }));

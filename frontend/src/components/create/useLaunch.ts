@@ -3,15 +3,16 @@ import { useTranslation } from "react-i18next";
 import type { ModelCard, Size } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
 import { openSettings } from "../../lib/settingsNav";
-import { typingIn } from "../../lib/shortcuts";
+import { heard } from "../../lib/keyStore";
 import { mainLabel, sameAsTask, type MainLabel } from "./createLogic";
 import { useCreate, type TaskView } from "./createStore";
 import { useSize } from "./form/hooks";
-import { blocking, launchKey, launchProblems } from "./launch";
+import { blocking, launchProblems } from "./launch";
 import { fourVariants, openVariations, pickStartFile, refineShown, repeatExactly, repeatSettings, shownWork, varyNow } from "./launchActions";
 import { contributed, problemsOf, useSections, type Problem } from "./sections";
 import { shownOf } from "./taskViews";
 import { stripComments } from "./prompt/syntax";
+import { runMemoryExit } from "./useMemoryExit";
 
 const LABEL_KEYS = {
   go: "create.go", again: "create.again", enqueue: "create.enqueue", upscale: "create.upscale", extend: "create.extend",
@@ -80,6 +81,7 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
     {
       openPanel: () => set({ panelOpen: true }), openModels: () => openSettings("models"), focusPrompt, pickStart: pickStartFile,
       useSize: (size) => atSize(size),
+      exit: (exit) => void runMemoryExit(exit), word: (words) => t(words.key, words.values ?? {}),
     },
   );
   const stops = blocking(problems);
@@ -140,10 +142,10 @@ export function useLaunchCommands(launch: Launch) {
 export function useLaunchKeys() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || typingIn(event.target) || event.target instanceof HTMLSelectElement) return;
-      const key = launchKey(event);
-      if (!key) return;
+      if (event.defaultPrevented || event.repeat) return;
       const state = useCreate.getState();
+      const key = heard(event, state.viewing ? "viewer-vary" : "create-vary") ? "vary" : heard(event, state.viewing ? "viewer-upscale" : "create-upscale") ? "upscale" : null;
+      if (!key) return;
       // the viewer is itself a modal; anything modal above it, or above the screen, keeps its keys
       if (document.querySelectorAll('[aria-modal="true"]').length > (state.viewing ? 1 : 0)) return;
       if (state.viewing) {

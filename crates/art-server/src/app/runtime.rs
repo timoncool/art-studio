@@ -113,6 +113,27 @@ fn pick_ort(candidates: &[std::path::PathBuf], cuda: bool) -> Option<std::path::
     preferred.map(|c| (*c).clone())
 }
 
+/// ONNX Runtime just downloaded: the path on the build `pick_ort` takes, while the process has not loaded one yet (ort
+/// loads it at the first session; a build loaded before is replaced only by a restart).
+pub(crate) fn point_ort(repo_root: &Path) {
+    if !ORT_PATH_OURS.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    if let Some(build) = pick_ort(&dub_core::runtime::ort_candidates(&repo_root.join("models")), hw::gpu_report().cuda13_ok) {
+        std::env::set_var("ORT_DYLIB_PATH", build);
+    }
+}
+
+/// Маршрут прокси из models/active.json для всех HTTP-клиентов приложения (dub_llm::net): вызывать на старте.
+/// Сохранение формы прокси перестраивает его сразу, без рестарта.
+pub fn init_proxy_route(repo_root: &Path) {
+    selection::apply_proxy_route(&models_root(repo_root));
+}
+
+static ORT_PATH_OURS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) const UI_LANG_FILE: &str = "ui-lang.txt";
+
 #[cfg(test)]
 mod tests {
     /// Without working CUDA the processor build of ONNX Runtime is loaded, with it the GPU build as before; one build
@@ -133,26 +154,4 @@ mod tests {
         let left = (candidates.len() > 1).then(|| candidates.first()).flatten();
         assert_eq!(super::pick_ort(&candidates, false).as_ref(), left, "the only build there");
     }
-
 }
-
-/// ONNX Runtime just downloaded: the path on the build `pick_ort` takes, while the process has not loaded one yet (ort
-/// loads it at the first session; a build loaded before is replaced only by a restart).
-pub(crate) fn point_ort(repo_root: &Path) {
-    if !ORT_PATH_OURS.load(std::sync::atomic::Ordering::Relaxed) {
-        return;
-    }
-    if let Some(build) = pick_ort(&dub_core::runtime::ort_candidates(&repo_root.join("models")), hw::gpu_report().cuda13_ok) {
-        std::env::set_var("ORT_DYLIB_PATH", build);
-    }
-}
-
-/// Маршрут прокси из models/active.json для всех HTTP-клиентов приложения (dub_llm::net): вызывать на старте.
-/// Сохранение формы прокси перестраивает его сразу, без рестарта.
-pub fn init_proxy_route(repo_root: &Path) {
-    selection::apply_proxy_route(&models_root(repo_root));
-}
-
-static ORT_PATH_OURS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub(super) const UI_LANG_FILE: &str = "ui-lang.txt";

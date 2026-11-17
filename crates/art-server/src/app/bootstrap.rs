@@ -16,15 +16,15 @@ pub fn serve_blocking(repo_root: impl AsRef<Path>, listener: std::net::TcpListen
     })
 }
 
-/// How long a loaded model may stay without work before it leaves the memory.
-const MODEL_IDLE: std::time::Duration = std::time::Duration::from_secs(600);
-
 /// Serves the API and the window's page on a claimed listener until the runtime stops.
 pub async fn serve(state: AppState, listener: std::net::TcpListener) -> anyhow::Result<()> {
     listener.set_nonblocking(true)?;
     service::record_port(listener.local_addr()?.port());
     let listener = tokio::net::TcpListener::from_std(listener)?;
-    hub::start(&state.repo_root, &state.workspace);
+    if let Err(e) = crate::updates::note_start(&state.repo_root, service::app_version()) {
+        tracing::error!("[ERROR] the version of this start was not noted, \"What's new\" may be shown again: {e}");
+    }
+    hub::start(&state.repo_root, &state.models_root);
     // models another program already has are linked in at start; only what is missing everywhere is downloaded
     let root = state.repo_root.clone();
     tokio::task::spawn_blocking(move || {
@@ -36,11 +36,11 @@ pub async fn serve(state: AppState, listener: std::net::TcpListener) -> anyhow::
     // a model nothing has used for a while leaves the card to other programs
     let engines = state.engines.clone();
     tokio::spawn(async move {
-        let mut tick = tokio::time::interval(std::time::Duration::from_secs(30));
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(10));
         loop {
             tick.tick().await;
             let engines = engines.clone();
-            if let Err(error) = tokio::task::spawn_blocking(move || engines.unload_idle(MODEL_IDLE)).await {
+            if let Err(error) = tokio::task::spawn_blocking(move || engines.unload_idle()).await {
                 tracing::error!("[ERROR] the idle check of the model failed: {error}");
             }
         }

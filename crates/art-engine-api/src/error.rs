@@ -18,6 +18,9 @@ pub enum EngineError {
     GeometryRefused { family: String, requested: Geometry, alternative: Geometry },
     #[error("bad request: {field}: {detail}")]
     BadRequest { field: String, detail: String },
+    /// A number outside what its field takes; a bound that is `None` is not one of the field's.
+    #[error("bad request: {field}: outside {min:?} to {max:?}")]
+    OutOfRange { field: String, min: Option<f64>, max: Option<f64> },
     #[error("no model is loaded")]
     NotLoaded,
     #[error("the model file is missing: {path}")]
@@ -40,7 +43,7 @@ impl EngineError {
             EngineError::Unsupported { .. } => "unsupported",
             EngineError::UnknownFamily { .. } => "unknown_family",
             EngineError::GeometryRefused { .. } => "geometry_refused",
-            EngineError::BadRequest { .. } => "bad_request",
+            EngineError::BadRequest { .. } | EngineError::OutOfRange { .. } => "bad_request",
             EngineError::NotLoaded => "not_loaded",
             EngineError::MissingFile { .. } => "missing_file",
             EngineError::UnreadableFile { .. } => "unreadable_file",

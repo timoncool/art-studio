@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { accept, suggest, wordAt, type Suggestion, type Tag } from "./autocomplete";
-import { tokenize } from "./syntax";
+import { errorRange, slices, type Fault } from "./faults";
 import { editText, isShownEdit } from "./edit";
 import { usePromptUi } from "./promptUi";
 import { loadTags } from "./tagDictionary";
@@ -10,27 +10,26 @@ import "./prompt.css";
 
 const NO_NAMES: string[] = [];
 
-function Highlighted({ text }: { text: string }) {
-  const tokens = useMemo(() => tokenize(text), [text]);
+function Highlighted({ text, range }: { text: string; range: [number, number] | null }) {
+  const parts = useMemo(() => slices(text, range), [text, range]);
   return (
     <>
-      {tokens.map((token) => {
-        const part = text.slice(token.from, token.to);
-        return token.kind === "text" ? part : <span key={token.from} className={`pf-${token.kind}`}>{part}</span>;
-      })}
+      {parts.map((part, at) => (part.kind === "text" && !part.marked ? part.text : <span key={at} className={`pf-${part.marked ? "error" : part.kind}`}>{part.text}</span>))}
       {text.endsWith("\n") ? "\n" : ""}
     </>
   );
 }
 
 /** The prompt box: a transparent textarea over a mirror that colours the syntax, so typing, undo, IME and selection stay the browser's own. */
-export default function PromptField({ boxRef, value, onChange, placeholder, wildcards = NO_NAMES }: {
+export default function PromptField({ boxRef, value, onChange, placeholder, wildcards = NO_NAMES, fault = null }: {
   boxRef: RefObject<HTMLTextAreaElement | null>;
   value: string;
   onChange: (text: string) => void;
   placeholder: string;
-  /** The names of the wildcard lists the service has; none until its route exists. */
+  /** The names of the wildcard lists the service has. */
   wildcards?: string[];
+  /** A refusal of the text the service found; its position is marked in the text. */
+  fault?: Fault | null;
 }) {
   const { t } = useTranslation();
   const [tags, setTags] = useState<Tag[]>([]);
@@ -67,6 +66,7 @@ export default function PromptField({ boxRef, value, onChange, placeholder, wild
 
   const word = useMemo(() => (focused && !dismissed ? wordAt(value, Math.min(caret, value.length)) : null), [focused, dismissed, value, caret]);
   const options = useMemo(() => (word ? suggest(word, tags, wildcards) : []), [word, tags, wildcards]);
+  const range = useMemo(() => errorRange(value, fault?.position ?? null), [value, fault]);
   const open = options.length > 0;
   const at = Math.min(active, Math.max(0, options.length - 1));
 
@@ -100,7 +100,7 @@ export default function PromptField({ boxRef, value, onChange, placeholder, wild
   return (
     <div className={`pf${lit ? " lit" : ""}`} ref={wrap}>
       <div className="pf-back" aria-hidden="true">
-        <div style={{ transform: `translateY(${-scroll}px)` }}><Highlighted text={value} /></div>
+        <div style={{ transform: `translateY(${-scroll}px)` }}><Highlighted text={value} range={range} /></div>
       </div>
       <textarea
         ref={boxRef}

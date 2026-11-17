@@ -53,7 +53,7 @@ fn fit_to_vram(comps: &mut [ComponentStatus], total: u64) {
     if total == 0 {
         return;
     }
-    let group = |id: &str| id.split('-').next().unwrap_or(id).to_string();
+    let group = setup::model_group;
     for c in comps.iter_mut().filter(|c| c.vram > 0) {
         c.fits_vram = Some(c.vram + VRAM_HEADROOM <= total);
     }
@@ -82,7 +82,7 @@ fn fit_to_vram(comps: &mut [ComponentStatus], total: u64) {
 /// Variants of one model (`gamma`, `gamma-ultra`, ...) are interchangeable: a downloaded variant covers the group and
 /// the required default no longer holds readiness back, so the first run never waits for a variant nobody chose.
 fn installed_variant_covers_group(comps: &mut [ComponentStatus]) {
-    let group = |id: &str| id.split('-').next().unwrap_or(id).to_string();
+    let group = setup::model_group;
     let covered: std::collections::BTreeSet<String> = comps.iter().filter(|c| c.vram > 0 && c.installed).map(|c| group(&c.id)).collect();
     for c in comps.iter_mut() {
         if c.vram > 0 && !c.installed && c.requirement == Requirement::Required && covered.contains(&group(&c.id)) {
@@ -91,12 +91,28 @@ fn installed_variant_covers_group(comps: &mut [ComponentStatus]) {
     }
 }
 
+/// Whether the setup screen judges the models against the card: the CUDA or Vulkan build is chosen, or nothing is
+/// chosen and an engine build computes on a card this computer has (integrated graphics under the Vulkan build
+/// reads as `cpu` to `local_backend` when no CUDA build is present). A person who chose the processor gets no fit.
+fn judges_fit(backend: &str, chosen_cpu: bool, card: u64) -> bool {
+    backend != "cpu" || (card > 0 && !chosen_cpu)
+}
+
 pub fn setup_status(repo_root: &Path) -> SetupStatus {
+    setup_status_gated(repo_root, &[])
+}
+
+/// The status with the components of `gate` (the least a first run needs, `first_run::gate`) made required.
+pub fn setup_status_gated(repo_root: &Path, gate: &[String]) -> SetupStatus {
     let mut comps: Vec<ComponentStatus> = manifest().iter().map(|c| component_status(repo_root, c)).collect();
+    for c in comps.iter_mut().filter(|c| gate.contains(&c.id)) {
+        c.requirement = Requirement::Required;
+    }
     let mroot = crate::app::models_root(repo_root);
-    let backend = selection::local_backend(&mroot);
-    if backend == "gpu" {
-        fit_to_vram(&mut comps, crate::engines::hw::total_vram());
+    let card = crate::engines::card_for_fit(repo_root);
+    let chosen_cpu = selection::load_selection(&mroot).get("local_backend").and_then(Value::as_str).map(str::trim) == Some("cpu");
+    if judges_fit(selection::local_backend(&mroot), chosen_cpu, card) {
+        fit_to_vram(&mut comps, card);
     }
     installed_variant_covers_group(&mut comps);
     // ready = всё СКАЧИВАЕМОЕ/бандл-обязательное на месте. External (драйвер NVIDIA) НЕ гейтит: без NVIDIA

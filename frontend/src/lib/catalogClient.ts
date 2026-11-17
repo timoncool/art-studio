@@ -1,7 +1,7 @@
 import { BASE, WINDOW_ID, type DownloadJob } from "./api";
 import { CatalogFailure, type Asset, type Deleted, type Entry, type FileAsk, type KeyState, type Page, type Peek, type Scan, type SourceInfo } from "./catalog";
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("x-art-window", WINDOW_ID);
   if (init.body) headers.set("Content-Type", "application/json");

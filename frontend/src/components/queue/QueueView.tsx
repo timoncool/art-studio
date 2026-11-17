@@ -1,0 +1,296 @@
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, ChevronRight, ChevronsUp, CircleCheck, CircleX, Clock, CopyPlus, Eraser, Eye, GripVertical, Loader2, OctagonX, Pause, Play, RefreshCw, RotateCcw, Save, Square, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
+import type { ParseKeys } from "i18next";
+import { named } from "../../lib/a11y";
+import type { Operation } from "../../lib/art";
+import { useEscapeLayer } from "../../lib/escape";
+import { comboOf, typingIn } from "../../lib/shortcuts";
+import { useStore, type Section } from "../../store";
+import { useNow } from "../create/useLaunch";
+import type { TFunction } from "i18next";
+import { remaining } from "../create/launch";
+import { actionsOf, countsOf, runningLine, rowsOf, waitingLeft, type Action, type Live, type QueueProblem, type QueueRow } from "./queueLogic";
+import { runAction } from "./queueActions";
+import { useQueue } from "./queueStore";
+import "./queue.css";
+
+const ICONS = {
+  running: Loader2, waiting: Clock, removed: Undo2, interrupted: TriangleAlert, broken: TriangleAlert, done: CircleCheck, failed: CircleX, cancelled: OctagonX,
+} as const;
+
+const FIXES: Record<string, ParseKeys> = { engine_stalled: "queue.fix.engine_stalled" };
+
+const LABELS = {
+  stopAfter: "queue.action.stopAfter", stopNow: "queue.action.stopNow", cancel: "queue.action.cancel", up: "queue.action.up", down: "queue.action.down", top: "queue.action.top",
+  remove: "queue.action.remove", restore: "queue.action.restore", repeat: "queue.action.repeat", duplicate: "queue.action.duplicate", open: "queue.action.open",
+  retry: "queue.action.retry", continue: "queue.action.continue", discard: "queue.action.discard",
+} as const satisfies Record<Action, ParseKeys>;
+
+const ACTION_ICONS = {
+  cancel: Square, up: ArrowUp, down: ArrowDown, top: ChevronsUp, remove: X, restore: Undo2, repeat: RotateCcw, duplicate: CopyPlus, open: Eye, retry: RefreshCw, continue: Play, discard: Trash2,
+} as const;
+
+function StopMenu({ id, label }: { id: string; label: string }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const menu = useId();
+  useEscapeLayer(() => setOpen(false), open, false);
+  return (
+    <span className="qu-menu" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false); }}>
+      <button type="button" className="qu-btn" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menu : undefined} onClick={() => setOpen(!open)}>
+        <Square size={14} />{label}<ChevronDown size={14} />
+      </button>
+      {open && (
+        <span id={menu} role="menu" className="qu-pop">
+          {(["stopAfter", "stopNow"] as const).map((action) => (
+            <button key={action} type="button" role="menuitem" className="qu-item" onClick={() => { setOpen(false); runAction(action, id); }}>{t(LABELS[action])}</button>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function Detail({ row, live, now, left }: { row: QueueRow; live: Live | null; now: number; left: number | null }) {
+  const { t } = useTranslation();
+  const batch = row.count > 1;
+  const counts = batch ? [t("queue.batch", { made: row.made, total: row.count }), row.failed > 0 ? t("queue.batchFailed", { failed: row.failed }) : null].filter(Boolean).join(" · ") : null;
+  if (row.state === "running") {
+    if (row.stopping === "now") return <>{t("queue.stopping")}</>;
+    const words = runningLine(row, live, now).map((part) => t(part.key, part.values ?? {})).join(" · ");
+    return <>{[row.stopping === "after_current" ? t("queue.stoppingAfter") : null, words, counts].filter(Boolean).join(" · ")}</>;
+  }
+  if (row.state === "waiting") {
+    const time = left === null ? null : remaining(left);
+    return <>{[row.stopping ? t("queue.stoppingAfter") : t("queue.state.waiting", { place: row.place }), counts, time ? t(time.key, time.values ?? {}) : null].filter(Boolean).join(" · ")}</>;
+  }
+  if (row.state === "interrupted") return <>{t("queue.interrupted", { left: row.interrupted, made: row.made })}</>;
+  if (row.state === "broken") return <>{t("queue.brokenText", { text: row.problem?.text ?? "" })}</>;
+  return <>{[t(`queue.state.${row.state}`, { place: 0 }), counts].filter(Boolean).join(" · ")}</>;
+}
+
+function Problem({ row }: { row: QueueRow }) {
+  const { t } = useTranslation();
+  if (!row.problem || (row.state !== "failed" && row.state !== "broken")) return null;
+  const fix = FIXES[row.problem.code];
+  return (
+    <span className="qu-problem" role="status">
+      {row.state === "failed" && row.problem.text ? t("queue.notMade", { text: row.problem.text, code: row.problem.code })
+        : row.state === "failed" ? `${t("queue.notMadeBare")} ${t("queue.codeOf", { code: row.problem.code })}` : t("queue.codeOf", { code: row.problem.code })}
+      {" "}
+      {row.state === "failed" ? t(fix ?? "queue.fix.generic") : t("queue.fix.broken")}
+    </span>
+  );
+}
+
+function Units({ row }: { row: QueueRow }) {
+  const { t } = useTranslation();
+  return (
+    <ul className="qu-units">
+      {row.units.map((unit) => (
+        <li key={unit.index} className={`qu-unit ${unit.status}`}>
+          <span className="mono">{t("queue.unit", { index: unit.index + 1 })}</span>
+          <span>{t(`queue.unitState.${unit.status}`)}</span>
+          {unit.status === "error" && unit.error && <span className="mono">{unit.error}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+type RowProps = {
+  row: QueueRow; waiting: number; live: Live | null; now: number; left: number | null; selected: boolean; onSelect: () => void;
+  drag: { from: string | null; start: (id: string) => void; drop: (id: string) => void; end: () => void };
+};
+
+function Row({ row, waiting, live, now, left, selected, onSelect, drag }: RowProps) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const Icon = ICONS[row.state];
+  const actions = actionsOf(row, waiting);
+  const movable = row.state === "waiting";
+  const over = (event: DragEvent) => { if (drag.from && drag.from !== row.id && movable) event.preventDefault(); };
+  return (
+    <li
+      className={`qu-row ${row.state}${selected ? " sel" : ""}`} data-row={row.id} data-state={row.state} aria-current={selected ? "true" : undefined}
+      draggable={movable} onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", row.id); drag.start(row.id); }}
+      onDragOver={over} onDrop={(event) => { event.preventDefault(); drag.drop(row.id); }} onDragEnd={drag.end}
+      onClick={onSelect}
+    >
+      <span className="qu-ico" aria-hidden="true">{movable ? <GripVertical size={16} /> : <Icon size={16} className={row.state === "running" ? "animate-spin" : undefined} />}</span>
+      <span className="qu-main">
+        <span className="qu-title" title={row.prompt}>
+          <b>{t(`queue.operation.${row.operation as Operation}`)}</b>{row.prompt && <span className="qu-prompt">{row.prompt}</span>}
+          {!row.prompt && <span className="qu-prompt">{row.model}</span>}
+        </span>
+        <span className="qu-line mono"><Detail row={row} live={live} now={now} left={left} /></span>
+        <Problem row={row} />
+        {open && <Units row={row} />}
+      </span>
+      <span className="qu-acts">
+        {row.count > 1 && (
+          <button type="button" className="qu-btn quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <ChevronRight size={14} className={open ? "qu-turn" : undefined} />{t(open ? "queue.hide" : "queue.details")}
+          </button>
+        )}
+        {row.state === "running" && row.stopping !== "now" && (
+          row.stopping === "after_current"
+            ? <button type="button" className="qu-btn" onClick={() => runAction("stopNow", row.id)}><Square size={14} />{t("queue.action.stopNow")}</button>
+            : <StopMenu id={row.id} label={t("queue.stop")} />
+        )}
+        {actions.filter((action) => action !== "stopAfter" && action !== "stopNow").map((action) => {
+          const Glyph = ACTION_ICONS[action as keyof typeof ACTION_ICONS];
+          const label = t(LABELS[action]);
+          const text = action === "cancel" || action === "continue" || action === "retry" || action === "restore" || action === "discard" || action === "repeat" || action === "duplicate" || action === "open";
+          return (
+            <button key={action} type="button" className={`qu-btn${text ? "" : " icon"}`} {...(text ? {} : named(label))} onClick={() => runAction(action, row.id)}>
+              <Glyph size={14} />{text && label}
+            </button>
+          );
+        })}
+      </span>
+    </li>
+  );
+}
+
+/** What happened, its code in brackets, then what to do; a refusal of the window's own carries its whole sentence. */
+function problemWords(problem: QueueProblem, t: TFunction): string {
+  if (problem.kind === "window") return `${problem.text} [${problem.code}]`;
+  const what = t(problem.kind === "refused" ? "queue.refused" : "queue.problem", { text: problem.text, code: problem.code });
+  return `${what} ${t(problem.kind === "refused" ? "queue.fix.refused" : "queue.fix.unreachable")}`;
+}
+
+/** Where a problem the window found sends the person to put it right. */
+const GO_TO: Record<string, { section: Section; label: ParseKeys }> = {
+  result_missing: { section: "library", label: "queue.openLibrary" },
+  form_source: { section: "library", label: "queue.openLibrary" },
+  form_model: { section: "models", label: "queue.openModels" },
+  form_mode: { section: "create", label: "queue.openCreate" },
+  form_operation: { section: "create", label: "queue.openCreate" },
+};
+
+/** The button of a banner: read again what could not be read, or go where the problem is put right. */
+function ProblemButton({ problem }: { problem: QueueProblem }) {
+  const { t } = useTranslation();
+  const go = problem.kind === "window" ? GO_TO[problem.code] : undefined;
+  if (go) {
+    return (
+      <button type="button" className="qu-btn" onClick={() => { useQueue.getState().dismiss(); useQueue.getState().setPanel(false); useStore.getState().setSection(go.section); }}>
+        <ArrowRight size={14} />{t(go.label)}
+      </button>
+    );
+  }
+  if (problem.kind === "refused") return null;
+  return <button type="button" className="qu-btn" onClick={() => void useQueue.getState().again()}><RefreshCw size={14} />{t("queue.retryRead")}</button>;
+}
+
+/** The queue as a list with its header: the screen and the slide-out panel show this one. */
+export default function QueueView({ compact = false }: { compact?: boolean }) {
+  const { t } = useTranslation();
+  const tasks = useQueue((s) => s.tasks);
+  const asked = useQueue((s) => s.asked);
+  const queue = useQueue((s) => s.queue);
+  const live = useQueue((s) => s.live);
+  const selected = useQueue((s) => s.selected);
+  const problem = useQueue((s) => s.problem);
+  const loaded = useQueue((s) => s.loaded);
+  const today = useQueue((s) => s.today);
+  const info = useQueue((s) => s.info);
+  const paces = useQueue((s) => s.paces);
+  const setStatusKeys = useStore((s) => s.setStatusKeys);
+  useEffect(() => {
+    if (compact) return;
+    setStatusKeys([
+      { keys: "↑ ↓", label: t("queue.keys.choose") },
+      { keys: "Alt+↑ ↓", label: t("queue.keys.move") },
+      { keys: "Shift+X", label: t("queue.keys.stop") },
+      { keys: "Enter", label: t("queue.keys.open") },
+    ]);
+    return () => setStatusKeys(null);
+  }, [compact, setStatusKeys, t]);
+  const rows = useMemo(() => rowsOf(tasks, asked), [tasks, asked]);
+  const counts = countsOf(rows);
+  const now = useNow(counts.running > 0);
+  const waiting = counts.waiting;
+  const [from, setFrom] = useState<string | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const order = rows.filter((row) => row.state === "waiting").map((row) => row.id);
+  const paused = queue?.paused ?? false;
+  const drag = {
+    from,
+    start: (id: string) => setFrom(id),
+    end: () => setFrom(null),
+    drop: (to: string) => {
+      const moved = from;
+      setFrom(null);
+      if (moved && moved !== to) void useQueue.getState().move(moved, order.indexOf(to));
+    },
+  };
+  useEffect(() => {
+    if (selected) list.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
+  const keys = (event: ReactKeyboardEvent<HTMLUListElement>) => {
+    if (event.target !== event.currentTarget || typingIn(event.target)) return;
+    const combo = comboOf(event.nativeEvent);
+    const at = rows.findIndex((row) => row.id === selected);
+    const owned = combo === "ArrowDown" || combo === "ArrowUp" || combo === "Alt+ArrowUp" || combo === "Alt+ArrowDown" || combo === "Shift+X" || combo === "Enter";
+    if (owned) event.stopPropagation();
+    const choose = (to: number) => { event.preventDefault(); useQueue.getState().select(rows[Math.min(rows.length - 1, Math.max(0, to))]?.id ?? null); };
+    if (combo === "ArrowDown") return choose(at + 1);
+    if (combo === "ArrowUp") return choose(at < 0 ? 0 : at - 1);
+    if (owned) event.preventDefault();
+    const row = rows[at];
+    if (!row) return;
+    const allowed = actionsOf(row, waiting);
+    const act = (action: Action) => { if (allowed.includes(action)) runAction(action, row.id); };
+    if (combo === "Alt+ArrowUp") act("up");
+    else if (combo === "Alt+ArrowDown") act("down");
+    else if (combo === "Shift+X") act(row.state === "running" ? "stopAfter" : "cancel");
+    else if (combo === "Enter") act("open");
+  };
+  return (
+    <section className={`qu${compact ? " compact" : ""}`} aria-label={t("queue.title")}>
+      <header className="qu-head">
+        <span className="qu-nums mono">
+          <span>{t("queue.now", { n: counts.running })}</span>
+          <span>{t("queue.waiting", { n: counts.waiting })}</span>
+          <span>{today === null ? t("queue.todayUnknown") : t("queue.today", { n: today })}</span>
+          {paused && <b className="qu-paused">{t("queue.paused")}</b>}
+        </span>
+        <span className="qu-grow" />
+        <button type="button" className="qu-btn" onClick={() => void (paused ? useQueue.getState().resume() : useQueue.getState().pause())}>
+          {paused ? <Play size={14} /> : <Pause size={14} />}{t(paused ? "queue.resume" : "queue.pause")}
+        </button>
+        <button type="button" className="qu-btn" disabled={counts.waiting === 0} onClick={() => void useQueue.getState().save()}><Save size={14} />{t("queue.save")}</button>
+        <button type="button" className="qu-btn" disabled={counts.finished === 0} onClick={() => void useQueue.getState().clearFinished()}><Eraser size={14} />{t("queue.clearFinished")}</button>
+      </header>
+      {paused && <p className="qu-note">{t("queue.pausedWhy")}</p>}
+      {info && (
+        <p className="qu-note" role="status">
+          <span>{info}</span>
+          <button type="button" className="qu-btn icon quiet" {...named(t("a11y.close"))} onClick={() => useQueue.getState().dismiss()}><X size={14} /></button>
+        </p>
+      )}
+      {problem && (
+        <p className="qu-error" role="alert">
+          <span>{problemWords(problem, t)}</span>
+          <ProblemButton problem={problem} />
+          <button type="button" className="qu-btn icon quiet" {...named(t("a11y.close"))} onClick={() => useQueue.getState().dismiss()}><X size={14} /></button>
+        </p>
+      )}
+      {!loaded && <p className="qu-note" role="status"><Loader2 size={14} className="animate-spin" />{t("queue.loading")}</p>}
+      {loaded && rows.length === 0 && !problem && (
+        <div className="qu-empty">
+          <b>{t("queue.empty")}</b>
+          <span>{t("queue.emptyHint")}</span>
+        </div>
+      )}
+      <ul ref={list} className="qu-list" tabIndex={rows.length ? 0 : -1} onKeyDown={keys} aria-label={t("queue.title")}>
+        {rows.map((row) => (
+          <Row key={row.id} row={row} waiting={waiting} live={live} now={now} left={waitingLeft(row, rows, paces)} selected={row.id === selected} onSelect={() => useQueue.getState().select(row.id)} drag={drag} />
+        ))}
+      </ul>
+    </section>
+  );
+}

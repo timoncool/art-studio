@@ -222,6 +222,10 @@ export function stepIndex(index: number, key: string, columns: number, count: nu
   return to < 0 || to >= count ? index : to;
 }
 
+/** The actions the grid of My models reads, and those Shift extends (`pickKey`). */
+export const MINE_KEYS: readonly string[] = ["models-select-all", "models-delete", "models-open", "models-mark", "models-several", "models-up", "models-down", "models-left", "models-right"];
+export const MINE_LOOSE: readonly string[] = ["models-delete", "models-mark", "models-up", "models-down", "models-left", "models-right"];
+
 /**
  * Whether a key pressed outside the grid goes to the grid's first tile. With the focus on nothing, the arrows and Enter do.
  * From a button of the screen, only the arrows do, since Enter presses that button, and a tab keeps its own left and right.
@@ -708,12 +712,19 @@ export function downloadsMark(
   const broken = shown?.status === "failed" || shown?.status === "interrupted";
   const failed = waiting.filter((one) => one.problem).length;
   const queued = waiting.length - failed;
-  const attention = failed + (broken ? 1 : 0) + (unread ? 1 : 0);
+  const attention = failedDownloads(job, aside, waiting) + (unread ? 1 : 0);
   if (!shown && queued === 0 && attention === 0 && finished === 0) return null;
   return {
     running, pct: running && shown.total > 0 ? Math.round(Math.min(100, (shown.downloaded / shown.total) * 100)) : null,
     queued, attention, stopped: !!shown && !running && !broken, done: finished,
   };
+}
+
+/** The installs that need a person: queued files refused or failed, and the downloader's job when it failed or was interrupted. */
+export function failedDownloads(job: Pick<DownloadJob, "id" | "ids" | "status"> | null, aside: string | null, waiting: Pick<Waiting, "problem">[]): number {
+  const shown = shownJob(job, aside);
+  const broken = shown?.status === "failed" || shown?.status === "interrupted";
+  return waiting.filter((one) => one.problem).length + (broken ? 1 : 0);
 }
 
 export type InstallCheck = {

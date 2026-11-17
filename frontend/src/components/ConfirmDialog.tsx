@@ -1,12 +1,14 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, TriangleAlert } from "lucide-react";
 import { useEscapeLayer } from "../lib/escape";
 
 // Confirms an irreversible action in the studio's own dialog: Escape and a click on the backdrop cancel, Enter confirms; an async onConfirm keeps the dialog open, and its error is shown inside it.
-export default function ConfirmDialog({ title, message, confirmLabel, danger = false, disabled = false, onConfirm, onCancel }: {
+export default function ConfirmDialog({ title, message, extra, confirmLabel, danger = false, disabled = false, onConfirm, onCancel }: {
   title: string;
   message: string;
+  /** A control under the message, such as "do not ask again". */
+  extra?: ReactNode;
   confirmLabel: string;
   danger?: boolean;
   /** The action cannot go ahead now (the message says why): only Cancel. */
@@ -47,6 +49,7 @@ export default function ConfirmDialog({ title, message, confirmLabel, danger = f
             <p id={messageId} className="mt-1.5 text-[13px] leading-relaxed text-[var(--color-muted)] break-words">{message}</p>
           </div>
         </div>
+        {extra && <div className="mt-3">{extra}</div>}
         {error && <p role="alert" className="mt-3 mono text-[11px] text-[var(--color-warn)] break-words">{error}</p>}
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" onClick={onCancel} disabled={busy}

@@ -262,7 +262,7 @@
       "original_access": "on_request",
       "can": ["create", "edit_by_references"],
       "defaults": { "steps": 8, "guidance": 1.0, "sampler": "euler", "width": 1024, "height": 1024, "size_multiple": 16, "lora_weight": 1.5 },
-      "memory": { "work_bytes": 1500000000 },
+      "memory": { "work_bytes": 2000000000 },
       "lora_markers": ["txtfusion", "text_fusion", ".attn.wq.", "_attn_wq", ".attn.to_gate.", "_attn_to_gate"],
       "variants": [
         { "quant": "Q4_K_M", "files": { "diffusion_model": "image-krea2-turbo" } }

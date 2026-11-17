@@ -28,6 +28,15 @@ pub async fn engine_settings(State(st): State<AppState>) -> Json<Value> {
     }))
 }
 
+/// GET /launch — where the program was started from: `place` is normal, temp or archive, with the path.
+pub async fn launch_place() -> axum::response::Response {
+    use axum::response::IntoResponse;
+    match crate::launch::verdict() {
+        Ok(verdict) => Json(verdict).into_response(),
+        Err(e) => (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "launch_unknown", "code": "launch_unknown", "detail": e }))).into_response(),
+    }
+}
+
 /// GET /hw/snapshot — the card, its memory and load, and the computer's memory, for the resource monitor.
 pub async fn hw_snapshot() -> Json<Value> {
     let snapshot = tokio::task::spawn_blocking(crate::engines::hw::snapshot).await;

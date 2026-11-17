@@ -20,7 +20,7 @@ export function SizeLine({ model }: { model: ModelCard }) {
   const plan = useCreate((s) => s.plan);
   if (!size) return null;
   const own = size.width === model.defaults.width && size.height === model.defaults.height;
-  const seconds = plan.state === "ok" ? plan.seconds : null;
+  const seconds = plan.state === "ok" && !plan.otherStart ? plan.seconds : null;
   return (
     <div className="cr-size-line mono">
       <span className="cr-frame-room" aria-hidden="true"><span className="cr-frame" style={{ aspectRatio: `${size.width} / ${size.height}` }} /></span>

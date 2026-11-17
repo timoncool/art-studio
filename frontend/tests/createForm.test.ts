@@ -485,15 +485,17 @@ describe("the form in the store", () => {
     expect(form()).toMatchObject({ steps: "30", guidance: "9", budget: 1.5 });
     useKept.getState().keepDefault(turbo, "steps", 6);
     useCreate.getState().set({ modelId: "turbo" });
-    expect(form()).toMatchObject({ modelId: "turbo", steps: "", guidance: "", sampler: "", scheduler: "", raw: {}, budget: null });
+    expect(form()).toMatchObject({ modelId: "turbo", steps: "", guidance: "", sampler: "", scheduler: "", raw: {}, budget: 1.5 });
     const recipe = formRecipe(useCreate.getState(), turbo);
-    expect(recipe).toMatchObject({ model: "turbo", width: 1024, height: 1024, steps: 6 });
+    expect(recipe).toMatchObject({ model: "turbo", ...sizeNow(turbo, useCreate.getState()), steps: 6 });
     for (const field of ["guidance", "sampler", "scheduler", "raw"] as const) expect(recipe[field], field).toBeUndefined();
     setField("steps", 12);
     useCreate.getState().set({ modelId: "turbo" });
     expect(form().steps).toBe("12");
     useCreate.getState().set({ aspect: "16:9" });
     expect(form().steps).toBe("12");
+    useCreate.getState().set({ modelId: "m" });
+    expect(form()).toMatchObject({ modelId: "m", steps: "30", guidance: "9", sampler: "heun", scheduler: "karras", raw: { detail: 6 } });
   });
 
   it("fills the form from a model's example without the settings typed for another model", () => {

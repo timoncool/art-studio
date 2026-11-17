@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Eye, EyeOff, Trash2 } from "lucide-react";
 import { api, ApiError, type OpenRouterSettings } from "../lib/api";
 import Hint from "./Hint";
+import { useUnsaved } from "../lib/unsaved";
 
 // The OpenRouter key (settings and first run). The server never returns it: the field is always empty and a saved key shows only as the placeholder. onSaved runs after a save or a removal.
 export default function OpenRouterKey({ onSaved }: { onSaved?: () => void }) {
@@ -16,6 +17,7 @@ export default function OpenRouterKey({ onSaved }: { onSaved?: () => void }) {
     api.openrouterSettings().then(setSettings)
       .catch((e: unknown) => setMsg({ ok: false, text: t("secrets.loadFailed", { detail: e instanceof Error ? e.message : String(e) }) }));
   }, [t]);
+  useUnsaved("openrouter-key", key.trim() !== "");
   const envName = settings?.environment_variable ?? "";
   const fromEnv = settings?.source === "environment";
   const failure = (e: unknown): string => {

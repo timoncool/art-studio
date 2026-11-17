@@ -4,9 +4,13 @@ import { Bot, Box, GraduationCap, House, Images, ListOrdered, PanelLeftClose, Pa
 import { useCommands } from "../../lib/commands";
 import { useFrame } from "../../lib/frame";
 import { RAIL_ICONS_BELOW, railShowsWords } from "../../lib/headerLevels";
+import { actionOf } from "../../lib/keymap";
+import { useKeymap, withKey } from "../../lib/keyStore";
 import { openSettings } from "../../lib/settingsNav";
 import { useStore, type Section } from "../../store";
 import { Tip } from "../Hint";
+import { useQueueCounts } from "../queue/useQueueCounts";
+import "../queue/queue.css";
 
 const ICONS: Record<Section, ComponentType<{ size?: number; strokeWidth?: number }>> = {
   home: House, create: Sparkles, library: Images, models: Box, training: GraduationCap, scenarios: Workflow, plugins: Puzzle, queue: ListOrdered,
@@ -19,6 +23,9 @@ export default function Rail() {
   const section = useStore((s) => s.section);
   const setSection = useStore((s) => s.setSection);
   const words = useFrame((s) => railShowsWords(s.width ?? RAIL_ICONS_BELOW, s.rail));
+  useKeymap();
+  const queued = useQueueCounts();
+  const badge = queued.active + queued.interrupted;
   const item = (name: Section) => {
     const Icon = ICONS[name];
     const on = name === section;
@@ -26,6 +33,7 @@ export default function Rail() {
       <button
         key={name}
         type="button"
+        title={actionOf(`section-${name}`) ? withKey(t(`rail.${name}`), `section-${name}`) : t(`rail.${name}`)}
         aria-current={on ? "page" : undefined}
         aria-label={words ? undefined : t(`rail.${name}`)}
         onClick={() => setSection(name)}
@@ -34,6 +42,7 @@ export default function Rail() {
         {on && <span className="absolute -left-1 top-2.5 bottom-2.5 w-[3px] rounded-sm bg-[var(--color-accent)]" />}
         <Icon size={18} strokeWidth={1.75} />
         {words && <span className="whitespace-nowrap">{t(`rail.${name}`)}</span>}
+        {name === "queue" && badge > 0 && <span className={`rail-count mono${queued.interrupted > 0 ? " attention" : ""}`} role="img" aria-label={t("queue.rail", { n: badge })}>{badge}</span>}
       </button>
     );
     return words ? button : <Tip key={name} text={t(`rail.${name}`)}>{button}</Tip>;

@@ -5,6 +5,7 @@ import { named } from "../../lib/a11y";
 import type { Entry, Example, FileRef, Version } from "../../lib/catalog";
 import { useEscapeLayer } from "../../lib/escape";
 import { fmtBytes } from "../../lib/format";
+import { heard } from "../../lib/keyStore";
 import { typingIn } from "../../lib/shortcuts";
 import { useCreate } from "../create/createStore";
 import { isNotInstalled } from "../create/modelDownload";
@@ -315,11 +316,12 @@ export default function ModelPage({ families, install }: { families: Family[]; i
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typingIn(event.target)) return;
+      if (event.defaultPrevented || typingIn(event.target)) return;
       if (useModels.getState().keysOf || document.querySelector(".lx-overlay, .md-dialog")) return;
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      const back = heard(event, "models-left");
+      if (!back && !heard(event, "models-right")) return;
       event.preventDefault();
-      useModels.getState().step(event.key === "ArrowLeft" ? -1 : 1);
+      useModels.getState().step(back ? -1 : 1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

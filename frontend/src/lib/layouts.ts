@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { offerUndo } from "./undo";
+import { keyLabel } from "./keyStore";
 
 /** Which panels of the workplace are open, by panel id. */
 export type Panels = Record<string, boolean>;
@@ -259,5 +260,5 @@ export function applyLayoutSlot(slot: number): boolean {
   return true;
 }
 
-/** The keys of a slot, as SCREENS section 18 gives them. */
-export const slotKeys = (slot: number): string => `Alt+${slot}`;
+/** The key of a slot as the key table holds it now (SCREENS section 18 gives Alt+1…4). */
+export const slotKeys = (slot: number): string => keyLabel(`layout-${slot}`);

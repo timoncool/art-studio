@@ -1,25 +1,27 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, ChevronDown, HelpCircle, Loader2, MoreVertical, ScrollText, Settings, type LucideIcon } from "lucide-react";
+import { Bot, ChevronDown, HelpCircle, Keyboard, Loader2, MoreVertical, ScrollText, Search, Settings, type LucideIcon } from "lucide-react";
 import { SWATCHES, pickSwatch, setAccent } from "../../lib/accent";
 import { useFrame } from "../../lib/frame";
 import { COMPACT_BELOW, headerLevel, inMenu, placeOf } from "../../lib/headerLevels";
 import { HELP_TOPICS } from "../../lib/helpTopics";
-import { SHORTCUTS } from "../../lib/shortcuts";
 import { pageZoom, UI_SCALE_EVENT } from "../../lib/uiScale";
 import LayoutMenu from "./LayoutMenu";
-import { OPEN_HELP_EVENT, OPEN_SETTINGS_EVENT, SETTINGS_SECTIONS } from "../../lib/settingsNav";
+import { OPEN_HELP_EVENT, OPEN_SETTINGS_EVENT, SECTION_LABEL, SETTINGS_SECTIONS, openKeys } from "../../lib/settingsNav";
+import { keyLabel, runHandler, useKeymap, withKey } from "../../lib/keyStore";
 import { JOURNAL_CHANGED, bridgeError, takeArgs, textArg, useBridgeCommand, useChanged } from "../../lib/mcpBridge";
 import { errorText } from "../../lib/errorText";
 import { useCommands, type Command } from "../../lib/commands";
 import { useStore, type Activity } from "../../store";
 import type { JobKind } from "../../lib/api";
 import en from "../../locales/en.json";
+import MemoryPin from "./MemoryPin";
 import WhatsNew from "../WhatsNew";
-import LoadFailed from "./LoadFailed";
-
-const SettingsWindow = lazy(() => import("../settings/SettingsWindow"));
 import DownloadsMark from "../models/DownloadsMark";
+import ProjectChip from "../projects/ProjectChip";
+import LazyPart from "../LazyPart";
+
+const SettingsHost = lazy(() => import("../settings/SettingsHost"));
 
 // The status line in the header: the app's current action, expanding on click into the full journal.
 function StatusBar() {
@@ -154,6 +156,7 @@ function MoreMenu({ onHelp, onSettings }: { onHelp: () => void; onSettings: () =
 export default function TopBar() {
   const { t } = useTranslation();
   const ready = useStore((s) => s.stage === "ready");
+  useKeymap();
   // The open settings: the target "section[:part]" and a request number, so asking for the same target again leads to it again.
   const [settings, setSettings] = useState<{ target: string; request: number } | null>(null);
   const setOverlay = useStore((s) => s.setOverlay);
@@ -204,7 +207,7 @@ export default function TopBar() {
     { id: "help-mode", label: t(hints ? "frame.hints.hide" : "frame.hints.show"), group, run: () => useFrame.getState().setHints(!hints) },
     { id: "accent-own", label: `${t("frame.accent.label")}: ${t("frame.accent.own")}`, group, run: () => setAccent(null) },
     ...SWATCHES.map((swatch): Command => ({ id: `accent-${swatch.id}`, label: `${t("frame.accent.label")}: ${t(`frame.accent.${swatch.id}`)}`, group, run: () => pickSwatch(swatch.token) })),
-    ...SETTINGS_SECTIONS.map((section): Command => ({ id: `settings-${section}`, label: `${t("prefs.title")}: ${t(`prefs.sections.${section}`)}`, group, run: () => openSettingsAt(section) })),
+    ...SETTINGS_SECTIONS.map((section): Command => ({ id: section === "models" ? "settings" : `settings-${section}`, label: `${t("prefs.title")}: ${t(SECTION_LABEL[section][0])}`, group, run: () => openSettingsAt(section) })),
   ]);
   return (
     <header ref={bar} data-header-level={level} className="flex items-center gap-2 px-3 md:gap-3 md:px-5 h-14 border-b border-[var(--color-border)] bg-[var(--color-surface)]">
@@ -213,28 +216,36 @@ export default function TopBar() {
         {level !== "tight" && <span aria-hidden="true">Studio</span>}
         {placeOf(level, "version") && <span className="mono font-normal text-[11px] text-[var(--color-muted)] tracking-normal" title={t("app.name") + " v" + __APP_VERSION__}>v{__APP_VERSION__}</span>}
       </span>
+      {ready && <ProjectChip />}
       {ready && <LayoutMenu words={placeOf(level, "layouts") === "words"} />}
       <StatusBar />
       {ready && <DownloadsMark />}
+      {ready && <MemoryPin />}
       <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
         <div id="dock-slot" className="flex items-center gap-2 shrink-0" />
+        {ready && (
+          <button type="button" onClick={() => runHandler("palette")} title={withKey(t("palette.title"), "palette")} aria-label={t("palette.title")}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-border)] px-2 py-1 text-[11px] text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors">
+            <Search size={13} /><kbd className="mono">{keyLabel("palette")}</kbd>
+          </button>
+        )}
         <WhatsNew />
+        <button onClick={openKeys} title={withKey(t("hotkeys.title"), "shortcuts")} aria-label={t("hotkeys.title")}
+          className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><Keyboard size={18} /></button>
         {placeOf(level, "help") === "icon" && (
-          <button onClick={showHelp} title={`${t("frame.help.title")} (${SHORTCUTS.help})`} aria-label={t("frame.help.title")}
+          <button onClick={showHelp} title={withKey(t("frame.help.title"), "help")} aria-label={t("frame.help.title")}
             className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><HelpCircle size={18} /></button>
         )}
         {placeOf(level, "settings") === "icon" && (
-          <button onClick={() => openSettingsAt("models")} title={`${t("prefs.title")} (${SHORTCUTS.settings})`} aria-label={t("prefs.title")}
+          <button onClick={() => openSettingsAt("models")} title={withKey(t("prefs.title"), "settings")} aria-label={t("prefs.title")}
             className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><Settings size={18} /></button>
         )}
       </div>
       {inMenu(level).length > 0 && <MoreMenu onHelp={showHelp} onSettings={() => openSettingsAt("models")} />}
       {settings !== null && (
-        <LoadFailed onClose={() => setSettings(null)}>
-          <Suspense fallback={null}>
-            <SettingsWindow target={settings.target} request={settings.request} onClose={() => setSettings(null)} />
-          </Suspense>
-        </LoadFailed>
+        <LazyPart floating onClose={() => setSettings(null)}>
+          <SettingsHost target={settings.target} request={settings.request} onClose={() => setSettings(null)} />
+        </LazyPart>
       )}
     </header>
   );
