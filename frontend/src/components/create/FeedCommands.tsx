@@ -53,6 +53,7 @@ export default function FeedCommands({ tasks, unit }: { tasks: TaskView[]; unit:
     { id: "create-feed-undo", label: t("create.feed.undo"), group, disabled: pendingOf(hidden, sent).length === 0, run: () => feed.undoRemove() },
     { id: "create-feed-density", label: t("create.feed.density"), group, run: () => feed.toggleDensity() },
     { id: "create-feed-tasks", label: t("create.tasksToggle"), group, run: toggleTasks },
+    { id: "create-feed-tasks-show", label: t("keys.showPanel", { name: t("create.tasks") }), group, run: () => { if (!useCreate.getState().tasksOpen) toggleTasks(); } },
     step(t("create.feed.step.repeat"), "create-feed-repeat", (work) => feed.repeatStep(work)),
     step(t("create.feed.step.branch"), "create-feed-branch", (work) => feed.branchFrom(work)),
     { id: "create-feed-retry", label: t("create.feed.retry"), group, disabled: !failedTask, run: () => { if (failedTask?.recipe) void useCreate.getState().enqueue(failedTask.recipe, failedTask.units[0]?.size); } },

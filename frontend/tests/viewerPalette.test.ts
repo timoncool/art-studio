@@ -63,6 +63,25 @@ describe("a viewer command from the palette", () => {
     expect(keyOf("Enlarge")).toBe("U");
   });
 
+  it("lists a show-only command for every panel of the screen under 'panel' and never closes one (W9)", async () => {
+    await mount();
+    await ctrlK();
+    const field = document.querySelector<HTMLInputElement>('[role="dialog"] input, input[aria-label]')!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => { setter.call(field, "panel"); field.dispatchEvent(new Event("input", { bubbles: true })); });
+    const labels = Array.from(document.querySelectorAll('[role="option"]')).map((li) => li.textContent ?? "");
+    for (const name of ["Settings", "Film strip", "Parameters"]) expect(labels.some((text) => text.includes(`Show panel: ${name}`))).toBe(true);
+    const panel = () => document.querySelector(".lx-overlay")?.classList.contains("with-panel");
+    for (let round = 0; round < 2; round += 1) {
+      await act(async () => option("Show panel: Parameters")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+      expect(panel()).toBe(true);
+      await ctrlK();
+      await act(async () => { setter.call(document.querySelector<HTMLInputElement>("input[aria-label]")!, "panel"); document.querySelector("input[aria-label]")!.dispatchEvent(new Event("input", { bubbles: true })); });
+    }
+    await act(async () => option("Show panel: Film strip")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(pressed("Film strip")).toBe("true");
+  });
+
   it("runs the compare command", async () => {
     await mount();
     await ctrlK();

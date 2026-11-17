@@ -71,8 +71,8 @@ export default function Hotkeys() {
       const combo = comboOf(e);
       if (combo === null) return;
       if (isPaletteOpen()) {
-        if (keysOf("palette").includes(combo)) { e.preventDefault(); setPalette(false); }
-        return;
+        if (keysOf("palette").includes(combo)) { e.preventDefault(); setPalette(false); return; }
+        if (![...REPEATING, "scale-reset"].some((id) => keysOf(id).includes(combo))) return;
       }
       const area = areaAt(e.target instanceof Element ? e.target : null, useStore.getState().section);
       const def = resolveKey(combo, { area, typing: typing(e) }, currentOverrides(), hasHandler);

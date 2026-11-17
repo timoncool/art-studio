@@ -94,6 +94,23 @@ describe("the palette rows of the real commands", () => {
   });
 });
 
+describe("the task list command", () => {
+  it("only shows the list: run twice it stays open", async () => {
+    const { default: CommandPalette } = await import("../src/components/shell/CommandPalette");
+    const i18n = createInstance();
+    await i18n.init({ resources: { en: { t: en } }, lng: "en", defaultNS: "t", interpolation: { escapeValue: false } });
+    await act(async () => useCreate.setState({ tasksOpen: false }));
+    await act(async () => root!.render(createElement(I18nextProvider, { i18n }, createElement(FeedCommands, { tasks: [], unit: null }), createElement(CommandPalette, { onClose: () => undefined }))));
+    const input = document.querySelector<HTMLInputElement>("input[aria-label]")!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => { setter.call(input, "panel"); input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const row = () => Array.from(document.querySelectorAll('[role="option"]')).find((li) => li.textContent?.includes("Show panel: Tasks"));
+    expect(row()).toBeDefined();
+    await act(async () => row()!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(useCreate.getState().tasksOpen).toBe(true);
+  });
+});
+
 describe("prompt history in the prompt field (the real handler)", () => {
   it("steps back on Alt+Up and forward on Alt+Down", () => {
     expect(key({ key: "ArrowUp", code: "ArrowUp", altKey: true }).defaultPrevented).toBe(true);
