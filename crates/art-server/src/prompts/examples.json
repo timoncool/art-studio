@@ -1,0 +1,97 @@
+{
+  "subject": "a lighthouse on a rocky cliff above the sea at dusk",
+  "prompts": {
+    "en": [
+      "A lighthouse on a rocky cliff at dusk, waves crashing below, warm light in the windows, dramatic clouds",
+      "Portrait of an old fisherman with a weathered face, soft window light, 85mm photograph",
+      "A cozy reading nook with a sleeping cat, rain on the window, warm lamp light",
+      "A red fox crossing a snowy birch forest at sunrise, mist between the trees",
+      "A futuristic tram climbing a steep street in a rainy neon city, reflections on wet asphalt",
+      "Still life of ripe pears and a blue ceramic jug on a wooden table, Dutch painting style",
+      "Aerial view of terraced rice fields in the morning fog, golden light",
+      "A glass greenhouse full of tropical plants, sunbeams through the steam, ultra detailed"
+    ],
+    "ru": [
+      "Маяк на скалистом утёсе в сумерках, внизу разбиваются волны, тёплый свет в окнах, драматичные облака",
+      "Портрет старого рыбака с обветренным лицом, мягкий свет из окна, фотография на 85 мм",
+      "Уютный уголок для чтения со спящим котом, дождь за окном, тёплый свет лампы",
+      "Рыжая лиса идёт по заснеженной берёзовой роще на рассвете, между деревьями туман",
+      "Трамвай будущего поднимается по крутой улице дождливого неонового города, отражения на мокром асфальте",
+      "Натюрморт со спелыми грушами и синим керамическим кувшином на деревянном столе, в духе голландской живописи",
+      "Вид с высоты на рисовые террасы в утреннем тумане, золотистый свет",
+      "Стеклянная оранжерея с тропическими растениями, лучи солнца сквозь пар, максимальная детализация"
+    ],
+    "zh": [
+      "黄昏时分矗立在岩石悬崖上的灯塔，脚下海浪拍岸，窗口透出温暖的灯光，云层戏剧性",
+      "一位面容饱经风霜的老渔夫的肖像，窗边柔和的光线，85毫米镜头摄影",
+      "舒适的阅读角落，一只猫在熟睡，窗外下着雨，灯光温暖",
+      "日出时分，一只红狐穿过积雪的白桦林，树木之间弥漫着薄雾",
+      "未来的有轨电车驶上雨夜霓虹都市的陡坡，湿漉漉的柏油路面上倒映着灯光",
+      "木桌上放着熟透的梨和一只蓝色陶瓷壶的静物，荷兰绘画风格",
+      "清晨薄雾中的梯田鸟瞰，金色的光线",
+      "一座种满热带植物的玻璃温室，阳光穿过水汽，细节极其丰富"
+    ],
+    "es": [
+      "Un faro sobre un acantilado rocoso al anochecer, olas que rompen abajo, luz cálida en las ventanas, nubes dramáticas",
+      "Retrato de un viejo pescador de rostro curtido, luz suave de ventana, fotografía con objetivo de 85 mm",
+      "Un acogedor rincón de lectura con un gato dormido, lluvia en la ventana, luz cálida de lámpara",
+      "Un zorro rojo cruza un bosque nevado de abedules al amanecer, niebla entre los árboles",
+      "Un tranvía futurista sube por una calle empinada de una ciudad de neón bajo la lluvia, reflejos en el asfalto mojado",
+      "Bodegón de peras maduras y una jarra de cerámica azul sobre una mesa de madera, estilo pintura holandesa",
+      "Vista aérea de arrozales en terrazas entre la niebla de la mañana, luz dorada",
+      "Un invernadero de cristal lleno de plantas tropicales, rayos de sol entre el vapor, ultra detallado"
+    ],
+    "fr": [
+      "Un phare sur une falaise rocheuse au crépuscule, vagues qui se brisent en bas, lumière chaude aux fenêtres, nuages dramatiques",
+      "Portrait d'un vieux pêcheur au visage buriné, douce lumière de fenêtre, photographie au 85 mm",
+      "Un coin lecture douillet avec un chat endormi, pluie sur la vitre, lumière chaude de lampe",
+      "Un renard roux traverse une forêt de bouleaux enneigée au lever du soleil, brume entre les arbres",
+      "Un tramway futuriste gravit une rue escarpée d'une ville néon sous la pluie, reflets sur l'asphalte mouillé",
+      "Nature morte de poires mûres et d'une cruche en céramique bleue sur une table en bois, style de la peinture hollandaise",
+      "Vue aérienne de rizières en terrasses dans la brume du matin, lumière dorée",
+      "Une serre en verre remplie de plantes tropicales, rayons de soleil dans la vapeur, ultra détaillé"
+    ],
+    "pt": [
+      "Um farol em um penhasco rochoso ao entardecer, ondas quebrando embaixo, luz quente nas janelas, nuvens dramáticas",
+      "Retrato de um velho pescador de rosto curtido, luz suave de janela, fotografia com lente de 85 mm",
+      "Um canto de leitura aconchegante com um gato dormindo, chuva na janela, luz quente de abajur",
+      "Uma raposa vermelha atravessa uma floresta de bétulas nevada ao amanhecer, névoa entre as árvores",
+      "Um bonde futurista sobe uma rua íngreme de uma cidade de neon sob a chuva, reflexos no asfalto molhado",
+      "Natureza-morta de peras maduras e uma jarra de cerâmica azul sobre uma mesa de madeira, estilo de pintura holandesa",
+      "Vista aérea de arrozais em terraços na névoa da manhã, luz dourada",
+      "Uma estufa de vidro cheia de plantas tropicais, raios de sol através do vapor, ultra detalhado"
+    ]
+  },
+  "syntax": {
+    "en": [
+      "A {red|blue|green} kite over a {beach|mountain|city}, {morning|evening} light",
+      "${mood={calm|stormy}} A ${mood} sea at dawn, ${mood} sky, {2$$gulls|a boat|a pier|a lighthouse}",
+      "{3::watercolor|oil|ink} painting of a {fox|owl|deer} in a forest"
+    ],
+    "ru": [
+      "{Красный|Синий|Зелёный} воздушный змей над {пляжем|горами|городом}, {утренний|вечерний} свет",
+      "${mood={спокойное|штормовое}} ${mood} море на рассвете, ${mood} небо, {2$$чайки|лодка|пирс|маяк}",
+      "{3::акварельная|масляная|тушевая} картина: {лиса|сова|олень} в лесу"
+    ],
+    "zh": [
+      "{红色|蓝色|绿色}的风筝飞在{海滩|群山|城市}上空，{清晨|傍晚}的光线",
+      "${mood={平静|风暴}} 黎明时${mood}的大海，${mood}的天空，{2$$海鸥|小船|码头|灯塔}",
+      "{3::水彩|油画|水墨}画：森林里的{狐狸|猫头鹰|鹿}"
+    ],
+    "es": [
+      "Una cometa {roja|azul|verde} sobre {la playa|la montaña|la ciudad}, luz de {mañana|tarde}",
+      "${mood={tranquilo|tormentoso}} Un mar ${mood} al amanecer, cielo ${mood}, {2$$gaviotas|un barco|un muelle|un faro}",
+      "Pintura {3::a la acuarela|al óleo|a la tinta} de {un zorro|un búho|un ciervo} en el bosque"
+    ],
+    "fr": [
+      "Un cerf-volant {rouge|bleu|vert} au-dessus {de la plage|de la montagne|de la ville}, lumière {du matin|du soir}",
+      "${mood={calme|orageux}} Une mer ${mood} à l'aube, ciel ${mood}, {2$$des mouettes|un bateau|une jetée|un phare}",
+      "Peinture {3::à l'aquarelle|à l'huile|à l'encre} d'{un renard|un hibou|un cerf} dans la forêt"
+    ],
+    "pt": [
+      "Uma pipa {vermelha|azul|verde} sobre {a praia|a montanha|a cidade}, luz da {manhã|tarde}",
+      "${mood={calmo|tempestuoso}} Um mar ${mood} ao amanhecer, céu ${mood}, {2$$gaivotas|um barco|um cais|um farol}",
+      "Pintura {3::em aquarela|a óleo|a nanquim} de {uma raposa|uma coruja|um cervo} na floresta"
+    ]
+  }
+}

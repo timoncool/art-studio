@@ -32,6 +32,7 @@ function ShortcutsHelp({ onClose }: { onClose: () => void }) {
     [keys.help, t("hotkeys.helpWindow")],
     [keys.fullscreen, t("hotkeys.fsWindow")],
     [keys.shortcuts, t("hotkeys.help")],
+    [keys.loraQuick, t("hotkeys.loraQuick")],
     ["Esc", t("hotkeys.esc")],
   ];
   return (

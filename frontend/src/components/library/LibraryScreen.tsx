@@ -5,6 +5,8 @@ import { art, type WorkSummary } from "../../lib/art";
 import { useChanged, WORKS_CHANGED } from "../../lib/mcpBridge";
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
+import { summaryOf } from "../create/feedLogic";
+import { useLibraryNav } from "./libraryNav";
 import { askPromptFocus } from "../create/promptFocus";
 import Lightbox from "../viewer/Lightbox";
 import { itemOfWork } from "../viewer/lightboxLogic";
@@ -49,7 +51,19 @@ export default function LibraryScreen() {
   const [problem, setProblem] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const setSection = useStore((s) => s.setSection);
-  const items = useMemo(() => works.map(itemOfWork), [works]);
+  const [asked, setAsked] = useState<WorkSummary | null>(null);
+  const [askProblem, setAskProblem] = useState("");
+  const request = useLibraryNav((s) => s.request);
+  const shown = useMemo(() => (asked && !works.some((work) => work.id === asked.id) ? [asked, ...works] : works), [asked, works]);
+  const items = useMemo(() => shown.map(itemOfWork), [shown]);
+  useEffect(() => {
+    if (!request) return;
+    const id = useLibraryNav.getState().take();
+    if (!id) return;
+    art.work(id)
+      .then((read) => { setAskProblem(""); setAsked(summaryOf(read)); setOpen(id); })
+      .catch((error: Error) => setAskProblem(`${t("library.readFailed")} ${error.message}`));
+  }, [request, t]);
   const first = useCallback(() => {
     art.works({ limit: PAGE })
       .then((page) => { setWorks(page.works); setNext(page.next); setState("ready"); })
@@ -64,7 +78,8 @@ export default function LibraryScreen() {
       .catch((error: Error) => { setProblem(error.message); setState("failed"); });
   };
   const gone = (id: string) => {
-    setWorks((shown) => shown.filter((work) => work.id !== id));
+    setWorks((kept) => kept.filter((work) => work.id !== id));
+    setAsked((one) => (one?.id === id ? null : one));
     setOpen(null);
   };
   if (state === "failed") return <div className="lb-empty"><p className="lb-problem">{problem}</p></div>;
@@ -79,6 +94,7 @@ export default function LibraryScreen() {
   }
   return (
     <div className="lb-screen">
+      {askProblem && <p className="lb-problem" role="alert">{askProblem}</p>}
       <div className="lb-grid">
         {works.map((work) => (
           <button key={work.id} type="button" className="lb-tile" title={work.prompt} aria-label={work.prompt || t("library.title")} onClick={() => setOpen(work.id)}>
@@ -95,7 +111,7 @@ export default function LibraryScreen() {
           onClose={() => setOpen(null)}
           steps={{ repeat: async (work, part) => { const reason = await repeatSettings(work, part); if (reason === null) { setOpen(null); setSection("create"); } return reason; } }}
           actions={(item) => {
-            const work = works.find((one) => one.id === item.id);
+            const work = shown.find((one) => one.id === item.id);
             return work ? <LibraryActions key={work.id} work={work} onGone={gone} /> : null;
           }}
         />

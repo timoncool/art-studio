@@ -26,6 +26,10 @@ pub(crate) struct Work {
     pub(crate) task: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) project: Option<String>,
+    /// Why the program made the picture when the person did not ask for it (`style_preview`); such works stay out
+    /// of the library's lists unless asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) purpose: Option<String>,
 }
 
 /// Where and on what a work was computed.
@@ -64,6 +68,7 @@ pub(crate) struct NewWork {
     pub(crate) parent: Option<Parent>,
     pub(crate) task: Option<String>,
     pub(crate) project: Option<String>,
+    pub(crate) purpose: Option<String>,
 }
 
 /// A work as a list shows it: the index row, with what the person marked.
@@ -80,6 +85,7 @@ pub(crate) struct Summary {
     pub(crate) parent: Option<String>,
     pub(crate) task: Option<String>,
     pub(crate) project: Option<String>,
+    pub(crate) purpose: Option<String>,
     pub(crate) favorite: bool,
     pub(crate) disliked: bool,
 }

@@ -36,8 +36,10 @@ const NO_WINDOW: &str = "The studio's window is not open, so there is nothing on
 /// Kinds of work a POST starts as a job, by the last part of its route.
 const JOB_ROUTES: &[&str] = &["tasks", "variations", "upscale", "outpaint", "inpaint"];
 
+type Waiting = HashMap<String, (u64, tokio::sync::oneshot::Sender<Result<Value, String>>)>;
+
 struct Bridge {
-    pending: Mutex<HashMap<String, (u64, tokio::sync::oneshot::Sender<Result<Value, String>>)>>,
+    pending: Mutex<Waiting>,
     /// The open windows, the one the person turned to last at the end: a
     /// command goes to that one only, so a second window never runs it again.
     windows: Mutex<Vec<u64>>,
@@ -57,7 +59,7 @@ fn open_windows() -> std::sync::MutexGuard<'static, Vec<u64>> {
     bridge().windows.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn pending() -> std::sync::MutexGuard<'static, HashMap<String, (u64, tokio::sync::oneshot::Sender<Result<Value, String>>)>> {
+fn pending() -> std::sync::MutexGuard<'static, Waiting> {
     bridge().pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
@@ -226,7 +228,7 @@ fn actor_of(headers: &HeaderMap) -> String {
 fn project_of(path: &str) -> Option<String> {
     let mut parts = path.trim_matches('/').split('/');
     match (parts.next(), parts.next()) {
-        (Some("projects"), Some(pid)) if !pid.is_empty() && pid.chars().all(|c| c.is_ascii_alphanumeric()) => Some(pid.to_string()),
+        (Some("projects"), Some(pid)) if pid != "import" && !pid.is_empty() && pid.chars().all(|c| c.is_ascii_alphanumeric()) => Some(pid.to_string()),
         _ => None,
     }
 }
@@ -247,16 +249,20 @@ pub(crate) async fn track(request: Request<Body>, next: Next) -> Response {
         (&Method::PUT, true) => request.headers().get(REV_HEADER).and_then(|value| value.to_str().ok()).and_then(|value| value.trim().parse::<u64>().ok()),
         _ => None,
     };
-    let before = pid.as_deref().map(revision);
+    // read before the handler: a save that lands while it loads makes the header older than the body, never newer
+    let read_at = pid.as_deref().map(revision);
     let context = RequestContext::new(actor.clone(), expected);
     let outcome = context.outcome();
     let mut response = context.run(next.run(request)).await;
     if outcome.conflicted() {
-        let detail = format!("the project was saved by someone else after the state this change was made on (it is at revision {}): read it again", pid.as_deref().map(revision).unwrap_or_default());
-        return (StatusCode::CONFLICT, Json(json!({ "error": PROJECT_CHANGED, "detail": detail }))).into_response();
+        let current = pid.as_deref().map(revision).unwrap_or_default();
+        let by = pid.as_deref().and_then(crate::app::last_author);
+        let detail = t!("project-changed", revision = current.to_string());
+        return (StatusCode::CONFLICT, Json(json!({ "error": PROJECT_CHANGED, "detail": detail, "revision": current, "changed_by": by }))).into_response();
     }
     if whole_project && response.status().is_success() {
-        let shown = if method == Method::GET { before } else { outcome.saved_revision() };
+        let named = response.headers().contains_key(REV_HEADER);
+        let shown = if method == Method::GET { (!named).then_some(read_at).flatten() } else { outcome.saved_revision() };
         if let Some(rev) = shown {
             response.headers_mut().insert(REV_HEADER, HeaderValue::from(rev));
         }
@@ -567,7 +573,7 @@ mod tests {
         let save = move |pid: String| {
             let dir = workspace.join(&pid);
             std::fs::create_dir_all(&dir).unwrap();
-            match save_with_revision(&dir, || std::fs::write(dir.join("project.json"), b"{}").map_err(|error| error.to_string())) {
+            match save_with_revision(&dir, |_, _| std::fs::write(dir.join("project.json"), b"{}").map_err(|error| error.to_string())) {
                 Ok(()) => Json(json!({ "segments": [] })).into_response(),
                 Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error).into_response(),
             }
@@ -653,6 +659,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_revision_a_read_names_is_the_one_its_handler_loaded_not_one_saved_while_it_answered() {
+        use axum::extract::Path as Segment;
+        use axum::routing::get;
+        let folder = tempfile::tempdir().unwrap();
+        let workspace = folder.path().to_path_buf();
+        let saving = workspace.clone();
+        let router = Router::new()
+            .route(
+                "/projects/{pid}",
+                get(move |Segment(pid): Segment<String>| {
+                    let dir = workspace.join(&pid);
+                    async move {
+                        let loaded = revision(&pid);
+                        std::fs::create_dir_all(&dir).unwrap();
+                        // another window saves after this handler read the project and before it answers
+                        save_with_revision(&dir, |_, _| Ok(())).unwrap();
+                        ([(REV_HEADER, loaded.to_string())], Json(json!({ "revision": loaded }))).into_response()
+                    }
+                })
+                .put(move |Segment(pid): Segment<String>| {
+                    let saved = save_with_revision(&saving.join(pid), |_, _| Ok(()));
+                    std::future::ready(match saved {
+                        Ok(()) => Json(json!({})).into_response(),
+                        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error).into_response(),
+                    })
+                }),
+            )
+            .layer(axum::middleware::from_fn(track));
+        let read = send(&router, Method::GET, "/projects/racetest1", &[(WINDOW_HEADER, "tab-b")]).await;
+        assert_eq!(read.headers()[REV_HEADER], "0", "the header is the revision of the body, though the project is at 1 by now");
+        assert_eq!(revision("racetest1"), 1);
+        let stale = send(&router, Method::PUT, "/projects/racetest1", &[(WINDOW_HEADER, "tab-a"), (REV_HEADER, "0")]).await;
+        assert_eq!(stale.status(), StatusCode::CONFLICT, "an autosave made on what the read returned does not overwrite the later save");
+    }
+
+    #[tokio::test]
     async fn a_job_and_a_list_change_reach_the_windows() {
         let folder = tempfile::tempdir().unwrap();
         let router = tracked(folder.path().to_path_buf());
@@ -673,7 +715,7 @@ mod tests {
 
         let nobody = folder.path().join("jobtest2");
         std::fs::create_dir_all(&nobody).unwrap();
-        save_with_revision(&nobody, || Ok(())).unwrap();
+        save_with_revision(&nobody, |_, _| Ok(())).unwrap();
         let studio = next_about(&mut page, "jobtest2").await;
         assert_eq!((studio["by"].as_str(), studio["job"].as_bool()), (Some("studio"), Some(false)), "a save outside any request and any job is the studio's");
     }
@@ -700,7 +742,7 @@ mod tests {
                             if let Some(gate) = wait {
                                 gate.recv().unwrap();
                             }
-                            save_with_revision(&dir, || Ok(())).map(|()| Value::Null)
+                            save_with_revision(&dir, |_, _| Ok(())).map(|()| Value::Null)
                         });
                         let meta = crate::jobs::JobMeta::new(crate::jobs::JobKind::Upscale, None);
                         Json(json!({ "job_id": queue.enqueue(meta, job).await.unwrap() }))
@@ -731,7 +773,7 @@ mod tests {
         let mut page = events::subscribe();
         let scope = RequestContext::new("window:tab-9".into(), None);
         scope.run(async move {
-            let work = carry(move || save_with_revision(&dir, || Ok(())));
+            let work = carry(move || save_with_revision(&dir, |_, _| Ok(())));
             tokio::task::spawn_blocking(work).await.unwrap().unwrap();
         }).await;
         let saved = next_about(&mut page, "carrytest1").await;

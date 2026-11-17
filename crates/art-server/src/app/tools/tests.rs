@@ -261,3 +261,57 @@ fn a_journal_line_never_carries_a_key() {
     assert_eq!(journal_subject("catalog_key_set", &json!({ "provider": "civitai", "api_key": secret })), "civitai");
     assert_eq!(journal_subject("settings_set", &json!({ "key": "run_mode", "value": "local" })), "run_mode");
 }
+
+#[test]
+fn the_install_tool_asks_for_one_file_or_for_several_of_a_version() {
+    let body = |args: Value| art_tools::catalog_install_body(&args);
+    let page = |more: Value| {
+        let mut args = json!({ "source": "civitai", "entry": "9001", "version": "9200" });
+        for (name, value) in more.as_object().unwrap() {
+            args[name] = value.clone();
+        }
+        args
+    };
+    assert_eq!(body(page(json!({ "name": "a.safetensors", "adult": true }))).unwrap(), json!({ "source": "civitai", "entry": "9001", "version": "9200", "file": "a.safetensors", "adult": true }));
+    let several = body(page(json!({ "names": ["a.safetensors", "b.safetensors", " a.safetensors "], "accept_unverified": true }))).unwrap();
+    assert_eq!(several, json!({ "source": "civitai", "entry": "9001", "version": "9200", "files": ["a.safetensors", "b.safetensors"], "accept_unverified": true }));
+    assert_eq!(body(page(json!({ "name": "a.safetensors", "names": ["b.safetensors"] }))).unwrap()["files"], json!(["a.safetensors", "b.safetensors"]));
+    for wrong in [json!({}), json!({ "names": [] }), json!({ "names": "a.safetensors" }), json!({ "names": ["a.safetensors", 7] }), json!({ "name": " " })] {
+        assert!(body(page(wrong.clone())).is_err(), "{wrong}");
+    }
+    let tool = catalog::tools().iter().find(|tool| tool.name == "catalog_install").unwrap();
+    let schema = (tool.schema)();
+    assert_eq!(schema["properties"]["names"]["type"], "array");
+    for word in ["bytes", "free_bytes", "unsized", "disk_space", "need_bytes", "not_supported"] {
+        assert!(tool.description.contains(word), "the tool does not say {word}");
+    }
+}
+
+#[test]
+fn a_recipe_repeated_through_the_tool_carries_its_template_and_styles_so_it_is_final() {
+    let tool = tools().iter().find(|tool| tool.name == "image_create").unwrap();
+    let args = json!({ "model": "mock", "prompt": "ink drawing of a cat", "template": "a cat", "styles": ["s1"], "variants": "all", "negative": "blur, color" });
+    let Payload::Json(body) = (tool.call)(&args).unwrap().payload else { panic!("a JSON body") };
+    assert_eq!((body["template"].as_str(), body["styles"].clone(), body["variants"].as_str()), (Some("a cat"), json!(["s1"]), Some("all")));
+    assert!((tool.schema)()["properties"]["template"].is_object());
+}
+
+#[test]
+fn the_tools_that_change_prompts_are_journaled_with_words_the_window_has() {
+    for name in ["wildcard_put", "wildcards_delete", "wildcards_import", "style_create", "style_update", "style_delete", "styles_import", "style_render_preview"] {
+        assert!(JOURNAL.iter().any(|(tool, _, _)| *tool == name), "{name} is not journaled");
+    }
+}
+
+#[test]
+fn image_create_hands_first_to_the_route_as_it_was_given() {
+    let tool = tools().iter().find(|tool| tool.name == "image_create").unwrap();
+    for first in [json!("true"), json!(1), json!(true)] {
+        let call = (tool.call)(&json!({ "model": "mock", "first": first })).unwrap();
+        let Payload::Json(body) = call.payload else { panic!("a task is made with a JSON body") };
+        assert_eq!(body["first"], first);
+    }
+    let call = (tool.call)(&json!({ "model": "mock", "first": null })).unwrap();
+    let Payload::Json(body) = call.payload else { panic!("a task is made with a JSON body") };
+    assert!(body.get("first").is_none());
+}

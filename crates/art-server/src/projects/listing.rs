@@ -1,0 +1,177 @@
+use std::collections::HashMap;
+
+use super::model::{Project, Summary, BrokenShown, Broken};
+use super::error::broken_words;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Sort {
+    #[default]
+    Opened,
+    Changed,
+    Created,
+    Name,
+}
+
+impl Sort {
+    pub(crate) fn parse(text: &str) -> Option<Sort> {
+        match text {
+            "opened" => Some(Sort::Opened),
+            "changed" => Some(Sort::Changed),
+            "created" => Some(Sort::Created),
+            "name" => Some(Sort::Name),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ListQuery {
+    pub(crate) text: Option<String>,
+    pub(crate) sort: Sort,
+    pub(crate) limit: Option<usize>,
+}
+
+/// One folder of the projects folder, read.
+pub(super) enum Entry {
+    Open(String, Project),
+    Broken(String, Broken),
+}
+
+/// The first second of the local day, as Unix seconds.
+pub(crate) fn local_day_start() -> u64 {
+    use chrono::Timelike;
+    let now = chrono::Local::now();
+    (now.timestamp() - i64::from(now.time().num_seconds_from_midnight())).max(0) as u64
+}
+
+/// Which group of the list a project belongs to: pinned first, then by when it was opened. `today_start` is the
+/// first second of the local day; the week is the seven days that end today.
+pub(super) fn group_of(pinned: bool, opened_at: u64, today_start: u64) -> &'static str {
+    const DAY: u64 = 86_400;
+    if pinned {
+        "pinned"
+    } else if opened_at >= today_start {
+        "today"
+    } else if opened_at + 6 * DAY >= today_start {
+        "week"
+    } else {
+        "earlier"
+    }
+}
+
+/// The list: filtered by the text over names, grouped (pinned, today, this week, earlier) and sorted inside a
+/// group. `running` counts the pictures being made, by project.
+pub(super) fn arrange(entries: Vec<Entry>, query: &ListQuery, today_start: u64, running: &HashMap<String, u32>) -> (Vec<Summary>, usize) {
+    let mut shown: Vec<Summary> = entries
+        .into_iter()
+        .map(|entry| match entry {
+            Entry::Open(id, project) => Summary {
+                group: group_of(project.pinned, project.opened_at, today_start),
+                running: running.get(&id).copied().unwrap_or(0),
+                boards: project.boards.len(),
+                id,
+                name: project.name,
+                created_at: project.created_at,
+                opened_at: project.opened_at,
+                changed_at: project.changed_at,
+                pinned: project.pinned,
+                revision: project.revision,
+                broken: None,
+            },
+            Entry::Broken(id, why) => Summary {
+                group: "earlier",
+                running: 0,
+                boards: 0,
+                name: id.clone(),
+                created_at: 0,
+                opened_at: 0,
+                changed_at: 0,
+                pinned: false,
+                revision: 0,
+                broken: Some(BrokenShown { code: why.code, detail: broken_words(&why) }),
+                id,
+            },
+        })
+        .collect();
+    if let Some(text) = query.text.as_deref().map(str::trim).filter(|text| !text.is_empty()).map(str::to_lowercase) {
+        shown.retain(|item| item.name.to_lowercase().contains(&text));
+    }
+    let total = shown.len();
+    let rank = |group: &str| super::model::GROUPS.iter().position(|known| *known == group).unwrap_or(usize::MAX);
+    shown.sort_by(|a, b| {
+        rank(a.group).cmp(&rank(b.group)).then_with(|| match query.sort {
+            Sort::Opened => b.opened_at.cmp(&a.opened_at),
+            Sort::Changed => b.changed_at.cmp(&a.changed_at),
+            Sort::Created => b.created_at.cmp(&a.created_at),
+            Sort::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+        })
+        .then_with(|| a.id.cmp(&b.id))
+    });
+    if let Some(limit) = query.limit {
+        shown.truncate(limit);
+    }
+    (shown, total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DAY: u64 = 86_400;
+
+    fn project(name: &str, opened: u64, pinned: bool) -> Project {
+        let mut project = Project::fresh(name.to_string(), opened);
+        project.pinned = pinned;
+        project
+    }
+
+    fn ids(items: &[Summary]) -> Vec<&str> {
+        items.iter().map(|item| item.id.as_str()).collect()
+    }
+
+    #[test]
+    fn groups_split_at_the_local_day_and_the_week() {
+        let today = 100 * DAY;
+        assert_eq!(group_of(true, 0, today), "pinned");
+        assert_eq!(group_of(false, today, today), "today");
+        assert_eq!(group_of(false, today - 1, today), "week");
+        assert_eq!(group_of(false, today - 6 * DAY, today), "week");
+        assert_eq!(group_of(false, today - 6 * DAY - 1, today), "earlier");
+    }
+
+    #[test]
+    fn a_list_puts_pinned_first_then_groups_and_sorts_inside_them() {
+        let today = 100 * DAY;
+        let entries = vec![
+            Entry::Open("old".into(), project("Old harbour", today - 30 * DAY, false)),
+            Entry::Open("now".into(), project("Zebra", today + 10, false)),
+            Entry::Open("pin".into(), project("Pinned one", today - 40 * DAY, true)),
+            Entry::Open("wk".into(), project("alpha", today - 2 * DAY, false)),
+            Entry::Open("now2".into(), project("Apple", today + 20, false)),
+        ];
+        let (opened, total) = arrange(entries, &ListQuery::default(), today, &HashMap::new());
+        assert_eq!(total, 5);
+        assert_eq!(ids(&opened), ["pin", "now2", "now", "wk", "old"]);
+        assert_eq!(opened.iter().map(|item| item.group).collect::<Vec<_>>(), ["pinned", "today", "today", "week", "earlier"]);
+    }
+
+    #[test]
+    fn sorting_by_name_search_limit_and_running_counts() {
+        let today = 100 * DAY;
+        let entries = || {
+            vec![
+                Entry::Open("b".into(), project("beta", today, false)),
+                Entry::Open("a".into(), project("Alpha", today, false)),
+                Entry::Open("c".into(), project("Gamma beta", today - 20 * DAY, false)),
+            ]
+        };
+        let by_name = ListQuery { sort: Sort::Name, ..Default::default() };
+        assert_eq!(ids(&arrange(entries(), &by_name, today, &HashMap::new()).0), ["a", "b", "c"]);
+        let search = ListQuery { text: Some(" BETA ".into()), ..Default::default() };
+        let (found, total) = arrange(entries(), &search, today, &HashMap::from([("c".to_string(), 3)]));
+        assert_eq!((ids(&found), total, found[1].running), (vec!["b", "c"], 2, 3));
+        let limited = ListQuery { limit: Some(1), sort: Sort::Created, ..Default::default() };
+        let (first, total) = arrange(entries(), &limited, today, &HashMap::new());
+        assert_eq!((first.len(), total), (1, 3));
+    }
+}

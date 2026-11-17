@@ -1,8 +1,8 @@
 import { ASPECTS, sizeFor, type Aspect, type ModelCard, type Recipe, type Sides, type Size, type Work } from "../../lib/art";
 import type { TaskView } from "./createStore";
 
-export const MAX_COUNT = 8;
-export type Mode = "upscale" | "extend" | null;
+export const MAX_COUNT = 16;
+export type Mode = "upscale" | "extend" | "vary" | "refine" | null;
 export const EXTEND_ASPECTS = ["16:9", "3:2", "all", "9:16"] as const;
 export type ExtendAspect = (typeof EXTEND_ASPECTS)[number];
 export type Side = keyof Sides;
@@ -11,7 +11,7 @@ export type Lineage = { parent: string | null; operation: string };
 export type Marks = { favorite: boolean; disliked: boolean };
 export const NO_MARKS: Marks = { favorite: false, disliked: false };
 
-export type MainLabel = "go" | "again" | "enqueue" | "upscale" | "extend";
+export type MainLabel = "go" | "again" | "enqueue" | "upscale" | "extend" | "vary" | "refine";
 
 /** The words of the main button: something being made queues the press, then a mode names its own action. */
 export function mainLabel(state: { mode: Mode; busy: boolean; again: boolean }): MainLabel {
@@ -56,6 +56,7 @@ function formOf(recipe: Recipe | null, own: Own, models: ModelCard[]): Recalled 
     if (aspect) given.aspect = aspect;
   }
   if (recipe) {
+    given.negative = recipe.negative ?? "";
     given.count = Math.min(MAX_COUNT, Math.max(1, recipe.count ?? 1, own.units));
     given.steps = recipe.steps == null || recipe.steps === card?.defaults.steps ? "" : String(recipe.steps);
   }
@@ -134,19 +135,6 @@ export function dragSide(sides: Sides, side: Side, delta: number, source: Size, 
 }
 
 export const extended = (source: Size, sides: Sides): Size => ({ width: source.width + sides.left + sides.right, height: source.height + sides.top + sides.bottom });
-
-/** How a work came to be, oldest step first, from the parent links the screen knows; a work it does not know is its own operation. */
-export function chainOf(work: string, lineage: Record<string, Lineage>, own: string): string[] {
-  const steps: string[] = [];
-  const seen = new Set<string>();
-  let at: string | null = work;
-  while (at && !seen.has(at) && lineage[at]) {
-    seen.add(at);
-    steps.unshift(lineage[at].operation);
-    at = lineage[at].parent;
-  }
-  return steps.length ? steps : [own];
-}
 
 export type ActionId = "like" | "dislike" | "upscale" | "extend" | "scenario" | "compare" | "more" | "stop";
 

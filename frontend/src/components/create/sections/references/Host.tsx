@@ -1,0 +1,260 @@
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { useTranslation } from "react-i18next";
+import { ImagePlus, X } from "lucide-react";
+import type { ModelCard } from "../../../../lib/art";
+import { useCommands } from "../../../../lib/commands";
+import { useCreate } from "../../createStore";
+import { addFiles, carriesPicture, copyTag, cropToForm, fitToForm, recallWork, takeDrop, WORK_TYPE } from "./actions";
+import { addVerdict, limitOf, mentionAt, offered, pasteIsPicture, problemList, withMention, type Mention } from "./logic";
+import { applyFix, clear, cutTo, dismissNotice, dismissOffer, undoRemoval, urlOf, useReferences } from "./store";
+
+const PICK = "art:pick-reference";
+
+const pictures = (files: Iterable<File>) => Array.from(files).filter((file) => file.type.startsWith("image/"));
+
+/** The "Reference" button of the composer: a file picker, with the number of references on it; off, with the reason, while nothing can be added. */
+export function ReferenceButton() {
+  const { t } = useTranslation();
+  const slots = useReferences((s) => s.slots);
+  const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
+  const why = addVerdict(model, slots);
+  const count = slots.filter((slot) => slot.enabled).length;
+  const picker = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const open = () => picker.current?.click();
+    window.addEventListener(PICK, open);
+    return () => window.removeEventListener(PICK, open);
+  }, []);
+  return (
+    <>
+      <button type="button" className={`cr-chip${count > 0 ? "" : " gh"}`} disabled={why !== null} title={why ? t(why.key, why.values ?? {}) : undefined} onClick={() => picker.current?.click()}>
+        <ImagePlus size={16} />{t("create.reference")}{count > 0 && <span className="cr-muted mono">· {count}</span>}
+      </button>
+      <input
+        ref={picker}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        multiple
+        hidden
+        aria-label={t("create.reference")}
+        onChange={(event) => { void addFiles(pictures(event.target.files ?? [])); event.target.value = ""; }}
+      />
+    </>
+  );
+}
+
+type Clip = { files: File[] };
+
+/**
+ * Everything of the references that lives with the prompt field: the strip of numbered chips, dropping and
+ * pasting pictures, the `@` suggestion, the cut after a model switch and the palette commands.
+ */
+export default function ReferencesHost({ box, model }: { box: RefObject<HTMLTextAreaElement | null>; model: ModelCard | undefined }) {
+  const { t } = useTranslation();
+  const slots = useReferences((s) => s.slots);
+  const [over, setOver] = useState<"work" | "file" | null>(null);
+  const [clip, setClip] = useState<Clip | null>(null);
+  const [mention, setMention] = useState<Mention | null>(null);
+  const [chosen, setChosen] = useState(0);
+  const notice = useReferences((s) => s.notice);
+  const undo = useReferences((s) => s.undo !== null);
+  const prompt = useCreate((s) => s.prompt);
+  const limit = model ? limitOf(model.caps) : 0;
+  const notes = problemList(slots, model ? limit : undefined, prompt);
+  const refusal = addVerdict(model, slots);
+  const modelId = model?.id;
+  const choices = mention ? offered(slots, mention.query) : [];
+  const live = useRef({ mention, choices, chosen });
+  useEffect(() => { live.current = { mention, choices, chosen }; });
+
+  useEffect(() => {
+    if (limit > 0) cutTo(limit);
+  }, [modelId, limit]);
+
+  const group = t("create.layer.references");
+  useCommands("references", [
+    { id: "references-add", label: t("create.refs.cmd.add"), group, run: () => window.dispatchEvent(new Event(PICK)), disabled: addVerdict(model, slots) !== null },
+    { id: "references-clear", label: t("create.refs.cmd.clear"), group, run: clear, disabled: slots.length === 0 },
+  ]);
+
+  useEffect(() => {
+    const field = box.current;
+    const composer = field?.closest(".cr-composer");
+    if (!field || !composer) return;
+    const onOver = (event: Event) => {
+      const data = (event as DragEvent).dataTransfer;
+      if (!carriesPicture(data)) return;
+      event.preventDefault();
+      setOver(data?.types.includes(WORK_TYPE) ? "work" : "file");
+    };
+    const onLeave = (event: Event) => {
+      if (!composer.contains((event as DragEvent).relatedTarget as Node | null)) setOver(null);
+    };
+    const onDrop = (event: Event) => {
+      const data = (event as DragEvent).dataTransfer;
+      setOver(null);
+      if (!carriesPicture(data) || !data) return;
+      event.preventDefault();
+      const work = data.getData(WORK_TYPE);
+      if (work) void recallWork(work);
+      else takeDrop(data);
+    };
+    composer.addEventListener("dragover", onOver);
+    composer.addEventListener("dragleave", onLeave);
+    composer.addEventListener("drop", onDrop);
+    return () => {
+      composer.removeEventListener("dragover", onOver);
+      composer.removeEventListener("dragleave", onLeave);
+      composer.removeEventListener("drop", onDrop);
+    };
+  }, [box]);
+
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      if (document.querySelector('[aria-modal="true"]')) return;
+      const files = pictures(Array.from(event.clipboardData?.files ?? []));
+      const target = event.target;
+      const inField = target === box.current;
+      if (!pasteIsPicture(inField, (event.clipboardData?.getData("text/plain") ?? "") !== "", files.length)) return;
+      const typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable);
+      if (typing && !inField) return;
+      event.preventDefault();
+      if (inField) void addFiles(files);
+      else setClip({ files });
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [box]);
+
+  useEffect(() => {
+    if (!clip) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setClip(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [clip]);
+
+  const insert = (number: number) => {
+    const field = box.current;
+    const now = live.current.mention;
+    if (!field || !now) return;
+    const made = withMention(field.value, now, number);
+    useCreate.getState().set({ prompt: made.text });
+    setMention(null);
+    requestAnimationFrame(() => { field.focus(); field.setSelectionRange(made.caret, made.caret); });
+  };
+  const insertRef = useRef(insert);
+  useEffect(() => { insertRef.current = insert; });
+
+  useEffect(() => {
+    const field = box.current;
+    if (!field) return;
+    const look = () => {
+      if (useCreate.getState().mode) return setMention(null);
+      const found = mentionAt(field.value, field.selectionStart ?? 0);
+      setMention(found);
+      setChosen(0);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      const { mention: open, choices: list, chosen: at } = live.current;
+      if (!open || list.length === 0) return;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        setChosen((at + (event.key === "ArrowDown" ? 1 : list.length - 1)) % list.length);
+      } else if (event.key === "Enter" || event.key === "Tab") {
+        if (event.ctrlKey || event.metaKey) return;
+        event.preventDefault();
+        event.stopPropagation();
+        insertRef.current(list[at]);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        setMention(null);
+      }
+    };
+    const onUp = (event: KeyboardEvent) => { if (!["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(event.key)) look(); };
+    const onBlur = () => setMention(null);
+    field.addEventListener("input", look);
+    field.addEventListener("click", look);
+    field.addEventListener("keyup", onUp);
+    field.addEventListener("keydown", onKey, true);
+    field.addEventListener("blur", onBlur);
+    return () => {
+      field.removeEventListener("input", look);
+      field.removeEventListener("click", look);
+      field.removeEventListener("keyup", onUp);
+      field.removeEventListener("keydown", onKey, true);
+      field.removeEventListener("blur", onBlur);
+    };
+  }, [box]);
+
+  return (
+    <>
+      {over && <div className="cr-ref-drop" aria-hidden="true">{over === "work" ? t("create.refs.dropRecall") : refusal ? t(refusal.key, refusal.values ?? {}) : t("create.refs.drop")}</div>}
+      {slots.length > 0 && (
+        <ul className="cr-ref-strip" aria-label={t("create.layer.references")}>
+          {slots.map((slot, at) => (
+            <li key={slot.id} className={slot.enabled ? "" : "off"}>
+              <button
+                type="button"
+                className={`cr-ref-chip ${slot.sent.state}`}
+                title={t("create.refs.copy", { n: at + 1 })}
+                aria-label={t("create.refs.copy", { n: at + 1 })}
+                onClick={() => void copyTag(at + 1)}
+              >
+                <img src={urlOf(slot.source)} alt="" draggable={false} />
+                <b className="mono">@{at + 1}</b>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {notice && (
+        <p className="cr-ref-line cr-ref-notice" role="status">
+          <span>{t(notice.key, notice.values ?? {})}</span>
+          {undo && <button type="button" className="cr-link" onClick={undoRemoval}>{t("create.refs.undo")}</button>}
+          <button type="button" className="cr-icon cr-small-icon" title={t("create.refs.dismiss")} aria-label={t("create.refs.dismiss")} onClick={dismissNotice}><X size={14} /></button>
+        </p>
+      )}
+      {notes.map((note) => (
+        <p key={note.id} className={`cr-ref-line${note.quiet ? " cr-muted" : " bad"}`}>
+          {t(note.key, note.values ?? {})}
+          {note.fix && (
+            <>
+              {" "}
+              <button type="button" className="cr-link" onClick={() => note.fix && applyFix(note.fix)}>{t(note.fix.key, note.fix.values ?? {})}</button>
+            </>
+          )}
+        </p>
+      ))}
+      {slots.map((slot, at) => slot.offer && slot.sent.state !== "failed" && (
+        <div key={slot.id} className="cr-ref-offer">
+          <b>{t("create.refs.slot", { n: at + 1 })}</b>
+          <span>{t("create.refs.offer.text")}</span>
+          <button type="button" className="cr-chip cr-small" onClick={() => cropToForm(slot)}>{t("create.refs.offer.crop")}</button>
+          <button type="button" className="cr-chip cr-small" onClick={() => fitToForm(slot)}>{t("create.refs.offer.fit")}</button>
+          <button type="button" className="cr-chip cr-small" onClick={() => dismissOffer(slot.id)}>{t("create.refs.offer.keep")}</button>
+        </div>
+      ))}
+      {mention && choices.length > 0 && (
+        <ul className="cr-ref-pop cr-ref-mention" role="listbox" aria-label={t("create.refs.mention")}>
+          {choices.map((number, at) => (
+            <li key={number} role="option" aria-selected={at === chosen}>
+              <button type="button" className={at === chosen ? "on" : ""} onMouseDown={(event) => { event.preventDefault(); insert(number); }}>
+                <img src={urlOf(slots[number - 1].source)} alt="" draggable={false} />
+                <span className="mono">@{number}</span>
+                <span className="cr-muted">{t("create.refs.slot", { n: number })}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {clip && (
+        <div className="cr-ref-pop cr-ref-paste" role="group" aria-label={t("create.refs.paste.title")}>
+          <b>{t("create.refs.paste.title")}</b>
+          <button type="button" className="cr-chip cr-small" disabled title={t("create.refs.paste.galleryWhy")}>{t("create.refs.paste.gallery")}</button>
+          <button type="button" className="cr-chip cr-small" autoFocus onClick={() => { void addFiles(clip.files); setClip(null); }}>{t("create.refs.paste.reference")}</button>
+          <button type="button" className="cr-chip cr-small gh" onClick={() => setClip(null)}>{t("create.refs.paste.cancel")}</button>
+        </div>
+      )}
+    </>
+  );
+}

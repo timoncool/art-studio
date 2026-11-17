@@ -1,0 +1,110 @@
+[
+  {
+    "id": "builtin-cinematic",
+    "names": { "en": "Cinematic", "ru": "Кинематограф", "zh": "电影感", "es": "Cinematográfico", "fr": "Cinématographique", "pt": "Cinematográfico" },
+    "prompt": "cinematic still of {prompt}, dramatic lighting, shallow depth of field, anamorphic lens, subtle film grain, color graded",
+    "negative": "cartoon, drawing, flat lighting, low quality, blurry"
+  },
+  {
+    "id": "builtin-photographic",
+    "names": { "en": "Photographic", "ru": "Фотография", "zh": "写实摄影", "es": "Fotográfico", "fr": "Photographique", "pt": "Fotográfico" },
+    "prompt": "professional photograph of {prompt}, natural light, sharp focus, realistic textures, 50mm lens",
+    "negative": "illustration, painting, cgi, oversaturated, low quality"
+  },
+  {
+    "id": "builtin-anime",
+    "names": { "en": "Anime", "ru": "Аниме", "zh": "动漫", "es": "Anime", "fr": "Animé", "pt": "Anime" },
+    "prompt": "anime illustration of {prompt}, clean line art, vibrant cel shading, expressive eyes, detailed background",
+    "negative": "photo, realistic, 3d render, blurry, deformed hands"
+  },
+  {
+    "id": "builtin-watercolor",
+    "names": { "en": "Watercolor", "ru": "Акварель", "zh": "水彩", "es": "Acuarela", "fr": "Aquarelle", "pt": "Aquarela" },
+    "prompt": "watercolor painting of {prompt}, soft washes, bleeding edges, visible paper texture, delicate pigments",
+    "negative": "photo, 3d render, sharp digital lines, oversaturated"
+  },
+  {
+    "id": "builtin-oil-painting",
+    "names": { "en": "Oil painting", "ru": "Масло", "zh": "油画", "es": "Óleo", "fr": "Peinture à l'huile", "pt": "Pintura a óleo" },
+    "prompt": "oil painting of {prompt}, thick brush strokes, rich impasto texture, classical composition, warm palette",
+    "negative": "photo, digital art, flat colors, blurry"
+  },
+  {
+    "id": "builtin-pencil-sketch",
+    "names": { "en": "Pencil sketch", "ru": "Карандашный набросок", "zh": "铅笔素描", "es": "Boceto a lápiz", "fr": "Croquis au crayon", "pt": "Esboço a lápis" },
+    "prompt": "pencil sketch of {prompt}, graphite shading, cross-hatching, sketchbook page, monochrome",
+    "negative": "color, photo, painting, 3d render"
+  },
+  {
+    "id": "builtin-ink-drawing",
+    "names": { "en": "Ink drawing", "ru": "Рисунок тушью", "zh": "水墨", "es": "Dibujo a tinta", "fr": "Dessin à l'encre", "pt": "Desenho a tinta" },
+    "prompt": "ink drawing of {prompt}, bold black linework, high contrast, hand-inked, minimal shading",
+    "negative": "color, photo, gradients, blurry"
+  },
+  {
+    "id": "builtin-pixel-art",
+    "names": { "en": "Pixel art", "ru": "Пиксель-арт", "zh": "像素画", "es": "Pixel art", "fr": "Pixel art", "pt": "Pixel art" },
+    "prompt": "pixel art of {prompt}, 16-bit sprite style, limited color palette, crisp pixels, no anti-aliasing",
+    "negative": "photo, blurry, smooth gradients, high resolution details"
+  },
+  {
+    "id": "builtin-3d-render",
+    "names": { "en": "3D render", "ru": "3D-рендер", "zh": "3D渲染", "es": "Render 3D", "fr": "Rendu 3D", "pt": "Render 3D" },
+    "prompt": "3d render of {prompt}, physically based materials, soft studio lighting, global illumination, octane quality",
+    "negative": "2d, flat, sketch, low poly, blurry"
+  },
+  {
+    "id": "builtin-low-poly",
+    "names": { "en": "Low poly", "ru": "Лоу-поли", "zh": "低多边形", "es": "Low poly", "fr": "Low poly", "pt": "Low poly" },
+    "prompt": "low poly 3d model of {prompt}, faceted triangles, flat shaded, pastel colors, clean background",
+    "negative": "photo, smooth surfaces, high detail, noisy"
+  },
+  {
+    "id": "builtin-isometric",
+    "names": { "en": "Isometric", "ru": "Изометрия", "zh": "等距视图", "es": "Isométrico", "fr": "Isométrique", "pt": "Isométrico" },
+    "prompt": "isometric view of {prompt}, tiny detailed diorama, clean geometry, soft shadows, game asset style",
+    "negative": "perspective distortion, photo, blurry, cropped"
+  },
+  {
+    "id": "builtin-comic-book",
+    "names": { "en": "Comic book", "ru": "Комикс", "zh": "美式漫画", "es": "Cómic", "fr": "Bande dessinée", "pt": "História em quadrinhos" },
+    "prompt": "comic book panel of {prompt}, bold inks, halftone dots, dynamic composition, flat vivid colors",
+    "negative": "photo, realistic, soft focus, text, speech bubbles"
+  },
+  {
+    "id": "builtin-film-noir",
+    "names": { "en": "Film noir", "ru": "Нуар", "zh": "黑色电影", "es": "Cine negro", "fr": "Film noir", "pt": "Film noir" },
+    "prompt": "film noir scene of {prompt}, black and white, hard shadows, venetian blind light, smoky atmosphere, 1940s",
+    "negative": "color, bright, cheerful, modern"
+  },
+  {
+    "id": "builtin-cyberpunk",
+    "names": { "en": "Cyberpunk", "ru": "Киберпанк", "zh": "赛博朋克", "es": "Cyberpunk", "fr": "Cyberpunk", "pt": "Cyberpunk" },
+    "prompt": "cyberpunk scene of {prompt}, neon signs, rainy night, holograms, dense futuristic city, glowing reflections",
+    "negative": "daylight, rural, medieval, low quality"
+  },
+  {
+    "id": "builtin-fantasy",
+    "names": { "en": "Fantasy illustration", "ru": "Фэнтези-иллюстрация", "zh": "奇幻插画", "es": "Ilustración de fantasía", "fr": "Illustration fantasy", "pt": "Ilustração de fantasia" },
+    "prompt": "epic fantasy illustration of {prompt}, painterly, magical atmosphere, intricate details, golden hour light",
+    "negative": "photo, modern, plain background, low quality"
+  },
+  {
+    "id": "builtin-vaporwave",
+    "names": { "en": "Vaporwave", "ru": "Вейпорвейв", "zh": "蒸汽波", "es": "Vaporwave", "fr": "Vaporwave", "pt": "Vaporwave" },
+    "prompt": "vaporwave artwork of {prompt}, pink and cyan gradients, retro grid, 80s aesthetic, glitch, marble statues",
+    "negative": "realistic, muted colors, dark, rustic"
+  },
+  {
+    "id": "builtin-flat-vector",
+    "names": { "en": "Flat vector", "ru": "Плоская векторная", "zh": "扁平矢量", "es": "Vector plano", "fr": "Vecteur plat", "pt": "Vetor plano" },
+    "prompt": "flat vector illustration of {prompt}, simple shapes, solid colors, minimal, clean edges, no gradients",
+    "negative": "photo, texture, shadows, 3d, noisy"
+  },
+  {
+    "id": "builtin-macro",
+    "names": { "en": "Macro photography", "ru": "Макросъёмка", "zh": "微距摄影", "es": "Macrofotografía", "fr": "Macrophotographie", "pt": "Macrofotografia" },
+    "prompt": "macro photograph of {prompt}, extreme close-up, tiny details, creamy bokeh, dew drops, studio flash",
+    "negative": "wide shot, illustration, blurry subject, low quality"
+  }
+]
