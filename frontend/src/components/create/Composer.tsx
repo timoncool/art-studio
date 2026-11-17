@@ -107,7 +107,7 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
   const placeholder = t(mode ? PLACEHOLDER_KEYS[mode] : "create.placeholder");
   return (
     <div className={`cr-composer${shaking ? " shake" : ""}${mode ? " editing" : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setShaking(false); }}>
-      {busyPct != null && <div className="cr-composer-progress" style={{ width: `${busyPct}%` }} />}
+      {busyPct != null && <div className="cr-composer-clip"><div className="cr-composer-progress" style={{ width: `${busyPct}%` }} /></div>}
       <ModeRow />
       <textarea
         ref={box}
