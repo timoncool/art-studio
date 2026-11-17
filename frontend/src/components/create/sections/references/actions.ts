@@ -1,18 +1,65 @@
-import { sizeFor } from "../../../../lib/art";
+import { art, sizeFor } from "../../../../lib/art";
+import { recalled } from "../../createLogic";
 import { useCreate } from "../../createStore";
-import { aspectOfShape, cropToShape, nearestAspect, sameShape, shapeOf, type Slot } from "./logic";
-import { addFile, addWork, dismissOffer, noticeNotKept, setCrop, setPad, setNotice } from "./store";
+import { recallSections } from "../../sections";
+import { fromWorks } from "../../taskViews";
+import { addVerdict, aspectOfShape, codeOf, cropToShape, nearestAspect, sameShape, shapeOf, type Slot } from "./logic";
+import { addFile, addWork, dismissOffer, noticeNotKept, setCrop, setPad, setNotice, useReferences } from "./store";
+
+/** The data type a work of the feed or the library carries while it is dragged. */
+export const WORK_TYPE = "application/x-art-work";
 
 const formModel = () => {
   const form = useCreate.getState();
   return { form, model: form.models.find((card) => card.id === form.modelId) };
 };
 
+/** Says why a picture cannot be added now and returns true, or returns false when it can. */
+function refused(): boolean {
+  const why = addVerdict(formModel().model, useReferences.getState().slots);
+  if (why) setNotice(why);
+  return why !== null;
+}
+
+export const carriesPicture = (data: DataTransfer | null): boolean =>
+  !!data && (data.types.includes(WORK_TYPE) || Array.from(data.items).some((item) => item.kind === "file" && item.type.startsWith("image/")));
+
+/** A drop on the references: a work or a picture file becomes a reference. */
+export function takeDrop(data: DataTransfer): void {
+  const work = data.getData(WORK_TYPE);
+  if (work) void addReference(work);
+  else void addFiles(Array.from(data.files).filter((file) => file.type.startsWith("image/")));
+}
+
+/** A work dropped on the prompt field brings its prompt and settings back, as a click on its task does. */
+export async function recallWork(work: string): Promise<void> {
+  const form = useCreate.getState();
+  const task = form.tasks.find((one) => one.units.some((unit) => unit.work === work));
+  if (task) return form.recall(task.id);
+  try {
+    const found = await art.work(work);
+    const [view] = fromWorks([{
+      id: found.id, created_at: found.created_at, width: found.width, height: found.height, prompt: found.prompt, operation: found.recipe.operation ?? "create",
+      model: found.origin.model, seed: found.origin.seed, parent: found.parent?.work ?? null, task: found.task ?? null, favorite: found.favorite, disliked: found.disliked,
+    }]);
+    const given = recalled(view, found.recipe, useCreate.getState().models);
+    if (!given) {
+      setNotice({ key: "create.refs.recallNone" });
+      return;
+    }
+    useCreate.getState().set(given);
+    recallSections(found.recipe);
+  } catch (problem) {
+    setNotice({ key: "create.refs.recallFailed", values: { code: codeOf(problem, "recall_failed") } });
+  }
+}
+
 /**
  * Sends a work of the library into the references. The size of the form follows when a size of the model has the
  * picture's own; when the shape only differs, the card offers to crop it to the form or to set it on margins.
  */
 export async function addReference(work: string): Promise<void> {
+  if (refused()) return;
   let slot: Slot;
   try {
     slot = await addWork(work, true);
@@ -53,7 +100,10 @@ export function insertTag(number: number): void {
 
 /** Adds the pictures among the given files, in their order. */
 export async function addFiles(files: Iterable<Blob>): Promise<void> {
-  for (const file of files) await addFile(file);
+  for (const file of files) {
+    if (refused()) return;
+    await addFile(file);
+  }
 }
 
 /** Sets the form to the aspect nearest to the shape of the reference as it will be sent. */

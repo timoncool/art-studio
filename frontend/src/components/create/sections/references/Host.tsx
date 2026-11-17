@@ -4,21 +4,21 @@ import { ImagePlus, X } from "lucide-react";
 import type { ModelCard } from "../../../../lib/art";
 import { useCommands } from "../../../../lib/commands";
 import { useCreate } from "../../createStore";
-import { addFiles, addReference, copyTag, cropToForm, fitToForm } from "./actions";
-import { limitOf, mentionAt, offered, pasteIsPicture, problemList, withMention, type Mention } from "./logic";
+import { addFiles, carriesPicture, copyTag, cropToForm, fitToForm, recallWork, takeDrop, WORK_TYPE } from "./actions";
+import { addVerdict, limitOf, mentionAt, offered, pasteIsPicture, problemList, withMention, type Mention } from "./logic";
 import { applyFix, clear, cutTo, dismissNotice, dismissOffer, undoRemoval, urlOf, useReferences } from "./store";
 
 const PICK = "art:pick-reference";
-export const WORK_TYPE = "application/x-art-work";
 
 const pictures = (files: Iterable<File>) => Array.from(files).filter((file) => file.type.startsWith("image/"));
-const carriesPicture = (data: DataTransfer | null) =>
-  !!data && (data.types.includes(WORK_TYPE) || Array.from(data.items).some((item) => item.kind === "file" && item.type.startsWith("image/")));
 
-/** The "Reference" button of the composer: a file picker, with the number of references on it. */
+/** The "Reference" button of the composer: a file picker, with the number of references on it; off, with the reason, while nothing can be added. */
 export function ReferenceButton() {
   const { t } = useTranslation();
-  const count = useReferences((s) => s.slots.filter((slot) => slot.enabled).length);
+  const slots = useReferences((s) => s.slots);
+  const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
+  const why = addVerdict(model, slots);
+  const count = slots.filter((slot) => slot.enabled).length;
   const picker = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const open = () => picker.current?.click();
@@ -27,7 +27,7 @@ export function ReferenceButton() {
   }, []);
   return (
     <>
-      <button type="button" className={`cr-chip${count > 0 ? "" : " gh"}`} onClick={() => picker.current?.click()}>
+      <button type="button" className={`cr-chip${count > 0 ? "" : " gh"}`} disabled={why !== null} title={why ? t(why.key, why.values ?? {}) : undefined} onClick={() => picker.current?.click()}>
         <ImagePlus size={16} />{t("create.reference")}{count > 0 && <span className="cr-muted mono">· {count}</span>}
       </button>
       <input
@@ -52,7 +52,7 @@ type Clip = { files: File[] };
 export default function ReferencesHost({ box, model }: { box: RefObject<HTMLTextAreaElement | null>; model: ModelCard | undefined }) {
   const { t } = useTranslation();
   const slots = useReferences((s) => s.slots);
-  const [over, setOver] = useState(false);
+  const [over, setOver] = useState<"work" | "file" | null>(null);
   const [clip, setClip] = useState<Clip | null>(null);
   const [mention, setMention] = useState<Mention | null>(null);
   const [chosen, setChosen] = useState(0);
@@ -72,7 +72,7 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
 
   const group = t("create.layer.references");
   useCommands("references", [
-    { id: "references-add", label: t("create.refs.cmd.add"), group, run: () => window.dispatchEvent(new Event(PICK)) },
+    { id: "references-add", label: t("create.refs.cmd.add"), group, run: () => window.dispatchEvent(new Event(PICK)), disabled: addVerdict(model, slots) !== null },
     { id: "references-clear", label: t("create.refs.cmd.clear"), group, run: clear, disabled: slots.length === 0 },
   ]);
 
@@ -84,19 +84,19 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
       const data = (event as DragEvent).dataTransfer;
       if (!carriesPicture(data)) return;
       event.preventDefault();
-      setOver(true);
+      setOver(data?.types.includes(WORK_TYPE) ? "work" : "file");
     };
     const onLeave = (event: Event) => {
-      if (!composer.contains((event as DragEvent).relatedTarget as Node | null)) setOver(false);
+      if (!composer.contains((event as DragEvent).relatedTarget as Node | null)) setOver(null);
     };
     const onDrop = (event: Event) => {
       const data = (event as DragEvent).dataTransfer;
-      setOver(false);
+      setOver(null);
       if (!carriesPicture(data) || !data) return;
       event.preventDefault();
       const work = data.getData(WORK_TYPE);
-      if (work) void addReference(work);
-      else void addFiles(pictures(Array.from(data.files)));
+      if (work) void recallWork(work);
+      else takeDrop(data);
     };
     composer.addEventListener("dragover", onOver);
     composer.addEventListener("dragleave", onLeave);
@@ -187,7 +187,7 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
 
   return (
     <>
-      {over && <div className="cr-ref-drop" aria-hidden="true">{t("create.refs.drop")}</div>}
+      {over && <div className="cr-ref-drop" aria-hidden="true">{t(over === "work" ? "create.refs.dropRecall" : "create.refs.drop")}</div>}
       {slots.length > 0 && (
         <ul className="cr-ref-strip" aria-label={t("create.layer.references")}>
           {slots.map((slot, at) => (
@@ -214,7 +214,7 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
         </p>
       )}
       {notes.map((note) => (
-        <p key={note.id} className="cr-ref-line bad">
+        <p key={note.id} className={`cr-ref-line${note.quiet ? " cr-muted" : " bad"}`}>
           {t(note.key, note.values ?? {})}
           {note.fix && (
             <>

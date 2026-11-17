@@ -1,24 +1,38 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronUp, Copy, Crop, ImagePlus, AtSign, Ratio, X } from "lucide-react";
-import { addFiles, copyTag, insertTag, takeSizeFrom } from "./actions";
-import { dragged, whole, type Detail, type Meaning, type Slot } from "./logic";
+import type { ModelCard } from "../../../../lib/art";
+import { addFiles, carriesPicture, copyTag, cropToForm, insertTag, takeDrop, takeSizeFrom } from "./actions";
+import { addVerdict, dragged, limitOf, nudged, whole, type Detail, type Meaning, type Rect, type Slot } from "./logic";
 import { move, remove, setCrop, setDetail, setMeaning, setPad, toggle, urlOf, useReferences } from "./store";
 
 const MEANINGS: Meaning[] = ["none", "composition", "object"];
 const DETAILS: Detail[] = ["normal", "full"];
+const KEY_SETTLE_MS = 600;
 
 /** The picture with a frame the person draws by dragging; the frame is the part kept. */
-function CropEditor({ slot }: { slot: Slot }) {
+function CropEditor({ slot, n }: { slot: Slot; n: number }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [draft, setDraft] = useState<Rect | null>(null);
   const start = useRef<{ x: number; y: number } | null>(null);
+  const keyed = useRef<Rect | null>(null);
+  const timer = useRef<number | null>(null);
   const frame = useRef<HTMLDivElement>(null);
   const at = (event: ReactPointerEvent) => {
     const box = frame.current?.getBoundingClientRect();
     if (!box || box.width === 0 || box.height === 0) return { x: 0, y: 0 };
     return { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height };
   };
+  const settle = () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+    if (keyed.current) setCrop(slot.id, keyed.current);
+    keyed.current = null;
+  };
+  const settleRef = useRef(settle);
+  useEffect(() => { settleRef.current = settle; });
+  useEffect(() => () => settleRef.current(), []);
+  const cancel = () => { start.current = null; setDraft(null); };
   const shown = draft ?? slot.crop ?? whole();
   return (
     <div className="cr-ref-crop">
@@ -26,18 +40,39 @@ function CropEditor({ slot }: { slot: Slot }) {
       <div
         ref={frame}
         className="cr-ref-frame"
+        tabIndex={0}
+        role="group"
+        aria-label={t("create.refs.cropFrame", { n })}
         onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); start.current = at(event); setDraft(null); }}
         onPointerMove={(event) => { if (start.current) setDraft(dragged(start.current, at(event))); }}
         onPointerUp={() => {
           if (start.current && draft) setCrop(slot.id, draft);
-          start.current = null;
-          setDraft(null);
+          cancel();
         }}
+        onPointerCancel={cancel}
+        onLostPointerCapture={cancel}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            settle();
+            setDraft(null);
+            return;
+          }
+          const next = nudged(keyed.current ?? slot.crop ?? whole(), event.key, event.shiftKey);
+          if (!next) return;
+          event.preventDefault();
+          keyed.current = next;
+          setDraft(next);
+          if (timer.current !== null) window.clearTimeout(timer.current);
+          timer.current = window.setTimeout(() => { settle(); setDraft(null); }, KEY_SETTLE_MS);
+        }}
+        onBlur={() => { settle(); setDraft(null); }}
       >
         <img src={urlOf(slot.source)} alt="" draggable={false} />
         <span className="cr-ref-box" style={{ left: `${shown.x * 100}%`, top: `${shown.y * 100}%`, width: `${shown.w * 100}%`, height: `${shown.h * 100}%` }} />
       </div>
       <div className="cr-ref-actions">
+        <button type="button" className="cr-chip cr-small" onClick={() => cropToForm(slot)}>{t("create.refs.cropForm")}</button>
         <button type="button" className="cr-chip cr-small" disabled={slot.crop === null} onClick={() => setCrop(slot.id, null)}>{t("create.refs.cropWhole")}</button>
       </div>
     </div>
@@ -83,7 +118,7 @@ function Card({ slot, at, last }: { slot: Slot; at: number; last: boolean }) {
           </div>
         </div>
       </div>
-      {cropping && <CropEditor slot={slot} />}
+      {cropping && <CropEditor slot={slot} n={n} />}
       {slot.sent.state === "pending" && <p className="cr-muted cr-ref-line">{t("create.refs.preparing")}</p>}
       {slot.pad !== null && (
         <p className="cr-muted cr-ref-line">
@@ -96,15 +131,32 @@ function Card({ slot, at, last }: { slot: Slot; at: number; last: boolean }) {
 }
 
 /** The references of the request: numbered cards, in the order the model gets them. */
-export default function Body() {
+export default function Body({ model }: { model: ModelCard | undefined }) {
   const { t } = useTranslation();
   const slots = useReferences((s) => s.slots);
   const detail = useReferences((s) => s.detail);
+  const [over, setOver] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
+  const why = addVerdict(model, slots);
+  const on = slots.filter((slot) => slot.enabled).length;
   return (
-    <div className="cr-refs">
+    <div
+      className={`cr-refs${over ? " over" : ""}`}
+      onDragOver={(event) => {
+        if (!carriesPicture(event.dataTransfer)) return;
+        event.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false); }}
+      onDrop={(event) => {
+        setOver(false);
+        if (!carriesPicture(event.dataTransfer)) return;
+        event.preventDefault();
+        takeDrop(event.dataTransfer);
+      }}
+    >
       <div className="cr-ref-bar">
-        <button type="button" className="cr-chip cr-small" onClick={() => picker.current?.click()}><ImagePlus size={16} />{t("create.refs.add")}</button>
+        <button type="button" className="cr-chip cr-small" disabled={why !== null} title={why ? t(why.key, why.values ?? {}) : undefined} onClick={() => picker.current?.click()}><ImagePlus size={16} />{t("create.refs.add")}</button>
         <input
           ref={picker}
           type="file"
@@ -121,6 +173,7 @@ export default function Body() {
           ))}
         </span>
       </div>
+      <p className="cr-muted">{model && limitOf(model.caps) > 0 ? t("create.refs.limit.line", { on, limit: limitOf(model.caps) }) : t(why?.key ?? "create.refs.limit.nomodel", why?.values ?? {})}</p>
       {slots.length === 0 && <p className="cr-muted">{t("create.refs.empty")}</p>}
       <ol className="cr-ref-list">
         {slots.map((slot, at) => <Card key={slot.id} slot={slot} at={at} last={at === slots.length - 1} />)}

@@ -197,7 +197,7 @@
 .cr-input:focus { border-color: var(--color-accent); }
 .cr-input::placeholder { color: var(--color-muted); }
 
-.cr-link { color: var(--color-accent-text); text-decoration: underline; font-size: inherit; }
+.cr-link { color: var(--color-accent); text-decoration: underline; font-size: inherit; }
 .cr-small-icon { width: 32px; height: 32px; }
 .cr-tg-btn { display: inline-flex; align-items: center; padding: 4px; border-radius: 8px; }
 .cr-refs { display: flex; flex-direction: column; gap: 12px; }
@@ -231,6 +231,7 @@
 .cr-ref-chip:hover { background: var(--color-overlay); }
 .cr-ref-chip img { width: 24px; height: 24px; border-radius: 5px; object-fit: cover; }
 .cr-ref-drop { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; border-radius: 16px; border: 2px dashed var(--color-accent); background: color-mix(in oklab, var(--color-bg) 82%, transparent); font-size: 14px; pointer-events: none; }
+.cr-refs.over { outline: 2px dashed var(--color-accent); outline-offset: 4px; border-radius: 12px; }
 .cr-ref-pop { list-style: none; margin: 0; padding: 4px; display: flex; gap: 4px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-overlay); }
 .cr-ref-mention { flex-direction: column; }
 .cr-ref-mention button { width: 100%; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px; border-radius: 6px; font-size: 13px; text-align: left; }

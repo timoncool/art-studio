@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { art } from "../src/lib/art";
+import "../src/components/create/createStore";
 import { recallRefs, prepare, setCrop, useReferences } from "../src/components/create/sections/references/store";
 import { bitmapOf, rendered } from "../src/components/create/sections/references/image";
-import type { Slot } from "../src/components/create/sections/references/logic";
+import { PictureError, type Slot } from "../src/components/create/sections/references/logic";
 
 vi.mock("../src/components/create/sections/references/image", () => ({ bitmapOf: vi.fn(), rendered: vi.fn() }));
 
@@ -28,8 +29,8 @@ describe("prepare", () => {
   });
 
   it("fails again when the picture of a failed slot is still gone, and turns ready once it is back", async () => {
-    const read = vi.mocked(bitmapOf).mockRejectedValueOnce(new Error("HTTP 404"));
-    useReferences.setState({ slots: [slot({ sent: { state: "failed", code: "picture_gone", detail: "x" } })] });
+    const read = vi.mocked(bitmapOf).mockRejectedValueOnce(new PictureError("picture_gone"));
+    useReferences.setState({ slots: [slot({ sent: { state: "failed", code: "picture_gone" } })] });
     await prepare("s");
     const failed = useReferences.getState().slots[0].sent;
     expect(failed.state === "failed" && failed.code).toBe("picture_gone");

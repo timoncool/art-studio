@@ -32,6 +32,6 @@ export const section: Section = {
         run: () => note.fix && applyFix(note.fix),
       },
     })),
-  recall: (recipe) => recallRefs(recipe.references),
+  recall: (recipe) => recallRefs(recipe.references, useCreate.getState().models.find((card) => card.id === recipe.model)?.family),
   Body,
 };

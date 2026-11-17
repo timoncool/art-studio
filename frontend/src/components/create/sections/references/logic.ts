@@ -1,5 +1,21 @@
 import type { ParseKeys } from "i18next";
-import { ASPECTS, type Aspect, type PictureRef, type Size } from "../../../../lib/art";
+import { ArtError, ASPECTS, type Aspect, type ModelCard, type PictureRef, type Size } from "../../../../lib/art";
+import type { Words } from "../../sections";
+
+/** A failure of the window's own picture work, with a stable code the person is told in words. */
+export class PictureError extends Error {
+  code: string;
+  constructor(code: string) {
+    super(code);
+    this.name = "PictureError";
+    this.code = code;
+  }
+}
+
+/** The stable code of a failure: the service's own, the window's own, or the given one for anything else. */
+export function codeOf(problem: unknown, other: string): string {
+  return problem instanceof ArtError || problem instanceof PictureError ? problem.code : other;
+}
 
 export type Meaning = "none" | "composition" | "object";
 export type Detail = "normal" | "full";
@@ -9,7 +25,7 @@ export type Rect = { x: number; y: number; w: number; h: number };
 export type Sent =
   | { state: "pending" }
   | { state: "ready"; ref: PictureRef }
-  | { state: "failed"; code: string; detail: string };
+  | { state: "failed"; code: string };
 
 export type Slot = {
   id: string;
@@ -173,6 +189,77 @@ export function worded(prompt: string, slots: Slot[], family?: string): string {
   });
 }
 
+/** The prompt with every `@N` renamed by `map`; a number the map leaves alone stays. */
+export function renumbered(prompt: string, map: (number: number) => number): string {
+  return prompt.replace(TOKEN, (_token, digits: string) => `@${map(Number(digits))}`);
+}
+
+/**
+ * Where the pictures of `before` stand in `after`, as a map of the old number to the new one. A picture that
+ * is no longer there becomes 0, which names nothing; a number that never named a slot is left alone.
+ */
+export function orderMap(before: Slot[], after: Slot[]): (number: number) => number {
+  return (number) => {
+    const slot = before[number - 1];
+    if (!slot) return number;
+    return after.findIndex((one) => one.id === slot.id) + 1;
+  };
+}
+
+const ESCAPED = /[.*+?^${}()|[\]\\]/g;
+
+/**
+ * Turns the words a model family was given back into `@N`, the reverse of `worded` for the `count` pictures a
+ * recipe sent; the meanings the words carried are returned by picture.
+ */
+export function unworded(prompt: string, count: number, family?: string): { prompt: string; meanings: Meaning[] } {
+  const meanings: Meaning[] = Array.from({ length: count }, () => "none");
+  if (count === 0) return { prompt, meanings };
+  const names = Array.from({ length: count }, (_, at) => tagOf(at + 1, family));
+  const pattern = new RegExp(`(?<!\\w)(the composition of |the object from )?(${names.map((name) => name.replace(ESCAPED, "\\$&")).join("|")})(?!\\d)`, "g");
+  const text = prompt.replace(pattern, (all, lead: string | undefined, name: string) => {
+    const at = names.indexOf(name);
+    if (at < 0) return all;
+    if (lead) meanings[at] = lead.startsWith("the composition") ? "composition" : "object";
+    return `@${at + 1}`;
+  });
+  return { prompt: text, meanings };
+}
+
+/** The frame of a crop moved (arrow keys) or resized (arrow keys with Shift) by a small step; other keys give null. */
+export function nudged(crop: Rect, key: string, resize: boolean): Rect | null {
+  const step = 0.02;
+  const dx = key === "ArrowRight" ? step : key === "ArrowLeft" ? -step : 0;
+  const dy = key === "ArrowDown" ? step : key === "ArrowUp" ? -step : 0;
+  if (dx === 0 && dy === 0) return null;
+  if (resize) {
+    const w = clamp(crop.w + dx, MIN_CROP, 1 - crop.x);
+    const h = clamp(crop.h + dy, MIN_CROP, 1 - crop.y);
+    return { ...crop, w, h };
+  }
+  return { ...crop, x: clamp(crop.x + dx, 0, 1 - crop.w), y: clamp(crop.y + dy, 0, 1 - crop.h) };
+}
+
+/** Why a picture cannot be added now (the words), or null when it can: the model must take references and have a place free. */
+export function addVerdict(model: Pick<ModelCard, "caps"> | undefined, slots: Slot[]): Words | null {
+  if (!model) return { key: "create.refs.limit.nomodel" };
+  const limit = limitOf(model.caps);
+  if (limit === 0) return { key: "create.refs.limit.none" };
+  if (slots.filter((slot) => slot.enabled).length >= limit) return { key: "create.refs.limit.full", values: { limit } };
+  return null;
+}
+
+const FAILURES: Record<string, ParseKeys> = {
+  picture_gone: "create.refs.problem.gone",
+  canvas_unavailable: "create.refs.problem.canvas",
+  canvas_not_encoded: "create.refs.problem.encoded",
+};
+
+/** The text that says what happened to a reference that failed and what to do, for the code it failed with. */
+export function failureKey(code: string): ParseKeys {
+  return FAILURES[code] ?? "create.refs.problem.failed";
+}
+
 /** Numbers named in the prompt that point at no slot or at a slot that is off. */
 export function dangling(prompt: string, slots: Slot[]): number[] {
   return [...new Set(named(prompt))].filter((number) => !slots[number - 1]?.enabled);
@@ -245,6 +332,8 @@ export type ProblemNote = {
   key: ParseKeys;
   values?: Record<string, string | number>;
   fix?: { key: ParseKeys; values?: Record<string, string | number>; kind: "off" | "first" | "retry"; slot?: string };
+  /** Not a fault: the picture is on its way, so the line is drawn quietly. */
+  quiet?: boolean;
 };
 
 /** What stops a launch with these references; every note is one a click can mend or the words say how. */
@@ -261,13 +350,13 @@ export function problemList(slots: Slot[], limit: number | undefined, prompt: st
   slots.forEach((slot, at) => {
     if (!slot.enabled) return;
     if (slot.sent.state === "failed") {
-      notes.push({ id: `references.failed.${slot.id}`, key: "create.refs.problem.failed", values: { n: at + 1, detail: slot.sent.detail }, fix: { key: "create.refs.fix.retry", kind: "retry", slot: slot.id } });
+      notes.push({ id: `references.failed.${slot.id}`, key: failureKey(slot.sent.code), values: { n: at + 1, code: slot.sent.code }, fix: { key: "create.refs.fix.retry", kind: "retry", slot: slot.id } });
     } else if (slot.sent.state === "pending") {
-      notes.push({ id: `references.pending.${slot.id}`, key: "create.refs.problem.pending", values: { n: at + 1 } });
+      notes.push({ id: `references.pending.${slot.id}`, key: "create.refs.problem.pending", values: { n: at + 1 }, quiet: true });
     }
   });
   for (const number of dangling(prompt, slots)) {
-    notes.push({ id: `references.token.${number}`, key: "create.refs.problem.token", values: { n: number } });
+    notes.push({ id: `references.token.${number}`, key: number === 0 ? "create.refs.problem.removedToken" : "create.refs.problem.token", values: { n: number } });
   }
   return notes;
 }

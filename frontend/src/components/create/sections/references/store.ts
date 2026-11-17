@@ -1,8 +1,9 @@
 import { create } from "zustand";
-import { art, ArtError, type PictureRef, type Size } from "../../../../lib/art";
+import { art, type PictureRef, type Size } from "../../../../lib/art";
+import { useCreate } from "../../createStore";
 import type { Words } from "../../sections";
 import { bitmapOf, rendered } from "./image";
-import { cutCount, moved, renderPlan, type Detail, type Meaning, type Rect, type Slot } from "./logic";
+import { codeOf, cutCount, moved, orderMap, renderPlan, renumbered, unworded, type Detail, type Meaning, type Rect, type Slot } from "./logic";
 
 type State = {
   slots: Slot[];
@@ -10,7 +11,7 @@ type State = {
   /** What the person should know about the last change of the slots (a cut after a model switch, a refused file). */
   notice: Words | null;
   /** Slots taken away a moment ago, with the places they had; null when there is nothing to take back. */
-  undo: { removed: { at: number; slot: Slot }[]; token: number } | null;
+  undo: { removed: { at: number; slot: Slot }[]; token: number; promptBefore: string; promptAfter: string } | null;
 };
 
 export const UNDO_MS = 8000;
@@ -21,7 +22,12 @@ const state = () => useReferences.getState();
 let counter = 0;
 const asked = new Map<string, number>();
 
-const message = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
+/** Keeps the `@N` the person typed on the same pictures after the order of the slots changed. */
+function renumberPrompt(before: Slot[], after: Slot[]): void {
+  const form = useCreate.getState();
+  const next = renumbered(form.prompt, orderMap(before, after));
+  if (next !== form.prompt) form.set({ prompt: next });
+}
 
 function patch(id: string, change: Partial<Slot>) {
   useReferences.setState((now) => ({ slots: now.slots.map((slot) => (slot.id === id ? { ...slot, ...change } : slot)) }));
@@ -38,12 +44,9 @@ export async function prepare(id: string): Promise<void> {
   const unknownSize = slot.width === 0 || slot.height === 0;
   const verify = unknownSize || slot.sent.state === "failed";
   patch(id, { sent: { state: "pending" } });
-  let reading = false;
   try {
     if (verify) {
-      reading = true;
       const bitmap = await bitmapOf(urlOf(slot.source));
-      reading = false;
       if (asked.get(id) !== ask) return;
       patch(id, { width: bitmap.width, height: bitmap.height });
       slot = state().slots.find((one) => one.id === id);
@@ -57,7 +60,7 @@ export async function prepare(id: string): Promise<void> {
     }
     if (asked.get(id) === ask) patch(id, { sent: { state: "ready", ref } });
   } catch (problem) {
-    if (asked.get(id) === ask) patch(id, { sent: { state: "failed", code: reading ? "picture_gone" : problem instanceof ArtError ? problem.code : "prepare_failed", detail: message(problem) } });
+    if (asked.get(id) === ask) patch(id, { sent: { state: "failed", code: codeOf(problem, "prepare_failed") } });
   }
 }
 
@@ -97,19 +100,20 @@ export function setNotice(notice: Words): void {
 }
 
 export function noticeNotKept(problem: unknown): void {
-  useReferences.setState({ notice: { key: "create.refs.notKept", values: { detail: message(problem) } } });
+  useReferences.setState({ notice: { key: "create.refs.notKept", values: { code: codeOf(problem, "add_failed") } } });
 }
 
 function takeAway(ids: string[]): void {
-  const removed = state().slots.flatMap((slot, at) => (ids.includes(slot.id) ? [{ at, slot }] : []));
+  const before = state().slots;
+  const removed = before.flatMap((slot, at) => (ids.includes(slot.id) ? [{ at, slot }] : []));
   if (removed.length === 0) return;
   for (const { slot } of removed) asked.delete(slot.id);
   const token = ++counter;
-  useReferences.setState((now) => ({
-    slots: now.slots.filter((slot) => !ids.includes(slot.id)),
-    notice: { key: "create.refs.removed", values: { count: removed.length } },
-    undo: { removed, token },
-  }));
+  const after = before.filter((slot) => !ids.includes(slot.id));
+  const promptBefore = useCreate.getState().prompt;
+  useReferences.setState({ slots: after, notice: { key: "create.refs.removed", values: { count: removed.length } } });
+  renumberPrompt(before, after);
+  useReferences.setState({ undo: { removed, token, promptBefore, promptAfter: useCreate.getState().prompt } });
   setTimeout(() => {
     if (state().undo?.token === token) useReferences.setState({ undo: null, notice: null });
   }, UNDO_MS);
@@ -127,9 +131,13 @@ export function clear(): void {
 export function undoRemoval(): void {
   const undo = state().undo;
   if (!undo) return;
-  const slots = state().slots.slice();
+  const kept = state().slots;
+  const slots = kept.slice();
   for (const { at, slot } of undo.removed) slots.splice(Math.min(at, slots.length), 0, slot);
   useReferences.setState({ slots, undo: null, notice: null });
+  const form = useCreate.getState();
+  if (form.prompt === undo.promptAfter) form.set({ prompt: undo.promptBefore });
+  else renumberPrompt(kept, slots);
   for (const { slot } of undo.removed) if (slot.sent.state === "pending") void prepare(slot.id);
 }
 
@@ -155,7 +163,11 @@ export function applyFix(fix: { kind: "off" | "first" | "retry"; values?: Record
 }
 
 export function move(id: string, step: -1 | 1): void {
-  useReferences.setState((now) => ({ slots: moved(now.slots, now.slots.findIndex((slot) => slot.id === id), step) }));
+  const before = state().slots;
+  const after = moved(before, before.findIndex((slot) => slot.id === id), step);
+  if (after === before) return;
+  useReferences.setState({ slots: after });
+  renumberPrompt(before, after);
 }
 
 export function setMeaning(id: string, meaning: Meaning): void {
@@ -199,11 +211,14 @@ export function cutTo(limit: number): void {
 }
 
 /** Gives the slots back what a past recipe sent; a recipe without references leaves none. */
-export function recallRefs(refs: PictureRef[] | undefined): void {
+export function recallRefs(refs: PictureRef[] | undefined, family?: string): void {
   asked.clear();
   const list = (refs ?? []).filter((ref) => ref.work || ref.input);
-  const slots: Slot[] = list.map((ref) => ({
-    id: `ref-${++counter}`, source: ref, width: 0, height: 0, enabled: true, meaning: "none", crop: null, pad: null, offer: false,
+  const form = useCreate.getState();
+  const back = unworded(form.prompt, list.length, family);
+  if (back.prompt !== form.prompt) form.set({ prompt: back.prompt });
+  const slots: Slot[] = list.map((ref, at) => ({
+    id: `ref-${++counter}`, source: ref, width: 0, height: 0, enabled: true, meaning: back.meanings[at], crop: null, pad: null, offer: false,
     sent: { state: "pending" },
   }));
   useReferences.setState({ slots, notice: null, undo: null });

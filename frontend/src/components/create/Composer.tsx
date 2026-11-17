@@ -5,6 +5,7 @@ import { sizeFor, type ModelCard } from "../../lib/art";
 import { EXTEND_ASPECTS, mainLabel, sameAsTask, type MainLabel } from "./createLogic";
 import { useCreate, type PlanLine, type TaskView } from "./createStore";
 import { takePromptFocus } from "./promptFocus";
+import { contributed, useSections } from "./sections";
 import ReferencesHost, { ReferenceButton } from "./sections/references/Host";
 
 const LABEL_KEYS = { go: "create.go", again: "create.again", enqueue: "create.enqueue", upscale: "create.upscale", extend: "create.extend" } as const satisfies Record<MainLabel, string>;
@@ -98,7 +99,9 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
     if (mode) box.current?.focus();
   }, [mode]);
   const size = model ? sizeFor(model, aspect) : null;
-  const again = sameAsTask(task, { prompt, model: model?.id ?? null, count, size });
+  useSections((s) => s.revision);
+  const sent = model && prompt ? contributed({ model: model.id, prompt }, model).prompt ?? prompt : prompt;
+  const again = sameAsTask(task, { prompt: sent, model: model?.id ?? null, count, size });
   const label = t(LABEL_KEYS[mainLabel({ mode, busy, again })]);
   const [shown, swapping] = useSwap(label);
   const blocked = mode

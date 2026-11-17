@@ -4,10 +4,10 @@ import { SECTIONS } from "../src/components/create/sections";
 import { useCreate } from "../src/components/create/createStore";
 import {
   aspectOfShape, cropToShape, dangling, dragged, mentionAt, moved, named, nearestAspect, offered, pasteIsPicture, problemList, referencesOf, reading, renderPlan, shapeOf,
-  cutCount, withMention, worded, REDUCE_PIXELS, type Slot,
+  cutCount, withMention, worded, REDUCE_PIXELS, addVerdict, nudged, unworded, type Slot,
 } from "../src/components/create/sections/references/logic";
 import { art } from "../src/lib/art";
-import { addReference, copyTag } from "../src/components/create/sections/references/actions";
+import { addFiles, addReference, copyTag, recallWork } from "../src/components/create/sections/references/actions";
 import { cutTo, keepFirst, move, recallRefs, remove, clear, undoRemoval, UNDO_MS, switchOffAll, toggle, useReferences } from "../src/components/create/sections/references/store";
 
 const slot = (id: string, change: Partial<Slot> = {}): Slot => ({
@@ -121,7 +121,7 @@ describe("limits and problems", () => {
     expect(problemList(useReferences.getState().slots, 0, "")).toEqual([]);
   });
   it("blocks a reference that failed or is not ready, and a token that points at nothing", () => {
-    const notes = problemList([slot("a", { sent: { state: "failed", code: "x", detail: "boom" } }), slot("b", { sent: { state: "pending" } }), slot("c", { enabled: false })], 4, "see @3 and @9");
+    const notes = problemList([slot("a", { sent: { state: "failed", code: "x" } }), slot("b", { sent: { state: "pending" } }), slot("c", { enabled: false })], 4, "see @3 and @9");
     expect(notes.map((note) => note.id)).toEqual(["references.failed.a", "references.pending.b", "references.token.3", "references.token.9"]);
     expect(notes[0].fix?.kind).toBe("retry");
   });
@@ -286,5 +286,112 @@ describe("taking a removal back", () => {
     expect(useReferences.getState().undo).not.toBeNull();
     vi.advanceTimersByTime(2);
     expect(useReferences.getState().undo).toBeNull();
+  });
+});
+
+describe("the @N the person typed follows the pictures", () => {
+  const ids = () => useReferences.getState().slots.map((one) => one.id);
+  const prompt = () => useCreate.getState().prompt;
+
+  it("renumbers the tokens when a card moves", () => {
+    useReferences.setState({ slots: [slot("a"), slot("b"), slot("c")] });
+    useCreate.setState({ prompt: "jacket from @1 on the person in @2, sky of @3" });
+    move("a", 1);
+    expect(ids()).toEqual(["b", "a", "c"]);
+    expect(prompt()).toBe("jacket from @2 on the person in @1, sky of @3");
+    move("a", -1);
+    expect(prompt()).toBe("jacket from @1 on the person in @2, sky of @3");
+  });
+
+  it("keeps the others on their pictures when one is removed, and names the removed one @0", () => {
+    useReferences.setState({ slots: [slot("a"), slot("b"), slot("c")] });
+    useCreate.setState({ prompt: "@1 and @2 and @3" });
+    remove("a");
+    expect(prompt()).toBe("@0 and @1 and @2");
+    expect(problemList(useReferences.getState().slots, 4, prompt()).map((note) => note.id)).toEqual(["references.token.0"]);
+  });
+
+  it("gives the prompt back with an undo, and renumbers around a prompt that was edited meanwhile", () => {
+    useReferences.setState({ slots: [slot("a"), slot("b"), slot("c")] });
+    useCreate.setState({ prompt: "@1 and @2 and @3" });
+    remove("a");
+    undoRemoval();
+    expect(ids()).toEqual(["a", "b", "c"]);
+    expect(prompt()).toBe("@1 and @2 and @3");
+    remove("a");
+    useCreate.setState({ prompt: `${prompt()} also @1` });
+    undoRemoval();
+    expect(prompt()).toBe("@0 and @2 and @3 also @2");
+  });
+
+  it("turns the words of a family back into @N with their meanings", () => {
+    const sent = worded("@1 and @2", [slot("a", { meaning: "composition" }), slot("b")], "qwen-image-21");
+    expect(sent).toBe("the composition of <image1> and <image2>");
+    expect(unworded(sent, 2, "qwen-image-21")).toEqual({ prompt: "@1 and @2", meanings: ["composition", "none"] });
+    expect(unworded("image 1 and image 10", 2, undefined).prompt).toBe("@1 and image 10");
+  });
+
+  it("puts @N and the meanings back on a recall", () => {
+    useCreate.setState({ models: [model("qwen-image-21", 3)], prompt: "the object from <image2> next to <image1>" });
+    section?.recall({ model: "qwen-image-21", prompt: "x", references: [{ work: "a" }, { work: "b" }] });
+    expect(prompt()).toBe("@2 next to @1");
+    expect(useReferences.getState().slots.map((one) => one.meaning)).toEqual(["none", "object"]);
+  });
+});
+
+describe("nudging the crop frame by keys", () => {
+  it("moves the frame inside the picture and resizes it with Shift", () => {
+    const frame = { x: 0.1, y: 0.1, w: 0.5, h: 0.5 };
+    expect(nudged(frame, "ArrowRight", false)?.x).toBeCloseTo(0.12, 10);
+    expect(nudged(frame, "ArrowRight", false)).toMatchObject({ y: 0.1, w: 0.5, h: 0.5 });
+    expect(nudged({ x: 0.5, y: 0, w: 0.5, h: 0.5 }, "ArrowRight", false)?.x).toBe(0.5);
+    expect(nudged(frame, "ArrowLeft", true)?.w).toBeCloseTo(0.48, 10);
+    expect(nudged({ x: 0, y: 0, w: 1, h: 1 }, "ArrowDown", true)?.h).toBe(1);
+    expect(nudged(frame, "a", false)).toBeNull();
+  });
+});
+
+describe("adding is limited to what the model takes", () => {
+  it("says why nothing can be added, and when a place is free", () => {
+    expect(addVerdict(undefined, [])?.key).toBe("create.refs.limit.nomodel");
+    expect(addVerdict(model("m", 0), [])?.key).toBe("create.refs.limit.none");
+    expect(addVerdict(model("m", 2), [slot("a"), slot("b")])).toEqual({ key: "create.refs.limit.full", values: { limit: 2 } });
+    expect(addVerdict(model("m", 2), [slot("a"), slot("b", { enabled: false })])).toBeNull();
+  });
+
+  it("refuses a file and a work with the reason and uploads nothing", async () => {
+    const upload = vi.spyOn(art, "addInput");
+    const get = vi.spyOn(art, "work");
+    useCreate.setState({ models: [model("none", 0)], modelId: "none" });
+    await addFiles([new Blob(["x"], { type: "image/png" })]);
+    expect(useReferences.getState().notice).toEqual({ key: "create.refs.limit.none" });
+    await addReference("w9");
+    expect(upload).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+    expect(useReferences.getState().slots).toEqual([]);
+  });
+});
+
+describe("what the person is told when a reference fails", () => {
+  it("picks a text by the code and passes the code", () => {
+    const note = (code: string) => problemList([slot("a", { sent: { state: "failed", code } })], 4, "")[0];
+    expect(note("picture_gone").key).toBe("create.refs.problem.gone");
+    expect(note("canvas_unavailable").key).toBe("create.refs.problem.canvas");
+    expect(note("canvas_not_encoded").key).toBe("create.refs.problem.encoded");
+    expect(note("input_too_large")).toMatchObject({ key: "create.refs.problem.failed", values: { n: 1, code: "input_too_large" } });
+  });
+
+  it("draws a reference that is on its way quietly", () => {
+    expect(problemList([slot("a", { sent: { state: "pending" } })], 4, "")[0].quiet).toBe(true);
+  });
+});
+
+describe("a work dropped on the prompt field", () => {
+  it("brings back the task that made it, through the form's own recall", async () => {
+    const recall = vi.fn().mockResolvedValue(undefined);
+    useCreate.setState({ tasks: [{ id: "t1", prompt: "p", model: "m", operation: "create", units: [{ work: "w-7" }] }] as never, recall });
+    await recallWork("w-7");
+    expect(recall).toHaveBeenCalledWith("t1");
+    expect(useReferences.getState().slots).toEqual([]);
   });
 });

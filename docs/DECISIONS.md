@@ -82,3 +82,8 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     size, so the window sends a work as it is only when it is uncropped, has no margins and holds at most 1 MiPx;
     anything else is drawn again on a canvas (crop, margins of mid grey, scale down) and kept as an input. The
     switch "Detail of references: normal / full" turns the reduction off.
+    `@N` stays on its picture: moving a card or removing one renumbers the tokens already typed (a removed picture's
+    token becomes `@0`, a problem that blocks, and the undo gives the prompt back); a recall turns the family's
+    words back into `@N` and the meanings with them. A work dropped on the prompt field brings back its prompt and
+    settings (B34); a work or a file dropped on the references panel or a card becomes a reference; adding is
+    limited to what the model takes (a button off with the reason, a notice for a drop).
