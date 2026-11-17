@@ -97,10 +97,6 @@ function HomeStart() {
       window.removeEventListener(SETTINGS_CHANGED, read);
     };
   }, []);
-  useEffect(() => {
-    useProjects.getState().holdSaves(true);
-    return () => useProjects.getState().holdSaves(false);
-  }, []);
   usePlanAsk();
   const launch = useLaunch({ model, task: null, busy, focusPrompt: () => box.current?.focus(), shake: () => setShaking(true) });
   // the press of Home: a new project named after the prompt, the picture queued in it, then the Create screen
@@ -223,5 +219,10 @@ function HomeStart() {
 /** Home: one field "What to create?" that starts a new project, the ways to start from something else, and the projects to continue; "all projects" turns it into the page of projects. */
 export default function HomeScreen() {
   const page = useProjects((s) => s.page);
+  // held for the whole of Home, the page of projects too: going there and picking a project must not save Home's text
+  useEffect(() => {
+    useProjects.getState().holdSaves(true);
+    return () => useProjects.getState().holdSaves(false);
+  }, []);
   return page ? <ProjectsPage /> : <HomeStart />;
 }
