@@ -196,6 +196,7 @@ queue-not-found = 队列中没有任务或作业 { $id }。它可能早已结束
 queue-not-waiting = 作业 { $id } 并未在队列中等待：只有等待中的作业才能移动或移出。
 queue-not-removed = 作业 { $id } 没有被移出队列，因此无需恢复。
 queue-nothing-stop = 此任务没有等待或运行中的内容，无需停止。
+queue-nothing-cancel = 没有等待或运行中的内容，无需取消。
 queue-nothing-move = 此任务没有等待中的图片，无需移动。
 queue-nothing-remove = 此任务没有等待中的图片，无需移出。
 queue-nothing-restore = 此任务没有图片被移出队列，无需恢复。

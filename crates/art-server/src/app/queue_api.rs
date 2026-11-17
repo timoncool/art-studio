@@ -72,6 +72,7 @@ pub(super) async fn queue_resume(State(st): State<AppState>) -> Response {
 pub(super) async fn queue_cancel(State(st): State<AppState>) -> Response {
     match st.jobs.stop(&Target::All, true).await {
         Ok(stopped) => Json(json!({ "waiting_cancelled": stopped.waiting_cancelled.len(), "running_stopping": stopped.running_stopping, "queue": st.jobs.state().await })).into_response(),
+        Err(QueueError::Nothing) => failed(&TaskError::Nothing("cancel")),
         Err(error) => failed(&TaskError::Queue(error)),
     }
 }

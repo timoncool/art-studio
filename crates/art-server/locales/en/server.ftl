@@ -205,6 +205,7 @@ queue-not-found = The queue has no job or task { $id }. It may have finished lon
 queue-not-waiting = The job { $id } is not waiting in the queue: only a waiting job can be moved or taken out.
 queue-not-removed = The job { $id } was not taken out of the queue, so there is nothing to restore.
 queue-nothing-stop = Nothing of this task waits or runs, so there is nothing to stop.
+queue-nothing-cancel = Nothing waits or runs, so there is nothing to cancel.
 queue-nothing-move = No picture of this task waits, so there is nothing to move.
 queue-nothing-remove = No picture of this task waits, so there is nothing to take out.
 queue-nothing-restore = No picture of this task was taken out of the queue, so there is nothing to restore.

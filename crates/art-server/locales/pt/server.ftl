@@ -205,6 +205,7 @@ queue-not-found = A fila não tem o trabalho nem a tarefa { $id }. Pode ter term
 queue-not-waiting = O trabalho { $id } não está esperando na fila: só um trabalho em espera pode ser movido ou retirado.
 queue-not-removed = O trabalho { $id } não foi retirado da fila, então não há nada a restaurar.
 queue-nothing-stop = Nada desta tarefa espera ou está em execução, então não há nada a parar.
+queue-nothing-cancel = Nada espera ou está em execução, então não há nada a cancelar.
 queue-nothing-move = Nenhuma imagem desta tarefa está esperando, então não há nada a mover.
 queue-nothing-remove = Nenhuma imagem desta tarefa está esperando, então não há nada a retirar.
 queue-nothing-restore = Nenhuma imagem desta tarefa foi retirada da fila, então não há nada a restaurar.

@@ -79,4 +79,12 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     reader sees a unit ended before its task knows it; on a start the unit's own record wins.
 24. **Order is counted among the jobs that wait**, from 0: `top` runs next, `up` and `down` move one place,
     `position` n puts a job after n others. A job moved to the top is marked as put ahead, so a later change to a
-    picture does not slip in front of what the person put first.
+    picture does not slip in front of what the person put first. The `position` of a job's snapshot also counts
+    the job that runs; the `position` an order writes does not (a tool says so).
+25. **The queue's own records are removed for good, not sent to the trash.** `data/tasks/<task>/` holds only the
+    program's bookkeeping (the recipe copy, the units' records); the pictures are works of the library and are
+    never touched by it. "Clear recent" and the cap of 200 finished tasks remove those folders with
+    `remove_dir_all`: hundreds of small folders in the recycle bin would be noise the person never asked for.
+    A task that can still be continued (interrupted) is never removed.
+26. **A task is put first with `first: true`** (on `POST /tasks` and `image_create`), after the window's words
+    "first in the queue"; the queue's own word for what it does is "ahead".

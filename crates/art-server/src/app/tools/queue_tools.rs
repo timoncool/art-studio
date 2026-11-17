@@ -7,7 +7,7 @@ use super::{get, id_only, nothing, object, post, segment, text, Tool};
 fn place() -> Value {
     json!({
         "to": { "type": "string", "enum": ["top", "up", "down", "position"], "description": "top runs next, up and down move one place, position goes to the place `position`" },
-        "position": { "type": "integer", "minimum": 0, "description": "with to position: how many waiting jobs go before it; 0 runs next" },
+        "position": { "type": "integer", "minimum": 0, "description": "with to position: how many waiting jobs go before it; 0 runs next (not the `position` of a job's snapshot, which also counts the job that runs)" },
     })
 }
 

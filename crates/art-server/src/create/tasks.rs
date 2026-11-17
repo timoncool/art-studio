@@ -80,15 +80,35 @@ fn now_secs() -> u64 {
 }
 
 impl Tasks {
+    /// The folders of the tasks kept under `dir`. No folder yet is normal; anything else that cannot be read is said.
+    fn folders(dir: &Path) -> Vec<PathBuf> {
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+            Err(error) => {
+                tracing::error!("[ERROR] {}: {error}", dir.display());
+                return Vec::new();
+            }
+        };
+        let mut folders = Vec::new();
+        for entry in entries {
+            match entry {
+                Ok(entry) if entry.path().is_dir() => folders.push(entry.path()),
+                Ok(_) => {}
+                Err(error) => tracing::error!("[ERROR] {}: {error}", dir.display()),
+            }
+        }
+        folders
+    }
+
     /// Reads what the folder kept. A unit that was queued or running when the process ended becomes
     /// `interrupted`; a unit whose picture was saved before its record said so becomes `done`.
     pub(crate) fn open(data: &Path, library: &Library) -> (Tasks, usize) {
         let dir = data.join("tasks");
         let mut batches = HashMap::new();
         let mut interrupted = 0;
-        if let Ok(entries) = std::fs::read_dir(&dir) {
-            for entry in entries.flatten().filter(|entry| entry.path().is_dir()) {
-                let folder = entry.path();
+        {
+            for folder in Self::folders(&dir) {
                 let mut batch = match read_batch(&folder) {
                     Ok(batch) => batch,
                     Err(error) => {
@@ -97,7 +117,13 @@ impl Tasks {
                     }
                 };
                 interrupted += job_store::recover(&folder);
-                let saved = library.list(&Query { limit: 200, task: Some(batch.id.clone()), ..Default::default() }).map(|page| page.works).unwrap_or_default();
+                let saved = match library.list(&Query { limit: 200, task: Some(batch.id.clone()), ..Default::default() }) {
+                    Ok(page) => page.works,
+                    Err(error) => {
+                        tracing::error!("[ERROR] task {}: its saved pictures cannot be read, so no interrupted unit is recognized as made: {}", batch.id, error.localize());
+                        Vec::new()
+                    }
+                };
                 for unit in &mut batch.units {
                     let unit_dir = folder.join(unit.index.to_string());
                     match job_store::read(&unit_dir) {
@@ -193,7 +219,9 @@ impl Tasks {
         {
             let mut all = self.lock();
             let Some(batch) = all.get_mut(&end.task) else { return };
-            let Some(unit) = batch.units.iter_mut().find(|unit| unit.job_id == end.job_id) else { return };
+            let Some(index) = end.index else { return };
+            let Some(unit) = batch.units.iter_mut().find(|unit| unit.index == index) else { return };
+            unit.job_id = end.job_id.clone();
             unit.state = end.status.to_string();
             unit.work = end.result.as_ref().and_then(|result| result["work"].as_str()).map(str::to_string);
             unit.error = end.error_code.clone();
@@ -321,6 +349,7 @@ impl Localize for TaskError {
             TaskError::NotFound(id) | TaskError::Queue(QueueError::NotFound(id)) => t!("queue-not-found", id = id.clone()),
             TaskError::Nothing(order) => match *order {
                 "stop" => t!("queue-nothing-stop"),
+                "cancel" => t!("queue-nothing-cancel"),
                 "move" => t!("queue-nothing-move"),
                 "remove" => t!("queue-nothing-remove"),
                 "restore" => t!("queue-nothing-restore"),
@@ -369,7 +398,7 @@ pub(super) async fn enqueue_unit(deps: &Deps, task: &str, prepared: &Prepared, i
         "seed": seed,
     });
     let args = json!({ "task": task, "index": index, "recipe": one.recipe });
-    let mut meta = JobMeta::new(kind_of(one.recipe.operation), None).with_task(task).with_info(info).stored(deps.tasks.unit_dir(task, index), args);
+    let mut meta = JobMeta::new(kind_of(one.recipe.operation), None).with_task(task).with_unit(index).with_info(info).stored(deps.tasks.unit_dir(task, index), args);
     if ahead || one.recipe.source.is_some() {
         meta = meta.ahead();
     }
@@ -381,7 +410,6 @@ pub(super) async fn enqueue_unit(deps: &Deps, task: &str, prepared: &Prepared, i
     Ok(job_id)
 }
 
-/// Queues the given units of a task again, each with its own seed and the task's recipe.
 async fn requeue(deps: &Deps, batch: &Batch, which: &[u32]) -> Result<(), TaskError> {
     let (library, engines, assets, recipe) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone(), batch.recipe.clone());
     let prepared = tokio::task::spawn_blocking(move || prepare(recipe, &library, &engines, &assets))
@@ -389,13 +417,20 @@ async fn requeue(deps: &Deps, batch: &Batch, which: &[u32]) -> Result<(), TaskEr
         .map_err(|error| CreateError::Queue(error.to_string()))??;
     for &index in which {
         let Some(unit) = batch.units.iter().find(|unit| unit.index == index) else { continue };
-        let job_id = enqueue_unit(deps, &batch.id, &prepared, index, unit.seed, batch.ahead).await?;
+        let before = unit.clone();
+        // the state is set before the job is queued: a job can end before its id is known here
         deps.tasks.set_unit(&batch.id, index, |unit| {
-            unit.job_id = job_id;
             unit.state = "queued".into();
             unit.work = None;
             unit.error = None;
         });
+        match enqueue_unit(deps, &batch.id, &prepared, index, unit.seed, batch.ahead).await {
+            Ok(job_id) => deps.tasks.set_unit(&batch.id, index, |unit| unit.job_id = job_id),
+            Err(error) => {
+                deps.tasks.set_unit(&batch.id, index, |unit| *unit = before);
+                return Err(error.into());
+            }
+        }
     }
     Ok(())
 }
@@ -634,6 +669,22 @@ mod tests {
         };
         assert_eq!(indexes_in(&batch, "error"), [1, 3]);
         assert_eq!(indexes_in(&batch, "interrupted"), [4]);
+    }
+
+    #[test]
+    fn a_unit_that_ends_before_its_job_id_reached_the_task_is_still_told_by_its_index() {
+        let root = tempfile::tempdir().unwrap();
+        let library = Library::new(root.path().join("data"));
+        let (tasks, _) = Tasks::open(&root.path().join("data"), &library);
+        let recipe: Recipe = serde_json::from_value(json!({ "model": "mock" })).unwrap();
+        tasks.create(new_batch("t1", recipe, false, 5, 2)).unwrap();
+        tasks.note(&UnitEnd { task: "t1".into(), index: Some(1), job_id: "fast".into(), status: "error", result: None, error_code: Some("work_file_missing".into()) });
+        tasks.set_unit("t1", 1, |unit| unit.job_id = "fast".into());
+        let batch = tasks.get("t1").unwrap();
+        let unit = &batch.units[1];
+        assert_eq!((unit.state.as_str(), unit.job_id.as_str(), unit.error.as_deref(), unit.seed), ("error", "fast", Some("work_file_missing"), 6));
+        assert_eq!(batch.units[0].state, "queued");
+        assert_eq!(indexes_in(&batch, "error"), [1]);
     }
 
     #[test]

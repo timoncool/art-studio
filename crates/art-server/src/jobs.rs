@@ -54,6 +54,8 @@ pub type UnitObserver = Arc<dyn Fn(&UnitEnd) + Send + Sync>;
 #[derive(Clone, Debug)]
 pub struct UnitEnd {
     pub task: String,
+    /// Which picture of the task: a task is told by index because a job can end before its id reached the task.
+    pub index: Option<u32>,
     pub job_id: String,
     pub status: &'static str,
     pub result: Option<Value>,
@@ -202,16 +204,23 @@ pub struct JobMeta {
     pub ahead: bool,
     /// The task the job is a unit of: orders over a task reach its jobs by this.
     pub task: Option<String>,
+    /// Which picture of the task the job makes.
+    pub unit: Option<u32>,
 }
 
 impl JobMeta {
     pub fn new(kind: JobKind, pid: Option<&str>) -> Self {
-        JobMeta { kind, pid: pid.map(str::to_string), store: None, info: None, ahead: false, task: None }
+        JobMeta { kind, pid: pid.map(str::to_string), store: None, info: None, ahead: false, task: None, unit: None }
     }
 
     /// Джоба проекта с записью workspace/<pid>/job.json (переживает рестарт, её можно продолжить).
     pub fn persistent(kind: JobKind, pid: &str, dir: PathBuf, args: Value) -> Self {
-        JobMeta { kind, pid: Some(pid.to_string()), store: Some((dir, args)), info: None, ahead: false, task: None }
+        JobMeta { kind, pid: Some(pid.to_string()), store: Some((dir, args)), info: None, ahead: false, task: None, unit: None }
+    }
+
+    pub fn with_unit(mut self, index: u32) -> Self {
+        self.unit = Some(index);
+        self
     }
 
     /// The job keeps its record `job.json` in `dir`: it survives a restart and can be continued.
@@ -592,6 +601,7 @@ struct Job {
     info: Option<Value>,
     ahead: bool,
     task: Option<String>,
+    unit: Option<u32>,
     /// Taken out of the queue by a person and kept: it waits where it stood until it is restored.
     removed: bool,
     parked_at: usize,
@@ -748,7 +758,7 @@ impl Inner {
         if let Some(sender) = j.result_sender.take() {
             let _ = sender.send(Err(CANCELLED.to_string()));
         }
-        let end = j.task.as_ref().map(|task| UnitEnd { task: task.clone(), job_id: id.to_string(), status: "cancelled", result: None, error_code: None });
+        let end = j.task.as_ref().map(|task| UnitEnd { task: task.clone(), index: j.unit, job_id: id.to_string(), status: "cancelled", result: None, error_code: None });
         self.queue.retain(|x| x != id);
         self.bodies.remove(id);
         end
@@ -784,8 +794,9 @@ fn tell_units(units: &std::sync::Mutex<Option<UnitObserver>>, ends: &[UnitEnd]) 
     }
 }
 
-fn changed(why: &str) {
-    crate::app::publish(json!({ "changed": "queue", "why": why }));
+/// One announcement per change of the queue, with the jobs it touched; a progress tick is not one.
+fn changed(why: &str, jobs: &[String]) {
+    crate::app::publish(json!({ "changed": "queue", "why": why, "jobs": jobs }));
 }
 
 impl JobQueue {
@@ -843,7 +854,7 @@ impl JobQueue {
                     worker_wake.notified().await;
                     continue;
                 };
-                changed("started");
+                changed("started", std::slice::from_ref(&job_id));
                 ctl.mark_running();
                 let after = {
                     let read = worker_stall.lock().unwrap_or_else(|p| p.into_inner()).clone();
@@ -923,6 +934,7 @@ impl JobQueue {
                         };
                         let unit = j.task.as_ref().map(|task| UnitEnd {
                             task: task.clone(),
+                            index: j.unit,
                             job_id: job_id.clone(),
                             status: status.as_str(),
                             result: j.result.clone(),
@@ -948,7 +960,7 @@ impl JobQueue {
                 g.announce_positions();
                 g.prune();
                 drop(g);
-                changed("ended");
+                changed("ended", std::slice::from_ref(&job_id));
             }
         });
 
@@ -986,6 +998,7 @@ impl JobQueue {
                 info: meta.info,
                 ahead: meta.ahead,
                 task: meta.task,
+                unit: meta.unit,
                 removed: false,
                 parked_at: 0,
                 created_at: now_ms(),
@@ -1014,7 +1027,7 @@ impl JobQueue {
         }
         drop(g);
         self.wake.notify_one();
-        changed("queued");
+        changed("queued", std::slice::from_ref(&job_id));
         Ok(job_id)
     }
 
@@ -1104,14 +1117,14 @@ impl JobQueue {
                     tell_units(&self.units, &[end]);
                 }
                 drop(g);
-                changed("cancelled");
+                changed("cancelled", &[job_id.to_string()]);
                 Ok(json!({ "id": job_id, "status": "cancelled" }))
             }
             JobStatus::Running => {
                 j.ctl.request_cancel();
                 let _ = j.ctl.tx.send(json!({ "type": "cancelling" }));
                 drop(g);
-                changed("cancelling");
+                changed("cancelling", &[job_id.to_string()]);
                 Ok(json!({ "id": job_id, "status": "cancelling" }))
             }
             _ => Err(CancelError::Finished),
@@ -1139,7 +1152,7 @@ impl JobQueue {
         g.announce_positions();
         drop(g);
         self.wake.notify_one();
-        changed(if paused { "paused" } else { "resumed" });
+        changed(if paused { "paused" } else { "resumed" }, &[]);
     }
 
     /// The queue as a whole.
@@ -1196,7 +1209,7 @@ impl JobQueue {
         }
         g.announce_positions();
         drop(g);
-        changed("moved");
+        changed("moved", &moving);
         Ok(moving)
     }
 
@@ -1215,8 +1228,9 @@ impl JobQueue {
         g.queue.retain(|id| !ids.contains(id));
         g.announce_positions();
         drop(g);
-        changed("removed");
-        Ok(taken.into_iter().map(|(_, id)| id).collect())
+        let taken: Vec<String> = taken.into_iter().map(|(_, id)| id).collect();
+        changed("removed", &taken);
+        Ok(taken)
     }
 
     /// Puts removed jobs back where they stood.
@@ -1244,8 +1258,9 @@ impl JobQueue {
         g.announce_positions();
         drop(g);
         self.wake.notify_one();
-        changed("restored");
-        Ok(back.into_iter().map(|(_, id)| id).collect())
+        let back: Vec<String> = back.into_iter().map(|(_, id)| id).collect();
+        changed("restored", &back);
+        Ok(back)
     }
 
     /// Stops what an order names: what waits is cancelled at once; the picture in hand either goes on to its end
@@ -1277,7 +1292,8 @@ impl JobQueue {
         g.announce_positions();
         tell_units(&self.units, &ends);
         drop(g);
-        changed("stopped");
+        let touched: Vec<String> = stopped.waiting_cancelled.iter().chain(&stopped.running_stopping).cloned().collect();
+        changed("stopped", &touched);
         Ok(stopped)
     }
 
@@ -1289,7 +1305,7 @@ impl JobQueue {
             g.jobs.remove(id);
         }
         drop(g);
-        changed("cleared");
+        changed("cleared", &gone);
         gone
     }
 }
@@ -1688,6 +1704,7 @@ mod tests {
     async fn a_job_that_says_nothing_is_stopped_as_stalled_and_the_queue_goes_on() {
         let q = JobQueue::new();
         q.set_stall(|| Duration::from_millis(150));
+        let folder = tempfile::tempdir().unwrap();
         let silent: JobFn = Box::new(|p| {
             p(json!({ "stage": "loading" }));
             loop {
@@ -1695,11 +1712,69 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(5));
             }
         });
-        let stuck = q.enqueue(JobMeta::new(JobKind::Image, None), silent).await.unwrap();
+        let stuck = q.enqueue(JobMeta::new(JobKind::Image, None).stored(folder.path().to_path_buf(), json!({})), silent).await.unwrap();
         let next = q.enqueue(JobMeta::new(JobKind::Image, None), Box::new(|_| Ok(json!(1)))).await.unwrap();
         let ended = until_status(&q, &stuck, "error").await;
         assert_eq!(ended["error_details"]["code"], STALLED);
+        assert_eq!(ended["cancelling"], false);
+        let record = job_store::read(folder.path()).unwrap().unwrap();
+        assert_eq!((record.state.as_str(), record.error.map(|error| error.code)), ("failed", Some(STALLED.to_string())));
         until_status(&q, &next, "done").await;
+    }
+
+    #[tokio::test]
+    async fn a_task_of_four_stopped_after_the_second_has_two_done_and_two_cancelled() {
+        let q = JobQueue::new();
+        let first = q.enqueue(JobMeta::new(JobKind::Image, None).with_task("t"), Box::new(|_| Ok(json!(0)))).await.unwrap();
+        until_status(&q, &first, "done").await;
+        let (tx, rx) = mpsc::channel();
+        let second = q.enqueue(JobMeta::new(JobKind::Image, None).with_task("t"), gated(rx)).await.unwrap();
+        until_status(&q, &second, "running").await;
+        let rest = [
+            q.enqueue(JobMeta::new(JobKind::Image, None).with_task("t"), Box::new(|_| Ok(json!(2)))).await.unwrap(),
+            q.enqueue(JobMeta::new(JobKind::Image, None).with_task("t"), Box::new(|_| Ok(json!(3)))).await.unwrap(),
+        ];
+        q.stop(&Target::Task("t".into()), false).await.unwrap();
+        tx.send(()).unwrap();
+        until_status(&q, &second, "done").await;
+        assert_eq!(q.snapshot(&first).await.unwrap()["status"], "done");
+        for id in &rest {
+            assert_eq!(q.snapshot(id).await.unwrap()["status"], "cancelled");
+        }
+    }
+
+    #[tokio::test]
+    async fn every_change_of_the_queue_is_announced_with_the_jobs_it_touched() {
+        let mut events = crate::app::subscribe_events();
+        let q = JobQueue::new();
+        let (tx, first) = waiting_behind_a_gate(&q).await;
+        let second = q.enqueue(JobMeta::new(JobKind::Image, None), Box::new(|_| Ok(json!(1)))).await.unwrap();
+        let mut told: Vec<(String, Vec<String>)> = Vec::new();
+        q.move_jobs(&Target::Jobs(vec![second.clone()]), MoveTo::Top).await.unwrap();
+        q.remove_waiting(&Target::Jobs(vec![second.clone()])).await.unwrap();
+        q.restore(&Target::Jobs(vec![second.clone()])).await.unwrap();
+        q.stop(&Target::Jobs(vec![second.clone()]), true).await.unwrap();
+        tx.send(()).unwrap();
+        until_status(&q, &first, "done").await;
+        loop {
+            match tokio::time::timeout(Duration::from_secs(5), events.recv()).await {
+                Ok(Ok(text)) => {
+                    let event: Value = serde_json::from_str(&text).unwrap();
+                    let jobs: Vec<String> = event["jobs"].as_array().into_iter().flatten().filter_map(|id| id.as_str().map(str::to_string)).collect();
+                    if event["changed"] == "queue" && (jobs.contains(&first) || jobs.contains(&second)) {
+                        told.push((event["why"].as_str().unwrap().to_string(), jobs));
+                    }
+                    if told.iter().any(|(why, jobs)| why == "ended" && jobs.contains(&first)) {
+                        break;
+                    }
+                }
+                Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,
+                other => panic!("the announcements stopped: {other:?}"),
+            }
+        }
+        let whys = |id: &String| told.iter().filter(|(_, jobs)| jobs.contains(id)).map(|(why, _)| why.as_str()).collect::<Vec<_>>();
+        assert_eq!(whys(&first), ["queued", "started", "ended"]);
+        assert_eq!(whys(&second), ["queued", "moved", "removed", "restored", "stopped"]);
     }
 
     #[tokio::test]

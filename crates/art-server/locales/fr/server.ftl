@@ -205,6 +205,7 @@ queue-not-found = La file ne contient ni travail ni tâche { $id }. Il a peut-ê
 queue-not-waiting = Le travail { $id } n'attend pas dans la file : seul un travail en attente peut être déplacé ou retiré.
 queue-not-removed = Le travail { $id } n'a pas été retiré de la file, il n'y a donc rien à rétablir.
 queue-nothing-stop = Rien de cette tâche n'attend ni ne tourne, il n'y a donc rien à arrêter.
+queue-nothing-cancel = Rien n'attend ni ne tourne, il n'y a donc rien à annuler.
 queue-nothing-move = Aucune image de cette tâche n'attend, il n'y a donc rien à déplacer.
 queue-nothing-remove = Aucune image de cette tâche n'attend, il n'y a donc rien à retirer.
 queue-nothing-restore = Aucune image de cette tâche n'a été retirée de la file, il n'y a donc rien à rétablir.

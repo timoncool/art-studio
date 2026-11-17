@@ -205,6 +205,7 @@ queue-not-found = La cola no tiene el trabajo ni la tarea { $id }. Puede que ter
 queue-not-waiting = El trabajo { $id } no está esperando en la cola: solo se puede mover o quitar un trabajo que espera.
 queue-not-removed = El trabajo { $id } no se quitó de la cola, así que no hay nada que restaurar.
 queue-nothing-stop = Nada de esta tarea espera ni se ejecuta, así que no hay nada que detener.
+queue-nothing-cancel = Nada espera ni se ejecuta, así que no hay nada que cancelar.
 queue-nothing-move = Ninguna imagen de esta tarea espera, así que no hay nada que mover.
 queue-nothing-remove = Ninguna imagen de esta tarea espera, así que no hay nada que quitar.
 queue-nothing-restore = Ninguna imagen de esta tarea se quitó de la cola, así que no hay nada que restaurar.

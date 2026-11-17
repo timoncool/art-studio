@@ -44,6 +44,8 @@ mod http;
 pub(crate) use context::carry_job;
 
 pub(crate) use events::publish;
+#[cfg(test)]
+pub(crate) use events::subscribe as subscribe_events;
 
 pub(crate) use localize::Localize;
 

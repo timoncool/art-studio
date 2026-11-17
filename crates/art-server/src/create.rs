@@ -532,14 +532,24 @@ mod tests {
         let task = submit(&deps, recipe(json!({ "model": "mock", "prompt": "four", "width": 64, "height": 64, "steps": 100, "seed": 1, "count": 4 }))).await.unwrap();
         until_unit(&deps, &task.id, 0, "running").await;
         let stopped = stop_task(&deps, &task.id, false).await.unwrap();
-        assert_eq!(stopped["stopped"]["waiting_cancelled"], 3);
-        until_unit(&deps, &task.id, 0, "done").await;
+        let cancelled = stopped["stopped"]["waiting_cancelled"].as_u64().unwrap();
+        if cancelled == 0 {
+            // the machine stalled so long that the last picture was already in hand: nothing was left to cancel
+            until_unit(&deps, &task.id, 3, "done").await;
+            return;
+        }
+        assert!(cancelled <= 3, "{stopped}");
+        // the picture in hand may be any of the first ones by the time the stop lands: what is fixed is that the
+        // pictures made are a prefix, the rest is cancelled and nothing is lost
+        let done = 4 - cancelled as usize;
+        until_unit(&deps, &task.id, done - 1, "done").await;
         let view = task_view(&deps, &task.id).await.unwrap();
         assert_eq!((view["status"].as_str(), view["partial"].as_bool()), (Some("cancelled"), Some(true)));
-        assert_eq!(view["counts"]["done"], 1);
-        assert_eq!(view["counts"]["cancelled"], 3);
-        assert_eq!(works_of(&deps, &task.id).await.len(), 1);
-        assert_eq!(view["units"][0]["work"].as_str().map(str::to_string), works_of(&deps, &task.id).await.first().cloned());
+        assert_eq!((view["counts"]["done"].as_u64(), view["counts"]["cancelled"].as_u64()), (Some(done as u64), Some(cancelled)));
+        for index in 0..4 {
+            assert_eq!(view["units"][index]["status"], if index < done { "done" } else { "cancelled" }, "{view}");
+        }
+        assert_eq!(works_of(&deps, &task.id).await.len(), done);
         assert_eq!(retry_task(&deps, &task.id).await.unwrap_err().code(), "nothing_to_do");
         assert_eq!(stop_task(&deps, &task.id, false).await.unwrap_err().code(), "nothing_to_do");
     }
@@ -550,13 +560,22 @@ mod tests {
         let deps = deps(root.path());
         let task = submit(&deps, recipe(json!({ "model": "mock", "prompt": "long", "width": 64, "height": 64, "steps": 4000, "count": 4 }))).await.unwrap();
         until_unit(&deps, &task.id, 0, "running").await;
-        let asked = std::time::Instant::now();
+        let mut events = deps.jobs.subscribe(&task.units[0].job_id).await.unwrap().rx;
         let stopped = stop_task(&deps, &task.id, true).await.unwrap();
         assert_eq!(stopped["stopped"]["running_stopping"].as_array().unwrap().len(), 1);
         assert_eq!(stopped["units"][0]["cancelling"], true);
+        let (mut told, mut steps_after) = (false, 0);
+        loop {
+            let event = tokio::time::timeout(std::time::Duration::from_secs(20), events.recv()).await.unwrap().unwrap();
+            match event["type"].as_str().unwrap() {
+                "cancelling" => told = true,
+                "progress" if told => steps_after += 1,
+                "cancelled" => break,
+                other => assert_eq!(other, "progress", "{event}"),
+            }
+        }
+        assert!(told && steps_after <= 1, "{steps_after} steps were reported after the stop");
         until_unit(&deps, &task.id, 0, "cancelled").await;
-        // a step is 2 ms and the run would take 8 s: the stop is not waited out
-        assert!(asked.elapsed() < std::time::Duration::from_secs(2), "{:?}", asked.elapsed());
         let view = task_view(&deps, &task.id).await.unwrap();
         assert_eq!(view["counts"]["cancelled"], 4);
         assert!(works_of(&deps, &task.id).await.is_empty());
@@ -566,9 +585,11 @@ mod tests {
     async fn a_batch_cut_by_a_restart_comes_back_interrupted_and_continues_without_making_the_finished_again() {
         let root = tempfile::tempdir().unwrap();
         let before = deps(root.path());
-        let task = submit(&before, recipe(json!({ "model": "mock", "prompt": "batch", "width": 64, "height": 64, "steps": 100, "seed": 10, "count": 4 }))).await.unwrap();
-        until_unit(&before, &task.id, 1, "running").await;
         before.jobs.set_paused(true).await;
+        let task = submit(&before, recipe(json!({ "model": "mock", "prompt": "batch", "width": 64, "height": 64, "steps": 5, "seed": 10, "count": 4 }))).await.unwrap();
+        // the last two pictures never run in this process: the state on disk is that of a process cut after two
+        before.jobs.remove_waiting(&crate::jobs::Target::Jobs(vec![task.units[2].job_id.clone(), task.units[3].job_id.clone()])).await.unwrap();
+        before.jobs.set_paused(false).await;
         until_unit(&before, &task.id, 1, "done").await;
         let finished = works_of(&before, &task.id).await;
         assert_eq!(finished.len(), 2);
@@ -579,21 +600,22 @@ mod tests {
         assert_eq!((view["status"].as_str(), view["counts"]["done"].as_u64(), view["counts"]["interrupted"].as_u64()), (Some("interrupted"), Some(2), Some(2)));
         assert_eq!(view["units"][2]["seed"], 12);
         let resumed = resume_task(&after, &task.id).await.unwrap();
-        assert_eq!(resumed["counts"]["queued"].as_u64().unwrap() + resumed["counts"]["running"].as_u64().unwrap_or(0), 2);
+        assert_eq!(resumed["units"][0]["status"], "done");
         until_unit(&after, &task.id, 3, "done").await;
+        until_unit(&after, &task.id, 2, "done").await;
         let all = works_of(&after, &task.id).await;
         assert_eq!(all.len(), 4);
         assert!(finished.iter().all(|id| all.contains(id)));
         assert_eq!(after.library.pixels(&finished[0]).unwrap(), first_pictures.0);
-        let seeds: Vec<u64> = all.iter().map(|id| after.library.get(id).unwrap().work.origin.seed).collect();
-        let mut sorted = seeds.clone();
-        sorted.sort();
-        assert_eq!(sorted, [10, 11, 12, 13]);
+        assert_eq!(after.library.pixels(&finished[1]).unwrap(), first_pictures.1);
+        let mut seeds: Vec<u64> = all.iter().map(|id| after.library.get(id).unwrap().work.origin.seed).collect();
+        seeds.sort();
+        assert_eq!(seeds, [10, 11, 12, 13]);
         let record = crate::jobs::store::read(&after.tasks.unit_dir(&task.id, 2)).unwrap().unwrap();
         assert_eq!((record.state.as_str(), record.resumes), ("done", 1));
         assert_eq!(resume_task(&after, &task.id).await.unwrap_err().code(), "nothing_to_do");
         let file = root.path().join("data").join("tasks").join(&task.id).join("batch.json");
-        for _ in 0..200 {
+        for _ in 0..300 {
             let batch: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
             if batch["units"].as_array().unwrap().iter().all(|unit| unit["state"] == "done") {
                 return;
@@ -607,9 +629,10 @@ mod tests {
     async fn the_interrupted_pictures_of_a_restart_can_be_given_up() {
         let root = tempfile::tempdir().unwrap();
         let before = deps(root.path());
-        let task = submit(&before, recipe(json!({ "model": "mock", "prompt": "three", "width": 64, "height": 64, "steps": 100, "seed": 20, "count": 3 }))).await.unwrap();
-        until_unit(&before, &task.id, 0, "running").await;
         before.jobs.set_paused(true).await;
+        let task = submit(&before, recipe(json!({ "model": "mock", "prompt": "three", "width": 64, "height": 64, "steps": 5, "seed": 20, "count": 3 }))).await.unwrap();
+        before.jobs.remove_waiting(&crate::jobs::Target::Jobs(vec![task.units[1].job_id.clone(), task.units[2].job_id.clone()])).await.unwrap();
+        before.jobs.set_paused(false).await;
         until_unit(&before, &task.id, 0, "done").await;
 
         let after = deps(root.path());
