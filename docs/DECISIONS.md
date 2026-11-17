@@ -298,3 +298,13 @@ task is made whole again, a picture that was already made included. A task the s
     the optional `action` field of `Command`; the palette shows and searches that action's keys. Keys that stay
     outside the table belong to an open widget, not to an area: the lists of menus, the model picker, the mention
     list, the size and name fields (Enter), the extend frame's arrows, and Esc that closes a popup.
+47. **Keys, fix round 4; one boundary for every part loaded on demand.** An action of "Everywhere" takes only Ctrl or
+    Alt chords and F keys (section 18); the editor refuses a plain key for it, except a plain key of its own defaults
+    (`?` of the keys list). Resetting one action checks each default key like a recorded one and is refused, with the
+    holder named, when another action of a shared area holds it now; a red conflict already stored is shown red on
+    both rows. A handler that reads several actions with Shift extending some of them picks with `pickKey`: an exact
+    key of any of its actions first, then the press without Shift among the extending ones, one action per press.
+    Every `React.lazy` import of the window is mounted inside `components/LazyPart.tsx` (in place of a bare
+    `Suspense`): it says the part is loading, and when the file cannot be loaded or the part fails to draw it names
+    the failure with the code `window.part_failed` and offers "Reload the window"; the rest of the window stays. A
+    part that is a window over the page passes `floating` and `onClose`.

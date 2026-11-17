@@ -6,7 +6,7 @@ import type { ModelCard } from "../../lib/art";
 import type { Asset, Media } from "../../lib/catalog";
 import { catalog } from "../../lib/catalogClient";
 import { useEscapeLayer } from "../../lib/escape";
-import { arrowOf, extendsBy, MODELS_ARROWS, pressed, pressedLoose } from "../../lib/keyStore";
+import { MODELS_ARROWS, pickKey } from "../../lib/keyStore";
 import { fmtBytes } from "../../lib/format";
 import { useAssets } from "./assetsStore";
 import Cover from "./Cover";
@@ -20,6 +20,18 @@ const GAP = 12;
 const DRAG_MIN = 4;
 const TILE_RATIO = 1.5;
 const SKELETONS = 8;
+
+const ARROWS = [MODELS_ARROWS.up, MODELS_ARROWS.down, MODELS_ARROWS.left, MODELS_ARROWS.right];
+const MINE_KEYS: readonly string[] = ["models-select-all", "models-delete", "models-open", "models-mark", "models-several", ...ARROWS];
+const MINE_LOOSE: readonly string[] = ["models-delete", "models-mark", ...ARROWS];
+
+function arrowOfAction(id: string): string {
+  if (id === MODELS_ARROWS.up) return "ArrowUp";
+  if (id === MODELS_ARROWS.down) return "ArrowDown";
+  if (id === MODELS_ARROWS.left) return "ArrowLeft";
+  if (id === MODELS_ARROWS.right) return "ArrowRight";
+  throw new Error(`not an arrow action ${id}`);
+}
 
 function coverOf(asset: Asset): Media | null {
   if (!asset.cover) return null;
@@ -174,31 +186,34 @@ export default function MineGrid({ families, word, scroller, chosen: chosenSet, 
   const onKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const at = Number((event.target as HTMLElement).closest<HTMLElement>("[data-index]")?.dataset.index ?? NaN);
     if (!Number.isInteger(at)) return;
-    if (pressed(event, "models-select-all")) {
+    const tile = event.target instanceof HTMLElement && event.target.matches("[data-tile]") ? event.target : null;
+    const hit = pickKey(event, tile ? MINE_KEYS : MINE_KEYS.filter((id) => id !== "models-open"), MINE_LOOSE);
+    if (hit === null) {
+      if (tile && event.key === "Enter" && !event.ctrlKey && !event.metaKey) event.preventDefault();
+      return;
+    }
+    if (hit.id === "models-open") {
+      if (event.key !== "Enter") { event.preventDefault(); tile?.click(); }
+      return;
+    }
+    if (hit.id === "models-select-all") {
       event.preventDefault();
       act.choose(order);
       return;
     }
-    if (pressedLoose(event, "models-delete")) {
+    if (hit.id === "models-delete") {
       event.preventDefault();
       const all = shown.filter((asset) => ticked.includes(asset.id));
       act.askDelete(all.length > 0 ? all : [shown[at]]);
       return;
     }
-    const tile = event.target instanceof HTMLElement && event.target.matches("[data-tile]") ? event.target : null;
-    if (tile) {
-      const opens = pressed(event, "models-open");
-      if (opens && event.key !== "Enter") { event.preventDefault(); tile.click(); return; }
-      if (!opens && event.key === "Enter" && !event.ctrlKey && !event.metaKey) { event.preventDefault(); return; }
-    }
-    const mark = pressedLoose(event, "models-mark");
-    if (mark || pressed(event, "models-several")) {
+    if (hit.id === "models-mark" || hit.id === "models-several") {
       event.preventDefault();
-      if (mark) tick(shown[at].id, extendsBy(event, "models-mark"));
+      if (hit.id === "models-mark") tick(shown[at].id, hit.extend);
       else act.setSeveral(!several);
       return;
     }
-    const to = stepIndex(at, arrowOf(event, MODELS_ARROWS, pressedLoose) ?? "", columns, shown.length);
+    const to = stepIndex(at, arrowOfAction(hit.id), columns, shown.length);
     if (to === null) return;
     event.preventDefault();
     const scroll = scroller.current;

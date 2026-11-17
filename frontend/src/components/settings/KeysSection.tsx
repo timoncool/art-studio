@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Plus, RotateCcw, Search, TriangleAlert, X } from "lucide-react";
-import { ACTIONS, AREAS, conflictsOf, keysIn, showKey, typedInField, type ActionDef } from "../../lib/keymap";
+import { OctagonAlert, Plus, RotateCcw, Search, TriangleAlert, X } from "lucide-react";
+import { ACTIONS, AREAS, conflictsOf, keysIn, plainEverywhere, showKey, typedInField, type ActionDef } from "../../lib/keymap";
 import { resetAllKeys, resetKeys, retryKeys, setKeys, setRecording, useKeymap } from "../../lib/keyStore";
 import { comboOf } from "../../lib/shortcuts";
 import { useEscapeLayer } from "../../lib/escape";
@@ -40,6 +40,7 @@ export default function KeysSection() {
       if (mine.includes(combo)) { setNote({ id: recording, text: t("keys.already", { key: showKey(combo) }) }); return; }
       if (mine.length >= MAX_KEYS) { setNote({ id: recording, text: t("keys.tooMany", { count: MAX_KEYS }) }); return; }
       if (typedInField(own, combo)) { setNote({ id: recording, text: t("keys.typedInField", { key: showKey(combo) }) }); return; }
+      if (plainEverywhere(own, combo)) { setNote({ id: recording, text: t("keys.plainEverywhere", { key: showKey(combo) }) }); return; }
       const { red } = conflictsOf(recording, combo, overrides);
       if (red.length > 0) {
         setNote({ id: recording, text: t("keys.refused", { key: showKey(combo), list: red.map((def) => `${nameOf(def)} (${t(`keys.area.${def.area}`)})`).join(", ") }) });
@@ -66,6 +67,20 @@ export default function KeysSection() {
       }),
     })).filter((group) => group.rows.length > 0);
   }, [overrides, query, t]);
+
+  const listOf = (defs: readonly ActionDef[]) => defs.map((other) => `${nameOf(other)} (${t(`keys.area.${other.area}`)})`).join(", ");
+
+  const resetOne = (def: ActionDef) => {
+    for (const combo of def.keys) {
+      const { red } = conflictsOf(def.id, combo, overrides);
+      if (red.length > 0) {
+        setNote({ id: def.id, text: t("keys.resetRefused", { key: showKey(combo), list: listOf(red) }) });
+        return;
+      }
+    }
+    setNote(null);
+    resetKeys(def.id);
+  };
 
   const remove = (def: ActionDef, combo: string) => {
     setNote(null);
@@ -117,11 +132,13 @@ export default function KeysSection() {
                     </span>
                     {keys.length === 0 && <span className="text-[11px] text-[var(--color-muted)]">{t("keys.noKey")}</span>}
                     {keys.map((combo) => {
-                      const { yellow } = conflictsOf(def.id, combo, overrides);
-                      const warn = yellow.length > 0;
-                      const why = warn ? t("keys.sharedWith", { list: yellow.map((other) => `${nameOf(other)} (${t(`keys.area.${other.area}`)})`).join(", ") }) : undefined;
+                      const { red, yellow } = conflictsOf(def.id, combo, overrides);
+                      const bad = red.length > 0;
+                      const warn = !bad && yellow.length > 0;
+                      const why = bad ? t("keys.conflictWith", { key: showKey(combo), list: listOf(red) }) : warn ? t("keys.sharedWith", { list: listOf(yellow) }) : undefined;
                       return (
-                        <span key={combo} title={why} className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 ${warn ? "border-[var(--color-warn)]" : "border-[var(--color-border)]"}`}>
+                        <span key={combo} title={why} data-conflict={bad ? "red" : warn ? "yellow" : undefined} className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 ${bad ? "border-[var(--color-bad)]" : warn ? "border-[var(--color-warn)]" : "border-[var(--color-border)]"}`}>
+                          {bad && <OctagonAlert size={11} className="text-[var(--color-bad)]" aria-label={why} />}
                           {warn && <TriangleAlert size={11} className="text-[var(--color-warn)]" aria-label={why} />}
                           <kbd className="mono text-[11px]">{showKey(combo)}</kbd>
                           <button type="button" onClick={() => remove(def, combo)} aria-label={t("keys.removeKey", { key: showKey(combo), name: nameOf(def) })} className="text-[var(--color-muted)] hover:text-[var(--color-text)]"><X size={11} /></button>
@@ -132,7 +149,7 @@ export default function KeysSection() {
                       ? <span role="status" className="rounded border border-[var(--color-accent)] px-2 py-0.5 text-[11px] text-[var(--color-accent)]">{t("keys.press")}</span>
                       : <button type="button" onClick={() => { setNote(null); setRecordingId(def.id); }} aria-label={t("keys.addKey", { name: nameOf(def) })} title={t("keys.addKey", { name: nameOf(def) })}
                           className="rounded border border-[var(--color-border)] p-1 text-[var(--color-muted)] hover:text-[var(--color-text)]"><Plus size={12} /></button>}
-                    {changed && <button type="button" onClick={() => { setNote(null); resetKeys(def.id); }} aria-label={t("keys.resetOne", { name: nameOf(def) })} title={t("keys.resetOne", { name: nameOf(def) })}
+                    {changed && <button type="button" onClick={() => resetOne(def)} aria-label={t("keys.resetOne", { name: nameOf(def) })} title={t("keys.resetOne", { name: nameOf(def) })}
                       className="rounded border border-[var(--color-border)] p-1 text-[var(--color-muted)] hover:text-[var(--color-text)]"><RotateCcw size={12} /></button>}
                   </div>
                   {shown && <p role="alert" className="mt-1 text-[12px] text-[var(--color-warn)]">{shown.text}</p>}

@@ -991,6 +991,12 @@
     "fsWindow": "Fenêtre en plein écran",
     "esc": "Fermer / quitter le plein écran"
   },
+  "lazy": {
+    "loading": "Chargement de cette partie de la fenêtre…",
+    "failed": "Cette partie de la fenêtre n'a pas pu être chargée ({{code}}). Rechargez la fenêtre ; si cela revient, redémarrez le studio.",
+    "reload": "Recharger la fenêtre",
+    "close": "Fermer"
+  },
   "keys": {
     "chip": "Touches",
     "chipHint": "Touches de la zone qui a le focus : {{area}}. Cliquez pour les voir toutes.",
@@ -1013,6 +1019,9 @@
     "resetAllAsk": "Toutes les touches reviennent à leur valeur par défaut. Celles que vous avez définies sont perdues.",
     "legend": "Appuyez sur + pour enregistrer une touche. Une touche qu’une autre zone utilise aussi est marquée d’un avertissement et n’agit que dans sa zone ; une touche que deux actions entendraient ensemble est refusée.",
     "sharedWith": "La même touche ailleurs : {{list}}",
+    "plainEverywhere": "{{key}} seule s'écrirait dans chaque champ, une action « Partout » ne peut donc pas la prendre. Prenez une touche avec Ctrl ou Alt, ou une touche F.",
+    "resetRefused": "La touche par défaut {{key}} est maintenant prise par : {{list}}. Libérez-la d'abord là-bas, puis réinitialisez cette action.",
+    "conflictWith": "{{key}} est aussi tenue par {{list}} dans la même zone : une seule d'entre elles agit. Retirez la touche de l'une d'elles.",
     "problem": {
       "storage": "Le navigateur ne laisse pas le studio lire les touches enregistrées. Les valeurs par défaut sont utilisées.",
       "unreadable": "Les touches enregistrées sont illisibles. Les valeurs par défaut sont utilisées ; définissez à nouveau les vôtres.",

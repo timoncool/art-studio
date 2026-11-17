@@ -64,11 +64,15 @@ export function pressed(event: KeyLike, id: string): boolean {
 
 const withoutShift = (event: KeyLike): KeyLike => ({ key: event.key, code: event.code, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, shiftKey: false });
 
-/** For the keys where Shift extends the action (a walk over tiles, a range of ticks): the exact press, or the press with Shift taken off. */
-export const pressedLoose = (event: KeyLike, id: string): boolean => pressed(event, id) || pressed(withoutShift(event), id);
-
-/** Whether Shift extends the action: held, and not a part of the key set for it. */
-export const extendsBy = (event: KeyLike, id: string): boolean => event.shiftKey && !pressed(event, id);
+/** Which of a handler's actions the press is: an exact key of any of them wins, then, for the actions Shift extends (a walk over tiles, a range of ticks), the press with Shift taken off (`extend` true). One action per press. */
+export function pickKey(event: KeyLike, ids: readonly string[], loose: readonly string[]): { id: string; extend: boolean } | null {
+  const exact = ids.find((id) => pressed(event, id));
+  if (exact !== undefined) return { id: exact, extend: false };
+  if (!event.shiftKey) return null;
+  const plain = withoutShift(event);
+  const found = ids.find((id) => loose.includes(id) && pressed(plain, id));
+  return found === undefined ? null : { id: found, extend: true };
+}
 
 /** `pressed`, and the press is in the action's area and is not a plain key typed into a field. For a handler on the window. */
 export function heard(event: KeyLike & { target?: EventTarget | null }, id: string): boolean {

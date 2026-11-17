@@ -1,14 +1,15 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { openHelp, openSettings, OPEN_KEYS_EVENT } from "../../lib/settingsNav";
 import { useCommands } from "../../lib/commands";
 import { modalOpen } from "../../lib/modal";
 import { areaAt, useTrackFocusArea } from "../../lib/keyArea";
-import { resolveKey } from "../../lib/keymap";
+import { isPlainKey, resolveKey } from "../../lib/keymap";
 import { currentOverrides, hasHandler, isPaletteOpen, isRecording, keysOf, runHandler, setPaletteOpen, useKeyAction } from "../../lib/keyStore";
 import { comboOf, typingIn } from "../../lib/shortcuts";
 import { useStore, type Section } from "../../store";
 import { useCreate } from "../create/createStore";
+import LazyPart from "../LazyPart";
 import CommandPalette from "./CommandPalette";
 const KeysList = lazy(() => import("./KeysList"));
 
@@ -73,7 +74,7 @@ export default function Hotkeys() {
       const combo = comboOf(e);
       if (combo === null) return;
       if (isPaletteOpen()) {
-        if (keysOf("palette").includes(combo)) { e.preventDefault(); setPalette(false); return; }
+        if (keysOf("palette").includes(combo) && !(typing(e) && isPlainKey(combo))) { e.preventDefault(); setPalette(false); return; }
       }
       const area = areaAt(e.target instanceof Element ? e.target : null, useStore.getState().section);
       const def = resolveKey(combo, { area, typing: typing(e) }, currentOverrides(), hasHandler);
@@ -90,7 +91,7 @@ export default function Hotkeys() {
   return (
     <>
       {ready && SECTION_KEYS.map((name) => <SectionKey key={name} section={name} />)}
-      {shown && <Suspense fallback={null}><KeysList onClose={() => setShown(false)} /></Suspense>}
+      {shown && <LazyPart floating onClose={() => setShown(false)}><KeysList onClose={() => setShown(false)} /></LazyPart>}
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
     </>
   );

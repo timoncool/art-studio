@@ -991,6 +991,12 @@
     "fsWindow": "Ventana a pantalla completa",
     "esc": "Cerrar / salir de pantalla completa"
   },
+  "lazy": {
+    "loading": "Cargando esta parte de la ventana…",
+    "failed": "No se pudo cargar esta parte de la ventana ({{code}}). Recarga la ventana; si vuelve a pasar, reinicia el estudio.",
+    "reload": "Recargar la ventana",
+    "close": "Cerrar"
+  },
   "keys": {
     "chip": "Teclas",
     "chipHint": "Teclas del área con el foco: {{area}}. Clic para ver todas.",
@@ -1013,6 +1019,9 @@
     "resetAllAsk": "Todas las teclas vuelven a sus valores por defecto. Se perderán las que asignaste.",
     "legend": "Pulsa + para grabar una tecla. Una tecla que otra área también usa se marca con una advertencia y actúa solo en su área; una tecla que oirían dos acciones a la vez se rechaza.",
     "sharedWith": "La misma tecla en otro sitio: {{list}}",
+    "plainEverywhere": "{{key}} sola se escribiría en cada campo, así que una acción de «En todas partes» no puede tomarla. Usa una tecla con Ctrl o Alt, o una tecla F.",
+    "resetRefused": "La tecla predeterminada {{key}} ahora está ocupada por: {{list}}. Libérala allí primero y luego restablece esta acción.",
+    "conflictWith": "{{key}} también la tiene {{list}} en la misma zona: solo una de ellas actúa. Quita la tecla de una de ellas.",
     "problem": {
       "storage": "El navegador no deja que el estudio lea las teclas guardadas. Se usan las de por defecto.",
       "unreadable": "No se pueden leer las teclas guardadas. Se usan las de por defecto; vuelve a asignar las tuyas.",

@@ -991,6 +991,12 @@
     "fsWindow": "Janela em tela cheia",
     "esc": "Fechar / sair da tela cheia"
   },
+  "lazy": {
+    "loading": "Carregando esta parte da janela…",
+    "failed": "Não foi possível carregar esta parte da janela ({{code}}). Recarregue a janela; se acontecer de novo, reinicie o estúdio.",
+    "reload": "Recarregar a janela",
+    "close": "Fechar"
+  },
   "keys": {
     "chip": "Teclas",
     "chipHint": "Teclas da área com o foco: {{area}}. Clique para ver todas.",
@@ -1013,6 +1019,9 @@
     "resetAllAsk": "Todas as teclas voltam ao padrão. As que você definiu serão perdidas.",
     "legend": "Pressione + para gravar uma tecla. Uma tecla que outra área também usa fica marcada com um aviso e age só na sua área; uma tecla que duas ações ouviriam juntas é recusada.",
     "sharedWith": "A mesma tecla em outro lugar: {{list}}",
+    "plainEverywhere": "{{key}} sozinha seria digitada em todo campo, por isso uma ação de “Em toda parte” não pode usá-la. Use uma tecla com Ctrl ou Alt, ou uma tecla F.",
+    "resetRefused": "A tecla padrão {{key}} agora está em uso por: {{list}}. Libere-a lá primeiro e depois restaure esta ação.",
+    "conflictWith": "{{key}} também está com {{list}} na mesma área: só uma delas age. Remova a tecla de uma delas.",
     "problem": {
       "storage": "O navegador não deixa o estúdio ler as teclas salvas. Os padrões estão em uso.",
       "unreadable": "As teclas salvas não podem ser lidas. Os padrões estão em uso; defina as suas de novo.",

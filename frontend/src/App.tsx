@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { api, SELECTION_CHANGED, slot } from "./lib/api";
@@ -16,6 +16,7 @@ import Rail from "./components/shell/Rail";
 import CreateScreen from "./components/create/CreateScreen";
 import LaunchWatch from "./components/create/LaunchWatch";
 import LibraryScreen from "./components/library/LibraryScreen";
+import LazyPart from "./components/LazyPart";
 const ModelsScreen = lazy(() => import("./components/models/ModelsScreen"));
 import Hotkeys from "./components/shell/Hotkeys";
 import FirstRun from "./components/setup/FirstRun";
@@ -118,7 +119,7 @@ export default function App() {
         <div className="flex-1 min-h-0 flex">
           <Rail />
           <main data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
-            {section === "create" ? <CreateScreen /> : section === "library" ? <LibraryScreen /> : section === "models" ? <Suspense fallback={null}><ModelsScreen /></Suspense> : (
+            {section === "create" ? <CreateScreen /> : section === "library" ? <LibraryScreen /> : section === "models" ? <LazyPart><ModelsScreen /></LazyPart> : (
               <div className="flex-1 grid place-items-center text-center text-[var(--color-muted)]">
                 <div>
                   <div className="text-base font-semibold text-[var(--color-text)]">{t(`rail.${section}`)}</div>

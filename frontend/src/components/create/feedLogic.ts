@@ -1,5 +1,5 @@
 import type { Recipe, Size, Work, WorkSummary } from "../../lib/art";
-import { extendsBy, pressed, pressedLoose } from "../../lib/keyStore";
+import { pickKey } from "../../lib/keyStore";
 import type { KeyLike } from "../../lib/shortcuts";
 import type { Lineage, Marks } from "./createLogic";
 import type { TaskView, UnitView } from "./createStore";
@@ -109,18 +109,26 @@ export function feedKey(order: string[], focus: string | null, event: KeyLike, h
   if (order.length === 0) return null;
   const at = focus ? order.indexOf(focus) : -1;
   const current = at >= 0 ? order[at] : order[0];
-  const item = pressed(event, "create-upscale") ? "upscale" : pressed(event, "create-vary") ? "similar" : pressed(event, "feed-to-canvas") ? "edit" : null;
-  if (item) return { do: "item", item, id: current };
-  if (pressedLoose(event, "feed-next")) return { do: "focus", id: order[Math.min(order.length - 1, at + 1)], extend: extendsBy(event, "feed-next") };
-  if (pressedLoose(event, "feed-prev")) return { do: "focus", id: order[Math.max(0, at - 1)], extend: extendsBy(event, "feed-prev") };
-  if (pressedLoose(event, "feed-mark")) return { do: "toggle", id: current };
-  if (pressedLoose(event, "feed-open")) return { do: "open", id: current };
-  if (pressedLoose(event, "feed-delete")) return { do: "remove" };
-  if (pressedLoose(event, "feed-first")) return { do: "focus", id: order[0], extend: extendsBy(event, "feed-first") };
-  if (pressedLoose(event, "feed-last")) return { do: "focus", id: order[order.length - 1], extend: extendsBy(event, "feed-last") };
-  if (pressed(event, "feed-clear-selection")) return hasSelection ? { do: "clear" } : null;
-  return pressed(event, "feed-select-all") ? { do: "all" } : null;
+  const hit = pickKey(event, FEED_KEYS, FEED_LOOSE);
+  if (hit === null) return null;
+  switch (hit.id) {
+    case "create-upscale": return { do: "item", item: "upscale", id: current };
+    case "create-vary": return { do: "item", item: "similar", id: current };
+    case "feed-to-canvas": return { do: "item", item: "edit", id: current };
+    case "feed-next": return { do: "focus", id: order[Math.min(order.length - 1, at + 1)], extend: hit.extend };
+    case "feed-prev": return { do: "focus", id: order[Math.max(0, at - 1)], extend: hit.extend };
+    case "feed-first": return { do: "focus", id: order[0], extend: hit.extend };
+    case "feed-last": return { do: "focus", id: order[order.length - 1], extend: hit.extend };
+    case "feed-mark": return { do: "toggle", id: current };
+    case "feed-open": return { do: "open", id: current };
+    case "feed-delete": return { do: "remove" };
+    case "feed-clear-selection": return hasSelection ? { do: "clear" } : null;
+    default: return { do: "all" };
+  }
 }
+
+const FEED_KEYS: readonly string[] = ["create-upscale", "create-vary", "feed-to-canvas", "feed-next", "feed-prev", "feed-mark", "feed-open", "feed-delete", "feed-first", "feed-last", "feed-clear-selection", "feed-select-all"];
+const FEED_LOOSE: readonly string[] = ["feed-next", "feed-prev", "feed-mark", "feed-open", "feed-delete", "feed-first", "feed-last"];
 
 /** The finished works of the selected cells, in the feed's order. */
 export function worksOf(tasks: TaskView[], cells: string[]): string[] {

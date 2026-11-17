@@ -2,12 +2,15 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUpCircle, BellOff, Check, CircleSlash, Clock, Coins, Download, Heart, ImageOff, Lock, Split, Star } from "lucide-react";
 import { named } from "../../lib/a11y";
-import { pressed, pressedLoose } from "../../lib/keyStore";
+import { pickKey } from "../../lib/keyStore";
 import type { Access, Card } from "../../lib/catalog";
 import Cover from "./Cover";
 import { baseWord, blurRadius, dateWord, HOVER_STEP_MS, menuAt, tileMark, tileQuants, type Family, type Ignored, type MenuAt, type Owned } from "./modelsLogic";
 import { useModels } from "./modelsStore";
 import { usePicks } from "./picksStore";
+
+const TILE_KEYS: readonly string[] = ["models-mark", "models-open", "models-download"];
+const TILE_LOOSE: readonly string[] = ["models-mark"];
 
 /** The mark of an access that is not open: early access with its date, paid, gated. */
 export function AccessMark({ access }: { access: Access | null }) {
@@ -67,11 +70,11 @@ export default function ModelTile({ card, families, tile, adult, owned, ignored,
       <button type="button" className={`md-tile${mark ? ` ${mark}` : ""}${picked ? " picked" : ""}`} data-tile={key} aria-label={card.author ? `${card.name}, ${card.author}` : card.name}
         onClick={(event) => (event.ctrlKey || event.metaKey || event.shiftKey ? toggle() : onOpen())}
         onKeyDown={(event) => {
-          if (pressedLoose(event, "models-mark")) { event.preventDefault(); toggle(); }
-          const opens = pressed(event, "models-open");
-          if (opens && event.key !== "Enter") { event.preventDefault(); onOpen(); }
-          else if (!opens && event.key === "Enter" && !event.ctrlKey && !event.metaKey) event.preventDefault();
-          if (pressed(event, "models-download")) { event.preventDefault(); usePicks.getState().download(); }
+          const hit = pickKey(event, TILE_KEYS, TILE_LOOSE);
+          if (hit?.id === "models-mark") { event.preventDefault(); toggle(); }
+          else if (hit?.id === "models-open") { if (event.key !== "Enter") { event.preventDefault(); onOpen(); } }
+          else if (hit?.id === "models-download") { event.preventDefault(); usePicks.getState().download(); }
+          else if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) event.preventDefault();
         }}
         onKeyUp={(event) => { if (event.key === " ") event.preventDefault(); }}
         onContextMenu={(event) => { event.preventDefault(); onMenu(menuAt(event)); }}

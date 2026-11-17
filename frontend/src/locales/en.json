@@ -981,6 +981,12 @@
     "fsWindow": "Fullscreen window",
     "esc": "Close / exit fullscreen"
   },
+  "lazy": {
+    "loading": "Loading this part of the window…",
+    "failed": "This part of the window could not be loaded ({{code}}). Reload the window; if it comes back, restart the studio.",
+    "reload": "Reload the window",
+    "close": "Close"
+  },
   "keys": {
     "chip": "Keys",
     "chipHint": "Keys of the area in focus: {{area}}. Click for all of them.",
@@ -1003,6 +1009,9 @@
     "resetAllAsk": "Every key goes back to its default. The keys you set are lost.",
     "legend": "Press + to record a key. A key that another area also uses is marked with a warning and acts only in its own area; a key that two actions would hear together is refused.",
     "sharedWith": "The same key elsewhere: {{list}}",
+    "plainEverywhere": "{{key}} alone would be typed into every field, so an action of “Everywhere” cannot take it. Use a key with Ctrl or Alt, or an F key.",
+    "resetRefused": "The default {{key}} is now taken by: {{list}}. Free it there first, then reset this action.",
+    "conflictWith": "{{key}} is also held by {{list}} in the same area: only one of them acts. Remove the key from one of them.",
     "problem": {
       "storage": "The browser does not let the studio read the saved keys. The defaults are in use.",
       "unreadable": "The saved keys cannot be read. The defaults are in use; set your keys again.",

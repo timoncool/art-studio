@@ -245,6 +245,11 @@ export function typedInField(def: ActionDef, combo: string): boolean {
   return def.area === "prompt" && def.id !== "prompt-attach" && isPlainKey(combo);
 }
 
+/** "Everywhere" holds Ctrl and Alt chords and the F keys (section 18): a plain key would be typed into every field. A plain key of the action's own defaults (`?`) stays allowed. */
+export function plainEverywhere(def: ActionDef, combo: string): boolean {
+  return def.area === "everywhere" && isPlainKey(combo) && !def.keys.includes(combo);
+}
+
 export type Focus = { area: AreaId; typing: boolean };
 
 /** The action a key press runs: the focused area's own win over "everywhere"; a plain key is silent while typing. `available` says whether the action has a handler now. */
