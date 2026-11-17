@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { ModelCard } from "../src/lib/art";
 import type { DownloadJob } from "../src/lib/api";
-import { CatalogFailure, type Asset, type Example, type Kind, type SourceInfo } from "../src/lib/catalog";
+import { CatalogFailure, type Asset, type Example, type FileRef, type Kind, type SourceInfo, type Version } from "../src/lib/catalog";
 import {
   baseWord, blurRadius, clampTile, columnsFor, coverWork, dateWord, DELETE_ARM_MS, deleteArmsIn, downloaderFree, downloadsSum, dueDeletes, exampleLoras, exampleRecipe, failureView,
   familiesFor, fileJobId, filtersFor, gridTakes, installCheck, isLink, keptFilters, linkArrived, loraCard, shownCards, matchesWord, PAGE_SIZE, plainText, primaryFile, programFamilies, recognise, rowsShown, searchQuery, setFor,
   shownAssets, siteFamilies, sizeAccepted, stepIndex, TILE_DEFAULT, TILE_MAX, TILE_MIN, tileMark, toggleFamily, UNDO_MS, versionMarks, wantsKey, withTriggers,
+  cardAsset, fileVerdict, hoverPictures, HOVER_PICTURES, keptPresets, loraSyntax, newestOf, offeredFamilies, pickOf, picksSum, presetOf, readLinks, shownJob, tilesInFrame, toggled, withPreset,
+  type Owned, type Picked,
 } from "../src/components/models/modelsLogic";
 
 const civitai = { id: "civitai", many_families: true, sorts: ["downloads", "newest", "rating"], periods: true, adult_toggle: true } as SourceInfo;
@@ -134,12 +136,57 @@ describe("what is installed", () => {
     expect(versionMarks([{ installed: null }, { installed: null }])).toEqual([{ inLibrary: false, newer: false }, { inLibrary: false, newer: false }]);
   });
 
-  it("frames a tile as installed, and as outdated once its page shows a newer version", () => {
-    expect(tileMark({ installed: null }, null)).toBeNull();
-    expect(tileMark({ installed: null }, [{ installed: null }])).toBeNull();
-    expect(tileMark({ installed: "a" }, null)).toBe("installed");
-    expect(tileMark({ installed: "a" }, [{ installed: "a" }, { installed: null }])).toBe("installed");
-    expect(tileMark({ installed: "a" }, [{ installed: null }, { installed: "a" }])).toBe("outdated");
+  const card = (installed: string | null = null) => ({ source: "civitai", id: "5", installed });
+  const owned = (id: string, sha256: string, origin: { entry: string; version: string } | null) =>
+    ({ id, sha256, origin: origin ? { source: "civitai", file: "f", url: "u", ...origin } : null });
+
+  it("trusts a card's own mark only until the library is read", () => {
+    expect(cardAsset(card("a"), null)).toBe("a");
+    expect(cardAsset(card(), null)).toBeNull();
+  });
+
+  it("frames a tile whose file was installed after the search, by the page the file came from", () => {
+    expect(tileMark(card(), [], undefined)).toBeNull();
+    const library = [owned("a", "aa", { entry: "5", version: "9" })];
+    expect(cardAsset(card(), library)).toBe("a");
+    expect(tileMark(card(), library, undefined)).toBe("installed");
+    expect(cardAsset({ source: "hf", id: "5", installed: null }, library)).toBeNull();
+  });
+
+  it("drops the frame of a tile whose file was deleted after the search", () => {
+    expect(cardAsset(card("a"), [])).toBeNull();
+    expect(tileMark(card("a"), [], { version: "9", hashes: [] })).toBeNull();
+    expect(tileMark(card("a"), [owned("b", "bb", { entry: "6", version: "1" })], undefined)).toBeNull();
+  });
+
+  it("frames a tile as outdated once its page names a newer version than the installed file's", () => {
+    const old = [owned("a", "aa", { entry: "5", version: "8" })];
+    expect(tileMark(card("a"), old, undefined)).toBe("installed");
+    expect(tileMark(card("a"), old, { version: "9", hashes: ["cc"] })).toBe("outdated");
+    expect(tileMark(card("a"), old, { version: "8", hashes: [] })).toBe("installed");
+    expect(tileMark(card("a"), [...old, owned("n", "cc", { entry: "5", version: "9" })], { version: "9", hashes: ["cc"] })).toBe("installed");
+  });
+
+  it("compares a file found by its hash with the newest version's hashes, and claims nothing when there are none", () => {
+    const byHash = [owned("a", "AA", null)];
+    expect(tileMark(card("a"), byHash, { version: "9", hashes: ["aa"] })).toBe("installed");
+    expect(tileMark(card("a"), byHash, { version: "9", hashes: ["cc"] })).toBe("outdated");
+    expect(tileMark(card("a"), byHash, { version: "9", hashes: [] })).toBe("installed");
+  });
+
+  it("reads the newest version of a page: its id and the hashes its files state", () => {
+    expect(newestOf([])).toBeNull();
+    expect(newestOf([{ id: "9", files: [{ sha256: "AB" }, { sha256: null }] }, { id: "8", files: [{ sha256: "cd" }] }] as Version[])).toEqual({ version: "9", hashes: ["ab"] });
+  });
+
+  it("shows the download a person did not set aside, and none that is over", () => {
+    const stopped = { id: "j1", status: "paused" } as DownloadJob;
+    expect(shownJob(stopped, null)).toBe(stopped);
+    expect(shownJob(stopped, "j1")).toBeNull();
+    expect(shownJob(stopped, "j0")).toBe(stopped);
+    expect(shownJob({ id: "j1", status: "completed" } as DownloadJob, null)).toBeNull();
+    expect(shownJob(null, null)).toBeNull();
+    expect(shownJob(undefined, "j1")).toBeNull();
   });
 
   it("orders and filters the installed files, without the ones being deleted", () => {
@@ -189,13 +236,21 @@ describe("the filters a person left", () => {
 
   it("hide the installed, the early access and the paid cards on request", () => {
     const cards = [
-      { id: 1, installed: "a", access: { kind: "open" as const } }, { id: 2, installed: null, access: { kind: "early_access" as const, until: null } },
-      { id: 3, installed: null, access: { kind: "paid" as const } }, { id: 4, installed: null, access: null },
+      { source: "civitai", id: "1", installed: "a", access: { kind: "open" as const } }, { source: "civitai", id: "2", installed: null, access: { kind: "early_access" as const, until: null } },
+      { source: "civitai", id: "3", installed: null, access: { kind: "paid" as const } }, { source: "civitai", id: "4", installed: null, access: null },
     ];
-    const ids = (hide: { installed: boolean; early: boolean; paid: boolean }) => shownCards(cards, hide).map((card) => card.id);
-    expect(ids({ installed: false, early: false, paid: false })).toEqual([1, 2, 3, 4]);
-    expect(ids({ installed: true, early: false, paid: false })).toEqual([2, 3, 4]);
-    expect(ids({ installed: false, early: true, paid: true })).toEqual([1, 4]);
+    const ids = (hide: { installed: boolean; early: boolean; paid: boolean }, library: Owned = null) => shownCards(cards, hide, library).map((card) => card.id);
+    expect(ids({ installed: false, early: false, paid: false })).toEqual(["1", "2", "3", "4"]);
+    expect(ids({ installed: true, early: false, paid: false })).toEqual(["2", "3", "4"]);
+    expect(ids({ installed: false, early: true, paid: true })).toEqual(["1", "4"]);
+  });
+
+  it("hide as installed what the library has now, not what the search said", () => {
+    const cards = [{ source: "civitai", id: "1", installed: "a", access: null }, { source: "civitai", id: "2", installed: null, access: null }];
+    const hide = { installed: true, early: false, paid: false };
+    const library = [{ id: "z", sha256: "zz", origin: { source: "civitai", entry: "2", version: "1", file: "f", url: "u" } }];
+    expect(shownCards(cards, hide, library).map((one) => one.id)).toEqual(["1"]);
+    expect(shownCards(cards, hide, []).map((one) => one.id)).toEqual(["1", "2"]);
   });
 
   it("narrow the installed files to the ones that suit a family", () => {
@@ -236,7 +291,7 @@ describe("the keys of the grid before a tile has the focus", () => {
   });
 
   it("leaves every key to a field, a list, a slider and a tile", () => {
-    for (const html of ['<input data-at type="range">', "<select data-at></select>", "<textarea data-at></textarea>", '<button data-tile="x" data-at></button>', '<div data-tile="x"><button data-at></button></div>']) {
+    for (const html of ['<input data-at type="range">', "<select data-at></select>", "<textarea data-at></textarea>", '<button data-tile="x" data-at></button>', '<div data-tile="x"><button data-at></button></div>', "<details><summary data-at></summary></details>", '<div role="menu"><button data-at></button></div>']) {
       expect(gridTakes("ArrowDown", inside(html), screen, body), html).toBe(false);
     }
   });
@@ -452,5 +507,132 @@ describe("failures", () => {
   it("marks a tab whose site keeps something behind a key", () => {
     expect(wantsKey({ needs_key_for: ["download"] })).toBe(true);
     expect(wantsKey({ needs_key_for: [] })).toBe(false);
+  });
+});
+
+describe("a batch of chosen models and files", () => {
+  const file = (patch: Partial<FileRef> = {}) => ({ name: "a.safetensors", bytes: 100, sha256: "aa", needs_key: false, installed: null, primary: false, ...patch }) as FileRef;
+  const keyed = { key_set: true };
+  const keyless = { key_set: false };
+
+  it("takes a file without a question only when it is checked against a size and a hash and needs no missing key", () => {
+    expect(fileVerdict(file(), keyless)).toBe("ready");
+    expect(fileVerdict(file({ installed: "x" }), keyless)).toBe("have");
+    expect(fileVerdict(file({ needs_key: true }), keyless)).toBe("key");
+    expect(fileVerdict(file({ needs_key: true }), keyed)).toBe("ready");
+    expect(fileVerdict(file({ sha256: null }), keyed)).toBe("unverified");
+    expect(fileVerdict(file({ bytes: 0 }), keyed)).toBe("unverified");
+  });
+
+  it("downloads the main file of the newest version of a chosen model", () => {
+    const versions = [
+      { id: "9", installed: null, files: [file({ name: "side.yaml" }), file({ name: "main.safetensors", primary: true, bytes: 700 })] },
+      { id: "8", installed: null, files: [file({ name: "old.safetensors", primary: true })] },
+    ] as Version[];
+    expect(pickOf(versions, keyless)).toEqual({ state: "ready", version: "9", file: "main.safetensors", bytes: 700 });
+  });
+
+  it("leaves to a person a model with no file, behind a key, or with nothing to check the download against", () => {
+    expect(pickOf([], keyless)).toEqual({ state: "look", why: "nothing" });
+    expect(pickOf([{ id: "9", installed: null, files: [] }] as unknown as Version[], keyless)).toEqual({ state: "look", why: "nothing" });
+    expect(pickOf([{ id: "9", installed: null, files: [file({ needs_key: true })] }] as Version[], keyless)).toEqual({ state: "look", why: "key" });
+    expect(pickOf([{ id: "9", installed: null, files: [file({ sha256: null })] }] as Version[], keyless)).toEqual({ state: "look", why: "unverified" });
+    expect(pickOf([{ id: "9", installed: "asset", files: [file()] }] as Version[], keyless)).toEqual({ state: "have" });
+  });
+
+  it("sums what can go to the queue against the free space", () => {
+    const ready = (bytes: number): Picked => ({ state: "ready", version: "9", file: "f", bytes });
+    const picks = [{ picked: ready(300) }, { picked: ready(200) }, { picked: { state: "reading" } as Picked }, { picked: { state: "look", why: "key" } as Picked }, { picked: { state: "have" } as Picked }];
+    expect(picksSum(picks, 1000)).toEqual({ count: 5, ready: 2, bytes: 500, reading: 1, held: 1, short: 0 });
+    expect(picksSum(picks, 400).short).toBe(100);
+    expect(picksSum(picks, null).short).toBe(0);
+    expect(picksSum([], 10)).toEqual({ count: 0, ready: 0, bytes: 0, reading: 0, held: 0, short: 0 });
+  });
+
+  it("reads links one per line: the model pages once each, and the lines that are none", () => {
+    expect(readLinks("https://civitai.com/models/5/name\n\n  civitai.com/models/5  \nhttps://huggingface.co/owner/name\njust words\nhttps://example.com/x")).toEqual({
+      found: [{ source: "civitai", id: "5" }, { source: "hf", id: "owner/name" }],
+      bad: ["just words", "https://example.com/x"],
+    });
+    expect(readLinks("  \n")).toEqual({ found: [], bad: [] });
+  });
+});
+
+describe("the pictures a tile walks through", () => {
+  const media = (url: string, kind: "image" | "video" = "image") => ({ url, width: 1, height: 1, kind, preview_url: null, adult_level: 0 });
+
+  it("are the pictures of the newest version, each once, without videos", () => {
+    const versions = [{ examples: [{ media: media("a") }, { media: media("v", "video") }, { media: media("a") }, { media: media("b") }] }, { examples: [{ media: media("old") }] }] as Version[];
+    expect(hoverPictures(versions).map((one) => one.url)).toEqual(["a", "b"]);
+    expect(hoverPictures([])).toEqual([]);
+  });
+
+  it("are a few, however many examples a version has", () => {
+    const many = [{ examples: Array.from({ length: 30 }, (_, at) => ({ media: media(`p${at}`) })) }] as Version[];
+    expect(hoverPictures(many)).toHaveLength(HOVER_PICTURES);
+  });
+});
+
+describe("filters kept under a name", () => {
+  const filters = { text: "cat", kind: "lora" as const, families: ["krea2-turbo"], sort: "newest" as const, period: "week" as const };
+  const hide = { installed: true, early: false, paid: false };
+
+  it("keep the filters and what is hidden, without the search word", () => {
+    expect(presetOf("  Fresh LoRAs ", filters, hide)).toEqual({ name: "Fresh LoRAs", kind: "lora", families: ["krea2-turbo"], sort: "newest", period: "week", hide });
+  });
+
+  it("replace a preset of the same name and add another", () => {
+    const first = presetOf("One", filters, hide);
+    const again = presetOf("one", { ...filters, kind: null }, hide);
+    expect(withPreset([first], again)).toEqual([again]);
+    expect(withPreset([first], presetOf("Two", filters, hide)).map((one) => one.name)).toEqual(["One", "Two"]);
+  });
+
+  it("come back as they were kept, and what is not a preset is left out", () => {
+    const kept = JSON.parse(JSON.stringify({ civitai: [presetOf("One", filters, hide), { name: "", kind: "lora" }, "text", { name: "Bad", kind: "weird", families: [], sort: "newest", period: "week" }], hf: "none" })) as unknown;
+    expect(keptPresets(kept)).toEqual({ civitai: [presetOf("One", filters, hide)], hf: [] });
+    expect(keptPresets(null)).toEqual({});
+    expect(keptPresets("text")).toEqual({});
+  });
+
+  it("fit a site only while it still has their order", () => {
+    const preset = presetOf("One", filters, hide);
+    expect(keptFilters(preset, civitai, ["krea2-turbo", "flux"])).toEqual({ ...filters, text: "" });
+    expect(keptFilters({ ...preset, sort: "relevance" }, civitai, ["krea2-turbo"])).toBeNull();
+  });
+
+  it("offer the bases a person did not hide", () => {
+    const families = [{ id: "a", name: "A" }, { id: "b", name: "B" }];
+    expect(offeredFamilies(families, ["b", "gone"])).toEqual([{ id: "a", name: "A" }]);
+    expect(offeredFamilies(families, [])).toEqual(families);
+  });
+});
+
+describe("several installed files at once", () => {
+  const order = ["a", "b", "c", "d"];
+
+  it("tick and untick one tile", () => {
+    expect(toggled([], order, "b", null, false)).toEqual(["b"]);
+    expect(toggled(["b", "c"], order, "b", "c", false)).toEqual(["c"]);
+  });
+
+  it("take every tile from the last ticked one with Shift, in either direction", () => {
+    expect(toggled(["a"], order, "c", "a", true)).toEqual(["a", "b", "c"]);
+    expect(toggled(["d"], order, "b", "d", true)).toEqual(["d", "b", "c"]);
+    expect(toggled([], order, "c", null, true)).toEqual(["c"]);
+    expect(toggled(["a"], order, "c", "gone", true)).toEqual(["a", "c"]);
+  });
+
+  it("take the tiles a frame drawn with the mouse touches", () => {
+    const at = (frame: { left: number; top: number; right: number; bottom: number }) => tilesInFrame(7, 3, 320, 150, 10, frame);
+    expect(at({ left: 0, top: 0, right: 50, bottom: 50 })).toEqual([0]);
+    expect(at({ left: 105, top: 155, right: 108, bottom: 158 })).toEqual([]);
+    expect(at({ left: 250, top: 200, right: 90, bottom: 100 })).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(at({ left: 0, top: 330, right: 320, bottom: 400 })).toEqual([6]);
+  });
+
+  it("write the call of a LoRA by its file's name", () => {
+    expect(loraSyntax({ file: "models/lora/krea2-turbo/Ink Wash.v2.safetensors" })).toBe("<lora:Ink Wash.v2:1>");
+    expect(loraSyntax({ file: "plain" })).toBe("<lora:plain:1>");
   });
 });

@@ -742,6 +742,74 @@
       "saved": "La clé fonctionne et est enregistrée",
       "removed": "La clé est retirée"
     },
+    "picturesUnread": "Les exemples n'ont pas été lus : {{why}}",
+    "copied": "Copié",
+    "copyFailed": "Non copié : {{why}}",
+    "baseDiffers": "Le fichier indique la base {{file}}, le site indique {{site}} : il peut ne pas convenir à ce modèle.",
+    "selectKey": "cocher",
+    "pick": {
+      "tile": "Cocher « {{name}} » pour un téléchargement groupé",
+      "title": "Sélection",
+      "sum": "{{count}} · {{size}} à télécharger",
+      "reading": "Pages en cours de lecture : {{count}}",
+      "download": "Télécharger la sélection ({{count}} · {{size}})",
+      "clear": "Vider la sélection",
+      "retry": "Relire ({{count}})",
+      "unverified": "Le site n'indique ni taille ni hash : regardez le fichier avant de le télécharger",
+      "nothing": "Le site ne propose aucun fichier à télécharger"
+    },
+    "links": {
+      "open": "Par liens",
+      "title": "Ajouter des modèles par liens",
+      "hint": "Un lien par ligne : pages de modèles de Civitai ou Hugging Face, ou un identifiant propriétaire/nom. Chaque modèle rejoint la sélection avec son fichier principal ; rien n'est téléchargé tant que vous n'appuyez pas sur « Télécharger la sélection ».",
+      "add": "Ajouter à la sélection",
+      "bad": "Pas une page de modèle ({{count}}) : corrigez ces lignes ou retirez-les."
+    },
+    "presets": {
+      "title": "Préréglages",
+      "none": "Aucun filtre n'est encore enregistré.",
+      "name": "Nom du préréglage",
+      "save": "Enregistrer les filtres",
+      "drop": "Supprimer le préréglage « {{name}} »",
+      "stale": "« {{name}} » ne convient plus à ce site : son tri n'existe plus. Enregistrez de nouveau les filtres."
+    },
+    "bases": {
+      "title": "Bases affichées",
+      "hint": "Une base non cochée n'est pas proposée parmi les filtres."
+    },
+    "menu": {
+      "title": "Actions : {{name}}",
+      "open": "Ouvrir",
+      "pick": "Cocher pour un téléchargement groupé",
+      "select": "Cocher",
+      "unpick": "Retirer de la sélection",
+      "copyLink": "Copier le lien",
+      "copySyntax": "Copier l'appel du LoRA pour un prompt",
+      "copyPath": "Copier le chemin du fichier",
+      "example": "Vers le générateur avec son exemple",
+      "triggers": "Mots déclencheurs dans le prompt"
+    },
+    "alert": {
+      "unread": "L'état du téléchargeur n'a pas été lu",
+      "unreadWhat": "Les téléchargements ne peuvent être ni affichés ni lancés tant que le service du studio ne répond pas. Vérifiez qu'il est en marche. ({{why}})",
+      "refused": "Le téléchargement n'a pas démarré",
+      "retryFailed": "Réessayer les échecs ({{count}})"
+    },
+    "several": {
+      "several": "Plusieurs",
+      "severalHint": "Un clic coche une tuile, la souris trace un cadre, Ctrl+A prend tout (B)",
+      "tick": "Cocher « {{name}} »",
+      "chosen": "{{count}} · libère {{size}}",
+      "deleteChosen": "Supprimer la sélection",
+      "titleMany": "Supprimer {{count}} fichiers ?",
+      "doneMany": "Fichiers supprimés : {{count}}"
+    },
+    "batch": {
+      "retryFailed": "Réessayer les téléchargements échoués",
+      "pickOpen": "Cocher ou décocher le modèle ouvert pour un téléchargement groupé",
+      "pickDownload": "Télécharger les modèles sélectionnés",
+      "several": "Modèles : cocher plusieurs fichiers installés"
+    },
     "keysLine": {
       "search": "chercher",
       "move": "entre les vignettes",

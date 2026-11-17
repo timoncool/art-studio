@@ -1,8 +1,9 @@
+import { useMemo } from "react";
 import { create } from "zustand";
 import { api, type DownloadJob } from "../../lib/api";
 import type { Asset, FileAsk, Kind } from "../../lib/catalog";
 import { catalog } from "../../lib/catalogClient";
-import { ASSET_SORTS, downloaderFree, dueDeletes, failureView, fileJobId, UNDO_MS, type AssetSort, type FailureView, type Staged, type Waiting } from "./modelsLogic";
+import { ASSET_SORTS, downloaderFree, dueDeletes, failureView, fileJobId, UNDO_MS, type AssetSort, type FailureView, type Owned, type Staged, type Waiting } from "./modelsLogic";
 
 const SORT_KEY = "art-studio:models-mine-sort";
 const TIMER_SLACK_MS = 50;
@@ -25,8 +26,20 @@ type State = {
   sort: AssetSort;
   /** The asset whose page is open. */
   opened: string | null;
-  /** The asset whose deletion is being confirmed. */
-  asking: Asset | null;
+  /** The assets whose deletion is being confirmed. */
+  asking: Asset[] | null;
+  /** The assets ticked in the grid, for an action on several at once. */
+  chosen: string[];
+  /** The tile ticked last: a Shift+click takes every tile from it. */
+  anchor: string | null;
+  /** In the mode of several, a plain click on a tile ticks it instead of opening it. */
+  several: boolean;
+  setSeveral: (several: boolean) => void;
+  choose: (chosen: string[], anchor?: string | null) => void;
+  /** Why the downloader's state could not be read, in the service's or the browser's words; the queue stands until it can. */
+  driveProblem: string | null;
+  /** Starts again every waiting file the service refused. */
+  retryFailed: () => void;
   staged: Staged[];
   deleteProblem: FailureView | null;
   waiting: Waiting[];
@@ -47,12 +60,13 @@ type State = {
   setKind: (kind: Kind | null) => void;
   setSort: (sort: AssetSort) => void;
   open: (id: string | null) => void;
-  askDelete: (asset: Asset | null) => void;
-  /** Hides the asset and offers "Undo"; the file goes to the bin when the offer ends. */
-  stage: (asset: Asset) => void;
-  undo: (id: string) => void;
-  /** Sends the deletions whose offer ended by `now`. */
-  flush: (now: number) => Promise<void>;
+  askDelete: (assets: Asset[] | null) => void;
+  /** Hides the assets and offers "Undo"; the files go to the bin when the offer ends. */
+  stage: (assets: Asset[]) => void;
+  /** Takes back the deletion of these assets, or of every one still offered. */
+  undo: (ids: string[] | null) => void;
+  /** Sends the deletions whose offer ended by `now`; `leaving` when the window is being closed and the requests must outlive it. */
+  flush: (now: number, leaving?: boolean) => Promise<void>;
   enqueue: (ask: FileAsk, name: string, bytes: number) => void;
   drop: (ask: FileAsk) => void;
   retry: (ask: FileAsk) => void;
@@ -69,7 +83,13 @@ export const useAssets = create<State>((set, get) => {
   let again: ReturnType<typeof setTimeout> | undefined;
   return {
     assets: [], phase: "idle", problem: null, scanning: false, pending: [], kind: null, sort: savedSort(), opened: null, asking: null,
-    staged: [], deleteProblem: null, waiting: [], placed: {}, aside: null, fits: false, starts: 0,
+    staged: [], deleteProblem: null, waiting: [], placed: {}, aside: null, fits: false, starts: 0, chosen: [], anchor: null, several: false, driveProblem: null,
+    setSeveral: (several) => set(several ? { several } : { several, chosen: [], anchor: null }),
+    choose: (chosen, anchor) => set((state) => ({ chosen, anchor: anchor === undefined ? state.anchor : anchor })),
+    retryFailed: () => {
+      set((state) => ({ waiting: state.waiting.map((one) => (one.problem ? { ...one, problem: null } : one)) }));
+      void get().drive();
+    },
     setAside: (aside) => {
       set({ aside });
       void get().drive();
@@ -87,7 +107,7 @@ export const useAssets = create<State>((set, get) => {
     },
     rescan: async () => {
       if (get().scanning) return;
-      const mine = ++loadAsk;
+      loadAsk++;
       set({ scanning: true, problem: null });
       try {
         const found = await catalog.scan();
@@ -95,7 +115,7 @@ export const useAssets = create<State>((set, get) => {
         loadAsk++;
         set({ assets: found.assets, pending: found.pending, phase: "ready" });
       } catch (problem) {
-        if (mine === loadAsk) set({ phase: "failed", problem: failureView(problem) });
+        set((state) => ({ phase: state.phase === "ready" ? "ready" : "failed", problem: failureView(problem) }));
       }
       set({ scanning: false });
     },
@@ -106,22 +126,25 @@ export const useAssets = create<State>((set, get) => {
     },
     open: (opened) => set({ opened }),
     askDelete: (asking) => set({ asking }),
-    stage: (asset) => {
+    stage: (assets) => {
+      const ids = new Set(assets.map((asset) => asset.id));
+      const at = Date.now();
       set((state) => ({
-        asking: null, deleteProblem: null, opened: state.opened === asset.id ? null : state.opened,
-        staged: [...state.staged.filter((one) => one.asset.id !== asset.id), { asset, at: Date.now() }],
+        asking: null, deleteProblem: null, opened: state.opened !== null && ids.has(state.opened) ? null : state.opened,
+        chosen: state.chosen.filter((id) => !ids.has(id)),
+        staged: [...state.staged.filter((one) => !ids.has(one.asset.id)), ...assets.map((asset) => ({ asset, at }))],
       }));
       setTimeout(() => { void get().flush(Date.now()); }, UNDO_MS + TIMER_SLACK_MS);
     },
-    undo: (id) => set((state) => ({ staged: state.staged.filter((one) => one.asset.id !== id) })),
-    flush: async (now) => {
+    undo: (ids) => set((state) => ({ staged: ids === null ? [] : state.staged.filter((one) => !ids.includes(one.asset.id)) })),
+    flush: async (now, leaving = false) => {
       const due = dueDeletes(get().staged, now);
       if (due.length === 0) return;
       const ids = new Set(due.map((one) => one.asset.id));
       set((state) => ({ staged: state.staged.filter((one) => !ids.has(one.asset.id)) }));
       for (const { asset } of due) {
         try {
-          await catalog.deleteAsset(asset.id);
+          await catalog.deleteAsset(asset.id, leaving);
           set((state) => ({ assets: state.assets.filter((one) => one.id !== asset.id) }));
         } catch (problem) {
           set({ deleteProblem: failureView(problem) });
@@ -132,7 +155,10 @@ export const useAssets = create<State>((set, get) => {
       set((state) => (state.waiting.some((one) => same(one.ask, ask)) ? state : { waiting: [...state.waiting, { ask, name, bytes, problem: null }] }));
       void get().drive();
     },
-    drop: (ask) => set((state) => ({ waiting: state.waiting.filter((one) => !same(one.ask, ask)) })),
+    drop: (ask) => set((state) => {
+      const waiting = state.waiting.filter((one) => !same(one.ask, ask));
+      return { waiting, driveProblem: waiting.some((one) => !one.problem) ? state.driveProblem : null };
+    }),
     retry: (ask) => {
       set((state) => ({ waiting: state.waiting.map((one) => (same(one.ask, ask) ? { ...one, problem: null } : one)) }));
       void get().drive();
@@ -144,9 +170,10 @@ export const useAssets = create<State>((set, get) => {
       driving = true;
       try {
         const status = await api.setupStatus();
+        if (get().driveProblem !== null) set({ driveProblem: null });
         if (await get().pump(status.active)) set((state) => ({ starts: state.starts + 1 }));
       } catch (problem) {
-        console.warn("[models] the downloader's state was not read; the queue asks again:", problem);
+        set({ driveProblem: problem instanceof Error ? problem.message : String(problem) });
       }
       driving = false;
       if (owed()) again = setTimeout(() => { void get().drive(); }, QUEUE_POLL_MS);
@@ -176,3 +203,12 @@ export const useAssets = create<State>((set, get) => {
     },
   };
 });
+
+
+/** The installed files the marks of the site tiles go by: the library without the files being deleted; null until it is read. */
+export function useOwned(): Owned {
+  const assets = useAssets((s) => s.assets);
+  const staged = useAssets((s) => s.staged);
+  const read = useAssets((s) => s.phase === "ready");
+  return useMemo(() => (read ? assets.filter((asset) => !staged.some((one) => one.asset.id === asset.id)) : null), [assets, staged, read]);
+}

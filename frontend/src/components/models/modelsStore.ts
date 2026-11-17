@@ -1,8 +1,8 @@
 import { create } from "zustand";
-import type { Card, Entry, SourceInfo } from "../../lib/catalog";
+import type { Card, Entry, Media, SourceInfo } from "../../lib/catalog";
 import { catalog } from "../../lib/catalogClient";
 import { useCreate } from "../create/createStore";
-import { clampTile, failureView, filtersFor, keptFilters, searchQuery, siteFamilies, tileMark, TILE_DEFAULT, toggleFamily, type FailureView, type Filters, type Hide, type TileMark } from "./modelsLogic";
+import { clampTile, failureView, filtersFor, hoverPictures, keptFilters, keptPresets, newestOf, offeredFamilies, presetOf, searchQuery, siteFamilies, TILE_DEFAULT, toggleFamily, withPreset, type FailureView, type Filters, type Hide, type Newest, type Preset } from "./modelsLogic";
 
 export const MINE = "mine";
 
@@ -10,6 +10,8 @@ const ADULT_KEY = "art-studio:models-adult";
 const TILE_KEY = "art-studio:models-tile";
 const FILTERS_KEY = "art-studio:models-filters";
 const HIDE_KEY = "art-studio:models-hide";
+const PRESETS_KEY = "art-studio:models-presets";
+const BASES_KEY = "art-studio:models-hidden-bases";
 const TYPING_PAUSE = 400;
 
 function saved(key: string): string | null {
@@ -28,6 +30,10 @@ function savedJson(key: string): unknown {
 function savedFilters(): Record<string, unknown> {
   const kept = savedJson(FILTERS_KEY);
   return kept && typeof kept === "object" ? (kept as Record<string, unknown>) : {};
+}
+function savedBases(): string[] {
+  const kept = savedJson(BASES_KEY);
+  return Array.isArray(kept) ? kept.filter((id): id is string => typeof id === "string") : [];
 }
 function savedHide(): Hide {
   const kept = savedJson(HIDE_KEY);
@@ -60,8 +66,24 @@ type State = {
   entryPhase: Phase;
   entryProblem: FailureView | null;
   version: string | null;
-  /** The frame of a tile whose page was read, by `source:id`: the page knows more than the tile's card. */
-  marks: Record<string, TileMark | null>;
+  /** The newest version of a model whose page was read, by `source:id`: a tile's frame says "outdated" by it. */
+  newest: Record<string, Newest>;
+  /** The pictures a tile walks through under the pointer, by `source:id`, once the model was read. */
+  pictures: Record<string, Media[]>;
+  /** Why a model's pictures could not be read for its tile, by `source:id`. */
+  pictureProblems: Record<string, FailureView>;
+  /** Reads a model for the pictures of its tile: once for a model, one model at a time, and not while the site asks to wait. */
+  hover: (card: Pick<Card, "source" | "id">) => Promise<void>;
+  /** Filters kept under a name, by source. */
+  presets: Record<string, Preset[]>;
+  savePreset: (name: string) => void;
+  applyPreset: (name: string) => void;
+  dropPreset: (name: string) => void;
+  /** The name of a preset that could not be applied: the site no longer has its order. */
+  presetProblem: string | null;
+  /** Families a person does not want among the base chips. */
+  hiddenBases: string[];
+  setBaseHidden: (id: string, hidden: boolean) => void;
   /** The source whose key sheet is open. */
   keysOf: string | null;
   init: () => Promise<void>;
@@ -96,22 +118,44 @@ type State = {
 export const useModels = create<State>((set, get) => {
   let searchAsk = 0;
   let entryAsk = 0;
+  let hovering = false;
+  let hoverWaitsUntil = 0;
   let typing: ReturnType<typeof setTimeout> | undefined;
   const sourceOf = (state: State) => state.sources.find((source) => source.id === state.tab);
+  const keyOf = (card: Pick<Card, "source" | "id">) => `${card.source}:${card.id}`;
+  const adultFor = (state: State, source: string) => state.adult && !!state.sources.find((one) => one.id === source)?.adult_toggle;
+  const offered = (state: State) => offeredFamilies(siteFamilies(useCreate.getState().models), state.hiddenBases).map((family) => family.id);
+  const keepFilters = (filters: Record<string, Filters>) =>
+    keep(FILTERS_KEY, JSON.stringify(Object.fromEntries(Object.entries(filters).map(([id, one]) => [id, { ...one, text: "" }]))));
   const patchFilters = (change: (filters: Filters, source: SourceInfo) => Filters) => {
     const state = get();
     const source = sourceOf(state);
     if (!source) return;
     const filters = { ...state.filters, [source.id]: change(state.filters[source.id], source) };
     set({ filters });
-    keep(FILTERS_KEY, JSON.stringify(Object.fromEntries(Object.entries(filters).map(([id, one]) => [id, { ...one, text: "" }]))));
+    keepFilters(filters);
     void get().search();
+  };
+  /** What a read page tells the tiles: the newest version and the pictures of the model. */
+  const learned = (now: State, entry: Entry) => {
+    const key = keyOf(entry);
+    const newest = newestOf(entry.versions);
+    return {
+      newest: newest ? { ...now.newest, [key]: newest } : now.newest,
+      pictures: { ...now.pictures, [key]: hoverPictures(entry.versions) },
+      pictureProblems: Object.fromEntries(Object.entries(now.pictureProblems).filter(([had]) => had !== key)),
+    };
+  };
+  const keepPresets = (presets: Record<string, Preset[]>) => {
+    keep(PRESETS_KEY, JSON.stringify(presets));
+    set({ presets, presetProblem: null });
   };
   return {
     sources: [], sourcesPhase: "idle", sourcesProblem: null, tab: MINE, filters: {}, mineText: "",
     adult: saved(ADULT_KEY) === "1", tile: clampTile(Number(saved(TILE_KEY) ?? TILE_DEFAULT)),
     items: [], next: null, phase: "idle", problem: null, loadingMore: false, moreProblem: null,
-    opened: null, entry: null, entryPhase: "idle", entryProblem: null, version: null, marks: {}, keysOf: null,
+    opened: null, entry: null, entryPhase: "idle", entryProblem: null, version: null, keysOf: null,
+    newest: {}, pictures: {}, pictureProblems: {}, presets: keptPresets(savedJson(PRESETS_KEY)), presetProblem: null, hiddenBases: savedBases(),
     hide: savedHide(), installing: null,
     init: async () => {
       if (!useCreate.getState().loaded) await useCreate.getState().load();
@@ -130,9 +174,9 @@ export const useModels = create<State>((set, get) => {
       clearTimeout(typing);
       const source = state.sources.find((one) => one.id === tab);
       if (!source) return set({ tab: MINE });
-      const families = siteFamilies(useCreate.getState().models).map((family) => family.id);
+      const families = offered(state);
       const fresh = () => keptFilters(savedFilters()[tab], source, families) ?? filtersFor(source, families);
-      set({ tab, filters: state.filters[tab] ? state.filters : { ...state.filters, [tab]: fresh() } });
+      set({ tab, presetProblem: null, filters: state.filters[tab] ? state.filters : { ...state.filters, [tab]: fresh() } });
       void get().search();
     },
     setText: (text) => {
@@ -152,10 +196,47 @@ export const useModels = create<State>((set, get) => {
       keep(HIDE_KEY, JSON.stringify(hide));
       set({ hide });
     },
+    savePreset: (name) => {
+      const state = get();
+      const source = sourceOf(state);
+      if (!source || !name.trim()) return;
+      const preset = presetOf(name, state.filters[source.id], state.hide);
+      const had = state.presets[source.id];
+      keepPresets({ ...state.presets, [source.id]: had ? withPreset(had, preset) : [preset] });
+    },
+    applyPreset: (name) => {
+      const state = get();
+      const source = sourceOf(state);
+      const preset = source ? state.presets[source.id]?.find((one) => one.name === name) : undefined;
+      if (!source || !preset) return;
+      const filters = keptFilters(preset, source, offered(state));
+      if (!filters) return set({ presetProblem: name });
+      set({ presetProblem: null });
+      get().setHide(preset.hide);
+      patchFilters((now) => ({ ...filters, text: now.text }));
+    },
+    dropPreset: (name) => {
+      const state = get();
+      const source = sourceOf(state);
+      const had = source ? state.presets[source.id] : undefined;
+      if (!source || !had) return;
+      keepPresets({ ...state.presets, [source.id]: had.filter((one) => one.name !== name) });
+    },
+    setBaseHidden: (id, hidden) => {
+      const state = get();
+      const hiddenBases = hidden ? [...state.hiddenBases.filter((one) => one !== id), id] : state.hiddenBases.filter((one) => one !== id);
+      const filters = Object.fromEntries(Object.entries(state.filters).map(([source, one]) => [source, { ...one, families: one.families.filter((family) => !hiddenBases.includes(family)) }]));
+      const source = sourceOf(state);
+      const changed = !!source && filters[source.id].families.length !== state.filters[source.id].families.length;
+      keep(BASES_KEY, JSON.stringify(hiddenBases));
+      keepFilters(filters);
+      set({ hiddenBases, filters });
+      if (changed) void get().search();
+    },
     setInstalling: (installing) => set({ installing }),
     setAdult: (adult) => {
       keep(ADULT_KEY, adult ? "1" : "0");
-      set({ adult });
+      set({ adult, pictures: {}, pictureProblems: {} });
       if (sourceOf(get())?.adult_toggle) void get().search();
       void get().reread();
     },
@@ -203,31 +284,46 @@ export const useModels = create<State>((set, get) => {
       const state = get();
       const mine = ++entryAsk;
       set({ opened, entry: null, entryPhase: "loading", entryProblem: null, version: null, installing: null });
-      const adult = state.adult && !!state.sources.find((source) => source.id === opened.source)?.adult_toggle;
       try {
-        const entry = await catalog.entry(opened.source, opened.id, adult);
-        if (mine === entryAsk) set((now) => ({ entry, entryPhase: "ready", version: entry.versions[0]?.id ?? null, marks: { ...now.marks, [`${entry.source}:${entry.id}`]: tileMark(entry, entry.versions) } }));
+        const entry = await catalog.entry(opened.source, opened.id, adultFor(state, opened.source));
+        if (mine === entryAsk) set((now) => ({ entry, entryPhase: "ready", version: entry.versions[0]?.id ?? null, ...learned(now, entry) }));
       } catch (problem) {
         if (mine === entryAsk) set({ entryPhase: "failed", entryProblem: failureView(problem) });
       }
     },
     reread: async () => {
       const state = get();
-      const { opened, version } = state;
-      if (!opened || state.entryPhase === "loading") return;
+      const { opened } = state;
+      if (!opened) return;
+      // A page that is still being read was asked for with the settings of before: it is asked for again.
+      if (state.entryPhase === "loading") return get().open(opened);
       const mine = ++entryAsk;
-      const adult = state.adult && !!state.sources.find((source) => source.id === opened.source)?.adult_toggle;
       try {
-        const entry = await catalog.entry(opened.source, opened.id, adult);
+        const entry = await catalog.entry(opened.source, opened.id, adultFor(state, opened.source));
         if (mine !== entryAsk) return;
-        const kept = entry.versions.find((one) => one.id === version) ?? entry.versions[0];
-        set((now) => ({
-          entry, entryPhase: "ready", entryProblem: null, version: kept ? kept.id : null,
-          marks: { ...now.marks, [`${entry.source}:${entry.id}`]: tileMark(entry, entry.versions) },
-          items: now.items.map((card) => (card.source === entry.source && card.id === entry.id ? { ...card, installed: entry.installed } : card)),
-        }));
+        set((now) => {
+          const kept = entry.versions.find((one) => one.id === now.version) ?? entry.versions[0];
+          return { entry, entryPhase: "ready", entryProblem: null, version: kept ? kept.id : null, ...learned(now, entry) };
+        });
       } catch (problem) {
         if (mine === entryAsk) set({ entry: null, entryPhase: "failed", entryProblem: failureView(problem) });
+      }
+    },
+    hover: async (card) => {
+      const key = keyOf(card);
+      const state = get();
+      const waited = state.pictureProblems[key]?.seconds != null && Date.now() >= hoverWaitsUntil;
+      if (hovering || state.pictures[key] || (state.pictureProblems[key] && !waited) || Date.now() < hoverWaitsUntil) return;
+      hovering = true;
+      try {
+        const entry = await catalog.entry(card.source, card.id, adultFor(state, card.source));
+        set((now) => learned(now, entry));
+      } catch (problem) {
+        const view = failureView(problem);
+        if (view.seconds !== null) hoverWaitsUntil = Date.now() + view.seconds * 1000;
+        set((now) => ({ pictureProblems: { ...now.pictureProblems, [key]: view } }));
+      } finally {
+        hovering = false;
       }
     },
     close: () => {

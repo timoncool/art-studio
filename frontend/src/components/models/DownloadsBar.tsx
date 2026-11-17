@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ExternalLink, KeyRound, Loader2, Pause, Play, RotateCw, X } from "lucide-react";
+import { ExternalLink, KeyRound, Loader2, Pause, Play, RotateCw, TriangleAlert, X } from "lucide-react";
 import ConfirmDialog from "../ConfirmDialog";
 import type { DownloadJob } from "../../lib/api";
 import { named } from "../../lib/a11y";
@@ -8,7 +8,7 @@ import { fmtBytes } from "../../lib/format";
 import { useDownloadErrorText } from "../../lib/setupText";
 import type { ModelInstall } from "../create/useModelInstall";
 import { useAssets } from "./assetsStore";
-import { downloadsSum, wantsKey } from "./modelsLogic";
+import { downloadsSum, shownJob, wantsKey } from "./modelsLogic";
 import { useModels } from "./modelsStore";
 
 const PHASES = { waiting: "downloads.phaseWaiting", verify: "downloads.phaseVerify", download: "downloads.phaseDownload", extract: "downloads.phaseExtract", "": "downloads.phaseStarting" } as const;
@@ -16,22 +16,24 @@ const PHASES = { waiting: "downloads.phaseWaiting", verify: "downloads.phaseVeri
 /** The site a download's file is of: the downloader's id of such a file starts with `catalog:<source>:`. */
 const siteOf = (job: DownloadJob): string | null => /^catalog:([^:]+):/.exec(job.ids[0] ?? "")?.[1] ?? null;
 
-/** Every download at the bottom of the screen: the one that runs or is stopped, the files that wait for it, their sum and the free space. */
+/** Every download at the bottom of the screen: the one that runs or is stopped, the files that wait for it, their sum and the free space; and what went wrong with a download's action or with reading the downloader. */
 export default function DownloadsBar({ install }: { install: ModelInstall }) {
   const { t } = useTranslation();
   const errText = useDownloadErrorText();
   const waiting = useAssets((s) => s.waiting);
   const aside = useAssets((s) => s.aside);
   const placed = useAssets((s) => s.placed);
+  const driveProblem = useAssets((s) => s.driveProblem);
   const sources = useModels((s) => s.sources);
   const [dropping, setDropping] = useState<DownloadJob | null>(null);
-  const active = install.status?.active;
-  const job = active && active.status !== "completed" && active.id !== aside ? active : null;
+  const job = shownJob(install.status?.active, aside);
   const free = install.status ? install.status.freeBytes : null;
   const sum = downloadsSum(job, waiting, free);
-  if (sum.count === 0) return null;
+  const unread = install.statusError ?? driveProblem;
+  if (sum.count === 0 && !install.error && !unread) return null;
 
   const running = job?.status === "downloading";
+  const refused = waiting.filter((one) => one.problem).length;
   const site = job ? sources.find((source) => source.id === siteOf(job)) : undefined;
   const place = job ? placed[job.ids[0]] : undefined;
   const drop = (one: DownloadJob) => {
@@ -48,7 +50,21 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
 
   return (
     <section className="md-bar" aria-label={t("models.bar.title")}>
-      <div className="md-bar-sum" aria-live="polite">
+      {unread && (
+        <div className="md-bar-alert" role="alert">
+          <TriangleAlert size={14} />
+          <span className="md-bar-alert-text"><b>{t("models.alert.unread")}</b><small title={unread}>{t("models.alert.unreadWhat", { why: unread })}</small></span>
+          <button type="button" className="md-btn" onClick={() => { install.reload(); void useAssets.getState().drive(); }}><RotateCw size={14} />{t("models.error.retry")}</button>
+        </div>
+      )}
+      {install.error && (
+        <div className="md-bar-alert" role="alert">
+          <TriangleAlert size={14} />
+          <span className="md-bar-alert-text"><b>{t("models.alert.refused")}</b><small>{install.error}</small></span>
+          <button type="button" className="md-icon" {...named(t("a11y.close"))} onClick={install.clearError}><X size={16} /></button>
+        </div>
+      )}
+      {sum.count > 0 && <div className="md-bar-sum" aria-live="polite">
         <span className="md-kick">{t("models.bar.title")}</span>
         <span className="mono">{t("models.bar.sum", { count: sum.count, done: fmtBytes(sum.done), total: fmtBytes(sum.total) })}</span>
         {sum.speed > 0 && <span className="mono">{t("downloads.speed", { speed: fmtBytes(sum.speed) })}</span>}
@@ -56,8 +72,9 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
         <span className={`mono${sum.short > 0 ? " bad" : ""}`}>
           {sum.free === null ? t("downloads.freeUnknown") : sum.short > 0 ? t("downloads.noSpace", { need: fmtBytes(sum.left), free: fmtBytes(sum.free) }) : t("downloads.free", { size: fmtBytes(sum.free) })}
         </span>
+        {refused > 0 && <button type="button" className="md-btn" onClick={() => useAssets.getState().retryFailed()}><RotateCw size={14} />{t("models.alert.retryFailed", { count: refused })}</button>}
         {waiting.length > 1 && <button type="button" className="md-btn" onClick={() => waiting.forEach((one) => useAssets.getState().drop(one.ask))}>{t("models.bar.clear", { count: waiting.length })}</button>}
-      </div>
+      </div>}
       <ul className="md-bar-rows">
         {job && (
           <li className="md-bar-row">

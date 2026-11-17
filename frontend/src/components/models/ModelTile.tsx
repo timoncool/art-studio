@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowUpCircle, Check, CircleSlash, Clock, Coins, Download, Heart, Lock } from "lucide-react";
+import { ArrowUpCircle, Check, CircleSlash, Clock, Coins, Download, Heart, ImageOff, Lock } from "lucide-react";
 import { named } from "../../lib/a11y";
 import type { Access, Card } from "../../lib/catalog";
 import Cover from "./Cover";
-import { baseWord, blurRadius, dateWord, tileMark, type Family } from "./modelsLogic";
+import { baseWord, blurRadius, dateWord, HOVER_STEP_MS, menuAt, tileMark, type Family, type MenuAt, type Owned } from "./modelsLogic";
 import { useModels } from "./modelsStore";
+import { usePicks } from "./picksStore";
 
 /** The mark of an access that is not open: early access with its date, paid, gated. */
 export function AccessMark({ access }: { access: Access | null }) {
@@ -21,28 +22,61 @@ export function AccessMark({ access }: { access: Access | null }) {
   );
 }
 
-/** A model of a site in the grid: the cover fills the tile, the name and the author lie on a gradient at its bottom. */
-export default function ModelTile({ card, families, tile, adult, onOpen }: { card: Card; families: Family[]; tile: number; adult: boolean; onOpen: () => void }) {
+const HOVER_DWELL_MS = 700;
+
+/**
+ * A model of a site in the grid: the cover fills the tile, the name and the author lie on a gradient at its bottom.
+ * Under the pointer the tile walks through the model's examples, read once after a pause; a video cover plays instead.
+ */
+export default function ModelTile({ card, families, tile, adult, owned, onOpen, onMenu }: {
+  card: Card; families: Family[]; tile: number; adult: boolean; owned: Owned; onOpen: () => void; onMenu: (at: MenuAt) => void;
+}) {
   const { t, i18n } = useTranslation();
   const [over, setOver] = useState(false);
+  const [step, setStep] = useState(0);
   const count = new Intl.NumberFormat(i18n.language, { notation: "compact", maximumFractionDigits: 1 });
   const base = baseWord(card, families);
   const key = `${card.source}:${card.id}`;
-  const read = useModels((s) => s.marks[key]);
-  const mark = read === undefined ? tileMark(card, null) : read;
+  const newest = useModels((s) => s.newest[key]);
+  const pictures = useModels((s) => s.pictures[key]);
+  const unread = useModels((s) => s.pictureProblems[key]);
+  const picked = usePicks((s) => s.picks.some((one) => one.key === key));
+  const mark = tileMark(card, owned, newest);
   const level = card.cover?.adult_level ?? card.adult_level;
+  const still = card.cover?.kind !== "video";
+  const walks = over && still && !!pictures && pictures.length > 1;
+
+  useEffect(() => {
+    if (!over || !still) return;
+    const dwell = window.setTimeout(() => { void useModels.getState().hover({ source: card.source, id: card.id }); }, HOVER_DWELL_MS);
+    return () => window.clearTimeout(dwell);
+  }, [over, still, card.source, card.id]);
+  useEffect(() => {
+    if (!walks) return;
+    const timer = window.setInterval(() => setStep((now) => now + 1), HOVER_STEP_MS);
+    return () => window.clearInterval(timer);
+  }, [walks]);
+
+  // The first example is the cover as a rule, so the walk starts from the second.
+  const shown = walks ? pictures[(step + 1) % pictures.length] : card.cover;
+  const toggle = () => usePicks.getState().toggle({ source: card.source, id: card.id, name: card.name });
   return (
-    <button type="button" className={`md-tile${mark ? ` ${mark}` : ""}`} data-tile={`${card.source}:${card.id}`} aria-label={card.author ? `${card.name}, ${card.author}` : card.name}
-      onClick={onOpen} onMouseEnter={() => setOver(true)} onMouseLeave={() => setOver(false)} onFocus={() => setOver(true)} onBlur={() => setOver(false)}>
-      <Cover media={card.cover} blur={blurRadius(card.cover?.adult_level ?? card.adult_level, tile, adult)} label={card.name} active={over} />
-      <span className="md-marks">
+    <div className="md-tilebox">
+      <button type="button" className={`md-tile${mark ? ` ${mark}` : ""}${picked ? " picked" : ""}`} data-tile={key} aria-label={card.author ? `${card.name}, ${card.author}` : card.name}
+        onClick={(event) => (event.ctrlKey || event.metaKey || event.shiftKey ? toggle() : onOpen())}
+        onKeyDown={(event) => { if (event.code === "KeyX" && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); toggle(); } }}
+        onContextMenu={(event) => { event.preventDefault(); onMenu(menuAt(event)); }}
+        onMouseEnter={() => setOver(true)} onMouseLeave={() => setOver(false)} onFocus={() => setOver(true)} onBlur={() => setOver(false)}>
+        <Cover key={shown?.url} media={shown} blur={blurRadius(shown ? shown.adult_level : level, tile, adult)} label={card.name} active={over} />
+        <span className="md-marks">
         {mark === "installed" && <span className="md-mark good"><Check size={14} />{t("setup.installed")}</span>}
         {mark === "outdated" && <span className="md-mark warn"><ArrowUpCircle size={14} />{t("models.mark.outdated")}</span>}
         {level > 0 && <span className="md-mark mono" {...named(t("models.adultLevel", { level }))}>18+</span>}
         <AccessMark access={card.access} />
         {!card.family && <span className="md-mark warn" {...named(t("models.noRecipe"))}><CircleSlash size={14} /></span>}
-      </span>
-      <span className="md-cap">
+          {unread && over && <span className="md-mark warn" {...named(t("models.picturesUnread", { why: unread.seconds !== null ? t("models.error.wait", { seconds: unread.seconds }) : unread.text ?? t("models.error.offline") }))}><ImageOff size={14} /></span>}
+        </span>
+        <span className="md-cap">
         <span className="md-chips">
           <span className="md-chip" title={card.sub_kind ?? undefined}>{t(`models.kind.${card.kind}`)}</span>
           {base && <span className="md-chip">{base}</span>}
@@ -56,6 +90,10 @@ export default function ModelTile({ card, families, tile, adult, onOpen }: { car
           </span>
         )}
       </span>
-    </button>
+      </button>
+      <button type="button" role="checkbox" aria-checked={picked} className={`md-check${picked ? " on" : ""}`} {...named(t("models.pick.tile", { name: card.name }))} onClick={toggle}>
+        {picked && <Check size={14} />}
+      </button>
+    </div>
   );
 }

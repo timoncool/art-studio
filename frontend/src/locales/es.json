@@ -742,6 +742,74 @@
       "saved": "La clave funciona y está guardada",
       "removed": "La clave se ha quitado"
     },
+    "picturesUnread": "No se leyeron los ejemplos: {{why}}",
+    "copied": "Copiado",
+    "copyFailed": "No se copió: {{why}}",
+    "baseDiffers": "El archivo dice que su base es {{file}}, el sitio dice {{site}}: puede no servir para este modelo.",
+    "selectKey": "marcar",
+    "pick": {
+      "tile": "Marcar «{{name}}» para una descarga por lotes",
+      "title": "Seleccionado",
+      "sum": "{{count}} · {{size}} por descargar",
+      "reading": "Páginas en lectura: {{count}}",
+      "download": "Descargar lo seleccionado ({{count}} · {{size}})",
+      "clear": "Quitar la selección",
+      "retry": "Leer de nuevo ({{count}})",
+      "unverified": "El sitio no indica tamaño o hash: revise el archivo antes de descargarlo",
+      "nothing": "El sitio no ofrece ningún archivo para descargar"
+    },
+    "links": {
+      "open": "Por enlaces",
+      "title": "Añadir modelos por enlaces",
+      "hint": "Un enlace por línea: páginas de modelos de Civitai o Hugging Face, o un id propietario/nombre. Cada modelo pasa a la selección con su archivo principal; no se descarga nada hasta que pulse «Descargar lo seleccionado».",
+      "add": "Añadir a la selección",
+      "bad": "No es la página de un modelo ({{count}}): corrija estas líneas o quítelas."
+    },
+    "presets": {
+      "title": "Ajustes guardados",
+      "none": "Aún no hay filtros guardados.",
+      "name": "Nombre del ajuste",
+      "save": "Guardar los filtros",
+      "drop": "Quitar el ajuste «{{name}}»",
+      "stale": "«{{name}}» ya no sirve para este sitio: su orden ya no existe. Guarde los filtros de nuevo."
+    },
+    "bases": {
+      "title": "Bases visibles",
+      "hint": "Una base sin marca no se ofrece entre los filtros."
+    },
+    "menu": {
+      "title": "Acciones: {{name}}",
+      "open": "Abrir",
+      "pick": "Marcar para una descarga por lotes",
+      "select": "Marcar",
+      "unpick": "Quitar de la selección",
+      "copyLink": "Copiar el enlace",
+      "copySyntax": "Copiar la llamada del LoRA para un prompt",
+      "copyPath": "Copiar la ruta del archivo",
+      "example": "Al generador con su ejemplo",
+      "triggers": "Palabras de activación al prompt"
+    },
+    "alert": {
+      "unread": "No se leyó el estado del descargador",
+      "unreadWhat": "Las descargas no se pueden mostrar ni iniciar hasta que el servicio del estudio responda. Compruebe que está en marcha. ({{why}})",
+      "refused": "La descarga no se inició",
+      "retryFailed": "Reintentar las fallidas ({{count}})"
+    },
+    "several": {
+      "several": "Varios",
+      "severalHint": "Un clic marca una tesela, el ratón dibuja un marco, Ctrl+A toma todas (B)",
+      "tick": "Marcar «{{name}}»",
+      "chosen": "{{count}} · libera {{size}}",
+      "deleteChosen": "Eliminar lo seleccionado",
+      "titleMany": "¿Eliminar {{count}} archivos?",
+      "doneMany": "Archivos eliminados: {{count}}"
+    },
+    "batch": {
+      "retryFailed": "Reintentar las descargas fallidas",
+      "pickOpen": "Marcar o desmarcar el modelo abierto para una descarga por lotes",
+      "pickDownload": "Descargar los modelos seleccionados",
+      "several": "Modelos: marcar varios archivos instalados"
+    },
     "keysLine": {
       "search": "buscar",
       "move": "entre tarjetas",

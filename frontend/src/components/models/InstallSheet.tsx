@@ -84,6 +84,9 @@ export default function InstallSheet({ entry, version, file, free, families, onC
         {seen.phase === "reading" && <p className="md-quiet md-inline" role="status"><Loader2 size={14} className="animate-spin" />{t("models.install.reading")}</p>}
         {seen.phase === "failed" && <p className="md-quiet">{t("models.install.unread", { why: seen.problem.text ?? t("models.error.offline") })}</p>}
         {!version.family && <p className="md-missing"><CircleSlash size={14} />{t("models.noRecipe")}</p>}
+        {peek?.family && version.family && peek.family !== version.family && (
+          <p className="md-missing"><TriangleAlert size={14} />{t("models.baseDiffers", { file: peek.base ?? peek.family, site: base ?? version.family })}</p>
+        )}
         {check.missing.length > 0 && (
           <p className="md-missing"><TriangleAlert size={14} />{t("models.install.unverified", { what: check.missing.map((what) => t(`models.install.missing.${what}`)).join(", ") })}</p>
         )}

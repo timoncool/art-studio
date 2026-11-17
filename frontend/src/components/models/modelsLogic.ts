@@ -85,8 +85,8 @@ export function keptFilters(kept: unknown, source: Pick<SourceInfo, "many_famili
 /** What a person does not want to see in a site's grid. */
 export type Hide = { installed: boolean; early: boolean; paid: boolean };
 
-export function shownCards<T extends Pick<Card, "installed" | "access">>(cards: T[], hide: Hide): T[] {
-  return cards.filter((card) => !(hide.installed && card.installed) && !(hide.early && card.access?.kind === "early_access") && !(hide.paid && card.access?.kind === "paid"));
+export function shownCards<T extends Pick<Card, "source" | "id" | "installed" | "access">>(cards: T[], hide: Hide, owned: Owned): T[] {
+  return cards.filter((card) => !(hide.installed && cardAsset(card, owned)) && !(hide.early && card.access?.kind === "early_access") && !(hide.paid && card.access?.kind === "paid"));
 }
 
 /** The query string of `/catalog/search`; a field the source does not have is not sent. */
@@ -169,7 +169,7 @@ export function gridTakes(key: string, active: Element | null, screen: Element |
   const arrow = key.startsWith("Arrow");
   if (!active || active.tagName === "BODY" || active === body) return arrow || key === "Enter";
   if (!arrow || !screen?.contains(active)) return false;
-  if (active.closest('[data-tile], input, select, textarea, [contenteditable], [role="dialog"], [role="alertdialog"]')) return false;
+  if (active.closest('[data-tile], input, select, textarea, details, [contenteditable], [role="dialog"], [role="alertdialog"], [role="menu"]')) return false;
   return key === "ArrowDown" || !active.closest('[role="tab"]');
 }
 
@@ -183,10 +183,46 @@ export function versionMarks(versions: Pick<Version, "installed">[]): VersionMar
 
 export type TileMark = "installed" | "outdated";
 
-/** The frame of a tile: the model is in the library; with its page read, whether a newer version than the installed one is out. */
-export function tileMark(card: Pick<Card, "installed">, versions: Pick<Version, "installed">[] | null): TileMark | null {
-  if (!card.installed) return null;
-  return versions && versionMarks(versions).some((mark) => mark.newer) ? "outdated" : "installed";
+/** The installed files as the window knows them now, without the ones being deleted; null until the library is read. */
+export type Owned = Pick<Asset, "id" | "sha256" | "origin">[] | null;
+
+const ofCard = (card: Pick<Card, "source" | "id" | "installed">) => (asset: NonNullable<Owned>[number]) =>
+  asset.id === card.installed || (asset.origin?.source === card.source && asset.origin.entry === card.id);
+
+/**
+ * The asset a card of a site is on this computer. The library as it is now decides: a card's own mark is from the moment
+ * of its search, so it is trusted only until the library is read.
+ */
+export function cardAsset(card: Pick<Card, "source" | "id" | "installed">, owned: Owned): string | null {
+  if (owned === null) return card.installed;
+  return owned.find(ofCard(card))?.id ?? null;
+}
+
+/** The newest version of a model as its page named it: the version's id and the hashes of its files. */
+export type Newest = { version: string; hashes: string[] };
+
+export function newestOf(versions: Pick<Version, "id" | "files">[]): Newest | null {
+  const first = versions[0];
+  if (!first) return null;
+  return { version: first.id, hashes: first.files.flatMap((file) => (file.sha256 ? [file.sha256.toLowerCase()] : [])) };
+}
+
+/**
+ * The frame of a tile: the model is in the library; with its page read (`newest`), whether the installed file is of an older
+ * version. A file that came without its page and a newest version without hashes cannot be compared: the frame stays "installed".
+ */
+export function tileMark(card: Pick<Card, "source" | "id" | "installed">, owned: Owned, newest: Newest | undefined): TileMark | null {
+  if (!cardAsset(card, owned)) return null;
+  if (!owned || !newest) return "installed";
+  const mine = owned.filter(ofCard(card));
+  if (mine.some((asset) => asset.origin?.version === newest.version || newest.hashes.includes(asset.sha256.toLowerCase()))) return "installed";
+  const comparable = newest.hashes.length > 0 || mine.some((asset) => asset.origin?.source === card.source && asset.origin.entry === card.id);
+  return comparable ? "outdated" : "installed";
+}
+
+/** The download a person sees: the one that runs or is stopped, unless it was set aside (`aside` is its id). */
+export function shownJob<T extends Pick<DownloadJob, "id" | "status">>(active: T | null | undefined, aside: string | null): T | null {
+  return active && active.status !== "completed" && active.id !== aside ? active : null;
 }
 
 export function sizeAccepted(size: Size, rule: SizeRule): boolean {
@@ -444,4 +480,161 @@ export function loraCard<T extends Pick<Card, "name" | "kind">>(name: string, ca
 /** The file of a version a download takes when none is chosen: the one the site marks as primary, else the first. */
 export function primaryFile<T extends Pick<FileRef, "primary">>(files: T[]): T | null {
   return files.find((file) => file.primary) ?? files[0] ?? null;
+}
+
+
+/** Whether a batch may take a file without a question: a file behind a key that is not set, or one the site states no size or hash for, needs a person's look. */
+export type FileVerdict = "ready" | "have" | "key" | "unverified";
+
+export function fileVerdict(file: Pick<FileRef, "bytes" | "sha256" | "needs_key" | "installed">, source: Pick<SourceInfo, "key_set"> | undefined): FileVerdict {
+  if (file.installed) return "have";
+  const check = installCheck(file, source, null);
+  return check.needsKey ? "key" : check.missing.length > 0 ? "unverified" : "ready";
+}
+
+/** What a batch knows of a chosen model or file. */
+export type Picked =
+  | { state: "reading" }
+  | { state: "ready"; version: string; file: string; bytes: number }
+  | { state: "have" }
+  | { state: "look"; why: "key" | "unverified" | "nothing" }
+  | { state: "failed"; problem: FailureView };
+
+/** What a batch downloads of a model chosen by its tile or its link: the main file of the newest version. */
+export function pickOf(versions: Pick<Version, "id" | "files" | "installed">[], source: Pick<SourceInfo, "key_set"> | undefined): Picked {
+  const version = versions[0];
+  const file = version ? primaryFile(version.files) : null;
+  if (!version || !file) return { state: "look", why: "nothing" };
+  if (version.installed) return { state: "have" };
+  const verdict = fileVerdict(file, source);
+  if (verdict === "have") return { state: "have" };
+  return verdict === "ready" ? { state: "ready", version: version.id, file: file.name, bytes: file.bytes } : { state: "look", why: verdict };
+}
+
+export type PicksSum = {
+  count: number;
+  /** How many of the chosen can be downloaded now, and their size. */
+  ready: number; bytes: number;
+  reading: number;
+  /** How many need a person: a key, a check, a failed read. */
+  held: number;
+  short: number;
+};
+
+/** The selection bar's sum: what is chosen, what of it can go to the queue and whether the disk has room for it. */
+export function picksSum(picks: { picked: Picked }[], free: number | null): PicksSum {
+  const ready = picks.flatMap((one) => (one.picked.state === "ready" ? [one.picked] : []));
+  const bytes = ready.reduce((sum, one) => sum + one.bytes, 0);
+  return {
+    count: picks.length, ready: ready.length, bytes,
+    reading: picks.filter((one) => one.picked.state === "reading").length,
+    held: picks.filter((one) => one.picked.state === "look" || one.picked.state === "failed").length,
+    short: free === null ? 0 : Math.max(0, bytes - free),
+  };
+}
+
+/** Links pasted one per line: the model pages among them, each once, and the lines that are not a model's page. */
+export function readLinks(text: string): { found: { source: "civitai" | "hf"; id: string }[]; bad: string[] } {
+  const found: { source: "civitai" | "hf"; id: string }[] = [];
+  const bad: string[] = [];
+  for (const line of text.split(/\r?\n/).map((one) => one.trim()).filter(Boolean)) {
+    const one = recognise(line);
+    if (one.kind !== "entry") bad.push(line);
+    else if (!found.some((had) => had.source === one.source && had.id === one.id)) found.push({ source: one.source, id: one.id });
+  }
+  return { found, bad };
+}
+
+export const HOVER_PICTURES = 6;
+export const HOVER_STEP_MS = 1200;
+
+/** The pictures a tile walks through under the pointer: the examples of the newest version, each address once. */
+export function hoverPictures(versions: Pick<Version, "examples">[]): Example["media"][] {
+  const seen = new Set<string>();
+  const [newest] = versions;
+  if (!newest) return [];
+  const pictures = newest.examples.flatMap((example) => {
+    if (example.media.kind !== "image" || seen.has(example.media.url)) return [];
+    seen.add(example.media.url);
+    return [example.media];
+  });
+  return pictures.slice(0, HOVER_PICTURES);
+}
+
+/** Filters of a site's tab kept under a name. */
+export type Preset = { name: string; kind: Kind | null; families: string[]; sort: Sort; period: Period; hide: Hide };
+
+export function presetOf(name: string, filters: Filters, hide: Hide): Preset {
+  return { name: name.trim(), kind: filters.kind, families: [...filters.families], sort: filters.sort, period: filters.period, hide: { ...hide } };
+}
+
+/** The presets with one more: a preset of the same name is replaced. */
+export function withPreset(list: Preset[], preset: Preset): Preset[] {
+  const same = (one: Preset) => one.name.toLocaleLowerCase() === preset.name.toLocaleLowerCase();
+  return list.some(same) ? list.map((one) => (same(one) ? preset : one)) : [...list, preset];
+}
+
+/** The presets as they were kept, by source; what is not a preset is left out. */
+export function keptPresets(kept: unknown): Record<string, Preset[]> {
+  if (!kept || typeof kept !== "object") return {};
+  const flag = (hide: unknown, name: keyof Hide) => !!hide && typeof hide === "object" && (hide as Record<string, unknown>)[name] === true;
+  return Object.fromEntries(Object.entries(kept as Record<string, unknown>).map(([source, list]) => [source, (Array.isArray(list) ? list : []).flatMap((one: unknown) => {
+    if (!one || typeof one !== "object") return [];
+    const { name, kind, families, sort, period, hide } = one as Record<string, unknown>;
+    const kinded = KINDS.find((known) => known === kind);
+    const span = PERIODS.find((known) => known === period);
+    if (typeof name !== "string" || !name.trim() || kinded === undefined || !span || typeof sort !== "string" || !Array.isArray(families)) return [];
+    return [{
+      name: name.trim(), kind: kinded, families: families.filter((id): id is string => typeof id === "string"), sort: sort as Sort, period: span,
+      hide: { installed: flag(hide, "installed"), early: flag(hide, "early"), paid: flag(hide, "paid") },
+    }];
+  })]));
+}
+
+/** The base chips a site's tab offers: the families without the ones a person hid. */
+export function offeredFamilies(families: Family[], hidden: string[]): Family[] {
+  return families.filter((family) => !hidden.includes(family.id));
+}
+
+export type Frame = { left: number; top: number; right: number; bottom: number };
+
+/** The tiles of a grid a frame drawn with the mouse touches; the frame is in the grid's own coordinates. */
+export function tilesInFrame(count: number, columns: number, width: number, rowHeight: number, gap: number, frame: Frame): number[] {
+  const tileWidth = (width - gap * (columns - 1)) / columns;
+  const [left, right] = [Math.min(frame.left, frame.right), Math.max(frame.left, frame.right)];
+  const [top, bottom] = [Math.min(frame.top, frame.bottom), Math.max(frame.top, frame.bottom)];
+  const touched: number[] = [];
+  for (let at = 0; at < count; at++) {
+    const x = (at % columns) * (tileWidth + gap);
+    const y = Math.floor(at / columns) * (rowHeight + gap);
+    if (x <= right && x + tileWidth >= left && y <= bottom && y + rowHeight >= top) touched.push(at);
+  }
+  return touched;
+}
+
+/** The words that call an installed LoRA in a prompt of the programs that load one by its file's name. */
+export function loraSyntax(asset: Pick<Asset, "file">): string {
+  const name = asset.file.split("/").pop() ?? asset.file;
+  return `<lora:${name.replace(/\.[^.]+$/, "")}:1>`;
+}
+
+/** The selection after a click on a tile's box: with Shift, every tile from the last clicked one to this one is taken too. */
+export function toggled(chosen: string[], order: string[], id: string, anchor: string | null, range: boolean): string[] {
+  const from = anchor === null ? -1 : order.indexOf(anchor);
+  const to = order.indexOf(id);
+  if (range && from >= 0 && to >= 0) {
+    const span = order.slice(Math.min(from, to), Math.max(from, to) + 1);
+    return [...chosen, ...span.filter((one) => !chosen.includes(one))];
+  }
+  return chosen.includes(id) ? chosen.filter((one) => one !== id) : [...chosen, id];
+}
+
+
+export type MenuAt = { x: number; y: number; back: HTMLElement | null };
+
+/** Where a tile's menu opens for a right click or the menu key: at the pointer, or on the tile when the event carries no place. */
+export function menuAt(event: { clientX: number; clientY: number; currentTarget: HTMLElement }): MenuAt {
+  const box = event.currentTarget.getBoundingClientRect();
+  const byKey = event.clientX === 0 && event.clientY === 0;
+  return { x: byKey ? box.left + box.width / 2 : event.clientX, y: byKey ? box.top + box.height / 3 : event.clientY, back: event.currentTarget };
 }

@@ -18,8 +18,9 @@ import Failure from "./Failure";
 import InstallSheet from "./InstallSheet";
 import LoraSheet from "./LoraSheet";
 import { AccessMark } from "./ModelTile";
-import { baseWord, blurRadius, dateWord, exampleLoras, exampleRecipe, fileJobId, plainText, versionMarks, type Family } from "./modelsLogic";
+import { baseWord, blurRadius, dateWord, exampleLoras, exampleRecipe, fileJobId, fileVerdict, picksSum, plainText, shownJob, versionMarks, type Family } from "./modelsLogic";
 import { MINE, useModels } from "./modelsStore";
+import { fileKey, usePicks } from "./picksStore";
 import { addToPrompt, sendToCreate } from "./toCreate";
 
 const EXAMPLE_TILE = 220;
@@ -91,7 +92,10 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
   const absentView = absent ? install.view(absent) : null;
   const parts = absentView ? absentView.need.ids.flatMap((id) => install.status?.components.filter((part) => part.id === id).map((part) => part.name) ?? []) : [];
   const free = install.status ? install.status.freeBytes : null;
-  const active = install.status?.active;
+  const aside = useAssets((s) => s.aside);
+  const picks = usePicks((s) => s.picks);
+  const seen = shownJob(install.status?.active, aside);
+  const batch = picksSum(picks, free);
 
   const toCreate = (example: Example) => {
     if (exampleLoras(example).length > 0) return setLorasOf(example);
@@ -152,13 +156,21 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
           <span className="md-kick">{t("models.page.download")}</span>
           {version.files.map((file) => {
             const id = fileJobId({ source: entry.source, entry: entry.id, version: version.id, file: file.name });
-            const job = active && active.status !== "completed" && active.ids.includes(id) ? active : null;
+            const job = seen && seen.ids.includes(id) ? seen : null;
             const queued = waiting.some((one) => fileJobId(one.ask) === id);
             const have = file.installed;
             const path = file.installed ? assets.find((asset) => asset.id === file.installed)?.file : undefined;
             const pct = job && job.total > 0 ? Math.round(Math.min(100, (job.downloaded / job.total) * 100)) : 0;
+            const idle = !file.installed && !job && !queued;
+            const verdict = fileVerdict(file, source);
+            const ticked = picks.some((one) => one.key === fileKey(entry.source, entry.id, version.id, file.name));
             return (
-              <div key={file.url} className="md-file">
+              <div key={file.url} className={`md-file${file.installed ? " have" : ""}`}>
+                {idle && (
+                  <input type="checkbox" className="md-tick" checked={ticked} disabled={verdict !== "ready" && !ticked} aria-label={t("models.pick.tile", { name: file.name })}
+                    title={verdict === "key" ? t("models.needsKey") : verdict === "unverified" ? t("models.pick.unverified") : t("models.pick.tile", { name: file.name })}
+                    onChange={() => usePicks.getState().toggleFile(entry, version.id, file)} />
+                )}
                 <span className="md-file-text">
                   <b title={file.name}>{file.name}</b>
                   <small>
@@ -177,10 +189,16 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
                   )}
                 </span>
                 {have && <button type="button" className="md-btn" onClick={() => toMine(have)}><FolderOpen size={14} />{t("models.own.show")}</button>}
-                {!file.installed && !job && !queued && <button type="button" className="md-btn" onClick={() => setInstalling(file)}><Download size={14} />{t("setup.downloadOne")}</button>}
+                {idle && <button type="button" className="md-btn" onClick={() => setInstalling(file)}><Download size={14} />{t("setup.downloadOne")}</button>}
               </div>
             );
           })}
+          {batch.ready > 0 && (
+            <div className="md-acts">
+              <button type="button" className="md-btn main" disabled={batch.short > 0} onClick={usePicks.getState().download}><Download size={14} />{t("models.pick.download", { count: batch.ready, size: fmtBytes(batch.bytes) })}</button>
+              {batch.short > 0 && free !== null && <span className="md-quiet bad">{t("downloads.noSpace", { need: fmtBytes(batch.bytes), free: fmtBytes(free) })}</span>}
+            </div>
+          )}
         </section>
 
         {version.triggers.length > 0 && (

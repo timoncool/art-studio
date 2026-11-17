@@ -21,11 +21,14 @@ export type ModelInstall = {
   /** The components a download was asked for and is being confirmed. */
   asking: string[] | null;
   error: string | null;
+  clearError: () => void;
+  /** Why the downloader's state could not be read; null once it is read again. */
+  statusError: string | null;
+  /** Reads the status again, so a download started outside this hook shows at once; a failure is kept in `statusError`. */
+  reload: () => void;
   ask: (ids: string[] | null) => void;
   start: (ids: string[]) => Promise<void>;
   pause: () => void;
-  /** Reads the status again: a download started outside this hook shows at once. */
-  refresh: () => Promise<unknown>;
   view: (card: Pick<ModelCard, "components">) => InstallView;
 };
 
@@ -33,7 +36,7 @@ export type ModelInstall = {
 export function useModelInstall(onSettled: () => void): ModelInstall {
   const { t } = useTranslation();
   const errText = useDownloadErrorText();
-  const { status, refresh, downloading } = useSetupStatus(onSettled);
+  const { status, error: statusError, refresh, reload, downloading } = useSetupStatus(onSettled);
   const [asking, setAsking] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fail = (e: unknown) => setError(e instanceof SetupError ? errText(e.code) : e instanceof Error ? e.message : String(e));
@@ -56,5 +59,5 @@ export function useModelInstall(onSettled: () => void): ModelInstall {
       : `${t("create.notInstalled")}${need.bytes > 0 ? ` · ${fmtBytes(need.bytes)}` : ""}`;
     return { need, job, running, paused, failed, pct, line, cause: failed ? job.error ?? undefined : undefined };
   };
-  return { status, downloading, asking, error, ask: setAsking, start, pause, refresh, view };
+  return { status, downloading, asking, error, clearError: () => setError(null), statusError, reload, ask: setAsking, start, pause, view };
 }

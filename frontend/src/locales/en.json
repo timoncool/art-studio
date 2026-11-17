@@ -740,6 +740,74 @@
       "saved": "The key works and is saved",
       "removed": "The key is removed"
     },
+    "picturesUnread": "The examples were not read: {{why}}",
+    "copied": "Copied",
+    "copyFailed": "Not copied: {{why}}",
+    "baseDiffers": "The file says its base is {{file}}, the site says {{site}}: it may not suit this model.",
+    "selectKey": "select",
+    "pick": {
+      "tile": "Select {{name}} for a batch download",
+      "title": "Selected",
+      "sum": "{{count}} · {{size}} to download",
+      "reading": "Pages being read: {{count}}",
+      "download": "Download selected ({{count}} · {{size}})",
+      "clear": "Clear the selection",
+      "retry": "Read again ({{count}})",
+      "unverified": "The site states no size or hash: look at the file before the download",
+      "nothing": "The site lists no file to download"
+    },
+    "links": {
+      "open": "By links",
+      "title": "Add models by links",
+      "hint": "One link per line: model pages of Civitai or Hugging Face, or owner/name ids. Each model goes to the selection with its main file; nothing is downloaded until you press “Download selected”.",
+      "add": "Add to the selection",
+      "bad": "Not a model page ({{count}}): fix these lines or remove them."
+    },
+    "presets": {
+      "title": "Presets",
+      "none": "No filters are kept yet.",
+      "name": "Name of the preset",
+      "save": "Keep the filters",
+      "drop": "Remove the preset “{{name}}”",
+      "stale": "“{{name}}” no longer fits this site: its order is gone. Keep the filters again."
+    },
+    "bases": {
+      "title": "Bases shown",
+      "hint": "A base without a tick is not offered among the filters."
+    },
+    "menu": {
+      "title": "Actions: {{name}}",
+      "open": "Open",
+      "pick": "Select for a batch download",
+      "select": "Select",
+      "unpick": "Remove from the selection",
+      "copyLink": "Copy the link",
+      "copySyntax": "Copy the LoRA's call for a prompt",
+      "copyPath": "Copy the file's path",
+      "example": "To the generator with its example",
+      "triggers": "Trigger words into the prompt"
+    },
+    "alert": {
+      "unread": "The downloader's state was not read",
+      "unreadWhat": "Downloads cannot be shown or started until the studio's service answers. Check that it is running. ({{why}})",
+      "refused": "The download was not started",
+      "retryFailed": "Retry the failed ({{count}})"
+    },
+    "several": {
+      "several": "Several",
+      "severalHint": "A click ticks a tile, the mouse draws a frame, Ctrl+A takes all (B)",
+      "tick": "Select {{name}}",
+      "chosen": "{{count}} · frees {{size}}",
+      "deleteChosen": "Delete the selected",
+      "titleMany": "Delete {{count}} files?",
+      "doneMany": "Deleted: {{count}} files"
+    },
+    "batch": {
+      "retryFailed": "Retry the failed downloads",
+      "pickOpen": "Select or unselect the open model for a batch download",
+      "pickDownload": "Download the selected models",
+      "several": "Models: tick several installed files"
+    },
     "keysLine": {
       "search": "search",
       "move": "between tiles",

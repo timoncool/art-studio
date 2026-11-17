@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { KeyRound, Loader2, Search } from "lucide-react";
+import { ExternalLink, FolderOpen, KeyRound, Link, ListPlus, Loader2, Maximize2, Search, Square, SquareCheck } from "lucide-react";
 import { named } from "../../lib/a11y";
+import type { Card } from "../../lib/catalog";
 import { useCommands } from "../../lib/commands";
 import { ASSETS_CHANGED, useChanged } from "../../lib/mcpBridge";
 import { typingIn } from "../../lib/shortcuts";
@@ -10,17 +11,22 @@ import { useCreate } from "../create/createStore";
 import { InstallConfirm } from "../create/ModelInstall";
 import { useModelInstall } from "../create/useModelInstall";
 import AssetPage from "./AssetPage";
-import { useAssets } from "./assetsStore";
+import { useAssets, useOwned } from "./assetsStore";
 import { DeleteConfirm, UndoToasts } from "./DeleteConfirm";
 import DownloadsBar from "./DownloadsBar";
 import Failure from "./Failure";
+import { BasesMenu, PresetsMenu } from "./FilterMenus";
 import KeySheet from "./KeySheet";
+import LinksSheet from "./LinksSheet";
 import MineGrid from "./MineGrid";
 import ModelPage from "./ModelPage";
 import ModelTile from "./ModelTile";
+import SelectionBar, { MineBar } from "./SelectionBar";
 import SetTiles from "./SetTiles";
-import { gridTakes, KINDS, linkArrived, matchesWord, PERIODS, primaryFile, programFamilies, recognise, shownCards, siteFamilies, stepIndex, TILE_MAX, TILE_MIN, wantsKey } from "./modelsLogic";
+import TileMenu, { type MenuItem } from "./TileMenu";
+import { cardAsset, gridTakes, KINDS, linkArrived, matchesWord, offeredFamilies, PERIODS, primaryFile, programFamilies, recognise, shownCards, shownJob, siteFamilies, stepIndex, TILE_MAX, TILE_MIN, wantsKey, type MenuAt } from "./modelsLogic";
 import { MINE, useModels } from "./modelsStore";
+import { usePicks } from "./picksStore";
 import "./models.css";
 
 /** A download ended, or the files changed behind the window: the sets, the installed files and the marks of the open page are read again. */
@@ -33,13 +39,15 @@ const HIDES = ["installed", "early", "paid"] as const;
 const SLIDER_STEP = 20;
 const SKELETONS = 8;
 const AHEAD = "600px";
+const NOTE_MS = 2500;
 
 function gridKey(event: ReactKeyboardEvent<HTMLDivElement>) {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   const tiles = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-tile]")];
   const at = tiles.indexOf(event.target as HTMLElement);
   if (at < 0) return;
-  const columns = tiles.filter((tile) => tile.offsetTop === tiles[0].offsetTop).length;
+  const firstRow = tiles[0].getBoundingClientRect().top;
+  const columns = tiles.filter((tile) => tile.getBoundingClientRect().top === firstRow).length;
   const to = stepIndex(at, event.key, columns, tiles.length);
   if (to === null) return;
   event.preventDefault();
@@ -85,22 +93,44 @@ export default function ModelsScreen() {
   const body = useRef<HTMLDivElement>(null);
   const screen = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
-  const active = install.status?.active;
-  const refresh = useRef(install.refresh);
-  useEffect(() => { refresh.current = install.refresh; });
+  const owned = useOwned();
+  const aside = useAssets((s) => s.aside);
+  const refused = useAssets((s) => s.waiting.filter((one) => one.problem).length);
+  const hiddenBases = useModels((s) => s.hiddenBases);
+  const picks = usePicks((s) => s.picks);
+  const job = shownJob(install.status?.active, aside);
+  const free = install.status ? install.status.freeBytes : null;
+  const [linking, setLinking] = useState(false);
+  const [menu, setMenu] = useState<{ card: Card; at: MenuAt } | null>(null);
+  const [note, setNote] = useState<{ words: string } | null>(null);
+  const { reload } = install;
 
   useEffect(() => {
     void useModels.getState().init();
     void useAssets.getState().load();
-    // The keys of the grid work as soon as the screen is shown, unless a field already has the focus.
     if (!typingIn(document.activeElement)) body.current?.focus();
-    const flush = () => { void useAssets.getState().flush(Infinity); };
-    window.addEventListener("pagehide", flush);
-    return () => { window.removeEventListener("pagehide", flush); flush(); };
+    const leave = () => { void useAssets.getState().flush(Infinity, true); };
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      void useAssets.getState().flush(Infinity);
+    };
   }, []);
   useChanged(ASSETS_CHANGED, settled);
-  // A failed read is already shown by the hook that owns the status.
-  useEffect(() => { if (starts > 0) refresh.current().catch(() => undefined); }, [starts]);
+  useEffect(() => { if (starts > 0) reload(); }, [starts, reload]);
+
+  useEffect(() => {
+    if (!note) return;
+    const timer = window.setTimeout(() => setNote(null), NOTE_MS);
+    return () => window.clearTimeout(timer);
+  }, [note]);
+  const say = (words: string) => setNote({ words });
+  const copy = (text: string) => {
+    navigator.clipboard.writeText(text).then(
+      () => say(t("models.copied")),
+      (problem: unknown) => say(t("models.copyFailed", { why: problem instanceof Error ? problem.message : String(problem) })),
+    );
+  };
 
   const setStatusKeys = useStore((s) => s.setStatusKeys);
   useEffect(() => {
@@ -108,6 +138,7 @@ export default function ModelsScreen() {
       { keys: "/", label: t("models.keysLine.search") },
       { keys: "← → ↑ ↓", label: t("models.keysLine.move") },
       { keys: "Enter", label: t("models.keysLine.open") },
+      { keys: "X", label: t("models.selectKey") },
       ...(tab === MINE ? [{ keys: "Del", label: t("models.keysLine.delete") }] : []),
       { keys: "Esc", label: t("models.keysLine.close") },
     ]);
@@ -118,7 +149,7 @@ export default function ModelsScreen() {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || typingIn(event.target)) return;
       const now = useModels.getState();
-      if (now.opened || now.keysOf || useAssets.getState().opened || document.querySelector('.md-dialog, [aria-modal="true"]')) return;
+      if (now.opened || now.keysOf || useAssets.getState().opened || document.querySelector('.md-dialog, .md-menu, [aria-modal="true"]')) return;
       if (event.key === "/" || event.code === "Slash") {
         event.preventDefault();
         search.current?.focus();
@@ -152,14 +183,14 @@ export default function ModelsScreen() {
     void act.open({ source: found.source, id: found.id });
     return true;
   };
-  // A click with the mouse on a tab leaves the focus to the grid, so the arrows and Enter work at once; a tab chosen from the keyboard keeps it.
   const toTab = (id: string, byMouse: boolean) => {
     act.setTab(id);
     if (byMouse) body.current?.focus();
   };
   const shownSets = mineText.trim() ? sets.filter((card) => matchesWord(card.name, mineText)) : sets;
-  const shownItems = useMemo(() => shownCards(items, hide), [items, hide]);
-  const chosenFamily = chosenSet && families.some((family) => family.id === chosenSet.family) ? chosenSet.family : null;
+  const shownItems = useMemo(() => shownCards(items, hide, owned), [items, hide, owned]);
+  const offered = useMemo(() => offeredFamilies(families, hiddenBases), [families, hiddenBases]);
+  const chosenFamily = chosenSet && offered.some((family) => family.id === chosenSet.family) ? chosenSet.family : null;
   const onlyChosen = !!chosenFamily && !!filters && filters.families.length === 1 && filters.families[0] === chosenFamily;
   const version = entry?.versions.find((one) => one.id === versionId);
   const fileToGet = opened && version ? primaryFile(version.files.filter((file) => !file.installed)) : null;
@@ -173,10 +204,28 @@ export default function ModelsScreen() {
     { id: "models-rescan", label: t("models.own.rescan"), group, disabled: scanning, run: () => { act.setTab(MINE); void useAssets.getState().rescan(); } },
     { id: "models-adult", label: t("models.adultHint"), group, run: () => act.setAdult(!useModels.getState().adult) },
     { id: "models-download", label: t("models.command.download"), group, disabled: !fileToGet, run: () => { if (fileToGet) act.setInstalling(fileToGet.name); } },
-    { id: "models-delete", label: t("models.command.delete"), group, disabled: !assetShown, run: () => { if (assetShown) useAssets.getState().askDelete(assetShown); } },
-    { id: "models-pause", label: t("models.command.pause"), group, disabled: active?.status !== "downloading", run: install.pause },
-    { id: "models-resume", label: t("models.command.resume"), group, disabled: !active || active.status === "downloading" || active.status === "completed", run: () => { if (active) void install.start(active.ids); } },
+    { id: "models-delete", label: t("models.command.delete"), group, disabled: !assetShown, run: () => { if (assetShown) useAssets.getState().askDelete([assetShown]); } },
+    { id: "models-pause", label: t("models.command.pause"), group, disabled: job?.status !== "downloading", run: install.pause },
+    { id: "models-resume", label: t("models.command.resume"), group, disabled: !job || job.status === "downloading", run: () => { if (job) void install.start(job.ids); } },
+    { id: "models-retry-failed", label: t("models.batch.retryFailed"), group, disabled: refused === 0, run: () => useAssets.getState().retryFailed() },
+    { id: "models-links", label: t("models.links.title"), group, run: () => setLinking(true) },
+    { id: "models-pick-open", label: t("models.batch.pickOpen"), group, disabled: !opened || !entry, run: () => { if (entry) usePicks.getState().toggle(entry); } },
+    { id: "models-pick-download", label: t("models.batch.pickDownload"), group, disabled: !picks.some((one) => one.picked.state === "ready"), run: () => usePicks.getState().download() },
+    { id: "models-pick-clear", label: t("models.pick.clear"), group, disabled: picks.length === 0, run: () => usePicks.getState().clear() },
+    { id: "models-several", label: t("models.batch.several"), group, run: () => { act.setTab(MINE); useAssets.getState().setSeveral(!useAssets.getState().several); } },
   ]);
+
+  const menuOf = (card: Card): MenuItem[] => {
+    const asset = cardAsset(card, owned);
+    const picked = picks.some((one) => one.key === `${card.source}:${card.id}`);
+    return [
+      { id: "open", label: t("models.menu.open"), Icon: Maximize2, run: () => { void act.open({ source: card.source, id: card.id }); } },
+      { id: "pick", label: picked ? t("models.menu.unpick") : t("models.menu.pick"), Icon: picked ? Square : SquareCheck, run: () => usePicks.getState().toggle(card) },
+      ...(asset ? [{ id: "mine", label: t("models.own.show"), Icon: FolderOpen, run: () => { act.setTab(MINE); useAssets.getState().open(asset); } }] : []),
+      { id: "site", label: t("models.openSite"), Icon: ExternalLink, run: () => { window.open(card.url, "_blank", "noopener,noreferrer"); } },
+      { id: "link", label: t("models.menu.copyLink"), Icon: Link, run: () => copy(card.url) },
+    ];
+  };
 
   return (
     <div ref={screen} className="md-screen" style={{ "--md-tile": `${tile}px` } as CSSProperties}>
@@ -201,7 +250,6 @@ export default function ModelsScreen() {
             <Search size={16} />
             <input ref={search} type="search" value={text} placeholder={t("models.search")} aria-label={t("models.search")} spellCheck={false}
               onChange={(event) => {
-                // A whole address put into the field opens its model; the field keeps what it held.
                 if (linkArrived(text, event.target.value) && openFound(event.target.value)) return;
                 act.setText(event.target.value);
               }}
@@ -213,6 +261,7 @@ export default function ModelsScreen() {
               }} />
             <kbd className="mono">/</kbd>
           </label>
+          <button type="button" className="md-btn" title={t("models.links.hint")} onClick={() => setLinking(true)}><ListPlus size={14} />{t("models.links.open")}</button>
           <span className="md-grow" />
           <input type="range" className="md-slider" min={TILE_MIN} max={TILE_MAX} step={SLIDER_STEP} value={tile} {...named(t("models.tileSize"))}
             onChange={(event) => act.setTile(Number(event.target.value))} />
@@ -233,12 +282,14 @@ export default function ModelsScreen() {
                 </button>
               )}
               <button type="button" className={`md-pick${filters.families.length === 0 ? " on" : ""}`} aria-pressed={filters.families.length === 0} onClick={act.anyBase}>{t("models.anyBase")}</button>
-              {families.map((family) => {
+              {offered.map((family) => {
                 const on = filters.families.includes(family.id);
                 return <button key={family.id} type="button" className={`md-pick${on ? " on" : ""}`} aria-pressed={on} onClick={() => act.toggleFamily(family.id)}>{family.name}</button>;
               })}
+              {families.length > 0 && <BasesMenu families={families} />}
             </div>
             <span className="md-grow" />
+            <PresetsMenu source={source.id} />
             <div className="md-bases" role="group" aria-label={t("models.hide.label")}>
               {HIDES.map((what) => (
                 <button key={what} type="button" className={`md-pick${hide[what] ? " on" : ""}`} aria-pressed={hide[what]} onClick={() => act.setHide({ [what]: !hide[what] })}>{t(`models.hide.${what}`)}</button>
@@ -264,11 +315,10 @@ export default function ModelsScreen() {
         {!source && (
           <>
             {setsError && <p className="md-note bad" role="alert">{setsError}</p>}
-            {install.error && <p className="md-note bad" role="alert">{install.error}</p>}
             {sets.length > 0 && <span className="md-kick">{t("models.own.sets")}</span>}
             {shownSets.length > 0 && <div className="md-grid" onKeyDown={gridKey}><SetTiles sets={shownSets} families={setFamilies} install={install} /></div>}
             {sets.length > 0 && shownSets.length === 0 && <p className="md-quiet">{t("models.mineNoMatch")}</p>}
-            <MineGrid families={setFamilies} word={mineText} scroller={body} chosen={chosenSet} onReset={() => act.setText("")} />
+            <MineGrid families={setFamilies} word={mineText} scroller={body} chosen={chosenSet} onReset={() => act.setText("")} say={say} copy={copy} />
           </>
         )}
         {source && phase === "failed" && problem && <Failure view={problem} onRetry={() => { void act.search(); }} />}
@@ -277,7 +327,7 @@ export default function ModelsScreen() {
             {Array.from({ length: SKELETONS }, (_, at) => <span key={at} className="md-skel" />)}
           </div>
         )}
-        {source && phase === "ready" && shownItems.length === 0 && (
+        {source && phase === "ready" && shownItems.length === 0 && !next && (
           <div className="md-empty">
             <div className="md-empty-title">{text.trim() ? t("models.nothingFor", { word: text.trim() }) : t("models.empty.title")}</div>
             <div>{t("models.empty.hint")}</div>
@@ -288,7 +338,8 @@ export default function ModelsScreen() {
           <>
             <div className="md-grid" onKeyDown={gridKey}>
               {shownItems.map((card) => (
-                <ModelTile key={`${card.source}:${card.id}`} card={card} families={families} tile={tile} adult={adult} onOpen={() => { void act.open({ source: card.source, id: card.id }); }} />
+                <ModelTile key={`${card.source}:${card.id}`} card={card} families={families} tile={tile} adult={adult} owned={owned} onOpen={() => { void act.open({ source: card.source, id: card.id }); }}
+                  onMenu={(at) => setMenu({ card, at })} />
               ))}
             </div>
             {moreProblem && <Failure row view={moreProblem} onRetry={() => { void act.retryMore(); }} />}
@@ -299,11 +350,16 @@ export default function ModelsScreen() {
         )}
       </div>
 
+      <SelectionBar free={free} />
+      {!source && <MineBar />}
       <DownloadsBar install={install} />
       <UndoToasts />
+      {note && <div className="md-toasts note" role="status"><div className="md-toast"><span>{note.words}</span></div></div>}
       {opened && <ModelPage families={families} install={install} />}
       {assetShown && <AssetPage key={assetShown.id} asset={assetShown} families={setFamilies} />}
-      {askingDelete && <DeleteConfirm key={askingDelete.id} asset={askingDelete} />}
+      {askingDelete && <DeleteConfirm key={askingDelete.map((asset) => asset.id).join(" ")} assets={askingDelete} />}
+      {linking && <LinksSheet onClose={() => setLinking(false)} />}
+      {menu && <TileMenu at={menu.at} label={t("models.menu.title", { name: menu.card.name })} items={menuOf(menu.card)} onClose={() => setMenu(null)} />}
       {keySource && <KeySheet key={keySource.id} source={keySource} />}
     </div>
   );

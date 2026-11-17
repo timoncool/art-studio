@@ -140,7 +140,7 @@ export default function AssetPage({ asset, families }: { asset: Asset; families:
               </section>
             )}
             <section className="md-block">
-              <button type="button" className="md-btn danger" onClick={() => useAssets.getState().askDelete(asset)}><Trash2 size={14} />{t("models.delete.ask", { size: fmtBytes(asset.bytes) })}</button>
+              <button type="button" className="md-btn danger" onClick={() => useAssets.getState().askDelete([asset])}><Trash2 size={14} />{t("models.delete.ask", { size: fmtBytes(asset.bytes) })}</button>
             </section>
           </div>
         </div>

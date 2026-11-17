@@ -34,7 +34,8 @@ export const catalog = {
     call<Peek>(`/catalog/peek?source=${part(ask.source)}&entry=${part(ask.entry)}&version=${part(ask.version)}&file=${part(ask.file)}${ask.adult ? "&adult=1" : ""}`),
   assets: () => call<{ assets: Asset[] }>("/assets").then((answer) => answer.assets),
   scan: () => call<Scan>("/assets/scan", { method: "POST" }),
-  deleteAsset: (id: string) => call<Deleted>(`/assets/${part(id)}`, { method: "DELETE" }),
+  /** `keepalive` lets the request outlive a window that is being closed. */
+  deleteAsset: (id: string, keepalive = false) => call<Deleted>(`/assets/${part(id)}`, { method: "DELETE", keepalive }),
   coverUrl: (id: string, full = false) => `${BASE}/assets/${part(id)}/cover${picture(full)}`,
   exampleUrl: (id: string, n: number, full = false) => `${BASE}/assets/${part(id)}/examples/${n}${picture(full)}`,
 };

@@ -7,8 +7,10 @@ import { fmtBytes } from "../../lib/format";
 import { useAssets } from "./assetsStore";
 import { deleteArmsIn } from "./modelsLogic";
 
-/** The question before a file's deletion: what it frees; the focus is on Cancel and Delete can be pressed only after a pause, so a key held down deletes nothing. */
-export function DeleteConfirm({ asset }: { asset: Asset }) {
+const NAMED_AT_MOST = 3;
+
+/** The question before the deletion of one file or of several: what it frees; the focus is on Cancel and Delete can be pressed only after a pause, so a key held down deletes nothing. */
+export function DeleteConfirm({ assets }: { assets: Asset[] }) {
   const { t } = useTranslation();
   const close = () => useAssets.getState().askDelete(null);
   useEscapeLayer(close);
@@ -22,32 +24,39 @@ export function DeleteConfirm({ asset }: { asset: Asset }) {
     const timer = window.setTimeout(() => setArmed(true), deleteArmsIn(shownAt, Date.now()));
     return () => window.clearTimeout(timer);
   }, [shownAt]);
+  const bytes = assets.reduce((sum, asset) => sum + asset.bytes, 0);
   return (
     <div className="md-key-scrim" onClick={close}>
       <div className="md-dialog" role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={textId} onClick={(event) => event.stopPropagation()}>
-        <b id={titleId} className="md-dialog-name">{t("models.delete.title", { name: asset.name })}</b>
-        <p id={textId} className="md-quiet">{t("models.delete.frees", { size: fmtBytes(asset.bytes) })} {t("models.delete.toBin")}</p>
-        <p className="md-quiet mono">{asset.file}</p>
+        <b id={titleId} className="md-dialog-name">{assets.length === 1 ? t("models.delete.title", { name: assets[0].name }) : t("models.several.titleMany", { count: assets.length })}</b>
+        <p id={textId} className="md-quiet">{t("models.delete.frees", { size: fmtBytes(bytes) })} {t("models.delete.toBin")}</p>
+        <ul className="md-files-list mono">{assets.map((asset) => <li key={asset.id}>{asset.file}</li>)}</ul>
         <div className="md-acts end">
           <button ref={cancel} type="button" className="md-btn" onClick={close}>{t("common.cancel")}</button>
-          <button type="button" className="md-btn danger" disabled={!armed} onClick={() => useAssets.getState().stage(asset)}><Trash2 size={14} />{t("models.delete.confirm")}</button>
+          <button type="button" className="md-btn danger" disabled={!armed} onClick={() => useAssets.getState().stage(assets)}><Trash2 size={14} />{t("models.delete.confirm")}</button>
         </div>
       </div>
     </div>
   );
 }
 
-/** "Deleted · Undo" for each file whose deletion can still be taken back. */
+/** "Deleted · Undo" for the files whose deletion can still be taken back: one line for each of a few, one line for many. */
 export function UndoToasts() {
   const { t } = useTranslation();
   const staged = useAssets((s) => s.staged);
   if (staged.length === 0) return null;
+  const { undo } = useAssets.getState();
   return (
     <div className="md-toasts" role="status">
-      {staged.map(({ asset }) => (
+      {staged.length > NAMED_AT_MOST ? (
+        <div className="md-toast">
+          <span>{t("models.several.doneMany", { count: staged.length })}</span>
+          <button type="button" className="md-btn" onClick={() => undo(null)}><Undo2 size={14} />{t("models.delete.undo")}</button>
+        </div>
+      ) : staged.map(({ asset }) => (
         <div key={asset.id} className="md-toast">
           <span>{t("models.delete.done", { name: asset.name })}</span>
-          <button type="button" className="md-btn" onClick={() => useAssets.getState().undo(asset.id)}><Undo2 size={14} />{t("models.delete.undo")}</button>
+          <button type="button" className="md-btn" onClick={() => undo([asset.id])}><Undo2 size={14} />{t("models.delete.undo")}</button>
         </div>
       ))}
     </div>

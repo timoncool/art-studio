@@ -738,6 +738,74 @@
       "saved": "密钥有效，已保存",
       "removed": "密钥已删除"
     },
+    "picturesUnread": "未能读取示例：{{why}}",
+    "copied": "已复制",
+    "copyFailed": "未复制：{{why}}",
+    "baseDiffers": "文件内写的基础模型是 {{file}}，网站标注的是 {{site}}：它可能不适用于此模型。",
+    "selectKey": "选中",
+    "pick": {
+      "tile": "选中“{{name}}”以便批量下载",
+      "title": "已选",
+      "sum": "{{count}} · 待下载 {{size}}",
+      "reading": "正在读取页面：{{count}}",
+      "download": "下载所选（{{count}} · {{size}}）",
+      "clear": "清除选择",
+      "retry": "重新读取（{{count}}）",
+      "unverified": "网站未标明大小或哈希：下载前请先查看该文件",
+      "nothing": "网站没有列出可下载的文件"
+    },
+    "links": {
+      "open": "按链接",
+      "title": "按链接添加模型",
+      "hint": "每行一个链接：Civitai 或 Hugging Face 的模型页面，或“所有者/名称”形式的 ID。每个模型连同其主文件加入已选；在您按下“下载所选”之前不会下载任何内容。",
+      "add": "加入已选",
+      "bad": "不是模型页面（{{count}}）：请修正或删除这些行。"
+    },
+    "presets": {
+      "title": "预设",
+      "none": "尚未保存任何筛选条件。",
+      "name": "预设名称",
+      "save": "保存筛选条件",
+      "drop": "删除预设“{{name}}”",
+      "stale": "“{{name}}”已不适用于此网站：其排序方式已不存在。请重新保存筛选条件。"
+    },
+    "bases": {
+      "title": "显示的基础模型",
+      "hint": "未勾选的基础模型不会出现在筛选条件中。"
+    },
+    "menu": {
+      "title": "操作：{{name}}",
+      "open": "打开",
+      "pick": "选中以便批量下载",
+      "select": "选中",
+      "unpick": "从已选中移除",
+      "copyLink": "复制链接",
+      "copySyntax": "复制用于提示词的 LoRA 调用",
+      "copyPath": "复制文件路径",
+      "example": "带示例送到生成器",
+      "triggers": "把触发词加入提示词"
+    },
+    "alert": {
+      "unread": "未能读取下载器的状态",
+      "unreadWhat": "在工作室的服务响应之前，无法显示或开始下载。请检查它是否在运行。（{{why}}）",
+      "refused": "下载没有开始",
+      "retryFailed": "重试失败项（{{count}}）"
+    },
+    "several": {
+      "several": "多选",
+      "severalHint": "单击勾选图块，用鼠标拖出选框，Ctrl+A 全选（B）",
+      "tick": "选中“{{name}}”",
+      "chosen": "{{count}} · 可释放 {{size}}",
+      "deleteChosen": "删除所选",
+      "titleMany": "删除 {{count}} 个文件？",
+      "doneMany": "已删除 {{count}} 个文件"
+    },
+    "batch": {
+      "retryFailed": "重试失败的下载",
+      "pickOpen": "选中或取消选中已打开的模型以便批量下载",
+      "pickDownload": "下载所选模型",
+      "several": "模型：勾选多个已安装的文件"
+    },
     "keysLine": {
       "search": "搜索",
       "move": "在卡片间移动",

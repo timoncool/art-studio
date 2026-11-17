@@ -6,7 +6,8 @@ import { UNDO_MS } from "../src/components/models/modelsLogic";
 const install = vi.fn();
 const deleteAsset = vi.fn();
 const assets = vi.fn();
-vi.mock("../src/lib/catalogClient", () => ({ catalog: { install: (ask: FileAsk) => install(ask), deleteAsset: (id: string) => deleteAsset(id), assets: () => assets() } }));
+const scan = vi.fn();
+vi.mock("../src/lib/catalogClient", () => ({ catalog: { install: (ask: FileAsk) => install(ask), deleteAsset: (id: string, keepalive: boolean) => deleteAsset(id, keepalive), assets: () => assets(), scan: () => scan() } }));
 const setupStatus = vi.fn();
 vi.mock("../src/lib/api", () => ({ api: { setupStatus: () => setupStatus() } }));
 
@@ -23,7 +24,8 @@ beforeEach(() => {
   assets.mockReset();
   setupStatus.mockReset();
   setupStatus.mockResolvedValue({ active: job("downloading") });
-  useAssets.setState({ assets: [], waiting: [], staged: [], placed: {}, aside: null, deleteProblem: null, asking: null, opened: null, starts: 0 });
+  scan.mockReset();
+  useAssets.setState({ assets: [], waiting: [], staged: [], placed: {}, aside: null, deleteProblem: null, asking: null, opened: null, starts: 0, chosen: [], anchor: null, several: false, driveProblem: null, phase: "idle", problem: null, scanning: false });
 });
 
 describe("the queue runs by itself, whatever screen is shown", () => {
@@ -47,16 +49,38 @@ describe("the queue runs by itself, whatever screen is shown", () => {
     setupStatus.mockRejectedValueOnce(new Error("offline"));
     setupStatus.mockResolvedValue({ active: null });
     install.mockRejectedValue(new CatalogFailure("gated", "Accept the terms on the page", { url: "https://huggingface.co/x/y" }));
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     useAssets.getState().enqueue(ask("a.safetensors"), "A", 100);
     await vi.advanceTimersByTimeAsync(0);
     expect(install).not.toHaveBeenCalled();
+    expect(useAssets.getState().driveProblem).toBe("offline");
     await vi.advanceTimersByTimeAsync(2000);
+    expect(useAssets.getState().driveProblem).toBeNull();
     expect(useAssets.getState().waiting[0].problem).toMatchObject({ code: "gated", url: "https://huggingface.co/x/y" });
     const asked = setupStatus.mock.calls.length;
     await vi.advanceTimersByTimeAsync(10000);
     expect(setupStatus).toHaveBeenCalledTimes(asked);
-    warn.mockRestore();
+  });
+
+  it("forgets why the state was not read once nothing waits for it", async () => {
+    setupStatus.mockRejectedValue(new Error("offline"));
+    useAssets.getState().enqueue(ask("a.safetensors"), "A", 100);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useAssets.getState().driveProblem).toBe("offline");
+    useAssets.getState().drop(ask("a.safetensors"));
+    expect(useAssets.getState().driveProblem).toBeNull();
+  });
+
+  it("starts again every file the service refused", async () => {
+    setupStatus.mockResolvedValue({ active: null });
+    install.mockRejectedValue(new CatalogFailure("disk_space", "No room", {}));
+    useAssets.getState().enqueue(ask("a.safetensors"), "A", 100);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useAssets.getState().waiting[0].problem?.code).toBe("disk_space");
+    install.mockResolvedValue({ download: job("downloading"), file: "f" });
+    useAssets.getState().retryFailed();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useAssets.getState().waiting).toEqual([]);
+    expect(useAssets.getState().starts).toBe(1);
   });
 });
 
@@ -119,21 +143,21 @@ describe("a deletion that can be taken back", () => {
   it("hides the file at once and deletes it only after the time of Undo", async () => {
     deleteAsset.mockResolvedValue({ id: "a", name: "a", freed_bytes: 10, files: [] });
     useAssets.setState({ assets: [asset("a"), asset("b")], opened: "a" });
-    useAssets.getState().stage(asset("a"));
+    useAssets.getState().stage([asset("a")]);
     expect(useAssets.getState().staged.map((one) => one.asset.id)).toEqual(["a"]);
     expect(useAssets.getState().opened).toBeNull();
     await vi.advanceTimersByTimeAsync(UNDO_MS - 100);
     expect(deleteAsset).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(200);
-    expect(deleteAsset).toHaveBeenCalledWith("a");
+    expect(deleteAsset).toHaveBeenCalledWith("a", false);
     expect(useAssets.getState().assets.map((one) => one.id)).toEqual(["b"]);
     expect(useAssets.getState().staged).toEqual([]);
   });
 
   it("deletes nothing after Undo", async () => {
     useAssets.setState({ assets: [asset("a")] });
-    useAssets.getState().stage(asset("a"));
-    useAssets.getState().undo("a");
+    useAssets.getState().stage([asset("a")]);
+    useAssets.getState().undo(["a"]);
     await vi.advanceTimersByTimeAsync(UNDO_MS + 1000);
     expect(deleteAsset).not.toHaveBeenCalled();
     expect(useAssets.getState().assets.map((one) => one.id)).toEqual(["a"]);
@@ -142,10 +166,49 @@ describe("a deletion that can be taken back", () => {
   it("shows the file again with the reason when the service refused", async () => {
     deleteAsset.mockRejectedValue(new CatalogFailure("bin_failed", "The bin refused the file", {}));
     useAssets.setState({ assets: [asset("a")] });
-    useAssets.getState().stage(asset("a"));
+    useAssets.getState().stage([asset("a")]);
     await useAssets.getState().flush(Infinity);
     expect(useAssets.getState().staged).toEqual([]);
     expect(useAssets.getState().assets.map((one) => one.id)).toEqual(["a"]);
     expect(useAssets.getState().deleteProblem?.text).toBe("The bin refused the file");
+  });
+
+  it("deletes several files at once, unticks them, and takes all of them back with one Undo", async () => {
+    deleteAsset.mockResolvedValue({ id: "a", name: "a", freed_bytes: 10, files: [] });
+    useAssets.setState({ assets: [asset("a"), asset("b"), asset("c")], chosen: ["a", "b", "c"] });
+    useAssets.getState().stage([asset("a"), asset("b")]);
+    expect(useAssets.getState().chosen).toEqual(["c"]);
+    expect(useAssets.getState().staged.map((one) => one.asset.id)).toEqual(["a", "b"]);
+    useAssets.getState().undo(null);
+    await vi.advanceTimersByTimeAsync(UNDO_MS + 1000);
+    expect(deleteAsset).not.toHaveBeenCalled();
+    useAssets.getState().stage([asset("a"), asset("b")]);
+    await vi.advanceTimersByTimeAsync(UNDO_MS + 1000);
+    expect(deleteAsset.mock.calls.map((call) => call[0])).toEqual(["a", "b"]);
+    expect(useAssets.getState().assets.map((one) => one.id)).toEqual(["c"]);
+  });
+
+  it("sends the deletions so that they outlive a window being closed", async () => {
+    deleteAsset.mockResolvedValue({ id: "a", name: "a", freed_bytes: 10, files: [] });
+    useAssets.setState({ assets: [asset("a")] });
+    useAssets.getState().stage([asset("a")]);
+    await useAssets.getState().flush(Infinity, true);
+    expect(deleteAsset).toHaveBeenCalledWith("a", true);
+  });
+});
+
+describe("a rescan of the folders", () => {
+  it("shows why it failed even when the list was asked for meanwhile", async () => {
+    let fail: (problem: unknown) => void = () => undefined;
+    scan.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    assets.mockResolvedValue([asset("a")]);
+    const scanning = useAssets.getState().rescan();
+    await useAssets.getState().load();
+    fail(new CatalogFailure("io", "The folder cannot be read", {}));
+    await scanning;
+    expect(useAssets.getState().problem?.text).toBe("The folder cannot be read");
+    expect(useAssets.getState().phase).toBe("ready");
+    expect(useAssets.getState().assets.map((one) => one.id)).toEqual(["a"]);
+    expect(useAssets.getState().scanning).toBe(false);
   });
 });
