@@ -266,3 +266,12 @@ task is made whole again, a picture that was already made included. A task the s
     guidance, sampler, scheduler and engine settings take the new model's defaults, and what the person tuned for
     the previous model is kept for that model and returns when it is chosen again. The notice of the switch lists
     every value that changed or was switched off, and its Undo brings all of them back at once.
+44. **The working memory of a family is measured on the card** (replaces the "not measured" of decision 32 for
+    two families). RTX 4090, CUDA 12 build `b0d4b74`, the real contract test of `art-engine-sdcpp` at 768×768,
+    the card's used memory sampled every 100 ms and the memory before the run taken off: Krea 2 Turbo Q4_K_M
+    (model 7 216 993 376 B, Qwen3-VL 4B Q4_K_M encoder 2 497 282 240 B, Wan 2.1 VAE 253 815 318 B) peaked at
+    11 380 MiB, 1 874 MiB (1.96 GB) over its files; FLUX.3 Klein Q4_K_M (3 666 908 064 B, the same encoder,
+    FLUX.2 VAE 336 211 292 B) peaked at 7 532 MiB, 1 333 MiB (1.40 GB) over its files. The overhead includes the
+    CUDA context. Krea 2 Turbo's `work_bytes` becomes 2.0 GB; Klein keeps 1.5 GB. Larger sizes are not
+    extrapolated from this: a model's plans at other sizes come from its own runs (the calibration store,
+    `memory_calibrate`), and until those exist the family figure is the estimate.
