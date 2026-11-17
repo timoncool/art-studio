@@ -29,8 +29,9 @@
     "saved": "Tarefas em espera guardadas: {{count}}. Ficheiro: {{path}}",
     "confirm": {
       "stopAllTitle": "Parar tudo agora?",
-      "stopAll": "Tarefas em espera canceladas para sempre: {{waiting}}. A imagem em curso para de imediato. As imagens já feitas ficam na biblioteca.",
-      "stopAllIdle": "Tarefas em espera canceladas para sempre: {{waiting}}. As imagens já feitas ficam na biblioteca.",
+      "stopAll": "Tarefas em espera canceladas para sempre, as retiradas da fila incluídas: {{waiting}}. A imagem em curso para de imediato. As imagens já feitas ficam na biblioteca.",
+      "stopAllOther": "Tarefas em espera canceladas para sempre, as retiradas da fila incluídas: {{waiting}}. O trabalho em curso (não é uma imagem: treino, transferência, legendas ou pipeline) para de imediato. As imagens já feitas ficam na biblioteca.",
+      "stopAllIdle": "Tarefas em espera canceladas para sempre, as retiradas da fila incluídas: {{waiting}}. As imagens já feitas ficam na biblioteca.",
       "stopAllDo": "Parar tudo",
       "discardTitle": "Descartar «{{name}}»?",
       "discardInterrupted": "Imagens por fazer: {{left}}. Já não poderão ser continuadas. As imagens já feitas ficam na biblioteca.",

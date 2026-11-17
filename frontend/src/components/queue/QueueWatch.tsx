@@ -10,7 +10,7 @@ import QueuePanel from "./QueuePanel";
 import type { TFunction } from "i18next";
 import ConfirmDialog from "../ConfirmDialog";
 import type { Operation } from "../../lib/art";
-import { actionsOf, countsOf, livingUndo, rowsOf, type Action, type QueueRow } from "./queueLogic";
+import { actionsOf, countsOf, livingUndo, rowsOf, stopAllLosses, type Action, type QueueRow } from "./queueLogic";
 import { runAction } from "./queueActions";
 import { useQueue } from "./queueStore";
 import "./queue.css";
@@ -40,14 +40,16 @@ function Confirming() {
   const confirm = useQueue((s) => s.confirm);
   const tasks = useQueue((s) => s.tasks);
   const asked = useQueue((s) => s.asked);
+  const queue = useQueue((s) => s.queue);
   const rows = useMemo(() => rowsOf(tasks, asked), [tasks, asked]);
   if (!confirm) return null;
   const close = () => useQueue.getState().ask(null);
   if (confirm.kind === "stopAll") {
-    const counts = countsOf(rows);
+    const lost = stopAllLosses(queue, rows);
+    const key = { picture: "queue.confirm.stopAll", other: "queue.confirm.stopAllOther", none: "queue.confirm.stopAllIdle" }[lost.running] as ParseKeys;
     return (
       <ConfirmDialog
-        danger title={t("queue.confirm.stopAllTitle")} message={t(counts.running > 0 ? "queue.confirm.stopAll" : "queue.confirm.stopAllIdle", { waiting: counts.waiting })}
+        danger title={t("queue.confirm.stopAllTitle")} message={t(key, { waiting: lost.waiting })}
         confirmLabel={t("queue.confirm.stopAllDo")} onConfirm={() => useQueue.getState().stopAll()} onCancel={close}
       />
     );
@@ -114,13 +116,15 @@ export default function QueueWatch() {
   const target = rows.find((row) => row.id === selected) ?? running;
   const group = t("palette.groups.queue");
   const paused = queue?.paused ?? false;
+  const lost = stopAllLosses(queue, rows);
+  const nothingToStop = lost.running === "none" && lost.waiting === 0;
   const commands: Command[] = [
     { id: "queue-open", label: t("queue.command.open_screen"), group, run: () => useStore.getState().setSection("queue") },
     { id: "queue-panel", label: t(panelOpen ? "queue.closePanel" : "queue.openPanel"), group, run: () => useQueue.getState().setPanel(!panelOpen) },
     { id: "queue-pause", label: t("queue.pause"), group, disabled: paused, run: () => void useQueue.getState().pause() },
     { id: "queue-resume", label: t("queue.resume"), group, disabled: !paused, run: () => void useQueue.getState().resume() },
     { id: "queue-clear-finished", label: t("queue.clearFinished"), group, disabled: counts.finished === 0, run: () => void useQueue.getState().clearFinished() },
-    { id: "queue-stop-all", label: t("queue.command.stopAll"), group, disabled: counts.running + counts.waiting === 0, run: () => useQueue.getState().ask({ kind: "stopAll" }) },
+    { id: "queue-stop-all", label: t("queue.command.stopAll"), group, disabled: nothingToStop, run: () => useQueue.getState().ask({ kind: "stopAll" }) },
     { id: "queue-save", label: t("queue.save"), group, disabled: counts.waiting === 0, run: () => void useQueue.getState().save() },
     ...COMMANDS.map(({ action, id, label }): Command => {
       const who = action === "stopAfter" || action === "stopNow" ? running : target;

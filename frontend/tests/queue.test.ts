@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { art, ArtError, type ModelCard, type QueueTask, type QueueUnit, type Recipe } from "../src/lib/art";
+import { art, ArtError, type ModelCard, type QueueState, type QueueTask, type QueueUnit, type Recipe } from "../src/lib/art";
 import { useStore } from "../src/store";
 import {
-  actionsOf, activeCount, countsOf, endedBetween, livingUndo, movable, phaseKey, placeFor, ranLong, rowsOf, runningLine, secondsLeft, startsOf, statusesOf, UNDO_MS,
+  actionsOf, activeCount, countsOf, endedBetween, livingUndo, movable, phaseKey, placeFor, ranLong, rowsOf, runningLine, secondsLeft, startsOf, statusesOf, stopAllLosses, UNDO_MS,
 } from "../src/components/queue/queueLogic";
 import { useQueue } from "../src/components/queue/queueStore";
 import { useCreate } from "../src/components/create/createStore";
@@ -529,6 +529,15 @@ describe("the orders of the window", () => {
     await useQueue.getState().stopAll();
     expect(cancel).toHaveBeenCalledOnce();
     expect(useQueue.getState().confirm).toBeNull();
+  });
+
+  it("counts what stop-all loses from the service's state: parked tasks too, and a running job that is no picture", () => {
+    const state = (over: Partial<QueueState>): QueueState => ({ paused: false, running: null, cancelling: false, waiting: 0, removed: 0, ...over });
+    const rows = rowsOf([waiting("a", [1])]);
+    expect(stopAllLosses(null, rows)).toEqual({ waiting: 0, running: "none" });
+    expect(stopAllLosses(state({ waiting: 2, removed: 1 }), rows)).toEqual({ waiting: 3, running: "none" });
+    expect(stopAllLosses(state({ running: "a-0" }), rowsOf([task("a", "running", [unit(0, "running", { job_id: "a-0" })])])).running).toBe("picture");
+    expect(stopAllLosses(state({ running: "train-1" }), rows).running).toBe("other");
   });
 
   it("saves the waiting tasks to a new file in the folder the person picks, and does nothing when the dialog is cancelled", async () => {

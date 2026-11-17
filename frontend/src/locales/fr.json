@@ -29,8 +29,9 @@
     "saved": "Tâches en attente enregistrées : {{count}}. Fichier : {{path}}",
     "confirm": {
       "stopAllTitle": "Tout arrêter maintenant ?",
-      "stopAll": "Tâches en attente annulées définitivement : {{waiting}}. L’image en cours s’arrête aussitôt. Les images déjà faites restent dans la bibliothèque.",
-      "stopAllIdle": "Tâches en attente annulées définitivement : {{waiting}}. Les images déjà faites restent dans la bibliothèque.",
+      "stopAll": "Tâches en attente annulées définitivement, celles retirées de la file comprises : {{waiting}}. L’image en cours s’arrête aussitôt. Les images déjà faites restent dans la bibliothèque.",
+      "stopAllOther": "Tâches en attente annulées définitivement, celles retirées de la file comprises : {{waiting}}. Le travail en cours (pas une image : entraînement, téléchargement, légendes ou pipeline) s’arrête aussitôt. Les images déjà faites restent dans la bibliothèque.",
+      "stopAllIdle": "Tâches en attente annulées définitivement, celles retirées de la file comprises : {{waiting}}. Les images déjà faites restent dans la bibliothèque.",
       "stopAllDo": "Tout arrêter",
       "discardTitle": "Abandonner « {{name}} » ?",
       "discardInterrupted": "Images non faites : {{left}}. Elles ne pourront plus être reprises. Les images déjà faites restent dans la bibliothèque.",

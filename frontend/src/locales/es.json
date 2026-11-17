@@ -29,8 +29,9 @@
     "saved": "Tareas en espera guardadas: {{count}}. Archivo: {{path}}",
     "confirm": {
       "stopAllTitle": "¿Detener todo ahora?",
-      "stopAll": "Tareas en espera que se cancelan para siempre: {{waiting}}. La imagen en curso se detiene al instante. Las imágenes ya hechas se quedan en la biblioteca.",
-      "stopAllIdle": "Tareas en espera que se cancelan para siempre: {{waiting}}. Las imágenes ya hechas se quedan en la biblioteca.",
+      "stopAll": "Tareas en espera que se cancelan para siempre, las quitadas de la cola incluidas: {{waiting}}. La imagen en curso se detiene al instante. Las imágenes ya hechas se quedan en la biblioteca.",
+      "stopAllOther": "Tareas en espera que se cancelan para siempre, las quitadas de la cola incluidas: {{waiting}}. El trabajo en curso (no es una imagen: entrenamiento, descarga, descripciones o un pipeline) se detiene al instante. Las imágenes ya hechas se quedan en la biblioteca.",
+      "stopAllIdle": "Tareas en espera que se cancelan para siempre, las quitadas de la cola incluidas: {{waiting}}. Las imágenes ya hechas se quedan en la biblioteca.",
       "stopAllDo": "Detener todo",
       "discardTitle": "¿Descartar «{{name}}»?",
       "discardInterrupted": "Imágenes sin hacer: {{left}}. Ya no se podrán continuar. Las imágenes ya hechas se quedan en la biblioteca.",

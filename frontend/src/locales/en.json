@@ -29,8 +29,9 @@
     "saved": "Waiting tasks saved: {{count}}. File: {{path}}",
     "confirm": {
       "stopAllTitle": "Stop everything now?",
-      "stopAll": "Waiting tasks cancelled for good: {{waiting}}. The picture in hand stops at once. Pictures already made stay in the library.",
-      "stopAllIdle": "Waiting tasks cancelled for good: {{waiting}}. Pictures already made stay in the library.",
+      "stopAll": "Waiting tasks cancelled for good, removed ones included: {{waiting}}. The picture in hand stops at once. Pictures already made stay in the library.",
+      "stopAllOther": "Waiting tasks cancelled for good, removed ones included: {{waiting}}. The job in hand (not a picture: training, download, captioning or a pipeline) stops at once. Pictures already made stay in the library.",
+      "stopAllIdle": "Waiting tasks cancelled for good, removed ones included: {{waiting}}. Pictures already made stay in the library.",
       "stopAllDo": "Stop all",
       "discardTitle": "Discard {{name}}?",
       "discardInterrupted": "Pictures not made: {{left}}. They can no longer be continued. Pictures already made stay in the library.",

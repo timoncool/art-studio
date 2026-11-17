@@ -1,5 +1,5 @@
 import type { ParseKeys } from "i18next";
-import type { QueuePlace, QueueTask, QueueTaskStatus, QueueUnit, Recipe } from "../../lib/art";
+import type { QueuePlace, QueueState, QueueTask, QueueTaskStatus, QueueUnit, Recipe } from "../../lib/art";
 import { remaining } from "../create/launch";
 import type { Words } from "../create/sections";
 
@@ -81,6 +81,15 @@ export type Counts = { running: number; waiting: number; interrupted: number; re
 export function countsOf(rows: QueueRow[]): Counts {
   const of = (...states: RowState[]) => rows.filter((row) => states.includes(row.state)).length;
   return { running: of("running"), waiting: of("waiting"), interrupted: of("interrupted", "broken"), removed: of("removed"), finished: of("done", "failed", "cancelled") };
+}
+
+export type StopAllLosses = { waiting: number; running: "none" | "picture" | "other" };
+
+/** What `/queue/cancel` stops, from the service's own state: parked (removed) tasks are cancelled with the waiting ones, and a running job that is no task of this list is not a picture. */
+export function stopAllLosses(queue: QueueState | null, rows: QueueRow[]): StopAllLosses {
+  if (!queue) return { waiting: 0, running: "none" };
+  const running = queue.running === null ? "none" : rows.some((row) => row.units.some((unit) => unit.job_id === queue.running)) ? "picture" : "other";
+  return { waiting: queue.waiting + queue.removed, running };
 }
 
 /** The number on the rail and in the status line: the tasks that are made or wait. */
