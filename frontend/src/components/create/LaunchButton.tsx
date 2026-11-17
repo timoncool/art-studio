@@ -58,7 +58,6 @@ function useSwap(text: string): [string, boolean] {
   return [shown, text !== shown];
 }
 
-/** The main button: a click launches, Shift+click launches first in the queue, and a blocked button opens the list of reasons. */
 const MENU_KEYS = {
   create: "create.go", vary: "create.launch.vary", refine: "create.launch.refine", upscale: "create.operation.upscale", extend: "create.operation.extend",
   four: "create.launch.fourVariants",
@@ -122,6 +121,7 @@ function ModeMenu({ off }: { off: boolean }) {
   );
 }
 
+/** The main button: a click launches, Shift+click launches first in the queue, and a blocked button opens the list of reasons. */
 export function MainButton({ launch }: { launch: Launch }) {
   const submitting = useCreate((s) => s.submitting);
   const [shown, swapping] = useSwap(launch.label);

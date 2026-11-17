@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { sizeFor, type ModelCard } from "../../lib/art";
+import { sizeFor, type ModelCard, type Size } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
 import { openSettings } from "../../lib/settingsNav";
 import { sfxEnabled } from "../../lib/sfx";
@@ -77,11 +77,17 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
     },
     {
       openPanel: () => set({ panelOpen: true }), openModels: () => openSettings("models"), focusPrompt, pickStart: pickStartFile,
-      // the form takes the size too, so the refusal does not come back with the next press
-      useSize: (size) => { useCreate.setState({ exactSize: size }); void press(); },
+      useSize: (size) => atSize(size),
     },
   );
   const stops = blocking(problems);
+  function atSize(size: Size) {
+    useCreate.setState({ exactSize: size });
+    // the refusal itself is still listed until the plan is asked again; any other reason keeps the launch stopped
+    if (submitting || stops.some((problem) => problem.id !== "refused")) return;
+    askToNotify();
+    void press();
+  }
   if (listOpen && stops.length === 0) setListOpen(false);
   const size = model ? sizeFor(model, aspect) : null;
   const base = t(LABEL_KEYS[mainLabel({ mode, busy, again: sameAsTask(task, { prompt, model: model?.id ?? null, count, size }) })]);

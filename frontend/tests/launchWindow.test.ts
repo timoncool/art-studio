@@ -1,10 +1,12 @@
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useCreate, type TaskView } from "../src/components/create/createStore";
+import { useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
+import Stage from "../src/components/create/Stage";
 import { MainButton } from "../src/components/create/LaunchButton";
 import { StrengthField } from "../src/components/create/LaunchParts";
-import { useNow, type Launch } from "../src/components/create/useLaunch";
+import { useLaunch, useNow, type Launch } from "../src/components/create/useLaunch";
+import type { ModelCard } from "../src/lib/art";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -136,5 +138,93 @@ describe("the main button", () => {
     expect(items()[1].getAttribute("aria-checked")).toBe("true");
     click(items()[0]);
     expect(useCreate.getState().mode).toBeNull();
+  });
+});
+
+describe("the fix 'Create at W × H' of a refused plan", () => {
+  const model: ModelCard = {
+    id: "m1", name: "M1", engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
+    caps: { create: true, refine: true, mask: "native", edit_by_words: false, references: 0, lora: false, negative_prompt: false, preview: false, cancel: true, upscale: true },
+    defaults: { width: 1024, height: 1024, steps: 20, guidance: null, sampler: null, scheduler: null },
+    size: { min_side: 256, max_side: 2048, multiple: 16, max_pixels: 1024 * 1024 },
+  };
+  const sent: Record<string, unknown>[] = [];
+  let launch: Launch;
+  function Probe() {
+    launch = useLaunch({ model, task: null, busy: false, focusPrompt: () => {}, shake: () => {} });
+    return null;
+  }
+  const fix = async () => { await act(async () => { launch.problems.find((problem) => problem.id === "refused")!.fix!.run(); }); };
+  beforeEach(() => {
+    sent.length = 0;
+    vi.stubGlobal("EventSource", class { onmessage: unknown = null; close() {} });
+    vi.stubGlobal("fetch", (_url: string, init: RequestInit = {}) => {
+      const recipe = JSON.parse(init.body as string) as Record<string, unknown>;
+      sent.push(recipe);
+      return Promise.resolve(new Response(JSON.stringify({ id: "t9", recipe, units: [{ index: 0, job_id: "j9", seed: 1 }] }), { status: 200 }));
+    });
+    useCreate.setState({
+      models: [model], modelId: "m1", prompt: "a lake", count: 1, aspect: "1:1", steps: "", seed: "", exactSize: null, tasks: [], activeTask: null,
+      mode: null, start: null, submitting: false, plan: { state: "refused", text: "too large", refusal: { alternative: { width: 768, height: 768 } } },
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    useCreate.setState({ tasks: [], activeTask: null, exactSize: null, plan: { state: "idle" }, prompt: "" });
+  });
+
+  it("gives the form that size and launches when nothing else stops the launch", async () => {
+    show(createElement(Probe));
+    await fix();
+    expect(useCreate.getState().exactSize).toEqual({ width: 768, height: 768 });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ width: 768, height: 768 });
+  });
+  it("gives the form that size and launches nothing while another reason stops the launch", async () => {
+    useCreate.setState({ prompt: "" });
+    show(createElement(Probe));
+    expect(launch.stops.map((problem) => problem.id)).toEqual(["empty-prompt", "refused"]);
+    await fix();
+    expect(useCreate.getState().exactSize).toEqual({ width: 768, height: 768 });
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("the stage while a refinement of a picture file is set up", () => {
+  const start = { input: "in1", size: { width: 640, height: 480 } };
+  const unit = (change: Partial<UnitView>): UnitView => ({
+    jobId: "j1", index: 0, seed: 1, status: "running", position: null, stage: "sampling", step: 7, steps: 20, pct: 35, frame: 0, work: null,
+    size: { width: 1024, height: 512 }, error: null, refusal: {}, ...change,
+  });
+  const made = (one: UnitView): TaskView => ({ id: "t1", prompt: "a lake", model: "m1", operation: "create", units: [one] });
+  const ratio = () => host.querySelector<HTMLElement>(".cr-stage")!.style.getPropertyValue("--cr-ratio");
+  const stage = (task: TaskView | null) => {
+    useCreate.setState({ tasks: task ? [task] : [], activeTask: task?.id ?? null, activeUnit: 0, mode: "refine", start, held: null });
+    show(createElement(Stage, { task, unit: task?.units[0] ?? null }));
+  };
+  afterEach(() => useCreate.setState({ mode: null, start: null, tasks: [], activeTask: null }));
+
+  it("keeps the progress line, the bar and the shape of the picture being made", () => {
+    stage(made(unit({})));
+    expect(host.querySelector(".cr-glab span")!.textContent).toContain("7/20");
+    expect(host.querySelector<HTMLElement>(".cr-bar i")!.style.width).toBe("35%");
+    expect(host.querySelector('img[src*="in1"]')).toBeNull();
+    expect(ratio()).toBe("2");
+  });
+  it("keeps a queued picture's view too", () => {
+    stage(made(unit({ status: "queued", stage: null, step: 0, pct: 0 })));
+    expect(host.querySelector(".cr-bar")).not.toBeNull();
+    expect(host.querySelector('img[src*="in1"]')).toBeNull();
+  });
+  it("does not swap the result for the start picture when the picture is finished", () => {
+    stage(made(unit({ status: "done", work: "w1", pct: 100 })));
+    expect(host.querySelector('.cr-picture-open img[src*="w1"]')).not.toBeNull();
+    expect(host.querySelector('img[src*="in1"]')).toBeNull();
+    expect(ratio()).toBe("2");
+  });
+  it("shows the start picture in its own shape while the stage is empty", () => {
+    stage(null);
+    expect(host.querySelector('img.cr-picture[src*="in1"]')).not.toBeNull();
+    expect(Number(ratio())).toBeCloseTo(640 / 480);
   });
 });

@@ -7,7 +7,6 @@ import { keptStrength, REFINE, typedStrength, VARIATIONS } from "./launch";
 import { fourVariants, openVariations, pickStartFile, refineShown, repeatExactly, repeatSettings } from "./launchActions";
 import { shownOf } from "./taskViews";
 
-/** The context row of the composer while a variation or a refinement is being set up. */
 /** The strength of a refinement: a slider and a number field. The field keeps what is typed as a draft, so "40" can be typed through "4". */
 export function StrengthField() {
   const { t } = useTranslation();
@@ -43,6 +42,7 @@ export function StrengthField() {
   );
 }
 
+/** The context row of the composer while a variation or a refinement is being set up. */
 export function LaunchModeRow({ leave }: { leave: ReactNode }) {
   const { t } = useTranslation();
   const mode = useCreate((s) => s.mode);
@@ -73,7 +73,7 @@ export function LaunchModeRow({ leave }: { leave: ReactNode }) {
       <b>{t("create.launch.refine")}</b>
       {picture && <img className="cr-start" src={picture} alt={t("create.launch.startPicture")} />}
       <button type="button" className="cr-chip cr-small" onClick={pickStartFile}><ImageUp size={14} />{t("create.launch.otherPicture")}</button>
-<StrengthField />
+      <StrengthField />
       <span className="cr-grow" />
       {leave}
     </div>

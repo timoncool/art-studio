@@ -87,8 +87,11 @@ type State = {
   notice: Words | null;
   load: () => Promise<void>;
   set: (patch: Partial<Pick<State, "modelId" | "prompt" | "aspect" | "count" | "steps" | "seed" | "panelOpen" | "modePrompt" | "factor" | "sides" | "viewing" | "variation" | "strength" | "notice">>) => void;
-  /** Sends a recipe as a new task and follows it; a refusal lands in `submitError` and the answer is false. */
-  queue: (recipe: Recipe, expected?: Size, options?: QueueOptions) => Promise<boolean>;
+  /**
+   * Sends a recipe as a new task and follows it; a refusal lands in `submitError` and the answer is false.
+   * A recipe that has to be fetched first is given as a function, so `submitting` covers the fetch and a second press starts nothing.
+   */
+  queue: (recipe: Recipe | (() => Promise<Recipe>), expected?: Size, options?: QueueOptions) => Promise<boolean>;
   /** Takes a picture file as the start of a refinement and opens that mode. */
   startFrom: (file: Blob) => Promise<void>;
   /** Takes an example's recipe from the Models screen: the prompt and the settings it carries replace the screen's. */
@@ -150,11 +153,13 @@ export const useCreate = create<State>((set, get) => {
       });
     }
   };
-  const queue = async (recipe: Recipe, expected?: Size, options: QueueOptions = {}) => {
+  const queue = async (recipe: Recipe | (() => Promise<Recipe>), expected?: Size, options: QueueOptions = {}) => {
+    if (get().submitting) return false;
     const { unit: shown } = shownOf(get());
     set({ submitting: true, submitError: null, notice: null });
     try {
-      const view: TaskView = { ...fromTask(await art.create(recipe, { ahead: options.ahead }), expected), planned: options.planned ?? null };
+      const made = typeof recipe === "function" ? await recipe() : recipe;
+      const view: TaskView = { ...fromTask(await art.create(made, { ahead: options.ahead }), expected), planned: options.planned ?? null };
       const held = shown?.status === "done" && shown.work ? { task: view.id, work: shown.work, size: shown.size } : null;
       set((state) => ({ tasks: [view, ...state.tasks], activeTask: view.id, activeUnit: 0, submitting: false, held }));
       follow(view);
@@ -243,19 +248,14 @@ export const useCreate = create<State>((set, get) => {
         const work = unit?.status === "done" ? unit.work : null;
         const start = state.mode === "refine" ? state.start : null;
         const typed = state.modePrompt.trim();
-        // a refused launch keeps the mode as it was set up
         const sent = (queued: boolean) => {
           if (queued) set({ mode: null, modePrompt: "", start: null });
           return true;
         };
         if (ownsRecipe(state.mode, state.variation)) {
           if (!work || !unit) return false;
-          try {
-            return sent(await queue(withNewSeeds(await art.work(work), state.count, typed), unit.size, { ahead }));
-          } catch (problem) {
-            set({ submitError: message(problem) });
-            return true;
-          }
+          const count = state.count;
+          return sent(await queue(async () => withNewSeeds(await art.work(work), count, typed), unit.size, { ahead }));
         }
         if (!model || (!work && !start)) return false;
         if (start) {

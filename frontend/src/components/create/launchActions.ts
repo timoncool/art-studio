@@ -17,20 +17,12 @@ const sizeOf = (work: string): Size | undefined =>
 
 /** "4 variants with other seeds": the picture's own recipe, four times, each with a new seed. */
 export async function fourVariants(work: string, options: { ahead?: boolean } = {}): Promise<void> {
-  try {
-    await useCreate.getState().queue(withNewSeeds(await art.work(work), 4), sizeOf(work), options);
-  } catch (problem) {
-    told(problem);
-  }
+  await useCreate.getState().queue(async () => withNewSeeds(await art.work(work), 4), sizeOf(work), options);
 }
 
 /** "Repeat exactly": the picture again with its own settings and seed; the form stays as it is. */
 export async function repeatExactly(work: string, options: { ahead?: boolean } = {}): Promise<void> {
-  try {
-    await useCreate.getState().queue(exactRecipe(await art.work(work)), sizeOf(work), options);
-  } catch (problem) {
-    told(problem);
-  }
+  await useCreate.getState().queue(async () => exactRecipe(await art.work(work)), sizeOf(work), options);
 }
 
 /** "Repeat the settings": the picture's prompt, steps, seed and sections go to the form; its size and a model that is not installed do not. */

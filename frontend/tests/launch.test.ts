@@ -4,8 +4,9 @@ import { mainLabel } from "../src/components/create/createLogic";
 import { useCreate, type PlanLine, type TaskView, type UnitView } from "../src/components/create/createStore";
 import {
   blocking, buttonMenu, clock, endedSince, exactRecipe, headerStatus, keptStrength, launchProblems, leftOf, outcomeOf, paceAfter, progressLine, refineRecipe,
-  repeatedSettings, routeOf, span, stageKey, typedStrength, withNewSeeds, type Fixes, type LaunchState,
+  repeatedSettings, routeOf, span, stageKey, startOnStage, typedStrength, withNewSeeds, type Fixes, type LaunchState,
 } from "../src/components/create/launch";
+import { fourVariants, repeatExactly } from "../src/components/create/launchActions";
 import type { Problem } from "../src/components/create/sections";
 import { applied } from "../src/components/create/taskViews";
 
@@ -422,5 +423,37 @@ describe("the press", () => {
     expect(bodies[0].body.source).toEqual({ input: "in1", strength: 0.6 });
     expect(useCreate.getState().start).toBeNull();
     expect(useCreate.getState().tasks[0].units[0].size).toEqual({ width: 640, height: 480 });
+  });
+  it("starts one task when 'more like this' is pressed twice before the picture's recipe arrives", async () => {
+    useCreate.setState({ variation: "alike" });
+    useCreate.getState().setMode("vary");
+    const first = useCreate.getState().press();
+    expect(useCreate.getState().submitting).toBe(true);
+    const second = useCreate.getState().press();
+    await Promise.all([first, second]);
+    expect(bodies).toHaveLength(1);
+    expect(useCreate.getState().submitting).toBe(false);
+  });
+  it("starts one task when the four variants or the exact repeat are asked twice at once", async () => {
+    await Promise.all([fourVariants("w1"), fourVariants("w1"), repeatExactly("w1")]);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].body.count).toBe(4);
+  });
+  it("frees the button and says why when the picture's recipe cannot be read", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(JSON.stringify({ error: { code: "not_found", message: "no such work" } }), { status: 404 })));
+    await repeatExactly("w1");
+    expect(useCreate.getState().submitting).toBe(false);
+    expect(useCreate.getState().submitError).toBeTruthy();
+  });
+});
+
+describe("the start picture on the stage", () => {
+  const start = { input: "in1", size: { width: 640, height: 480 } };
+  it("takes the stage only while no task is on it", () => {
+    expect(startOnStage(start, null)).toBe(start);
+    expect(startOnStage(start, unit({ status: "running" }))).toBeNull();
+    expect(startOnStage(start, unit({ status: "queued" }))).toBeNull();
+    expect(startOnStage(start, unit({ status: "done", work: "w1" }))).toBeNull();
+    expect(startOnStage(null, null)).toBeNull();
   });
 });

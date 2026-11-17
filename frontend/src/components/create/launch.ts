@@ -98,6 +98,10 @@ export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
   return mode === "upscale" || mode === "extend" ? found : [...found, ...state.sections];
 }
 
+
+/** The start picture of a refinement takes the stage only while no task is on it: a picture being made or a result is never swapped out for it. */
+export const startOnStage = <Start,>(start: Start | null, unit: object | null): Start | null => (unit ? null : start);
+
 export const blocking = (problems: Problem[]): Problem[] => problems.filter((problem) => problem.blocks);
 
 export type Route = {

@@ -5,7 +5,7 @@ import { art } from "../../lib/art";
 import Grain from "./Grain";
 import ExtendFrame from "./ExtendFrame";
 import { useCreate, type TaskView, type UnitView } from "./createStore";
-import { progressLine } from "./launch";
+import { progressLine, startOnStage } from "./launch";
 import { useNow } from "./useLaunch";
 
 const working = (unit: UnitView | null) => unit?.status === "queued" || unit?.status === "running";
@@ -54,7 +54,7 @@ function Hero({ task, unit }: { task: TaskView | null; unit: UnitView | null }) 
   const startFrom = useCreate((s) => s.startFrom);
   const mode = useCreate((s) => s.mode);
   const factor = useCreate((s) => s.factor);
-  const start = useCreate((s) => (s.mode === "refine" ? s.start : null));
+  const start = startOnStage(useCreate((s) => (s.mode === "refine" ? s.start : null)), unit);
   const held = useCreate((s) => s.held);
   const busy = working(unit);
   const now = useNow(busy);
@@ -140,7 +140,7 @@ function Thumbs({ task, active }: { task: TaskView; active: number }) {
 }
 
 export default function Stage({ task, unit }: { task: TaskView | null; unit: UnitView | null }) {
-  const start = useCreate((s) => (s.mode === "refine" ? s.start : null));
+  const start = startOnStage(useCreate((s) => (s.mode === "refine" ? s.start : null)), unit);
   const held = useCreate((s) => s.held);
   // the stage keeps the shape of the picture it still shows: a start picture, or the one held until the new task's first frame
   const holding = unit && working(unit) && unit.frame === 0 && held && held.task === task?.id ? held.size : null;

@@ -111,7 +111,7 @@
 .cr-menu button:disabled { color: var(--color-muted); cursor: default; }
 .cr-menu button:disabled:hover { background: none; }
 .cr-menu button small { margin-left: auto; padding-left: 16px; font-size: 12px; color: var(--color-muted); }
-.cr-menu-on { margin-left: auto; color: var(--color-accent-text); }
+.cr-menu-on { margin-left: auto; color: var(--color-accent); }
 .cr-menu-sep { height: 1px; margin: 4px 8px; background: var(--color-border); }
 .cr-split { display: inline-flex; align-items: stretch; gap: 1px; flex: none; }
 .cr-split .cr-more { display: inline-flex; }
