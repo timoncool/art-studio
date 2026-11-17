@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 use super::http::{joined, refuse};
 use super::{publish, serve_file_range, Localize};
 use crate::create::{self, Recipe};
-use crate::prompts::{Ask, Conflict, ExportFormat, NewStyle, PromptError, StylePatch};
+use crate::prompts::{Ask, Conflict, CoverNote, ExportFormat, NewStyle, PromptError, StylePatch};
 use crate::AppState;
 
 #[cfg(test)]
@@ -287,7 +287,9 @@ pub(super) async fn style_preview(State(state): State<AppState>, AxPath(id): AxP
         Ok(Err(error)) => return refused(&error),
         Err(response) => return response,
     }
-    let mut recipe = json!({ "model": asked.model, "prompt": asked.subject.unwrap_or_else(|| crate::prompts::preview_subject().to_string()), "styles": [id] });
+    let subject = asked.subject.unwrap_or_else(|| crate::prompts::preview_subject().to_string());
+    let note = CoverNote { model: asked.model.clone(), subject: subject.clone() };
+    let mut recipe = json!({ "model": asked.model, "prompt": subject, "styles": [id] });
     for (key, value) in [("seed", asked.seed.map(Value::from)), ("width", asked.width.map(Value::from)), ("height", asked.height.map(Value::from)), ("steps", asked.steps.map(Value::from))] {
         if let Some(value) = value {
             recipe[key] = value;
@@ -305,12 +307,12 @@ pub(super) async fn style_preview(State(state): State<AppState>, AxPath(id): AxP
     let job = task.units[0].job_id.clone();
     state.prompts.styles.previewing(&id, Some(&job));
     publish(json!({ "changed": "styles", "style": id, "preview": "started" }));
-    tokio::spawn(keep_cover(state.clone(), id.clone(), job));
+    tokio::spawn(keep_cover(state.clone(), id.clone(), job, note));
     Json(json!({ "style": id, "task": task })).into_response()
 }
 
 /// Waits for the preview picture of a style and keeps it as the cover.
-async fn keep_cover(state: AppState, id: String, job: String) {
+async fn keep_cover(state: AppState, id: String, job: String, note: CoverNote) {
     let outcome = loop {
         match state.jobs.wait(&job, 30).await {
             None => break None,
@@ -326,7 +328,7 @@ async fn keep_cover(state: AppState, id: String, job: String) {
             let (library, prompts, style) = (state.library.clone(), state.prompts.clone(), id.clone());
             let stored = tokio::task::spawn_blocking(move || {
                 let picture = library.image(&work).map_err(|error| PromptError::Io(error.to_string()))?;
-                prompts.styles.set_cover(&style, &picture)
+                prompts.styles.set_cover(&style, &picture, &note)
             })
             .await;
             match stored {

@@ -147,6 +147,8 @@ async fn the_preview_of_a_style_is_rendered_by_the_normal_path_and_becomes_its_c
         let (_, style) = call(&app, local("GET", "/prompts/styles/builtin-anime", None)).await;
         if style["has_cover"] == true {
             assert!(style.get("preview_job").is_none());
+            assert_eq!(style["cover"]["model"], "mock");
+            assert!(style["cover"]["subject"].as_str().unwrap().contains("lighthouse"));
             covered = true;
             break;
         }

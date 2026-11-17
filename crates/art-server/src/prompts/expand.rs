@@ -196,15 +196,23 @@ impl Run<'_, '_> {
                     }
                     out.push_str(&parts.join(choice.pick.as_ref().map_or("", |pick| pick.separator.as_str())));
                 }
-                Node::Wildcard { name, at } => {
+                Node::Wildcard { name, at, args } => {
                     if depth >= MAX_DEPTH {
                         return Err(PromptError::TooDeep { name: name.clone() });
                     }
                     let lines = self.env.lines(name)?.ok_or_else(|| PromptError::UnknownWildcard { name: name.clone(), at: *at })?;
                     let weights: Vec<f64> = lines.iter().map(|line| line.weight).collect();
                     let chosen = if lines.len() == 1 { 0 } else { chooser.pick(lines.len(), Some(&weights)) };
+                    let kept: Vec<(String, Option<String>)> = args.iter().map(|(key, value)| (key.clone(), self.vars.insert(key.clone(), value.clone()))).collect();
                     let mut value = String::new();
-                    self.eval(chooser, &lines[chosen].nodes, depth + 1, &mut value).map_err(|error| in_wildcard(name, lines[chosen].number, error))?;
+                    let done = self.eval(chooser, &lines[chosen].nodes, depth + 1, &mut value);
+                    for (key, before) in kept.into_iter().rev() {
+                        match before {
+                            Some(text) => self.vars.insert(key, text),
+                            None => self.vars.remove(&key),
+                        };
+                    }
+                    done.map_err(|error| in_wildcard(name, lines[chosen].number, error))?;
                     out.push_str(&value);
                 }
                 Node::Define { name, value } => {
@@ -212,9 +220,10 @@ impl Run<'_, '_> {
                     self.eval(chooser, value, depth, &mut text)?;
                     self.vars.insert(name.clone(), text.trim().to_string());
                 }
-                Node::Var { name, at } => match self.vars.get(name) {
-                    Some(text) => out.push_str(text),
-                    None => return Err(PromptError::UnknownVariable { name: name.clone(), at: *at }),
+                Node::Var { name, at, default } => match (self.vars.get(name), default) {
+                    (Some(text), _) => out.push_str(text),
+                    (None, Some(fallback)) => out.push_str(fallback),
+                    (None, None) => return Err(PromptError::UnknownVariable { name: name.clone(), at: *at }),
                 },
                 Node::Slot => unreachable!("slots are replaced when styles are composed"),
                 Node::Group { id, nodes } => {
@@ -302,17 +311,19 @@ fn check_nodes(nodes: &[Node], env: &Env, defined: &mut HashSet<String>, stack: 
             Node::Text(_) | Node::Slot => {}
             Node::Choice(choice) => {
                 for option in &choice.options {
-                    check_nodes(&option.nodes, env, defined, stack)?;
+                    check_nodes(&option.nodes, env, &mut defined.clone(), stack)?;
                 }
             }
-            Node::Wildcard { name, at } => {
+            Node::Wildcard { name, at, args } => {
                 if stack.len() >= MAX_DEPTH || stack.contains(name) {
                     return Err(PromptError::TooDeep { name: name.clone() });
                 }
                 let lines = env.lines(name)?.ok_or_else(|| PromptError::UnknownWildcard { name: name.clone(), at: *at })?;
+                let mut known = defined.clone();
+                known.extend(args.iter().map(|(key, _)| key.clone()));
                 stack.push(name.clone());
                 for line in lines.iter() {
-                    check_nodes(&line.nodes, env, defined, stack).map_err(|error| in_wildcard(name, line.number, error))?;
+                    check_nodes(&line.nodes, env, &mut known.clone(), stack).map_err(|error| in_wildcard(name, line.number, error))?;
                 }
                 stack.pop();
             }
@@ -320,8 +331,8 @@ fn check_nodes(nodes: &[Node], env: &Env, defined: &mut HashSet<String>, stack: 
                 check_nodes(value, env, defined, stack)?;
                 defined.insert(name.clone());
             }
-            Node::Var { name, at } => {
-                if !defined.contains(name) {
+            Node::Var { name, at, default } => {
+                if default.is_none() && !defined.contains(name) {
                     return Err(PromptError::UnknownVariable { name: name.clone(), at: *at });
                 }
             }
@@ -445,6 +456,30 @@ pub(super) mod tests {
         assert_eq!(error.details()["name"], "broken");
         assert_eq!(error.details()["value_line"], 2);
         assert_eq!(error.details()["inner"]["code"], "prompt_unclosed");
+    }
+
+    #[test]
+    fn a_wildcard_takes_parameters_for_the_length_of_its_call_and_a_variable_may_have_a_default() {
+        let source = Fixed::of(&[("clothes", &["In ${season}, I wear ${season} shirts"]), ("soft", &["${tone:grey} coat"])]);
+        assert_eq!(texts(&source, "__clothes(season=winter)__", 1).unwrap(), "In winter, I wear winter shirts");
+        assert_eq!(texts(&source, "__clothes(season = \"late summer\", x=1)__", 1).unwrap(), "In late summer, I wear late summer shirts");
+        assert_eq!(texts(&source, "${season=autumn} __clothes__", 1).unwrap(), "In autumn, I wear autumn shirts", "a variable set before the call is seen inside");
+        assert_eq!(texts(&source, "__soft__", 1).unwrap(), "grey coat");
+        assert_eq!(texts(&source, "__soft(tone=red)__ __soft__", 1).unwrap(), "red coat grey coat", "a parameter does not outlive its call");
+        let unset = texts(&source, "__clothes__", 1).unwrap_err();
+        assert_eq!((unset.code(), unset.details()["inner"]["code"].as_str()), ("wildcard_syntax", Some("variable_unknown")));
+        assert_eq!(texts(&source, "__soft(tone=red)__ ${tone}", 1).unwrap_err().code(), "variable_unknown");
+        assert_eq!(texts(&source, "${tone:none} and ${tone=x}${tone}", 1).unwrap(), "none and x");
+    }
+
+    #[test]
+    fn a_variable_defined_in_one_option_or_one_wildcard_value_is_known_only_there_whatever_the_seed() {
+        let source = Fixed::of(&[("sets", &["${a=x}", "plain"])]);
+        for seed in 0..12 {
+            assert_eq!(texts(&source, "{${a=x}|y} ${a}", seed).unwrap_err().code(), "variable_unknown");
+            assert_eq!(texts(&source, "__sets__ ${a}", seed).unwrap_err().code(), "variable_unknown");
+            assert!(texts(&source, "{${a=x} ${a}|y}", seed).is_ok());
+        }
     }
 
     #[test]

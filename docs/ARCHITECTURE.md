@@ -40,6 +40,7 @@ added to the owner's facade.
 | `models` | model sets the program can run: the catalogue of families, files on disk and what they are, cards with pictures | cards of the engines' own sets; the catalogue is stage 4 |
 | `catalog` | the model sites (Civitai, Hugging Face): search and a model's page normalised for the window, the sites' keys, politeness per host, a file's first bytes and a page's pictures | built |
 | `assets` | the model files a person added that are not manifest components (LoRAs first; checkpoints, VAEs, upscalers, embeddings in the same shape): the folder rule, sidecars, pictures kept locally, the safetensors header, the scan of the folders, deletion to the bin | built; the window's screens are not |
+| `prompts` | the words of a prompt: the syntax (choices, weights, picks, wildcards, variables, comments), the wildcards a person keeps, the styles that wrap a prompt with their covers, the ways a prompt can be written, ready prompts | built; the window's screens are not |
 | `create` | a recipe, its check against the manifest, the task and its units, the run of one unit, preview frames | built |
 | `library` | works: the image file, its sidecar, the SQLite index, thumbnails, lineage, the trash | built: add, get, list, image, thumbnail, trash, rebuild |
 | `edit` | operations on a picture: enlarge, extend, redraw a region (cut, redraw, stitch by the mask) | refine and upscale go through `create`; the canvas is stage 5 |
@@ -51,7 +52,9 @@ added to the owner's facade.
 ### Dependencies between subsystems
 
 ```
-app (HTTP, MCP)  ->  create, edit, library, models, engines, jobs, setup, catalog, assets
+app (HTTP, MCP)  ->  create, edit, library, models, engines, jobs, setup, catalog, assets, prompts
+prompts          ->  assets (the bin only), platform; it does not know create: the style preview is queued by app
+create           ->  prompts (the text of each picture)
 catalog          ->  platform (credentials), dub-llm (the proxy route)
 assets           ->  catalog (the normalised types, the family table), setup (the file hash), platform
 create, edit     ->  engines (host, arbiter), models, library, assets, jobs
@@ -287,6 +290,12 @@ window / agent
   is false: the engine contract's refusal under its own code) and `lora_wrong_family` (the LoRA's family is known
   and is not the model's; the details carry both). A LoRA whose family nothing names is let through, and the
   plan's answer (`loras[].family_known: false`) says so.
+- **The text of a picture.** Before the first unit is queued, `submit` asks `prompts` for the text of every picture
+  (its seed, or the n-th way of the prompt when `variants` is `all`), with the recipe's `styles` put around the
+  prompt and the negative prompt; every refusal (syntax, a wildcard, a style, a model that takes no negative
+  prompt) is raised there, so nothing is queued. The unit's recipe holds the text that ran in `prompt` and
+  `negative`, and what was typed (comments out) in `template`; a recipe that has a `template` is final and is not
+  written again, so a kept recipe repeats the picture. The grammar is decision 22 of `DECISIONS.md`.
 - A **task** is one press of the button; it becomes one **unit** per picture so the queue can stop between
   pictures, reorder and resume. Units of a task share its id. The worker reads the head of the queue again after
   every unit, and a picture made from another one (refine, fill, edit, upscale) is put ahead of the pictures
@@ -313,6 +322,9 @@ overrides it.
   data/
     works/<yyyy-mm-dd>/      <n>-<slug>.png and <n>-<slug>.json: a work and its sidecar
     library.db               the index; rebuilt from the sidecars when lost
+    prompts/wildcards/       <name>.txt, one value per line, folders for names with /
+    prompts/styles.json      the person's styles and the liked ones (the 18 shipped styles are in the program)
+    prompts/covers/          <style id>.<png|webp|jpg> and <style id>.json (the model and subject it was rendered with)
     cache/thumbs/            thumbnails
     projects/<pid>/          project.json, the records of its jobs
   logs/  secrets/

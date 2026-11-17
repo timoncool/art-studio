@@ -77,6 +77,9 @@ as `template`; a recipe with a `template` is final and is repeated as it is.
   in their order (`{1-2$$ and $$a|b|c}`: one or two, joined with " and "); options nest.
 - `__name__` takes a line of a wildcard (`__folder/name__`); a line may be `2::text` and may use the syntax.
 - `${season={summer|winter}}` keeps one choice, `${season}` writes it again; the definition prints nothing.
+  `${season:summer}` writes `summer` when nothing was set. A wildcard takes parameters:
+  `__clothes(season=winter)__` sets `season` for the length of the call, so a line `In ${season}, I wear ${season}
+  shirts` of `clothes` is a template. A variable defined inside one option or one wildcard value is known only there.
 - `#` or `//` after a space or at the start of a line is a comment to the end of the line, never sent to the engine
   or kept in the picture. `\{ \} \| \$ \# \/ \_ \\` write the character itself.
 - A fault is refused before any picture is queued, with a code, `position`, `line` and `column` (characters, from

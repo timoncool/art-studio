@@ -76,7 +76,14 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
       may be `2::text` and may use the whole syntax, to a depth of 12 (a loop is refused). A name is read only when
       it closes with `__` on letters, digits, `-`, `_` and `/`; other double underscores (`__init__ x`) are text.
     - `${name=value}` expands `value` once and keeps the text, prints nothing; `${name}` writes it, so a choice made
-      once is the same everywhere. A variable used before it is defined is refused.
+      once is the same everywhere; `${name:default}` writes the default when nothing was set. A variable used before
+      it is defined is refused.
+    - Parameterized templates, as in Dynamic Prompts' syntax guide: `__name(season=winter, mood="calm")__` sets
+      variables (literal texts without commas) for the length of that call and puts them back after it; a variable
+      set before the call is seen inside the wildcard's values, so `In ${season}, I wear ${season} shirts` is a
+      template. A parameter that the value uses and nobody set is refused unless it has a default.
+    - A variable defined inside one option of a choice, or inside one value of a wildcard, is known only there; use
+      outside it is refused whatever the seed, so a refusal never depends on the draw.
     - `#` or `//` after a space or at the start of a line is a comment to the line's end (`http://`, `C#` are text).
       A comment is taken out before the template is stored; a bracket inside a comment does not count.
     - `\` before one of `{ } | $ # / _ \` writes the character; `{prompt}` is special only in a style's text.

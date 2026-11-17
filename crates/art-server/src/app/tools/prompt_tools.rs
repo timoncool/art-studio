@@ -29,7 +29,7 @@ pub(super) fn tools() -> Vec<Tool> {
         // ---------------------------------------------------------------- the text of a task
         Tool {
             name: "prompt_compose",
-            description: "The final text of a prompt for one seed, nothing queued: the styles put around it, then the syntax written out - {a|b} chooses, {2::a|b} weighs, {2$$a|b|c} takes several, __name__ takes a line of a wildcard, ${v={a|b}} keeps a choice for ${v}, # or // after a space starts a comment. The same seed always gives the same text. Answers seed, prompt, negative and template (what was typed, comments out; absent when the text is the typed one). A fault is refused with its code and its position (position, line, column, counted in characters).",
+            description: "The final text of a prompt for one seed, nothing queued: the styles put around it, then the syntax written out - {a|b} chooses, {2::a|b} weighs, {2$$a|b|c} takes several, __name__ takes a line of a wildcard, ${v={a|b}} keeps a choice for ${v} (${v:x} has a default), __name(v=literal)__ calls a wildcard with parameters, # or // after a space starts a comment. The same seed always gives the same text. Answers seed, prompt, negative and template (what was typed, comments out; absent when the text is the typed one). A fault is refused with its code and its position (position, line, column, counted in characters).",
             schema: || object(written_properties(), &["prompt"]),
             call: |args| post("/prompts/compose".into(), body_without(args, &[])),
         },
@@ -90,7 +90,7 @@ pub(super) fn tools() -> Vec<Tool> {
         // ---------------------------------------------------------------- styles
         Tool {
             name: "styles_list",
-            description: "The styles: eighteen shipped with the program (builtin true; they can be liked and previewed, not changed) and the person's own. Each has id, name, prompt, negative, params, favorite, has_cover and preview_job while its cover is being made. text narrows by name or text; favorites true keeps the liked ones.",
+            description: "The styles: eighteen shipped with the program (builtin true; they can be liked and previewed, not changed) and the person's own. Each has id, name, prompt, negative, params, favorite, has_cover, cover (the model and subject the cover was rendered with) and preview_job while its cover is being made. text narrows by name or text; favorites true keeps the liked ones.",
             schema: || object(json!({ "text": { "type": "string" }, "favorites": { "type": "boolean" } }), &[]),
             call: |args| get(format!("/prompts/styles{}", query(&[("text", given(args, "text")), ("favorites", given(args, "favorites"))]))),
         },

@@ -168,11 +168,17 @@ pub(crate) struct Planned {
     pub(crate) loras: Vec<LoraNote>,
 }
 
+/// The seed of each picture of a prepared recipe.
+fn seeds_of(recipe: &Recipe) -> Vec<u64> {
+    let first = recipe.seed.expect("a prepared recipe has its seed");
+    (0..recipe.count).map(|index| seed_of(first, index)).collect()
+}
+
+/// Memory and time of a recipe before anything is queued or loaded.
 pub(crate) fn plan(asked: Recipe, library: &Library, engines: &Engines, assets: &Assets, prompts: &Prompts) -> Result<Planned, CreateError> {
     let asked = prompting::with_style_params(asked, prompts)?;
     let prepared = prepare(asked, library, engines, assets)?;
-    let first = prepared.recipe.seed.expect("a prepared recipe has its seed");
-    prompting::units(&prepared, prompts, &[first])?;
+    prompting::texts(&prepared, prompts, &seeds_of(&prepared.recipe))?;
     let plan = engines.plan(&prepared.model.model, &recipe::planned(&prepared))?;
     Ok(Planned { recipe: prepared.recipe, plan, loras: prepared.lora_notes })
 }
@@ -185,22 +191,27 @@ fn kind_of(operation: Op) -> JobKind {
     }
 }
 
+/// Checks a recipe and queues its pictures. A picture made from another one goes ahead of the pictures that
+/// wait in turn.
 pub(crate) async fn submit(deps: &Deps, asked: Recipe) -> Result<Task, CreateError> {
     let (library, engines, assets, prompts) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone(), deps.prompts.clone());
     let (prepared, written) = tokio::task::spawn_blocking(move || {
         let prepared = prepare(prompting::with_style_params(asked, &prompts)?, &library, &engines, &assets)?;
-        let first = prepared.recipe.seed.expect("a prepared recipe has its seed");
-        let seeds: Vec<u64> = (0..prepared.recipe.count).map(|index| seed_of(first, index)).collect();
-        let written = prompting::units(&prepared, &prompts, &seeds)?;
+        let written = prompting::texts(&prepared, &prompts, &seeds_of(&prepared.recipe))?;
         Ok::<_, CreateError>((prepared, written))
     })
     .await
     .map_err(|error| CreateError::Queue(error.to_string()))??;
     let task = crate::platform::ids::new_id();
+    let first = prepared.recipe.seed.expect("a prepared recipe has its seed");
     let count = prepared.recipe.count;
     let mut units = Vec::with_capacity(count as usize);
-    for (index, one) in (0..count).zip(written) {
-        let seed = one.recipe.seed.expect("a written unit has its seed");
+    for index in 0..count {
+        let seed = seed_of(first, index);
+        let mut one = prepared.clone();
+        one.recipe.seed = Some(seed);
+        one.recipe.count = 1;
+        prompting::apply(&mut one, written[index as usize].clone());
         let info = json!({
             "task": task,
             "index": index,
@@ -591,6 +602,8 @@ mod tests {
         assert!(deps.jobs.list(None).await.is_empty());
         let planned = plan(recipe(json!({ "model": "mock", "prompt": "a {red|__missing__}" })), &deps.library, &deps.engines, &deps.assets, &deps.prompts).unwrap_err();
         assert_eq!(planned.code(), "wildcard_unknown");
+        let planned = plan(recipe(json!({ "model": "mock", "prompt": "__animal__", "variants": "all", "count": 5 })), &deps.library, &deps.engines, &deps.assets, &deps.prompts).unwrap_err();
+        assert_eq!(planned.code(), "variants_fewer", "the plan is refused as the task is");
     }
 
     #[tokio::test]

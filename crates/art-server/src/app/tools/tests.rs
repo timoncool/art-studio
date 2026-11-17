@@ -261,3 +261,19 @@ fn a_journal_line_never_carries_a_key() {
     assert_eq!(journal_subject("catalog_key_set", &json!({ "provider": "civitai", "api_key": secret })), "civitai");
     assert_eq!(journal_subject("settings_set", &json!({ "key": "run_mode", "value": "local" })), "run_mode");
 }
+
+#[test]
+fn a_recipe_repeated_through_the_tool_carries_its_template_and_styles_so_it_is_final() {
+    let tool = tools().iter().find(|tool| tool.name == "image_create").unwrap();
+    let args = json!({ "model": "mock", "prompt": "ink drawing of a cat", "template": "a cat", "styles": ["s1"], "variants": "all", "negative": "blur, color" });
+    let Payload::Json(body) = (tool.call)(&args).unwrap().payload else { panic!("a JSON body") };
+    assert_eq!((body["template"].as_str(), body["styles"].clone(), body["variants"].as_str()), (Some("a cat"), json!(["s1"]), Some("all")));
+    assert!((tool.schema)()["properties"]["template"].is_object());
+}
+
+#[test]
+fn the_tools_that_change_prompts_are_journaled_with_words_the_window_has() {
+    for name in ["wildcard_put", "wildcards_delete", "wildcards_import", "style_create", "style_update", "style_delete", "styles_import", "style_render_preview"] {
+        assert!(JOURNAL.iter().any(|(tool, _, _)| *tool == name), "{name} is not journaled");
+    }
+}

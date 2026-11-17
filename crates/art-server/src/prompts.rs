@@ -23,7 +23,7 @@ use syntax::{parse, strip_comments, Template};
 
 pub(crate) use error::PromptError;
 pub(crate) use examples::subject as preview_subject;
-pub(crate) use styles::{ExportFormat, NewStyle, StylePatch, Styles};
+pub(crate) use styles::{CoverNote, ExportFormat, NewStyle, StylePatch, Styles};
 pub(crate) use wildcards::{Conflict, Wildcards};
 
 #[cfg(test)]

@@ -48,9 +48,19 @@ pub(crate) struct Shown {
     pub(crate) builtin: bool,
     pub(crate) favorite: bool,
     pub(crate) has_cover: bool,
+    /// What the cover was rendered with, so a window can tell a cover of another model from the current one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) cover: Option<CoverNote>,
     /// The picture that is being made for its cover.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) preview_job: Option<String>,
+}
+
+/// The model and the subject a cover was rendered with.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct CoverNote {
+    pub(crate) model: String,
+    pub(crate) subject: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -180,7 +190,13 @@ impl Styles {
 
     fn shown(&self, style: Style, stored: &Stored) -> Shown {
         let preview_job = self.previewing.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&style.id).cloned();
-        Shown { builtin: style.id.starts_with("builtin-"), favorite: stored.favorites.contains(&style.id), has_cover: self.cover_path(&style.id).is_some(), preview_job, style }
+        let has_cover = self.cover_path(&style.id).is_some();
+        let cover = has_cover.then(|| std::fs::read_to_string(self.note_path(&style.id)).ok().and_then(|text| serde_json::from_str(&text).ok())).flatten();
+        Shown { builtin: style.id.starts_with("builtin-"), favorite: stored.favorites.contains(&style.id), has_cover, cover, preview_job, style }
+    }
+
+    fn note_path(&self, id: &str) -> PathBuf {
+        self.covers.join(format!("{id}.json"))
     }
 
     pub(crate) fn list(&self, text: Option<&str>, favorites_only: bool) -> Result<Vec<Shown>, PromptError> {
@@ -317,13 +333,15 @@ impl Styles {
         stored.favorites.retain(|liked| liked != id);
         self.save(&stored)?;
         if let Some(cover) = self.cover_path(id) {
-            self.bin.discard(&[cover]).map_err(PromptError::Io)?;
+            let note = self.note_path(id);
+            let files: Vec<PathBuf> = std::iter::once(cover).chain(note.is_file().then_some(note)).collect();
+            self.bin.discard(&files).map_err(PromptError::Io)?;
         }
         Ok(())
     }
 
     /// Keeps a picture as the cover of a style, in place of the one it had.
-    pub(crate) fn set_cover(&self, id: &str, picture: &Path) -> Result<(), PromptError> {
+    pub(crate) fn set_cover(&self, id: &str, picture: &Path, note: &CoverNote) -> Result<(), PromptError> {
         let _write = self.locked();
         let stored = self.load()?;
         if !self.all(&stored).iter().any(|style| style.id == id) {
@@ -338,6 +356,8 @@ impl Styles {
                 std::fs::remove_file(&old).map_err(|error| io(&old, error))?;
             }
         }
+        let text = serde_json::to_string(note).map_err(|error| io(&self.note_path(id), error))?;
+        crate::platform::fs::write_atomic(&self.note_path(id), text.as_bytes()).map_err(PromptError::Io)?;
         crate::platform::fs::write_atomic(&self.covers.join(format!("{id}.{extension}")), &bytes).map_err(PromptError::Io)
     }
 
@@ -583,20 +603,22 @@ mod tests {
         let made = styles.create(new("Ink", "{prompt}, ink")).unwrap();
         let png = root.path().join("a.png");
         std::fs::write(&png, b"png-bytes").unwrap();
-        styles.set_cover(&made.style.id, &png).unwrap();
+        let note = CoverNote { model: "mock".into(), subject: "a lighthouse".into() };
+        styles.set_cover(&made.style.id, &png, &note).unwrap();
         assert!(styles.get(&made.style.id).unwrap().has_cover);
+        assert_eq!(styles.get(&made.style.id).unwrap().cover, Some(note.clone()), "the cover says what it was rendered with");
         let webp = root.path().join("b.webp");
         std::fs::write(&webp, b"webp-bytes").unwrap();
-        styles.set_cover(&made.style.id, &webp).unwrap();
+        styles.set_cover(&made.style.id, &webp, &note).unwrap();
         let cover = styles.cover_path(&made.style.id).unwrap();
         assert_eq!((cover.extension().unwrap(), std::fs::read(&cover).unwrap()), (std::ffi::OsStr::new("webp"), b"webp-bytes".to_vec()));
         assert!(!root.path().join("prompts/covers").join(format!("{}.png", made.style.id)).exists());
-        styles.set_cover("builtin-anime", &png).unwrap();
+        styles.set_cover("builtin-anime", &png, &note).unwrap();
         assert!(styles.get("builtin-anime").unwrap().has_cover);
-        assert_eq!(styles.set_cover("nothing", &png).unwrap_err().code(), "style_not_found");
-        assert_eq!(styles.set_cover(&made.style.id, &root.path().join("x.txt")).unwrap_err().code(), "prompts_failed");
+        assert_eq!(styles.set_cover("nothing", &png, &note).unwrap_err().code(), "style_not_found");
+        assert_eq!(styles.set_cover(&made.style.id, &root.path().join("x.txt"), &note).unwrap_err().code(), "prompts_failed");
         styles.delete(&made.style.id).unwrap();
-        assert_eq!(bin.took.lock().unwrap().len(), 1);
+        assert_eq!(bin.took.lock().unwrap().len(), 2, "the cover and its note go to the bin");
         assert!(styles.cover_path(&made.style.id).is_none());
         styles.previewing("builtin-anime", Some("job1"));
         assert_eq!(styles.get("builtin-anime").unwrap().preview_job.as_deref(), Some("job1"));

@@ -7,9 +7,11 @@ use super::error::{Opened, PromptError, Spot};
 pub(super) enum Node {
     Text(String),
     Choice(Choice),
-    Wildcard { name: String, at: Spot },
+    /// `__name__`, or `__name(season=winter)__` that sets variables for the length of the call.
+    Wildcard { name: String, at: Spot, args: Vec<(String, String)> },
     Define { name: String, value: Vec<Node> },
-    Var { name: String, at: Spot },
+    /// `${name}`, or `${name:default}` that needs no earlier value.
+    Var { name: String, at: Spot, default: Option<String> },
     /// `{prompt}` of a style template: where the text the style wraps goes.
     Slot,
     /// Text wrapped by a style, expanded once however many slots take it.
@@ -194,7 +196,6 @@ impl Parser {
         Ok(nodes)
     }
 
-    /// `__name__` as a wildcard; `None` for underscores that are only text.
     fn wildcard(&mut self) -> Result<Option<Node>, PromptError> {
         let start = self.at;
         let mut end = start + 2;
@@ -203,6 +204,7 @@ impl Parser {
                 None if end > start + 2 => return Err(PromptError::Unclosed { what: Opened::Wildcard, at: self.spot(start) }),
                 None => return Ok(None),
                 Some('_') if self.chars.get(end + 1) == Some(&'_') => break,
+                Some('(') if end > start + 2 => break,
                 Some(c) if is_name_char(*c) => end += 1,
                 Some(_) => return Ok(None),
             }
@@ -212,11 +214,21 @@ impl Parser {
             return Ok(None);
         }
         let at = self.spot(start);
-        self.at = end + 2;
-        Ok(Some(Node::Wildcard { name, at }))
+        let mut args = Vec::new();
+        let mut after = end;
+        if self.chars[end] == '(' {
+            let close = self.chars[end..].iter().position(|c| *c == ')').ok_or(PromptError::Unclosed { what: Opened::Wildcard, at })?;
+            let inside: String = self.chars[end + 1..end + close].iter().collect();
+            args = arguments(&inside).ok_or(PromptError::BadVariable { at })?;
+            after = end + close + 1;
+            if self.chars.get(after) != Some(&'_') || self.chars.get(after + 1) != Some(&'_') {
+                return Err(PromptError::Unclosed { what: Opened::Wildcard, at });
+            }
+        }
+        self.at = after + 2;
+        Ok(Some(Node::Wildcard { name, at, args }))
     }
 
-    /// `${name=value}` defines, `${name}` uses.
     fn variable(&mut self) -> Result<Node, PromptError> {
         let open = self.at;
         self.at += 2;
@@ -238,7 +250,16 @@ impl Parser {
             Some('}') => {
                 let at = self.spot(open);
                 self.at += 1;
-                Ok(Node::Var { name, at })
+                Ok(Node::Var { name, at, default: None })
+            }
+            Some(':') => {
+                let at = self.spot(open);
+                self.at += 1;
+                let from = self.at;
+                let end = self.chars[from..].iter().position(|c| *c == '}').ok_or(PromptError::Unclosed { what: Opened::Variable, at })?;
+                let default: String = self.chars[from..from + end].iter().collect();
+                self.at = from + end + 1;
+                Ok(Node::Var { name, at, default: Some(default.trim().to_string()) })
             }
             None => Err(PromptError::Unclosed { what: Opened::Variable, at: self.spot(open) }),
             Some(_) => Err(PromptError::BadVariable { at: self.spot(open) }),
@@ -340,6 +361,22 @@ impl Parser {
     }
 }
 
+/// `season=winter, mood="calm"`: names of variables and literal values; `None` for anything else.
+fn arguments(text: &str) -> Option<Vec<(String, String)>> {
+    let mut found = Vec::new();
+    for part in text.split(',').filter(|part| !part.trim().is_empty()) {
+        let (name, value) = part.split_once('=')?;
+        let name = name.trim();
+        if name.is_empty() || name.starts_with(|c: char| c.is_ascii_digit()) || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            return None;
+        }
+        let value = value.trim();
+        let quoted = value.len() >= 2 && ((value.starts_with('"') && value.ends_with('"')) || (value.starts_with('\'') && value.ends_with('\'')));
+        found.push((name.to_string(), if quoted { value[1..value.len() - 1].to_string() } else { value.to_string() }));
+    }
+    Some(found)
+}
+
 fn flush(nodes: &mut Vec<Node>, text: &mut String) {
     if !text.is_empty() {
         nodes.push(Node::Text(std::mem::take(text)));
@@ -409,6 +446,18 @@ mod tests {
         assert!(matches!(&parsed[2], Node::Wildcard { name, .. } if name == "folder/colors"));
         assert!(matches!(&parsed[4], Node::Var { name, .. } if name == "season"));
         assert_eq!(nodes("a __ b __init x"), [Node::Text("a __ b __init x".into())], "underscores that close nothing are text");
+    }
+
+    #[test]
+    fn a_wildcard_call_has_parameters_and_a_variable_a_default() {
+        let parsed = nodes("__Clothes(season=winter, mood = 'a b')__ ${tone: grey }");
+        assert!(matches!(&parsed[0], Node::Wildcard { name, args, .. } if name == "clothes" && args == &[("season".to_string(), "winter".to_string()), ("mood".to_string(), "a b".to_string())]));
+        assert!(matches!(&parsed[2], Node::Var { name, default: Some(default), .. } if name == "tone" && default == "grey"));
+        assert_eq!(fault("__x(a)__").code(), "prompt_bad_variable");
+        assert_eq!(fault("__x(1a=2)__").code(), "prompt_bad_variable");
+        assert_eq!(fault("__x(a=1").code(), "prompt_unclosed");
+        assert_eq!(fault("__x(a=1)").code(), "prompt_unclosed");
+        assert_eq!(fault("${a:open").code(), "prompt_unclosed");
     }
 
     #[test]

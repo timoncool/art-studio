@@ -515,7 +515,9 @@
       "proxy": "proxy",
       "key": "clave",
       "job": "tarea",
-      "image": "imagen"
+      "image": "imagen",
+      "wildcard": "comodín",
+      "style": "estilo"
     },
     "quoted": "«{{name}}»"
   },
