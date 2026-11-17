@@ -66,12 +66,10 @@ function pressF1() {
 
 const panel = () => document.querySelector("[data-help-panel]");
 
-// The panel's file loads lazily: each look gives React a turn to take in what arrived.
+// The panel's file loads lazily; awaiting the same module inside act lets React take it in there.
 async function panelShown() {
-  await vi.waitFor(async () => {
-    await act(async () => {});
-    expect(panel()).not.toBeNull();
-  });
+  await act(async () => { await import("../src/components/shell/HelpPanel"); });
+  expect(panel()).not.toBeNull();
 }
 
 beforeEach(() => {
@@ -94,6 +92,8 @@ describe("the help in every stage of the window", () => {
     expect(useFrame.getState().helpOpen).toBe(true);
     await panelShown();
     expect(panel()!.getAttribute("data-help-panel")).toBe("docked");
+    act(() => { document.querySelector<HTMLButtonElement>(`button[aria-label="${en.frame.help.detach}"]`)!.click(); });
+    expect(panel()!.getAttribute("data-help-panel")).toBe("floating");
   });
 
   it("opens by F1 on the screen that says the service does not answer", async () => {
