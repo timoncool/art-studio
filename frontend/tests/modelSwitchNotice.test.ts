@@ -19,17 +19,17 @@ describe("the notice of a model switch", () => {
     document.body.appendChild(host);
     const root = createRoot(host);
     await act(async () => root.render(createElement(ModelSwitchNotice)));
-    expect(host.querySelector(".cr-switch")).toBeNull();
+    expect(host.querySelector(".cr-switch-notice")).toBeNull();
     act(() => useSwitchNotice.getState().show(
       [{ key: "create.switch.defaults", values: { model: "B", previous: "A" }, fields: [{ key: "create.steps" }, { text: "detail" }] }, { key: "lora.notice.off", values: { names: "Detail" } }],
       [() => order.push("sections"), () => order.push("model")],
     ));
-    expect(host.querySelectorAll(".cr-switch li")).toHaveLength(2);
+    expect(host.querySelectorAll(".cr-switch-notice li")).toHaveLength(2);
     const undo = [...host.querySelectorAll("button")].find((button) => button.className.includes("cr-chip"));
     expect(undo).toBeDefined();
     act(() => undo!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(order).toEqual(["sections", "model"]);
-    expect(host.querySelector(".cr-switch")).toBeNull();
+    expect(host.querySelector(".cr-switch-notice")).toBeNull();
     act(() => root.unmount());
   });
 
@@ -42,7 +42,7 @@ describe("the notice of a model switch", () => {
       [{ key: "create.switch.defaults", values: { model: "B", previous: "A" }, fields: [{ key: "create.steps" }, { text: "detail" }] }, { key: "lora.notice.off", values: { names: "Detail" } }],
       [],
     ));
-    const texts = [...host.querySelectorAll(".cr-switch li")].map((item) => item.textContent ?? "");
+    const texts = [...host.querySelectorAll(".cr-switch-notice li")].map((item) => item.textContent ?? "");
     expect(texts[0]).toContain("Steps, detail");
     expect(texts[0]).toContain("B");
     expect(texts[1]).toContain("LoRAs");
@@ -57,12 +57,12 @@ describe("the notice of a model switch", () => {
     const root = createRoot(host);
     await act(async () => root.render(createElement(ModelSwitchNotice)));
     act(() => useSwitchNotice.getState().show([{ key: "lora.notice.off", values: { names: "Detail" } }], []));
-    expect(host.querySelector(".cr-switch")).not.toBeNull();
+    expect(host.querySelector(".cr-switch-notice")).not.toBeNull();
     act(() => { vi.advanceTimersByTime(8100); });
-    expect(host.querySelector(".cr-switch")).toBeNull();
+    expect(host.querySelector(".cr-switch-notice")).toBeNull();
     act(() => useSwitchNotice.getState().show([{ key: "lora.notice.off", values: { names: "Detail" } }], []));
     act(() => (host.querySelector(".cr-icon") as HTMLButtonElement).click());
-    expect(host.querySelector(".cr-switch")).toBeNull();
+    expect(host.querySelector(".cr-switch-notice")).toBeNull();
     act(() => root.unmount());
     vi.useRealTimers();
   });

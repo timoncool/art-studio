@@ -19,7 +19,7 @@ export default function ModelSwitchNotice() {
   }, [id, dismiss]);
   if (!notice) return null;
   return (
-    <div className="cr-switch" role="status" aria-live="polite">
+    <div className="cr-switch-notice" role="status" aria-live="polite">
       <ul>
         {notice.lines.map((line, at) => {
           const named = line.fields ? { names: line.fields.map((field) => ("key" in field ? t(field.key) : field.text)).join(", ") } : {};
