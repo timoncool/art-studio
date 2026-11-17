@@ -550,6 +550,32 @@ mod tests {
         assert!(page.items.iter().all(|card| card.cover.is_some()));
     }
 
+
+    #[test]
+    fn a_card_of_a_recorded_search_is_marked_by_the_versions_the_site_lists_with_it() {
+        struct Have(String);
+        impl crate::catalog::Installed for Have {
+            fn by_sha256(&self, sha256: &str) -> Option<String> {
+                (sha256 == self.0).then(|| "asset".to_string())
+            }
+            fn by_page(&self, _source: &str, _entry: &str) -> Option<String> {
+                None
+            }
+        }
+        let page = page(fixture(LORA_LIST), false);
+        let card = &page.items[1];
+        assert_eq!(card.versions.len(), 4, "the site lists every version with the card, newest first");
+        assert!(card.versions.iter().all(|version| version.base.as_deref() == Some("Krea 2") && !version.hashes.is_empty()));
+        let marked = |hash: &str| {
+            let mut card = card.clone();
+            card.mark_installed(&Have(hash.to_string()));
+            (card.installed.is_some(), card.mark)
+        };
+        assert_eq!(marked(&card.versions[3].hashes[0]), (true, Some("outdated")), "the oldest version is here: newer ones of the same base exist");
+        assert_eq!(marked(&card.versions[0].hashes[0]), (true, Some("installed")));
+        assert_eq!(marked(&"0".repeat(64)), (false, None));
+    }
+
     #[test]
     fn an_adult_list_keeps_the_levels_and_links_to_the_adult_site() {
         let page = page(fixture(ADULT_LIST), true);
@@ -603,6 +629,7 @@ mod tests {
         let entry = entry(fixture(EARLY), Some(mini), Some(feed), false);
         let version = &entry.versions[0];
         assert_eq!(version.access, Access::Early { until: Some("2026-11-18T19:26:25.711Z".into()) });
+        assert_eq!(json!(version.access), json!({ "kind": "early_access", "until": "2026-11-18T19:26:25.711Z" }), "the word the window reads");
         assert_eq!(entry.card.access, Some(version.access.clone()));
         assert_eq!(version.triggers, vec!["@irokohaku".to_string()]);
         assert_eq!(version.files[0].needs_key, Some(true));

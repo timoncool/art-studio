@@ -83,7 +83,9 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 2. `catalog_peek` (safetensors only) reads the file's header with one request of its first bytes: the base the
    trainer wrote, the kind, and trigger words marked `site` or `header`. Use it to see a wrong base before
    downloading.
-3. `catalog_install`: the file is downloaded by the studio's one downloader into
+3. `catalog_install` with `name` (one file) or `names` (several files of the version, one download; the answer
+   gives the sum in `bytes`, `free_bytes` and, in `unsized`, the files the sum leaves out; `disk_space` with
+   `need_bytes` and `free_bytes` refuses it before the first byte): the file is downloaded by the studio's one downloader into
    `models/<kind>/<family or other>/<file name>` (a name another file holds gets `-2`, `-3`), checked against the
    size and SHA-256 the site stated, and becomes an asset with a sidecar `<file name>.art.json`, its cover and
    examples. It answers `download` (the job `models_status` shows as `active`): `studio_wait` with

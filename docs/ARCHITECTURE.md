@@ -253,7 +253,8 @@ readers
   `app/families_api.rs`): a family the document lists and no engine offers "installs, but will not run", as does
   a file of a family the program has no recipe for; a multi-part GGUF and a file that is not GGUF or safetensors
   are "not supported" and their install is refused.
-- **Without the network** (setting `offline=on`) no refresh is asked and `/families/install` is refused.
+- **Without the network** (setting `offline=on`) no refresh is asked, `/families/install` is refused, and
+  `/setup/download` refuses a file of the catalogue.
 
 ## Installing from the catalogue and the assets
 

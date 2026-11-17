@@ -57,7 +57,7 @@ pub(super) fn tools() -> &'static [Tool] {
             },
             Tool {
                 name: "models_download",
-                description: "Download components by id (from models_status). It runs in the background beside the jobs, not as a job: studio_wait until download waits for it, models_status shows it. A paused or interrupted download resumes where it stopped.",
+                description: "Download components by id (from models_status). It runs in the background beside the jobs, not as a job: studio_wait until download waits for it, models_status shows it. A paused or interrupted download resumes where it stopped. In the mode without the network (setting offline=on) a file of the catalogue of families is refused with offline.",
                 schema: || object(json!({ "ids": ids("component ids from models_status") }), &["ids"]),
                 call: |args| post("/setup/download".into(), json!({ "ids": args.get("ids").cloned().unwrap_or_default() })),
             },
