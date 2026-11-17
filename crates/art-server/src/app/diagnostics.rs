@@ -302,9 +302,15 @@ pub async fn get(State(st): State<AppState>) -> Response {
     }
 }
 
-/// The crash the run before this one ended with, from the log on disk (the older file first, as a start moved it aside).
 fn previous_crash(root: &Path) -> Option<crate::engines::failures::Crash> {
-    let read = |name: &str| std::fs::read_to_string(root.join("logs").join(name)).unwrap_or_default();
+    let read = |name: &str| match std::fs::read_to_string(root.join("logs").join(name)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => {
+            tracing::error!("[ERROR] the log {name} is unreadable, so a crash in it is not seen: {e}");
+            String::new()
+        }
+    };
     crate::engines::failures::previous_run_crash(&format!("{}\n{}", read(LOG_FILE_OLD), read(LOG_FILE)))
 }
 

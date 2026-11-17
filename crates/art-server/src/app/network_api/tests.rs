@@ -26,6 +26,8 @@ fn the_gate_knows_the_routes_that_open_a_connection() {
     assert!(needs_network(&Method::GET, "/catalog/search"));
     assert!(needs_network(&Method::GET, "/assets/abc/updates"));
     assert!(needs_network(&Method::PUT, "/catalog/keys/civitai"));
+    assert!(needs_network(&Method::POST, "/updates/install"));
+    assert!(!needs_network(&Method::GET, "/updates"));
     assert!(!needs_network(&Method::GET, "/assets"));
     assert!(!needs_network(&Method::GET, "/catalog/keys"));
     assert!(!needs_network(&Method::POST, "/catalog/search"));
@@ -48,6 +50,8 @@ async fn every_route_that_asks_the_network_is_refused_in_the_mode_without_it() {
         ("PUT", "/engine/openrouter/settings", Some(json!({ "api_key": "sk-or-v1-0123456789abcdef" }))),
         ("POST", "/engine/proxy/test", Some(json!({ "url": "http://127.0.0.1:9" }))),
         ("POST", "/updates/check", None),
+        ("POST", "/updates/install", None),
+        ("POST", "/engines/components/update", Some(json!({ "id": "sd-engine-vulkan" }))),
     ];
     for (method, uri, body) in asked {
         let (status, answer) = call(&app, local(method, uri, body)).await;

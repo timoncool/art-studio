@@ -23,6 +23,7 @@ const NETWORK_ROUTES: &[(&str, &str)] = &[
     ("PUT", "/engine/openrouter/settings"),
     ("POST", "/engine/proxy/test"),
     ("POST", "/updates/check"),
+    ("POST", "/updates/install"),
     ("POST", "/engines/components/update"),
 ];
 

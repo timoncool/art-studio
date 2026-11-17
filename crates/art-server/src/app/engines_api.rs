@@ -142,8 +142,6 @@ pub(super) async fn pin(State(st): State<AppState>, Json(body): Json<Value>) -> 
     }
 }
 
-/// POST /engines/components/update {id}: downloads the build of this release, keeping the one on the disk to go
-/// back to. A held build, and a revision the program is not written for, are refused.
 pub(super) async fn update(State(st): State<AppState>, Json(body): Json<Value>) -> Response {
     let build = match component_of(&body) {
         Ok(build) => build,
@@ -159,33 +157,38 @@ pub(super) async fn update(State(st): State<AppState>, Json(body): Json<Value>) 
     let Some(component) = crate::setup::manifest().into_iter().find(|c| c.id == build.component) else {
         return refused(StatusCode::NOT_FOUND, "unknown_build", t!("engines-unknown-build", id = build.component.to_string()));
     };
-    if st.engines.entries().iter().any(|entry| entry.id == build.engine && entry.engine.library_in_use()) {
-        return refused(StatusCode::CONFLICT, "engine_in_use", t!("engines-in-use"));
-    }
     let url = component.files.first().map(|file| file.url).unwrap_or_default();
     if let Err(asked) = compat::update_allowed(url) {
         return refused(StatusCode::CONFLICT, "engine_incompatible", t!("engines-incompatible", commit = asked));
     }
     let root = st.repo_root.clone();
-    let on_disk = builds::installed_commit(&root, build.component, &settings);
-    let dir = root.join(build.dir);
-    let kept = match on_disk {
-        Some(commit) => match tokio::task::spawn_blocking(move || builds::keep_previous(&dir, &commit)).await {
-            Ok(Ok(kept)) => kept,
-            Ok(Err(e)) => return refused(StatusCode::INTERNAL_SERVER_ERROR, "keep_failed", e),
-            Err(e) => return super::setup_api::internal_error(e.to_string()),
-        },
-        None => false,
-    };
-    match st.downloads.start(vec![build.component.to_string()]) {
-        Ok(job) => {
+    let (engines, downloads) = (st.engines.clone(), st.downloads.clone());
+    // The check, the kept build and the start of the download are one step under the engines' run lock: a picture
+    // cannot load the library between them, and once the download runs the engines refuse to load it.
+    let outcome = tokio::task::spawn_blocking(move || {
+        engines.while_library_free(build.engine, || -> Result<Value, Box<Response>> {
+            let on_disk = builds::installed_commit(&root, build.component, &settings);
+            let dir = root.join(build.dir);
+            let mut kept = false;
+            let job = downloads
+                .start_after(vec![build.component.to_string()], || {
+                    if let Some(commit) = on_disk {
+                        kept = builds::keep_previous(&dir, &commit).map_err(|e| crate::setup::DlError::new("keep_failed", e))?;
+                    }
+                    Ok(())
+                })
+                .map_err(|e| Box::new(super::setup_api::install_error_response(e)))?;
             settings.active.remove(build.component);
-            if let Err(response) = save_or_refusal(&settings, &root) {
-                return response.into_response();
-            }
-            Json(json!({ "download": job, "kept_previous": kept })).into_response()
-        }
-        Err(e) => super::setup_api::install_error_response(e),
+            save_or_refusal(&settings, &root).map_err(|e| Box::new(e.into_response()))?;
+            Ok(json!({ "download": job, "kept_previous": kept }))
+        })
+    })
+    .await;
+    match outcome {
+        Ok(Ok(Ok(answer))) => Json(answer).into_response(),
+        Ok(Ok(Err(response))) => *response,
+        Ok(Err(_)) => refused(StatusCode::CONFLICT, "engine_in_use", t!("engines-in-use")),
+        Err(e) => super::setup_api::internal_error(e.to_string()),
     }
 }
 

@@ -65,7 +65,11 @@ pub(crate) struct Engines {
     /// Held for the whole of a run: two runs never share the card.
     run: Mutex<()>,
     held: Mutex<Option<Held>>,
+    /// Tells the component of an engine's build whose download is not finished; set once by the app.
+    updating: std::sync::OnceLock<Updating>,
 }
+
+type Updating = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 #[derive(Serialize)]
 pub(crate) struct Status {
@@ -89,7 +93,29 @@ pub(crate) struct Busy;
 impl Engines {
     /// The engines of this build, in the order of the registry.
     pub(crate) fn new(root: &Path) -> Self {
-        Engines { root: root.to_path_buf(), entries: registry::build(root), run: Mutex::new(()), held: Mutex::new(None) }
+        Engines { root: root.to_path_buf(), entries: registry::build(root), run: Mutex::new(()), held: Mutex::new(None), updating: std::sync::OnceLock::new() }
+    }
+
+    /// Gives the engines the way to ask which build of an engine is being downloaded; a picture with such an engine
+    /// is refused until the download is published.
+    pub(crate) fn watch_updates(&self, probe: impl Fn(&str) -> Option<String> + Send + Sync + 'static) {
+        if self.updating.set(Box::new(probe)).is_err() {
+            tracing::error!("[ERROR] the engines already watch their downloads");
+        }
+    }
+
+    /// Runs `act` while no run is going and the engine's library is not mapped, with the run lock held so that no
+    /// picture loads the library between the check and `act`. `Err` when either does not hold.
+    pub(crate) fn while_library_free<T>(&self, engine: &str, act: impl FnOnce() -> T) -> Result<T, Busy> {
+        let _run = match self.run.try_lock() {
+            Ok(run) => run,
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return Err(Busy),
+        };
+        if self.entry(engine).is_some_and(|entry| entry.engine.library_in_use()) {
+            return Err(Busy);
+        }
+        Ok(act())
     }
 
     /// Engines with nothing on the disk: the test engine alone can run.
@@ -142,6 +168,9 @@ impl Engines {
             .ok_or_else(|| EngineError::Unavailable { code: "engine_not_registered".into(), detail: model.engine.clone() })?;
         let manifest = entry.engine.describe();
         if manifest.place == art_engine_api::Place::Local {
+            if let Some(component) = self.updating.get().and_then(|probe| probe(&model.engine)) {
+                return Err(EngineError::Unavailable { code: "engine_updating".into(), detail: component });
+            }
             let floor = super::failures::floor();
             if !floor.ok {
                 return Err(EngineError::Unavailable { code: "cpu_unsupported".into(), detail: floor.missing.join(", ") });
@@ -338,5 +367,40 @@ pub(crate) mod tests {
         let cancel = CancelFlag::new();
         cancel.request(art_engine_api::CancelKind::Abandon);
         assert_eq!(engines.run(&model, &request(&model), &cancel, &mut Quiet).unwrap_err(), EngineError::Cancelled);
+    }
+
+    #[test]
+    fn a_picture_waits_for_the_download_of_its_engine_build_and_goes_on_after_it() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let engines = Engines::bare();
+        let fetching = std::sync::Arc::new(AtomicBool::new(true));
+        let flag = fetching.clone();
+        engines.watch_updates(move |engine| flag.load(Ordering::SeqCst).then(|| format!("{engine}-build")));
+        let model = test_model(&engines);
+        let refused = engines.run(&model, &request(&model), &CancelFlag::new(), &mut Quiet).unwrap_err();
+        assert_eq!(refused, EngineError::Unavailable { code: "engine_updating".into(), detail: format!("{}-build", model.engine) });
+        assert_eq!(engines.plan(&model, &request(&model)).unwrap_err(), refused);
+        assert!(engines.status().loaded.is_none(), "the library was never asked to load");
+        fetching.store(false, Ordering::SeqCst);
+        assert!(engines.run(&model, &request(&model), &CancelFlag::new(), &mut Quiet).is_ok());
+    }
+
+    #[test]
+    fn the_library_is_free_only_between_runs_and_before_it_is_mapped() {
+        let engines = std::sync::Arc::new(Engines::bare());
+        let model = test_model(&engines);
+        assert_eq!(engines.while_library_free(&model.engine, || 7), Ok(7));
+        let mut long = request(&model);
+        long.steps = 4000;
+        let cancel = CancelFlag::new();
+        let (running, stop, other) = (engines.clone(), cancel.clone(), model.clone());
+        let run = std::thread::spawn(move || running.run(&other, &long, &stop, &mut Quiet));
+        while !engines.status().busy {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(engines.while_library_free(&model.engine, || 7), Err(Busy));
+        cancel.request(art_engine_api::CancelKind::Abandon);
+        assert_eq!(run.join().unwrap().unwrap_err(), EngineError::Cancelled);
+        assert_eq!(engines.while_library_free(&model.engine, || 7), Err(Busy), "the mock engine keeps its library once a model was loaded");
     }
 }

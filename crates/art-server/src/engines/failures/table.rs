@@ -115,6 +115,7 @@ pub(crate) fn explain_engine(code: &str, detail: &str, distro: Distro) -> Option
     let lower = detail.to_ascii_lowercase();
     match code {
         "cpu_unsupported" => Some(Explained { cause: "cpu_floor", text: t!("failure-cpu-floor", missing = detail.to_string()), command: None }),
+        "engine_updating" => Some(Explained { cause: "engine_updating", text: t!("failure-engine-updating"), command: None }),
         "engine_library_missing" => Some(Explained { cause: "engine_missing", text: t!("failure-engine-missing", path = detail.to_string()), command: None }),
         "engine_version_unknown" => Some(Explained { cause: "wrong_build", text: t!("failure-wrong-build", commit = detail.to_string()), command: None }),
         "engine_library_failed" => {

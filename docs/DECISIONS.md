@@ -319,3 +319,14 @@ task is made whole again, a picture that was already made included. A task the s
 53. **Switching the mode without the network on stops downloads that are running.** `setup::fetch_planned` trips the
     stop flag of the pool when the mode is on and ends with code `offline`; the `.part` files stay for the next
     round, and the renewal of an expired link asks `ensure_online` first.
+54. **Installing the program's update is a network route too.** `POST /updates/install` is on the offline gate, and the
+    shell's `install_found` asks `network_offline` itself before it downloads the installer, so a banner raised
+    before the mode was switched on cannot start a download.
+55. **A picture waits for the download of its engine's build.** `Engines::checked` asks `Downloads::unfinished_among`
+    (running, paused or interrupted download of a build of that engine) and refuses with `engine_updating`; a failed
+    or finished download does not count. `engines_api::update` makes the in-use check, the kept build and the start
+    of the download one step under the run lock (`Engines::while_library_free`), and keeps the build only when the
+    download actually starts (`Downloads::start_after`). A download of either build blocks the engine as a whole:
+    the engine is one library at a time and the earlier build is set aside while the new one comes.
+56. **The hub stays off for a whole run that started in the mode without the network.** `hub::start` does not start
+    the client then; switching the mode off does not start it, the next start does.

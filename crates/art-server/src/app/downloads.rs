@@ -167,6 +167,14 @@ impl Downloads {
         lock(&self.inner.state).active.clone()
     }
 
+    /// The first of `components` that the current download has not finished: running, paused or interrupted
+    /// (a stopped one publishes when it is continued); a failed or completed one publishes nothing more.
+    pub(crate) fn unfinished_among(&self, components: &[&str]) -> Option<String> {
+        let state = lock(&self.inner.state);
+        let job = state.active.as_ref().filter(|job| matches!(job.status, DownloadStatus::Downloading | DownloadStatus::Paused | DownloadStatus::Interrupted))?;
+        job.ids.iter().find(|id| components.contains(&id.as_str())).cloned()
+    }
+
     fn save(&self, state: &PersistentState) {
         if let Err(e) = persist(&self.inner.state_path, state) {
             tracing::warn!("{}: {e}", self.inner.state_path.display());
@@ -510,6 +518,25 @@ mod tests {
         lock(&d.inner.state).active.as_mut().unwrap().status = DownloadStatus::Downloading;
         d.apply_progress("x", &serde_json::json!({ "downloaded": 9 }));
         assert_eq!(d.active().unwrap().downloaded, 5, "прогресс старой закачки не попадает в новую");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_component_is_unfinished_while_its_download_runs_is_paused_or_was_interrupted_and_not_after() {
+        let root = std::env::temp_dir().join(format!("art-dl-{}", uuid::Uuid::new_v4().simple()));
+        let d = Downloads::open(&root);
+        assert_eq!(d.unfinished_among(&["model-a-q8_0"]), None);
+        for (status, unfinished) in [
+            (DownloadStatus::Downloading, true),
+            (DownloadStatus::Paused, true),
+            (DownloadStatus::Interrupted, true),
+            (DownloadStatus::Failed, false),
+            (DownloadStatus::Completed, false),
+        ] {
+            lock(&d.inner.state).active = Some(job(status));
+            assert_eq!(d.unfinished_among(&["other", "model-a-q8_0"]).is_some(), unfinished, "{status:?}");
+            assert_eq!(d.unfinished_among(&["other"]), None);
+        }
         std::fs::remove_dir_all(&root).ok();
     }
 

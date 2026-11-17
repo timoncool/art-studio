@@ -95,7 +95,7 @@ fn a_download_that_runs_when_the_mode_is_switched_on_stops_with_the_code_offline
     std::fs::create_dir_all(&models_root).unwrap();
     set_selection(&models_root, LIMIT_KEY, "256").unwrap();
     let body: Vec<u8> = (0..3_000_000u32).map(|n| (n % 251) as u8).collect();
-    let served = testserver::serve(body.clone(), true);
+    let served = testserver::serve_slowly(body.clone(), true);
     let file = loose(&served.url, "models/lora/other/running.safetensors", &body);
     let switched = std::sync::atomic::AtomicBool::new(false);
     let switch = |event: Value| {

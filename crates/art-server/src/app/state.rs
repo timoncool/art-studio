@@ -80,9 +80,15 @@ impl AppState {
         tasks.attach(&jobs);
         let stall_root = mroot.clone();
         jobs.set_stall(move || crate::engines::selection::stall_limit(&stall_root));
+        let engines = std::sync::Arc::new(crate::engines::Engines::new(&repo_root));
+        let fetching = downloads.clone();
+        engines.watch_updates(move |engine| {
+            let components: Vec<&str> = crate::engines::builds::BUILDS.iter().filter(|build| build.engine == engine).map(|build| build.component).collect();
+            fetching.unfinished_among(&components)
+        });
         AppState {
             projects,
-            engines: std::sync::Arc::new(crate::engines::Engines::new(&repo_root)),
+            engines,
             library,
             previews: crate::create::Previews::default(),
             tasks,

@@ -117,15 +117,15 @@ fn spawn_update_check(app: tauri::AppHandle, portable: bool, repo_root: PathBuf)
         !portable && tauri::utils::platform::bundle_type() == Some(BundleType::Nsis);
     let found: Arc<Mutex<Option<tauri_plugin_updater::Update>>> = Arc::default();
     let check = {
-        let (app, found, root) = (app.clone(), found.clone(), repo_root);
+        let (app, found, root) = (app.clone(), found.clone(), repo_root.clone());
         move || {
             tauri::async_runtime::spawn(check_once(app.clone(), found.clone(), root.clone(), install_in_place));
         }
     };
     let install = {
-        let (app, found) = (app, found);
+        let (app, found, root) = (app, found, repo_root);
         move || {
-            tauri::async_runtime::spawn(install_found(app.clone(), found.clone(), install_in_place));
+            tauri::async_runtime::spawn(install_found(app.clone(), found.clone(), root.clone(), install_in_place));
         }
     };
     art_server::updates::set_hooks(check.clone(), install);
@@ -185,7 +185,11 @@ async fn check_once(app: tauri::AppHandle, found: Arc<Mutex<Option<tauri_plugin_
 
 /// Installs the found update when the window asks. A copy that cannot update itself in place (portable, MSI)
 /// opens the release page instead.
-async fn install_found(app: tauri::AppHandle, found: Arc<Mutex<Option<tauri_plugin_updater::Update>>>, install_in_place: bool) {
+async fn install_found(app: tauri::AppHandle, found: Arc<Mutex<Option<tauri_plugin_updater::Update>>>, root: PathBuf, install_in_place: bool) {
+    if art_server::network_offline(&root) {
+        art_server::updates::report_failure("offline", &art_server::i18n::text("network-offline", &[]));
+        return;
+    }
     let update = found.lock().unwrap_or_else(|p| p.into_inner()).clone();
     let Some(update) = update else {
         art_server::updates::report_failure("no_update_found", "");
