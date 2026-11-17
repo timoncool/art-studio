@@ -1485,6 +1485,7 @@ fn download_range_once(
         offset += n as u64;
         *got += n as u64;
         downloaded.fetch_add(n as u64, Ordering::Relaxed);
+        sleep_or_stop(crate::netpolicy::reserve(n as u64), stop)?;
     }
     Ok(())
 }
@@ -1523,6 +1524,7 @@ fn download_whole(
                 file.write_all(&buf[..n]).map_err(|e| DlError::new("io", t!("setup-write", error = e.to_string())))?;
                 got += n as u64;
                 downloaded.fetch_add(n as u64, Ordering::Relaxed);
+                sleep_or_stop(crate::netpolicy::reserve(n as u64), &stop)?;
             }
             file.flush().map_err(|e| DlError::new("io", format!("flush: {e}")))
         })();
@@ -1866,6 +1868,9 @@ fn fetch_planned(
     cancel: &dyn Fn() -> bool,
     progress: &ProgressCb,
 ) -> Result<Vec<String>, DlError> {
+    let models_root = crate::app::models_root(repo_root);
+    crate::netpolicy::ensure_online(&models_root)?;
+    crate::netpolicy::apply_limit(&models_root);
     let need: u64 = planned
         .iter()
         .map(|p| match p.f.pinned {

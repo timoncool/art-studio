@@ -3,6 +3,86 @@
     "name": "Art Studio",
     "tagline": "在你自己的电脑上创作和编辑图片。"
   },
+  "shell": {
+    "notices": "工作室通知",
+    "sections": { "engines": "引擎", "enginesHint": "引擎版本、它们在本机上的支持情况与本机检测" },
+    "cmd": { "group": "工作室", "checkUpdates": "检查更新", "engines": "打开引擎设置", "machine": "检测本机", "network": "打开离线模式设置" },
+    "update": {
+      "to": "更新到 {{version}}",
+      "downloading": "正在下载安装程序：{{done}} / {{total}}",
+      "signed": "安装程序启动前会用工作室的签名校验。",
+      "page": "此副本不能自行更新：将打开发布页面。",
+      "install": "安装并重启",
+      "open": "打开发布页面",
+      "later": "稍后",
+      "failed": "更新未安装：{{detail}}",
+      "engine": "引擎有新版本：{{name}}",
+      "engineSize": "需下载 {{size}}",
+      "download": "下载"
+    },
+    "whatsNew": { "updated": "工作室已更新到 {{version}}。", "show": "新增内容", "dismiss": "关闭" },
+    "crash": { "title": "上次运行以崩溃结束", "unknown": "工作室的代码表中没有 {{code}}。请把诊断中的报告复制到问题反馈里。", "details": "详情", "none": "上次运行没有崩溃。", "table": "崩溃代码的含义" },
+    "launch": {
+      "tempTitle": "程序正从临时文件夹运行",
+      "archiveTitle": "程序正从压缩包内部运行",
+      "tempBody": "系统会清理临时文件夹，您的作品和更新都会丢失。请把程序移到它自己的文件夹，然后重新启动。",
+      "archiveBody": "在压缩包内打开的内容位于会被删除的临时文件夹中。请把整个压缩包解压到它自己的文件夹，再从那里启动程序。",
+      "again": "重新检查"
+    },
+    "offline": {
+      "title": "离线模式",
+      "hint": "不下载任何内容，也不访问任何网址：模型网站、更新和统计都保持静默。",
+      "limitTitle": "下载速度上限",
+      "limitUnit": "KB/秒",
+      "limitApply": "应用",
+      "limitBad": "0 到 10 000 000 之间的整数。",
+      "limitHint": "所有下载加起来不超过此速度。0 表示不限速。",
+      "missingTitle": "磁盘上缺少的内容",
+      "missingNone": "程序需要的一切都在磁盘上。",
+      "missingTotal": "还需带来 {{size}}。请把每个文件放到数据文件夹下它的路径处。"
+    },
+    "unsaved": { "title": "不保存就离开？", "message": "部分设置已更改但未保存。现在离开会丢弃这些更改。", "leave": "不保存并离开" },
+    "engines": {
+      "backend": { "cuda13": "CUDA 13", "cuda12": "CUDA 12", "vulkan": "Vulkan", "metal": "Metal", "cpu": "处理器", "remote": "云端", "synthetic": "测试图片" },
+      "supported": "可在本机运行",
+      "notSupported": "不能在本机运行",
+      "onDisk": "磁盘上是版本 {{commit}}",
+      "held": "已固定，不再更新",
+      "rollbackStaged": "下次启动时回退",
+      "sha": "SHA-256",
+      "hold": "固定此版本",
+      "update": "更新（{{size}}）",
+      "current": "已是最新",
+      "download": "下载（{{size}}）",
+      "rollback": "回退到 {{commit}}",
+      "restart": "请重启工作室，使引擎的更改生效。",
+      "cpuLow": "这颗处理器缺少 {{missing}}，而引擎需要 {{required}}。程序可以运行，引擎不能。",
+      "pin": "已固定 {{pin}}",
+      "about": "作者 {{author}}，由 {{publisher}} 构建，许可证 {{license}}。",
+      "source": "源码",
+      "own": { "title": "自己的文件夹", "hint": "从您自己编译或下载的文件夹中读取引擎的库；下次启动时生效。", "backend": "文件夹中的版本", "choose": "选择文件夹", "clear": "使用已下载的版本" },
+      "compat": { "title": "本程序接受的引擎版本", "hint": "程序 {{program}} 是为引擎的这些修订编写的；其他版本不予采用。", "engine": "引擎", "revision": "修订", "role": "类型", "state": "状态", "shipped": "程序自带版本", "upstream": "上游修订", "installed": "在磁盘上，可与 {{program}} 配合使用", "taken": "可与 {{program}} 配合使用" }
+    },
+    "machine": {
+      "title": "检测本机",
+      "hint": "对每个能在此运行的模型做一次简短运行：加载、单步和解码所用时间，以及占用的内存。不会向图库添加任何内容；报告可复制到讨论中。",
+      "start": "检测本机",
+      "running": "检测中...",
+      "copy": "复制报告",
+      "at": "{{when}} 的报告",
+      "switchedOff": "在这张显卡上较慢的路径已为该模型关闭。",
+      "none": "尚未检测过本机。"
+    },
+    "help": {
+      "rollbackTitle": "回退到旧版本",
+      "rollbackBody": "在更新修改图库索引之前，工作室会把它复制到旁边，命名为 library.db.schema-N.bak（位于数据文件夹的 data 子文件夹中），并且从不删除这份副本。要回退：关闭工作室，安装旧版本，删除 library.db 以及旁边的 library.db-wal 和 library.db-shm 文件，再把副本改名为 library.db。更新不会改动图片及其记录。"
+    },
+    "hub": {
+      "engineFields": "此外，报告还包含引擎在各类工作上所用的秒数、图片所用的模型组合（其各部分的文件名，绝不含路径）以及窗口的语言。",
+      "newFields": "此版本还会发送：以百万像素×步数计的工作量、显卡内存（整数 GB）、电脑内存等级（8、16、32 或 64+ GB），以及工作在哪里完成：本地、云端或混合。",
+      "notStarted": "本次运行未启用统计（离线模式已开启或客户端未启动）：不会发送任何内容。"
+    }
+  },
   "rail": {
     "label": "分区",
     "home": "首页",
@@ -1134,6 +1214,7 @@
       "caption": "说明与标签",
       "train": "LoRA 训练",
       "pipeline": "流水线运行",
+      "benchmark": "本机检测",
       "download": "下载模型"
     }
   },
@@ -1179,7 +1260,9 @@
       "project": "项目",
       "board": "看板",
       "wildcard": "通配符",
-      "style": "风格"
+      "style": "风格",
+      "engine": "引擎",
+      "program": "程序"
     },
     "quoted": "“{{name}}”"
   },

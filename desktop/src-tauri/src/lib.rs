@@ -12,6 +12,7 @@ mod layout;
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use art_server::service::{self, Claim};
@@ -110,114 +111,124 @@ fn setup_server_env(repo_root: &PathBuf) {
 /// (msiexec не принимает /D=, а Program Files без повышения прав недоступен) и сборка без типа
 /// бандла получают предложение открыть страницу релиза.
 const RELEASES_URL: &str = "https://github.com/timoncool/art-studio/releases/latest";
-fn spawn_update_check(app: tauri::AppHandle, portable: bool) {
+fn spawn_update_check(app: tauri::AppHandle, portable: bool, repo_root: PathBuf) {
     use tauri::utils::config::BundleType;
-    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-    use tauri_plugin_updater::UpdaterExt;
     let install_in_place =
         !portable && tauri::utils::platform::bundle_type() == Some(BundleType::Nsis);
-    tauri::async_runtime::spawn(async move {
-        // Прокси из настроек: GitHub, откуда обновления, — среди сайтов, ради которых прокси и ставят.
-        let builder = match art_server::net::fixed() {
-            art_server::net::Fixed::System => app.updater_builder(),
-            art_server::net::Fixed::Direct => app.updater_builder().no_proxy(),
-            art_server::net::Fixed::Through(proxy) => app.updater_builder().proxy(proxy),
-        };
-        // Установщик — ребёнок этого процесса, а процесс сидит в своём job с kill-on-close: без
-        // освобождения установщик умер бы вместе со студией, ничего не поставив. Свой хук заменяет
-        // штатный, поэтому cleanup_before_exit вызывается здесь же.
-        let cleanup = app.clone();
-        let mut builder = builder.on_before_exit(move || {
-            cleanup.cleanup_before_exit();
-            art_server::process_group::terminate_group_members();
-            if !art_server::process_group::release_children() {
-                eprintln!("[ERROR] установщик обновления не выведен из job object студии");
-            }
-        });
-        if install_in_place {
-            // Без /D= установщик, запущенный из студии, ставит копию в папку по умолчанию, а не в
-            // текущую; NSIS требует его последним аргументом и без кавычек.
-            builder = builder.installer_arg(format!("/D={}", layout::executable_directory().display()));
+    let found: Arc<Mutex<Option<tauri_plugin_updater::Update>>> = Arc::default();
+    let check = {
+        let (app, found, root) = (app.clone(), found.clone(), repo_root);
+        move || {
+            tauri::async_runtime::spawn(check_once(app.clone(), found.clone(), root.clone(), install_in_place));
         }
-        let updater = match builder.build() {
-            Ok(u) => u,
-            Err(_) => return,
-        };
-        let update = match updater.check().await {
-            Ok(Some(u)) => u,
-            _ => return, // нет апдейта или ошибка сети -> тихо
-        };
-        let ver = update.version.clone();
-        // the window tells its language a moment after it loads; the question waits for it
-        let _ = tauri::async_runtime::spawn_blocking(|| {
-            for _ in 0..100 {
-                if art_server::i18n::reported() {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(200));
-            }
-        })
-        .await;
-        if !install_in_place {
-            let open = app
-                .dialog()
-                .message(art_server::i18n::text("update-open-page", &[("version", ver.clone())]))
-                .title(art_server::i18n::text("update-title", &[]))
-                .kind(MessageDialogKind::Info)
-                .buttons(MessageDialogButtons::OkCancelCustom(
-                    art_server::i18n::text("update-button-open", &[]),
-                    art_server::i18n::text("update-button-later", &[]),
-                ))
-                .blocking_show();
-            if open {
-                // Браузер, запущенный изнутри job студии, закрылся бы вместе с ней.
-                let opened = art_server::process_group::detach_from_group(
-                    &mut art_server::process_group::host_command(if cfg!(windows) {
-                        "explorer"
-                    } else if cfg!(target_os = "macos") {
-                        "open"
-                    } else {
-                        "xdg-open"
-                    }),
-                )
-                .arg(RELEASES_URL)
-                .spawn();
-                if let Err(e) = opened {
-                    app.dialog()
-                        .message(art_server::i18n::text("update-open-failed", &[("url", RELEASES_URL.to_string()), ("error", e.to_string())]))
-                        .title(art_server::i18n::text("update-title", &[]))
-                        .kind(MessageDialogKind::Error)
-                        .blocking_show();
-                }
-            }
-            return;
+    };
+    let install = {
+        let (app, found) = (app, found);
+        move || {
+            tauri::async_runtime::spawn(install_found(app.clone(), found.clone(), install_in_place));
         }
-        let yes = app
-            .dialog()
-            .message(art_server::i18n::text("update-install-now", &[("version", ver.clone())]))
-            .title(art_server::i18n::text("update-title", &[]))
-            .kind(MessageDialogKind::Info)
-            .buttons(MessageDialogButtons::OkCancelCustom(
-                art_server::i18n::text("update-button-install", &[]),
-                art_server::i18n::text("update-button-later", &[]),
-            ))
-            .blocking_show();
-        if !yes {
-            return;
-        }
-        match update.download_and_install(|_, _| {}, || {}).await {
-            Ok(_) => {
-                app.restart(); // Windows: инсталлятор сам закроет приложение; на прочих ОС перезапустим
-            }
-            Err(e) => {
-                app.dialog()
-                    .message(art_server::i18n::text("update-failed", &[("error", e.to_string())]))
-                    .title(art_server::i18n::text("update-title", &[]))
-                    .kind(MessageDialogKind::Error)
-                    .blocking_show();
-            }
+    };
+    art_server::updates::set_hooks(check.clone(), install);
+    check();
+}
+
+/// Asks GitHub's release feed whether a newer signed version exists and tells the service, whose window shows the
+/// banner. In the mode without the network nothing is asked.
+async fn check_once(app: tauri::AppHandle, found: Arc<Mutex<Option<tauri_plugin_updater::Update>>>, root: PathBuf, install_in_place: bool) {
+    use tauri_plugin_updater::UpdaterExt;
+    if art_server::network_offline(&root) {
+        eprintln!("[OK] проверка обновления пропущена: включён режим без сети");
+        return;
+    }
+    // Прокси из настроек: GitHub, откуда обновления, — среди сайтов, ради которых прокси и ставят.
+    let builder = match art_server::net::fixed() {
+        art_server::net::Fixed::System => app.updater_builder(),
+        art_server::net::Fixed::Direct => app.updater_builder().no_proxy(),
+        art_server::net::Fixed::Through(proxy) => app.updater_builder().proxy(proxy),
+    };
+    // Установщик — ребёнок этого процесса, а процесс сидит в своём job с kill-on-close: без
+    // освобождения установщик умер бы вместе со студией, ничего не поставив. Свой хук заменяет
+    // штатный, поэтому cleanup_before_exit вызывается здесь же.
+    let cleanup = app.clone();
+    let mut builder = builder.on_before_exit(move || {
+        cleanup.cleanup_before_exit();
+        art_server::process_group::terminate_group_members();
+        if !art_server::process_group::release_children() {
+            eprintln!("[ERROR] установщик обновления не выведен из job object студии");
         }
     });
+    if install_in_place {
+        // Без /D= установщик, запущенный из студии, ставит копию в папку по умолчанию, а не в
+        // текущую; NSIS требует его последним аргументом и без кавычек.
+        builder = builder.installer_arg(format!("/D={}", layout::executable_directory().display()));
+    }
+    let updater = match builder.build() {
+        Ok(updater) => updater,
+        Err(e) => {
+            eprintln!("[ERROR] проверка обновления не началась: {e}");
+            return;
+        }
+    };
+    match updater.check().await {
+        Ok(Some(update)) => {
+            art_server::updates::offer(&update.version, update.body.clone(), install_in_place);
+            *found.lock().unwrap_or_else(|p| p.into_inner()) = Some(update);
+        }
+        Ok(None) => art_server::updates::none_found(),
+        Err(e) => {
+            eprintln!("[ERROR] проверка обновления не ответила: {e}");
+            art_server::updates::none_found();
+        }
+    }
+}
+
+/// Ставит найденное обновление по нажатию кнопки в окне. Копия, которая не умеет обновлять себя на месте
+/// (портатив, MSI), открывает страницу выпуска.
+async fn install_found(app: tauri::AppHandle, found: Arc<Mutex<Option<tauri_plugin_updater::Update>>>, install_in_place: bool) {
+    let update = found.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let Some(update) = update else {
+        art_server::updates::report_failure("no update was found yet");
+        return;
+    };
+    if !install_in_place {
+        open_release_page(&app);
+        return;
+    }
+    let mut done = 0u64;
+    let result = update
+        .download_and_install(
+            |chunk, total| {
+                done += chunk as u64;
+                art_server::updates::report_progress(done, total);
+            },
+            || {},
+        )
+        .await;
+    match result {
+        Ok(()) => app.restart(), // Windows: инсталлятор сам закроет приложение; на прочих ОС перезапустим
+        Err(e) => art_server::updates::report_failure(&art_server::i18n::text("update-failed", &[("error", e.to_string())])),
+    }
+}
+
+fn open_release_page(app: &tauri::AppHandle) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+    // Браузер, запущенный изнутри job студии, закрылся бы вместе с ней.
+    let opened = art_server::process_group::detach_from_group(&mut art_server::process_group::host_command(if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    }))
+    .arg(RELEASES_URL)
+    .spawn();
+    if let Err(e) = opened {
+        app.dialog()
+            .message(art_server::i18n::text("update-open-failed", &[("url", RELEASES_URL.to_string()), ("error", e.to_string())]))
+            .title(art_server::i18n::text("update-title", &[]))
+            .kind(MessageDialogKind::Error)
+            .blocking_show();
+    }
 }
 
 /// Спрятать ОКНО консоли. Exe — console-subsystem (чтобы дети ffmpeg/llama/roformer наследовали ОДНУ
@@ -290,7 +301,17 @@ pub fn run() {
     #[cfg(windows)]
     hide_console_window();
     art_server::diagnostics::init_logging();
-    let placed = match layout::resolve().and_then(|l| layout::apply_environment(&l).map(|_| l)) {
+    let resolved = match layout::resolve() {
+        Ok(l) => l,
+        Err(e) => layout::fatal(&e),
+    };
+    // before the temporary folder is redirected: the system's own is what a program in an archive stands in
+    match art_server::launch::refusal(&resolved.server_root) {
+        Ok(None) => {}
+        Ok(Some(words)) => layout::fatal(&words),
+        Err(e) => layout::fatal(&e),
+    }
+    let placed = match layout::apply_environment(&resolved).map(|_| resolved) {
         Ok(l) => l,
         Err(e) => layout::fatal(&e),
     };
@@ -373,7 +394,7 @@ pub fn run() {
                 let _ = win.set_icon(ic);
             }
             // авто-обновление: проверка на GitHub-релизе в фоне, установка по согласию (см. spawn_update_check)
-            spawn_update_check(app.handle().clone(), layout::is_portable());
+            spawn_update_check(app.handle().clone(), layout::is_portable(), repo_root.clone());
             Ok(())
         })
         .build(context)

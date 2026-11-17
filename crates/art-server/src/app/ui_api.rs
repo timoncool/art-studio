@@ -28,5 +28,6 @@ pub(super) async fn set_ui_lang(State(st): State<AppState>, Json(body): Json<Val
             Json(json!({ "code": "write_failed", "detail": format!("{}: {e}", file.display()) })),
         )
     })?;
+    super::hub::set_ui_lang(lang);
     Ok(Json(json!({ "lang": lang })))
 }

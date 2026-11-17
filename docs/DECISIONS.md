@@ -266,3 +266,34 @@ task is made whole again, a picture that was already made included. A task the s
     guidance, sampler, scheduler and engine settings take the new model's defaults, and what the person tuned for
     the previous model is kept for that model and returns when it is chosen again. The notice of the switch lists
     every value that changed or was switched off, and its Undo brings all of them back at once.
+44. **The mode without the network is one gate, not a check per feature.** The setting `offline` is read by
+    `netpolicy`: a middleware refuses (409 `offline`) every route that opens a connection (the list is
+    `network_api::NETWORK_ROUTES`, tested), the download path asks before its first request, the hub client is not
+    started and its HTTP client resolves no name while the mode is on, and the shell does not ask the updater. The
+    speed limit (`download_limit_kbps`) is one shared bucket, so the four download threads together stay under it.
+    A proxy given by an IP address and a loopback address do not resolve a name: the hub of a person who runs the mode
+    with such a proxy is the one gap, closed by not starting the client at the start of a run in the mode.
+45. **Updates are shown by the window, done by the shell.** The window has no IPC to the shell, so the shell tells
+    the service (`updates::offer`, progress, failure) and gives it two hooks (check, install); the window reads
+    `GET /updates`. A postponement is a week and is kept in `updates.json`; the news of a version are shown once
+    (`last_seen_version`, noted silently at the first start). Engine updates are the components of the manifest the
+    release replaces, offered with their size, and a held build is not offered.
+46. **A swap of an engine build waits for the next start.** The library of the engine stays loaded in the process
+    and Windows will not rename its folder, so "go back" stages the swap in `engines.json` and `registry::build`
+    does it before anything loads the library. An update keeps the build it replaces as `<folder>.previous`
+    with its revision; a build is taken only when the adapter knows its revision (`compat::update_allowed`).
+47. **The report of the hub: what the pinned client cannot carry is computed and not sent.** `work_mp_steps`,
+    `gpu_vram_gb`, `ram_class` and `run_place` are computed in `app/hub/extra.rs` and added to a report only in a
+    build with the feature `hub-new-fields`; the feature is off until the hub's schema has them (customer point 2).
+    A picture has no seconds of result, so `worked` of the client is not used: the engine seconds are counted as
+    `<kind>_work_s`, and the model set goes through `used_models`. `GET /hub/outgoing` shows the report as it would
+    leave, with the new fields when the build sends them, and is what "What is sent" shows.
+48. **Crash codes are read afterwards.** The engine runs in the process, so a crash leaves only the line of the
+    exception filter in the log; the next start reads the run before it (`failures::previous_run_crash`). A
+    failure to load comes back as an error of the engine and is told by `failures::explain_engine` with the
+    action (and a command for the person's Linux family). A processor under AVX2, FMA, F16C and BMI2 is refused by the host
+    before the engine is touched (`cpu_unsupported`); `ART_STUDIO_EMULATE_NO_CPU=avx2,bmi2` pretends it lacks them.
+49. **"Check this machine" is a job of its own kind (`benchmark`).** It runs the models that can run here at the
+    nearest legal size to 512 x 512 and at most four steps, adds nothing to the library and is not counted as a
+    picture in the hub. A family parameter named in `benchmark::PATH_PARAMS` is run both ways, and a value that makes
+    steps 1.3 times slower is switched off for that family by `host::run_phased` wherever a request does not say it.

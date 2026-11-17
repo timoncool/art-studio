@@ -3,6 +3,86 @@
     "name": "Art Studio",
     "tagline": "Create and edit images on your own computer."
   },
+  "shell": {
+    "notices": "Notices of the studio",
+    "sections": { "engines": "Engines", "enginesHint": "The engine builds, their support on this computer and the check of this machine" },
+    "cmd": { "group": "Studio", "checkUpdates": "Check for updates", "engines": "Open the engines settings", "machine": "Check this machine", "network": "Open the mode without the network" },
+    "update": {
+      "to": "Update to {{version}}",
+      "downloading": "Downloading the installer: {{done}} of {{total}}",
+      "signed": "The installer is checked against the studio's signature before it starts.",
+      "page": "This copy cannot update itself: the release page opens.",
+      "install": "Install and restart",
+      "open": "Open the release page",
+      "later": "Later",
+      "failed": "The update was not installed: {{detail}}",
+      "engine": "New build of the engine: {{name}}",
+      "engineSize": "{{size}} to download",
+      "download": "Download"
+    },
+    "whatsNew": { "updated": "The studio was updated to {{version}}.", "show": "What's new", "dismiss": "Dismiss" },
+    "crash": { "title": "The last run ended in a crash", "unknown": "The code {{code}} is not in the table of the studio. Copy the report from the diagnostics into an issue.", "details": "Details", "none": "The last run ended without a crash.", "table": "What the crash codes mean" },
+    "launch": {
+      "tempTitle": "The program runs from a temporary folder",
+      "archiveTitle": "The program runs from inside an archive",
+      "tempBody": "The system clears temporary folders, and your work and the updates would be lost. Move the program to a folder of its own and start it again.",
+      "archiveBody": "What is opened inside an archive lives in a temporary folder that is deleted. Extract the whole archive to a folder of its own and start the program from there.",
+      "again": "Check again"
+    },
+    "offline": {
+      "title": "Mode without the network",
+      "hint": "Nothing is downloaded and no address is asked: the model sites, updates and statistics stay silent.",
+      "limitTitle": "Download speed limit",
+      "limitUnit": "KB/s",
+      "limitApply": "Apply",
+      "limitBad": "A whole number from 0 to 10 000 000.",
+      "limitHint": "All downloads together stay under this speed. 0 means no limit.",
+      "missingTitle": "What is missing on the disk",
+      "missingNone": "Everything the program needs is on the disk.",
+      "missingTotal": "{{size}} left to bring. Put each file at its path under the data folder."
+    },
+    "unsaved": { "title": "Leave without saving?", "message": "Some settings were changed and not saved. Leaving now drops them.", "leave": "Leave without saving" },
+    "engines": {
+      "backend": { "cuda13": "CUDA 13", "cuda12": "CUDA 12", "vulkan": "Vulkan", "metal": "Metal", "cpu": "Processor", "remote": "Cloud", "synthetic": "Test pictures" },
+      "supported": "works on this computer",
+      "notSupported": "does not work on this computer",
+      "onDisk": "build {{commit}} on the disk",
+      "held": "held back from updates",
+      "rollbackStaged": "goes back at the next start",
+      "sha": "SHA-256",
+      "hold": "Hold this build",
+      "update": "Update ({{size}})",
+      "current": "Up to date",
+      "download": "Download ({{size}})",
+      "rollback": "Go back to {{commit}}",
+      "restart": "Restart the studio to apply the change of the engine.",
+      "cpuLow": "This processor lacks {{missing}}; the engine needs {{required}}. The program works, the engine does not.",
+      "pin": "pinned {{pin}}",
+      "about": "By {{author}}, built by {{publisher}}, licence {{license}}.",
+      "source": "Source",
+      "own": { "title": "A folder of your own", "hint": "Take the engine's library from a folder you built or downloaded yourself; used from the next start.", "backend": "Build of the folder", "choose": "Choose a folder", "clear": "Use the downloaded builds" },
+      "compat": { "title": "Engine versions this program takes", "hint": "Program {{program}} is written for these revisions of the engine; any other build is not taken.", "engine": "Engine", "revision": "Revision", "role": "Kind", "state": "State", "shipped": "build of the program", "upstream": "upstream revision", "installed": "on the disk, works with {{program}}", "taken": "works with {{program}}" }
+    },
+    "machine": {
+      "title": "Check this machine",
+      "hint": "A short run of every model that can run here: the time of the load, of a step and of the decoding, and the memory it takes. Nothing is added to the library; the report can be copied into a discussion.",
+      "start": "Check this machine",
+      "running": "Checking...",
+      "copy": "Copy the report",
+      "at": "Report of {{when}}",
+      "switchedOff": "A path that is slower on this card was switched off for the model.",
+      "none": "The machine has not been checked yet."
+    },
+    "help": {
+      "rollbackTitle": "Going back to an earlier version",
+      "rollbackBody": "Before an update changes the library index, the studio copies it beside itself as library.db.schema-N.bak (in the data folder, in its data subfolder) and never deletes the copy. To go back: close the studio, install the earlier version, delete library.db and the library.db-wal and library.db-shm files beside it, and rename the copy to library.db. The pictures and their records are not touched by an update."
+    },
+    "hub": {
+      "engineFields": "Besides these, the report carries the seconds the engine took for each kind of work, the model set a picture ran on (the file names of its parts, never paths) and the language of the window.",
+      "newFields": "This build also sends the work in megapixel-steps, the memory of the graphics card in whole gigabytes, the class of the computer's memory (8, 16, 32 or 64+ GB) and where the work ran: local, cloud or mixed.",
+      "notStarted": "The statistics do not run in this session (the mode without the network is on or the client did not start): nothing is sent."
+    }
+  },
   "rail": {
     "label": "Sections",
     "home": "Home",
@@ -1144,6 +1224,7 @@
       "caption": "Captions and tags",
       "train": "LoRA training",
       "pipeline": "Pipeline run",
+      "benchmark": "Machine check",
       "download": "Model download"
     }
   },
@@ -1189,7 +1270,9 @@
       "project": "project",
       "board": "board",
       "wildcard": "wildcard",
-      "style": "style"
+      "style": "style",
+      "engine": "engine",
+      "program": "program"
     },
     "quoted": "“{{name}}”"
   },

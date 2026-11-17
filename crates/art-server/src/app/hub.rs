@@ -4,14 +4,20 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
+mod extra;
+
 use crate::jobs::{JobCompletion, JobKind, JobStatus};
 
 static HUB: OnceLock<Option<studio_hub_client::Hub>> = OnceLock::new();
 
-/// Starts the hub once, inside the tokio runtime of the server; a state file that cannot be read leaves the studio
-/// without it, said once.
 pub fn start(repo_root: &Path, _workspace: &Path) {
     HUB.get_or_init(|| {
+        let models_root = crate::app::models_root(repo_root);
+        crate::netpolicy::follow(&models_root);
+        if crate::netpolicy::offline(&models_root) {
+            tracing::info!("Studio Hub is off for this run: the mode without the network is on");
+            return None;
+        }
         let gpu = crate::engines::hw::gpu_report();
         let name = gpu.name.clone().unwrap_or_default().to_ascii_lowercase();
         let vendor = if gpu.nvidia {
@@ -25,7 +31,7 @@ pub fn start(repo_root: &Path, _workspace: &Path) {
         } else {
             "other"
         };
-        let http = match dub_llm::net::async_builder().build() {
+        let http = match dub_llm::net::async_builder().dns_resolver(std::sync::Arc::new(crate::netpolicy::Offline)).build() {
             Ok(http) => http,
             Err(e) => {
                 eprintln!("[ERROR] Studio Hub is off for this run, its HTTP client was not built: {e}");
@@ -49,7 +55,7 @@ pub fn start(repo_root: &Path, _workspace: &Path) {
                 vram_gb: studio_hub_client::Gpu::vram_bucket(crate::engines::hw::snapshot().total_vram),
                 backend: if gpu.cuda_build.is_some() { "cuda" } else { "cpu" }.into(),
             },
-            ui_lang: "en".into(),
+            ui_lang: ui_lang(),
             urls: Vec::new(),
         };
         match studio_hub_client::Hub::new(config) {
@@ -108,13 +114,59 @@ pub fn setup_failed(code: &str, ids: &[String], detail: &str) {
     }
 }
 
-/// Work that had the engine to itself (the job queue runs one job at a time): the seconds of output it made and the
-/// seconds the engine took, for the speed of each class of card.
-#[expect(dead_code, reason = "reports job timings to the hub (hub counters stage)")]
-pub(crate) fn worked(kind: &str, media_secs: f64, work: std::time::Duration) {
+/// The language the window shows, two letters, as the hub's report names it.
+fn ui_lang() -> String {
+    crate::i18n::language().language.as_str().to_string()
+}
+
+/// The window's language changed.
+pub(crate) fn set_ui_lang(lang: &str) {
     if let Some(hub) = HUB.get().and_then(Option::as_ref) {
-        hub.worked(kind, media_secs, work);
+        hub.set_ui_lang(lang);
     }
+}
+
+/// One picture the engine made on its own (the queue gives it to one run at a time, so the seconds are the
+/// engine's, not the wait behind another job): counted as `<kind>_work_s` with the seconds the engine took, and
+/// with the model set it ran on. A picture has no seconds of result, so `worked` of the client, which needs them, is
+/// not used; the work goes into the megapixel-steps of the report's new fields.
+pub(crate) struct UnitWork<'a> {
+    pub(crate) kind: &'a str,
+    pub(crate) set: &'a str,
+    pub(crate) components: Vec<String>,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) steps: u32,
+    pub(crate) engine: std::time::Duration,
+}
+
+pub(crate) fn unit_done(work: &UnitWork) {
+    extra::add_work(&chrono::Utc::now().format("%Y-%m-%d").to_string(), work.width, work.height, work.steps);
+    if let Some(hub) = HUB.get().and_then(Option::as_ref) {
+        record_unit(hub, work);
+    }
+}
+
+fn record_unit(hub: &studio_hub_client::Hub, work: &UnitWork) {
+    hub.count(&format!("{}_work_s", work.kind), work.engine.as_secs_f64().round().max(1.0) as u64);
+    hub.used_models(Some(work.set), &work.components, 1);
+}
+
+/// GET /hub/outgoing: today's report as it would leave now, whether this build adds the new fields to it, and
+/// `report` null when nothing is recorded or the statistics are off.
+pub(super) async fn outgoing_route(axum::extract::State(st): axum::extract::State<crate::AppState>) -> axum::Json<serde_json::Value> {
+    let day = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let report = HUB.get().and_then(Option::as_ref).and_then(|hub| outgoing(hub, &day, &st.models_root));
+    axum::Json(serde_json::json!({ "report": report, "new_fields": extra::SEND_NEW_FIELDS, "started": HUB.get().is_some_and(Option::is_some) }))
+}
+
+/// The report of `day` as it would leave now: the client's, with the new fields when this build sends them.
+pub(crate) fn outgoing(hub: &studio_hub_client::Hub, day: &str, models_root: &Path) -> Option<serde_json::Value> {
+    let report = serde_json::to_value(hub.report_for(day)?).ok()?;
+    let hw = crate::engines::hw::snapshot();
+    let mode = crate::engines::selection::load_selection(models_root).get("run_mode").and_then(serde_json::Value::as_str).unwrap_or("local").to_string();
+    let fields = extra::fields(day, hw.total_vram, hw.total_ram, &mode);
+    Some(extra::merged(report, &fields, extra::SEND_NEW_FIELDS))
 }
 
 fn setup_failure(code: &str, ids: &[String], detail: &str) -> String {
@@ -129,7 +181,7 @@ pub(crate) fn job_ended(completion: &JobCompletion) {
 }
 
 fn completion_counter(kind: JobKind, status: JobStatus) -> Option<String> {
-    if kind == JobKind::Download {
+    if matches!(kind, JobKind::Download | JobKind::Benchmark) {
         return None;
     }
     let outcome = match status {
@@ -150,6 +202,9 @@ fn record_job(hub: Option<&studio_hub_client::Hub>, completion: &JobCompletion) 
 }
 
 #[cfg(test)]
+mod wire_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -165,6 +220,7 @@ mod tests {
     fn completion_counters_keep_outcomes_and_leave_downloads_out() {
         for status in [JobStatus::Done, JobStatus::Error, JobStatus::Cancelled] {
             assert_eq!(completion_counter(JobKind::Download, status), None);
+            assert_eq!(completion_counter(JobKind::Benchmark, status), None, "the check of the machine is not a picture");
         }
         assert_eq!(completion_counter(JobKind::Image, JobStatus::Done).as_deref(), Some("image_done"));
         assert_eq!(completion_counter(JobKind::Edit, JobStatus::Error).as_deref(), Some("edit_failed"));

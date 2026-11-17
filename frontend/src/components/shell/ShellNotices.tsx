@@ -1,0 +1,114 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Download, Loader2, Sparkles, TriangleAlert, X } from "lucide-react";
+import { checkUpdates, crashAnswer, installUpdate, postponeUpdate, seenNews, shellChanged, updateEngine, updatesView, useShell } from "../../lib/shell";
+import { openNews } from "../../lib/studioHub";
+import { openSettings } from "../../lib/settingsNav";
+import { useCommands } from "../../lib/commands";
+import { errorText } from "../../lib/errorText";
+import { fmtBytes } from "../../lib/format";
+import { useStore } from "../../store";
+
+const CRASH_SEEN = "art-crash-seen";
+
+const crashSeen = (): string | null => sessionStorage.getItem(CRASH_SEEN);
+
+const button = "shrink-0 px-2.5 py-1 rounded-md border border-[var(--color-border)] text-[12px] hover:border-[var(--color-accent)] disabled:opacity-40";
+
+/** The strips under the header that belong to the studio itself: an update of the program, updates of the engines
+ * with their size and a way to put them off, the news of a new version once, and the crash the last run ended in.
+ * Its commands go to the palette. */
+export default function ShellNotices() {
+  const { t } = useTranslation();
+  const updates = useShell(updatesView, 20000);
+  const crash = useShell(crashAnswer);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [seen, setSeen] = useState<string | null>(crashSeen);
+  const tell = useStore((s) => s.pushActivity);
+
+  const act = (what: string, work: () => Promise<unknown>) => {
+    setBusy(what);
+    setProblem(null);
+    work().then(shellChanged, (e: unknown) => setProblem(errorText(e))).finally(() => setBusy(null));
+  };
+
+  useCommands("shell", [
+    { id: "updates.check", label: t("shell.cmd.checkUpdates"), group: t("shell.cmd.group"), run: () => { checkUpdates().then(shellChanged, (e: unknown) => tell(errorText(e), "error")); } },
+    { id: "engines.open", label: t("shell.cmd.engines"), group: t("shell.cmd.group"), run: () => openSettings("engines") },
+    { id: "machine.check", label: t("shell.cmd.machine"), group: t("shell.cmd.group"), run: () => openSettings("engines:machine") },
+    { id: "network.open", label: t("shell.cmd.network"), group: t("shell.cmd.group"), run: () => openSettings("network:offline") },
+  ]);
+
+  const view = updates.value;
+  const found = crash.value?.last;
+  const showCrash = found && seen !== found.crash.when;
+  const program = view?.program && !view.program.postponed ? view.program : null;
+  const engines = (view?.engines ?? []).filter((offer) => !offer.postponed);
+  const progress = view?.progress;
+  if (!program && engines.length === 0 && !view?.whats_new && !showCrash && !problem && progress?.state !== "failed") return null;
+
+  const strip = "flex items-center gap-3 px-4 py-1.5 border-b border-[var(--color-border)] bg-[var(--color-surface)] text-[12px]";
+  return (
+    <div role="region" aria-label={t("shell.notices")} className="shrink-0">
+      {program && (
+        <div className={strip}>
+          <Download size={14} className="shrink-0 text-[var(--color-accent)]" />
+          <span className="min-w-0 flex-1">
+            <b className="font-semibold">{t("shell.update.to", { version: program.version })}</b>
+            <span className="ml-2 text-[var(--color-muted)]">
+              {progress?.state === "downloading"
+                ? t("shell.update.downloading", { done: fmtBytes(progress.done), total: progress.total === null ? "?" : fmtBytes(progress.total) })
+                : program.in_place ? t("shell.update.signed") : t("shell.update.page")}
+            </span>
+          </span>
+          <button type="button" className={button} disabled={busy !== null || progress?.state === "downloading"} onClick={() => act("install", installUpdate)}>
+            {busy === "install" ? <Loader2 size={12} className="inline animate-spin" /> : program.in_place ? t("shell.update.install") : t("shell.update.open")}
+          </button>
+          <button type="button" className={button} disabled={busy !== null} onClick={() => act("later", () => postponeUpdate("program"))}>{t("shell.update.later")}</button>
+        </div>
+      )}
+      {progress?.state === "failed" && (
+        <div role="alert" className={strip}>
+          <TriangleAlert size={14} className="shrink-0 text-[var(--color-warn)]" />
+          <span className="min-w-0 flex-1 break-words">{t("shell.update.failed", { detail: progress.detail })}</span>
+        </div>
+      )}
+      {engines.map((offer) => (
+        <div key={offer.id} className={strip}>
+          <Download size={14} className="shrink-0 text-[var(--color-muted)]" />
+          <span className="min-w-0 flex-1">
+            <b className="font-semibold">{t("shell.update.engine", { name: offer.name })}</b>
+            <span className="ml-2 text-[var(--color-muted)]">{t("shell.update.engineSize", { size: fmtBytes(offer.bytes) })}</span>
+          </span>
+          <button type="button" className={button} disabled={busy !== null} onClick={() => act(`engine-${offer.id}`, () => updateEngine(offer.id))}>{t("shell.update.download")}</button>
+          <button type="button" className={button} disabled={busy !== null} onClick={() => act(`later-${offer.id}`, () => postponeUpdate(offer.id))}>{t("shell.update.later")}</button>
+        </div>
+      ))}
+      {view?.whats_new && (
+        <div className={strip}>
+          <Sparkles size={14} className="shrink-0 text-[var(--color-muted)]" />
+          <span className="min-w-0 flex-1">{t("shell.whatsNew.updated", { version: view.whats_new })}</span>
+          <button type="button" className={button} onClick={() => { openNews(); act("seen", seenNews); }}>{t("shell.whatsNew.show")}</button>
+          <button type="button" aria-label={t("shell.whatsNew.dismiss")} title={t("shell.whatsNew.dismiss")} className="shrink-0 p-1 text-[var(--color-muted)] hover:text-[var(--color-text)]" onClick={() => act("seen", seenNews)}><X size={14} /></button>
+        </div>
+      )}
+      {showCrash && found && (
+        <div role="alert" className={strip}>
+          <TriangleAlert size={14} className="shrink-0 text-[var(--color-warn)]" />
+          <span className="min-w-0 flex-1 break-words">
+            <b className="font-semibold">{t("shell.crash.title")}</b>
+            <span className="ml-2 text-[var(--color-muted)]">{found.explained?.text ?? t("shell.crash.unknown", { code: found.crash.code ?? found.crash.kind })}</span>
+          </span>
+          <button type="button" className={button} onClick={() => openSettings("quality:diagnostics")}>{t("shell.crash.details")}</button>
+          <button type="button" aria-label={t("shell.whatsNew.dismiss")} title={t("shell.whatsNew.dismiss")} className="shrink-0 p-1 text-[var(--color-muted)] hover:text-[var(--color-text)]"
+            onClick={() => {
+              try { sessionStorage.setItem(CRASH_SEEN, found.crash.when); } catch (e) { setProblem(errorText(e)); }
+              setSeen(found.crash.when);
+            }}><X size={14} /></button>
+        </div>
+      )}
+      {problem && <div role="alert" className={`${strip} text-[var(--color-warn)] mono break-words`}>{problem}</div>}
+    </div>
+  );
+}

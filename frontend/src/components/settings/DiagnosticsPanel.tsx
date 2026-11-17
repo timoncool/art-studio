@@ -4,8 +4,44 @@ import { Bug, Check, Copy, FolderOpen, Loader2, Package, RefreshCw } from "lucid
 import { getCoded, postCoded, type GpuReport } from "../../lib/api";
 import { issueReportUrl } from "../../lib/links";
 import { errorText } from "../../lib/errorText";
+import { crashAnswer, useShell } from "../../lib/shell";
 
 type Diagnostics = { text: string; report: { gpu: GpuReport } };
+
+/** How the run before this one ended: the crash in words with what to do, and the table of every code the studio
+ * explains. */
+function CrashBlock() {
+  const { t } = useTranslation();
+  const answer = useShell(crashAnswer);
+  const [table, setTable] = useState(false);
+  const data = answer.value;
+  return (
+    <div className="mb-3" data-settings-part="crash">
+      <h5 className="text-[12px] font-medium mb-1">{t("shell.crash.title")}</h5>
+      {answer.error && <p role="alert" className="mono text-[11px] text-[var(--color-warn)] break-words">{answer.error}</p>}
+      {data && (data.last
+        ? (
+          <div className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-[12px] space-y-1">
+            <p className="mono text-[11px] text-[var(--color-muted)] break-all">{data.last.crash.when} · {data.last.crash.code ?? data.last.crash.kind}{data.last.crash.module ? ` · ${data.last.crash.module}` : ""}</p>
+            <p className="leading-snug">{data.last.explained?.text ?? t("shell.crash.unknown", { code: data.last.crash.code ?? data.last.crash.kind })}</p>
+          </div>
+        )
+        : <p className="text-[12px] text-[var(--color-muted)]">{t("shell.crash.none")}</p>)}
+      {data && (
+        <>
+          <button type="button" onClick={() => setTable((on) => !on)} aria-expanded={table} className="mt-1 text-[11px] underline text-[var(--color-muted)] hover:text-[var(--color-text)]">{t("shell.crash.table")}</button>
+          {table && (
+            <dl className="mt-1 space-y-1.5 text-[12px]">
+              {data.table.map((row) => (
+                <div key={row.code}><dt className="mono text-[11px]">{row.code}</dt><dd className="leading-snug text-[var(--color-muted)]">{row.text}</dd></div>
+              ))}
+            </dl>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 
 /** The system as the studio sees it (card, driver, CUDA, ffmpeg, components, missing DLLs, the latest log), to copy into
  * an issue or to pack with the activity journal for a bug report; keys never get in. */
@@ -49,6 +85,7 @@ export default function DiagnosticsPanel() {
         </p>
       )}
       {problem && <p role="alert" className="mb-2 mono text-[11px] text-[var(--color-warn)] break-words">{problem}</p>}
+      <CrashBlock />
       {diag ? <pre className="max-h-72 overflow-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-2 mono text-[11px] leading-snug whitespace-pre-wrap break-words">{diag.text}</pre>
         : !problem && <Loader2 size={14} className="animate-spin text-[var(--color-muted)]" />}
     </section>

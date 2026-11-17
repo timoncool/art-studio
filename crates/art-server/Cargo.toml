@@ -56,6 +56,10 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 [target.'cfg(not(windows))'.dependencies]
 libc = "0.2"
 
+[features]
+# Puts work_mp_steps, gpu_vram_gb, ram_class and run_place into the hub report: on only when the hub's schema has them.
+hub-new-fields = []
+
 [dev-dependencies]
 dub-llm = { git = "https://github.com/timoncool/dub-studio", rev = "78d87e77736c34cfe02235591d6b5096cc3114d2", features = ["test-support"] }
 art-engine-testkit = { path = "../art-engine-testkit" }

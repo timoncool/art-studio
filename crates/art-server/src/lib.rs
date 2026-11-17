@@ -9,13 +9,22 @@ mod create;
 mod engines;
 mod families;
 mod jobs;
+pub mod launch;
 mod library;
 mod mcp;
 mod models;
+mod netpolicy;
 mod platform;
 mod projects;
 mod prompts;
 mod setup;
+pub mod updates;
+
+/// Whether the mode without the network is on for the data folder `repo_root`: the shell asks it before it asks the
+/// updater's address.
+pub fn network_offline(repo_root: &std::path::Path) -> bool {
+    netpolicy::offline(&app::models_root(repo_root))
+}
 
 pub use app::flush_hub_on_exit;
 pub use app::{

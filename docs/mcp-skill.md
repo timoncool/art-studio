@@ -77,7 +77,24 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Components: `models_status`, `models_download`, `models_cancel_download`, `models_remove`, `models_import`,
   `models_import_pick`, `models_folder_open`.
 - Settings: `settings_get`, `settings_set`, `engine_presets_get`, `engine_preset_apply`.
-- Network: `proxy_settings_get`, `proxy_settings_set`, `proxy_test`.
+- Network: `proxy_settings_get`, `proxy_settings_set`, `proxy_test`; `network_status` (the mode without the
+  network, the speed limit of downloads, and the report of every file the program needs that is not on the disk).
+  In the mode without the network (`settings_set` `offline=on`) nothing is asked of any address: a tool that needs the
+  network (the sites, the updater, the key and proxy checks, an engine update) is refused with `offline`.
+  `download_limit_kbps` is the speed all downloads share.
+- Updates and where the program runs from: `launch_get` (`place` normal, temp or archive: a program started from a
+  temporary folder or from inside an archive stops and says why), `updates_status` (the program's update, the
+  engines' updates, what is postponed, the news shown once), `updates_check`, `updates_install` (the signed
+  installer; ask the person first), `updates_postpone` (a week), `updates_seen` (the news of this version were seen).
+- Engines (Settings > Engines): `engines_components_get` (each engine and build with its checksum, support on this
+  computer in words, held and kept builds, the table of revisions the program takes, the processor against the floor
+  of AVX2, FMA, F16C and BMI2), `engines_pin` (hold a build back from updates), `engines_update` (download the build
+  of this release; the one on the disk is kept), `engines_rollback` (go back to the kept build at the next start),
+  `engines_folder_set` (an engine's library from a folder of the person's own).
+- The machine: `machine_check_start` (a job of kind `benchmark`: short runs of every model that can run here,
+  nothing added to the library; `studio_wait` for it) and `machine_check_get` (the last report, numbers and text to
+  copy). `diagnostics_crash_get` says whether the run before ended in a crash and what its code means.
+  `hub_outgoing_get` is the anonymous report of today as it would leave now.
 - OpenRouter: `openrouter_status`, `openrouter_set_key`, `openrouter_delete_key`, `openrouter_verify`.
 - Diagnostics: `diagnostics_get`, `diagnostics_report`, `diagnostics_report_reveal`, `diagnostics_logs_reveal`.
 - The journal: `journal_get`, `journal_note`, `journal_clear`, `journal_delete`.

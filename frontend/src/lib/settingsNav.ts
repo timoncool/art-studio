@@ -2,8 +2,21 @@
 export const OPEN_SETTINGS_EVENT = "art:open-settings";
 export const OPEN_HELP_EVENT = "art:open-help";
 
-export const SETTINGS_SECTIONS = ["models", "cloud", "network", "interface", "agent", "privacy", "quality", "about"] as const;
+export const SETTINGS_SECTIONS = ["models", "cloud", "network", "engines", "interface", "agent", "privacy", "quality", "about"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
+
+/** The name and the hint of every section, as keys of the window's texts. */
+export const SECTION_LABEL = {
+  models: ["prefs.sections.models", "prefs.sections.modelsHint"],
+  cloud: ["prefs.sections.cloud", "prefs.sections.cloudHint"],
+  network: ["prefs.sections.network", "prefs.sections.networkHint"],
+  engines: ["shell.sections.engines", "shell.sections.enginesHint"],
+  interface: ["prefs.sections.interface", "prefs.sections.interfaceHint"],
+  agent: ["prefs.sections.agent", "prefs.sections.agentHint"],
+  privacy: ["prefs.sections.privacy", "prefs.sections.privacyHint"],
+  quality: ["prefs.sections.quality", "prefs.sections.qualityHint"],
+  about: ["prefs.sections.about", "prefs.sections.aboutHint"],
+} as const satisfies Record<SettingsSection, readonly [string, string]>;
 
 export type SettingsTarget = { section: SettingsSection; part: string | null };
 

@@ -133,6 +133,12 @@ impl Engines {
             .entry(&model.engine)
             .ok_or_else(|| EngineError::Unavailable { code: "engine_not_registered".into(), detail: model.engine.clone() })?;
         let manifest = entry.engine.describe();
+        if manifest.place == art_engine_api::Place::Local {
+            let floor = super::failures::floor();
+            if !floor.ok {
+                return Err(EngineError::Unavailable { code: "cpu_unsupported".into(), detail: floor.missing.join(", ") });
+            }
+        }
         if manifest.usable_backend().is_none() {
             let why = manifest.backends.iter().find_map(|backend| backend.unavailable.clone());
             return Err(match why {
@@ -158,6 +164,7 @@ impl Engines {
 
     /// `run`, telling `started` once the card is this run's and before anything is loaded.
     pub(crate) fn run_phased(&self, model: &Model, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink, started: &dyn Fn()) -> Result<Output, EngineError> {
+        let request = &*super::benchmark::with_decisions(&self.root, request);
         let _run = self.run.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if cancel.requested().is_some() {
             return Err(EngineError::Cancelled);

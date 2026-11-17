@@ -3,6 +3,86 @@
     "name": "Art Studio",
     "tagline": "Crea y edita imágenes en tu propio equipo."
   },
+  "shell": {
+    "notices": "Avisos del estudio",
+    "sections": { "engines": "Motores", "enginesHint": "Las versiones del motor, su soporte en este equipo y la comprobación de la máquina" },
+    "cmd": { "group": "Estudio", "checkUpdates": "Buscar actualizaciones", "engines": "Abrir los ajustes de motores", "machine": "Comprobar esta máquina", "network": "Abrir el modo sin red" },
+    "update": {
+      "to": "Actualizar a {{version}}",
+      "downloading": "Descargando el instalador: {{done}} de {{total}}",
+      "signed": "Antes de iniciarse, el instalador se comprueba con la firma del estudio.",
+      "page": "Esta copia no puede actualizarse sola: se abrirá la página de la versión.",
+      "install": "Instalar y reiniciar",
+      "open": "Abrir la página de la versión",
+      "later": "Más tarde",
+      "failed": "La actualización no se instaló: {{detail}}",
+      "engine": "Nueva versión del motor: {{name}}",
+      "engineSize": "{{size}} por descargar",
+      "download": "Descargar"
+    },
+    "whatsNew": { "updated": "El estudio se actualizó a {{version}}.", "show": "Novedades", "dismiss": "Ocultar" },
+    "crash": { "title": "La última ejecución terminó con un fallo", "unknown": "El código {{code}} no está en la tabla del estudio. Copie el informe del diagnóstico en una incidencia.", "details": "Detalles", "none": "La última ejecución terminó sin fallos.", "table": "Qué significan los códigos de fallo" },
+    "launch": {
+      "tempTitle": "El programa se ejecuta desde una carpeta temporal",
+      "archiveTitle": "El programa se ejecuta desde dentro de un archivo comprimido",
+      "tempBody": "El sistema vacía las carpetas temporales y se perderían su trabajo y las actualizaciones. Mueva el programa a una carpeta propia e inícielo de nuevo.",
+      "archiveBody": "Lo que se abre dentro de un archivo comprimido vive en una carpeta temporal que se borra. Extraiga todo el archivo a una carpeta propia e inicie el programa desde allí.",
+      "again": "Comprobar de nuevo"
+    },
+    "offline": {
+      "title": "Modo sin red",
+      "hint": "No se descarga nada y no se consulta ninguna dirección: los sitios de modelos, las actualizaciones y las estadísticas callan.",
+      "limitTitle": "Límite de velocidad de descarga",
+      "limitUnit": "KB/s",
+      "limitApply": "Aplicar",
+      "limitBad": "Un número entero de 0 a 10 000 000.",
+      "limitHint": "Todas las descargas juntas se mantienen por debajo de esta velocidad. 0 significa sin límite.",
+      "missingTitle": "Lo que falta en el disco",
+      "missingNone": "Todo lo que el programa necesita está en el disco.",
+      "missingTotal": "Faltan por traer {{size}}. Ponga cada archivo en su ruta dentro de la carpeta de datos."
+    },
+    "unsaved": { "title": "¿Salir sin guardar?", "message": "Se cambiaron algunos ajustes y no se guardaron. Si sale ahora, se descartan.", "leave": "Salir sin guardar" },
+    "engines": {
+      "backend": { "cuda13": "CUDA 13", "cuda12": "CUDA 12", "vulkan": "Vulkan", "metal": "Metal", "cpu": "Procesador", "remote": "Nube", "synthetic": "Imágenes de prueba" },
+      "supported": "funciona en este equipo",
+      "notSupported": "no funciona en este equipo",
+      "onDisk": "versión {{commit}} en el disco",
+      "held": "fijada, sin actualizaciones",
+      "rollbackStaged": "vuelve al próximo inicio",
+      "sha": "SHA-256",
+      "hold": "Fijar esta versión",
+      "update": "Actualizar ({{size}})",
+      "current": "Al día",
+      "download": "Descargar ({{size}})",
+      "rollback": "Volver a {{commit}}",
+      "restart": "Reinicie el estudio para aplicar el cambio del motor.",
+      "cpuLow": "A este procesador le faltan {{missing}}, y el motor necesita {{required}}. El programa funciona, el motor no.",
+      "pin": "fijado {{pin}}",
+      "about": "De {{author}}, compilado por {{publisher}}, licencia {{license}}.",
+      "source": "Código fuente",
+      "own": { "title": "Una carpeta propia", "hint": "Tomar la biblioteca del motor de una carpeta que usted compiló o descargó; se usa desde el próximo inicio.", "backend": "Versión de la carpeta", "choose": "Elegir una carpeta", "clear": "Usar las versiones descargadas" },
+      "compat": { "title": "Versiones del motor que acepta este programa", "hint": "El programa {{program}} está escrito para estas revisiones del motor; cualquier otra versión no se acepta.", "engine": "Motor", "revision": "Revisión", "role": "Tipo", "state": "Estado", "shipped": "versión del programa", "upstream": "revisión original", "installed": "en el disco, funciona con {{program}}", "taken": "funciona con {{program}}" }
+    },
+    "machine": {
+      "title": "Comprobar esta máquina",
+      "hint": "Una ejecución corta de cada modelo que puede funcionar aquí: el tiempo de carga, de un paso y de la decodificación, y la memoria que ocupa. No se añade nada a la biblioteca; el informe se puede copiar a un debate.",
+      "start": "Comprobar esta máquina",
+      "running": "Comprobando...",
+      "copy": "Copiar el informe",
+      "at": "Informe del {{when}}",
+      "switchedOff": "Un camino que en esta tarjeta es más lento se desactivó para el modelo.",
+      "none": "La máquina aún no se ha comprobado."
+    },
+    "help": {
+      "rollbackTitle": "Volver a una versión anterior",
+      "rollbackBody": "Antes de que una actualización cambie el índice de la biblioteca, el estudio lo copia a su lado como library.db.schema-N.bak (en la carpeta de datos, en su subcarpeta data) y nunca borra esa copia. Para volver: cierre el estudio, instale la versión anterior, borre library.db y los archivos library.db-wal y library.db-shm que están a su lado, y cambie el nombre de la copia a library.db. La actualización no toca las imágenes ni sus registros."
+    },
+    "hub": {
+      "engineFields": "Además, el informe lleva los segundos que el motor tardó en cada tipo de trabajo, el conjunto de modelos con el que se hizo una imagen (los nombres de archivo de sus partes, nunca rutas) y el idioma de la ventana.",
+      "newFields": "Esta versión envía también el trabajo en megapíxeles por paso, la memoria de la tarjeta gráfica en gigabytes enteros, la clase de memoria del equipo (8, 16, 32 o 64+ GB) y dónde se hizo el trabajo: local, nube o mixto.",
+      "notStarted": "Las estadísticas no funcionan en esta sesión (el modo sin red está activado o el cliente no arrancó): no se envía nada."
+    }
+  },
   "rail": {
     "label": "Secciones",
     "home": "Inicio",
@@ -1154,6 +1234,7 @@
       "caption": "Descripciones y etiquetas",
       "train": "Entrenamiento de LoRA",
       "pipeline": "Ejecución de pipeline",
+      "benchmark": "Comprobación de la máquina",
       "download": "Descarga de modelos"
     }
   },
@@ -1199,7 +1280,9 @@
       "project": "proyecto",
       "board": "tablero",
       "wildcard": "comodín",
-      "style": "estilo"
+      "style": "estilo",
+      "engine": "motor",
+      "program": "programa"
     },
     "quoted": "«{{name}}»"
   },

@@ -155,4 +155,4 @@ pub fn init_proxy_route(repo_root: &Path) {
 
 static ORT_PATH_OURS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-pub(super) const UI_LANG_FILE: &str = "ui-lang.txt";
+pub(crate) const UI_LANG_FILE: &str = "ui-lang.txt";

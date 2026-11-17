@@ -18,6 +18,9 @@ import LaunchWatch from "./components/create/LaunchWatch";
 import LibraryScreen from "./components/library/LibraryScreen";
 import ModelsScreen from "./components/models/ModelsScreen";
 import Hotkeys from "./components/shell/Hotkeys";
+import LaunchGuard from "./components/shell/LaunchGuard";
+import ServiceWatch from "./components/shell/ServiceWatch";
+import ShellNotices from "./components/shell/ShellNotices";
 import FirstRun from "./components/setup/FirstRun";
 import { applyUiScale, scaleForKey, setUiScale, storedUiScale, UI_SCALE_EVENT } from "./lib/uiScale";
 
@@ -113,6 +116,7 @@ export default function App() {
       {hub && stage !== "setup" && <HubBars items={hub.items} view={view} />}
       {popup && <HubPopup item={popup} onClose={() => closePopup(popup.id)} />}
       <TopBar />
+      {stage === "ready" && <ShellNotices />}
       {stage === "boot" && <div className="flex-1 grid place-items-center"><Loader2 size={22} className="animate-spin text-[var(--color-muted)]" /></div>}
       {stage === "offline" && <ServerOffline />}
       {stage === "setup" && <FirstRun />}
@@ -149,6 +153,8 @@ export default function App() {
         )}
       </footer>
       <BridgeHost />
+      <LaunchGuard />
+      <ServiceWatch />
       <LaunchWatch />
       <Hotkeys />
       {stage === "ready" && <ResourceMonitor />}

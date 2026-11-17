@@ -372,6 +372,17 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
         "peak_vram_bytes": output.peak_vram_bytes,
         "at": crate::platform::time::unix_seconds(),
     }));
+    if prepared.model.place == Place::Local {
+        crate::app::hub_unit_done(&crate::app::HubUnitWork {
+            kind: kind_of(recipe.operation).as_str(),
+            set: &prepared.model.model.set.id,
+            components: prepared.model.model.set.parts.iter().filter_map(|part| part.path.file_name()).map(|name| name.to_string_lossy().into_owned()).collect(),
+            width: output.image.width,
+            height: output.image.height,
+            steps: request.steps,
+            engine: std::time::Duration::from_millis(output.timings.load_ms + output.timings.steps_ms + output.timings.decode_ms),
+        });
+    }
     let mut kept = recipe.clone();
     kept.seed = Some(output.seed);
     let work = deps
