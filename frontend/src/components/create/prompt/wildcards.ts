@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { art, type ImportConflict, type WildcardImport } from "../../../lib/art";
 import { faultOf, type Fault } from "./faults";
+import { useVariants } from "./variantsStore";
 
 /** The values of a wildcard as the person writes them: one per line, blank lines left out. */
 export const valuesOf = (text: string): string[] => text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
@@ -69,6 +70,8 @@ type State = {
   importError: Fault | null;
   load: () => Promise<void>;
   search: (text: string) => void;
+  /** Drops the search and reads the whole list at once. */
+  resetSearch: () => void;
   setOpen: (open: boolean) => void;
   edit: (name: string) => Promise<void>;
   create: () => void;
@@ -122,6 +125,11 @@ export const useWildcards = create<State>((set, get) => ({
     clearTimeout(searching);
     searching = setTimeout(() => void get().load(), 250);
   },
+  resetSearch: () => {
+    clearTimeout(searching);
+    set({ text: "" });
+    void get().load();
+  },
   setOpen: (open) => {
     set((state) => ({ open, ...(open || draftChanged(state) ? {} : { editing: null, fetching: false }) }));
     if (open) void get().load();
@@ -160,6 +168,7 @@ export const useWildcards = create<State>((set, get) => ({
   save: async () => {
     const { draft, editing } = get();
     const name = draft.name.trim();
+    const mine = opening;
     set({ saving: true, saveError: null, retry: null, exists: null });
     try {
       if (editing === "") {
@@ -169,15 +178,16 @@ export const useWildcards = create<State>((set, get) => ({
           throw problem;
         });
         if (taken) {
-          set({ saving: false, exists: name });
+          set(mine === opening ? { saving: false, exists: name } : { saving: false });
           return;
         }
       }
       const saved = await art.putWildcard(name, valuesOf(draft.text));
-      set({ saving: false, editing: saved.name, saved: draft });
+      set(mine === opening ? { saving: false, editing: saved.name, saved: draft } : { saving: false });
+      useVariants.getState().retry();
       await get().load();
     } catch (problem) {
-      set({ saving: false, saveError: faultOf(problem), retry: () => void get().save() });
+      set({ saving: false, saveError: faultOf(problem), retry: mine === opening ? () => void get().save() : null });
     }
   },
   toggle: (name) => set((state) => ({ selected: toggledName(state.selected, name) })),
@@ -189,6 +199,7 @@ export const useWildcards = create<State>((set, get) => ({
     try {
       const items = await Promise.all(names.map(async (name) => ({ name, values: (await art.wildcard(name)).values })));
       await art.deleteWildcards(names);
+      useVariants.getState().retry();
       set((state) => {
         const open = state.editing !== null && names.includes(state.editing);
         return { ...(open ? putAside(state) : {}), removed: { id: (removals += 1), items }, selected: [], ...(open ? { editing: null, fetching: false } : {}) };
@@ -215,6 +226,7 @@ export const useWildcards = create<State>((set, get) => ({
       set({ saveError: faultOf(problem), retry: () => void get().undoRemove(), removed: rest ? { id: (removals += 1), items: rest.items } : null });
     } finally {
       restoring = false;
+      useVariants.getState().retry();
     }
     await get().load();
   },
@@ -223,6 +235,7 @@ export const useWildcards = create<State>((set, get) => ({
     set({ report: null, importError: null });
     try {
       set({ report: await art.importWildcards(path.trim(), conflict) });
+      useVariants.getState().retry();
       await get().load();
     } catch (problem) {
       set({ importError: faultOf(problem) });

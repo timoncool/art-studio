@@ -44,6 +44,33 @@ describe("the style picker", () => {
     expect(buttons().every((one) => one.disabled)).toBe(true);
   });
 
+  it("says no style is liked yet and gives the filters back by a button", () => {
+    const liked = [...document.querySelectorAll<HTMLButtonElement>(".st-bar button")].find((one) => one.textContent?.includes("Liked"))!;
+    act(() => liked.click());
+    expect(document.querySelectorAll(".st-card")).toHaveLength(0);
+    const empty = document.querySelector(".st-pop p.st-muted")!;
+    expect(empty.textContent).toContain("No style is liked yet");
+    expect(empty.textContent).not.toContain("\"\"");
+    const reset = empty.querySelector("button")!;
+    expect(reset.textContent).toBe("Reset the filters");
+    act(() => reset.click());
+    expect(document.querySelectorAll(".st-card")).toHaveLength(2);
+    expect(liked.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("quotes the search when the search empties the list, and the reset clears it", () => {
+    const search = document.querySelector<HTMLInputElement>(".st-search input")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "zzz");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const empty = document.querySelector(".st-pop p.st-muted")!;
+    expect(empty.textContent).toContain("No style matches \"zzz\"");
+    act(() => empty.querySelector("button")!.click());
+    expect(search.value).toBe("");
+    expect(document.querySelectorAll(".st-card")).toHaveLength(2);
+  });
+
   it("saves the styles as a file in the format asked for", async () => {
     vi.spyOn(art, "exportStyles").mockResolvedValue({ format: "json", count: 2, text: "[]" });
     const url = vi.fn(() => "blob:styles");

@@ -103,6 +103,7 @@
       "none": "There are no styles yet.",
       "loading": "Reading the styles...",
       "nothing": "No style matches \"{{text}}\".",
+      "noLiked": "No style is liked yet. Mark one with the star.",
       "render": "Make pictures ({{n}})",
       "renderHint": "Makes one picture of every style without one, on the same subject, with {{model}}",
       "rendering": "{{n}} pictures are being made",

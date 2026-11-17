@@ -104,6 +104,7 @@
       "none": "Ainda não há estilos.",
       "loading": "Lendo os estilos...",
       "nothing": "Nenhum estilo corresponde a \"{{text}}\".",
+      "noLiked": "Ainda não há estilos favoritos. Marque um com a estrela.",
       "render": "Criar imagens ({{n}})",
       "renderHint": "Cria uma imagem de cada estilo que não tem uma, sobre o mesmo tema, com {{model}}",
       "rendering": "{{n}} imagens estão sendo criadas",

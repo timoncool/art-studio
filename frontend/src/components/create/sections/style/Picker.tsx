@@ -6,6 +6,7 @@ import { useCreate } from "../../createStore";
 import { shownOf } from "../../taskViews";
 import FaultNote from "../../prompt/FaultNote";
 import { faultOf, type Fault } from "../../prompt/faults";
+import { useVariants } from "../../prompt/variantsStore";
 import Popover from "../../prompt/Popover";
 import { useAway } from "../../prompt/useAway";
 import Editor from "./Editor";
@@ -74,6 +75,7 @@ export default function Picker({ anchor, onClose }: { anchor: RefObject<HTMLElem
   });
   const importFile = () => run(async () => {
     const report = await art.importStyles(path.trim());
+    useVariants.getState().retry();
     return t("prompts.style.imported", { created: report.created.length, skipped: report.skipped.length, failed: report.failed.length });
   });
   const exportAs = (format: "csv" | "json") => run(async () => {
@@ -102,7 +104,12 @@ export default function Picker({ anchor, onClose }: { anchor: RefObject<HTMLElem
               action={{ label: t("create.prompt.retry"), run: () => void useStyle.getState().load() }} />
           )}
           {phase !== "error" && list.length === 0 && <p className="st-muted" aria-busy={phase !== "ready"}>{phase === "ready" ? t("prompts.style.none") : t("prompts.style.loading")}</p>}
-          {list.length > 0 && shown.length === 0 && <p className="st-muted">{t("prompts.style.nothing", { text })}</p>}
+          {list.length > 0 && shown.length === 0 && (
+            <p className="st-muted">
+              {text.trim() === "" ? t("prompts.style.noLiked") : t("prompts.style.nothing", { text })}
+              <button type="button" className="cr-chip cr-small" onClick={() => { setText(""); setLiked(false); }}>{t("models.resetFilters")}</button>
+            </p>
+          )}
           <ul className="st-grid" aria-label={t("create.prompt.styles")}>
             {shown.map((style) => <Card key={style.id} style={style} order={chosen.indexOf(style.id) + 1} model={model?.id} onEdit={() => setEditing(style)}
               onFavorite={() => void run(async () => { await art.updateStyle(style.id, { favorite: !style.favorite }); return null; })} />)}

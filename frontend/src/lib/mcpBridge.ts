@@ -496,7 +496,7 @@ export const ASSETS_CHANGED = "art:assets-changed";
 export const PROMPTS_CHANGED = "art:prompts-changed";
 
 /** A notice of the studio: what changed, which project, its revision, who changed it, a job's facts, a work and its task. */
-export type ChangeNotice = { changed: string; pid?: string | null; rev?: number; by?: string; job?: boolean; job_id?: string; kind?: string; project_id?: string | null; deleted?: boolean; work?: string; task?: string };
+export type ChangeNotice = { changed: string; pid?: string | null; rev?: number; by?: string; job?: boolean; job_id?: string; kind?: string; project_id?: string | null; deleted?: boolean; work?: string; task?: string; preview?: string };
 
 /** Whether a change was made by this window itself. */
 export const isMine = (notice: ChangeNotice): boolean => notice.by === `window:${WINDOW_ID}`;

@@ -23,6 +23,8 @@ export function usePromptTools(model: ModelCard | undefined, mode: boolean, valu
   useChanged(PROMPTS_CHANGED, (notice) => {
     if (notice.changed === "styles") void useStyle.getState().load();
     else void useWildcards.getState().load();
+    // a refusal of the prompt may name a list or a style that has just been made or fixed; a preview never changes a text
+    if (!notice.preview) useVariants.getState().retry();
   });
   useEffect(() => {
     if (!rendering) return;

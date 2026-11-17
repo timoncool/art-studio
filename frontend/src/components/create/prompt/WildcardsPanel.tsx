@@ -126,7 +126,12 @@ export default function WildcardsPanel({ anchor, onClose }: { anchor: RefObject<
             <FaultNote fault={error} what={t("prompts.wildcards.loadFailed", { detail: error.detail })} why={t(`prompts.wildcards.fix_${wildcardHint(error.code)}`)}
               action={{ label: t("create.prompt.retry"), run: () => void useWildcards.getState().load() }} />
           )}
-          {phase !== "error" && names.length === 0 && <p className="st-muted" aria-busy={phase !== "ready"}>{phase !== "ready" ? t("prompts.wildcards.loading") : text.trim() === "" ? t("prompts.wildcards.none") : t("prompts.wildcards.nothing", { text })}</p>}
+          {phase !== "error" && names.length === 0 && (
+            <p className="st-muted" aria-busy={phase !== "ready"}>
+              {phase !== "ready" ? t("prompts.wildcards.loading") : text.trim() === "" ? t("prompts.wildcards.none") : t("prompts.wildcards.nothing", { text })}
+              {phase === "ready" && text.trim() !== "" && <button type="button" className="cr-chip cr-small" onClick={() => useWildcards.getState().resetSearch()}>{t("models.resetFilters")}</button>}
+            </p>
+          )}
           <ul className="wc-list" aria-label={t("prompts.wildcards.title")}>
             {names.map((one) => (
               <li key={one.name} className={editing === one.name ? "on" : ""}>

@@ -6,6 +6,7 @@ import ConfirmDialog from "../../../ConfirmDialog";
 import FaultNote from "../../prompt/FaultNote";
 import { useUnsavedDraft } from "../../prompt/useAway";
 import { faultOf, type Fault } from "../../prompt/faults";
+import { useVariants } from "../../prompt/variantsStore";
 import { PARAM_FIELDS, paramTexts, paramsOf, type ParamId, type ParamTexts } from "./logic";
 import { useStyle } from "./store";
 
@@ -29,6 +30,7 @@ export default function Editor({ style, onDone }: { style: PromptStyle | null; o
     setFault(null);
     try {
       await work();
+      useVariants.getState().retry();
       await useStyle.getState().load();
       onDone();
     } catch (problem) {

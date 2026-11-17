@@ -104,6 +104,7 @@
       "none": "Il n'y a pas encore de style.",
       "loading": "Lecture des styles...",
       "nothing": "Aucun style ne correspond à « {{text}} ».",
+      "noLiked": "Aucun style favori pour l'instant. Marquez-en un avec l'étoile.",
       "render": "Créer les images ({{n}})",
       "renderHint": "Crée une image pour chaque style qui n'en a pas, sur le même sujet, avec {{model}}",
       "rendering": "{{n}} images en cours de création",
