@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { ImagePlus } from "lucide-react";
+import { ImagePlus, X } from "lucide-react";
 import type { ModelCard } from "../../../../lib/art";
 import { useCommands } from "../../../../lib/commands";
 import { useCreate } from "../../createStore";
-import { addFiles, addReference, insertTag } from "./actions";
-import { limitOf, mentionAt, offered, withMention, type Mention } from "./logic";
-import { clear, cutTo, urlOf, useReferences } from "./store";
+import { addFiles, addReference, cropToForm, fitToForm, insertTag } from "./actions";
+import { limitOf, mentionAt, offered, problemList, withMention, type Mention } from "./logic";
+import { applyFix, clear, cutTo, dismissNotice, dismissOffer, urlOf, useReferences } from "./store";
 
 const PICK = "art:pick-reference";
 export const WORK_TYPE = "application/x-art-work";
@@ -56,7 +56,10 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
   const [clip, setClip] = useState<Clip | null>(null);
   const [mention, setMention] = useState<Mention | null>(null);
   const [chosen, setChosen] = useState(0);
+  const notice = useReferences((s) => s.notice);
+  const prompt = useCreate((s) => s.prompt);
   const limit = model ? limitOf(model.caps) : 0;
+  const notes = problemList(slots, model ? limit : undefined, prompt);
   const modelId = model?.id;
   const choices = mention ? offered(slots, mention.query) : [];
   const live = useRef({ mention, choices, chosen });
@@ -190,7 +193,7 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
             <li key={slot.id} className={slot.enabled ? "" : "off"}>
               <button
                 type="button"
-                className="cr-ref-chip"
+                className={`cr-ref-chip ${slot.sent.state}`}
                 title={t("create.refs.insert", { n: at + 1 })}
                 aria-label={t("create.refs.insert", { n: at + 1 })}
                 onClick={() => insertTag(at + 1)}
@@ -202,6 +205,32 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
           ))}
         </ul>
       )}
+      {notice && (
+        <p className="cr-ref-line cr-ref-notice" role="status">
+          <span>{t(notice.key, notice.values ?? {})}</span>
+          <button type="button" className="cr-icon cr-small-icon" title={t("create.refs.dismiss")} aria-label={t("create.refs.dismiss")} onClick={dismissNotice}><X size={14} /></button>
+        </p>
+      )}
+      {notes.map((note) => (
+        <p key={note.id} className="cr-ref-line bad">
+          {t(note.key, note.values ?? {})}
+          {note.fix && (
+            <>
+              {" "}
+              <button type="button" className="cr-link" onClick={() => note.fix && applyFix(note.fix)}>{t(note.fix.key, note.fix.values ?? {})}</button>
+            </>
+          )}
+        </p>
+      ))}
+      {slots.map((slot, at) => slot.offer && slot.sent.state !== "failed" && (
+        <div key={slot.id} className="cr-ref-offer">
+          <b>{t("create.refs.slot", { n: at + 1 })}</b>
+          <span>{t("create.refs.offer.text")}</span>
+          <button type="button" className="cr-chip cr-small" onClick={() => cropToForm(slot)}>{t("create.refs.offer.crop")}</button>
+          <button type="button" className="cr-chip cr-small" onClick={() => fitToForm(slot)}>{t("create.refs.offer.fit")}</button>
+          <button type="button" className="cr-chip cr-small" onClick={() => dismissOffer(slot.id)}>{t("create.refs.offer.keep")}</button>
+        </div>
+      ))}
       {mention && choices.length > 0 && (
         <ul className="cr-ref-pop cr-ref-mention" role="listbox" aria-label={t("create.refs.mention")}>
           {choices.map((number, at) => (

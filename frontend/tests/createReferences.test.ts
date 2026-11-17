@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelCard, Recipe } from "../src/lib/art";
 import { SECTIONS } from "../src/components/create/sections";
 import { useCreate } from "../src/components/create/createStore";
@@ -25,6 +25,11 @@ const section = SECTIONS.find((one) => one.id === "references");
 beforeEach(() => {
   useReferences.setState({ slots: [], detail: "normal", notice: null });
   useCreate.setState({ prompt: "" });
+  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("gone", { status: 404 }))));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe("references section", () => {
@@ -67,6 +72,15 @@ describe("references section", () => {
     expect(useReferences.getState().slots.map((one) => one.sent)).toEqual([{ state: "ready", ref: { work: "x" } }, { state: "ready", ref: { input: "y" } }]);
     section?.recall({ model: "m" });
     expect(useReferences.getState().slots).toEqual([]);
+  });
+});
+
+describe("a recalled picture that is gone", () => {
+  it("turns into a failed slot with the reason instead of being sent unseen", async () => {
+    recallRefs([{ work: "deleted" }]);
+    await vi.waitFor(() => expect(useReferences.getState().slots[0].sent.state).toBe("failed"));
+    const sent = useReferences.getState().slots[0].sent;
+    expect(sent.state === "failed" && sent.code).toBe("picture_gone");
   });
 });
 
@@ -136,11 +150,11 @@ describe("@ in the prompt", () => {
     expect(mention).not.toBeNull();
     if (mention) expect(withMention("jacket from @", mention, 2)).toEqual({ text: "jacket from @2 ", caret: 15 });
   });
-  it("words a token the way the family reads pictures and keeps a token that points at nothing", () => {
+  it("words a token by its place among the pictures sent and keeps a token that points at nothing", () => {
     const slots = [slot("a", { meaning: "composition" }), slot("b", { meaning: "object" })];
-    expect(worded("@1 and @2 and @5", slots, "qwen-image-21")).toBe("the composition of Picture 1 and the object from Picture 2 and @5");
-    expect(reading("flux3-klein", 2, "none")).toBe("<ref_image_1>");
-    expect(reading("minimax-h3-image", 1, "none")).toBe("<Picture 1>");
+    expect(worded("@1 and @2 and @5", slots)).toBe("the composition of image 1 and the object from image 2 and @5");
+    expect(reading(2, "none")).toBe("image 2");
+    expect(reading(1, "object")).toBe("the object from image 1");
     expect(dangling("@1 @2 @3", [slot("a"), slot("b", { enabled: false })])).toEqual([2, 3]);
   });
 });

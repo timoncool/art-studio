@@ -123,16 +123,11 @@ export function renderPlan(slot: Pick<Slot, "width" | "height" | "crop" | "pad">
 }
 
 /** The key of everything that decides what is sent for a slot: a change of it means a new picture to prepare. */
-export function renderKey(slot: Pick<Slot, "source" | "width" | "height" | "crop" | "pad">, detail: Detail): string {
-  return JSON.stringify([slot.source, slot.crop, slot.pad, detail]);
-}
-
-/** The words that name the number `k` (from 1) picture in the prompt, the way the family's model is taught to read them. */
-export function reading(family: string, k: number, meaning: Meaning): string {
-  const name = family.startsWith("flux3") ? `<ref_image_${k - 1}>` : family.startsWith("minimax-h3") ? `<Picture ${k}>` : family.startsWith("qwen-image") ? `Picture ${k}` : `image ${k}`;
-  if (meaning === "composition") return `the composition of ${name}`;
-  if (meaning === "object") return `the object from ${name}`;
-  return name;
+/** The words that name the picture number `k` (from 1) among those sent: plain words every edit model follows. */
+export function reading(k: number, meaning: Meaning): string {
+  if (meaning === "composition") return `the composition of image ${k}`;
+  if (meaning === "object") return `the object from image ${k}`;
+  return `image ${k}`;
 }
 
 /** The slots that go to the model, in order. */
@@ -151,13 +146,13 @@ export function named(prompt: string): number[] {
   return [...prompt.matchAll(TOKEN)].map((match) => Number(match[1]));
 }
 
-/** The prompt with each `@N` turned into the family's words for the picture's place among those sent. A token that points at nothing sent stays. */
-export function worded(prompt: string, slots: Slot[], family: string): string {
+/** The prompt with each `@N` turned into the words for the picture's place among those sent. A token that points at nothing sent stays. */
+export function worded(prompt: string, slots: Slot[]): string {
   const order = sendable(slots);
   return prompt.replace(TOKEN, (token, digits: string) => {
     const slot = slots[Number(digits) - 1];
     const at = slot ? order.indexOf(slot) : -1;
-    return at < 0 ? token : reading(family, at + 1, slot.meaning);
+    return at < 0 ? token : reading(at + 1, slot.meaning);
   });
 }
 

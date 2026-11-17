@@ -1,11 +1,9 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronUp, Crop, ImagePlus, AtSign, Ratio, X } from "lucide-react";
-import type { ModelCard } from "../../../../lib/art";
-import { useCreate } from "../../createStore";
-import { addFiles, cropToForm, fitToForm, insertTag, takeSizeFrom } from "./actions";
-import { dragged, limitOf, problemList, whole, type Detail, type Meaning, type Slot } from "./logic";
-import { applyFix, dismissNotice, dismissOffer, move, remove, retry, setCrop, setDetail, setMeaning, setPad, toggle, urlOf, useReferences } from "./store";
+import { addFiles, insertTag, takeSizeFrom } from "./actions";
+import { dragged, whole, type Detail, type Meaning, type Slot } from "./logic";
+import { move, remove, setCrop, setDetail, setMeaning, setPad, toggle, urlOf, useReferences } from "./store";
 
 const MEANINGS: Meaning[] = ["none", "composition", "object"];
 const DETAILS: Detail[] = ["normal", "full"];
@@ -28,7 +26,6 @@ function CropEditor({ slot }: { slot: Slot }) {
       <div
         ref={frame}
         className="cr-ref-frame"
-        style={{ aspectRatio: `${slot.width || 1} / ${slot.height || 1}` }}
         onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); start.current = at(event); setDraft(null); }}
         onPointerMove={(event) => { if (start.current) setDraft(dragged(start.current, at(event))); }}
         onPointerUp={() => {
@@ -51,7 +48,6 @@ function Card({ slot, at, last }: { slot: Slot; at: number; last: boolean }) {
   const { t } = useTranslation();
   const [cropping, setCropping] = useState(false);
   const n = at + 1;
-  const sent = slot.sent;
   return (
     <li className={`cr-ref${slot.enabled ? "" : " off"}`}>
       <div className="cr-ref-main">
@@ -87,21 +83,7 @@ function Card({ slot, at, last }: { slot: Slot; at: number; last: boolean }) {
         </div>
       </div>
       {cropping && <CropEditor slot={slot} />}
-      {sent.state === "pending" && <p className="cr-muted cr-ref-line">{t("create.refs.preparing")}</p>}
-      {sent.state === "failed" && (
-        <p className="cr-ref-line bad">
-          {t("create.refs.problem.failed", { n, detail: sent.detail })}{" "}
-          <button type="button" className="cr-link" onClick={() => retry(slot.id)}>{t("create.refs.fix.retry")}</button>
-        </p>
-      )}
-      {slot.offer && sent.state !== "failed" && (
-        <div className="cr-ref-offer">
-          <span>{t("create.refs.offer.text")}</span>
-          <button type="button" className="cr-chip cr-small" onClick={() => cropToForm(slot)}>{t("create.refs.offer.crop")}</button>
-          <button type="button" className="cr-chip cr-small" onClick={() => fitToForm(slot)}>{t("create.refs.offer.fit")}</button>
-          <button type="button" className="cr-chip cr-small" onClick={() => dismissOffer(slot.id)}>{t("create.refs.offer.keep")}</button>
-        </div>
-      )}
+      {slot.sent.state === "pending" && <p className="cr-muted cr-ref-line">{t("create.refs.preparing")}</p>}
       {slot.pad !== null && (
         <p className="cr-muted cr-ref-line">
           {t("create.refs.margins")}{" "}
@@ -113,14 +95,11 @@ function Card({ slot, at, last }: { slot: Slot; at: number; last: boolean }) {
 }
 
 /** The references of the request: numbered cards, in the order the model gets them. */
-export default function Body({ model }: { model: ModelCard | undefined }) {
+export default function Body() {
   const { t } = useTranslation();
   const slots = useReferences((s) => s.slots);
   const detail = useReferences((s) => s.detail);
-  const notice = useReferences((s) => s.notice);
-  const prompt = useCreate((s) => s.prompt);
   const picker = useRef<HTMLInputElement>(null);
-  const notes = problemList(slots, model ? limitOf(model.caps) : undefined, prompt);
   return (
     <div className="cr-refs">
       <div className="cr-ref-bar">
@@ -141,27 +120,10 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
           ))}
         </span>
       </div>
-      {notice && (
-        <p className="cr-ref-line cr-ref-notice">
-          <span>{t(notice.key, notice.values ?? {})}</span>
-          <button type="button" className="cr-icon cr-small-icon" title={t("create.refs.dismiss")} aria-label={t("create.refs.dismiss")} onClick={dismissNotice}><X size={14} /></button>
-        </p>
-      )}
       {slots.length === 0 && <p className="cr-muted">{t("create.refs.empty")}</p>}
       <ol className="cr-ref-list">
         {slots.map((slot, at) => <Card key={slot.id} slot={slot} at={at} last={at === slots.length - 1} />)}
       </ol>
-      {notes.filter((note) => !/^references\.(failed|pending)/.test(note.id)).map((note) => (
-        <p key={note.id} className="cr-ref-line bad">
-          {t(note.key, note.values ?? {})}
-          {note.fix && (
-            <>
-              {" "}
-              <button type="button" className="cr-link" onClick={() => note.fix && applyFix(note.fix)}>{t(note.fix.key, note.fix.values ?? {})}</button>
-            </>
-          )}
-        </p>
-      ))}
     </div>
   );
 }

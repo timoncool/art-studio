@@ -2,7 +2,7 @@ import { sizeFor } from "../../../../lib/art";
 import { aspectFor } from "../../createLogic";
 import { useCreate } from "../../createStore";
 import { cropToShape, nearestAspect, sameShape, shapeOf, type Slot } from "./logic";
-import { addFile, addWork, dismissOffer, setCrop, setPad } from "./store";
+import { addFile, addWork, dismissOffer, noticeNotKept, setCrop, setPad } from "./store";
 
 const formModel = () => {
   const form = useCreate.getState();
@@ -14,7 +14,13 @@ const formModel = () => {
  * picture's own; when the shape only differs, the card offers to crop it to the form or to set it on margins.
  */
 export async function addReference(work: string): Promise<void> {
-  const slot = await addWork(work, true);
+  let slot: Slot;
+  try {
+    slot = await addWork(work, true);
+  } catch (problem) {
+    noticeNotKept(problem);
+    return;
+  }
   const { form, model } = formModel();
   if (!model) return;
   const own = aspectFor(model, { width: slot.width, height: slot.height });

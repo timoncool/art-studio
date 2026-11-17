@@ -71,9 +71,13 @@ export async function addFile(file: Blob): Promise<Slot | null> {
     const input = await art.addInput(file);
     return open({ input: input.id }, { width: input.width, height: input.height }, false);
   } catch (problem) {
-    useReferences.setState({ notice: { key: "create.refs.notKept", values: { detail: message(problem) } } });
+    noticeNotKept(problem);
     return null;
   }
+}
+
+export function noticeNotKept(problem: unknown): void {
+  useReferences.setState({ notice: { key: "create.refs.notKept", values: { detail: message(problem) } } });
 }
 
 export function remove(id: string): void {
