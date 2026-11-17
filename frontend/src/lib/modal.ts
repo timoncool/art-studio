@@ -1,11 +1,8 @@
 const MODAL = '[aria-modal="true"]';
 const VIEWER = ".lx-overlay";
+/** Marks a window the picture viewer opens over: it stays mounted under the viewer and must not block the palette. */
+export const UNDER_VIEWER = "data-under-viewer";
 
-/** Whether a modal window is open. With `overViewer` the picture viewer and every window it covers are skipped, since the palette opens over the viewer; only windows opened after it count. */
-export const modalOpen = (overViewer = false, root: ParentNode = document): boolean => {
-  const all = Array.from(root.querySelectorAll(MODAL));
-  if (!overViewer) return all.length > 0;
-  const viewer = root.querySelector(VIEWER);
-  if (!viewer) return all.length > 0;
-  return all.some((el) => el !== viewer && (viewer.contains(el) || Boolean(viewer.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)));
-};
+/** Whether a modal window is open. With `overViewer` the picture viewer and the windows marked as under it are skipped, since the palette opens over the viewer. */
+export const modalOpen = (overViewer = false, root: ParentNode = document): boolean =>
+  root.querySelector(overViewer ? `${MODAL}:not(${VIEWER}):not([${UNDER_VIEWER}])` : MODAL) !== null;

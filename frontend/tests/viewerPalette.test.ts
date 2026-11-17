@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "../src/locales/en.json";
 
 vi.mock("../src/lib/api", () => ({ api: {} }));
+vi.stubGlobal("fetch", () => new Promise(() => {}));
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 
 const { default: Lightbox } = await import("../src/components/viewer/Lightbox");
@@ -25,13 +26,13 @@ afterEach(() => {
   Object.defineProperty(document, "fullscreenElement", { value: null, configurable: true });
 });
 
-async function mount(under = false) {
+async function mount(under: "sheet" | "settings" | null = null) {
   const i18n = createInstance();
   await i18n.init({ resources: { en: { t: en } }, lng: "en", defaultNS: "t", interpolation: { escapeValue: false } });
   host = document.createElement("div");
   document.body.append(host);
-  if (under) host.innerHTML = '<aside role="dialog" aria-modal="true"></aside>';
-  const app = createElement(I18nextProvider, { i18n }, createElement(Hotkeys), createElement(Lightbox, { items, currentId: "a", onChange: () => {}, onClose: () => {} }));
+  const below = under ? createElement("aside", { id: "below", role: "dialog", "aria-modal": "true", ...(under === "sheet" ? { "data-under-viewer": "" } : {}) }) : null;
+  const app = createElement(I18nextProvider, { i18n }, below, createElement(Hotkeys),createElement(Lightbox, { items, currentId: "a", onChange: () => {}, onClose: () => {} }));
   root = createRoot(host);
   await act(async () => root!.render(app));
 }
@@ -59,17 +60,31 @@ describe("a viewer command from the palette", () => {
     expect(pressed("Compare two pictures")).toBe("true");
   });
 
-  it("opens over the viewer when a modal sheet lies under it", async () => {
-    await mount(true);
+  it("runs a command over the viewer when the model sheet lies under it", async () => {
+    await mount("sheet");
+    expect(document.querySelector("#below")).not.toBeNull();
+    const before = pressed("Film strip");
     await ctrlK();
     expect(document.querySelector('[role="listbox"]')).not.toBeNull();
+    await act(async () => option("Film strip")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(pressed("Film strip")).not.toBe(before);
   });
 
-  it("draws the palette inside the viewer's own fullscreen", async () => {
+  it("stays shut over another modal window", async () => {
+    await mount("settings");
+    expect(document.querySelector("#below")).not.toBeNull();
+    await ctrlK();
+    expect(document.querySelector('[role="listbox"]')).toBeNull();
+  });
+
+  it("draws the palette inside the viewer's own fullscreen and runs a command there", async () => {
     await mount();
     const overlay = document.querySelector(".lx-overlay")!;
     Object.defineProperty(document, "fullscreenElement", { value: overlay, configurable: true });
+    const before = pressed("Film strip");
     await ctrlK();
     expect(overlay.querySelector('[role="listbox"]')).not.toBeNull();
+    await act(async () => option("Film strip")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(pressed("Film strip")).not.toBe(before);
   });
 });
