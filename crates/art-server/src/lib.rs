@@ -15,6 +15,7 @@ mod models;
 mod platform;
 mod projects;
 mod prompts;
+mod runs;
 mod setup;
 
 pub use app::flush_hub_on_exit;

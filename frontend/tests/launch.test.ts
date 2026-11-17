@@ -3,7 +3,7 @@ import type { ModelCard, Recipe, Work } from "../src/lib/art";
 import { mainLabel } from "../src/components/create/createLogic";
 import { useCreate, type PlanLine, type TaskView, type UnitView } from "../src/components/create/createStore";
 import {
-  blocking, buttonMenu, clock, endedSince, exactRecipe, headerStatus, keptStrength, launchKey, launchProblems, leftOf, outcomeOf, paceAfter, progressLine, refineRecipe,
+  blocking, buttonMenu, clock, endedSince, exactRecipe, headerStatus, heldStrength, keptStrength, refineMax, launchKey, launchProblems, leftOf, outcomeOf, paceAfter, progressLine, refineRecipe,
   remaining, repeatedSettings, routeOf, span, stageKey, startOnStage, typedStrength, withNewSeeds, type Fixes, type LaunchState,
 } from "../src/components/create/launch";
 import { fourVariants, repeatExactly } from "../src/components/create/launchActions";
@@ -155,6 +155,18 @@ describe("the strength being typed", () => {
     expect(keptStrength(3)).toBe(5);
     expect(keptStrength(400)).toBe(95);
     expect(keptStrength(44.6)).toBe(45);
+  });
+  it("stops at the strongest the model publishes, never above the window's own", () => {
+    expect(refineMax(card("a", {}, { max_refine_strength: 0.95 }))).toBe(95);
+    expect(refineMax(card("b", {}, { max_refine_strength: 0.8 }))).toBe(80);
+    expect(refineMax(card("c", {}, { max_refine_strength: null }))).toBe(95);
+    expect(refineMax(card("d"))).toBe(95);
+    expect(refineMax(undefined)).toBe(95);
+    expect(keptStrength(90, 80)).toBe(80);
+    expect(typedStrength("90", 80)).toBeNull();
+    expect(typedStrength("80", 80)).toBe(80);
+    expect(heldStrength(95, card("e", {}, { max_refine_strength: 0.7 }))).toBe(70);
+    expect(heldStrength(40, card("f", {}, { max_refine_strength: 0.7 }))).toBe(40);
   });
 });
 
@@ -461,6 +473,17 @@ describe("the press", () => {
     expect(useCreate.getState().mode).toBe("refine");
     expect(await useCreate.getState().press()).toBe(false);
     expect(bodies).toEqual([]);
+  });
+  it("refines a model that publishes a lower strongest at that strongest, the same the control shows", async () => {
+    const held = card("m1", {}, { max_refine_strength: 0.8 });
+    useCreate.setState({ models: [held], strength: 95 });
+    useCreate.getState().setMode("refine");
+    await useCreate.getState().press();
+    expect(bodies[0].body.source).toEqual({ work: "w1", strength: 0.8 });
+    useCreate.setState({ activeTask: "shown", variation: "strong", models: [card("m1", {}, { max_refine_strength: 0.5 })] });
+    useCreate.getState().setMode("vary");
+    await useCreate.getState().press();
+    expect((bodies[1].body.source as { strength: number }).strength).toBe(0.5);
   });
   it("refines with the chosen strength and the typed words", async () => {
     useCreate.getState().setMode("refine");

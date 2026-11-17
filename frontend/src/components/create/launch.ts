@@ -21,14 +21,23 @@ export type Fixes = {
   pickStart: () => void;
 };
 
-/** The strength a control may hold: whole percents inside the range. */
-export const keptStrength = (value: number): number => Math.min(REFINE.max, Math.max(REFINE.min, Math.round(value)));
+/** The strongest refinement of a model in percent: the limit the model publishes (the service refuses above it), never above the window's own. */
+export function refineMax(model: ModelCard | undefined): number {
+  const published = model?.caps.max_refine_strength;
+  return published == null ? REFINE.max : Math.min(REFINE.max, Math.floor(published * 100 + 1e-6));
+}
 
-/** The strength a text being typed already names: a whole number inside the range, else null ("4" on the way to "40" is not one). */
-export function typedStrength(text: string): number | null {
+/** The strength a refinement of `model` runs at, in percent: what the person set, stopped at the model's strongest (the control shows the same). */
+export const heldStrength = (strength: number, model: ModelCard | undefined): number => Math.min(strength, refineMax(model));
+
+/** The strength a control may hold: whole percents from the least to `max`. */
+export const keptStrength = (value: number, max: number = REFINE.max): number => Math.min(max, Math.max(REFINE.min, Math.round(value)));
+
+/** The strength a text being typed already names: a whole number from the least to `max`, else null ("4" on the way to "40" is not one). */
+export function typedStrength(text: string, max: number = REFINE.max): number | null {
   if (!/^\d+$/.test(text.trim())) return null;
   const value = Number(text.trim());
-  return value >= REFINE.min && value <= REFINE.max ? value : null;
+  return value >= REFINE.min && value <= max ? value : null;
 }
 
 export type LaunchState = {

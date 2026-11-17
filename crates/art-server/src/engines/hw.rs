@@ -103,6 +103,33 @@ pub fn total_vram() -> u64 {
         .map_or(0, |m| m.total)
 }
 
+/// The memory of the card this process holds, as the driver counts it per process (NVML); `None` where the
+/// driver does not say, which is every Windows card in the default WDDM mode (the system manages the memory,
+/// not the driver): then the card's memory in use is what a run's peak is read from.
+pub fn process_vram() -> Option<u64> {
+    let pci = gpu_report().pci_bus_id;
+    let mut ng = nvml().lock().unwrap_or_else(|e| e.into_inner());
+    if ng.is_none() {
+        *ng = Nvml::init().ok();
+    }
+    let device = our_device(ng.as_ref()?, pci.as_deref()).ok()?;
+    let ours = std::process::id();
+    let mut held = 0u64;
+    let mut seen = false;
+    for list in [device.running_compute_processes(), device.running_graphics_processes()] {
+        for process in list.ok()?.into_iter().filter(|process| process.pid == ours) {
+            match process.used_gpu_memory {
+                nvml_wrapper::enums::device::UsedGpuMemory::Used(bytes) => {
+                    held += bytes;
+                    seen = true;
+                }
+                nvml_wrapper::enums::device::UsedGpuMemory::Unavailable => return None,
+            }
+        }
+    }
+    seen.then_some(held)
+}
+
 // The graphics card against the CUDA 13 requirements: the GPU stack is built for CUDA 13, so it needs a driver
 // that supports it (branch 580+) and a card no older than Turing (compute capability 7.5). The verdict comes from
 // the CUDA driver itself (nvcuda.dll: cuDriverGetVersion and the attributes of device 0, the card the engines

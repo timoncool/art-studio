@@ -45,6 +45,8 @@ export-pick-folder = Onde salvar os resultados
 jobs-wait-not-number = wait: esperava-se um número de segundos
 setup-comp-sd-engine-vulkan-name = Motor de imagens, Vulkan
 setup-comp-sd-engine-vulkan-purpose = Cria as imagens: stable-diffusion.cpp para qualquer placa de vídeo com driver Vulkan
+setup-comp-sd-engine-cuda12-name = Motor de imagens, CUDA 12
+setup-comp-sd-engine-cuda12-purpose = Cria as imagens: stable-diffusion.cpp para placas NVIDIA, a versão mais rápida para elas
 setup-comp-cuda12-runtime-name = Bibliotecas CUDA 12
 setup-comp-cuda12-runtime-purpose = O motor de imagens precisa delas para calcular em placas NVIDIA
 setup-comp-nvidia-driver-name = Driver NVIDIA
@@ -148,12 +150,21 @@ engine-unsupported = Este modelo não consegue fazer isto: { $feature }.
 engine-unknown-family = O motor não conhece a família de modelos { $family }.
 engine-geometry-refused = O modelo não aceita o tamanho { $width }×{ $height }. Aceita { $alt_width }×{ $alt_height }.
 engine-bad-request = O pedido tem um erro em { $field }: { $detail }
+engine-strength-above-max = Este modelo redesenha uma imagem com força de no máximo { $max } %: acima disso, descartaria a imagem e começaria do ruído. Defina a força em { $max } % ou menos.
+engine-out-of-range = { $range ->
+    [max] A configuração { $field } aceita valores até { $max }.
+    [min] A configuração { $field } aceita valores a partir de { $min }.
+   *[both] A configuração { $field } aceita valores de { $min } a { $max }.
+}
 engine-not-loaded = Nenhum modelo está carregado.
 engine-missing-file = Falta um arquivo do modelo: { $path }
 engine-unreadable-file = O motor não consegue ler este arquivo: { $path }. { $detail }
 engine-out-of-memory = Memória insuficiente para esta imagem: são necessários { $needed } GB e o modelo dispõe de { $budget } GB.
 engine-unavailable = O motor não funciona neste computador: { $detail }
 engine-failed = O motor parou com um erro: { $detail }
+engine-device-lost = A placa de vídeo parou de responder; numa placa quase cheia isso significa que o driver desistiu de um pedido de memória. Deixe mais memória da placa livre nas configurações de memória e crie a imagem de novo. { $detail }
+engine-hires-not-applied = A segunda passada em tamanho maior não aconteceu e a imagem teria ficado pequena: { $detail }. Crie a imagem sem a segunda passada ou com outra escala.
+engine-upscale-unchanged = O ampliador devolveu a imagem sem ampliá-la: { $detail }. O arquivo pode não ser um ampliador que o motor consiga usar; escolha outro.
 create-unknown-model = Não existe o modelo { $model }.
 create-bad-count = Uma tarefa cria de 1 a { $max } imagens.
 create-bad-raw = O modelo não tem o ajuste { $key }.

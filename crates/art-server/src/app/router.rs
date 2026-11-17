@@ -71,6 +71,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/tasks/{id}/discard", post(queue_api::task_discard))
         .route("/engines", get(create_api::engines_get))
         .route("/engines/unload", post(create_api::engines_unload))
+        .route("/runs", get(create_api::runs_get))
         .route("/models", get(create_api::models_get))
         .route("/tasks", get(queue_api::tasks_list).post(create_api::task_create))
         .route("/tasks/plan", post(create_api::task_plan))

@@ -393,6 +393,7 @@ mod tests {
             .route("/projects/{pid}/boards/{bid}", patch(board_update).delete(board_delete))
             .route("/prompts/history", get(prompt_history))
             .route("/tasks", post(create_api::task_create))
+            .route("/runs", get(create_api::runs_get))
             .route("/works", get(create_api::works_list))
             .layer(axum::middleware::from_fn(tools::track))
             .with_state(state.clone())
@@ -522,6 +523,27 @@ mod tests {
         let job = long["units"][0]["job_id"].as_str().unwrap();
         state.jobs.cancel(job).await.unwrap();
         state.jobs.wait(job, 30).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_picture_made_is_a_line_of_the_run_journal() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state_in(root.path());
+        let router = studio(&state);
+        let recipe = json!({ "model": "mock", "prompt": "a red kite", "width": 64, "height": 64, "steps": 3, "count": 1 });
+        let (status, _, task) = call(&router, Method::POST, "/tasks", &[], Some(recipe)).await;
+        assert_eq!(status, StatusCode::OK, "{task}");
+        for unit in task["units"].as_array().unwrap() {
+            state.jobs.wait(unit["job_id"].as_str().unwrap(), 30).await.unwrap();
+        }
+        let (_, _, works) = call(&router, Method::GET, "/works", &[], None).await;
+        assert_eq!(works["works"].as_array().unwrap().len(), 1);
+        let (_, _, journal) = call(&router, Method::GET, "/runs", &[], None).await;
+        assert_eq!(journal["runs"].as_array().unwrap().len(), 1, "{journal}");
+        assert_eq!((journal["runs"][0]["steps"].clone(), journal["runs"][0]["work"].clone()), (json!(3), works["works"][0]["id"].clone()));
+        assert_eq!(journal["summary"][0]["runs"], 1);
+        let (status, _, bad) = call(&router, Method::GET, "/runs?last=many", &[], None).await;
+        assert_eq!((status, bad["error"].clone()), (StatusCode::BAD_REQUEST, json!("bad_request")));
     }
 
     #[tokio::test]

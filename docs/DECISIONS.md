@@ -266,3 +266,79 @@ task is made whole again, a picture that was already made included. A task the s
     guidance, sampler, scheduler and engine settings take the new model's defaults, and what the person tuned for
     the previous model is kept for that model and returns when it is chosen again. The notice of the switch lists
     every value that changed or was switched off, and its Undo brings all of them back at once.
+44. **A refine runs exactly the steps the person asked for.** The engine keeps the last `floor(S * strength) + 1`
+    steps of a schedule of `S` (`pipeline/image.cpp`, img2img: its count starts at zero and includes the step that
+    leaves the source's noise level; checked on the card, 8 asked at strength 0.5 ran 9 before). The adapter
+    schedules `S = ceil(steps / strength)` and hands the engine the strength `(steps - 0.5) / S`, so `floor` lands
+    on `steps - 1` whatever the rounding (8 steps at 0.5: `S` 16, engine strength 7.5 / 16 = 0.46875). A refine
+    above strength 0.95 is refused, never run weaker than asked (at 1 the engine drops the source and starts from
+    noise): the family publishes the limit (`caps.max_refine_strength`), `validate` refuses a refine above it with
+    `bad_request` on `source.strength` and its own text naming the limit, and the window's strength control stops
+    at it (and sends the same value it shows); a fill keeps its 1. The longest schedule is a thousand steps (more where more steps
+    are asked): a strength too small for that, or 0, is run at the smallest it allows, with the steps still exact. What the person sees as the strength, the scheduled steps and the
+    strength given to the engine are kept in the picture's settings. The engine cuts whole steps, so the denoise it
+    really applies is `steps / scheduled` (at 4 steps and 0.9 the schedule is 5 and the denoise 0.8): the strength
+    shown is the one asked, `engine_strength` and `scheduled_steps` say what ran. A second pass of a refine is
+    given its steps explicitly (`hires_steps`, else the steps asked), never the stretched schedule.
+45. **A picture changed by words is a reference, not a start.** An edit by words passes its source to the engine
+    as the first reference picture (`ref_images`) and sets no `init_image` and no strength, which is how FLUX.3
+    Image Klein edits; the pictures a person adds follow it. Klein is offered four reference pictures
+    (`references: 4`): run on the card, a create with two, three and four pictures of distinct subjects (a fox, a
+    bicycle, an umbrella, a teapot) showed every subject, and an edit of a cabin with all four put all four in
+    front of the kept cabin. The spec names up to ten; five to ten were not run and are not offered. The plan
+    counts what the pictures take (`REFERENCE_BASE_BYTES` and `REFERENCE_BYTES_PER_PIXEL` of the adapter, from
+    peaks measured at 0, 1, 2, 4 and 5 pictures of 1 MP). Klein takes a LoRA: a style LoRA of the Klein Base tree
+    (`diffusers-modular/flux3-tarot-lora`, diffusers format) ran on the card at weights 1 and 0.6, the engine
+    naming it at the weight asked, the picture turned into a Rider-Waite card, less at 0.6.
+    Krea 2 Turbo is offered none: tried on the card with a reference and no edit LoRA, the engine takes the
+    picture in but returns a grid of patches (its edit presets, `docs/guides/edit.md`, are for community edit
+    LoRAs); references on Krea come with such a LoRA. Run on the card with `krea2_general_edit_v2_r64` and the
+    `krea2_edit` preset an edit by words darkened the sky but replaced the whole scene (the source was not kept), a source plus a fox picture worked, and a Krea request without the LoRA would still be
+    accepted and come back as patches, so Krea stays `references: 0` and `edit_by_words` false until a request can
+    carry the LoRA with its preset. `edit_by_words` is its own flag of a family, not implied by `references`.
+    An edit started from the seed of its source redraws the source (the same noise): the card shows it for Klein
+    at seed 11, the source's own; a new seed and an instruction prompt change the scene (`night`: mean luma 108 to
+    35). The adapter cannot know the source's seed: whoever builds an edit request
+    (the window, a tool) must not default its seed to the source's.
+46. **"Stop after the current picture" is a stop of the queue, and nothing of it reaches the engine.** The engine's
+    `SD_CANCEL_NEW_LATENTS` skips the batch members that have not started; the program makes one picture per run, so
+    the queue's own stop (`POST /tasks/{id}/stop`, `when: after_current`, tool `task_stop`) cancels the units that
+    wait and leaves the one in hand alone; `when: now` cancels it, which reaches the engine as an abandon
+    (`SD_CANCEL_ALL`). The adapter never sends the engine `NEW_LATENTS`: the engine reads it only before each
+    latent of a batch and a run is a batch of one, so asked for while the latent is being prepared (text encoding,
+    weights read on the first run) it ends the run with no picture and `generation_failed`, and asked for later it
+    changes nothing. `CancelKind::AfterCurrent` stays a promise of the engine contract (an engine handed it lets the
+    picture finish; the testkit asks at every event of the preparation and while sampling), but no part of the
+    service sends it: a separate "finish current" signal of a job would add nothing to the queue's stop, so the host
+    ends a run on any stop asked before its steps begin, as the queue's `now` means.
+47. **The CUDA 12 build is a download of the pinned release** (`sd-engine-cuda12`, the asset of `engine-b0d4b74`,
+    186 998 878 bytes, SHA-256 in `setup.rs`), chosen on an NVIDIA card the build and the driver run on
+    (`hw::cuda_build`), else Vulkan. Its import `VCOMP140.DLL` belongs to the VC++ runtime the release script
+    already brings beside the executable (`build-release.ps1`), so no manifest component is added; because a
+    library loaded by a full path does not look in the program's folder, the adapter puts that folder on the
+    search path. A test keeps the release script naming `VCOMP140.DLL`.
+48. **A time is known or it is unknown.** `plan().seconds` is the median step time of the latest runs of the same
+    family, size, build and number of reference pictures (an edit's source counted; on the card four steps at
+    1024 took 3.0 s with one picture, 10 s with four, 12.3 s with five) times the steps, plus the median decode,
+    from the run journal `runs.jsonl`; with no such run it is `null`, and so is it for a request with a LoRA or a
+    setting of the model's own away from its default (a LoRA made Klein's steps 4.5 a second instead of 3.0). The peak memory of a run is read by the host from the
+    driver's count of the process where it gives one (Linux; NVML answers "not available" on a Windows card in
+    WDDM mode) and else from the card's memory in use above what other programs held, and the journal says which.
+49. **Second pass and step cache are settings of a family, offered after they ran on the card.** `hires_scale`
+    (above 1; the target is rounded to the family's size step), `hires_denoise`, `hires_steps`, and `cache_mode`
+    (`easycache`, DiT models) with `cache_threshold` are `params` of a family checked with them, so a request
+    names them in `raw` and any other key is refused. `hires_steps` is the steps the second pass runs (the engine
+    builds its schedule so that exactly that many run: `pipeline/request.cpp`, `make_hires_sigma_schedule`; 0 is
+    as many as the first pass; seen on the card as the completed passes `[8, 8]` and `[8, 4]`); a second pass and
+    a mask are refused together, since the picture would outgrow its mask. A second pass the engine drops (it only
+    warns) is an error, `hires_not_applied`; an upscaler is asked what it is (`sd_upscaler_probe_scale`) before use and its
+    result is held to the size it must have. Fast attention and direct convolution are chosen by the engine per
+    module: the adapter sends `flash_attn_mode=auto` and `conv_direct_mode=auto` and none of the old flags.
+50. **A family's own settings are held to what the family publishes, by `validate`.** Every `raw` value is checked
+    against its `ParamSpec` before anything runs, by the service and by every engine alike: a key the family does
+    not list, a value of another kind, a choice not in `choices`, and a number outside `min` to `max` are refused
+    (`bad_request`; out of range is `OutOfRange` with the bounds, which the answer carries as `details.min` and
+    `details.max`), never brought into range. The adapter's readers of the second pass and the step cache keep no
+    ranges of their own, so `hires_steps` stops at the 60 its `ParamSpec` says (it took a thousand before).
+    The test engine counts the bytes of the pictures each run holds and plans the same, so the testkit's check that
+    a plan covers a measured peak (`peak_source` `engine`) asserts a real number for it.

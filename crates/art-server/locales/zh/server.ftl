@@ -45,6 +45,8 @@ export-pick-folder = 结果保存位置
 jobs-wait-not-number = wait：应为秒数
 setup-comp-sd-engine-vulkan-name = 图片引擎，Vulkan
 setup-comp-sd-engine-vulkan-purpose = 生成图片：适用于任何带 Vulkan 驱动的显卡的 stable-diffusion.cpp
+setup-comp-sd-engine-cuda12-name = 图片引擎，CUDA 12
+setup-comp-sd-engine-cuda12-purpose = 生成图片：适用于 NVIDIA 显卡的 stable-diffusion.cpp，对它们最快的版本
 setup-comp-cuda12-runtime-name = CUDA 12 运行库
 setup-comp-cuda12-runtime-purpose = 图片引擎在 NVIDIA 显卡上计算所需的库
 setup-comp-nvidia-driver-name = NVIDIA 驱动
@@ -139,12 +141,21 @@ engine-unsupported = 此模型不支持：{ $feature }。
 engine-unknown-family = 引擎不认识模型系列 { $family }。
 engine-geometry-refused = 模型不接受尺寸 { $width }×{ $height }，可接受 { $alt_width }×{ $alt_height }。
 engine-bad-request = 请求有误，字段 { $field }：{ $detail }
+engine-strength-above-max = 此模型重绘图片的强度最多为 { $max }%：再高就会丢弃原图、从噪声开始。请把强度设为 { $max }% 或更低。
+engine-out-of-range = { $range ->
+    [max] 设置 { $field } 的取值最多为 { $max }。
+    [min] 设置 { $field } 的取值至少为 { $min }。
+   *[both] 设置 { $field } 的取值范围是 { $min } 到 { $max }。
+}
 engine-not-loaded = 尚未加载模型。
 engine-missing-file = 缺少模型文件：{ $path }
 engine-unreadable-file = 引擎无法读取此文件：{ $path }。{ $detail }
 engine-out-of-memory = 内存不足以生成这张图片：需要 { $needed } GB，模型可用 { $budget } GB。
 engine-unavailable = 引擎无法在这台电脑上运行：{ $detail }
 engine-failed = 引擎出错停止：{ $detail }
+engine-device-lost = 显卡不再响应；在几乎占满的显卡上，这表示驱动放弃了一次显存请求。请在内存设置中为显卡留出更多空闲显存，然后重新生成图片。{ $detail }
+engine-hires-not-applied = 没有进行放大尺寸的第二遍，图片会保持小尺寸：{ $detail }。请不用第二遍或换一个缩放比例重新生成。
+engine-upscale-unchanged = 放大器返回了未放大的图片：{ $detail }。该文件可能不是引擎能使用的放大器，请换一个。
 create-unknown-model = 没有模型 { $model }。
 create-bad-count = 一个任务可生成 1 到 { $max } 张图片。
 create-bad-raw = 此模型没有设置项 { $key }。

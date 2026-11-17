@@ -45,6 +45,8 @@ export-pick-folder = Куда сохранить результаты
 jobs-wait-not-number = wait: ожидалось число секунд
 setup-comp-sd-engine-vulkan-name = Движок картинок, Vulkan
 setup-comp-sd-engine-vulkan-purpose = Создаёт картинки: stable-diffusion.cpp для любой видеокарты с драйвером Vulkan
+setup-comp-sd-engine-cuda12-name = Движок картинок, CUDA 12
+setup-comp-sd-engine-cuda12-purpose = Создаёт картинки: stable-diffusion.cpp для видеокарт NVIDIA, самая быстрая для них сборка
 setup-comp-cuda12-runtime-name = Библиотеки CUDA 12
 setup-comp-cuda12-runtime-purpose = Нужны движку картинок, чтобы считать на видеокартах NVIDIA
 setup-comp-nvidia-driver-name = Драйвер NVIDIA
@@ -151,12 +153,21 @@ engine-unsupported = Эта модель так не умеет: { $feature }.
 engine-unknown-family = Движок не знает семейство моделей { $family }.
 engine-geometry-refused = Модель не принимает размер { $width }×{ $height }. Принимает { $alt_width }×{ $alt_height }.
 engine-bad-request = Ошибка в запросе, поле { $field }: { $detail }
+engine-strength-above-max = Эта модель перерисовывает картинку с силой не больше { $max } %: при большей она отбросит картинку и начнёт с шума. Поставьте силу { $max } % или меньше.
+engine-out-of-range = { $range ->
+    [max] Настройка { $field } принимает значения до { $max }.
+    [min] Настройка { $field } принимает значения от { $min }.
+   *[both] Настройка { $field } принимает значения от { $min } до { $max }.
+}
 engine-not-loaded = Модель не загружена.
 engine-missing-file = Не хватает файла модели: { $path }
 engine-unreadable-file = Движок не читает этот файл: { $path }. { $detail }
 engine-out-of-memory = Для этой картинки не хватает памяти: нужно { $needed } ГБ, модели доступно { $budget } ГБ.
 engine-unavailable = Движок не работает на этом компьютере: { $detail }
 engine-failed = Движок остановился с ошибкой: { $detail }
+engine-device-lost = Видеокарта перестала отвечать: на почти заполненной карте это значит, что драйвер отказался от запроса памяти. Оставьте больше свободной памяти карты в настройках памяти и создайте картинку снова. { $detail }
+engine-hires-not-applied = Второй проход в большем размере не состоялся, и картинка осталась бы маленькой: { $detail }. Создайте картинку без второго прохода или с другим масштабом.
+engine-upscale-unchanged = Увеличитель вернул картинку без увеличения: { $detail }. Возможно, файл не годится движку как увеличитель; выберите другой.
 create-unknown-model = Модели { $model } нет.
 create-bad-count = Одна задача создаёт от 1 до { $max } картинок.
 create-bad-raw = У модели нет настройки { $key }.
