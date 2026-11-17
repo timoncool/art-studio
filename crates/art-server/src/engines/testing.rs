@@ -117,6 +117,8 @@ pub(crate) struct Heavy {
     pub(crate) work_per_pixel: u64,
     pub(crate) slow: u32,
     pub(crate) tiles: bool,
+    /// Memory a run takes on the card beside what it fits to the budget, as a real engine's context does.
+    pub(crate) beside_budget: u64,
     /// The budgets the engine was loaded with, in order.
     pub(crate) loads: Mutex<Vec<MemoryBudget>>,
     on_card: Mutex<u64>,
@@ -135,6 +137,7 @@ impl Heavy {
             work_per_pixel: 512,
             slow: 3,
             tiles: false,
+            beside_budget: 0,
             loads: Mutex::new(Vec::new()),
             on_card: Mutex::new(0),
             fail_decode: std::sync::atomic::AtomicBool::new(false),
@@ -222,7 +225,7 @@ impl Engine for Heavy {
         // a step of the test engine takes 2 ms: counted as a second each, so the times of a plan are whole numbers
         output.timings.steps_ms = request.steps as u64 * 1000 * if offloaded { self.slow as u64 } else { 1 };
         output.timings.decode_ms = 0;
-        output.peak_vram_bytes = budget.vram_bytes.map(|_| on_card + work);
+        output.peak_vram_bytes = budget.vram_bytes.map(|_| on_card + work + self.beside_budget);
         Ok(output)
     }
 }

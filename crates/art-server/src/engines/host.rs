@@ -153,6 +153,9 @@ pub(crate) struct Advised {
     pub(crate) time_source: &'static str,
     /// The measures were taken on another driver.
     pub(crate) time_stale: bool,
+    /// With weights off the card: how far earlier runs peaked over the budget the engine fits its weights to,
+    /// already counted in `plan.vram_bytes`.
+    pub(crate) peak_overrun_bytes: Option<u64>,
     /// Where the model and its work lie: the card, the computer's memory, the disk. None on
     /// the processor and for a plan that does not run.
     pub(crate) weights_layout: Option<layout::Layout>,
@@ -345,7 +348,12 @@ impl Engines {
         let measured = self.calibration.entry(&Self::key(checked, model, plan.fit != Fit::Fits));
         let mut time_source = if plan.seconds.is_some() { "engine" } else { "unknown" };
         let mut time_stale = false;
+        let mut peak_overrun_bytes = None;
         if let Some(measured) = &measured {
+            if plan.fit == Fit::WithOffload {
+                peak_overrun_bytes = measured.overrun_bytes();
+                plan.vram_bytes += peak_overrun_bytes.unwrap_or(0);
+            }
             if let Some(seconds) = measured.seconds(pixels, request.steps) {
                 plan.seconds = Some(seconds);
                 time_source = "measured";
@@ -393,7 +401,7 @@ impl Engines {
             }
         });
         let full_weights = (rules.weights == rules::Weights::Full).then(|| Self::full_weights_of(model, budget)).flatten();
-        Ok(Advised { plan, problems, memory, time_source, time_stale, weights_layout, full_weights })
+        Ok(Advised { plan, problems, memory, time_source, time_stale, peak_overrun_bytes, weights_layout, full_weights })
     }
 
     /// How the full weights of the model lie on the card, where its diffusion file lists its tensors
@@ -574,6 +582,7 @@ impl Engines {
             decode_ms: output.timings.decode_ms,
             load_ms: output.timings.load_ms,
             peak_bytes: peak,
+            planned_bytes: Some(plan.vram_bytes - advised.peak_overrun_bytes.unwrap_or(0)),
             at: unix_now(),
         };
         // only a plain creation is a measure of the model: a refinement draws a part of the steps
@@ -633,6 +642,7 @@ impl Engines {
                 decode_ms: output.timings.decode_ms,
                 load_ms: output.timings.load_ms,
                 peak_bytes: output.peak_vram_bytes,
+                planned_bytes: None,
                 at: unix_now(),
             });
         }
@@ -960,6 +970,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_run_with_swapping_that_peaked_over_its_plan_corrects_the_next_plan() {
+        // the engine fits its weights to the budget and its context comes on top, as sd.cpp's does on the card
+        let bench = bench_with(12 * GIB, Rules { mode: Mode::Ram, ..eight_gigabytes() }, vec![FakeMachine::card(24 * GIB, 24 * GIB)], |engine| engine.beside_budget = GIB / 2);
+        let request = megapixel(&bench.model);
+        let first = bench.engines.plan(&bench.model, &request).unwrap();
+        assert_eq!((first.plan.vram_bytes, first.peak_overrun_bytes), (6 * GIB, None));
+        bench.engines.run(&bench.model, &request, &CancelFlag::new(), &mut Quiet).unwrap();
+        assert_eq!(bench.engines.memory()["last_run"]["peak_within"], true, "half a gigabyte over six is within 10 %");
+
+        let second = bench.engines.plan(&bench.model, &request).unwrap();
+        let over = second.peak_overrun_bytes.expect("the measured overrun");
+        assert!(over >= GIB / 2 && second.plan.vram_bytes == 6 * GIB + over, "{over} {}", second.plan.vram_bytes);
+        let peak = bench.engines.run(&bench.model, &request, &CancelFlag::new(), &mut Quiet).unwrap().peak_vram_bytes.unwrap();
+        assert!(peak <= second.plan.vram_bytes, "the plan names the peak: {peak} against {}", second.plan.vram_bytes);
+        let third = bench.engines.plan(&bench.model, &request).unwrap();
+        assert_eq!(third.plan.vram_bytes, second.plan.vram_bytes, "the overrun is kept against the engine's plan, not added twice");
+    }
+
+    #[test]
     fn without_the_limit_the_same_model_fits_and_nothing_is_asked() {
         let bench = bench(12 * GIB, Rules::default());
         let request = megapixel(&bench.model);
@@ -1153,19 +1182,36 @@ pub(crate) mod tests {
         rules.lock().unwrap().mode = Mode::Ram;
         let planned = engines.plan(&model, &request).unwrap();
         assert!(planned.problems.is_empty(), "{:?}", planned.problems);
+        let mut failed = Vec::new();
         let first = engines.run(&model, &request, &CancelFlag::new(), &mut Quiet).expect("with swapping the picture is made");
+        let others = engines.held().as_ref().map(|held| held.others).unwrap_or(0);
         let peak = first.peak_vram_bytes.expect("the peak of the card is measured");
-        println!("ram: plan {} MiB, peak {} MiB, timings {:?}, strategy {}", planned.plan.vram_bytes >> 20, peak >> 20, first.timings, planned.plan.strategy);
+        println!("first: others {} MiB, plan {} MiB, peak {} MiB, timings {:?}, strategy {}", others >> 20, planned.plan.vram_bytes >> 20, peak >> 20, first.timings, planned.plan.strategy);
         assert_eq!((first.image.width, first.image.height), (768, 768));
-        assert!(calibration::peak_within(planned.plan.vram_bytes, peak), "peak {} MiB against the plan's {} MiB", peak >> 20, planned.plan.vram_bytes >> 20);
+        if !calibration::peak_within(planned.plan.vram_bytes, peak) {
+            failed.push(format!("first peak {} MiB against the plan's {} MiB", peak >> 20, planned.plan.vram_bytes >> 20));
+        }
 
         let timed = engines.plan(&model, &request).unwrap();
         assert_eq!(timed.time_source, "measured");
         let second = engines.run(&model, &request, &CancelFlag::new(), &mut Quiet).unwrap();
         let took = (second.timings.steps_ms + second.timings.decode_ms) as f32 / 1000.0;
-        println!("second: planned {:?} s, took {took:.1} s, last run {}", timed.plan.seconds, engines.memory()["last_run"]);
-        assert!(calibration::time_within(timed.plan.seconds.unwrap(), took), "{took} s against {:?} s", timed.plan.seconds);
-        assert_eq!(engines.memory()["last_run"]["peak_within"], true);
+        let second_peak = second.peak_vram_bytes.unwrap_or(0);
+        println!(
+            "second: plan {} MiB (overrun {:?} MiB), peak {} MiB, planned {:?} s, took {took:.1} s, last run {}",
+            timed.plan.vram_bytes >> 20,
+            timed.peak_overrun_bytes.map(|bytes| bytes >> 20),
+            second_peak >> 20,
+            timed.plan.seconds,
+            engines.memory()["last_run"]
+        );
+        if !calibration::peak_within(timed.plan.vram_bytes, second_peak) {
+            failed.push(format!("second peak {} MiB against the plan's {} MiB", second_peak >> 20, timed.plan.vram_bytes >> 20));
+        }
+        if !timed.plan.seconds.is_some_and(|planned| calibration::time_within(planned, took)) {
+            failed.push(format!("{took} s against {:?} s", timed.plan.seconds));
+        }
         engines.unload().unwrap();
+        assert!(failed.is_empty(), "{failed:?}");
     }
 }

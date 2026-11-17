@@ -36,6 +36,9 @@ pub(crate) struct Sample {
     pub(crate) decode_ms: u64,
     pub(crate) load_ms: u64,
     pub(crate) peak_bytes: Option<u64>,
+    /// The card's memory the plan of this run named; the peak above it is what a plan does not see.
+    #[serde(default)]
+    pub(crate) planned_bytes: Option<u64>,
     /// Unix seconds.
     pub(crate) at: u64,
 }
@@ -92,6 +95,13 @@ impl Entry {
     pub(crate) fn peak_bytes(&self, pixels: u64) -> Option<u64> {
         let points: Vec<(u64, f64)> = self.samples.iter().filter_map(|sample| Some((sample.pixels, sample.peak_bytes? as f64))).collect();
         at_size(&points, pixels).map(|peak| (peak * (1.0 + PEAK_MARGIN)) as u64)
+    }
+
+    /// How far the measured peaks went over their plans, with 5 %: a run whose weights are fitted to the card's
+    /// budget peaks at the budget and this, whatever the budget was. None when no run went over.
+    pub(crate) fn overrun_bytes(&self) -> Option<u64> {
+        let over = self.samples.iter().filter_map(|sample| Some(sample.peak_bytes?.saturating_sub(sample.planned_bytes?))).max().filter(|over| *over > 0)?;
+        Some((over as f64 * (1.0 + PEAK_MARGIN)) as u64)
     }
 
     /// The seconds of a picture of `pixels` in `steps` steps once the model is loaded.
@@ -236,7 +246,7 @@ mod tests {
     }
 
     fn sample(side: u64, step_ms: f64, peak_mib: u64) -> Sample {
-        Sample { pixels: side * side, steps: 4, step_ms, decode_ms: side, load_ms: 3000, peak_bytes: Some(peak_mib * MIB), at: 1 }
+        Sample { pixels: side * side, steps: 4, step_ms, decode_ms: side, load_ms: 3000, peak_bytes: Some(peak_mib * MIB), planned_bytes: None, at: 1 }
     }
 
     #[test]
