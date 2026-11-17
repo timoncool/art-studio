@@ -18,6 +18,8 @@ pub(crate) struct VariantView {
     pub(crate) files: Vec<PartFile>,
     pub(crate) need: Need,
     pub(crate) fit: Fit,
+    /// The smallest card, in gigabytes, that keeps it on the card whole; none when no card sold does.
+    pub(crate) runs_well_on_gb: Option<u32>,
     /// With `fits_with_offload` only: what the card holds and what lies in the computer's memory.
     pub(crate) offload: Option<Offload>,
     pub(crate) installed: bool,
@@ -156,6 +158,7 @@ fn variants(doc: &Doc, family: &Family, vram: u64, disk: &dyn Disk, picked: Opti
                 bytes: files.iter().map(|file| file.bytes).sum(),
                 installed: !files.is_empty() && files.iter().all(|file| file.presence != Presence::Missing),
                 picked: picked.is_some_and(|picked| picked.chosen.variant.quant == variant.quant),
+                runs_well_on_gb: sets::runs_well_on_gb(doc, family, disk, &variant.quant),
                 need: with.need,
                 fit: with.fit,
                 offload: with.offload,

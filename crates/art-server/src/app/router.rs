@@ -1,5 +1,5 @@
 use super::{files::*, jobs_api::*, setup_api::*, ui_api::*};
-use crate::app::{assets_api, catalog_api, create_api, diagnostics, endpoints, families_api, guard, hub, journal, projects_api, prompts_api, queue_api, secrets_api, service, studio_settings, timings, tools};
+use crate::app::{assets_api, catalog_api, create_api, diagnostics, endpoints, families_api, guard, hub, journal, memory_api, projects_api, prompts_api, queue_api, secrets_api, service, studio_settings, timings, tools};
 use crate::{mcp, AppState};
 use axum::routing::{get, post};
 use axum::Router;
@@ -71,6 +71,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/tasks/{id}/discard", post(queue_api::task_discard))
         .route("/engines", get(create_api::engines_get))
         .route("/engines/unload", post(create_api::engines_unload))
+        .route("/memory", get(memory_api::status))
+        .route("/memory/calibrate", post(memory_api::calibrate))
         .route("/models", get(create_api::models_get))
         .route("/tasks", get(queue_api::tasks_list).post(create_api::task_create))
         .route("/tasks/plan", post(create_api::task_plan))

@@ -81,7 +81,7 @@ fn pick<'a>(sel: &'a Value, key: &str) -> Option<&'a str> {
 /// The slots `POST /engine/select {key, value}` may set. The proxy changes only through its own form, where the
 /// password goes to the secret store and the route is rebuilt at once.
 pub fn is_selection_key(key: &str) -> bool {
-    matches!(key, "local_backend" | "gpu_index" | "run_mode" | "cloud_daily_limit_usd" | "stall_seconds" | "offline" | "families_url")
+    matches!(key, "local_backend" | "gpu_index" | "run_mode" | "cloud_daily_limit_usd" | "stall_seconds" | "offline" | "families_url") || super::rules::is_key(key)
 }
 
 /// How long a running picture may say nothing before the watchdog stops it; the default when the slot is empty.
@@ -101,7 +101,7 @@ pub fn is_selection_value(key: &str, value: &str) -> bool {
         "stall_seconds" => value.parse::<u64>().is_ok_and(|seconds| (30..=86_400).contains(&seconds)),
         "offline" => matches!(value, "on" | "off"),
         "families_url" => value == "default" || is_catalogue_address(value),
-        _ => false,
+        other => super::rules::is_value(other, value) == Some(true),
     }
 }
 

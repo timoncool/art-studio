@@ -374,6 +374,33 @@ fn the_least_card_of_a_model_is_the_card_its_smallest_files_fit() {
     assert_eq!(least("krea2-raw"), None);
 }
 
+
+#[test]
+fn a_quantization_runs_well_from_the_card_that_holds_it_whole() {
+    let doc = shipped();
+    let nothing = Lengths::default();
+    let runs = Engines(&[], &[]);
+    const MIB: u64 = 1 << 20;
+    let mut seen = 0;
+    for family in doc.families.iter().filter(|family| !family.variants.is_empty()) {
+        let view = super::view::family(&doc, family, 24564 * MIB, &nothing, &runs);
+        let mut last = 0;
+        for variant in &view.variants {
+            let Some(gigabytes) = variant.runs_well_on_gb else { continue };
+            // on a card sold as that many gigabytes the quantization stays whole, on the next smaller one it does not
+            let on = |gigabytes: u64| super::view::family(&doc, family, gigabytes * GIB - GIB / 2, &nothing, &runs).variants.into_iter().find(|other| other.quant == variant.quant).unwrap().fit;
+            assert_eq!(on(u64::from(gigabytes)), Fit::Fits, "{} {} on {gigabytes} GB", family.id, variant.quant);
+            if let Some(below) = sets::SOLD_GB.iter().rev().find(|sold| **sold < gigabytes) {
+                assert_ne!(on(u64::from(*below)), Fit::Fits, "{} {} on the card sold below", family.id, variant.quant);
+            }
+            assert!(gigabytes >= last, "{} {}: a larger quantization never runs well on a smaller card", family.id, variant.quant);
+            last = gigabytes;
+            seen += 1;
+        }
+    }
+    assert!(seen >= 12, "{seen}");
+}
+
 #[test]
 fn of_several_quantizations_on_disk_the_one_the_card_takes_is_used() {
     let doc = shipped();

@@ -103,6 +103,26 @@ pub fn total_vram() -> u64 {
         .map_or(0, |m| m.total)
 }
 
+/// Every NVIDIA card with its memory now, the card CUDA computes on first; empty without the driver.
+pub(crate) fn cards_now() -> Vec<super::arbiter::CardNow> {
+    let pci = gpu_report().pci_bus_id;
+    let mut ng = nvml().lock().unwrap_or_else(|e| e.into_inner());
+    if ng.is_none() {
+        *ng = Nvml::init().ok();
+    }
+    let Some(n) = ng.as_ref() else { return Vec::new() };
+    let ours = our_device(n, pci.as_deref()).ok().and_then(|d| d.index().ok());
+    let mut cards: Vec<super::arbiter::CardNow> = (0..n.device_count().unwrap_or(0))
+        .filter_map(|index| {
+            let device = n.device_by_index(index).ok()?;
+            let memory = device.memory_info().ok()?;
+            Some(super::arbiter::CardNow { index, name: device.name().unwrap_or_else(|_| "NVIDIA GPU".into()), total: memory.total, free: memory.free, shared: false })
+        })
+        .collect();
+    cards.sort_by_key(|card| (Some(card.index) != ours, card.index));
+    cards
+}
+
 // The graphics card against the CUDA 13 requirements: the GPU stack is built for CUDA 13, so it needs a driver
 // that supports it (branch 580+) and a card no older than Turing (compute capability 7.5). The verdict comes from
 // the CUDA driver itself (nvcuda.dll: cuDriverGetVersion and the attributes of device 0, the card the engines

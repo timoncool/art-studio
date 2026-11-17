@@ -1,0 +1,185 @@
+//! The memory of the computer as the arbiter sees it, and the calibration of a model's plans.
+
+use art_engine_api::CancelFlag;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::{json, Value};
+
+use super::http::{joined, refuse};
+use super::Localize;
+use crate::engines::Busy;
+use crate::{models, AppState};
+
+/// GET /memory — the memory rules, the cards with what a model may take of them, the loaded model and when it
+/// leaves, the helpers on the card, the measures of earlier runs and how the last run compared with its plan.
+pub(super) async fn status(State(state): State<AppState>) -> Response {
+    let engines = state.engines.clone();
+    match joined(tokio::task::spawn_blocking(move || engines.memory()).await) {
+        Ok(answer) => Json(answer).into_response(),
+        Err(response) => response,
+    }
+}
+
+/// POST /memory/calibrate {model} — runs the model at three sizes and keeps what each took; the plans of the
+/// model are then made from these measures. The pictures are not kept.
+pub(super) async fn calibrate(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    let Some(id) = body.get("model").and_then(Value::as_str).map(str::trim).filter(|id| !id.is_empty()).map(str::to_string) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_request", t!("engine-bad-request", field = "model".to_string(), detail = "the id of a model".to_string()));
+    };
+    let engines = state.engines.clone();
+    let ran = tokio::task::spawn_blocking(move || {
+        let Some(resolved) = models::resolve(&engines, &id) else { return Err(refuse(StatusCode::NOT_FOUND, "unknown_model", t!("create-unknown-model", model = id))) };
+        let request = art_engine_api::Request::new(resolved.family.id.clone(), art_engine_api::Operation::Create, "", resolved.family.defaults.width, resolved.family.defaults.height, 1, 1);
+        match engines.calibrate(&resolved.model, &resolved.family.id, &CancelFlag::new()) {
+            Err(Busy) => Err(refuse(StatusCode::CONFLICT, "engines_busy", t!("engines-busy"))),
+            Ok(Ok(calibrated)) => Ok(json!({ "calibrated": calibrated, "memory": engines.memory() })),
+            Ok(Err(error)) => {
+                let mut answer = engines.explain(&resolved.model, &request, &error, None);
+                answer["error"] = json!(error.code());
+                answer["detail"] = json!(error.localize());
+                Err((StatusCode::CONFLICT, Json(answer)).into_response())
+            }
+        }
+    })
+    .await;
+    match joined(ran) {
+        Ok(Ok(answer)) => Json(answer).into_response(),
+        Ok(Err(response)) | Err(response) => response,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use axum::http::{header, Request};
+    use serde_json::{json, Value};
+    use tower::ServiceExt;
+
+    fn api() -> (axum::Router, tempfile::TempDir) {
+        let root = tempfile::tempdir().unwrap();
+        (crate::build_router(crate::AppState::new(root.path())), root)
+    }
+
+    /// A refusal of the settings route is plain text: it comes back as a JSON string.
+    async fn call(app: &axum::Router, method: &str, uri: &str, body: Option<Value>) -> (u16, Value) {
+        let builder = Request::builder().method(method).uri(uri).header(header::HOST, "127.0.0.1:8798");
+        let request = match body {
+            Some(body) => builder.header(header::CONTENT_TYPE, "application/json").body(Body::from(body.to_string())).unwrap(),
+            None => builder.body(Body::empty()).unwrap(),
+        };
+        let response = app.clone().oneshot(request).await.unwrap();
+        let status = response.status().as_u16();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned())))
+    }
+
+    #[tokio::test]
+    async fn the_memory_route_answers_the_rules_and_a_setting_changes_them() {
+        let (app, _dir) = api();
+        let (status, memory) = call(&app, "GET", "/memory", None).await;
+        assert_eq!(status, 200, "{memory}");
+        assert_eq!(memory["rules"]["mode"], "auto");
+        assert_eq!(memory["rules"]["reserve_bytes"], 2u64 << 30);
+        assert_eq!(memory["rules"]["idle"], 600);
+        assert_eq!(memory["rules"]["pin"], false);
+        assert!(memory["cards"].is_array() && memory["measures"].is_array());
+
+        for (key, value) in [("memory_mode", "ram"), ("vram_reserve_mb", "3072"), ("vram_limit_mb", "8192"), ("idle_unload_seconds", "0"), ("pin_model", "on"), ("weights", "full")] {
+            let (status, answer) = call(&app, "POST", "/engine/select", Some(json!({ "key": key, "value": value }))).await;
+            assert_eq!(status, 200, "{key}: {answer}");
+        }
+        let (_, memory) = call(&app, "GET", "/memory", None).await;
+        assert_eq!(memory["rules"], json!({ "mode": "ram", "reserve_bytes": 3u64 << 30, "limit_bytes": 8u64 << 30, "idle": null, "pin": true, "weights": "full" }));
+
+        for (key, value) in [("memory_mode", "turbo"), ("vram_reserve_mb", "1"), ("idle_unload_seconds", "5"), ("pin_model", "yes")] {
+            let (status, _) = call(&app, "POST", "/engine/select", Some(json!({ "key": key, "value": value }))).await;
+            assert_eq!(status, 400, "{key} = {value} is refused");
+        }
+    }
+
+    async fn ended(app: &axum::Router, job: &str) -> Value {
+        for _ in 0..2000 {
+            let (_, answer) = call(app, "GET", &format!("/jobs/{job}"), None).await;
+            if matches!(answer["status"].as_str(), Some("done" | "error" | "cancelled")) {
+                return answer;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("job {job} did not end");
+    }
+
+    /// Regression check 3 on the test engine: a card of 8 GB by the setting, a model of 12 GB.
+    #[tokio::test]
+    async fn an_eight_gigabyte_limit_stops_a_twelve_gigabyte_model_and_the_exit_makes_the_picture() {
+        const GIB: u64 = 1 << 30;
+        let root = tempfile::tempdir().unwrap();
+        let mut state = crate::AppState::new(root.path());
+        state.engines = std::sync::Arc::new(crate::engines::heavy_bench(12 * GIB, 24 * GIB, &state.models_root));
+        let app = crate::build_router(state);
+        let recipe = json!({ "model": "mock-heavy", "prompt": "a red kite", "width": 1024, "height": 1024, "steps": 4, "seed": 3 });
+
+        let (status, _) = call(&app, "POST", "/engine/select", Some(json!({ "key": "vram_limit_mb", "value": "8192" }))).await;
+        assert_eq!(status, 200);
+        let (status, planned) = call(&app, "POST", "/tasks/plan", Some(recipe.clone())).await;
+        assert_eq!(status, 200, "{planned}");
+        assert_eq!(planned["plan"]["fit"], "with_offload");
+        assert_eq!(planned["memory"]["card_total_bytes"], 8 * GIB);
+        assert_eq!(planned["problems"].as_array().map(Vec::len), Some(1), "Create · 1 problem");
+        let problem = &planned["problems"][0];
+        assert_eq!((problem["code"].as_str(), problem["blocks"].as_bool(), problem["memory"].as_str(), problem["when"].as_str()), (Some("model_larger_than_card"), Some(true), Some("card"), Some("loading")));
+        assert!(problem["text"].as_str().is_some_and(|text| text.contains("6.0")), "{problem}");
+        let exit = &problem["exits"][0];
+        assert_eq!(exit["kind"], "weights_to_ram");
+
+        // a launch past the button (an agent, the queue) is stopped the same way and carries the same exits
+        let (status, task) = call(&app, "POST", "/tasks", Some(recipe.clone())).await;
+        assert_eq!(status, 200, "{task}");
+        let failed = ended(&app, task["units"][0]["job_id"].as_str().unwrap()).await;
+        assert_eq!((failed["status"].as_str(), failed["error_details"]["code"].as_str()), (Some("error"), Some("out_of_memory")), "{failed}");
+        assert_eq!(failed["error_details"]["problems"][0]["exits"][0]["kind"], "weights_to_ram");
+
+        // the exit is a click on a setting
+        let (status, _) = call(&app, "POST", "/engine/select", Some(json!({ "key": exit["setting"]["key"], "value": exit["setting"]["value"] }))).await;
+        assert_eq!(status, 200);
+        let (_, replanned) = call(&app, "POST", "/tasks/plan", Some(recipe.clone())).await;
+        assert_eq!(replanned["problems"], json!([]), "{replanned}");
+        let (_, task) = call(&app, "POST", "/tasks", Some(recipe.clone())).await;
+        let made = ended(&app, task["units"][0]["job_id"].as_str().unwrap()).await;
+        assert_eq!(made["status"], "done", "{made}");
+        let (_, memory) = call(&app, "GET", "/memory", None).await;
+        assert_eq!(memory["last_run"]["peak_within"], true, "the peak is within the plan and 10 %: {memory}");
+        let (planned_bytes, peak) = (memory["last_run"]["planned_vram_bytes"].as_u64().unwrap(), memory["last_run"]["peak_vram_bytes"].as_u64().unwrap());
+        assert!(peak as f64 <= planned_bytes as f64 * 1.1 && planned_bytes == 6 * GIB, "{peak} against {planned_bytes}");
+
+        // the second picture is planned with the time the first one took and stays within 25 % of it
+        let (_, timed) = call(&app, "POST", "/tasks/plan", Some(recipe.clone())).await;
+        assert_eq!(timed["time_source"], "measured");
+        let (_, task) = call(&app, "POST", "/tasks", Some(recipe)).await;
+        ended(&app, task["units"][0]["job_id"].as_str().unwrap()).await;
+        let (_, memory) = call(&app, "GET", "/memory", None).await;
+        assert_eq!(memory["last_run"]["time_within"], true, "{memory}");
+    }
+
+    #[tokio::test]
+    async fn a_calibration_runs_three_sizes_and_the_plan_then_names_a_measured_time() {
+        let (app, _dir) = api();
+        let (status, before) = call(&app, "POST", "/tasks/plan", Some(json!({ "model": "mock", "prompt": "a kite", "width": 512, "height": 512 }))).await;
+        assert_eq!(status, 200, "{before}");
+        assert_eq!(before["time_source"], "engine");
+        let (status, answer) = call(&app, "POST", "/memory/calibrate", Some(json!({ "model": "mock" }))).await;
+        assert_eq!(status, 200, "{answer}");
+        assert_eq!(answer["calibrated"]["runs"].as_array().map(Vec::len), Some(3));
+        let measure = &answer["memory"]["measures"][0];
+        assert_eq!((measure["set"].as_str(), measure["calibrated"].as_bool(), measure["stale"].as_bool()), (Some("mock"), Some(true), Some(false)));
+        let (_, after) = call(&app, "POST", "/tasks/plan", Some(json!({ "model": "mock", "prompt": "a kite", "width": 640, "height": 640 }))).await;
+        assert_eq!(after["time_source"], "measured", "a size between the measured ones: {after}");
+        assert!(after["plan"]["seconds"].as_f64().is_some());
+
+        let (status, unknown) = call(&app, "POST", "/memory/calibrate", Some(json!({ "model": "nothing" }))).await;
+        assert_eq!((status, unknown["error"].as_str()), (404, Some("unknown_model")));
+        let (status, empty) = call(&app, "POST", "/memory/calibrate", Some(json!({}))).await;
+        assert_eq!((status, empty["error"].as_str()), (400, Some("bad_request")));
+    }
+}

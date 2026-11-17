@@ -314,6 +314,15 @@ pub(crate) fn pick<'a>(doc: &'a Doc, family: &'a Family, vram: u64, disk: &dyn D
     Some(Pick { chosen, reason, need, fit, offload: (fit == Fit::FitsWithOffload).then(|| need.offload(vram)) })
 }
 
+/// The memory of the cards that are sold, in gigabytes.
+pub(crate) const SOLD_GB: [u32; 10] = [4, 6, 8, 10, 12, 16, 20, 24, 32, 48];
+
+/// The smallest card, in the gigabytes cards are sold by, that keeps the quantization on it whole with the
+/// files picked for such a card: the model runs well from this card up. None when no card sold holds it.
+pub(crate) fn runs_well_on_gb(doc: &Doc, family: &Family, disk: &dyn Disk, quant: &str) -> Option<u32> {
+    SOLD_GB.into_iter().find(|gigabytes| pick(doc, family, least_bytes_of(*gigabytes), disk, Some(quant)).is_some_and(|picked| picked.fit == Fit::Fits))
+}
+
 /// A file of a model as an answer lists it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct PartFile {

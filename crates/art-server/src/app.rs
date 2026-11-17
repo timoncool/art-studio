@@ -10,6 +10,7 @@ mod guard;
 mod hub;
 mod journal;
 mod localize;
+mod memory_api;
 mod projects_api;
 mod prompts_api;
 mod queue_api;

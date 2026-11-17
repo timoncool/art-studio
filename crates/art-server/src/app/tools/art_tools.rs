@@ -154,6 +154,18 @@ pub(super) fn tools() -> Vec<Tool> {
             call: |_| post("/engines/unload".into(), json!({})),
         },
         Tool {
+            name: "memory_status",
+            description: "The memory of this computer as the studio budgets it: the memory rules (rules: mode auto, ram or disk - how far weights may leave the card; reserve_bytes left free on the card; limit_bytes that makes the card count as a smaller one; idle seconds after which an idle model leaves, null for never; pin; weights quant or full) with the range each setting takes (limits), every card with its memory now and as it is counted under the limit (shared: the card takes the computer's memory, and 4 GiB of it stay free), the computer's memory, the budget a model may take (budget.card_bytes is null on the processor), the loaded model with when it unloads (status), the helper models on the card, the driver, the measures of earlier runs per model and backend (measures: calibrated after memory_calibrate, stale when taken on another driver) and how the last run compared with its plan (last_run: peak_within is the peak at most the plan and 10 %, time_within the time within 25 %, symptom a known cause of a slow run). The rules are changed with settings_set.",
+            schema: nothing,
+            call: |_| get("/memory".into()),
+        },
+        Tool {
+            name: "memory_calibrate",
+            description: "Measure a model on this computer: runs it at three sizes (512, 768 and 1024 pixels a side, as the model's size rule allows) with a few steps, keeps the peak of the card's memory and the time of a step of each, and drops the pictures. The plans of the model (image_plan) are then made from these measures: time_source becomes measured. It uses the card for as long as three short pictures take and is refused with engines_busy while a picture is being made; a model that does not fit under the memory rules is refused with the same problems image_plan lists.",
+            schema: || id_only("model", "the model id (image_models)"),
+            call: |args| post("/memory/calibrate".into(), json!({ "model": text(args, "model")? })),
+        },
+        Tool {
             name: "image_models",
             description: "The models pictures are made with: id (what image_create takes), name, engine, family, whether it can run here (unavailable says why not), what it can do (caps), its default size and steps, the sizes it accepts and its own settings (params).",
             schema: nothing,
@@ -162,7 +174,7 @@ pub(super) fn tools() -> Vec<Tool> {
         // ---------------------------------------------------------------- creating
         Tool {
             name: "image_plan",
-            description: "Check a picture before making it: answers the recipe with every default filled and the plan - whether it fits the memory (fits, with_offload, does_not_fit), the memory it takes and the seconds it should take. A recipe the model cannot honour is refused with the reason; a refused size comes with the size the model takes instead.",
+            description: "Check a picture before making it: answers the recipe with every default filled and the plan - whether it fits the memory (fits, with_offload, does_not_fit), the memory it takes and the seconds it should take (time_source: measured on this computer, engine, or unknown; time_stale when measured on another driver). problems lists what stops the launch for lack of memory: which memory (card or ram) and when (loading, drawing, decoding), the bytes needed and allowed, and the exits - weights_to_ram and weights_from_disk change the setting memory_mode (settings_set with exit.setting), smaller_size names a size that fits, smaller_quant a smaller quantization of the catalogue (families_install with its family and quant), tiled_decode a raw setting of the recipe. Nothing of these is ever applied by itself: a model larger than the card stops under memory_mode auto until a person or an agent chooses. memory is what the plan was made against, weights_layout where the model lies (card, memory, second card, disk), placement the card the task goes to. A recipe the model cannot honour is refused with the reason; a refused size comes with the size the model takes instead.",
             schema: || object(recipe_properties(), &["model"]),
             call: |args| post("/tasks/plan".into(), recipe(args)?),
         },

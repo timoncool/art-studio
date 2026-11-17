@@ -113,7 +113,15 @@ fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, root: &Pat
     let manifest = entry.engine.describe();
     let family = manifest.family(&listed.id)?;
     let disk = families::Folder::new(root);
-    let picked = families::pick(doc, listed, vram, &disk, None)?;
+    // full weights are taken only when a person chose them in the settings and they are on disk
+    let full = (engines.rules().weights == crate::engines::rules::Weights::Full)
+        .then(|| listed.variants.iter().filter(|variant| families::format_of(Some(&variant.quant)) == "full").find_map(|variant| families::pick(doc, listed, vram, &disk, Some(&variant.quant))))
+        .flatten()
+        .filter(|picked| picked.chosen.variant.files.values().all(|id| doc.file(id).is_some_and(|file| families::presence(file, &disk) != Presence::Missing)));
+    let picked = match full {
+        Some(full) => full,
+        None => families::pick(doc, listed, vram, &disk, None)?,
+    };
     // a file of the set that takes no slot of the engine is not a part of the model
     let files: Vec<PartFile> = families::files_of(doc, listed, &picked.chosen, &disk).into_iter().filter(|file| file.slot.is_some()).collect();
     let mut missing: Vec<String> = families::blocking(listed, &files)
@@ -141,7 +149,7 @@ fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, root: &Pat
 }
 
 fn all(engines: &Engines) -> Vec<(Card, Resolved)> {
-    let (root, doc, vram) = (engines.root(), families::doc(), crate::engines::hw::total_vram());
+    let (root, doc, vram) = (engines.root(), families::doc(), engines.card_for_fit());
     doc.families.iter().filter_map(|listed| of_listed(doc, listed, engines, root, vram)).chain(engines.entries().iter().flat_map(of_entry)).collect()
 }
 
@@ -152,6 +160,34 @@ pub(crate) fn cards(engines: &Engines) -> Vec<Card> {
 /// The model a recipe names; `None` when there is no such model.
 pub(crate) fn resolve(engines: &Engines, id: &str) -> Option<Resolved> {
     all(engines).into_iter().find(|(card, _)| card.id == id).map(|(_, resolved)| resolved)
+}
+
+/// The largest quantization of the family that is smaller than the one in use and stays on this card whole;
+/// None for a model that is not of the catalogue or has no such quantization.
+pub(crate) fn smaller_quant(engines: &Engines, family: &str) -> Option<crate::engines::Quant> {
+    let doc = families::doc();
+    let listed = doc.family(family)?;
+    let disk = families::Folder::new(engines.root());
+    let vram = engines.card_for_fit();
+    let now = families::pick(doc, listed, vram, &disk, None)?;
+    let bytes_of = |picked: &families::Pick<'_>| -> u64 { picked.chosen.variant.files.values().filter_map(|id| doc.file(id)).map(|file| file.bytes).sum() };
+    let in_use = bytes_of(&now);
+    listed
+        .variants
+        .iter()
+        .filter_map(|variant| families::pick(doc, listed, vram, &disk, Some(&variant.quant)))
+        .filter(|picked| matches!(picked.fit, families::Fit::Fits | families::Fit::FitsWithSwap) && bytes_of(picked) < in_use)
+        .max_by_key(|picked| bytes_of(picked))
+        .map(|picked| {
+            let files = families::files_of(doc, listed, &picked.chosen, &disk);
+            let own: Vec<&PartFile> = files.iter().filter(|file| picked.chosen.variant.files.values().any(|id| id == &file.id)).collect();
+            crate::engines::Quant {
+                family: listed.id.clone(),
+                quant: picked.chosen.variant.quant.clone(),
+                bytes: bytes_of(&picked),
+                installed: !own.is_empty() && own.iter().all(|file| file.presence != Presence::Missing),
+            }
+        })
 }
 
 #[cfg(test)]

@@ -43,8 +43,17 @@ fn overview(state: &AppState) -> Value {
     let network = families::network(&state.models_root);
     let store = families::store();
     let disk = Folder::new(&state.repo_root);
-    let view = families::overview(store.current(), store.refreshes(), crate::engines::hw::total_vram(), &disk, &EngineRuns::of(&state.engines));
+    let view = families::overview(store.current(), store.refreshes(), state.engines.card_for_fit(), &disk, &EngineRuns::of(&state.engines));
     let mut answer = json!(view);
+    // the speed of a model here is what its runs on this computer measured; a model never run has none
+    for family in answer["families"].as_array_mut().into_iter().flatten() {
+        let measured = family["id"].as_str().and_then(|id| crate::models::resolve(&state.engines, id)).and_then(|model| {
+            let defaults = &model.family.defaults;
+            state.engines.measured_seconds(&model.model.set, defaults.width as u64 * defaults.height as u64, defaults.steps)
+        });
+        family["seconds_per_picture"] = json!(measured);
+    }
+    answer["card_limited"] = json!(state.engines.rules().limit_bytes.is_some());
     answer["on_disk_bytes"] = json!(store.current().doc.files.iter().filter(|file| families::presence(file, &disk) != families::Presence::Missing).map(|file| file.bytes).sum::<u64>());
     answer["free_bytes"] = json!(crate::setup::free_bytes(&state.models_root));
     answer["url"] = json!(families::bare_address(&network.url));
@@ -93,7 +102,7 @@ fn wanted(doc: &Doc, target: Target<'_>, quant: Option<&str>, root: &Path) -> Re
         (Target::Set(id), Some(_)) if quant.is_some() => return Err(unknown_quant(id)),
         (_, Some(members)) => members,
     };
-    let (disk, vram) = (Folder::new(root), crate::engines::hw::total_vram());
+    let (disk, vram) = (Folder::new(root), crate::engines::card_for_fit(&crate::app::models_root(root)));
     let mut lists = Vec::new();
     for family in members {
         if family.variants.is_empty() {

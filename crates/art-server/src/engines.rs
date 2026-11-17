@@ -2,14 +2,39 @@
 //! model, the memory a model may take, the card and its driver, the presets a first run offers, and what the
 //! person chose in the settings.
 
+mod advice;
 mod arbiter;
+mod calibration;
+mod cards;
 mod host;
 pub(crate) mod hw;
+mod layout;
 pub(crate) mod presets;
 mod registry;
+pub(crate) mod rules;
 pub(crate) mod selection;
 #[cfg(test)]
 pub(crate) mod testing;
 
-pub(crate) use host::{Busy, Engines, Model};
+/// The whole memory of the NVIDIA card a model is judged against where no engine list is at hand: the card
+/// with the limit of the settings; 0 without one.
+pub(crate) fn card_for_fit(models_root: &std::path::Path) -> u64 {
+    use arbiter::Probe;
+    let mut machine = arbiter::Drivers.now(true);
+    machine.cards.retain(|card| !card.shared);
+    arbiter::card_for_fit(&machine, &rules::load(models_root))
+}
+
+/// Engines with the heavy test engine of `weights` bytes on a machine with one card of `card` bytes, under
+/// the memory rules of the settings in `models_root`.
+#[cfg(test)]
+pub(crate) fn heavy_bench(weights: u64, card: u64, models_root: &std::path::Path) -> Engines {
+    let machine = testing::FakeMachine::new(vec![testing::FakeMachine::card(card, card)], 64 << 30);
+    let entry = testing::heavy(std::sync::Arc::new(testing::Heavy::new(machine.clone(), weights)));
+    let root = models_root.to_path_buf();
+    Engines::on_machine(entry, machine, move || rules::load(&root))
+}
+
+pub(crate) use advice::{Exit, Problem, Quant};
+pub(crate) use host::{Advised, Busy, Engines, Model};
 pub(crate) use registry::Entry;
