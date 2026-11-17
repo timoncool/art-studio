@@ -5,6 +5,9 @@
 mod advice;
 mod arbiter;
 mod calibration;
+// The placement waits for a card per load in the engine contract: a process computes on the one card
+// `CUDA_VISIBLE_DEVICES` leaves it, so nothing routes a task to another card yet.
+#[cfg_attr(not(test), allow(dead_code))]
 mod cards;
 mod host;
 pub(crate) mod hw;
@@ -35,6 +38,6 @@ pub(crate) fn heavy_bench(weights: u64, card: u64, models_root: &std::path::Path
     Engines::on_machine(entry, machine, move || rules::load(&root))
 }
 
-pub(crate) use advice::{Exit, Problem, Quant};
+pub(crate) use advice::{quant_slot, Exit, Problem, Quant, QUANT_SLOT};
 pub(crate) use host::{Advised, Busy, Engines, Model};
 pub(crate) use registry::Entry;

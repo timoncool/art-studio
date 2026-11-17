@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Brush, Download, Eraser, Heart, Image as ImageIcon, ImagePlus, MousePointerClick, SquareDashed, TriangleAlert, Type } from "lucide-react";
 import { art, type Refusal } from "../../lib/art";
 import Grain from "./Grain";
-import { exitTime, exitWords } from "./memoryExits";
+import { exitTime, exitWords, whereWords } from "./memoryExits";
 import { runMemoryExit } from "./useMemoryExit";
 import ExtendFrame from "./ExtendFrame";
 import { useCreate, type TaskView, type UnitView } from "./createStore";
@@ -53,11 +53,16 @@ function Empty() {
 /** The ways out of a picture that failed for lack of memory, as buttons that send it again, and what the symptom guide says. */
 function MemoryWays({ refusal }: { refusal: Refusal }) {
   const { t } = useTranslation();
-  const exits = refusal.problems?.flatMap((problem) => problem.exits);
+  const problems = refusal.problems;
+  const exits = problems?.flatMap((problem) => problem.exits);
   const symptoms = refusal.symptoms;
-  if (!exits?.length && !symptoms?.length) return null;
+  if (!problems?.length && !symptoms?.length) return null;
   return (
     <>
+      {problems?.map((problem, at) => {
+        const where = whereWords(problem);
+        return <div key={at} className="cr-muted">{t(where.key, where.values ?? {})}</div>;
+      })}
       {exits?.length ? (
         <div className="cr-ways" role="group" aria-label={t("create.memory.whatToDo")}>
           {exits.map((exit, at) => {

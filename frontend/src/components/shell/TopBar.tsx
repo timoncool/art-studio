@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Bot, ChevronDown, HelpCircle, Loader2, MoreHorizontal, ScrollText, Settings, type LucideIcon } from "lucide-react";
 import { OPEN_HELP_EVENT, OPEN_SETTINGS_EVENT, SETTINGS_SECTIONS } from "../../lib/settingsNav";
@@ -8,8 +8,6 @@ import { useCommands, type Command } from "../../lib/commands";
 import { useStore, type Activity } from "../../store";
 import type { JobKind } from "../../lib/api";
 import en from "../../locales/en.json";
-import SettingsModal from "../settings/SettingsModal";
-import MemorySection from "../settings/MemorySection";
 import MemoryPin from "./MemoryPin";
 import WhatsNew from "../WhatsNew";
 import ProxySection from "../ProxySection";
@@ -19,6 +17,9 @@ import ModelsSection from "../setup/ModelsSection";
 import PresetsSection from "../setup/PresetsSection";
 import HelpModal from "./HelpModal";
 import DownloadsMark from "../models/DownloadsMark";
+
+const SettingsModal = lazy(() => import("../settings/SettingsModal"));
+const MemorySection = lazy(() => import("../settings/MemorySection"));
 
 // The status line in the header: the app's current action, expanding on click into the full journal.
 function StatusBar() {
@@ -197,8 +198,10 @@ export default function TopBar() {
       </div>
       {help && <HelpModal onClose={() => setHelp(false)} />}
       {settings !== null && (
-        <SettingsModal target={settings.target} request={settings.request} onClose={() => setSettings(null)}
-          panes={{ models: <><PresetsSection /><ModelsSection /><MemorySection /></>, cloud: <div data-settings-part="key" className="max-w-2xl"><OpenRouterKey /></div>, network: <ProxySection />, agent: <AgentPanel /> }} />
+        <Suspense fallback={null}>
+          <SettingsModal target={settings.target} request={settings.request} onClose={() => setSettings(null)}
+            panes={{ models: <><PresetsSection /><ModelsSection /><MemorySection /></>, cloud: <div data-settings-part="key" className="max-w-2xl"><OpenRouterKey /></div>, network: <ProxySection />, agent: <AgentPanel /> }} />
+        </Suspense>
       )}
     </header>
   );

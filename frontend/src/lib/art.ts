@@ -45,12 +45,15 @@ export type Recipe = {
 export type Plan = { fit: "fits" | "with_offload" | "does_not_fit"; vram_bytes: number; ram_bytes: number; seconds: number | null; strategy: string };
 /** One way out of a memory problem (`Exit` of `engines/advice.rs`): `kind` says which field the click applies. */
 export type MemoryExit = {
-  kind: "weights_to_ram" | "weights_from_disk" | "smaller_size" | "smaller_quant" | "tiled_decode";
-  setting?: { key: string; value: string }; size?: Size; raw?: { key: string; value: unknown };
-  quant?: { family: string; quant: string; bytes: number; installed: boolean };
   /** Seconds of a picture after the exit, where a run on this computer measured them. */
   seconds?: number; text: string;
-};
+} & (
+  | { kind: "weights_to_ram" | "weights_from_disk"; setting: { key: string; value: string } }
+  | { kind: "smaller_size"; size: Size }
+  /** `setting` chooses the quantization for the family; it is downloaded first when not `installed`. */
+  | { kind: "smaller_quant"; setting: { key: string; value: string }; quant: { family: string; quant: string; bytes: number; installed: boolean } }
+  | { kind: "tiled_decode"; raw: { key: string; value: unknown } }
+);
 /** What stops a picture for lack of memory: which memory, when, and the ways out. */
 export type MemoryProblem = {
   code: "model_larger_than_card" | "memory_short" | "work_memory" | "out_of_memory";

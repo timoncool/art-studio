@@ -189,6 +189,14 @@ pub(crate) fn least_card_bytes(doc: &Doc, family: &Family) -> Option<u64> {
     family.variants.iter().flat_map(|variant| parts.iter().map(move |parts| Chosen { variant, parts: parts.clone() })).map(|chosen| chosen.need(doc, family).least_card_bytes(from)).min()
 }
 
+/// The memory a quantization of the model takes on the card with all of it there at once (the weights, the
+/// encoder, the decoder and the working memory), with the smallest files its slots take; None for a
+/// quantization the family does not list.
+pub(crate) fn resident_bytes(doc: &Doc, family: &Family, quant: &str) -> Option<u64> {
+    let variant = family.variants.iter().find(|variant| variant.quant == quant)?;
+    combinations(doc, family, &Nothing).into_iter().map(|parts| Chosen { variant, parts }.need(doc, family).resident_bytes).min()
+}
+
 /// The files a model is made of: a variant and one file for each slot that offers a choice.
 #[derive(Debug, Clone)]
 pub(crate) struct Chosen<'a> {

@@ -21,8 +21,8 @@ export function exitWords(exit: MemoryExit, timeText: string | null): Words {
   switch (exit.kind) {
     case "weights_to_ram": return timeText ? { key: "create.memory.exit.ramTimed", values: { time: timeText } } : { key: "create.memory.exit.ram" };
     case "weights_from_disk": return { key: "create.memory.exit.disk" };
-    case "smaller_size": return { key: "create.memory.exit.size", values: { width: exit.size?.width ?? 0, height: exit.size?.height ?? 0 } };
-    case "smaller_quant": return { key: "create.memory.exit.quant", values: { quant: exit.quant?.quant ?? "", size: gigabytes(exit.quant?.bytes ?? 0) } };
+    case "smaller_size": return { key: "create.memory.exit.size", values: { width: exit.size.width, height: exit.size.height } };
+    case "smaller_quant": return { key: "create.memory.exit.quant", values: { quant: exit.quant.quant, size: gigabytes(exit.quant.bytes) } };
     case "tiled_decode": return { key: "create.memory.exit.tiles" };
   }
 }
@@ -32,6 +32,11 @@ export const exitTime = (exit: MemoryExit): Words | null => (exit.seconds == nul
 
 export function problemWords(problem: MemoryProblem): Words {
   return { key: PROBLEM_KEYS[problem.code], values: { needed: gigabytes(problem.needed_bytes), budget: gigabytes(problem.budget_bytes) } };
+}
+
+/** Which memory ran short and at which stage of the picture, for a picture that failed. */
+export function whereWords(problem: MemoryProblem): Words {
+  return { key: `create.memory.where.${problem.memory}.${problem.when}` as const };
 }
 
 /**
@@ -60,10 +65,22 @@ export type ExitHands = {
 /** Applies a way out. Nothing is launched here: the plan is asked again and the button says what is left. */
 export async function applyExit(exit: MemoryExit, hands: ExitHands): Promise<void> {
   try {
-    if (exit.setting) await hands.setSetting(exit.setting.key, exit.setting.value);
-    else if (exit.size) hands.useSize(exit.size);
-    else if (exit.raw) hands.setRaw(exit.raw.key, exit.raw.value);
-    else if (exit.quant) await hands.installQuant(exit.quant.family, exit.quant.quant);
+    switch (exit.kind) {
+      case "weights_to_ram":
+      case "weights_from_disk":
+        await hands.setSetting(exit.setting.key, exit.setting.value);
+        break;
+      case "smaller_size":
+        hands.useSize(exit.size);
+        break;
+      case "tiled_decode":
+        hands.setRaw(exit.raw.key, exit.raw.value);
+        break;
+      case "smaller_quant":
+        await hands.setSetting(exit.setting.key, exit.setting.value);
+        if (!exit.quant.installed) await hands.installQuant(exit.quant.family, exit.quant.quant);
+        break;
+    }
     hands.replan();
   } catch (problem) {
     hands.failed(problem);

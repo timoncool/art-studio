@@ -13,8 +13,9 @@ export default function MemoryPin() {
   const [memory, setMemory] = useState<MemoryStatus | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
   const [failed, setFailed] = useState<string | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
   const load = useCallback(() => {
-    art.memory().then(setMemory, (problem: unknown) => console.warn("[memory] the loaded model was not read:", problem));
+    art.memory().then((answer) => { setMemory(answer); setUnread(null); }, (problem: unknown) => setUnread(problem instanceof Error ? problem.message : String(problem)));
   }, []);
   useEffect(() => {
     load();
@@ -36,6 +37,10 @@ export default function MemoryPin() {
     ...MODES.map((mode) => ({ id: `memory-mode-${mode}`, label: `${t("prefs.memory.mode")}: ${t(`prefs.memory.modes.${mode}`)}`, group: t("prefs.memory.title"), run: () => change("memory_mode", mode) })),
     { id: "memory-pin", label: rules.pin ? t("prefs.memory.unpin") : t("prefs.memory.pinNow"), group: t("prefs.memory.title"), run: () => change("pin_model", rules.pin ? "off" : "on") },
   ] : []);
+  if (unread) {
+    const said = t("memory.readFailed", { reason: unread });
+    return <span role="alert" className="hidden xl:inline-flex shrink-0 max-w-[16rem] truncate items-center h-8 mono text-[11px] text-[var(--color-bad)]" title={said}>{said}</span>;
+  }
   if (!memory || !loaded) return null;
   const name = names[loaded.set] ?? loaded.set;
   const pinned = memory.rules.pin;

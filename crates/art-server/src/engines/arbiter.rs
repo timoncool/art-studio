@@ -51,6 +51,29 @@ impl Probe for Drivers {
     }
 }
 
+/// The card the engines of this process compute on, as `CUDA_VISIBLE_DEVICES` names it once the settings chose
+/// one (`apply_gpu_choice`); None for the driver's first card. NVML lists every card whatever CUDA sees.
+pub(crate) fn drawing_card_of(visible: Option<&str>) -> Option<u32> {
+    visible?.trim().parse::<u32>().ok()
+}
+
+/// The machine with the card the engines compute on put first; the other cards follow in the driver's order.
+pub(crate) struct DrawingFirst {
+    pub(crate) inner: std::sync::Arc<dyn Probe>,
+    pub(crate) card: Option<u32>,
+}
+
+impl Probe for DrawingFirst {
+    fn now(&self, on_card: bool) -> Machine {
+        let mut machine = self.inner.now(on_card);
+        if let Some(at) = self.card.and_then(|index| machine.cards.iter().position(|card| card.index == index)) {
+            let drawing = machine.cards.remove(at);
+            machine.cards.insert(0, drawing);
+        }
+        machine
+    }
+}
+
 /// The card with the limit of the settings applied: a limited card counts as a smaller one whose other
 /// programs hold what they hold on the real one.
 pub(crate) fn limited(card: &CardNow, rules: &Rules) -> CardNow {

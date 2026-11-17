@@ -8,9 +8,16 @@ use serde_json::Value;
 
 use super::rules::{Mode, Rules};
 
+/// The slot of the settings that names the quantization a person chose for a family of the catalogue.
+pub(crate) fn quant_slot(family: &str) -> String {
+    format!("{QUANT_SLOT}{family}")
+}
+
+pub(crate) const QUANT_SLOT: &str = "quant.";
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub(crate) struct Setting {
-    pub(crate) key: &'static str,
+    pub(crate) key: String,
     pub(crate) value: String,
 }
 
@@ -65,16 +72,18 @@ impl Exit {
             Mode::Disk => ("weights_from_disk", t!("memory-exit-disk")),
             _ => ("weights_to_ram", t!("memory-exit-ram")),
         };
-        Exit { setting: Some(Setting { key: "memory_mode", value: mode.name().into() }), seconds, ..Exit::new(kind, text) }
+        Exit { setting: Some(Setting { key: "memory_mode".into(), value: mode.name().into() }), seconds, ..Exit::new(kind, text) }
     }
 
     pub(crate) fn size(width: u32, height: u32) -> Self {
         Exit { size: Some(Size { width, height }), ..Exit::new("smaller_size", t!("memory-exit-size", width = width.to_string(), height = height.to_string())) }
     }
 
+    /// The click chooses the quantization for the family (`setting`) and downloads it where it is not on disk.
     pub(crate) fn quant(quant: Quant) -> Self {
         let text = t!("memory-exit-quant", quant = quant.quant.clone(), size = gigabytes(quant.bytes));
-        Exit { quant: Some(quant), ..Exit::new("smaller_quant", text) }
+        let setting = Setting { key: quant_slot(&quant.family), value: quant.quant.clone() };
+        Exit { setting: Some(setting), quant: Some(quant), ..Exit::new("smaller_quant", text) }
     }
 
     pub(crate) fn tiles(key: &str) -> Self {
@@ -160,6 +169,7 @@ pub(crate) fn before_launch(plan: &Plan, asked: &Asked<'_>) -> Vec<Problem> {
     let mut exits = Vec::new();
     let problem = if plan.fit == Fit::WithOffload {
         exits.push(Exit::mode(Mode::Ram, *offload_seconds));
+        exits.push(Exit::mode(Mode::Disk, None));
         exits.extend(smaller_size(family, request, &fits_at));
         Problem {
             code: "model_larger_than_card",
@@ -362,9 +372,9 @@ mod tests {
         let problem = &found[0];
         assert_eq!((problem.code, problem.memory, problem.when, problem.blocks), ("model_larger_than_card", "card", "loading", true));
         assert_eq!(problem.budget_bytes, 6 * GIB);
-        assert_eq!(kinds(problem), ["weights_to_ram"], "no smaller size brings 12 GB of weights onto 6");
+        assert_eq!(kinds(problem), ["weights_to_ram", "weights_from_disk"], "no smaller size brings 12 GB of weights onto 6");
         let exit = &problem.exits[0];
-        assert_eq!(exit.setting, Some(Setting { key: "memory_mode", value: "ram".into() }));
+        assert_eq!(exit.setting, Some(Setting { key: "memory_mode".into(), value: "ram".into() }));
         assert_eq!(exit.seconds, Some(120.0));
     }
 

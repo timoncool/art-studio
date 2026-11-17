@@ -85,14 +85,14 @@ mod tests {
         assert_eq!(memory["rules"]["pin"], false);
         assert!(memory["cards"].is_array() && memory["measures"].is_array());
 
-        for (key, value) in [("memory_mode", "ram"), ("vram_reserve_mb", "3072"), ("vram_limit_mb", "8192"), ("idle_unload_seconds", "0"), ("pin_model", "on"), ("weights", "full")] {
+        for (key, value) in [("memory_mode", "ram"), ("vram_reserve_mb", "3072"), ("vram_limit_mb", "8192"), ("idle_unload_seconds", "0"), ("pin_model", "on"), ("weights", "full"), ("quant.krea2-turbo", "Q4_K_M"), ("quant.krea2-turbo", "auto")] {
             let (status, answer) = call(&app, "POST", "/engine/select", Some(json!({ "key": key, "value": value }))).await;
             assert_eq!(status, 200, "{key}: {answer}");
         }
         let (_, memory) = call(&app, "GET", "/memory", None).await;
         assert_eq!(memory["rules"], json!({ "mode": "ram", "reserve_bytes": 3u64 << 30, "limit_bytes": 8u64 << 30, "idle": null, "pin": true, "weights": "full" }));
 
-        for (key, value) in [("memory_mode", "turbo"), ("vram_reserve_mb", "1"), ("idle_unload_seconds", "5"), ("pin_model", "yes")] {
+        for (key, value) in [("memory_mode", "turbo"), ("vram_reserve_mb", "1"), ("idle_unload_seconds", "5"), ("pin_model", "yes"), ("quant.krea2-turbo", "Q9_X"), ("quant.no-such-family", "Q4_K_M")] {
             let (status, _) = call(&app, "POST", "/engine/select", Some(json!({ "key": key, "value": value }))).await;
             assert_eq!(status, 400, "{key} = {value} is refused");
         }
@@ -131,6 +131,7 @@ mod tests {
         assert!(problem["text"].as_str().is_some_and(|text| text.contains("6.0")), "{problem}");
         let exit = &problem["exits"][0];
         assert_eq!(exit["kind"], "weights_to_ram");
+        assert_eq!(problem["exits"][1]["kind"], "weights_from_disk", "the test engine has no smaller quantization: the third way out is tested on a family of the catalogue");
 
         // a launch past the button (an agent, the queue) is stopped the same way and carries the same exits
         let (status, task) = call(&app, "POST", "/tasks", Some(recipe.clone())).await;

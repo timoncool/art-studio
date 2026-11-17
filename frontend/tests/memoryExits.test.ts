@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { MemoryExit, MemoryProblem, ModelCard } from "../src/lib/art";
 import type { PlanLine } from "../src/components/create/createStore";
 import { blocking, launchProblems, type Fixes, type LaunchState } from "../src/components/create/launch";
-import { applyExit, exitTime, exitWords, memoryProblem, problemWords, type ExitHands } from "../src/components/create/memoryExits";
+import { applyExit, exitTime, exitWords, memoryProblem, problemWords, whereWords, type ExitHands } from "../src/components/create/memoryExits";
 import type { Words } from "../src/components/create/sections";
 import { idleChoices, limitChoices, reserveSteps } from "../src/components/settings/memoryLogic";
 import { loadedLine } from "../src/components/shell/memoryPinLogic";
@@ -10,7 +10,8 @@ import { loadedLine } from "../src/components/shell/memoryPinLogic";
 const GIB = 1024 ** 3;
 
 const toRam: MemoryExit = { kind: "weights_to_ram", setting: { key: "memory_mode", value: "ram" }, seconds: 120, text: "" };
-const quant: MemoryExit = { kind: "smaller_quant", quant: { family: "klein", quant: "Q4_K_M", bytes: 3.9 * GIB, installed: false }, text: "" };
+const quant = { kind: "smaller_quant", setting: { key: "quant.klein", value: "Q4_K_M" }, quant: { family: "klein", quant: "Q4_K_M", bytes: 3.9 * GIB, installed: false }, text: "" } satisfies MemoryExit;
+const installedQuant: MemoryExit = { ...quant, quant: { ...quant.quant, installed: true } };
 const size: MemoryExit = { kind: "smaller_size", size: { width: 1536, height: 1536 }, text: "" };
 const tiles: MemoryExit = { kind: "tiled_decode", raw: { key: "tiled_decode", value: true }, text: "" };
 const disk: MemoryExit = { kind: "weights_from_disk", setting: { key: "memory_mode", value: "disk" }, text: "" };
@@ -94,10 +95,19 @@ describe("a click on a way out", () => {
 
   it("changes exactly what the exit names and asks the plan again", async () => {
     const log: string[] = [];
-    for (const exit of [toRam, disk, size, tiles, quant]) await applyExit(exit, hands(log));
+    for (const exit of [toRam, disk, size, tiles, quant, installedQuant]) await applyExit(exit, hands(log));
     expect(log).toEqual([
       "setting memory_mode=ram", "replan", "setting memory_mode=disk", "replan", "size 1536x1536", "replan",
-      "raw tiled_decode=true", "replan", "install klein Q4_K_M", "replan",
+      "raw tiled_decode=true", "replan", "setting quant.klein=Q4_K_M", "install klein Q4_K_M", "replan",
+      "setting quant.klein=Q4_K_M", "replan",
+    ]);
+  });
+
+  it("names which memory ran short and when, for every pair", () => {
+    const pairs = (["card", "ram"] as const).flatMap((memory) => (["loading", "drawing", "decoding"] as const).map((when) => whereWords({ ...larger, memory, when }).key));
+    expect(pairs).toEqual([
+      "create.memory.where.card.loading", "create.memory.where.card.drawing", "create.memory.where.card.decoding",
+      "create.memory.where.ram.loading", "create.memory.where.ram.drawing", "create.memory.where.ram.decoding",
     ]);
   });
 

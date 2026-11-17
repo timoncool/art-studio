@@ -64,12 +64,16 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   and `project_board_delete`; `prompt_history` (the latest 100 prompts, of all work or of one project, with a
   search).
 - Engines: `engines_status`, `engine_unload`.
-- Memory: `memory_status` (the memory rules, every card and what a model may take of it, the loaded model and when
-  it unloads, the measures of earlier runs, how the last run compared with its plan) and `memory_calibrate` (three
-  short runs of a model; its plans then name a measured time and peak). The rules are settings: `settings_set` with
-  `memory_mode`, `vram_reserve_mb`, `vram_limit_mb`, `idle_unload_seconds`, `pin_model`, `weights`. A picture that
-  does not fit is never made smaller by itself: `image_plan` answers `problems` with `exits`, and a failed job
-  carries the same in its `error_details` (`problems`, and `symptoms` from the guide of known causes).
+- Memory: `memory_status` (the memory rules, the cards with the one the engine computes on first and what a model
+  may take of it, the loaded model and when it unloads, the measures of earlier runs, how the last run compared
+  with its plan) and `memory_calibrate` (three short runs of a model; its plans then name a measured time and
+  peak). The rules are settings: `settings_set` with `memory_mode`, `vram_reserve_mb`, `vram_limit_mb`,
+  `idle_unload_seconds`, `pin_model`, `weights`, and `quant.<family>` for the quantization a model of the catalogue
+  runs with. A picture that does not fit is never made smaller by itself: `image_plan` answers `problems` with
+  `exits` (each exit's `setting` is the `settings_set` a click makes; a `smaller_quant` exit whose quantization is
+  not installed also needs `families_install`), and a failed job carries the same in its `error_details`
+  (`problems`, `plan_error` when the memory could not be planned again, and `symptoms` from the guide of known
+  causes).
 - Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
 - The queue: `queue_status`, `queue_pause` (finish the picture in hand, take no new one), `queue_resume`,
   `queue_cancel_all`, `queue_save` and `queue_load` (the waiting tasks to a file and back, to run later),

@@ -712,6 +712,18 @@
         "work": "Una imagen tan grande no cabe en los {{budget}} GB que el modelo puede usar",
         "ranOut": "Se agotó la memoria"
       },
+      "where": {
+        "card": {
+          "loading": "La memoria de la tarjeta gráfica se agotó al cargar el modelo",
+          "drawing": "La memoria de la tarjeta gráfica se agotó al dibujar la imagen",
+          "decoding": "La memoria de la tarjeta gráfica se agotó al decodificar la imagen"
+        },
+        "ram": {
+          "loading": "La memoria del ordenador se agotó al cargar el modelo",
+          "drawing": "La memoria del ordenador se agotó al dibujar la imagen",
+          "decoding": "La memoria del ordenador se agotó al decodificar la imagen"
+        }
+      },
       "exit": {
         "ram": "Con intercambio (más lento)",
         "ramTimed": "Con intercambio ({{time}} por imagen)",
@@ -1180,7 +1192,8 @@
     "pinned": "fijado: se queda hasta que libere la tarjeta",
     "pin": "Fijar el modelo: no descargarlo cuando esté inactivo",
     "unpin": "Soltar el modelo: que salga cuando esté inactivo",
-    "pinFailed": "No se cambió la fijación: {{reason}}. Inténtelo de nuevo o cámbiela en Ajustes → Modelos → Memoria."
+    "pinFailed": "No se cambió la fijación: {{reason}}. Inténtelo de nuevo o cámbiela en Ajustes → Modelos → Memoria.",
+    "readFailed": "No se sabe qué modelo está cargado: {{reason}}. Se vuelve a consultar cada pocos segundos."
   },
   "monitor": {
     "popOut": "Separar el monitor de recursos",

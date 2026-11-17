@@ -21,7 +21,8 @@ export function runMemoryExit(exit: MemoryExit, retry = false): Promise<void> {
     replan: () => {
       const state = useCreate.getState();
       // a smaller quantization is being downloaded: there is nothing to send yet
-      if (retry && !exit.quant) void state.submit(exit.size);
+      const downloading = exit.kind === "smaller_quant" && !exit.quant.installed;
+      if (retry && !downloading) void state.submit(exit.kind === "smaller_size" ? exit.size : undefined);
       else void state.askPlan();
     },
     failed: (problem) => useCreate.setState({ submitError: message(problem) }),

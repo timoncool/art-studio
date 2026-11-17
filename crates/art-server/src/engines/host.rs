@@ -12,7 +12,6 @@ use serde_json::{json, Value};
 use super::advice::{self, Asked, Problem, Symptom};
 use super::arbiter::{self, Drivers, Machine, Probe};
 use super::calibration::{self, Calibration, Key, Sample};
-use super::cards::{self, Holding, Placement};
 use super::layout;
 use super::rules::{self, Mode, Rules};
 use super::{registry, Entry};
@@ -26,8 +25,6 @@ pub(crate) struct Model {
 
 struct Held {
     engine: String,
-    set: String,
-    card: Option<u32>,
     last_used: Instant,
     /// The card's memory other programs held when the model was loaded: what is above it during a run is ours.
     others: u64,
@@ -156,9 +153,7 @@ pub(crate) struct Advised {
     pub(crate) time_source: &'static str,
     /// The measures were taken on another driver.
     pub(crate) time_stale: bool,
-    /// Which card the task goes to; None on the processor.
-    pub(crate) placement: Option<Placement>,
-    /// Where the model and its work lie: the card, the computer's memory, a second card, the disk. None on
+    /// Where the model and its work lie: the card, the computer's memory, the disk. None on
     /// the processor and for a plan that does not run.
     pub(crate) weights_layout: Option<layout::Layout>,
     /// With the full weights chosen in the settings and a file that lists its tensors: how they lie on the card.
@@ -205,7 +200,7 @@ impl Engines {
             entries: registry::build(root),
             run: Mutex::new(()),
             held: Mutex::new(None),
-            probe: Arc::new(Drivers),
+            probe: Arc::new(arbiter::DrawingFirst { inner: Arc::new(Drivers), card: arbiter::drawing_card_of(std::env::var("CUDA_VISIBLE_DEVICES").ok().as_deref()) }),
             rules: Box::new(move || rules::load(&models_root)),
             driver: Box::new(|| super::hw::gpu_report().driver_version),
             calibration: Calibration::open(&root.join("data").join("calibration.json")),
@@ -385,15 +380,20 @@ impl Engines {
             limit_bytes: rules.limit_bytes,
             mode: rules.mode,
         };
-        let placement = cards::place(&machine.cards, &self.holdings(), &model.set.id, self.helper_bytes(), rules);
-        let weights_layout = budget.vram_bytes.filter(|_| plan.fit != Fit::DoesNotFit).and_then(|_| {
-            let second_card = machine.cards.get(1).map_or(0, |second| arbiter::budget_of(Some(second), 0, 0, rules).vram_bytes.unwrap_or(0));
+        // the engine computes on one card: a second card holds nothing of the model
+        let weights_layout = budget.vram_bytes.filter(|_| problems.iter().all(|problem| !problem.blocks)).and_then(|_| {
             // the plan names the whole of the model with its work and what of it the card takes
-            let places = layout::Places { card: plan.vram_bytes, ram: machine.free_ram, second_card };
-            layout::spread(plan.ram_bytes.max(plan.vram_bytes), places, Mode::Disk).ok()
+            let places = layout::Places { card: plan.vram_bytes, ram: budget.ram_bytes.min(machine.free_ram), second_card: 0 };
+            match layout::spread(plan.ram_bytes.max(plan.vram_bytes), places, rules.mode) {
+                Ok(layout) => Some(layout),
+                Err(error) => {
+                    tracing::error!("[ERROR] {}: the plan says it runs and its weights do not lie under memory_mode {}: {error:?}", model.set.id, rules.mode.name());
+                    None
+                }
+            }
         });
         let full_weights = (rules.weights == rules::Weights::Full).then(|| Self::full_weights_of(model, budget)).flatten();
-        Ok(Advised { plan, problems, memory, time_source, time_stale, placement, weights_layout, full_weights })
+        Ok(Advised { plan, problems, memory, time_source, time_stale, weights_layout, full_weights })
     }
 
     /// How the full weights of the model lie on the card, where its diffusion file lists its tensors
@@ -411,14 +411,6 @@ impl Engines {
                 None
             }
         }
-    }
-
-    fn holdings(&self) -> Vec<Holding> {
-        let held = self.held();
-        held.as_ref()
-            .and_then(|held| Some(Holding { card: held.card?, set: held.set.clone(), bytes: self.entry(&held.engine)?.engine.loaded()?.vram_bytes.unwrap_or(0) }))
-            .into_iter()
-            .collect()
     }
 
     fn machine(&self, checked: &Checked<'_>) -> Machine {
@@ -519,8 +511,7 @@ impl Engines {
             others = if has_card { arbiter::card_used(&machine) } else { 0 };
             entry.engine.load(&model.set, &budget)?;
         }
-        let card = machine.cards.first().map(|card| card.index);
-        *self.held() = Some(Held { engine: model.engine.clone(), set: model.set.id.clone(), card, last_used: Instant::now(), others });
+        *self.held() = Some(Held { engine: model.engine.clone(), last_used: Instant::now(), others });
         // a stop asked for while the model was loading: the steps do not start
         if cancel.requested().is_some() {
             return Err(EngineError::Cancelled);
@@ -618,13 +609,23 @@ impl Engines {
         }
         let request_of = |(width, height): (u32, u32)| Request::new(family, Operation::Create, "a lighthouse on a cliff at dusk", width, height, steps, 1);
         let checked = self.checked(model, &request_of(sizes[0]))?;
-        for offload in [false, true] {
-            self.calibration.forget(&Self::key(&checked, model, offload));
+        let keys = [Self::key(&checked, model, false), Self::key(&checked, model, true)];
+        let kept: Vec<Option<calibration::Entry>> = keys.iter().map(|key| self.calibration.entry(key)).collect();
+        for key in &keys {
+            self.calibration.forget(key);
         }
         let mut runs = Vec::new();
         for size in sizes {
             let request = request_of(size);
-            let output = self.run_phased(model, &request, cancel, &mut Quiet, &|| {})?;
+            let output = match self.run_phased(model, &request, cancel, &mut Quiet, &|| {}) {
+                Ok(output) => output,
+                Err(error) => {
+                    for (key, entry) in keys.iter().zip(kept) {
+                        self.calibration.restore(key, entry);
+                    }
+                    return Err(error);
+                }
+            };
             runs.push(Sample {
                 pixels: output.image.width as u64 * output.image.height as u64,
                 steps,
@@ -656,11 +657,27 @@ impl Engines {
             details["symptoms"] = json!(symptoms);
         }
         let EngineError::OutOfMemory { needed_bytes, budget_bytes } = error else { return details };
-        let Ok(checked) = self.checked(model, request) else { return details };
+        let plan_error = |details: &mut Value, error: EngineError| {
+            tracing::error!("[ERROR] {}: the memory of a failed run cannot be planned again ({}): its ways out are not known", model.set.id, error.code());
+            details["plan_error"] = json!({ "code": error.code(), "detail": error.to_string() });
+        };
+        let checked = match self.checked(model, request) {
+            Ok(checked) => checked,
+            Err(error) => {
+                plan_error(&mut details, error);
+                return details;
+            }
+        };
         let (rules, machine) = (self.rules(), self.machine(&checked));
         let budget = self.budget(&machine, &rules, self.freeable());
         // a launch the rules stopped carries the plan's own problems; a run the engine ended carries what is tried next
-        let before = self.advise(&checked, model, request, &rules, &machine, budget).map(|advised| advised.problems).unwrap_or_default();
+        let before = match self.advise(&checked, model, request, &rules, &machine, budget) {
+            Ok(advised) => advised.problems,
+            Err(error) => {
+                plan_error(&mut details, error);
+                return details;
+            }
+        };
         let problems = if stage.is_none() && !before.is_empty() {
             before
         } else {
@@ -897,7 +914,7 @@ pub(crate) mod tests {
         assert_eq!(advised.problems.len(), 1, "one problem on the button");
         let problem = &advised.problems[0];
         assert_eq!((problem.code, problem.blocks, problem.memory, problem.when), ("model_larger_than_card", true, "card", "loading"));
-        assert_eq!(problem.exits.iter().map(|exit| exit.kind).collect::<Vec<_>>(), ["weights_to_ram"]);
+        assert_eq!(problem.exits.iter().map(|exit| exit.kind).collect::<Vec<_>>(), ["weights_to_ram", "weights_from_disk"]);
         assert_eq!(advised.time_source, "unknown", "nothing has measured this model yet");
 
         let refused = bench.engines.run(&bench.model, &request, &CancelFlag::new(), &mut Quiet).unwrap_err();
@@ -1050,15 +1067,20 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn with_two_cards_the_task_goes_to_the_one_that_holds_the_model() {
-        let second = arbiter::CardNow { index: 1, name: "second".into(), total: 12 * GIB, free: 12 * GIB, shared: false };
-        let bench = bench_with(4 * GIB, Rules::default(), vec![FakeMachine::card(24 * GIB, 24 * GIB), second], |_| {});
+    fn with_two_cards_the_plan_and_the_load_take_the_card_the_engine_computes_on() {
+        // the driver lists card 0 with 12 GB free and card 1 with 24 GB; the settings gave the engine card 1
+        let small = arbiter::CardNow { index: 0, name: "first".into(), total: 12 * GIB, free: 12 * GIB, shared: false };
+        let large = arbiter::CardNow { index: 1, ..FakeMachine::card(24 * GIB, 24 * GIB) };
+        let mut bench = bench_with(4 * GIB, Rules::default(), vec![small, large], |_| {});
         let request = megapixel(&bench.model);
-        let before = bench.engines.plan(&bench.model, &request).unwrap().placement.unwrap();
-        assert_eq!((before.model_card, before.reason), (0, "most_room"));
+        assert_eq!(bench.engines.plan(&bench.model, &request).unwrap().memory.card_budget_bytes, Some(10 * GIB), "without a choice the engine computes on the driver's first card");
+        bench.engines.probe = Arc::new(arbiter::DrawingFirst { inner: bench.machine.clone(), card: arbiter::drawing_card_of(Some("1")) });
+        let advised = bench.engines.plan(&bench.model, &request).unwrap();
+        assert_eq!((advised.memory.card_budget_bytes, advised.memory.card_total_bytes), (Some(22 * GIB), Some(24 * GIB)));
+        assert_eq!(bench.engines.memory()["cards"][0]["index"], 1, "the card the engine computes on comes first");
         bench.engines.run(&bench.model, &request, &CancelFlag::new(), &mut Quiet).unwrap();
-        let after = bench.engines.plan(&bench.model, &request).unwrap().placement.unwrap();
-        assert_eq!((after.model_card, after.helpers_card, after.reason), (0, 1, "holds_model"));
+        assert_eq!(bench.engine.loads.lock().unwrap()[0].vram_bytes, Some(22 * GIB), "the load is given the budget of that card");
+        assert_eq!(arbiter::drawing_card_of(Some("0,1")), None, "several visible cards: the first of them");
     }
 
     #[test]
@@ -1087,5 +1109,63 @@ pub(crate) mod tests {
         assert_eq!(advised.time_source, "measured", "a size between the calibrated ones is planned from them");
         let peak = bench.engines.run(&bench.model, &between, &CancelFlag::new(), &mut Quiet).unwrap().peak_vram_bytes.unwrap();
         assert!(calibration::peak_within(advised.plan.vram_bytes, peak), "peak {peak} against plan {}", advised.plan.vram_bytes);
+    }
+
+    /// Regression check 3 on the card: the real engine (`ART_SDCPP_RUNTIME`: the CUDA 12 build's folder, then
+    /// `;`-separated folders of its runtime) with Krea 2 Turbo from `ART_SDCPP_MODELS`, the card counted as one of
+    /// 8 GB by the setting. Under `auto` the launch stops with its ways out; with swapping chosen the picture is
+    /// made, its peak within the plan and 10 %, and the next picture within 25 % of the time the first measured.
+    /// Heavy: run by hand under the lock of the card.
+    #[test]
+    #[ignore]
+    fn on_the_real_card_an_eight_gigabyte_limit_stops_krea_and_swapping_makes_the_picture() {
+        let mut folders = std::env::var("ART_SDCPP_RUNTIME").expect("ART_SDCPP_RUNTIME").split(';').map(PathBuf::from).collect::<Vec<_>>();
+        let dir = folders.remove(0);
+        let models = PathBuf::from(std::env::var("ART_SDCPP_MODELS").expect("ART_SDCPP_MODELS"));
+        let engine = art_engine_sdcpp::SdcppEngine::new(vec![art_engine_sdcpp::Runtime { backend: art_engine_api::BackendId::Cuda12, dir, beside: folders }]);
+        let part = |role, name: &str| art_engine_api::ModelPart { role, slot: String::new(), path: models.join(name) };
+        let set = ModelSet {
+            id: "krea2-turbo".into(),
+            family: "krea2-turbo".into(),
+            parts: vec![
+                part(art_engine_api::Role::Diffusion, "krea2-turbo-Q4_K_M.gguf"),
+                part(art_engine_api::Role::TextEncoder, "qwen3-vl-4b-abliterated-Q4_K_M.gguf"),
+                part(art_engine_api::Role::Vae, "wan_2.1_vae.safetensors"),
+            ],
+        };
+        let mut engines = Engines::bare();
+        engines.entries = vec![Entry { id: art_engine_sdcpp::ENGINE_ID.into(), engine: Arc::new(engine), own_sets: Vec::new() }];
+        let rules = Arc::new(Mutex::new(eight_gigabytes()));
+        let read = rules.clone();
+        engines.rules = Box::new(move || *read.lock().unwrap());
+        let model = Model { engine: art_engine_sdcpp::ENGINE_ID.into(), set };
+        let request = Request::new("krea2-turbo", Operation::Create, "a red fox in the snow, morning light", 768, 768, 8, 7);
+
+        let stopped = engines.plan(&model, &request).unwrap();
+        println!("auto: fit {:?}, plan {} MiB, budget {:?} MiB, problems {}", stopped.plan.fit, stopped.plan.vram_bytes >> 20, stopped.memory.card_budget_bytes.map(|bytes| bytes >> 20), json!(stopped.problems));
+        assert_eq!(stopped.memory.card_total_bytes, Some(8 * GIB));
+        assert_eq!(stopped.problems.len(), 1, "Create · 1 problem");
+        let kinds: Vec<&str> = stopped.problems[0].exits.iter().map(|exit| exit.kind).collect();
+        assert!(kinds.starts_with(&["weights_to_ram", "weights_from_disk"]), "{kinds:?}");
+        let refused = engines.run(&model, &request, &CancelFlag::new(), &mut Quiet).unwrap_err();
+        assert_eq!(refused.code(), "out_of_memory");
+
+        rules.lock().unwrap().mode = Mode::Ram;
+        let planned = engines.plan(&model, &request).unwrap();
+        assert!(planned.problems.is_empty(), "{:?}", planned.problems);
+        let first = engines.run(&model, &request, &CancelFlag::new(), &mut Quiet).expect("with swapping the picture is made");
+        let peak = first.peak_vram_bytes.expect("the peak of the card is measured");
+        println!("ram: plan {} MiB, peak {} MiB, timings {:?}, strategy {}", planned.plan.vram_bytes >> 20, peak >> 20, first.timings, planned.plan.strategy);
+        assert_eq!((first.image.width, first.image.height), (768, 768));
+        assert!(calibration::peak_within(planned.plan.vram_bytes, peak), "peak {} MiB against the plan's {} MiB", peak >> 20, planned.plan.vram_bytes >> 20);
+
+        let timed = engines.plan(&model, &request).unwrap();
+        assert_eq!(timed.time_source, "measured");
+        let second = engines.run(&model, &request, &CancelFlag::new(), &mut Quiet).unwrap();
+        let took = (second.timings.steps_ms + second.timings.decode_ms) as f32 / 1000.0;
+        println!("second: planned {:?} s, took {took:.1} s, last run {}", timed.plan.seconds, engines.memory()["last_run"]);
+        assert!(calibration::time_within(timed.plan.seconds.unwrap(), took), "{took} s against {:?} s", timed.plan.seconds);
+        assert_eq!(engines.memory()["last_run"]["peak_within"], true);
+        engines.unload().unwrap();
     }
 }

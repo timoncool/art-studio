@@ -705,6 +705,18 @@
         "work": "A picture this large does not fit the {{budget}} GB the model may use",
         "ranOut": "The memory ran out"
       },
+      "where": {
+        "card": {
+          "loading": "The card's memory ran short while the model was loading",
+          "drawing": "The card's memory ran short while the picture was drawn",
+          "decoding": "The card's memory ran short while the picture was decoded"
+        },
+        "ram": {
+          "loading": "The computer's memory ran short while the model was loading",
+          "drawing": "The computer's memory ran short while the picture was drawn",
+          "decoding": "The computer's memory ran short while the picture was decoded"
+        }
+      },
       "exit": {
         "ram": "With swapping (slower)",
         "ramTimed": "With swapping ({{time}} per picture)",
@@ -1167,7 +1179,8 @@
     "pinned": "pinned: stays until you free the card",
     "pin": "Pin the model: do not unload it when idle",
     "unpin": "Unpin the model: let it leave when idle",
-    "pinFailed": "The pin was not changed: {{reason}}. Try again or change it in Settings → Models → Memory."
+    "pinFailed": "The pin was not changed: {{reason}}. Try again or change it in Settings → Models → Memory.",
+    "readFailed": "The loaded model is not known: {{reason}}. It is asked again every few seconds."
   },
   "monitor": {
     "popOut": "Detach the resource monitor",

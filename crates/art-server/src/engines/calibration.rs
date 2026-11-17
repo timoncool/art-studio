@@ -215,6 +215,14 @@ impl Calibration {
         document.entries.retain(|entry| &entry.key != key);
         self.save(&document);
     }
+
+    /// Puts back the measures of a model as `kept` held them, after a calibration that did not finish.
+    pub(crate) fn restore(&self, key: &Key, kept: Option<Entry>) {
+        let mut document = self.document();
+        document.entries.retain(|entry| &entry.key != key);
+        document.entries.extend(kept);
+        self.save(&document);
+    }
 }
 
 #[cfg(test)]

@@ -712,6 +712,18 @@
         "work": "Uma imagem tão grande não cabe nos {{budget}} GB que o modelo pode usar",
         "ranOut": "A memória acabou"
       },
+      "where": {
+        "card": {
+          "loading": "A memória da placa de vídeo acabou ao carregar o modelo",
+          "drawing": "A memória da placa de vídeo acabou ao desenhar a imagem",
+          "decoding": "A memória da placa de vídeo acabou ao decodificar a imagem"
+        },
+        "ram": {
+          "loading": "A memória do computador acabou ao carregar o modelo",
+          "drawing": "A memória do computador acabou ao desenhar a imagem",
+          "decoding": "A memória do computador acabou ao decodificar a imagem"
+        }
+      },
       "exit": {
         "ram": "Com troca (mais lento)",
         "ramTimed": "Com troca ({{time}} por imagem)",
@@ -1180,7 +1192,8 @@
     "pinned": "fixado: fica até você liberar a placa",
     "pin": "Fixar o modelo: não descarregar quando ocioso",
     "unpin": "Soltar o modelo: deixar sair quando ocioso",
-    "pinFailed": "A fixação não mudou: {{reason}}. Tente de novo ou altere em Configurações → Modelos → Memória."
+    "pinFailed": "A fixação não mudou: {{reason}}. Tente de novo ou altere em Configurações → Modelos → Memória.",
+    "readFailed": "Não se sabe qual modelo está carregado: {{reason}}. A consulta se repete a cada poucos segundos."
   },
   "monitor": {
     "popOut": "Destacar o monitor de recursos",

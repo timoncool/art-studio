@@ -712,6 +712,18 @@
         "work": "Une image aussi grande ne tient pas dans les {{budget}} Go dont le modèle dispose",
         "ranOut": "La mémoire a manqué"
       },
+      "where": {
+        "card": {
+          "loading": "La mémoire de la carte graphique a manqué au chargement du modèle",
+          "drawing": "La mémoire de la carte graphique a manqué pendant le dessin de l'image",
+          "decoding": "La mémoire de la carte graphique a manqué au décodage de l'image"
+        },
+        "ram": {
+          "loading": "La mémoire de l'ordinateur a manqué au chargement du modèle",
+          "drawing": "La mémoire de l'ordinateur a manqué pendant le dessin de l'image",
+          "decoding": "La mémoire de l'ordinateur a manqué au décodage de l'image"
+        }
+      },
       "exit": {
         "ram": "Avec échange (plus lent)",
         "ramTimed": "Avec échange ({{time}} par image)",
@@ -1180,7 +1192,8 @@
     "pinned": "épinglé : reste jusqu'à ce que vous libériez la carte",
     "pin": "Épingler le modèle : ne pas le décharger au repos",
     "unpin": "Désépingler le modèle : le laisser partir au repos",
-    "pinFailed": "L'épinglage n'a pas changé : {{reason}}. Réessayez ou changez-le dans Réglages → Modèles → Mémoire."
+    "pinFailed": "L'épinglage n'a pas changé : {{reason}}. Réessayez ou changez-le dans Réglages → Modèles → Mémoire.",
+    "readFailed": "Le modèle chargé est inconnu : {{reason}}. La question est reposée toutes les quelques secondes."
   },
   "monitor": {
     "popOut": "Détacher le moniteur de ressources",

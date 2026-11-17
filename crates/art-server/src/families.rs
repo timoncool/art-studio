@@ -19,7 +19,7 @@ pub(crate) use compat::{of_family as family_compat, of_file as file_compat, of_k
 #[cfg(test)]
 pub(crate) use doc::Earlier;
 pub(crate) use doc::{Doc, Family, PartRole, Refused};
-pub(crate) use sets::{admit, blocking, files_of, Disk, format_of, pick, plan, presence, read_outdated, union, Fit, Folder, PartFile, Pick, Presence};
+pub(crate) use sets::{admit, blocking, files_of, Disk, format_of, pick, plan, presence, read_outdated, resident_bytes, union, Fit, Folder, PartFile, Pick, Presence};
 pub(crate) use store::{bare_address, Loaded, Store, Taken, DEFAULT_URL};
 pub(crate) use view::overview;
 pub(crate) use words::{purpose, title};

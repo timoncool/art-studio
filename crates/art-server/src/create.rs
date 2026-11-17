@@ -23,7 +23,7 @@ pub(crate) use tasks::{
 
 use crate::app::Localize;
 use crate::assets::{AssetError, Assets};
-use crate::engines::{Advised, Engines, Exit, Problem};
+use crate::engines::{Advised, Engines, Exit};
 use crate::jobs::{self, JobKind, JobQueue, ProgressFn};
 use crate::library::{Library, LibraryError, NewWork, Origin, Parent};
 use crate::models;
@@ -189,24 +189,15 @@ fn seeds_of(recipe: &Recipe) -> Vec<u64> {
     (0..recipe.count).map(|index| seed_of(first, index)).collect()
 }
 
-/// Adds the smaller quantization of the catalogue to the ways out of a model that is too large as it is.
-fn with_smaller_quant(problems: &mut [Problem], engines: &Engines, family: &str) {
-    if !problems.iter().any(|problem| matches!(problem.code, "model_larger_than_card" | "memory_short" | "out_of_memory")) {
-        return;
-    }
-    let Some(quant) = models::smaller_quant(engines, family) else { return };
-    for problem in problems.iter_mut().filter(|problem| matches!(problem.code, "model_larger_than_card" | "memory_short" | "out_of_memory")) {
-        problem.exits.push(Exit::quant(quant.clone()));
-    }
-}
-
 /// Memory and time of a recipe before anything is queued or loaded.
 pub(crate) fn plan(asked: Recipe, library: &Library, engines: &Engines, assets: &Assets, prompts: &Prompts) -> Result<Planned, CreateError> {
     let asked = prompting::with_style_params(asked, prompts)?;
     let prepared = prepare(asked, library, engines, assets)?;
     let written = prompting::texts(&prepared, prompts, &seeds_of(&prepared.recipe))?;
     let mut advised = engines.plan(&prepared.model.model, &recipe::planned(&prepared))?;
-    with_smaller_quant(&mut advised.problems, engines, &prepared.model.family.id);
+    if advised.problems.iter().any(|problem| models::quant_helps(problem.code, problem.when)) {
+        models::with_smaller_quant(&mut advised.problems, models::smaller_quant(engines, &prepared.model.family.id));
+    }
     let negative_dropped = written.first().map(|launch| launch.negative_dropped.clone()).unwrap_or_default();
     Ok(Planned { recipe: prepared.recipe, advised, loras: prepared.lora_notes, negative_dropped })
 }
@@ -367,7 +358,8 @@ fn memory_details(deps: &Deps, prepared: &Prepared, request: &art_engine_api::Re
         match serde_json::from_value::<Vec<Value>>(found) {
             Ok(mut listed) => {
                 if let Some(quant) = models::smaller_quant(&deps.engines, &prepared.model.family.id) {
-                    for problem in &mut listed {
+                    let helps = |problem: &Value| models::quant_helps(problem["code"].as_str().unwrap_or_default(), problem["when"].as_str().unwrap_or_default());
+                    for problem in listed.iter_mut().filter(|problem| helps(problem)) {
                         if let Some(exits) = problem.get_mut("exits").and_then(Value::as_array_mut) {
                             exits.push(json!(Exit::quant(quant.clone())));
                         }
