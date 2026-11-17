@@ -99,7 +99,7 @@ fn start_or_reuse_service(repo_root: &std::path::Path) -> Result<u16, String> {
 
 /// Окружение сервера до старта: путь к onnxruntime 1.31.1 (PATH под движок/инструменты добавит
 /// augment_path_for_tools внутри serve_blocking).
-fn setup_server_env(repo_root: &PathBuf) {
+fn setup_server_env(repo_root: &std::path::Path) {
     art_server::apply_gpu_choice(repo_root);
     art_server::set_ort_dylib_env(repo_root);
 }
@@ -132,6 +132,8 @@ fn spawn_update_check(app: tauri::AppHandle, portable: bool, repo_root: PathBuf)
     check();
 }
 
+const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// Asks GitHub's release feed whether a newer signed version exists and tells the service, whose window shows the
 /// banner. In the mode without the network nothing is asked.
 async fn check_once(app: tauri::AppHandle, found: Arc<Mutex<Option<tauri_plugin_updater::Update>>>, root: PathBuf, install_in_place: bool) {
@@ -163,7 +165,8 @@ async fn check_once(app: tauri::AppHandle, found: Arc<Mutex<Option<tauri_plugin_
         // текущую; NSIS требует его последним аргументом и без кавычек.
         builder = builder.installer_arg(format!("/D={}", layout::executable_directory().display()));
     }
-    let updater = match builder.build() {
+    // The plugin sets no time limit of its own; it bounds this check only, the update's download is not limited.
+    let updater = match builder.timeout(UPDATE_CHECK_TIMEOUT).build() {
         Ok(updater) => updater,
         Err(e) => {
             eprintln!("[ERROR] проверка обновления не началась: {e}");
@@ -177,6 +180,10 @@ async fn check_once(app: tauri::AppHandle, found: Arc<Mutex<Option<tauri_plugin_
             *found.lock().unwrap_or_else(|p| p.into_inner()) = Some(update);
         }
         Ok(None) => art_server::updates::none_found(),
+        Err(tauri_plugin_updater::Error::Reqwest(ref e)) if e.is_timeout() => {
+            eprintln!("[ERROR] проверка обновления не ответила за {} с: {e}", UPDATE_CHECK_TIMEOUT.as_secs());
+            art_server::updates::report_check_timed_out(UPDATE_CHECK_TIMEOUT.as_secs());
+        }
         Err(e) => {
             eprintln!("[ERROR] проверка обновления не ответила: {e}");
             art_server::updates::report_check_failed(&e.to_string());

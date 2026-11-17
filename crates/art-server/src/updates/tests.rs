@@ -133,3 +133,27 @@ fn a_check_skipped_offline_ends_only_an_asked_round() {
     let progress = live().progress.clone();
     assert!(matches!(progress, Some(Progress::CheckFailed { ref detail }) if !detail.is_empty()), "{progress:?}");
 }
+
+#[test]
+fn a_check_that_timed_out_ends_its_round_as_failed_with_the_wait_named_and_can_be_asked_again() {
+    let _language = crate::i18n::test_language("en");
+    let _alone = alone();
+    set_hooks(|| {}, || {});
+    assert_eq!(request_check(), Some(1));
+    assert_eq!(live().asked, Check { round: 1, state: CheckState::Checking });
+
+    report_check_timed_out(30);
+    let (asked, checked, progress) = {
+        let live = live();
+        (live.asked, live.checked, live.progress.clone())
+    };
+    assert_eq!(asked, Check { round: 1, state: CheckState::Failed }, "the round no longer reads as checking");
+    assert!(!checked, "a timed-out check does not count as an answer");
+    assert_eq!(progress, Some(Progress::CheckFailed { detail: "the release site gave no answer within 30 seconds".into() }));
+
+    none_found();
+    assert_eq!(live().asked, Check { round: 1, state: CheckState::Failed }, "a late answer does not rewrite the ended round");
+
+    assert_eq!(request_check(), Some(2), "the check can be asked again");
+    assert_eq!(live().asked, Check { round: 2, state: CheckState::Checking });
+}

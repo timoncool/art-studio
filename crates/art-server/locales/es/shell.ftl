@@ -1,6 +1,7 @@
 network-offline = El modo sin red está activado: no se descarga nada y no se consulta ninguna dirección. Desactive el modo en Ajustes > Red.
 updates-no-shell = Las actualizaciones las hace la carcasa de escritorio y este servicio funciona sin ella. Actualice el programa con su instalador.
-updates-nothing-offered = Ahora no se ofrece ninguna actualización del programa. Busque actualizaciones primero.
+update-check-timeout = el sitio de versiones no respondió en { $seconds } segundos
+updates-nothing-offered =Ahora no se ofrece ninguna actualización del programa. Busque actualizaciones primero.
 updates-unknown-offer = No hay ninguna oferta de actualización { $id } que posponer.
 launch-temp = Art Studio se ejecuta desde una carpeta temporal ({ $path }). El sistema vacía esas carpetas y se perderían su trabajo y las actualizaciones. Mueva el programa a una carpeta propia y vuelva a iniciarlo.
 launch-archive = Art Studio se ejecuta desde dentro de un archivo comprimido ({ $path }). Lo que se abre ahí vive en una carpeta temporal que se borra. Extraiga todo el archivo a una carpeta propia e inicie el programa desde allí.

@@ -89,7 +89,8 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   last check could not be made: then `checked` is false and "no program update" does not mean up to date),
   `updates_check` (answers a `round`; read `updates_status` until `check.round` is that round and `check.state` is
   no longer `checking`: `done` with no `program` means the running version is the latest, `failed` comes with
-  `progress.state` `check_failed`), `updates_install` (the signed installer; ask the person first), `updates_postpone` (a week), `updates_seen` (the news of this version were seen).
+  `progress.state` `check_failed`; a release site that gives no answer within 30 seconds ends the round `failed`
+  with words that say so, and the check can be asked again), `updates_install` (the signed installer; ask the person first), `updates_postpone` (a week), `updates_seen` (the news of this version were seen).
 - Engines (Settings > Engines): `engines_components_get` (each engine and build with its checksum, support on this
   computer in words, held and kept builds, the table of revisions the program takes, the processor against the floor
   of AVX2, FMA, F16C and BMI2), `engines_pin` (hold a build back from updates), `engines_update` (download the build

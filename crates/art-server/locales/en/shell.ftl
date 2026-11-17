@@ -1,6 +1,7 @@
 network-offline = The mode without the network is on: nothing is downloaded and no address is asked. Turn the mode off in Settings > Network.
 updates-no-shell = Updates are made by the desktop shell, and this service runs without it. Update the program with its installer.
-updates-nothing-offered = No update of the program is offered now. Check for updates first.
+update-check-timeout = the release site gave no answer within { $seconds } seconds
+updates-nothing-offered =No update of the program is offered now. Check for updates first.
 updates-unknown-offer = There is no update offer { $id } to put off.
 launch-temp = Art Studio runs from a temporary folder ({ $path }). The system clears such folders, and your work and the updates would be lost. Move the program to a folder of its own, then start it again.
 launch-archive = Art Studio runs from inside an archive ({ $path }). What is opened there lives in a temporary folder that is deleted. Extract the whole archive to a folder of its own and start the program from there.

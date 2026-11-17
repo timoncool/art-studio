@@ -1,6 +1,7 @@
 network-offline = 离线模式已开启：不会下载任何内容，也不会访问任何网址。请在“设置 > 网络”中关闭该模式。
 updates-no-shell = 更新由桌面外壳完成，而此服务未带外壳运行。请用安装程序更新软件。
-updates-nothing-offered = 目前没有可用的程序更新。请先检查更新。
+update-check-timeout = 发布站点在 { $seconds } 秒内没有响应
+updates-nothing-offered =目前没有可用的程序更新。请先检查更新。
 updates-unknown-offer = 没有可推迟的更新项 { $id }。
 launch-temp = Art Studio 正从临时文件夹（{ $path }）运行。系统会清理这类文件夹，您的作品和更新都会丢失。请把程序移到它自己的文件夹，然后重新启动。
 launch-archive = Art Studio 正从压缩包内部（{ $path }）运行。在那里打开的内容位于会被删除的临时文件夹中。请把整个压缩包解压到它自己的文件夹，再从那里启动程序。

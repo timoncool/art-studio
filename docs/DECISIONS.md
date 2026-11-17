@@ -363,3 +363,9 @@ task is made whole again, a picture that was already made included. A task the s
     shell skips in the mode without the network ends an asked round as failed with the words of that mode and
     leaves the shell's own check at start silent. The window shows "checking" while its round runs and "You have
     the latest version" when its round ends with nothing newer; an offer it found is shown even if postponed.
+64. **The shell's check for updates has a time limit of 30 seconds.** `tauri-plugin-updater` sets no request
+    timeout by default, so a stalled connection kept an asked round `checking` for ever. The shell sets the
+    updater builder's `timeout` (a total limit on the check's request, from connecting to the end of the answer);
+    the plugin builds the found `Update` with no timeout, so the download of the installer is not limited by it.
+    A timed-out check ends like any failed check (`updates::report_check_timed_out`, `check_failed`, round
+    `failed`) with words that name the wait, and the window offers "Check for updates" again.

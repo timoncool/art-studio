@@ -1,6 +1,7 @@
 network-offline = Le mode sans réseau est activé : rien n'est téléchargé et aucune adresse n'est interrogée. Désactivez le mode dans Réglages > Réseau.
 updates-no-shell = Les mises à jour sont faites par la coque du bureau, et ce service fonctionne sans elle. Mettez le programme à jour avec son installateur.
-updates-nothing-offered = Aucune mise à jour du programme n'est proposée pour l'instant. Recherchez d'abord les mises à jour.
+update-check-timeout = le site des versions n'a pas répondu en { $seconds } secondes
+updates-nothing-offered =Aucune mise à jour du programme n'est proposée pour l'instant. Recherchez d'abord les mises à jour.
 updates-unknown-offer = Il n'y a aucune offre de mise à jour { $id } à reporter.
 launch-temp = Art Studio s'exécute depuis un dossier temporaire ({ $path }). Le système vide ces dossiers et votre travail ainsi que les mises à jour seraient perdus. Déplacez le programme dans un dossier à lui, puis relancez-le.
 launch-archive = Art Studio s'exécute depuis une archive ({ $path }). Ce qui y est ouvert vit dans un dossier temporaire qui sera supprimé. Extrayez toute l'archive dans un dossier à elle et lancez le programme à partir de là.

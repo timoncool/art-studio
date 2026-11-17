@@ -118,6 +118,12 @@ pub fn report_check_failed(detail: &str) {
     end_asked(&mut live, CheckState::Failed);
 }
 
+/// The shell's check got no answer from the release feed within `seconds`: it ends as a failed check whose words
+/// name the wait, so a stalled connection never leaves an asked round checking.
+pub fn report_check_timed_out(seconds: u64) {
+    report_check_failed(&crate::i18n::text("update-check-timeout", &[("seconds", seconds.to_string())]));
+}
+
 /// The shell skipped its check because the mode without the network is on. A check asked through the service ends
 /// as failed with the words of that mode; the shell's own check at start leaves nothing to show.
 pub fn check_skipped_offline() {
