@@ -222,6 +222,13 @@ fn picture_components() -> Vec<Component> {
         sha256: "fe01ff0de3da7bfe9a81804f48685079c294891ca33d3905a60ea2029049dea6",
         extract: Extract::Flat,
     }];
+    const SD_ENGINE_CUDA12: &[FileSpec] = &[FileSpec {
+        url: "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-b0d4b74/sd-b0d4b74-win-cuda12-x64.zip",
+        dest_rel: "models/engine/sd-cuda12/_engine.zip",
+        size: 186_998_878,
+        sha256: "0fe3a6789b874df4ce440610e60ed42513ca8f70e6634cea75aa80ad1514d827",
+        extract: Extract::Flat,
+    }];
     let downloaded = |id: &'static str, name: String, purpose: String, files: &'static [FileSpec], markers: &'static [Marker]| Component {
         id,
         name,
@@ -246,6 +253,13 @@ fn picture_components() -> Vec<Component> {
             t!("setup-comp-sd-engine-vulkan-purpose"),
             SD_ENGINE_VULKAN,
             &[Marker { rel: "models/engine/sd-vulkan/stable-diffusion.dll", expect: 80_613_376 }],
+        ));
+        all.push(downloaded(
+            "sd-engine-cuda12",
+            t!("setup-comp-sd-engine-cuda12-name"),
+            t!("setup-comp-sd-engine-cuda12-purpose"),
+            SD_ENGINE_CUDA12,
+            &[Marker { rel: "models/engine/sd-cuda12/stable-diffusion.dll", expect: 266_308_096 }],
         ));
         all.push(downloaded(
             "cuda12-runtime",
@@ -2436,7 +2450,8 @@ mod tests {
         std::fs::write(neighbor.join("models/same/other.bin"), bytes).unwrap();
         let studios = serde_json::json!({ "studios": [{ "app": "yue2", "version": "1", "data_dir": neighbor, "seen": 1 }] });
         std::fs::write(shared.join("studios.json"), studios.to_string()).unwrap();
-        std::env::set_var("TIMONCOOL_SHARED_DIR", &shared);
+        let mut env = crate::test_env::EnvGuard::take_blocking();
+        env.set("TIMONCOOL_SHARED_DIR", &shared);
         std::fs::create_dir_all(tmp.path().join("art")).unwrap();
         studio_hub_client::neighbors::register("art", "test", &tmp.path().join("art"));
         let sha: &'static str = Box::leak(<sha2::Sha256 as sha2::Digest>::digest(bytes).iter().map(|b| format!("{b:02x}")).collect::<String>().into_boxed_str());
@@ -2448,7 +2463,6 @@ mod tests {
         assert!(!other.exists() && !PathBuf::from(format!("{}.neighbor", other.display())).exists());
         assert_eq!(take_from_neighbor(&dest, &spec, &|| false).as_deref(), Some("yue2"));
         assert_eq!(std::fs::read(&dest).unwrap(), bytes);
-        std::env::remove_var("TIMONCOOL_SHARED_DIR");
     }
 
     fn download_proxy(address: &str, kind: dub_llm::net::ProxyKind) -> Result<ureq::Proxy, String> {
@@ -2679,6 +2693,22 @@ mod tests {
         }
         assert!(lines.is_empty(), "{} problems in {}", lines.len(), root.display());
         println!("[OK] {}", root.display());
+    }
+
+    #[test]
+    fn the_engine_builds_are_assets_of_the_pinned_release_and_their_runtime_comes_with_the_program() {
+        let pin = art_engine_sdcpp::PINS[0];
+        let wanted = [("sd-engine-vulkan", "vulkan", "sd-vulkan"), ("sd-engine-cuda12", "cuda12", "sd-cuda12")];
+        for (id, build, folder) in wanted.into_iter().filter(|_| cfg!(windows)) {
+            let component = manifest().into_iter().find(|c| c.id == id).unwrap_or_else(|| panic!("{id} is in the manifest of Windows"));
+            let file = &component.files[0];
+            assert_eq!(file.url, format!("https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-{pin}/sd-{pin}-win-{build}-x64.zip"));
+            assert_eq!(file.dest_rel, format!("models/engine/{folder}/_engine.zip"));
+            assert_eq!(component.markers[0].rel, format!("models/engine/{folder}/stable-diffusion.dll"));
+            assert_eq!(component.size, file.size);
+        }
+        let release = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/build-release.ps1")).expect("the release script");
+        assert!(release.contains("'VCOMP140.DLL'"), "the CUDA build imports VCOMP140.DLL; the release brings it beside the executable");
     }
 
     #[test]

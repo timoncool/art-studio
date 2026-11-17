@@ -3,6 +3,8 @@ import { BASE, WINDOW_ID } from "./api";
 /** What a model family can do through its engine: the zero value can do nothing. */
 export type Caps = {
   create: boolean; refine: boolean; mask: "none" | "native"; edit_by_words: boolean; references: number;
+  /** The strongest a refine may be, from 0 to 1; null or absent lets it go to 1. The service refuses a refine above it. */
+  max_refine_strength?: number | null;
   lora: boolean; negative_prompt: boolean; preview: boolean; cancel: boolean; upscale: boolean;
 };
 export type SizeRule = { min_side: number; max_side: number; multiple: number; max_pixels: number };
@@ -134,9 +136,10 @@ export const art = {
   assetExampleUrl: (id: string, n: number, full = false) => `${BASE}/assets/${encodeURIComponent(id)}/examples/${n}${full ? "?size=full" : ""}`,
   /** `ahead` asks for the first place in the queue: the service reads it as `first`. */
   create: (recipe: Recipe, options: { ahead?: boolean } = {}) => post<Task>("/tasks", options.ahead ? { ...recipe, first: true } : recipe),
-  works: (query: { limit?: number; before?: number; task?: string } = {}) => {
+  /** `polled`: the window asks by itself to keep a screen current, which the hub counts as no feature. */
+  works: (query: { limit?: number; before?: number; task?: string } = {}, polled = false) => {
     const given = Object.entries(query).filter(([, value]) => value != null).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
-    return call<{ works: WorkSummary[]; next: number | null }>(`/works${given.length ? `?${given.join("&")}` : ""}`);
+    return call<{ works: WorkSummary[]; next: number | null }>(`/works${given.length ? `?${given.join("&")}` : ""}`, polled ? { headers: { "x-hub-skip": "1" } } : {});
   },
   work: (id: string) => call<Work>(`/works/${encodeURIComponent(id)}`),
   deleteWork: (id: string, keepalive = false) => call<{ deleted: string }>(`/works/${encodeURIComponent(id)}`, { method: "DELETE", keepalive }),

@@ -6,6 +6,7 @@ pub mod diagnostics;
 mod endpoints;
 mod events;
 mod families_api;
+mod first_run_api;
 mod guard;
 mod hub;
 mod journal;

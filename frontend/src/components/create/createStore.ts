@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { art, ArtError, followJob, type ModelCard, type Recipe, type Refusal, type Sides, type Size, type Work } from "../../lib/art";
 import { sizeAccepted } from "../models/modelsLogic";
 import { contributed, recallSections, touchSections, type Words } from "./sections";
-import { ownsRecipe, REFINE, refineRecipe, VARIATION_STRENGTH, withNewSeeds, type Variation } from "./launch";
+import { heldStrength, ownsRecipe, REFINE, refineMax, refineRecipe, VARIATION_STRENGTH, withNewSeeds, type Variation } from "./launch";
 import { formFrom, useKept } from "./form/kept";
 import type { SeedMode } from "./form/seed";
 import { NO_SETTINGS, settingsPart } from "./form/settings";
@@ -314,7 +314,7 @@ export const useCreate = create<State>((set, get) => {
         if (!model || (!work && !start)) return false;
         if (start) {
           const words = typed || stripComments(state.prompt).trim();
-          return sent(await queue(refineRecipe(formRecipe({ ...state, prompt: words }, model), { input: start.input }, state.strength / 100, words), start.size, { ahead }));
+          return sent(await queue(refineRecipe(formRecipe({ ...state, prompt: words }, model), { input: start.input }, heldStrength(state.strength, model) / 100, words), start.size, { ahead }));
         }
         if (!work || !unit) return false;
         const source = { work };
@@ -325,7 +325,9 @@ export const useCreate = create<State>((set, get) => {
         if (state.mode === "extend") {
           return sent(await queue({ model: model.id, operation: "extend", prompt: words, source, extend: state.sides }, extended(unit.size, state.sides), { ahead }));
         }
-        const strength = state.mode === "vary" ? VARIATION_STRENGTH[state.variation === "strong" ? "strong" : "slight"] : state.strength / 100;
+        const strength = state.mode === "vary"
+          ? Math.min(VARIATION_STRENGTH[state.variation === "strong" ? "strong" : "slight"], refineMax(model) / 100)
+          : heldStrength(state.strength, model) / 100;
         return sent(await queue(refineRecipe(formRecipe({ ...state, prompt: words }, model), source, strength, words), unit.size, { ahead }));
       }
       const recipe = recipeOf(state);

@@ -65,6 +65,20 @@ describe("the strength field", () => {
     expect(useCreate.getState().strength).toBe(95);
     expect(field().value).toBe("95");
   });
+  it("stops at the strongest the chosen model publishes", () => {
+    const held = { id: "m", caps: { max_refine_strength: 0.8 } } as unknown as ModelCard;
+    useCreate.setState({ models: [held], modelId: "m", strength: 95 });
+    show(createElement(StrengthField));
+    const slider = host.querySelector<HTMLInputElement>('input[type="range"]')!;
+    expect(field().max).toBe("80");
+    expect(slider.max).toBe("80");
+    expect(field().value).toBe("80");
+    type(field(), "90");
+    expect(useCreate.getState().strength).toBe(95);
+    act(() => { field().dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
+    expect(useCreate.getState().strength).toBe(80);
+    useCreate.setState({ models: [], modelId: null, strength: 60 });
+  });
   it("returns to the kept value when the field is left empty", () => {
     show(createElement(StrengthField));
     type(field(), "");

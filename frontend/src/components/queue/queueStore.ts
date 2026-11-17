@@ -79,7 +79,7 @@ async function madeToday(): Promise<number> {
   let count = 0;
   let before: number | undefined;
   for (;;) {
-    const page = await art.works({ limit: 200, before });
+    const page = await art.works({ limit: 200, before }, true);
     count += page.works.filter((work) => work.created_at >= since).length;
     const last = page.works[page.works.length - 1];
     if (page.next == null || !last || last.created_at < since) return count;

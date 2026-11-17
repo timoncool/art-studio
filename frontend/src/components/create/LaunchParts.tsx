@@ -3,36 +3,38 @@ import { useTranslation } from "react-i18next";
 import { Copy, Dices, ImageUp, ListRestart, Shuffle, SlidersHorizontal } from "lucide-react";
 import { art, type ModelCard } from "../../lib/art";
 import { useCreate } from "./createStore";
-import { keptStrength, REFINE, typedStrength, VARIATIONS } from "./launch";
+import { keptStrength, REFINE, refineMax, typedStrength, VARIATIONS } from "./launch";
 import { fourVariants, openVariations, pickStartFile, refineShown, repeatExactly, repeatSettings } from "./launchActions";
 import { shownOf } from "./taskViews";
 
 /** The strength of a refinement: a slider and a number field. The field keeps what is typed as a draft, so "40" can be typed through "4". */
 export function StrengthField() {
   const { t } = useTranslation();
+  const max = useCreate((s) => refineMax(s.models.find((card) => card.id === s.modelId)));
   const strength = useCreate((s) => s.strength);
+  const shown = Math.min(strength, max);
   const set = useCreate((s) => s.set);
   const [draft, setDraft] = useState<string | null>(null);
   const typed = (text: string) => {
     setDraft(text);
-    const value = typedStrength(text);
+    const value = typedStrength(text, max);
     if (value !== null) set({ strength: value });
   };
   const settle = () => {
     if (draft === null) return;
     const value = Number(draft);
-    if (draft.trim() !== "" && Number.isFinite(value)) set({ strength: keptStrength(value) });
+    if (draft.trim() !== "" && Number.isFinite(value)) set({ strength: keptStrength(value, max) });
     setDraft(null);
   };
   return (
     <label className="cr-strength">
       <span>{t("create.launch.strength")}</span>
       <input
-        type="range" min={REFINE.min} max={REFINE.max} step={REFINE.step} value={strength}
-        onChange={(event) => { setDraft(null); set({ strength: keptStrength(Number(event.target.value)) }); }}
+        type="range" min={REFINE.min} max={max} step={REFINE.step} value={shown}
+        onChange={(event) => { setDraft(null); set({ strength: keptStrength(Number(event.target.value), max) }); }}
       />
       <input
-        className="cr-input mono" type="number" inputMode="numeric" min={REFINE.min} max={REFINE.max} step={1} value={draft ?? String(strength)} aria-label={t("create.launch.strength")}
+        className="cr-input mono" type="number" inputMode="numeric" min={REFINE.min} max={max} step={1} value={draft ?? String(shown)} aria-label={t("create.launch.strength")}
         onChange={(event) => typed(event.target.value)} onBlur={settle}
         // Enter also launches from the window's listener, which runs after this one: the strength is settled first
         onKeyDown={(event) => { if (event.key === "Enter") settle(); }}
