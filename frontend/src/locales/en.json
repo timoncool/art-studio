@@ -1622,6 +1622,8 @@
       "hintsMode": "Off hides every “?” in the window, this one too. F1 opens the help whatever is chosen here.",
       "sounds": "Three tones: rising when work is done, a single one for a notice, falling for a failure. Switching on plays the notice tone once.",
       "telemetry": "“What is sent” shows today's report as it will leave this computer, before anything goes.",
+      "proxyKind": "Used only when the address starts with no http://, https://, socks5:// or socks4://, as sellers often write it.",
+      "preset": "Writes a set of engine choices that suits this computer in one step; ★ marks the one recommended for it.",
       "openrouter": "Needed only for cloud models. The key stays on this computer and never appears in answers, logs or the journal."
     },
     "accent": {

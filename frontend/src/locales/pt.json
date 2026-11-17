@@ -1632,6 +1632,8 @@
       "hintsMode": "Desligado esconde todos os “?” da janela, este também. F1 abre a ajuda seja qual for a escolha aqui.",
       "sounds": "Três tons: ascendente quando o trabalho termina, um só para um aviso, descendente para uma falha. Ao ligar, o tom de aviso toca uma vez.",
       "telemetry": "“O que é enviado” mostra o relatório de hoje como ele sairá deste computador, antes de qualquer envio.",
+      "proxyKind": "Usado só quando o endereço não começa com http://, https://, socks5:// ou socks4://, como os vendedores costumam escrever.",
+      "preset": "Grava de uma vez um conjunto de opções do motor adequado a este computador; ★ marca o recomendado para ele.",
       "openrouter": "Necessária só para modelos na nuvem. A chave fica neste computador e nunca aparece em respostas, logs ou no diário."
     },
     "accent": {

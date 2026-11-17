@@ -1632,6 +1632,8 @@
       "hintsMode": "Désactivé masque tous les « ? » de la fenêtre, celui-ci aussi. F1 ouvre l'aide quel que soit ce choix.",
       "sounds": "Trois tons : montant quand le travail est fini, un seul pour un avis, descendant pour un échec. L'activation joue une fois le ton d'avis.",
       "telemetry": "« Ce qui est envoyé » montre le rapport du jour tel qu'il quittera cet ordinateur, avant tout envoi.",
+      "proxyKind": "Sert seulement quand l'adresse ne commence pas par http://, https://, socks5:// ou socks4://, comme les vendeurs l'écrivent souvent.",
+      "preset": "Écrit en une fois un ensemble de choix du moteur adapté à cet ordinateur ; ★ marque celui qui lui est recommandé.",
       "openrouter": "Nécessaire uniquement pour les modèles en ligne. La clé reste sur cet ordinateur et n'apparaît jamais dans les réponses, les journaux ou l'historique."
     },
     "accent": {

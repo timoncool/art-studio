@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, SELECTION_CHANGED } from "../../lib/api";
 import { SETTINGS_CHANGED, useChanged } from "../../lib/mcpBridge";
+import Hint from "../Hint";
 
 // The hardware preset: GPU / VRAM detection gives the recommended quants, but the person may apply any preset. The cloud preset turns OpenRouter on for all stages, so it works on a weak PC without its own GPU.
 export default function PresetsSection({ onApplied }: { onApplied?: () => void }) {
@@ -25,7 +26,7 @@ export default function PresetsSection({ onApplied }: { onApplied?: () => void }
   const curP = data?.presets.find((p) => p.id === cur);
   return (
     <div className="mb-4 pb-3 border-b border-[var(--color-border)]">
-      <div className="text-[11px] uppercase tracking-[0.16em] text-[var(--color-muted)] mb-1.5">{t("hwPreset.title")}</div>
+      <div className="text-[11px] uppercase tracking-[0.16em] text-[var(--color-muted)] mb-1.5">{t("hwPreset.title")} <Hint text={t("frame.tips.preset")} /></div>
       <div className="px-2.5 py-2 rounded-lg bg-[var(--color-surface-2)] border border-[var(--color-border)]">
         <div className="flex items-center gap-2.5">
           <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-[var(--color-accent)]" />

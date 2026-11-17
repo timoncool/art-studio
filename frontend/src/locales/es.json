@@ -1632,6 +1632,8 @@
       "hintsMode": "Desactivado oculta todos los «?» de la ventana, también este. F1 abre la ayuda elija lo que elija aquí.",
       "sounds": "Tres tonos: ascendente cuando el trabajo termina, uno solo para un aviso, descendente para un fallo. Al activarlo suena una vez el tono de aviso.",
       "telemetry": "«Qué se envía» muestra el informe de hoy tal como saldrá de este ordenador, antes de que salga nada.",
+      "proxyKind": "Solo se usa cuando la dirección no empieza por http://, https://, socks5:// o socks4://, como suelen escribirla los vendedores.",
+      "preset": "Escribe de una vez un conjunto de opciones del motor adecuado a este ordenador; ★ marca el recomendado para él.",
       "openrouter": "Solo hace falta para los modelos en la nube. La clave se queda en este ordenador y nunca aparece en respuestas, registros ni en el diario."
     },
     "accent": {

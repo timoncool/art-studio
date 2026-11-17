@@ -50,6 +50,7 @@ export default function ResourceMonitor() {
   const [, force] = useState(0);
   const fl = useFloatable("monitor", { x: window.innerWidth - 268, y: 64 });
   const timer = useRef<number | null>(null);
+  const peakFailing = useRef(false);
   const words = useFrame((s) => placeOf(headerLevel(s.width ?? COMPACT_BELOW), "monitor") === "words");
 
   useEffect(() => { const frame = requestAnimationFrame(() => force((n) => n + 1)); return () => cancelAnimationFrame(frame); }, []); // wait for #dock-slot
@@ -62,8 +63,10 @@ export default function ResourceMonitor() {
       try {
         const engines = await frameApi.engines();
         if (alive) setPeak((before) => nextPeak(before, engines.busy, s.usedVram));
+        peakFailing.current = false;
       } catch (problem) {
-        if (!(problem instanceof TypeError)) console.error("[ERROR] the monitor could not read whether a run goes on:", problem);
+        if (!(problem instanceof TypeError) && !peakFailing.current) console.error("[ERROR] the monitor could not read whether a run goes on:", problem);
+        peakFailing.current = true;
       }
     };
     poll();
