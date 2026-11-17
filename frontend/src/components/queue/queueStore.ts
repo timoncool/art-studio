@@ -10,9 +10,11 @@ import { askPromptFocus } from "../create/promptFocus";
 import { useFeed } from "../create/feedStore";
 import { withoutWorks } from "../create/feedLogic";
 import type { RecallFailure } from "../create/createLogic";
-import { endedBetween, livingUndo, placeFor, ranLong, rowsOf, startOfDay, startsOf, statusesOf, UNDO_MS, type Live, type QueueProblem, type QueueRow, type Slot, type Starts, type Undo } from "./queueLogic";
+import { showInLibrary } from "../library/libraryNav";
+import { endedBetween, livingUndo, paceWorks, placeFor, ranLong, rowsOf, startOfDay, startsOf, statusesOf, UNDO_MS, type Live, type Paces, type QueueProblem, type QueueRow, type Slot, type Starts, type Undo } from "./queueLogic";
 
-export type Confirm = { kind: "discard"; id: string } | { kind: "stopAll" };
+/** What waits for the person's yes; a stop is asked about only when it cancels pictures that wait, since a cancelled task cannot be put back. */
+export type Confirm = { kind: "discard"; id: string } | { kind: "stopAll" } | { kind: "stop"; id: string; when: "now" | "after_current" };
 
 const FORM_FAILS = { model: "queue.noModel", source: "queue.noSource", mode: "queue.noMode", operation: "queue.noForm" } as const;
 
@@ -27,6 +29,8 @@ type State = {
   undo: Undo[];
   /** The pictures made since midnight; null while they are not counted or could not be. */
   today: number | null;
+  /** Seconds a made picture took, read from the library for the time left of the waiting tasks. */
+  paces: Paces;
   panelOpen: boolean;
   selected: string | null;
   load: () => Promise<void>;
@@ -67,6 +71,8 @@ let followed: { job: string; stop: () => void } | null = null;
 let seen: Map<string, QueueTaskStatus> | null = null;
 let starts: Starts = new Map();
 let todayAsk = 0;
+const measuring = new Set<string>();
+const unmeasured = new Set<string>();
 
 async function madeToday(): Promise<number> {
   const since = startOfDay(Date.now());
@@ -102,7 +108,38 @@ function follow(tasks: QueueTask[], set: (patch: Partial<State>) => void): void 
   followed = { job, stop };
 }
 
+/** Ends the following of the running picture's events, when the queue is no longer watched. */
+export function stopFollowing(): void {
+  followed?.stop();
+  followed = null;
+}
+
+/** Reads, once per work, how long a made picture took, for every waiting task that has one like its own pictures; a work that cannot be read is said once and not asked again until Try again. */
+function measure(tasks: QueueTask[]): void {
+  const rows = rowsOf(tasks);
+  for (const row of rows.filter((one) => one.state === "waiting")) {
+    const work = paceWorks(row, rows).find((one) => !unmeasured.has(one));
+    if (work === undefined || work in useQueue.getState().paces || measuring.has(work)) continue;
+    measuring.add(work);
+    art.work(work).then(
+      (read) => {
+        measuring.delete(work);
+        useQueue.setState((state) => ({ paces: { ...state.paces, [work]: (read.timings.steps_ms + read.timings.decode_ms) / 1000 } }));
+      },
+      (problem: unknown) => {
+        measuring.delete(work);
+        unmeasured.add(work);
+        useQueue.setState({ problem: windowProblem("works_unreadable", i18n.t("queue.paceFailed", { text: errorText(problem) })) });
+      },
+    );
+  }
+}
+
 /** The sound and the notice of a task that was made for more than a minute; the person's own stop gives neither. */
+/** The words under a notice: the task's prompt, or its operation and model when it has none. */
+const noticeBody = (task: QueueTask): string =>
+  task.recipe?.prompt || (task.recipe ? `${i18n.t(`queue.operation.${task.recipe.operation ?? "create"}`)} · ${task.recipe.model}` : "");
+
 function announce(tasks: QueueTask[]): void {
   const now = Date.now();
   const ended = endedBetween(seen, tasks).filter(({ id }) => {
@@ -117,7 +154,7 @@ function announce(tasks: QueueTask[]): void {
     playSfx(outcome === "done" ? "success" : "error");
     if (document.hasFocus() || typeof Notification === "undefined" || Notification.permission !== "granted") continue;
     const made = task.units.filter((unit) => unit.status === "done").length;
-    new Notification(outcome === "done" ? i18n.t("create.launch.doneTitle", { count: made }) : i18n.t("create.launch.failedTitle"), { body: task.recipe?.prompt ?? "", tag: id });
+    new Notification(outcome === "done" ? i18n.t("create.launch.doneTitle", { count: made }) : i18n.t("create.launch.failedTitle"), { body: noticeBody(task), tag: id });
   }
 }
 
@@ -160,7 +197,7 @@ export const useQueue = create<State>((set, get) => {
   };
   const rowOf = (id: string): QueueRow | undefined => rowsOf(get().tasks, get().asked).find((row) => row.id === id);
   return {
-    tasks: [], queue: null, loaded: false, problem: null, asked: {}, live: null, undo: [], today: null, panelOpen: false, selected: null,
+    tasks: [], queue: null, loaded: false, problem: null, asked: {}, live: null, undo: [], today: null, paces: {}, panelOpen: false, selected: null,
     load: async () => {
       const mine = ++ask;
       try {
@@ -178,6 +215,7 @@ export const useQueue = create<State>((set, get) => {
         }));
         follow(tasks, set);
         announce(tasks);
+        measure(tasks);
         const made = tasks.reduce((sum, task) => sum + task.units.filter((unit) => unit.status === "done").length, 0);
         if (!firstLook && made === madeSeen) return;
         madeSeen = made;
@@ -199,10 +237,14 @@ export const useQueue = create<State>((set, get) => {
     resume: () => done(art.queueResume),
     clearFinished: () => done(art.queueClearFinished),
     stop: async (id, when) => {
+      set({ confirm: null });
       if (await attempt(() => art.taskStop(id, when))) set((state) => ({ asked: { ...state.asked, [id]: when } }));
       await get().load();
     },
-    cancel: (id) => done(() => art.taskStop(id, "after_current")),
+    cancel: async (id) => {
+      set({ confirm: null });
+      await done(() => art.taskStop(id, "after_current"));
+    },
     move: (id, slot) => {
       const to = placeFor(get().tasks, id, slot, get().queue?.running != null);
       return to === null ? Promise.resolve() : done(() => art.taskMove(id, to));
@@ -238,7 +280,8 @@ export const useQueue = create<State>((set, get) => {
         const saved = await art.queueSave(`${dir.endsWith(sep) ? dir : dir + sep}art-queue-${stampOf(new Date())}.json`);
         tell({ problem: null, info: i18n.t("queue.saved", { count: saved.tasks, path: saved.path }) });
       } catch (problem) {
-        tell({ problem: problemFrom(problem) });
+        const said = problemFrom(problem);
+        tell({ problem: said.code === "queue_file" ? windowProblem(said.code, i18n.t("queue.saveFailed", { text: said.text })) : said });
       }
     },
     dismiss: () => set({ problem: null, info: null }),
@@ -247,6 +290,7 @@ export const useQueue = create<State>((set, get) => {
         set({ problem: await readCreate(true) });
         return;
       }
+      unmeasured.clear();
       await get().load();
       if (!readFailed) set({ problem: null });
     },
@@ -277,8 +321,8 @@ export const useQueue = create<State>((set, get) => {
       const shown = withoutWorks(useCreate.getState().tasks, useFeed.getState().hidden);
       const task = shown.find((one) => one.units.some((unit) => unit.work === work));
       const unit = task?.units.find((one) => one.work === work);
-      if (!task || !unit) return tell({ problem: windowProblem("result_missing", i18n.t("queue.noResult")) });
       set({ problem: null, panelOpen: false });
+      if (!task || !unit) return showInLibrary(work);
       useCreate.getState().select(task.id, unit.index);
       useStore.getState().setSection("create");
     },

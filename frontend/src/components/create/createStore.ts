@@ -134,7 +134,8 @@ type State = {
   recall: (task: string) => Promise<void>;
   /**
    * Gives the form a task's recipe, LoRAs and references included; a refinement, an enlargement or an extension also opens its mode on
-   * the source picture. Null when it was done, else why not, with nothing changed.
+   * the source picture. Null when it was done, else why not. A missing model, operation or source changes nothing; a mode
+   * the form refuses to open is found only after the model and the source picture were chosen.
    */
   recallRecipe: (recipe: Recipe) => RecallFailure | null;
   /** Gives the form one part of the settings a picture was made with; false when the picture has no such part. */

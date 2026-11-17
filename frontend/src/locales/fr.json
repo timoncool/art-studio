@@ -35,7 +35,12 @@
       "stopAllDo": "Tout arrêter",
       "discardTitle": "Abandonner « {{name}} » ?",
       "discardInterrupted": "Images non faites : {{left}}. Elles ne pourront plus être reprises. Les images déjà faites restent dans la bibliothèque.",
-      "discardBroken": "L’enregistrement illisible de cette tâche [{{code}}] est supprimé définitivement."
+      "discardBroken": "L’enregistrement illisible de cette tâche [{{code}}] est supprimé définitivement.",
+      "stopTitle": "Arrêter {{name}} ?",
+      "stopWaiting": "Images non faites, annulées définitivement : {{left}}. La tâche se termine comme annulée et ne peut pas revenir dans la file ; Répéter crée une nouvelle tâche à la fin. Les images déjà faites restent dans la bibliothèque.",
+      "stopAfter": "L’image en cours est terminée. Images non faites, annulées définitivement : {{left}}. Répéter crée une nouvelle tâche à la fin de la file. Les images déjà faites restent dans la bibliothèque.",
+      "stopNow": "L’image en cours s’arrête aussitôt et n’est pas gardée. Images non faites, annulées définitivement : {{left}}. Répéter crée une nouvelle tâche à la fin de la file. Les images déjà faites restent dans la bibliothèque.",
+      "stopDo": "Arrêter la tâche"
     },
     "loading": "Lecture de la file…",
     "empty": "Rien dans la file",
@@ -54,6 +59,9 @@
     "noResult": "L’image de cette tâche ne figure pas parmi les dernières images de Créer, elle ne peut donc pas y être affichée. Retrouvez-la dans la bibliothèque.",
     "todayUnknown": "Faites aujourd’hui : inconnu",
     "todayFailed": "Les images d’aujourd’hui n’ont pas pu être comptées : {{text}} Le nombre reste affiché comme inconnu jusqu’à la prochaine lecture réussie.",
+    "paceFailed": "Le temps restant des tâches en attente n’a pas pu être calculé : la bibliothèque n’a pas donné la durée d’une image faite ({{text}}). Appuyez sur Réessayer.",
+    "saveFailed": "Le fichier de la file n’a pas été écrit : {{text}} Choisissez un autre dossier, ou vérifiez qu’on peut y écrire, puis enregistrez à nouveau.",
+    "keys": { "choose": "choisir une tâche", "move": "la déplacer", "stop": "l’arrêter", "open": "ouvrir le résultat" },
     "retryRead": "Réessayer",
     "notMadeBare": "Non faite.",
     "noForm": "Le formulaire Créer n’a pas pu être rempli avec cette tâche. Ouvrez Créer, attendez le chargement des modèles et réessayez.",

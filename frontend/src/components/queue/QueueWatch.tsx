@@ -9,9 +9,9 @@ import { useNow } from "../create/useLaunch";
 import type { TFunction } from "i18next";
 import ConfirmDialog from "../ConfirmDialog";
 import type { Operation } from "../../lib/art";
-import { actionsOf, countsOf, livingUndo, rowsOf, stopAllLosses, type Action, type QueueRow } from "./queueLogic";
+import { actionsOf, countsOf, livingUndo, queued, rowsOf, stopAllLosses, type Action, type QueueRow } from "./queueLogic";
 import { runAction } from "./queueActions";
-import { useQueue } from "./queueStore";
+import { stopFollowing, useQueue } from "./queueStore";
 import "./queue.css";
 
 const QueuePanel = lazy(() => import("./QueuePanel"));
@@ -57,6 +57,18 @@ function Confirming() {
   }
   const row = rows.find((one) => one.id === confirm.id);
   if (!row) return null;
+  if (confirm.kind === "stop") {
+    const left = row.units.filter(queued).length;
+    const key = row.state !== "running" ? "queue.confirm.stopWaiting" : confirm.when === "now" ? "queue.confirm.stopNow" : "queue.confirm.stopAfter";
+    const when = confirm.when;
+    return (
+      <ConfirmDialog
+        danger title={t("queue.confirm.stopTitle", { name: nameOf(row, t) })} message={t(key, { left })}
+        confirmLabel={t("queue.confirm.stopDo")}
+        onConfirm={() => (row.state === "running" ? useQueue.getState().stop(row.id, when) : useQueue.getState().cancel(row.id))} onCancel={close}
+      />
+    );
+  }
   const message = row.state === "broken"
     ? t("queue.confirm.discardBroken", { code: row.problem?.code ?? "" })
     : t("queue.confirm.discardInterrupted", { left: row.interrupted });
@@ -104,7 +116,10 @@ export default function QueueWatch() {
   const timer = useRef<number | null>(null);
   useEffect(() => {
     void useQueue.getState().load();
-    return () => { if (timer.current !== null) window.clearTimeout(timer.current); };
+    return () => {
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      stopFollowing();
+    };
   }, []);
   useChanged(QUEUE_CHANGED, (notice) => {
     if (notice.changed !== "queue" && notice.changed !== "everything") return;

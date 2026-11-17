@@ -9,7 +9,8 @@ import { comboOf, typingIn } from "../../lib/shortcuts";
 import { useStore, type Section } from "../../store";
 import { useNow } from "../create/useLaunch";
 import type { TFunction } from "i18next";
-import { actionsOf, countsOf, runningLine, rowsOf, type Action, type Live, type QueueProblem, type QueueRow } from "./queueLogic";
+import { remaining } from "../create/launch";
+import { actionsOf, countsOf, runningLine, rowsOf, waitingLeft, type Action, type Live, type QueueProblem, type QueueRow } from "./queueLogic";
 import { runAction } from "./queueActions";
 import { useQueue } from "./queueStore";
 import "./queue.css";
@@ -51,7 +52,7 @@ function StopMenu({ id, label }: { id: string; label: string }) {
   );
 }
 
-function Detail({ row, live, now }: { row: QueueRow; live: Live | null; now: number }) {
+function Detail({ row, live, now, left }: { row: QueueRow; live: Live | null; now: number; left: number | null }) {
   const { t } = useTranslation();
   const batch = row.count > 1;
   const counts = batch ? [t("queue.batch", { made: row.made, total: row.count }), row.failed > 0 ? t("queue.batchFailed", { failed: row.failed }) : null].filter(Boolean).join(" · ") : null;
@@ -60,7 +61,10 @@ function Detail({ row, live, now }: { row: QueueRow; live: Live | null; now: num
     const words = runningLine(row, live, now).map((part) => t(part.key, part.values ?? {})).join(" · ");
     return <>{[row.stopping === "after_current" ? t("queue.stoppingAfter") : null, words, counts].filter(Boolean).join(" · ")}</>;
   }
-  if (row.state === "waiting") return <>{[row.stopping ? t("queue.stoppingAfter") : t("queue.state.waiting", { place: row.place }), counts].filter(Boolean).join(" · ")}</>;
+  if (row.state === "waiting") {
+    const time = left === null ? null : remaining(left);
+    return <>{[row.stopping ? t("queue.stoppingAfter") : t("queue.state.waiting", { place: row.place }), counts, time ? t(time.key, time.values ?? {}) : null].filter(Boolean).join(" · ")}</>;
+  }
   if (row.state === "interrupted") return <>{t("queue.interrupted", { left: row.interrupted, made: row.made })}</>;
   if (row.state === "broken") return <>{t("queue.brokenText", { text: row.problem?.text ?? "" })}</>;
   return <>{[t(`queue.state.${row.state}`, { place: 0 }), counts].filter(Boolean).join(" · ")}</>;
@@ -96,11 +100,11 @@ function Units({ row }: { row: QueueRow }) {
 }
 
 type RowProps = {
-  row: QueueRow; waiting: number; live: Live | null; now: number; selected: boolean; onSelect: () => void;
+  row: QueueRow; waiting: number; live: Live | null; now: number; left: number | null; selected: boolean; onSelect: () => void;
   drag: { from: string | null; start: (id: string) => void; drop: (id: string) => void; end: () => void };
 };
 
-function Row({ row, waiting, live, now, selected, onSelect, drag }: RowProps) {
+function Row({ row, waiting, live, now, left, selected, onSelect, drag }: RowProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const Icon = ICONS[row.state];
@@ -120,7 +124,7 @@ function Row({ row, waiting, live, now, selected, onSelect, drag }: RowProps) {
           <b>{t(`queue.operation.${row.operation as Operation}`)}</b>{row.prompt && <span className="qu-prompt">{row.prompt}</span>}
           {!row.prompt && <span className="qu-prompt">{row.model}</span>}
         </span>
-        <span className="qu-line mono"><Detail row={row} live={live} now={now} /></span>
+        <span className="qu-line mono"><Detail row={row} live={live} now={now} left={left} /></span>
         <Problem row={row} />
         {open && <Units row={row} />}
       </span>
@@ -193,6 +197,18 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
   const loaded = useQueue((s) => s.loaded);
   const today = useQueue((s) => s.today);
   const info = useQueue((s) => s.info);
+  const paces = useQueue((s) => s.paces);
+  const setStatusKeys = useStore((s) => s.setStatusKeys);
+  useEffect(() => {
+    if (compact) return;
+    setStatusKeys([
+      { keys: "↑ ↓", label: t("queue.keys.choose") },
+      { keys: "Alt+↑ ↓", label: t("queue.keys.move") },
+      { keys: "Shift+X", label: t("queue.keys.stop") },
+      { keys: "Enter", label: t("queue.keys.open") },
+    ]);
+    return () => setStatusKeys(null);
+  }, [compact, setStatusKeys, t]);
   const rows = useMemo(() => rowsOf(tasks, asked), [tasks, asked]);
   const counts = countsOf(rows);
   const now = useNow(counts.running > 0);
@@ -272,7 +288,7 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
       )}
       <ul ref={list} className="qu-list" tabIndex={rows.length ? 0 : -1} onKeyDown={keys} aria-label={t("queue.title")}>
         {rows.map((row) => (
-          <Row key={row.id} row={row} waiting={waiting} live={live} now={now} selected={row.id === selected} onSelect={() => useQueue.getState().select(row.id)} drag={drag} />
+          <Row key={row.id} row={row} waiting={waiting} live={live} now={now} left={waitingLeft(row, rows, paces)} selected={row.id === selected} onSelect={() => useQueue.getState().select(row.id)} drag={drag} />
         ))}
       </ul>
     </section>

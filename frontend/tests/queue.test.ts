@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { art, ArtError, type ModelCard, type QueueState, type QueueTask, type QueueUnit, type Recipe } from "../src/lib/art";
 import { useStore } from "../src/store";
 import {
-  actionsOf, activeCount, countsOf, endedBetween, livingUndo, movable, phaseKey, placeFor, ranLong, rowsOf, runningLine, secondsLeft, startsOf, statusesOf, stopAllLosses, UNDO_MS,
+  actionsOf, activeCount, countsOf, endedBetween, livingUndo, movable, paceWorks, phaseKey, placeFor, ranLong, rowsOf, runningLine, secondsLeft, startsOf, statusesOf, stopAllLosses, UNDO_MS, waitingLeft,
 } from "../src/components/queue/queueLogic";
 import { useQueue } from "../src/components/queue/queueStore";
 import { useCreate } from "../src/components/create/createStore";
@@ -266,7 +266,7 @@ describe("the orders of the window", () => {
   beforeEach(() => {
     calls = [];
     vi.stubGlobal("EventSource", class { onmessage = null; close() {} });
-    useQueue.setState({ tasks: [], asked: {}, undo: [], selected: null, problem: null, loaded: false, live: null });
+    useQueue.setState({ tasks: [], asked: {}, undo: [], selected: null, problem: null, loaded: false, live: null, paces: {}, confirm: null });
     vi.spyOn(art, "works").mockResolvedValue({ works: [], next: null });
     const note = (name: string) => (...args: unknown[]) => { calls.push([name, ...args]); return Promise.resolve({} as never); };
     vi.spyOn(art, "taskMove").mockImplementation(note("move"));
@@ -360,13 +360,23 @@ describe("the orders of the window", () => {
     expect([useCreate.getState().activeTask, useCreate.getState().activeUnit, useStore.getState().section]).toEqual(["batch", 1, "create"]);
   });
 
-  it("says so, and stays on the queue, when the picture is not among those Create holds", async () => {
-    await given([task("old", "done", [unit(0, "done", { work: "w-old" })])]);
-    useCreate.setState({ loaded: true, models: [model], tasks: [], activeTask: null, load: vi.fn(async () => {}) });
+  it("opens the picture in the library by its id when Create does not hold it, or holds it hidden", async () => {
+    const { useLibraryNav } = await import("../src/components/library/libraryNav");
+    const { useFeed } = await import("../src/components/create/feedStore");
+    const shown = { id: "seen", prompt: "p", model: "m1", operation: "create", units: [{ jobId: null, index: 0, seed: 0, status: "done", position: null, stage: null, step: 0, steps: 0, pct: 100, frame: 0, work: "w-hidden", size: { width: 1, height: 1 }, error: null, refusal: {} }] } as never;
+    await given([task("old", "done", [unit(0, "done", { work: "w-old" })]), task("seen", "done", [unit(0, "done", { work: "w-hidden" })])]);
+    useCreate.setState({ loaded: true, models: [model], tasks: [shown], activeTask: null, load: vi.fn(async () => {}) });
     useStore.setState({ section: "queue" });
+    useQueue.setState({ panelOpen: true });
     await useQueue.getState().open("old");
-    expect(useQueue.getState().problem?.code).toBe("result_missing");
-    expect(useStore.getState().section).toBe("queue");
+    expect([useLibraryNav.getState().request, useStore.getState().section, useQueue.getState().problem, useQueue.getState().panelOpen]).toEqual(["w-old", "library", null, false]);
+    useLibraryNav.setState({ request: null });
+    useFeed.setState({ hidden: ["w-hidden"] });
+    useStore.setState({ section: "queue" });
+    await useQueue.getState().open("seen");
+    expect([useLibraryNav.getState().request, useStore.getState().section]).toEqual(["w-hidden", "library"]);
+    useFeed.setState({ hidden: [] });
+    useLibraryNav.setState({ request: null });
   });
 
   it("counts the pictures made today from the library", async () => {
@@ -567,6 +577,96 @@ describe("the orders of the window", () => {
     await useQueue.getState().save();
     expect(save.mock.calls[1][0]).toMatch(/^\/home\/q\/art-queue-/);
     expect(useQueue.getState().problem).toMatchObject({ kind: "refused", code: "nothing_to_do" });
+    pick.mockResolvedValueOnce({ dir: "C:\\q" });
+    save.mockRejectedValueOnce(new ArtError("queue_file", "The file C:\\q\\x.json exists already.", {}));
+    await useQueue.getState().save();
+    expect(useQueue.getState().problem).toMatchObject({ kind: "window", code: "queue_file" });
+    expect(useQueue.getState().problem?.text).toContain("Pick another folder");
+  });
+
+  it("asks before a stop that cancels waiting pictures, naming what is lost, and stops only on the yes", async () => {
+    const { runAction } = await import("../src/components/queue/queueActions");
+    await given([
+      task("w", "queued", [unit(0, "queued", { position: 1 }), unit(1, "queued", { position: 2 })]),
+      task("b", "running", [unit(0, "running"), unit(1, "queued", { position: 0 })]),
+      task("one", "running", [unit(0, "running")]),
+    ]);
+    runAction("cancel", "w");
+    expect(useQueue.getState().confirm).toEqual({ kind: "stop", id: "w", when: "after_current" });
+    runAction("stopNow", "b");
+    expect(useQueue.getState().confirm).toEqual({ kind: "stop", id: "b", when: "now" });
+    expect(calls).toEqual([]);
+    await useQueue.getState().cancel("w");
+    expect(useQueue.getState().confirm).toBeNull();
+    expect(calls).toEqual([["stop", "w", "after_current"]]);
+    runAction("stopAfter", "one");
+    await vi.waitFor(() => expect(calls).toEqual([["stop", "w", "after_current"], ["stop", "one", "after_current"]]));
+    expect(useQueue.getState().confirm).toBeNull();
+  });
+
+  it("shows the stop dialog with the task's name and the pictures lost, and sends the stop on its button", async () => {
+    const { createElement, act } = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const { default: QueueWatch } = await import("../src/components/queue/QueueWatch");
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    await given([task("w", "queued", [unit(0, "queued", { position: 1 }), unit(1, "queued", { position: 2 }), unit(2, "queued", { position: 3 })])]);
+    useQueue.setState({ confirm: { kind: "stop", id: "w", when: "after_current" }, panelOpen: false });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(QueueWatch)));
+    expect(document.body.textContent).toContain("Stop a lake?");
+    expect(document.body.textContent).toContain("cancelled for good: 3");
+    const yes = [...document.querySelectorAll("button")].find((one) => one.textContent === "Stop the task");
+    await act(async () => { yes?.click(); });
+    expect(calls).toContainEqual(["stop", "w", "after_current"]);
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  it("shows the time left of a waiting batch from how long its own made picture took, and of a fresh task from a like one", async () => {
+    const read = vi.spyOn(art, "work").mockImplementation(async (id: string) => ({ id, timings: { load_ms: 9000, steps_ms: 8000, decode_ms: 1000 } }) as never);
+    const batch = task("batch", "queued", [unit(0, "done", { work: "w-own" }), unit(1, "queued", { position: 1 }), unit(2, "queued", { position: 2 })], { count: 3 });
+    const fresh = task("fresh", "queued", [unit(0, "queued", { position: 3 })]);
+    await given([batch, fresh]);
+    await vi.waitFor(() => expect(useQueue.getState().paces).toEqual({ "w-own": 9 }));
+    expect(read).toHaveBeenCalledOnce();
+    const rows = rowsOf(useQueue.getState().tasks);
+    const row = (id: string) => rows.find((one) => one.id === id) as (typeof rows)[number];
+    expect(waitingLeft(row("batch"), rows, useQueue.getState().paces)).toBe(18);
+    expect(waitingLeft(row("fresh"), rows, useQueue.getState().paces)).toBe(9);
+    expect(paceWorks(row("fresh"), rowsOf([fresh, task("other", "done", [unit(0, "done", { work: "w-big" })], { recipe: recipe({ width: 2048 }) })]))).toEqual([]);
+    await useQueue.getState().load();
+    expect(read).toHaveBeenCalledOnce();
+    const { createElement, act } = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const { default: QueueView } = await import("../src/components/queue/QueueView");
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() => root.render(createElement(QueueView)));
+    expect(host.querySelector('[data-row="batch"] .qu-line')?.textContent).toBe("Waiting · 1 · 1 of 3 · ~20 s left");
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  it("says once why the time left could not be counted and asks again only on Try again", async () => {
+    const read = vi.spyOn(art, "work").mockRejectedValue(new ArtError("work_not_found", "No such picture.", {}));
+    await given([task("batch", "queued", [unit(0, "done", { work: "w-gone" }), unit(1, "queued", { position: 1 })], { count: 2 })]);
+    await vi.waitFor(() => expect(useQueue.getState().problem?.code).toBe("works_unreadable"));
+    expect(useQueue.getState().problem?.text).toContain("No such picture.");
+    await useQueue.getState().load();
+    expect(read).toHaveBeenCalledOnce();
+    read.mockResolvedValue({ id: "w-gone", timings: { load_ms: 0, steps_ms: 4000, decode_ms: 0 } } as never);
+    await useQueue.getState().again();
+    await vi.waitFor(() => expect(useQueue.getState().paces["w-gone"]).toBe(4));
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("knows a running task was told to stop after its picture when nothing of it waits and some were cancelled", () => {
+    expect(rowsOf([task("r", "running", [unit(0, "running"), unit(1, "cancelled")])])[0].stopping).toBe("after_current");
+    expect(rowsOf([task("r", "running", [unit(0, "done"), unit(1, "running")])])[0].stopping).toBeNull();
   });
 });
 

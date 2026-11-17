@@ -35,7 +35,12 @@
       "stopAllDo": "Parar tudo",
       "discardTitle": "Descartar «{{name}}»?",
       "discardInterrupted": "Imagens por fazer: {{left}}. Já não poderão ser continuadas. As imagens já feitas ficam na biblioteca.",
-      "discardBroken": "O registo ilegível desta tarefa [{{code}}] é apagado para sempre."
+      "discardBroken": "O registo ilegível desta tarefa [{{code}}] é apagado para sempre.",
+      "stopTitle": "Parar {{name}}?",
+      "stopWaiting": "Imagens por fazer, canceladas para sempre: {{left}}. A tarefa termina como cancelada e não pode voltar à fila; Repetir cria uma tarefa nova no fim. As imagens já feitas ficam na biblioteca.",
+      "stopAfter": "A imagem em curso é terminada. Imagens por fazer, canceladas para sempre: {{left}}. Repetir cria uma tarefa nova no fim da fila. As imagens já feitas ficam na biblioteca.",
+      "stopNow": "A imagem em curso para de imediato e não é guardada. Imagens por fazer, canceladas para sempre: {{left}}. Repetir cria uma tarefa nova no fim da fila. As imagens já feitas ficam na biblioteca.",
+      "stopDo": "Parar a tarefa"
     },
     "loading": "Lendo a fila…",
     "empty": "Nada na fila",
@@ -54,6 +59,9 @@
     "noResult": "A imagem desta tarefa não está entre as últimas imagens de Criar, então não dá para mostrá-la lá. Procure-a na biblioteca.",
     "todayUnknown": "Feitas hoje: desconhecido",
     "todayFailed": "Não foi possível contar as imagens de hoje: {{text}} O número aparece como desconhecido até a próxima leitura bem-sucedida.",
+    "paceFailed": "Não foi possível calcular o tempo restante das tarefas em espera: a biblioteca não deu quanto demorou uma imagem feita ({{text}}). Prima Tentar de novo.",
+    "saveFailed": "O ficheiro da fila não foi escrito: {{text}} Escolha outra pasta, ou verifique que se pode escrever nela, e guarde de novo.",
+    "keys": { "choose": "escolher uma tarefa", "move": "movê-la", "stop": "pará-la", "open": "abrir o resultado" },
     "retryRead": "Tentar de novo",
     "notMadeBare": "Não feita.",
     "noForm": "Não foi possível preencher o formulário de Criar com esta tarefa. Abra Criar, espere os modelos carregarem e tente de novo.",

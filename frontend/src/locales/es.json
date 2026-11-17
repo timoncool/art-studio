@@ -35,7 +35,12 @@
       "stopAllDo": "Detener todo",
       "discardTitle": "¿Descartar «{{name}}»?",
       "discardInterrupted": "Imágenes sin hacer: {{left}}. Ya no se podrán continuar. Las imágenes ya hechas se quedan en la biblioteca.",
-      "discardBroken": "El registro ilegible de esta tarea [{{code}}] se borra para siempre."
+      "discardBroken": "El registro ilegible de esta tarea [{{code}}] se borra para siempre.",
+      "stopTitle": "¿Detener {{name}}?",
+      "stopWaiting": "Imágenes sin hacer, canceladas para siempre: {{left}}. La tarea termina como cancelada y no puede volver a la cola; Repetir crea una tarea nueva al final. Las imágenes ya hechas se quedan en la biblioteca.",
+      "stopAfter": "La imagen en curso se termina. Imágenes sin hacer, canceladas para siempre: {{left}}. Repetir crea una tarea nueva al final de la cola. Las imágenes ya hechas se quedan en la biblioteca.",
+      "stopNow": "La imagen en curso se detiene al instante y no se guarda. Imágenes sin hacer, canceladas para siempre: {{left}}. Repetir crea una tarea nueva al final de la cola. Las imágenes ya hechas se quedan en la biblioteca.",
+      "stopDo": "Detener la tarea"
     },
     "loading": "Leyendo la cola…",
     "empty": "No hay nada en la cola",
@@ -54,6 +59,9 @@
     "noResult": "La imagen de esta tarea no está entre las últimas imágenes de Crear, así que no se puede mostrar allí. Búscala en la biblioteca.",
     "todayUnknown": "Hechas hoy: desconocido",
     "todayFailed": "No se pudieron contar las imágenes de hoy: {{text}} El número se muestra como desconocido hasta la próxima lectura correcta.",
+    "paceFailed": "No se pudo calcular el tiempo restante de las tareas en espera: la biblioteca no dio cuánto tardó una imagen hecha ({{text}}). Pulsa Reintentar.",
+    "saveFailed": "No se escribió el archivo de la cola: {{text}} Elige otra carpeta, o comprueba que se puede escribir en ella, y guarda de nuevo.",
+    "keys": { "choose": "elegir una tarea", "move": "moverla", "stop": "detenerla", "open": "abrir el resultado" },
     "retryRead": "Reintentar",
     "notMadeBare": "No se hizo.",
     "noForm": "No se pudo rellenar el formulario de Crear con esta tarea. Abre Crear, espera a que carguen los modelos y vuelve a intentarlo.",

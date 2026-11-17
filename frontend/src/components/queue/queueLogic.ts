@@ -50,6 +50,10 @@ function problemOf(task: QueueTask): QueueRow["problem"] {
   return failed ? { code: failed.error ?? "error", text: failed.error_text ?? "" } : null;
 }
 
+/** A running task whose waiting pictures were all cancelled has been told to stop after the picture in hand, by whoever told it. */
+const stoppedAfter = (task: QueueTask): boolean =>
+  task.status === "running" && task.units.some((unit) => unit.status === "cancelled") && !task.units.some((unit) => waits(unit) || unit.status === "removed");
+
 const GROUP: Record<RowState, number> = { running: 0, waiting: 1, interrupted: 2, broken: 2, removed: 3, done: 4, failed: 4, cancelled: 4 };
 
 /** The rows of the screen: what is made now, what waits in the order of the queue, what needs a decision, what was taken out, then what is over, newest first. */
@@ -62,7 +66,7 @@ export function rowsOf(tasks: QueueTask[], asked: Record<string, "now" | "after_
     const recipe = task.recipe ?? null;
     return {
       id: task.id, state,
-      stopping: state === "running" || state === "waiting" ? (task.stopping ? "now" : asked[task.id] ?? null) : null,
+      stopping: state === "running" || state === "waiting" ? (task.stopping ? "now" : asked[task.id] ?? (stoppedAfter(task) ? "after_current" : null)) : null,
       place: state === "waiting" ? order.indexOf(task.id) + 1 : null,
       count: Math.max(task.count, task.units.length), made: count("done"), failed: count("error"), waiting: task.units.filter(waits).length, interrupted: count("interrupted"),
       operation: recipe?.operation ?? "create", prompt: recipe?.prompt ?? "", model: recipe?.model ?? "",
@@ -86,7 +90,7 @@ export function countsOf(rows: QueueRow[]): Counts {
 export type StopAllLosses = { pictures: number; tasks: number; jobs: number; running: "none" | "picture" | "other" };
 
 /** A picture that stands in the queue by the service's word: waiting with a place, or taken out and parked. */
-const queued = (unit: QueueUnit): boolean => waits(unit) || unit.status === "removed";
+export const queued = (unit: QueueUnit): boolean => waits(unit) || unit.status === "removed";
 
 /**
  * What `/queue/cancel` stops, from the service's own state. The service counts jobs: every picture of a task is one, and
@@ -181,6 +185,27 @@ export function secondsLeft(row: QueueRow, live: Live | null, now: number): numb
   if (eta == null) return null;
   const left = eta - (own ? Math.max(0, now - own.at) / 1000 : 0);
   return left > 0 ? left : null;
+}
+
+/** Seconds one picture took on this machine, by made work id: the sampling and decoding the library recorded, without the model load. */
+export type Paces = Record<string, number>;
+
+const sameRun = (a: Recipe | null, b: Recipe | null): boolean =>
+  a !== null && b !== null && a.model === b.model && (a.operation ?? "create") === (b.operation ?? "create")
+  && a.width === b.width && a.height === b.height && a.steps === b.steps;
+
+const madeWorks = (row: QueueRow): string[] => row.units.filter((unit) => unit.status === "done" && unit.work).map((unit) => unit.work as string);
+
+/** The made pictures whose measured time stands for a waiting task's pictures, best first: its own, then those listed tasks made with the same model, operation, size and steps. */
+export function paceWorks(row: QueueRow, rows: QueueRow[]): string[] {
+  return [...madeWorks(row), ...rows.filter((other) => other.id !== row.id && sameRun(other.recipe, row.recipe)).flatMap(madeWorks)];
+}
+
+/** Seconds the waiting pictures of a task take, by the measured pace of a picture like them; null while none was measured. */
+export function waitingLeft(row: QueueRow, rows: QueueRow[], paces: Paces): number | null {
+  if (row.waiting === 0) return null;
+  const work = paceWorks(row, rows).find((one) => paces[one] !== undefined);
+  return work === undefined ? null : paces[work] * row.waiting;
 }
 
 export function runningLine(row: QueueRow, live: Live | null, now: number): Words[] {

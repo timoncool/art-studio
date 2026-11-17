@@ -35,7 +35,12 @@
       "stopAllDo": "Stop all",
       "discardTitle": "Discard {{name}}?",
       "discardInterrupted": "Pictures not made: {{left}}. They can no longer be continued. Pictures already made stay in the library.",
-      "discardBroken": "The unreadable record of this task [{{code}}] is deleted for good."
+      "discardBroken": "The unreadable record of this task [{{code}}] is deleted for good.",
+      "stopTitle": "Stop {{name}}?",
+      "stopWaiting": "Pictures not made, cancelled for good: {{left}}. The task ends as cancelled and cannot be put back in the queue; Repeat makes a new task at the end. Pictures already made stay in the library.",
+      "stopAfter": "The picture in hand is finished. Pictures not made, cancelled for good: {{left}}. Repeat makes a new task at the end of the queue. Pictures already made stay in the library.",
+      "stopNow": "The picture in hand stops at once and is not kept. Pictures not made, cancelled for good: {{left}}. Repeat makes a new task at the end of the queue. Pictures already made stay in the library.",
+      "stopDo": "Stop the task"
     },
     "loading": "Reading the queue…",
     "empty": "Nothing in the queue",
@@ -54,6 +59,9 @@
     "noResult": "The picture of this task is not among the latest pictures on Create, so it cannot be shown there. Find it in the library.",
     "todayUnknown": "Made today: unknown",
     "todayFailed": "The pictures made today could not be counted: {{text}} The number shows as unknown until the next successful read.",
+    "paceFailed": "The time left of the waiting tasks could not be counted: the library did not give how long a made picture took ({{text}}). Press Try again.",
+    "saveFailed": "The queue file was not written: {{text}} Pick another folder, or check that the folder can be written to, and save again.",
+    "keys": { "choose": "choose a task", "move": "move it", "stop": "stop it", "open": "open the result" },
     "retryRead": "Try again",
     "notMadeBare": "Not made.",
     "noForm": "The Create form could not be filled with this task. Open Create, wait until the models are loaded and try again.",
