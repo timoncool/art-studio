@@ -110,3 +110,74 @@ async fn the_catalogue_is_answered_with_what_is_on_disk_and_an_install_is_refuse
     let (_, catalogue) = call(&app, local("GET", "/families", None)).await;
     assert_eq!(catalogue["url"].as_str(), Some(same.url.as_str()));
 }
+
+
+async fn call_text(app: &axum::Router, request: Request<Body>) -> (StatusCode, String) {
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (status, String::from_utf8_lossy(&bytes).into_owned())
+}
+
+#[tokio::test]
+async fn an_address_of_the_catalogue_with_a_key_is_refused_and_one_kept_is_never_answered() {
+    let root = tempfile::tempdir().unwrap();
+    let state = crate::AppState::new(root.path());
+    let models_root = state.models_root.clone();
+    let app = crate::build_router(state);
+    let clean = |text: &str| !["alice", "s3cretpass", "t0kenvalue"].iter().any(|secret| text.contains(secret));
+    let keyed = |url: &str| format!("{}?token=t0kenvalue", url.replacen("http://", "http://alice:s3cretpass@", 1));
+
+    // the setting does not take it, and the refusal does not repeat it
+    for address in ["https://alice:s3cretpass@host.example/families.json", "https://host.example/families.json?token=t0kenvalue"] {
+        let (status, refused) = call_text(&app, local("POST", "/engine/select", Some(json!({ "key": "families_url", "value": address })))).await;
+        assert!(status == StatusCode::BAD_REQUEST && clean(&refused) && refused.contains("families_url"), "{status} {refused}");
+    }
+    let (status, settings) = call_text(&app, local("GET", "/engine/settings", None)).await;
+    assert!(status == StatusCode::OK && !settings.contains("host.example"), "nothing was kept: {settings}");
+
+    // an address kept before the rule or written by hand: asked as it is, answered bare
+    let served = testserver::serve(b"{}".to_vec(), false);
+    set_selection(&models_root, "families_url", &keyed(&served.url)).unwrap();
+    let (status, refused) = call_text(&app, local("POST", "/families/refresh", None)).await;
+    assert!(status == StatusCode::UNPROCESSABLE_ENTITY && clean(&refused), "{status} {refused}");
+    assert!(served.heads().iter().any(|head| head.contains("token=t0kenvalue")), "the request went to the address as it was kept: {:?}", served.heads());
+    let expiring = testserver::serve_expiring(b"{}".to_vec(), 0);
+    set_selection(&models_root, "families_url", &keyed(&expiring.url.replace("/file.safetensors", "/signed/families.json"))).unwrap();
+    let (status, refused) = call_text(&app, local("POST", "/families/refresh", None)).await;
+    assert!(status == StatusCode::BAD_GATEWAY && clean(&refused) && refused.contains("/signed/families.json"), "{status} {refused}");
+    let (status, catalogue) = call_text(&app, local("GET", "/families", None)).await;
+    assert!(status == StatusCode::OK && clean(&catalogue), "the address and the last refusal of GET /families");
+    let catalogue: Value = serde_json::from_str(&catalogue).unwrap();
+    assert!(catalogue["url"].as_str().is_some_and(|url| url.ends_with("/signed/families.json")), "{}", catalogue["url"]);
+    assert_eq!(catalogue["refused"]["code"], "unreachable");
+    let (_, settings) = call_text(&app, local("GET", "/engine/settings", None)).await;
+    assert!(clean(&settings) && settings.contains("/signed/families.json"), "{settings}");
+    set_selection(&models_root, "offline", "on").unwrap();
+    let (status, refused) = call_text(&app, local("POST", "/families/refresh", None)).await;
+    assert!(status == StatusCode::CONFLICT && clean(&refused), "{status} {refused}");
+}
+
+#[tokio::test]
+async fn a_download_by_ids_leaves_a_file_at_a_catalogue_place_as_it_is() {
+    let root = tempfile::tempdir().unwrap();
+    let state = crate::AppState::new(root.path());
+    let downloads = state.downloads.clone();
+    let app = crate::build_router(state);
+    let place = root.path().join(&crate::families::doc().file("image-tae-flux2").expect("the preview decoder of FLUX.3").dest);
+    std::fs::create_dir_all(place.parent().unwrap()).unwrap();
+    std::fs::write(&place, b"the person's own file").unwrap();
+
+    let download = |body: Value| local("POST", "/setup/download", Some(body));
+    for body in [json!({ "ids": ["image-tae-flux2"] }), json!({ "ids": ["image-tae-flux2"], "update": true })] {
+        let (status, refused) = call(&app, download(body)).await;
+        assert_eq!((status, refused["code"].as_str()), (StatusCode::CONFLICT, Some("unrecognised_file")), "{refused}");
+        assert_eq!(refused["details"]["unrecognised"].as_array().map(Vec::len), Some(1), "{refused}");
+        assert!(refused["detail"].as_str().is_some_and(|words| words.contains("image") && !words.starts_with("families-")), "{refused}");
+    }
+    let (status, refused) = call(&app, download(json!({ "ids": ["image-tae-flux2"], "update": "yes" }))).await;
+    assert_eq!((status, refused["code"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_request")), "{refused}");
+    assert_eq!(std::fs::read(&place).unwrap(), b"the person's own file", "the file is the one that was there");
+    assert!(downloads.active().is_none(), "nothing started");
+    assert!(!place.with_extension("part").exists() && std::fs::read_dir(place.parent().unwrap()).unwrap().count() == 1, "nothing was written beside it");
+}

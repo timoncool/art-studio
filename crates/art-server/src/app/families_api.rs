@@ -47,7 +47,7 @@ fn overview(state: &AppState) -> Value {
     let disk = Folder(&state.repo_root);
     answer["on_disk_bytes"] = json!(store.current().doc.files.iter().filter(|file| families::presence(file, &disk) != families::Presence::Missing).map(|file| file.bytes).sum::<u64>());
     answer["free_bytes"] = json!(crate::setup::free_bytes(&state.models_root));
-    answer["url"] = json!(network.url);
+    answer["url"] = json!(families::bare_address(&network.url));
     answer["offline"] = json!(network.offline);
     answer
 }
@@ -125,6 +125,9 @@ fn engine_builds(target: Target<'_>, root: &Path) -> Vec<String> {
 fn install_now(root: &Path, models_root: &Path, downloads: &Downloads, runs: &dyn Runs, body: &Value, discard: &dyn Fn(&[std::path::PathBuf]) -> Result<(), String>) -> Result<Value, Failure> {
     let text = |name: &str| body.get(name).and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty());
     let wrong = |field: &str, detail: &str| refused(StatusCode::BAD_REQUEST, "bad_request", t!("engine-bad-request", field = field.to_string(), detail = detail.to_string()));
+    if text("family").is_some() && text("set").is_some() {
+        return Err(wrong("set", "a family or a set, not both"));
+    }
     let Some(target) = text("family").map(Target::Family).or_else(|| text("set").map(Target::Set)) else {
         return Err(refused(StatusCode::BAD_REQUEST, "unknown_family", t!("families-unknown", id = String::new())));
     };

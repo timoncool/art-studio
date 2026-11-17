@@ -220,6 +220,7 @@ families-unknown-quant = { $family } 没有量化版本 { $quant }。
 families-nothing-listed = 目录中暂时没有 { $family } 的文件。
 families-offline = 离线模式已开启：模型目录不会更新，目录中的模型也不会下载。请在设置中关闭该模式。
 families-update-needs-consent = 新修订版将替换磁盘上的文件：{ $files }。请确认更新：旧文件会先移到回收站。
+families-unrecognised-file = 模型文件的位置上有一个目录不认识的文件：{ $files }。该文件保持原样。请移动或重命名它，然后再下载目录中的文件。
 families-refused = 未接受来自网络的目录（{ $code }）：{ $detail } 继续使用当前目录。
 families-not-supported = { $file } 不会安装。{ $reason }
 assets-no-origin = 这个文件不是来自模型网站，因此无处查找它的新版本。

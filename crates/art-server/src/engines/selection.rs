@@ -54,6 +54,9 @@ pub(crate) fn redact_selection(selection: &Value, or_key_set: bool, proxy_passwo
         inline_password = password.is_some();
         slots.insert("proxy_url".into(), Value::String(bare));
     }
+    if let Some(url) = slots.get("families_url").and_then(Value::as_str).filter(|url| *url != "default").map(crate::families::bare_address) {
+        slots.insert("families_url".into(), Value::String(url));
+    }
     slots.insert("or_key_set".into(), Value::Bool(or_key_set));
     slots.insert("proxy_password_set".into(), Value::Bool(proxy_password_set || inline_password));
     Value::Object(slots)
@@ -89,10 +92,21 @@ pub fn is_selection_value(key: &str, value: &str) -> bool {
         "run_mode" => matches!(value, "local" | "cloud" | "mixed"),
         "cloud_daily_limit_usd" => value.parse::<f64>().is_ok_and(|v| (0.0..=10_000.0).contains(&v)),
         "offline" => matches!(value, "on" | "off"),
-        // where the catalogue of families is refreshed from: `default` or an address of the person's own
-        "families_url" => value == "default" || reqwest::Url::parse(value).is_ok_and(|url| matches!(url.scheme(), "https" | "http") && url.host_str().is_some()),
+        "families_url" => value == "default" || is_catalogue_address(value),
         _ => false,
     }
+}
+
+/// Whether the catalogue of families may be refreshed from `value`: an https address (http only on this
+/// computer) that carries nothing secret, so no login, no query and no fragment. The address is logged and
+/// answered, and a key in it would go with it.
+fn is_catalogue_address(value: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(value) else {
+        return false;
+    };
+    let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    let scheme = url.scheme() == "https" || (url.scheme() == "http" && local);
+    scheme && url.host_str().is_some() && url.username().is_empty() && url.password().is_none() && url.query().is_none() && url.fragment().is_none()
 }
 
 /// The device the local engine runs on: the chosen one, and under "auto" the card when it and its driver can run a
@@ -238,5 +252,28 @@ mod tests {
         assert!(!is_selection_key("or_key") && !is_selection_key("proxy_url") && !is_selection_key("proxy_mode"));
         assert!(is_selection_key("local_backend") && is_selection_value("local_backend", "vulkan"));
         assert!(!is_selection_value("local_backend", "tpu") && !is_selection_value("run_mode", "remote"));
+    }
+
+
+    #[test]
+    fn the_address_of_the_catalogue_carries_no_key() {
+        for taken in ["default", "https://host.example/catalog/families.json", "http://127.0.0.1:8080/families.json", "http://localhost/families.json", "http://[::1]:9/families.json"] {
+            assert!(is_selection_value("families_url", taken), "{taken}");
+        }
+        for refused in [
+            "https://alice:token@host.example/families.json",
+            "https://alice@host.example/families.json",
+            "https://host.example/families.json?token=abc",
+            "https://host.example/families.json#abc",
+            "http://host.example/families.json",
+            "ftp://host.example/families.json",
+            "families.json",
+        ] {
+            assert!(!is_selection_value("families_url", refused), "{refused}");
+        }
+        // an address kept before the rule, or written by hand, is answered bare
+        let public = redact_selection(&json!({ "families_url": "https://alice:token@host.example/families.json?key=abc" }), false, false);
+        assert_eq!(public["families_url"], "https://host.example/families.json");
+        assert_eq!(redact_selection(&json!({ "families_url": "default" }), false, false)["families_url"], "default");
     }
 }

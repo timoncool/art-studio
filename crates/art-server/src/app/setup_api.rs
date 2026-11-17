@@ -21,9 +21,9 @@ pub(super) fn dl_error_response(e: setup::DlError) -> Response {
 
 fn dl_error_body(e: setup::DlError) -> (StatusCode, Value) {
     let status = match e.code {
-        "busy" | "offline" => StatusCode::CONFLICT,
+        "busy" | "offline" | "update_needs_consent" | "unrecognised_file" => StatusCode::CONFLICT,
         "disk_space" => StatusCode::INSUFFICIENT_STORAGE,
-        "nothing_to_download" | "unknown_component" | "not_removable" | "no_ids" => StatusCode::BAD_REQUEST,
+        "bad_request" | "nothing_to_download" | "unknown_component" | "not_removable" | "no_ids" => StatusCode::BAD_REQUEST,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
     let mut body = json!({ "code": e.code, "detail": e.detail });
@@ -78,23 +78,59 @@ pub(super) async fn setup_status(State(st): State<AppState>) -> Response {
     }
 }
 
-/// POST /setup/download {ids:[...]} — запустить фоновую закачку (мимо GPU-очереди): {download}. Идущая
-/// закачка — 409 busy, нехватка места — 507 disk_space. Прогресс — в GET /setup/status (active).
-pub(super) async fn setup_download(State(st): State<AppState>, Json(body): Json<Value>) -> Response {
-    let ids = body_ids(&body);
+/// What `/setup/download` starts. A file of the catalogue of families is not fetched in the mode without the
+/// network and never written over what is at its place: see `families::admit`. `discard` takes files to the
+/// recycle bin.
+fn download_now(root: &Path, models_root: &Path, downloads: &super::Downloads, body: &Value, discard: &dyn Fn(&[std::path::PathBuf]) -> Result<(), String>) -> Result<Value, setup::DlError> {
+    let ids = body_ids(body);
     if ids.is_empty() {
-        return dl_error_response(setup::DlError::new("no_ids", t!("setup-no-ids")));
+        return Err(setup::DlError::new("no_ids", t!("setup-no-ids")));
     }
-    let (dl, models_root) = (st.downloads.clone(), st.models_root.clone());
-    let start = move || {
-        // a file of the catalogue of families is not fetched in the mode without the network, by whatever route
-        if ids.iter().any(|id| crate::families::doc().file(id).is_some()) && crate::families::network(&models_root).offline {
-            return Err(setup::DlError::new("offline", t!("families-offline")));
-        }
-        dl.start(ids)
+    let update = match body.get("update") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(on)) => *on,
+        Some(_) => return Err(setup::DlError::new("bad_request", t!("engine-bad-request", field = "update".to_string(), detail = "true or false".to_string()))),
     };
+    let doc = crate::families::doc();
+    if ids.iter().any(|id| doc.file(id).is_some()) && crate::families::network(models_root).offline {
+        return Err(setup::DlError::new("offline", t!("families-offline")));
+    }
+    let admitted = crate::families::admit(doc, &ids, update, &crate::families::Folder(root));
+    let outdated = (!admitted.outdated.is_empty()).then(|| t!("families-update-needs-consent", files = admitted.outdated.join(", ")));
+    let unrecognised = (!admitted.unrecognised.is_empty()).then(|| t!("families-unrecognised-file", files = admitted.unrecognised.join(", ")));
+    if admitted.ids.is_empty() {
+        let (code, text) = match (outdated, unrecognised) {
+            (Some(text), _) => ("update_needs_consent", text),
+            (None, Some(text)) => ("unrecognised_file", text),
+            (None, None) => unreachable!("ids were given and none was left out"),
+        };
+        return Err(setup::DlError::new(code, text).with(json!({ "outdated": admitted.outdated, "unrecognised": admitted.unrecognised })));
+    }
+    let job = if admitted.replaced.is_empty() {
+        downloads.start(admitted.ids)?
+    } else {
+        // the earlier revision leaves through the recycle bin, and only once the download is sure to start
+        let replaced: Vec<std::path::PathBuf> = admitted.replaced.iter().map(|dest| root.join(dest)).collect();
+        downloads.start_after(admitted.ids, || discard(&replaced).map_err(|error| setup::DlError::new("bin_failed", t!("assets-bin-failed", detail = error))))?
+    };
+    Ok(json!({
+        "download": job,
+        "outdated": { "files": admitted.outdated, "text": outdated },
+        "unrecognised": { "files": admitted.unrecognised, "text": unrecognised },
+    }))
+}
+
+/// POST /setup/download {ids:[...], update?} — запустить фоновую закачку (мимо GPU-очереди): {download, outdated,
+/// unrecognised}. Идущая закачка — 409 busy, нехватка места — 507 disk_space. Прогресс — в GET /setup/status
+/// (active). A file of the catalogue of families whose place holds an earlier revision is fetched only with
+/// `update: true` (the old file goes to the recycle bin first), and one whose place holds a file the catalogue
+/// does not know is never fetched: both are left out and named in `outdated` and `unrecognised`; when nothing
+/// else was asked the request is refused with 409 `update_needs_consent` or `unrecognised_file`.
+pub(super) async fn setup_download(State(st): State<AppState>, Json(body): Json<Value>) -> Response {
+    let to_bin = |paths: &[std::path::PathBuf]| trash::delete_all(paths).map_err(|error| error.to_string());
+    let start = move || download_now(&st.repo_root, &st.models_root, &st.downloads, &body, &to_bin);
     match tokio::task::spawn_blocking(start).await {
-        Ok(Ok(job)) => Json(json!({ "download": job })).into_response(),
+        Ok(Ok(answer)) => Json(answer).into_response(),
         Ok(Err(e)) => dl_error_response(e),
         Err(e) => join_failure(e),
     }

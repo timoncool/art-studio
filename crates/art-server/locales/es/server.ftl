@@ -229,6 +229,7 @@ families-unknown-quant = { $family } no tiene la cuantización { $quant }.
 families-nothing-listed = El catálogo todavía no tiene archivos para { $family }.
 families-offline = El modo sin red está activado: el catálogo de modelos no se actualiza y sus modelos no se descargan. Desactive el modo en los ajustes.
 families-update-needs-consent = Una revisión más nueva reemplaza archivos del disco: { $files }. Confirme la actualización: los archivos antiguos irán primero a la papelera.
+families-unrecognised-file = En el lugar de un archivo de modelo hay un archivo que el catálogo no conoce: { $files }. Se deja como está. Muévalo o cámbiele el nombre para descargar el archivo del catálogo.
 families-refused = El catálogo de la red no se aceptó ({ $code }): { $detail } Se mantiene el catálogo en uso.
 families-not-supported = { $file } no se instala. { $reason }
 assets-no-origin = Este archivo no vino de un sitio de modelos, así que no hay dónde buscar sus versiones más nuevas.

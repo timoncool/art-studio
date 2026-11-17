@@ -67,7 +67,11 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 1. `image_models`: choose a model that can run here; its `caps`, `defaults` and `size` say what a recipe may ask.
    A model with `unavailable.code` `not_installed` is not on the disk yet: its `components` are the ids to pass
    to `models_download` (a job; `studio_wait`), after which it can run. Downloads are large: say the size
-   (`models_status`) to the person before starting one they did not ask for.
+   (`models_status`) to the person before starting one they did not ask for. `models_download` never writes a
+   file of the catalogue of families over what is at its place: an earlier revision on disk is left out and
+   named in `outdated` unless `update: true` (ask the person; the old file goes to the recycle bin first), a
+   file the catalogue does not know is left out and named in `unrecognised`; when nothing else was asked the
+   call is refused with `update_needs_consent` or `unrecognised_file`.
 2. `image_plan` with the recipe: it answers the defaults it filled and whether the picture fits the memory. A
    refused size comes with the size the model takes instead.
 3. `image_create`: one job per picture. `studio_wait` with a `job_id`; the finished job's result names its work.

@@ -345,6 +345,39 @@ pub(crate) fn plan(files: &[PartFile], only: Option<&[String]>, update: bool) ->
     plan
 }
 
+
+/// What a download asked for by ids does with the files already at the places of the catalogue's files.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Admitted {
+    /// The ids the download fetches.
+    pub(crate) ids: Vec<String>,
+    /// The earlier revisions the download replaces, by destination: they leave through the recycle bin first.
+    pub(crate) replaced: Vec<String>,
+    /// The earlier revisions left where they are, by destination: no consent to replace them.
+    pub(crate) outdated: Vec<String>,
+    /// The files the catalogue does not know, left where they are, by destination.
+    pub(crate) unrecognised: Vec<String>,
+}
+
+/// Sorts the ids of a download. An id of the catalogue whose place holds an earlier revision is fetched only
+/// with `update`; one whose place holds a file the catalogue does not know is never fetched, so nothing of the
+/// person's is written over. Ids that are not files of the catalogue pass as they are.
+pub(crate) fn admit(doc: &Doc, ids: &[String], update: bool, disk: &dyn Disk) -> Admitted {
+    let mut admitted = Admitted::default();
+    for id in ids {
+        match doc.file(id).map(|file| (file, presence(file, disk))) {
+            Some((file, Presence::Outdated)) if update => {
+                admitted.replaced.push(file.dest.clone());
+                admitted.ids.push(id.clone());
+            }
+            Some((file, Presence::Outdated)) => admitted.outdated.push(file.dest.clone()),
+            Some((file, Presence::Unrecognised)) => admitted.unrecognised.push(file.dest.clone()),
+            Some((_, Presence::Installed | Presence::Missing)) | None => admitted.ids.push(id.clone()),
+        }
+    }
+    admitted
+}
+
 /// Files of several models, each once.
 pub(crate) fn union(lists: impl IntoIterator<Item = Vec<PartFile>>) -> Vec<PartFile> {
     let mut all: BTreeMap<String, PartFile> = BTreeMap::new();

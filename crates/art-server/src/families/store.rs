@@ -165,19 +165,21 @@ impl Store {
     }
 
     /// Asks `url` for the document through `fetch` and takes it. Without the network (`offline`) nothing is
-    /// asked. What is refused is written to the log with its code and the document in use stays.
+    /// asked. What is refused is written to the log with its code and the document in use stays. The log and
+    /// the refusal name the address without its login, query and fragment.
     pub(crate) fn refresh(&self, url: &str, offline: bool, fetch: &dyn Fn(&str) -> Result<String, String>) -> Result<Taken, Refused> {
+        let shown = bare_address(url);
         if offline {
-            return Err(Refused { code: "offline", detail: url.to_string() });
+            return Err(Refused { code: "offline", detail: shown });
         }
-        let outcome = fetch(url).map_err(|error| Refused { code: "unreachable", detail: error }).and_then(|text| self.take(&text));
+        let outcome = fetch(url).map_err(|error| Refused { code: "unreachable", detail: without_secrets(&error, url) }).and_then(|text| self.take(&text));
         match &outcome {
             Ok(taken) => {
-                tracing::info!("[OK] the catalogue of {url}: {taken:?}, revision {} is in use", self.current().doc.revision);
+                tracing::info!("[OK] the catalogue of {shown}: {taken:?}, revision {} is in use", self.current().doc.revision);
                 self.note(None);
             }
             Err(refused) => {
-                tracing::warn!("[ERROR] the catalogue of {url} is refused ({}): {}; revision {} stays", refused.code, refused.detail, self.current().doc.revision);
+                tracing::warn!("[ERROR] the catalogue of {shown} is refused ({}): {}; revision {} stays", refused.code, refused.detail, self.current().doc.revision);
                 self.note(Some(refused.clone()));
             }
         }
@@ -185,17 +187,45 @@ impl Store {
     }
 }
 
+/// An address as it is shown, logged and answered: without the login, the password, the query and the fragment,
+/// the parts of an address that carry a key.
+pub(crate) fn bare_address(url: &str) -> String {
+    // a text that names no host is not shown at all: what is a key in it cannot be told from the rest
+    let Some(mut address) = reqwest::Url::parse(url).ok().filter(reqwest::Url::has_host) else {
+        return "(an address that cannot be read)".to_string();
+    };
+    address.set_username("").and_then(|()| address.set_password(None)).expect("an address with a host takes a login");
+    address.set_query(None);
+    address.set_fragment(None);
+    address.to_string()
+}
+
+/// `text` about a request to `url`, with the address bare and its login, password, query and the values of
+/// the query gone wherever the text repeats them.
+pub(crate) fn without_secrets(text: &str, url: &str) -> String {
+    let mut clean = text.replace(url, &bare_address(url));
+    if let Ok(address) = reqwest::Url::parse(url) {
+        let values: Vec<String> = address.query_pairs().map(|(_, value)| value.into_owned()).collect();
+        let parts = [address.password(), address.query(), Some(address.username())].into_iter().flatten().chain(values.iter().map(String::as_str));
+        for secret in parts.filter(|secret| !secret.is_empty()) {
+            clean = clean.replace(secret, "***");
+        }
+    }
+    clean
+}
+
 /// One GET of a text no longer than a catalogue.
 pub(crate) fn get(agent: &ureq::Agent, url: &str) -> Result<String, String> {
-    let response = agent.get(url).call().map_err(|error| format!("{url}: {error}"))?;
+    let shown = bare_address(url);
+    let response = agent.get(url).call().map_err(|error| format!("{shown}: {}", without_secrets(&error.to_string(), url)))?;
     let status = response.status().as_u16();
     if !(200..300).contains(&status) {
-        return Err(format!("{url}: HTTP {status}"));
+        return Err(format!("{shown}: HTTP {status}"));
     }
     let mut text = String::new();
-    let read = response.into_body().into_reader().take(MOST_BYTES + 1).read_to_string(&mut text).map_err(|error| format!("{url}: {error}"))?;
+    let read = response.into_body().into_reader().take(MOST_BYTES + 1).read_to_string(&mut text).map_err(|error| format!("{shown}: {error}"))?;
     if read as u64 > MOST_BYTES {
-        return Err(format!("{url}: the answer is longer than {MOST_BYTES} bytes"));
+        return Err(format!("{shown}: the answer is longer than {MOST_BYTES} bytes"));
     }
     Ok(text)
 }

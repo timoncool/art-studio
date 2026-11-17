@@ -229,6 +229,7 @@ families-unknown-quant = { $family } has no quantization { $quant }.
 families-nothing-listed = The catalogue lists no files for { $family } yet.
 families-offline = The mode without the network is on: the catalogue of models is not refreshed and its models are not downloaded. Turn the mode off in the settings.
 families-update-needs-consent = A newer revision replaces files on disk: { $files }. Confirm the update: the old files go to the recycle bin first.
+families-unrecognised-file = A file the catalogue does not know is at the place of a model file: { $files }. It is left as it is. Move or rename it to download the catalogue's file.
 families-refused = The catalogue from the network was not taken ({ $code }): { $detail } The catalogue in use stays.
 families-not-supported = { $file } is not installed. { $reason }
 assets-no-origin = This file did not come from a model site, so there is nowhere to look for its newer versions.

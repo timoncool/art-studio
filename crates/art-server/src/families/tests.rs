@@ -462,6 +462,66 @@ fn without_the_network_no_request_is_made() {
     assert_eq!(served.heads().len(), 1);
 }
 
+
+#[test]
+fn an_address_with_a_key_is_never_repeated_in_a_refusal() {
+    let keyed = |url: &str| format!("{}?token=t0kenvalue", url.replacen("http://", "http://alice:s3cretpass@", 1));
+    let clean = |text: &str| !["alice", "s3cretpass", "t0kenvalue"].iter().any(|secret| text.contains(secret));
+    assert_eq!(bare_address("https://alice:s3cretpass@host.example/a/families.json?token=t0kenvalue#part"), "https://host.example/a/families.json");
+    assert_eq!(bare_address(DEFAULT_URL), DEFAULT_URL);
+    assert!(clean(&bare_address("alice:s3cretpass@nothing readable?token=t0kenvalue")));
+
+    let store = Store::shipped();
+    let agent = crate::setup::direct_agent();
+    let fetch = |url: &str| store::get(&agent, url);
+    // the server refuses the request: the address is in the refusal, bare
+    let refusing = crate::setup::testserver::serve_expiring(b"{}".to_vec(), 0);
+    let signed = refusing.url.replace("/file.safetensors", "/signed/families.json");
+    let refused = store.refresh(&keyed(&signed), false, &fetch).unwrap_err();
+    assert_eq!(refused.code, "unreachable");
+    assert!(refused.detail.contains(&signed) && clean(&refused.detail), "{}", refused.detail);
+    assert_eq!(refusing.heads().len(), 1, "the request itself went to the address as it was set");
+    // nobody listens
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let refused = store.refresh(&keyed(&format!("http://127.0.0.1:{port}/families.json")), false, &fetch).unwrap_err();
+    assert!(refused.code == "unreachable" && clean(&refused.detail), "{}", refused.detail);
+    // an error text that repeats the address or a part of it
+    let echoing = |url: &str| Err(format!("cannot ask {url}: the key t0kenvalue of alice was refused"));
+    let refused = store.refresh(&keyed("http://127.0.0.1:9/families.json"), false, &echoing).unwrap_err();
+    assert!(clean(&refused.detail) && refused.detail.contains("http://127.0.0.1:9/families.json"), "{}", refused.detail);
+    let refused = store.refresh(&keyed("http://127.0.0.1:9/families.json"), true, &fetch).unwrap_err();
+    assert_eq!((refused.code, refused.detail.as_str()), ("offline", "http://127.0.0.1:9/families.json"));
+    assert!(clean(&serde_json::to_string(&store.refreshes()).unwrap()), "what GET /families answers as refused");
+}
+
+#[test]
+fn a_download_by_ids_never_writes_over_a_file_at_a_catalogue_place() {
+    let mut doc = shipped();
+    let vae = doc.files.iter_mut().find(|file| file.id == "image-vae-wan21").unwrap();
+    vae.replaces.push(doc::Earlier { bytes: 99, sha256: "0".repeat(64) });
+    let (vae, model, encoder) = ("models/image/wan_2.1_vae.safetensors".to_string(), doc.file("image-krea2-turbo").unwrap().dest.clone(), doc.file("image-encoder-qwen3-vl-4b").unwrap());
+    let mut disk = Lengths::with(&doc, &["image-encoder-qwen3-vl-4b"]);
+    disk.0.insert(vae.clone(), 99);
+    disk.0.insert(model.clone(), 7);
+    let ids: Vec<String> = ["image-vae-wan21", "image-krea2-turbo", "image-encoder-qwen3-vl-4b", "image-projector-qwen3-vl-4b", "sd-engine-vulkan"].map(str::to_string).to_vec();
+    assert_eq!(presence(encoder, &disk), Presence::Installed);
+
+    let kept = admit(&doc, &ids, false, &disk);
+    assert_eq!(kept.ids, ["image-encoder-qwen3-vl-4b", "image-projector-qwen3-vl-4b", "sd-engine-vulkan"], "the missing file, the one in place and what is not of the catalogue");
+    assert_eq!((kept.outdated.as_slice(), kept.unrecognised.as_slice(), kept.replaced.len()), ([vae.clone()].as_slice(), [model.clone()].as_slice(), 0));
+
+    let updated = admit(&doc, &ids, true, &disk);
+    assert_eq!(updated.ids, ["image-vae-wan21", "image-encoder-qwen3-vl-4b", "image-projector-qwen3-vl-4b", "sd-engine-vulkan"]);
+    assert_eq!(updated.replaced, std::slice::from_ref(&vae), "the earlier revision goes to the bin first");
+    assert!(updated.outdated.is_empty());
+    assert_eq!(updated.unrecognised, [model], "consent to an update is not consent to replace an unknown file");
+
+    // once the earlier revision is in the bin its place is empty, so a paused update continues by its ids
+    disk.0.remove(&vae);
+    let resumed = admit(&doc, &["image-vae-wan21".to_string()], false, &disk);
+    assert_eq!((resumed.ids.as_slice(), resumed.outdated.len()), (["image-vae-wan21".to_string()].as_slice(), 0));
+}
+
 #[test]
 fn the_settings_name_the_address_and_the_offline_mode() {
     let root = tempfile::tempdir().unwrap();
