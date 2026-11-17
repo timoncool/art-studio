@@ -266,15 +266,27 @@ fn describe(root: &Path, found: &scan::Found) -> Asset {
     let stem = found.path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     let title = header.as_ref().and_then(|header| header.modelspec.get("title")).and_then(Value::as_str).map(str::to_string);
     let from_header = header.as_ref().map(header_triggers).unwrap_or_default();
-    let foreign_family = foreign.as_ref().and_then(|foreign| foreign.base.as_deref()).and_then(crate::catalog::family_of_civitai_base).map(str::to_string);
+    let kind = own.as_ref().map_or(found.kind, |own| own.kind);
+    // The family, most certain first: the site's word (the program's own record, then another program's site
+    // record beside the file); for a file no site speaks for, what the names of a LoRA's tensors say (the
+    // record in a header is often wrong); then the folder, and last the base a record or a header names.
+    let named = |base: Option<&str>| base.and_then(|base| crate::families::doc().family_of_base(base)).map(|family| family.id.clone());
+    let family = own
+        .as_ref()
+        .and_then(|own| own.family.clone())
+        .or_else(|| named(foreign.as_ref().and_then(|foreign| foreign.base.as_deref())))
+        .or_else(|| (kind == Kind::Lora).then(|| found.known.tensor_family.clone()).flatten())
+        .or_else(|| found.folder_family.clone())
+        .or_else(|| named(own.as_ref().and_then(|own| own.base.as_deref())))
+        .or_else(|| named(header.as_ref().and_then(|header| header.base.as_deref())));
     let (site_words, sidecar_words): (&[String], &[String]) =
         (own.as_ref().map_or(&[], |own| &own.triggers), foreign.as_ref().map_or(&[], |foreign| &foreign.triggers));
     Asset {
         triggers: merge_triggers(site_words, sidecar_words, &from_header),
         name: own.as_ref().map(|own| own.name.clone()).or_else(|| foreign.as_ref().and_then(|foreign| foreign.name.clone())).or(title).unwrap_or(stem),
-        kind: own.as_ref().map_or(found.kind, |own| own.kind),
+        kind,
         sub_kind: own.as_ref().and_then(|own| own.sub_kind.clone()).or_else(|| foreign.as_ref().and_then(|foreign| foreign.sub_kind.clone())),
-        family: own.as_ref().and_then(|own| own.family.clone()).or(foreign_family).or_else(|| found.folder_family.clone()),
+        family,
         base: own
             .as_ref()
             .and_then(|own| own.base.clone())

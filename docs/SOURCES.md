@@ -57,6 +57,8 @@ downloader (`LooseFile`, `fetch_files`, `fetch_planned`) and `setup/testserver.r
 | An error as a stable code, short words and details | kokon `error.rs` |
 | How stable-diffusion.cpp is loaded, called and stopped in a process | `dungeon-ultimate/crates/du-image` (ours) |
 | Model families: required files, defaults, size step (`art-engine-sdcpp/recipes/*.json`, copied unchanged) | stable-diffusion.cpp `examples/server/recipes` (MIT) |
+| The parts of tensor names that tell a LoRA's family (`lora_markers` of `catalog/families.json`: Krea 2, FLUX.3, Qwen-Image 2.1, MiniMax H3), and the widths of the Qwen3-VL encoders (2560, 4096, 5120) | yasdig `src/discover.rs` `lora_base`, `.claude/rules/families.md` (Apache-2.0: data only) |
+| Choosing the largest quantization that fits the card and never swapping a downloaded one | Speech Studio `app/engine_setup.rs` `fit_to_vram` (ours: the rule; the code here is a pure function over the catalogue) |
 | The addresses, sizes and checksums of Krea 2 Turbo, its text encoder and decoder | `dungeon-ultimate/crates/du-server/src/setup.rs` (ours) |
 | Sites of models behind one interface, a registry of them; an anonymous 401 of the Hub read as "missing or private", a gated repository named by `X-Error-Code: GatedRepo` with "accept the terms on its page" | ComfyUI LoRA Manager `model_sources/*`, `civitai_client.py` (GPL-3.0: ideas only) |
 | Civitai's base models from `/api/v1/enums`, not from an error trick; a model's examples with parameters only from the images feed; versions' access by `paidAccess` | CivitAI Browser Neo `PROJECT_LOG.md` (AGPL-3.0: ideas only), Stability Matrix `ICivitApi.cs` (AGPL-3.0: ideas only) |

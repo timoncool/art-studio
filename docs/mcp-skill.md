@@ -30,10 +30,26 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   description, licence, versions with files, sizes and hashes, examples with prompts), `catalog_keys`,
   `catalog_key_set`, `catalog_key_delete` (a site's key, checked by the site before it is stored),
   `catalog_peek` (what a safetensors file's header says before it is downloaded: base, kind, trigger words),
-  `catalog_install` (download one file of a page and install it).
+  `catalog_install` (download one file of a page, or several files of one version as one download, and install
+  them: the answer says the sum of the bytes, the free space and the files without a stated size; refused with
+  `disk_space` and the bytes needed and free, or with `not_supported` and the reason). A card of a search and a
+  model's page carry `mark`: `installed`, `outdated` or `newer_other_base` (a Hugging Face card: `installed`
+  only). The list of installed files carries no such mark, since it takes a request to the site: `asset_updates`.
+- The catalogue of families (the models the studio offers, as data refreshed without a release):
+  `families_list` (every family with its quantizations, the memory each takes and whether it fits this card —
+  `fits`, `fits_with_swap`, `fits_with_offload` with the bytes on the card and in the computer's memory,
+  `does_not_fit` —, the one picked for the card and why, its parts, "N of M files on disk", the missing parts by name and size, whether
+  it works here in three honest states, the smallest card it draws on; the sets, whether all models of a set
+  work here, and the one recommended for this card, which is always a set that works; weight formats in plain
+  words), `families_install` (download everything a model or a set is missing, or one missing part with `only`, which is never an empty list; an outdated
+  file is replaced only with `update`, after it was read; a file the catalogue does not know is never
+  downloaded over, it is named in `unrecognised` and alone refuses the call with `unrecognised_file`; `wont_run` names the models that are downloaded and will not run in this
+  build), `families_refresh` (fetch the catalogue now; nothing is asked in the
+  mode without the network, setting `offline`).
 - Installed model files (LoRAs first; checkpoints, VAEs, upscalers and embeddings the same way): `assets_list`,
-  `asset_get`, `asset_image` (the cover or an example kept on this computer), `asset_delete` (to the system's
-  recycle bin), `assets_scan` (take the files put into the folders by hand).
+  `asset_get`, `asset_image` (the cover or an example kept on this computer), `asset_updates` (the versions on
+  the file's site marked installed, newer or newer on another base; an update never jumps to another base),
+  `asset_delete` (to the system's recycle bin), `assets_scan` (take the files put into the folders by hand).
 - The words of a prompt: `prompt_compose` (the final text for a seed, nothing queued), `prompt_variants` (how many
   texts a prompt makes, and a numbered list), `prompt_random` (ready prompts and examples of the syntax);
   wildcards `wildcards_list`, `wildcard_get`, `wildcard_put`, `wildcards_delete`, `wildcards_import`; styles
@@ -76,7 +92,11 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 1. `image_models`: choose a model that can run here; its `caps`, `defaults` and `size` say what a recipe may ask.
    A model with `unavailable.code` `not_installed` is not on the disk yet: its `components` are the ids to pass
    to `models_download` (a job; `studio_wait`), after which it can run. Downloads are large: say the size
-   (`models_status`) to the person before starting one they did not ask for.
+   (`models_status`) to the person before starting one they did not ask for. `models_download` never writes a
+   file of the catalogue of families over what is at its place: an earlier revision on disk is left out and
+   named in `outdated` unless `update: true` (ask the person; the old file goes to the recycle bin first), a
+   file the catalogue does not know is left out and named in `unrecognised`; when nothing else was asked the
+   call is refused with `update_needs_consent` or `unrecognised_file`.
 2. `image_plan` with the recipe: it answers the defaults it filled and whether the picture fits the memory. A
    refused size comes with the size the model takes instead.
 3. `image_create`: one job per picture. `studio_wait` with a `job_id`; the finished job's result names its work.
@@ -155,7 +175,9 @@ says `history_error` when a history could not be written; the pictures are made 
 2. `catalog_peek` (safetensors only) reads the file's header with one request of its first bytes: the base the
    trainer wrote, the kind, and trigger words marked `site` or `header`. Use it to see a wrong base before
    downloading.
-3. `catalog_install`: the file is downloaded by the studio's one downloader into
+3. `catalog_install` with `name` (one file) or `names` (several files of the version, one download; the answer
+   gives the sum in `bytes`, `free_bytes` and, in `unsized`, the files the sum leaves out; `disk_space` with
+   `need_bytes` and `free_bytes` refuses it before the first byte): the file is downloaded by the studio's one downloader into
    `models/<kind>/<family or other>/<file name>` (a name another file holds gets `-2`, `-3`), checked against the
    size and SHA-256 the site stated, and becomes an asset with a sidecar `<file name>.art.json`, its cover and
    examples. It answers `download` (the job `models_status` shows as `active`): `studio_wait` with

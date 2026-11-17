@@ -60,6 +60,7 @@ impl AppState {
         }
         let web_root = spa::find_web_root(&repo_root);
         let mroot = models_root(&repo_root);
+        crate::families::open(&repo_root);
         setup::remove_retired(&repo_root, &mroot);
         let downloads = Downloads::open(&repo_root);
         let catalog = std::sync::Arc::new(crate::catalog::Catalog::new(crate::platform::credentials::secrets_dir()));

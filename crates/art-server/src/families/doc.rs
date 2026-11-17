@@ -1,0 +1,412 @@
+//! The catalogue document as it is written and what makes one acceptable. The document decides where files are
+//! written, so nothing of it is trusted before `parse` has passed: an address is pinned, a destination stays
+//! inside the model folders, every file states its exact size and SHA-256.
+
+use std::collections::{BTreeMap, HashSet};
+
+use serde::{Deserialize, Serialize};
+
+/// The newest shape of the document this build reads.
+pub(crate) const SCHEMA_VERSION: u32 = 1;
+
+/// Where a file of the catalogue may be written: `models/<one of these>/<name>`.
+const FOLDERS: &[&str] = &["image", "lora", "vae", "upscaler", "embedding", "aux"];
+/// What a file of the catalogue may be: weights, never a program.
+const EXTENSIONS: &[&str] = &["gguf", "safetensors", "onnx"];
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Doc {
+    pub(crate) schema_version: u32,
+    /// Grows with every published change: a document replaces the one in use only with a higher number.
+    pub(crate) revision: u64,
+    #[serde(default)]
+    pub(crate) updated: Option<String>,
+    pub(crate) files: Vec<FileEntry>,
+    pub(crate) families: Vec<Family>,
+    #[serde(default)]
+    pub(crate) sets: Vec<Set>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PartRole {
+    Diffusion,
+    UncondDiffusion,
+    TextEncoder,
+    Projector,
+    Vae,
+    PreviewDecoder,
+    Connector,
+    Lora,
+}
+
+/// An earlier revision of a file: what an installed copy is recognised as outdated by.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Earlier {
+    pub(crate) bytes: u64,
+    pub(crate) sha256: String,
+}
+
+/// One downloadable file: a record of the download manifest under its `id`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct FileEntry {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) role: PartRole,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) quant: Option<String>,
+    /// The address at a revision.
+    pub(crate) url: String,
+    pub(crate) bytes: u64,
+    pub(crate) sha256: String,
+    /// Under the data folder, with `/`. A file a neighbour program also has keeps that program's name.
+    pub(crate) dest: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) replaces: Vec<Earlier>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Base {
+    /// Values of Civitai's `baseModel`.
+    #[serde(default)]
+    pub(crate) civitai: Vec<String>,
+    /// The original repository on Hugging Face, the target of `base_model:` tags.
+    pub(crate) hf: String,
+    /// What headers and sidecars call the base.
+    #[serde(default)]
+    pub(crate) aliases: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Licence {
+    #[serde(default)]
+    pub(crate) name: Option<String>,
+    #[serde(default)]
+    pub(crate) url: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Access {
+    Open,
+    OnRequest,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Defaults {
+    #[serde(default)]
+    pub(crate) steps: Option<u32>,
+    #[serde(default)]
+    pub(crate) guidance: Option<f32>,
+    #[serde(default)]
+    pub(crate) sampler: Option<String>,
+    #[serde(default)]
+    pub(crate) width: Option<u32>,
+    #[serde(default)]
+    pub(crate) height: Option<u32>,
+    /// Both sides of a picture are multiples of this.
+    #[serde(default)]
+    pub(crate) size_multiple: Option<u32>,
+    /// The weight a LoRA of the family starts with; 1 when absent.
+    #[serde(default)]
+    pub(crate) lora_weight: Option<f32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Memory {
+    /// An estimate of what a run takes on the card beyond the files themselves.
+    #[serde(default)]
+    pub(crate) work_bytes: u64,
+}
+
+/// A quantization of the model: the files of the slots that change with it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Variant {
+    pub(crate) quant: String,
+    /// Slot to file id.
+    pub(crate) files: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Encoder {
+    pub(crate) kind: String,
+    /// The width of the encoder's hidden state: an encoder of another width does not fit the slot.
+    pub(crate) width: u64,
+}
+
+/// A place of the engine a file goes to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Slot {
+    /// The engine's name of the place.
+    pub(crate) slot: String,
+    pub(crate) role: PartRole,
+    pub(crate) required: bool,
+    /// Slots that name the same group need one file among them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) one_of: Option<String>,
+    /// Whether an install of the model fetches the slot's file when the slot is not required.
+    #[serde(default)]
+    pub(crate) default: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) encoder: Option<Encoder>,
+    /// The files that fit, smallest first. Empty when the slot's file comes with the variant.
+    #[serde(default)]
+    pub(crate) files: Vec<String>,
+}
+
+/// A file of the set that takes no slot of the engine.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Extra {
+    pub(crate) file: String,
+    #[serde(default)]
+    pub(crate) default: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Family {
+    /// The id of the engine's recipe.
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) engine: String,
+    pub(crate) base: Base,
+    #[serde(default)]
+    pub(crate) licence: Licence,
+    pub(crate) access: Access,
+    /// The access to the original weights, where it differs from the access to the listed files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) original_access: Option<Access>,
+    #[serde(default)]
+    pub(crate) can: Vec<String>,
+    #[serde(default)]
+    pub(crate) defaults: Defaults,
+    #[serde(default)]
+    pub(crate) memory: Memory,
+    /// Parts of tensor names only a LoRA of this family has. `^` at the start means the name begins with it.
+    #[serde(default)]
+    pub(crate) lora_markers: Vec<String>,
+    /// Smallest first.
+    #[serde(default)]
+    pub(crate) variants: Vec<Variant>,
+    #[serde(default)]
+    pub(crate) slots: Vec<Slot>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) extras: Vec<Extra>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct ForGb {
+    pub(crate) from: u32,
+    pub(crate) with_swap_from: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Set {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    /// What the set is for: `main`, `light`, `top`, `text`, `composition`, `photo`.
+    pub(crate) role: String,
+    pub(crate) families: Vec<String>,
+    #[serde(default)]
+    pub(crate) for_gb: ForGb,
+    /// The set is the one offered first on a card with at least this much memory; absent for a set that is
+    /// never offered first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) recommend_from_gb: Option<u32>,
+}
+
+/// Why a document is not taken, as a stable code with what it is about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct Refused {
+    pub(crate) code: &'static str,
+    pub(crate) detail: String,
+}
+
+impl Refused {
+    fn new(code: &'static str, detail: impl Into<String>) -> Self {
+        Refused { code, detail: detail.into() }
+    }
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code, self.detail)
+    }
+}
+
+fn is_id(text: &str) -> bool {
+    !text.is_empty() && text.len() <= 96 && text.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.'))
+}
+
+fn is_sha256(text: &str) -> bool {
+    text.len() == 64 && text.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
+}
+
+/// An address that always gives the same bytes: https, and a commit of 40 hex digits or a release asset in
+/// its path. A branch name (`main`) is not a revision.
+fn is_pinned(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let Some((host, path)) = rest.split_once('/') else { return false };
+    if host.is_empty() || host.contains(['@', ' ']) {
+        return false;
+    }
+    let commit = path.split('/').any(|segment| segment.len() == 40 && segment.chars().all(|c| c.is_ascii_hexdigit()));
+    commit || path.contains("/releases/download/")
+}
+
+/// `models/<folder>/<name>.<weights>`: relative, inside a model folder, no step up, nothing the system reads
+/// as a drive or a stream.
+fn is_dest(dest: &str) -> bool {
+    let segments: Vec<&str> = dest.split('/').collect();
+    let inside = segments.len() >= 3 && segments[0] == "models" && FOLDERS.contains(&segments[1]);
+    let plain = segments.iter().all(|segment| !segment.is_empty() && !segment.starts_with('.') && !segment.contains(['\\', ':', '\0']) && *segment != "..");
+    let weights = dest.rsplit_once('.').is_some_and(|(_, extension)| EXTENSIONS.contains(&extension));
+    inside && plain && weights
+}
+
+/// A name of a base without what differs from one writer to another: case, spaces, punctuation.
+fn plain(text: &str) -> String {
+    text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+impl Family {
+    /// Everything a base of this family is called: by headers and sidecars, by Civitai, its id, its name and
+    /// its original repository.
+    fn base_names(&self) -> impl Iterator<Item = &str> {
+        self.base.aliases.iter().chain(&self.base.civitai).map(String::as_str).chain([self.id.as_str(), self.name.as_str(), self.base.hf.as_str()])
+    }
+}
+
+fn check_file(file: &FileEntry) -> Result<(), Refused> {
+    if !is_id(&file.id) {
+        return Err(Refused::new("bad_id", file.id.clone()));
+    }
+    if !is_pinned(&file.url) {
+        return Err(Refused::new("file_unpinned", format!("{}: {}", file.id, file.url)));
+    }
+    if file.bytes == 0 {
+        return Err(Refused::new("file_without_size", file.id.clone()));
+    }
+    if !is_sha256(&file.sha256) || file.replaces.iter().any(|earlier| !is_sha256(&earlier.sha256) || earlier.bytes == 0) {
+        return Err(Refused::new("file_without_sha256", file.id.clone()));
+    }
+    if !is_dest(&file.dest) {
+        return Err(Refused::new("bad_destination", format!("{}: {}", file.id, file.dest)));
+    }
+    Ok(())
+}
+
+fn check_family(family: &Family, files: &HashSet<&str>) -> Result<(), Refused> {
+    if !is_id(&family.id) || family.engine.is_empty() {
+        return Err(Refused::new("bad_id", family.id.clone()));
+    }
+    let known = |id: &String| files.contains(id.as_str()).then_some(()).ok_or_else(|| Refused::new("unknown_file", format!("{}: {id}", family.id)));
+    let mut slots = HashSet::new();
+    for slot in &family.slots {
+        if !slots.insert(slot.slot.as_str()) {
+            return Err(Refused::new("slot_twice", format!("{}: {}", family.id, slot.slot)));
+        }
+        slot.files.iter().try_for_each(known)?;
+    }
+    let by_variant: Vec<&Slot> = family.slots.iter().filter(|slot| slot.files.is_empty()).collect();
+    for variant in &family.variants {
+        variant.files.values().try_for_each(known)?;
+        let fills = by_variant.iter().all(|slot| variant.files.contains_key(&slot.slot)) && variant.files.keys().all(|slot| by_variant.iter().any(|declared| &declared.slot == slot));
+        if !fills {
+            return Err(Refused::new("variant_slots", format!("{}: {}", family.id, variant.quant)));
+        }
+    }
+    if !family.variants.is_empty() && family.slots.is_empty() {
+        return Err(Refused::new("variant_slots", family.id.clone()));
+    }
+    family.extras.iter().map(|extra| &extra.file).try_for_each(known)
+}
+
+/// Reads a document and checks all of it. Fields this build does not know are passed over, so a newer
+/// document of the same schema still reads.
+pub(crate) fn parse(text: &str) -> Result<Doc, Refused> {
+    let version = serde_json::from_str::<serde_json::Value>(text).map_err(|error| Refused::new("bad_json", error.to_string()))?;
+    match version.get("schema_version").and_then(serde_json::Value::as_u64) {
+        Some(version) if version == u64::from(SCHEMA_VERSION) => {}
+        other => return Err(Refused::new("schema_version", format!("the document is of schema {other:?}, this build reads {SCHEMA_VERSION}"))),
+    }
+    let doc: Doc = serde_json::from_value(version).map_err(|error| Refused::new("bad_document", error.to_string()))?;
+    if doc.revision == 0 {
+        return Err(Refused::new("bad_document", "revision 0"));
+    }
+    let (mut ids, mut places) = (HashSet::new(), HashSet::new());
+    for file in &doc.files {
+        check_file(file)?;
+        if !ids.insert(file.id.as_str()) {
+            return Err(Refused::new("file_twice", file.id.clone()));
+        }
+        if !places.insert(file.dest.to_ascii_lowercase()) {
+            return Err(Refused::new("destination_twice", file.dest.clone()));
+        }
+    }
+    let mut families = HashSet::new();
+    let mut names: BTreeMap<String, &str> = BTreeMap::new();
+    for family in &doc.families {
+        check_family(family, &ids)?;
+        if !families.insert(family.id.as_str()) {
+            return Err(Refused::new("family_twice", family.id.clone()));
+        }
+        for name in family.base_names().filter(|name| !plain(name).is_empty()) {
+            let owner = *names.entry(plain(name)).or_insert(family.id.as_str());
+            if owner != family.id {
+                return Err(Refused::new("base_name_twice", format!("{name}: {owner}, {}", family.id)));
+            }
+        }
+    }
+    let mut sets = HashSet::new();
+    for set in &doc.sets {
+        if !is_id(&set.id) || !sets.insert(set.id.as_str()) {
+            return Err(Refused::new("bad_id", set.id.clone()));
+        }
+        if let Some(unknown) = set.families.iter().find(|family| !families.contains(family.as_str())) {
+            return Err(Refused::new("unknown_family", format!("{}: {unknown}", set.id)));
+        }
+    }
+    Ok(doc)
+}
+
+impl Doc {
+    pub(crate) fn file(&self, id: &str) -> Option<&FileEntry> {
+        self.files.iter().find(|file| file.id == id)
+    }
+
+    pub(crate) fn family(&self, id: &str) -> Option<&Family> {
+        self.families.iter().find(|family| family.id == id)
+    }
+
+    pub(crate) fn set(&self, id: &str) -> Option<&Set> {
+        self.sets.iter().find(|set| set.id == id)
+    }
+
+
+    /// The names of the families a file belongs to, in the document's order.
+    pub(crate) fn users(&self, file: &str) -> Vec<&str> {
+        let uses = |family: &&Family| {
+            family.variants.iter().flat_map(|variant| variant.files.values()).chain(family.slots.iter().flat_map(|slot| &slot.files)).chain(family.extras.iter().map(|extra| &extra.file)).any(|id| id == file)
+        };
+        self.families.iter().filter(uses).map(|family| family.name.as_str()).collect()
+    }
+
+    /// The family a base is, as a site, a sidecar or a header names it: case, spaces and punctuation do not
+    /// count. A name is one family's (`parse` refuses a document where it is two), so the three agree.
+    pub(crate) fn family_of_base(&self, base: &str) -> Option<&Family> {
+        let wanted = plain(base);
+        if wanted.is_empty() {
+            return None;
+        }
+        self.families.iter().find(|family| family.base_names().any(|name| plain(name) == wanted))
+    }
+
+    /// The family whose LoRAs have tensors named so; none when no marker is among the names.
+    pub(crate) fn family_of_tensors<'a>(&self, names: impl Iterator<Item = &'a str> + Clone) -> Option<&Family> {
+        let has = |marker: &str| match marker.strip_prefix('^') {
+            Some(start) => names.clone().any(|name| name.starts_with(start)),
+            None => names.clone().any(|name| name.contains(marker)),
+        };
+        self.families.iter().find(|family| family.lora_markers.iter().any(|marker| has(marker)))
+    }
+}
