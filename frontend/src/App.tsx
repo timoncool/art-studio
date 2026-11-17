@@ -14,6 +14,9 @@ import BridgeHost from "./components/BridgeHost";
 import TopBar from "./components/shell/TopBar";
 import Rail from "./components/shell/Rail";
 import CreateScreen from "./components/create/CreateScreen";
+import HomeScreen from "./components/home/HomeScreen";
+import ProjectBars from "./components/projects/ProjectBars";
+import { useProjects } from "./components/projects/projectStore";
 import LaunchWatch from "./components/create/LaunchWatch";
 import LibraryScreen from "./components/library/LibraryScreen";
 import ModelsScreen from "./components/models/ModelsScreen";
@@ -85,6 +88,10 @@ export default function App() {
       .then((s) => setStage(s.ready ? "ready" : "setup"))
       .catch((e: unknown) => setStage(e instanceof TypeError ? "offline" : "ready"));
   }, [setStage]);
+  // the project of the last session opens again; one that does not open leads to Home once, with the reason
+  useEffect(() => {
+    if (stage === "ready") void useProjects.getState().boot();
+  }, [stage]);
   // the hub's sections: the open window names its own, else the section maps to one of the hub's
   const overlay = useStore((s) => s.overlay);
   const statusKeys = useStore((s) => s.statusKeys);
@@ -120,7 +127,8 @@ export default function App() {
         <div className="flex-1 min-h-0 flex">
           <Rail />
           <main data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
-            {section === "create" ? <CreateScreen /> : section === "library" ? <LibraryScreen /> : section === "models" ? <ModelsScreen /> : (
+            <ProjectBars />
+            {section === "home" ? <HomeScreen /> : section === "create" ? <CreateScreen /> : section === "library" ? <LibraryScreen /> : section === "models" ? <ModelsScreen /> : (
               <div className="flex-1 grid place-items-center text-center text-[var(--color-muted)]">
                 <div>
                   <div className="text-base font-semibold text-[var(--color-text)]">{t(`rail.${section}`)}</div>

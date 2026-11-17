@@ -7,6 +7,8 @@ import { useCommands } from "../../lib/commands";
 import { modalOpen } from "../../lib/modal";
 import CommandPalette from "./CommandPalette";
 import { SHORTCUTS, matches, typingIn } from "../../lib/shortcuts";
+import { useStore } from "../../store";
+import { useProjects } from "../projects/projectStore";
 
 // Focus in an input or an open modal: the window's hotkeys are not intercepted.
 function typing(e: KeyboardEvent): boolean {
@@ -33,6 +35,8 @@ function ShortcutsHelp({ onClose }: { onClose: () => void }) {
     [keys.fullscreen, t("hotkeys.fsWindow")],
     [keys.shortcuts, t("hotkeys.help")],
     [keys.loraQuick, t("hotkeys.loraQuick")],
+    [keys.projects, t("projects.switcher.title")],
+    ["Alt+↑ / Alt+↓", t("create.history.keysRow")],
     ["Esc", t("hotkeys.esc")],
   ];
   return (
@@ -70,6 +74,12 @@ export default function Hotkeys() {
     const h = (e: KeyboardEvent) => {
       if (matches(e, "fullscreen")) { e.preventDefault(); toggleFullscreen(); return; }
       if (matches(e, "palette") && !modalOpen(true)) { e.preventDefault(); setPalette(true); return; }
+      // from the prompt field too; the browser's own Ctrl+P (print) never opens
+      if (matches(e, "projects")) {
+        e.preventDefault();
+        if (!modalOpen() && useStore.getState().stage === "ready") useProjects.getState().set({ switcher: true });
+        return;
+      }
       if (typing(e) || modalOpen()) return;
       if (matches(e, "help")) { e.preventDefault(); openHelp(); return; }
       if (matches(e, "settings")) { e.preventDefault(); openSettings("models"); return; }

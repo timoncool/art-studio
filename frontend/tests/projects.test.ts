@@ -1,0 +1,417 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ModelCard } from "../src/lib/art";
+import type { Project, ProjectSummary } from "../src/lib/projectsApi";
+import { useStore } from "../src/store";
+import { useCreate } from "../src/components/create/createStore";
+import { makeDefault } from "../src/components/create/form/actions";
+import { useKept } from "../src/components/create/form/kept";
+import { changedFields } from "../src/components/create/form/settings";
+import { useFeed } from "../src/components/create/feedStore";
+import { createAutosave, type SaveOutcome, type SaveStatus } from "../src/components/projects/autosave";
+import { currentProjectId } from "../src/components/projects/current";
+import { usePromptHistory } from "../src/components/projects/historyStore";
+import { continueCards, grouped, modeKicker, nameFromPrompt, nameMatches, ringOf, stepOver, switcherRows } from "../src/components/projects/projectsLogic";
+import { AUTOSAVE_MS, formOf, inProject, useProjects } from "../src/components/projects/projectStore";
+
+const summary = (id: string, change: Partial<ProjectSummary> = {}): ProjectSummary => ({
+  id, name: id, created_at: 1, opened_at: 1, changed_at: 1, pinned: false, revision: 1, boards: 0, group: "earlier", running: 0, ...change,
+});
+
+describe("the list of projects as the page and Home arrange it", () => {
+  const listed = [
+    summary("pin", { group: "pinned", pinned: true }),
+    summary("now2", { group: "today" }), summary("now", { group: "today" }),
+    summary("wk", { group: "week" }),
+    summary("old", { group: "earlier" }), summary("bad", { group: "earlier", broken: { code: "project_bad_json", detail: "not json" } }),
+  ];
+
+  it("keeps the service's groups in their order and its order inside each, and leaves an empty group out", () => {
+    const groups = grouped(listed);
+    expect(groups.map((one) => one.group)).toEqual(["pinned", "today", "week", "earlier"]);
+    expect(groups[1].items.map((one) => one.id)).toEqual(["now2", "now"]);
+    expect(grouped(listed.filter((one) => one.group !== "week")).map((one) => one.group)).toEqual(["pinned", "today", "earlier"]);
+    expect(grouped([])).toEqual([]);
+  });
+
+  it("puts the project to continue first on Home and leaves out those that do not open", () => {
+    expect(continueCards(listed, "wk").map((one) => one.id)).toEqual(["wk", "pin", "now2", "now", "old"]);
+    expect(continueCards(listed, null, 2).map((one) => one.id)).toEqual(["pin", "now2"]);
+    expect(continueCards(listed, "bad")[0].id).toBe("pin");
+  });
+
+  it("names the kicker by the run mode", () => {
+    expect([modeKicker("local"), modeKicker("cloud"), modeKicker("mixed"), modeKicker(undefined)]).toEqual(["local", "cloud", "mixed", "local"]);
+  });
+});
+
+describe("the Ctrl+P switcher", () => {
+  const projects = [
+    summary("a", { name: "Red Harbour", group: "pinned", pinned: true }),
+    summary("b", { name: "Blue harbour night", running: 2 }),
+    summary("c", { name: "Kites" }),
+    summary("d", { name: "damaged1", broken: { code: "project_bad_json", detail: "not json" } }),
+    summary("e", { name: "Harbour sketches" }),
+  ];
+
+  it("lists the projects being made first, then the rest in the service's order with the broken ones last", () => {
+    const rows = switcherRows(projects, "");
+    expect(rows.map((row) => [row.project.id, row.part])).toEqual([["b", "open"], ["a", "recent"], ["c", "recent"], ["e", "recent"], ["d", "recent"]]);
+  });
+
+  it("narrows by every typed word whatever the case, and cuts the recent ones at the limit", () => {
+    expect(switcherRows(projects, "HARBOUR").map((row) => row.project.id)).toEqual(["b", "a", "e"]);
+    expect(switcherRows(projects, "harbour  night").map((row) => row.project.id)).toEqual(["b"]);
+    expect(switcherRows(projects, "zebra")).toEqual([]);
+    expect(switcherRows(projects, "", 3).map((row) => row.project.id)).toEqual(["b", "a", "c"]);
+    expect(nameMatches("Red Harbour", " ")).toBe(true);
+  });
+
+  it("steps over a row that cannot be picked and stops at the ends", () => {
+    const blocked = [false, true, false, true];
+    expect(stepOver(blocked, 0, 1)).toBe(2);
+    expect(stepOver(blocked, 2, 1)).toBe(2);
+    expect(stepOver(blocked, 2, -1)).toBe(0);
+    expect(stepOver(blocked, 0, -1)).toBe(0);
+  });
+
+  it("shows a percent only for pictures this window follows", () => {
+    const tasks = [
+      { project: "b", units: [{ status: "running", pct: 60 }, { status: "queued", pct: 0 }, { status: "done", pct: 100 }] },
+      { project: "c", units: [{ status: "running", pct: 90 }] },
+    ];
+    expect(ringOf("b", tasks)).toBe(30);
+    expect(ringOf("a", tasks)).toBeNull();
+    expect(ringOf("b", [{ project: "b", units: [{ status: "done", pct: 100 }] }])).toBeNull();
+  });
+
+  it("names a project after its prompt, cut at a word", () => {
+    expect(nameFromPrompt("  a red   kite\nover the sea ")).toBe("a red kite over the sea");
+    const long = nameFromPrompt("portrait of an old fisherman, weathered face, soft overcast light, 85 mm lens, film grain");
+    expect(long.length).toBeLessThanOrEqual(60);
+    expect(long).toBe("portrait of an old fisherman, weathered face, soft overcast");
+    expect(nameFromPrompt("   ")).toBe("");
+  });
+});
+
+describe("the autosave", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const saver = (answer: (value: { n: number }) => SaveOutcome | Promise<SaveOutcome>) => {
+    const sent: number[] = [];
+    const seen: [SaveStatus, string | null][] = [];
+    const made = createAutosave<{ n: number }>({
+      delay: 500,
+      save: async (value) => { sent.push(value.n); return answer(value); },
+      onStatus: (status, reason) => seen.push([status, reason]),
+    });
+    return { made, sent, seen };
+  };
+
+  it("saves half a second after the last change, once, and says so", async () => {
+    const { made, sent, seen } = saver(() => ({ kind: "saved" }));
+    made.reset({ n: 0 });
+    made.touch({ n: 1 });
+    await vi.advanceTimersByTimeAsync(300);
+    made.touch({ n: 2 });
+    await vi.advanceTimersByTimeAsync(499);
+    expect(sent).toEqual([]);
+    expect(made.status()).toBe("pending");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sent).toEqual([2]);
+    expect(made.status()).toBe("saved");
+    expect(seen.map(([status]) => status)).toEqual(["saved", "pending", "saving", "saved"]);
+  });
+
+  it("does not send a value that is what was saved last", async () => {
+    const { made, sent } = saver(() => ({ kind: "saved" }));
+    made.reset({ n: 1 });
+    made.touch({ n: 2 });
+    made.touch({ n: 1 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sent).toEqual([]);
+    expect(made.status()).toBe("saved");
+  });
+
+  it("keeps one save in flight and sends the change made meanwhile after it", async () => {
+    let release: (outcome: SaveOutcome) => void = () => {};
+    const { made, sent } = saver((value) => (value.n === 1 ? new Promise<SaveOutcome>((resolve) => { release = resolve; }) : { kind: "saved" }));
+    made.reset({ n: 0 });
+    made.touch({ n: 1 });
+    await vi.advanceTimersByTimeAsync(500);
+    made.touch({ n: 2 });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(sent).toEqual([1]);
+    release({ kind: "saved" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toEqual([1, 2]);
+    expect(made.status()).toBe("saved");
+  });
+
+  it("stops at a conflict, keeps the draft and sends nothing until it is reset", async () => {
+    const { made, sent } = saver(() => ({ kind: "conflict" }));
+    made.reset({ n: 0 });
+    made.touch({ n: 1 });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(made.status()).toBe("conflict");
+    made.touch({ n: 2 });
+    await vi.advanceTimersByTimeAsync(5000);
+    await made.flush();
+    expect(sent).toEqual([1]);
+    expect(made.draft()).toEqual({ n: 2 });
+    made.reset({ n: 7 });
+    expect([made.status(), made.draft()]).toEqual(["saved", null]);
+  });
+
+  it("names why a save failed and tries again on a flush", async () => {
+    let fail = true;
+    const { made, sent, seen } = saver(() => (fail ? { kind: "failed", reason: "disk is full" } : { kind: "saved" }));
+    made.reset({ n: 0 });
+    made.touch({ n: 1 });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(seen[seen.length - 1]).toEqual(["failed", "disk is full"]);
+    fail = false;
+    await made.flush();
+    expect(sent).toEqual([1, 1]);
+    expect(made.status()).toBe("saved");
+  });
+});
+
+const card: ModelCard = {
+  id: "m", name: "Model", engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
+  caps: { create: true, refine: false, mask: "none", edit_by_words: false, references: 0, lora: false, negative_prompt: true, preview: false, cancel: true, upscale: true },
+  defaults: { width: 1024, height: 1024, steps: 20, guidance: null, sampler: null, scheduler: null },
+  size: { min_side: 256, max_side: 2048, multiple: 16, max_pixels: 1024 * 1024 }, params: [],
+};
+
+const project = (id: string, change: Partial<Project> = {}): Project => ({
+  id, version: 1, name: `Project ${id}`, created_at: 1, opened_at: 2, changed_at: 2, pinned: false, settings: {}, prompt_history: [], boards: [], revision: 1, author: "api", ...change,
+});
+
+type Call = { method: string; path: string; body: Record<string, unknown> | null; rev: string | null };
+
+/** A stand-in for the service: the projects it holds, what it was asked, and how it answers the next saves. */
+function service(projects: Record<string, Project>) {
+  const calls: Call[] = [];
+  const state = { refuse: null as null | { status: number; body: Record<string, unknown> }, broken: {} as Record<string, { status: number; body: Record<string, unknown> }> };
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+    const path = url.replace(/^https?:\/\/[^/]+/, "");
+    const method = init.method ?? "GET";
+    const body = typeof init.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : null;
+    calls.push({ method, path, body, rev: new Headers(init.headers).get("x-project-rev") });
+    if (path === "/models") return json({ models: [card] });
+    if (path.startsWith("/works")) return json({ works: [], next: null });
+    if (path.startsWith("/prompts/history")) return json({ history: [], kept: 100 });
+    if (path.startsWith("/projects?") || path === "/projects") {
+      if (method === "POST") {
+        const made = project(`new${Object.keys(projects).length}`, { name: String(body?.name ?? "Project 1") });
+        projects[made.id] = made;
+        return json(made);
+      }
+      return json({ projects: Object.values(projects).map((one) => summary(one.id, { name: one.name, revision: one.revision })), total: Object.keys(projects).length, continue: null });
+    }
+    if (path === "/tasks") return json({ id: `t${calls.length}`, recipe: body, units: [] });
+    const pid = /^\/projects\/([^/]+)/.exec(path)?.[1] ?? "";
+    if (state.broken[pid]) return json(state.broken[pid].body, state.broken[pid].status);
+    const found = projects[pid];
+    if (!found) return json({ error: "project_not_found", detail: `no project ${pid}` }, 404);
+    if (method === "PUT") {
+      if (state.refuse) return json(state.refuse.body, state.refuse.status);
+      projects[pid] = { ...found, settings: (body?.settings ?? found.settings) as Record<string, unknown>, revision: found.revision + 1 };
+    }
+    return json(projects[pid]);
+  });
+  return { calls, state, puts: () => calls.filter((call) => call.method === "PUT") };
+}
+
+describe("the open project", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    // no request of a test may leave the test: every one is answered by the stand-in
+    service({});
+    localStorage.clear();
+    useCreate.setState(useCreate.getInitialState(), true);
+    useKept.setState({ defaults: {} });
+    useProjects.setState({ conflict: null, notice: null, problem: null, unopened: null });
+    useStore.setState({ section: "create" });
+  });
+  afterEach(async () => {
+    await useProjects.getState().leave();
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  const saved = {
+    form: { recipe: { model: "m", prompt: "a red kite", width: 1024, height: 1024, count: 2, steps: 30 }, seedMode: "random", prompt: "a red kite", negative: "" },
+    palette: "kept by an agent",
+  };
+
+  it("gives the form the project's settings without saving them back, then saves an edit half a second later on the revision it read", async () => {
+    const fake = service({ p1: project("p1", { settings: saved, revision: 4 }) });
+    expect(await useProjects.getState().open("p1")).toBe(true);
+    const form = useCreate.getState();
+    expect([form.prompt, form.count, form.steps, currentProjectId()]).toEqual(["a red kite", 2, "30", "p1"]);
+    expect(localStorage.getItem("art-studio:project")).toBe("p1");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS * 4);
+    expect(fake.puts()).toEqual([]);
+    expect(useProjects.getState().status).toBe("saved");
+
+    useCreate.getState().set({ prompt: "a red kite at dusk" });
+    expect(useProjects.getState().status).toBe("pending");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS - 1);
+    expect(fake.puts()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    const [put] = fake.puts();
+    expect(put.rev).toBe("4");
+    const settings = put.body?.settings as typeof saved;
+    expect(settings.form.prompt).toBe("a red kite at dusk");
+    expect(settings.palette).toBe("kept by an agent");
+    expect([useProjects.getState().status, useProjects.getState().current?.revision]).toEqual(["saved", 5]);
+  });
+
+  it("stops at a save someone else made first: names the revision and who, sends nothing more, and takes the saved version on request", async () => {
+    const fake = service({ p2: project("p2", { settings: saved, revision: 2 }) });
+    await useProjects.getState().open("p2");
+    fake.state.refuse = { status: 409, body: { error: "project_changed", detail: "project p2 is at revision 3", revision: 3, changed_by: "window:other" } };
+    useCreate.getState().set({ prompt: "mine" });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(useProjects.getState().status).toBe("conflict");
+    expect(useProjects.getState().conflict).toEqual({ revision: 3, changedBy: "window:other" });
+    useCreate.getState().set({ prompt: "mine, edited again" });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS * 6);
+    expect(fake.puts()).toHaveLength(1);
+
+    fake.state.refuse = null;
+    await useProjects.getState().takeSaved();
+    expect(useCreate.getState().prompt).toBe("a red kite");
+    expect([useProjects.getState().status, useProjects.getState().conflict]).toEqual(["saved", null]);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS * 4);
+    expect(fake.puts()).toHaveLength(1);
+  });
+
+  it("saves the draft of a conflict as a new project and goes on in it", async () => {
+    const fake = service({ p3: project("p3", { settings: saved, revision: 2 }) });
+    await useProjects.getState().open("p3");
+    fake.state.refuse = { status: 409, body: { error: "project_changed", detail: "x", revision: 3, changed_by: "agent" } };
+    useCreate.getState().set({ prompt: "my draft" });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    fake.state.refuse = null;
+    await useProjects.getState().saveAsNew();
+    const current = useProjects.getState().current;
+    expect(current?.id).not.toBe("p3");
+    const put = fake.puts().find((call) => call.path === `/projects/${current?.id}`);
+    expect((put?.body?.settings as typeof saved).form.prompt).toBe("my draft");
+    expect([useProjects.getState().conflict, useProjects.getState().status, useCreate.getState().prompt]).toEqual([null, "saved", "my draft"]);
+  });
+
+  it("takes a version saved elsewhere at once while nothing here waits, and asks when something does", async () => {
+    const fake = service({ p4: project("p4", { settings: saved, revision: 2 }) });
+    await useProjects.getState().open("p4");
+    useProjects.getState().changedElsewhere(2, "agent");
+    expect(fake.calls.filter((call) => call.method === "GET" && call.path === "/projects/p4")).toHaveLength(0);
+    useProjects.getState().changedElsewhere(3, "agent");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.calls.filter((call) => call.method === "GET" && call.path === "/projects/p4")).toHaveLength(1);
+    useCreate.getState().set({ prompt: "not saved yet" });
+    useProjects.getState().changedElsewhere(9, "window:other");
+    expect(useProjects.getState().conflict).toEqual({ revision: 9, changedBy: "window:other" });
+  });
+
+  it("marks a setting the project overrides, and takes the mark off when it is made the default", async () => {
+    service({ p5: project("p5", { settings: saved }) });
+    await useProjects.getState().open("p5");
+    const settings = () => { const { steps, guidance, sampler, scheduler, raw } = useCreate.getState(); return { steps, guidance, sampler, scheduler, raw }; };
+    expect(changedFields(settings(), card, useKept.getState().defaults.m)).toEqual(["steps"]);
+    makeDefault("steps");
+    expect(changedFields(settings(), card, useKept.getState().defaults.m)).toEqual([]);
+    expect(useKept.getState().defaults.m).toEqual({ steps: 30 });
+  });
+
+  it("sends the project with each task, marks the task with it, and sends none outside a project", async () => {
+    const fake = service({ p6: project("p6") });
+    useCreate.setState({ models: [card], modelId: "m", prompt: "a sea" });
+    await useProjects.getState().open("p6");
+    await useCreate.getState().press();
+    const inside = fake.calls.find((call) => call.path === "/tasks");
+    expect(inside?.body?.project).toBe("p6");
+    expect(useCreate.getState().tasks[0].project).toBe("p6");
+    await useProjects.getState().leave();
+    expect([currentProjectId(), localStorage.getItem("art-studio:project")]).toEqual([null, null]);
+    await useCreate.getState().press();
+    const outside = fake.calls.filter((call) => call.path === "/tasks")[1];
+    expect(outside.body && "project" in outside.body).toBe(false);
+    expect(inProject(useCreate.getState().tasks, "p6")).toHaveLength(1);
+    expect(inProject(useCreate.getState().tasks, null)).toHaveLength(2);
+  });
+
+  it("starts a project from the prompt of the field and keeps the form typed for it", async () => {
+    const fake = service({});
+    useCreate.setState({ models: [card], modelId: "m", prompt: "a lighthouse in fog // note" });
+    expect(await useProjects.getState().startFromPrompt()).toBe(true);
+    const made = fake.calls.find((call) => call.method === "POST" && call.path === "/projects");
+    expect(made?.body).toEqual({ name: "a lighthouse in fog" });
+    expect(useCreate.getState().prompt).toBe("a lighthouse in fog // note");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect((fake.puts()[0].body?.settings as typeof saved).form.prompt).toBe("a lighthouse in fog // note");
+  });
+
+  it("opens Home once with the reason when the project of the last session does not open, and does not try it again", async () => {
+    const fake = service({});
+    fake.state.broken.dead1 = { status: 422, body: { error: "project_bad_json", detail: "project.json is not JSON. Restore it from a backup." } };
+    localStorage.setItem("art-studio:project", "dead1");
+    await useProjects.getState().boot();
+    expect(useProjects.getState().unopened).toEqual({ id: "dead1", detail: "project.json is not JSON. Restore it from a backup." });
+    expect(useStore.getState().section).toBe("home");
+    expect([localStorage.getItem("art-studio:project"), currentProjectId()]).toEqual([null, null]);
+    useProjects.setState({ unopened: null });
+    useStore.setState({ section: "create" });
+    await useProjects.getState().boot();
+    expect([useProjects.getState().unopened, useStore.getState().section]).toEqual([null, "create"]);
+  });
+
+  it("reads the form a project keeps, and tells a form that is not one", () => {
+    expect(formOf({})).toBeNull();
+    expect(formOf(saved)).toBe(saved.form);
+    expect(formOf({ form: { recipe: {}, seedMode: "random", prompt: "", negative: "" } })).toBe("bad");
+    expect(formOf({ form: 3 })).toBe("bad");
+  });
+});
+
+describe("the prompt history in the field", () => {
+  beforeEach(() => {
+    useCreate.setState(useCreate.getInitialState(), true);
+    usePromptHistory.setState({ items: [{ prompt: "newest", at: 3 }, { prompt: "middle", at: 2 }, { prompt: "oldest", at: 1 }], error: null });
+  });
+
+  it("walks older and newer through the service's history and brings back what was typed past the newest", () => {
+    const step = useFeed.getState().stepPrompt;
+    useCreate.getState().set({ prompt: "what I was typing" });
+    step("older");
+    expect(useCreate.getState().prompt).toBe("newest");
+    step("older");
+    step("older");
+    expect(useCreate.getState().prompt).toBe("oldest");
+    step("older");
+    expect(useCreate.getState().prompt).toBe("oldest");
+    step("newer");
+    step("newer");
+    expect(useCreate.getState().prompt).toBe("newest");
+    step("newer");
+    expect(useCreate.getState().prompt).toBe("what I was typing");
+    step("newer");
+    expect(useCreate.getState().prompt).toBe("what I was typing");
+  });
+
+  it("takes an entry edited after a step as the new text being typed", () => {
+    const step = useFeed.getState().stepPrompt;
+    useCreate.getState().set({ prompt: "first draft" });
+    step("older");
+    useCreate.getState().set({ prompt: "newest, edited" });
+    step("older");
+    expect(useCreate.getState().prompt).toBe("newest");
+    step("newer");
+    expect(useCreate.getState().prompt).toBe("newest, edited");
+  });
+});

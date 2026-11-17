@@ -152,16 +152,17 @@ export function resetSettings(): void {
   useKept.getState().offerUndo({ words: { key: "create.form.wasReset" }, run: () => useCreate.getState().setForm(before) });
 }
 
-type Snapshot = { recipe: Recipe; seedMode: SeedMode; prompt: string; negative: string };
+/** The form as it stands: what a preset keeps and what a project saves. */
+export type Snapshot = { recipe: Recipe; seedMode: SeedMode; prompt: string; negative: string };
 
-function snapshot(): Snapshot | null {
+export function snapshot(): Snapshot | null {
   const state = useCreate.getState();
   const model = modelNow();
   return model ? { recipe: formRecipe(state, model), seedMode: modeOf(state.seedMode, state.seed), prompt: state.prompt, negative: state.negative } : null;
 }
 
 /** Gives the form a kept recipe: the model, the size, the settings, the sections; the prompt only when asked. */
-function applyRecipe(recipe: Recipe, seedMode: SeedMode, words: { prompt: string; negative: string } | null): boolean {
+export function applyRecipe(recipe: Recipe, seedMode: SeedMode, words: { prompt: string; negative: string } | null): boolean {
   const state = useCreate.getState();
   const model = state.models.find((card) => card.id === recipe.model);
   if (!model) return false;

@@ -391,6 +391,18 @@
       "top": "Borda superior",
       "bottom": "Borda inferior"
     },
+    "history": {
+      "title": "Histórico de prompts",
+      "search": "Buscar nos prompts",
+      "scope": "De quem são os prompts",
+      "project": "Este projeto",
+      "all": "Todo o trabalho",
+      "failed": "Não foi possível ler o histórico: {{detail}}",
+      "nothingFor": "Nenhum prompt com “{{text}}”.",
+      "empty": "Ainda não há prompts. Cada prompt lançado fica guardado aqui, os últimos {{kept}}.",
+      "keys": "Alt+↑ e Alt+↓ no campo percorrem estes prompts; um passo além do mais recente devolve o que você estava digitando. Ficam guardados os últimos {{kept}}.",
+      "keysRow": "Histórico de prompts: mais antigo e mais recente"
+    },
     "layer": {
       "references": "Referências",
       "style": "Estilo",
@@ -1562,6 +1574,171 @@
       "open": "abrir",
       "delete": "excluir",
       "close": "fechar"
+    }
+  },
+  "projects": {
+    "group": "Projetos",
+    "none": "Sem projeto",
+    "title": "Projetos",
+    "count": "Ao todo: {{count}}",
+    "search": "Buscar por nome",
+    "sort": {
+      "label": "Ordem",
+      "opened": "Abertura",
+      "changed": "Alteração",
+      "created": "Criação",
+      "name": "Nome"
+    },
+    "view": {
+      "label": "Exibição",
+      "grid": "Grade",
+      "list": "Lista"
+    },
+    "new": "Novo projeto",
+    "toHome": "Início",
+    "import": {
+      "open": "Importar…",
+      "label": "Caminho completo do arquivo do projeto",
+      "placeholder": "D:\\Projetos\\porto.art-project.zip",
+      "run": "Importar o projeto",
+      "hint": "Digite ou cole o caminho completo de um arquivo feito por “Exportar como um único arquivo”. Um novo projeto é criado com cópias das suas imagens; nada do que existe muda."
+    },
+    "listFailed": "Não foi possível listar os projetos: {{detail}}",
+    "nothingFor": "Nada para “{{text}}”.",
+    "clearSearch": "Limpar a busca",
+    "emptyAbout": "Um projeto guarda os ajustes do formulário, o histórico de prompts, os quadros e as imagens criadas nele. Ainda não há nenhum.",
+    "groups": {
+      "pinned": "Fixados",
+      "today": "Hoje",
+      "week": "Esta semana",
+      "earlier": "Antes"
+    },
+    "broken": {
+      "title": "O projeto {{id}} não abre",
+      "toBin": "Mover para a lixeira"
+    },
+    "openNamed": "Abrir o projeto {{name}}",
+    "noPictures": "Ainda sem imagens",
+    "renameOf": "Novo nome de {{name}}",
+    "running": "sendo criadas: {{count}}",
+    "openedOn": "aberto em {{date}}",
+    "pin": "Fixar",
+    "unpin": "Desafixar",
+    "rename": "Renomear",
+    "duplicate": "Duplicar com as imagens",
+    "export": "Exportar como um único arquivo…",
+    "delete": "Excluir o projeto (as imagens ficam)",
+    "deleteBusy": "Imagens deste projeto estão sendo criadas: pare-as ou aguarde e depois exclua",
+    "undo": "Desfazer",
+    "dismiss": "Fechar",
+    "deleted": "O projeto “{{name}}” foi para a lixeira; as imagens continuam na biblioteca.",
+    "duplicated": "Foi feita uma cópia: “{{name}}”, imagens copiadas: {{count}}.",
+    "exported": "O projeto foi gravado em {{path}}.",
+    "imported": "O projeto “{{name}}” foi importado, imagens: {{count}}.",
+    "draftExported": "Seu rascunho foi salvo como {{name}}.",
+    "settingsUnreadable": "Não foi possível ler os ajustes do formulário guardados em “{{name}}”. O formulário fica como está; eles são substituídos quando você o alterar.",
+    "modelGone": "“{{name}}” guarda ajustes para o modelo {{model}}, que não está instalado. O formulário fica como está; instale o modelo e abra o projeto de novo.",
+    "copyName": "{{name}} (cópia)",
+    "save": {
+      "saved": "salvo",
+      "pending": "ainda não salvo",
+      "saving": "salvando…",
+      "conflict": "alterado em outro lugar",
+      "failed": "não salvo",
+      "failedWhy": "não salvo: {{detail}}",
+      "retry": "Tentar de novo"
+    },
+    "conflict": {
+      "by": {
+        "window": "O projeto “{{name}}” foi alterado em outra janela. Suas alterações aqui não estão salvas.",
+        "agent": "O projeto “{{name}}” foi alterado por um agente. Suas alterações aqui não estão salvas.",
+        "other": "O projeto “{{name}}” foi alterado por outro programa. Suas alterações aqui não estão salvas."
+      },
+      "saveAsNew": "Salvar o meu como novo projeto",
+      "takeSaved": "Ficar com a versão salva",
+      "exportDraft": "Exportar meu rascunho"
+    },
+    "switcher": {
+      "title": "Trocar de projeto",
+      "placeholder": "Nome do projeto…",
+      "new": "Novo projeto",
+      "newNamed": "Novo projeto “{{name}}”",
+      "none": "Trabalhar sem projeto",
+      "all": "Todos os projetos",
+      "open": "Imagens sendo criadas",
+      "recent": "Recentes",
+      "current": "aberto agora"
+    },
+    "command": {
+      "switch": "Projetos: trocar ({{keys}})",
+      "new": "Projetos: novo projeto a partir do formulário",
+      "page": "Projetos: todos os projetos",
+      "home": "Projetos: início",
+      "leave": "Projetos: trabalhar sem projeto",
+      "rename": "Projetos: renomear o projeto aberto",
+      "pin": "Projetos: fixar o projeto aberto",
+      "unpin": "Projetos: desafixar o projeto aberto",
+      "duplicate": "Projetos: duplicar o projeto aberto com as imagens",
+      "export": "Projetos: exportar o projeto aberto como um único arquivo",
+      "boards": "Projetos: quadros do projeto aberto"
+    },
+    "boards": {
+      "title": "Quadros de “{{name}}”",
+      "about": "Um quadro é uma lista nomeada e ordenada de imagens do projeto. Excluir um quadro nunca exclui imagens.",
+      "name": "Nome do quadro",
+      "count": "quadros: {{count}}",
+      "addShown": "Adicionar a imagem na tela",
+      "noPicture": "Não há imagem pronta na tela Criar",
+      "already": "Esta imagem já está no quadro",
+      "delete": "Excluir o quadro {{name}}",
+      "deleted": "O quadro “{{name}}” foi excluído; as imagens ficam.",
+      "empty": "Ainda não há imagens neste quadro.",
+      "earlier": "Mover para antes",
+      "later": "Mover para depois",
+      "remove": "Tirar do quadro",
+      "newPlaceholder": "Nome de um novo quadro",
+      "create": "Adicionar um quadro",
+      "none": "Este projeto ainda não tem quadros."
+    }
+  },
+  "home": {
+    "title": "O que criar?",
+    "kicker": {
+      "local": "No computador",
+      "cloud": "Nuvem",
+      "mixed": "Computador + nuvem"
+    },
+    "modeUnknown": "Não foi possível ler o modo",
+    "startWith": "Começar com:",
+    "start": {
+      "edit": "Uma imagem para editar",
+      "upscale": "Uma imagem para ampliar",
+      "scenario": "Um cenário",
+      "dataset": "Um conjunto para LoRA",
+      "canvas": "Uma tela vazia",
+      "later": "Começar com uma imagem para editar ou ampliar, ou com uma tela vazia, chegará junto com a tela em uma versão futura. Por enquanto: crie uma imagem aqui e depois amplie ou refine na tela Criar."
+    },
+    "continue": "Continuar",
+    "continueHere": "Continuar de onde você parou",
+    "continueNamed": "Continuar de onde você parou: {{name}}",
+    "allProjects": "Todos os projetos",
+    "samples": "Experimente um exemplo",
+    "samplesAbout": "Ainda não há projetos. Escolha um prompt de exemplo, mude como quiser e pressione Criar: a primeira imagem inicia o seu primeiro projeto.",
+    "try": "Experimentar",
+    "tryNamed": "Colocar este prompt no campo: {{text}}",
+    "unopened": "O projeto em que você trabalhou da última vez não abriu, então o estúdio começou aqui. {{detail}}",
+    "library": {
+      "title": "Ainda não há nenhum modelo instalado",
+      "noSet": "Nenhum conjunto de modelos serve para a placa de vídeo deste computador. Escolha você mesmo um modelo na tela Modelos.",
+      "set": "Recomendado para este computador: {{name}} — {{role}}",
+      "needs": "placa de vídeo a partir de {{gb}} GB",
+      "size": "{{size}} para baixar",
+      "free": "{{size}} livres no disco",
+      "downloading": "Baixando… {{pct}}%",
+      "failed": "Downloads que falharam: {{count}}.",
+      "sortOut": "Resolver",
+      "install": "Instalar {{name}} · {{size}}",
+      "toModels": "Abrir Modelos"
     }
   }
 }

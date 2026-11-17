@@ -17,6 +17,7 @@ import ModelsSection from "../setup/ModelsSection";
 import PresetsSection from "../setup/PresetsSection";
 import HelpModal from "./HelpModal";
 import DownloadsMark from "../models/DownloadsMark";
+import ProjectChip from "../projects/ProjectChip";
 
 // The status line in the header: the app's current action, expanding on click into the full journal.
 function StatusBar() {
@@ -181,6 +182,7 @@ export default function TopBar() {
         <span className="hidden sm:inline" aria-hidden="true">Studio</span>
         <span className="hidden lg:inline mono font-normal text-[11px] text-[var(--color-muted)] tracking-normal" title={t("app.name") + " v" + __APP_VERSION__}>v{__APP_VERSION__}</span>
       </span>
+      {ready && <ProjectChip />}
       <StatusBar />
       {ready && <DownloadsMark />}
       {ready && <MoreMenu onHelp={() => setHelp(true)} onSettings={() => openSettingsAt("models")} />}

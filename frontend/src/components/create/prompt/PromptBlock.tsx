@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { CircleHelp, Dices, Eraser, History, Palette, ScanSearch, Shuffle, Tag } from "lucide-react";
 import type { ModelCard } from "../../../lib/art";
@@ -9,6 +9,7 @@ import { EmptyPromptError, bundledSource, rollPrompt } from "./dice";
 import { replaceWith as replace, takeBack } from "./replace";
 import FrameCard from "./FrameCard";
 import GuidePanel from "./GuidePanel";
+import HistoryPanel from "./HistoryPanel";
 import PromptField from "./PromptField";
 import { usePromptUi } from "./promptUi";
 
@@ -18,7 +19,6 @@ const LATER = [
   { id: "variants", Icon: Shuffle },
   { id: "triggers", Icon: Tag },
   { id: "describe", Icon: ScanSearch },
-  { id: "history", Icon: History },
 ] as const;
 
 /** The prompt of the Create screen: its toolbar, the box with the syntax and the suggestions, the camera card, "Avoid" and the guide. */
@@ -38,6 +38,8 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
   const undo = usePromptUi((s) => s.undo);
   const { setView, toggleAvoid, toggleGuide, closeGuide, setDiceError } = usePromptUi.getState();
   const guideButton = useRef<HTMLButtonElement>(null);
+  const historyButton = useRef<HTMLButtonElement>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const avoid = avoidState(model);
 
   const replaceAll = (text: string) => replace(boxRef.current, text, { show: true, undoable: true });
@@ -67,6 +69,7 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
     { id: "prompt.clear", label: t("create.prompt.clear"), group, run: clear },
     { id: "prompt.dice", label: t("create.prompt.dice"), group, run: () => void roll() },
     { id: "prompt.guide", label: t("create.prompt.guide"), group, run: toggleGuide },
+    { id: "prompt.history", label: t("create.history.title"), group, run: () => setHistoryOpen(true) },
     {
       id: "prompt.avoid", group, run: toggleAvoid, disabled: !avoid.usable,
       label: avoid.usable ? t("create.prompt.avoid") : `${t("create.prompt.avoid")}: ${t(avoid.reason === "noModel" ? "create.prompt.avoidNoModel" : "create.prompt.avoidUnused")}`,
@@ -93,6 +96,7 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
             <button key={id} type="button" className="cr-icon" disabled title={t("create.prompt.soonFor", { name })} aria-label={name}><Icon size={16} /></button>
           );
         })}
+        <button ref={historyButton} type="button" className={`cr-icon${historyOpen ? " on" : ""}`} title={t("create.history.title")} aria-label={t("create.history.title")} aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}><History size={16} /></button>
         <button type="button" className="cr-icon" title={t("create.prompt.dice")} aria-label={t("create.prompt.dice")} onClick={() => void roll()}><Dices size={16} /></button>
         <button ref={guideButton} type="button" className={`cr-icon${guideOpen ? " on" : ""}`} title={t("create.prompt.guide")} aria-label={t("create.prompt.guide")} aria-expanded={guideOpen} onClick={toggleGuide}><CircleHelp size={16} /></button>
         <button type="button" className="cr-icon" title={t("create.prompt.clear")} aria-label={t("create.prompt.clear")} disabled={value === ""} onClick={clear}><Eraser size={16} /></button>
@@ -114,6 +118,7 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
       {editRefused && <div className="pf-fail" role="alert"><span>{t("create.prompt.editRefused")}</span></div>}
       <AvoidRow model={model} />
       {guideOpen && <GuidePanel anchor={guideButton} model={model} onClose={closeGuide} onUse={replaceAll} />}
+      {historyOpen && <HistoryPanel anchor={historyButton} onClose={() => setHistoryOpen(false)} onUse={replaceAll} />}
     </>
   );
 }

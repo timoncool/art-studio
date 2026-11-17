@@ -60,6 +60,8 @@ export type Task = { id: string; recipe: Recipe; units: Unit[] };
 export type WorkSummary = {
   id: string; created_at: number; width: number; height: number; prompt: string; operation: Operation;
   model: string; seed: number; parent: string | null; task: string | null; favorite: boolean; disliked: boolean;
+  /** The project the work was made in; absent for a work made outside one. */
+  project?: string | null;
 };
 /** A whole work as its sidecar keeps it; the recipe is the prepared one, with every field the model needs filled. */
 export type Work = {
@@ -117,8 +119,9 @@ export const art = {
   assetCoverUrl: (id: string, full = false) => `${BASE}/assets/${encodeURIComponent(id)}/cover${full ? "?size=full" : ""}`,
   assetExampleUrl: (id: string, n: number, full = false) => `${BASE}/assets/${encodeURIComponent(id)}/examples/${n}${full ? "?size=full" : ""}`,
   /** `ahead` asks for the first place in the queue: the service reads it as `first`. */
-  create: (recipe: Recipe, options: { ahead?: boolean } = {}) => post<Task>("/tasks", options.ahead ? { ...recipe, first: true } : recipe),
-  works: (query: { limit?: number; before?: number; task?: string } = {}) => {
+  create: (recipe: Recipe, options: { ahead?: boolean; project?: string | null } = {}) =>
+    post<Task>("/tasks", { ...recipe, ...(options.ahead ? { first: true } : {}), ...(options.project ? { project: options.project } : {}) }),
+  works: (query: { limit?: number; before?: number; task?: string; project?: string } = {}) => {
     const given = Object.entries(query).filter(([, value]) => value != null).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
     return call<{ works: WorkSummary[]; next: number | null }>(`/works${given.length ? `?${given.join("&")}` : ""}`);
   },

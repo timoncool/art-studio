@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { SlidersHorizontal } from "lucide-react";
 import { useChanged, WORKS_CHANGED } from "../../lib/mcpBridge";
@@ -7,7 +7,8 @@ import Lightbox from "../viewer/Lightbox";
 import { itemsOfTask } from "../viewer/lightboxLogic";
 import { CREATE_STEPS } from "../viewer/repeat";
 import { useCreate } from "./createStore";
-import { useSections } from "./sections";
+import { inProject, useProjects } from "../projects/projectStore";
+import { usePlanAsk } from "./usePlanAsk";
 import { LaunchWorkActions } from "./LaunchParts";
 import { useLaunchKeys } from "./useLaunch";
 import { shownOf } from "./taskViews";
@@ -40,12 +41,12 @@ function useModeKeys() {
 
 export default function CreateScreen() {
   const { t } = useTranslation();
-  const loaded = useCreate((s) => s.loaded);
   const loadError = useCreate((s) => s.loadError);
   const load = useCreate((s) => s.load);
   const stored = useCreate((s) => s.tasks);
   const hidden = useFeed((s) => s.hidden);
-  const tasks = useMemo(() => withoutWorks(stored, hidden), [stored, hidden]);
+  const project = useProjects((s) => s.current?.id ?? null);
+  const tasks = useMemo(() => inProject(withoutWorks(stored, hidden), project), [stored, hidden, project]);
   const chosenTask = useCreate((s) => s.activeTask);
   const activeTask = tasks.some((one) => one.id === chosenTask) ? chosenTask : tasks[0]?.id ?? null;
   const activeUnit = useCreate((s) => s.activeUnit);
@@ -55,10 +56,7 @@ export default function CreateScreen() {
   const viewing = useCreate((s) => s.viewing);
   const viewingCompare = useCreate((s) => s.viewingCompare);
   const set = useCreate((s) => s.set);
-  const askPlan = useCreate((s) => s.askPlan);
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
-  const sectionsRevision = useSections((s) => s.revision);
-  const planKey = useCreate((s) => [s.modelId, s.prompt.trim(), s.aspect, s.exactSize ? `${s.exactSize.width}x${s.exactSize.height}` : "", s.count, s.steps, sectionsRevision].join("|"));
   useModeKeys();
   useLaunchKeys();
   useEffect(() => () => { void useFeed.getState().flush(); }, []);
@@ -67,12 +65,7 @@ export default function CreateScreen() {
     const known = useCreate.getState().tasks.some((one) => one.id === notice.task || one.units.some((made) => made.work === notice.work));
     if (!known && !notice.deleted) void load();
   });
-  const asked = useRef("");
-  useEffect(() => {
-    if (!loaded || asked.current === planKey) return;
-    const timer = window.setTimeout(() => { asked.current = planKey; void askPlan(); }, 320);
-    return () => window.clearTimeout(timer);
-  }, [loaded, planKey, askPlan]);
+  usePlanAsk();
   const { task, unit } = shownOf({ tasks, activeTask, activeUnit });
   const units = tasks.flatMap((one) => one.units);
   const running = units.find((one) => one.status === "running");
