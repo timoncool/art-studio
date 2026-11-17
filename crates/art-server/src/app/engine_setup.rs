@@ -107,7 +107,8 @@ pub fn setup_status(repo_root: &Path) -> SetupStatus {
         .all(|c| c.installed);
     let download_pending = comps
         .iter()
-        .filter(|c| c.delivery == Delivery::Download && !c.installed)
+        // a quantization nobody chose is not owed: the catalogue lists every one of every model
+        .filter(|c| c.delivery == Delivery::Download && !c.installed && c.requirement != Requirement::Optional)
         .map(|c| c.size.saturating_sub(c.bytes_on_disk))
         .sum();
     let gpu = crate::engines::hw::gpu_report();

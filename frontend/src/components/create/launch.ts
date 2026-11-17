@@ -1,0 +1,351 @@
+import type { ParseKeys } from "i18next";
+import type { ModelCard, Operation, Recipe, Sides, Size, Work } from "../../lib/art";
+import type { Mode } from "./createLogic";
+import type { PlanLine, TaskView, UnitView } from "./createStore";
+import { isNotInstalled, unavailableKey } from "./modelDownload";
+import type { Problem, Words } from "./sections";
+
+export const VARIATIONS = ["slight", "strong", "alike"] as const;
+export type Variation = (typeof VARIATIONS)[number];
+/** How far a variation moves from the picture: the share of the picture a refinement redraws. */
+export const VARIATION_STRENGTH = { slight: 0.3, strong: 0.6 } as const;
+/** The strength of a refinement in percent; 100 would ignore the start picture, so the control stops below it. */
+export const REFINE = { min: 5, max: 95, step: 5, initial: 60 } as const;
+
+/** What a problem's fix button may do; the form hands these in, the rules stay free of the window. */
+export type Fixes = {
+  openPanel: () => void;
+  openModels: () => void;
+  focusPrompt: () => void;
+  useSize: (size: Size) => void;
+  pickStart: () => void;
+};
+
+/** The strength a control may hold: whole percents inside the range. */
+export const keptStrength = (value: number): number => Math.min(REFINE.max, Math.max(REFINE.min, Math.round(value)));
+
+/** The strength a text being typed already names: a whole number inside the range, else null ("4" on the way to "40" is not one). */
+export function typedStrength(text: string): number | null {
+  if (!/^\d+$/.test(text.trim())) return null;
+  const value = Number(text.trim());
+  return value >= REFINE.min && value <= REFINE.max ? value : null;
+}
+
+export type LaunchState = {
+  mode: Mode;
+  variation: Variation;
+  model: ModelCard | undefined;
+  prompt: string;
+  plan: PlanLine;
+  sides: Sides;
+  /** A refinement has the picture it starts from. */
+  hasStart: boolean;
+  /** A refinement of a picture file has no words: nothing typed and no prompt in the form. */
+  noWords?: boolean;
+  /** The model the picture on screen was made by: "more like this" runs on it, not on the form's. */
+  picture?: { id: string; card: ModelCard | undefined } | null;
+  /** The problems of the form's sections, as `problemsOf` gives them. */
+  sections: Problem[];
+};
+
+/** "More like this" sends the picture's own recipe: the form's model and sections have no say in it. */
+export const ownsRecipe = (mode: Mode, variation: Variation): boolean => mode === "vary" && variation === "alike";
+
+const reworks = (state: LaunchState) => state.mode === "refine" || (state.mode === "vary" && state.variation !== "alike");
+
+/** Everything that stops or spoils the launch as the form stands: the form's own problems first, then its sections'. */
+export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
+  const { mode, model, plan } = state;
+  const found: Problem[] = [];
+  const add = (id: string, words: Words, fix?: Problem["fix"]) => found.push({ id, words, blocks: true, fix });
+  const anotherModel = { words: { key: "create.launch.fix.anotherModel" } satisfies Words, run: fixes.openPanel };
+  if (ownsRecipe(mode, state.variation)) {
+    const picture = state.picture;
+    if (picture && (!picture.card || isNotInstalled(picture.card))) {
+      add("model-unavailable", { key: "create.launch.problem.notInstalled", values: { name: picture.card?.name ?? picture.id } }, { words: { key: "create.launch.fix.openModels" }, run: fixes.openModels });
+    } else if (picture?.card?.unavailable) {
+      add("model-unavailable", { key: unavailableKey(picture.card.unavailable.code) });
+    }
+    return found;
+  }
+  if (!model) {
+    add("no-model", { key: "create.launch.problem.noModel" }, { words: { key: "create.launch.fix.chooseModel" }, run: fixes.openPanel });
+  } else if (isNotInstalled(model)) {
+    add("model-unavailable", { key: "create.launch.problem.notInstalled", values: { name: model.name } }, { words: { key: "create.launch.fix.openModels" }, run: fixes.openModels });
+  } else if (model.unavailable) {
+    add("model-unavailable", { key: unavailableKey(model.unavailable.code) }, anotherModel);
+  } else {
+    const name = model.name;
+    if (reworks(state) && !model.caps.refine) add("cannot-refine", { key: "create.launch.problem.cantRefine", values: { name } }, anotherModel);
+    if (mode === "upscale" && !model.caps.upscale) add("cannot-upscale", { key: "create.launch.problem.cantUpscale", values: { name } }, anotherModel);
+    if (mode === "extend" && model.caps.mask === "none") add("cannot-extend", { key: "create.launch.problem.cantExtend", values: { name } }, anotherModel);
+    if (!mode && !model.caps.create) add("needs-picture", { key: "create.launch.problem.needsPicture", values: { name } }, { words: { key: "create.launch.fix.pickStart" }, run: fixes.pickStart });
+  }
+  if (mode === "refine" && !state.hasStart) add("no-start", { key: "create.launch.problem.noStart" }, { words: { key: "create.launch.fix.pickStart" }, run: fixes.pickStart });
+  if (mode === "refine" && state.noWords) add("empty-prompt", { key: "create.launch.problem.emptyPrompt" }, { words: { key: "create.launch.fix.writePrompt" }, run: fixes.focusPrompt });
+  if (mode === "extend" && state.sides.left + state.sides.right + state.sides.top + state.sides.bottom === 0) add("no-sides", { key: "create.launch.problem.noSides" });
+  if (!mode) {
+    if (state.prompt.trim() === "") add("empty-prompt", { key: "create.launch.problem.emptyPrompt" }, { words: { key: "create.launch.fix.writePrompt" }, run: fixes.focusPrompt });
+    // a model that cannot run is refused by the plan too: that is one reason, not two
+    if (!model || model.unavailable) return [...found, ...state.sections];
+    if (plan.state === "refused") {
+      const size = plan.refusal.alternative;
+      add("refused", { key: "create.launch.problem.refused", values: { text: plan.text } },
+        size ? { words: { key: "create.launch.fix.useSize", values: { width: size.width, height: size.height } }, run: () => fixes.useSize(size) } : undefined);
+    }
+    if (plan.state === "ok" && plan.fit === "does_not_fit") add("does-not-fit", { key: "create.launch.problem.doesNotFit" }, anotherModel);
+  }
+  return mode === "upscale" || mode === "extend" ? found : [...found, ...state.sections];
+}
+
+
+/** The start picture of a refinement takes the stage only while no task is on it: a picture being made or a result is never swapped out for it. */
+export const startOnStage = <Start,>(start: Start | null, unit: object | null): Start | null => (unit ? null : start);
+
+export const blocking = (problems: Problem[]): Problem[] => problems.filter((problem) => problem.blocks);
+
+export type Route = {
+  model: string | null;
+  size: Size | null;
+  /** How many pictures one press makes. */
+  pictures: number;
+  /** The plan's time for all of them; null when the plan has no measure or the press is not a plain creation. */
+  seconds: number | null;
+  slower: boolean;
+};
+
+/** Where the press takes its settings from and what it makes: the visible line under the main button. */
+export function routeOf(state: {
+  mode: Mode; model: ModelCard | undefined; size: Size | null; count: number; plan: PlanLine;
+  /** The picture a mode works on. */
+  shown: Size | null; factor: number; sides: Sides;
+}): Route {
+  const { mode, shown } = state;
+  const planned = !mode && state.plan.state === "ok" ? state.plan : null;
+  const size = mode === "upscale" ? shown && { width: shown.width * state.factor, height: shown.height * state.factor }
+    : mode === "extend" ? shown && { width: shown.width + state.sides.left + state.sides.right, height: shown.height + state.sides.top + state.sides.bottom }
+    : mode ? shown : state.size;
+  return {
+    model: state.model?.name ?? null, size,
+    pictures: mode === "upscale" || mode === "extend" ? 1 : state.count,
+    seconds: planned?.seconds ?? null, slower: planned?.fit === "with_offload",
+  };
+}
+
+export type MenuEntry = {
+  id: "create" | NonNullable<Mode> | "four";
+  /** The mode the button is in now. */
+  on: boolean;
+  /** False for an entry that works on a finished picture while none is on screen. */
+  ready: boolean;
+};
+
+/** The menu beside the main button: the modes to choose by hand, then the quick launches of the picture on screen. */
+export function buttonMenu(mode: Mode, hasPicture: boolean): { modes: MenuEntry[]; quick: MenuEntry[] } {
+  const entry = (id: MenuEntry["id"], ready: boolean): MenuEntry => ({ id, on: id === (mode ?? "create"), ready });
+  return {
+    modes: [entry("create", true), entry("vary", hasPicture), entry("refine", true), entry("upscale", hasPicture), entry("extend", hasPicture)],
+    quick: [{ id: "four", on: false, ready: hasPicture }],
+  };
+}
+
+/** A measured time as a clock: 0:40, 1:05, 1:02:03. */
+export function clock(seconds: number): string {
+  const whole = Math.max(0, Math.round(seconds));
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const [hours, minutes, rest] = [Math.floor(whole / 3600), Math.floor((whole % 3600) / 60), whole % 60];
+  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(rest)}` : `${minutes}:${pad(rest)}`;
+}
+
+/** A planned time in a person's units: seconds below a minute and a half, whole minutes above. */
+export function span(seconds: number): Words {
+  const whole = Math.max(1, Math.round(seconds));
+  return whole < 90 ? { key: "create.launch.seconds", values: { value: whole } } : { key: "create.launch.minutes", values: { value: Math.round(whole / 60) } };
+}
+
+
+/** What is left as a rounded estimate in a person's units: up to the next 5 s below a minute, whole minutes below an hour, hours with minutes above. */
+export function remaining(seconds: number): Words {
+  const whole = Math.max(0, seconds);
+  if (whole <= 55) return { key: "create.launch.leftSeconds", values: { value: Math.max(5, Math.ceil(whole / 5) * 5) } };
+  const minutes = Math.max(1, Math.round(whole / 60));
+  if (minutes < 60) return { key: "create.launch.leftMinutes", values: { value: minutes } };
+  return { key: "create.launch.leftHours", values: { hours: Math.floor(minutes / 60), minutes: minutes % 60 } };
+}
+
+export type LaunchKey = "vary" | "upscale";
+type KeyFields = { key: string; code: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean; repeat: boolean };
+
+/** The single keys of a finished picture, by their place on the keyboard so any layout gives them: V opens its variations, U its enlargement. */
+export function launchKey(event: KeyFields): LaunchKey | null {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.repeat) return null;
+  if (event.code === "KeyV" || (!event.code && event.key.toLowerCase() === "v")) return "vary";
+  if (event.code === "KeyU" || (!event.code && event.key.toLowerCase() === "u")) return "upscale";
+  return null;
+}
+
+type Paced = Pick<UnitView, "step" | "pace" | "stepAt">;
+
+/** The measured seconds per step after a progress event; the way to the first step holds the model's loading and is not a sample. */
+export function paceAfter(before: Paced, step: number, now: number): { pace: number | null; stepAt: number | undefined } {
+  const moved = step - before.step;
+  if (moved <= 0) return { pace: before.pace ?? null, stepAt: before.stepAt };
+  if (before.step === 0 || before.stepAt == null) return { pace: before.pace ?? null, stepAt: now };
+  const sample = (now - before.stepAt) / 1000 / moved;
+  return { pace: before.pace == null ? sample : before.pace * 0.7 + sample * 0.3, stepAt: now };
+}
+
+const working = (unit: UnitView) => unit.status === "queued" || unit.status === "running";
+
+/** Seconds one picture of the task takes: by the measured pace of this run, else by the plan it was queued with. */
+function perPicture(task: TaskView, unit: UnitView | undefined): number | null {
+  if (unit?.pace != null && unit.steps > 0) return unit.pace * unit.steps;
+  return task.planned ?? null;
+}
+
+/** Seconds until the task's last picture: the service's own count when it sends one, else the pace measured here, else the plan. */
+export function leftOf(task: TaskView, now: number): number | null {
+  const running = task.units.find((unit) => unit.status === "running");
+  const waiting = task.units.filter((unit) => unit.status === "queued").length;
+  const each = perPicture(task, running ?? task.units.find((unit) => unit.pace != null));
+  let own = 0;
+  // the caller's clock ticks once a second and may be behind the moment an event came
+  const since = (at: number) => Math.max(0, now - at) / 1000;
+  if (running) {
+    if (running.eta != null && running.etaAt != null) own = running.eta - since(running.etaAt);
+    else if (running.pace != null && running.steps > 0 && running.stepAt != null) own = (running.steps - running.step) * running.pace - since(running.stepAt);
+    else if (task.planned != null && running.startedAt != null) own = task.planned - since(running.startedAt);
+    else return null;
+  } else if (waiting === 0) return null;
+  if (waiting > 0 && each == null) return running ? Math.max(0, Math.round(own)) : null;
+  return Math.max(0, Math.round(Math.max(0, own) + waiting * (each ?? 0)));
+}
+
+
+/** What is left of the task as words; nothing once the task outlives its estimate, so no "~5 s left" stands still. */
+export function estimateOf(task: TaskView, now: number): Words | null {
+  const left = leftOf(task, now);
+  return left == null || left <= 0 ? null : remaining(left);
+}
+
+const STAGE_KEYS = {
+  loading: "create.stage.loading", encoding: "create.stage.encoding", sampling: "create.stage.sampling",
+  decoding: "create.stage.decoding", upscaling: "create.stage.upscaling", saving: "create.stage.saving",
+} as const satisfies Record<string, ParseKeys>;
+
+/** The words of a phase: a unit that runs and has named no stage yet is starting its engine. */
+export function stageKey(stage: string | null): ParseKeys {
+  if (stage === null) return "create.launch.starting";
+  return stage in STAGE_KEYS ? STAGE_KEYS[stage as keyof typeof STAGE_KEYS] : "create.launch.working";
+}
+
+/** The progress of the picture on screen: "Picture 2/4 · Step 7/20 · 1.23 s/step · ~40 s left", or its phase and how long it lasts. */
+export function progressLine(task: TaskView, unit: UnitView, now: number, decimal: (value: number) => string): Words[] {
+  if (unit.status === "queued") return [unit.position ? { key: "create.queued", values: { position: unit.position } } : { key: "create.waiting" }];
+  const parts: Words[] = [];
+  if (task.units.length > 1) parts.push({ key: "create.launch.picture", values: { index: unit.index + 1, total: task.units.length } });
+  if (unit.stage === "sampling" && unit.steps > 0) {
+    parts.push({ key: "create.launch.stepOf", values: { step: unit.step, steps: unit.steps } });
+    if (unit.pace != null) parts.push({ key: "create.launch.pace", values: { value: decimal(unit.pace) } });
+  } else {
+    parts.push({ key: stageKey(unit.stage) });
+    const lasted = unit.stageAt == null ? 0 : (now - unit.stageAt) / 1000;
+    if (lasted >= 3) parts.push({ key: "create.launch.elapsed", values: { time: clock(lasted) } });
+  }
+  const left = estimateOf(task, now);
+  if (left) parts.push(left);
+  return parts;
+}
+
+const BUSY_KEYS = {
+  create: "create.launch.busy.create", refine: "create.launch.busy.refine", fill: "create.launch.busy.fill",
+  edit: "create.launch.busy.edit", upscale: "create.launch.busy.upscale", extend: "create.launch.busy.extend",
+} as const satisfies Record<Operation, ParseKeys>;
+
+export type HeaderStatus = {
+  words: Words[];
+  /** The rounded estimate of what is left; null while nothing measures it. */
+  left: Words | null;
+  pct: number;
+};
+
+/** The window header's line while something is made: "Creating · picture 1 of 4 · step 7 of 20" and the estimate of what is left; null when nothing is. */
+export function headerStatus(tasks: TaskView[], now: number): HeaderStatus | null {
+  const task = tasks.find((one) => one.units.some((unit) => unit.status === "running")) ?? tasks.find((one) => one.units.some(working));
+  const unit = task?.units.find((one) => one.status === "running") ?? task?.units.find(working);
+  if (!task || !unit) return null;
+  const words: Words[] = [{ key: task.operation in BUSY_KEYS ? BUSY_KEYS[task.operation as Operation] : "create.launch.working" }];
+  if (task.units.length > 1) words.push({ key: "create.launch.pictureOf", values: { index: unit.index + 1, total: task.units.length } });
+  if (unit.status === "queued") words.push(unit.position ? { key: "create.queued", values: { position: unit.position } } : { key: "create.waiting" });
+  else if (unit.stage === "sampling" && unit.steps > 0) words.push({ key: "create.launch.stepOfLong", values: { step: unit.step, steps: unit.steps } });
+  else words.push({ key: stageKey(unit.stage) });
+  const done = task.units.filter((one) => one.status === "done").length;
+  return { words, left: estimateOf(task, now), pct: Math.round((done * 100 + (unit.status === "running" ? unit.pct : 0)) / task.units.length) };
+}
+
+export type Outcome = "done" | "failed" | "stopped";
+
+/** How a task ended: a picture made is a success, a stop by the person is neither a success nor a failure. */
+export function outcomeOf(task: TaskView): Outcome | null {
+  if (task.units.some(working)) return null;
+  if (task.units.some((unit) => unit.status === "cancelled")) return "stopped";
+  return task.units.some((unit) => unit.status === "done") ? "done" : "failed";
+}
+
+/** The tasks that were being made at the last look and have ended since; `seen` is updated to this look. */
+export function endedSince(seen: Set<string>, tasks: TaskView[]): { task: TaskView; outcome: Outcome }[] {
+  const ended: { task: TaskView; outcome: Outcome }[] = [];
+  for (const task of tasks) {
+    const outcome = outcomeOf(task);
+    if (outcome === null) seen.add(task.id);
+    else if (seen.delete(task.id)) ended.push({ task, outcome });
+  }
+  return ended;
+}
+
+/** A past recipe ready for another launch: what the picture was made of, without its seed and its count. */
+function reusable(recipe: Recipe): Recipe {
+  const kept = { ...recipe };
+  delete kept.seed;
+  delete kept.count;
+  return kept;
+}
+
+/** "More like this" and "N variants with other seeds": the picture's own recipe with new seeds; typed words stand in for its prompt. */
+export function withNewSeeds(work: Pick<Work, "recipe">, count: number, prompt = ""): Recipe {
+  return { ...reusable(work.recipe), count, ...(prompt ? { prompt } : {}) };
+}
+
+/** "Repeat exactly": the picture's recipe with the picture's own seed, once. */
+export function exactRecipe(work: Pick<Work, "recipe" | "origin">): Recipe {
+  return { ...reusable(work.recipe), seed: work.origin.seed, count: 1 };
+}
+
+/** What "Repeat the settings" gives the form: never a size, never a model that cannot run. */
+export type Repeated = {
+  patch: { prompt: string; negative: string; steps: string; seed: string; modelId?: string };
+  /** The name of the picture's model when it is not installed: the form keeps its own. */
+  missingModel: string | null;
+};
+
+export function repeatedSettings(work: Pick<Work, "recipe" | "origin" | "prompt">, models: ModelCard[]): Repeated {
+  const card = models.find((one) => one.id === work.recipe.model);
+  const usable = card && !card.unavailable ? card : null;
+  const steps = work.recipe.steps;
+  return {
+    patch: {
+      prompt: work.recipe.prompt ?? work.prompt, negative: work.recipe.negative ?? "",
+      steps: steps == null || steps === usable?.defaults.steps ? "" : String(steps), seed: String(work.origin.seed),
+      ...(usable ? { modelId: usable.id } : {}),
+    },
+    missingModel: usable ? null : card?.name ?? work.origin.model ?? work.recipe.model,
+  };
+}
+
+/** A refinement of a picture by the form's model: the form's settings, the picture as the start. */
+export function refineRecipe(base: Recipe, source: { work: string } | { input: string }, strength: number, prompt: string): Recipe {
+  const kept = { ...base };
+  delete kept.width;
+  delete kept.height;
+  return { ...kept, operation: "refine", prompt, source: { ...source, strength } };
+}

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Columns2, Download, Ellipsis, Expand, FilePlus, Hash, ImagePlus, LayoutTemplate, Maximize2, Pencil, Quote, Ruler, Search, Shuffle, SlidersHorizontal,
@@ -7,6 +7,7 @@ import {
 import { pageZoom } from "../../lib/uiScale";
 import type { MenuItemId } from "./feedLogic";
 import { useFeed } from "./feedStore";
+import { LaunchMenuItems } from "./LaunchParts";
 import { menuOf, runMenuItem } from "./pictureActions";
 import { useMenu } from "./useMenu";
 
@@ -16,7 +17,7 @@ const ICONS: Record<MenuItemId, LucideIcon> = {
 };
 
 /** The groups of a picture's menu: Continue, Use as, Repeat, the rest. Where unavailable items are hidden, a group with none left goes too. */
-function MenuGroups({ work, hideOff, done }: { work: string; hideOff: boolean; done: () => void }) {
+function MenuGroups({ work, hideOff, done, repeat }: { work: string; hideOff: boolean; done: () => void; repeat?: ReactNode }) {
   const { t } = useTranslation();
   return (
     <>
@@ -37,6 +38,7 @@ function MenuGroups({ work, hideOff, done }: { work: string; hideOff: boolean; d
               ><Icon size={15} />{t(`create.feed.menu.${item.id}`)}</button>
             );
           })}
+          {group.id === "repeat" && repeat}
         </div>
       ))}
     </>
@@ -50,7 +52,11 @@ export default function PictureMenu({ work }: { work: string }) {
   return (
     <div className="cr-more" ref={box}>
       <button type="button" className="cr-icon" title={t("create.more")} aria-label={t("create.more")} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Ellipsis size={16} /></button>
-      {open && <div className="cr-menu" role="menu"><MenuGroups work={work} hideOff={false} done={() => setOpen(false)} /></div>}
+      {open && (
+        <div className="cr-menu" role="menu">
+          <MenuGroups work={work} hideOff={false} done={() => setOpen(false)} repeat={<LaunchMenuItems work={work} onPick={() => setOpen(false)} />} />
+        </div>
+      )}
     </div>
   );
 }

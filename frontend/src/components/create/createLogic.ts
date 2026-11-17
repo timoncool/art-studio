@@ -1,8 +1,8 @@
 import { ASPECTS, sizeFor, type Aspect, type ModelCard, type Recipe, type Sides, type Size } from "../../lib/art";
 import type { TaskView } from "./createStore";
 
-export const MAX_COUNT = 8;
-export type Mode = "upscale" | "extend" | null;
+export const MAX_COUNT = 16;
+export type Mode = "upscale" | "extend" | "vary" | "refine" | null;
 export const EXTEND_ASPECTS = ["16:9", "3:2", "all", "9:16"] as const;
 export type ExtendAspect = (typeof EXTEND_ASPECTS)[number];
 export type Side = keyof Sides;
@@ -11,7 +11,7 @@ export type Lineage = { parent: string | null; operation: string };
 export type Marks = { favorite: boolean; disliked: boolean };
 export const NO_MARKS: Marks = { favorite: false, disliked: false };
 
-export type MainLabel = "go" | "again" | "enqueue" | "upscale" | "extend";
+export type MainLabel = "go" | "again" | "enqueue" | "upscale" | "extend" | "vary" | "refine";
 
 /** The words of the main button: something being made queues the press, then a mode names its own action. */
 export function mainLabel(state: { mode: Mode; busy: boolean; again: boolean }): MainLabel {
@@ -42,7 +42,7 @@ export function aspectFor(model: ModelCard, size: Size): Aspect | null {
 }
 
 /** What a past generation gives back to the form; an absent field leaves the form's own value. */
-export type Recalled = { prompt: string; modelId?: string; aspect?: Aspect; count?: number; steps?: string };
+export type Recalled = { prompt: string; modelId?: string; aspect?: Aspect; count?: number; steps?: string; negative?: string };
 
 /** The form of a past generation made from words; the count and the steps are known only with its recipe. */
 export function recalled(task: TaskView, recipe: Recipe | null, models: ModelCard[]): Recalled | null {
@@ -56,6 +56,7 @@ export function recalled(task: TaskView, recipe: Recipe | null, models: ModelCar
     if (aspect) given.aspect = aspect;
   }
   if (recipe) {
+    given.negative = recipe.negative ?? "";
     given.count = Math.min(MAX_COUNT, Math.max(1, recipe.count ?? 1, task.units.length));
     given.steps = recipe.steps == null || recipe.steps === card?.defaults.steps ? "" : String(recipe.steps);
   }

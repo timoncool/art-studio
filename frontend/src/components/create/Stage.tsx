@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Brush, Eraser, Heart, ImagePlus, MousePointerClick, SquareDashed, TriangleAlert, Type } from "lucide-react";
 import { art } from "../../lib/art";
@@ -6,7 +6,8 @@ import Grain from "./Grain";
 import ExtendFrame from "./ExtendFrame";
 import { useCreate, type TaskView, type UnitView } from "./createStore";
 import { contextOf, dragWork } from "./feedDrag";
-import { useUnitLabel } from "./useUnitLabel";
+import { progressLine, startOnStage } from "./launch";
+import { useNow } from "./useLaunch";
 
 const working = (unit: UnitView | null) => unit?.status === "queued" || unit?.status === "running";
 
@@ -48,23 +49,46 @@ function Empty() {
 }
 
 function Hero({ task, unit }: { task: TaskView | null; unit: UnitView | null }) {
-  const { t } = useTranslation();
-  const label = useUnitLabel();
+  const { t, i18n } = useTranslation();
   const set = useCreate((s) => s.set);
   const submit = useCreate((s) => s.submit);
+  const startFrom = useCreate((s) => s.startFrom);
   const mode = useCreate((s) => s.mode);
   const factor = useCreate((s) => s.factor);
+  const start = startOnStage(useCreate((s) => (s.mode === "refine" ? s.start : null)), unit);
+  const held = useCreate((s) => s.held);
+  const busy = working(unit);
+  const now = useNow(busy);
   const alternative = unit?.refusal.alternative;
   const finished = unit?.status === "done" ? unit.work : null;
+  const decimal = (value: number) => value.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const line = task && unit && busy ? progressLine(task, unit, now, decimal).map((words) => t(words.key, words.values ?? {})).join(" · ") : "";
+  const before = unit && busy && unit.frame === 0 && held && held.task === task?.id ? held.work : null;
+  const over = (event: DragEvent<HTMLDivElement>) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); };
+  const drop = (event: DragEvent<HTMLDivElement>) => {
+    if (event.dataTransfer.files.length === 0) return;
+    event.preventDefault();
+    const file = [...event.dataTransfer.files].find((one) => one.type.startsWith("image/"));
+    if (file) void startFrom(file);
+    else useCreate.setState({ submitError: t("create.launch.notPicture") });
+  };
+  if (start) {
+    return (
+      <div className="cr-hero" onDragOver={over} onDrop={drop}>
+        <img key={start.input} className="cr-picture" src={art.inputUrl(start.input)} alt={t("create.launch.startPicture")} />
+      </div>
+    );
+  }
   return (
-    <div className="cr-hero">
+    <div className="cr-hero" onDragOver={over} onDrop={drop}>
       {!unit && <Empty />}
-      {unit && working(unit) && (
+      {unit && busy && (
         <>
-          <Grain density={unit.frame > 0 ? 0.5 : 1} />
+          {before && <img className="cr-picture cr-held" src={art.fileUrl(before)} alt="" />}
+          <Grain density={unit.frame > 0 || before ? 0.5 : 1} />
           {unit.frame > 0 && unit.jobId && <img key={unit.jobId} className="cr-frame" src={art.previewUrl(unit.jobId, unit.frame)} alt="" />}
           <div className="cr-glab">
-            <span>{label(unit)}</span>
+            <span>{line}</span>
             <div className="cr-bar"><i style={{ width: `${unit.pct}%` }} /></div>
           </div>
         </>
@@ -120,7 +144,12 @@ function Thumbs({ task, active }: { task: TaskView; active: number }) {
 }
 
 export default function Stage({ task, unit }: { task: TaskView | null; unit: UnitView | null }) {
-  const ratio = unit && unit.size.width > 0 && unit.size.height > 0 ? unit.size.width / unit.size.height : 1;
+  const start = startOnStage(useCreate((s) => (s.mode === "refine" ? s.start : null)), unit);
+  const held = useCreate((s) => s.held);
+  // the stage keeps the shape of the picture it still shows: a start picture, or the one held until the new task's first frame
+  const holding = unit && working(unit) && unit.frame === 0 && held && held.task === task?.id ? held.size : null;
+  const size = start?.size ?? holding ?? unit?.size;
+  const ratio = size && size.width > 0 && size.height > 0 ? size.width / size.height : 1;
   const thumbs = !!task && task.units.length > 1;
   const room = { "--cr-ratio": ratio, "--cr-thumbs": thumbs ? "108px" : "0px" } as CSSProperties;
   return (

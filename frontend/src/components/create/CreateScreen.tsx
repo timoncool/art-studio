@@ -7,6 +7,8 @@ import Lightbox from "../viewer/Lightbox";
 import { itemsOfTask } from "../viewer/lightboxLogic";
 import { useCreate } from "./createStore";
 import { useSections } from "./sections";
+import { LaunchWorkActions } from "./LaunchParts";
+import { useLaunchKeys } from "./useLaunch";
 import { shownOf } from "./taskViews";
 import { withoutWorks } from "./feedLogic";
 import { useFeed } from "./feedStore";
@@ -20,6 +22,8 @@ import Composer from "./Composer";
 import Panel from "./Panel";
 import "./create.css";
 
+const MODE_KEYS = { upscale: "create.keys.upscale", extend: "create.keys.extend", vary: "create.launch.keys.vary", refine: "create.launch.keys.refine" } as const;
+
 /** The keys of the mode on screen, in the window's status line, while the screen is open. */
 function useModeKeys() {
   const { t } = useTranslation();
@@ -27,7 +31,7 @@ function useModeKeys() {
   const setStatusKeys = useStore((s) => s.setStatusKeys);
   useEffect(() => {
     if (!mode) return setStatusKeys(null);
-    const keys = [{ keys: "Enter", label: t(mode === "upscale" ? "create.keys.upscale" : "create.keys.extend") }, { keys: "Esc", label: t("create.keys.cancel") }];
+    const keys = [{ keys: "Enter", label: t(MODE_KEYS[mode]) }, { keys: "Esc", label: t("create.keys.cancel") }];
     setStatusKeys(mode === "extend" ? [...keys, { label: t("create.keys.drag") }] : keys);
   }, [mode, t, setStatusKeys]);
   useEffect(() => () => setStatusKeys(null), [setStatusKeys]);
@@ -54,6 +58,7 @@ export default function CreateScreen() {
   const sectionsRevision = useSections((s) => s.revision);
   const planKey = useCreate((s) => [s.modelId, s.prompt.trim(), s.aspect, s.exactSize ? `${s.exactSize.width}x${s.exactSize.height}` : "", s.count, s.steps, sectionsRevision].join("|"));
   useModeKeys();
+  useLaunchKeys();
   useEffect(() => () => { void useFeed.getState().flush(); }, []);
   useEffect(() => { void load(); }, [load]);
   useChanged(WORKS_CHANGED, (notice) => {
@@ -88,7 +93,7 @@ export default function CreateScreen() {
       <FeedCommands tasks={tasks} unit={unit} />
       <PictureContext />
       <Panel model={model} open={panelOpen} />
-      {viewing && task && <Lightbox items={itemsOfTask(task)} currentId={viewing} onChange={(id) => set({ viewing: id })} onClose={() => set({ viewing: null })} />}
+      {viewing && task && <Lightbox items={itemsOfTask(task)} currentId={viewing} onChange={(id) => set({ viewing: id })} onClose={() => set({ viewing: null })} actions={(item) => <LaunchWorkActions work={item.id} onPick={() => set({ viewing: null })} />} />}
     </div>
   );
 }

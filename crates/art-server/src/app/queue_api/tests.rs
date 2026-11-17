@@ -1,0 +1,149 @@
+use axum::body::Body;
+use axum::http::{header, Request};
+use tower::ServiceExt;
+
+use super::*;
+
+fn local(method: &str, uri: &str, body: Option<Value>) -> Request<Body> {
+    let builder = Request::builder().method(method).uri(uri).header(header::HOST, "127.0.0.1:8798");
+    match body {
+        Some(body) => builder.header(header::CONTENT_TYPE, "application/json").body(Body::from(body.to_string())).unwrap(),
+        None => builder.body(Body::empty()).unwrap(),
+    }
+}
+
+async fn call(app: &axum::Router, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+    let response = app.clone().oneshot(local(method, uri, body)).await.unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap_or_else(|error| panic!("{error}: {}", String::from_utf8_lossy(&bytes))))
+}
+
+fn recipe(count: u32) -> Value {
+    json!({ "model": "mock", "prompt": "route", "width": 64, "height": 64, "steps": 3, "seed": 5, "count": count })
+}
+
+async fn until_task(app: &axum::Router, id: &str, status: &str) -> Value {
+    for _ in 0..1000 {
+        let (_, task) = call(app, "GET", &format!("/tasks/{id}"), None).await;
+        if task["status"] == status {
+            return task;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("task {id} did not reach {status}");
+}
+
+#[tokio::test]
+async fn the_queue_is_paused_ordered_stopped_and_cleared_through_its_routes() {
+    let root = tempfile::tempdir().unwrap();
+    let app = crate::build_router(crate::AppState::new(root.path()));
+
+    let (status, state) = call(&app, "POST", "/queue/pause", Some(json!({}))).await;
+    assert_eq!((status, state["paused"].clone()), (StatusCode::OK, json!(true)));
+    let (_, jobs) = call(&app, "GET", "/jobs", None).await;
+    assert_eq!(jobs["queue"]["paused"], true);
+
+    let (status, wrong) = call(&app, "POST", "/tasks", Some(json!({ "model": "mock", "first": "yes" }))).await;
+    assert_eq!((status, wrong["error"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_request")));
+    let (status, a) = call(&app, "POST", "/tasks", Some(recipe(2))).await;
+    assert_eq!(status, StatusCode::OK, "{a}");
+    let mut with_first = recipe(1);
+    with_first["first"] = json!(true);
+    let (_, b) = call(&app, "POST", "/tasks", Some(with_first)).await;
+    let (a_id, b_id) = (a["id"].as_str().unwrap(), b["id"].as_str().unwrap());
+    let (_, listed) = call(&app, "GET", "/tasks", None).await;
+    assert_eq!(listed["tasks"].as_array().unwrap().len(), 2);
+    let (_, before) = call(&app, "GET", &format!("/tasks/{a_id}"), None).await;
+    assert_eq!((before["status"].as_str(), before["units"][0]["position"].as_u64()), (Some("queued"), Some(1)));
+    assert_eq!(before["recipe"].get("first"), None);
+
+    let job = a["units"][0]["job_id"].as_str().unwrap();
+    let (status, moved) = call(&app, "POST", &format!("/jobs/{job}/move"), Some(json!({ "to": "top" }))).await;
+    assert_eq!((status, moved["jobs"][0]["position"].as_u64()), (StatusCode::OK, Some(0)));
+    let (status, refused) = call(&app, "POST", &format!("/jobs/{job}/move"), Some(json!({ "to": "sideways" }))).await;
+    assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_request")));
+    let (_, placed) = call(&app, "POST", &format!("/jobs/{job}/move"), Some(json!({ "to": 2 }))).await;
+    assert_eq!(placed["jobs"][0]["position"], 2);
+    let (status, removed) = call(&app, "POST", &format!("/jobs/{job}/remove"), Some(json!({}))).await;
+    assert_eq!((status, removed["jobs"][0]["status"].as_str(), removed["queue"]["removed"].as_u64()), (StatusCode::OK, Some("removed"), Some(1)));
+    let (status, again) = call(&app, "POST", &format!("/jobs/{job}/remove"), Some(json!({}))).await;
+    assert_eq!((status, again["error"].as_str()), (StatusCode::CONFLICT, Some("not_waiting")));
+    let (status, back) = call(&app, "POST", &format!("/jobs/{job}/restore"), Some(json!({}))).await;
+    assert_eq!((status, back["jobs"][0]["status"].as_str()), (StatusCode::OK, Some("queued")));
+    let (status, lost) = call(&app, "POST", "/jobs/nothing/restore", Some(json!({}))).await;
+    assert_eq!((status, lost["error"].as_str()), (StatusCode::NOT_FOUND, Some("not_found")));
+
+    let (status, stopped) = call(&app, "POST", &format!("/tasks/{b_id}/stop"), Some(json!({ "when": "after_current" }))).await;
+    assert_eq!((status, stopped["status"].as_str(), stopped["stopped"]["waiting_cancelled"].as_u64()), (StatusCode::OK, Some("cancelled"), Some(1)));
+    let (status, nothing) = call(&app, "POST", &format!("/tasks/{b_id}/stop"), Some(json!({ "when": "now" }))).await;
+    assert_eq!((status, nothing["error"].as_str()), (StatusCode::CONFLICT, Some("nothing_to_do")));
+    assert!(nothing["detail"].as_str().unwrap().contains("nothing to stop"));
+    let (status, wrong) = call(&app, "POST", &format!("/tasks/{b_id}/stop"), Some(json!({ "when": "later" }))).await;
+    assert_eq!((status, wrong["error"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_request")));
+    let (status, lost) = call(&app, "GET", "/tasks/nothing", None).await;
+    assert_eq!((status, lost["error"].as_str()), (StatusCode::NOT_FOUND, Some("not_found")));
+
+    let (status, repeated) = call(&app, "POST", &format!("/tasks/{a_id}/repeat"), Some(json!({}))).await;
+    assert_eq!((status, repeated["units"][1]["seed"].as_u64()), (StatusCode::OK, Some(6)));
+    let (status, changed) = call(&app, "POST", &format!("/tasks/{a_id}/duplicate"), Some(json!({ "patch": { "prompt": "other", "count": 1 } }))).await;
+    assert_eq!((status, changed["recipe"]["prompt"].as_str()), (StatusCode::OK, Some("other")));
+    let (status, bad) = call(&app, "POST", &format!("/tasks/{a_id}/duplicate"), Some(json!({ "patch": { "nothing": 1 } }))).await;
+    assert_eq!((status, bad["error"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_patch")));
+    let (status, none) = call(&app, "POST", &format!("/tasks/{a_id}/retry"), Some(json!({}))).await;
+    assert_eq!((status, none["error"].as_str()), (StatusCode::CONFLICT, Some("nothing_to_do")));
+    let (status, none) = call(&app, "POST", &format!("/tasks/{a_id}/continue"), Some(json!({}))).await;
+    assert_eq!((status, none["error"].as_str()), (StatusCode::CONFLICT, Some("nothing_to_do")));
+
+    let (_, state) = call(&app, "POST", "/queue/resume", Some(json!({}))).await;
+    assert_eq!(state["paused"], false);
+    until_task(&app, a_id, "done").await;
+    until_task(&app, repeated["id"].as_str().unwrap(), "done").await;
+    until_task(&app, changed["id"].as_str().unwrap(), "done").await;
+    let (status, cleared) = call(&app, "POST", "/jobs/clear", Some(json!({}))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(cleared["tasks"].as_u64().unwrap() >= 3 && cleared["jobs"].as_u64().unwrap() >= 5, "{cleared}");
+    let (_, listed) = call(&app, "GET", "/tasks", None).await;
+    assert!(listed["tasks"].as_array().unwrap().is_empty());
+
+    let (status, nothing) = call(&app, "POST", "/queue/cancel", Some(json!({}))).await;
+    assert_eq!((status, nothing["error"].as_str()), (StatusCode::CONFLICT, Some("nothing_to_do")));
+}
+
+#[tokio::test]
+async fn cancelling_everything_stops_the_picture_in_hand_and_cancels_the_waiting_ones() {
+    let root = tempfile::tempdir().unwrap();
+    let app = crate::build_router(crate::AppState::new(root.path()));
+    let mut long = recipe(3);
+    long["steps"] = json!(4000);
+    let (_, task) = call(&app, "POST", "/tasks", Some(long)).await;
+    let id = task["id"].as_str().unwrap();
+    until_task(&app, id, "running").await;
+    let (status, stopped) = call(&app, "POST", "/queue/cancel", Some(json!({}))).await;
+    assert_eq!((status, stopped["waiting_cancelled"].as_u64(), stopped["running_stopping"].as_array().map(Vec::len)), (StatusCode::OK, Some(2), Some(1)));
+    let ended = until_task(&app, id, "cancelled").await;
+    assert_eq!(ended["counts"]["cancelled"], 3);
+}
+
+#[tokio::test]
+async fn a_service_started_again_finds_the_unfinished_task_interrupted_and_continues_it() {
+    let root = tempfile::tempdir().unwrap();
+    let first = crate::AppState::new(root.path());
+    first.jobs.set_paused(true).await;
+    let app = crate::build_router(first);
+    let (_, task) = call(&app, "POST", "/tasks", Some(recipe(3))).await;
+    let id = task["id"].as_str().unwrap();
+    assert_eq!(until_task(&app, id, "queued").await["counts"]["queued"], 3);
+    assert!(root.path().join("data").join("tasks").join(id).join("batch.json").is_file());
+    assert!(root.path().join("data").join("tasks").join(id).join("2").join("job.json").is_file());
+
+    let again = crate::build_router(crate::AppState::new(root.path()));
+    let interrupted = until_task(&again, id, "interrupted").await;
+    assert_eq!(interrupted["counts"]["interrupted"], 3);
+    let (status, resumed) = call(&again, "POST", &format!("/tasks/{id}/continue"), Some(json!({}))).await;
+    assert_eq!(status, StatusCode::OK, "{resumed}");
+    let done = until_task(&again, id, "done").await;
+    assert_eq!(done["counts"]["done"], 3);
+    let (_, jobs) = call(&again, "GET", "/jobs", None).await;
+    assert_eq!(jobs["queue"]["paused"], false);
+}
