@@ -2,12 +2,14 @@ import { create } from "zustand";
 import type { Card, Entry, SourceInfo } from "../../lib/catalog";
 import { catalog } from "../../lib/catalogClient";
 import { useCreate } from "../create/createStore";
-import { clampTile, failureView, filtersFor, searchQuery, siteFamilies, tileMark, TILE_DEFAULT, toggleFamily, type FailureView, type Filters, type TileMark } from "./modelsLogic";
+import { clampTile, failureView, filtersFor, keptFilters, searchQuery, siteFamilies, tileMark, TILE_DEFAULT, toggleFamily, type FailureView, type Filters, type Hide, type TileMark } from "./modelsLogic";
 
 export const MINE = "mine";
 
 const ADULT_KEY = "art-studio:models-adult";
 const TILE_KEY = "art-studio:models-tile";
+const FILTERS_KEY = "art-studio:models-filters";
+const HIDE_KEY = "art-studio:models-hide";
 const TYPING_PAUSE = 400;
 
 function saved(key: string): string | null {
@@ -15,6 +17,22 @@ function saved(key: string): string | null {
 }
 function keep(key: string, value: string): void {
   try { localStorage.setItem(key, value); } catch (problem) { console.warn("[models] a setting of the screen was not kept:", problem); }
+}
+
+/** What was kept under `key` as JSON; null when nothing was, or it is not JSON. */
+function savedJson(key: string): unknown {
+  const text = saved(key);
+  if (text === null) return null;
+  try { return JSON.parse(text) as unknown; } catch { return null; }
+}
+function savedFilters(): Record<string, unknown> {
+  const kept = savedJson(FILTERS_KEY);
+  return kept && typeof kept === "object" ? (kept as Record<string, unknown>) : {};
+}
+function savedHide(): Hide {
+  const kept = savedJson(HIDE_KEY);
+  const on = (name: keyof Hide) => !!kept && typeof kept === "object" && (kept as Record<string, unknown>)[name] === true;
+  return { installed: on("installed"), early: on("early"), paid: on("paid") };
 }
 
 export type Opened = { source: string; id: string };
@@ -53,6 +71,13 @@ type State = {
   setFilters: (patch: Partial<Omit<Filters, "text" | "families">>) => void;
   toggleFamily: (id: string) => void;
   anyBase: () => void;
+  /** Leaves one family chosen: the one of the set the Create screen has. */
+  onlyBase: (id: string) => void;
+  hide: Hide;
+  setHide: (patch: Partial<Hide>) => void;
+  /** The name of the file of the open version whose download is being asked. */
+  installing: string | null;
+  setInstalling: (file: string | null) => void;
   setAdult: (adult: boolean) => void;
   setTile: (tile: number) => void;
   search: () => Promise<void>;
@@ -77,7 +102,9 @@ export const useModels = create<State>((set, get) => {
     const state = get();
     const source = sourceOf(state);
     if (!source) return;
-    set({ filters: { ...state.filters, [source.id]: change(state.filters[source.id], source) } });
+    const filters = { ...state.filters, [source.id]: change(state.filters[source.id], source) };
+    set({ filters });
+    keep(FILTERS_KEY, JSON.stringify(Object.fromEntries(Object.entries(filters).map(([id, one]) => [id, { ...one, text: "" }]))));
     void get().search();
   };
   return {
@@ -85,6 +112,7 @@ export const useModels = create<State>((set, get) => {
     adult: saved(ADULT_KEY) === "1", tile: clampTile(Number(saved(TILE_KEY) ?? TILE_DEFAULT)),
     items: [], next: null, phase: "idle", problem: null, loadingMore: false, moreProblem: null,
     opened: null, entry: null, entryPhase: "idle", entryProblem: null, version: null, marks: {}, keysOf: null,
+    hide: savedHide(), installing: null,
     init: async () => {
       if (!useCreate.getState().loaded) await useCreate.getState().load();
       if (get().sourcesPhase === "idle") await get().loadSources();
@@ -103,7 +131,8 @@ export const useModels = create<State>((set, get) => {
       const source = state.sources.find((one) => one.id === tab);
       if (!source) return set({ tab: MINE });
       const families = siteFamilies(useCreate.getState().models).map((family) => family.id);
-      set({ tab, filters: state.filters[tab] ? state.filters : { ...state.filters, [tab]: filtersFor(source, families) } });
+      const fresh = () => keptFilters(savedFilters()[tab], source, families) ?? filtersFor(source, families);
+      set({ tab, filters: state.filters[tab] ? state.filters : { ...state.filters, [tab]: fresh() } });
       void get().search();
     },
     setText: (text) => {
@@ -117,6 +146,13 @@ export const useModels = create<State>((set, get) => {
     setFilters: (patch) => patchFilters((filters) => ({ ...filters, ...patch })),
     toggleFamily: (id) => patchFilters((filters, source) => ({ ...filters, families: toggleFamily(source, filters.families, id) })),
     anyBase: () => patchFilters((filters) => ({ ...filters, families: [] })),
+    onlyBase: (id) => patchFilters((filters) => ({ ...filters, families: [id] })),
+    setHide: (patch) => {
+      const hide = { ...get().hide, ...patch };
+      keep(HIDE_KEY, JSON.stringify(hide));
+      set({ hide });
+    },
+    setInstalling: (installing) => set({ installing }),
     setAdult: (adult) => {
       keep(ADULT_KEY, adult ? "1" : "0");
       set({ adult });
@@ -166,7 +202,7 @@ export const useModels = create<State>((set, get) => {
     open: async (opened) => {
       const state = get();
       const mine = ++entryAsk;
-      set({ opened, entry: null, entryPhase: "loading", entryProblem: null, version: null });
+      set({ opened, entry: null, entryPhase: "loading", entryProblem: null, version: null, installing: null });
       const adult = state.adult && !!state.sources.find((source) => source.id === opened.source)?.adult_toggle;
       try {
         const entry = await catalog.entry(opened.source, opened.id, adult);
@@ -196,7 +232,7 @@ export const useModels = create<State>((set, get) => {
     },
     close: () => {
       entryAsk++;
-      set({ opened: null, entry: null, entryPhase: "idle", entryProblem: null, version: null });
+      set({ opened: null, entry: null, entryPhase: "idle", entryProblem: null, version: null, installing: null });
     },
     step: (by) => {
       const { opened, items } = get();
@@ -205,7 +241,7 @@ export const useModels = create<State>((set, get) => {
       const to = at < 0 ? undefined : items[at + by];
       if (to) void get().open({ source: to.source, id: to.id });
     },
-    setVersion: (version) => set({ version }),
+    setVersion: (version) => set({ version, installing: null }),
     setKeysOf: (keysOf) => set({ keysOf }),
   };
 });

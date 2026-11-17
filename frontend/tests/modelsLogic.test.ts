@@ -4,7 +4,7 @@ import type { DownloadJob } from "../src/lib/api";
 import { CatalogFailure, type Asset, type Example, type Kind, type SourceInfo } from "../src/lib/catalog";
 import {
   baseWord, blurRadius, clampTile, columnsFor, coverWork, dateWord, DELETE_ARM_MS, deleteArmsIn, downloaderFree, downloadsSum, dueDeletes, exampleLoras, exampleRecipe, failureView,
-  familiesFor, fileJobId, filtersFor, installCheck, isLink, loraCard, matchesWord, PAGE_SIZE, plainText, primaryFile, programFamilies, recognise, rowsShown, searchQuery, setFor,
+  familiesFor, fileJobId, filtersFor, gridTakes, installCheck, isLink, keptFilters, loraCard, shownCards, matchesWord, PAGE_SIZE, plainText, primaryFile, programFamilies, recognise, rowsShown, searchQuery, setFor,
   shownAssets, siteFamilies, sizeAccepted, stepIndex, TILE_DEFAULT, TILE_MAX, TILE_MIN, tileMark, toggleFamily, UNDO_MS, versionMarks, wantsKey, withTriggers,
 } from "../src/components/models/modelsLogic";
 
@@ -169,6 +169,73 @@ describe("the base filter of a site", () => {
     expect(filtersFor(civitai, families).families).toEqual(["krea2-turbo"]);
     expect(searchQuery(civitai, filtersFor(civitai, families), false, null)).not.toContain("mock");
     expect(filtersFor(civitai, siteFamilies([set("mock", "mock")]).map((family) => family.id)).families).toEqual([]);
+  });
+});
+
+describe("the filters a person left", () => {
+  it("come back when every value still exists, without the search word", () => {
+    const kept = { text: "cat", kind: "lora", families: ["krea2-turbo", "gone"], sort: "newest", period: "week" };
+    expect(keptFilters(kept, civitai, ["krea2-turbo", "qwen-image-21"])).toEqual({ text: "", kind: "lora", families: ["krea2-turbo"], sort: "newest", period: "week" });
+    expect(keptFilters({ ...kept, kind: null, families: ["a", "b"] }, hf, ["a", "b"])).toEqual({ text: "", kind: null, families: ["a"], sort: "newest", period: "week" });
+  });
+
+  it("are dropped when a value is no longer offered or nothing was kept", () => {
+    expect(keptFilters({ kind: null, families: [], sort: "rating", period: "week" }, hf, [])).toBeNull();
+    expect(keptFilters({ kind: "poster", families: [], sort: "newest", period: "week" }, hf, [])).toBeNull();
+    expect(keptFilters({ kind: null, families: "all", sort: "newest", period: "week" }, hf, [])).toBeNull();
+    expect(keptFilters(undefined, hf, [])).toBeNull();
+    expect(keptFilters("text", hf, [])).toBeNull();
+  });
+
+  it("hide the installed, the early access and the paid cards on request", () => {
+    const cards = [
+      { id: 1, installed: "a", access: { kind: "open" as const } }, { id: 2, installed: null, access: { kind: "early_access" as const, until: null } },
+      { id: 3, installed: null, access: { kind: "paid" as const } }, { id: 4, installed: null, access: null },
+    ];
+    const ids = (hide: { installed: boolean; early: boolean; paid: boolean }) => shownCards(cards, hide).map((card) => card.id);
+    expect(ids({ installed: false, early: false, paid: false })).toEqual([1, 2, 3, 4]);
+    expect(ids({ installed: true, early: false, paid: false })).toEqual([2, 3, 4]);
+    expect(ids({ installed: false, early: true, paid: true })).toEqual([1, 4]);
+  });
+
+  it("narrow the installed files to the ones that suit a family", () => {
+    const asset = (id: string, family: string | null) => ({ id, name: id, kind: "lora", bytes: 1, installed_at: 1, family }) as Asset;
+    const all = [asset("a", "krea2-turbo"), asset("b", "qwen-image-21"), asset("c", null)];
+    expect(shownAssets([...all], null, "", "name", new Set(), "krea2-turbo").map((one) => one.id)).toEqual(["a", "c"]);
+    expect(shownAssets([...all], null, "", "name", new Set(), null).map((one) => one.id)).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("the keys of the grid before a tile has the focus", () => {
+  const element = (html: string): Element => {
+    const box = document.createElement("div");
+    box.innerHTML = html;
+    return box.querySelector("[data-at]") as Element;
+  };
+
+  it("takes the arrows and Enter when the focus is on nothing", () => {
+    const body = document.createElement("div");
+    for (const key of ["ArrowDown", "ArrowLeft", "Enter"]) {
+      expect(gridTakes(key, null, body), key).toBe(true);
+      expect(gridTakes(key, document.body, body), key).toBe(true);
+      expect(gridTakes(key, body, body), key).toBe(true);
+    }
+    expect(gridTakes("a", document.body, body)).toBe(false);
+  });
+
+  it("takes the arrows from a button but leaves it its Enter, and leaves a tab its left and right", () => {
+    const button = element("<button data-at></button>");
+    expect(gridTakes("ArrowRight", button, null)).toBe(true);
+    expect(gridTakes("Enter", button, null)).toBe(false);
+    const tab = element('<button role="tab" data-at></button>');
+    expect(gridTakes("ArrowDown", tab, null)).toBe(true);
+    expect(gridTakes("ArrowRight", tab, null)).toBe(false);
+  });
+
+  it("leaves every key to a field, a list, a slider and a tile", () => {
+    for (const html of ['<input data-at type="range">', "<select data-at></select>", "<textarea data-at></textarea>", '<button data-tile="x" data-at></button>', '<div data-tile="x"><button data-at></button></div>']) {
+      expect(gridTakes("ArrowDown", element(html), null), html).toBe(false);
+    }
   });
 });
 

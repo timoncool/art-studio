@@ -19,7 +19,7 @@ import MineGrid from "./MineGrid";
 import ModelPage from "./ModelPage";
 import ModelTile from "./ModelTile";
 import SetTiles from "./SetTiles";
-import { isLink, KINDS, matchesWord, PERIODS, programFamilies, recognise, siteFamilies, stepIndex, TILE_MAX, TILE_MIN, wantsKey } from "./modelsLogic";
+import { gridTakes, isLink, KINDS, matchesWord, PERIODS, primaryFile, programFamilies, recognise, shownCards, siteFamilies, stepIndex, TILE_MAX, TILE_MIN, wantsKey } from "./modelsLogic";
 import { MINE, useModels } from "./modelsStore";
 import "./models.css";
 
@@ -29,6 +29,7 @@ const settled = () => {
   void useAssets.getState().load();
   void useModels.getState().reread();
 };
+const HIDES = ["installed", "early", "paid"] as const;
 const SLIDER_STEP = 20;
 const SKELETONS = 8;
 const AHEAD = "600px";
@@ -49,6 +50,7 @@ export default function ModelsScreen() {
   const { t } = useTranslation();
   const sets = useCreate((s) => s.models);
   const setsError = useCreate((s) => s.loadError);
+  const chosenSet = useCreate((s) => s.models.find((card) => card.id === s.modelId));
   const setFamilies = useMemo(() => programFamilies(sets), [sets]);
   const families = useMemo(() => siteFamilies(sets), [sets]);
   const install = useModelInstall(settled);
@@ -66,12 +68,14 @@ export default function ModelsScreen() {
   const loadingMore = useModels((s) => s.loadingMore);
   const moreProblem = useModels((s) => s.moreProblem);
   const opened = useModels((s) => s.opened);
+  const entry = useModels((s) => s.entry);
+  const versionId = useModels((s) => s.version);
+  const hide = useModels((s) => s.hide);
   const keysOf = useModels((s) => s.keysOf);
   const assets = useAssets((s) => s.assets);
   const openedAsset = useAssets((s) => s.opened);
   const askingDelete = useAssets((s) => s.asking);
-  const waiting = useAssets((s) => s.waiting);
-  const aside = useAssets((s) => s.aside);
+  const starts = useAssets((s) => s.starts);
   const scanning = useAssets((s) => s.scanning);
   const act = useModels.getState();
   const source = sources.find((one) => one.id === tab);
@@ -80,26 +84,21 @@ export default function ModelsScreen() {
   const search = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
-  const active = install.status?.active ?? null;
+  const active = install.status?.active;
   const refresh = useRef(install.refresh);
   useEffect(() => { refresh.current = install.refresh; });
 
   useEffect(() => {
     void useModels.getState().init();
     void useAssets.getState().load();
+    // The keys of the grid work as soon as the screen is shown, unless a field already has the focus.
+    if (!typingIn(document.activeElement)) body.current?.focus();
     const flush = () => { void useAssets.getState().flush(Infinity); };
     window.addEventListener("pagehide", flush);
     return () => { window.removeEventListener("pagehide", flush); flush(); };
   }, []);
   useChanged(ASSETS_CHANGED, settled);
-
-  const statusKnown = install.status !== null;
-  useEffect(() => {
-    // Until the status is read, a stopped download may exist that a new one would replace.
-    if (!statusKnown) return;
-    void useAssets.getState().pump(active).then((started) => { if (started) void refresh.current(); });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusKnown, active?.id, active?.status, waiting, aside]);
+  useEffect(() => { if (starts > 0) void refresh.current(); }, [starts]);
 
   const setStatusKeys = useStore((s) => s.setStatusKeys);
   useEffect(() => {
@@ -124,12 +123,8 @@ export default function ModelsScreen() {
         search.current?.select();
         return;
       }
-      // With the focus on nothing, the arrows and Enter go to the grid: its first tile takes them.
-      const at = document.activeElement;
-      if (at && at !== document.body && at !== body.current) return;
-      if (!event.key.startsWith("Arrow") && event.key !== "Enter") return;
       const first = body.current?.querySelector<HTMLElement>("[data-tile]");
-      if (!first) return;
+      if (!first || !gridTakes(event.key, document.activeElement, body.current)) return;
       event.preventDefault();
       first.focus();
       if (event.key === "Enter") first.click();
@@ -155,7 +150,17 @@ export default function ModelsScreen() {
     void act.open({ source: found.source, id: found.id });
     return true;
   };
+  // A click with the mouse on a tab leaves the focus to the grid, so the arrows and Enter work at once; a tab chosen from the keyboard keeps it.
+  const toTab = (id: string, byMouse: boolean) => {
+    act.setTab(id);
+    if (byMouse) body.current?.focus();
+  };
   const shownSets = mineText.trim() ? sets.filter((card) => matchesWord(card.name, mineText)) : sets;
+  const shownItems = useMemo(() => shownCards(items, hide), [items, hide]);
+  const chosenFamily = chosenSet && families.some((family) => family.id === chosenSet.family) ? chosenSet.family : null;
+  const onlyChosen = !!chosenFamily && !!filters && filters.families.length === 1 && filters.families[0] === chosenFamily;
+  const version = entry?.versions.find((one) => one.id === versionId);
+  const fileToGet = opened && version ? primaryFile(version.files.filter((file) => !file.installed)) : null;
 
   const group = t("palette.groups.models");
   useCommands("models", [
@@ -165,6 +170,8 @@ export default function ModelsScreen() {
     { id: "models-search", label: t("models.search"), group, run: () => { search.current?.focus(); search.current?.select(); } },
     { id: "models-rescan", label: t("models.own.rescan"), group, disabled: scanning, run: () => { act.setTab(MINE); void useAssets.getState().rescan(); } },
     { id: "models-adult", label: t("models.adultHint"), group, run: () => act.setAdult(!useModels.getState().adult) },
+    { id: "models-download", label: t("models.command.download"), group, disabled: !fileToGet, run: () => { if (fileToGet) act.setInstalling(fileToGet.name); } },
+    { id: "models-delete", label: t("models.command.delete"), group, disabled: !assetShown, run: () => { if (assetShown) useAssets.getState().askDelete(assetShown); } },
     { id: "models-pause", label: t("models.command.pause"), group, disabled: active?.status !== "downloading", run: install.pause },
     { id: "models-resume", label: t("models.command.resume"), group, disabled: !active || active.status === "downloading" || active.status === "completed", run: () => { if (active) void install.start(active.ids); } },
   ]);
@@ -176,10 +183,10 @@ export default function ModelsScreen() {
         <div className="md-row">
           <span className="md-kick">{t("models.title")}</span>
           <div className="md-seg" role="tablist" aria-label={t("models.sources")}>
-            <button type="button" role="tab" aria-selected={tab === MINE} className={tab === MINE ? "on" : ""} onClick={() => act.setTab(MINE)}>{t("models.mine")}</button>
+            <button type="button" role="tab" aria-selected={tab === MINE} className={tab === MINE ? "on" : ""} onClick={(event) => toTab(MINE, event.detail > 0)}>{t("models.mine")}</button>
             {sources.map((one) => (
               <span key={one.id} className="md-tab">
-                <button type="button" role="tab" aria-selected={tab === one.id} className={tab === one.id ? "on" : ""} onClick={() => act.setTab(one.id)}>{one.name}</button>
+                <button type="button" role="tab" aria-selected={tab === one.id} className={tab === one.id ? "on" : ""} onClick={(event) => toTab(one.id, event.detail > 0)}>{one.name}</button>
                 {wantsKey(one) && (
                   <button type="button" className={`md-keymark${one.key_set ? " set" : ""}`} {...named(t("models.keys.open", { site: one.name }))} onClick={() => act.setKeysOf(one.id)}>
                     <KeyRound size={13} />
@@ -192,11 +199,11 @@ export default function ModelsScreen() {
             <Search size={16} />
             <input ref={search} type="search" value={text} placeholder={t("models.search")} aria-label={t("models.search")} spellCheck={false}
               onChange={(event) => {
-                // A whole address put into the field opens its model and does not stay as a search word.
-                if (isLink(event.target.value) && openFound(event.target.value)) return act.setText("");
+                // A whole address put into the field opens its model; the field keeps what it held.
+                if (isLink(event.target.value) && openFound(event.target.value)) return;
                 act.setText(event.target.value);
               }}
-              onPaste={(event) => { if (openFound(event.clipboardData.getData("text"))) { event.preventDefault(); act.setText(""); } }}
+              onPaste={(event) => { if (openFound(event.clipboardData.getData("text"))) event.preventDefault(); }}
               onKeyDown={(event) => {
                 if (event.key !== "Enter") return;
                 if (openFound(text)) act.setText("");
@@ -218,6 +225,11 @@ export default function ModelsScreen() {
               ))}
             </div>
             <div className="md-bases" role="group" aria-label={t("models.base")}>
+              {chosenFamily && chosenSet && (
+                <button type="button" className={`md-pick${onlyChosen ? " on" : ""}`} aria-pressed={onlyChosen} title={t("models.forChosenHint")} onClick={() => (onlyChosen ? act.anyBase() : act.onlyBase(chosenFamily))}>
+                  {t("models.forChosen", { name: chosenSet.name })}
+                </button>
+              )}
               <button type="button" className={`md-pick${filters.families.length === 0 ? " on" : ""}`} aria-pressed={filters.families.length === 0} onClick={act.anyBase}>{t("models.anyBase")}</button>
               {families.map((family) => {
                 const on = filters.families.includes(family.id);
@@ -225,6 +237,11 @@ export default function ModelsScreen() {
               })}
             </div>
             <span className="md-grow" />
+            <div className="md-bases" role="group" aria-label={t("models.hide.label")}>
+              {HIDES.map((what) => (
+                <button key={what} type="button" className={`md-pick${hide[what] ? " on" : ""}`} aria-pressed={hide[what]} onClick={() => act.setHide({ [what]: !hide[what] })}>{t(`models.hide.${what}`)}</button>
+              ))}
+            </div>
             <select className="md-select" value={filters.sort} aria-label={t("models.sortLabel")} onChange={(event) => { const sort = source.sorts.find((one) => one === event.target.value); if (sort) act.setFilters({ sort }); }}>
               {source.sorts.map((sort) => <option key={sort} value={sort}>{t(`models.sort.${sort}`)}</option>)}
             </select>
@@ -246,13 +263,10 @@ export default function ModelsScreen() {
           <>
             {setsError && <p className="md-note bad" role="alert">{setsError}</p>}
             {install.error && <p className="md-note bad" role="alert">{install.error}</p>}
-            {shownSets.length > 0 && (
-              <>
-                <span className="md-kick">{t("models.own.sets")}</span>
-                <div className="md-grid" onKeyDown={gridKey}><SetTiles sets={shownSets} families={setFamilies} install={install} /></div>
-              </>
-            )}
-            <MineGrid families={setFamilies} word={mineText} scroller={body} onReset={() => act.setText("")} />
+            {sets.length > 0 && <span className="md-kick">{t("models.own.sets")}</span>}
+            {shownSets.length > 0 && <div className="md-grid" onKeyDown={gridKey}><SetTiles sets={shownSets} families={setFamilies} install={install} /></div>}
+            {sets.length > 0 && shownSets.length === 0 && <p className="md-quiet">{t("models.mineNoMatch")}</p>}
+            <MineGrid families={setFamilies} word={mineText} scroller={body} chosen={chosenSet} onReset={() => act.setText("")} />
           </>
         )}
         {source && phase === "failed" && problem && <Failure view={problem} onRetry={() => { void act.search(); }} />}
@@ -261,23 +275,23 @@ export default function ModelsScreen() {
             {Array.from({ length: SKELETONS }, (_, at) => <span key={at} className="md-skel" />)}
           </div>
         )}
-        {source && phase === "ready" && items.length === 0 && (
+        {source && phase === "ready" && shownItems.length === 0 && (
           <div className="md-empty">
             <div className="md-empty-title">{text.trim() ? t("models.nothingFor", { word: text.trim() }) : t("models.empty.title")}</div>
             <div>{t("models.empty.hint")}</div>
-            <button type="button" className="md-btn" onClick={() => { act.setText(""); act.setFilters({ kind: null }); act.anyBase(); }}>{t("models.resetFilters")}</button>
+            <button type="button" className="md-btn" onClick={() => { act.setText(""); act.setHide({ installed: false, early: false, paid: false }); act.setFilters({ kind: null }); act.anyBase(); }}>{t("models.resetFilters")}</button>
           </div>
         )}
         {source && items.length > 0 && (
           <>
             <div className="md-grid" onKeyDown={gridKey}>
-              {items.map((card) => (
+              {shownItems.map((card) => (
                 <ModelTile key={`${card.source}:${card.id}`} card={card} families={families} tile={tile} adult={adult} onOpen={() => { void act.open({ source: card.source, id: card.id }); }} />
               ))}
             </div>
             {moreProblem && <Failure row view={moreProblem} onRetry={() => { void act.retryMore(); }} />}
             {loadingMore && <div className="md-rowline" role="status"><Loader2 size={16} className="animate-spin" />{t("models.loadingMore")}</div>}
-            {!next && <div className="md-rowline end">{t("models.end")}</div>}
+            {!next && shownItems.length > 0 && <div className="md-rowline end">{t("models.end")}</div>}
             <div ref={sentinel} className="md-sentinel" />
           </>
         )}

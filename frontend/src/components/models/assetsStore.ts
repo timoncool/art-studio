@@ -1,11 +1,12 @@
 import { create } from "zustand";
-import type { DownloadJob } from "../../lib/api";
+import { api, type DownloadJob } from "../../lib/api";
 import type { Asset, FileAsk, Kind } from "../../lib/catalog";
 import { catalog } from "../../lib/catalogClient";
 import { ASSET_SORTS, downloaderFree, dueDeletes, failureView, fileJobId, UNDO_MS, type AssetSort, type FailureView, type Staged, type Waiting } from "./modelsLogic";
 
 const SORT_KEY = "art-studio:models-mine-sort";
 const TIMER_SLACK_MS = 50;
+const QUEUE_POLL_MS = 2000;
 
 function savedSort(): AssetSort {
   let kept: string | null = null;
@@ -34,6 +35,13 @@ type State = {
   /** The id of a stopped download a person set aside: the bar hides it and the next file may start. */
   aside: string | null;
   setAside: (job: string | null) => void;
+  /** Only the files that suit the set chosen on the Create screen are shown. */
+  fits: boolean;
+  setFits: (fits: boolean) => void;
+  /** Counts the downloads the queue started: a screen that shows the downloader reads its state again on each. */
+  starts: number;
+  /** Runs the queue: reads the downloader's state and starts the next waiting file, again and again while files wait, whatever screen is shown. */
+  drive: () => Promise<void>;
   load: () => Promise<void>;
   rescan: () => Promise<void>;
   setKind: (kind: Kind | null) => void;
@@ -57,10 +65,16 @@ const same = (a: FileAsk, b: FileAsk) => fileJobId(a) === fileJobId(b);
 export const useAssets = create<State>((set, get) => {
   let loadAsk = 0;
   let starting = false;
+  let driving = false;
+  let again: ReturnType<typeof setTimeout> | undefined;
   return {
     assets: [], phase: "idle", problem: null, scanning: false, pending: [], kind: null, sort: savedSort(), opened: null, asking: null,
-    staged: [], deleteProblem: null, waiting: [], placed: {}, aside: null,
-    setAside: (aside) => set({ aside }),
+    staged: [], deleteProblem: null, waiting: [], placed: {}, aside: null, fits: false, starts: 0,
+    setAside: (aside) => {
+      set({ aside });
+      void get().drive();
+    },
+    setFits: (fits) => set({ fits }),
     load: async () => {
       const mine = ++loadAsk;
       set((state) => ({ phase: state.phase === "ready" ? "ready" : "loading", problem: null }));
@@ -77,7 +91,9 @@ export const useAssets = create<State>((set, get) => {
       set({ scanning: true, problem: null });
       try {
         const found = await catalog.scan();
-        if (mine === loadAsk) set({ assets: found.assets, pending: found.pending, phase: "ready" });
+        // The scan's answer is newer than any list asked for while it ran.
+        loadAsk++;
+        set({ assets: found.assets, pending: found.pending, phase: "ready" });
       } catch (problem) {
         if (mine === loadAsk) set({ phase: "failed", problem: failureView(problem) });
       }
@@ -112,9 +128,29 @@ export const useAssets = create<State>((set, get) => {
         }
       }
     },
-    enqueue: (ask, name, bytes) => set((state) => (state.waiting.some((one) => same(one.ask, ask)) ? state : { waiting: [...state.waiting, { ask, name, bytes, problem: null }] })),
+    enqueue: (ask, name, bytes) => {
+      set((state) => (state.waiting.some((one) => same(one.ask, ask)) ? state : { waiting: [...state.waiting, { ask, name, bytes, problem: null }] }));
+      void get().drive();
+    },
     drop: (ask) => set((state) => ({ waiting: state.waiting.filter((one) => !same(one.ask, ask)) })),
-    retry: (ask) => set((state) => ({ waiting: state.waiting.map((one) => (same(one.ask, ask) ? { ...one, problem: null } : one)) })),
+    retry: (ask) => {
+      set((state) => ({ waiting: state.waiting.map((one) => (same(one.ask, ask) ? { ...one, problem: null } : one)) }));
+      void get().drive();
+    },
+    drive: async () => {
+      clearTimeout(again);
+      const owed = () => get().waiting.some((one) => !one.problem);
+      if (driving || !owed()) return;
+      driving = true;
+      try {
+        const status = await api.setupStatus();
+        if (await get().pump(status.active)) set((state) => ({ starts: state.starts + 1 }));
+      } catch (problem) {
+        console.warn("[models] the downloader's state was not read; the queue asks again:", problem);
+      }
+      driving = false;
+      if (owed()) again = setTimeout(() => { void get().drive(); }, QUEUE_POLL_MS);
+    },
     pump: async (job) => {
       if (starting || !downloaderFree(job, get().aside)) return false;
       const next = get().waiting.find((one) => !one.problem);

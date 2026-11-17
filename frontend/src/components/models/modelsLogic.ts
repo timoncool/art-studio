@@ -66,6 +66,24 @@ export function toggleFamily(source: Pick<SourceInfo, "many_families">, chosen: 
   return source.many_families ? [...chosen, id] : [id];
 }
 
+/** The filters of a source's tab as they were kept, when every value still exists; the search word is not kept. */
+export function keptFilters(kept: unknown, source: Pick<SourceInfo, "many_families" | "sorts">, familyIds: string[]): Filters | null {
+  if (!kept || typeof kept !== "object") return null;
+  const { kind, families, sort, period } = kept as Record<string, unknown>;
+  const sorted = source.sorts.find((one) => one === sort);
+  const span = PERIODS.find((one) => one === period);
+  const kinded = KINDS.find((one) => one === kind);
+  if (!sorted || !span || kinded === undefined || !Array.isArray(families)) return null;
+  return { text: "", kind: kinded, families: familiesFor(source, familyIds.filter((id) => families.includes(id))), sort: sorted, period: span };
+}
+
+/** What a person does not want to see in a site's grid. */
+export type Hide = { installed: boolean; early: boolean; paid: boolean };
+
+export function shownCards<T extends Pick<Card, "installed" | "access">>(cards: T[], hide: Hide): T[] {
+  return cards.filter((card) => !(hide.installed && card.installed) && !(hide.early && card.access?.kind === "early_access") && !(hide.paid && card.access?.kind === "paid"));
+}
+
 /** The query string of `/catalog/search`; a field the source does not have is not sent. */
 export function searchQuery(source: Pick<SourceInfo, "id" | "periods" | "adult_toggle">, filters: Filters, adult: boolean, cursor: string | null): string {
   const query = new URLSearchParams({ source: source.id });
@@ -135,6 +153,17 @@ export function stepIndex(index: number, key: string, columns: number, count: nu
   if (by === null || count === 0) return null;
   const to = index + by;
   return to < 0 || to >= count ? index : to;
+}
+
+/**
+ * Whether a key pressed outside the grid goes to the grid's first tile. With the focus on nothing, the arrows and Enter do.
+ * From a button, only the arrows do, since Enter presses that button, and a tab keeps its own left and right. A field, a list and a slider keep every key.
+ */
+export function gridTakes(key: string, active: Element | null, body: Element | null): boolean {
+  const arrow = key.startsWith("Arrow");
+  if (!active || active.tagName === "BODY" || active === body) return arrow || key === "Enter";
+  if (!arrow || active.closest("[data-tile], input, select, textarea, [contenteditable]")) return false;
+  return key === "ArrowDown" || !active.closest('[role="tab"]');
 }
 
 export type VersionMark = { inLibrary: boolean; newer: boolean };
@@ -292,9 +321,12 @@ export function plainText(markup: string): string {
 export const ASSET_SORTS = ["date", "name", "size"] as const;
 export type AssetSort = (typeof ASSET_SORTS)[number];
 
-/** The installed files a grid shows: of one kind, with the word in the name, without the ones being deleted, in the chosen order. */
-export function shownAssets(assets: Asset[], kind: Kind | null, word: string, sort: AssetSort, hidden: ReadonlySet<string>): Asset[] {
-  const found = assets.filter((asset) => !hidden.has(asset.id) && (!kind || asset.kind === kind) && (!word.trim() || matchesWord(asset.name, word)));
+/**
+ * The installed files a grid shows: of one kind, with the word in the name, without the ones being deleted, in the chosen order.
+ * With `family`, only the files for that family and the ones whose family is not known, which suit any.
+ */
+export function shownAssets(assets: Asset[], kind: Kind | null, word: string, sort: AssetSort, hidden: ReadonlySet<string>, family: string | null = null): Asset[] {
+  const found = assets.filter((asset) => !hidden.has(asset.id) && (!family || asset.family === family || asset.family === null) && (!kind || asset.kind === kind) && (!word.trim() || matchesWord(asset.name, word)));
   const byName = (a: Asset, b: Asset) => a.name.localeCompare(b.name);
   if (sort === "name") return found.sort(byName);
   if (sort === "size") return found.sort((a, b) => b.bytes - a.bytes || byName(a, b));

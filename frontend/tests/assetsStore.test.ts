@@ -7,6 +7,8 @@ const install = vi.fn();
 const deleteAsset = vi.fn();
 const assets = vi.fn();
 vi.mock("../src/lib/catalogClient", () => ({ catalog: { install: (ask: FileAsk) => install(ask), deleteAsset: (id: string) => deleteAsset(id), assets: () => assets() } }));
+const setupStatus = vi.fn();
+vi.mock("../src/lib/api", () => ({ api: { setupStatus: () => setupStatus() } }));
 
 const { useAssets } = await import("../src/components/models/assetsStore");
 
@@ -19,7 +21,43 @@ beforeEach(() => {
   install.mockReset();
   deleteAsset.mockReset();
   assets.mockReset();
-  useAssets.setState({ assets: [], waiting: [], staged: [], placed: {}, aside: null, deleteProblem: null, asking: null, opened: null });
+  setupStatus.mockReset();
+  setupStatus.mockResolvedValue({ active: job("downloading") });
+  useAssets.setState({ assets: [], waiting: [], staged: [], placed: {}, aside: null, deleteProblem: null, asking: null, opened: null, starts: 0 });
+});
+
+describe("the queue runs by itself, whatever screen is shown", () => {
+  it("asks the downloader's state while a file waits and starts the file when the downloader is free", async () => {
+    install.mockResolvedValue({ download: job("downloading"), file: "f" });
+    useAssets.getState().enqueue(ask("a.safetensors"), "A", 100);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setupStatus).toHaveBeenCalledTimes(1);
+    expect(install).not.toHaveBeenCalled();
+    setupStatus.mockResolvedValue({ active: job("completed") });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(install).toHaveBeenCalledWith(ask("a.safetensors"));
+    expect(useAssets.getState().starts).toBe(1);
+    expect(useAssets.getState().waiting).toEqual([]);
+    const asked = setupStatus.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(setupStatus).toHaveBeenCalledTimes(asked);
+  });
+
+  it("asks again after the state could not be read, and stops asking at a refusal a person has to answer", async () => {
+    setupStatus.mockRejectedValueOnce(new Error("offline"));
+    setupStatus.mockResolvedValue({ active: null });
+    install.mockRejectedValue(new CatalogFailure("gated", "Accept the terms on the page", { url: "https://huggingface.co/x/y" }));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    useAssets.getState().enqueue(ask("a.safetensors"), "A", 100);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(install).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(useAssets.getState().waiting[0].problem).toMatchObject({ code: "gated", url: "https://huggingface.co/x/y" });
+    const asked = setupStatus.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(setupStatus).toHaveBeenCalledTimes(asked);
+    warn.mockRestore();
+  });
 });
 
 describe("the queue of installs", () => {

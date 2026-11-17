@@ -627,7 +627,17 @@
     "adultLevel": "成人级别 {{level}}",
     "nothingFor": "没有找到“{{word}}”。",
     "resetFilters": "重置筛选",
+    "forChosen": "适用于 {{name}}",
+    "forChosenHint": "只显示适合“创作”页所选模型的内容",
+    "hide": {
+      "label": "隐藏",
+      "installed": "隐藏已安装",
+      "early": "隐藏抢先体验",
+      "paid": "隐藏付费"
+    },
     "command": {
+      "download": "下载已打开模型的文件",
+      "delete": "删除已打开的文件",
       "tab": "模型：{{name}}",
       "pause": "暂停下载",
       "resume": "继续下载"

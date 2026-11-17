@@ -631,7 +631,17 @@
     "adultLevel": "Niveau adulte {{level}}",
     "nothingFor": "Rien pour « {{word}} ».",
     "resetFilters": "Réinitialiser les filtres",
+    "forChosen": "Pour {{name}}",
+    "forChosenHint": "Seulement ce qui convient au modèle choisi sur l'écran Créer",
+    "hide": {
+      "label": "Masquer",
+      "installed": "Masquer les installés",
+      "early": "Masquer l'accès anticipé",
+      "paid": "Masquer les payants"
+    },
     "command": {
+      "download": "Télécharger le fichier du modèle ouvert",
+      "delete": "Supprimer le fichier ouvert",
       "tab": "Modèles : {{name}}",
       "pause": "Mettre le téléchargement en pause",
       "resume": "Reprendre le téléchargement"

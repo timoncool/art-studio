@@ -74,7 +74,9 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
   const [whole, setWhole] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
   const [added, setAdded] = useState(false);
-  const [installing, setInstalling] = useState<FileRef | null>(null);
+  const asked = useModels((s) => s.installing);
+  const installing = version.files.find((file) => file.name === asked);
+  const setInstalling = (file: FileRef | null) => useModels.getState().setInstalling(file ? file.name : null);
   const [lorasOf, setLorasOf] = useState<Example | null>(null);
   const source = sources.find((one) => one.id === entry.source);
   const description = useMemo(() => (entry.description ? plainText(entry.description) : ""), [entry.description]);

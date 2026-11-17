@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { useTranslation } from "react-i18next";
 import { Loader2, RefreshCw, ShieldAlert, TriangleAlert } from "lucide-react";
 import { named } from "../../lib/a11y";
+import type { ModelCard } from "../../lib/art";
 import type { Asset, Media } from "../../lib/catalog";
 import { catalog } from "../../lib/catalogClient";
 import { fmtBytes } from "../../lib/format";
@@ -45,7 +46,12 @@ function AssetTile({ asset, index, families, tile, adult }: { asset: Asset; inde
 }
 
 /** The installed files of the sites: a grid that draws only the rows near the scroll position, with the kind, the order and a rescan of the folders. */
-export default function MineGrid({ families, word, scroller, onReset }: { families: Family[]; word: string; scroller: RefObject<HTMLDivElement | null>; onReset: () => void }) {
+export default function MineGrid({ families, word, scroller, chosen, onReset }: {
+  families: Family[]; word: string; scroller: RefObject<HTMLDivElement | null>;
+  /** The set the Create screen has: the files can be narrowed to the ones that suit it. */
+  chosen: Pick<ModelCard, "name" | "family"> | undefined;
+  onReset: () => void;
+}) {
   const { t } = useTranslation();
   const assets = useAssets((s) => s.assets);
   const phase = useAssets((s) => s.phase);
@@ -65,7 +71,9 @@ export default function MineGrid({ families, word, scroller, onReset }: { famili
   const [view, setView] = useState({ width: 0, top: 0, height: 0 });
 
   const hidden = useMemo(() => new Set(staged.map((one) => one.asset.id)), [staged]);
-  const shown = useMemo(() => shownAssets(assets, kind, word, sort, hidden), [assets, kind, word, sort, hidden]);
+  const fits = useAssets((s) => s.fits);
+  const family = fits && chosen ? chosen.family : null;
+  const shown = useMemo(() => shownAssets(assets, kind, word, sort, hidden, family), [assets, kind, word, sort, hidden, family]);
   const bytes = shown.reduce((sum, asset) => sum + asset.bytes, 0);
   const drawn = shown.length > 0;
 
@@ -130,6 +138,9 @@ export default function MineGrid({ families, word, scroller, onReset }: { famili
             <button key={one ?? "all"} type="button" aria-pressed={kind === one} className={kind === one ? "on" : ""} onClick={() => act.setKind(one)}>{t(`models.kinds.${one ?? "all"}`)}</button>
           ))}
         </div>
+        {chosen && (
+          <button type="button" className={`md-pick${fits ? " on" : ""}`} aria-pressed={fits} title={t("models.forChosenHint")} onClick={() => act.setFits(!fits)}>{t("models.forChosen", { name: chosen.name })}</button>
+        )}
         <select className="md-select" value={sort} aria-label={t("models.sortLabel")} onChange={(event) => { const next = ASSET_SORTS.find((one) => one === event.target.value); if (next) act.setSort(next); }}>
           {ASSET_SORTS.map((one) => <option key={one} value={one}>{t(`models.own.sort.${one}`)}</option>)}
         </select>
@@ -159,7 +170,7 @@ export default function MineGrid({ families, word, scroller, onReset }: { famili
       {assets.length > 0 && shown.length === 0 && (
         <div className="md-empty">
           <div className="md-empty-title">{word.trim() ? t("models.nothingFor", { word: word.trim() }) : t("models.empty.title")}</div>
-          <button type="button" className="md-btn" onClick={() => { act.setKind(null); onReset(); }}>{t("models.resetFilters")}</button>
+          <button type="button" className="md-btn" onClick={() => { act.setKind(null); act.setFits(false); onReset(); }}>{t("models.resetFilters")}</button>
         </div>
       )}
       {shown.length > 0 && (

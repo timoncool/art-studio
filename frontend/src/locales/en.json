@@ -629,7 +629,17 @@
     "adultLevel": "Adult level {{level}}",
     "nothingFor": "Nothing for “{{word}}”.",
     "resetFilters": "Reset the filters",
+    "forChosen": "For {{name}}",
+    "forChosenHint": "Only what suits the model chosen on the Create screen",
+    "hide": {
+      "label": "Hide",
+      "installed": "Hide installed",
+      "early": "Hide early access",
+      "paid": "Hide paid"
+    },
     "command": {
+      "download": "Download the file of the open model",
+      "delete": "Delete the open file",
       "tab": "Models: {{name}}",
       "pause": "Pause the download",
       "resume": "Continue the download"
