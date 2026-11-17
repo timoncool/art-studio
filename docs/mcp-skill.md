@@ -33,6 +33,11 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Installed model files (LoRAs first; checkpoints, VAEs, upscalers and embeddings the same way): `assets_list`,
   `asset_get`, `asset_image` (the cover or an example kept on this computer), `asset_delete` (to the system's
   recycle bin), `assets_scan` (take the files put into the folders by hand).
+- The words of a prompt: `prompt_compose` (the final text for a seed, nothing queued), `prompt_variants` (how many
+  texts a prompt makes, and a numbered list), `prompt_random` (ready prompts and examples of the syntax);
+  wildcards `wildcards_list`, `wildcard_get`, `wildcard_put`, `wildcards_delete`, `wildcards_import`; styles
+  `styles_list`, `style_get`, `style_create`, `style_update`, `style_delete`, `style_image` (the cover),
+  `style_render_preview` (render the cover on a common subject), `styles_import`, `styles_export`.
 - Engines: `engines_status`, `engine_unload`.
 - Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
 - Components: `models_status`, `models_download`, `models_cancel_download`, `models_remove`, `models_import`,
@@ -61,6 +66,34 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
    redraws it by `strength`, `fill` redraws what a mask covers (`mask_input` from `input_add`), `extend` adds new
    edges (`extend_left` and the other sides, in pixels), `upscale` enlarges it. Every result is a new work;
    nothing is overwritten, and what a mask does not cover stays as it was, bit for bit.
+
+## Writing a prompt that makes many
+
+A prompt may use a syntax; every picture of a task gets its own text, written from its seed before anything is
+queued, so a seed always makes the same text. A work keeps what ran as `prompt` and what was typed (comments out)
+as `template`; a recipe with a `template` is final and is repeated as it is.
+
+- `{red|green|blue}` chooses one, `{3::red|green}` weighs (the number before `::`), `{2$$a|b|c}` takes two of them
+  in their order (`{1-2$$ and $$a|b|c}`: one or two, joined with " and "); options nest.
+- `__name__` takes a line of a wildcard (`__folder/name__`); a line may be `2::text` and may use the syntax.
+- `${season={summer|winter}}` keeps one choice, `${season}` writes it again; the definition prints nothing.
+- `#` or `//` after a space or at the start of a line is a comment to the end of the line, never sent to the engine
+  or kept in the picture. `\{ \} \| \$ \# \/ \_ \\` write the character itself.
+- A fault is refused before any picture is queued, with a code, `position`, `line` and `column` (characters, from
+  1 for line and column): `prompt_unclosed`, `prompt_unmatched_brace`, `prompt_bad_weight`, `prompt_bad_pick`,
+  `prompt_bad_variable`, `variable_unknown`, `wildcard_unknown`, `wildcard_syntax` (a fault inside a wildcard's
+  value), `prompt_too_deep`, `prompt_too_long`. Every branch is checked, so a refusal does not depend on the seed.
+- `prompt_compose` shows the final text of a prompt (with `styles`) for a seed; `prompt_variants` counts the ways
+  (`total`, up to 10000) and lists them. `image_create` with `variants: all` makes the first `count` ways in order
+  (`variants_fewer` when there are fewer); the default draws each picture's text from its seed.
+- Styles wrap the prompt when pictures are queued, the prompt field is never changed: a style's text holds
+  `{prompt}` where the typed prompt goes (without it the style follows the prompt after a comma); its negative
+  part works the same way for the negative prompt; its settings (`width`, `height`, `steps`, `guidance`, `sampler`,
+  `scheduler`) fill what the recipe leaves out. Pass ids in `styles` of `image_create`, the first innermost.
+  Eighteen styles ship with the program; `style_render_preview` renders one on a common subject with a model and
+  keeps the picture as its cover (`style_image`).
+- Wildcards are kept as `<data>/prompts/wildcards/<name>.txt`; `wildcards_import` takes txt, yaml and json files and
+  folders (`conflict`: `skip`, `replace`, `keep_both`).
 
 ## Installing a model file and using a LoRA
 

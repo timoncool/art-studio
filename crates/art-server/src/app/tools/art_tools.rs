@@ -9,7 +9,9 @@ use super::{get, given, id_only, nothing, object, post, query, segment, send, te
 fn recipe_properties() -> Value {
     json!({
         "model": { "type": "string", "description": "a model id from image_models" },
-        "prompt": { "type": "string", "description": "what the picture shows" },
+        "prompt": { "type": "string", "description": "what the picture shows; it may use the syntax of prompt_compose ({a|b}, __wildcard__, ${v}, # comments): each picture of a task gets its own text, written before anything is queued" },
+        "styles": { "type": "array", "items": { "type": "string" }, "description": "ids of styles (styles_list) put around the prompt and its negative part when the pictures are queued, the first innermost; their settings fill what is not given" },
+        "variants": { "type": "string", "enum": ["random", "all"], "description": "random (default) writes each picture's text from its seed; all takes the first count ways the prompt can be written, in order (prompt_variants counts them)" },
         "negative": { "type": "string", "description": "what it must not show; only for a model whose caps say negative_prompt" },
         "operation": { "type": "string", "enum": ["create", "refine", "fill", "edit", "upscale", "extend"], "description": "create (default) makes a picture from the prompt; the others change a source picture: refine redraws it by strength, fill redraws what the mask covers, upscale enlarges it, extend adds new edges around it" },
         "source_work": { "type": "string", "description": "the work to start from (works_list): every operation but create needs source_work or source_input" },
@@ -46,7 +48,7 @@ fn recipe_properties() -> Value {
 fn recipe(args: &Value) -> Result<Value, String> {
     let mut recipe = Map::new();
     recipe.insert("model".into(), json!(text(args, "model")?));
-    for key in ["prompt", "negative", "operation", "width", "height", "steps", "seed", "count", "guidance", "sampler", "scheduler"] {
+    for key in ["prompt", "negative", "operation", "width", "height", "steps", "seed", "count", "guidance", "sampler", "scheduler", "variants"] {
         if let Some(value) = args.get(key).filter(|value| !value.is_null()) {
             recipe.insert(key.into(), value.clone());
         }
@@ -56,6 +58,9 @@ fn recipe(args: &Value) -> Result<Value, String> {
     }
     if let Some(loras) = args.get("loras").filter(|loras| loras.as_array().is_some_and(|loras| !loras.is_empty())) {
         recipe.insert("loras".into(), loras.clone());
+    }
+    if let Some(styles) = args.get("styles").filter(|styles| styles.as_array().is_some_and(|styles| !styles.is_empty())) {
+        recipe.insert("styles".into(), styles.clone());
     }
     let mut source = Map::new();
     for (key, field) in [("source_work", "work"), ("source_input", "input"), ("source_of", "of")] {

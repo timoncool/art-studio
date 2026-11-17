@@ -12,6 +12,7 @@ mod syntax;
 mod wildcards;
 
 use std::path::PathBuf;
+#[cfg(test)]
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -22,8 +23,8 @@ use syntax::{parse, strip_comments, Template};
 
 pub(crate) use error::PromptError;
 pub(crate) use examples::subject as preview_subject;
-pub(crate) use styles::{ExportFormat, Imported as ImportedStyles, NewStyle, Shown as ShownStyle, StylePatch, Styles};
-pub(crate) use wildcards::{Conflict, Deleted, Imported as ImportedWildcards, Listing, Saved, Wildcard, Wildcards};
+pub(crate) use styles::{ExportFormat, NewStyle, StylePatch, Styles};
+pub(crate) use wildcards::{Conflict, Wildcards};
 
 #[cfg(test)]
 use crate::assets::Bin;
@@ -116,11 +117,6 @@ impl Prompts {
             check(negative, env)?;
         }
         Ok(Plan { prompt: composed.prompt, negative: composed.negative, clean: tidy_lines(&strip_comments(ask.prompt)), styled: !chosen.is_empty() })
-    }
-
-    /// Refuses what could not be written, as a task would, without writing it.
-    pub(crate) fn validate(&self, ask: &Ask) -> Result<(), PromptError> {
-        self.plan(ask, &Env::new(&self.wildcards)).map(|_| ())
     }
 
     /// The text of the picture of each seed. A seed always makes the same text.
@@ -239,7 +235,6 @@ mod tests {
             for seeds in [&[1][..], &[1, 2, 3, 4, 5, 6][..]] {
                 assert_eq!(prompts.launches(&ask(text, &[]), seeds).unwrap_err().code(), code, "{text}");
             }
-            assert_eq!(prompts.validate(&ask(text, &[])).unwrap_err().code(), code);
         }
         assert_eq!(prompts.launches(&ask("x", &["nothing".into()]), &[1]).unwrap_err().code(), "style_not_found");
     }

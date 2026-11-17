@@ -204,6 +204,7 @@ pub(super) fn tools() -> &'static [Tool] {
         ];
         all.extend(window::tools());
         all.extend(art_tools::tools());
+        all.extend(prompt_tools::tools());
         all.extend(studio_tools::tools());
         all.extend(guides::tools());
         all
@@ -287,6 +288,11 @@ pub(crate) fn annotations(name: &str) -> Value {
         "catalog_keys",
         "catalog_peek",
         "asset_image",
+        "style_image",
+        "styles_export",
+        "prompt_compose",
+        "prompt_variants",
+        "prompt_random",
     ];
     // writes over what was stored, so the earlier content is gone: a client asks first
     const OVERWRITES: &[&str] = &["openrouter_set_key", "journal_clear", "window_command_drop"];

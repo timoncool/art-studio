@@ -67,3 +67,28 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     defaults are compared with the model authors' cards before a family is turned on.
 21. **A model of the catalogue names its files as the neighbour names them.** A file Dungeon Ultimate or another
     studio also downloads has the same address, name, size and checksum, so the shared folder serves one copy.
+22. **The grammar of a prompt (`crates/art-server/src/prompts`).** It follows Dynamic Prompts (MIT) and the A1111
+    wildcards extension, with one change: a fault is a refusal, never text. Recognised, in this order of reading:
+    - `{a|b|c}` chooses one option, options may be empty (`{a|}`) and nest; `{3::a|b}` weighs an option (a number
+      above zero, a plain number before `::`); `{2$$a|b|c}` takes two distinct options in their order, `{1-2$$a|b|c}`
+      one or two, `{2$$ and $$a|b|c}` joins them with " and " (", " otherwise). More than the list holds is refused.
+    - `__name__` and `__folder/name__` take one value of a wildcard, by its weight; a value is a line of the file,
+      may be `2::text` and may use the whole syntax, to a depth of 12 (a loop is refused). A name is read only when
+      it closes with `__` on letters, digits, `-`, `_` and `/`; other double underscores (`__init__ x`) are text.
+    - `${name=value}` expands `value` once and keeps the text, prints nothing; `${name}` writes it, so a choice made
+      once is the same everywhere. A variable used before it is defined is refused.
+    - `#` or `//` after a space or at the start of a line is a comment to the line's end (`http://`, `C#` are text).
+      A comment is taken out before the template is stored; a bracket inside a comment does not count.
+    - `\` before one of `{ } | $ # / _ \` writes the character; `{prompt}` is special only in a style's text.
+    - Expansion is deterministic: a splitmix64 generator seeded with the picture's seed, one stream per text (the
+      prompt, then the negative part), no hashing of maps. The seed alone decides, not the place in the batch.
+    - Every branch is checked before any seed is drawn (unknown wildcard, unknown variable, loops), so a refusal
+      never depends on the seed and nothing is queued when a task is refused.
+    - "All ways" lists the ways in a fixed order (the last choice moves fastest, a variable is one way) and counts up
+      to 10000; a pick of several is a combination, not a permutation.
+    The text a work keeps is `prompt` (what ran); `template` is what was typed without comments and is stored only
+    when it differs from `prompt` or when styles were put around it. A recipe that has a `template` is final: its
+    `prompt` and `negative` are not expanded or styled again, so a kept recipe repeats the picture. Styles wrap the
+    typed text as trees, not as joined strings: what was typed is parsed once, a style's `{prompt}` takes it whole.
+    YAML is read by a strict reader of the subset an import needs (lists, names holding lists, `[a, b]`, quoted
+    texts, comments), because no YAML library is among the dependencies; anything else is refused with its line.

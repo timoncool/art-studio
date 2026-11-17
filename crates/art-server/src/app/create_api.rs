@@ -16,12 +16,12 @@ use crate::engines::Busy;
 use crate::library::{self, LibraryError};
 use crate::{models, AppState};
 
-fn deps(state: &AppState) -> create::Deps {
+pub(super) fn deps(state: &AppState) -> create::Deps {
     create::Deps { jobs: state.jobs.clone(), engines: state.engines.clone(), library: state.library.clone(), assets: state.assets.clone(), previews: state.previews.clone(), prompts: state.prompts.clone() }
 }
 
 /// A refusal as the window reads it: the code, the words in its language, and what it can offer instead.
-fn refused(error: &CreateError) -> Response {
+pub(super) fn refused(error: &CreateError) -> Response {
     let status = match error {
         CreateError::Library(LibraryError::NotFound(_)) | CreateError::UnknownModel(_) | CreateError::LoraNotInstalled(_) => StatusCode::NOT_FOUND,
         CreateError::Prompt(error) if error.is_missing() => StatusCode::NOT_FOUND,
