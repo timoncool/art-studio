@@ -132,6 +132,11 @@ pub(super) fn shape(name: &str, args: &Value, value: Value) -> Value {
 pub(super) async fn status_summary() -> Value {
     let (jobs, setup) = tokio::join!(fetch("/jobs"), fetch("/setup/status"));
     let mut summary = json!({});
+    if let Ok(listed) = &jobs {
+        if !listed["queue"].is_null() {
+            summary["queue"] = listed["queue"].clone();
+        }
+    }
     match jobs.and_then(|jobs| job_rows(&jobs)) {
         Ok(rows) => {
             let (done, working): (Vec<Value>, Vec<Value>) = rows.into_iter().partition(finished);
@@ -178,8 +183,15 @@ pub(super) fn busy(summary: &Value) -> Result<Vec<String>, String> {
         .as_array()
         .into_iter()
         .flatten()
+        .filter(|job| job["status"] != "removed")
         .map(|job| job["kind"].as_str().unwrap_or("unknown").to_string())
         .collect())
+}
+
+/// Why waiting would not end: a paused queue takes no new job until it is resumed.
+async fn paused_note() -> Result<Option<&'static str>, String> {
+    let queue = fetch("/queue").await.map_err(|why| format!("The queue cannot be read: {why}"))?;
+    Ok((queue["paused"] == true).then_some("the queue is paused: the jobs that wait do not start until queue_resume"))
 }
 
 /// How long one wait holds a call: clients give up on a tool call after about a minute, so a wait answers before
@@ -215,7 +227,8 @@ pub(super) async fn wait_for(args: &Value) -> Result<Value, String> {
             return Ok(json!({ "done": true, "state": now }));
         }
         if tokio::time::Instant::now() >= deadline {
-            return Ok(json!({ "done": false, "note": "still running; call studio_wait again to keep waiting", "state": now }));
+            let note = paused_note().await?.unwrap_or("still running; call studio_wait again to keep waiting");
+            return Ok(json!({ "done": false, "note": note, "state": now }));
         }
         tokio::time::sleep(Duration::from_secs(2)).await;
     }

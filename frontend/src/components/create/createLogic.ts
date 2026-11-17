@@ -1,8 +1,8 @@
 import { ASPECTS, sizeFor, type Aspect, type ModelCard, type Recipe, type Sides, type Size } from "../../lib/art";
 import type { TaskView } from "./createStore";
 
-export const MAX_COUNT = 8;
-export type Mode = "upscale" | "extend" | null;
+export const MAX_COUNT = 16;
+export type Mode = "upscale" | "extend" | "vary" | "refine" | null;
 export const EXTEND_ASPECTS = ["16:9", "3:2", "all", "9:16"] as const;
 export type ExtendAspect = (typeof EXTEND_ASPECTS)[number];
 export type Side = keyof Sides;
@@ -11,7 +11,7 @@ export type Lineage = { parent: string | null; operation: string };
 export type Marks = { favorite: boolean; disliked: boolean };
 export const NO_MARKS: Marks = { favorite: false, disliked: false };
 
-export type MainLabel = "go" | "again" | "enqueue" | "upscale" | "extend";
+export type MainLabel = "go" | "again" | "enqueue" | "upscale" | "extend" | "vary" | "refine";
 
 /** The words of the main button: something being made queues the press, then a mode names its own action. */
 export function mainLabel(state: { mode: Mode; busy: boolean; again: boolean }): MainLabel {

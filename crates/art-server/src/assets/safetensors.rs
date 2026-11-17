@@ -31,14 +31,18 @@ pub(crate) fn complete(bytes: &[u8]) -> bool {
     length(bytes).is_some_and(|length| length > MOST_HEADER || bytes.len() as u64 >= 8 + length)
 }
 
-/// `__metadata__` of the header at the start of `bytes`; empty when the file carries none.
-pub(crate) fn metadata(bytes: &[u8]) -> Result<Map<String, Value>, HeaderError> {
+/// The whole header at the start of `bytes`: every tensor under its name, and `__metadata__`.
+pub(crate) fn header(bytes: &[u8]) -> Result<Map<String, Value>, HeaderError> {
     let length = length(bytes).ok_or_else(|| HeaderError::NotSafetensors("the file is shorter than 8 bytes".into()))?;
     if length > MOST_HEADER {
         return Err(HeaderError::TooLarge { header_bytes: length });
     }
     let json = bytes.get(8..8 + length as usize).ok_or_else(|| HeaderError::NotSafetensors(format!("the header is {length} bytes and the file ends before it does")))?;
-    let header: Map<String, Value> = serde_json::from_slice(json).map_err(|error| HeaderError::NotSafetensors(error.to_string()))?;
+    serde_json::from_slice(json).map_err(|error| HeaderError::NotSafetensors(error.to_string()))
+}
+
+/// `__metadata__` of a header; empty when the file carries none.
+pub(crate) fn metadata_in(header: &Map<String, Value>) -> Result<Map<String, Value>, HeaderError> {
     match header.get("__metadata__") {
         None | Some(Value::Null) => Ok(Map::new()),
         Some(Value::Object(metadata)) => Ok(metadata.clone()),
@@ -46,8 +50,18 @@ pub(crate) fn metadata(bytes: &[u8]) -> Result<Map<String, Value>, HeaderError> 
     }
 }
 
-/// `__metadata__` of a file on disk: only its header is read.
-pub(crate) fn metadata_of(path: &Path) -> Result<Map<String, Value>, HeaderError> {
+/// The names of the tensors a header lists.
+pub(crate) fn tensor_names(header: &Map<String, Value>) -> impl Iterator<Item = &str> + Clone {
+    header.keys().map(String::as_str).filter(|name| *name != "__metadata__")
+}
+
+/// `__metadata__` of the header at the start of `bytes`; empty when the file carries none.
+pub(crate) fn metadata(bytes: &[u8]) -> Result<Map<String, Value>, HeaderError> {
+    metadata_in(&header(bytes)?)
+}
+
+/// The header of a file on disk: only its header is read.
+pub(crate) fn header_of(path: &Path) -> Result<Map<String, Value>, HeaderError> {
     let io = |error: std::io::Error| HeaderError::Io(format!("{}: {error}", path.display()));
     let mut file = std::fs::File::open(path).map_err(io)?;
     let mut head = [0u8; 8];
@@ -63,7 +77,14 @@ pub(crate) fn metadata_of(path: &Path) -> Result<Map<String, Value>, HeaderError
     }
     let mut bytes = head.to_vec();
     file.take(length).read_to_end(&mut bytes).map_err(io)?;
-    metadata(&bytes)
+    header(&bytes)
+}
+
+
+/// `__metadata__` of a file on disk.
+#[cfg(test)]
+pub(crate) fn metadata_of(path: &Path) -> Result<Map<String, Value>, HeaderError> {
+    metadata_in(&header_of(path)?)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

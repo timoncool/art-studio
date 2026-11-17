@@ -1,0 +1,155 @@
+import { art, sizeFor } from "../../../../lib/art";
+import { recalled } from "../../createLogic";
+import { useCreate } from "../../createStore";
+import { sizeNow } from "../../form/size";
+import { recallSections } from "../../sections";
+import { fromWorks } from "../../taskViews";
+import { addVerdict, aspectOfShape, codeOf, cropToShape, nearestAspect, sameShape, shapeOf, type Slot } from "./logic";
+import { addFile, addWork, dismissOffer, noticeNotKept, setCrop, setPad, setNotice, useReferences } from "./store";
+
+/** The data type a work of the feed or the library carries while it is dragged. */
+export const WORK_TYPE = "application/x-art-work";
+
+const formModel = () => {
+  const form = useCreate.getState();
+  return { form, model: form.models.find((card) => card.id === form.modelId) };
+};
+
+/** Says why a picture cannot be added now and returns true, or returns false when it can. */
+function refused(): boolean {
+  const why = addVerdict(formModel().model, useReferences.getState().slots);
+  if (why) setNotice(why);
+  return why !== null;
+}
+
+let turns: Promise<unknown> = Promise.resolve();
+
+/** Runs adds one after another, so the limit is checked when the earlier add already holds its slot. */
+function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  const run = turns.then(job);
+  turns = run.catch(() => undefined);
+  return run;
+}
+
+export const carriesPicture = (data: DataTransfer | null): boolean =>
+  !!data && (data.types.includes(WORK_TYPE) || Array.from(data.items).some((item) => item.kind === "file" && item.type.startsWith("image/")));
+
+/** A drop on the references: a work or a picture file becomes a reference. */
+export function takeDrop(data: DataTransfer): void {
+  const work = data.getData(WORK_TYPE);
+  if (work) void addReference(work);
+  else void addFiles(Array.from(data.files).filter((file) => file.type.startsWith("image/")));
+}
+
+/** A work dropped on the prompt field brings its prompt and settings back, as a click on its task does. */
+export async function recallWork(work: string): Promise<void> {
+  const form = useCreate.getState();
+  const task = form.tasks.find((one) => one.units.some((unit) => unit.work === work));
+  if (task) {
+    if (task.operation !== "create") {
+      setNotice({ key: "create.refs.recallNone" });
+      return;
+    }
+    form.select(task.id);
+    return form.recall(task.id);
+  }
+  try {
+    const found = await art.work(work);
+    const [view] = fromWorks([{
+      id: found.id, created_at: found.created_at, width: found.width, height: found.height, prompt: found.prompt, operation: found.recipe.operation ?? "create",
+      model: found.origin.model, seed: found.origin.seed, parent: found.parent?.work ?? null, task: found.task ?? null, favorite: found.favorite, disliked: found.disliked,
+    }]);
+    const given = recalled(view, found.recipe, useCreate.getState().models);
+    if (!given) {
+      setNotice({ key: "create.refs.recallNone" });
+      return;
+    }
+    useCreate.getState().set(given);
+    recallSections(found.recipe);
+  } catch (problem) {
+    setNotice({ key: "create.refs.recallFailed", values: { code: codeOf(problem, "recall_failed") } });
+  }
+}
+
+/**
+ * Sends a work of the library into the references. The size of the form follows when a size of the model has the
+ * picture's own; when the shape only differs, the card offers to crop it to the form or to set it on margins.
+ */
+export function addReference(work: string): Promise<void> {
+  return inTurn(async () => {
+    if (refused()) return;
+    let slot: Slot;
+    try {
+      slot = await addWork(work, true);
+    } catch (problem) {
+      noticeNotKept(problem);
+      return;
+    }
+    const { form, model } = formModel();
+    if (!model) return;
+    const own = aspectOfShape(slot.width / slot.height, (aspect) => sizeFor(model, aspect));
+    if (own) {
+      form.set({ aspect: own });
+      dismissOffer(slot.id);
+      return;
+    }
+    const target = sizeNow(model, form);
+    if (sameShape(slot.width / slot.height, target.width / target.height)) dismissOffer(slot.id);
+  });
+}
+
+/** Copies the tag of a reference (`@N`) to the clipboard and says whether it was copied. */
+export async function copyTag(number: number): Promise<void> {
+  const tag = `@${number}`;
+  try {
+    await navigator.clipboard.writeText(tag);
+    setNotice({ key: "create.refs.copied", values: { tag } });
+  } catch (problem) {
+    console.warn("[references] the clipboard refused the tag:", problem);
+    setNotice({ key: "create.refs.notCopied", values: { tag, code: "clipboard_denied" } });
+  }
+}
+
+/** Puts the tag of a reference at the end of the prompt. */
+export function insertTag(number: number): void {
+  const { form } = formModel();
+  if (form.mode) return;
+  const gap = form.prompt === "" || /\s$/.test(form.prompt) ? "" : " ";
+  form.set({ prompt: `${form.prompt}${gap}@${number} ` });
+}
+
+/** Adds the pictures among the given files, in their order. */
+export async function addFiles(files: Iterable<Blob>): Promise<void> {
+  for (const file of files) {
+    const refusedNow = await inTurn(async () => {
+      if (refused()) return true;
+      await addFile(file);
+      return false;
+    });
+    if (refusedNow) return;
+  }
+}
+
+/** Sets the form to the aspect nearest to the shape of the reference as it will be sent. */
+export function takeSizeFrom(slot: Slot): void {
+  useCreate.getState().set({ aspect: nearestAspect(shapeOf(slot)) });
+}
+
+function formShape(): number | null {
+  const { form, model } = formModel();
+  if (!model) return null;
+  const size = sizeNow(model, form);
+  return size.width / size.height;
+}
+
+/** Crops the reference to the shape of the form. */
+export function cropToForm(slot: Slot): void {
+  const shape = formShape();
+  if (shape !== null) setCrop(slot.id, cropToShape(slot.width, slot.height, shape));
+}
+
+/** Sets the reference on a canvas of the form's shape; the margins are plain, nothing is drawn in them. */
+export function fitToForm(slot: Slot): void {
+  const shape = formShape();
+  if (shape !== null) setPad(slot.id, shape);
+}

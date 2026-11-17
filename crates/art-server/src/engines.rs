@@ -8,6 +8,8 @@ pub(crate) mod hw;
 pub(crate) mod presets;
 mod registry;
 pub(crate) mod selection;
+#[cfg(test)]
+pub(crate) mod testing;
 
 pub(crate) use host::{Busy, Engines, Model};
 pub(crate) use registry::Entry;

@@ -4,12 +4,15 @@
 use axum::http::Method;
 use serde_json::{json, Map, Value};
 
-use super::{get, given, id_only, nothing, object, post, query, segment, send, text, Tool};
+use super::{get, given, id_only, ids, nothing, object, post, query, segment, send, text, Tool};
 
 fn recipe_properties() -> Value {
     json!({
         "model": { "type": "string", "description": "a model id from image_models" },
-        "prompt": { "type": "string", "description": "what the picture shows" },
+        "prompt": { "type": "string", "description": "what the picture shows; it may use the syntax of prompt_compose ({a|b}, __wildcard__, ${v}, # comments): each picture of a task gets its own text, written before anything is queued" },
+        "template": { "type": "string", "description": "what a work's recipe says was typed (work_get): when it is given the prompt and negative are the text that ran, final: they are not expanded or put in styles again. Pass it back with the rest of a work's recipe to repeat the picture" },
+        "styles": { "type": "array", "items": { "type": "string" }, "description": "ids of styles (styles_list) put around the prompt and its negative part when the pictures are queued, the first innermost; their settings fill what is not given" },
+        "variants": { "type": "string", "enum": ["random", "all"], "description": "random (default) writes each picture's text from its seed; all takes the first count ways the prompt can be written, in order (prompt_variants counts them)" },
         "negative": { "type": "string", "description": "what it must not show; only for a model whose caps say negative_prompt" },
         "operation": { "type": "string", "enum": ["create", "refine", "fill", "edit", "upscale", "extend"], "description": "create (default) makes a picture from the prompt; the others change a source picture: refine redraws it by strength, fill redraws what the mask covers, upscale enlarges it, extend adds new edges around it" },
         "source_work": { "type": "string", "description": "the work to start from (works_list): every operation but create needs source_work or source_input" },
@@ -46,7 +49,7 @@ fn recipe_properties() -> Value {
 fn recipe(args: &Value) -> Result<Value, String> {
     let mut recipe = Map::new();
     recipe.insert("model".into(), json!(text(args, "model")?));
-    for key in ["prompt", "negative", "operation", "width", "height", "steps", "seed", "count", "guidance", "sampler", "scheduler"] {
+    for key in ["prompt", "negative", "operation", "width", "height", "steps", "seed", "count", "guidance", "sampler", "scheduler", "variants", "template"] {
         if let Some(value) = args.get(key).filter(|value| !value.is_null()) {
             recipe.insert(key.into(), value.clone());
         }
@@ -56,6 +59,9 @@ fn recipe(args: &Value) -> Result<Value, String> {
     }
     if let Some(loras) = args.get("loras").filter(|loras| loras.as_array().is_some_and(|loras| !loras.is_empty())) {
         recipe.insert("loras".into(), loras.clone());
+    }
+    if let Some(styles) = args.get("styles").filter(|styles| styles.as_array().is_some_and(|styles| !styles.is_empty())) {
+        recipe.insert("styles".into(), styles.clone());
     }
     let mut source = Map::new();
     for (key, field) in [("source_work", "work"), ("source_input", "input"), ("source_of", "of")] {
@@ -102,6 +108,36 @@ fn recipe(args: &Value) -> Result<Value, String> {
     Ok(Value::Object(recipe))
 }
 
+/// The body of `/catalog/install`: `name` alone is one file (`file`); `names`, with `name` first when both are
+/// given, are several files of one version (`files`), each once.
+pub(super) fn catalog_install_body(args: &Value) -> Result<Value, String> {
+    let mut body = json!({ "source": text(args, "source")?, "entry": text(args, "entry")?, "version": text(args, "version")? });
+    let one = args.get("name").and_then(Value::as_str).map(str::trim).filter(|name| !name.is_empty());
+    match args.get("names").filter(|names| !names.is_null()) {
+        None => body["file"] = json!(one.ok_or("'name' or 'names' is required")?),
+        Some(Value::Array(names)) => {
+            let mut files: Vec<&str> = one.into_iter().collect();
+            for name in names {
+                let name = name.as_str().map(str::trim).filter(|name| !name.is_empty()).ok_or("'names' is a list of file names")?;
+                if !files.contains(&name) {
+                    files.push(name);
+                }
+            }
+            if files.is_empty() {
+                return Err("'name' or 'names' is required".into());
+            }
+            body["files"] = json!(files);
+        }
+        Some(_) => return Err("'names' is a list of file names".into()),
+    }
+    for flag in ["accept_unverified", "adult"] {
+        if let Some(on) = args.get(flag).filter(|on| on.is_boolean()) {
+            body[flag] = on.clone();
+        }
+    }
+    Ok(body)
+}
+
 pub(super) fn tools() -> Vec<Tool> {
     vec![
         // ---------------------------------------------------------------- engines and models
@@ -132,9 +168,23 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "image_create",
-            description: "Make pictures: queues one job per picture and answers the task id and the jobs (job_id, seed) at once. Wait with studio_wait job_id; a finished job's result names its work (work_get, work_image). A picture made from another one (source_work) goes ahead of the pictures that wait in turn.",
-            schema: || object(recipe_properties(), &["model"]),
-            call: |args| post("/tasks".into(), recipe(args)?),
+            description: "Make pictures: queues one job per picture and answers the task id and the jobs (job_id, seed) at once. Wait with studio_wait job_id; a finished job's result names its work (work_get, work_image). A picture made from another one (source_work) goes ahead of the pictures that wait in turn, and so does every picture of a task made with first true.",
+            schema: || {
+                let mut properties = recipe_properties();
+                properties["project"] = json!({ "type": "string", "description": "the project the pictures belong to (projects_list): they become its works and the prompt goes into its history; none leaves them outside any project" });
+                properties["first"] = json!({ "type": "boolean", "description": "put the pictures of this task first in the queue, before the jobs that wait (not a part of the recipe)" });
+                object(properties, &["model"])
+            },
+            call: |args| {
+                let mut body = recipe(args)?;
+                if let Some(project) = given(args, "project") {
+                    body["project"] = json!(project);
+                }
+                if let Some(first) = args.get("first").filter(|first| !first.is_null()) {
+                    body["first"] = first.clone();
+                }
+                post("/tasks".into(), body)
+            },
         },
         Tool {
             name: "job_preview",
@@ -157,9 +207,9 @@ pub(super) fn tools() -> Vec<Tool> {
         // ---------------------------------------------------------------- the library
         Tool {
             name: "works_list",
-            description: "The works of the library, newest first: id, time, size, prompt, operation, model, seed, the work it was made from, its task. limit is 60 by default (200 at most); next of an answer is the before of the next page; task narrows them to one task.",
-            schema: || object(json!({ "limit": { "type": "integer", "minimum": 1, "maximum": 200 }, "before": { "type": "integer" }, "task": { "type": "string" } }), &[]),
-            call: |args| get(format!("/works{}", query(&[("limit", given(args, "limit")), ("before", given(args, "before")), ("task", given(args, "task"))]))),
+            description: "The works of the library, newest first: id, time, size, prompt, operation, model, seed, the work it was made from, its task. limit is 60 by default (200 at most); next of an answer is the before of the next page; task narrows them to one task. Pictures the program made for its own sake (style previews, `purpose` set) are left out unless purpose is \"all\".",
+            schema: || object(json!({ "limit": { "type": "integer", "minimum": 1, "maximum": 200 }, "before": { "type": "integer" }, "task": { "type": "string" }, "purpose": { "type": "string", "enum": ["all"] } }), &[]),
+            call: |args| get(format!("/works{}", query(&[("limit", given(args, "limit")), ("before", given(args, "before")), ("task", given(args, "task")), ("purpose", given(args, "purpose"))]))),
         },
         Tool {
             name: "work_get",
@@ -217,7 +267,7 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "catalog_search",
-            description: "Search a model site: cards with a cover picture, name, author, kind (sub_kind is the site's word: LoCon, DoRA, adapter, quantized), base as the site names it and family as the studio names it (none: the studio has no recipe for that base), adult_level 0-4, downloads, likes, access (open, early_access until, paid, gated) and the page on the site. next is the cursor of the next page. A sort or filter the site does not have is refused with a code, never replaced. Hugging Face takes one family per search and answers LoRAs of a family most downloaded first.",
+            description: "Search a model site: cards with a cover picture, name, author, kind (sub_kind is the site's word: LoCon, DoRA, adapter, quantized), base as the site names it and family as the studio names it (none: the studio has no recipe for that base), adult_level 0-4, downloads, likes, access (open, early_access until, paid, gated), the page on the site, whether it works here (compat), installed (the asset one of its files is here) and mark against the files here: installed, outdated (a newer version of the same base exists) or newer_other_base (newer versions exist only for another base); none when nothing of it is installed. A Hugging Face card says installed only: a repository lists no earlier versions. next is the cursor of the next page. A sort or filter the site does not have is refused with a code, never replaced. Hugging Face takes one family per search and answers LoRAs of a family most downloaded first.",
             schema: || {
                 object(
                     json!({
@@ -279,34 +329,74 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "catalog_install",
-            description: "Download one file of a model's page and install it: it goes to models/<kind>/<family or other>/<file name> through the studio's downloader (answers download, the same job models_status shows as active; studio_wait until download waits for it, models_cancel_download pauses it, models_download with the job's ids continues it), is checked against the size and SHA-256 the site stated, and becomes an asset with its sidecar, cover and examples. Answers installed with the asset's id when the file is here already. A file the site stated no size or hash for is refused (unverified_file) unless accept_unverified is true: then its SHA-256 is computed after the download and recorded.",
+            description: "Download one file of a model's page (name), or several files of one version as one download (names), and install them: each goes to models/<kind>/<family or other>/<file name> through the studio's downloader (answers download, the same job models_status shows as active; studio_wait until download waits for it, models_cancel_download pauses it, models_download with the job's ids continues it), is checked against the size and SHA-256 the site stated, and becomes an asset with its sidecar, cover and examples. The answer says the sum of the bytes it fetches (bytes), the free space for models (free_bytes) and the files the site stated no size for, which the sum leaves out (unsized); with names it lists files and the assets that were here already (installed). Answers installed with the asset's id when the file is here already. Refused before the first byte with disk_space (details: need_bytes, free_bytes) when the sum does not fit the disk, and with not_supported (details: file, state, reason) for a file the program does not support, such as a model cut into several GGUF parts. A file the site stated no size or hash for is refused (unverified_file) unless accept_unverified is true: then its SHA-256 is computed after the download and recorded. A link of the site that expires during the download is asked again and the download continues.",
             schema: || {
                 object(
                     json!({
                         "source": { "type": "string", "enum": ["civitai", "hf"] },
                         "entry": { "type": "string", "description": "the card's id" },
                         "version": { "type": "string", "description": "a version's id from catalog_entry" },
-                        "name": { "type": "string", "description": "a file's name from that version" },
+                        "name": { "type": "string", "description": "a file's name from that version; this or names" },
+                        "names": { "type": "array", "items": { "type": "string" }, "description": "names of several files of that version, fetched as one download; instead of name" },
                         "accept_unverified": { "type": "boolean", "description": "the person confirmed a file without a stated size or hash" },
                         "adult": { "type": "boolean", "description": "the 18+ switch, as for catalog_entry" },
                     }),
-                    &["source", "entry", "version", "name"],
+                    &["source", "entry", "version"],
+                )
+            },
+            call: |args| catalog_install_body(args).and_then(|body| post("/catalog/install".into(), body)),
+        },
+        // ---------------------------------------------------------------- the catalogue of families
+        Tool {
+            name: "families_list",
+            description: "The catalogue of model families the studio offers, as data refreshed from the network without a release (revision, origin shipped or fetched, when it was last checked and why a fetched one was refused). Each family: whether it works here in three honest states (compat: works, installs_wont_run with the reason, not_supported), licence and access, defaults and the starting LoRA weight, its quantizations with size, the memory each takes on the card and whether it fits (fits, fits_with_swap when the text encoder leaves the card first, fits_with_offload when part of the model is kept in the computer's memory - offload then says card_bytes and ram_bytes, does_not_fit, no_card), which one is installed and which one is picked for this card with the reason (pick), its slots with the files that fit each, the files an install fetches with 'N of M on disk' (files_on_disk, files_total), the missing parts by name and size (missing, missing_bytes) and the slots without which it does not run (blocking). memory_min_bytes is the smallest card a quantization of the family draws on, with part of it in the computer's memory where its set is stated for such a card (a set's for_gb.with_swap_from): below it every quantization is does_not_fit, at it and above none of the smallest is. Each set: its models, what it is for, N of M files, whether all its models work here (compat, with the reason of the first that does not; wont_run names them) and whether it is the one recommended for this card. Only a set whose models all work is recommended: recommended_set is none when no such set suits the card. formats says each weight format in plain words; free_bytes is the free space for models.",
+            schema: nothing,
+            call: |_| get("/families".into()),
+        },
+        Tool {
+            name: "families_install",
+            description: "Download everything a model or a set of the catalogue is missing as one download of the studio (answers download, ids, bytes and free_bytes; studio_wait until download waits for it, models_cancel_download pauses it, models_download with the same ids continues it). family is a family's id from families_list, set a set's id: name one of them. Without quant the quantization picked for this card is taken, and one already on disk is never swapped. only narrows the download to the named files of missing (one missing part); an empty only is refused with bad_request, leave it out for the whole model. A file on disk that is an earlier revision is only listed in outdated; update true replaces it, the old file going to the recycle bin first; the file is read before that, and one that only has the earlier revision's size is left as it is. A file the catalogue does not know at a place of the install is never downloaded over: it is named in unrecognised, and when nothing else is left to download the call is refused with unrecognised_file (the person moves or renames the file). Answers installed true when nothing is missing. wont_run in the answer names the models of the install that do not work in this build, each with its reason: they are downloaded all the same, so read compat in families_list and tell the person before installing a model or a set that will not run. Refused with disk_space (details: need_bytes, free_bytes) when the disk is too full, and with offline in the mode without the network; an error names its code as error and as code.",
+            schema: || {
+                object(
+                    json!({
+                        "family": { "type": "string", "description": "a family id from families_list" },
+                        "set": { "type": "string", "description": "a set id from families_list, instead of family" },
+                        "quant": { "type": "string", "description": "a quantization of the family (families_list variants); only with family" },
+                        "only": ids("ids of the files to fetch, from missing of families_list"),
+                        "update": { "type": "boolean", "description": "the person agreed to replace the outdated files" },
+                    }),
+                    &[],
                 )
             },
             call: |args| {
-                let mut body = json!({ "source": text(args, "source")?, "entry": text(args, "entry")?, "version": text(args, "version")?, "file": text(args, "name")? });
-                for flag in ["accept_unverified", "adult"] {
-                    if let Some(on) = args.get(flag).filter(|on| on.is_boolean()) {
-                        body[flag] = on.clone();
+                let mut body = json!({});
+                for name in ["family", "set", "quant", "only", "update"] {
+                    if let Some(value) = args.get(name).filter(|value| !value.is_null()) {
+                        body[name] = value.clone();
                     }
                 }
-                post("/catalog/install".into(), body)
+                if body.get("family").is_none() && body.get("set").is_none() {
+                    return Err("'family' or 'set' is required".into());
+                }
+                post("/families/install".into(), body)
             },
+        },
+        Tool {
+            name: "families_refresh",
+            description: "Fetch the catalogue of families from the network now (the address is the setting families_url, default: the catalogue on the program's repository): answers taken (newer, same or older) and the revision in use. A document that does not pass the checks is refused with its code and the catalogue in use stays. In the mode without the network (setting offline=on) nothing is asked.",
+            schema: nothing,
+            call: |_| post("/families/refresh".into(), json!({})),
         },
         // ---------------------------------------------------------------- the installed model files
         Tool {
+            name: "asset_updates",
+            description: "Ask the site an installed model file came from for its versions and mark them against the file on disk (the anchor is the file's SHA-256): mark is installed, outdated (a newer version of the same base exists; update names it) or newer_other_base (newer versions exist only for another base, so nothing is offered: an update never jumps to another base). Each version is marked installed, newer, newer_other_base or older. Nothing is downloaded: install the named version with catalog_install.",
+            schema: || object(json!({ "id": { "type": "string", "description": "asset id (assets_list)" }, "adult": { "type": "boolean", "description": "the 18+ switch, as for catalog_entry" } }), &["id"]),
+            call: |args| get(format!("/assets/{}/updates{}", segment(&text(args, "id")?), query(&[("adult", given(args, "adult"))]))),
+        },
+        Tool {
             name: "assets_list",
-            description: "The model files a person added (LoRAs first; checkpoints, VAEs, upscalers and embeddings the same way), after a look through their folders: id (what a recipe's loras take), name, kind, family (none: not known, such a LoRA is offered to every model), base, file, size, SHA-256, where it came from, trigger words each marked site, sidecar or header, the licence as the site stated it, whether it has a cover, its examples with prompts, and what could not be read about it. kind, family and text narrow them.",
+            description: "The model files a person added (LoRAs first; checkpoints, VAEs, upscalers and embeddings the same way), after a look through their folders: id (what a recipe's loras take), name, kind, family (none: not known, such a LoRA is offered to every model), base, file, size, SHA-256, where it came from, trigger words each marked site, sidecar or header, the licence as the site stated it, whether it has a cover, its examples with prompts, what could not be read about it, and whether it works here (compat). Whether a newer version exists is not in this list, because it takes a request to the file's site: ask asset_updates for one asset. kind, family and text narrow them.",
             schema: || {
                 object(
                     json!({

@@ -1,6 +1,12 @@
 import { create } from "zustand";
-import { art, ArtError, followJob, sizeFor, type Aspect, type ModelCard, type Recipe, type Refusal, type Sides, type Size } from "../../lib/art";
-import { contributed, recallSections } from "./sections";
+import { art, ArtError, followJob, type ModelCard, type Recipe, type Refusal, type Sides, type Size } from "../../lib/art";
+import { sizeAccepted } from "../models/modelsLogic";
+import { contributed, recallSections, touchSections, type Words } from "./sections";
+import { ownsRecipe, REFINE, refineRecipe, VARIATION_STRENGTH, withNewSeeds, type Variation } from "./launch";
+import { formFrom, useKept } from "./form/kept";
+import type { SeedMode } from "./form/seed";
+import { NO_SETTINGS, settingsPart } from "./form/settings";
+import { sizeNow, type Budget } from "./form/size";
 import { avoidState } from "./prompt/avoid";
 import { stripComments } from "./prompt/syntax";
 import { NO_MARKS, recalled, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode } from "./createLogic";
@@ -22,14 +28,26 @@ export type UnitView = {
   size: { width: number; height: number };
   error: string | null;
   refusal: Refusal;
+  /** Seconds per step measured in this window, and when the step last moved. */
+  pace?: number | null;
+  stepAt?: number;
+  /** When the unit began to run and when its stage last changed. */
+  startedAt?: number;
+  stageAt?: number;
+  /** Seconds left as the service counts them, and when it said so. */
+  eta?: number | null;
+  etaAt?: number;
 };
-/** `source` is the work the task's pictures were made from, null for a picture made from words. */
-export type TaskView = { id: string; prompt: string; model: string; operation: string; source?: string | null; units: UnitView[]; recipe?: Recipe };
+/** `source` is the work the task's pictures were made from, null for a picture made from words; `planned` is the plan's seconds for one picture. */
+export type TaskView = { id: string; prompt: string; model: string; operation: string; source?: string | null; units: UnitView[]; recipe?: Recipe; planned?: number | null };
+export type QueueOptions = { ahead?: boolean; planned?: number | null };
 export type PlanLine =
   | { state: "idle" }
   | { state: "asking" }
   | { state: "ok"; fit: "fits" | "with_offload" | "does_not_fit"; seconds: number | null; width: number; height: number }
   | { state: "refused"; text: string; refusal: Refusal };
+
+type FormField = "aspect" | "exactSize" | "budget" | "sizeLock" | "steps" | "guidance" | "sampler" | "scheduler" | "raw" | "seed" | "seedMode" | "loop";
 
 type State = {
   models: ModelCard[];
@@ -37,7 +55,8 @@ type State = {
   loadError: string | null;
   modelId: string | null;
   prompt: string;
-  aspect: Aspect;
+  /** The proportion as "across:down": one of the usual ones or the person's own. */
+  aspect: string;
   count: number;
   /** Empty asks for the model's own number of steps. */
   steps: string;
@@ -47,6 +66,17 @@ type State = {
   negative: string;
   /** The exact size of an example, used instead of the aspect's until an aspect or a model is picked. */
   exactSize: Size | null;
+  /** The form's own settings (size, quality, seed walk, the loop); `setForm` changes them. */
+  budget: Budget;
+  sizeLock: boolean;
+  guidance: string;
+  sampler: string;
+  scheduler: string;
+  raw: Record<string, unknown>;
+  seedMode: SeedMode;
+  /** "Until I stop": a new task starts from the form as it is each time the last one ends. */
+  loop: boolean;
+  setForm: (patch: Partial<Pick<State, FormField>>) => void;
   tasks: TaskView[];
   activeTask: string | null;
   activeUnit: number;
@@ -66,14 +96,31 @@ type State = {
   lineage: Record<string, Lineage>;
   /** The work open in the viewer. */
   viewing: string | null;
+  /** The kind of variation the "vary" mode makes. */
+  variation: Variation;
+  /** The strength of a refinement in percent, below 100. */
+  strength: number;
+  /** A picture file handed in as the start of a refinement; null starts from the picture on screen. */
+  start: { input: string; size: Size } | null;
+  /** The picture that was on screen when a task was queued: it stays there until the task's first frame. */
+  held: { task: string; work: string; size: Size } | null;
+  /** What an action left as it was, in the window's words. */
+  notice: Words | null;
   load: () => Promise<void>;
-  set: (patch: Partial<Pick<State, "modelId" | "prompt" | "aspect" | "count" | "steps" | "seed" | "negative" | "panelOpen" | "modePrompt" | "factor" | "sides" | "viewing">>) => void;
+  set: (patch: Partial<Pick<State, "modelId" | "prompt" | "aspect" | "count" | "steps" | "seed" | "negative" | "panelOpen" | "modePrompt" | "factor" | "sides" | "viewing" | "variation" | "strength" | "notice">>) => void;
+  /**
+   * Sends a recipe as a new task and follows it; a refusal lands in `submitError` and the answer is false.
+   * A recipe that has to be fetched first is given as a function, so `submitting` covers the fetch and a second press starts nothing.
+   */
+  queue: (recipe: Recipe | (() => Promise<Recipe>), expected?: Size, options?: QueueOptions) => Promise<boolean>;
+  /** Takes a picture file as the start of a refinement and opens that mode. */
+  startFrom: (file: Blob) => Promise<void>;
   /** Takes an example's recipe from the Models screen: the prompt and the settings it carries replace the screen's. */
   fill: (example: { modelId: string | null; prompt: string; negative: string; size: Size | null; steps: number | null; seed: number | null }) => void;
   askPlan: () => Promise<void>;
   submit: (size?: { width: number; height: number }) => Promise<void>;
   /** The main button: the mode's action, else a task from the prompt; false when there was nothing to start. */
-  press: () => Promise<boolean>;
+  press: (options?: { ahead?: boolean }) => Promise<boolean>;
   /** One picture per prompt, all on the person's seed (one is drawn when the field is empty); false when a task could not be started. */
   queueSameSeed: (prompts: string[]) => Promise<boolean>;
   setMode: (mode: Mode) => void;
@@ -100,11 +147,18 @@ const whole = (text: string): number | undefined => {
 
 function recipeOf(state: State, size?: { width: number; height: number }): Recipe | null {
   const model = state.models.find((card) => card.id === state.modelId);
-  const prompt = stripComments(state.prompt).trim();
-  if (!model || !prompt) return null;
-  const { width, height } = size ?? state.exactSize ?? sizeFor(model, state.aspect);
+  if (!model || !stripComments(state.prompt).trim()) return null;
+  return formRecipe(state, model, size);
+}
+
+/** The recipe of the form as it stands, with whatever prompt it has: what a launch sends and what a preset keeps. */
+export function formRecipe(state: Pick<State, "prompt" | "negative" | "count" | "seed" | "aspect" | "budget" | "exactSize" | "steps" | "guidance" | "sampler" | "scheduler" | "raw">, model: ModelCard, size?: { width: number; height: number }): Recipe {
+  const { width, height } = size ?? sizeNow(model, state);
   const negative = avoidState(model).usable && state.negative.trim() ? state.negative.trim() : undefined;
-  const base: Recipe = { model: model.id, prompt, negative, width, height, count: state.count, steps: whole(state.steps) || undefined, seed: whole(state.seed) };
+  const base: Recipe = {
+    model: model.id, prompt: stripComments(state.prompt).trim(), negative, width, height, count: state.count, seed: whole(state.seed),
+    ...settingsPart(state, model, useKept.getState().defaults[model.id]),
+  };
   return contributed(base, model);
 }
 
@@ -126,14 +180,20 @@ export const useCreate = create<State>((set, get) => {
       });
     }
   };
-  const queue = async (recipe: Recipe, expected?: Size) => {
-    set({ submitting: true, submitError: null });
+  const queue = async (recipe: Recipe | (() => Promise<Recipe>), expected?: Size, options: QueueOptions = {}) => {
+    if (get().submitting) return false;
+    const { unit: shown } = shownOf(get());
+    set({ submitting: true, submitError: null, notice: null });
     try {
-      const view = fromTask(await art.create(recipe), expected);
-      set((state) => ({ tasks: [view, ...state.tasks], activeTask: view.id, activeUnit: 0, submitting: false }));
+      const made = typeof recipe === "function" ? await recipe() : recipe;
+      const view: TaskView = { ...fromTask(await art.create(made, { ahead: options.ahead }), expected), planned: options.planned ?? null };
+      const held = shown?.status === "done" && shown.work ? { task: view.id, work: shown.work, size: shown.size } : null;
+      set((state) => ({ tasks: [view, ...state.tasks], activeTask: view.id, activeUnit: 0, submitting: false, held }));
       follow(view);
+      return true;
     } catch (problem) {
       set({ submitting: false, submitError: message(problem) });
+      return false;
     }
   };
   const modelOf = (state: State) => state.models.find((card) => card.id === state.modelId);
@@ -142,14 +202,29 @@ export const useCreate = create<State>((set, get) => {
   const recallFrom = (task: TaskView, recipe: Recipe | null) => {
     const given = recalled(task, recipe, get().models);
     if (given) set(given);
+    const card = get().models.find((one) => one.id === task.model);
+    if (given && recipe && card) get().setForm(formFrom(recipe, card, useKept.getState()));
     if (given && recipe) recallSections(recipe);
     return given !== null;
   };
   return {
     models: [], loaded: false, loadError: null, modelId: null, prompt: "", aspect: "1:1", count: 1, steps: "", seed: "", negative: "", exactSize: null,
+    budget: null, sizeLock: true, guidance: "", sampler: "", scheduler: "", raw: {}, seedMode: "random", loop: false,
+    setForm: (patch) => { set(patch); touchSections(); },
     tasks: [], activeTask: null, activeUnit: 0, plan: { state: "idle" }, submitting: false, submitError: null, panelOpen: false,
     tasksOpen: savedTasksOpen(), mode: null, modePrompt: "", factor: 2, extendAspect: "16:9", sides: { left: 0, right: 0, top: 0, bottom: 0 },
     marks: {}, lineage: {}, viewing: null,
+    variation: "slight", strength: REFINE.initial, start: null, held: null, notice: null,
+    queue,
+    startFrom: async (file) => {
+      set({ submitError: null });
+      try {
+        const kept = await art.addInput(file);
+        set({ start: { input: kept.id, size: { width: kept.width, height: kept.height } }, mode: "refine", modePrompt: "" });
+      } catch (problem) {
+        set({ submitError: message(problem) });
+      }
+    },
     load: async () => {
       try {
         const [models, page] = await Promise.all([art.models(), art.works({ limit: 120 })]);
@@ -169,8 +244,17 @@ export const useCreate = create<State>((set, get) => {
         set({ loaded: true, loadError: message(problem) });
       }
     },
-    set: (patch) => set("aspect" in patch || "modelId" in patch ? { ...patch, exactSize: null } : patch),
+    set: (patch) => set((state) => {
+      if (!("aspect" in patch || "modelId" in patch)) return patch;
+      if (!("modelId" in patch)) return { ...patch, exactSize: null };
+      // another model starts from its own defaults: what was typed for the last one is not carried over
+      const other = patch.modelId !== state.modelId ? { ...NO_SETTINGS, budget: null } : {};
+      const next = state.models.find((card) => card.id === patch.modelId);
+      const keep = !("aspect" in patch) && state.exactSize !== null && next !== undefined && sizeAccepted(state.exactSize, next.size);
+      return { ...other, ...patch, exactSize: keep ? state.exactSize : null };
+    }),
     fill: (example) => set((state) => ({
+      ...(example.modelId && example.modelId !== state.modelId ? { ...NO_SETTINGS, budget: null } : {}),
       modelId: example.modelId ?? state.modelId, prompt: example.prompt, negative: example.negative, exactSize: example.size,
       steps: example.steps === null ? "" : String(example.steps), seed: example.seed === null ? "" : String(example.seed),
       mode: null, modePrompt: "",
@@ -195,25 +279,45 @@ export const useCreate = create<State>((set, get) => {
       const recipe = recipeOf(get(), size);
       if (recipe) await queue(recipe);
     },
-    press: async () => {
+    press: async (options = {}) => {
       const state = get();
       const { task, unit } = shownOf(state);
       const model = modelOf(state);
+      const ahead = options.ahead;
       if (state.mode) {
-        if (!model || !unit?.work) return false;
-        const source = { work: unit.work };
+        const work = unit?.status === "done" ? unit.work : null;
+        const start = state.mode === "refine" ? state.start : null;
         const typed = stripComments(state.modePrompt).trim();
-        set({ mode: null, modePrompt: "" });
-        if (state.mode === "upscale") {
-          await queue({ model: model.id, operation: "upscale", source, upscale: { factor: state.factor } }, { width: unit.size.width * state.factor, height: unit.size.height * state.factor });
-        } else {
-          await queue({ model: model.id, operation: "extend", prompt: typed || task?.prompt || "", source, extend: state.sides }, extended(unit.size, state.sides));
+        const sent = (queued: boolean) => {
+          if (queued) set({ mode: null, modePrompt: "", start: null });
+          return true;
+        };
+        if (ownsRecipe(state.mode, state.variation)) {
+          if (!work || !unit) return false;
+          const count = state.count;
+          return sent(await queue(async () => withNewSeeds(await art.work(work), count, typed), unit.size, { ahead }));
         }
-        return true;
+        if (!model || (!work && !start)) return false;
+        if (start) {
+          const words = typed || stripComments(state.prompt).trim();
+          return sent(await queue(refineRecipe(formRecipe({ ...state, prompt: words }, model), { input: start.input }, state.strength / 100, words), start.size, { ahead }));
+        }
+        if (!work || !unit) return false;
+        const source = { work };
+        const words = typed || task?.prompt || "";
+        if (state.mode === "upscale") {
+          return sent(await queue({ model: model.id, operation: "upscale", source, upscale: { factor: state.factor } }, { width: unit.size.width * state.factor, height: unit.size.height * state.factor }, { ahead }));
+        }
+        if (state.mode === "extend") {
+          return sent(await queue({ model: model.id, operation: "extend", prompt: words, source, extend: state.sides }, extended(unit.size, state.sides), { ahead }));
+        }
+        const strength = state.mode === "vary" ? VARIATION_STRENGTH[state.variation === "strong" ? "strong" : "slight"] : state.strength / 100;
+        return sent(await queue(refineRecipe(formRecipe({ ...state, prompt: words }, model), source, strength, words), unit.size, { ahead }));
       }
       const recipe = recipeOf(state);
       if (!recipe) return false;
-      await queue(recipe);
+      const planned = state.plan.state === "ok" && state.plan.seconds != null ? state.plan.seconds / Math.max(1, recipe.count ?? 1) : null;
+      await queue(recipe, undefined, { ahead, planned });
       return true;
     },
     queueSameSeed: async (prompts) => {
@@ -231,9 +335,11 @@ export const useCreate = create<State>((set, get) => {
       const state = get();
       const { unit } = shownOf(state);
       const model = modelOf(state);
-      if (mode && (unit?.status !== "done" || !unit.work || !model)) return;
+      const picture = unit?.status === "done" && !!unit.work;
+      // a refinement may open with no picture yet: the main button then asks for one
+      if (mode && mode !== "refine" && !picture) return;
       const sides = mode === "extend" && unit && model ? sidesFor(unit.size, state.extendAspect, model.size) : state.sides;
-      set({ mode, modePrompt: "", sides });
+      set({ mode, modePrompt: "", sides, start: mode === "refine" ? state.start : null });
     },
     setExtendAspect: (extendAspect) => {
       const state = get();
@@ -258,7 +364,7 @@ export const useCreate = create<State>((set, get) => {
         set((state) => ({ marks: { ...state.marks, [work]: before }, submitError: message(problem) }));
       }
     },
-    select: (task, unit = 0) => set({ activeTask: task, activeUnit: unit, mode: null, modePrompt: "" }),
+    select: (task, unit = 0) => set({ activeTask: task, activeUnit: unit, mode: null, modePrompt: "", start: null }),
     recall: async (id) => {
       const task = get().tasks.find((one) => one.id === id);
       if (!task) return;

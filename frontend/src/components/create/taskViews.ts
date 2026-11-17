@@ -1,6 +1,7 @@
 import type { ArtJobEvent, Size, Task, WorkSummary } from "../../lib/art";
 import type { Lineage, Marks } from "./createLogic";
 import type { TaskView, UnitView } from "./createStore";
+import { paceAfter } from "./launch";
 
 export function fromWorks(works: WorkSummary[]): TaskView[] {
   const tasks = new Map<string, TaskView>();
@@ -29,15 +30,20 @@ export function fromTask(task: Task, expected?: Size): TaskView {
   };
 }
 
-export function applied(unit: UnitView, event: ArtJobEvent): UnitView {
+export function applied(unit: UnitView, event: ArtJobEvent, now: number = Date.now()): UnitView {
   switch (event.type) {
     case "queued": return { ...unit, status: "queued", position: event.position };
-    case "running": return { ...unit, status: "running", position: null };
-    case "progress":
+    case "running": return { ...unit, status: "running", position: null, startedAt: unit.startedAt ?? now, stageAt: unit.stageAt ?? now };
+    case "progress": {
+      const stage = event.stage ?? unit.stage;
       return {
-        ...unit, status: "running", position: null, stage: event.stage ?? unit.stage, step: event.step ?? unit.step,
+        ...unit, status: "running", position: null, stage, step: event.step ?? unit.step,
         steps: event.steps ?? unit.steps, pct: Math.max(unit.pct, event.pct ?? 0), frame: Math.max(unit.frame, event.preview ?? 0),
+        ...paceAfter(unit, event.step ?? unit.step, now),
+        startedAt: unit.startedAt ?? now, stageAt: stage === unit.stage && unit.stageAt != null ? unit.stageAt : now,
+        eta: event.eta_s ?? null, etaAt: now,
       };
+    }
     case "done": return { ...unit, status: "done", pct: 100, work: event.result.work, seed: event.result.seed, size: { width: event.result.width, height: event.result.height } };
     case "error": return { ...unit, status: "error", error: event.error, refusal: event.details ?? {} };
     case "cancelled": return { ...unit, status: "cancelled" };

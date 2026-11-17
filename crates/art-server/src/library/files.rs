@@ -137,6 +137,30 @@ pub(crate) fn read_pixels(path: &Path, channels: u8) -> Result<Pixels, LibraryEr
     Pixels::new(width, height, channels, data).ok_or_else(|| LibraryError::Image(format!("{}: an empty picture", path.display())))
 }
 
+/// The most a decoded picture of another place may weigh in memory.
+const DECODED_MAX_BYTES: usize = 512 << 20;
+
+/// A PNG made by this program: its pixels and the settings text other programs read. A file of any other kind
+/// (not a PNG, 16 bits, a palette) is `NotPicture`.
+pub(super) fn decode_png(bytes: &[u8]) -> Result<(Pixels, String), LibraryError> {
+    let refused = |detail: String| LibraryError::NotPicture(detail);
+    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().map_err(|error| refused(error.to_string()))?;
+    let (color, depth) = reader.output_color_type();
+    let channels = match (color, depth) {
+        (png::ColorType::Grayscale, png::BitDepth::Eight) => 1,
+        (png::ColorType::Rgb, png::BitDepth::Eight) => 3,
+        (png::ColorType::Rgba, png::BitDepth::Eight) => 4,
+        other => return Err(refused(format!("{other:?} is not a picture of this program"))),
+    };
+    let size = reader.output_buffer_size().filter(|size| *size <= DECODED_MAX_BYTES).ok_or_else(|| refused("the picture is too large".into()))?;
+    let mut data = vec![0; size];
+    let frame = reader.next_frame(&mut data).map_err(|error| refused(error.to_string()))?;
+    data.truncate(frame.buffer_size());
+    let text = reader.info().utf8_text.iter().find(|chunk| chunk.keyword == SHARED_KEYWORD).map(|chunk| chunk.get_text()).transpose().map_err(|error| refused(error.to_string()))?;
+    let pixels = Pixels::new(frame.width, frame.height, channels, data).ok_or_else(|| refused("an empty picture".into()))?;
+    Ok((pixels, text.unwrap_or_default()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
