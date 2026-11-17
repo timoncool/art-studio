@@ -13,7 +13,7 @@ const LIMIT = 8;
 export function wordAt(text: string, caret: number): Word | null {
   if (isComment(tokenize(text.slice(0, caret)), caret)) return null;
   const head = text.slice(0, caret);
-  const wildcard = /__([A-Za-z0-9_\-/.]*)$/.exec(head);
+  const wildcard = /__([\p{L}\p{N}_\-/]*)$/u.exec(head);
   if (wildcard) return { kind: "wildcard", from: wildcard.index, query: wildcard[1] };
   const tag = /[A-Za-z0-9_'.\-()]+$/.exec(head);
   if (tag && tag[0].length >= MIN_TAG_CHARS) return { kind: "tag", from: tag.index, query: tag[0] };

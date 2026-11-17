@@ -10,5 +10,3 @@ export function loadTags(): Promise<Tag[]> {
   loaded ??= Promise.all(Object.values(FILES).map((read) => read())).then((all) => all.flat().map(([name, count]) => ({ name, count })));
   return loaded;
 }
-
-export const hasTagFiles = (): boolean => Object.keys(FILES).length > 0;

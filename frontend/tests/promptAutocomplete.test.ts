@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { accept, suggest, suggestTags, wordAt, type Tag } from "../src/components/create/prompt/autocomplete";
 import { avoidState } from "../src/components/create/prompt/avoid";
-import { bundledSource, rollPrompt } from "../src/components/create/prompt/dice";
+import { EmptyPromptError, bundledSource, rollPrompt } from "../src/components/create/prompt/dice";
 import { GUIDE_FAMILIES, guideFamilyOf } from "../src/components/create/prompt/guides";
 import { useCreate } from "../src/components/create/createStore";
 import type { ModelCard } from "../src/lib/art";
@@ -88,7 +88,7 @@ describe("dice", () => {
   });
   it("throws the last failure when every try fails", async () => {
     await expect(rollPrompt(async () => { throw new Error("down"); })).rejects.toThrow("down");
-    await expect(rollPrompt(async () => "  ")).rejects.toThrow("empty prompt");
+    await expect(rollPrompt(async () => "  ")).rejects.toBeInstanceOf(EmptyPromptError);
   });
 });
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import en from "../src/locales/en.json";
-import { EMPTY_FRAME, GROUPS, applyFrame, composeFragment, optionsOf, readFrame, withoutFrame, type Frame } from "../src/components/create/prompt/frame";
+import { EMPTY_FRAME, GROUPS, applyFrame, optionsOf, readFrame, type Frame } from "../src/components/create/prompt/frame";
+import { nearestPalette } from "../src/components/create/prompt/palette";
 
 const only = (group: (typeof GROUPS)[number], id: string): Frame => ({ ...EMPTY_FRAME, [group]: id });
 
@@ -32,7 +33,6 @@ describe("frame card", () => {
   });
   it("clears the card's words with their commas", () => {
     expect(applyFrame("a cat, close-up, f/1.8, on a roof", EMPTY_FRAME)).toBe("a cat, on a roof");
-    expect(withoutFrame("close-up, a cat")).toBe("a cat");
   });
   it("reads a phrase the person typed", () => {
     expect(readFrame("portrait, 85 mm, f/1.4, golden hour light").focal).toBe("mm85");
@@ -70,7 +70,35 @@ describe("frame card", () => {
       }
     }
   });
-  it("composes the words in the order of the groups", () => {
-    expect(composeFragment({ ...EMPTY_FRAME, film: "portra", camera: "leicaM6" })).toBe("shot on a Leica M6, Kodak Portra 400 film");
+  it("writes the words in the order the card's groups are filled, each as its own phrase", () => {
+    const made = applyFrame("a cat", { ...EMPTY_FRAME, film: "portra", camera: "leicaM6" });
+    expect(made).toBe("a cat, shot on a Leica M6, Kodak Portra 400 film");
+  });
+  it("has colour grade and palette groups, and every palette shows swatches", () => {
+    expect(GROUPS).toContain("grade");
+    expect(GROUPS).toContain("palette");
+    for (const option of optionsOf("palette")) expect(option.swatch?.length).toBeGreaterThan(1);
+    expect(readFrame(applyFrame("a cat", { ...EMPTY_FRAME, grade: "gradeTealOrange", palette: "paletteTealOrange" }))).toMatchObject({ grade: "gradeTealOrange", palette: "paletteTealOrange" });
+  });
+  it("leaves no space at the start when a phrase at the very start is cleared", () => {
+    expect(applyFrame("close-up of a cat", EMPTY_FRAME)).toBe("of a cat");
+    expect(applyFrame("close-up, a cat", EMPTY_FRAME)).toBe("a cat");
+  });
+});
+
+describe("palette from a picture", () => {
+  const solid = (r: number, g: number, b: number, pixels = 64) => {
+    const data = new Uint8ClampedArray(pixels * 4);
+    for (let at = 0; at < data.length; at += 4) data.set([r, g, b, 255], at);
+    return data;
+  };
+  it("takes the palette whose swatch is closest to the picture's colours", () => {
+    expect(nearestPalette(solid(240, 150, 60))).toBe("paletteTealOrange");
+    expect(nearestPalette(solid(20, 20, 20))).toBe("paletteMono");
+    expect(nearestPalette(solid(184, 147, 47))).toBe("paletteGold");
+    expect(nearestPalette(solid(255, 40, 215))).toBe("paletteNeon");
+  });
+  it("gives nothing for a picture without visible pixels", () => {
+    expect(nearestPalette(new Uint8ClampedArray(16))).toBeNull();
   });
 });

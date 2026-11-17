@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { useTranslation } from "react-i18next";
 import { accept, suggest, wordAt, type Suggestion, type Tag } from "./autocomplete";
 import { tokenize } from "./syntax";
-import { editText } from "./edit";
+import { editText, isShownEdit } from "./edit";
+import { usePromptUi } from "./promptUi";
 import { loadTags } from "./tagDictionary";
 import Popover from "./Popover";
 import "./prompt.css";
@@ -33,6 +34,7 @@ export default function PromptField({ boxRef, value, onChange, placeholder, wild
 }) {
   const { t } = useTranslation();
   const [tags, setTags] = useState<Tag[]>([]);
+  const [tagsFailed, setTagsFailed] = useState<string | null>(null);
   const [caret, setCaret] = useState(0);
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -44,7 +46,7 @@ export default function PromptField({ boxRef, value, onChange, placeholder, wild
 
   useEffect(() => {
     let alive = true;
-    loadTags().then((loaded) => { if (alive) setTags(loaded); }, (problem) => console.error("[prompt] the tag dictionary was not read:", problem));
+    loadTags().then((loaded) => { if (alive) setTags(loaded); }, (problem) => { if (alive) setTagsFailed(problem instanceof Error ? problem.message : String(problem)); });
     return () => { alive = false; };
   }, []);
 
@@ -72,7 +74,7 @@ export default function PromptField({ boxRef, value, onChange, placeholder, wild
     if (!word) return;
     const end = Math.min(caret, value.length);
     const made = accept(value, end, word, picked);
-    editText(boxRef.current, word.from, end, made.text.slice(word.from, made.caret), onChange);
+    usePromptUi.getState().setEditRefused(!editText(boxRef.current, word.from, end, made.text.slice(word.from, made.caret)));
     setCaret(made.caret);
   };
 
@@ -105,14 +107,20 @@ export default function PromptField({ boxRef, value, onChange, placeholder, wild
         value={value}
         placeholder={placeholder}
         aria-label={placeholder}
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-multiline="true"
         aria-autocomplete="list"
         aria-expanded={open}
         aria-controls={open ? "pf-suggestions" : undefined}
+        aria-activedescendant={open ? `pf-option-${at}` : undefined}
         spellCheck={false}
         onChange={(event) => {
-          typed.current = event.target.value;
+          if (!isShownEdit()) {
+            typed.current = event.target.value;
+            setLit(false);
+          }
           setDismissed(false);
-          setLit(false);
           setActive(0);
           setCaret(event.target.selectionStart);
           onChange(event.target.value);
@@ -125,16 +133,15 @@ export default function PromptField({ boxRef, value, onChange, placeholder, wild
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
       />
+      {tagsFailed && <div className="pf-fail" role="alert">{t("create.prompt.tagsFailed", { detail: tagsFailed })}</div>}
       {open && (
-        <Popover anchor={wrap} className="pf-list" role="listbox" label={t("create.prompt.suggestions")}>
-          <div id="pf-suggestions" role="presentation">
-            {options.map((option, index) => (
-              <div key={option.insert} role="option" aria-selected={index === at} onMouseDown={(event) => { event.preventDefault(); pick(option); }}>
-                <span>{option.label}</span>
-                <span className="pf-kind">{option.kind === "wildcard" ? t("create.prompt.kindWildcard") : t("create.prompt.kindTag")}</span>
-              </div>
-            ))}
-          </div>
+        <Popover anchor={wrap} className="pf-list" role="listbox" id="pf-suggestions" label={t("create.prompt.suggestions")}>
+          {options.map((option, index) => (
+            <div key={option.insert} id={`pf-option-${index}`} role="option" aria-selected={index === at} onMouseDown={(event) => { event.preventDefault(); pick(option); }}>
+              <span>{option.label}</span>
+              <span className="pf-kind">{option.kind === "wildcard" ? t("create.prompt.kindWildcard") : t("create.prompt.kindTag")}</span>
+            </div>
+          ))}
         </Popover>
       )}
     </div>

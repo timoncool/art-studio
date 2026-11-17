@@ -6,25 +6,37 @@ type PromptUi = {
   view: PromptView;
   avoidOpen: boolean;
   guideOpen: boolean;
-  /** Set when the dice failed; shown beside the field until the next try or a typed letter. */
+  /** Set when the dice failed; shown under the field until the next try. */
   diceError: string | null;
+  /** Set when the browser refused to edit the text; shown under the field until the next edit. */
+  editRefused: boolean;
+  /** The text a whole-prompt replacement (clear, dice, guide example) put aside, so "Undo" can bring it back. */
+  undo: { text: string; id: number } | null;
   setView: (view: PromptView) => void;
   toggleAvoid: () => void;
-  openAvoid: () => void;
   toggleGuide: () => void;
   closeGuide: () => void;
   setDiceError: (text: string | null) => void;
+  setEditRefused: (refused: boolean) => void;
+  offerUndo: (text: string) => void;
+  dropUndo: () => void;
 };
+
+let offers = 0;
 
 export const usePromptUi = create<PromptUi>((set) => ({
   view: "text",
   avoidOpen: false,
   guideOpen: false,
   diceError: null,
+  editRefused: false,
+  undo: null,
   setView: (view) => set({ view }),
   toggleAvoid: () => set((state) => ({ avoidOpen: !state.avoidOpen })),
-  openAvoid: () => set({ avoidOpen: true }),
   toggleGuide: () => set((state) => ({ guideOpen: !state.guideOpen })),
   closeGuide: () => set({ guideOpen: false }),
   setDiceError: (diceError) => set({ diceError }),
+  setEditRefused: (editRefused) => set({ editRefused }),
+  offerUndo: (text) => set({ undo: { text, id: (offers += 1) } }),
+  dropUndo: () => set({ undo: null }),
 }));

@@ -1,24 +1,77 @@
+import { useRef, useState } from "react";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
-import { GROUPS, applyFrame, optionsOf, readFrame, type Group } from "./frame";
+import { Aperture, Images } from "lucide-react";
+import { GROUPS, applyFrame, optionsOf, readFrame, type Group, type Option } from "./frame";
+import { nearestPalette } from "./palette";
 
-/** The camera card: one list per group; its words are written at the end of the prompt and read back from it. */
+const SAMPLE = 48;
+
+async function pixelsOf(file: File): Promise<Uint8ClampedArray> {
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement("canvas");
+  canvas.width = SAMPLE;
+  canvas.height = SAMPLE;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new Error("no 2d canvas");
+  context.drawImage(bitmap, 0, 0, SAMPLE, SAMPLE);
+  bitmap.close();
+  return context.getImageData(0, 0, SAMPLE, SAMPLE).data;
+}
+
+/** The camera card: one list per group, the palette as swatches; its words are written at the end of the prompt and read back from it. */
 export default function FrameCard({ value, onChange }: { value: string; onChange: (text: string) => void }) {
   const { t } = useTranslation();
   const frame = readFrame(value);
+  const photo = useRef<HTMLInputElement>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const name = (option: Option) => option.label ?? t(`create.frame.opt.${option.id}` as ParseKeys);
+  const choose = (group: Group, id: string | null) => onChange(applyFrame(value, { ...frame, [group]: id }));
+
+  const fromPhoto = async (file: File | undefined) => {
+    if (!file) return;
+    setFailure(null);
+    try {
+      const id = nearestPalette(await pixelsOf(file));
+      if (id === null) setFailure(t("create.frame.photoEmpty"));
+      else choose("palette", id);
+    } catch (problem) {
+      setFailure(t("create.frame.photoFailed", { detail: problem instanceof Error ? problem.message : String(problem) }));
+    }
+  };
+
   return (
     <div className="pf-frame" role="group" aria-label={t("create.frame.title")}>
-      {GROUPS.map((group: Group) => (
+      {GROUPS.filter((group) => group !== "palette").map((group: Group) => (
         <label key={group}>
           {t(`create.frame.group.${group}`)}
-          <select value={frame[group] ?? ""} onChange={(event) => onChange(applyFrame(value, { ...frame, [group]: event.target.value || null }))}>
+          <select value={frame[group] ?? ""} onChange={(event) => choose(group, event.target.value || null)}>
             <option value="">{t("create.frame.none")}</option>
             {optionsOf(group).map((option) => (
-              <option key={option.id} value={option.id}>{option.label ?? t(`create.frame.opt.${option.id}` as ParseKeys)}</option>
+              <option key={option.id} value={option.id}>{name(option)}</option>
             ))}
           </select>
         </label>
       ))}
+      <div className="pf-palette" role="group" aria-label={t("create.frame.group.palette")}>
+        <span className="pf-palette-title">{t("create.frame.group.palette")}</span>
+        <div className="pf-palette-list">
+          {optionsOf("palette").map((option) => (
+            <button key={option.id} type="button" aria-pressed={frame.palette === option.id} className={frame.palette === option.id ? "on" : ""} onClick={() => choose("palette", frame.palette === option.id ? null : option.id)}>
+              <span className="pf-swatch" aria-hidden="true">
+                {option.swatch?.map((colour) => <i key={colour} style={{ background: colour }} />)}
+              </span>
+              {name(option)}
+            </button>
+          ))}
+        </div>
+        <div className="pf-palette-tools">
+          <button type="button" className="cr-chip cr-small" onClick={() => photo.current?.click()}><Images size={14} />{t("create.frame.fromPhoto")}</button>
+          <input ref={photo} type="file" accept="image/*" hidden onChange={(event) => { void fromPhoto(event.target.files?.[0]); event.target.value = ""; }} />
+          <button type="button" className="cr-chip cr-small" disabled title={t("create.frame.fourLightsWhy")}><Aperture size={14} />{t("create.frame.fourLights")}</button>
+        </div>
+        {failure && <span className="pf-fail" role="alert">{failure}</span>}
+      </div>
       <p>{t("create.frame.hint")}</p>
     </div>
   );

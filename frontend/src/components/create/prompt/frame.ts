@@ -1,14 +1,14 @@
 import options from "../../../data/frame-options.json";
 import { tokenize } from "./syntax";
 
-export const GROUPS = ["camera", "lens", "focal", "aperture", "framing", "light", "film"] as const;
+export const GROUPS = ["camera", "lens", "focal", "aperture", "framing", "light", "film", "grade", "palette"] as const;
 export type Group = (typeof GROUPS)[number];
 /** The chosen option id of each group; null for a group left empty. */
 export type Frame = Record<Group, string | null>;
-/** `label` is set for names that read the same in every language; the others are worded by `create.frame.opt.<id>`. */
-export type Option = { id: string; phrase: string; label?: string };
+/** `label` is set for names that read the same in every language; the others are worded by `create.frame.opt.<id>`. `swatch` is the colours a palette shows as its preview. */
+export type Option = { id: string; phrase: string; label?: string; swatch?: string[] };
 
-export const EMPTY_FRAME: Frame = { camera: null, lens: null, focal: null, aperture: null, framing: null, light: null, film: null };
+export const EMPTY_FRAME: Frame = { camera: null, lens: null, focal: null, aperture: null, framing: null, light: null, film: null, grade: null, palette: null };
 
 export const optionsOf = (group: Group): Option[] => options[group];
 
@@ -43,22 +43,13 @@ export function readFrame(text: string): Frame {
   return frame;
 }
 
-export const isEmptyFrame = (frame: Frame): boolean => GROUPS.every((group) => frame[group] === null);
-
-/** The text with every option phrase taken out, each with the comma that joined it to its neighbour. */
-export function withoutFrame(text: string): string {
-  let out = text;
-  for (const one of [...findPhrases(text)].reverse()) out = cutPhrase(out, one.from, one.to);
-  return out;
-}
-
-/** Takes a phrase out with the comma that joined it to its neighbour. */
+/** Takes a phrase out with the comma that joined it to its neighbour; a phrase at the very start also takes the space after it. */
 function cutPhrase(text: string, start: number, end: number): string {
   let from = start;
   let to = end;
   const lead = /,[ \t]*$/.exec(text.slice(0, from));
   if (lead) from -= lead[0].length;
-  else to += /^[ \t]*,[ \t]*/.exec(text.slice(to))?.[0].length ?? 0;
+  else to += /^[ \t]*,[ \t]*/.exec(text.slice(to))?.[0].length ?? (from === 0 ? /^[ \t]*/.exec(text.slice(to))![0].length : 0);
   return text.slice(0, from) + text.slice(to);
 }
 
@@ -69,10 +60,6 @@ function appendPhrase(text: string, phrase: string): string {
   const last = tokenize(base).at(-1);
   if (last?.kind === "comment" && last.to === base.length) return `${base}\n${phrase}`;
   return /[.,]$/.test(base) ? `${base} ${phrase}` : `${base}, ${phrase}`;
-}
-
-export function composeFragment(frame: Frame): string {
-  return GROUPS.flatMap((group) => optionsOf(group).filter((option) => option.id === frame[group]).map((option) => option.phrase)).join(", ");
 }
 
 /** The prompt after the card changed: a group's phrase is replaced where it stands, added at the end when new, cut with its comma when cleared; the rest of the text is untouched. */

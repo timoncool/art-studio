@@ -60,5 +60,24 @@
     { "id": "hp5", "phrase": "Ilford HP5 black and white film", "label": "Ilford HP5" },
     { "id": "cinestill", "phrase": "CineStill 800T film", "label": "CineStill 800T" },
     { "id": "polaroid", "phrase": "Polaroid instant film", "label": "Polaroid" }
+  ],
+  "grade": [
+    { "id": "gradeWarm", "phrase": "warm color grade" },
+    { "id": "gradeCool", "phrase": "cool color grade" },
+    { "id": "gradeTealOrange", "phrase": "teal and orange color grade" },
+    { "id": "gradeMuted", "phrase": "muted desaturated color grade" },
+    { "id": "gradeContrast", "phrase": "high-contrast color grade" },
+    { "id": "gradeFaded", "phrase": "faded matte color grade" },
+    { "id": "gradeVivid", "phrase": "vivid saturated color grade" }
+  ],
+  "palette": [
+    { "id": "palettePastel", "phrase": "pastel color palette", "swatch": ["#f6d6e0", "#cfe6f5", "#d9f0d3", "#fff2c9"] },
+    { "id": "paletteEarth", "phrase": "earth tone palette", "swatch": ["#7a5230", "#a9744f", "#c9a66b", "#5e6b45"] },
+    { "id": "paletteNeon", "phrase": "neon color palette", "swatch": ["#ff2bd6", "#00f0ff", "#b6ff00", "#7a2bff"] },
+    { "id": "paletteMono", "phrase": "monochrome palette", "swatch": ["#111111", "#555555", "#aaaaaa", "#eeeeee"] },
+    { "id": "paletteTealOrange", "phrase": "teal and orange palette", "swatch": ["#0e6f78", "#2aa3a8", "#e8873a", "#f4c27a"] },
+    { "id": "paletteSunset", "phrase": "sunset palette", "swatch": ["#ff6b3d", "#ffb347", "#c2306a", "#4a2a6b"] },
+    { "id": "paletteForest", "phrase": "forest green palette", "swatch": ["#12351f", "#2f6b3a", "#7fa650", "#d7e2b8"] },
+    { "id": "paletteGold", "phrase": "black and gold palette", "swatch": ["#0b0b0b", "#2a2410", "#b8932f", "#f0d78a"] }
   ]
 }

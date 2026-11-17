@@ -1,113 +1,239 @@
-export type TokenKind = "text" | "comment" | "choice" | "wildcard" | "variable";
+export type TokenKind = "text" | "comment" | "choice" | "wildcard" | "variable" | "error";
 
-/** A slice of the prompt text; the slices cover the whole text without gaps. `choice` is only the marks `{`, `|`, `}` of a group. */
+/** A slice of the prompt text; the slices cover the whole text without gaps. `choice` is only the marks of a group (`{`, `|`, `}`, a weight `2::`, a pick `2$$`); `variable` the marks of `${name=` / `${name}` and the closing `}`; `error` a mark the service refuses. */
 export type Token = { kind: TokenKind; from: number; to: number };
 
-const WILDCARD = /__[A-Za-z0-9][A-Za-z0-9_\-/.]*?__/y;
-const VARIABLE = /\$\{[A-Za-z_]\w*(?::[^}\n]*)?\}/y;
+const ESCAPABLE = "{}|$#/_\\";
+const RESERVED = new Set(["con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"]);
+const LETTER_OR_DIGIT = /^[\p{L}\p{N}]$/u;
+const SPACE = /^\s$/u;
 
-/** `//` opens a comment at the start of a line or after a space (so `http://` stays text); `#` only when a space or the end of the line follows, so `#ff0000` stays text. */
-function commentAt(text: string, at: number): boolean {
-  const before = at === 0 ? "\n" : text[at - 1];
-  if (before !== "\n" && before !== " " && before !== "\t") return false;
-  if (text.startsWith("//", at)) return true;
-  if (text[at] !== "#") return false;
-  const after = text[at + 1];
-  return after === undefined || after === " " || after === "\t" || after === "\n";
+type Context = "top" | "choice" | "define";
+
+const isNameChar = (char: string) => LETTER_OR_DIGIT.test(char) || char === "-" || char === "_" || char === "/";
+
+/** The name of a wildcard as the service accepts it: segments of letters, digits, `-` and `_` joined by `/`, none starting or ending with `_`, holding `__` or naming a device of Windows. */
+export function validWildcardName(name: string): boolean {
+  return name !== "" && name.split("/").every((segment) =>
+    segment !== ""
+    && [...segment].every((char) => LETTER_OR_DIGIT.test(char) || char === "-" || char === "_")
+    && !segment.includes("__") && !segment.startsWith("_") && !segment.endsWith("_")
+    && !RESERVED.has(segment.toLowerCase()));
 }
 
-function commentEnd(text: string, from: number): number {
-  const end = text.indexOf("\n", from);
+/** Where the comment starting at `at` ends (the line break), if one starts there: `#` or `//` at the start of a line or after a space, so `http://` and `C#` are text. */
+function commentEnd(text: string, at: number): number | null {
+  const starts = text[at] === "#" || text.startsWith("//", at);
+  if (!starts || (at > 0 && !SPACE.test(text[at - 1]))) return null;
+  const end = text.indexOf("\n", at);
   return end < 0 ? text.length : end;
 }
 
-/** The positions of the marks of every `{a|b}` group: its `{`, the `|` of its own level and its `}`. A brace without a `|` is plain text. */
-function choiceMarks(text: string): Set<number> {
-  const marks = new Set<number>();
-  const open: { at: number; pipes: number[]; variable: boolean }[] = [];
-  let at = 0;
-  while (at < text.length) {
-    if (commentAt(text, at)) {
-      at = commentEnd(text, at);
-      continue;
+/** Reads a prompt the way the service's parser does (`prompts/syntax.rs`), so a colour says what the service will do with the text. */
+class Scanner {
+  readonly out: Token[] = [];
+  private at = 0;
+  private readonly text: string;
+
+  constructor(text: string) {
+    this.text = text;
+  }
+
+  run(): Token[] {
+    this.sequence("top");
+    return this.out;
+  }
+
+  private push(kind: TokenKind, from: number, to: number): number {
+    const last = this.out[this.out.length - 1];
+    if (kind === "text" && last?.kind === "text" && last.to === from) {
+      last.to = to;
+      return this.out.length - 1;
     }
-    const char = text[at];
-    if (char === "{") open.push({ at, pipes: [], variable: at > 0 && text[at - 1] === "$" });
-    else if (char === "|" && open.length) open[open.length - 1].pipes.push(at);
-    else if (char === "}" && open.length) {
-      const group = open.pop()!;
-      if (group.pipes.length && !group.variable) {
-        marks.add(group.at);
-        group.pipes.forEach((pipe) => marks.add(pipe));
-        marks.add(at);
+    this.out.push({ kind, from, to });
+    return this.out.length - 1;
+  }
+
+  /** Reads until the context ends: the end of the text, a `|` of a choice, or a `}`. */
+  private sequence(context: Context): "end" | "bar" | "close" {
+    const { text } = this;
+    while (this.at < text.length) {
+      const here = this.at;
+      const comment = commentEnd(text, here);
+      if (comment !== null) {
+        this.push("comment", here, comment);
+        this.at = comment;
+        continue;
+      }
+      const char = text[here];
+      if (char === "\\") {
+        const next = text[here + 1];
+        const size = next !== undefined && ESCAPABLE.includes(next) ? 2 : 1;
+        this.push("text", here, here + size);
+        this.at += size;
+      } else if (char === "{") {
+        this.choice();
+      } else if (char === "}") {
+        if (context === "top") {
+          this.push("error", here, here + 1);
+          this.at += 1;
+        } else {
+          return "close";
+        }
+      } else if (char === "|" && context === "choice") {
+        return "bar";
+      } else if (char === "$" && text[here + 1] === "{") {
+        this.variable();
+      } else if (char === "_" && text[here + 1] === "_" && this.wildcard()) {
+        continue;
+      } else {
+        this.push("text", here, here + 1);
+        this.at += 1;
       }
     }
-    at += 1;
+    return "end";
   }
-  return marks;
+
+  private choice(): void {
+    const open = this.at;
+    const mark = this.push("choice", open, open + 1);
+    this.at += 1;
+    const pick = this.pickPrefix();
+    let options = 0;
+    for (;;) {
+      this.weight();
+      const stop = this.sequence("choice");
+      options += 1;
+      if (stop === "end") {
+        this.out[mark].kind = "error";
+        return;
+      }
+      this.push("choice", this.at, this.at + 1);
+      this.at += 1;
+      if (stop === "close") break;
+    }
+    if (pick && (pick.min > pick.max || pick.max === 0 || pick.max > options)) this.out[mark].kind = "error";
+  }
+
+  /** `2$$` or `1-2$$ and $$` after the opening brace: how many options are taken and what joins them. */
+  private pickPrefix(): { min: number; max: number } | null {
+    const { text } = this;
+    const start = this.at;
+    const number = (): number | null => {
+      const from = this.at;
+      while (/[0-9]/.test(text[this.at] ?? "")) this.at += 1;
+      return this.at > from ? Number(text.slice(from, this.at)) : null;
+    };
+    const min = number();
+    let max = min;
+    if (min !== null && text[this.at] === "-") {
+      this.at += 1;
+      max = number();
+    }
+    if (min === null || max === null || !text.startsWith("$$", this.at)) {
+      this.at = start;
+      return null;
+    }
+    this.at += 2;
+    let look = this.at;
+    while (look < text.length && !text.startsWith("$$", look) && !"|{}".includes(text[look])) look += 1;
+    if (text.startsWith("$$", look)) this.at = look + 2;
+    this.push("choice", start, this.at);
+    return { min, max };
+  }
+
+  /** `2::` before an option: its weight; a weight that is not a positive number is an error. */
+  private weight(): void {
+    const { text } = this;
+    const start = this.at;
+    let end = start;
+    while (text[end] === " " || text[end] === "\t") end += 1;
+    const number = end;
+    while (end < text.length && /[0-9.]/.test(text[end])) end += 1;
+    if (end === number || !text.startsWith("::", end)) return;
+    const value = text.slice(number, end);
+    const good = /^(?:[0-9]+\.?[0-9]*|\.[0-9]+)$/.test(value) && Number(value) > 0;
+    this.push(good ? "choice" : "error", start, end + 2);
+    this.at = end + 2;
+  }
+
+  /** `${name}` uses a variable, `${name=value}` defines it; a bad name or an unclosed definition is an error. */
+  private variable(): void {
+    const { text } = this;
+    const open = this.at;
+    this.at += 2;
+    const nameFrom = this.at;
+    while (this.at < text.length && (LETTER_OR_DIGIT.test(text[this.at]) || text[this.at] === "_")) this.at += 1;
+    const named = this.at > nameFrom && !/[0-9]/.test(text[nameFrom]);
+    const next = text[this.at];
+    if (named && next === "}") {
+      this.at += 1;
+      this.push("variable", open, this.at);
+    } else if (named && next === "=") {
+      this.at += 1;
+      const mark = this.push("variable", open, this.at);
+      if (this.sequence("define") === "end") {
+        this.out[mark].kind = "error";
+      } else {
+        this.push("variable", this.at, this.at + 1);
+        this.at += 1;
+      }
+    } else {
+      this.push("error", open, this.at);
+    }
+  }
+
+  /** `__name__` as a wildcard; false (nothing taken) for underscores that are only text. */
+  private wildcard(): boolean {
+    const { text } = this;
+    const start = this.at;
+    let end = start + 2;
+    for (;;) {
+      const char = text[end];
+      if (char === undefined) {
+        if (end > start + 2) {
+          this.push("error", start, start + 2);
+          this.at = start + 2;
+          return true;
+        }
+        return false;
+      }
+      if (char === "_" && text[end + 1] === "_") break;
+      if (!isNameChar(char)) return false;
+      end += 1;
+    }
+    if (!validWildcardName(text.slice(start + 2, end).toLowerCase())) return false;
+    this.push("wildcard", start, end + 2);
+    this.at = end + 2;
+    return true;
+  }
 }
 
 export function tokenize(text: string): Token[] {
-  const marks = choiceMarks(text);
-  const tokens: Token[] = [];
-  const push = (kind: TokenKind, from: number, to: number) => {
-    const last = tokens[tokens.length - 1];
-    if (last && last.kind === kind && last.to === from && kind !== "choice") last.to = to;
-    else tokens.push({ kind, from, to });
-  };
-  let at = 0;
-  while (at < text.length) {
-    if (commentAt(text, at)) {
-      const end = commentEnd(text, at);
-      push("comment", at, end);
-      at = end;
-      continue;
-    }
-    if (marks.has(at)) {
-      push("choice", at, at + 1);
-      at += 1;
-      continue;
-    }
-    if (text.startsWith("__", at)) {
-      WILDCARD.lastIndex = at;
-      const found = WILDCARD.exec(text);
-      if (found) {
-        push("wildcard", at, at + found[0].length);
-        at += found[0].length;
-        continue;
-      }
-    }
-    if (text.startsWith("${", at)) {
-      VARIABLE.lastIndex = at;
-      const found = VARIABLE.exec(text);
-      if (found) {
-        push("variable", at, at + found[0].length);
-        at += found[0].length;
-        continue;
-      }
-    }
-    push("text", at, at + 1);
-    at += 1;
-  }
-  return tokens;
+  return new Scanner(text).run();
 }
 
 export const isComment = (tokens: Token[], at: number): boolean => tokens.some((token) => token.kind === "comment" && at >= token.from && at <= token.to);
 
-/** The prompt as the model gets it: comments cut out, and a line that held only a comment gone with its break. */
+/** The prompt as the model gets it, cut as the service cuts it: a line of nothing but a comment goes whole, the space before a comment goes. */
 export function stripComments(text: string): string {
-  const tokens = tokenize(text).filter((token) => token.kind === "comment");
-  if (!tokens.length) return text;
-  let out = text;
-  for (const token of [...tokens].reverse()) {
-    const lineStart = out.lastIndexOf("\n", token.from - 1) + 1;
-    const head = out.slice(lineStart, token.from);
-    if (head.trim() === "") {
-      const next = out[token.to] === "\n" ? token.to + 1 : token.to;
-      out = out.slice(0, lineStart) + out.slice(next);
-    } else {
-      out = out.slice(0, lineStart) + head.trimEnd() + out.slice(token.to);
+  let cut = false;
+  const kept: string[] = [];
+  for (const line of text.split("\n")) {
+    let start = -1;
+    for (let at = 0; at < line.length; at += 1) {
+      if (commentEnd(line, at) !== null) {
+        start = at;
+        break;
+      }
     }
+    if (start < 0) {
+      kept.push(line.replace(/\r+$/, ""));
+      continue;
+    }
+    cut = true;
+    const before = line.slice(0, start).trimEnd();
+    if (before !== "") kept.push(before);
   }
-  return out;
+  return cut ? kept.join("\n").trim() : text;
 }

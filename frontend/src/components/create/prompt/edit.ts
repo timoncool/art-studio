@@ -1,17 +1,24 @@
+let lit = false;
+
+/** True while a replacement made through `editText` with `show` set is being delivered to the box's change handler. */
+export const isShownEdit = (): boolean => lit;
+
 /**
  * Replaces `from..to` of the box with `text` as the browser's own edit, so Ctrl+Z takes it back and the box fires its input event.
- * When the browser refuses the command the state is set directly and the change cannot be undone; that is logged.
+ * Returns false when the browser refused the command; nothing was changed then. `show` asks the field to flash for the change.
  */
-export function editText(box: HTMLTextAreaElement | null, from: number, to: number, text: string, onChange: (text: string) => void): void {
-  if (!box) return;
-  const before = box.value;
-  if (from === to && text === "") return;
+export function editText(box: HTMLTextAreaElement | null, from: number, to: number, text: string, show = false): boolean {
+  if (!box) return false;
+  if (from === to && text === "") return true;
   const back = document.activeElement;
   box.focus();
   box.setSelectionRange(from, to);
-  const done = text === "" ? document.execCommand("delete") : document.execCommand("insertText", false, text);
-  if (back instanceof HTMLElement && back !== box) back.focus();
-  if (done) return;
-  console.warn("[prompt] the browser refused the edit command; the change cannot be undone with Ctrl+Z");
-  onChange(before.slice(0, from) + text + before.slice(to));
+  lit = show;
+  try {
+    const done = text === "" ? document.execCommand("delete") : document.execCommand("insertText", false, text);
+    if (back instanceof HTMLElement && back !== box) back.focus();
+    return done;
+  } finally {
+    lit = false;
+  }
 }

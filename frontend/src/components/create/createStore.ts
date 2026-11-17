@@ -200,7 +200,7 @@ export const useCreate = create<State>((set, get) => {
       if (state.mode) {
         if (!model || !unit?.work) return false;
         const source = { work: unit.work };
-        const typed = state.modePrompt.trim();
+        const typed = stripComments(state.modePrompt).trim();
         set({ mode: null, modePrompt: "" });
         if (state.mode === "upscale") {
           await queue({ model: model.id, operation: "upscale", source, upscale: { factor: state.factor } }, { width: unit.size.width * state.factor, height: unit.size.height * state.factor });

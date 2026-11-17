@@ -1,6 +1,9 @@
 /** Where a ready prompt comes from; it may fail, and the dice asks again on the next press. */
 export type PromptSource = () => Promise<string>;
 
+/** A source answered with no text at all. */
+export class EmptyPromptError extends Error {}
+
 /** Takes a prompt from the source, trying `tries` times; the last failure is thrown as it was. */
 export async function rollPrompt(source: PromptSource, tries = 2): Promise<string> {
   let failure: unknown = null;
@@ -8,7 +11,7 @@ export async function rollPrompt(source: PromptSource, tries = 2): Promise<strin
     try {
       const prompt = (await source()).trim();
       if (prompt) return prompt;
-      failure = new Error("empty prompt");
+      failure = new EmptyPromptError();
     } catch (problem) {
       failure = problem;
     }
