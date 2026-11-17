@@ -41,6 +41,9 @@ export function aspectFor(model: ModelCard, size: Size): Aspect | null {
   return null;
 }
 
+/** What was typed for a picture: its template when it keeps one (the text that ran is only what one draw of it gave), else the text that ran. */
+export const typedOf = (recipe: Pick<Recipe, "prompt" | "template">, ran: string): string => recipe.template ?? recipe.prompt ?? ran;
+
 /** What a past generation gives back to the form; an absent field leaves the form's own value. */
 export type Recalled = { prompt?: string; modelId?: string; aspect?: Aspect; count?: number; steps?: string; negative?: string; seed?: string; exactSize?: Size };
 
@@ -76,7 +79,7 @@ export function recalledOfWork(work: Work, part: RecallPart, models: ModelCard[]
   const recipe = work.recipe;
   const size = work.width > 0 && work.height > 0 ? { width: work.width, height: work.height } : undefined;
   const seed = Number.isFinite(work.origin.seed) ? String(work.origin.seed) : null;
-  const prompt = recipe.prompt ?? work.prompt;
+  const prompt = typedOf(recipe, work.prompt);
   switch (part) {
     case "all":
     case "noSeed": {

@@ -1,0 +1,48 @@
+import type { PromptStyle } from "../../../../lib/art";
+
+/** Adds the id at the end of the chosen ones, or takes it out when it is there. */
+export function toggled(chosen: string[], id: string): string[] {
+  return chosen.includes(id) ? chosen.filter((one) => one !== id) : [...chosen, id];
+}
+
+/** Moves the id one place towards the front (-1) or the back (1); a place beyond the ends leaves the order as it was. */
+export function moved(chosen: string[], id: string, step: -1 | 1): string[] {
+  const from = chosen.indexOf(id);
+  const to = from + step;
+  if (from < 0 || to < 0 || to >= chosen.length) return chosen;
+  const next = [...chosen];
+  [next[from], next[to]] = [next[to], next[from]];
+  return next;
+}
+
+/** How a style's picture stands against the model the form has now. */
+export type CoverState = "none" | "rendering" | "ready" | "other_model" | "failed";
+
+export function coverState(style: PromptStyle, modelId: string | undefined): CoverState {
+  if (style.preview_job) return "rendering";
+  if (style.preview_error && !style.has_cover) return "failed";
+  if (!style.has_cover) return "none";
+  return modelId !== undefined && style.cover !== undefined && style.cover.model !== modelId ? "other_model" : "ready";
+}
+
+/** The styles a "render previews" press makes pictures for: those with none, or with one of another model, that are not being made. */
+export function toRender(styles: PromptStyle[], modelId: string | undefined): PromptStyle[] {
+  return styles.filter((style) => {
+    const state = coverState(style, modelId);
+    return state === "none" || state === "failed" || state === "other_model";
+  });
+}
+
+/** The styles shown in the picker: by name or text, the liked ones only when asked, the liked first. */
+export function listed(styles: PromptStyle[], text: string, likedOnly: boolean): PromptStyle[] {
+  const wanted = text.trim().toLowerCase();
+  return styles
+    .filter((style) => (!likedOnly || style.favorite) && (wanted === "" || style.name.toLowerCase().includes(wanted) || style.prompt.toLowerCase().includes(wanted)))
+    .sort((a, b) => Number(b.favorite) - Number(a.favorite));
+}
+
+/** Ids a window keeps that the service no longer lists. */
+export const missingOf = (chosen: string[], styles: PromptStyle[]): string[] => chosen.filter((id) => !styles.some((style) => style.id === id));
+
+/** The names of the chosen styles in their order; an id the service does not list stays as it is. */
+export const namesOf = (chosen: string[], styles: PromptStyle[]): string[] => chosen.map((id) => styles.find((style) => style.id === id)?.name ?? id);

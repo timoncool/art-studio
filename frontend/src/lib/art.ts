@@ -41,6 +41,10 @@ export type Recipe = {
   source?: { work?: string; input?: string; of?: string; strength?: number }; mask?: PictureRef;
   upscale?: { factor: number }; extend?: Sides;
   references?: PictureRef[]; loras?: LoraRef[]; raw?: Record<string, unknown>;
+  /** Ids of styles that wrap the prompt when the pictures are queued, the first innermost. */
+  styles?: string[];
+  /** What was typed when it is not the text that ran; a recipe that has it is final and repeated as it is. */
+  template?: string;
 };
 export type Plan = { fit: "fits" | "with_offload" | "does_not_fit"; vram_bytes: number; ram_bytes: number; seconds: number | null; strategy: string };
 export type Planned = { recipe: Recipe; plan: Plan };
@@ -83,13 +87,19 @@ export type ArtJobEvent =
 export class ArtError extends Error {
   code: string;
   refusal: Refusal;
-  constructor(code: string, detail: string, refusal: Refusal) {
+  /** The rest of the refusal's body: where in the text it went wrong, the name that is missing. */
+  details: PromptFault;
+  constructor(code: string, detail: string, refusal: Refusal, details: PromptFault = {}) {
     super(detail);
     this.name = "ArtError";
     this.code = code;
     this.refusal = refusal;
+    this.details = details;
   }
 }
+
+/** Where a fault of a prompt is: characters counted from 0 for `position`, from 1 for `line` and `column`; a fault inside a wildcard or a style has none of its own and names it. */
+export type PromptFault = { position?: number; line?: number; column?: number; name?: string; inner?: PromptFault & { error?: string; code?: string } };
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
@@ -98,9 +108,9 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(BASE + path, { ...init, headers });
   const text = await response.text();
   if (!response.ok) {
-    let body: { error?: string; detail?: string } & Refusal = {};
+    let body: { error?: string; detail?: string } & Refusal & PromptFault = {};
     try { body = JSON.parse(text) as typeof body; } catch { body = { detail: text }; }
-    throw new ArtError(body.error ?? `http_${response.status}`, body.detail ?? text, { requested: body.requested, alternative: body.alternative });
+    throw new ArtError(body.error ?? `http_${response.status}`, body.detail ?? text, { requested: body.requested, alternative: body.alternative }, { position: body.position, line: body.line, column: body.column, name: body.name, inner: body.inner });
   }
   return JSON.parse(text) as T;
 }
@@ -135,7 +145,51 @@ export const art = {
   thumbUrl: (id: string, width: number) => `${BASE}/works/${encodeURIComponent(id)}/thumb?width=${width}`,
   /** The frame number keeps the address new, so the picture is read again when the frame changes. */
   previewUrl: (jobId: string, frame: number) => `${BASE}/jobs/${encodeURIComponent(jobId)}/preview?frame=${frame}`,
+  wildcards: (query: { text?: string; limit?: number } = {}) => call<WildcardList>(`/prompts/wildcards${queryOf(query)}`),
+  wildcard: (name: string) => call<WildcardFile>(`/prompts/wildcards/one${queryOf({ name })}`),
+  putWildcard: (name: string, values: string[]) => call<WildcardSaved>("/prompts/wildcards/one", { method: "PUT", body: JSON.stringify({ name, values }) }),
+  deleteWildcards: (names: string[]) => post<{ deleted: string[]; missing: string[] }>("/prompts/wildcards/delete", { names }),
+  importWildcards: (path: string, conflict: ImportConflict) => post<WildcardImport>("/prompts/wildcards/import", { path, conflict }),
+  styles: (query: { text?: string; favorites?: boolean } = {}) =>
+    call<{ styles: PromptStyle[] }>(`/prompts/styles${queryOf({ text: query.text, favorites: query.favorites ? "1" : undefined })}`).then((answer) => answer.styles),
+  createStyle: (style: { name: string; prompt?: string; negative?: string; from_work?: string }) => post<PromptStyle>("/prompts/styles", style),
+  importStyles: (path: string) => post<{ created: string[]; skipped: string[]; failed: { name: string; code: string; detail: string }[] }>("/prompts/styles/import", { path }),
+  updateStyle: (id: string, patch: { name?: string; prompt?: string; negative?: string | null; favorite?: boolean }) =>
+    call<PromptStyle>(`/prompts/styles/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  deleteStyle: (id: string) => call<{ deleted: string }>(`/prompts/styles/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  /** The cover of a style; the note it was made with keeps the address new when the cover is made again. */
+  styleCoverUrl: (style: Pick<PromptStyle, "id" | "cover">) => `${BASE}/prompts/styles/${encodeURIComponent(style.id)}/cover?rev=${encodeURIComponent(`${style.cover?.model ?? ""}|${style.cover?.subject ?? ""}`)}`,
+  previewStyle: (id: string, ask: { model: string; subject?: string; seed?: number }) =>
+    post<{ style: string; task: Task }>(`/prompts/styles/${encodeURIComponent(id)}/preview`, ask),
+  compose: (ask: PromptAsk) => post<Composed>("/prompts/compose", ask),
+  variants: (ask: PromptAsk & { mode?: "all" | "random"; first?: number; count?: number }) => post<VariantList>("/prompts/variants", ask),
 };
+
+function queryOf(query: Record<string, string | number | undefined>): string {
+  const given = Object.entries(query).filter(([, value]) => value !== undefined && value !== "").map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
+  return given.length ? `?${given.join("&")}` : "";
+}
+
+export type WildcardList = { wildcards: { name: string; count: number }[]; total: number };
+export type WildcardFile = { name: string; values: string[] };
+export type WildcardSaved = { name: string; count: number; created: boolean };
+export type ImportConflict = "skip" | "replace" | "keep_both";
+export type WildcardImport = {
+  created: string[]; replaced: string[]; skipped: string[]; renamed: { from: string; to: string }[];
+  failed: { file: string; name: string | null; code: string; detail: string }[]; ignored: string[];
+};
+/** A style as the service lists it: text that wraps a prompt, with the picture it is shown by. */
+export type PromptStyle = {
+  id: string; name: string; prompt: string; negative?: string; params?: Record<string, unknown>;
+  builtin: boolean; favorite: boolean; has_cover: boolean;
+  cover?: { model: string; subject: string };
+  preview_job?: string;
+  preview_error?: { job: string; code: string; detail: string };
+};
+/** What a text is asked of the service with: the typed prompt, its negative part, the styles and the model that will make it. */
+export type PromptAsk = { prompt: string; negative?: string; styles?: string[]; model?: string; seed?: number };
+export type Composed = { seed: number; prompt: string; negative?: string; template?: string; negative_dropped?: string[] };
+export type VariantList = { total: number; capped: boolean; variants: { n: number; prompt: string; negative?: string }[]; negative_dropped?: string[] };
 
 /** Follows a job's events until it ends. Returns the function that stops following. */
 export function followJob(jobId: string, on: (event: ArtJobEvent) => void): () => void {

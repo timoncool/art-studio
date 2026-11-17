@@ -493,6 +493,7 @@ export const JOBS_CHANGED = "art:jobs-changed";
 export const JOURNAL_CHANGED = "art:journal-changed";
 export const WORKS_CHANGED = "art:works-changed";
 export const ASSETS_CHANGED = "art:assets-changed";
+export const PROMPTS_CHANGED = "art:prompts-changed";
 
 /** A notice of the studio: what changed, which project, its revision, who changed it, a job's facts, a work and its task. */
 export type ChangeNotice = { changed: string; pid?: string | null; rev?: number; by?: string; job?: boolean; job_id?: string; kind?: string; project_id?: string | null; deleted?: boolean; work?: string; task?: string };
@@ -521,6 +522,8 @@ const EVENTS: Record<string, string[]> = {
   journal: [JOURNAL_CHANGED],
   works: [WORKS_CHANGED],
   assets: [ASSETS_CHANGED],
+  styles: [PROMPTS_CHANGED],
+  wildcards: [PROMPTS_CHANGED],
 };
 const EVERYTHING = [PROJECT_CHANGED, PROJECTS_CHANGED, SETTINGS_CHANGED, JOURNAL_CHANGED, WORKS_CHANGED, ASSETS_CHANGED];
 

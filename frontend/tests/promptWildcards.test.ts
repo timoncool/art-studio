@@ -1,0 +1,108 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { art, ArtError } from "../src/lib/art";
+import { importCounts, selectionOf, toggledName, useWildcards, valuesOf, wildcardHint } from "../src/components/create/prompt/wildcards";
+import { typedOf, recalledOfWork } from "../src/components/create/createLogic";
+import { repeatedSettings } from "../src/components/create/launch";
+import type { ModelCard, Work } from "../src/lib/art";
+
+vi.mock("../src/lib/art", async (original) => {
+  const real = await original<typeof import("../src/lib/art")>();
+  return { ...real, art: { ...real.art, wildcards: vi.fn(), wildcard: vi.fn(), putWildcard: vi.fn(), deleteWildcards: vi.fn(), importWildcards: vi.fn() } };
+});
+
+beforeEach(() => {
+  for (const call of [art.wildcards, art.wildcard, art.putWildcard, art.deleteWildcards, art.importWildcards]) vi.mocked(call).mockReset();
+  vi.mocked(art.wildcards).mockResolvedValue({ wildcards: [{ name: "animal", count: 2 }, { name: "color", count: 3 }], total: 2 });
+  useWildcards.setState({ names: [], selected: [], removed: null, editing: null, draft: { name: "", text: "" }, report: null, importError: null, saveError: null, phase: "idle", text: "" });
+});
+
+describe("the values of a wildcard as written", () => {
+  it("takes a line for a value and drops blank lines and the edges of a line", () => {
+    expect(valuesOf("cat\r\n\n  2::dog  \n\t\nfox")).toEqual(["cat", "2::dog", "fox"]);
+    expect(valuesOf("")).toEqual([]);
+  });
+  it("keeps the selection to the names listed and toggles a name", () => {
+    expect(selectionOf(["a", "b", "c"], ["a", "c"])).toEqual(["a", "c"]);
+    expect(toggledName(["a"], "b")).toEqual(["a", "b"]);
+    expect(toggledName(["a", "b"], "a")).toEqual(["b"]);
+  });
+  it("counts what an import did and says what to do by the code", () => {
+    expect(importCounts({ created: ["a", "b"], replaced: ["c"], skipped: [], renamed: [{ from: "d", to: "d_2" }], failed: [{ file: "x.json", name: null, code: "import_bad_file", detail: "d" }], ignored: ["n.png", "m.png"] }))
+      .toEqual({ created: 2, replaced: 1, skipped: 0, renamed: 1, failed: 1, ignored: 2 });
+    expect(wildcardHint("wildcard_bad_name")).toBe("name");
+    expect(wildcardHint("import_nothing")).toBe("import");
+    expect(wildcardHint("wildcard_syntax")).toBe("syntax");
+    expect(wildcardHint("prompts_failed")).toBe("failed");
+  });
+});
+
+describe("the wildcards editor", () => {
+  it("searches with the text typed and keeps only the selected names that are still listed", async () => {
+    useWildcards.setState({ selected: ["animal", "gone"], text: "an" });
+    await useWildcards.getState().load();
+    expect(art.wildcards).toHaveBeenCalledWith({ text: "an", limit: 2000 });
+    expect(useWildcards.getState()).toMatchObject({ phase: "ready", selected: ["animal"] });
+  });
+
+  it("saves a list under the name typed and shows a refusal in the service's words", async () => {
+    useWildcards.setState({ editing: "", draft: { name: " animal ", text: "cat\ndog\n" } });
+    vi.mocked(art.putWildcard).mockResolvedValueOnce({ name: "animal", count: 2, created: true });
+    await useWildcards.getState().save();
+    expect(art.putWildcard).toHaveBeenCalledWith("animal", ["cat", "dog"]);
+    expect(useWildcards.getState().editing).toBe("animal");
+    vi.mocked(art.putWildcard).mockRejectedValueOnce(new ArtError("wildcard_empty", "The list animal has no values.", {}));
+    await useWildcards.getState().save();
+    expect(useWildcards.getState().saveError).toMatchObject({ code: "wildcard_empty", detail: "The list animal has no values." });
+  });
+
+  it("deletes the selected lists in bulk and puts them back with Undo", async () => {
+    vi.mocked(art.wildcard).mockImplementation(async (name) => ({ name, values: name === "animal" ? ["cat", "2::dog"] : ["red"] }));
+    vi.mocked(art.deleteWildcards).mockResolvedValue({ deleted: ["animal", "color"], missing: [] });
+    vi.mocked(art.putWildcard).mockResolvedValue({ name: "x", count: 1, created: true });
+    useWildcards.setState({ names: [{ name: "animal", count: 2 }, { name: "color", count: 1 }], selected: ["animal", "color"] });
+    await useWildcards.getState().removeSelected();
+    expect(art.deleteWildcards).toHaveBeenCalledWith(["animal", "color"]);
+    expect(useWildcards.getState().removed?.items).toEqual([{ name: "animal", values: ["cat", "2::dog"] }, { name: "color", values: ["red"] }]);
+    await useWildcards.getState().undoRemove();
+    expect(art.putWildcard).toHaveBeenCalledWith("animal", ["cat", "2::dog"]);
+    expect(art.putWildcard).toHaveBeenCalledWith("color", ["red"]);
+    expect(useWildcards.getState().removed).toBeNull();
+  });
+
+  it("deletes nothing when the values cannot be read first", async () => {
+    vi.mocked(art.wildcard).mockRejectedValue(new ArtError("wildcard_not_found", "No list animal.", {}));
+    useWildcards.setState({ selected: ["animal"] });
+    await useWildcards.getState().removeSelected();
+    expect(art.deleteWildcards).not.toHaveBeenCalled();
+    expect(useWildcards.getState().saveError?.code).toBe("wildcard_not_found");
+  });
+
+  it("imports a path with the conflict chosen and keeps the report or the refusal", async () => {
+    vi.mocked(art.importWildcards).mockResolvedValueOnce({ created: ["a"], replaced: [], skipped: [], renamed: [], failed: [], ignored: [] });
+    await useWildcards.getState().importFrom(" D:/lists ", "keep_both");
+    expect(art.importWildcards).toHaveBeenCalledWith("D:/lists", "keep_both");
+    expect(useWildcards.getState().report?.created).toEqual(["a"]);
+    vi.mocked(art.importWildcards).mockRejectedValueOnce(new ArtError("import_not_found", "Nothing at D:/nope.", {}));
+    await useWildcards.getState().importFrom("D:/nope", "skip");
+    expect(useWildcards.getState()).toMatchObject({ report: null, importError: { code: "import_not_found" } });
+  });
+});
+
+const models = [{ id: "m1", name: "M1", defaults: { steps: 20, width: 1024, height: 1024 }, size: { multiple: 16, min_side: 256, max_side: 2048, max_pixels: 4194304 } }] as unknown as ModelCard[];
+const work = (recipe: Work["recipe"]) => ({ id: "w", prompt: "a red kite", width: 1024, height: 1024, operation: "create", recipe, origin: { seed: 5 } }) as unknown as Work;
+
+describe("opening a work brings back the template", () => {
+  it("gives the template when the work keeps one, the text that ran when it does not", () => {
+    expect(typedOf({ prompt: "a red kite", template: "a {red|blue} kite" }, "ran")).toBe("a {red|blue} kite");
+    expect(typedOf({ prompt: "a red kite" }, "ran")).toBe("a red kite");
+    expect(typedOf({}, "ran")).toBe("ran");
+  });
+  it("puts the template into the field for the repeat commands", () => {
+    const kept = work({ model: "m1", prompt: "a red kite", template: "a {red|blue} kite", styles: ["ink"], width: 1024, height: 1024 });
+    expect(recalledOfWork(kept, "all", models)?.prompt).toBe("a {red|blue} kite");
+    expect(recalledOfWork(kept, "prompt", models)?.prompt).toBe("a {red|blue} kite");
+    expect(repeatedSettings(kept, models).patch.prompt).toBe("a {red|blue} kite");
+    const plain = work({ model: "m1", prompt: "a red kite", width: 1024, height: 1024 });
+    expect(recalledOfWork(plain, "prompt", models)?.prompt).toBe("a red kite");
+  });
+});

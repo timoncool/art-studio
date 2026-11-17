@@ -1,21 +1,29 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { CircleHelp, Dices, Eraser, History, Palette, ScanSearch, Shuffle, Tag } from "lucide-react";
+import { CircleHelp, Dices, Eraser, Eye, History, Library, Palette, ScanSearch, Shuffle, Tag } from "lucide-react";
 import type { ModelCard } from "../../../lib/art";
 import { useCommands } from "../../../lib/commands";
+import Picker from "../sections/style/Picker";
+import { useStyle } from "../sections/style/store";
 import AvoidRow from "./AvoidRow";
 import { avoidState } from "./avoid";
 import { EmptyPromptError, bundledSource, rollPrompt } from "./dice";
+import EyePanel from "./EyePanel";
+import FaultNote from "./FaultNote";
+import { countBadge } from "./faults";
 import { replaceWith as replace, takeBack } from "./replace";
 import FrameCard from "./FrameCard";
 import GuidePanel from "./GuidePanel";
 import PromptField from "./PromptField";
 import { usePromptUi } from "./promptUi";
+import { usePromptTools } from "./usePromptTools";
+import VariantsPanel from "./VariantsPanel";
+import { useVariants } from "./variantsStore";
+import { useWildcards } from "./wildcards";
+import WildcardsPanel from "./WildcardsPanel";
 
 const EXAMPLES = ["e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8"] as const;
 const LATER = [
-  { id: "styles", Icon: Palette },
-  { id: "variants", Icon: Shuffle },
   { id: "triggers", Icon: Tag },
   { id: "describe", Icon: ScanSearch },
   { id: "history", Icon: History },
@@ -30,7 +38,7 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
   onChange: (text: string) => void;
   placeholder: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const view = usePromptUi((s) => s.view);
   const guideOpen = usePromptUi((s) => s.guideOpen);
   const diceError = usePromptUi((s) => s.diceError);
@@ -39,6 +47,24 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
   const { setView, toggleAvoid, toggleGuide, closeGuide, setDiceError } = usePromptUi.getState();
   const guideButton = useRef<HTMLButtonElement>(null);
   const avoid = avoidState(model);
+  usePromptTools(model, mode, value);
+  const stylesOpen = useStyle((s) => s.picker);
+  const chosenCount = useStyle((s) => s.chosen.length);
+  const variantsOpen = useVariants((s) => s.open);
+  const badge = useVariants((s) => countBadge(s.total, s.capped, (n) => n.toLocaleString(i18n.language)));
+  const fault = useVariants((s) => (s.asked?.prompt === value ? s.fault : null));
+  const wildcards = useWildcards((s) => s.names);
+  const wildcardNames = useMemo(() => wildcards.map((one) => one.name), [wildcards]);
+  const wildcardsOpen = useWildcards((s) => s.open);
+  const [eyeOpen, setEyeOpen] = useState(false);
+  const stylesButton = useRef<HTMLButtonElement>(null);
+  const variantsButton = useRef<HTMLButtonElement>(null);
+  const eyeButton = useRef<HTMLButtonElement>(null);
+  const wildcardsButton = useRef<HTMLButtonElement>(null);
+  const closeStyles = () => useStyle.getState().close();
+  const closeVariants = () => useVariants.getState().setOpen(false);
+  const closeEye = () => setEyeOpen(false);
+  const closeWildcards = () => useWildcards.getState().setOpen(false);
 
   const replaceAll = (text: string) => replace(boxRef.current, text, { show: true, undoable: true });
   const fromCard = (text: string) => void replace(boxRef.current, text, { show: false, undoable: false });
@@ -73,9 +99,19 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
     },
     { id: "prompt.view.text", label: t("create.prompt.viewText"), group, run: () => setView("text") },
     { id: "prompt.view.frame", label: t("create.prompt.viewFrame"), group, run: () => setView("frame") },
+    { id: "prompt.styles", label: t("prompts.cmd.styles"), group, run: () => useStyle.getState().open() },
+    { id: "prompt.styles.clear", label: t("prompts.cmd.stylesClear"), group, disabled: chosenCount === 0, run: () => useStyle.getState().clear() },
+    {
+      id: "prompt.styles.render", label: t("prompts.cmd.stylesRender"), group, disabled: !model,
+      run: () => { if (model) void useStyle.getState().render(model.id); },
+    },
+    { id: "prompt.variants", label: t("prompts.cmd.variants"), group, run: () => useVariants.getState().setOpen(true) },
+    { id: "prompt.eye", label: t("prompts.cmd.eye"), group, run: () => setEyeOpen(true) },
+    { id: "prompt.wildcards", label: t("prompts.cmd.wildcards"), group, run: () => useWildcards.getState().setOpen(true) },
+    { id: "prompt.wildcards.new", label: t("prompts.cmd.wildcardsNew"), group, run: () => { useWildcards.getState().setOpen(true); useWildcards.getState().create(); } },
   ]);
 
-  if (mode) return <PromptField boxRef={boxRef} value={value} onChange={onChange} placeholder={placeholder} />;
+  if (mode) return <PromptField boxRef={boxRef} value={value} onChange={onChange} placeholder={placeholder} wildcards={wildcardNames} />;
   return (
     <>
       <div className="pf-bar">
@@ -87,6 +123,17 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
           ))}
         </span>
         <span className="pf-sp" />
+        <button ref={stylesButton} type="button" className={`cr-icon pf-icon-count${stylesOpen || chosenCount > 0 ? " on" : ""}`} title={t("create.prompt.styles")} aria-label={t("create.prompt.styles")} aria-expanded={stylesOpen}
+          onClick={() => (stylesOpen ? closeStyles() : useStyle.getState().open())}>
+          <Palette size={16} />{chosenCount > 0 && <span className="pf-count mono">{chosenCount}</span>}
+        </button>
+        <button ref={variantsButton} type="button" className={`cr-icon pf-icon-count${variantsOpen || fault ? " on" : ""}`} title={fault ? t("prompts.variants.faulty") : t("create.prompt.variants")} aria-label={badge ? t("prompts.variants.labelled", { total: badge }) : t("create.prompt.variants")} aria-expanded={variantsOpen}
+          onClick={() => useVariants.getState().setOpen(!variantsOpen)}>
+          <Shuffle size={16} />{badge && <span className="pf-count mono">{badge}</span>}
+        </button>
+        <button ref={eyeButton} type="button" className={`cr-icon${eyeOpen ? " on" : ""}`} title={t("prompts.eye.title")} aria-label={t("prompts.eye.title")} aria-expanded={eyeOpen} onClick={() => setEyeOpen(!eyeOpen)}><Eye size={16} /></button>
+        <button ref={wildcardsButton} type="button" className={`cr-icon${wildcardsOpen ? " on" : ""}`} title={t("prompts.wildcards.title")} aria-label={t("prompts.wildcards.title")} aria-expanded={wildcardsOpen}
+          onClick={() => useWildcards.getState().setOpen(!wildcardsOpen)}><Library size={16} /></button>
         {LATER.map(({ id, Icon }) => {
           const name = t(`create.prompt.${id}`);
           return (
@@ -98,7 +145,8 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
         <button type="button" className="cr-icon" title={t("create.prompt.clear")} aria-label={t("create.prompt.clear")} disabled={value === ""} onClick={clear}><Eraser size={16} /></button>
       </div>
       {view === "frame" && <FrameCard value={value} onChange={fromCard} />}
-      <PromptField boxRef={boxRef} value={value} onChange={onChange} placeholder={placeholder} />
+      <PromptField boxRef={boxRef} value={value} onChange={onChange} placeholder={placeholder} wildcards={wildcardNames} fault={fault} />
+      {fault && <FaultNote fault={fault} />}
       {undo && (
         <div className="pf-note" role="status">
           <span>{t("create.prompt.replaced")}</span>
@@ -114,6 +162,10 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
       {editRefused && <div className="pf-fail" role="alert"><span>{t("create.prompt.editRefused")}</span></div>}
       <AvoidRow model={model} />
       {guideOpen && <GuidePanel anchor={guideButton} model={model} onClose={closeGuide} onUse={replaceAll} />}
+      {stylesOpen && <Picker anchor={stylesButton} onClose={closeStyles} />}
+      {variantsOpen && <VariantsPanel anchor={variantsButton} onClose={closeVariants} onUse={replaceAll} />}
+      {eyeOpen && <EyePanel anchor={eyeButton} model={model} onClose={closeEye} />}
+      {wildcardsOpen && <WildcardsPanel anchor={wildcardsButton} onClose={closeWildcards} />}
     </>
   );
 }

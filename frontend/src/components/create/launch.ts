@@ -1,6 +1,6 @@
 import type { ParseKeys } from "i18next";
 import type { ModelCard, Operation, Recipe, Sides, Size, Work } from "../../lib/art";
-import type { Mode } from "./createLogic";
+import { typedOf, type Mode } from "./createLogic";
 import type { PlanLine, TaskView, UnitView } from "./createStore";
 import { isNotInstalled, unavailableKey } from "./modelDownload";
 import type { Problem, Words } from "./sections";
@@ -334,7 +334,7 @@ export function repeatedSettings(work: Pick<Work, "recipe" | "origin" | "prompt"
   const steps = work.recipe.steps;
   return {
     patch: {
-      prompt: work.recipe.prompt ?? work.prompt, negative: work.recipe.negative ?? "",
+      prompt: typedOf(work.recipe, work.prompt), negative: work.recipe.negative ?? "",
       steps: steps == null || steps === usable?.defaults.steps ? "" : String(steps), seed: String(work.origin.seed),
       ...(usable ? { modelId: usable.id } : {}),
     },

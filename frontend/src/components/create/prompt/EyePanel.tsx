@@ -1,0 +1,70 @@
+import { useEffect, useState, type RefObject } from "react";
+import { useTranslation } from "react-i18next";
+import { Dices } from "lucide-react";
+import { art, type Composed, type ModelCard } from "../../../lib/art";
+import { useStyle } from "../sections/style/store";
+import { useCreate } from "../createStore";
+import { avoidState } from "./avoid";
+import FaultNote from "./FaultNote";
+import { faultOf, marked, styleWords, type Fault } from "./faults";
+import Popover from "./Popover";
+import { useAway } from "./useAway";
+
+function Words({ text, ranges }: { text: string; ranges: [number, number][] }) {
+  return (
+    <p className="pf-final mono">
+      {marked(text, ranges).map((part, at) => (part.style ? <mark key={at} className="pf-styled">{part.text}</mark> : part.text))}
+    </p>
+  );
+}
+
+/** The text as it will run: the prompt expanded for a seed with the styles around it, the words the styles added marked. */
+export default function EyePanel({ anchor, model, onClose }: { anchor: RefObject<HTMLElement | null>; model: ModelCard | undefined; onClose: () => void }) {
+  const { t } = useTranslation();
+  const prompt = useCreate((s) => s.prompt);
+  const negative = useCreate((s) => s.negative);
+  const chosen = useStyle((s) => s.chosen);
+  const list = useStyle((s) => s.list);
+  const [seed, setSeed] = useState<number | undefined>(undefined);
+  const [result, setResult] = useState<{ key: string; shown: Composed | null; fault: Fault | null } | null>(null);
+  useAway(anchor, ".pf-eye", onClose);
+  const usable = avoidState(model).usable;
+  const asked = { prompt, negative: usable && negative.trim() ? negative : undefined, styles: chosen, model: model?.id, seed };
+  const key = JSON.stringify(asked);
+  useEffect(() => {
+    let alive = true;
+    art.compose(JSON.parse(key) as typeof asked)
+      .then((made) => { if (alive) setResult({ key, shown: made, fault: null }); }, (problem: unknown) => { if (alive) setResult({ key, shown: null, fault: faultOf(problem) }); });
+    return () => { alive = false; };
+  }, [key]);
+  const current = result?.key === key ? result : null;
+  const shown = current?.shown ?? null;
+  const fault = current?.fault ?? null;
+  const styles = chosen.flatMap((id) => list.find((one) => one.id === id) ?? []);
+  return (
+    <Popover anchor={anchor} className="pf-guide pf-eye" role="dialog" label={t("prompts.eye.title")} align="right" focus>
+      <div className="pf-head">
+        <h3>{t("prompts.eye.title")}</h3>
+        <button type="button" className="cr-chip cr-small" onClick={() => setSeed(Math.floor(Math.random() * 2 ** 31))}><Dices size={14} />{t("prompts.eye.another")}</button>
+      </div>
+      {fault && <FaultNote fault={fault} />}
+      {!fault && !shown && <p>{t("prompts.eye.loading")}</p>}
+      {shown && (
+        <>
+          <div>
+            <h4>{t("prompts.eye.prompt")}</h4>
+            {shown.prompt === "" ? <p className="pf-why">{t("prompts.eye.empty")}</p> : <Words text={shown.prompt} ranges={styleWords(shown.prompt, styles, "prompt")} />}
+          </div>
+          {shown.negative && (
+            <div>
+              <h4>{t("prompts.eye.negative")}</h4>
+              <Words text={shown.negative} ranges={styleWords(shown.negative, styles, "negative")} />
+            </div>
+          )}
+          {shown.negative_dropped && shown.negative_dropped.length > 0 && <p className="pf-why">{t("prompts.eye.dropped", { names: shown.negative_dropped.map((id) => list.find((one) => one.id === id)?.name ?? id).join(", ") })}</p>}
+          {chosen.length > 0 && <p className="pf-why">{t("prompts.eye.marked")}</p>}
+        </>
+      )}
+    </Popover>
+  );
+}
