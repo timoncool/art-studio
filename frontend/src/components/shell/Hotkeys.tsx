@@ -73,8 +73,9 @@ export default function Hotkeys() {
     const h = (e: KeyboardEvent) => {
       if (matches(e, "fullscreen")) { e.preventDefault(); toggleFullscreen(); return; }
       if (matches(e, "palette") && !modalOpen(true)) { e.preventDefault(); setPalette(true); return; }
+      // F1 types nothing, so it closes the help from the help's own search as well.
+      if (matches(e, "help") && !modalOpen()) { e.preventDefault(); openHelp(); return; }
       if (typing(e) || modalOpen()) return;
-      if (matches(e, "help")) { e.preventDefault(); openHelp(); return; }
       if (matches(e, "settings")) { e.preventDefault(); openSettings("models"); return; }
       if (matches(e, "shortcuts")) { setShown(true); return; }
       const combo = comboOf(e);

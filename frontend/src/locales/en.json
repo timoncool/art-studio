@@ -1678,7 +1678,7 @@
       },
       "panels": {
         "title": "Panels and layouts",
-        "p1": "A panel closes by its own icon and comes back as it was: closing does not clear what is in it.",
+        "p1": "A panel closes by its own icon and comes back as it was: closing does not clear what is in it. The task list on the left of Create shows each task with its pictures; its icon widens or narrows it, and a layout remembers which.",
         "p2": "A layout remembers which panels are open. The tabs at the top of Create switch layouts by a click. The Layout button in the header switches layouts, saves the panels as they are under a name and puts them back as saved. A dot on the button means the panels differ from the saved layout.",
         "p3": "The settings of Create, the help and the resource monitor can be detached and dragged anywhere in the window; the window remembers the place."
       },

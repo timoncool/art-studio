@@ -20,7 +20,12 @@ export default function HelpPanel() {
   const { closeHelp, setHelpTopic, setHelpQuery } = useFrame.getState();
   const float = useFloatable("help", { x: window.innerWidth - WIDTH - 24, y: 72 });
   const search = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (open) search.current?.focus(); }, [open]);
+  const focus = useFrame((s) => s.helpFocus);
+  useEffect(() => {
+    if (!open || !focus) return;
+    search.current?.focus();
+    useFrame.getState().helpFocused();
+  }, [open, focus]);
 
   const values = useMemo(() => ({
     create: SHORTCUTS.create, palette: SHORTCUTS.palette, help: SHORTCUTS.help, settings: SHORTCUTS.settings, shortcuts: SHORTCUTS.shortcuts,

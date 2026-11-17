@@ -163,7 +163,7 @@ export default function TopBar() {
   const showHelp = () => useFrame.getState().openHelp();
   useEffect(() => {
     const open = (e: Event) => setSettings(settingsRequest((e as CustomEvent<string>).detail));
-    const toggleHelp = () => useFrame.getState().setHelpOpen(!useFrame.getState().helpOpen);
+    const toggleHelp = () => useFrame.getState().toggleHelp();
     window.addEventListener(OPEN_SETTINGS_EVENT, open);
     window.addEventListener(OPEN_HELP_EVENT, toggleHelp);
     return () => {

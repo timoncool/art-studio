@@ -54,9 +54,15 @@ type State = {
   helpOpen: boolean;
   helpTopic: HelpTopicId | null;
   helpQuery: string;
+  /** Set by an open the person asked for (F1, the header, the palette, a panel's "?"), so the panel puts focus in
+   * its search once; a layout that opens the panel leaves focus where it is. */
+  helpFocus: boolean;
   openHelp: (topic?: HelpTopicId | null) => void;
   closeHelp: () => void;
+  toggleHelp: () => void;
+  /** Opens or closes the panel for a layout: never takes focus. */
   setHelpOpen: (open: boolean) => void;
+  helpFocused: () => void;
   setHelpTopic: (topic: HelpTopicId | null) => void;
   setHelpQuery: (query: string) => void;
   rail: RailChoice;
@@ -75,13 +81,16 @@ type State = {
   setWidth: (width: number) => void;
 };
 
-export const useFrame = create<State>((set) => ({
+export const useFrame = create<State>((set, get) => ({
   helpOpen: false,
   helpTopic: null,
   helpQuery: "",
-  openHelp: (topic = null) => set((s) => ({ helpOpen: true, helpTopic: topic ?? s.helpTopic, helpQuery: topic ? "" : s.helpQuery })),
-  closeHelp: () => set({ helpOpen: false }),
-  setHelpOpen: (helpOpen) => set({ helpOpen }),
+  helpFocus: false,
+  openHelp: (topic = null) => set((s) => ({ helpOpen: true, helpFocus: true, helpTopic: topic ?? s.helpTopic, helpQuery: topic ? "" : s.helpQuery })),
+  closeHelp: () => set({ helpOpen: false, helpFocus: false }),
+  toggleHelp: () => (get().helpOpen ? get().closeHelp() : get().openHelp()),
+  setHelpOpen: (helpOpen) => set({ helpOpen, helpFocus: false }),
+  helpFocused: () => set({ helpFocus: false }),
   setHelpTopic: (helpTopic) => set({ helpTopic }),
   setHelpQuery: (helpQuery) => set({ helpQuery }),
   rail: railChoice(),

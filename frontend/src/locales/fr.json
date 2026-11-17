@@ -1688,7 +1688,7 @@
       },
       "panels": {
         "title": "Panneaux et dispositions",
-        "p1": "Un panneau se ferme par sa propre icône et revient tel qu'il était : le fermer n'efface pas son contenu.",
+        "p1": "Un panneau se ferme par sa propre icône et revient tel qu'il était : le fermer n'efface pas son contenu. La liste des tâches à gauche de Création montre chaque tâche avec ses images ; son icône l'élargit ou la rétrécit, et une disposition retient son état.",
         "p2": "Une disposition retient quels panneaux sont ouverts. Les onglets en haut de Création changent de disposition d'un clic. Le bouton Disposition de l'en-tête change de disposition, enregistre les panneaux tels qu'ils sont sous un nom et les remet comme enregistrés. Un point sur le bouton signifie que les panneaux diffèrent de la disposition enregistrée.",
         "p3": "Les réglages de Création, l'aide et le moniteur de ressources peuvent être détachés et déplacés n'importe où dans la fenêtre ; la fenêtre retient l'endroit."
       },

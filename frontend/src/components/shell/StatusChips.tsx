@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ParseKeys } from "i18next";
 import { api, SELECTION_CHANGED, slot } from "../../lib/api";
@@ -60,10 +60,16 @@ export default function StatusChips() {
   const seenAt = useFrame((s) => s.journalSeenAt);
   const unseenErrors = useStore((s) => s.activities.filter((line) => line.kind === "error" && line.t > seenAt).length);
 
-  const load = useCallback(() => readFacts().then((next) => {
-    if (next === "offline") setRead((before) => ({ ...before, online: false }));
-    else if (next) setRead(next);
-  }), []);
+  // The clock and a change of the jobs can both have a read in flight: only the answer of the last one asked is shown.
+  const asked = useRef(0);
+  const load = useCallback(() => {
+    const mine = ++asked.current;
+    return readFacts().then((next) => {
+      if (mine !== asked.current) return;
+      if (next === "offline") setRead((before) => ({ ...before, online: false }));
+      else if (next) setRead(next);
+    });
+  }, []);
   // The settings are read when they change, not on the clock: the hub counts a read of them as a use of the program.
   const loadDevice = useCallback(() => readDevice().then((next) => { if (next !== undefined) setSetup(next); }), []);
   useEffect(() => {

@@ -226,12 +226,14 @@ describe("the help beside the work", () => {
     await mount(HelpPanel, () => createElement(PanelHelp, { topic: "panels" }));
     await click(named("Help on this panel"));
     expect(document.querySelector("article h3")?.textContent).toBe("Panels and layouts");
+    expect(document.querySelector("article")?.textContent).toContain("The task list on the left of Create");
   });
 
   it("puts a “?” on the frame's panels, each opening the topic about that panel", async () => {
     const source = (...path: string[]) => readFileSync(join(import.meta.dirname, "..", "src", ...path), "utf8");
     expect(source("components", "create", "Panel.tsx")).toContain('<PanelHelp topic="settings" />');
     expect(source("components", "ResourceMonitor.tsx")).toContain('<PanelHelp topic="memory" />');
+    expect(source("components", "create", "Strip.tsx")).toContain('<PanelHelp topic="panels" />');
     await mount(HelpPanel, () => createElement(PanelHelp, { topic: "settings" }));
     await click(named("Help on this panel"));
     expect(document.querySelector("article h3")?.textContent).toBe("The Create settings panel");

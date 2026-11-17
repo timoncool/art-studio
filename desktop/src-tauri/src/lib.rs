@@ -387,9 +387,6 @@ fn close_or_hide(app: &tauri::AppHandle) {
     }
 }
 
-/// While the window stays hidden, the studio ends once no work goes on. A window shown again by the second launch
-/// is the person's again, and nothing is ended for them. One missed answer does not end the work the window was
-/// hidden for: only `SILENT_POLLS_BEFORE_EXIT` misses in a row do.
 fn close_when_work_ends(app: &tauri::AppHandle, port: u16) {
     let mut silent = 0u32;
     loop {
@@ -403,9 +400,12 @@ fn close_when_work_ends(app: &tauri::AppHandle, port: u16) {
                 return;
             }
         }
+        // the service may take seconds to answer, and the second launch may show the window meanwhile
         match work_in_service(port) {
             Some(None) => {
-                app.exit(0);
+                if still_hidden_for_work(app, &win) {
+                    app.exit(0);
+                }
                 return;
             }
             Some(Some(work)) => {
@@ -419,13 +419,30 @@ fn close_when_work_ends(app: &tauri::AppHandle, port: u16) {
                 silent += 1;
                 eprintln!("[ERROR] the service did not answer while the window was hidden (port {port}), {silent} of {SILENT_POLLS_BEFORE_EXIT}");
                 if gives_up(silent) {
-                    eprintln!("[ERROR] the service stays silent; the studio closes");
-                    app.exit(0);
+                    if still_hidden_for_work(app, &win) {
+                        eprintln!("[ERROR] the service stays silent; the studio closes");
+                        app.exit(0);
+                    }
                     return;
                 }
             }
         }
     }
+}
+
+/// Whether the window is still hidden for work right now. `bring_window_back` shows the window first and clears
+/// `hidden_for` after, so both are read: either one says the person has the window back.
+fn still_hidden_for_work(app: &tauri::AppHandle, win: &tauri::WebviewWindow) -> bool {
+    let hidden_for = app
+        .try_state::<Shell>()
+        .map_or(0, |shell| shell.hidden_for.load(std::sync::atomic::Ordering::SeqCst));
+    may_end_hidden(win.is_visible().ok(), hidden_for)
+}
+
+/// A hidden studio may end only while its window reads as hidden and is still marked hidden for work; a window whose
+/// visibility cannot be read is left to the person.
+fn may_end_hidden(visible: Option<bool>, hidden_for: u8) -> bool {
+    visible == Some(false) && hidden_for != 0
 }
 
 /// Polls of 2 s in a row without an answer after which a hidden studio ends.
@@ -442,7 +459,7 @@ fn bring_window_back(app: &tauri::AppHandle) {
     let Some(win) = app.get_webview_window("main") else { return };
     let shown = win.unminimize().and_then(|_| win.show()).and_then(|_| win.set_focus());
     if let Err(e) = shown {
-        eprintln!("[ERROR] повторный запуск: окно Art Studio не вышло на передний план: {e}");
+        eprintln!("[ERROR] second launch: the window of Art Studio did not come to the front: {e}");
     }
     let returning = app
         .try_state::<Shell>()
@@ -450,7 +467,7 @@ fn bring_window_back(app: &tauri::AppHandle) {
     // the page runs on http://127.0.0.1 without IPC, so the host speaks to it by a DOM event
     if let Some(work) = returning {
         if let Err(e) = win.eval(return_script(work)) {
-            eprintln!("[ERROR] повторный запуск: окно не перешло к идущей задаче: {e}");
+            eprintln!("[ERROR] second launch: the window did not go to the running task: {e}");
         }
     }
 }
@@ -589,6 +606,15 @@ mod tests {
         assert!(!gives_up(1));
         assert!(!gives_up(SILENT_POLLS_BEFORE_EXIT - 1));
         assert!(gives_up(SILENT_POLLS_BEFORE_EXIT));
+    }
+
+    #[test]
+    fn a_hidden_studio_ends_only_while_its_window_is_still_hidden_for_work() {
+        assert!(may_end_hidden(Some(false), Work::Queue.code()));
+        assert!(may_end_hidden(Some(false), Work::Download.code()));
+        assert!(!may_end_hidden(Some(true), Work::Queue.code()));
+        assert!(!may_end_hidden(Some(false), 0));
+        assert!(!may_end_hidden(None, Work::Queue.code()));
     }
 
     #[test]
