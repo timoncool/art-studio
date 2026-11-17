@@ -21,7 +21,7 @@ export const SAME_AS_EN: Record<"*" | "ru" | "zh" | "es" | "pt" | "fr", string[]
   "*": ["app.name", "journal.line", "journal.quoted", "downloads.speed", "create.layer.lora", "models.kinds.lora", "models.kinds.vae", "models.kind.lora", "models.kind.vae", "lora.summary"],
   ru: [],
   zh: ["units.gb", "units.mb", "units.kb", "units.b"],
-  es: ["settings.auto", "setup.error", "units.gb", "units.mb", "units.kb", "units.b", "units.watt", "hwPreset.ram", "journal.kind.proxy", "create.layer.control", "create.launch.seconds", "create.launch.minutes"],
-  pt: ["settings.auto", "units.gb", "units.mb", "units.kb", "units.b", "units.watt", "hwPreset.ram", "journal.kind.download", "journal.kind.proxy", "create.launch.seconds", "create.launch.minutes"],
-  fr: ["settings.auto", "units.watt", "bridge.agent", "journal.kind.proxy", "journal.kind.style", "create.layer.style", "create.operation.extend", "create.chain.extend", "models.page.description", "models.page.versions", "create.launch.seconds", "create.launch.minutes"],
+  es: ["settings.auto", "setup.error", "units.gb", "units.mb", "units.kb", "units.b", "units.watt", "hwPreset.ram", "journal.kind.proxy", "create.layer.control", "create.launch.seconds", "create.launch.minutes", "create.refs.detail.normal"],
+  pt: ["settings.auto", "units.gb", "units.mb", "units.kb", "units.b", "units.watt", "hwPreset.ram", "journal.kind.download", "journal.kind.proxy", "create.launch.seconds", "create.launch.minutes", "create.refs.detail.normal"],
+  fr: ["settings.auto", "units.watt", "bridge.agent", "journal.kind.proxy", "journal.kind.style", "create.layer.style", "create.operation.extend", "create.chain.extend", "models.page.description", "models.page.versions", "create.launch.seconds", "create.launch.minutes", "create.refs.meaning.composition", "create.refs.detail.normal"],
 };

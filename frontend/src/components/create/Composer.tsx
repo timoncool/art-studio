@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Box, ChevronDown, ImagePlus, Mic, WandSparkles, X } from "lucide-react";
+import { Box, ChevronDown, Mic, WandSparkles, X } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
 import { EXTEND_ASPECTS, type Mode } from "./createLogic";
 import { useCreate, type TaskView } from "./createStore";
@@ -8,6 +8,7 @@ import { MainButton, ProblemList, RouteLine } from "./LaunchButton";
 import { useLaunch, useLaunchCommands } from "./useLaunch";
 import { LaunchModeRow } from "./LaunchParts";
 import { takePromptFocus } from "./promptFocus";
+import ReferencesHost, { ReferenceButton } from "./sections/references/Host";
 
 const PLACEHOLDER_KEYS = {
   upscale: "create.placeholderUpscale", extend: "create.placeholderExtend", vary: "create.launch.placeholderVary", refine: "create.launch.placeholderRefine",
@@ -116,10 +117,11 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
         aria-label={placeholder}
         onChange={(event) => set(mode ? { modePrompt: event.target.value } : { prompt: event.target.value })}
       />
+      <ReferencesHost box={box} model={model} />
       {submitError && <div className="cr-failure">{submitError}</div>}
       <ProblemList launch={launch} />
       <div className="cr-row">
-        <button type="button" className="cr-chip gh" disabled title={t("create.soon")}><ImagePlus size={16} />{t("create.reference")}</button>
+        <ReferenceButton />
         <button type="button" className="cr-chip gh" disabled title={t("create.soon")}><WandSparkles size={16} />{t("create.improve")}</button>
         <button type="button" className="cr-icon" disabled title={t("create.soon")} aria-label={t("create.dictation")}><Mic size={16} /></button>
         <div className={`cr-sum${panelOpen || mode ? " off" : ""}`} inert={panelOpen || !!mode}>

@@ -239,3 +239,23 @@ task is made whole again, a picture that was already made included. A task the s
     made). How long a phase already lasts is measured, so it stays a clock ("Loading the model · for 0:12").
     **V and U** (SCREENS 3 and 18) open the Variations and the Upscale of the finished picture on the Create
     screen and in its viewer, by the key's place on the keyboard; they open the mode and never launch.
+41. **A reference is named in the prompt by `@N`, and the window words it for the model.** `@N` is the number on the
+    reference's card. Before sending, the window turns each `@N` into the family's own name for the picture, where K
+    is the picture's place among those sent (switched-off references do not count). Sources: Qwen-Image 2.1 and its
+    Turbo take `<image1>`, `<image2>` (kokon, `notes/model-defaults.md` 1.3; Turbo is the same line); Fibo 2.0 takes
+    `<image_1>`, `<image_2>` (`notes/model-defaults.md` 1.8, the engine's `docs/models/fibo2.md`); MiniMax H3 Image
+    takes `<Picture 1>`, `<Picture 2>` in order (the author's README, `notes/model-defaults.md` 1.10,
+    `notes/engine.md`; P-H3 reads the same way, its family id is added when a recipe for it exists). FLUX.3 Klein, Krea 2 and Ideogram 4 have no documented syntax, so they get plain words,
+    `image K`. The table is `FAMILY_TAGS` in `sections/references/logic.ts`; a family is added there when its
+    notes give a syntax. `<ref_image_N>` of InvokeAI is that program's tag and is not used.
+    The meaning of a reference ("composition", "object") has no field in the recipe (`PictureRef` is a work or an
+    input and refuses anything else), so it only changes the words of its `@N` ("the composition of image 2").
+42. **References are handed to the model at about 1 MP, by the window.** The service reads a reference at full
+    size, so the window sends a work as it is only when it is uncropped, has no margins and holds at most 1 MiPx;
+    anything else is drawn again on a canvas (crop, margins of mid grey, scale down) and kept as an input. The
+    switch "Detail of references: normal / full" turns the reduction off.
+    `@N` stays on its picture: moving a card or removing one renumbers the tokens already typed (a removed picture's
+    token becomes `@0`, a problem that blocks, and the undo gives the prompt back); a recall turns the family's
+    words back into `@N` and the meanings with them. A work dropped on the prompt field brings back its prompt and
+    settings (B34); a work or a file dropped on the references panel or a card becomes a reference; adding is
+    limited to what the model takes (a button off with the reason, a notice for a drop).
