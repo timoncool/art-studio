@@ -175,7 +175,7 @@ function HomeStart() {
           ))}
         </div>
         <p className="hm-starts-why">{t("home.start.later")}</p>
-        {noModels && <EmptyLibrary />}
+        {noModels && <EmptyLibrary reason={models.find((card) => card.unavailable)?.unavailable?.detail ?? null} />}
         {listError && <div className="pj-fail" role="alert">{t("projects.listFailed", { detail: listError })} <button type="button" className="pj-link" onClick={() => void useProjects.getState().refresh()}>{t("projects.save.retry")}</button></div>}
         {cards.length > 0 && (
           <section className="hm-continue" aria-label={t("home.continue")}>

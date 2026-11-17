@@ -14,7 +14,7 @@ const message = (problem: unknown) => (problem instanceof Error ? problem.messag
  * naming what the set is for, the card it needs and what is downloaded; a download that failed is counted with the
  * way to the screen that sorts it out.
  */
-export default function EmptyLibrary() {
+export default function EmptyLibrary({ reason }: { reason: string | null }) {
   const { t } = useTranslation();
   const setSection = useStore((s) => s.setSection);
   const [families, setFamilies] = useState<FamiliesOverview | null>(null);
@@ -28,7 +28,10 @@ export default function EmptyLibrary() {
     void useCreate.getState().load();
   });
   useEffect(read, [read]);
-  const set = families?.sets.find((one) => one.id === families.recommended_set) ?? null;
+  const recommended = families?.sets.find((one) => one.id === families.recommended_set) ?? null;
+  // a set whose files are all on the disk has nothing to install: why no model runs is the service's own word
+  const set = recommended && !recommended.complete ? recommended : null;
+  const onDisk = !!recommended?.complete;
   const job = status?.active ?? null;
   const running = job?.status === "downloading";
   const failed = job?.status === "failed" ? 1 : 0;
@@ -53,11 +56,12 @@ export default function EmptyLibrary() {
       <Box size={22} aria-hidden="true" />
       <div className="hm-library-text">
         <b>{t("home.library.title")}</b>
-        {families && !set && <p>{t("home.library.noSet")}</p>}
+        {families && !recommended && <p>{t("home.library.noSet")}</p>}
+        {onDisk && reason && <p>{reason}</p>}
         {set && <p>{t("home.library.set", { name: set.name, role: set.role_text })}</p>}
         {set && (
           <p className="pj-muted">
-            {set.for_gb.from != null && <>{t("home.library.needs", { gb: set.for_gb.from })} · </>}
+            {set.for_gb.from > 0 && <>{t("home.library.needs", { gb: set.for_gb.from })} · </>}
             {t("home.library.size", { size })}
             {status?.freeBytes != null && <> · {t("home.library.free", { size: fmtBytes(status.freeBytes) })}</>}
           </p>

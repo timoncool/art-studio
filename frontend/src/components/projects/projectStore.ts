@@ -117,6 +117,7 @@ export function inProject<T extends { project?: string | null }>(tasks: T[], pid
 
 let undoTimer: ReturnType<typeof setTimeout> | undefined;
 let listAsk = 0;
+let booting: Promise<void> | null = null;
 // true while a project's own settings are being put into the form: that is no edit of the person
 let applying = false;
 // what the project keeps beside the form, sent back untouched with every save
@@ -210,26 +211,30 @@ export const useProjects = create<State>((set, get) => {
     current: null, status: "saved", failure: null, conflict: null, projects: [], total: 0, resume: null, listed: false, listError: null,
     query: "", sort: "opened", unopened: null, notice: null, problem: null, undo: null, switcher: false, page: false, renaming: null, boardsOpen: false,
     set: (patch) => set(patch),
-    boot: async () => {
-      void get().refresh();
-      const pid = remembered();
-      if (!pid) {
-        void usePromptHistory.getState().refresh();
-        return;
-      }
-      try {
-        await enter(await projectsApi.open(pid), "apply");
-      } catch (problem) {
-        void usePromptHistory.getState().refresh();
-        if (!(problem instanceof ArtError)) {
-          set({ problem: message(problem) });
+    boot: () => {
+      // asked twice at once (a development render runs effects twice), the project is opened once
+      booting ??= (async () => {
+        void get().refresh();
+        const pid = remembered();
+        if (!pid) {
+          void usePromptHistory.getState().refresh();
           return;
         }
-        // the service refused it: the next start does not try it again, and Home says why once
-        remember(null);
-        set({ unopened: { id: pid, detail: problem.message }, page: false });
-        useStore.getState().setSection("home");
-      }
+        try {
+          await enter(await projectsApi.open(pid), "apply");
+        } catch (problem) {
+          void usePromptHistory.getState().refresh();
+          if (!(problem instanceof ArtError)) {
+            set({ problem: message(problem) });
+            return;
+          }
+          // the service refused it: the next start does not try it again, and Home says why once
+          remember(null);
+          set({ unopened: { id: pid, detail: problem.message }, page: false });
+          useStore.getState().setSection("home");
+        }
+      })().finally(() => { booting = null; });
+      return booting;
     },
     refresh: async () => {
       const mine = ++listAsk;

@@ -54,11 +54,11 @@ export default function ProjectSwitcher() {
     const store = useProjects.getState();
     if (item.kind === "project") {
       if (item.row.project.broken) return;
-      store.set({ switcher: false });
+      close();
       void store.open(item.row.project.id).then((opened) => { if (opened) setSection("create"); });
       return;
     }
-    store.set({ switcher: false });
+    close();
     if (item.kind === "new") void store.createProject(query).then((made) => { if (made) setSection("create"); });
     else if (item.kind === "none") void store.leave();
     else {
@@ -66,9 +66,10 @@ export default function ProjectSwitcher() {
       setSection("home");
     }
   };
-  const keys = useRef({ items, at, blocked, pick });
+  const shownAt = blocked[at] ? stepOver(blocked, at, 1) : Math.min(at, items.length - 1);
+  const keys = useRef({ items, at: shownAt, blocked, pick });
   useEffect(() => {
-    keys.current = { items, at, blocked, pick };
+    keys.current = { items, at: shownAt, blocked, pick };
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -80,7 +81,6 @@ export default function ProjectSwitcher() {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
-  const shownAt = blocked[at] ? stepOver(blocked, at, 1) : Math.min(at, items.length - 1);
   const firstRecent = items.findIndex((item) => item.kind === "project" && item.row.part === "recent");
   const label = (item: Item) => {
     if (item.kind === "new") return query.trim() ? t("projects.switcher.newNamed", { name: query.trim() }) : t("projects.switcher.new");

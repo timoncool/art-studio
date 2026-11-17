@@ -58,7 +58,7 @@ const asked = (query: Record<string, string | number | undefined>) => {
 
 /** The set of models the catalogue of families offers (`SetView` of `families/view.rs`), as far as Home reads it. */
 export type FamilySet = {
-  id: string; name: string; role: string; role_text: string; for_gb: { from?: number | null; with_swap_from?: number | null };
+  id: string; name: string; role: string; role_text: string; for_gb: { from: number; with_swap_from: number };
   recommended: boolean; complete: boolean; missing_bytes: number;
 };
 export type FamiliesOverview = { recommended_set: string | null; vram_bytes: number; sets: FamilySet[] };
