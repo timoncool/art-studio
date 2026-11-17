@@ -267,14 +267,15 @@ fn describe(root: &Path, found: &scan::Found) -> Asset {
     let title = header.as_ref().and_then(|header| header.modelspec.get("title")).and_then(Value::as_str).map(str::to_string);
     let from_header = header.as_ref().map(header_triggers).unwrap_or_default();
     let kind = own.as_ref().map_or(found.kind, |own| own.kind);
-    // The family, most certain first: what the names of a LoRA's tensors say (the record in a header is often
-    // wrong), the site's word, a sidecar's base, the folder, and last the base a header or a site names.
+    // The family, most certain first: the site's word (the program's own record, then another program's site
+    // record beside the file); for a file no site speaks for, what the names of a LoRA's tensors say (the
+    // record in a header is often wrong); then the folder, and last the base a record or a header names.
     let named = |base: Option<&str>| base.and_then(|base| crate::families::doc().family_of_base(base)).map(|family| family.id.clone());
-    let family = (kind == Kind::Lora)
-        .then(|| found.known.tensor_family.clone())
-        .flatten()
-        .or_else(|| own.as_ref().and_then(|own| own.family.clone()))
+    let family = own
+        .as_ref()
+        .and_then(|own| own.family.clone())
         .or_else(|| named(foreign.as_ref().and_then(|foreign| foreign.base.as_deref())))
+        .or_else(|| (kind == Kind::Lora).then(|| found.known.tensor_family.clone()).flatten())
         .or_else(|| found.folder_family.clone())
         .or_else(|| named(own.as_ref().and_then(|own| own.base.as_deref())))
         .or_else(|| named(header.as_ref().and_then(|header| header.base.as_deref())));

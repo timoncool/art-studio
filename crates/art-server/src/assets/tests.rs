@@ -385,3 +385,47 @@ fn a_file_put_by_hand_is_bound_to_its_family_by_its_tensors_and_by_the_base_its_
     let base = found.iter().find(|asset| asset.file.ends_with("by_tensors.safetensors")).unwrap().base.clone();
     assert_eq!(base.as_deref(), Some("sdxl_base_v1-0"), "the header's word is shown as it is");
 }
+
+#[test]
+fn the_family_a_site_states_stays_though_the_tensors_are_named_like_a_sibling_family() {
+    let root = tempfile::tempdir().unwrap();
+    let assets = Assets::new(root.path());
+    // FLUX.3 Klein and Klein Base name their tensors alike, and only Klein lists the markers
+    let klein_tensors = |made_for: &str| named_tensor("lora_unet_txt_mode_blocks_0_q_proj.lora_down.weight", json!({ "ss_network_module": "networks.lora", "made_for": made_for }));
+    // installed by the program from a page of the site that says Klein Base
+    let bytes = klein_tensors("the site");
+    let file = put(root.path(), "models/lora/flux3-klein-base/from_site.safetensors", &bytes);
+    let from_site = Install { base: Some("Flux.3 Klein-base".into()), ..install("From The Site", Some("flux3-klein-base")) };
+    let installed = assets.finish_install(&from_site, &file, &sha_of(&bytes), bytes.len() as u64, &FakePictures).unwrap();
+    assert_eq!(installed.family.as_deref(), Some("flux3-klein-base"));
+    // put by another manager with the site's record beside it
+    put(root.path(), "models/lora/other/by_manager.safetensors", &klein_tensors("a manager"));
+    put(root.path(), "models/lora/other/by_manager.civitai.info", json!({ "model": { "name": "By Manager", "type": "LORA" }, "baseModel": "Flux.3 Klein-base" }).to_string().as_bytes());
+    // put by hand with nothing beside it: no site speaks for it, the tensors do
+    put(root.path(), "models/lora/other/by_hand.safetensors", &klein_tensors("a person"));
+    let found = settled(&assets).assets;
+    let family = |name: &str| found.iter().find(|asset| asset.file.ends_with(name)).unwrap_or_else(|| panic!("no {name}")).family.clone();
+    assert_eq!(family("from_site.safetensors").as_deref(), Some("flux3-klein-base"), "the program's own record of the site");
+    assert_eq!(family("by_manager.safetensors").as_deref(), Some("flux3-klein-base"), "another program's record of the site");
+    assert_eq!(family("by_hand.safetensors").as_deref(), Some("flux3-klein"));
+}
+
+#[test]
+fn krea_2_is_one_family_whether_a_header_a_sidecar_or_the_site_names_it() {
+    let root = tempfile::tempdir().unwrap();
+    let assets = Assets::new(root.path());
+    // Civitai's "Krea 2" is the base the LoRAs are trained on (`catalog::families` maps it); the fast model
+    // has its own name there
+    let site = "krea2-raw";
+    // the files carry no tensor of a known family: only the name of the base speaks
+    for (at, word) in ["Krea 2", "krea2", "krea-2", "Krea_2"].into_iter().enumerate() {
+        put(root.path(), &format!("models/lora/other/header_{at}.safetensors"), &named_tensor("w", json!({ "ss_base_model_version": word, "ss_network_module": "networks.lora", "n": at })));
+    }
+    put(root.path(), "models/lora/other/sidecar.safetensors", &named_tensor("w", json!({ "ss_network_module": "networks.lora", "n": "sidecar" })));
+    put(root.path(), "models/lora/other/sidecar.civitai.info", json!({ "model": { "name": "Beside", "type": "LORA" }, "baseModel": "Krea 2" }).to_string().as_bytes());
+    let found = settled(&assets).assets;
+    assert_eq!(found.len(), 5);
+    for asset in &found {
+        assert_eq!(asset.family.as_deref(), Some(site), "{}", asset.file);
+    }
+}

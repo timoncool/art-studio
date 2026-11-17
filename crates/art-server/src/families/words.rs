@@ -41,6 +41,7 @@ pub(crate) fn pick(reason: &str) -> String {
         "installed" => t!("families-pick-installed"),
         "largest_that_fits" => t!("families-pick-largest-that-fits"),
         "largest_with_swap" => t!("families-pick-largest-with-swap"),
+        "smallest_with_offload" => t!("families-pick-smallest-with-offload"),
         "smallest_nothing_fits" => t!("families-pick-smallest-nothing-fits"),
         _ => t!("families-pick-smallest-no-card"),
     }

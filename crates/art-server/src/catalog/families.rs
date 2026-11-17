@@ -67,6 +67,14 @@ mod tests {
             }
         }
         assert_eq!(of_civitai("Krea 2 Turbo"), Some("krea2-turbo"));
+        assert_eq!(of_civitai("Krea 2"), Some("krea2-raw"));
+        // a name of the site read from a sidecar or a header is the same family as on the site
+        for family in all() {
+            for name in &family.civitai {
+                assert_eq!(crate::families::doc().family_of_base(name).map(|found| found.id.as_str()), Some(family.id), "{name}");
+            }
+            assert_eq!(crate::families::doc().family_of_base(family.hf).map(|found| found.id.as_str()), Some(family.id), "{}", family.hf);
+        }
         assert_eq!(of_civitai("SDXL 1.0"), None);
         assert_eq!(of_hf("qwen/qwen-image-2.1"), Some("qwen-image-21"));
         assert!(family("fibo2-dev").is_some() && !is_family("sdxl"));

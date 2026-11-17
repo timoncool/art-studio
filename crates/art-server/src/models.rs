@@ -112,7 +112,7 @@ fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, root: &Pat
     let entry = engines.entries().iter().find(|entry| entry.id == listed.engine)?;
     let manifest = entry.engine.describe();
     let family = manifest.family(&listed.id)?;
-    let disk = families::Folder(root);
+    let disk = families::Folder::new(root);
     let picked = families::pick(doc, listed, vram, &disk, None)?;
     // a file of the set that takes no slot of the engine is not a part of the model
     let files: Vec<PartFile> = families::files_of(doc, listed, &picked.chosen, &disk).into_iter().filter(|file| file.slot.is_some()).collect();

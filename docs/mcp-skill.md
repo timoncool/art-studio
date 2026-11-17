@@ -35,11 +35,12 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   model's page carry `mark`: `installed`, `outdated` or `newer_other_base` (a Hugging Face card: `installed`
   only). The list of installed files carries no such mark, since it takes a request to the site: `asset_updates`.
 - The catalogue of families (the models the studio offers, as data refreshed without a release):
-  `families_list` (every family with its quantizations, the memory each takes and whether it fits this card, the
-  one picked for the card and why, its parts, "N of M files on disk", the missing parts by name and size, whether
+  `families_list` (every family with its quantizations, the memory each takes and whether it fits this card —
+  `fits`, `fits_with_swap`, `fits_with_offload` with the bytes on the card and in the computer's memory,
+  `does_not_fit` —, the one picked for the card and why, its parts, "N of M files on disk", the missing parts by name and size, whether
   it works here in three honest states, the smallest card it draws on; the sets, whether all models of a set
   work here, and the one recommended for this card, which is always a set that works; weight formats in plain
-  words), `families_install` (download everything a model or a set is missing, or one missing part; an outdated
+  words), `families_install` (download everything a model or a set is missing, or one missing part with `only`, which is never an empty list; an outdated
   file is replaced only with `update`; `wont_run` names the models that are downloaded and will not run in this
   build), `families_refresh` (fetch the catalogue now; nothing is asked in the
   mode without the network, setting `offline`).

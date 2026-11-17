@@ -559,6 +559,10 @@ struct RecordedFile {
     /// Относительно repo_root, через '/'.
     path: String,
     size: u64,
+    /// Unix seconds of the file's last change when the record was written; 0 in a record written before the
+    /// time was kept.
+    #[serde(default)]
+    modified: u64,
 }
 
 fn record_path(repo_root: &Path, f: &FileSpec) -> PathBuf {
@@ -566,8 +570,11 @@ fn record_path(repo_root: &Path, f: &FileSpec) -> PathBuf {
 }
 
 fn read_record(repo_root: &Path, f: &FileSpec) -> Option<ArchiveRecord> {
-    let p = record_path(repo_root, f);
-    let text = std::fs::read_to_string(&p).ok()?;
+    read_record_at(&record_path(repo_root, f))
+}
+
+fn read_record_at(p: &Path) -> Option<ArchiveRecord> {
+    let text = std::fs::read_to_string(p).ok()?;
     match serde_json::from_str(&text) {
         Ok(r) => Some(r),
         Err(e) => {
@@ -577,22 +584,52 @@ fn read_record(repo_root: &Path, f: &FileSpec) -> Option<ArchiveRecord> {
     }
 }
 
+fn modified_secs(path: &Path) -> u64 {
+    std::fs::metadata(path).and_then(|meta| meta.modified()).ok().and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |since| since.as_secs())
+}
+
+/// The SHA-256 the file at `dest_rel` had when it was last read whole (a download, a file taken from a
+/// neighbour, `read_and_keep_sha256`), as long as its length and its time of change are the same. None for a
+/// file never read or changed since: nothing is read here but the record.
+pub(crate) fn kept_sha256(repo_root: &Path, dest_rel: &str) -> Option<String> {
+    let path = repo_root.join(dest_rel);
+    let record = read_record_at(&with_suffix(&path, ".json"))?;
+    let [file] = record.files.as_slice() else { return None };
+    let same = file.path == dest_rel && file.size == file_len(&path) && file.modified != 0 && file.modified == modified_secs(&path);
+    same.then_some(record.sha256)
+}
+
+/// Reads the file at `dest_rel` whole and keeps its SHA-256 beside it for `kept_sha256`. Blocks for as long as
+/// the file takes to read.
+pub(crate) fn read_and_keep_sha256(repo_root: &Path, dest_rel: &str, url: &str) -> Result<String, DlError> {
+    let path = repo_root.join(dest_rel);
+    let sha256 = sha256_file(&path, &|| false)
+        .map_err(|e| DlError::new("io", t!("common-read", path = path.display().to_string(), error = e.to_string())))?
+        .expect("a hash that nothing stops ends");
+    write_record_at(repo_root, dest_rel, url, &sha256, std::slice::from_ref(&path))?;
+    Ok(sha256)
+}
+
 fn write_record(repo_root: &Path, f: &FileSpec, written: &[PathBuf]) -> Result<(), DlError> {
     write_record_of(repo_root, f, f.sha256, written)
 }
 
 /// The record with the sha256 the file on disk has, which is the pinned one unless the file is another build.
 fn write_record_of(repo_root: &Path, f: &FileSpec, sha256: &str, written: &[PathBuf]) -> Result<(), DlError> {
+    write_record_at(repo_root, f.dest_rel, f.url, sha256, written)
+}
+
+fn write_record_at(repo_root: &Path, dest_rel: &str, url: &str, sha256: &str, written: &[PathBuf]) -> Result<(), DlError> {
     let files = written
         .iter()
         .map(|p| RecordedFile {
             path: p.strip_prefix(repo_root).unwrap_or(p).to_string_lossy().replace('\\', "/"),
             size: file_len(p),
+            modified: modified_secs(p),
         })
         .collect();
-    let rec = ArchiveRecord { sha256: sha256.to_string(), url: f.url.to_string(), files,
-    };
-    let path = record_path(repo_root, f);
+    let rec = ArchiveRecord { sha256: sha256.to_string(), url: url.to_string(), files };
+    let path = with_suffix(&repo_root.join(dest_rel), ".json");
     let tmp = with_suffix(&path, ".tmp");
     let body = serde_json::to_vec_pretty(&rec).map_err(|e| DlError::new("io", t!("setup-install-record", error = e.to_string())))?;
     std::fs::write(&tmp, body).map_err(|e| DlError::new("io", t!("common-write", what = tmp.display().to_string(), error = e.to_string())))?;
@@ -1718,6 +1755,14 @@ pub(crate) fn fetch_components<T>(
         let part_ids: Vec<&str> = selected.iter().map(|c| c.id).collect();
         fetch_planned(repo_root, &agent, &planned, &part_ids, cancel, progress)?;
     }
+    // Every file of the catalogue of families that got here was read whole (found in place, taken from a
+    // neighbour or fetched) and has the pinned SHA-256: the record lets its presence be told by the hash.
+    for f in selected.iter().filter(|c| crate::families::doc().file(c.id).is_some()).flat_map(|c| c.files) {
+        let dest = repo_root.join(f.dest_rel);
+        if f.extract == Extract::None && file_ok(&dest, f.size) && kept_sha256(repo_root, f.dest_rel).is_none() {
+            write_record_of(repo_root, f, f.sha256, std::slice::from_ref(&dest))?;
+        }
+    }
     #[cfg(unix)]
     make_programs_executable(repo_root, &selected);
     Ok(completed(&selected))
@@ -2527,7 +2572,7 @@ mod tests {
         for name in ["engine.dll", "ggml.dll", "ggml-base.dll", "engine-ggml.dll", "notes.txt"] {
             std::fs::write(dir.join(name), b"x").unwrap();
         }
-        let recorded = |name: &str| RecordedFile { path: format!("models/engine-runtime/{name}"), size: 1 };
+        let recorded = |name: &str| RecordedFile { path: format!("models/engine-runtime/{name}"), size: 1, modified: 0 };
         let before = ArchiveRecord { sha256: "old".into(), url: String::new(), files: vec![recorded("engine.dll"), recorded("ggml.dll"), recorded("ggml-base.dll")] };
         let written = vec![dir.join("engine.dll"), dir.join("engine-ggml.dll")];
         remove_left_behind(root.path(), Some(before), &written);

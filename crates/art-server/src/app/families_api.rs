@@ -42,9 +42,9 @@ impl Runs for EngineRuns {
 fn overview(state: &AppState) -> Value {
     let network = families::network(&state.models_root);
     let store = families::store();
-    let view = families::overview(store.current(), store.refreshes(), crate::engines::hw::total_vram(), &Folder(&state.repo_root), &EngineRuns::of(&state.engines));
+    let disk = Folder::new(&state.repo_root);
+    let view = families::overview(store.current(), store.refreshes(), crate::engines::hw::total_vram(), &disk, &EngineRuns::of(&state.engines));
     let mut answer = json!(view);
-    let disk = Folder(&state.repo_root);
     answer["on_disk_bytes"] = json!(store.current().doc.files.iter().filter(|file| families::presence(file, &disk) != families::Presence::Missing).map(|file| file.bytes).sum::<u64>());
     answer["free_bytes"] = json!(crate::setup::free_bytes(&state.models_root));
     answer["url"] = json!(families::bare_address(&network.url));
@@ -95,7 +95,7 @@ fn wanted(target: Target<'_>, quant: Option<&str>, root: &Path) -> Result<Vec<Pa
         (Target::Set(id), Some(_)) if quant.is_some() => return Err(unknown_quant(id)),
         (_, Some(members)) => members,
     };
-    let (disk, vram) = (Folder(root), crate::engines::hw::total_vram());
+    let (disk, vram) = (Folder::new(root), crate::engines::hw::total_vram());
     let mut lists = Vec::new();
     for family in members {
         if family.variants.is_empty() {
@@ -133,6 +133,7 @@ fn install_now(root: &Path, models_root: &Path, downloads: &Downloads, runs: &dy
     };
     let only: Option<Vec<String>> = match body.get("only") {
         None | Some(Value::Null) => None,
+        Some(Value::Array(ids)) if ids.is_empty() => return Err(wrong("only", "at least one file id")),
         Some(Value::Array(ids)) => Some(ids.iter().map(|id| id.as_str().map(str::to_string)).collect::<Option<Vec<String>>>().ok_or_else(|| wrong("only", "a list of file ids"))?),
         Some(_) => return Err(wrong("only", "a list of file ids")),
     };
@@ -176,7 +177,7 @@ fn install_now(root: &Path, models_root: &Path, downloads: &Downloads, runs: &dy
 
 /// POST /families/install `{family | set, quant?, only?, update?}` — downloads everything the model or the set
 /// is missing as one job of the downloader: `{download, ids, bytes, free_bytes}`; `{installed: true}` when
-/// nothing is missing. `only` narrows it to the named downloads (one missing part); `update` also replaces the
+/// nothing is missing. `only` narrows it to the named downloads (one missing part; an empty list is refused); `update` also replaces the
 /// files that are an earlier revision, which without it are only listed in `outdated`. `wont_run` names the
 /// models of the install that do not work in this build, each with its reason. An error carries its code as
 /// `error` and as `code`.

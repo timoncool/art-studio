@@ -1,6 +1,6 @@
 //! What of the catalogue is on this computer and what fits its card: the files of a model and of a set, the
 //! parts that are missing, the quantization chosen for the card. Everything here is computed from the document,
-//! the card's memory and the lengths of files; nothing is downloaded or changed.
+//! the card's memory, the lengths of files and the hashes kept for them; nothing is downloaded or replaced.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -16,22 +16,63 @@ pub(crate) const RESERVE: u64 = 2 * GIB;
 /// What encoding a request takes beside the encoder's file.
 const ENCODER_WORK: u64 = GIB / 2;
 
-/// The lengths of the files under the data folder.
+/// The files under the data folder as far as they are known without reading them.
 pub(crate) trait Disk {
     /// The length of the file at `dest`; none when there is no file.
     fn len(&self, dest: &str) -> Option<u64>;
+    /// The SHA-256 of the file at `dest`; none while the file was never read whole.
+    fn sha256(&self, dest: &str) -> Option<String>;
 }
 
-pub(crate) struct Folder<'a>(pub(crate) &'a Path);
+/// The data folder. The hash of a file is the one kept when it was last read whole (`setup::kept_sha256`);
+/// `reading` also reads a file that has none, once, and keeps it.
+pub(crate) struct Folder<'a> {
+    root: &'a Path,
+    read_unknown: bool,
+    hashes: std::cell::RefCell<BTreeMap<String, Option<String>>>,
+}
 
-impl Disk for Folder<'_> {
-    fn len(&self, dest: &str) -> Option<u64> {
-        std::fs::metadata(self.0.join(dest)).ok().filter(|meta| meta.is_file()).map(|meta| meta.len())
+impl<'a> Folder<'a> {
+    pub(crate) fn new(root: &'a Path) -> Self {
+        Folder { root, read_unknown: false, hashes: Default::default() }
+    }
+
+    /// For a step that may write over a file: a file of a pinned length that was never read is read now,
+    /// which takes as long as the file is large.
+    pub(crate) fn reading(root: &'a Path) -> Self {
+        Folder { read_unknown: true, ..Folder::new(root) }
+    }
+
+    fn hash_of(&self, dest: &str) -> Option<String> {
+        if let Some(kept) = crate::setup::kept_sha256(self.root, dest) {
+            return Some(kept);
+        }
+        if !self.read_unknown {
+            return None;
+        }
+        // a file that cannot be read stays told by its length; the download that follows reads it again and fails with the cause
+        crate::setup::read_and_keep_sha256(self.root, dest, "").map_err(|error| tracing::error!("[ERROR] {dest}: {}: {}", error.code, error.detail)).ok()
     }
 }
 
-/// A file of the catalogue against the file at its place, told by length: hashing every model on every look
-/// would take minutes.
+impl Disk for Folder<'_> {
+    fn len(&self, dest: &str) -> Option<u64> {
+        std::fs::metadata(self.root.join(dest)).ok().filter(|meta| meta.is_file()).map(|meta| meta.len())
+    }
+
+    fn sha256(&self, dest: &str) -> Option<String> {
+        if let Some(known) = self.hashes.borrow().get(dest) {
+            return known.clone();
+        }
+        let hash = self.hash_of(dest);
+        self.hashes.borrow_mut().insert(dest.to_string(), hash.clone());
+        hash
+    }
+}
+
+/// A file of the catalogue against the file at its place. A file of a pinned length whose SHA-256 is known
+/// is told by it; one that was never read whole is told by its length, since hashing every model on every
+/// look would take minutes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Presence {
@@ -44,11 +85,13 @@ pub(crate) enum Presence {
 }
 
 pub(crate) fn presence(file: &FileEntry, disk: &dyn Disk) -> Presence {
-    match disk.len(&file.dest) {
-        None => Presence::Missing,
-        Some(bytes) if bytes == file.bytes => Presence::Installed,
-        Some(bytes) if file.replaces.iter().any(|earlier| earlier.bytes == bytes) => Presence::Outdated,
-        Some(_) => Presence::Unrecognised,
+    let Some(bytes) = disk.len(&file.dest) else { return Presence::Missing };
+    let pinned = std::iter::once((file.bytes, file.sha256.as_str(), Presence::Installed)).chain(file.replaces.iter().map(|earlier| (earlier.bytes, earlier.sha256.as_str(), Presence::Outdated)));
+    let of_this_length: Vec<(u64, &str, Presence)> = pinned.filter(|(length, _, _)| *length == bytes).collect();
+    let Some(first) = of_this_length.first() else { return Presence::Unrecognised };
+    match disk.sha256(&file.dest) {
+        None => first.2,
+        Some(sha256) => of_this_length.iter().find(|(_, pinned, _)| pinned.eq_ignore_ascii_case(&sha256)).map_or(Presence::Unrecognised, |(_, _, presence)| *presence),
     }
 }
 
@@ -59,6 +102,9 @@ pub(crate) enum Fit {
     Fits,
     /// The encoder leaves the card before the model draws.
     FitsWithSwap,
+    /// More than the card holds, on a card the model's set is stated for: the part that does not go on the
+    /// card is kept in the computer's memory.
+    FitsWithOffload,
     #[serde(rename = "does_not_fit")]
     TooLarge,
     /// No card to measure against: the model runs on the processor.
@@ -72,21 +118,53 @@ pub(crate) struct Need {
     pub(crate) swap_bytes: u64,
 }
 
+/// Where a model that draws with a part of it in the computer's memory lies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct Offload {
+    pub(crate) card_bytes: u64,
+    pub(crate) ram_bytes: u64,
+}
+
+/// A card's memory in the whole gigabytes it is sold by: a "24 GB" card answers a little less than 24 GiB.
+fn gigabytes(vram: u64) -> u32 {
+    ((vram + GIB / 2) / GIB) as u32
+}
+
+/// The smallest card `gigabytes` calls one of `from` gigabytes.
+fn least_bytes_of(from: u32) -> u64 {
+    (u64::from(from) * GIB).saturating_sub(GIB / 2).max(1)
+}
+
+/// The card, in gigabytes, from which the family draws with a part of it in the computer's memory: the least
+/// `with_swap_from` of the sets it is in. None for a family of no set.
+pub(crate) fn offload_from(doc: &Doc, family: &Family) -> Option<u32> {
+    doc.sets.iter().filter(|set| set.families.contains(&family.id)).map(|set| set.for_gb.with_swap_from).filter(|from| *from > 0).min()
+}
+
 impl Need {
-    /// `vram` is the whole memory of the card in bytes, 0 when there is no card.
-    pub(crate) fn fit(&self, vram: u64) -> Fit {
+    /// `vram` is the whole memory of the card in bytes, 0 when there is no card; `offload_from` is the
+    /// family's (`offload_from`).
+    pub(crate) fn fit(&self, vram: u64, offload_from: Option<u32>) -> Fit {
         let budget = vram.saturating_sub(RESERVE);
         match () {
             _ if vram == 0 => Fit::NoCard,
             _ if self.resident_bytes <= budget => Fit::Fits,
             _ if self.swap_bytes <= budget => Fit::FitsWithSwap,
+            _ if offload_from.is_some_and(|from| gigabytes(vram) >= from) => Fit::FitsWithOffload,
             _ => Fit::TooLarge,
         }
     }
 
+    /// What of these files a card of `vram` bytes holds and what is left to the computer's memory.
+    pub(crate) fn offload(&self, vram: u64) -> Offload {
+        let card_bytes = self.swap_bytes.min(vram.saturating_sub(RESERVE));
+        Offload { card_bytes, ram_bytes: self.swap_bytes - card_bytes }
+    }
+
     /// The smallest card `fit` does not call too large for these files.
-    pub(crate) fn least_card_bytes(&self) -> u64 {
-        self.swap_bytes + RESERVE
+    pub(crate) fn least_card_bytes(&self, offload_from: Option<u32>) -> u64 {
+        let whole = self.swap_bytes + RESERVE;
+        offload_from.map_or(whole, |from| whole.min(least_bytes_of(from)))
     }
 }
 
@@ -96,13 +174,19 @@ impl Disk for Nothing {
     fn len(&self, _dest: &str) -> Option<u64> {
         None
     }
+
+    fn sha256(&self, _dest: &str) -> Option<String> {
+        None
+    }
 }
 
-/// The smallest card a quantization of the model draws on ("at least N GB"): over every quantization and every
-/// file a slot may take, whatever is on disk and whatever the card is. None for a family that lists no files.
+/// The smallest card a quantization of the model draws on ("at least N GB"), with a part of it in the
+/// computer's memory where its set is stated for such a card: over every quantization and every file a slot
+/// may take, whatever is on disk and whatever the card is. None for a family that lists no files.
 pub(crate) fn least_card_bytes(doc: &Doc, family: &Family) -> Option<u64> {
     let parts = combinations(doc, family, &Nothing);
-    family.variants.iter().flat_map(|variant| parts.iter().map(move |parts| Chosen { variant, parts: parts.clone() })).map(|chosen| chosen.need(doc, family).least_card_bytes()).min()
+    let from = offload_from(doc, family);
+    family.variants.iter().flat_map(|variant| parts.iter().map(move |parts| Chosen { variant, parts: parts.clone() })).map(|chosen| chosen.need(doc, family).least_card_bytes(from)).min()
 }
 
 /// The files a model is made of: a variant and one file for each slot that offers a choice.
@@ -143,10 +227,13 @@ impl<'a> Chosen<'a> {
 #[derive(Debug, Clone)]
 pub(crate) struct Pick<'a> {
     pub(crate) chosen: Chosen<'a>,
-    /// `installed`, `largest_that_fits`, `largest_with_swap`, `smallest_nothing_fits`, `smallest_no_card`.
+    /// `installed`, `largest_that_fits`, `largest_with_swap`, `smallest_with_offload`, `smallest_nothing_fits`,
+    /// `smallest_no_card`.
     pub(crate) reason: &'static str,
     pub(crate) need: Need,
     pub(crate) fit: Fit,
+    /// For `Fit::FitsWithOffload` only.
+    pub(crate) offload: Option<Offload>,
 }
 
 fn on_disk(file: &FileEntry, disk: &dyn Disk) -> bool {
@@ -184,15 +271,15 @@ fn rank(fit: Fit) -> u8 {
     match fit {
         Fit::Fits => 2,
         Fit::FitsWithSwap => 1,
-        Fit::TooLarge | Fit::NoCard => 0,
+        Fit::FitsWithOffload | Fit::TooLarge | Fit::NoCard => 0,
     }
 }
 
 /// The files of `family` for a card of `vram` bytes (0: no card). A quantization that is on disk is the
 /// choice, whatever the card: nothing is fetched to swap it; of several on disk, the one below. Else the
 /// largest that stays on the card whole, else the largest that fits when the encoder leaves first, else the
-/// smallest. `quant` names the variant instead of choosing it. None when the family lists no files, or no such
-/// `quant`.
+/// smallest: the less of it lies in the computer's memory, the faster it draws. `quant` names the variant
+/// instead of choosing it. None when the family lists no files, or no such `quant`.
 pub(crate) fn pick<'a>(doc: &'a Doc, family: &'a Family, vram: u64, disk: &dyn Disk, quant: Option<&str>) -> Option<Pick<'a>> {
     let installed: Vec<&Variant> = family.variants.iter().filter(|variant| variant_on_disk(doc, variant, disk)).collect();
     let variants: Vec<&Variant> = match quant {
@@ -201,13 +288,14 @@ pub(crate) fn pick<'a>(doc: &'a Doc, family: &'a Family, vram: u64, disk: &dyn D
         None => family.variants.iter().collect(),
     };
     let parts = combinations(doc, family, disk);
+    let from = offload_from(doc, family);
     let judged = variants.iter().copied().flat_map(|variant| parts.iter().map(move |parts| Chosen { variant, parts: parts.clone() })).map(|chosen| {
         let need = chosen.need(doc, family);
-        (need.fit(vram), need, chosen)
+        (need.fit(vram, from), need, chosen)
     });
     let best = judged.max_by_key(|(fit, _, chosen)| {
         let size = (chosen.variant_bytes(doc), chosen.parts_bytes());
-        // among what fits the largest wins; where nothing fits, the smallest
+        // among what the card holds the largest wins; where it does not hold one, the smallest
         match rank(*fit) {
             0 => (0, u64::MAX - size.0, u64::MAX - size.1),
             fits => (fits, size.0, size.1),
@@ -219,10 +307,11 @@ pub(crate) fn pick<'a>(doc: &'a Doc, family: &'a Family, vram: u64, disk: &dyn D
         _ if fixed => "installed",
         Fit::Fits => "largest_that_fits",
         Fit::FitsWithSwap => "largest_with_swap",
+        Fit::FitsWithOffload => "smallest_with_offload",
         Fit::TooLarge => "smallest_nothing_fits",
         Fit::NoCard => "smallest_no_card",
     };
-    Some(Pick { chosen, reason, need, fit })
+    Some(Pick { chosen, reason, need, fit, offload: (fit == Fit::FitsWithOffload).then(|| need.offload(vram)) })
 }
 
 /// A file of a model as an answer lists it.
@@ -297,8 +386,8 @@ pub(crate) fn set_works(doc: &Doc, set: &Set, runs: &dyn Runs) -> bool {
 /// card has enough for and whose models all work in this build. None when no such set works: a set that
 /// installs and will not run is never the recommendation.
 pub(crate) fn recommended<'a>(doc: &'a Doc, vram: u64, runs: &dyn Runs) -> Option<&'a Set> {
-    let gigabytes = ((vram + GIB / 2) / GIB) as u32;
-    doc.sets.iter().filter(|set| set.recommend_from_gb.is_some_and(|from| from <= gigabytes) && set_works(doc, set, runs)).max_by_key(|set| set.recommend_from_gb)
+    let card = gigabytes(vram);
+    doc.sets.iter().filter(|set| set.recommend_from_gb.is_some_and(|from| from <= card) && set_works(doc, set, runs)).max_by_key(|set| set.recommend_from_gb)
 }
 
 /// The weight format a quantization is, for the plain words about formats: `full`, `fp8`, `q8`, `q5`, `q4`.

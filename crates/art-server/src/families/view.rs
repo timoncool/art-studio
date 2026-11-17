@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use super::compat::{self, Compat, Runs};
 use super::doc::{Access, Defaults, Doc, Encoder, Family, ForGb, Licence, PartRole, Refused, Set};
-use super::sets::{self, Disk, Fit, Need, PartFile, Pick, Presence};
+use super::sets::{self, Disk, Fit, Need, Offload, PartFile, Pick, Presence};
 use super::store::Origin;
 use super::words;
 
@@ -18,6 +18,8 @@ pub(crate) struct VariantView {
     pub(crate) files: Vec<PartFile>,
     pub(crate) need: Need,
     pub(crate) fit: Fit,
+    /// With `fits_with_offload` only: what the card holds and what lies in the computer's memory.
+    pub(crate) offload: Option<Offload>,
     pub(crate) installed: bool,
     /// Whether it is the one `pick` names.
     pub(crate) picked: bool,
@@ -43,6 +45,7 @@ pub(crate) struct PickView {
     pub(crate) text: String,
     pub(crate) fit: Fit,
     pub(crate) need: Need,
+    pub(crate) offload: Option<Offload>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -63,8 +66,9 @@ pub(crate) struct FamilyView {
     pub(crate) can: Vec<String>,
     pub(crate) defaults: Defaults,
     pub(crate) lora_weight: f32,
-    /// The smallest card a quantization of the model draws on ("at least N GB"), the reserve `fit` keeps free
-    /// included: a card of this size is never `does_not_fit`. None for a family that lists no files.
+    /// The smallest card a quantization of the model draws on ("at least N GB"): a card of this size is never
+    /// `does_not_fit`, a smaller one always is. Where the model's set is stated for a card of N gigabytes, it
+    /// is the least memory a card sold as N GB answers. None for a family that lists no files.
     pub(crate) memory_min_bytes: Option<u64>,
     /// Smallest first.
     pub(crate) variants: Vec<VariantView>,
@@ -154,6 +158,7 @@ fn variants(doc: &Doc, family: &Family, vram: u64, disk: &dyn Disk, picked: Opti
                 picked: picked.is_some_and(|picked| picked.chosen.variant.quant == variant.quant),
                 need: with.need,
                 fit: with.fit,
+                offload: with.offload,
                 files,
             })
         })
@@ -204,7 +209,7 @@ pub(crate) fn family(doc: &Doc, family: &Family, vram: u64, disk: &dyn Disk, run
         lora_weight: family.defaults.lora_weight.unwrap_or(1.0),
         variants,
         slots: slots(doc, family, disk),
-        pick: picked.as_ref().map(|picked| PickView { quant: picked.chosen.variant.quant.clone(), reason: picked.reason, text: words::pick(picked.reason), fit: picked.fit, need: picked.need }),
+        pick: picked.as_ref().map(|picked| PickView { quant: picked.chosen.variant.quant.clone(), reason: picked.reason, text: words::pick(picked.reason), fit: picked.fit, need: picked.need, offload: picked.offload }),
         files_total: files.len(),
         files_on_disk: on_disk(&files),
         complete: !files.is_empty() && lacking.is_empty(),
@@ -220,8 +225,9 @@ fn set(doc: &Doc, set: &Set, families: &[FamilyView], recommended: Option<&str>,
     let files = sets::union(members.iter().map(|family| family.files.clone()));
     let lacking = missing(&files);
     let order = |fit: &Fit| match fit {
-        Fit::Fits => 3,
-        Fit::FitsWithSwap => 2,
+        Fit::Fits => 4,
+        Fit::FitsWithSwap => 3,
+        Fit::FitsWithOffload => 2,
         Fit::TooLarge => 1,
         Fit::NoCard => 0,
     };

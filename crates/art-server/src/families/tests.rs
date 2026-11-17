@@ -18,19 +18,23 @@ fn text(doc: &Doc) -> String {
     serde_json::to_string(doc).unwrap()
 }
 
-/// A data folder told by a table of lengths.
+/// A data folder told by a table of lengths, and of the hashes of the files that were read whole.
 #[derive(Default)]
-struct Lengths(HashMap<String, u64>);
+struct Lengths(HashMap<String, u64>, HashMap<String, String>);
 
 impl Disk for Lengths {
     fn len(&self, dest: &str) -> Option<u64> {
         self.0.get(dest).copied()
     }
+
+    fn sha256(&self, dest: &str) -> Option<String> {
+        self.1.get(dest).cloned()
+    }
 }
 
 impl Lengths {
     fn with(doc: &Doc, ids: &[&str]) -> Lengths {
-        Lengths(ids.iter().map(|id| doc.file(id).unwrap()).map(|file| (file.dest.clone(), file.bytes)).collect())
+        Lengths(ids.iter().map(|id| doc.file(id).unwrap()).map(|file| (file.dest.clone(), file.bytes)).collect(), HashMap::new())
     }
 }
 
@@ -172,9 +176,21 @@ fn a_base_is_bound_to_its_family_by_the_names_headers_and_sites_use() {
     assert_eq!(family("Flux.3 Klein"), Some("flux3-klein"));
     assert_eq!(family("black-forest-labs/flux-3-image-klein-base"), Some("flux3-klein-base"));
     assert_eq!(family("Qwen 2.1"), Some("qwen-image-21"));
-    assert_eq!(family("krea2"), Some("krea2-turbo"));
+    // "Krea 2" is the base on the site, in a sidecar and in a header alike; the fast model is named in full
+    for word in ["krea2", "Krea 2", "krea-2", "krea/Krea-2-Raw"] {
+        assert_eq!(family(word), Some("krea2-raw"), "{word}");
+    }
+    for word in ["krea2_turbo", "Krea 2 Turbo", "krea/Krea-2-Turbo"] {
+        assert_eq!(family(word), Some("krea2-turbo"), "{word}");
+    }
     assert_eq!(family("sdxl_base_v1-0"), None);
     assert_eq!(family(""), None);
+    // no name belongs to two families, however it is written: such a document is not taken
+    let mut twice = doc.clone();
+    twice.families.iter_mut().find(|family| family.id == "krea2-turbo").unwrap().base.aliases.push("KREA_2".into());
+    let refused = doc::parse(&text(&twice)).unwrap_err();
+    assert_eq!(refused.code, "base_name_twice", "{refused}");
+    assert!(doc::parse(&text(&doc)).is_ok());
     let tensors = |names: &[&str]| doc.family_of_tensors(names.iter().copied()).map(|family| family.id.as_str());
     assert_eq!(tensors(&["lora_unet_txt_mode_blocks_0_q_proj.lora_down.weight"]), Some("flux3-klein"));
     assert_eq!(tensors(&["transformer_blocks.3.img_mlp.gate_up.lora_A.weight"]), Some("qwen-image-21"));
@@ -196,9 +212,24 @@ fn the_quantization_for_a_card_is_the_largest_that_fits_and_never_replaces_one_o
     let doc = shipped();
     let empty = Lengths::default();
     let klein = |gigabytes| picked(&doc, "flux3-klein", gigabytes, &empty);
-    // FLUX.3 Klein, the light set: nothing of it fits 6 GB whole, 8 GB takes it with the encoder leaving first
+    // FLUX.3 Klein, the light set of the spec, "for 4-6 GB with a part in the computer's memory": 4 and 6 GB take
+    // its smallest files that way, 8 GB takes it with the encoder leaving first, 3 GB is below the set
     assert_eq!(klein(0), ("Q4_K_M".into(), "Q4_K_M".into(), "smallest_no_card", Fit::NoCard));
-    assert_eq!(klein(6), ("Q4_K_M".into(), "Q4_K_M".into(), "smallest_nothing_fits", Fit::TooLarge));
+    assert_eq!(klein(3), ("Q4_K_M".into(), "Q4_K_M".into(), "smallest_nothing_fits", Fit::TooLarge));
+    assert_eq!(klein(4), ("Q4_K_M".into(), "Q4_K_M".into(), "smallest_with_offload", Fit::FitsWithOffload));
+    assert_eq!(klein(6), ("Q4_K_M".into(), "Q4_K_M".into(), "smallest_with_offload", Fit::FitsWithOffload));
+    let family = doc.family("flux3-klein").unwrap();
+    let on_six = sets::pick(&doc, family, 6 * GIB, &empty, None).unwrap();
+    let offload = on_six.offload.expect("what lies where");
+    assert_eq!((offload.card_bytes, offload.card_bytes + offload.ram_bytes), (6 * GIB - sets::RESERVE, on_six.need.swap_bytes), "the card is filled to its reserve, the rest is in the computer's memory");
+    assert!(offload.ram_bytes > 0 && sets::pick(&doc, family, 8 * GIB, &empty, None).unwrap().offload.is_none());
+    // every quantization gets the state on such a card, each with its own bytes
+    let view = super::view::family(&doc, family, 6 * GIB, &empty, &Engines(&[], &[]));
+    assert!(view.variants.iter().all(|variant| variant.fit == Fit::FitsWithOffload && variant.offload.is_some_and(|offload| offload.card_bytes + offload.ram_bytes == variant.need.swap_bytes)));
+    assert_eq!(view.pick.as_ref().map(|pick| (pick.fit, pick.offload)), Some((Fit::FitsWithOffload, Some(offload))));
+    // a family of no set has no such card
+    assert_eq!(sets::offload_from(&doc, doc.family("flux3-klein-base").unwrap()), None);
+    assert_eq!(picked(&doc, "flux3-klein-base", 6, &empty).3, Fit::TooLarge);
     assert_eq!(klein(8), ("UD-Q5_K_XL".into(), "Q8_0".into(), "largest_with_swap", Fit::FitsWithSwap));
     assert_eq!(klein(12), ("Q8_0".into(), "Q4_K_M".into(), "largest_that_fits", Fit::Fits));
     assert_eq!(klein(24), ("Q8_0".into(), "Q8_0".into(), "largest_that_fits", Fit::Fits));
@@ -214,7 +245,6 @@ fn the_quantization_for_a_card_is_the_largest_that_fits_and_never_replaces_one_o
     // what is on disk is the choice, whatever the card
     let small = Lengths::with(&doc, &["image-flux3-klein", "image-encoder-qwen3-vl-4b"]);
     assert_eq!(picked(&doc, "flux3-klein", 24, &small), ("Q4_K_M".into(), "Q4_K_M".into(), "installed", Fit::Fits));
-    let family = doc.family("flux3-klein").unwrap();
     assert_eq!(sets::pick(&doc, family, 24 * GIB, &small, Some("Q8_0")).unwrap().chosen.variant.quant, "Q8_0", "a person names another one");
     assert!(sets::pick(&doc, family, 24 * GIB, &small, Some("Q2_K")).is_none());
     assert!(sets::pick(&doc, doc.family("krea2-raw").unwrap(), 24 * GIB, &empty, None).is_none());
@@ -306,28 +336,42 @@ fn the_least_card_of_a_model_is_the_card_its_smallest_files_fit() {
     let doc = shipped();
     let nothing = Lengths::default();
     let runs = Engines(&[], &[]);
+    const MIB: u64 = 1 << 20;
+    // cards as they answer: a "24 GB" one a little under 24 GiB, a "4 GB" one a little under 4 GiB
+    let cards = [0, 3 * GIB, 4 * GIB - MIB, 4 * GIB, 6 * GIB, 8 * GIB, 12 * GIB, 24564 * MIB, 24 * GIB];
     let mut seen = 0;
     for family in doc.families.iter().filter(|family| !family.variants.is_empty()) {
         let least = sets::least_card_bytes(&doc, family).unwrap_or_else(|| panic!("{}", family.id));
-        // on a card of exactly that size the smallest quantization is picked and fits; one byte less and nothing does
+        // on a card of exactly that size the smallest quantization is picked and is not too large; one byte less and it is
         let at = sets::pick(&doc, family, least, &nothing, None).unwrap();
         assert_ne!(at.fit, Fit::TooLarge, "{} on {least} bytes", family.id);
         assert_eq!(sets::pick(&doc, family, least - 1, &nothing, None).unwrap().fit, Fit::TooLarge, "{} on one byte less", family.id);
-        assert!(least > sets::RESERVE, "{}", family.id);
         // the figure is the model's, not the card's: the answer carries the same one for every card
-        for gigabytes in [0, 6, 8, 12, 24] {
-            let view = super::view::family(&doc, family, gigabytes * GIB, &nothing, &runs);
-            assert_eq!(view.memory_min_bytes, Some(least), "{} on {gigabytes} GB", family.id);
-            let fits = view.variants.iter().any(|variant| matches!(variant.fit, Fit::Fits | Fit::FitsWithSwap));
-            assert_eq!(fits, gigabytes * GIB >= least, "{} on {gigabytes} GB: the least card and the marks agree", family.id);
+        for card in cards {
+            let view = super::view::family(&doc, family, card, &nothing, &runs);
+            assert_eq!(view.memory_min_bytes, Some(least), "{} on {card} bytes", family.id);
+            let fits = view.variants.iter().any(|variant| matches!(variant.fit, Fit::Fits | Fit::FitsWithSwap | Fit::FitsWithOffload));
+            assert_eq!(fits, card >= least, "{} on {card} bytes: the least card and the marks agree", family.id);
+            assert_eq!(view.pick.as_ref().unwrap().fit != Fit::TooLarge && card > 0, card >= least, "{} on {card} bytes: and so does the choice", family.id);
+        }
+        // the card a set is stated for is never told "does not fit", and the figure is never above it
+        for set in doc.sets.iter().filter(|set| set.families.contains(&family.id)) {
+            let stated = u64::from(set.for_gb.with_swap_from) * GIB;
+            assert!(least <= stated, "{}: at least {least}, the set {} says {stated}", family.id, set.id);
+            assert_ne!(sets::pick(&doc, family, stated, &nothing, None).unwrap().fit, Fit::TooLarge, "{} on the card of {}", family.id, set.id);
         }
         seen += 1;
     }
     assert!(seen >= 6, "{seen}");
-    // FLUX.3 Klein: 6 GB is below its least card, 8 GB is not
-    let klein = sets::least_card_bytes(&doc, doc.family("flux3-klein").unwrap()).unwrap();
-    assert!(klein > 6 * GIB && klein <= 8 * GIB, "{klein}");
-    assert_eq!(sets::least_card_bytes(&doc, doc.family("krea2-raw").unwrap()), None);
+    let least = |id: &str| sets::least_card_bytes(&doc, doc.family(id).unwrap());
+    // FLUX.3 Klein: the light set is for cards from 4 GB, whatever such a card answers above 3.5 GiB
+    assert_eq!(least("flux3-klein"), Some(4 * GIB - GIB / 2));
+    // the top set on the card of this computer: 24564 MiB is a 24 GB card
+    let minimax = super::view::family(&doc, doc.family("minimax-h3-image").unwrap(), 24564 * MIB, &nothing, &runs);
+    assert!(minimax.memory_min_bytes.is_some_and(|least| least <= 24564 * MIB) && minimax.pick.as_ref().is_some_and(|pick| pick.fit != Fit::TooLarge));
+    // a family of no set keeps the estimate: its files and the reserve
+    assert!(least("flux3-klein-base").is_some_and(|least| least > 6 * GIB));
+    assert_eq!(least("krea2-raw"), None);
 }
 
 #[test]
@@ -518,6 +562,32 @@ fn a_download_by_ids_never_writes_over_a_file_at_a_catalogue_place() {
     assert!(updated.outdated.is_empty());
     assert_eq!(updated.unrecognised, [model], "consent to an update is not consent to replace an unknown file");
 
+    // a file of the pinned length is told by its hash once it was read whole: the same length is not the same file
+    let pinned = doc.file("image-encoder-qwen3-vl-4b").unwrap();
+    let place = pinned.dest.clone();
+    let asked = ["image-encoder-qwen3-vl-4b".to_string()];
+    disk.1.insert(place.clone(), "f".repeat(64));
+    assert_eq!(presence(pinned, &disk), Presence::Unrecognised);
+    for update in [false, true] {
+        let left = admit(&doc, &asked, update, &disk);
+        assert_eq!((left.ids.len(), left.unrecognised.as_slice()), (0, std::slice::from_ref(&place)), "update {update}: another file of the same length is never written over");
+    }
+    // a new revision of the same length: the file there is the earlier one by its hash, replaced only with consent
+    let mut next = doc.clone();
+    let renewed = next.files.iter_mut().find(|file| file.id == "image-encoder-qwen3-vl-4b").unwrap();
+    renewed.replaces.push(doc::Earlier { bytes: renewed.bytes, sha256: renewed.sha256.clone() });
+    renewed.sha256 = "a".repeat(64);
+    let renewed = next.file("image-encoder-qwen3-vl-4b").unwrap();
+    disk.1.remove(&place);
+    assert_eq!(presence(renewed, &disk), Presence::Installed, "never read whole: told by its length");
+    disk.1.insert(place.clone(), pinned.sha256.to_uppercase());
+    assert_eq!(presence(renewed, &disk), Presence::Outdated);
+    assert_eq!(admit(&next, &asked, false, &disk).outdated, std::slice::from_ref(&place));
+    assert_eq!((admit(&next, &asked, true, &disk).ids.as_slice(), admit(&next, &asked, true, &disk).replaced.as_slice()), (asked.as_slice(), std::slice::from_ref(&place)));
+    disk.1.insert(place.clone(), "a".repeat(64));
+    assert_eq!(presence(renewed, &disk), Presence::Installed);
+    disk.1.remove(&place);
+
     // once the earlier revision is in the bin its place is empty, so a paused update continues by its ids
     disk.0.remove(&vae);
     let resumed = admit(&doc, &["image-vae-wan21".to_string()], false, &disk);
@@ -556,7 +626,7 @@ fn a_data_folder_is_read_by_the_lengths_of_its_files() {
     put("image-encoder-qwen3-vl-4b", None);
     put("image-vae-wan21", Some(3));
     std::fs::create_dir_all(root.path().join("models/image/krea2-identity-edit-r128.safetensors")).unwrap();
-    let disk = Folder(root.path());
+    let disk = Folder::new(root.path());
     let krea = super::view::family(&doc, doc.family("krea2-turbo").unwrap(), 0, &disk, &Engines(&["krea2-turbo"], &[]));
     let seen: Vec<(&str, Presence)> = krea.files.iter().map(|file| (file.id.as_str(), file.presence)).collect();
     assert_eq!(
@@ -573,4 +643,58 @@ fn a_data_folder_is_read_by_the_lengths_of_its_files() {
     assert_eq!((krea.files_on_disk, krea.files_total, krea.complete), (3, 5, false));
     assert!(krea.blocking.is_empty(), "every required slot has a file");
     assert_eq!(krea.memory_min_bytes, sets::least_card_bytes(&doc, doc.family("krea2-turbo").unwrap()), "what is on disk does not change the model's least card");
+}
+
+
+#[test]
+fn a_file_of_the_pinned_length_is_told_by_its_hash_once_it_was_read_whole() {
+    let root = tempfile::tempdir().unwrap();
+    let mut doc = shipped();
+    let sha_of = |bytes: &[u8]| {
+        use sha2::Digest;
+        sha2::Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+    };
+    let (right, wrong) = (b"the pinned revision".to_vec(), b"another same length".to_vec());
+    assert_eq!(right.len(), wrong.len());
+    for id in ["image-vae-wan21", "image-tae-flux2"] {
+        let file = doc.files.iter_mut().find(|file| file.id == id).unwrap();
+        (file.bytes, file.sha256) = (right.len() as u64, sha_of(&right));
+    }
+    let (vae, tae) = (doc.file("image-vae-wan21").unwrap(), doc.file("image-tae-flux2").unwrap());
+    let put = |dest: &str, bytes: &[u8]| {
+        let path = root.path().join(dest);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+        path
+    };
+    let stranger = put(&vae.dest, &wrong);
+    put(&tae.dest, &right);
+    let record = |path: &std::path::Path| std::path::PathBuf::from(format!("{}.json", path.display()));
+
+    // a look reads no file: both are told by their length, and nothing is written beside them
+    let look = Folder::new(root.path());
+    assert_eq!((presence(vae, &look), presence(tae, &look)), (Presence::Installed, Presence::Installed));
+    assert!(!record(&stranger).exists());
+
+    // a download by ids reads them first: the file that only has the length is a stranger and is left out
+    let ids = ["image-vae-wan21".to_string(), "image-tae-flux2".to_string()];
+    for update in [false, true] {
+        let admitted = admit(&doc, &ids, update, &Folder::reading(root.path()));
+        assert_eq!((admitted.ids.as_slice(), admitted.unrecognised.as_slice()), (&ids[1..], std::slice::from_ref(&vae.dest)), "update {update}");
+    }
+    assert_eq!(std::fs::read(&stranger).unwrap(), wrong, "the file is the one that was there");
+    assert_eq!(crate::setup::kept_sha256(root.path(), &vae.dest), Some(sha_of(&wrong)));
+
+    // what was read is kept: the next look tells both by their hash without reading them
+    let look = Folder::new(root.path());
+    assert_eq!((presence(vae, &look), presence(tae, &look)), (Presence::Unrecognised, Presence::Installed));
+
+    // a file changed after it was read is not told by the hash kept for the one before it
+    std::fs::write(&stranger, &right).unwrap();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(90);
+    std::fs::File::options().write(true).open(&stranger).unwrap().set_modified(later).unwrap();
+    assert_eq!(crate::setup::kept_sha256(root.path(), &vae.dest), None);
+    assert_eq!(presence(vae, &Folder::new(root.path())), Presence::Installed, "by its length again, until it is read");
+    assert_eq!(presence(vae, &Folder::reading(root.path())), Presence::Installed, "and by its hash once it is");
+    assert_eq!(crate::setup::kept_sha256(root.path(), &vae.dest), Some(sha_of(&right)));
 }

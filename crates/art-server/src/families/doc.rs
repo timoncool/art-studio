@@ -263,6 +263,19 @@ fn is_dest(dest: &str) -> bool {
     inside && plain && weights
 }
 
+/// A name of a base without what differs from one writer to another: case, spaces, punctuation.
+fn plain(text: &str) -> String {
+    text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+impl Family {
+    /// Everything a base of this family is called: by headers and sidecars, by Civitai, its id, its name and
+    /// its original repository.
+    fn base_names(&self) -> impl Iterator<Item = &str> {
+        self.base.aliases.iter().chain(&self.base.civitai).map(String::as_str).chain([self.id.as_str(), self.name.as_str(), self.base.hf.as_str()])
+    }
+}
+
 fn check_file(file: &FileEntry) -> Result<(), Refused> {
     if !is_id(&file.id) {
         return Err(Refused::new("bad_id", file.id.clone()));
@@ -331,10 +344,17 @@ pub(crate) fn parse(text: &str) -> Result<Doc, Refused> {
         }
     }
     let mut families = HashSet::new();
+    let mut names: BTreeMap<String, &str> = BTreeMap::new();
     for family in &doc.families {
         check_family(family, &ids)?;
         if !families.insert(family.id.as_str()) {
             return Err(Refused::new("family_twice", family.id.clone()));
+        }
+        for name in family.base_names().filter(|name| !plain(name).is_empty()) {
+            let owner = *names.entry(plain(name)).or_insert(family.id.as_str());
+            if owner != family.id {
+                return Err(Refused::new("base_name_twice", format!("{name}: {owner}, {}", family.id)));
+            }
         }
     }
     let mut sets = HashSet::new();
@@ -372,17 +392,13 @@ impl Doc {
     }
 
     /// The family a base is, as a site, a sidecar or a header names it: case, spaces and punctuation do not
-    /// count.
+    /// count. A name is one family's (`parse` refuses a document where it is two), so the three agree.
     pub(crate) fn family_of_base(&self, base: &str) -> Option<&Family> {
-        let plain = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
         let wanted = plain(base);
         if wanted.is_empty() {
             return None;
         }
-        self.families.iter().find(|family| {
-            let names = family.base.aliases.iter().chain(&family.base.civitai).map(String::as_str).chain([family.id.as_str(), family.name.as_str(), family.base.hf.as_str()]);
-            names.into_iter().any(|name| plain(name) == wanted)
-        })
+        self.families.iter().find(|family| family.base_names().any(|name| plain(name) == wanted))
     }
 
     /// The family whose LoRAs have tensors named so; none when no marker is among the names.

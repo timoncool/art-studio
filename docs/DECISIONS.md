@@ -91,7 +91,16 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     (1.5 GB, 3 GB for MiniMax H3-Image: not measured), against the card's memory minus 2 GiB (decision 7). With
     it the main set fits 12 GB with the encoder leaving the card before the model draws and 8 GB the same way
     with the smallest quantizations, as the spec's table says. The figures are replaced by measured ones when
-    the families are run on a card.
+    the families are run on a card. **Where the estimate and the spec's set table disagree, the table wins**
+    (the spec is the higher document): the estimate puts FLUX.3 Klein's smallest files at about 7.1 GiB, the
+    table makes the light set the one "for 4–6 GB with swapping". So keeping part of a model in the computer's
+    memory is a fit state of its own: on a card of at least the set's `for_gb.with_swap_from` gigabytes (the
+    least of the sets a family is in; the card's memory rounded to the gigabytes it is sold by, since a
+    "24 GB" card answers 24564 MiB) a quantization the estimate calls too large is `fits_with_offload`, with
+    `offload.card_bytes` (the card filled to its reserve) and `offload.ram_bytes` (the rest). Every
+    quantization gets the state on such a card, each with its own bytes; the one picked is the smallest
+    (`smallest_with_offload`), because the less lies in the computer's memory the faster it draws. Below that
+    card it is `does_not_fit`. A family of no set has no such card and keeps the estimate alone.
 25. **What a person added by hand does not run yet, and the answers say so.** A LoRA works when its family is
     offered by an engine and that family takes LoRAs there; a checkpoint or a VAE put into the folders is
     "installs, but will not run" until user files are wired into the slots of a model.
@@ -99,6 +108,33 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     memory among those the card has enough for and whose models all work in this build (the engines' manifests
     say so). When no such set works, nothing is recommended. A set that installs and will not run can still be
     installed: the set says why (`compat`, `wont_run`) and the install answers the same (`wont_run`).
-27. **"At least N GB" is the card on which the smallest files of a model fit**, the 2 GiB reserve of decision 7
-    included, whatever is on disk and whatever the card is: the figure and the fits / does-not-fit marks come
-    from one budget, so a card below the figure never fits and a card at it does.
+27. **"At least N GB" is the smallest card a model is not "does not fit" on**, whatever is on disk and whatever
+    the card is: the smaller of the card its smallest files fit by the estimate (the 2 GiB reserve of decision
+    7 included) and the card its set is stated for with a part in the computer's memory (decision 24). The
+    figure and the marks come from one test, so a card below the figure never fits and a card at it does; for
+    a figure that comes from a set it is the least memory a card sold as N GB answers (N GiB less half a GiB),
+    and `for_gb` of the set, the marks and the figure say the same.
+28. **The family a site states stays; tensors speak for a file no site speaks for.** The order for an
+    installed file: the program's own record of the site (`art.json`), another program's site record beside
+    the file (`civitai.info` and the like), then, for a LoRA without either, the names of its tensors, then
+    the folder, then the base a record or a header names. Row J53 puts the tensors above the record inside
+    the file, not above the site: sibling families (FLUX.3 Klein and Klein Base, Qwen-Image 2.1 and Turbo,
+    Krea 2 and Krea 2 Turbo) name their tensors alike and only one of each pair lists markers, so tensors
+    first would move a LoRA the site calls Klein Base to Klein.
+29. **"Krea 2" is the base model (`krea2-raw`) everywhere.** Civitai has two values, "Krea 2" and
+    "Krea 2 Turbo" (its enums, recorded in `tests/fixtures/catalog/civitai_enums.json`); the recorded pages of
+    its "Krea 2" LoRAs link `krea/Krea-2-Raw` as the base they were trained on. So the site's "Krea 2", the
+    same word in a sidecar and `krea2` / `krea 2` / `krea-2` in a header are all `krea2-raw`, and the fast
+    model is named in full (`krea2-turbo`, "Krea 2 Turbo"). A document where one name, however written,
+    belongs to two families is refused (`base_name_twice`). Not decided here: a LoRA of the base is made to
+    run on the fast model too (the catalogue's own identity-edit LoRA is one), while a LoRA whose family is
+    `krea2-raw` is "installs, but will not run" and is refused on a `krea2-turbo` request as of another
+    family; letting sibling families share LoRAs is a rule of the request form, not of the names.
+30. **A file of a pinned length is told by its SHA-256 once it was read whole.** Reading every model on every
+    look would take minutes, so a look reads nothing: it uses the hash kept beside the file
+    (`<file>.json`, the install record of `setup`, with the file's length and time of change; a file changed
+    since is unknown again). The hash is kept by every download of a catalogue file (fetched, found in place
+    or taken from a neighbour: each is read whole there) and by `/setup/download`, which reads a file of a
+    pinned length that has no kept hash before it decides (a download may write over the file). With the
+    hash known, the same length with another hash is `unrecognised` (never written over), with an earlier
+    pin's hash `outdated` (replaced only with consent); a file never read whole is still told by its length.

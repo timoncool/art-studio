@@ -94,7 +94,8 @@ fn download_now(doc: &crate::families::Doc, root: &Path, models_root: &Path, dow
     if ids.iter().any(|id| doc.file(id).is_some()) && crate::families::network(models_root).offline {
         return Err(setup::DlError::new("offline", t!("families-offline")));
     }
-    let admitted = crate::families::admit(doc, &ids, update, &crate::families::Folder(root));
+    // a download may write over what is at a file's place, so a file of a pinned length is told by its hash
+    let admitted = crate::families::admit(doc, &ids, update, &crate::families::Folder::reading(root));
     let outdated = (!admitted.outdated.is_empty()).then(|| t!("families-update-needs-consent", files = admitted.outdated.join(", ")));
     let unrecognised = (!admitted.unrecognised.is_empty()).then(|| t!("families-unrecognised-file", files = admitted.unrecognised.join(", ")));
     if admitted.ids.is_empty() {
