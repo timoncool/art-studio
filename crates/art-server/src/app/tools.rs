@@ -17,6 +17,7 @@ mod art_tools;
 mod catalog;
 pub(crate) mod guides;
 mod project_tools;
+mod prompt_tools;
 mod queue_tools;
 mod routing;
 mod studio_tools;

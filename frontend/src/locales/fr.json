@@ -517,7 +517,9 @@
       "job": "tâche",
       "image": "image",
       "project": "projet",
-      "board": "tableau"
+      "board": "tableau",
+      "wildcard": "joker",
+      "style": "style"
     },
     "quoted": "« {{name}} »"
   },

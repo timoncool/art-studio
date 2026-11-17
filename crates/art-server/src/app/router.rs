@@ -1,5 +1,5 @@
 use super::{files::*, jobs_api::*, setup_api::*, ui_api::*};
-use crate::app::{assets_api, catalog_api, create_api, diagnostics, endpoints, guard, hub, journal, projects_api, queue_api, secrets_api, service, studio_settings, timings, tools};
+use crate::app::{assets_api, catalog_api, create_api, diagnostics, endpoints, guard, hub, journal, projects_api, prompts_api, queue_api, secrets_api, service, studio_settings, timings, tools};
 use crate::{mcp, AppState};
 use axum::routing::{get, post};
 use axum::Router;
@@ -102,6 +102,19 @@ pub fn build_router(state: AppState) -> Router {
         .route("/assets/{id}", get(assets_api::get).delete(assets_api::delete))
         .route("/assets/{id}/cover", get(assets_api::cover))
         .route("/assets/{id}/examples/{n}", get(assets_api::example))
+        .route("/prompts/wildcards", get(prompts_api::wildcards_list))
+        .route("/prompts/wildcards/one", get(prompts_api::wildcard_get).put(prompts_api::wildcard_put))
+        .route("/prompts/wildcards/delete", post(prompts_api::wildcards_delete))
+        .route("/prompts/wildcards/import", post(prompts_api::wildcards_import))
+        .route("/prompts/styles", get(prompts_api::styles_list).post(prompts_api::style_create))
+        .route("/prompts/styles/import", post(prompts_api::styles_import))
+        .route("/prompts/styles/export", get(prompts_api::styles_export))
+        .route("/prompts/styles/{id}", get(prompts_api::style_get).patch(prompts_api::style_update).delete(prompts_api::style_delete))
+        .route("/prompts/styles/{id}/cover", get(prompts_api::style_cover))
+        .route("/prompts/styles/{id}/preview", post(prompts_api::style_preview))
+        .route("/prompts/compose", post(prompts_api::prompt_compose))
+        .route("/prompts/variants", post(prompts_api::prompt_variants))
+        .route("/prompts/random", get(prompts_api::prompt_random))
         .fallback(spa_fallback)
         .layer(axum::extract::DefaultBodyLimit::disable())
         .layer(axum::middleware::from_fn(tools::track))

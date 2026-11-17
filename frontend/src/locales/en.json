@@ -515,7 +515,9 @@
       "job": "job",
       "image": "picture",
       "project": "project",
-      "board": "board"
+      "board": "board",
+      "wildcard": "wildcard",
+      "style": "style"
     },
     "quoted": "“{{name}}”"
   },

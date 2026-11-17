@@ -10,6 +10,7 @@ mod hub;
 mod journal;
 mod localize;
 mod projects_api;
+mod prompts_api;
 mod queue_api;
 mod revisions;
 mod secrets_api;

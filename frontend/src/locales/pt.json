@@ -517,7 +517,9 @@
       "job": "tarefa",
       "image": "imagem",
       "project": "projeto",
-      "board": "quadro"
+      "board": "quadro",
+      "wildcard": "curinga",
+      "style": "estilo"
     },
     "quoted": "“{{name}}”"
   },

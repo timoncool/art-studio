@@ -31,6 +31,9 @@ pub(super) struct Batch {
     /// The project the works belong to; a unit continued after a restart keeps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) project: Option<String>,
+    /// Why the program makes the pictures when the person did not ask for them; a continued unit keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) purpose: Option<String>,
     pub(super) units: Vec<UnitRec>,
     /// Set when a restart could not read the library: interrupted units are not yet checked against the pictures
     /// already saved, so they are not continued until they are.
@@ -144,7 +147,7 @@ impl Tasks {
                 }
             }
             if batch.units.iter().any(|unit| unit.state == "interrupted") {
-                match library.list(&Query { limit: 200, task: Some(batch.id.clone()), ..Default::default() }) {
+                match library.list(&Query { limit: 200, task: Some(batch.id.clone()), with_purposes: true, ..Default::default() }) {
                     Ok(page) => {
                         let made: Vec<(u64, String)> = page.works.iter().map(|work| (work.seed, work.id.clone())).collect();
                         adopt_saved(&folder, &mut batch, &made);
@@ -484,7 +487,7 @@ pub(super) async fn enqueue_unit(deps: &Deps, task: &str, prepared: &Prepared, p
     let mut one = prepared.clone();
     one.recipe.seed = Some(seed);
     one.recipe.count = 1;
-    let info = json!({
+    let mut info = json!({
         "task": task,
         "index": index,
         "count": prepared.recipe.count,
@@ -496,6 +499,9 @@ pub(super) async fn enqueue_unit(deps: &Deps, task: &str, prepared: &Prepared, p
         "seed": seed,
         "project": project,
     });
+    if let Some(purpose) = &one.purpose {
+        info["purpose"] = json!(purpose);
+    }
     let args = json!({ "task": task, "index": index, "recipe": one.recipe });
     let mut meta = JobMeta::new(kind_of(one.recipe.operation), None).with_task(task).with_unit(index).with_info(info).stored(deps.tasks.unit_dir(task, index), args);
     if ahead || one.recipe.source.is_some() {
@@ -514,8 +520,14 @@ async fn requeue(deps: &Deps, id: &str, from: &str, what: &'static str) -> Resul
     if taken.is_empty() {
         return Err(TaskError::Nothing(what));
     }
-    let (library, engines, assets, recipe) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone(), batch.recipe.clone());
-    let prepared = match tokio::task::spawn_blocking(move || prepare(recipe, &library, &engines, &assets)).await {
+    let (library, engines, assets, prompts, recipe) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone(), deps.prompts.clone(), batch.recipe.clone());
+    let prepared = tokio::task::spawn_blocking(move || {
+        let prepared = prepare(recipe, &library, &engines, &assets)?;
+        let written = super::prompting::texts(&prepared, &prompts, &super::seeds_of(&prepared.recipe))?;
+        Ok::<_, CreateError>((prepared, written))
+    })
+    .await;
+    let (mut prepared, written) = match prepared {
         Ok(Ok(prepared)) => prepared,
         Ok(Err(error)) => {
             deps.tasks.give_back(id, &taken);
@@ -526,8 +538,15 @@ async fn requeue(deps: &Deps, id: &str, from: &str, what: &'static str) -> Resul
             return Err(CreateError::Queue(error.to_string()).into());
         }
     };
+    prepared.purpose = batch.purpose.clone();
     for (position, unit) in taken.iter().enumerate() {
-        match enqueue_unit(deps, id, &prepared, batch.project.as_deref(), unit.index, unit.seed, batch.ahead).await {
+        let Some(launch) = written.get(unit.index as usize) else {
+            deps.tasks.give_back(id, &taken[position..]);
+            return Err(CreateError::Queue(format!("task {id}: no text for picture {}", unit.index)).into());
+        };
+        let mut one = prepared.clone();
+        super::prompting::apply(&mut one, launch.clone());
+        match enqueue_unit(deps, id, &one, batch.project.as_deref(), unit.index, unit.seed, batch.ahead).await {
             Ok(job_id) => deps.tasks.set_unit(id, unit.index, |rec| rec.job_id = job_id),
             Err(error) => {
                 deps.tasks.give_back(id, &taken[position..]);
@@ -560,7 +579,7 @@ pub(crate) async fn resume(deps: &Deps, id: &str) -> Result<Value, TaskError> {
     if known(deps, id)?.unreconciled {
         let (library, task) = (deps.library.clone(), id.to_string());
         let listed = tokio::task::spawn_blocking(move || {
-            library.list(&Query { limit: 200, task: Some(task), ..Default::default() }).map(|page| page.works.into_iter().map(|work| (work.seed, work.id)).collect::<Vec<_>>())
+            library.list(&Query { limit: 200, task: Some(task), with_purposes: true, ..Default::default() }).map(|page| page.works.into_iter().map(|work| (work.seed, work.id)).collect::<Vec<_>>())
         })
         .await
         .map_err(|error| CreateError::Queue(error.to_string()))?;
@@ -855,7 +874,7 @@ async fn view(deps: &Deps, batch: &Batch) -> Value {
 /// Writes a new task's record before any unit is queued: a unit whose record cannot be written is never run.
 pub(super) fn new_batch(id: &str, recipe: Recipe, project: Option<String>, ahead: bool, first_seed: u64, count: u32) -> Batch {
     let units = (0..count).map(|index| UnitRec { index, seed: super::seed_of(first_seed, index), job_id: String::new(), state: "queued".into(), work: None, error: None }).collect();
-    Batch { id: id.to_string(), created_at: now_secs(), recipe, ahead, project, units, unreconciled: false }
+    Batch { id: id.to_string(), created_at: now_secs(), recipe, ahead, project, purpose: None, units, unreconciled: false }
 }
 
 #[cfg(test)]
@@ -874,6 +893,7 @@ mod tests {
             recipe: serde_json::from_value(json!({ "model": "mock" })).unwrap(),
             ahead: false,
             project: None,
+            purpose: None,
             units: vec![unit(0, "done"), unit(1, "error"), unit(2, "cancelled"), unit(3, "error"), unit(4, "interrupted")],
             unreconciled: false,
         };

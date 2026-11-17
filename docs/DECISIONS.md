@@ -101,3 +101,39 @@ task is made whole again, a picture that was already made included. A task the s
     still cannot be read. A `batch.json` that cannot be parsed is kept as a `broken` entry (code
     `task_record_broken`, the reason) in the task list; every order on it is refused except `task_discard`, which
     removes its folder. A task whose recording failed leaves nothing on disk.
+29. **The grammar of a prompt (`crates/art-server/src/prompts`).** It follows Dynamic Prompts (MIT) and the A1111
+    wildcards extension, with one change: a fault is a refusal, never text. Recognised, in this order of reading:
+    - `{a|b|c}` chooses one option, options may be empty (`{a|}`) and nest; `{3::a|b}` weighs an option (a number
+      above zero, a plain number before `::`); `{2$$a|b|c}` takes two distinct options in their order, `{1-2$$a|b|c}`
+      one or two, `{2$$ and $$a|b|c}` joins them with " and " (", " otherwise). More than the list holds is refused.
+    - `__name__` and `__folder/name__` take one value of a wildcard, by its weight; a value is a line of the file,
+      may be `2::text` and may use the whole syntax, to a depth of 12 (a loop is refused). A name is read only when
+      it closes with `__` on letters, digits, `-`, `_` and `/`; double underscores that close nothing (`__init x`, `__ b`) are text. `__init__` is a call of the wildcard `init`
+      and is refused when there is none; write it literally as `\_\_init\_\_`.
+    - `${name=value}` expands `value` once and keeps the text, prints nothing; `${name}` writes it, so a choice made
+      once is the same everywhere; `${name:default}` writes the default when nothing was set. A variable used before
+      it is defined is refused.
+    - Parameterized templates, as in Dynamic Prompts' syntax guide: `__name(season=winter, mood="calm")__` sets
+      variables (literal texts without commas) for the length of that call and puts them back after it; a variable
+      set before the call is seen inside the wildcard's values, so `In ${season}, I wear ${season} shirts` is a
+      template. A parameter that the value uses and nobody set is refused unless it has a default.
+    - A variable defined inside one option of a choice, or inside one value of a wildcard, is known only there; use
+      outside it is refused whatever the seed, so a refusal never depends on the draw.
+    - `#` or `//` after a space or at the start of a line is a comment to the line's end (`http://`, `C#` are text).
+      A comment is taken out before the template is stored; a bracket inside a comment does not count.
+    - `\` before one of `{ } | $ # / _ \` writes the character; `{prompt}` is special only in a style's text.
+    - Expansion is deterministic: a splitmix64 generator seeded with the picture's seed, one stream per text (the
+      prompt, then the negative part), no hashing of maps. The seed alone decides, not the place in the batch.
+    - Every branch is checked before any seed is drawn (unknown wildcard, unknown variable, loops), so a refusal
+      never depends on the seed and nothing is queued when a task is refused.
+    - "All ways" lists the ways in a fixed order (the last choice moves fastest, a variable is one way) and counts up
+      to 10000; a pick of several is a combination, not a permutation.
+    The text a work keeps is `prompt` (what ran); `template` is what was typed without comments and is stored only
+    when it differs from `prompt` or when styles were put around it. A recipe that has a `template` is final: its
+    `prompt` and `negative` are not expanded or styled again, so a kept recipe repeats the picture. Styles wrap the
+    typed text as trees, not as joined strings: what was typed is parsed once, a style's `{prompt}` takes it whole.
+    YAML is read by a strict reader of the subset an import needs (lists, names holding lists, `[a, b]`, quoted
+    texts, comments), because no YAML library is among the dependencies; anything else is refused with its line.
+    A task continued after a restart writes its pictures' texts again from the kept recipe and the same seeds, so
+    each picture gets the text it would have had; the purpose of a program's own picture (a style's cover) is kept
+    in the task's record.

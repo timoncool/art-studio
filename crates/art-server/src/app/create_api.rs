@@ -18,13 +18,14 @@ use crate::library::{self, LibraryError};
 use crate::{models, AppState};
 
 pub(super) fn deps(state: &AppState) -> create::Deps {
-    create::Deps { jobs: state.jobs.clone(), engines: state.engines.clone(), library: state.library.clone(), assets: state.assets.clone(), previews: state.previews.clone(), tasks: state.tasks.clone() }
+    create::Deps { jobs: state.jobs.clone(), engines: state.engines.clone(), library: state.library.clone(), assets: state.assets.clone(), previews: state.previews.clone(), tasks: state.tasks.clone(), prompts: state.prompts.clone() }
 }
 
 /// A refusal as the window reads it: the code, the words in its language, and what it can offer instead.
 pub(super) fn refused(error: &CreateError) -> Response {
     let status = match error {
         CreateError::Library(LibraryError::NotFound(_)) | CreateError::UnknownModel(_) | CreateError::LoraNotInstalled(_) => StatusCode::NOT_FOUND,
+        CreateError::Prompt(error) if error.is_missing() => StatusCode::NOT_FOUND,
         other if other.is_refusal() => StatusCode::BAD_REQUEST,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
@@ -148,8 +149,8 @@ pub(super) async fn task_plan(State(state): State<AppState>, Json(mut body): Jso
         Ok(recipe) => recipe,
         Err(fail) => return fail.into_response(),
     };
-    let (library, engines, assets) = (state.library.clone(), state.engines.clone(), state.assets.clone());
-    match joined(tokio::task::spawn_blocking(move || create::plan(recipe, &library, &engines, &assets)).await) {
+    let (library, engines, assets, prompts) = (state.library.clone(), state.engines.clone(), state.assets.clone(), state.prompts.clone());
+    match joined(tokio::task::spawn_blocking(move || create::plan(recipe, &library, &engines, &assets, &prompts)).await) {
         Ok(Ok(planned)) => Json(planned).into_response(),
         Ok(Err(error)) => refused(&error),
         Err(response) => response,
@@ -202,7 +203,12 @@ pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Quer
         (Ok(limit), Ok(before)) => (limit.unwrap_or(60).clamp(1, 200) as u32, before),
         (Err(fail), _) | (_, Err(fail)) => return fail.into_response(),
     };
-    let query = library::Query { limit, before, task: asked.get("task").cloned(), project: asked.get("project").cloned() };
+    let with_purposes = match asked.get("purpose").map(String::as_str) {
+        None => false,
+        Some("all") => true,
+        Some(_) => return refuse(StatusCode::BAD_REQUEST, "bad_request", "purpose: all"),
+    };
+    let query = library::Query { limit, before, task: asked.get("task").cloned(), project: asked.get("project").cloned(), with_purposes };
     let library = state.library.clone();
     match joined(tokio::task::spawn_blocking(move || library.list(&query)).await) {
         Ok(Ok(page)) => Json(page).into_response(),
