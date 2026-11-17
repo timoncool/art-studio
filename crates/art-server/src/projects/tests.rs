@@ -33,6 +33,7 @@ fn no_jobs() -> HashMap<String, u32> {
 
 #[test]
 fn a_new_project_is_a_folder_with_its_file_a_revision_and_a_numbered_default_name() {
+    let _language = crate::i18n::test_language("en");
     let root = tempfile::tempdir().unwrap();
     let projects = store(root.path());
     let first = projects.create(None).unwrap();
