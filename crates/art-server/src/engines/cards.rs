@@ -54,7 +54,7 @@ mod tests {
     const GIB: u64 = 1 << 30;
 
     fn card(index: u32, total: u64, free: u64) -> CardNow {
-        CardNow { index, name: format!("card {index}"), total: total * GIB, free: free * GIB, shared: false }
+        CardNow { index, name: format!("card {index}"), total: total * GIB, free: free * GIB, shared: false, live: true }
     }
 
     fn placed(cards: &[CardNow], held: &[Holding], set: &str) -> (u32, u32, &'static str) {

@@ -65,7 +65,7 @@ export type Symptom = { code: string; text: string };
 export type Planned = { recipe: Recipe; plan: Plan; problems: MemoryProblem[]; time_source: "measured" | "measured_other_start" | "engine" | "unknown"; time_stale: boolean };
 /** The memory rules of the settings as the service reads them. */
 export type MemoryRules = { mode: "auto" | "ram" | "disk"; reserve_bytes: number; limit_bytes: number | null; idle: number | null; pin: boolean; weights: "quant" | "full" };
-export type MemoryCard = { index: number; name: string; total_bytes: number; free_bytes: number; shared: boolean; counted_total_bytes: number; counted_free_bytes: number };
+export type MemoryCard = { index: number; name: string; total_bytes: number; free_bytes: number; shared: boolean; live: boolean; counted_total_bytes: number; counted_free_bytes: number };
 export type MemoryMeasure = { engine: string; set: string; backend: string; offload: boolean; calibrated: boolean; driver: string | null; stale: boolean; runs: number; last_at: number | null };
 export type ChosenQuant = { family: string; name: string; quant: string; in_use: boolean };
 export type MemoryStatus = {

@@ -931,6 +931,7 @@
       },
       "calibration": "校准计划",
       "calibrationHint": "在 512、768 和 1024 像素下各短跑一次，测出这块显卡上真实的内存峰值和每步耗时。",
+      "failed": "内存设置未能读取或更改：{{reason}}。请重试；如果再次出现，请重启程序。",
       "measured_other": "已校准 {{count}} 个模型",
       "calibrate": "校准",
       "calibrating": "正在测量…",
@@ -1174,7 +1175,10 @@
     "unpin": "取消固定：空闲时让模型卸载",
     "pinFailed": "固定状态未更改：{{reason}}。请重试，或在 设置 → 模型 → 内存 中更改。",
     "readFailed": "无法得知已加载的模型：{{reason}}。程序每隔几秒会再次查询。",
-    "quantAuto": "{{model}}：量化版本改回自动（当前 {{quant}}）"
+    "quantAuto": "{{model}}：量化版本改回自动（当前 {{quant}}）",
+    "retry": "重试",
+    "calibrateLoaded": "校准 {{model}}：三张小图测量它的内存和时间",
+    "calibrateFailed": "校准未完成：{{reason}}。之前的测量已保留；请重试，或在 设置 → 模型 → 内存 中校准。"
   },
   "monitor": {
     "popOut": "分离资源监视器",
@@ -1226,7 +1230,8 @@
       "caption": "说明与标签",
       "train": "LoRA 训练",
       "pipeline": "流水线运行",
-      "download": "下载模型"
+      "download": "下载模型",
+      "calibrate": "内存校准"
     }
   },
   "hub": {

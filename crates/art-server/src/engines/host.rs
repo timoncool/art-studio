@@ -43,25 +43,30 @@ struct PeakWatch {
 impl PeakWatch {
     const EVERY: Duration = Duration::from_millis(250);
 
-    fn start(probe: Arc<dyn Probe>) -> Self {
+    /// None where the driver does not report the card's memory: nothing then measures a peak.
+    fn start(probe: Arc<dyn Probe>) -> Option<Self> {
         use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
         let stop = Arc::new(AtomicBool::new(false));
-        let peak = Arc::new(AtomicU64::new(arbiter::card_used(&probe.now(true))));
+        let peak = Arc::new(AtomicU64::new(arbiter::card_used(&probe.now(true))?));
         let (stopped, seen, sampled) = (stop.clone(), peak.clone(), probe.clone());
         let thread = std::thread::spawn(move || {
             while !stopped.load(Ordering::Relaxed) {
-                seen.fetch_max(arbiter::card_used(&sampled.now(true)), Ordering::Relaxed);
+                if let Some(used) = arbiter::card_used(&sampled.now(true)) {
+                    seen.fetch_max(used, Ordering::Relaxed);
+                }
                 std::thread::sleep(Self::EVERY);
             }
         });
-        PeakWatch { stop, peak, probe, thread }
+        Some(PeakWatch { stop, peak, probe, thread })
     }
 
     fn finish(self) -> u64 {
         use std::sync::atomic::Ordering;
         self.stop.store(true, Ordering::Relaxed);
         let _ = self.thread.join();
-        self.peak.fetch_max(arbiter::card_used(&self.probe.now(true)), Ordering::Relaxed);
+        if let Some(used) = arbiter::card_used(&self.probe.now(true)) {
+            self.peak.fetch_max(used, Ordering::Relaxed);
+        }
         self.peak.load(Ordering::Relaxed)
     }
 }
@@ -137,6 +142,8 @@ pub(crate) struct PlanMemory {
     pub(crate) card_free_bytes: Option<u64>,
     /// The card shares the computer's memory.
     pub(crate) card_shared: bool,
+    /// The NVIDIA driver reports the card's memory now: its peak is measured.
+    pub(crate) card_live: bool,
     pub(crate) ram_budget_bytes: u64,
     pub(crate) reserve_bytes: u64,
     pub(crate) limit_bytes: Option<u64>,
@@ -366,7 +373,7 @@ impl Engines {
     /// where it is more.
     fn freeable(&self, machine: &Machine) -> u64 {
         let others = self.held().as_ref().and_then(|held| held.others);
-        let measured = others.map_or(0, |others| arbiter::card_used(machine).saturating_sub(others));
+        let measured = others.zip(arbiter::card_used(machine)).map_or(0, |(others, used)| used.saturating_sub(others));
         self.model_bytes().max(measured) + self.helper_bytes()
     }
 
@@ -449,6 +456,7 @@ impl Engines {
             card_total_bytes: card.as_ref().map(|card| card.total),
             card_free_bytes: card.as_ref().map(|card| card.free),
             card_shared: card.as_ref().is_some_and(|card| card.shared),
+            card_live: card.as_ref().is_some_and(|card| card.live),
             ram_budget_bytes: arbiter::budget_of(machine.cards.first(), machine.free_ram, 0, rules).ram_bytes,
             reserve_bytes: rules.reserve_bytes,
             limit_bytes: rules.limit_bytes,
@@ -584,7 +592,7 @@ impl Engines {
                     return Err(EngineError::OutOfMemory { needed_bytes: problem.needed_bytes, budget_bytes: problem.budget_bytes });
                 }
             }
-            others = has_card.then(|| arbiter::card_used(&machine));
+            others = arbiter::card_used(&machine).filter(|_| has_card);
             entry.engine.load(&model.set, &budget)?;
         }
         *self.held() = Some(Held { engine: model.engine.clone(), last_used: Instant::now(), others });
@@ -592,7 +600,7 @@ impl Engines {
         if cancel.requested().is_some() {
             return Err(EngineError::Cancelled);
         }
-        let watch = has_card.then(|| PeakWatch::start(self.probe.clone()));
+        let watch = has_card.then(|| PeakWatch::start(self.probe.clone())).flatten();
         let mut clock = StepClock::new(sink, self.probe.as_ref());
         let mut output = entry.engine.run(request, cancel, &mut clock);
         let warm_step_ms = clock.warm_step_ms().filter(|_| loaded_now);
@@ -623,7 +631,7 @@ impl Engines {
         let peak = output.peak_vram_bytes.filter(|_| on_card);
         let peak_within = peak.map(|peak| calibration::peak_within(plan.vram_bytes, peak));
         let time_within = (advised.time_source == "measured").then(|| plan.seconds.is_some_and(|planned| calibration::time_within(planned, seconds)));
-        let nvidia = on_card && !advised.memory.card_shared;
+        let nvidia = on_card && advised.memory.card_live;
         let symptom = advice::slow_run_symptom(plan.seconds.filter(|_| advised.time_source == "measured"), seconds, free_at_peak, nvidia);
         if peak_within == Some(false) {
             tracing::warn!(
@@ -737,16 +745,18 @@ impl Engines {
             EngineError::Backend { code, detail } | EngineError::Unavailable { code, detail } => format!("{code} {detail}"),
             _ => String::new(),
         };
-        let symptoms = advice::symptoms_of_failure(code, &detail, stage);
-        if !symptoms.is_empty() {
-            details["symptoms"] = json!(symptoms);
-        }
-        let EngineError::OutOfMemory { needed_bytes, budget_bytes } = error else { return details };
         let plan_error = |details: &mut Value, error: EngineError| {
             tracing::error!("[ERROR] {}: the memory of a failed run cannot be planned again ({}): its ways out are not known", model.set.id, error.code());
             details["plan_error"] = json!({ "code": error.code(), "detail": error.to_string() });
         };
-        let checked = match self.checked(model, request) {
+        let checked = self.checked(model, request);
+        let tiles = checked.as_ref().is_ok_and(|checked| advice::tiles_offered(&checked.family));
+        let symptoms = advice::symptoms_of_failure(code, &detail, stage, tiles);
+        if !symptoms.is_empty() {
+            details["symptoms"] = json!(symptoms);
+        }
+        let EngineError::OutOfMemory { needed_bytes, budget_bytes } = error else { return details };
+        let checked = match checked {
             Ok(checked) => checked,
             Err(error) => {
                 plan_error(&mut details, error);
@@ -843,7 +853,7 @@ impl Engines {
             },
             "cards": machine.cards.iter().map(|card| {
                 let seen = arbiter::limited(card, &rules);
-                json!({ "index": card.index, "name": card.name, "total_bytes": card.total, "free_bytes": card.free, "shared": card.shared, "counted_total_bytes": seen.total, "counted_free_bytes": seen.free })
+                json!({ "index": card.index, "name": card.name, "total_bytes": card.total, "free_bytes": card.free, "shared": card.shared, "live": card.live, "counted_total_bytes": seen.total, "counted_free_bytes": seen.free })
             }).collect::<Vec<_>>(),
             "ram": { "total_bytes": machine.total_ram, "free_bytes": machine.free_ram },
             "budget": { "card_bytes": budget.vram_bytes, "ram_bytes": if rules.mode == Mode::Disk { machine.free_ram } else { budget.ram_bytes } },
@@ -1097,6 +1107,26 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_card_no_driver_measures_is_budgeted_by_its_own_memory_and_claims_no_peak() {
+        let unmeasured = arbiter::CardNow { live: false, ..FakeMachine::card(24 * GIB, 24 * GIB) };
+        let bench = bench_with(12 * GIB, Rules::default(), vec![unmeasured], |engine| engine.own_peak = false);
+        let request = megapixel(&bench.model);
+        let advised = bench.engines.plan(&bench.model, &request).unwrap();
+        assert_eq!((advised.plan.fit, advised.memory.card_budget_bytes), (Fit::Fits, Some(22 * GIB)), "the card's own memory less the reserve");
+        assert!(!advised.memory.card_shared && !advised.memory.card_live);
+        let output = bench.engines.run(&bench.model, &request, &CancelFlag::new(), &mut Quiet).unwrap();
+        assert_eq!(output.peak_vram_bytes, None, "nothing measured a peak");
+        let memory = bench.engines.memory();
+        assert_eq!(memory["last_run"]["peak_within"], Value::Null);
+        assert_eq!(memory["last_run"]["symptom"], Value::Null, "no NVIDIA driver to blame");
+        assert_eq!(memory["cards"][0]["live"], false);
+
+        let measured = bench_with(12 * GIB, Rules::default(), vec![FakeMachine::card(24 * GIB, 24 * GIB)], |engine| engine.own_peak = false);
+        let output = measured.engines.run(&measured.model, &request, &CancelFlag::new(), &mut Quiet).unwrap();
+        assert!(output.peak_vram_bytes.is_some_and(|peak| peak >= 12 * GIB), "the driver's card is sampled: {:?}", output.peak_vram_bytes);
+    }
+
+    #[test]
     fn without_the_limit_the_same_model_fits_and_nothing_is_asked() {
         let bench = bench(12 * GIB, Rules::default());
         let request = megapixel(&bench.model);
@@ -1206,7 +1236,7 @@ pub(crate) mod tests {
     #[test]
     fn with_two_cards_the_plan_and_the_load_take_the_card_the_engine_computes_on() {
         // the driver lists card 0 with 12 GB free and card 1 with 24 GB; the settings gave the engine card 1
-        let small = arbiter::CardNow { index: 0, name: "first".into(), total: 12 * GIB, free: 12 * GIB, shared: false };
+        let small = arbiter::CardNow { index: 0, name: "first".into(), total: 12 * GIB, free: 12 * GIB, shared: false, live: true };
         let large = arbiter::CardNow { index: 1, ..FakeMachine::card(24 * GIB, 24 * GIB) };
         let mut bench = bench_with(4 * GIB, Rules::default(), vec![small, large], |_| {});
         let request = megapixel(&bench.model);

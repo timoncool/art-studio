@@ -4,34 +4,52 @@ import { Gauge, Layers, Loader2, MemoryStick, Pin, RotateCcw, Ruler, Scale, Shri
 import { api } from "../../lib/api";
 import { art, type MemoryStatus, type ModelCard } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
+import { failureOf, type Failure } from "../shell/memoryPinLogic";
 import { MODES, gigabytes, idleChoices, limitChoices, reserveSteps } from "./memoryLogic";
 import SettingSwitch from "./SettingSwitch";
 
-const message = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
+/** What a refused request of the section was, so that a click asks it again. */
+type Retry = { kind: "read" } | { kind: "models" } | { kind: "calibrate" } | { kind: "change"; key: string; value: string };
+type Refused = Failure & { retry: Retry };
+const refusedBy = (problem: unknown, retry: Retry): Refused => ({ ...failureOf(problem), retry });
 const SELECT = "shrink-0 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-md px-2 py-1 text-[12px] focus:border-[var(--color-accent)] focus:outline-none";
 
 /** Follows the memory of the computer while the section is shown, and changes its rules. */
 function useMemory() {
   const [memory, setMemory] = useState<MemoryStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Refused | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
-  const load = useCallback(() => art.memory().then((answer) => { setMemory(answer); setError(null); }, (problem: unknown) => setError(message(problem))), []);
+  const load = useCallback((): Promise<void> => art.memory().then((answer) => { setMemory(answer); setError(null); }, (problem: unknown) => setError(refusedBy(problem, { kind: "read" }))), []);
   useEffect(() => {
-    art.memory().then((answer) => { setMemory(answer); setError(null); }, (problem: unknown) => setError(message(problem)));
+    art.memory().then((answer) => { setMemory(answer); setError(null); }, (problem: unknown) => setError(refusedBy(problem, { kind: "read" })));
     const timer = window.setInterval(() => void load(), 5000);
     return () => window.clearInterval(timer);
   }, [load]);
   const change = useCallback(async (key: string, value: string) => {
     setSaving(key);
-    try { await api.setSelection(key, value); await load(); } catch (problem) { setError(message(problem)); } finally { setSaving(null); }
+    try { await api.setSelection(key, value); await load(); } catch (problem) { setError(refusedBy(problem, { kind: "change", key, value })); } finally { setSaving(null); }
   }, [load]);
-  return { memory, error, saving, change, setMemory, setError };
+  return { memory, error, saving, change, load, setMemory, setError };
 }
+
+/** What failed, what to do, a button to ask again, and the code in brackets. */
+function RefusalLine({ error, again }: { error: Refused; again: () => void }) {
+  const { t } = useTranslation();
+  const said = error.retry.kind === "calibrate" ? t("memory.calibrateFailed", { reason: error.reason }) : t("prefs.memory.failed", { reason: error.reason });
+  return (
+    <p role="alert" className="flex flex-wrap items-center gap-2 text-[12px] text-[var(--color-bad)]">
+      <span>{said} ({error.code})</span>
+      <button type="button" onClick={again} className="px-2 py-0.5 rounded border border-[var(--color-border)] text-[var(--color-text)] hover:bg-[var(--color-surface-2)]">{t("memory.retry")}</button>
+    </p>
+  );
+}
+
+const usable = (all: ModelCard[]) => all.filter((card) => !card.unavailable && card.place === "local");
 
 /** The memory rules: how far a model may leave the card, the reserve, the limit, the idle unload, the pin, and the calibration of plans. */
 export default function MemorySection() {
   const { t } = useTranslation();
-  const { memory, error, saving, change, setMemory, setError } = useMemory();
+  const { memory, error, saving, change, load, setMemory, setError } = useMemory();
   const [models, setModels] = useState<ModelCard[]>([]);
   const [model, setModel] = useState("");
   const [calibrating, setCalibrating] = useState(false);
@@ -39,7 +57,7 @@ export default function MemorySection() {
   const ids = { mode: useId(), reserve: useId(), limit: useId(), idle: useId(), weights: useId(), model: useId() };
 
   useEffect(() => {
-    art.models().then((all) => setModels(all.filter((card) => !card.unavailable && card.place === "local")), (problem: unknown) => setError(message(problem)));
+    art.models().then((all) => setModels(usable(all)), (problem: unknown) => setError(refusedBy(problem, { kind: "models" })));
   }, [setError]);
 
   const rules = memory?.rules;
@@ -47,7 +65,13 @@ export default function MemorySection() {
   const calibrate = async () => {
     if (!chosen || calibrating) return;
     setCalibrating(true);
-    try { setMemory(await art.calibrate(chosen)); setError(null); } catch (problem) { setError(message(problem)); } finally { setCalibrating(false); }
+    try { setMemory(await art.calibrate(chosen)); setError(null); } catch (problem) { setError(refusedBy(problem, { kind: "calibrate" })); } finally { setCalibrating(false); }
+  };
+  const again = (retry: Retry) => {
+    if (retry.kind === "read") void load();
+    else if (retry.kind === "models") art.models().then((all) => { setModels(usable(all)); setError(null); }, (problem: unknown) => setError(refusedBy(problem, retry)));
+    else if (retry.kind === "calibrate") void calibrate();
+    else void change(retry.key, retry.value);
   };
 
   useCommands("memory-settings", rules ? [
@@ -58,7 +82,7 @@ export default function MemorySection() {
     return (
       <section data-settings-part="memory" className="max-w-2xl mt-4 text-[12px] text-[var(--color-muted)]">
         <h4 className="mb-2 text-[13px] font-semibold text-[var(--color-text)]">{t("prefs.memory.title")}</h4>
-        {error ? <p role="alert" className="text-[var(--color-bad)]">{error}</p> : <Loader2 size={14} className="animate-spin" aria-label={t("prefs.memory.loading")} />}
+        {error ? <RefusalLine error={error} again={() => again(error.retry)} /> : <Loader2 size={14} className="animate-spin" aria-label={t("prefs.memory.loading")} />}
       </section>
     );
   }
@@ -185,7 +209,7 @@ export default function MemorySection() {
         </p>
       )}
       {last?.symptom && <p className="text-[12px] text-[var(--color-warn)]">{last.symptom.text}</p>}
-      {error && <p role="alert" className="text-[12px] text-[var(--color-bad)]">{error}</p>}
+      {error && <RefusalLine error={error} again={() => again(error.retry)} />}
     </section>
   );
 }

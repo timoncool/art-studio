@@ -113,10 +113,14 @@ pub(crate) fn gigabytes(bytes: u64) -> String {
 /// The family's raw setting that turns decoding in tiles on: the one every adapter names `tiled_decode`.
 pub(crate) const TILED_DECODE: &str = "tiled_decode";
 
+/// The family describes decoding in tiles as a setting of its own.
+pub(crate) fn tiles_offered(family: &Family) -> bool {
+    family.caps.tiled_decode && family.params.iter().any(|param| param.key == TILED_DECODE)
+}
+
 fn tiles_exit(family: &Family, request: &Request) -> Option<Exit> {
-    let offered = family.caps.tiled_decode && family.params.iter().any(|param| param.key == TILED_DECODE);
     let already = request.raw.get(TILED_DECODE).and_then(Value::as_bool) == Some(true);
-    (offered && !already).then(|| Exit::tiles(TILED_DECODE))
+    (tiles_offered(family) && !already).then(|| Exit::tiles(TILED_DECODE))
 }
 
 /// The share of each side the smaller sizes are tried at, largest first: 2048 becomes 1536 before 1024.
@@ -266,7 +270,7 @@ pub(crate) fn after_failure(stage: Option<Stage>, needed_bytes: u64, budget_byte
 /// A known symptom and what cures it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub(crate) struct Symptom {
-    /// `sysmem_fallback`, `page_file` or `decode_in_tiles`.
+    /// `sysmem_fallback`, `page_file`, `decode_in_tiles` or `decode_too_large`.
     pub(crate) code: &'static str,
     pub(crate) text: String,
 }
@@ -275,13 +279,16 @@ fn symptom(code: &'static str) -> Symptom {
     let text = match code {
         "sysmem_fallback" => t!("memory-symptom-sysmem"),
         "page_file" => t!("memory-symptom-pagefile"),
-        _ => t!("memory-symptom-tiles"),
+        "decode_in_tiles" => t!("memory-symptom-tiles"),
+        _ => t!("memory-symptom-decode-smaller"),
     };
     Symptom { code, text }
 }
 
-/// What the guide knows about a failure: its code, its words and the stage it happened at.
-pub(crate) fn symptoms_of_failure(code: &str, detail: &str, stage: Option<Stage>) -> Vec<Symptom> {
+/// What the guide knows about a failure: its code, its words and the stage it happened at. `tiles` says the
+/// family offers decoding in tiles as a setting; an engine that does not (sd.cpp halves its tiles by itself
+/// after a decode runs out) leaves only a smaller picture to try.
+pub(crate) fn symptoms_of_failure(code: &str, detail: &str, stage: Option<Stage>, tiles: bool) -> Vec<Symptom> {
     let mut found = Vec::new();
     let detail = detail.to_ascii_lowercase();
     if detail.contains("0xc0000005") || detail.contains("c0000005") {
@@ -289,7 +296,7 @@ pub(crate) fn symptoms_of_failure(code: &str, detail: &str, stage: Option<Stage>
     }
     let memory = matches!(code, "out_of_memory") || detail.contains("out of memory") || detail.contains("bad_alloc");
     if memory && when_of(stage) == "decoding" {
-        found.push(symptom("decode_in_tiles"));
+        found.push(symptom(if tiles { "decode_in_tiles" } else { "decode_too_large" }));
     }
     if code == "engine_stalled" {
         found.push(symptom("sysmem_fallback"));
@@ -447,12 +454,13 @@ mod tests {
     #[test]
     fn the_guide_knows_its_three_symptoms() {
         let codes = |found: Vec<Symptom>| found.into_iter().map(|symptom| symptom.code).collect::<Vec<_>>();
-        assert_eq!(codes(symptoms_of_failure("engine_failed", "the engine process ended with 0xC0000005", None)), ["page_file"]);
-        assert_eq!(codes(symptoms_of_failure("out_of_memory", "", Some(Stage::Decoding))), ["decode_in_tiles"]);
-        assert_eq!(codes(symptoms_of_failure("engine_failed", "CUDA error: out of memory", Some(Stage::Decoding))), ["decode_in_tiles"]);
-        assert_eq!(codes(symptoms_of_failure("engine_stalled", "", Some(Stage::Sampling))), ["sysmem_fallback"]);
-        assert!(symptoms_of_failure("out_of_memory", "", Some(Stage::Sampling)).is_empty());
-        assert!(symptoms_of_failure("missing_file", "model.gguf", None).is_empty());
+        assert_eq!(codes(symptoms_of_failure("engine_failed", "the engine process ended with 0xC0000005", None, true)), ["page_file"]);
+        assert_eq!(codes(symptoms_of_failure("out_of_memory", "", Some(Stage::Decoding), true)), ["decode_in_tiles"]);
+        assert_eq!(codes(symptoms_of_failure("engine_failed", "CUDA error: out of memory", Some(Stage::Decoding), true)), ["decode_in_tiles"]);
+        assert_eq!(codes(symptoms_of_failure("out_of_memory", "", Some(Stage::Decoding), false)), ["decode_too_large"], "no tiles to offer: only a smaller picture");
+        assert_eq!(codes(symptoms_of_failure("engine_stalled", "", Some(Stage::Sampling), true)), ["sysmem_fallback"]);
+        assert!(symptoms_of_failure("out_of_memory", "", Some(Stage::Sampling), true).is_empty());
+        assert!(symptoms_of_failure("missing_file", "model.gguf", None, true).is_empty());
     }
 
     #[test]

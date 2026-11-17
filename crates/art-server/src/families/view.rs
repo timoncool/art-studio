@@ -185,9 +185,25 @@ fn slots(doc: &Doc, family: &Family, disk: &dyn Disk) -> Vec<SlotView> {
         .collect()
 }
 
+/// The card twice: `choice` (without the memory limit of the settings) chooses the quantization that runs,
+/// `fit` (with it) judges how each quantization fits, so the limit stops a model with its ways out and never
+/// swaps the quantization in use.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Cards {
+    pub(crate) choice: u64,
+    pub(crate) fit: u64,
+}
+
+impl From<u64> for Cards {
+    fn from(vram: u64) -> Self {
+        Cards { choice: vram, fit: vram }
+    }
+}
+
 /// `chosen`: the quantization a person chose for the family (`quant.<family>`), picked once it is on disk.
-pub(crate) fn family(doc: &Doc, family: &Family, vram: u64, disk: &dyn Disk, runs: &dyn Runs, chosen: Option<&str>) -> FamilyView {
-    let picked = sets::in_use(doc, family, vram, disk, chosen);
+pub(crate) fn family(doc: &Doc, family: &Family, cards: impl Into<Cards>, disk: &dyn Disk, runs: &dyn Runs, chosen: Option<&str>) -> FamilyView {
+    let Cards { choice, fit: vram } = cards.into();
+    let picked = sets::in_use(doc, family, choice, disk, chosen).map(|picked| sets::judged_on(doc, family, picked, vram));
     let files = picked.as_ref().map(|picked| sets::files_of(doc, family, &picked.chosen, disk)).unwrap_or_default();
     let blocking = match &picked {
         Some(_) => sets::blocking(family, &files),
@@ -255,9 +271,11 @@ fn set(doc: &Doc, set: &Set, families: &[FamilyView], recommended: Option<&str>,
 }
 
 /// `chosen` names the quantization a person chose for a family, by the family's id.
-pub(crate) fn overview(loaded: &super::store::Loaded, refreshes: super::store::Refreshes, vram: u64, disk: &dyn Disk, runs: &dyn Runs, chosen: &dyn Fn(&str) -> Option<String>) -> Overview {
+pub(crate) fn overview(loaded: &super::store::Loaded, refreshes: super::store::Refreshes, cards: impl Into<Cards>, disk: &dyn Disk, runs: &dyn Runs, chosen: &dyn Fn(&str) -> Option<String>) -> Overview {
     let doc = loaded.doc;
-    let families: Vec<FamilyView> = doc.families.iter().map(|one| family(doc, one, vram, disk, runs, chosen(&one.id).as_deref())).collect();
+    let cards = cards.into();
+    let vram = cards.fit;
+    let families: Vec<FamilyView> = doc.families.iter().map(|one| family(doc, one, cards, disk, runs, chosen(&one.id).as_deref())).collect();
     let recommended = sets::recommended(doc, vram, runs).map(|set| set.id.clone());
     Overview {
         schema_version: doc.schema_version,

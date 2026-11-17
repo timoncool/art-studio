@@ -1,6 +1,8 @@
 //! The memory of the computer as the arbiter sees it, and the calibration of a model's plans.
 
-use art_engine_api::CancelFlag;
+use std::sync::{Arc, Mutex};
+
+use art_engine_api::{CancelFlag, CancelKind, EngineError};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -10,6 +12,7 @@ use serde_json::{json, Value};
 use super::http::{joined, refuse};
 use super::Localize;
 use crate::engines::Busy;
+use crate::jobs::{self, EnqueueError, JobFn, JobKind, JobMeta};
 use crate::{models, AppState};
 
 /// GET /memory — the memory rules, the cards with what a model may take of them, the loaded model and when it
@@ -22,30 +25,66 @@ pub(super) async fn status(State(state): State<AppState>) -> Response {
     }
 }
 
-/// POST /memory/calibrate {model} — runs the model at three sizes and keeps what each took; the plans of the
-/// model are then made from these measures. The pictures are not kept.
+/// POST /memory/calibrate {model} — queues a job that runs the model at three sizes and keeps what each took, and
+/// answers when it ends; the plans of the model are then made from these measures. The pictures are not kept.
+/// The job waits its turn behind the pictures queued before it, so no picture runs between its three runs.
 pub(super) async fn calibrate(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
     let Some(id) = body.get("model").and_then(Value::as_str).map(str::trim).filter(|id| !id.is_empty()).map(str::to_string) else {
         return refuse(StatusCode::BAD_REQUEST, "bad_request", t!("engine-bad-request", field = "model".to_string(), detail = "the id of a model".to_string()));
     };
+    let (resolver, wanted) = (state.engines.clone(), id.clone());
+    let resolved = match joined(tokio::task::spawn_blocking(move || models::resolve(&resolver, &wanted)).await) {
+        Ok(Some(resolved)) => resolved,
+        Ok(None) => return refuse(StatusCode::NOT_FOUND, "unknown_model", t!("create-unknown-model", model = id)),
+        Err(response) => return response,
+    };
     let engines = state.engines.clone();
-    let ran = tokio::task::spawn_blocking(move || {
-        let Some(resolved) = models::resolve(&engines, &id) else { return refuse(StatusCode::NOT_FOUND, "unknown_model", t!("create-unknown-model", model = id)) };
+    let failure: Arc<Mutex<Option<Value>>> = Arc::new(Mutex::new(None));
+    let failed = failure.clone();
+    let meta = JobMeta::new(JobKind::Calibrate, None).with_info(json!({ "model": id, "name": resolved.family.name }));
+    let job: JobFn = Box::new(move |_progress| {
+        let cancel = CancelFlag::new();
+        let told = cancel.clone();
+        jobs::on_cancel(move || told.request(CancelKind::Abandon));
         let request = art_engine_api::Request::new(resolved.family.id.clone(), art_engine_api::Operation::Create, "", resolved.family.defaults.width, resolved.family.defaults.height, 1, 1);
-        match engines.calibrate(&resolved.model, &resolved.family.id, &CancelFlag::new()) {
-            Err(Busy) => refuse(StatusCode::CONFLICT, "engines_busy", t!("engines-busy")),
-            Ok(Ok(calibrated)) => Json(json!({ "calibrated": calibrated, "memory": engines.memory() })).into_response(),
+        let answer = match engines.calibrate(&resolved.model, &resolved.family.id, &cancel) {
+            Ok(Ok(calibrated)) => return Ok(json!({ "calibrated": calibrated, "memory": engines.memory() })),
+            Ok(Err(EngineError::Cancelled)) => return Err(jobs::CANCELLED.to_string()),
+            Err(Busy) => json!({ "error": "engines_busy", "detail": t!("engines-busy") }),
             Ok(Err(error)) => {
                 let mut answer = engines.explain(&resolved.model, &request, &error, None);
                 answer["error"] = json!(error.code());
                 answer["detail"] = json!(error.localize());
-                (StatusCode::CONFLICT, Json(answer)).into_response()
+                answer
+            }
+        };
+        let detail = answer["detail"].as_str().unwrap_or_default().to_string();
+        jobs::fail_details(json!({ "code": answer["error"] }));
+        *failed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(answer);
+        Err(detail)
+    });
+    let (job_id, ended) = match state.jobs.enqueue_awaitable(meta, job).await {
+        Ok(queued) => queued,
+        Err(EnqueueError::Store(detail)) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "queue_store_failed", t!("queue-store-failed", detail = detail)),
+        Err(EnqueueError::Conflict { job_id, .. }) => return refuse(StatusCode::CONFLICT, "queue_conflict", t!("queue-conflict", job = job_id)),
+    };
+    match ended.await {
+        Ok(Ok(mut answer)) => {
+            answer["job_id"] = json!(job_id);
+            Json(answer).into_response()
+        }
+        Ok(Err(message)) if message == jobs::CANCELLED => refuse(StatusCode::CONFLICT, "cancelled", t!("memory-calibration-cancelled")),
+        Ok(Err(message)) => {
+            let taken = failure.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+            match taken {
+                Some(mut answer) => {
+                    answer["job_id"] = json!(job_id);
+                    (StatusCode::CONFLICT, Json(answer)).into_response()
+                }
+                None => refuse(StatusCode::INTERNAL_SERVER_ERROR, "calibration_failed", message),
             }
         }
-    })
-    .await;
-    match joined(ran) {
-        Ok(response) | Err(response) => response,
+        Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "calibration_lost", t!("memory-calibration-lost", job = job_id)),
     }
 }
 
@@ -185,6 +224,9 @@ mod tests {
         let (status, answer) = call(&app, "POST", "/memory/calibrate", Some(json!({ "model": "mock" }))).await;
         assert_eq!(status, 200, "{answer}");
         assert_eq!(answer["calibrated"]["runs"].as_array().map(Vec::len), Some(3));
+        let job = answer["job_id"].as_str().expect("the calibration ran as a job of the queue").to_string();
+        let (status, queued) = call(&app, "GET", &format!("/jobs/{job}"), None).await;
+        assert_eq!((status, queued["kind"].as_str(), queued["status"].as_str()), (200, Some("calibrate"), Some("done")), "{queued}");
         let measure = &answer["memory"]["measures"][0];
         assert_eq!((measure["set"].as_str(), measure["calibrated"].as_bool(), measure["stale"].as_bool()), (Some("mock"), Some(true), Some(false)));
         let (_, after) = call(&app, "POST", "/tasks/plan", Some(json!({ "model": "mock", "prompt": "a kite", "width": 640, "height": 640 }))).await;

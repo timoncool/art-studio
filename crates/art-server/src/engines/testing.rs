@@ -68,7 +68,7 @@ impl FakeMachine {
     }
 
     pub(crate) fn card(total: u64, free: u64) -> CardNow {
-        CardNow { index: 0, name: "test card".into(), total, free, shared: false }
+        CardNow { index: 0, name: "test card".into(), total, free, shared: false, live: true }
     }
 
     pub(crate) fn take(&self, bytes: u64) {
@@ -150,6 +150,8 @@ pub(crate) struct Heavy {
     on_card: Mutex<u64>,
     /// Fails the next run at decoding with an out-of-memory.
     pub(crate) fail_decode: std::sync::atomic::AtomicBool,
+    /// The engine names its own peak; sd.cpp does not, and the host measures it where the driver can.
+    pub(crate) own_peak: bool,
 }
 
 pub(crate) const WORK_BASE: u64 = 512 << 20;
@@ -167,6 +169,7 @@ impl Heavy {
             loads: Mutex::new(Vec::new()),
             on_card: Mutex::new(0),
             fail_decode: std::sync::atomic::AtomicBool::new(false),
+            own_peak: true,
         }
     }
 
@@ -252,7 +255,7 @@ impl Engine for Heavy {
         }
         output.timings.steps_ms = request.steps as u64 * step_ms;
         output.timings.decode_ms = 0;
-        output.peak_vram_bytes = budget.vram_bytes.map(|_| on_card + work + self.beside_budget);
+        output.peak_vram_bytes = budget.vram_bytes.filter(|_| self.own_peak).map(|_| on_card + work + self.beside_budget);
         Ok(output)
     }
 }

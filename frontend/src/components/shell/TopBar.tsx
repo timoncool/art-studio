@@ -208,8 +208,8 @@ export default function TopBar() {
       <StatusBar />
       {ready && <DownloadsMark />}
       {ready && <MoreMenu onHelp={() => setHelp(true)} onSettings={() => openSettingsAt("models")} />}
+      <MemoryPin />
       <div className="hidden md:flex items-center gap-1.5 md:gap-2 shrink-0">
-        <MemoryPin />
         <div id="dock-slot" className="flex items-center gap-2 shrink-0" />
         <WhatsNew />
         <button onClick={() => setHelp(true)} title={t("help.title")} aria-label={t("help.title")}

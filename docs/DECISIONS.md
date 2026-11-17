@@ -282,3 +282,21 @@ task is made whole again, a picture that was already made included. A task the s
     420 MiB and 5 % (441 MiB, `peak_overrun_source: "recorded"`); once one such run of it is measured, its own
     overrun replaces the figure (`"measured"`). The figure is applied to every engine that computes on a card;
     Vulkan and Metal were not measured.
+46. **A card the NVIDIA driver does not list is told integrated or discrete by its own memory.** The adapter's own
+    memory is read once a process: on Windows `HardwareInformation.qwMemorySize` of the display class in the
+    registry (the adapter with the most of it that is not Microsoft's), on Linux amdgpu's `mem_info_vram_total`.
+    Under 2 GiB of its own it is integrated graphics (Intel UHD/Iris report 128 MiB, AMD APUs their 512 MiB to
+    2 GiB carve-out): it is budgeted as half of the computer's memory with 4 GiB of that kept free (L26). From
+    2 GiB on it is a discrete card (the smallest card sd.cpp can draw on has 4 GB; an APU whose carve-out is set
+    above 2 GiB is then counted by its carve-out, which only makes its budget smaller): its own memory is its
+    total, the 4 GiB reserve of the computer's memory does not apply. A card whose own memory the system does not
+    tell (Intel on Linux, macOS) gets no card budget, as before integrated graphics was counted. Only an NVML card
+    is `live`: elsewhere no peak is sampled, what other programs hold is not measured, and the NVIDIA Sysmem
+    Fallback symptom is not offered.
+47. **Decoding in tiles is the engine's own retry on sd.cpp, not a way out.** sd.cpp's `decode_first_stage`
+    (`src/pipeline/diffusion_engine.cpp`, `backend_fit::prepare_vae_decode_retry_tiling`) retries a decode that
+    failed to allocate with tiles, halving them down to 4 latent pixels, by itself. A decode out of memory that
+    reaches the program has therefore already failed in the smallest tiles, and offering "decode in tiles" after it
+    would be an exit that cannot help. The adapter publishes no `tiled_decode` setting, so the program offers that
+    exit only for an engine that does; on sd.cpp a failed decode says `decode_too_large` (make the picture smaller)
+    and offers a smaller size.

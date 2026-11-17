@@ -15,6 +15,9 @@ pub(crate) struct CardNow {
     pub(crate) free: u64,
     /// The card has no memory of its own: what it takes is taken from the computer's memory.
     pub(crate) shared: bool,
+    /// The driver reports the card's free memory now (NVML); else `free` is only what the card is counted as,
+    /// and nothing measures a peak or what other programs hold on it.
+    pub(crate) live: bool,
 }
 
 /// The cards and the memory of the computer at one moment. The first card is the one the engines compute on.
@@ -47,14 +50,29 @@ impl Probe for Drivers {
         if on_card {
             cards = hw::cards_now();
             if cards.is_empty() {
-                // a card the NVIDIA driver does not list computes in the computer's memory; Windows lends such a
-                // card up to half of it
-                let total = total_ram / 2;
-                cards.push(CardNow { index: 0, name: hw::display_adapter().unwrap_or_default(), total, free: total.min(free_ram), shared: true });
+                cards.extend(card_without_nvml(hw::adapter().as_ref(), total_ram, free_ram));
             }
         }
         Machine { cards, total_ram, free_ram }
     }
+}
+
+/// An adapter with less memory of its own than this is integrated graphics: its own memory is a small window
+/// and it computes in the computer's memory (decision 46).
+pub(crate) const INTEGRATED_BELOW: u64 = 2 << 30;
+
+/// The card of an adapter the NVIDIA driver does not list. Integrated graphics computes in the computer's
+/// memory, and Windows lends such a card up to half of it; a discrete card counts its own memory. An adapter
+/// whose own memory the system does not tell gives no card to budget.
+pub(crate) fn card_without_nvml(adapter: Option<&hw::Adapter>, total_ram: u64, free_ram: u64) -> Option<CardNow> {
+    let adapter = adapter?;
+    let dedicated = adapter.dedicated?;
+    let name = adapter.name.clone();
+    if dedicated < INTEGRATED_BELOW {
+        let total = total_ram / 2;
+        return Some(CardNow { index: 0, name, total, free: total.min(free_ram), shared: true, live: false });
+    }
+    Some(CardNow { index: 0, name, total: dedicated, free: dedicated, shared: false, live: false })
 }
 
 /// The card the engines of this process compute on, as `CUDA_VISIBLE_DEVICES` names it once the settings chose
@@ -115,9 +133,10 @@ pub(crate) fn computes_on_a_card(manifest: &EngineManifest) -> bool {
         .is_some_and(|backend| matches!(backend.id, BackendId::Cuda13 | BackendId::Cuda12 | BackendId::Vulkan | BackendId::Metal))
 }
 
-/// The memory of the first card in use now, by every program; 0 where there is no card.
-pub(crate) fn card_used(machine: &Machine) -> u64 {
-    machine.cards.first().map_or(0, |card| card.total.saturating_sub(card.free))
+/// The memory of the first card in use now, by every program; None where there is no card or its driver does
+/// not report it.
+pub(crate) fn card_used(machine: &Machine) -> Option<u64> {
+    machine.cards.first().filter(|card| card.live).map(|card| card.total.saturating_sub(card.free))
 }
 
 /// The whole memory of the card a model is judged against before it is installed: the card with the limit of
@@ -141,7 +160,26 @@ mod tests {
     const GIB: u64 = 1 << 30;
 
     fn card(total: u64, free: u64) -> CardNow {
-        CardNow { index: 0, name: "card".into(), total: total * GIB, free: free * GIB, shared: false }
+        CardNow { index: 0, name: "card".into(), total: total * GIB, free: free * GIB, shared: false, live: true }
+    }
+
+    #[test]
+    fn an_adapter_without_nvml_is_integrated_only_when_its_own_memory_is_small() {
+        let adapter = |dedicated: Option<u64>| hw::Adapter { name: "adapter".into(), dedicated };
+        let integrated = card_without_nvml(Some(&adapter(Some(128 << 20))), 32 * GIB, 20 * GIB).unwrap();
+        assert!(integrated.shared && !integrated.live);
+        assert_eq!((integrated.total, integrated.free), (16 * GIB, 16 * GIB), "half of the computer's memory");
+        let discrete = card_without_nvml(Some(&adapter(Some(24 * GIB))), 16 * GIB, 10 * GIB).unwrap();
+        assert!(!discrete.shared && !discrete.live);
+        assert_eq!(discrete.total, 24 * GIB, "a 24 GB card on a 16 GB computer counts its own memory");
+        assert_eq!(budget_of(Some(&discrete), 10 * GIB, 0, &Rules::default()), MemoryBudget { vram_bytes: Some(22 * GIB), ram_bytes: 10 * GIB }, "no 4 GiB of the computer's memory kept for it");
+        let small = card_without_nvml(Some(&adapter(Some(8 * GIB))), 64 * GIB, 60 * GIB).unwrap();
+        assert_eq!(budget_of(Some(&small), 60 * GIB, 0, &Rules::default()).vram_bytes, Some(6 * GIB), "an 8 GB card is not budgeted the computer's 30 GB");
+        assert_eq!(card_without_nvml(Some(&adapter(None)), 32 * GIB, 20 * GIB), None, "unknown memory: no card budget");
+        assert_eq!(card_without_nvml(None, 32 * GIB, 20 * GIB), None);
+        let machine = Machine { cards: vec![discrete], total_ram: 16 * GIB, free_ram: 10 * GIB };
+        assert_eq!(card_used(&machine), None, "nothing measures what such a card holds");
+        assert_eq!(card_used(&Machine { cards: vec![card(24, 20)], ..Machine::default() }), Some(4 * GIB));
     }
 
     fn vram(total: u64, free: u64, freeable: u64) -> Option<u64> {

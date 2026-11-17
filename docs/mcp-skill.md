@@ -66,8 +66,8 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Engines: `engines_status`, `engine_unload`.
 - Memory: `memory_status` (the memory rules, the cards with the one the engine computes on first and what a model
   may take of it, the loaded model and when it unloads, the measures of earlier runs, how the last run compared
-  with its plan) and `memory_calibrate` (three short runs of a model; its plans then name a measured time and
-  peak). A plan's `time_source` is `measured` when runs that start as it will (loading the model first or not)
+  with its plan) and `memory_calibrate` (three short runs of a model as one job of the queue, kind `calibrate`,
+  after the pictures queued before it; `job_cancel` stops it; its plans then name a measured time and peak). A plan's `time_source` is `measured` when runs that start as it will (loading the model first or not)
   answer its size; a picture of a loaded model is also timed by the steps after the first of the run that loaded
   it. It is `measured_other_start` when only the other runs answer that size; such a time is not checked against
   the run. The rules are settings: `settings_set` with `memory_mode`, `vram_reserve_mb`, `vram_limit_mb`,
@@ -77,7 +77,11 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   `exits` (each exit's `setting` is the `settings_set` a click makes; a `smaller_quant` exit whose quantization is
   not installed also needs `families_install`), and a failed job carries the same in its `error_details`
   (`problems`, `plan_error` when the memory could not be planned again, and `symptoms` from the guide of known
-  causes).
+  causes; `decode_in_tiles` only for a model whose own settings decode in tiles, else `decode_too_large`: sd.cpp
+  halves its decoding tiles by itself after a decode runs out, so only a smaller picture is left to try). The
+  cards of `memory_status` say `live` when the NVIDIA driver reports their memory; a card without it (a discrete
+  card on Vulkan) counts its own memory, integrated graphics half of the computer's, and no peak is measured on
+  either.
 - Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
 - The queue: `queue_status`, `queue_pause` (finish the picture in hand, take no new one), `queue_resume`,
   `queue_cancel_all`, `queue_save` and `queue_load` (the waiting tasks to a file and back, to run later),

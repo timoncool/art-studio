@@ -1,4 +1,5 @@
-import type { ChosenQuant, MemoryStatus } from "../../lib/art";
+import { ApiError } from "../../lib/api";
+import { ArtError, type ChosenQuant, type MemoryStatus } from "../../lib/art";
 
 type Loaded = NonNullable<MemoryStatus["status"]["loaded"]>;
 
@@ -20,4 +21,15 @@ export function quantCommands(quants: ChosenQuant[]): QuantCommand[] {
     quant: chosen.quant,
     setting: { key: `quant.${chosen.family}`, value: "auto" },
   }));
+}
+
+/** What a refused request of the memory says: its words and its code, shown in brackets. */
+export type Failure = { reason: string; code: string };
+
+/** The words and the code of a refusal: a route's own code, else the network's. */
+export function failureOf(problem: unknown): Failure {
+  if (problem instanceof ArtError) return { reason: problem.message || problem.code, code: problem.code };
+  if (problem instanceof ApiError) return { reason: problem.detail || problem.code, code: problem.code };
+  if (problem instanceof TypeError) return { reason: problem.message, code: "network" };
+  return { reason: problem instanceof Error ? problem.message : String(problem), code: "request_failed" };
 }

@@ -129,7 +129,7 @@ pub(crate) fn job_ended(completion: &JobCompletion) {
 }
 
 fn completion_counter(kind: JobKind, status: JobStatus) -> Option<String> {
-    if kind == JobKind::Download {
+    if matches!(kind, JobKind::Download | JobKind::Calibrate) {
         return None;
     }
     let outcome = match status {
@@ -165,6 +165,7 @@ mod tests {
     fn completion_counters_keep_outcomes_and_leave_downloads_out() {
         for status in [JobStatus::Done, JobStatus::Error, JobStatus::Cancelled] {
             assert_eq!(completion_counter(JobKind::Download, status), None);
+            assert_eq!(completion_counter(JobKind::Calibrate, status), None, "a calibration is no counter the hub knows");
         }
         assert_eq!(completion_counter(JobKind::Image, JobStatus::Done).as_deref(), Some("image_done"));
         assert_eq!(completion_counter(JobKind::Edit, JobStatus::Error).as_deref(), Some("edit_failed"));

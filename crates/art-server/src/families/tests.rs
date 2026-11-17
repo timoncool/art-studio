@@ -325,6 +325,29 @@ fn the_catalogue_marks_the_quantization_a_person_chose_once_it_is_on_disk() {
 }
 
 #[test]
+fn under_a_memory_limit_the_catalogue_picks_what_runs_and_judges_its_fit_on_the_limited_card() {
+    let doc = shipped();
+    let runs = Engines(&["flux3-klein"], &[]);
+    let family = doc.family("flux3-klein").unwrap();
+    let q8_files: Vec<&str> = family.variants.iter().find(|variant| variant.quant == "Q8_0").unwrap().files.values().map(String::as_str).collect();
+    let mut both = Lengths::with(&doc, &["image-flux3-klein", "image-encoder-qwen3-vl-4b"]);
+    both.0.extend(q8_files.iter().map(|id| doc.file(id).unwrap()).map(|file| (file.dest.clone(), file.bytes)));
+    let limit = 4 * GIB;
+    let judged_alone = super::view::family(&doc, family, limit, &both, &runs, None).pick.unwrap();
+    assert_eq!(judged_alone.quant, "Q4_K_M", "the limited card alone would pick the smaller one on disk");
+    let view = super::view::family(&doc, family, super::Cards { choice: 24 * GIB, fit: limit }, &both, &runs, None);
+    let pick = view.pick.unwrap();
+    assert_eq!(pick.quant, "Q8_0", "the quantization that runs is chosen without the limit");
+    let marked: Vec<&str> = view.variants.iter().filter(|variant| variant.picked).map(|variant| variant.quant.as_str()).collect();
+    assert_eq!(marked, ["Q8_0"]);
+    let q8 = view.variants.iter().find(|variant| variant.quant == "Q8_0").unwrap();
+    assert_eq!(pick.fit, q8.fit, "the pick's fit is judged on the limited card like its variant's");
+    assert_ne!(pick.fit, Fit::Fits, "Q8_0 does not stay whole on a 4 GB card");
+    let unlimited = super::view::family(&doc, family, 24 * GIB, &both, &runs, None).pick.unwrap();
+    assert_eq!(unlimited.fit, Fit::Fits);
+}
+
+#[test]
 fn a_set_that_will_not_run_is_never_the_one_recommended_and_says_why() {
     let doc = shipped();
     let nothing = Lengths::default();

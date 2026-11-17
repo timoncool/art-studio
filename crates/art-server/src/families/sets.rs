@@ -332,6 +332,12 @@ pub(crate) fn in_use<'a>(doc: &'a Doc, family: &'a Family, vram: u64, disk: &dyn
     }
 }
 
+/// The same files judged on another card: what the quantization in use needs there and how it fits.
+pub(crate) fn judged_on<'a>(doc: &'a Doc, family: &'a Family, picked: Pick<'a>, vram: u64) -> Pick<'a> {
+    let fit = picked.need.fit(vram, offload_from(doc, family));
+    Pick { fit, offload: (fit == Fit::FitsWithOffload).then(|| picked.need.offload(vram)), ..picked }
+}
+
 /// The memory of the cards that are sold, in gigabytes.
 pub(crate) const SOLD_GB: [u32; 10] = [4, 6, 8, 10, 12, 16, 20, 24, 32, 48];
 

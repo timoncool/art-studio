@@ -953,6 +953,7 @@
       },
       "calibration": "Calibrar os planos",
       "calibrationHint": "Três execuções curtas em 512, 768 e 1024 pixels medem o pico real de memória e o tempo de um passo nesta placa.",
+      "failed": "As configurações de memória não foram lidas nem alteradas: {{reason}}. Tente de novo; se repetir, reinicie o programa.",
       "measured_one": "Calibrado: {{count}} modelo",
       "measured_many": "Calibrados: {{count}} de modelos",
       "measured_other": "Calibrados: {{count}} modelos",
@@ -1200,7 +1201,10 @@
     "unpin": "Soltar o modelo: deixar sair quando ocioso",
     "pinFailed": "A fixação não mudou: {{reason}}. Tente de novo ou altere em Configurações → Modelos → Memória.",
     "readFailed": "Não se sabe qual modelo está carregado: {{reason}}. A consulta se repete a cada poucos segundos.",
-    "quantAuto": "{{model}}: quantização de volta para automática (agora {{quant}})"
+    "quantAuto": "{{model}}: quantização de volta para automática (agora {{quant}})",
+    "retry": "Tentar de novo",
+    "calibrateLoaded": "Calibrar {{model}}: três imagens curtas medem sua memória e seu tempo",
+    "calibrateFailed": "A calibração não terminou: {{reason}}. As medidas anteriores foram mantidas; tente de novo ou calibre em Configurações → Modelos → Memória."
   },
   "monitor": {
     "popOut": "Destacar o monitor de recursos",
@@ -1252,7 +1256,8 @@
       "caption": "Legendas e etiquetas",
       "train": "Treinamento de LoRA",
       "pipeline": "Execução do pipeline",
-      "download": "Download de modelos"
+      "download": "Download de modelos",
+      "calibrate": "Calibração de memória"
     }
   },
   "hub": {
