@@ -6,7 +6,7 @@ import type { ImportConflict } from "../../../lib/art";
 import FaultNote from "./FaultNote";
 import { faultOf, type Fault } from "./faults";
 import Popover from "./Popover";
-import { useAway } from "./useAway";
+import { useAway, useUnsavedDraft } from "./useAway";
 import { importCounts, useWildcards, valuesOf, wildcardHint } from "./wildcards";
 
 const CONFLICTS: ImportConflict[] = ["skip", "replace", "keep_both"];
@@ -88,7 +88,8 @@ function Editor() {
 /** The lists the prompt draws from with `__name__`: find, make, change, delete many at once and bring in more from files and folders. */
 export default function WildcardsPanel({ anchor, onClose }: { anchor: RefObject<HTMLElement | null>; onClose: () => void }) {
   const { t } = useTranslation();
-  const { names, total, text, phase, error, editing, selected, removed, saveError } = useWildcards();
+  const { names, total, text, phase, error, editing, selected, removed, saveError, draft, saved } = useWildcards();
+  useUnsavedDraft(editing !== null && (draft.name !== saved.name || draft.text !== saved.text));
   useAway(anchor, ".wc-pop", onClose);
   const removedId = removed?.id;
   useEffect(() => {

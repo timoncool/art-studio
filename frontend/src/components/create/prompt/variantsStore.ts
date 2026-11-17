@@ -129,6 +129,7 @@ export const useVariants = create<State>((set, get) => {
     asked: null, ...blank, open: false, mode: "all", launch: "random", shown: PAGE, seed: 1,
     check: (ask) => {
       if (same(get().asked, ask)) return;
+      turn += 1;
       // the answer in hand belongs to the old text: until the new one is in, nothing may be counted from it
       const waits = ask !== null && (get().open || usesSyntax(ask.prompt, ask.styles ?? []));
       set({ asked: ask, ...(waits ? { phase: "loading" as const, fault: null, failure: null } : {}) });

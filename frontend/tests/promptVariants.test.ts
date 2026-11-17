@@ -152,6 +152,23 @@ describe("the variants of the prompt", () => {
     expect(problemsOf(undefined).some((one) => one.id === "prompt.counting")).toBe(false);
   });
 
+  it("drops an answer still in flight for the old text when the text changes", async () => {
+    let finish: (value: ReturnType<typeof answer>) => void = () => {};
+    vi.mocked(art.variants).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    useVariants.getState().setLaunch("all");
+    useVariants.getState().check({ prompt: "a {red|blue|green} kite" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(art.variants).toHaveBeenCalledTimes(1);
+    useVariants.getState().check({ prompt: "a {red|blue|green|pink} kite" });
+    finish(answer(3));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(useVariants.getState()).toMatchObject({ phase: "loading", fault: null });
+    expect(launchPlanOf(useVariants.getState())).toBeNull();
+    vi.mocked(art.variants).mockResolvedValue(answer(4));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(useVariants.getState()).toMatchObject({ phase: "ready", total: 4 });
+  });
+
   it("blocks an all-combinations launch whose text could not be checked, and not a random one", async () => {
     vi.mocked(art.variants).mockRejectedValue(new TypeError("Failed to fetch"));
     useVariants.getState().check({ prompt: "a {red|blue} kite" });

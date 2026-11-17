@@ -134,7 +134,9 @@
       "slotHint": "{prompt} 是你的提示词所在的位置；没有它的文本会接在提示词后面，用逗号隔开。",
       "save": "保存",
       "delete": "删除风格",
-      "deleteSure": "再按一次即删除",
+      "deleteTitle": "删除风格“{{name}}”？",
+      "deleteLoses": "此操作无法撤销。以下内容将永久丢失：风格文本、排除文本、设置和收藏标记。封面图片会移入回收站。",
+      "deleteConfirm": "删除风格",
       "cover": {
         "none": "还没有预览图",
         "rendering": "正在生成预览图",

@@ -135,7 +135,9 @@
       "slotHint": "{prompt} is where your prompt goes; a text without it follows the prompt after a comma.",
       "save": "Save",
       "delete": "Delete the style",
-      "deleteSure": "Press again to delete",
+      "deleteTitle": "Delete the style \"{{name}}\"?",
+      "deleteLoses": "This cannot be undone. Gone for good: its text, its Avoid text, its settings and its favourite mark. Its cover picture goes to the trash.",
+      "deleteConfirm": "Delete the style",
       "cover": {
         "none": "No picture yet",
         "rendering": "Picture is being made",

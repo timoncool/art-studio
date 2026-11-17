@@ -136,7 +136,9 @@
       "slotHint": "{prompt} es el lugar de tu prompt; un texto sin él va detrás del prompt, tras una coma.",
       "save": "Guardar",
       "delete": "Eliminar el estilo",
-      "deleteSure": "Pulsa otra vez para eliminar",
+      "deleteTitle": "¿Eliminar el estilo «{{name}}»?",
+      "deleteLoses": "No se puede deshacer. Se pierden para siempre: su texto, su texto a evitar, sus ajustes y su marca de favorito. La imagen de portada va a la papelera.",
+      "deleteConfirm": "Eliminar el estilo",
       "cover": {
         "none": "Aún sin imagen",
         "rendering": "Se está creando la imagen",

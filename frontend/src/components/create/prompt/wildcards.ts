@@ -49,6 +49,8 @@ type State = {
   /** The list being edited: null for none, "" for a new one. */
   editing: string | null;
   draft: { name: string; text: string };
+  /** The draft as it was loaded or last saved: what a changed draft is measured against. */
+  saved: { name: string; text: string };
   saving: boolean;
   saveError: Fault | null;
   selected: string[];
@@ -76,7 +78,7 @@ let restoring = false;
 let searching: ReturnType<typeof setTimeout> | undefined;
 
 export const useWildcards = create<State>((set, get) => ({
-  names: [], known: [], exists: null, total: 0, text: "", phase: "idle", error: null, open: false, editing: null, draft: { name: "", text: "" }, saving: false, saveError: null,
+  names: [], known: [], exists: null, total: 0, text: "", phase: "idle", error: null, open: false, editing: null, draft: { name: "", text: "" }, saved: { name: "", text: "" }, saving: false, saveError: null,
   selected: [], removed: null, report: null, importError: null,
   load: async () => {
     const mine = (reading += 1);
@@ -102,15 +104,18 @@ export const useWildcards = create<State>((set, get) => ({
     if (open) void get().load();
   },
   edit: async (name) => {
-    set({ editing: name, saveError: null, exists: null, draft: { name, text: "" } });
+    set({ editing: name, saveError: null, exists: null, draft: { name, text: "" }, saved: { name, text: "" } });
     try {
       const file = await art.wildcard(name);
-      if (get().editing === name) set({ draft: { name: file.name, text: file.values.join("\n") } });
+      if (get().editing === name) {
+        const loaded = { name: file.name, text: file.values.join("\n") };
+        set({ draft: loaded, saved: loaded });
+      }
     } catch (problem) {
       if (get().editing === name) set({ saveError: faultOf(problem) });
     }
   },
-  create: () => set({ editing: "", saveError: null, exists: null, draft: { name: "", text: "" } }),
+  create: () => set({ editing: "", saveError: null, exists: null, draft: { name: "", text: "" }, saved: { name: "", text: "" } }),
   setDraft: (draft) => set((state) => ({ draft: { ...state.draft, ...draft }, exists: null })),
   save: async () => {
     const { draft, editing } = get();
@@ -129,7 +134,7 @@ export const useWildcards = create<State>((set, get) => ({
         }
       }
       const saved = await art.putWildcard(name, valuesOf(draft.text));
-      set({ saving: false, editing: saved.name });
+      set({ saving: false, editing: saved.name, saved: draft });
       await get().load();
     } catch (problem) {
       set({ saving: false, saveError: faultOf(problem) });

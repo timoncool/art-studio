@@ -136,7 +136,9 @@
       "slotHint": "{prompt} é o lugar do seu prompt; um texto sem ele vai depois do prompt, após uma vírgula.",
       "save": "Salvar",
       "delete": "Excluir o estilo",
-      "deleteSure": "Toque de novo para excluir",
+      "deleteTitle": "Excluir o estilo «{{name}}»?",
+      "deleteLoses": "Não dá para desfazer. Perdem-se para sempre: o texto, o texto a evitar, os ajustes e a marca de favorito. A imagem de capa vai para a lixeira.",
+      "deleteConfirm": "Excluir o estilo",
       "cover": {
         "none": "Ainda sem imagem",
         "rendering": "A imagem está sendo criada",

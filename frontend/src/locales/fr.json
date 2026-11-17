@@ -136,7 +136,9 @@
       "slotHint": "{prompt} est la place de votre prompt ; un texte sans lui suit le prompt après une virgule.",
       "save": "Enregistrer",
       "delete": "Supprimer le style",
-      "deleteSure": "Appuyez encore pour supprimer",
+      "deleteTitle": "Supprimer le style « {{name}} » ?",
+      "deleteLoses": "Action irréversible. Perdus pour toujours : son texte, son texte à éviter, ses réglages et sa marque de favori. L'image de couverture va à la corbeille.",
+      "deleteConfirm": "Supprimer le style",
       "cover": {
         "none": "Pas encore d'image",
         "rendering": "L'image est en cours de création",

@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { art, type PromptStyle } from "../../../../lib/art";
+import ConfirmDialog from "../../../ConfirmDialog";
 import FaultNote from "../../prompt/FaultNote";
+import { useUnsavedDraft } from "../../prompt/useAway";
 import { faultOf, type Fault } from "../../prompt/faults";
 import { PARAM_FIELDS, paramTexts, paramsOf, type ParamId, type ParamTexts } from "./logic";
 import { useStyle } from "./store";
@@ -17,6 +19,9 @@ export default function Editor({ style, onDone }: { style: PromptStyle | null; o
   const [fault, setFault] = useState<Fault | null>(null);
   const [asked, setAsked] = useState(false);
   const [busy, setBusy] = useState(false);
+  const changed = name !== (style?.name ?? "") || prompt !== (style?.prompt ?? "") || negative !== (style?.negative ?? "")
+    || JSON.stringify(texts) !== JSON.stringify(paramTexts(style?.params));
+  useUnsavedDraft(changed || asked);
   const run = async (work: () => Promise<unknown>) => {
     setBusy(true);
     setFault(null);
@@ -70,11 +75,13 @@ export default function Editor({ style, onDone }: { style: PromptStyle | null; o
         <button type="submit" className="cr-main" disabled={busy || name.trim() === ""}>{t("prompts.style.save")}</button>
         <button type="button" className="cr-chip" onClick={onDone}>{t("prompts.cancel")}</button>
         {style && (
-          <button type="button" className="cr-chip st-danger" disabled={busy} onClick={() => (asked ? void remove() : setAsked(true))}>
-            {asked ? t("prompts.style.deleteSure") : t("prompts.style.delete")}
-          </button>
+          <button type="button" className="cr-chip st-danger" disabled={busy} onClick={() => setAsked(true)}>{t("prompts.style.delete")}</button>
         )}
       </div>
+      {style && asked && (
+        <ConfirmDialog danger title={t("prompts.style.deleteTitle", { name: style.name })} message={t("prompts.style.deleteLoses")} confirmLabel={t("prompts.style.deleteConfirm")}
+          onConfirm={() => { setAsked(false); return remove(); }} onCancel={() => setAsked(false)} />
+      )}
     </form>
   );
 }
