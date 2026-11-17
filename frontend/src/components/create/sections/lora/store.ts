@@ -19,6 +19,8 @@ type State = {
   notice: Notice | null;
   recent: string[];
   picker: Picker;
+  /** The model the stack was last put in line with: the form reloads its models list often, and a switch the person undid must stay undone. */
+  modelKey: string | null;
   load: () => Promise<void>;
   loadRecent: () => void;
   add: (asset: Asset) => void;
@@ -41,7 +43,7 @@ const message = (problem: unknown) => (problem instanceof Error ? problem.messag
 const patch = (entries: Entry[], id: string, change: (entry: Entry) => Entry): Entry[] => entries.map((entry) => (entry.asset === id ? change(entry) : entry));
 
 export const useLora = create<State>((set, get) => ({
-  entries: [], assets: [], phase: "idle", error: null, notice: null, recent: [], picker: null,
+  entries: [], assets: [], phase: "idle", error: null, notice: null, recent: [], picker: null, modelKey: null,
   load: async () => {
     if (get().phase === "loading") return;
     set({ phase: "loading", error: null });
@@ -77,6 +79,9 @@ export const useLora = create<State>((set, get) => ({
   clear: () => set({ entries: [] }),
   switchOff: (ids) => set((state) => ({ entries: state.entries.map((entry) => (ids.includes(entry.asset) ? { ...entry, enabled: false, autoOff: false } : entry)) })),
   applyModel: (model) => {
+    const key = model ? `${model.id}|${model.family}|${model.caps.lora}` : "";
+    if (key === get().modelKey) return;
+    set({ modelKey: key });
     const { entries, off, back } = reconcile(get().entries, model);
     if (off.length === 0 && back.length === 0) return;
     const kind = off.length > 0 ? "off" : "back";

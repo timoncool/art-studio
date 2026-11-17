@@ -27,7 +27,7 @@ const section = SECTIONS.find((one) => one.id === "lora");
 if (!section) throw new Error("the LoRA section is not found in the sections folder");
 
 beforeEach(() => {
-  useLora.setState({ entries: [], assets: [detail, style, other, unknown], phase: "ready", error: null, notice: null, recent: [], picker: null });
+  useLora.setState({ entries: [], assets: [detail, style, other, unknown], phase: "ready", error: null, notice: null, recent: [], picker: null, modelKey: null });
 });
 
 describe("the LoRA section's part of the recipe", () => {
@@ -118,6 +118,15 @@ describe("switching the model", () => {
     expect(notice).toMatchObject({ kind: "off", names: ["Detail"], undo: ["detail"] });
     useLora.getState().undo();
     expect(useLora.getState().entries.map((entry) => [entry.asset, entry.enabled, entry.autoOff])).toEqual([["detail", true, false], ["other", true, false]]);
+    expect(useLora.getState().notice).toBeNull();
+  });
+
+  it("does not switch a LoRA off again when the same model is announced after an Undo", () => {
+    useLora.getState().add(detail);
+    useLora.getState().applyModel(flux);
+    useLora.getState().undo();
+    useLora.getState().applyModel(flux);
+    expect(useLora.getState().entries[0]).toMatchObject({ enabled: true, autoOff: false });
     expect(useLora.getState().notice).toBeNull();
   });
 
