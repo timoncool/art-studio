@@ -7,6 +7,7 @@ import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
 import { summaryOf } from "../create/feedLogic";
 import { typedOf } from "../create/createLogic";
+import { recallSections } from "../create/sections";
 import { useLibraryNav } from "./libraryNav";
 import { askPromptFocus } from "../create/promptFocus";
 import Lightbox from "../viewer/Lightbox";
@@ -34,6 +35,7 @@ function LibraryActions({ work, onGone }: { work: WorkSummary; onGone: (id: stri
     }
     art.work(work.id).then((found) => {
       useCreate.getState().set({ prompt: typedOf(found.recipe, found.prompt) });
+      recallSections(found.recipe);
       if (work.task) useCreate.getState().select(work.task);
       open();
     }).catch((error: Error) => setProblem(error.message));

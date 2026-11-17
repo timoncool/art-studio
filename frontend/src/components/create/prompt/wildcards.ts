@@ -72,6 +72,7 @@ type State = {
 
 let reading = 0;
 let removals = 0;
+let restoring = false;
 let searching: ReturnType<typeof setTimeout> | undefined;
 
 export const useWildcards = create<State>((set, get) => ({
@@ -150,7 +151,8 @@ export const useWildcards = create<State>((set, get) => ({
   },
   undoRemove: async () => {
     const removed = get().removed;
-    if (!removed) return;
+    if (!removed || restoring) return;
+    restoring = true;
     try {
       for (const item of removed.items) {
         await art.putWildcard(item.name, item.values);
@@ -159,7 +161,10 @@ export const useWildcards = create<State>((set, get) => ({
       }
       set({ removed: null });
     } catch (problem) {
-      set({ saveError: faultOf(problem) });
+      const rest = get().removed;
+      set({ saveError: faultOf(problem), removed: rest ? { id: (removals += 1), items: rest.items } : null });
+    } finally {
+      restoring = false;
     }
     await get().load();
   },

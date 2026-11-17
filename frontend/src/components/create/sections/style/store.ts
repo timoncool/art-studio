@@ -81,15 +81,19 @@ export const useStyle = create<State>((set, get) => ({
     try {
       const subject = get().subject.trim() || undefined;
       const wanted = all ? get().list : toRender(get().list, modelId, subject);
+      const queued: string[] = [];
       for (const style of wanted) {
         try {
           await art.previewStyle(style.id, { model: modelId, subject });
+          queued.push(style.id);
         } catch (problem) {
           set({ renderError: message(problem) });
           break;
         }
       }
       await get().load();
+      const done = get().list.filter((style) => queued.includes(style.id) && !style.preview_job);
+      if (done.length > 0) set((state) => ({ covers: Object.fromEntries([...Object.entries(state.covers), ...done.map((style) => [style.id, (state.covers[style.id] ?? 0) + 1] as const)]) }));
     } finally {
       set({ queuing: false });
     }
