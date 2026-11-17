@@ -37,7 +37,8 @@ describe("the chips of the status line", () => {
   it("show the queue while something waits or it is paused, and lead to it", () => {
     expect(ids(quiet)).not.toContain("queue");
     expect(chipsOf({ ...quiet, queue: { waiting: 3, paused: false } })[1]).toEqual({ id: "queue", tone: "work", key: "frame.chip.queue", values: { count: 3 }, action: "queue" });
-    expect(chipsOf({ ...quiet, queue: { waiting: 0, paused: true } })[1]).toEqual({ id: "queue", tone: "warn", key: "frame.chip.queuePaused", values: { count: 0 }, action: "queue" });
+    expect(chipsOf({ ...quiet, queue: { waiting: 2, paused: true } })[1]).toEqual({ id: "queue", tone: "warn", key: "frame.chip.queuePaused", values: { count: 2 }, action: "queue" });
+    expect(chipsOf({ ...quiet, queue: { waiting: 0, paused: true } }).map((chip) => chip.id)).not.toContain("queue");
     expect(ids({ ...quiet, queue: null })).toEqual(["device"]);
   });
 

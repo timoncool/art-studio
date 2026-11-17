@@ -58,7 +58,13 @@ export default function ResourceMonitor() {
   useEffect(() => { const frame = requestAnimationFrame(() => force((n) => n + 1)); return () => cancelAnimationFrame(frame); }, []); // wait for #dock-slot
   useEffect(() => {
     let alive = true;
+    let reading = false;
     const poll = async () => {
+      if (reading) return;
+      reading = true;
+      try { await readOnce(); } finally { reading = false; }
+    };
+    const readOnce = async () => {
       let s: HwSnapshot;
       try { s = await api.hwSnapshot(); if (alive) { setHw(s); setOk(true); } }
       catch { if (alive) setOk(false); return; }

@@ -6,7 +6,9 @@ import { openHelp, openSettings } from "../../lib/settingsNav";
 import { useCommands } from "../../lib/commands";
 import { modalOpen } from "../../lib/modal";
 import CommandPalette from "./CommandPalette";
-import { SHORTCUTS, matches, typingIn } from "../../lib/shortcuts";
+import { SHORTCUTS, comboOf, matches, typingIn } from "../../lib/shortcuts";
+import { SLOTS, applyLayoutSlot, slotKeys } from "../../lib/layouts";
+import { useUndo } from "../../lib/undo";
 
 // Focus in an input or an open modal: the window's hotkeys are not intercepted.
 function typing(e: KeyboardEvent): boolean {
@@ -73,7 +75,12 @@ export default function Hotkeys() {
       if (typing(e) || modalOpen()) return;
       if (matches(e, "help")) { e.preventDefault(); openHelp(); return; }
       if (matches(e, "settings")) { e.preventDefault(); openSettings("models"); return; }
-      if (matches(e, "shortcuts")) setShown(true);
+      if (matches(e, "shortcuts")) { setShown(true); return; }
+      const combo = comboOf(e);
+      for (let slot = 1; slot <= SLOTS; slot++) {
+        if (combo === slotKeys(slot)) { e.preventDefault(); applyLayoutSlot(slot); return; }
+      }
+      if (matches(e, "undo") && useUndo.getState().takeBackLast()) e.preventDefault();
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);

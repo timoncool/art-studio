@@ -44,7 +44,7 @@ export function chipsOf(facts: StatusFacts): Chip[] {
     const { name, vramBytes } = facts.loaded;
     chips.push(vramBytes === null ? { id: "model", tone: "plain", name } : { id: "model", tone: "plain", name, gb: (vramBytes / GIB).toFixed(1) });
   }
-  if (facts.queue?.paused) chips.push({ id: "queue", tone: "warn", key: "frame.chip.queuePaused", values: { count: facts.queue.waiting }, action: "queue" });
+  if (facts.queue?.paused && facts.queue.waiting > 0) chips.push({ id: "queue", tone: "warn", key: "frame.chip.queuePaused", values: { count: facts.queue.waiting }, action: "queue" });
   else if (facts.queue && facts.queue.waiting > 0) chips.push({ id: "queue", tone: "work", key: "frame.chip.queue", values: { count: facts.queue.waiting }, action: "queue" });
   if (facts.gallery !== undefined) chips.push({ id: "gallery", tone: "plain", key: "frame.chip.gallery", values: { count: facts.gallery }, action: "library" });
   if (facts.autosave === "saving") chips.push({ id: "autosave", tone: "work", key: "frame.chip.saving" });

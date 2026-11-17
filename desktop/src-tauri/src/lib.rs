@@ -260,7 +260,7 @@ struct Shell {
 }
 
 /// Whether the queue has work going: a job that runs, or jobs that wait in a queue that is not paused. A paused queue
-/// starts nothing by itself, and a restart keeps it (SCREENS section 9), so it does not hold the window hidden.
+/// starts nothing by itself, and a restart keeps it (SCREENS section 11), so it does not hold the window hidden.
 fn work_goes_on(queue: &serde_json::Value) -> Option<bool> {
     let running = !queue.get("running")?.is_null();
     let paused = queue.get("paused")?.as_bool()?;

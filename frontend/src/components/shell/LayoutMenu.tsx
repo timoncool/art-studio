@@ -19,9 +19,13 @@ export default function LayoutMenu({ words }: { words: boolean }) {
   const notKept = useLayouts((s) => s.notKept);
   const { apply, saveAs, save, revert, remove, startOver, keepAgain } = useLayouts.getState();
   const trouble = unreadable ? `${t("frame.layout.unreadable")} (${UNREADABLE_CODE})` : notKept ? `${t("frame.layout.notKept")} (${NOT_KEPT_CODE})` : null;
+  const troubleCode = unreadable ? UNREADABLE_CODE : notKept ? NOT_KEPT_CODE : null;
+  const told = useRef<string | null>(null);
   useEffect(() => {
+    if (told.current === troubleCode) return;
+    told.current = troubleCode;
     if (trouble) useStore.getState().pushActivity(trouble, "error");
-  }, [trouble]);
+  }, [trouble, troubleCode]);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [tried, setTried] = useState(false);
