@@ -17,6 +17,8 @@ export default defineConfig({
   },
   define: { __APP_VERSION__: JSON.stringify(appVersion) },
   build: {
+    // `/assets/...` is the service's API for model files: the window's own files must not share that prefix
+    assetsDir: "static",
     rolldownOptions: {
       output: {
         codeSplitting: {
