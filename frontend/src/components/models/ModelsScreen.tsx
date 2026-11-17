@@ -5,6 +5,7 @@ import { named } from "../../lib/a11y";
 import type { Card } from "../../lib/catalog";
 import { useCommands } from "../../lib/commands";
 import { ASSETS_CHANGED, useChanged } from "../../lib/mcpBridge";
+import { arrowOf, heard, MODELS_ARROWS } from "../../lib/keyStore";
 import { typingIn } from "../../lib/shortcuts";
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
@@ -152,20 +153,21 @@ export default function ModelsScreen() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || typingIn(event.target)) return;
+      if (event.defaultPrevented || typingIn(event.target)) return;
       const now = useModels.getState();
       if (now.opened || now.keysOf || useAssets.getState().opened || document.querySelector('.md-dialog, .md-menu, [aria-modal="true"]')) return;
-      if (event.key === "/" || event.code === "Slash") {
+      if (heard(event, "models-search")) {
         event.preventDefault();
         search.current?.focus();
         search.current?.select();
         return;
       }
+      const taken = arrowOf(event, MODELS_ARROWS, heard) ?? (heard(event, "models-open") ? "Enter" : null);
       const first = body.current?.querySelector<HTMLElement>("[data-tile]");
-      if (!first || !gridTakes(event.key, document.activeElement, screen.current, body.current)) return;
+      if (!taken || !first || !gridTakes(taken, document.activeElement, screen.current, body.current)) return;
       event.preventDefault();
       first.focus();
-      if (event.key === "Enter") first.click();
+      if (taken === "Enter") first.click();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

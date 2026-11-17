@@ -19,6 +19,7 @@ import LibraryScreen from "./components/library/LibraryScreen";
 import ModelsScreen from "./components/models/ModelsScreen";
 import Hotkeys from "./components/shell/Hotkeys";
 import FirstRun from "./components/setup/FirstRun";
+import { bindKeyAction } from "./lib/keyStore";
 import { applyUiScale, scaleForKey, setUiScale, storedUiScale, UI_SCALE_EVENT } from "./lib/uiScale";
 
 export default function App() {
@@ -36,24 +37,21 @@ export default function App() {
       if (next === null || next === scale) return;
       scale = setUiScale(next);
     };
-    const onKey = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-      const next = scaleForKey(event.key, scale);
-      if (next === null) return;
-      event.preventDefault();
-      change(next);
-    };
+    const unbind = [
+      bindKeyAction("scale-up", () => change(scaleForKey("+", scale))),
+      bindKeyAction("scale-down", () => change(scaleForKey("-", scale))),
+      bindKeyAction("scale-reset", () => change(scaleForKey("0", scale))),
+    ];
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey || event.deltaY === 0) return;
       event.preventDefault();
       change(scaleForKey(event.deltaY < 0 ? "+" : "-", scale));
     };
     const onScale = (event: Event) => { scale = (event as CustomEvent<number>).detail; };
-    window.addEventListener("keydown", onKey);
     window.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener(UI_SCALE_EVENT, onScale);
     return () => {
-      window.removeEventListener("keydown", onKey);
+      unbind.forEach((off) => off());
       window.removeEventListener("wheel", onWheel);
       window.removeEventListener(UI_SCALE_EVENT, onScale);
     };

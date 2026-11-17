@@ -277,3 +277,15 @@ task is made whole again, a picture that was already made included. A task the s
     screen. The Ctrl+K palette opens over any window, a field and a dialog included (W9); it replaces the earlier rule
     that kept it shut over a dialog. F10 (fullscreen) and `?` (the list) are kept as actions outside the table; F11 is
     "work only" and stays unbound until the frame task binds it.
+45. **Keys, fix round 1.** Every handler of a screen that exists today reads the table (`pressed` on an element,
+    `heard` on the window, which also checks the area and the plain-key rule): the feed, the viewer, the models
+    screen, Create's launch keys, the scale. Moves are one action per direction (`feed-prev`, `feed-next`,
+    `models-up/down/left/right`). Shift extends a walk or a range of ticks and is not part of the key.
+    The viewer follows section 18: F fits, 1 is 100 %, T the film strip; 0 no longer fits and F no longer toggles
+    fullscreen (F10 and the toolbar button do). The details panel stays on I as the extra action `viewer-panel`.
+    The viewer's V and U are `viewer-vary` and `viewer-upscale`; `=` and `_` count as `+` and `-` there.
+    The interface scale is three actions of "Everywhere": `scale-up` (Ctrl++, Ctrl+=), `scale-down` (Ctrl+-, Ctrl+_),
+    `scale-reset` (Ctrl+0). Ctrl+0 is also `canvas-fit`: the area's own action wins in the canvas, so the pair is
+    allowed (yellow); any other action of "Everywhere" on these keys is refused. Not read by a key: Esc of the viewer
+    (a layer closes by Esc), the mention list of the prompt (its arrows, Enter, Tab and Esc belong to the open list,
+    `@` is typed text and no key can replace it), so `prompt-attach` and `viewer-back` stay marked "not read yet".

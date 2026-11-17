@@ -30,6 +30,9 @@ export const ACTIONS: readonly ActionDef[] = [
   a("everywhere", "layout-4", ["Alt+4"]),
   a("everywhere", "fullscreen", ["F10"], true),
   a("everywhere", "shortcuts", ["?"], true),
+  a("everywhere", "scale-up", ["Ctrl++", "Ctrl+="], true),
+  a("everywhere", "scale-down", ["Ctrl+-", "Ctrl+_"], true),
+  a("everywhere", "scale-reset", ["Ctrl+0"], true),
 
   a("feed", "create-go", ["Ctrl+Enter"], true),
   a("feed", "create-first", ["Ctrl+Shift+Enter"], true),
@@ -37,14 +40,15 @@ export const ACTIONS: readonly ActionDef[] = [
   a("feed", "feed-cancel", ["Shift+X"]),
   a("feed", "feed-to-prompt", ["Alt+A"]),
   a("feed", "feed-search", ["/"]),
-  a("feed", "feed-move", ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]),
-  a("feed", "feed-mark", ["Space"]),
-  a("feed", "feed-open", ["Enter"]),
+  a("feed", "feed-prev", ["ArrowUp", "ArrowLeft"], true),
+  a("feed", "feed-next", ["ArrowDown", "ArrowRight"], true),
+  a("feed", "feed-mark", ["Space"], true),
+  a("feed", "feed-open", ["Enter"], true),
   a("feed", "feed-pin", ["I"]),
-  a("feed", "feed-to-canvas", ["E"]),
+  a("feed", "feed-to-canvas", ["E"], true),
   a("feed", "create-upscale", ["U"], true),
   a("feed", "create-vary", ["V"], true),
-  a("feed", "feed-delete", ["Delete"]),
+  a("feed", "feed-delete", ["Delete"], true),
   a("feed", "feed-paste", ["Ctrl+V"]),
 
   a("prompt", "prompt-create", ["Ctrl+Enter"], true),
@@ -56,25 +60,26 @@ export const ACTIONS: readonly ActionDef[] = [
   a("prompt", "prompt-paste", ["Ctrl+V"]),
 
   a("viewer", "viewer-back", ["Escape"]),
-  a("viewer", "viewer-prev", ["ArrowLeft"]),
-  a("viewer", "viewer-next", ["ArrowRight"]),
-  a("viewer", "viewer-actual", ["1"]),
-  a("viewer", "viewer-fit", ["F"]),
-  a("viewer", "viewer-zoom-in", ["+"]),
-  a("viewer", "viewer-zoom-out", ["-"]),
-  a("viewer", "viewer-compare", ["C"]),
-  a("viewer", "viewer-original", ["\\"]),
-  a("viewer", "viewer-strip", ["T"]),
+  a("viewer", "viewer-prev", ["ArrowLeft"], true),
+  a("viewer", "viewer-next", ["ArrowRight"], true),
+  a("viewer", "viewer-actual", ["1"], true),
+  a("viewer", "viewer-fit", ["F"], true),
+  a("viewer", "viewer-zoom-in", ["+"], true),
+  a("viewer", "viewer-zoom-out", ["-"], true),
+  a("viewer", "viewer-compare", ["C"], true),
+  a("viewer", "viewer-original", ["\\"], true),
+  a("viewer", "viewer-strip", ["T"], true),
+  a("viewer", "viewer-panel", ["I"], true),
   a("viewer", "viewer-select-object", ["S"]),
   a("viewer", "viewer-to-canvas", ["E"]),
-  a("viewer", "viewer-upscale", ["U"]),
-  a("viewer", "viewer-vary", ["V"]),
+  a("viewer", "viewer-upscale", ["U"], true),
+  a("viewer", "viewer-vary", ["V"], true),
   a("viewer", "viewer-recompute", ["Ctrl+I"]),
-  a("viewer", "viewer-repeat-all", ["Shift+A"]),
-  a("viewer", "viewer-repeat-no-seed", ["Shift+R"]),
-  a("viewer", "viewer-repeat-prompt", ["Shift+P"]),
-  a("viewer", "viewer-repeat-seed", ["Shift+S"]),
-  a("viewer", "viewer-repeat-size", ["Shift+D"]),
+  a("viewer", "viewer-repeat-all", ["Shift+A"], true),
+  a("viewer", "viewer-repeat-no-seed", ["Shift+R"], true),
+  a("viewer", "viewer-repeat-prompt", ["Shift+P"], true),
+  a("viewer", "viewer-repeat-seed", ["Shift+S"], true),
+  a("viewer", "viewer-repeat-size", ["Shift+D"], true),
 
   a("canvas", "tool-move", ["V"]),
   a("canvas", "tool-hand", ["H"]),
@@ -143,12 +148,15 @@ export const ACTIONS: readonly ActionDef[] = [
   a("library", "library-to-delete", ["X"]),
   a("library", "library-blur", ["B"]),
 
-  a("models", "models-search", ["/"]),
-  a("models", "models-move", ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]),
-  a("models", "models-mark", ["Space"]),
-  a("models", "models-open", ["Enter"]),
-  a("models", "models-download", ["Ctrl+Enter"]),
-  a("models", "models-delete", ["Delete"]),
+  a("models", "models-search", ["/"], true),
+  a("models", "models-up", ["ArrowUp"], true),
+  a("models", "models-down", ["ArrowDown"], true),
+  a("models", "models-left", ["ArrowLeft"], true),
+  a("models", "models-right", ["ArrowRight"], true),
+  a("models", "models-mark", ["Space"], true),
+  a("models", "models-open", ["Enter"], true),
+  a("models", "models-download", ["Ctrl+Enter"], true),
+  a("models", "models-delete", ["Delete"], true),
 
   a("scenarios", "scenarios-step-prev", ["ArrowUp"]),
   a("scenarios", "scenarios-step-next", ["ArrowDown"]),
@@ -195,6 +203,10 @@ export function actionsIn(area: AreaId): readonly ActionDef[] {
 
 export type Conflicts = { red: readonly ActionDef[]; yellow: readonly ActionDef[] };
 
+/** Pairs that may share a key although both are heard in one area: the area's own action wins there (`resolveKey`), the other one acts everywhere else. */
+const AREA_WINS: ReadonlySet<string> = new Set(["scale-reset|canvas-fit"]);
+const areaWins = (a: string, b: string): boolean => AREA_WINS.has(`${a}|${b}`) || AREA_WINS.has(`${b}|${a}`);
+
 /** Who else holds the key. Red: another action in an area where this one is also heard, so one press would be two things. Yellow: the same key in an area apart from this action's, which is allowed. */
 export function conflictsOf(id: string, combo: string, overrides: Overrides): Conflicts {
   const mine = BY_ID.get(id);
@@ -204,7 +216,7 @@ export function conflictsOf(id: string, combo: string, overrides: Overrides): Co
   const yellow: ActionDef[] = [];
   for (const other of ACTIONS) {
     if (other.id === id || !keysIn(other, overrides).includes(combo)) continue;
-    (areasOf(other).some((area) => mineAreas.includes(area)) ? red : yellow).push(other);
+    (areasOf(other).some((area) => mineAreas.includes(area)) && !areaWins(id, other.id) ? red : yellow).push(other);
   }
   return { red, yellow };
 }

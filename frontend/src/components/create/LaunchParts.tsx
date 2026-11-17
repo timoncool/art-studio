@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Copy, Dices, ImageUp, ListRestart, Shuffle, SlidersHorizontal } from "lucide-react";
 import { art, type ModelCard } from "../../lib/art";
+import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
 import { useCreate } from "./createStore";
 import { keptStrength, REFINE, typedStrength, VARIATIONS } from "./launch";
 import { fourVariants, openVariations, pickStartFile, refineShown, repeatExactly, repeatSettings } from "./launchActions";
@@ -83,12 +84,13 @@ export function LaunchModeRow({ leave }: { leave: ReactNode }) {
 /** The launches a finished picture offers, as items of its menu. */
 export function LaunchMenuItems({ work, onPick }: { work: string; onPick: () => void }) {
   const { t } = useTranslation();
-  const item = (Icon: typeof Copy, label: string, run: () => void, keys?: string) => (
-    <button type="button" role="menuitem" aria-keyshortcuts={keys} onClick={() => { onPick(); run(); }}><Icon size={15} />{label}</button>
+  useKeymap();
+  const item = (Icon: typeof Copy, label: string, run: () => void, action?: string) => (
+    <button type="button" role="menuitem" aria-keyshortcuts={action ? keyLabel(action) : undefined} title={action ? withKey(label, action) : undefined} onClick={() => { onPick(); run(); }}><Icon size={15} />{label}</button>
   );
   return (
     <>
-      {item(Shuffle, t("create.launch.vary"), () => openVariations(), "V")}
+      {item(Shuffle, t("create.launch.vary"), () => openVariations(), "create-vary")}
       {item(SlidersHorizontal, t("create.launch.refine"), refineShown)}
       {item(Dices, t("create.launch.fourVariants"), () => void fourVariants(work))}
       {item(Copy, t("create.launch.repeatExactly"), () => void repeatExactly(work))}

@@ -23,11 +23,13 @@ function toggleFullscreen() {
   else document.documentElement.requestFullscreen().catch((e: unknown) => console.warn("[hotkeys] fullscreen:", e));
 }
 
-// The sections that have a key now; "edit" has none until the section exists.
 const SECTION_KEYS: Section[] = ["home", "create", "library", "models", "training", "scenarios", "plugins"];
 
-// Over a modal window these still act: the palette opens over dialogs (W9), fullscreen is the page's.
-const OVER_MODAL: ReadonlySet<string> = new Set(["palette", "fullscreen"]);
+// Over a modal window these still act: the palette opens over dialogs (W9), fullscreen and the scale are the page's.
+const OVER_MODAL: ReadonlySet<string> = new Set(["palette", "fullscreen", "scale-up", "scale-down", "scale-reset"]);
+
+// Held down, only the scale keeps going; the rest act once per press.
+const REPEATING: ReadonlySet<string> = new Set(["scale-up", "scale-down"]);
 
 function SectionKey({ section }: { section: Section }) {
   const setSection = useStore((s) => s.setSection);
@@ -41,6 +43,7 @@ export default function Hotkeys() {
   const [shown, setShown] = useState(false);
   const [palette, setPalette] = useState(false);
   const setSection = useStore((s) => s.setSection);
+  const ready = useStore((s) => s.stage === "ready");
   const group = t("palette.groups.window");
   useFocusArea();
   useKeyAction("palette", () => setPalette(true));
@@ -51,7 +54,6 @@ export default function Hotkeys() {
   useCommands("hotkeys", [
     { id: "fullscreen", label: t("hotkeys.fsWindow"), group, run: toggleFullscreen },
     { id: "shortcuts", label: t("hotkeys.title"), group, run: () => setShown(true) },
-    { id: "settings", label: t("prefs.title"), group, run: () => openSettings("models") },
     ...SECTION_KEYS.map((name) => ({ id: `section-${name}`, label: t("keys.openSection", { name: t(`rail.${name}`) }), group, run: () => setSection(name) })),
     { id: "show-panel-create-settings", label: t("keys.showPanel", { name: t("create.settings") }), group, run: () => { setSection("create"); useCreate.getState().set({ panelOpen: true }); } },
   ]);
@@ -77,6 +79,7 @@ export default function Hotkeys() {
       if (!def) return;
       if (!OVER_MODAL.has(def.id) && modalOpen()) return;
       e.preventDefault();
+      if (e.repeat && !REPEATING.has(def.id)) return;
       runHandler(def.id);
     };
     window.addEventListener("keydown", h);
@@ -84,7 +87,7 @@ export default function Hotkeys() {
   }, []);
   return (
     <>
-      {SECTION_KEYS.map((name) => <SectionKey key={name} section={name} />)}
+      {ready && SECTION_KEYS.map((name) => <SectionKey key={name} section={name} />)}
       {shown && <KeysList onClose={() => setShown(false)} />}
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
     </>

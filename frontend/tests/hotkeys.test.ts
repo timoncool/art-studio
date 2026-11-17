@@ -18,7 +18,7 @@ let root: Root | undefined;
 let host: HTMLDivElement | undefined;
 
 beforeEach(async () => {
-  useStore.setState({ section: "home" });
+  useStore.setState({ section: "home", stage: "ready" });
   const i18n = createInstance();
   await i18n.init({ resources: { en: { t: en } }, lng: "en", defaultNS: "t", interpolation: { escapeValue: false } });
   host = document.createElement("div");

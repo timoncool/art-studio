@@ -3,7 +3,7 @@ import type { ModelCard, Recipe, Work } from "../src/lib/art";
 import { mainLabel } from "../src/components/create/createLogic";
 import { useCreate, type PlanLine, type TaskView, type UnitView } from "../src/components/create/createStore";
 import {
-  blocking, buttonMenu, clock, endedSince, exactRecipe, headerStatus, keptStrength, launchKey, launchProblems, leftOf, outcomeOf, paceAfter, progressLine, refineRecipe,
+  blocking, buttonMenu, clock, endedSince, exactRecipe, headerStatus, keptStrength, launchProblems, leftOf, outcomeOf, paceAfter, progressLine, refineRecipe,
   remaining, repeatedSettings, routeOf, span, stageKey, startOnStage, typedStrength, withNewSeeds, type Fixes, type LaunchState,
 } from "../src/components/create/launch";
 import { fourVariants, repeatExactly } from "../src/components/create/launchActions";
@@ -203,26 +203,6 @@ describe("times", () => {
     expect(remaining(3600)).toEqual({ key: "create.launch.leftHours", values: { hours: 1, minutes: 0 } });
     expect(remaining(4500)).toEqual({ key: "create.launch.leftHours", values: { hours: 1, minutes: 15 } });
     expect(remaining(-4)).toEqual(seconds(5));
-  });
-});
-
-describe("the single keys of a finished picture", () => {
-  const press = (change: Partial<Parameters<typeof launchKey>[0]>) => launchKey({ key: "", code: "", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, repeat: false, ...change });
-  it("reads V as variations and U as upscale by the key's place, whatever the layout types", () => {
-    expect(press({ key: "v", code: "KeyV" })).toBe("vary");
-    expect(press({ key: "м", code: "KeyV" })).toBe("vary");
-    expect(press({ key: "u", code: "KeyU" })).toBe("upscale");
-    expect(press({ key: "г", code: "KeyU" })).toBe("upscale");
-    expect(press({ key: "V" })).toBe("vary");
-    expect(press({ key: "u" })).toBe("upscale");
-    expect(press({ key: "e", code: "KeyE" })).toBeNull();
-  });
-  it("is silent with a modifier held and while the key repeats", () => {
-    expect(press({ key: "v", code: "KeyV", ctrlKey: true })).toBeNull();
-    expect(press({ key: "v", code: "KeyV", metaKey: true })).toBeNull();
-    expect(press({ key: "u", code: "KeyU", altKey: true })).toBeNull();
-    expect(press({ key: "V", code: "KeyV", shiftKey: true })).toBeNull();
-    expect(press({ key: "u", code: "KeyU", repeat: true })).toBeNull();
   });
 });
 

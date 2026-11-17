@@ -1,6 +1,8 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { actionOf, keysIn, parseOverrides, showKey, type Overrides } from "./keymap";
-import { comboOf } from "./shortcuts";
+import { actionOf, areasOf, isPlainKey, keysIn, parseOverrides, showKey, type Overrides } from "./keymap";
+import { areaAt } from "./keyArea";
+import { comboOf, typingIn, type KeyLike } from "./shortcuts";
+import { useStore } from "../store";
 
 const STORAGE_KEY = "art-studio:keys";
 
@@ -55,11 +57,35 @@ export function keysOf(id: string): readonly string[] {
   return def ? keysIn(def, snapshot.overrides) : [];
 }
 
-/** Whether the key event is one of the action's keys now. */
-export function pressed(event: KeyboardEvent, id: string): boolean {
+/** Whether the key event is one of the action's keys now. The caller owns the place: an element's own handler. */
+export function pressed(event: KeyLike, id: string): boolean {
   const combo = comboOf(event);
   return combo !== null && keysOf(id).includes(combo);
 }
+
+/** The press with Shift taken off, for the keys where Shift only extends the action (a walk over tiles, a range of ticks). */
+export const withoutShift = (event: KeyLike): KeyLike => ({ key: event.key, code: event.code, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, shiftKey: false });
+
+/** `pressed`, and the press is in the action's area and is not a plain key typed into a field. For a handler on the window. */
+export function heard(event: KeyLike & { target?: EventTarget | null }, id: string): boolean {
+  const def = actionOf(id);
+  const combo = comboOf(event);
+  if (!def || combo === null || !keysOf(id).includes(combo)) return false;
+  const target = event.target instanceof Element ? event.target : null;
+  if (!areasOf(def).includes(areaAt(target, useStore.getState().section))) return false;
+  return !(isPlainKey(combo) && (typingIn(event.target ?? null) || event.target instanceof HTMLSelectElement));
+}
+
+/** Which of four actions of one set of arrows the press is, by the key each holds now: the arrow it stands for, or null. */
+export function arrowOf<E extends KeyLike>(event: E, ids: { up: string; down: string; left: string; right: string }, test: (event: E, id: string) => boolean = pressed): "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight" | null {
+  if (test(event, ids.up)) return "ArrowUp";
+  if (test(event, ids.down)) return "ArrowDown";
+  if (test(event, ids.left)) return "ArrowLeft";
+  if (test(event, ids.right)) return "ArrowRight";
+  return null;
+}
+
+export const MODELS_ARROWS = { up: "models-up", down: "models-down", left: "models-left", right: "models-right" } as const;
 
 /** The first key of an action as it is printed, or an empty text when it has none. */
 export function keyLabel(id: string): string {
@@ -104,6 +130,12 @@ export const isPaletteOpen = (): boolean => paletteOpen;
 
 const handlers = new Map<string, () => void>();
 
+/** Binds `handler` to the action until the returned function is called. One handler per action. */
+export function bindKeyAction(id: string, handler: () => void): () => void {
+  handlers.set(id, handler);
+  return () => { if (handlers.get(id) === handler) handlers.delete(id); };
+}
+
 /** Runs `handler` when the keys of the action are pressed in its area, while the caller is mounted; null leaves the action unbound. */
 export function useKeyAction(id: string, handler: (() => void) | null): void {
   const latest = useRef(handler);
@@ -111,11 +143,19 @@ export function useKeyAction(id: string, handler: (() => void) | null): void {
   const bound = handler !== null;
   useEffect(() => {
     if (!bound) return;
-    const run = () => latest.current?.();
-    handlers.set(id, run);
-    return () => { if (handlers.get(id) === run) handlers.delete(id); };
+    return bindKeyAction(id, () => latest.current?.());
   }, [id, bound]);
 }
 
 export const hasHandler = (id: string): boolean => handlers.has(id);
 export const runHandler = (id: string): void => { handlers.get(id)?.(); };
+
+/** Reads the kept keys again, or tries once more to keep the ones in use. */
+export function retryKeys(): void {
+  if (snapshot.problem === "unsaved") {
+    commit(snapshot.overrides);
+    return;
+  }
+  snapshot = load();
+  listeners.forEach((listener) => listener());
+}

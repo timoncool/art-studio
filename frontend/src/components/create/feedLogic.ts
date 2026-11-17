@@ -1,4 +1,6 @@
 import type { Recipe, Size, Work, WorkSummary } from "../../lib/art";
+import { pressed, withoutShift } from "../../lib/keyStore";
+import type { KeyLike } from "../../lib/shortcuts";
 import type { Lineage, Marks } from "./createLogic";
 import type { TaskView, UnitView } from "./createStore";
 
@@ -99,31 +101,28 @@ export type FeedKey =
   | { do: "all" }
   | { do: "clear" };
 
-/** The keys of the feed that act on the picture of the focused cell, by physical key so any layout works. */
+/** The keys of the feed that act on the picture of the focused cell. */
 export type KeyedItem = "upscale" | "similar" | "edit";
-const ITEM_KEYS: Record<string, KeyedItem> = { KeyU: "upscale", KeyV: "similar", KeyE: "edit" };
 
-type KeyEvent = { key: string; code: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean };
-
-/** What a key does in the feed: the cells are walked with the arrows, marked with Space, opened with Enter. */
-export function feedKey(order: string[], focus: string | null, event: KeyEvent, hasSelection: boolean): FeedKey | null {
+/** What a key does in the feed, by the keys the table holds now: the cells are walked, marked and opened; Shift extends a walk. Home, End, Escape and Ctrl+A are not in the table. */
+export function feedKey(order: string[], focus: string | null, event: KeyLike, hasSelection: boolean): FeedKey | null {
   if (order.length === 0) return null;
   const at = focus ? order.indexOf(focus) : -1;
   const current = at >= 0 ? order[at] : order[0];
-  const ctrl = event.ctrlKey || event.metaKey;
+  const item = pressed(event, "create-upscale") ? "upscale" : pressed(event, "create-vary") ? "similar" : pressed(event, "feed-to-canvas") ? "edit" : null;
+  if (item) return { do: "item", item, id: current };
+  const bare = withoutShift(event);
+  const extend = event.shiftKey;
+  if (pressed(bare, "feed-next")) return { do: "focus", id: order[Math.min(order.length - 1, at + 1)], extend };
+  if (pressed(bare, "feed-prev")) return { do: "focus", id: order[Math.max(0, at - 1)], extend };
+  if (pressed(bare, "feed-mark")) return { do: "toggle", id: current };
+  if (pressed(bare, "feed-open")) return { do: "open", id: current };
+  if (pressed(bare, "feed-delete")) return { do: "remove" };
   if (event.altKey) return null;
-  if (!ctrl && !event.shiftKey && event.code in ITEM_KEYS) return { do: "item", item: ITEM_KEYS[event.code], id: current };
-  switch (event.key) {
-    case "ArrowDown": case "ArrowRight": return { do: "focus", id: order[Math.min(order.length - 1, at + 1)], extend: event.shiftKey };
-    case "ArrowUp": case "ArrowLeft": return { do: "focus", id: order[Math.max(0, at - 1)], extend: event.shiftKey };
-    case "Home": return { do: "focus", id: order[0], extend: event.shiftKey };
-    case "End": return { do: "focus", id: order[order.length - 1], extend: event.shiftKey };
-    case " ": return { do: "toggle", id: current };
-    case "Enter": return { do: "open", id: current };
-    case "Delete": return { do: "remove" };
-    case "Escape": return hasSelection ? { do: "clear" } : null;
-    default: return ctrl && event.code === "KeyA" ? { do: "all" } : null;
-  }
+  if (event.key === "Home") return { do: "focus", id: order[0], extend };
+  if (event.key === "End") return { do: "focus", id: order[order.length - 1], extend };
+  if (event.key === "Escape") return hasSelection ? { do: "clear" } : null;
+  return (event.ctrlKey || event.metaKey) && event.code === "KeyA" ? { do: "all" } : null;
 }
 
 /** The finished works of the selected cells, in the feed's order. */

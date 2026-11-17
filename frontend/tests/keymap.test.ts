@@ -64,7 +64,9 @@ describe("the default table is section 18", () => {
       const seen = new Map<string, string>();
       for (const def of actionsIn(area)) {
         for (const key of def.keys) {
-          expect(seen.get(key), `${key} in ${area}: ${def.id} and ${seen.get(key)}`).toBeUndefined();
+          const other = seen.get(key);
+          const byRule = (a: string, b: string | undefined) => a === "scale-reset" && b === "canvas-fit" || a === "canvas-fit" && b === "scale-reset";
+          expect(other === undefined || byRule(def.id, other), `${key} in ${area}: ${def.id} and ${other}`).toBe(true);
           seen.set(key, def.id);
         }
       }
@@ -82,10 +84,10 @@ describe("the table by area, whole", () => {
   const own = (area: AreaId) => ACTIONS.filter((def) => def.area === area).flatMap((def) => def.keys).sort();
   const arrows = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
   const expected: Record<AreaId, string[]> = {
-    everywhere: [..."12345678"].map((n) => `Ctrl+${n}`).concat(["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Ctrl+K", "Ctrl+P", "Ctrl+,", "F1", "F11", "Ctrl+Z", "Ctrl+Shift+Z", "F10", "?"]),
+    everywhere: [..."12345678"].map((n) => `Ctrl+${n}`).concat(["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Ctrl+K", "Ctrl+P", "Ctrl+,", "F1", "F11", "Ctrl+Z", "Ctrl+Shift+Z", "F10", "?", "Ctrl++", "Ctrl+=", "Ctrl+-", "Ctrl+_", "Ctrl+0"]),
     feed: ["Ctrl+Enter", "Ctrl+Shift+Enter", "Ctrl+Alt+Enter", "Shift+X", "Alt+A", "/", ...arrows, "Space", "Enter", "I", "E", "U", "V", "Delete", "Ctrl+V"],
     prompt: ["Ctrl+Enter", "Alt+ArrowUp", "Alt+ArrowDown", "Alt+L", "@", "Ctrl+Shift+M", "Ctrl+V"],
-    viewer: ["Escape", "ArrowLeft", "ArrowRight", "1", "F", "+", "-", "C", "\\", "T", "S", "E", "U", "V", "Ctrl+I", "Shift+A", "Shift+R", "Shift+P", "Shift+S", "Shift+D"],
+    viewer: ["Escape", "ArrowLeft", "ArrowRight", "1", "F", "+", "-", "C", "\\", "T", "I", "S", "E", "U", "V", "Ctrl+I", "Shift+A", "Shift+R", "Shift+P", "Shift+S", "Shift+D"],
     canvas: [..."VHSMLWBEGUTIJKOYCAFP", "Shift+C", "Shift+R", "X", "D", "[", "]", "Space", "\\", "Z", "Q", "Ctrl+T", "Ctrl+J", "Ctrl+G", "Ctrl+E", "Ctrl+A", "Ctrl+D", "Ctrl+Shift+I",
       "Shift+N", "Shift+B", "Ctrl+V", "Ctrl+0", "Ctrl+Alt+0", "Ctrl+I", "Ctrl+Enter", "Ctrl+Alt+Enter", "Enter", "Tab", "Escape"],
     pose: ["1", "2", "3", "Ctrl+Shift+F", "Enter", "Escape"],
@@ -105,9 +107,10 @@ describe("the table by area, whole", () => {
     const named = /^(Arrow(Up|Down|Left|Right)|Enter|Escape|Delete|Tab|Space|F\d{1,2})$/;
     for (const def of ACTIONS) {
       for (const key of def.keys) {
-        const parts = key.split("+");
-        const token = key.endsWith("++") ? "+" : key === "+" ? "+" : parts[parts.length - 1] === "" ? "+" : parts[parts.length - 1];
-        const mods = key === "+" ? [] : parts.slice(0, -1);
+        const plus = key === "+" || key.endsWith("++");
+        const parts = (plus ? key.slice(0, -1) : key).split("+");
+        const token = plus ? "+" : parts[parts.length - 1];
+        const mods = plus ? parts.filter(Boolean) : parts.slice(0, -1);
         expect(mods.every((mod, at) => ["Ctrl", "Alt", "Shift"].indexOf(mod) >= 0 && (at === 0 || ["Ctrl", "Alt", "Shift"].indexOf(mods[at - 1]) < ["Ctrl", "Alt", "Shift"].indexOf(mod))), `${def.id} ${key}`).toBe(true);
         expect(named.test(token) || token.length === 1, `${def.id} ${key}`).toBe(true);
         if (token.length === 1 && /[A-Za-z]/.test(token)) expect(token, `${def.id} ${key}`).toBe(token.toUpperCase());

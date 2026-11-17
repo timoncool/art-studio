@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Plus, RotateCcw, Search, TriangleAlert, X } from "lucide-react";
 import { ACTIONS, AREAS, conflictsOf, keysIn, showKey, type ActionDef } from "../../lib/keymap";
-import { resetAllKeys, resetKeys, setKeys, setRecording, useKeymap } from "../../lib/keyStore";
+import { resetAllKeys, resetKeys, retryKeys, setKeys, setRecording, useKeymap } from "../../lib/keyStore";
 import { comboOf } from "../../lib/shortcuts";
 import { useEscapeLayer } from "../../lib/escape";
 import { actionName } from "../../lib/keyNames";
@@ -75,7 +75,11 @@ export default function KeysSection() {
     <div className="space-y-3 max-w-2xl">
       {problem && (
         <p role="alert" className="flex items-start gap-2 rounded-lg border border-[var(--color-warn)] px-3 py-2 text-[12px]">
-          <TriangleAlert size={14} className="mt-0.5 shrink-0 text-[var(--color-warn)]" />{t(`keys.problem.${problem}`)}
+          <TriangleAlert size={14} className="mt-0.5 shrink-0 text-[var(--color-warn)]" />
+          <span className="flex-1">{t(`keys.problem.${problem}`)}</span>
+          <button type="button" onClick={problem === "unreadable" ? resetAllKeys : retryKeys} className="shrink-0 underline hover:no-underline">
+            {problem === "unreadable" ? t("keys.resetAll") : t("keys.retry")}
+          </button>
         </p>
       )}
       <div className="flex items-center gap-2">
@@ -89,7 +93,12 @@ export default function KeysSection() {
         </button>
       </div>
       <p className="text-[11px] text-[var(--color-muted)]">{t("keys.legend")}</p>
-      {groups.length === 0 && <p className="text-[13px] text-[var(--color-muted)]">{t("keys.none", { query })}</p>}
+      {groups.length === 0 && (
+        <p className="text-[13px] text-[var(--color-muted)]">
+          {t("keys.none", { query })}{" "}
+          <button type="button" onClick={() => setQuery("")} className="underline hover:no-underline">{t("keys.resetFilter")}</button>
+        </p>
+      )}
       {groups.map(({ area, rows }) => (
         <section key={area} aria-label={t(`keys.area.${area}`)} className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)]/40">
           <h4 className="px-3 pt-2 pb-1 text-[11px] uppercase tracking-wide text-[var(--color-muted)]">{t(`keys.area.${area}`)}</h4>

@@ -90,8 +90,19 @@ describe("the key editor", () => {
     expect(keysOf("help")).toEqual(["F1"]);
   });
 
+  it("offers to reset the filter when nothing is found (section 15)", async () => {
+    const search = document.querySelector<HTMLInputElement>('input[aria-label="Find by name or key"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "zzzz");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(row("palette")).toBeNull();
+    await click(Array.from(document.querySelectorAll("button")).find((b) => b.textContent === "Reset the filter") ?? null);
+    expect(row("palette")).not.toBeNull();
+  });
+
   it("removes a key from an action", async () => {
-    await click(row("feed-move").querySelector('button[aria-label="Remove ↑: Move over the tiles"]'));
-    expect(keysOf("feed-move")).toEqual(["ArrowDown", "ArrowLeft", "ArrowRight"]);
+    await click(row("feed-prev").querySelector('button[aria-label="Remove ↑: Previous tile"]'));
+    expect(keysOf("feed-prev")).toEqual(["ArrowLeft"]);
   });
 });

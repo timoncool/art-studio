@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, GraduationCap, House, Images, ListOrdered, Puzzle, Sparkles, Workflow } from "lucide-react";
+import { useKeymap, withKey } from "../../lib/keyStore";
 import { useStore, type Section } from "../../store";
 
 const ICONS: Record<Section, ComponentType<{ size?: number; strokeWidth?: number }>> = {
@@ -13,6 +14,7 @@ export default function Rail() {
   const { t } = useTranslation();
   const section = useStore((s) => s.section);
   const setSection = useStore((s) => s.setSection);
+  useKeymap();
   const item = (name: Section) => {
     const Icon = ICONS[name];
     const on = name === section;
@@ -20,6 +22,7 @@ export default function Rail() {
       <button
         key={name}
         type="button"
+        title={withKey(t(`rail.${name}`), `section-${name}`)}
         aria-current={on ? "page" : undefined}
         onClick={() => setSection(name)}
         className={`relative w-[76px] pt-2 pb-1.5 rounded-lg flex flex-col items-center gap-1 text-[10.5px] leading-tight transition-colors ${on ? "bg-[var(--color-surface-2)] text-[var(--color-text)] shadow-[inset_0_1px_0_var(--color-hairline)]" : "text-[var(--color-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface)]"}`}

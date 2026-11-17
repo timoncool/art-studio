@@ -3,8 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { ModelCard, Size } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
 import { openSettings } from "../../lib/settingsNav";
-import { typingIn } from "../../lib/shortcuts";
-import { pressed } from "../../lib/keyStore";
+import { heard } from "../../lib/keyStore";
 import { mainLabel, sameAsTask, type MainLabel } from "./createLogic";
 import { useCreate, type TaskView } from "./createStore";
 import { useSize } from "./form/hooks";
@@ -141,10 +140,10 @@ export function useLaunchCommands(launch: Launch) {
 export function useLaunchKeys() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || typingIn(event.target) || event.target instanceof HTMLSelectElement) return;
-      const key = event.repeat ? null : pressed(event, "create-vary") ? "vary" : pressed(event, "create-upscale") ? "upscale" : null;
-      if (!key) return;
+      if (event.defaultPrevented || event.repeat) return;
       const state = useCreate.getState();
+      const key = heard(event, state.viewing ? "viewer-vary" : "create-vary") ? "vary" : heard(event, state.viewing ? "viewer-upscale" : "create-upscale") ? "upscale" : null;
+      if (!key) return;
       // the viewer is itself a modal; anything modal above it, or above the screen, keeps its keys
       if (document.querySelectorAll('[aria-modal="true"]').length > (state.viewing ? 1 : 0)) return;
       if (state.viewing) {

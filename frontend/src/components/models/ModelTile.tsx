@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUpCircle, BellOff, Check, CircleSlash, Clock, Coins, Download, Heart, ImageOff, Lock, Split, Star } from "lucide-react";
 import { named } from "../../lib/a11y";
+import { pressed, withoutShift } from "../../lib/keyStore";
 import type { Access, Card } from "../../lib/catalog";
 import Cover from "./Cover";
 import { baseWord, blurRadius, dateWord, HOVER_STEP_MS, menuAt, tileMark, tileQuants, type Family, type Ignored, type MenuAt, type Owned } from "./modelsLogic";
@@ -66,10 +67,8 @@ export default function ModelTile({ card, families, tile, adult, owned, ignored,
       <button type="button" className={`md-tile${mark ? ` ${mark}` : ""}${picked ? " picked" : ""}`} data-tile={key} aria-label={card.author ? `${card.name}, ${card.author}` : card.name}
         onClick={(event) => (event.ctrlKey || event.metaKey || event.shiftKey ? toggle() : onOpen())}
         onKeyDown={(event) => {
-          if (event.altKey) return;
-          const held = event.ctrlKey || event.metaKey;
-          if (event.key === " " && !held) { event.preventDefault(); toggle(); }
-          if (event.key === "Enter" && held) { event.preventDefault(); usePicks.getState().download(); }
+          if (pressed(withoutShift(event), "models-mark")) { event.preventDefault(); toggle(); }
+          if (pressed(event, "models-download")) { event.preventDefault(); usePicks.getState().download(); }
         }}
         onKeyUp={(event) => { if (event.key === " ") event.preventDefault(); }}
         onContextMenu={(event) => { event.preventDefault(); onMenu(menuAt(event)); }}

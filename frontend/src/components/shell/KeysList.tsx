@@ -37,7 +37,12 @@ export default function KeysList({ onClose }: { onClose: () => void }) {
             className="flex-1 bg-transparent text-[13px] focus:outline-none" />
         </div>
         <div className="overflow-y-auto p-2">
-          {groups.length === 0 && <p className="px-3 py-2 text-[13px] text-[var(--color-muted)]">{t("keys.none", { query })}</p>}
+          {groups.length === 0 && (
+            <p className="px-3 py-2 text-[13px] text-[var(--color-muted)]">
+              {t("keys.none", { query })}{" "}
+              <button type="button" onClick={() => setQuery("")} className="underline hover:no-underline">{t("keys.resetFilter")}</button>
+            </p>
+          )}
           {groups.map(({ area, rows }) => (
             <section key={area} aria-label={t(`keys.area.${area}`)} className="mb-2">
               <h3 className="px-3 pt-2 pb-1 text-[11px] uppercase tracking-wide text-[var(--color-muted)]">{t(`keys.area.${area}`)}</h3>

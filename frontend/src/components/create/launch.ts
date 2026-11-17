@@ -173,17 +173,6 @@ export function remaining(seconds: number): Words {
   return { key: "create.launch.leftHours", values: { hours: Math.floor(minutes / 60), minutes: minutes % 60 } };
 }
 
-export type LaunchKey = "vary" | "upscale";
-type KeyFields = { key: string; code: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean; repeat: boolean };
-
-/** The single keys of a finished picture, by their place on the keyboard so any layout gives them: V opens its variations, U its enlargement. */
-export function launchKey(event: KeyFields): LaunchKey | null {
-  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.repeat) return null;
-  if (event.code === "KeyV" || (!event.code && event.key.toLowerCase() === "v")) return "vary";
-  if (event.code === "KeyU" || (!event.code && event.key.toLowerCase() === "u")) return "upscale";
-  return null;
-}
-
 type Paced = Pick<UnitView, "step" | "pace" | "stepAt">;
 
 /** The measured seconds per step after a progress event; the way to the first step holds the model's loading and is not a sample. */

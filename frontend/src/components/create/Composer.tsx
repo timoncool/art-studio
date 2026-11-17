@@ -8,7 +8,7 @@ import { MainButton, ProblemList, RouteLine } from "./LaunchButton";
 import { useLaunch, useLaunchCommands } from "./useLaunch";
 import { LaunchModeRow } from "./LaunchParts";
 import { takePromptFocus } from "./promptFocus";
-import { pressed } from "../../lib/keyStore";
+import { heard } from "../../lib/keyStore";
 import PromptBlock from "./prompt/PromptBlock";
 import ReferencesHost, { ReferenceButton } from "./sections/references/Host";
 
@@ -96,8 +96,8 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
         setMode(null);
         return;
       }
-      const ahead = pressed(event, "create-first");
-      if (ahead || pressed(event, "create-go") || pressed(event, "prompt-create")) {
+      const ahead = heard(event, "create-first");
+      if (ahead || heard(event, "create-go") || heard(event, "prompt-create")) {
         event.preventDefault();
         goRef.current({ ahead });
         return;

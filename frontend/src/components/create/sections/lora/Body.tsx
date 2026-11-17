@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Plus, RotateCcw, X } from "lucide-react";
 import type { Asset, ModelCard } from "../../../../lib/art";
 import { fmtBytes } from "../../../../lib/format";
+import { useKeymap, withKey } from "../../../../lib/keyStore";
 import Cover from "../../../models/Cover";
 import { blurRadius } from "../../../models/modelsLogic";
 import { useModels } from "../../../models/modelsStore";
@@ -115,6 +116,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
   const error = useLora((s) => s.error);
   const bootError = useLora((s) => s.bootError);
   const open = useLora((s) => s.open);
+  useKeymap();
   const prompt = useCreate((s) => s.prompt);
   const cannot = !!model && !model.caps.lora;
   const modelName = model ? model.name : "";
@@ -142,7 +144,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
           {entries.map((entry) => <EntryCard key={entry.asset} entry={entry} model={model} asset={assets.find((one) => one.id === entry.asset)} ready={phase === "ready"} />)}
         </ul>
       )}
-      <button type="button" className="cr-chip lr-add" disabled={cannot} title={cannot ? t("lora.reason.unsupported", { model: modelName }) : undefined} onClick={() => open(false)}>
+      <button type="button" className="cr-chip lr-add" disabled={cannot} title={cannot ? t("lora.reason.unsupported", { model: modelName }) : withKey(t("lora.add"), "prompt-lora")} onClick={() => open(false)}>
         <Plus size={16} />{t("lora.add")}
       </button>
       {launched.added.length > 0 && <small className="lr-muted lr-length">{t("lora.willAdd", { words: launched.added.join(", ") })}</small>}

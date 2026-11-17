@@ -6,6 +6,7 @@ import type { ModelCard } from "../../lib/art";
 import type { Asset, Media } from "../../lib/catalog";
 import { catalog } from "../../lib/catalogClient";
 import { useEscapeLayer } from "../../lib/escape";
+import { arrowOf, MODELS_ARROWS, pressed, withoutShift } from "../../lib/keyStore";
 import { fmtBytes } from "../../lib/format";
 import { useAssets } from "./assetsStore";
 import Cover from "./Cover";
@@ -173,26 +174,26 @@ export default function MineGrid({ families, word, scroller, chosen: chosenSet, 
   const onKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const at = Number((event.target as HTMLElement).closest<HTMLElement>("[data-index]")?.dataset.index ?? NaN);
     if (!Number.isInteger(at)) return;
-    const asks = event.code === "KeyA" ? "all" : event.key === " " ? "tick" : event.code === "KeyB" ? "several" : null;
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && asks === "all") {
+    const bare = withoutShift(event);
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === "KeyA") {
       event.preventDefault();
       act.choose(order);
       return;
     }
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.key === "Delete") {
+    if (pressed(bare, "models-delete")) {
       event.preventDefault();
       const all = shown.filter((asset) => ticked.includes(asset.id));
       act.askDelete(all.length > 0 ? all : [shown[at]]);
       return;
     }
-    if (asks === "tick" || asks === "several") {
+    const mark = pressed(bare, "models-mark");
+    if (mark || (event.code === "KeyB" && !event.ctrlKey && !event.metaKey && !event.altKey)) {
       event.preventDefault();
-      if (asks === "tick") tick(shown[at].id, event.shiftKey);
+      if (mark) tick(shown[at].id, event.shiftKey);
       else act.setSeveral(!several);
       return;
     }
-    const to = stepIndex(at, event.key, columns, shown.length);
+    const to = stepIndex(at, arrowOf(bare, MODELS_ARROWS) ?? "", columns, shown.length);
     if (to === null) return;
     event.preventDefault();
     const scroll = scroller.current;

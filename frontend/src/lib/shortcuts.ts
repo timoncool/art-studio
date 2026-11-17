@@ -1,10 +1,13 @@
+/** What of a key press the table reads; a keyboard event, a React one and a plain object all fit. */
+export type KeyLike = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">;
+
 const MODIFIERS = new Set(["Control", "Shift", "Alt", "Meta"]);
 // a key that types a letter of another alphabet in this layout is named by its place on an English keyboard
 const PLACES: Record<string, string> = { Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backquote: "`", Minus: "-", Equal: "=", Backslash: "\\" };
 
 /** The keys pressed as a combo like "Ctrl+Shift+Z": letters and digits by their place on the keyboard, so any layout
  * gives the same combo; other characters as typed, their Shift already in them. Only modifiers held: null. */
-export function comboOf(e: KeyboardEvent): string | null {
+export function comboOf(e: KeyLike): string | null {
   if (MODIFIERS.has(e.key)) return null;
   const digit = e.shiftKey && !/^\d$/.test(e.key) ? undefined : /^Digit(\d)$/.exec(e.code)?.[1];
   const letter = /^Key([A-Z])$/.exec(e.code)?.[1] ?? digit;
