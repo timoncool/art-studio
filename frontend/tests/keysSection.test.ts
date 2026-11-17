@@ -77,6 +77,39 @@ describe("the key editor", () => {
     expect(keysOf("create-go")).toEqual(["Ctrl+Enter"]);
   });
 
+  it("refuses a plain key for an action of the prompt field, with the reason named", async () => {
+    await click(addButton("prompt-lora"));
+    await record("l", "KeyL");
+    expect(keysOf("prompt-lora")).toEqual(["Alt+L"]);
+    expect(row("prompt-lora").querySelector('[role="alert"]')?.textContent).toContain("typed as text in the prompt field");
+    await click(addButton("prompt-create"));
+    await record("g", "KeyG");
+    expect(keysOf("prompt-create")).toEqual(["Ctrl+Enter"]);
+    await click(addButton("create-feed-prompt-older"));
+    await record("j", "KeyJ", { shiftKey: true });
+    expect(keysOf("create-feed-prompt-older")).toEqual(["Alt+ArrowUp"]);
+  });
+
+  it("accepts a plain key for the feed, and a Ctrl chord for the prompt field", async () => {
+    await click(addButton("create-go"));
+    await record("g", "KeyG");
+    expect(keysOf("create-go")).toEqual(["Ctrl+Enter", "G"]);
+    await click(addButton("prompt-lora"));
+    await record("l", "KeyL", { ctrlKey: true, shiftKey: true });
+    expect(keysOf("prompt-lora")).toEqual(["Alt+L", "Ctrl+Shift+L"]);
+  });
+
+  it("refuses a key that the same area already reads for one of the extra actions", async () => {
+    await click(addButton("feed-mark"));
+    await record("a", "KeyA", { ctrlKey: true });
+    expect(keysOf("feed-mark")).toEqual(["Space"]);
+    expect(row("feed-mark").querySelector('[role="alert"]')?.textContent).toContain("Select all tiles");
+    await click(addButton("models-mark"));
+    await record("b", "KeyB");
+    expect(keysOf("models-mark")).toEqual(["Space"]);
+    expect(row("models-mark").querySelector('[role="alert"]')?.textContent).toContain("Choose several files");
+  });
+
   it("resets one action and then all of them", async () => {
     await click(addButton("palette"));
     await record("p", "KeyP", { ctrlKey: true, shiftKey: true });

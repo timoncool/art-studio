@@ -174,7 +174,7 @@ export default function MineGrid({ families, word, scroller, chosen: chosenSet, 
   const onKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const at = Number((event.target as HTMLElement).closest<HTMLElement>("[data-index]")?.dataset.index ?? NaN);
     if (!Number.isInteger(at)) return;
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === "KeyA") {
+    if (pressed(event, "models-select-all")) {
       event.preventDefault();
       act.choose(order);
       return;
@@ -192,7 +192,7 @@ export default function MineGrid({ families, word, scroller, chosen: chosenSet, 
       if (!opens && event.key === "Enter" && !event.ctrlKey && !event.metaKey) { event.preventDefault(); return; }
     }
     const mark = pressedLoose(event, "models-mark");
-    if (mark || (event.code === "KeyB" && !event.ctrlKey && !event.metaKey && !event.altKey)) {
+    if (mark || pressed(event, "models-several")) {
       event.preventDefault();
       if (mark) tick(shown[at].id, extendsBy(event, "models-mark"));
       else act.setSeveral(!several);

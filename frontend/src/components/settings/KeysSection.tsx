@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Plus, RotateCcw, Search, TriangleAlert, X } from "lucide-react";
-import { ACTIONS, AREAS, conflictsOf, keysIn, showKey, type ActionDef } from "../../lib/keymap";
+import { ACTIONS, AREAS, conflictsOf, keysIn, showKey, typedInField, type ActionDef } from "../../lib/keymap";
 import { resetAllKeys, resetKeys, retryKeys, setKeys, setRecording, useKeymap } from "../../lib/keyStore";
 import { comboOf } from "../../lib/shortcuts";
 import { useEscapeLayer } from "../../lib/escape";
@@ -39,6 +39,7 @@ export default function KeysSection() {
       const mine = keysIn(own, overrides);
       if (mine.includes(combo)) { setNote({ id: recording, text: t("keys.already", { key: showKey(combo) }) }); return; }
       if (mine.length >= MAX_KEYS) { setNote({ id: recording, text: t("keys.tooMany", { count: MAX_KEYS }) }); return; }
+      if (typedInField(own, combo)) { setNote({ id: recording, text: t("keys.typedInField", { key: showKey(combo) }) }); return; }
       const { red } = conflictsOf(recording, combo, overrides);
       if (red.length > 0) {
         setNote({ id: recording, text: t("keys.refused", { key: showKey(combo), list: red.map((def) => `${nameOf(def)} (${t(`keys.area.${def.area}`)})`).join(", ") }) });

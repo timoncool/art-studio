@@ -13,6 +13,7 @@ describe("comboOf", () => {
   });
   it("keeps typed punctuation as it is, Shift inside it", () => {
     expect(comboOf(press("?", "Slash", { shiftKey: true }))).toBe("?");
+    expect(comboOf(press(",", "Slash", { shiftKey: true }))).toBe("?");
     expect(comboOf(press(",", "Comma", { ctrlKey: true }))).toBe("Ctrl+,");
     expect(comboOf(press("б", "Comma", { ctrlKey: true }))).toBe("Ctrl+,");
   });

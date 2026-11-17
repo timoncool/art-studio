@@ -50,6 +50,10 @@ export const ACTIONS: readonly ActionDef[] = [
   a("feed", "create-vary", ["V"], true),
   a("feed", "feed-delete", ["Delete"], true),
   a("feed", "feed-paste", ["Ctrl+V"]),
+  a("feed", "feed-first", ["Home"], true),
+  a("feed", "feed-last", ["End"], true),
+  a("feed", "feed-select-all", ["Ctrl+A"], true),
+  a("feed", "feed-clear-selection", ["Escape"], true),
 
   a("prompt", "prompt-create", ["Ctrl+Enter"], true),
   a("prompt", "create-feed-prompt-older", ["Alt+ArrowUp"], true),
@@ -157,6 +161,8 @@ export const ACTIONS: readonly ActionDef[] = [
   a("models", "models-open", ["Enter"], true),
   a("models", "models-download", ["Ctrl+Enter"], true),
   a("models", "models-delete", ["Delete"], true),
+  a("models", "models-select-all", ["Ctrl+A"], true),
+  a("models", "models-several", ["B"], true),
 
   a("scenarios", "scenarios-step-prev", ["ArrowUp"]),
   a("scenarios", "scenarios-step-next", ["ArrowDown"]),
@@ -183,6 +189,13 @@ const LIBRARY_SKIPS: ReadonlySet<string> = new Set(["create-go", "create-first",
 const BY_ID = new Map(ACTIONS.map((def) => [def.id, def]));
 
 export const actionOf = (id: string): ActionDef | undefined => BY_ID.get(id);
+
+/** The action of a known id; an id that is not in the table is a defect of the caller. */
+export function mustAction(id: string): ActionDef {
+  const def = BY_ID.get(id);
+  if (!def) throw new Error(`unknown action ${id}`);
+  return def;
+}
 
 /** Per action, the keys the person set; an action not in it keeps its defaults. */
 export type Overrides = Readonly<Record<string, readonly string[]>>;
@@ -225,6 +238,11 @@ export function conflictsOf(id: string, combo: string, overrides: Overrides): Co
 export function isPlainKey(combo: string): boolean {
   if (/^F\d{1,2}$/.test(combo.split("+").pop() ?? "")) return false;
   return !combo.split("+").slice(0, -1).some((part) => part === "Ctrl" || part === "Alt");
+}
+
+/** A plain key for an action of the prompt field cannot act there: the letter is typed text. `prompt-attach` is the exception, its key is the text that opens the list. */
+export function typedInField(def: ActionDef, combo: string): boolean {
+  return def.area === "prompt" && def.id !== "prompt-attach" && isPlainKey(combo);
 }
 
 export type Focus = { area: AreaId; typing: boolean };

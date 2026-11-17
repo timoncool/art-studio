@@ -104,7 +104,7 @@ export type FeedKey =
 /** The keys of the feed that act on the picture of the focused cell. */
 export type KeyedItem = "upscale" | "similar" | "edit";
 
-/** What a key does in the feed, by the keys the table holds now: the cells are walked, marked and opened; Shift extends a walk. Home, End, Escape and Ctrl+A are not in the table. */
+/** What a key does in the feed, by the keys the table holds now: the cells are walked, marked and opened; Shift extends a walk. */
 export function feedKey(order: string[], focus: string | null, event: KeyLike, hasSelection: boolean): FeedKey | null {
   if (order.length === 0) return null;
   const at = focus ? order.indexOf(focus) : -1;
@@ -116,12 +116,10 @@ export function feedKey(order: string[], focus: string | null, event: KeyLike, h
   if (pressedLoose(event, "feed-mark")) return { do: "toggle", id: current };
   if (pressedLoose(event, "feed-open")) return { do: "open", id: current };
   if (pressedLoose(event, "feed-delete")) return { do: "remove" };
-  if (event.altKey) return null;
-  const extend = event.shiftKey;
-  if (event.key === "Home") return { do: "focus", id: order[0], extend };
-  if (event.key === "End") return { do: "focus", id: order[order.length - 1], extend };
-  if (event.key === "Escape") return hasSelection ? { do: "clear" } : null;
-  return (event.ctrlKey || event.metaKey) && event.code === "KeyA" ? { do: "all" } : null;
+  if (pressedLoose(event, "feed-first")) return { do: "focus", id: order[0], extend: extendsBy(event, "feed-first") };
+  if (pressedLoose(event, "feed-last")) return { do: "focus", id: order[order.length - 1], extend: extendsBy(event, "feed-last") };
+  if (pressed(event, "feed-clear-selection")) return hasSelection ? { do: "clear" } : null;
+  return pressed(event, "feed-select-all") ? { do: "all" } : null;
 }
 
 /** The finished works of the selected cells, in the feed's order. */

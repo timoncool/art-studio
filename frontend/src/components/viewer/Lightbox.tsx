@@ -396,12 +396,12 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
 
   const canRepeat = !!steps?.repeat && !!info.work;
   useCommands("viewer", [
-    { id: "viewer.compare", label: t("viewer.compare.toggle"), group: t("viewer.title"), run: () => openCompare() },
+    { id: "viewer.compare", action: "viewer-compare", label: t("viewer.compare.toggle"), group: t("viewer.title"), run: () => openCompare() },
     ...(["curtain", "flicker", "difference"] as const).map((one) => ({ id: `viewer.compare.${one}`, label: t(`viewer.compare.${one}`), group: t("viewer.title"), run: () => openCompare(one) })),
-    { id: "viewer.strip", label: t("viewer.strip.toggle"), group: t("viewer.title"), run: () => setStrip((shown) => !shown) },
-    { id: "viewer.panel", label: t("viewer.parameters"), group: t("viewer.title"), run: () => setPanel((shown) => !shown) },
-    { id: "viewer.upscale", label: t("create.upscale"), group: t("viewer.title"), run: upscale, disabled: !steps?.upscale || !!upscaleWhy },
-    ...REPEATS.map((one) => ({ id: `viewer.${one.action}`, label: t(one.label), group: t("viewer.title"), run: () => void repeat(one.part), disabled: !canRepeat })),
+    { id: "viewer.strip", action: "viewer-strip", label: t("viewer.strip.toggle"), group: t("viewer.title"), run: () => setStrip((shown) => !shown) },
+    { id: "viewer.panel", action: "viewer-panel", label: t("viewer.parameters"), group: t("viewer.title"), run: () => setPanel((shown) => !shown) },
+    { id: "viewer.upscale", action: "viewer-upscale", label: t("create.upscale"), group: t("viewer.title"), run: upscale, disabled: !steps?.upscale || !!upscaleWhy },
+    ...REPEATS.map((one) => ({ id: `viewer.${one.action}`, action: one.id, label: t(one.label), group: t("viewer.title"), run: () => void repeat(one.part), disabled: !canRepeat })),
   ]);
 
   if (!item) return null;

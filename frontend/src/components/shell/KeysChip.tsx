@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Keyboard } from "lucide-react";
 import { useFocusArea } from "../../lib/keyArea";
 import { actionName } from "../../lib/keyNames";
-import { actionOf, actionsIn, keysIn, showKey } from "../../lib/keymap";
+import { actionsIn, keysIn, mustAction, showKey } from "../../lib/keymap";
 import { useKeymap } from "../../lib/keyStore";
 import { openKeys } from "../../lib/settingsNav";
 
@@ -14,7 +14,7 @@ export default function KeysChip() {
   const { overrides } = useKeymap();
   const area = useFocusArea();
   const own = actionsIn(area).filter((def) => def.area === area && def.live && keysIn(def, overrides).length > 0).slice(0, SHOWN);
-  const fallback = ["palette", "help"].flatMap((id) => actionOf(id) ?? []);
+  const fallback = ["palette", "help"].map(mustAction);
   const items = (own.length > 0 ? own : fallback).map((def) => ({ id: def.id, key: showKey(keysIn(def, overrides)[0] ?? ""), name: actionName(t, def.id) }));
   return (
     <button type="button" onClick={openKeys} aria-label={`${t("keys.chip")}: ${t(`keys.area.${area}`)}`} title={t("keys.chipHint", { area: t(`keys.area.${area}`) })}

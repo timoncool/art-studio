@@ -18,7 +18,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   useEffect(() => { input.current?.focus(); }, []);
   const { overrides } = useKeymap();
   const keysOfCommand = useCallback((c: Command) => {
-    const def = actionOf(c.id);
+    const def = actionOf(c.action ?? c.id);
     return def ? keysIn(def, overrides).map(showKey).join(" ") : "";
   }, [overrides]);
   const shown = useMemo(() => filterCommands(all, query, keysOfCommand), [all, query, keysOfCommand]);

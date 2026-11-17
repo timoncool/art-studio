@@ -80,8 +80,17 @@ describe("the default table is section 18", () => {
   });
 });
 
+const EXTRAS = ["feed-first", "feed-last", "feed-select-all", "feed-clear-selection", "models-select-all", "models-several"];
+
 describe("the table by area, whole", () => {
-  const own = (area: AreaId) => ACTIONS.filter((def) => def.area === area).flatMap((def) => def.keys).sort();
+  it("adds to section 18 only the keys the window already acted on (decision 46)", () => {
+    expect(EXTRAS.map((id) => [id, keysById(id)])).toEqual([
+      ["feed-first", ["Home"]], ["feed-last", ["End"]], ["feed-select-all", ["Ctrl+A"]], ["feed-clear-selection", ["Escape"]],
+      ["models-select-all", ["Ctrl+A"]], ["models-several", ["B"]],
+    ]);
+  });
+
+  const own = (area: AreaId) => ACTIONS.filter((def) => def.area === area && !EXTRAS.includes(def.id)).flatMap((def) => def.keys).sort();
   const arrows = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
   const expected: Record<AreaId, string[]> = {
     everywhere: [..."12345678"].map((n) => `Ctrl+${n}`).concat(["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Ctrl+K", "Ctrl+P", "Ctrl+,", "F1", "F11", "Ctrl+Z", "Ctrl+Shift+Z", "F10", "?", "Ctrl++", "Ctrl+=", "Ctrl+-", "Ctrl+_", "Ctrl+0"]),
@@ -104,7 +113,7 @@ describe("the table by area, whole", () => {
   }
 
   it("holds only keys the window can read from a press", () => {
-    const named = /^(Arrow(Up|Down|Left|Right)|Enter|Escape|Delete|Tab|Space|F\d{1,2})$/;
+    const named = /^(Arrow(Up|Down|Left|Right)|Enter|Escape|Delete|Tab|Space|Home|End|F\d{1,2})$/;
     for (const def of ACTIONS) {
       for (const key of def.keys) {
         const plus = key === "+" || key.endsWith("++");
@@ -178,7 +187,7 @@ describe("conflicts of a new key", () => {
 
   it("is red against an action of everywhere, which is heard in every area", () => {
     expect(conflictsOf("tool-brush", "Ctrl+K", {}).red.map((def) => def.id)).toEqual(["palette"]);
-    expect(conflictsOf("palette", "B", {}).red.map((def) => def.id)).toEqual(["tool-brush", "library-blur"]);
+    expect(conflictsOf("palette", "B", {}).red.map((def) => def.id)).toEqual(["tool-brush", "library-blur", "models-several"]);
   });
 
   it("is red where the library hears the feed's key", () => {

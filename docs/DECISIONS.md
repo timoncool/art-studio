@@ -289,3 +289,12 @@ task is made whole again, a picture that was already made included. A task the s
     allowed (yellow); any other action of "Everywhere" on these keys is refused. Not read by a key: Esc of the viewer
     (a layer closes by Esc), the mention list of the prompt (its arrows, Enter, Tab and Esc belong to the open list,
     `@` is typed text and no key can replace it), so `prompt-attach` and `viewer-back` stay marked "not read yet".
+46. **Keys, fix round 2.** A plain key (no Ctrl or Alt) cannot be set for an action of the prompt field: the editor
+    refuses it with the reason, and the handlers (`heard`) stay silent in a field if one is stored. `prompt-attach` is
+    the exception, its key is typed text. Keys the window already acted on outside the table are extra actions of
+    their area, beyond section 18: `feed-first` (Home), `feed-last` (End), `feed-select-all` (Ctrl+A),
+    `feed-clear-selection` (Escape), `models-select-all` (Ctrl+A), `models-several` (B). They are remappable, listed
+    and checked for conflicts like the rest. A palette command whose id is not its action's id names the action in
+    the optional `action` field of `Command`; the palette shows and searches that action's keys. Keys that stay
+    outside the table belong to an open widget, not to an area: the lists of menus, the model picker, the mention
+    list, the size and name fields (Enter), the extend frame's arrows, and Esc that closes a popup.
