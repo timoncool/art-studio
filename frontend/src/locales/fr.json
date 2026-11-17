@@ -399,6 +399,7 @@
       "quality": "Qualité"
     },
     "refs": {
+      "autoOff": "incompatible : désactivée pour ce modèle, revient avec un modèle qui l'accepte",
       "summary_one": "{{count}} référence",
       "summary_many": "{{count}} de références",
       "summary_other": "{{count}} références",

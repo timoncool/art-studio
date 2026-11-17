@@ -398,6 +398,7 @@
       "quality": "Quality"
     },
     "refs": {
+      "autoOff": "incompatible: off for this model, comes back with a model that takes it",
       "summary_one": "{{count}} reference",
       "summary_other": "{{count}} references",
       "add": "Add a picture",

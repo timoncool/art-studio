@@ -23,7 +23,7 @@ export function start(): void {
   follow(modelOf(useCreate.getState()));
   // a model switch of the form reaches the stack through `onModelSwitch`; this is a list of models read again
   useCreate.subscribe((state, before) => {
-    if (state.models !== before.models && state.modelId === before.modelId) follow(modelOf(state));
+    if (state.models !== before.models && (state.modelId === before.modelId || before.modelId === null)) follow(modelOf(state));
   });
   window.addEventListener(WORKS_CHANGED, (event) => {
     if ((event as CustomEvent<ChangeNotice>).detail.changed === "assets") void useLora.getState().load();
