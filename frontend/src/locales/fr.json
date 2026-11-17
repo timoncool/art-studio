@@ -891,6 +891,7 @@
   "prefs": {
     "title": "Paramètres",
     "close": "Fermer",
+    "notLoaded": "Les paramètres ne se sont pas ouverts : {{reason}}. Fermez ce message et rouvrez les Paramètres ; si cela se répète, redémarrez le programme.",
     "done": "Terminé",
     "sections": {
       "models": "Modèles",

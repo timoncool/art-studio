@@ -881,6 +881,7 @@
   "prefs": {
     "title": "Settings",
     "close": "Close",
+    "notLoaded": "Settings did not open: {{reason}}. Close this and open Settings again; if it repeats, restart the program.",
     "done": "Done",
     "sections": {
       "models": "Models",

@@ -78,7 +78,15 @@ export async function applyExit(exit: MemoryExit, hands: ExitHands): Promise<voi
         break;
       case "smaller_quant":
         await hands.setSetting(exit.setting.key, exit.setting.value);
-        if (!exit.quant.installed) await hands.installQuant(exit.quant.family, exit.quant.quant);
+        if (!exit.quant.installed) {
+          try {
+            await hands.installQuant(exit.quant.family, exit.quant.quant);
+          } catch (problem) {
+            // a choice whose download never started would hide this way out from every later plan
+            await hands.setSetting(exit.setting.key, "auto");
+            throw problem;
+          }
+        }
         break;
     }
     hands.replan();

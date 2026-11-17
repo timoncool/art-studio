@@ -23,7 +23,8 @@ pub(crate) mod testing;
 /// with the limit of the settings; 0 without one.
 pub(crate) fn card_for_fit(models_root: &std::path::Path) -> u64 {
     use arbiter::Probe;
-    let mut machine = arbiter::Drivers.now(true);
+    let drawing = arbiter::DrawingFirst { inner: std::sync::Arc::new(arbiter::Drivers), card: arbiter::drawing_card_of(std::env::var("CUDA_VISIBLE_DEVICES").ok().as_deref()) };
+    let mut machine = drawing.now(true);
     machine.cards.retain(|card| !card.shared);
     arbiter::card_for_fit(&machine, &rules::load(models_root))
 }

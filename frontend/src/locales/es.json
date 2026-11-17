@@ -891,6 +891,7 @@
   "prefs": {
     "title": "Ajustes",
     "close": "Cerrar",
+    "notLoaded": "Los ajustes no se abrieron: {{reason}}. Cierre este aviso y abra los Ajustes de nuevo; si se repite, reinicie el programa.",
     "done": "Listo",
     "sections": {
       "models": "Modelos",

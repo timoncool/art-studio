@@ -111,6 +111,13 @@ describe("a click on a way out", () => {
     ]);
   });
 
+  it("gives the choice back when the smaller quantization cannot be downloaded", async () => {
+    const log: string[] = [];
+    const refusing: ExitHands = { ...hands(log), installQuant: async () => { throw new Error("offline"); } };
+    await applyExit(quant, refusing);
+    expect(log).toEqual(["setting quant.klein=Q4_K_M", "setting quant.klein=auto", "failed offline"]);
+  });
+
   it("says when the setting was refused and does not ask the plan", async () => {
     const log: string[] = [];
     await applyExit(toRam, hands(log, true));

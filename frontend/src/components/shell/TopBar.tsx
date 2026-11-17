@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Bot, ChevronDown, HelpCircle, Loader2, MoreHorizontal, ScrollText, Settings, type LucideIcon } from "lucide-react";
 import { OPEN_HELP_EVENT, OPEN_SETTINGS_EVENT, SETTINGS_SECTIONS } from "../../lib/settingsNav";
@@ -20,6 +20,27 @@ import DownloadsMark from "../models/DownloadsMark";
 
 const SettingsModal = lazy(() => import("../settings/SettingsModal"));
 const MemorySection = lazy(() => import("../settings/MemorySection"));
+
+type NotLoadedProps = { children: ReactNode; onClose: () => void; say: (reason: string) => string; close: string };
+
+/** The settings come as a part of their own: when it cannot be fetched, this says so instead of an empty window. */
+class SettingsNotLoaded extends Component<NotLoadedProps, { reason: string | null }> {
+  state = { reason: null as string | null };
+
+  static getDerivedStateFromError(problem: unknown) {
+    return { reason: problem instanceof Error ? problem.message : String(problem) };
+  }
+
+  render() {
+    if (this.state.reason === null) return this.props.children;
+    return (
+      <div role="alert" className="fixed inset-x-0 top-14 mx-auto w-fit max-w-xl z-50 flex items-center gap-3 px-4 py-3 rounded-md bg-[var(--color-surface-2)] border border-[var(--color-border)] text-[var(--color-bad)] text-sm">
+        <span>{this.props.say(this.state.reason)}</span>
+        <button type="button" onClick={this.props.onClose} className="shrink-0 px-2 py-1 rounded border border-[var(--color-border)] text-[var(--color-text)]">{this.props.close}</button>
+      </div>
+    );
+  }
+}
 
 // The status line in the header: the app's current action, expanding on click into the full journal.
 function StatusBar() {
@@ -198,10 +219,12 @@ export default function TopBar() {
       </div>
       {help && <HelpModal onClose={() => setHelp(false)} />}
       {settings !== null && (
-        <Suspense fallback={null}>
-          <SettingsModal target={settings.target} request={settings.request} onClose={() => setSettings(null)}
-            panes={{ models: <><PresetsSection /><ModelsSection /><MemorySection /></>, cloud: <div data-settings-part="key" className="max-w-2xl"><OpenRouterKey /></div>, network: <ProxySection />, agent: <AgentPanel /> }} />
-        </Suspense>
+        <SettingsNotLoaded onClose={() => setSettings(null)} say={(reason) => t("prefs.notLoaded", { reason })} close={t("prefs.close")}>
+          <Suspense fallback={null}>
+            <SettingsModal target={settings.target} request={settings.request} onClose={() => setSettings(null)}
+              panes={{ models: <><PresetsSection /><ModelsSection /><MemorySection /></>, cloud: <div data-settings-part="key" className="max-w-2xl"><OpenRouterKey /></div>, network: <ProxySection />, agent: <AgentPanel /> }} />
+          </Suspense>
+        </SettingsNotLoaded>
       )}
     </header>
   );

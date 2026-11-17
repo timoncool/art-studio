@@ -871,6 +871,7 @@
   "prefs": {
     "title": "设置",
     "close": "关闭",
+    "notLoaded": "设置未能打开：{{reason}}。关闭此提示后再次打开设置；如果仍然出现，请重启程序。",
     "done": "完成",
     "sections": {
       "models": "模型",

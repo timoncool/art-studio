@@ -891,6 +891,7 @@
   "prefs": {
     "title": "Configurações",
     "close": "Fechar",
+    "notLoaded": "As configurações não abriram: {{reason}}. Feche este aviso e abra as Configurações de novo; se repetir, reinicie o programa.",
     "done": "Concluído",
     "sections": {
       "models": "Modelos",
