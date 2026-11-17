@@ -259,3 +259,10 @@ task is made whole again, a picture that was already made included. A task the s
     words back into `@N` and the meanings with them. A work dropped on the prompt field brings back its prompt and
     settings (B34); a work or a file dropped on the references panel or a card becomes a reference; adding is
     limited to what the model takes (a button off with the reason, a notice for a drop).
+43. **A model switch keeps the person's intent and gives each model its own numbers.** Row A21 ("the prompt and the
+    settings survive, all undoable") and rows A3 / A4 (defaults by model; only the difference is kept) are both met:
+    the prompt, the Avoid text, the seed, the count, an allowed size and the form sections go to the new model;
+    LoRAs and references the new model cannot take are switched off and come back when the model comes back. Steps,
+    guidance, sampler, scheduler and engine settings take the new model's defaults, and what the person tuned for
+    the previous model is kept for that model and returns when it is chosen again. The notice of the switch lists
+    every value that changed or was switched off, and its Undo brings all of them back at once.
