@@ -1640,7 +1640,9 @@
     "duplicated": "Une copie a été créée : « {{name}} », images copiées : {{count}}.",
     "exported": "Le projet a été écrit dans {{path}}.",
     "imported": "Le projet « {{name}} » a été importé, images : {{count}}.",
-    "draftExported": "Votre brouillon a été enregistré sous {{name}}.",
+    "draftHanded": "Votre brouillon a été confié au téléchargement sous {{name}}. Vérifiez qu'il est dans vos téléchargements avant de reprendre la version enregistrée.",
+    "problemBar": "Le studio n'a pas pu le faire : {{detail}}. Réessayez ; si cela se répète, créez un rapport dans Réglages → Diagnostic du système.",
+    "problemBarNoRetry": "Le studio n'a pas pu le faire : {{detail}}. Si cela se répète, créez un rapport dans Réglages → Diagnostic du système.",
     "settingsUnreadable": "Les réglages du formulaire gardés dans « {{name}} » sont illisibles. Le formulaire reste tel quel ; ils seront remplacés quand vous le modifierez.",
     "modelGone": "« {{name}} » garde des réglages pour le modèle {{model}}, qui n'est pas installé. Le formulaire reste tel quel ; installez le modèle et rouvrez le projet.",
     "copyName": "{{name}} (copie)",
@@ -1692,6 +1694,8 @@
     },
     "boards": {
       "title": "Tableaux de « {{name}} »",
+      "open": "Tableaux du projet ({{count}})",
+      "openNamed": "Ouvrir les tableaux de « {{name}} » ({{count}})",
       "about": "Un tableau est une liste nommée et ordonnée d'images du projet. Supprimer un tableau ne supprime jamais d'images.",
       "name": "Nom du tableau",
       "count": "tableaux : {{count}}",
@@ -1716,7 +1720,7 @@
       "cloud": "Nuage",
       "mixed": "Local + nuage"
     },
-    "modeUnknown": "Le mode n'a pas pu être lu",
+    "modeUnknown": "Le mode d'exécution n'a pas pu être lu : {{detail}}. Vérifiez que le service du studio tourne, puis réessayez.",
     "startWith": "Commencer par :",
     "start": {
       "edit": "Une image à retoucher",
@@ -1746,6 +1750,7 @@
       "failed": "Téléchargements échoués : {{count}}.",
       "sortOut": "Examiner",
       "install": "Installer {{name}} · {{size}}",
+      "failedAsk": "Les modèles n'ont pas pu être lus : {{detail}}. Vérifiez que le service du studio tourne, puis réessayez.",
       "toModels": "Ouvrir Modèles"
     }
   }

@@ -1630,7 +1630,9 @@
     "duplicated": "A copy was made: “{{name}}”, pictures copied: {{count}}.",
     "exported": "The project was written to {{path}}.",
     "imported": "The project “{{name}}” was brought in, pictures: {{count}}.",
-    "draftExported": "Your draft was saved as {{name}}.",
+    "draftHanded": "Your draft went to the download as {{name}}. Check that it is in your downloads before you take the saved version.",
+    "problemBar": "The studio could not do that: {{detail}}. Try again; if it keeps happening, make a report in Settings → System diagnostics.",
+    "problemBarNoRetry": "The studio could not do that: {{detail}}. If it keeps happening, make a report in Settings → System diagnostics.",
     "settingsUnreadable": "The form settings kept in “{{name}}” could not be read. The form stays as it is; they are replaced when you change it.",
     "modelGone": "“{{name}}” keeps settings for the model {{model}}, which is not installed. The form stays as it is; install the model and open the project again.",
     "copyName": "{{name}} (copy)",
@@ -1682,6 +1684,8 @@
     },
     "boards": {
       "title": "Boards of “{{name}}”",
+      "open": "Boards of the project ({{count}})",
+      "openNamed": "Open the boards of “{{name}}” ({{count}})",
       "about": "A board is a named, ordered list of the project's pictures. Deleting a board never deletes pictures.",
       "name": "Board name",
       "count": "boards: {{count}}",
@@ -1706,7 +1710,7 @@
       "cloud": "Cloud",
       "mixed": "Local + cloud"
     },
-    "modeUnknown": "The mode could not be read",
+    "modeUnknown": "The run mode could not be read: {{detail}}. Check that the studio service is running and try again.",
     "startWith": "Start with:",
     "start": {
       "edit": "A picture to edit",
@@ -1736,6 +1740,7 @@
       "failed": "Downloads that failed: {{count}}.",
       "sortOut": "Sort it out",
       "install": "Install {{name}} · {{size}}",
+      "failedAsk": "The models could not be read: {{detail}}. Check that the studio service is running and try again.",
       "toModels": "Open Models"
     }
   }

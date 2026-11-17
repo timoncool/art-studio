@@ -19,6 +19,7 @@ export default function ProjectBars() {
   const conflict = useProjects((s) => s.conflict);
   const notice = useProjects((s) => s.notice);
   const problem = useProjects((s) => s.problem);
+  const again = useProjects((s) => s.again);
   const undo = useProjects((s) => s.undo);
   const status = useProjects((s) => s.status);
   const failure = useProjects((s) => s.failure);
@@ -48,8 +49,9 @@ export default function ProjectBars() {
       {problem && (
         <div className="pj-bar bad" role="alert">
           <TriangleAlert size={15} aria-hidden="true" />
-          <span className="pj-bar-text">{problem}</span>
-          <button type="button" className="pj-x" {...named(t("projects.dismiss"))} onClick={() => store.set({ problem: null })}><X size={15} /></button>
+          <span className="pj-bar-text">{t(again ? "projects.problemBar" : "projects.problemBarNoRetry", { detail: problem })}</span>
+          {again && <button type="button" className="cr-chip cr-small" onClick={() => again()}>{t("projects.save.retry")}</button>}
+          <button type="button" className="pj-x" {...named(t("projects.dismiss"))} onClick={() => store.set({ problem: null, again: null })}><X size={15} /></button>
         </div>
       )}
       {notice && (

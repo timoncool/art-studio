@@ -70,7 +70,10 @@ function Card({ project, view }: { project: ProjectSummary; view: View }) {
           {busy && <Ring pct={ringOf(project.id, tasks)} label={t("projects.running", { count: project.running })} />}
           {busy && <span>{t("projects.running", { count: project.running })}</span>}
           <span>{t("projects.openedOn", { date: dayOf(project.opened_at, i18n.language) })}</span>
-          {project.boards > 0 && <span>{t("projects.boards.count", { count: project.boards })}</span>}
+          <button type="button" className="pj-link" aria-label={t("projects.boards.openNamed", { name: project.name, count: project.boards })}
+            onClick={() => void store.openBoards(project.id)}>
+            {t("projects.boards.count", { count: project.boards })}
+          </button>
           {current && <span className="pj-now">{t("projects.switcher.current")}</span>}
         </div>
       </div>

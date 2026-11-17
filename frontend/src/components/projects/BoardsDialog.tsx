@@ -62,6 +62,7 @@ export default function BoardsDialog() {
   const { t } = useTranslation();
   const current = useProjects((s) => s.current);
   const problem = useProjects((s) => s.problem);
+  const again = useProjects((s) => s.again);
   const undo = useProjects((s) => s.undo);
   const shown = useCreate((s) => { const { unit } = shownOf(s); return unit?.status === "done" ? unit.work : null; });
   const [name, setName] = useState("");
@@ -71,7 +72,7 @@ export default function BoardsDialog() {
   const add = () => {
     const typed = name.trim();
     if (!typed) return;
-    void useProjects.getState().boardCreate(typed).then(() => setName(""));
+    void useProjects.getState().boardCreate(typed).then((made) => { if (made) setName(""); });
   };
   return (
     <div className="pj-dialog-scrim glass-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
@@ -82,7 +83,12 @@ export default function BoardsDialog() {
           <button type="button" className="pj-x" {...named(t("projects.dismiss"))} onClick={close}><X size={16} /></button>
         </div>
         <p className="pj-muted">{t("projects.boards.about")}</p>
-        {problem && <div className="pj-fail" role="alert">{problem}</div>}
+        {problem && (
+          <div className="pj-fail" role="alert">
+            {t(again ? "projects.problemBar" : "projects.problemBarNoRetry", { detail: problem })}{" "}
+            {again && <button type="button" className="pj-link" onClick={() => again()}>{t("projects.save.retry")}</button>}
+          </div>
+        )}
         {undo && (
           <div className="pj-bar" role="status">
             <span className="pj-bar-text">{t(undo.words.key, undo.words.values ?? {})}</span>

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { api } from "../../lib/api";
 import { ArtError } from "../../lib/art";
+import { codedText } from "../../lib/errorText";
 import i18n from "../../lib/i18n";
 import { projectsApi, ProjectChangedError, type Board, type Project, type ProjectSort, type ProjectSummary } from "../../lib/projectsApi";
 import { useStore } from "../../store";
@@ -44,6 +45,8 @@ type State = {
   notice: Words | null;
   /** Why an action was refused, in the service's words. */
   problem: string | null;
+  /** Asks again what `problem` refused; null when there is nothing to ask again. */
+  again: (() => void) | null;
   undo: Undo | null;
   switcher: boolean;
   /** Home shows the page of all projects instead of its start. */
@@ -55,7 +58,7 @@ type State = {
   refresh: () => Promise<void>;
   setQuery: (query: string) => void;
   setSort: (sort: ProjectSort) => void;
-  set: (patch: Partial<Pick<State, "switcher" | "page" | "renaming" | "notice" | "problem" | "unopened" | "boardsOpen">>) => void;
+  set: (patch: Partial<Pick<State, "switcher" | "page" | "renaming" | "notice" | "problem" | "again" | "unopened" | "boardsOpen">>) => void;
   /** Opens a project and gives the form its settings; false when it does not open, with the reason in `problem`. */
   open: (pid: string) => Promise<boolean>;
   /** Goes on outside any project; false, with the reason in `notice`, while its pictures are being made or a save of it is not settled. */
@@ -80,12 +83,14 @@ type State = {
   exportDraft: () => void;
   retrySave: () => void;
   takeBack: () => void;
-  boardCreate: (name: string, works?: string[]) => Promise<void>;
-  boardUpdate: (board: string, change: { name?: string; add?: string[]; remove?: string[]; order?: string[] }) => Promise<void>;
+  /** False when the service refused it, with the reason in `problem`. */
+  boardCreate: (name: string, works?: string[]) => Promise<boolean>;
+  boardUpdate: (board: string, change: { name?: string; add?: string[]; remove?: string[]; order?: string[] }) => Promise<boolean>;
   boardDelete: (board: string) => Promise<void>;
+  /** Opens a project, then its boards. */
+  openBoards: (pid: string) => Promise<void>;
 };
 
-const message = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
 const currentOf = (project: Project): Current => ({ id: project.id, name: project.name, revision: project.revision, pinned: project.pinned, boards: project.boards });
 
 const remembered = (): string | null => {
@@ -170,7 +175,7 @@ export const useProjects = create<State>((set, get) => {
         set({ conflict: { revision: problem.revision, changedBy: problem.changedBy } });
         return { kind: "conflict" };
       }
-      return { kind: "failed", reason: message(problem) };
+      return { kind: "failed", reason: codedText(problem) };
     }
   };
   const saver = createAutosave<ProjectForm>({ delay: AUTOSAVE_MS, save, onStatus: (status, failure) => set({ status, failure }) });
@@ -250,24 +255,26 @@ export const useProjects = create<State>((set, get) => {
     set({ undo });
     undoTimer = setTimeout(() => set({ undo: null }), UNDO_MS);
   };
-  const attempt = async <T,>(work: () => Promise<T>): Promise<T | null> => {
-    set({ problem: null, notice: null });
+  /** Runs one ask of the service; a refusal is said in `problem` with its code, and `again` asks it once more. */
+  const attempt = async <T,>(work: () => Promise<T>, again: (() => void) | null): Promise<T | null> => {
+    set({ problem: null, again: null, notice: null });
     try {
       return await work();
     } catch (problem) {
-      set({ problem: message(problem) });
+      set({ problem: codedText(problem), again });
       return null;
     }
   };
-  const board = async (work: (pid: string) => Promise<Project>) => {
+  const board = async (work: (pid: string) => Promise<Project>, again: () => void): Promise<boolean> => {
     const pid = get().current?.id;
-    if (!pid) return;
-    const project = await attempt(() => work(pid));
+    if (!pid) return false;
+    const project = await attempt(() => work(pid), again);
     if (project) adopt(project);
+    return !!project;
   };
   return {
     current: null, status: "saved", failure: null, conflict: null, projects: [], total: 0, resume: null, listed: false, listError: null,
-    query: "", sort: "opened", unopened: null, notice: null, problem: null, undo: null, switcher: false, page: false, renaming: null, boardsOpen: false,
+    query: "", sort: "opened", unopened: null, notice: null, problem: null, again: null, undo: null, switcher: false, page: false, renaming: null, boardsOpen: false,
     set: (patch) => set(patch),
     boot: () => {
       // asked twice at once (a development render runs effects twice), the project is opened once
@@ -283,12 +290,12 @@ export const useProjects = create<State>((set, get) => {
         } catch (problem) {
           void usePromptHistory.getState().refresh();
           if (!(problem instanceof ArtError)) {
-            set({ problem: message(problem) });
+            set({ problem: codedText(problem), again: () => void get().open(pid) });
             return;
           }
           // the service refused it: the next start does not try it again, and Home says why once
           remember(null);
-          set({ unopened: { id: pid, detail: problem.message }, page: false });
+          set({ unopened: { id: pid, detail: codedText(problem) }, page: false });
           useStore.getState().setSection("home");
         }
       })().finally(() => { booting = null; });
@@ -301,7 +308,7 @@ export const useProjects = create<State>((set, get) => {
         const listing = await projectsApi.list({ q: query.trim() || undefined, sort });
         if (mine === listAsk) set({ projects: listing.projects, total: listing.total, resume: listing.continue, listed: true, listError: null });
       } catch (problem) {
-        if (mine === listAsk) set({ listed: true, listError: message(problem) });
+        if (mine === listAsk) set({ listed: true, listError: codedText(problem) });
       }
     },
     setQuery: (query) => {
@@ -315,7 +322,7 @@ export const useProjects = create<State>((set, get) => {
     open: async (pid) => {
       if (get().current?.id === pid) return true;
       if (!(await settled())) return false;
-      const project = await attempt(() => projectsApi.open(pid));
+      const project = await attempt(() => projectsApi.open(pid), () => void get().open(pid));
       if (!project) return false;
       await enter(project, "apply");
       return true;
@@ -339,14 +346,14 @@ export const useProjects = create<State>((set, get) => {
     },
     createProject: async (name) => {
       if (!(await settled())) return false;
-      const project = await attempt(() => projectsApi.create(name?.trim() || undefined));
+      const project = await attempt(() => projectsApi.create(name?.trim() || undefined), () => void get().createProject(name));
       if (!project) return false;
       await enter(project, "keep");
       return true;
     },
     startFromPrompt: () => get().createProject(nameFromPrompt(stripComments(useCreate.getState().prompt))),
     rename: async (pid, name) => {
-      const project = await attempt(() => projectsApi.patch(pid, { name }));
+      const project = await attempt(() => projectsApi.patch(pid, { name }), () => void get().rename(pid, name));
       if (!project) return false;
       adopt(project);
       set({ renaming: null });
@@ -354,7 +361,7 @@ export const useProjects = create<State>((set, get) => {
       return true;
     },
     pin: async (pid, pinned) => {
-      const project = await attempt(() => projectsApi.patch(pid, { pinned }));
+      const project = await attempt(() => projectsApi.patch(pid, { pinned }), () => void get().pin(pid, pinned));
       if (!project) return;
       adopt(project);
       await get().refresh();
@@ -362,28 +369,29 @@ export const useProjects = create<State>((set, get) => {
     remove: async (pid) => {
       const name = get().projects.find((one) => one.id === pid)?.name ?? get().current?.name ?? pid;
       if (get().current?.id === pid) await saver.flush();
-      if (!(await attempt(() => projectsApi.remove(pid)))) return;
+      if (!(await attempt(() => projectsApi.remove(pid), () => void get().remove(pid)))) return;
       if (get().current?.id === pid) await exit();
       await get().refresh();
       offerUndo({
         words: { key: "projects.deleted", values: { name } },
-        run: () => void attempt(() => projectsApi.restore(pid)).then(() => get().refresh()),
+        run: function restore() { void attempt(() => projectsApi.restore(pid), restore).then(() => get().refresh()); },
       });
     },
     duplicate: async (pid) => {
-      const brought = await attempt(() => projectsApi.duplicate(pid));
+      const brought = await attempt(() => projectsApi.duplicate(pid), () => void get().duplicate(pid));
       if (!brought) return;
       set({ notice: { key: "projects.duplicated", values: { name: brought.project.name, count: brought.works } } });
       await get().refresh();
     },
     exportTo: async (pid) => {
-      const picked = await attempt(() => api.pickFolder());
+      const again = () => void get().exportTo(pid);
+      const picked = await attempt(() => api.pickFolder(), again);
       if (!picked?.dir) return;
-      const written = await attempt(() => projectsApi.exportTo(pid, picked.dir as string));
+      const written = await attempt(() => projectsApi.exportTo(pid, picked.dir as string), again);
       if (written) set({ notice: { key: "projects.exported", values: { path: written.path } } });
     },
     importFrom: async (path) => {
-      const brought = await attempt(() => projectsApi.importFrom(path.trim()));
+      const brought = await attempt(() => projectsApi.importFrom(path.trim()), () => void get().importFrom(path));
       if (!brought) return false;
       set({ notice: { key: "projects.imported", values: { name: brought.project.name, count: brought.works } } });
       await get().refresh();
@@ -399,7 +407,7 @@ export const useProjects = create<State>((set, get) => {
     takeSaved: async () => {
       const pid = get().current?.id;
       if (!pid) return;
-      const project = await attempt(() => projectsApi.get(pid));
+      const project = await attempt(() => projectsApi.get(pid), () => void get().takeSaved());
       if (!project) return;
       applying = true;
       try {
@@ -421,19 +429,23 @@ export const useProjects = create<State>((set, get) => {
       const made = await attempt(async () => {
         const fresh = await projectsApi.create(i18n.t("projects.copyName", { name: current.name }));
         return draft ? projectsApi.save(fresh.id, { settings: { ...otherSettings, form: draft } }, fresh.revision) : fresh;
-      });
+      }, () => void get().saveAsNew());
       if (made) await enter(made, "saved");
     },
     exportDraft: () => {
       const current = get().current;
       const draft = saver.draft() ?? formNow();
       if (!current || !draft) return;
+      const url = URL.createObjectURL(new Blob([JSON.stringify({ project: current.name, revision: current.revision, form: draft }, null, 2)], { type: "application/json" }));
       const link = document.createElement("a");
-      link.href = URL.createObjectURL(new Blob([JSON.stringify({ project: current.name, revision: current.revision, form: draft }, null, 2)], { type: "application/json" }));
+      link.href = url;
       link.download = `${current.name}.draft.json`;
+      document.body.append(link);
       link.click();
-      URL.revokeObjectURL(link.href);
-      set({ notice: { key: "projects.draftExported", values: { name: link.download } } });
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      // the window cannot see whether the download was written: the person is asked to look before the draft is let go
+      set({ notice: { key: "projects.draftHanded", values: { name: link.download } } });
     },
     retrySave: () => void saver.flush(),
     takeBack: () => {
@@ -442,12 +454,15 @@ export const useProjects = create<State>((set, get) => {
       set({ undo: null });
       undo?.run();
     },
-    boardCreate: (name, works = []) => board(async (pid) => (await projectsApi.boardCreate(pid, name, works)).project),
-    boardUpdate: (id, change) => board((pid) => projectsApi.boardUpdate(pid, id, change)),
+    boardCreate: (name, works = []) => board(async (pid) => (await projectsApi.boardCreate(pid, name, works)).project, () => void get().boardCreate(name, works)),
+    boardUpdate: (id, change) => board((pid) => projectsApi.boardUpdate(pid, id, change), () => void get().boardUpdate(id, change)),
     boardDelete: async (id) => {
       const gone = get().current?.boards.find((one) => one.id === id);
-      await board((pid) => projectsApi.boardDelete(pid, id));
-      if (gone && !get().problem) offerUndo({ words: { key: "projects.boards.deleted", values: { name: gone.name } }, run: () => void get().boardCreate(gone.name, gone.works) });
+      const done = await board((pid) => projectsApi.boardDelete(pid, id), () => void get().boardDelete(id));
+      if (gone && done) offerUndo({ words: { key: "projects.boards.deleted", values: { name: gone.name } }, run: () => void get().boardCreate(gone.name, gone.works) });
+    },
+    openBoards: async (pid) => {
+      if (await get().open(pid)) set({ boardsOpen: true });
     },
   };
 });

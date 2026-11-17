@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { ArtError } from "../../lib/art";
+import { codedText } from "../../lib/errorText";
 import { projectsApi, type HistoryItem } from "../../lib/projectsApi";
 import { currentProjectId } from "./current";
 
@@ -18,9 +18,6 @@ type HistoryState = {
 
 let asked = 0;
 
-const detailOf = (problem: unknown): string =>
-  problem instanceof ArtError ? `${problem.message} (${problem.code})` : problem instanceof Error ? problem.message : String(problem);
-
 /** The prompt history the field walks with Alt+Up and Alt+Down: the service keeps it, the latest hundred. */
 export const usePromptHistory = create<HistoryState>((set) => ({
   items: [],
@@ -32,7 +29,7 @@ export const usePromptHistory = create<HistoryState>((set) => ({
       const { history } = await projectsApi.history({ project: currentProjectId() ?? undefined });
       if (mine === asked) set({ items: history, error: null });
     } catch (problem) {
-      if (mine === asked) set({ error: detailOf(problem) });
+      if (mine === asked) set({ error: codedText(problem) });
     }
   },
   recorded: (problem) => set({ unrecorded: problem ? `${problem.detail} (${problem.code})` : null }),

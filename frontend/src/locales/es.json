@@ -1640,7 +1640,9 @@
     "duplicated": "Se hizo una copia: «{{name}}», imágenes copiadas: {{count}}.",
     "exported": "El proyecto se escribió en {{path}}.",
     "imported": "El proyecto «{{name}}» se importó, imágenes: {{count}}.",
-    "draftExported": "Tu borrador se guardó como {{name}}.",
+    "draftHanded": "Tu borrador se envió a la descarga como {{name}}. Comprueba que está en tus descargas antes de tomar la versión guardada.",
+    "problemBar": "El estudio no pudo hacerlo: {{detail}}. Inténtalo de nuevo; si se repite, genera un informe en Ajustes → Diagnóstico del sistema.",
+    "problemBarNoRetry": "El estudio no pudo hacerlo: {{detail}}. Si se repite, genera un informe en Ajustes → Diagnóstico del sistema.",
     "settingsUnreadable": "No se pudieron leer los ajustes del formulario guardados en «{{name}}». El formulario queda como está; se reemplazan cuando lo cambies.",
     "modelGone": "«{{name}}» guarda ajustes para el modelo {{model}}, que no está instalado. El formulario queda como está; instala el modelo y abre el proyecto de nuevo.",
     "copyName": "{{name}} (copia)",
@@ -1692,6 +1694,8 @@
     },
     "boards": {
       "title": "Tableros de «{{name}}»",
+      "open": "Tableros del proyecto ({{count}})",
+      "openNamed": "Abrir los tableros de «{{name}}» ({{count}})",
       "about": "Un tablero es una lista ordenada y con nombre de imágenes del proyecto. Eliminar un tablero nunca elimina imágenes.",
       "name": "Nombre del tablero",
       "count": "tableros: {{count}}",
@@ -1716,7 +1720,7 @@
       "cloud": "Nube",
       "mixed": "Local + nube"
     },
-    "modeUnknown": "No se pudo leer el modo",
+    "modeUnknown": "No se pudo leer el modo de ejecución: {{detail}}. Comprueba que el servicio del estudio está en marcha e inténtalo de nuevo.",
     "startWith": "Empezar con:",
     "start": {
       "edit": "Una imagen para editar",
@@ -1746,6 +1750,7 @@
       "failed": "Descargas fallidas: {{count}}.",
       "sortOut": "Revisar",
       "install": "Instalar {{name}} · {{size}}",
+      "failedAsk": "No se pudieron leer los modelos: {{detail}}. Comprueba que el servicio del estudio está en marcha e inténtalo de nuevo.",
       "toModels": "Abrir Modelos"
     }
   }

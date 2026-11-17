@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowRight, Frame, GraduationCap, ImageUp, Maximize2, Mic, Pin, TriangleAlert, Workflow, X, type LucideIcon } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { api, SELECTION_CHANGED, slot } from "../../lib/api";
+import { codedText } from "../../lib/errorText";
 import { SETTINGS_CHANGED } from "../../lib/mcpBridge";
 import type { ProjectSummary } from "../../lib/projectsApi";
 import { useStore, type Section } from "../../store";
@@ -81,22 +82,27 @@ function HomeStart() {
   const started = useRef<string | null>(null);
   const [runMode, setRunMode] = useState<string | undefined>(undefined);
   const [modeError, setModeError] = useState<string | null>(null);
+  const [modeAsk, setModeAsk] = useState(0);
   useEffect(() => {
     // a mode works on the picture of the Create screen; Home starts from words
     useCreate.getState().setMode(null);
     void useCreate.getState().load();
     void useProjects.getState().refresh();
+  }, []);
+  useEffect(() => {
+    let live = true;
     const read = () => api.engineSettings()
-      .then((settings) => { setRunMode(slot(settings.selection, "run_mode") ?? "local"); setModeError(null); })
-      .catch((problem: unknown) => setModeError(problem instanceof Error ? problem.message : String(problem)));
+      .then((settings) => { if (live) { setRunMode(slot(settings.selection, "run_mode") ?? "local"); setModeError(null); } })
+      .catch((problem: unknown) => { if (live) setModeError(codedText(problem)); });
     void read();
     window.addEventListener(SELECTION_CHANGED, read);
     window.addEventListener(SETTINGS_CHANGED, read);
     return () => {
+      live = false;
       window.removeEventListener(SELECTION_CHANGED, read);
       window.removeEventListener(SETTINGS_CHANGED, read);
     };
-  }, []);
+  }, [modeAsk]);
   usePlanAsk();
   const launch = useLaunch({ model, task: null, busy, focusPrompt: () => box.current?.focus(), shake: () => setShaking(true) });
   // the press of Home: a new project named after the prompt, the picture queued in it, then the Create screen
@@ -148,7 +154,14 @@ function HomeStart() {
             <button type="button" className="pj-x" {...named(t("projects.dismiss"))} onClick={() => useProjects.getState().set({ unopened: null })}><X size={15} /></button>
           </div>
         )}
-        <div className="cr-kick">{modeError ? t("home.modeUnknown") : runMode ? t(`home.kicker.${modeKicker(runMode)}`) : ""}</div>
+        {modeError
+          ? (
+            <div className="pj-fail" role="alert">
+              {t("home.modeUnknown", { detail: modeError })}{" "}
+              <button type="button" className="pj-link" onClick={() => setModeAsk((n) => n + 1)}>{t("projects.save.retry")}</button>
+            </div>
+          )
+          : <div className="cr-kick">{runMode ? t(`home.kicker.${modeKicker(runMode)}`) : ""}</div>}
         <h1 className="hm-title">{t("home.title")}</h1>
         <div className={`cr-composer hm-ask${shaking ? " shake" : ""}`} onKeyDown={onKey} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setShaking(false); }}>
           <PromptBlock boxRef={box} model={model} mode={false} value={prompt} placeholder={t("create.placeholder")} onChange={(text) => set({ prompt: text })} />

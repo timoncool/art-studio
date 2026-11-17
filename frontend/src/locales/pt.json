@@ -1640,7 +1640,9 @@
     "duplicated": "Foi feita uma cópia: “{{name}}”, imagens copiadas: {{count}}.",
     "exported": "O projeto foi gravado em {{path}}.",
     "imported": "O projeto “{{name}}” foi importado, imagens: {{count}}.",
-    "draftExported": "Seu rascunho foi salvo como {{name}}.",
+    "draftHanded": "Seu rascunho foi entregue ao download como {{name}}. Confira se ele está nos seus downloads antes de pegar a versão salva.",
+    "problemBar": "O estúdio não conseguiu fazer isso: {{detail}}. Tente de novo; se continuar, gere um relatório em Configurações → Diagnóstico do sistema.",
+    "problemBarNoRetry": "O estúdio não conseguiu fazer isso: {{detail}}. Se continuar, gere um relatório em Configurações → Diagnóstico do sistema.",
     "settingsUnreadable": "Não foi possível ler os ajustes do formulário guardados em “{{name}}”. O formulário fica como está; eles são substituídos quando você o alterar.",
     "modelGone": "“{{name}}” guarda ajustes para o modelo {{model}}, que não está instalado. O formulário fica como está; instale o modelo e abra o projeto de novo.",
     "copyName": "{{name}} (cópia)",
@@ -1692,6 +1694,8 @@
     },
     "boards": {
       "title": "Quadros de “{{name}}”",
+      "open": "Quadros do projeto ({{count}})",
+      "openNamed": "Abrir os quadros de “{{name}}” ({{count}})",
       "about": "Um quadro é uma lista nomeada e ordenada de imagens do projeto. Excluir um quadro nunca exclui imagens.",
       "name": "Nome do quadro",
       "count": "quadros: {{count}}",
@@ -1716,7 +1720,7 @@
       "cloud": "Nuvem",
       "mixed": "Computador + nuvem"
     },
-    "modeUnknown": "Não foi possível ler o modo",
+    "modeUnknown": "Não foi possível ler o modo de execução: {{detail}}. Confira se o serviço do estúdio está rodando e tente de novo.",
     "startWith": "Começar com:",
     "start": {
       "edit": "Uma imagem para editar",
@@ -1746,6 +1750,7 @@
       "failed": "Downloads que falharam: {{count}}.",
       "sortOut": "Resolver",
       "install": "Instalar {{name}} · {{size}}",
+      "failedAsk": "Não foi possível ler os modelos: {{detail}}. Confira se o serviço do estúdio está rodando e tente de novo.",
       "toModels": "Abrir Modelos"
     }
   }

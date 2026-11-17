@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
-import { ChevronDown, FolderOpen } from "lucide-react";
+import { ChevronDown, FolderOpen, LayoutGrid } from "lucide-react";
+import { named } from "../../lib/a11y";
 import { useCommands, type Command } from "../../lib/commands";
 import { isMine, PROJECT_CHANGED, PROJECTS_CHANGED, useChanged } from "../../lib/mcpBridge";
 import { SHORTCUTS } from "../../lib/shortcuts";
@@ -60,6 +61,12 @@ export default function ProjectChip() {
         <span className="pj-chip-name">{current?.name ?? t("projects.none")}</span>
         <ChevronDown size={13} aria-hidden="true" />
       </button>
+      {current && (
+        <button type="button" className="pj-x" aria-haspopup="dialog" aria-expanded={boardsOpen} {...named(t("projects.boards.open", { count: current.boards.length }))}
+          onClick={() => store.set({ boardsOpen: true })}>
+          <LayoutGrid size={15} />
+        </button>
+      )}
       {current && <span className={`pj-save ${status}`} role="status" title={words}>{words}</span>}
       {current && status === "failed" && <button type="button" className="pj-link" onClick={() => store.retrySave()}>{t("projects.save.retry")}</button>}
       {switcher && <ProjectSwitcher />}

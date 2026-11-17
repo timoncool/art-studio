@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Search } from "lucide-react";
+import { codedText } from "../../../lib/errorText";
 import { projectsApi, type HistoryItem } from "../../../lib/projectsApi";
 import { currentProjectId } from "../../projects/current";
 import Popover from "./Popover";
@@ -16,6 +17,7 @@ export default function HistoryPanel({ anchor, onClose, onUse }: { anchor: RefOb
   const [items, setItems] = useState<HistoryItem[] | null>(null);
   const [kept, setKept] = useState(100);
   const [error, setError] = useState<string | null>(null);
+  const [ask, setAsk] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { input.current?.focus(); }, []);
   useEffect(() => {
@@ -23,10 +25,10 @@ export default function HistoryPanel({ anchor, onClose, onUse }: { anchor: RefOb
     const timer = window.setTimeout(() => {
       projectsApi.history({ project: scope === "project" && project ? project : undefined, q: query.trim() || undefined })
         .then((answer) => { if (live) { setItems(answer.history); setKept(answer.kept); setError(null); } })
-        .catch((problem: unknown) => { if (live) setError(problem instanceof Error ? problem.message : String(problem)); });
+        .catch((problem: unknown) => { if (live) setError(codedText(problem)); });
     }, query ? 200 : 0);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [scope, query, project]);
+  }, [scope, query, project, ask]);
   useEffect(() => {
     const away = (event: MouseEvent) => {
       const target = event.target as Node;
@@ -60,7 +62,12 @@ export default function HistoryPanel({ anchor, onClose, onUse }: { anchor: RefOb
           </span>
         )}
       </div>
-      {error && <div className="pf-fail" role="alert">{t("create.history.failed", { detail: error })}</div>}
+      {error && (
+        <div className="pf-fail" role="alert">
+          {t("create.history.failed", { detail: error })}{" "}
+          <button type="button" className="pj-link" onClick={() => setAsk((n) => n + 1)}>{t("projects.save.retry")}</button>
+        </div>
+      )}
       {items && items.length === 0 && !error && (
         <p className="pf-history-none">{query.trim() ? t("create.history.nothingFor", { text: query.trim() }) : t("create.history.empty", { kept })}</p>
       )}

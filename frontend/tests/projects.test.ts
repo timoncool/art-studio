@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ModelCard } from "../src/lib/art";
 import type { Project, ProjectSummary } from "../src/lib/projectsApi";
 import { useStore } from "../src/store";
@@ -238,7 +238,7 @@ describe("the open project", () => {
     localStorage.clear();
     useCreate.setState(useCreate.getInitialState(), true);
     useKept.setState({ defaults: {} });
-    useProjects.setState({ conflict: null, notice: null, problem: null, unopened: null });
+    useProjects.setState({ conflict: null, notice: null, problem: null, again: null, unopened: null, boardsOpen: false });
     useStore.setState({ section: "create" });
   });
   afterEach(async () => {
@@ -372,7 +372,7 @@ describe("the open project", () => {
     fake.state.broken.dead1 = { status: 422, body: { error: "project_bad_json", detail: "project.json is not JSON. Restore it from a backup." } };
     localStorage.setItem("art-studio:project", "dead1");
     await useProjects.getState().boot();
-    expect(useProjects.getState().unopened).toEqual({ id: "dead1", detail: "project.json is not JSON. Restore it from a backup." });
+    expect(useProjects.getState().unopened).toEqual({ id: "dead1", detail: "project.json is not JSON. Restore it from a backup. (project_bad_json)" });
     expect(useStore.getState().section).toBe("home");
     expect([localStorage.getItem("art-studio:project"), currentProjectId()]).toEqual([null, null]);
     useProjects.setState({ unopened: null });
@@ -497,6 +497,51 @@ describe("the open project", () => {
     fake.state.historyRead = null;
     await usePromptHistory.getState().refresh();
     expect(usePromptHistory.getState().error).toBeNull();
+  });
+
+  it("names a refused action with the service's code and asks it again on request", async () => {
+    const fake = service({ p9: project("p9") });
+    fake.state.broken.p9 = { status: 409, body: { error: "project_name_taken", detail: "Another project is called kite. Choose another name." } };
+    expect(await useProjects.getState().rename("p9", "kite")).toBe(false);
+    const { problem, again } = useProjects.getState();
+    expect(problem).toBe("Another project is called kite. Choose another name. (project_name_taken)");
+    delete fake.state.broken.p9;
+    again?.();
+    await vi.runAllTimersAsync();
+    expect(fake.calls.filter((call) => call.method === "PATCH" && call.path === "/projects/p9")).toHaveLength(2);
+    expect([useProjects.getState().problem, useProjects.getState().again]).toEqual([null, null]);
+  });
+
+  it("opens a project and its boards from the board count of its card", async () => {
+    service({ b1: project("b1", { boards: [{ id: "x", name: "Moodboard", works: [] }] }) });
+    await useProjects.getState().openBoards("b1");
+    expect([useProjects.getState().current?.id, useProjects.getState().boardsOpen]).toEqual(["b1", true]);
+  });
+
+  it("leaves the boards closed when the project does not open, and says why with the code", async () => {
+    const fake = service({});
+    fake.state.broken.gone = { status: 404, body: { error: "project_not_found", detail: "No project gone." } };
+    await useProjects.getState().openBoards("gone");
+    expect([useProjects.getState().boardsOpen, useProjects.getState().problem]).toEqual([false, "No project gone. (project_not_found)"]);
+  });
+
+  it("hands the draft to a download the page holds, lets the address go later, and asks the person to check it", async () => {
+    service({ d1: project("d1", { settings: saved }) });
+    await useProjects.getState().open("d1");
+    const made = vi.fn(() => "blob:draft");
+    const gone = vi.fn();
+    const before = { made: URL.createObjectURL, gone: URL.revokeObjectURL };
+    URL.createObjectURL = made;
+    URL.revokeObjectURL = gone;
+    onTestFinished(() => { URL.createObjectURL = before.made; URL.revokeObjectURL = before.gone; });
+    const attached: boolean[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { attached.push(this.isConnected); });
+    useProjects.getState().exportDraft();
+    expect([attached, document.querySelector('a[download]'), gone.mock.calls.length]).toEqual([[true], null, 0]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(gone).toHaveBeenCalledWith("blob:draft");
+    expect(useProjects.getState().notice).toEqual({ key: "projects.draftHanded", values: { name: "Project d1.draft.json" } });
+    click.mockRestore();
   });
 });
 

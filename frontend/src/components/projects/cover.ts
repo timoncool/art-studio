@@ -1,21 +1,21 @@
 import { useEffect, useState } from "react";
-import { art, ArtError } from "../../lib/art";
+import { art } from "../../lib/art";
+import { codedText } from "../../lib/errorText";
 
 /** The cover of a project: the picture, none while it has no pictures, or why the newest picture could not be read. */
-export type Cover = { url: string | null; error: string | null };
+export type Cover = { url: string | null; error: string | null; read: boolean };
 
 /** The newest picture of a project as its cover. `stamp` reads it again when it changes. */
 export function useCover(pid: string, usable: boolean, stamp: number): Cover {
-  const [cover, setCover] = useState<Cover>({ url: null, error: null });
+  const [cover, setCover] = useState<Cover>({ url: null, error: null, read: false });
   useEffect(() => {
     if (!usable) return;
     let live = true;
     art.works({ project: pid, limit: 1 })
-      .then((page) => { if (live) setCover({ url: page.works[0] ? art.thumbUrl(page.works[0].id, 384) : null, error: null }); })
+      .then((page) => { if (live) setCover({ url: page.works[0] ? art.thumbUrl(page.works[0].id, 384) : null, error: null, read: true }); })
       .catch((problem: unknown) => {
         if (!live) return;
-        const detail = problem instanceof ArtError ? `${problem.message} (${problem.code})` : problem instanceof Error ? problem.message : String(problem);
-        setCover({ url: null, error: detail });
+        setCover({ url: null, error: codedText(problem), read: true });
       });
     return () => { live = false; };
   }, [pid, usable, stamp]);

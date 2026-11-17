@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, Download, TriangleAlert } from "lucide-react";
+import { codedText } from "../../lib/errorText";
 import { fmtBytes } from "../../lib/format";
 import { projectsApi, type FamiliesOverview } from "../../lib/projectsApi";
 import { useSetupStatus } from "../../lib/useSetupStatus";
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
 
-const message = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
 
 /**
  * Home while no model is installed: it says so and installs the set recommended for this computer in one click,
@@ -21,7 +21,7 @@ export default function EmptyLibrary({ reason }: { reason: string | null }) {
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const read = useCallback(() => {
-    projectsApi.families().then((overview) => { setFamilies(overview); setError(null); }, (problem: unknown) => setError(message(problem)));
+    projectsApi.families().then((overview) => { setFamilies(overview); setError(null); }, (problem: unknown) => setError(codedText(problem)));
   }, []);
   const { status, error: statusError, reload } = useSetupStatus(() => {
     read();
@@ -45,7 +45,7 @@ export default function EmptyLibrary({ reason }: { reason: string | null }) {
       reload();
       read();
     } catch (problem) {
-      setError(message(problem));
+      setError(codedText(problem));
     } finally {
       setAsking(false);
     }
@@ -75,7 +75,12 @@ export default function EmptyLibrary({ reason }: { reason: string | null }) {
             <button type="button" className="pj-link" onClick={() => setSection("models")}>{t("home.library.sortOut")}</button>
           </p>
         )}
-        {(error ?? statusError) && <p className="pj-fail" role="alert">{error ?? statusError}</p>}
+        {(error ?? statusError) && (
+          <p className="pj-fail" role="alert">
+            {t("home.library.failedAsk", { detail: error ?? statusError })}{" "}
+            <button type="button" className="pj-link" onClick={() => { setError(null); reload(); read(); }}>{t("projects.save.retry")}</button>
+          </p>
+        )}
       </div>
       {set
         ? <button type="button" className="cr-main" disabled={asking || running} onClick={() => void install()}><Download size={15} aria-hidden="true" /><span>{t("home.library.install", { name: set.name, size })}</span></button>
