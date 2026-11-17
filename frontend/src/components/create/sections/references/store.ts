@@ -1,0 +1,231 @@
+import { create } from "zustand";
+import { art, type PictureRef, type Size } from "../../../../lib/art";
+import { useCreate } from "../../createStore";
+import type { Words } from "../../sections";
+import { bitmapOf, rendered } from "./image";
+import { codeOf, cutCount, moved, orderMap, renderPlan, renumbered, unworded, type Detail, type Meaning, type Rect, type Slot } from "./logic";
+
+type State = {
+  slots: Slot[];
+  detail: Detail;
+  /** What the person should know about the last change of the slots (a cut after a model switch, a refused file). */
+  notice: Words | null;
+  /** Slots taken away a moment ago, with the places they had; null when there is nothing to take back. */
+  undo: { removed: { at: number; slot: Slot }[]; token: number; promptBefore: string; promptAfter: string } | null;
+};
+
+export const UNDO_MS = 8000;
+
+export const useReferences = create<State>(() => ({ slots: [], detail: "normal", notice: null, undo: null }));
+
+const state = () => useReferences.getState();
+let counter = 0;
+const asked = new Map<string, number>();
+
+/** Keeps the `@N` the person typed on the same pictures after the order of the slots changed. */
+function renumberPrompt(before: Slot[], after: Slot[]): void {
+  const form = useCreate.getState();
+  const next = renumbered(form.prompt, orderMap(before, after));
+  if (next !== form.prompt) form.set({ prompt: next });
+}
+
+function patch(id: string, change: Partial<Slot>) {
+  useReferences.setState((now) => ({ slots: now.slots.map((slot) => (slot.id === id ? { ...slot, ...change } : slot)) }));
+}
+
+export const urlOf = (source: PictureRef): string => (source.work ? art.fileUrl(source.work) : art.inputUrl(source.input ?? ""));
+
+/** Makes the picture of a slot ready for the model: as it is, or drawn again (cropped, with margins, reduced) and kept as an input. */
+export async function prepare(id: string): Promise<void> {
+  let slot = state().slots.find((one) => one.id === id);
+  if (!slot) return;
+  const ask = ++counter;
+  asked.set(id, ask);
+  const unknownSize = slot.width === 0 || slot.height === 0;
+  const verify = unknownSize || slot.sent.state === "failed";
+  patch(id, { sent: { state: "pending" } });
+  try {
+    if (verify) {
+      const bitmap = await bitmapOf(urlOf(slot.source));
+      if (asked.get(id) !== ask) return;
+      patch(id, { width: bitmap.width, height: bitmap.height });
+      slot = state().slots.find((one) => one.id === id);
+      if (!slot) return;
+    }
+    const plan = renderPlan(slot, state().detail);
+    let ref: PictureRef = slot.source;
+    if (plan.kind === "render") {
+      const input = await art.addInput(await rendered(await bitmapOf(urlOf(slot.source)), plan));
+      ref = { input: input.id };
+    }
+    if (asked.get(id) === ask) patch(id, { sent: { state: "ready", ref } });
+  } catch (problem) {
+    console.warn("[references] a reference was not prepared:", problem);
+    if (asked.get(id) === ask) patch(id, { sent: { state: "failed", code: codeOf(problem, "prepare_failed") } });
+  }
+}
+
+function open(source: PictureRef, size: Size, offer: boolean): Slot {
+  const slot: Slot = {
+    id: `ref-${++counter}`, source, width: size.width, height: size.height, enabled: true, meaning: "none", crop: null, pad: null, offer,
+    sent: { state: "pending" },
+  };
+  useReferences.setState((now) => ({ slots: [...now.slots, slot], notice: null, undo: null }));
+  void prepare(slot.id);
+  return slot;
+}
+
+/** Adds a picture of the library: a work by its id. */
+export async function addWork(work: string, offer = false): Promise<Slot> {
+  const found = await art.work(work);
+  return open({ work }, { width: found.width, height: found.height }, offer);
+}
+
+/** Adds a picture given as a file; anything that is not a picture is refused with words. */
+export async function addFile(file: Blob): Promise<Slot | null> {
+  if (!file.type.startsWith("image/")) {
+    useReferences.setState({ notice: { key: "create.refs.notPicture" } });
+    return null;
+  }
+  try {
+    const input = await art.addInput(file);
+    return open({ input: input.id }, { width: input.width, height: input.height }, false);
+  } catch (problem) {
+    noticeNotKept(problem);
+    return null;
+  }
+}
+
+export function setNotice(notice: Words): void {
+  useReferences.setState({ notice });
+}
+
+export function noticeNotKept(problem: unknown): void {
+  useReferences.setState({ notice: { key: "create.refs.notKept", values: { code: codeOf(problem, "add_failed") } } });
+}
+
+function takeAway(ids: string[]): void {
+  const before = state().slots;
+  const removed = before.flatMap((slot, at) => (ids.includes(slot.id) ? [{ at, slot }] : []));
+  if (removed.length === 0) return;
+  for (const { slot } of removed) asked.delete(slot.id);
+  const token = ++counter;
+  const after = before.filter((slot) => !ids.includes(slot.id));
+  const promptBefore = useCreate.getState().prompt;
+  useReferences.setState({ slots: after, notice: { key: "create.refs.removed", values: { count: removed.length } } });
+  renumberPrompt(before, after);
+  useReferences.setState({ undo: { removed, token, promptBefore, promptAfter: useCreate.getState().prompt } });
+  setTimeout(() => {
+    if (state().undo?.token === token) useReferences.setState({ undo: null, notice: null });
+  }, UNDO_MS);
+}
+
+export function remove(id: string): void {
+  takeAway([id]);
+}
+
+export function clear(): void {
+  takeAway(state().slots.map((slot) => slot.id));
+}
+
+/** Puts back what the last removal took away, each at the place it had. */
+export function undoRemoval(): void {
+  const undo = state().undo;
+  if (!undo) return;
+  const kept = state().slots;
+  const slots = kept.slice();
+  for (const { at, slot } of undo.removed) slots.splice(Math.min(at, slots.length), 0, slot);
+  useReferences.setState({ slots, undo: null, notice: null });
+  const form = useCreate.getState();
+  if (form.prompt === undo.promptAfter) form.set({ prompt: undo.promptBefore });
+  else renumberPrompt(kept, slots);
+  for (const { slot } of undo.removed) if (slot.sent.state === "pending") void prepare(slot.id);
+}
+
+export function toggle(id: string): void {
+  useReferences.setState((now) => ({ slots: now.slots.map((slot) => (slot.id === id ? { ...slot, enabled: !slot.enabled } : slot)) }));
+}
+
+export function switchOffAll(): void {
+  useReferences.setState((now) => ({ slots: now.slots.map((slot) => ({ ...slot, enabled: false })) }));
+}
+
+/** Leaves the first `limit` references on and switches the later ones off. */
+export function keepFirst(limit: number): void {
+  let on = 0;
+  useReferences.setState((now) => ({ slots: now.slots.map((slot) => (slot.enabled && ++on > limit ? { ...slot, enabled: false } : slot)) }));
+}
+
+/** Makes the change a problem's fix names. */
+export function applyFix(fix: { kind: "off" | "first" | "retry"; values?: Record<string, string | number>; slot?: string }): void {
+  if (fix.kind === "off") switchOffAll();
+  else if (fix.kind === "first") {
+    const limit = Number(fix.values?.limit);
+    if (Number.isNaN(limit)) throw new Error("the fix \"first\" was given no limit");
+    keepFirst(limit);
+  }
+  else if (fix.slot) void prepare(fix.slot);
+}
+
+export function move(id: string, step: -1 | 1): void {
+  const before = state().slots;
+  const after = moved(before, before.findIndex((slot) => slot.id === id), step);
+  if (after === before) return;
+  useReferences.setState({ slots: after });
+  renumberPrompt(before, after);
+}
+
+export function setMeaning(id: string, meaning: Meaning): void {
+  patch(id, { meaning });
+}
+
+export function setCrop(id: string, crop: Rect | null): void {
+  patch(id, { crop, offer: false });
+  void prepare(id);
+}
+
+export function setPad(id: string, pad: number | null): void {
+  patch(id, { pad, offer: false });
+  void prepare(id);
+}
+
+export function dismissOffer(id: string): void {
+  patch(id, { offer: false });
+}
+
+export function setDetail(detail: Detail): void {
+  if (detail === state().detail) return;
+  useReferences.setState({ detail });
+  for (const slot of state().slots) void prepare(slot.id);
+}
+
+export function dismissNotice(): void {
+  useReferences.setState({ notice: null, undo: null });
+}
+
+export function retry(id: string): void {
+  void prepare(id);
+}
+
+/** Switches off the enabled slots a model cannot take (the later ones); nothing is deleted, a switch on brings one back. */
+export function cutTo(limit: number): void {
+  const cut = cutCount(state().slots, limit);
+  if (cut === 0) return;
+  keepFirst(limit);
+  useReferences.setState({ notice: { key: "create.refs.cut", values: { limit, removed: cut } }, undo: null });
+}
+
+/** Gives the slots back what a past recipe sent; a recipe without references leaves none. */
+export function recallRefs(refs: PictureRef[] | undefined, family?: string): void {
+  asked.clear();
+  const list = refs ? refs.filter((ref) => ref.work || ref.input) : [];
+  const form = useCreate.getState();
+  const back = unworded(form.prompt, list.length, family);
+  if (back.prompt !== form.prompt) form.set({ prompt: back.prompt });
+  const slots: Slot[] = list.map((ref, at) => ({
+    id: `ref-${++counter}`, source: ref, width: 0, height: 0, enabled: true, meaning: back.meanings[at], crop: null, pad: null, offer: false,
+    sent: { state: "pending" },
+  }));
+  useReferences.setState({ slots, notice: null, undo: null });
+  for (const slot of slots) void prepare(slot.id);
+}

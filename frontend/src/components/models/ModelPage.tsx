@@ -335,7 +335,8 @@ export default function ModelPage({ families, install }: { families: Family[]; i
   return (
     <>
       <div className="md-scrim" onClick={act.close} />
-      <aside ref={sheet} className="md-sheet" role="dialog" aria-label={card?.name ?? t("models.title")} tabIndex={-1}>
+      <aside ref={sheet} className="md-sheet" data-under-viewer="" role="dialog" aria-modal="true" aria-label={card?.name ?? t("models.title")} tabIndex={-1}>
+
         <header className="md-sheet-head">
           <button type="button" className="md-icon" disabled={at <= 0} {...named(t("models.page.previous"))} onClick={() => act.step(-1)}><ChevronLeft size={18} /></button>
           <button type="button" className="md-icon" disabled={at < 0 || at >= items.length - 1} {...named(t("models.page.next"))} onClick={() => act.step(1)}><ChevronRight size={18} /></button>

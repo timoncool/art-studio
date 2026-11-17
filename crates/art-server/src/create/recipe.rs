@@ -117,6 +117,30 @@ pub(crate) struct Recipe {
     /// Settings only this model's engine knows, by the keys of its manifest.
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub(crate) raw: Map<String, Value>,
+    /// Ids of styles that wrap the prompt when the pictures are queued, the first innermost.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) styles: Vec<String>,
+    /// `random` makes each picture's text from its seed; `all` takes the ways the prompt can be written in order.
+    #[serde(default, skip_serializing_if = "Ways::is_random")]
+    pub(crate) variants: Ways,
+    /// What the person typed when it is not the text that ran, comments taken out. Its presence says `prompt`
+    /// (and `negative`) are final: a recipe that has it is repeated as it is, not expanded or styled again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) template: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Ways {
+    #[default]
+    Random,
+    All,
+}
+
+impl Ways {
+    fn is_random(&self) -> bool {
+        *self == Ways::Random
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -201,6 +225,8 @@ pub(crate) struct Prepared {
     /// The files of the recipe's LoRAs with their weights, in the recipe's order.
     pub(crate) loras: Vec<Lora>,
     pub(crate) lora_notes: Vec<LoraNote>,
+    /// Why the program makes the picture when the person did not ask for it; never part of the recipe.
+    pub(crate) purpose: Option<String>,
 }
 
 fn bad(field: &str, detail: &str) -> CreateError {
@@ -341,12 +367,19 @@ fn prepare_for(mut recipe: Recipe, model: Resolved, library: &Library, assets: &
     if let Some((note, lora_family)) = lora_notes.iter().find_map(|note| Some((note, note.family.clone().filter(|lora_family| *lora_family != family.id)?))) {
         return Err(CreateError::LoraWrongFamily { asset: note.asset.clone(), name: note.name.clone(), lora_family, model_family: family.id.clone() });
     }
-    Ok(Prepared { recipe, model, loras, lora_notes })
+    Ok(Prepared { recipe, model, loras, lora_notes, purpose: None })
 }
 
 /// The request of a prepared recipe with the same stand-ins: what a plan is asked with.
 pub(crate) fn planned(prepared: &Prepared) -> Request {
     shape(&prepared.recipe, &prepared.model.family, &prepared.loras)
+}
+
+/// A prepared recipe whose text was written when the pictures were queued, checked against its family again: a
+/// style may have brought a negative part the model does not take.
+pub(super) fn recheck(prepared: &Prepared) -> Result<(), CreateError> {
+    let family = &prepared.model.family;
+    validate(family, &shape(&prepared.recipe, family, &prepared.loras)).map_err(CreateError::Engine)
 }
 
 /// The source on a canvas larger by `sides`, the new edges filled with the nearest pixel of the source, and the

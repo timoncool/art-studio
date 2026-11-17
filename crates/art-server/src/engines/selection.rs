@@ -54,6 +54,9 @@ pub(crate) fn redact_selection(selection: &Value, or_key_set: bool, proxy_passwo
         inline_password = password.is_some();
         slots.insert("proxy_url".into(), Value::String(bare));
     }
+    if let Some(url) = slots.get("families_url").and_then(Value::as_str).filter(|url| *url != "default").map(crate::families::bare_address) {
+        slots.insert("families_url".into(), Value::String(url));
+    }
     slots.insert("or_key_set".into(), Value::Bool(or_key_set));
     slots.insert("proxy_password_set".into(), Value::Bool(proxy_password_set || inline_password));
     Value::Object(slots)
@@ -78,7 +81,14 @@ fn pick<'a>(sel: &'a Value, key: &str) -> Option<&'a str> {
 /// The slots `POST /engine/select {key, value}` may set. The proxy changes only through its own form, where the
 /// password goes to the secret store and the route is rebuilt at once.
 pub fn is_selection_key(key: &str) -> bool {
-    matches!(key, "local_backend" | "gpu_index" | "run_mode" | "cloud_daily_limit_usd")
+    matches!(key, "local_backend" | "gpu_index" | "run_mode" | "cloud_daily_limit_usd" | "stall_seconds" | "offline" | "families_url")
+}
+
+/// How long a running picture may say nothing before the watchdog stops it; the default when the slot is empty.
+pub fn stall_limit(mroot: &Path) -> std::time::Duration {
+    pick(&load_selection(mroot), "stall_seconds")
+        .and_then(|seconds| seconds.parse::<u64>().ok())
+        .map_or(crate::jobs::DEFAULT_STALL, std::time::Duration::from_secs)
 }
 
 /// Whether `value` is one the slot takes.
@@ -88,8 +98,23 @@ pub fn is_selection_value(key: &str, value: &str) -> bool {
         "gpu_index" => value == "auto" || value.parse::<u32>().is_ok_and(|i| i < 64),
         "run_mode" => matches!(value, "local" | "cloud" | "mixed"),
         "cloud_daily_limit_usd" => value.parse::<f64>().is_ok_and(|v| (0.0..=10_000.0).contains(&v)),
+        "stall_seconds" => value.parse::<u64>().is_ok_and(|seconds| (30..=86_400).contains(&seconds)),
+        "offline" => matches!(value, "on" | "off"),
+        "families_url" => value == "default" || is_catalogue_address(value),
         _ => false,
     }
+}
+
+/// Whether the catalogue of families may be refreshed from `value`: an https address (http only on this
+/// computer) that carries nothing secret, so no login, no query and no fragment. The address is logged and
+/// answered, and a key in it would go with it.
+fn is_catalogue_address(value: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(value) else {
+        return false;
+    };
+    let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    let scheme = url.scheme() == "https" || (url.scheme() == "http" && local);
+    scheme && url.host_str().is_some() && url.username().is_empty() && url.password().is_none() && url.query().is_none() && url.fragment().is_none()
 }
 
 /// The device the local engine runs on: the chosen one, and under "auto" the card when it and its driver can run a
@@ -235,5 +260,38 @@ mod tests {
         assert!(!is_selection_key("or_key") && !is_selection_key("proxy_url") && !is_selection_key("proxy_mode"));
         assert!(is_selection_key("local_backend") && is_selection_value("local_backend", "vulkan"));
         assert!(!is_selection_value("local_backend", "tpu") && !is_selection_value("run_mode", "remote"));
+    }
+
+    #[test]
+    fn the_address_of_the_catalogue_carries_no_key() {
+        for taken in ["default", "https://host.example/catalog/families.json", "http://127.0.0.1:8080/families.json", "http://localhost/families.json", "http://[::1]:9/families.json"] {
+            assert!(is_selection_value("families_url", taken), "{taken}");
+        }
+        for refused in [
+            "https://alice:token@host.example/families.json",
+            "https://alice@host.example/families.json",
+            "https://host.example/families.json?token=abc",
+            "https://host.example/families.json#abc",
+            "http://host.example/families.json",
+            "ftp://host.example/families.json",
+            "families.json",
+        ] {
+            assert!(!is_selection_value("families_url", refused), "{refused}");
+        }
+        // an address kept before the rule, or written by hand, is answered bare
+        let public = redact_selection(&json!({ "families_url": "https://alice:token@host.example/families.json?key=abc" }), false, false);
+        assert_eq!(public["families_url"], "https://host.example/families.json");
+        assert_eq!(redact_selection(&json!({ "families_url": "default" }), false, false)["families_url"], "default");
+    }
+
+    #[test]
+    fn the_stall_limit_is_a_setting_with_a_default_and_a_range() {
+        let root = tempfile::tempdir().unwrap();
+        assert_eq!(stall_limit(root.path()), crate::jobs::DEFAULT_STALL);
+        assert!(is_selection_key("stall_seconds"));
+        assert!(is_selection_value("stall_seconds", "30") && is_selection_value("stall_seconds", "86400"));
+        assert!(!is_selection_value("stall_seconds", "29") && !is_selection_value("stall_seconds", "86401") && !is_selection_value("stall_seconds", "soon"));
+        set_selection(root.path(), "stall_seconds", "120").unwrap();
+        assert_eq!(stall_limit(root.path()), std::time::Duration::from_secs(120));
     }
 }
