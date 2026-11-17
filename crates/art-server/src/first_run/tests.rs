@@ -109,6 +109,17 @@ fn a_model_that_works_here_on_disk_is_all_the_models_the_run_waits_for() {
 }
 
 #[test]
+fn a_computer_that_cannot_run_the_least_model_waits_for_an_exit_whatever_is_on_disk() {
+    let doc = families::doc();
+    let root = tempfile::tempdir().unwrap();
+    let disk = Folder::new(root.path());
+    assert!(gate_for(doc, 2 * GIB, &Every, &disk, "local", false).is_empty(), "nothing is waited for on a 2 GB card");
+    assert!(waits_for_an_exit(doc, 2 * GIB, &Every, &disk, "local", false), "the first run must still be shown on a 2 GB card");
+    assert!(!waits_for_an_exit(doc, 2 * GIB, &Every, &disk, "cloud", false), "in the cloud there is nothing to wait for");
+    assert!(!waits_for_an_exit(doc, 24 * GIB, &Every, &disk, "local", false), "a 24 GB card runs the least model");
+}
+
+#[test]
 fn the_minimum_view_counts_only_the_engine_when_a_model_is_on_disk() {
     let doc = families::doc();
     let name = |id: &str| id.to_string();
@@ -170,10 +181,12 @@ fn consents_are_given_and_taken_back() {
 
 #[test]
 fn the_privacy_table_says_what_is_on() {
-    let rows = privacy_table(&PrivacyInputs { statistics: false, offline: true, mode: "local" });
+    let rows = privacy_table(&PrivacyInputs { statistics: false, offline: true, mode: "local", cloud_key: false });
     let on = |id: &str| rows.iter().find(|row| row.id == id).unwrap().on;
     assert!(!on("statistics") && !on("models") && !on("catalogue") && !on("cloud"));
     assert!(rows.iter().all(|row| !row.what.is_empty() && !row.to.is_empty() && !row.how_off.is_empty() && !row.what.starts_with("privacy-")));
-    let cloud = privacy_table(&PrivacyInputs { statistics: true, offline: false, mode: "cloud" });
+    let cloud = privacy_table(&PrivacyInputs { statistics: true, offline: false, mode: "cloud", cloud_key: true });
     assert!(cloud.iter().all(|row| row.on));
+    let no_key = privacy_table(&PrivacyInputs { statistics: true, offline: false, mode: "cloud", cloud_key: false });
+    assert!(!no_key.iter().find(|row| row.id == "cloud").unwrap().on);
 }

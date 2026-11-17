@@ -1,17 +1,135 @@
-//! Studio Hub in Art Studio: anonymous statistics (only after the first-run screen showed its checkbox, off under
-//! DO_NOT_TRACK or STUDIO_TELEMETRY=0) and the news feed shown on top of the bundled news.
+//! Studio Hub in Art Studio: anonymous statistics (only after the person ticked the box, off under DO_NOT_TRACK or
+//! STUDIO_TELEMETRY=0) and the news feed shown on top of the bundled news. Neither goes out before the box is answered
+//! or while the mode without the network is on, so the hub's own `spawn` is not used.
 
 use std::path::Path;
 use std::sync::OnceLock;
 
+use axum::response::IntoResponse;
+
 use crate::jobs::{JobCompletion, JobKind, JobStatus};
 
 static HUB: OnceLock<Option<studio_hub_client::Hub>> = OnceLock::new();
+static MODELS_ROOT: OnceLock<std::path::PathBuf> = OnceLock::new();
 
-/// Starts the hub once, inside the tokio runtime of the server; a state file that cannot be read leaves the studio
-/// without it, said once.
-pub fn start(repo_root: &Path, _workspace: &Path) {
+/// When the hub's background turns look, ask and report; one value in the program, shorter ones in tests.
+#[derive(Clone, Copy)]
+struct Pace {
+    poll: std::time::Duration,
+    feed_every: std::time::Duration,
+    feed_retry: std::time::Duration,
+    report_first: std::time::Duration,
+    report_every: std::time::Duration,
+}
+
+const PACE: Pace = Pace {
+    poll: std::time::Duration::from_secs(5),
+    feed_every: std::time::Duration::from_secs(3600),
+    feed_retry: std::time::Duration::from_secs(600),
+    report_first: std::time::Duration::from_secs(60),
+    report_every: std::time::Duration::from_secs(6 * 3600),
+};
+
+fn is_offline() -> bool {
+    MODELS_ROOT.get().is_some_and(|root| crate::families::network(root).offline)
+}
+
+/// Whether the person has answered the statistics box (either way); read from the hub's own state route.
+async fn acknowledged(hub: &studio_hub_client::Hub) -> bool {
+    use tower::ServiceExt;
+    let request = match axum::http::Request::get("/v1/hub/state").body(axum::body::Body::empty()) {
+        Ok(request) => request,
+        Err(e) => {
+            tracing::error!("[ERROR] the hub's state request was not built: {e}");
+            return false;
+        }
+    };
+    let response = match hub.router::<()>().oneshot(request).await {
+        Ok(response) => response,
+        Err(e) => match e {},
+    };
+    let bytes = match axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024).await {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            tracing::error!("[ERROR] the hub's state was not read: {e}");
+            return false;
+        }
+    };
+    match serde_json::from_slice::<serde_json::Value>(&bytes) {
+        Ok(state) => state["telemetry"]["acknowledged"].as_bool().unwrap_or(false),
+        Err(e) => {
+            tracing::error!("[ERROR] the hub's state is not JSON: {e}");
+            false
+        }
+    }
+}
+
+/// The feed of notices and the day's reports: nothing leaves before the person answered the statistics box, and
+/// nothing leaves while the mode without the network is on (checked on every turn, so switching it on stops them).
+async fn run_turns(hub: studio_hub_client::Hub, offline: impl Fn() -> bool, pace: Pace) {
+    let mut next_feed = tokio::time::Instant::now();
+    let mut next_report: Option<tokio::time::Instant> = None;
+    loop {
+        if offline() || !acknowledged(&hub).await {
+            next_report = None;
+        } else {
+            let now = tokio::time::Instant::now();
+            if now >= next_feed {
+                next_feed = now + match hub.refresh().await {
+                    Ok(()) => pace.feed_every,
+                    Err(e) => {
+                        tracing::warn!("studio hub: the feed was not fetched: {e}");
+                        pace.feed_retry
+                    }
+                };
+            }
+            let due = *next_report.get_or_insert(now + pace.report_first);
+            if now >= due {
+                hub.send_reports().await;
+                next_report = Some(tokio::time::Instant::now() + pace.report_every);
+            }
+        }
+        tokio::time::sleep(pace.poll).await;
+    }
+}
+
+/// A route of the hub's own that goes to the network when called.
+fn reaches_network(path: &str) -> bool {
+    path == "/v1/hub/refresh" || path == "/v1/hub/flush" || path.starts_with("/v1/hub/media/")
+}
+
+/// The code and the text of the refusal of a network route of the hub, or none when it may go out.
+fn network_refusal(offline: bool, answered: bool) -> Option<(&'static str, String)> {
+    if offline {
+        Some(("offline", t!("hub-offline")))
+    } else if !answered {
+        Some(("statistics_not_answered", t!("hub-not-answered")))
+    } else {
+        None
+    }
+}
+
+async fn gate_network(request: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+    if !reaches_network(request.uri().path()) {
+        return next.run(request).await;
+    }
+    let answered = match HUB.get().and_then(Option::as_ref) {
+        Some(hub) => acknowledged(hub).await,
+        None => false,
+    };
+    match network_refusal(is_offline(), answered) {
+        Some((code, detail)) => (
+            axum::http::StatusCode::CONFLICT,
+            axum::Json(serde_json::json!({ "error": code, "code": code, "detail": detail })),
+        )
+            .into_response(),
+        None => next.run(request).await,
+    }
+}
+
+pub fn start(repo_root: &Path, models_root: &Path) {
     HUB.get_or_init(|| {
+        let _ = MODELS_ROOT.set(models_root.to_path_buf());
         let gpu = crate::engines::hw::gpu_report();
         let name = gpu.name.clone().unwrap_or_default().to_ascii_lowercase();
         let vendor = if gpu.nvidia {
@@ -54,7 +172,7 @@ pub fn start(repo_root: &Path, _workspace: &Path) {
         };
         match studio_hub_client::Hub::new(config) {
             Ok(hub) => {
-                hub.spawn();
+                tokio::spawn(run_turns(hub.clone(), is_offline, PACE));
                 Some(hub)
             }
             Err(e) => {
@@ -68,6 +186,9 @@ pub fn start(repo_root: &Path, _workspace: &Path) {
 /// The day's statistics, sent as the studio closes instead of at its next start; at most a few seconds.
 pub fn flush_on_exit() {
     let Some(hub) = HUB.get().and_then(Option::as_ref).cloned() else { return };
+    if is_offline() {
+        return;
+    }
     match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(runtime) => runtime.block_on(hub.flush(std::time::Duration::from_secs(8))),
         Err(e) => eprintln!("[ERROR] the statistics were not sent at exit, no runtime: {e}"),
@@ -85,7 +206,10 @@ pub fn track(router: axum::Router) -> axum::Router {
 
 /// The hub's routes for the window (`/v1/hub/*`); none when the hub did not start.
 pub fn router<S: Clone + Send + Sync + 'static>() -> axum::Router<S> {
-    HUB.get().and_then(Option::as_ref).map(studio_hub_client::Hub::router).unwrap_or_default()
+    HUB.get()
+        .and_then(Option::as_ref)
+        .map(|hub| hub.router().layer(axum::middleware::from_fn(gate_network)))
+        .unwrap_or_default()
 }
 
 /// The other programs of timoncool's on this computer and their data folders, to take models from.
@@ -207,10 +331,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn nothing_is_sent_to_the_hub_until_the_box_is_ticked() {
+    async fn nothing_is_sent_to_the_hub_until_the_box_is_answered_and_never_offline() {
         let mut env = crate::test_env::EnvGuard::take().await;
         let (url, seen) = fake_hub().await;
-        let reports = || seen.lock().unwrap().iter().filter(|(method, _)| method != "GET").count();
         let data = tempfile::tempdir().unwrap();
         env.set("TIMONCOOL_SHARED_DIR", data.path().join("shared"));
         for name in ["STUDIO_HUB_URL", "DO_NOT_TRACK", "STUDIO_TELEMETRY"] {
@@ -227,29 +350,41 @@ mod tests {
             urls: vec![url],
         })
         .unwrap();
-        // the studio's start: the feed of notices is asked for at once, a plain GET that carries no identifier
-        hub.spawn();
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        {
-            let before = seen.lock().unwrap().clone();
-            assert!(!before.is_empty(), "the feed of notices was not asked for at the start");
-            assert!(before.iter().all(|(method, path)| method == "GET" && path == "/v1/feed/art"), "{before:?}");
-        }
-        let send = |hub: studio_hub_client::Hub| async move {
-            hub.count("image_done", 1);
-            hub.setup_ready();
-            hub.flush(std::time::Duration::from_secs(5)).await;
-        };
-        send(hub.clone()).await;
-        assert!(!hub.telemetry_on());
-        assert_eq!(reports(), 0, "a report left before the person chose");
-        // the box seen and left empty is a choice too: still nothing
+        let ms = std::time::Duration::from_millis;
+        let pace = Pace { poll: ms(30), feed_every: ms(150), feed_retry: ms(150), report_first: ms(100), report_every: ms(200) };
+        let offline = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = offline.clone();
+        let turns = tokio::spawn(run_turns(hub.clone(), move || flag.load(std::sync::atomic::Ordering::SeqCst), pace));
+        let requests = || seen.lock().unwrap().clone();
+
+        tokio::time::sleep(ms(600)).await;
+        assert!(requests().is_empty(), "a request of any method left before the person answered: {:?}", requests());
+
         hub.acknowledge(false);
-        send(hub.clone()).await;
-        assert_eq!(reports(), 0, "a report left although the box stayed empty");
+        tokio::time::sleep(ms(500)).await;
+        assert!(requests().iter().any(|(method, path)| method == "GET" && path == "/v1/feed/art"), "no feed after the answer");
+        assert!(requests().iter().all(|(method, _)| method == "GET"), "a report left although the box stayed empty: {:?}", requests());
+
         hub.acknowledge(true);
-        send(hub.clone()).await;
-        assert!(hub.telemetry_on());
-        assert!(reports() >= 1, "nothing was sent after the box was ticked");
+        hub.count("image_done", 1);
+        tokio::time::sleep(ms(700)).await;
+        assert!(requests().iter().any(|(method, path)| method == "POST" && path == "/v1/report"), "no report after the tick: {:?}", requests());
+
+        offline.store(true, std::sync::atomic::Ordering::SeqCst);
+        tokio::time::sleep(ms(150)).await;
+        let before = requests().len();
+        hub.count("image_done", 1);
+        tokio::time::sleep(ms(800)).await;
+        assert_eq!(requests().len(), before, "a request left in the mode without the network: {:?}", requests());
+        turns.abort();
+    }
+
+    #[test]
+    fn the_hub_routes_that_reach_the_network_are_refused_offline_and_before_the_answer() {
+        assert!(reaches_network("/v1/hub/refresh") && reaches_network("/v1/hub/flush") && reaches_network("/v1/hub/media/a.png"));
+        assert!(!reaches_network("/v1/hub/state") && !reaches_network("/v1/hub/telemetry"));
+        assert_eq!(network_refusal(true, true).map(|r| r.0), Some("offline"));
+        assert_eq!(network_refusal(false, false).map(|r| r.0), Some("statistics_not_answered"));
+        assert!(network_refusal(false, true).is_none());
     }
 }

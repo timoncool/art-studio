@@ -98,6 +98,12 @@ pub(crate) fn gate(root: &Path, models_root: &Path, runs: &dyn Runs, low_memory:
     gate_for(families::doc(), crate::engines::hw::card_memory(), runs, &Folder::new(root), crate::engines::selection::run_mode(models_root), low_memory)
 }
 
+/// Whether the first run has to be shown whatever is on disk: pictures are made locally and the computer cannot
+/// run the least model, or no set is offered for it. `gate_for` names nothing then, so `ready` alone cannot say it.
+pub(crate) fn waits_for_an_exit(doc: &Doc, vram: u64, runs: &dyn Runs, disk: &dyn Disk, mode: &str, low_memory: bool) -> bool {
+    mode == "local" && Chosen::of(doc, vram, runs, disk, low_memory).is_none_or(|chosen| !chosen.least.runs_locally())
+}
+
 fn gigabytes(bytes: u64) -> String {
     format!("{:.0}", bytes as f64 / (1u64 << 30) as f64)
 }

@@ -5,13 +5,19 @@ import { api, SELECTION_CHANGED, SetupError, type FirstRunReport } from "../../l
 import { art } from "../../lib/art";
 import { startExample } from "../../lib/example";
 import { useStore } from "../../store";
+import { fmtBytes } from "../../lib/format";
+import { useDownloadErrorText } from "../../lib/setupText";
+import FirstRunAsk from "../setup/FirstRunAsk";
 
-const EVERY_MS = 4000;
+const WHILE_DOWNLOADING_MS = 4000;
+const IDLE_MS = 30_000;
 
 /** A quiet strip above the screens until the first picture is made: engine, models, first picture, and the one step that is next. */
 export default function GettingStarted() {
   const { t } = useTranslation();
   const setSection = useStore((s) => s.setSection);
+  const errText = useDownloadErrorText();
+  const [asking, setAsking] = useState(false);
   const [report, setReport] = useState<FirstRunReport | null>(null);
   const [made, setMade] = useState<boolean | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -34,16 +40,16 @@ export default function GettingStarted() {
     const look = () => {
       Promise.all([api.firstRun(), art.works({ limit: 1 }, true), api.setupStatus()]).then(([first, works, setup]) => {
         if (!alive) return;
+        const active = setup.active?.status === "downloading";
         setReport(first);
         setMade(works.works.length > 0);
-        setDownloading(setup.active?.status === "downloading");
+        setDownloading(active);
         setUnread(null);
-        if (first.mode !== "local") window.clearInterval(timer);
+        if (first.mode === "local") timer = window.setTimeout(look, active ? WHILE_DOWNLOADING_MS : IDLE_MS);
       }, (e: Error) => { if (alive) setUnread(e.message); });
     };
     look();
-    timer = window.setInterval(look, EVERY_MS);
-    return () => { alive = false; window.clearInterval(timer); };
+    return () => { alive = false; window.clearTimeout(timer); };
   }, [done, mark]);
 
   const least = report?.minimum;
@@ -51,7 +57,7 @@ export default function GettingStarted() {
   if (done || !report || !least || report.mode !== "local" || report.verdict === "cannot") return null;
   const engine = least.builds.every((build) => build.installed);
   const models = least.models_ready || least.files.every((file) => file.presence !== "missing");
-  const say = (e: unknown) => setError(e instanceof SetupError ? `${e.detail}` : e instanceof Error ? e.message : String(e));
+  const say = (e: unknown) => setError(e instanceof SetupError ? `${errText(e.code)} · ${e.detail}` : e instanceof Error ? e.message : String(e));
   const run = (work: () => Promise<unknown>) => {
     setWorking(true);
     setError(null);
@@ -76,10 +82,14 @@ export default function GettingStarted() {
           {working ? <Loader2 size={12} className="animate-spin" /> : <ImagePlus size={12} />}{working ? t("strip.making") : t("strip.example")}
         </button>
       ) : (
-        <button type="button" disabled={working || downloading} onClick={() => run(() => api.firstRunStart())}
+        <button type="button" disabled={working || downloading || asking} onClick={() => setAsking(true)}
           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--color-accent-fill)] text-[var(--color-on-accent)] font-semibold disabled:opacity-40">
           {working || downloading ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}{downloading ? t("strip.downloading") : t("strip.download")}
         </button>
+      )}
+      {asking && (
+        <FirstRunAsk name={least.name} sizeText={t("firstRun.total", { size: fmtBytes(least.missing_bytes) })} need={least.missing_bytes} free={report.free_bytes}
+          onConfirm={() => { setAsking(false); run(() => api.firstRunStart()); }} onCancel={() => setAsking(false)} />
       )}
       {error && <span role="alert" className="text-[var(--color-warn)] break-words">{t("strip.failed", { error })}</span>}
     </div>

@@ -1161,7 +1161,6 @@
       "mixedHint": "This computer first, the cloud for what it cannot do. Needs a key."
     },
     "keysNote": "Cloud and Both need a key. Settings, Cloud is where it goes.",
-    "openKeys": "Enter the key",
     "verdict": { "ready": "Runs here", "slow": "Runs slowly here", "cannot": "Does not run here" },
     "memory": "{{gb}} GB of memory",
     "exitsTitle": "This computer cannot run the models by itself. Here is what you can do:",
@@ -1181,6 +1180,7 @@
     "downloadLead": "Each file is checked when it arrives. Look around meanwhile: the download goes on in the background and continues where it stopped.",
     "engine": "Drawing engine",
     "total": "In total {{size}}",
+    "totalAtLeast": "The whole set: at least {{size}} in total, with the engine build.",
     "free": "{{free}} free on the disk",
     "nothingToFetch": "Everything needed is already on this computer.",
     "foundModel": "A model that works here is already on this computer: {{name}}. The first picture is made with it, and only the engine is fetched.",
@@ -1195,7 +1195,7 @@
       "lora": "Adds LoRAs and styles to a picture",
       "library": "Keeps every picture with the recipe it was made from"
     },
-    "stats": "Nothing is sent to the studios' hub until you tick the box.",
+    "stats": "Nothing of any kind goes to the studios' hub until you answer this box, and statistics go only if you tick it.",
     "pictureTitle": "Your first picture",
     "pictureLead": "Keep the example or type your own words, then press Create.",
     "examplePrompt": "A lighthouse on a cliff at dawn, soft fog over the sea, film photograph",
@@ -1241,6 +1241,10 @@
   },
   "consent": {
     "dontAsk": "Do not ask again"
+  },
+  "setupStatus": {
+    "failed": "The studio could not read the state of its setup: {{error}}. Fix or remove the file it names, then try again.",
+    "retry": "Try again"
   },
   "hub": {
     "why": "How many people use Art Studio and what for helps decide what to work on next. Nothing personal: no pictures, prompts or file names — only counts of jobs, which of the studio's functions were used (by name, never with what), the models each stage used, the version, a computer number shared by our programs (a one-way hash, not the system number itself), the graphics card class, why a job failed, with paths, names and quoted text cut out on this computer before it is sent.",

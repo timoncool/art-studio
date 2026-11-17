@@ -1171,7 +1171,6 @@
       "mixedHint": "Primero este equipo, y la nube para lo que no pueda. Necesita una clave."
     },
     "keysNote": "La nube y Ambos necesitan una clave. Se introduce en Ajustes, Nube.",
-    "openKeys": "Introducir la clave",
     "verdict": { "ready": "Funciona aquí", "slow": "Aquí va lento", "cannot": "No funciona aquí" },
     "memory": "{{gb}} GB de memoria",
     "exitsTitle": "Este equipo no puede ejecutar los modelos por sí solo. Esto puedes hacer:",
@@ -1191,6 +1190,7 @@
     "downloadLead": "Cada archivo se comprueba al llegar. Echa un vistazo mientras tanto: la descarga sigue en segundo plano y continúa donde se detuvo.",
     "engine": "Motor de dibujo",
     "total": "En total {{size}}",
+    "totalAtLeast": "El conjunto entero: al menos {{size}} en total, con la compilación del motor.",
     "free": "{{free}} libres en el disco",
     "nothingToFetch": "Todo lo necesario ya está en este equipo.",
     "foundModel": "Ya hay en este equipo un modelo que funciona aquí: {{name}}. La primera imagen se hace con él y solo se descarga el motor.",
@@ -1205,7 +1205,7 @@
       "lora": "Añade LoRAs y estilos a una imagen",
       "library": "Guarda cada imagen con la receta con la que se hizo"
     },
-    "stats": "No se envía nada al centro de los estudios hasta que marques la casilla.",
+    "stats": "No se envía ninguna petición al centro de los estudios hasta que respondas a esta casilla, y las estadísticas solo se envían si la marcas.",
     "pictureTitle": "Tu primera imagen",
     "pictureLead": "Deja el ejemplo o escribe lo tuyo y pulsa Crear.",
     "examplePrompt": "Un faro sobre un acantilado al amanecer, niebla suave sobre el mar, fotografía de película",
@@ -1251,6 +1251,10 @@
   },
   "consent": {
     "dontAsk": "No volver a preguntar"
+  },
+  "setupStatus": {
+    "failed": "El estudio no pudo leer el estado de su instalación: {{error}}. Corrige o elimina el archivo que nombra y vuelve a intentarlo.",
+    "retry": "Reintentar"
   },
   "hub": {
     "why": "Saber cuántas personas usan Art Studio y para qué ayuda a decidir en qué trabajar. Nada personal: ni imágenes, ni descripciones, ni nombres de archivo — solo recuentos de tareas, qué funciones del estudio se usaron (por nombre, nunca con qué), los modelos de cada etapa, la versión, un número del equipo común a nuestros programas (un hash irreversible, no el número del sistema), la clase de tarjeta gráfica, por qué falló una tarea, con rutas, nombres y texto entre comillas eliminados en este equipo antes de enviarlo.",

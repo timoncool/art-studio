@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Loader2 } from "lucide-react";
-import { api, SELECTION_CHANGED, slot } from "./lib/api";
+import { Loader2, RefreshCw } from "lucide-react";
+import { api, SELECTION_CHANGED, SetupError, slot } from "./lib/api";
 import { SETTINGS_CHANGED } from "./lib/mcpBridge";
 import { useStore } from "./store";
 import { SHORTCUTS } from "./lib/shortcuts";
@@ -30,7 +30,6 @@ export default function App() {
   const stage = useStore((s) => s.stage);
   const section = useStore((s) => s.section);
   const setStage = useStore((s) => s.setStage);
-  // Anonymous statistics stay off until the person ticks the box, in the first run or in Settings: nothing here records a choice for them.
   const hub = useHubState(i18n.language);
   // The interface scale kept from the last session, and Ctrl with plus, minus, nought or the wheel to change it.
   useEffect(() => {
@@ -79,11 +78,17 @@ export default function App() {
     };
   }, [stage]);
   // A network error (fetch rejected with TypeError) means no service on the port: the offline screen; an HTTP error means the service answered and leads to the window.
+  const [setupError, setSetupError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     api.setupStatus()
-      .then((s) => setStage(stageOf(s)))
-      .catch((e: unknown) => setStage(e instanceof TypeError ? "offline" : "ready"));
-  }, [setStage]);
+      .then((s) => { setSetupError(null); setStage(stageOf(s)); })
+      .catch((e: unknown) => {
+        if (e instanceof TypeError) { setStage("offline"); return; }
+        setSetupError(e instanceof SetupError ? `${e.code} · ${e.detail}` : e instanceof Error ? e.message : String(e));
+        setStage("failed");
+      });
+  }, [setStage, attempt]);
   // the hub's sections: the open window names its own, else the section maps to one of the hub's
   const overlay = useStore((s) => s.overlay);
   const statusKeys = useStore((s) => s.statusKeys);
@@ -114,6 +119,16 @@ export default function App() {
       <TopBar />
       {stage === "boot" && <div className="flex-1 grid place-items-center"><Loader2 size={22} className="animate-spin text-[var(--color-muted)]" /></div>}
       {stage === "offline" && <ServerOffline />}
+      {stage === "failed" && (
+        <div className="flex-1 grid place-items-center px-6 py-10">
+          <div role="alert" className="w-full max-w-md text-center space-y-3 break-words">
+            <p className="text-[14px]">{t("setupStatus.failed", { error: setupError ?? "" })}</p>
+            <button type="button" onClick={() => { setStage("boot"); setAttempt((n) => n + 1); }} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[var(--color-border)] text-sm hover:border-[var(--color-accent)]">
+              <RefreshCw size={14} />{t("setupStatus.retry")}
+            </button>
+          </div>
+        </div>
+      )}
       {stage === "setup" && (
         <Suspense fallback={<div className="flex-1 grid place-items-center"><Loader2 size={22} className="animate-spin text-[var(--color-muted)]" /></div>}>
           <FirstRun />

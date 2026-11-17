@@ -5,7 +5,7 @@ import { api, SetupError, type FirstRunHow, type FirstRunReport, type RunMode, t
 import { useStore } from "../../store";
 import { useSetupStatus } from "../../lib/useSetupStatus";
 import { useDownloadErrorText } from "../../lib/setupText";
-import { hubChanged, setTelemetry } from "../../lib/studioHub";
+import { hubChanged, setTelemetry, statsBoxValue, statsToRecord, useHubState } from "../../lib/studioHub";
 import { openSettings } from "../../lib/settingsNav";
 import { fmtBytes } from "../../lib/format";
 import { howInstalled } from "../../lib/firstRunPlan";
@@ -22,13 +22,15 @@ const MODES: RunMode[] = ["local", "cloud", "mixed"];
 
 /** The first run: the machine, the download and the first picture, each skippable. A release that replaces components shows its update list instead. */
 export default function FirstRun() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const errText = useDownloadErrorText();
   const setStage = useStore((s) => s.setStage);
   const [report, setReport] = useState<FirstRunReport | null>(null);
   const [step, setStep] = useState<Step>("machine");
   const [mode, setMode] = useState<RunMode>("local");
-  const [statsOn, setStatsOn] = useState(false);
+  const hub = useHubState(i18n.language);
+  const [statsTouched, setStatsTouched] = useState<boolean | null>(null);
+  const statsOn = statsBoxValue(hub?.telemetry, statsTouched);
   const [preview, setPreview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,12 +39,25 @@ export default function FirstRun() {
   const failed = (e: unknown) => setError(t("firstRun.actionFailed", { error: e instanceof SetupError ? `${errText(e.code)} · ${e.detail}` : e instanceof Error ? e.message : String(e) }));
   const ownAtStart = useRef<boolean | null>(null);
   const imported = useRef(false);
-  const loadReport = useCallback(() => api.firstRun().then((r) => {
-    ownAtStart.current ??= r.minimum?.models_ready === true;
+  const latest = useRef(0);
+  const modeShown = useRef(false);
+  const adoptReport = (r: FirstRunReport) => {
+    latest.current += 1;
     setReport(r);
-    setMode(r.mode);
-    setLastError(null);
-  }, (e: Error) => setLastError(e.message)), []);
+  };
+  const loadReport = useCallback(() => {
+    const mine = ++latest.current;
+    return api.firstRun().then((r) => {
+      if (mine !== latest.current) return;
+      ownAtStart.current ??= r.minimum?.models_ready === true;
+      setReport(r);
+      if (!modeShown.current) {
+        modeShown.current = true;
+        setMode(r.mode);
+      }
+      setLastError(null);
+    }, (e: Error) => { if (mine === latest.current) setLastError(e.message); });
+  }, []);
   useEffect(() => { void loadReport(); }, [loadReport]);
 
   const onSettled = (job: { status: string; error?: string | null; errorCode?: string | null }, s: SetupStatus) => {
@@ -55,11 +70,14 @@ export default function FirstRun() {
   };
   const { status, adopt, refresh, downloading } = useSetupStatus(onSettled);
 
-  // A person who chose the statistics box has seen the choice; one who did not has chosen "off", and nothing is sent either way.
   // A hub that is not there (it did not start) must not hold the person in the first run: the failure goes to the journal and nothing is sent anyway.
-  const rememberStats = () => setTelemetry(statsOn, true).then(hubChanged).catch((e: Error) => {
-    useStore.getState().pushActivity(t("firstRun.actionFailed", { error: e.message }), "error");
-  });
+  const rememberStats = () => {
+    const choice = statsToRecord(hub?.telemetry, statsTouched);
+    if (choice === null) return Promise.resolve();
+    return setTelemetry(choice, true).then(hubChanged).catch((e: Error) => {
+      useStore.getState().pushActivity(t("firstRun.actionFailed", { error: e.message }), "error");
+    });
+  };
   const leave = async (how: FirstRunHow) => {
     setBusy(true);
     setError(null);
@@ -84,7 +102,7 @@ export default function FirstRun() {
     setBusy(true);
     setError(null);
     try {
-      setReport(await api.firstRunMode("local"));
+      adoptReport(await api.firstRunMode("local"));
       setStep("download");
     } catch (e) { failed(e); } finally { setBusy(false); }
   };
@@ -103,8 +121,8 @@ export default function FirstRun() {
     await loadReport();
     if (picked.errors.length > 0) throw new Error(picked.errors.join("; "));
   });
-  const recheck = () => act(async () => { setReport(await api.firstRunRecheck()); });
-  const lowMemory = (on: boolean) => act(async () => { setReport(await api.firstRunLowMemory(on)); });
+  const recheck = () => act(async () => { adoptReport(await api.firstRunRecheck()); });
+  const lowMemory = (on: boolean) => act(async () => { adoptReport(await api.firstRunLowMemory(on)); });
 
   if (status?.updates?.length) return <ComponentsUpdate />;
   const shell = (body: ReactNode) => (
@@ -207,7 +225,7 @@ export default function FirstRun() {
       </section>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[var(--color-muted)]">
         <label className="inline-flex items-center gap-2 cursor-pointer">
-          <input type="checkbox" className="h-4 w-4 accent-[var(--color-accent)]" checked={statsOn} onChange={(e) => setStatsOn(e.target.checked)} />
+          <input type="checkbox" className="h-4 w-4 accent-[var(--color-accent)]" checked={statsOn} disabled={!hub} onChange={(e) => setStatsTouched(e.target.checked)} />
           {t("hub.checkbox")}
         </label>
         <button type="button" onClick={() => setPreview(true)} className="underline underline-offset-2 hover:text-[var(--color-text)]">{t("hub.what")}</button>

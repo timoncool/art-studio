@@ -71,7 +71,7 @@ export type SetupStatus = {
   downloadPending: number; driverOk: boolean; llamaBuild: string; llamaNote: string | null;
   modelsDir: string; freeBytes: number | null; gpu: GpuReport; active: DownloadJob | null;
   /** How the first run stands: passed once the person left it, and how. */
-  firstRun: { passed: boolean; how: FirstRunHow | null; lowMemory: boolean };
+  firstRun: { passed: boolean; how: FirstRunHow | null; lowMemory: boolean; waitsForExit: boolean };
 };
 export type FirstRunHow = "installed" | "look_around" | "cloud" | "mixed" | "own_models";
 export type RunMode = "local" | "cloud" | "mixed";
@@ -95,7 +95,7 @@ export type FirstRunReport = {
   sets: FirstRunSet[];
 };
 export type PrivacyRow = { id: string; what: string; to: string; on: boolean; how_off: string };
-export type ConsentId = "download" | "memory";
+export type ConsentId = "download";
 export type Privacy = { rows: PrivacyRow[]; consents: { id: ConsentId; given: boolean; text: string }[] };
 export type ImportResult = { imported: string[]; files: number; errors: string[]; status: SetupStatus };
 

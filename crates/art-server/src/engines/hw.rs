@@ -228,9 +228,10 @@ fn own_memory(bytes: u64) -> u64 {
     }
 }
 
+static ADAPTER: Mutex<Option<Option<(String, u64)>>> = Mutex::new(None);
+
 fn adapter() -> Option<(String, u64)> {
-    static ADAPTER: OnceLock<Option<(String, u64)>> = OnceLock::new();
-    ADAPTER.get_or_init(probe_adapter).clone()
+    ADAPTER.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_or_insert_with(probe_adapter).clone()
 }
 
 /// The memory of the card the sets and the first run are chosen for: the card CUDA computes on (NVML), else the
@@ -323,8 +324,10 @@ fn gpu_cache() -> &'static Mutex<Option<GpuReport>> {
 }
 
 /// Looks at the card and the driver again ("check again" of the first run): a card that was plugged in or a
-/// driver that was installed since the start is seen here, though a driver the process already loaded stays.
+/// driver that was installed since the start is seen here, display adapter included, though a driver the process
+/// already loaded stays.
 pub fn probe_again() -> GpuReport {
+    *ADAPTER.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     let report = probe_gpu();
     *gpu_cache().lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(report.clone());
     report

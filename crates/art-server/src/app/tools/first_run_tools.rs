@@ -54,14 +54,14 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "privacy_status",
-            description: "What leaves the computer: each row (rows) says what is sent, where to, whether it is on now and how to turn it off; and the consents the person gave with 'do not ask again' (consents: download, memory, each given or not).",
+            description: "What leaves the computer: each row (rows) says what is sent, where to, whether it is on now and how to turn it off; and the consents the person gave with 'do not ask again' (consents: download, given or not).",
             schema: nothing,
             call: |_| get("/privacy".into()),
         },
         Tool {
             name: "consent_set",
-            description: "Give a consent (given true: the window stops asking that question) or take it back (given false: it is asked again). id is download or memory. Answers as privacy_status.",
-            schema: || object(json!({ "id": { "type": "string", "enum": ["download", "memory"] }, "given": { "type": "boolean" } }), &["id", "given"]),
+            description: "Give a consent (given true: the window stops asking that question) or take it back (given false: it is asked again). id is download. Answers as privacy_status.",
+            schema: || object(json!({ "id": { "type": "string", "enum": ["download"] }, "given": { "type": "boolean" } }), &["id", "given"]),
             call: |args| match args.get("given").and_then(serde_json::Value::as_bool) {
                 Some(given) => post(format!("/consents/{}", segment(&text(args, "id")?)), json!({ "given": given })),
                 None => Err("'given' is required: true or false".into()),

@@ -281,8 +281,9 @@ task is made whole again, a picture that was already made included. A task the s
 46. **Statistics are off until the box is ticked.** The hub client counts and sends only after a recorded
     choice and while it is on; the window used to record the default (on) for an install that never saw the box.
     The first-run box starts unticked, leaving the first run records the box as it stands, and nothing records a
-    choice on the person's behalf. Consents ("do not ask again" for downloads and for a model using the
-    computer's memory) are kept in `consents.json` and taken back in Settings, Privacy.
+    choice on the person's behalf. Consents ("do not ask again") are kept in `consents.json` and taken back in
+    Settings, Privacy; today the only one is the download question. The "memory" consent is not shipped: no
+    question that could use it exists until the swap/offload confirmation of the stage-2 launch task.
 47. **A model on disk whole is the model of the first run.** When a model that works here is complete on disk
     (the least model's family first, else the first in the catalogue), no file is owed: the gate, `missing_bytes`
     and the download name only the engine build of that model's engine, the first picture is made with it
@@ -291,3 +292,12 @@ task is made whole again, a picture that was already made included. A task the s
     own memory (AMD, Intel Arc: the Vulkan build). An adapter that reports under 1 GiB is an integrated one with no
     memory of its own and counts as no card, so it takes the processor path and is not told it cannot run.
     CUDA memory budgets (the arbiter, `fit_to_vram`, the CUDA build choice) stay on NVML.
+49. **A computer that cannot run the least model always sees the first run** (`firstRun.waitsForExit` of
+    `/setup/status`, from `first_run::waits_for_an_exit`): the gate names nothing there, so `ready` is vacuously true,
+    and the window shows the Machine screen with its exits until one is taken (`passed`). `ready` keeps its meaning.
+50. **Nothing reaches the studios' hub before the statistics box is answered, and nothing in the mode without the
+    network.** The hub client's `spawn` is not used: `app::hub::run_turns` asks for the feed and sends the reports
+    only while the box is answered (either way) and `offline` is not `on`, checked every few seconds; the hub's own
+    routes that reach the network (`/v1/hub/refresh`, `/flush`, `/media/*`) answer 409 `offline` or
+    `statistics_not_answered`, and the exit flush is skipped offline. The report ticks of the client's `spawn`
+    (a re-send two minutes after work) are not kept: reports go a minute after the answer and every six hours.

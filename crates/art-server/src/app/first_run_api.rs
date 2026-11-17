@@ -150,10 +150,14 @@ pub(super) async fn recommended_set(State(state): State<AppState>) -> Response {
 }
 
 /// POST /first-run/finish `{how: installed | look_around | cloud | mixed | own_models}` — the first run is left;
-/// the window shows the studio and does not ask again.
+/// the window shows the studio and does not ask again. `installed` is refused (`not_installed`) while the least
+/// model or its engine build is still missing on disk.
 pub(super) async fn finish(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
     let outcome = blocking(move || {
         let how = text_field(&body, "how").ok_or_else(|| wrong("how", &first_run::HOW.join(", ")))?;
+        if how == "installed" && report_now(&state)?["minimum"]["missing_bytes"].as_u64() != Some(0) {
+            return Err(DlError::new("not_installed", t!("first-run-not-installed")));
+        }
         first_run::finish(&state.repo_root, how)?;
         report_now(&state)
     })
@@ -166,24 +170,22 @@ pub(super) async fn finish(State(state): State<AppState>, Json(body): Json<Value
 
 fn privacy_now(state: &AppState) -> Result<Value, DlError> {
     let given = first_run::consents(&state.repo_root)?;
-    let consents: Vec<Value> = first_run::consent_ids().iter().map(|id| json!({ "id": id, "given": given.get(*id).copied().unwrap_or(false), "text": t_consent(id) })).collect();
+    let consents: Vec<Value> = first_run::consent_ids().iter().map(|id| json!({ "id": id, "given": given.get(*id).copied().unwrap_or(false), "text": t_consent() })).collect();
     let rows = first_run::privacy_table(&PrivacyInputs {
         statistics: super::hub::statistics_on(),
         offline: crate::families::network(&state.models_root).offline,
         mode: crate::engines::selection::run_mode(&state.models_root),
+        cloud_key: crate::platform::credentials::openrouter_source().is_some(),
     });
     Ok(json!({ "rows": rows, "consents": consents }))
 }
 
-fn t_consent(id: &str) -> String {
-    match id {
-        "download" => t!("consent-download"),
-        _ => t!("consent-memory"),
-    }
+fn t_consent() -> String {
+    t!("consent-download")
 }
 
 /// GET /privacy — what leaves the computer, where to, whether it is on now and how to turn it off (`rows`), and
-/// the consents the person gave with "do not ask again" (`consents`: download, memory).
+/// the consents the person gave with "do not ask again" (`consents`: download).
 pub(super) async fn privacy(State(state): State<AppState>) -> Response {
     match blocking(move || privacy_now(&state)).await {
         Ok(answer) => Json(answer).into_response(),

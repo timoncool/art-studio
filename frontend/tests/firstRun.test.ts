@@ -3,19 +3,26 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { stageOf } from "../src/lib/firstRunStage";
 import { downloadPlan, howInstalled } from "../src/lib/firstRunPlan";
+import { statsBoxValue, statsToRecord } from "../src/lib/studioHub";
 import type { FirstRunReport } from "../src/lib/api";
 
 const source = (file: string) => readFileSync(join(import.meta.dirname, "..", "src", file), "utf8");
 
 describe("the first run is shown until pictures can be made or the person left it", () => {
   it("shows it on a clean folder", () => {
-    expect(stageOf({ ready: false, firstRun: { passed: false } })).toBe("setup");
+    expect(stageOf({ ready: false, firstRun: { passed: false, waitsForExit: false } })).toBe("setup");
   });
   it("opens the studio when what it needs is on disk", () => {
-    expect(stageOf({ ready: true, firstRun: { passed: false } })).toBe("ready");
+    expect(stageOf({ ready: true, firstRun: { passed: false, waitsForExit: false } })).toBe("ready");
   });
   it("opens the studio for a person who went on without the models", () => {
-    expect(stageOf({ ready: false, firstRun: { passed: true } })).toBe("ready");
+    expect(stageOf({ ready: false, firstRun: { passed: true, waitsForExit: false } })).toBe("ready");
+  });
+  it("shows it on a computer that cannot run the least model, although nothing is required there", () => {
+    expect(stageOf({ ready: true, firstRun: { passed: false, waitsForExit: true } })).toBe("setup");
+  });
+  it("lets a person who took one of its exits in", () => {
+    expect(stageOf({ ready: true, firstRun: { passed: true, waitsForExit: false } })).toBe("ready");
   });
 });
 
@@ -54,9 +61,25 @@ describe("the download screen follows what is on disk", () => {
   });
 });
 
-describe("nothing goes to the hub before the person ticks the box", () => {
-  it("starts the statistics box of the first run unticked", () => {
-    expect(source("components/setup/FirstRun.tsx")).toMatch(/\[statsOn, setStatsOn\] = useState\(false\)/);
+describe("the statistics box of the first run follows what is recorded", () => {
+  const recorded = (acknowledged: boolean, enabled: boolean) => ({ enabled, acknowledged, disabledByEnv: false, install: null });
+  it("starts unticked when nothing was answered, whatever the hub's default says", () => {
+    expect(statsBoxValue(recorded(false, true), null)).toBe(false);
+    expect(statsBoxValue(undefined, null)).toBe(false);
+  });
+  it("starts ticked for a person who ticked it before, so reopening the run does not take the tick away", () => {
+    expect(statsBoxValue(recorded(true, true), null)).toBe(true);
+    expect(statsToRecord(recorded(true, true), null)).toBeNull();
+  });
+  it("records the box only when the person changed it, or when nothing was ever answered", () => {
+    expect(statsToRecord(recorded(true, true), false)).toBe(false);
+    expect(statsToRecord(recorded(false, true), true)).toBe(true);
+    expect(statsToRecord(recorded(false, true), null)).toBe(false);
+    expect(statsToRecord(recorded(true, false), null)).toBeNull();
+  });
+  it("records nothing until the hub's state is known", () => {
+    expect(statsToRecord(undefined, null)).toBeNull();
+    expect(statsToRecord(undefined, true)).toBeNull();
   });
   it("records no statistics choice on the person's behalf when the window starts", () => {
     expect(source("App.tsx")).not.toContain("setTelemetry");

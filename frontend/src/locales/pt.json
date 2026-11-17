@@ -1171,7 +1171,6 @@
       "mixedHint": "Primeiro este computador, a nuvem para o que ele não dá conta. Precisa de uma chave."
     },
     "keysNote": "A nuvem e Os dois precisam de uma chave. Ela é informada em Configurações, Nuvem.",
-    "openKeys": "Informar a chave",
     "verdict": { "ready": "Roda aqui", "slow": "Roda devagar aqui", "cannot": "Não roda aqui" },
     "memory": "{{gb}} GB de memória",
     "exitsTitle": "Este computador não consegue rodar os modelos sozinho. Veja o que você pode fazer:",
@@ -1191,6 +1190,7 @@
     "downloadLead": "Cada arquivo é verificado ao chegar. Dê uma olhada enquanto isso: o download segue em segundo plano e continua de onde parou.",
     "engine": "Motor de desenho",
     "total": "No total {{size}}",
+    "totalAtLeast": "O conjunto inteiro: pelo menos {{size}} no total, com a versão do motor.",
     "free": "{{free}} livres no disco",
     "nothingToFetch": "Tudo o que é preciso já está neste computador.",
     "foundModel": "Já há neste computador um modelo que funciona aqui: {{name}}. A primeira imagem é feita com ele e só o motor é baixado.",
@@ -1205,7 +1205,7 @@
       "lora": "Adiciona LoRAs e estilos a uma imagem",
       "library": "Guarda cada imagem com a receita com que foi feita"
     },
-    "stats": "Nada é enviado ao hub dos estúdios até você marcar a caixa.",
+    "stats": "Nenhum pedido vai ao hub dos estúdios até você responder a esta caixa, e as estatísticas só vão se você marcá-la.",
     "pictureTitle": "Sua primeira imagem",
     "pictureLead": "Mantenha o exemplo ou escreva o seu e aperte Criar.",
     "examplePrompt": "Um farol sobre um penhasco ao amanhecer, névoa suave sobre o mar, fotografia em filme",
@@ -1251,6 +1251,10 @@
   },
   "consent": {
     "dontAsk": "Não perguntar de novo"
+  },
+  "setupStatus": {
+    "failed": "O estúdio não conseguiu ler o estado da sua instalação: {{error}}. Corrija ou remova o arquivo que ele indica e tente de novo.",
+    "retry": "Tentar de novo"
   },
   "hub": {
     "why": "Saber quantas pessoas usam o Art Studio e para quê ajuda a decidir no que trabalhar. Nada pessoal: nem imagens, nem descrições, nem nomes de arquivo — só contagens de tarefas, quais funções do estúdio foram usadas (pelo nome, nunca com o quê), os modelos de cada etapa, a versão, um número do computador comum aos nossos programas (um hash irreversível, não o número do sistema), a classe da placa de vídeo, por que uma tarefa falhou, com caminhos, nomes e texto entre aspas removidos neste computador antes do envio.",

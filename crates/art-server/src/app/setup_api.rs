@@ -53,16 +53,27 @@ pub(super) fn body_ids(body: &Value) -> Vec<String> {
 
 pub(super) async fn full_setup_status(st: &AppState) -> Result<Value, String> {
     let (root, models_root, engines) = (st.repo_root.clone(), st.models_root.clone(), st.engines.clone());
-    let (mut status, saved) = tokio::task::spawn_blocking(move || {
+    let (mut status, saved, waits) = tokio::task::spawn_blocking(move || {
         let saved = crate::first_run::saved(&root).map_err(|e| e.detail)?;
-        let gate = crate::first_run::gate(&root, &models_root, &super::families_api::EngineRuns::of(&engines), saved.low_memory);
-        Ok::<_, String>((app::engine_setup::setup_status_gated(&root, &gate), saved))
+        let runs = super::families_api::EngineRuns::of(&engines);
+        let gate = crate::first_run::gate(&root, &models_root, &runs, saved.low_memory);
+        let waits = !saved.passed
+            && crate::first_run::waits_for_an_exit(
+                crate::families::doc(),
+                crate::engines::hw::card_memory(),
+                &runs,
+                &crate::families::Folder::new(&root),
+                crate::engines::selection::run_mode(&models_root),
+                saved.low_memory,
+            );
+        Ok::<_, String>((app::engine_setup::setup_status_gated(&root, &gate), saved, waits))
     })
     .await
     .map_err(|e| e.to_string())??;
     status.active = st.downloads.active();
     let mut value = serde_json::to_value(status).map_err(|e| e.to_string())?;
     value["firstRun"] = serde_json::to_value(saved).map_err(|e| e.to_string())?;
+    value["firstRun"]["waitsForExit"] = Value::Bool(waits);
     Ok(value)
 }
 

@@ -41,6 +41,7 @@ export default function ComponentsUpdate() {
     else if (job.status === "failed") useStore.getState().pushActivity(`${errText(job.errorCode)} · ${job.error ?? ""}`, "error");
   };
   const { status, error: statusErr, refresh, adopt, downloading: busy } = useSetupStatus(onSettled);
+  const refreshShown = () => refresh().catch((e: Error) => setErr(e.message));
   const owed = status && !status.ready ? owedNames(status) : "";
   const sel = picked ?? (status ? preselect(status) : new Set<string>());
   const setSel = (f: (prev: Set<string>) => Set<string>) => setPicked(f(sel));
@@ -117,8 +118,8 @@ export default function ComponentsUpdate() {
 
         {/* The hardware preset and the OpenRouter key: picking "Cloud" makes the cloud engines the choice and the local models below optional. Refresh updates the checklist to the choice. */}
         <div className="mt-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-3 space-y-2">
-          <PresetsSection onApplied={() => { setPicked(null); refresh().catch(() => {}); }} />
-          <OpenRouterKey onSaved={() => { setPicked(null); refresh().catch(() => {}); }} />
+          <PresetsSection onApplied={() => { setPicked(null); void refreshShown(); }} />
+          <OpenRouterKey onSaved={() => { setPicked(null); void refreshShown(); }} />
           <div className="text-[11px] text-[var(--color-muted)] leading-snug"><Trans i18nKey="setup.cloudHint" components={{ b: <span className="text-[var(--color-text)]" /> }} /></div>
         </div>
 

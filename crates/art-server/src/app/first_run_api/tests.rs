@@ -30,7 +30,9 @@ async fn a_clean_folder_is_not_ready_and_waits_for_the_least_model() {
     let family = first["minimum"]["family"].as_str().expect("a model to start with").to_string();
     let wanted: Vec<String> = first["minimum"]["files"].as_array().unwrap().iter().map(|file| file["id"].as_str().unwrap().to_string()).collect();
     let (_, setup) = call(&app, local("GET", "/setup/status", None)).await;
-    if first["verdict"] != "cannot" {
+    let cannot = first["verdict"] == "cannot";
+    assert_eq!(setup["firstRun"]["waitsForExit"], cannot, "a computer that cannot run it shows the first run for its exits");
+    if !cannot {
         assert_eq!(setup["ready"], false, "{family} is not on disk, so the first run is shown");
         for id in &wanted {
             let component = setup["components"].as_array().unwrap().iter().find(|component| component["id"] == *id).unwrap_or_else(|| panic!("no component {id}"));
@@ -63,6 +65,11 @@ async fn looking_around_is_remembered_and_a_wrong_reason_is_refused() {
     let app = crate::build_router(crate::AppState::new(root.path()));
     let (status, _) = call(&app, local("POST", "/first-run/finish", Some(json!({ "how": "nonsense" })))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, refused) = call(&app, local("POST", "/first-run/finish", Some(json!({ "how": "installed" })))).await;
+    assert_ne!(status, StatusCode::OK, "{refused}");
+    assert_eq!(refused["code"], "not_installed", "{refused}");
+    let (_, kept) = call(&app, local("GET", "/first-run", None)).await;
+    assert_eq!(kept["passed"], false, "nothing is on disk, so the run is not marked installed");
     let (status, left) = call(&app, local("POST", "/first-run/finish", Some(json!({ "how": "look_around" })))).await;
     assert_eq!((status, left["passed"].clone()), (StatusCode::OK, json!(true)));
     let (_, again) = call(&app, local("GET", "/first-run", None)).await;

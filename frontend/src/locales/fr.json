@@ -1171,7 +1171,6 @@
       "mixedHint": "Cet ordinateur d'abord, le cloud pour ce qu'il ne peut pas faire. Demande une clé."
     },
     "keysNote": "Le cloud et Les deux demandent une clé. Elle se saisit dans Réglages, Cloud.",
-    "openKeys": "Saisir la clé",
     "verdict": { "ready": "Fonctionne ici", "slow": "Fonctionne lentement ici", "cannot": "Ne fonctionne pas ici" },
     "memory": "{{gb}} Go de mémoire",
     "exitsTitle": "Cet ordinateur ne peut pas faire tourner seul les modèles. Voici ce que vous pouvez faire :",
@@ -1191,6 +1190,7 @@
     "downloadLead": "Chaque fichier est vérifié à son arrivée. Jetez un œil en attendant : le téléchargement continue en arrière-plan et reprend là où il s'est arrêté.",
     "engine": "Moteur de dessin",
     "total": "Au total {{size}}",
+    "totalAtLeast": "Tout l'ensemble : au moins {{size}} au total, avec la version du moteur.",
     "free": "{{free}} libres sur le disque",
     "nothingToFetch": "Tout le nécessaire est déjà sur cet ordinateur.",
     "foundModel": "Un modèle qui fonctionne ici est déjà sur cet ordinateur : {{name}}. La première image est faite avec lui et seul le moteur est téléchargé.",
@@ -1205,7 +1205,7 @@
       "lora": "Ajoute des LoRA et des styles à une image",
       "library": "Garde chaque image avec la recette qui l'a produite"
     },
-    "stats": "Rien n'est envoyé au hub des studios tant que vous n'avez pas coché la case.",
+    "stats": "Aucune requête ne part vers le hub des studios tant que vous n'avez pas répondu à cette case, et les statistiques ne partent que si vous la cochez.",
     "pictureTitle": "Votre première image",
     "pictureLead": "Gardez l'exemple ou écrivez vos mots, puis appuyez sur Créer.",
     "examplePrompt": "Un phare sur une falaise à l'aube, brume douce sur la mer, photographie argentique",
@@ -1251,6 +1251,10 @@
   },
   "consent": {
     "dontAsk": "Ne plus demander"
+  },
+  "setupStatus": {
+    "failed": "Le studio n'a pas pu lire l'état de son installation : {{error}}. Corrigez ou supprimez le fichier qu'il nomme, puis réessayez.",
+    "retry": "Réessayer"
   },
   "hub": {
     "why": "Savoir combien de personnes utilisent Art Studio et pour quoi aide à décider de la suite. Rien de personnel : ni images, ni descriptions, ni noms de fichiers — seulement des compteurs de tâches, les fonctions du studio utilisées (par leur nom, jamais avec quoi), les modèles de chaque étape, la version, un numéro d’ordinateur commun à nos programmes (un hachage irréversible, pas le numéro du système), la classe de carte graphique, la raison d’un échec, chemins, noms et texte entre guillemets retirés sur cet ordinateur avant l’envoi.",

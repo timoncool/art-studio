@@ -42,6 +42,17 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 export const HUB_CHANGED = CHANGED;
 export const hubChanged = (): void => { window.dispatchEvent(new Event(CHANGED)); };
 
+/** The statistics box of the first run: what the person did to it, else what is already recorded (ticked only after an answer). */
+export const statsBoxValue = (telemetry: HubState["telemetry"] | undefined, touched: boolean | null): boolean =>
+  touched ?? (telemetry ? telemetry.acknowledged && telemetry.enabled : false);
+
+/** What leaving the first run records: the box when the person changed it, "off" when nothing was ever answered, nothing otherwise (and nothing until the state is known). */
+export const statsToRecord = (telemetry: HubState["telemetry"] | undefined, touched: boolean | null): boolean | null => {
+  if (!telemetry) return null;
+  if (touched !== null) return touched;
+  return telemetry.acknowledged ? null : false;
+};
+
 export const setTelemetry = (enabled: boolean, acknowledge = false) =>
   call<HubState["telemetry"]>("/v1/hub/telemetry", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled, acknowledge }) });
 export const telemetryPreview = () => call<{ enabled: boolean; report: unknown }>("/v1/hub/telemetry/preview");
