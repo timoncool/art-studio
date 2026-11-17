@@ -98,7 +98,30 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Components: `models_status`, `models_download`, `models_cancel_download`, `models_remove`, `models_import`,
   `models_import_pick`, `models_folder_open`.
 - Settings: `settings_get`, `settings_set`, `engine_presets_get`, `engine_preset_apply`.
-- Network: `proxy_settings_get`, `proxy_settings_set`, `proxy_test`.
+- Network: `proxy_settings_get`, `proxy_settings_set`, `proxy_test`; `network_status` (the mode without the
+  network, the speed limit of downloads, and the report of every file the program needs that is not on the disk).
+  In the mode without the network (`settings_set` `offline=on`) nothing is asked of any address: a tool that needs the
+  network (the sites, the updater, the key and proxy checks, an engine update) is refused with `offline`.
+  `download_limit_kbps` is the speed all downloads share.
+- Updates and where the program runs from: `launch_get` (`place` normal, temp or archive: a program started from a
+  temporary folder or from inside an archive stops and says why), `updates_status` (the program's update, the
+  engines' updates, what is postponed, the news shown once; `progress.state` is `idle`, `downloading`, `failed`
+  with a `code` (`install_failed` or `no_update_found`) and `detail`, or `check_failed` with a `detail` when the
+  last check could not be made: then `checked` is false and "no program update" does not mean up to date),
+  `updates_check` (answers a `round`; read `updates_status` until `check.round` is that round and `check.state` is
+  no longer `checking`: `done` with no `program` means the running version is the latest, `failed` comes with
+  `progress.state` `check_failed`; a release site that gives no answer within 30 seconds ends the round `failed`
+  with words that say so, and the check can be asked again), `updates_install` (the signed installer; ask the person first), `updates_postpone` (a week), `updates_seen` (the news of this version were seen).
+- Engines (Settings > Engines): `engines_components_get` (each engine and build with its checksum, support on this
+  computer in words, held and kept builds, the table of revisions the program takes, the processor against the floor
+  of AVX2, FMA, F16C and BMI2), `engines_pin` (hold a build back from updates), `engines_update` (download the build
+  of this release; the one on the disk is kept; refused with `engine_in_use` once a picture was made in this run,
+  because the engine's library is loaded: restart the studio and update before the first picture; while the build downloads, a picture with this engine is refused with `engine_updating` until the download is finished; a paused or interrupted download does not hold pictures back), `engines_rollback` (go back to the kept build at the next start),
+  `engines_folder_set` (an engine's library from a folder of the person's own).
+- The machine: `machine_check_start` (a job of kind `benchmark`: short runs of every model that can run here,
+  nothing added to the library; `studio_wait` for it) and `machine_check_get` (the last report, numbers and text to
+  copy; the text is in the window's language of the moment it is read). `diagnostics_crash_get` says whether the run before ended in a crash and what its code means.
+  `hub_outgoing_get` is the anonymous report of today as it would leave now.
 - OpenRouter: `openrouter_status`, `openrouter_set_key`, `openrouter_delete_key`, `openrouter_verify`.
 - Diagnostics: `diagnostics_get`, `diagnostics_report`, `diagnostics_report_reveal`, `diagnostics_logs_reveal`.
 - The journal: `journal_get`, `journal_note`, `journal_clear`, `journal_delete`.

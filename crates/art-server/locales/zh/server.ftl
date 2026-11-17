@@ -110,13 +110,7 @@ quit-title = 关闭 Art Studio？
 quit-running = 工作室仍在工作：排队或进行中的任务有 { $n } 个。现在关闭会使其停止；已生成的图片会保留在图库中。
 quit-button-close = 关闭
 quit-button-stay = 不关闭
-update-open-page = 新版本 { $version } 已发布。打开下载页面吗？
-update-install-now = 新版本 { $version } 已发布。现在更新吗？应用将重新启动。
-update-button-open = 打开
-update-button-install = 更新
-update-button-later = 稍后
 update-open-failed = 无法打开 { $url }：{ $error }
-update-failed = 更新未能安装：{ $error }
 update-reason-newer = 新版本
 preset-art-gpu24-title = 显卡，24 GB 及以上
 preset-art-gpu16-title = 显卡，16 GB
@@ -148,7 +142,7 @@ engine-out-of-range = { $range ->
    *[both] 设置 { $field } 的取值范围是 { $min } 到 { $max }。
 }
 engine-not-loaded = 尚未加载模型。
-engine-missing-file = 缺少模型文件：{ $path }
+engine-missing-file = 缺少模型文件：{ $path }。请在“模型”中重新下载该模型或此路径所指的组件，或把文件放回此路径，然后重试。
 engine-unreadable-file = 引擎无法读取此文件：{ $path }。{ $detail }
 engine-out-of-memory = 内存不足以生成这张图片：需要 { $needed } GB，模型可用 { $budget } GB。
 engine-unavailable = 引擎无法在这台电脑上运行：{ $detail }

@@ -433,3 +433,108 @@ task is made whole again, a picture that was already made included. A task the s
     stop icon; only the neutral notes (the key is already there, too many keys) are yellow (W10). The first run, the
     Models and Queue screens and the Queue panel load through it too. The Queue section has no key in section 18, so
     its rail button names none.
+63. **The mode without the network is one gate, not a check per feature.** The setting `offline` is read by
+    `netpolicy`: a middleware refuses (409 `offline`) every route that opens a connection (the list is
+    `network_api::NETWORK_ROUTES`, tested), the download path asks before its first request, the hub's HTTP client
+    refuses its connections and resolves no name while the mode is on (decision 57), and the shell does not ask the
+    updater. The speed limit (`download_limit_kbps`) is one shared bucket, so the four download threads together
+    stay under it, and it is 0 or at least 256: below that a 16 MB piece shared by four threads outlasts its ten
+    minutes and is fetched again for ever. `/engine/select` hands the new mode and limit to the running clients at
+    once. A proxy given by an IP address and a loopback address do not resolve a name; the hub's connector gate of
+    decision 57 refuses those connections too.
+64. **Updates are shown by the window, done by the shell.** The window has no IPC to the shell, so the shell tells
+    the service (`updates::offer`, progress, failure) and gives it two hooks (check, install); the window reads
+    `GET /updates`. A postponement is a week and is kept in `updates.json`; the news of a version are shown once
+    (`last_seen_version`, noted silently at the first start). Engine updates are the components of the manifest the
+    release replaces, offered with their size, and a held build is not offered.
+65. **A swap of an engine build waits for the next start.** The library of the engine stays loaded in the process
+    and Windows will not rename its folder, so "go back" stages the swap in `engines.json` and `registry::build`
+    does it before anything loads the library. An update keeps the build it replaces as `<folder>.previous`
+    with its revision; a build is taken only when the adapter knows its revision (`compat::update_allowed`).
+66. **The report of the hub: what the pinned client cannot carry is computed and not sent.** `work_mp_steps`,
+    `gpu_vram_gb`, `ram_class` and `run_place` are computed in `app/hub/extra.rs` and added to a report only in a
+    build with the feature `hub-new-fields`; the feature is off until the hub's schema has them (customer point 2).
+    A picture has no seconds of result, so `worked` of the client is not used: the engine seconds are counted as
+    `<kind>_work_s`, and the model set goes through `used_models`. `GET /hub/outgoing` shows the report as it would
+    leave, with the new fields when the build sends them, and is what "What is sent" shows.
+67. **Crash codes are read afterwards.** The engine runs in the process, so a crash leaves only the line of the
+    exception filter in the log; the next start reads the run before it (`failures::previous_run_crash`). A
+    failure to load comes back as an error of the engine and is told by `failures::explain_engine` with the
+    action (and a command for the person's Linux family). A processor under AVX2, FMA, F16C and BMI2 is refused by the host
+    before the engine is touched (`cpu_unsupported`); `ART_STUDIO_EMULATE_NO_CPU=avx2,bmi2` pretends it lacks them.
+68. **"Check this machine" is a job of its own kind (`benchmark`).** It runs the models that can run here at the
+    nearest legal size to 512 x 512 and at most four steps, adds nothing to the library and is not counted as a
+    picture in the hub. A family parameter named in `benchmark::PATH_PARAMS` is run both ways, and a value that makes
+    steps 1.3 times slower is switched off for that family by `host::run_phased` wherever a request does not say it.
+    Each setting is run twice and the first run is thrown away (its load time is the one reported), so a cold
+    model does not look like a slow path. The check sits in Settings > Models and hardware (row L38).
+69. **An engine update is an older build on the disk, found by its install record.** The engine builds are
+    optional components, so the release's list of required updates never names them: `builds::pending_updates`
+    finds a build whose record names another checksum (or whose files are there without a record), `installed_commit`
+    reads the revision from the address in that record, and a held build is not offered. The same list feeds the
+    banner, the Engines section and the postponement.
+70. **An engine update is refused, not staged, while the library is loaded.** Decision 65 stages the rollback because
+    the loaded library cannot be replaced; the update writes into the same folder, so it asks the engine first:
+    the trait method `Engine::library_in_use` (default false; true in `SdcppEngine` after its first `load`, which is
+    the first picture or check of this machine) makes `POST /engines/components/update` answer 409 `engine_in_use`
+    before anything is kept, downloaded or deselected. The person restarts and updates before the first picture.
+    Staging an update into a sibling folder and swapping it in `registry::build` is the later way to lift this.
+71. **A check for updates that could not be made is a state of its own.** The shell reports it with
+    `updates::report_check_failed`; `GET /updates` then has `progress.state = check_failed` and `checked = false`,
+    so "no offer" is never read as "up to date". A failed install carries a `code` (`install_failed`,
+    `no_update_found`) and the installer's raw detail; the window words both.
+72. **Switching the mode without the network on stops downloads that are running.** `setup::fetch_planned` trips the
+    stop flag of the pool when the mode is on and ends with code `offline`; the `.part` files stay for the next
+    round, and the renewal of an expired link asks `ensure_online` first.
+73. **Installing the program's update is a network route too.** `POST /updates/install` is on the offline gate, and the
+    shell's `install_found` asks `network_offline` itself before it downloads the installer, so a banner raised
+    before the mode was switched on cannot start a download.
+74. **A picture waits for the download of its engine's build.** `Engines::checked` asks `Downloads::unfinished_among`
+    (running, paused or interrupted download of a build of that engine) and refuses with `engine_updating`; a failed
+    or finished download does not count. Every start of a component download goes through a gate of `Downloads`
+    (`set_gate`, wired in `state.rs`): for a build of an engine it runs the start under the engines' run lock
+    (`Engines::while_library_free`) and refuses with `engine_busy` (a picture is going) or `engine_in_use` (the
+    library is mapped), so the Engines section, the downloads bar and a family install are all covered. The kept
+    copy is made inside `Downloads::start_after`, only when the download really starts. The earlier build stays in
+    place (it is copied to `.previous`) and the new one replaces its files when the download ends, which is why
+    pictures wait. A download of either build blocks the engine as a whole.
+75. **The hub's client in the mode without the network follows decision 57.** `hub::start` makes the client at
+    every start; its turns wait until the box is ticked and the mode is off, and while the mode is on its connections
+    are refused and its HTTP client resolves no name (`netpolicy::Offline`), so switching the mode on later stops it
+    and switching it off lets it go on in the same run.
+76. **`work_mp_steps` is an object of numbers by model set.** The spec asks for the sum of megapixels times steps
+    "по набору моделей", next to `<kind>_work_s`: the field is `{ "<set id>": number }` for the day, rounded to
+    hundredths. The hub admin names the client's method when the field goes on the wire (customer point 2); the
+    shape is what this program computes and shows in "What is sent" until then.
+77. **`<kind>_work_s` is the real sum of the engine's seconds.** The client's counter takes whole numbers, so the
+    service keeps a running total per counter and adds the whole seconds it gains; a short picture is not rounded
+    up to a second. The fraction not yet whole (under one second per counter) is lost when the service stops.
+78. **The "check this machine" report is told in the window's language of now.** The stored report keeps its
+    numbers; `GET /machine/check` renders the text again from Fluent templates, so a change of language after a
+    check leaves no text in the old one. The failure line of a model keeps the words it was stored with.
+79. **A build download refused because the engine's library is held says "add" for a first install.** When no
+    build of that component is on the disk the refusal has the same code (`engine_busy`, `engine_in_use`) and words
+    of adding the build, not of replacing files. Refusing the first install of the other backend while one is
+    loaded is stricter than needed (it is a separate folder) and stays so by decision 74.
+80. **Only a download that is fetching holds pictures of its engine back (replaces the "paused or interrupted" part
+    of 74).** `Downloads::downloading_among` names a build while its job is `downloading` or a download thread is
+    still alive after a pause (it may still publish what it finished). A paused or interrupted download publishes
+    nothing until it is continued, and continuing is a new start through the gate of 74, so a library mapped in
+    the meantime refuses it with `engine_in_use`. Blocking during a pause protected nothing and, in the mode without
+    the network (where continuing is refused), left no way to make a local picture.
+81. **A live download thread holds the ids it fetches, not the active job's.** `Downloads` keeps each live thread
+    with its job id and component ids; `downloading_among` names an id of the active job while it downloads and an
+    id of any live thread. A build paused while it is extracting stays held after another download becomes the
+    active job or the job is forgotten, until its thread ends.
+82. **A check for updates asked through the service has a round.** `POST /updates/check` answers `round`;
+    `GET /updates` gives `check: { round, state }` (`checking`, `done`, `failed`). The round is marked checking
+    before the shell is asked, and any answer of the shell (offer, nothing newer, failure) ends it; a check the
+    shell skips in the mode without the network ends an asked round as failed with the words of that mode and
+    leaves the shell's own check at start silent. The window shows "checking" while its round runs and "You have
+    the latest version" when its round ends with nothing newer; an offer it found is shown even if postponed.
+83. **The shell's check for updates has a time limit of 30 seconds.** `tauri-plugin-updater` sets no request
+    timeout by default, so a stalled connection kept an asked round `checking` for ever. The shell sets the
+    updater builder's `timeout` (a total limit on the check's request, from connecting to the end of the answer);
+    the plugin builds the found `Update` with no timeout, so the download of the installer is not limited by it.
+    A timed-out check ends like any failed check (`updates::report_check_timed_out`, `check_failed`, round
+    `failed`) with words that name the wait, and the window offers "Check for updates" again.

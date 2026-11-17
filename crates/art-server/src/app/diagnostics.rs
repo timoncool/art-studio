@@ -305,6 +305,37 @@ pub async fn get(State(st): State<AppState>) -> Response {
     }
 }
 
+fn previous_crash(root: &Path) -> Option<crate::engines::failures::Crash> {
+    let read = |name: &str| match std::fs::read_to_string(root.join("logs").join(name)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => {
+            tracing::error!("[ERROR] the log {name} is unreadable, so a crash in it is not seen: {e}");
+            String::new()
+        }
+    };
+    crate::engines::failures::previous_run_crash(&format!("{}\n{}", read(LOG_FILE_OLD), read(LOG_FILE)))
+}
+
+/// The answer of `GET /diagnostics/crash`: the crash of the previous run with its words, and the whole table.
+fn crash_answer(crash: Option<crate::engines::failures::Crash>) -> Value {
+    let last = crash.map(|crash| {
+        let explained = crash.code.as_deref().and_then(crate::engines::failures::explain_exception);
+        json!({ "crash": crash, "explained": explained })
+    });
+    let table: Vec<Value> = crate::engines::failures::crash_table().into_iter().map(|(code, explained)| json!({ "code": code, "cause": explained.cause, "text": explained.text })).collect();
+    json!({ "last": last, "table": table })
+}
+
+/// GET /diagnostics/crash: whether the previous run ended in a crash, what its code means, and the table of codes.
+pub async fn crash(State(st): State<AppState>) -> Response {
+    let root = st.repo_root.clone();
+    match tokio::task::spawn_blocking(move || crash_answer(previous_crash(&root))).await {
+        Ok(answer) => Json(answer).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
 /// What the first run waits for on this computer, so that `ready` here is the one of `/setup/status`; the record
 /// of the first run that cannot be read is named in the report, which is still made.
 fn gate_of(st: &AppState) -> Result<Vec<String>, String> {
@@ -397,6 +428,24 @@ mod tests {
         std::fs::write(dir.path().join(LOG_FILE), b"small").unwrap();
         let sink = open_sink(dir.path(), true).unwrap();
         assert_eq!(sink.written, 5, "a small log is kept and appended to");
+    }
+
+    #[test]
+    fn the_crash_of_the_previous_run_is_told_with_its_words_and_the_table_comes_with_it() {
+        let _language = crate::i18n::test_language("en");
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("logs")).unwrap();
+        std::fs::write(
+            root.path().join("logs").join(LOG_FILE),
+            "==== Art Studio 1 started t (pid 1)\n2026-11-17 10:05:00 [CRASH] exception 0xc0000135 in C:\\a\\x.dll at offset 0x1, thread t\n==== Art Studio 1 started t (pid 2)\nfine\n",
+        )
+        .unwrap();
+        let answer = crash_answer(previous_crash(root.path()));
+        assert_eq!(answer["last"]["crash"]["code"], "0xC0000135");
+        assert!(answer["last"]["explained"]["text"].as_str().unwrap().contains("Visual C++"), "{answer}");
+        assert!(answer["table"].as_array().unwrap().len() >= 9);
+        let clean = crash_answer(None);
+        assert!(clean["last"].is_null() && !clean["table"].as_array().unwrap().is_empty());
     }
 
     #[test]

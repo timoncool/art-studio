@@ -3,6 +3,99 @@
     "name": "Art Studio",
     "tagline": "Créez et retouchez des images sur votre ordinateur."
   },
+  "shell": {
+    "notices": "Avis du studio",
+    "sections": { "engines": "Moteurs", "enginesHint": "Les versions du moteur, leur prise en charge sur cet ordinateur, garder ou revenir à une version, et votre propre dossier" },
+    "cmd": { "group": "Studio", "checkUpdates": "Rechercher les mises à jour", "engines": "Ouvrir les réglages des moteurs", "machine": "Vérifier cette machine", "install": "Installer la mise à jour du programme", "later": "Reporter la mise à jour du programme d'une semaine", "offlineOn": "Activer le mode sans réseau", "offlineOff": "Désactiver le mode sans réseau" },
+    "update": {
+      "to": "Mettre à jour vers {{version}}",
+      "downloading": "Téléchargement de l'installateur : {{done}} sur {{total}}",
+      "signed": "Avant son lancement, l'installateur est vérifié avec la signature du studio.",
+      "page": "Cette copie ne peut pas se mettre à jour seule : la page de la version va s'ouvrir.",
+      "install": "Installer et redémarrer",
+      "open": "Ouvrir la page de la version",
+      "later": "Plus tard",
+      "failed": "La mise à jour n'a pas été installée : {{detail}}",
+      "notFound": "Aucune mise à jour à installer pour l'instant. Recherchez d'abord les mises à jour, puis installez.",
+      "checkFailed": "La recherche de mises à jour n'a pas pu se faire : {{detail}}. Vérifiez la connexion et le proxy dans les réglages, puis relancez la recherche.",
+      "checking": "Recherche d'une version plus récente du studio…",
+      "latest": "Vous avez la dernière version, {{version}}.",
+      "engine": "Nouvelle version du moteur : {{name}}",
+      "engineSize": "{{size}} à télécharger",
+      "download": "Télécharger"
+    },
+    "whatsNew": { "updated": "Le studio a été mis à jour vers {{version}}.", "show": "Nouveautés", "dismiss": "Masquer" },
+    "crash": { "title": "La dernière exécution s'est terminée par un plantage", "unknown": "Le code {{code}} n'est pas dans la table du studio. Copiez le rapport du diagnostic dans un ticket.", "details": "Détails", "none": "La dernière exécution s'est terminée sans plantage.", "table": "Ce que signifient les codes de plantage" },
+    "launch": {
+      "tempTitle": "Le programme s'exécute depuis un dossier temporaire",
+      "archiveTitle": "Le programme s'exécute depuis l'intérieur d'une archive",
+      "tempBody": "Le système vide les dossiers temporaires et votre travail ainsi que les mises à jour seraient perdus. Déplacez le programme dans un dossier à lui et relancez-le.",
+      "archiveBody": "Ce qui est ouvert dans une archive vit dans un dossier temporaire qui sera supprimé. Extrayez toute l'archive dans un dossier à elle et lancez le programme à partir de là.",
+      "again": "Vérifier de nouveau"
+    },
+    "offline": {
+      "title": "Mode sans réseau",
+      "hint": "Rien n'est téléchargé et aucune adresse n'est interrogée : les sites de modèles, les mises à jour et les statistiques restent muets.",
+      "limitTitle": "Limite de vitesse des téléchargements",
+      "limitUnit": "Ko/s",
+      "limitApply": "Appliquer",
+      "limitBad": "0 pour ne pas limiter, ou un nombre entier de 256 à 10 000 000.",
+      "limitHint": "Tous les téléchargements ensemble restent sous cette vitesse. 0 signifie sans limite ; en dessous de 256, un morceau du téléchargement dépasserait son délai et serait retéléchargé.",
+      "missingTitle": "Ce qui manque sur le disque",
+      "missingNone": "Tout ce dont le programme a besoin est sur le disque.",
+      "missingTotal": "Il reste {{size}} à apporter. Placez chaque fichier à son chemin dans le dossier des données."
+    },
+    "unsaved": { "title": "Quitter sans enregistrer ?", "message": "Des réglages ont été modifiés sans être enregistrés. Quitter maintenant les abandonne.", "leave": "Quitter sans enregistrer" },
+    "engines": {
+      "backend": { "cuda13": "CUDA 13", "cuda12": "CUDA 12", "vulkan": "Vulkan", "metal": "Metal", "cpu": "Processeur", "remote": "Cloud", "synthetic": "Images de test" },
+      "supported": "fonctionne sur cet ordinateur",
+      "notSupported": "ne fonctionne pas sur cet ordinateur",
+      "onDisk": "version {{commit}} sur le disque",
+      "held": "figée, sans mises à jour",
+      "rollbackStaged": "revient au prochain démarrage",
+      "sha": "SHA-256",
+      "hold": "Figer cette version",
+      "update": "Mettre à jour ({{size}})",
+      "current": "À jour",
+      "download": "Télécharger ({{size}})",
+      "rollback": "Revenir à {{commit}}",
+      "restart": "Redémarrez le studio pour appliquer le changement du moteur.",
+      "cpuLow": "Il manque à ce processeur {{missing}}, et le moteur a besoin de {{required}}. Le programme fonctionne, le moteur non.",
+      "pin": "figé {{pin}}",
+      "about": "Par {{author}}, compilé par {{publisher}}, licence {{license}}.",
+      "source": "Code source",
+      "own": { "title": "Un dossier à vous", "hint": "Prendre la bibliothèque du moteur dans un dossier que vous avez compilé ou téléchargé vous-même ; utilisé dès le prochain démarrage.", "backend": "Version du dossier", "choose": "Choisir un dossier", "clear": "Utiliser les versions téléchargées" },
+      "compat": { "title": "Versions du moteur acceptées par ce programme", "hint": "Le programme {{program}} est écrit pour ces révisions du moteur ; toute autre version n'est pas acceptée.", "engine": "Moteur", "revision": "Révision", "role": "Type", "state": "État", "shipped": "version du programme", "upstream": "révision d'origine", "installed": "sur le disque, fonctionne avec {{program}}", "taken": "fonctionne avec {{program}}" }
+    },
+    "machine": {
+      "title": "Vérifier cette machine",
+      "hint": "Un court passage de chaque modèle qui peut tourner ici : le temps du chargement, d'une étape et du décodage, et la mémoire occupée. Rien n'est ajouté à la bibliothèque ; le rapport peut être copié dans une discussion.",
+      "start": "Vérifier cette machine",
+      "running": "Vérification...",
+      "copy": "Copier le rapport",
+      "at": "Rapport du {{when}}",
+      "switchedOff": "Un chemin plus lent sur cette carte a été désactivé pour le modèle.",
+      "none": "La machine n'a pas encore été vérifiée.",
+      "cancelled": "La vérification a été annulée avant la fin : aucun nouveau rapport n'a été fait. Relancez-la quand la carte est libre.",
+      "failed": "La vérification s'est arrêtée : {{detail}}. Regardez l'état du moteur dans Réglages > Moteurs, puis relancez la vérification.",
+      "again": "Relancer la vérification"
+    },
+    "problem": {
+      "code": "({{code}})",
+      "retry": "Réessayer",
+      "engines": "Ouvrir Moteurs",
+      "network": "Ouvrir Réseau"
+    },
+    "help": {
+      "rollbackTitle": "Revenir à une version antérieure",
+      "rollbackBody": "Avant qu'une mise à jour ne modifie l'index de la bibliothèque, le studio le copie à côté sous le nom library.db.schema-N.bak (dans le dossier des données, dans son sous-dossier data) et ne supprime jamais cette copie. Pour revenir : fermez le studio, installez la version antérieure, supprimez library.db ainsi que les fichiers library.db-wal et library.db-shm à côté, puis renommez la copie en library.db. Les images et leurs fiches ne sont pas touchées par une mise à jour."
+    },
+    "hub": {
+      "engineFields": "En plus, le rapport porte les secondes prises par le moteur pour chaque type de travail, l'ensemble de modèles d'une image (les noms de fichier de ses parties, jamais de chemins) et la langue de la fenêtre.",
+      "newFields": "Cette version envoie aussi le travail de chaque ensemble de modèles en mégapixels par étape, la mémoire de la carte graphique en gigaoctets entiers, la classe de mémoire de l'ordinateur (8, 16, 32 ou 64+ Go) et où le travail s'est fait : local, cloud ou mixte.",
+      "notStarted": "Les statistiques ne tournent pas dans cette session (le mode sans réseau est activé ou le client n'a pas démarré) : rien n'est envoyé."
+    }
+  },
   "rail": {
     "label": "Rubriques",
     "home": "Accueil",
@@ -1539,6 +1632,7 @@
       "caption": "Légendes et étiquettes",
       "train": "Entraînement LoRA",
       "pipeline": "Exécution du pipeline",
+      "benchmark": "Vérification de la machine",
       "download": "Téléchargement des modèles"
     }
   },
@@ -1683,7 +1777,9 @@
       "project": "projet",
       "board": "tableau",
       "wildcard": "joker",
-      "style": "style"
+      "style": "style",
+      "engine": "moteur",
+      "program": "programme"
     },
     "quoted": "« {{name}} »"
   },

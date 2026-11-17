@@ -122,13 +122,7 @@ quit-title = Закрыть Art Studio?
 quit-running = Студия ещё работает: задач в очереди и в работе — { $n }. Если закрыть сейчас, они остановятся; готовые картинки останутся в библиотеке.
 quit-button-close = Закрыть
 quit-button-stay = Не закрывать
-update-open-page = Доступна новая версия { $version }. Открыть страницу загрузки?
-update-install-now = Доступна новая версия { $version }. Обновить сейчас? Приложение перезапустится.
-update-button-open = Открыть
-update-button-install = Обновить
-update-button-later = Позже
 update-open-failed = Не удалось открыть { $url }: { $error }
-update-failed = Не удалось обновить: { $error }
 update-reason-newer = Новая версия
 preset-art-gpu24-title = Видеокарта, 24 ГБ и больше
 preset-art-gpu16-title = Видеокарта, 16 ГБ
@@ -160,7 +154,7 @@ engine-out-of-range = { $range ->
    *[both] Настройка { $field } принимает значения от { $min } до { $max }.
 }
 engine-not-loaded = Модель не загружена.
-engine-missing-file = Не хватает файла модели: { $path }
+engine-missing-file = Не хватает файла модели: { $path }. Скачайте модель или часть, которую называет этот путь, заново в «Модели» либо верните файл на это место и повторите.
 engine-unreadable-file = Движок не читает этот файл: { $path }. { $detail }
 engine-out-of-memory = Для этой картинки не хватает памяти: нужно { $needed } ГБ, модели доступно { $budget } ГБ.
 engine-unavailable = Движок не работает на этом компьютере: { $detail }

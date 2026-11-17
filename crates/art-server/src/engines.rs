@@ -3,6 +3,10 @@
 //! person chose in the settings.
 
 mod arbiter;
+pub(crate) mod benchmark;
+pub(crate) mod builds;
+pub(crate) mod compat;
+pub(crate) mod failures;
 mod host;
 pub(crate) mod hw;
 pub(crate) mod presets;
@@ -11,5 +15,5 @@ pub(crate) mod selection;
 #[cfg(test)]
 pub(crate) mod testing;
 
-pub(crate) use host::{Busy, Engines, Model};
-pub(crate) use registry::Entry;
+pub(crate) use host::{Busy, Engines, LibraryHeld, Model};
+pub(crate) use registry::{probe_folder, Entry};

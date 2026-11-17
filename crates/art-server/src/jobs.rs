@@ -161,11 +161,13 @@ pub enum JobKind {
     /// A pipeline or a batch run.
     Pipeline,
     Download,
+    /// The check of this machine: short runs of the models, nothing kept in the library.
+    Benchmark,
 }
 
 impl JobKind {
-    const ALL: [JobKind; 7] =
-        [JobKind::Image, JobKind::Edit, JobKind::Upscale, JobKind::Caption, JobKind::Train, JobKind::Pipeline, JobKind::Download];
+    const ALL: [JobKind; 8] =
+        [JobKind::Image, JobKind::Edit, JobKind::Upscale, JobKind::Caption, JobKind::Train, JobKind::Pipeline, JobKind::Download, JobKind::Benchmark];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -176,6 +178,7 @@ impl JobKind {
             JobKind::Train => "train",
             JobKind::Pipeline => "pipeline",
             JobKind::Download => "download",
+            JobKind::Benchmark => "benchmark",
         }
     }
 
@@ -188,7 +191,7 @@ impl JobKind {
     fn class(self) -> Option<&'static str> {
         match self {
             JobKind::Train | JobKind::Caption => Some("dataset"),
-            JobKind::Image | JobKind::Edit | JobKind::Upscale | JobKind::Pipeline | JobKind::Download => None,
+            JobKind::Image | JobKind::Edit | JobKind::Upscale | JobKind::Pipeline | JobKind::Download | JobKind::Benchmark => None,
         }
     }
 }

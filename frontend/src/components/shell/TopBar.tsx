@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Bot, ChevronDown, HelpCircle, Keyboard, Loader2, MoreHorizontal, ScrollText, Search, Settings, type LucideIcon } from "lucide-react";
-import { OPEN_HELP_EVENT, OPEN_SETTINGS_EVENT, SETTINGS_SECTIONS, openKeys } from "../../lib/settingsNav";
+import { OPEN_HELP_EVENT, OPEN_SETTINGS_EVENT, SECTION_LABEL, SETTINGS_SECTIONS, openKeys } from "../../lib/settingsNav";
 import { keyLabel, runHandler, useKeymap, withKey } from "../../lib/keyStore";
 import { JOURNAL_CHANGED, bridgeError, takeArgs, textArg, useBridgeCommand, useChanged } from "../../lib/mcpBridge";
 import { errorText } from "../../lib/errorText";
@@ -9,15 +9,12 @@ import { useCommands, type Command } from "../../lib/commands";
 import { useStore, type Activity } from "../../store";
 import type { JobKind } from "../../lib/api";
 import en from "../../locales/en.json";
-import SettingsModal from "../settings/SettingsModal";
 import WhatsNew from "../WhatsNew";
-import ProxySection from "../ProxySection";
-import AgentPanel from "../AgentPanel";
-import OpenRouterKey from "../OpenRouterKey";
-import ModelsSection from "../setup/ModelsSection";
-import PresetsSection from "../setup/PresetsSection";
 import HelpModal from "./HelpModal";
 import DownloadsMark from "../models/DownloadsMark";
+import LazyPart from "../LazyPart";
+
+const SettingsHost = lazy(() => import("../settings/SettingsHost"));
 
 // The status line in the header: the app's current action, expanding on click into the full journal.
 function StatusBar() {
@@ -174,7 +171,7 @@ export default function TopBar() {
   const group = t("palette.groups.window");
   useCommands("topbar", [
     { id: "help", label: t("help.title"), group, run: () => setHelp(true) },
-    ...SETTINGS_SECTIONS.map((section): Command => ({ id: section === "models" ? "settings" : `settings-${section}`, label: `${t("prefs.title")}: ${t(`prefs.sections.${section}`)}`, group, run: () => openSettingsAt(section) })),
+    ...SETTINGS_SECTIONS.map((section): Command => ({ id: section === "models" ? "settings" : `settings-${section}`, label: `${t("prefs.title")}: ${t(SECTION_LABEL[section][0])}`, group, run: () => openSettingsAt(section) })),
   ]);
   return (
     <header className="flex items-center gap-2 px-3 md:gap-3 md:px-5 h-14 border-b border-[var(--color-border)] bg-[var(--color-surface)]">
@@ -204,8 +201,9 @@ export default function TopBar() {
       </div>
       {help && <HelpModal onClose={() => setHelp(false)} />}
       {settings !== null && (
-        <SettingsModal target={settings.target} request={settings.request} onClose={() => setSettings(null)}
-          panes={{ models: <><PresetsSection /><ModelsSection /></>, cloud: <div data-settings-part="key" className="max-w-2xl"><OpenRouterKey /></div>, network: <ProxySection />, agent: <AgentPanel /> }} />
+        <LazyPart floating onClose={() => setSettings(null)}>
+          <SettingsHost target={settings.target} request={settings.request} onClose={() => setSettings(null)} />
+        </LazyPart>
       )}
     </header>
   );

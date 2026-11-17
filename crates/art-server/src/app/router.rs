@@ -1,5 +1,8 @@
 use super::{files::*, jobs_api::*, setup_api::*, ui_api::*};
-use crate::app::{assets_api, catalog_api, create_api, diagnostics, endpoints, families_api, first_run_api, guard, hub, journal, projects_api, prompts_api, queue_api, secrets_api, service, studio_settings, timings, tools};
+use crate::app::{
+    assets_api, catalog_api, create_api, diagnostics, endpoints, engines_api, families_api, first_run_api, guard, hub, journal, machine_api, network_api, projects_api, prompts_api, queue_api,
+    secrets_api, service, studio_settings, timings, tools, updates_api,
+};
 use crate::{mcp, AppState};
 use axum::routing::{get, post};
 use axum::Router;
@@ -37,8 +40,18 @@ pub fn build_router(state: AppState) -> Router {
         .route("/setup/import", post(setup_import))
         .route("/pick-folder", post(pick_folder))
         .route("/hw/snapshot", get(studio_settings::hw_snapshot))
+        .route("/network", get(network_api::get))
+        .route("/machine/check", get(machine_api::last).post(machine_api::start))
+        .route("/launch", get(studio_settings::launch_place))
+        .route("/hub/outgoing", get(hub::outgoing_route))
+        .route("/updates", get(updates_api::get))
+        .route("/updates/check", post(updates_api::check))
+        .route("/updates/install", post(updates_api::install))
+        .route("/updates/postpone", post(updates_api::postpone))
+        .route("/updates/seen", post(updates_api::seen))
         .route("/timings", get(timings::route))
         .route("/diagnostics", get(diagnostics::get))
+        .route("/diagnostics/crash", get(diagnostics::crash))
         .route("/diagnostics/report", post(diagnostics::make_report))
         .route("/diagnostics/report/reveal", post(diagnostics::reveal_report))
         .route("/diagnostics/logs/reveal", post(diagnostics::reveal_logs))
@@ -71,6 +84,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/tasks/{id}/discard", post(queue_api::task_discard))
         .route("/engines", get(create_api::engines_get))
         .route("/engines/unload", post(create_api::engines_unload))
+        .route("/engines/components", get(engines_api::components))
+        .route("/engines/components/update", post(engines_api::update))
+        .route("/engines/pin", post(engines_api::pin))
+        .route("/engines/rollback", post(engines_api::rollback))
+        .route("/engines/folder", axum::routing::put(engines_api::folder))
         .route("/runs", get(create_api::runs_get))
         .route("/models", get(create_api::models_get))
         .route("/tasks", get(queue_api::tasks_list).post(create_api::task_create))
@@ -132,6 +150,7 @@ pub fn build_router(state: AppState) -> Router {
         .fallback(spa_fallback)
         .layer(axum::extract::DefaultBodyLimit::disable())
         .layer(axum::middleware::from_fn(tools::track))
+        .layer(axum::middleware::from_fn_with_state(state.clone(), network_api::offline_guard))
         .merge(hub::router())
         .with_state(state);
     // counted before the MCP tools take the router, so an agent's calls count as the features they use

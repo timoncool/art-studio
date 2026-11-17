@@ -20,6 +20,9 @@ import LazyPart from "./components/LazyPart";
 import QueueMark from "./components/queue/QueueMark";
 import QueueWatch from "./components/queue/QueueWatch";
 import Hotkeys from "./components/shell/Hotkeys";
+import LaunchGuard from "./components/shell/LaunchGuard";
+import ServiceWatch from "./components/shell/ServiceWatch";
+import ShellNotices from "./components/shell/ShellNotices";
 import GettingStarted from "./components/shell/GettingStarted";
 import FirstRunCommands from "./components/shell/FirstRunCommands";
 import { stageOf } from "./lib/firstRunStage";
@@ -123,6 +126,7 @@ export default function App() {
       {hub && stage !== "setup" && <HubBars items={hub.items} view={view} />}
       {popup && <HubPopup item={popup} onClose={() => closePopup(popup.id)} />}
       <TopBar />
+      {stage === "ready" && <ShellNotices />}
       {stage === "boot" && <div className="flex-1 grid place-items-center"><Loader2 size={22} className="animate-spin text-[var(--color-muted)]" /></div>}
       {stage === "offline" && <ServerOffline />}
       {stage === "failed" && (
@@ -172,6 +176,8 @@ export default function App() {
         )}
       </footer>
       <BridgeHost />
+      <LaunchGuard />
+      <ServiceWatch />
       <LaunchWatch />
       {stage === "ready" && <QueueWatch />}
       <Hotkeys />

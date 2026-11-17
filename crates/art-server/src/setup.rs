@@ -587,6 +587,11 @@ fn read_record(repo_root: &Path, f: &FileSpec) -> Option<ArchiveRecord> {
     read_record_at(&record_path(repo_root, f))
 }
 
+/// The address of the archive the install record of `f` names: what is on the disk, whatever the manifest lists now.
+pub(crate) fn recorded_url(repo_root: &Path, f: &FileSpec) -> Option<String> {
+    read_record(repo_root, f).map(|record| record.url)
+}
+
 fn read_record_at(p: &Path) -> Option<ArchiveRecord> {
     let text = std::fs::read_to_string(p).ok()?;
     match serde_json::from_str(&text) {
@@ -1499,6 +1504,7 @@ fn download_range_once(
         offset += n as u64;
         *got += n as u64;
         downloaded.fetch_add(n as u64, Ordering::Relaxed);
+        sleep_or_stop(crate::netpolicy::reserve(n as u64), stop)?;
     }
     Ok(())
 }
@@ -1537,6 +1543,7 @@ fn download_whole(
                 file.write_all(&buf[..n]).map_err(|e| DlError::new("io", t!("setup-write", error = e.to_string())))?;
                 got += n as u64;
                 downloaded.fetch_add(n as u64, Ordering::Relaxed);
+                sleep_or_stop(crate::netpolicy::reserve(n as u64), &stop)?;
             }
             file.flush().map_err(|e| DlError::new("io", format!("flush: {e}")))
         })();
@@ -1870,8 +1877,8 @@ struct Planned<'a> {
     part: PathBuf,
 }
 
-/// Downloads, verifies and publishes the planned files; `part_ids[ci]` names a part in the progress. Answers
-/// the SHA-256 of every file, in the order planned.
+/// [`fetch_planned_run`] that also stops, with the code `offline`, when the mode without the network is switched on
+/// while it runs; what was read stays in `.part` for the next round.
 fn fetch_planned(
     repo_root: &Path,
     agent: &ureq::Agent,
@@ -1880,6 +1887,37 @@ fn fetch_planned(
     cancel: &dyn Fn() -> bool,
     progress: &ProgressCb,
 ) -> Result<Vec<String>, DlError> {
+    let models_root = crate::app::models_root(repo_root);
+    let went_offline = AtomicBool::new(false);
+    let guarded = || {
+        if cancel() {
+            return true;
+        }
+        if crate::netpolicy::following() && crate::netpolicy::offline(&models_root) {
+            went_offline.store(true, Ordering::SeqCst);
+            return true;
+        }
+        false
+    };
+    match fetch_planned_run(repo_root, agent, planned, part_ids, &guarded, progress) {
+        Err(error) if error.code == CANCELLED && went_offline.load(Ordering::SeqCst) && !cancel() => Err(DlError::new("offline", t!("network-offline"))),
+        other => other,
+    }
+}
+
+/// Downloads, verifies and publishes the planned files; `part_ids[ci]` names a part in the progress. Answers
+/// the SHA-256 of every file, in the order planned.
+fn fetch_planned_run(
+    repo_root: &Path,
+    agent: &ureq::Agent,
+    planned: &[Planned],
+    part_ids: &[&str],
+    cancel: &dyn Fn() -> bool,
+    progress: &ProgressCb,
+) -> Result<Vec<String>, DlError> {
+    let models_root = crate::app::models_root(repo_root);
+    crate::netpolicy::ensure_online(&models_root)?;
+    crate::netpolicy::apply_limit(&models_root);
     let need: u64 = planned
         .iter()
         .map(|p| match p.f.pinned {
@@ -2661,13 +2699,15 @@ mod tests {
             .filter(|name| system.as_ref().is_some_and(|dir| dir.join(name).is_file()))
             .collect();
         let provided: Vec<&str> = from_system.iter().map(String::as_str).collect();
+        // the engine loaded into the process: its folders must ask for ggml by a name of their own (rule 15)
+        let engine_folders: Vec<&str> = crate::engines::builds::BUILDS.iter().map(|build| build.dir).collect();
         let how = dub_core::compat::Tree {
             path_folders: &["tools/ffmpeg", "models/cuda12-runtime", "models/engine-runtime"],
             provided: &provided,
             maps,
             vendor_dispatched: VENDOR_DISPATCHED,
             unused: NEVER_LOADED,
-            own_ggml: &["models/engine-runtime"],
+            own_ggml: &engine_folders,
         };
         let found = dub_core::compat::check_tree(&root, &how).unwrap();
         let mut lines: Vec<String> = Vec::new();

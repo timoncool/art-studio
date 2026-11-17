@@ -21,6 +21,7 @@ mod project_tools;
 mod prompt_tools;
 mod queue_tools;
 mod routing;
+mod shell_tools;
 mod studio_tools;
 mod summaries;
 mod window;

@@ -119,13 +119,7 @@ quit-title = ¿Cerrar Art Studio?
 quit-running = El estudio sigue trabajando: { $n } tarea(s) en cola o en curso. Si lo cierra ahora, se detendrán; las imágenes ya hechas se quedan en la biblioteca.
 quit-button-close = Cerrar
 quit-button-stay = No cerrar
-update-open-page = Ya está disponible la versión { $version }. ¿Abrir la página de descarga?
-update-install-now = Ya está disponible la versión { $version }. ¿Actualizar ahora? La aplicación se reiniciará.
-update-button-open = Abrir
-update-button-install = Actualizar
-update-button-later = Más tarde
 update-open-failed = No se pudo abrir { $url }: { $error }
-update-failed = La actualización no se instaló: { $error }
 update-reason-newer = Una versión más reciente
 preset-art-gpu24-title = Tarjeta gráfica, 24 GB o más
 preset-art-gpu16-title = Tarjeta gráfica, 16 GB
@@ -157,7 +151,7 @@ engine-out-of-range = { $range ->
    *[both] El ajuste { $field } admite valores de { $min } a { $max }.
 }
 engine-not-loaded = No hay ningún modelo cargado.
-engine-missing-file = Falta un archivo del modelo: { $path }
+engine-missing-file = Falta un archivo del modelo: { $path }. Vuelva a descargar en Modelos el modelo o la parte que indica esta ruta, o devuelva el archivo a esta ruta, y vuelva a intentarlo.
 engine-unreadable-file = El motor no puede leer este archivo: { $path }. { $detail }
 engine-out-of-memory = No hay memoria suficiente para esta imagen: necesita { $needed } GB y el modelo dispone de { $budget } GB.
 engine-unavailable = El motor no puede funcionar en este equipo: { $detail }

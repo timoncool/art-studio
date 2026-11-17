@@ -105,7 +105,7 @@ pub(super) fn tools() -> &'static [Tool] {
             },
             Tool {
                 name: "settings_set",
-                description: "Change one setting to a text value: local_backend=auto|gpu|vulkan|cpu, gpu_index=auto|<number>, run_mode=local|cloud|mixed, cloud_daily_limit_usd=<number, 0 for no limit>, stall_seconds=<30 to 86400: how long a running picture may say nothing before it is stopped as engine_stalled, 600 by default>, offline=on|off (without the network the catalogue of families is not refreshed and its files are not downloaded), families_url=default|<https address the catalogue of families is refreshed from, without a login, a query or a fragment: the address is shown and logged, so it must carry no key>. Keys and the proxy have tools of their own. Answers the settings after the change.",
+                description: "Change one setting to a text value: local_backend=auto|gpu|vulkan|cpu, gpu_index=auto|<number>, run_mode=local|cloud|mixed, cloud_daily_limit_usd=<number, 0 for no limit>, stall_seconds=<30 to 86400: how long a running picture may say nothing before it is stopped as engine_stalled, 600 by default>, offline=on|off (the mode without the network: nothing is asked of any address, see network_status), download_limit_kbps=<kilobytes per second shared by all downloads, 0 for no limit>, families_url=default|<https address the catalogue of families is refreshed from, without a login, a query or a fragment: the address is shown and logged, so it must carry no key>. Keys and the proxy have tools of their own. Answers the settings after the change.",
                 schema: || object(json!({ "key": { "type": "string" }, "value": { "type": "string" } }), &["key", "value"]),
                 call: |args| {
                     let key = text(args, "key")?;
@@ -215,6 +215,7 @@ pub(super) fn tools() -> &'static [Tool] {
         all.extend(queue_tools::tools());
         all.extend(prompt_tools::tools());
         all.extend(studio_tools::tools());
+        all.extend(shell_tools::tools());
         all.extend(guides::tools());
         all
     })

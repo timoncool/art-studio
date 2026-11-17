@@ -134,6 +134,10 @@ impl Engine for MockEngine {
         *self.loaded.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     }
 
+    fn library_in_use(&self) -> bool {
+        self.loaded().is_some()
+    }
+
     fn loaded(&self) -> Option<Loaded> {
         self.loaded.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }

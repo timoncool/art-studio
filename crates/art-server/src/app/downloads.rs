@@ -98,7 +98,15 @@ struct Inner {
     pause: Mutex<Arc<AtomicBool>>,
     last_persist: Mutex<Instant>,
     hooks: Mutex<Option<Arc<dyn FileHooks>>>,
+    gate: Mutex<Option<Gate>>,
+    /// Download threads still alive, by job id, with the ids they fetch: a paused job's thread may still be
+    /// publishing what it finished after another job became the active one.
+    alive: Mutex<Vec<(String, Vec<String>)>>,
 }
+
+/// What stands between a request for components and the start of their download: it is given the ids and the start
+/// itself, and may refuse or run the start under whatever it must hold.
+pub(crate) type Gate = Arc<dyn Fn(&[String], &mut dyn FnMut() -> Result<DownloadJob, DlError>) -> Result<DownloadJob, DlError> + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Downloads {
@@ -159,12 +167,29 @@ impl Downloads {
                 pause: Mutex::new(Arc::new(AtomicBool::new(false))),
                 last_persist: Mutex::new(Instant::now()),
                 hooks: Mutex::new(None),
+                gate: Mutex::new(None),
+                alive: Mutex::new(Vec::new()),
             }),
         }
     }
 
     pub fn active(&self) -> Option<DownloadJob> {
         lock(&self.inner.state).active.clone()
+    }
+
+    /// The first of `components` that a download is fetching now: the active job is downloading it, or a thread
+    /// of an earlier job that fetches it is still alive after a pause and may yet publish, whatever job is active
+    /// since. A paused, interrupted, failed or completed job whose thread ended holds nothing: continuing it is a
+    /// new start and passes the gate again.
+    pub(crate) fn downloading_among(&self, components: &[&str]) -> Option<String> {
+        let state = lock(&self.inner.state);
+        let running = state.active.as_ref().filter(|job| job.status == DownloadStatus::Downloading).map(|job| job.ids.clone());
+        let alive = lock(&self.inner.alive);
+        running.into_iter().flatten().chain(alive.iter().flat_map(|(_, ids)| ids.iter().cloned())).find(|id| components.contains(&id.as_str()))
+    }
+
+    fn thread_ended(&self, job_id: &str) {
+        lock(&self.inner.alive).retain(|(id, _)| id != job_id);
     }
 
     fn save(&self, state: &PersistentState) {
@@ -196,13 +221,28 @@ impl Downloads {
         if known.is_empty() {
             return Err(DlError::new("nothing_to_download", t!("downloads-nothing-to-download")));
         }
-        let state = lock(&self.inner.state);
-        if state.active.as_ref().is_some_and(|j| j.status == DownloadStatus::Downloading) {
-            return Err(DlError::new("busy", t!("downloads-busy")));
+        let mut before = Some(before);
+        let mut go = || {
+            let state = lock(&self.inner.state);
+            if state.active.as_ref().is_some_and(|j| j.status == DownloadStatus::Downloading) {
+                return Err(DlError::new("busy", t!("downloads-busy")));
+            }
+            setup::check_space(&self.inner.repo_root, &known)?;
+            if let Some(before) = before.take() {
+                before()?;
+            }
+            self.begin(state, known.clone(), None, Vec::new(), Work::Components(known.clone()))
+        };
+        let gate = lock(&self.inner.gate).clone();
+        match gate {
+            Some(gate) => gate(&known, &mut go),
+            None => go(),
         }
-        setup::check_space(&self.inner.repo_root, &known)?;
-        before()?;
-        self.begin(state, known.clone(), None, Vec::new(), Work::Components(known))
+    }
+
+    /// Puts the gate in front of the starts of component downloads, in place of the one there was.
+    pub(crate) fn set_gate(&self, gate: Gate) {
+        *lock(&self.inner.gate) = Some(gate);
     }
 
     /// Starts a download of files that are not manifest components, through the same thread, state, pause and
@@ -258,10 +298,15 @@ impl Downloads {
         drop(state);
         let me = self.clone();
         let id = job.id.clone();
+        lock(&self.inner.alive).push((job.id.clone(), job.ids.clone()));
         std::thread::Builder::new()
             .name("setup-download".into())
-            .spawn(move || me.run(&id, work, pause))
+            .spawn(move || {
+                me.run(&id, work, pause);
+                me.thread_ended(&id);
+            })
             .map_err(|e| {
+                self.thread_ended(&job.id);
                 let mut state = lock(&self.inner.state);
                 if let Some(j) = state.active.as_mut() {
                     j.status = DownloadStatus::Failed;
@@ -356,6 +401,7 @@ impl Downloads {
                 DlError::new("http_status", details["cause"].as_str().unwrap_or(&error.detail).to_string()).with(serde_json::json!({ "status": details["status"], "url": details["url"] }))
             };
             let Some(at) = files.iter().position(|file| Some(&file.id) == id.as_ref()) else { return Err(refused(&error)) };
+            crate::netpolicy::ensure_online(&crate::app::models_root(&self.inner.repo_root))?;
             match hooks.as_ref().and_then(|hooks| hooks.renewed(&files[at])).filter(|url| url != &files[at].url) {
                 Some(url) => {
                     tracing::info!("the address of {} expired; the site gave a new one and the download goes on", files[at].dest_rel);
@@ -509,6 +555,41 @@ mod tests {
         lock(&d.inner.state).active.as_mut().unwrap().status = DownloadStatus::Downloading;
         d.apply_progress("x", &serde_json::json!({ "downloaded": 9 }));
         assert_eq!(d.active().unwrap().downloaded, 5, "прогресс старой закачки не попадает в новую");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_component_is_held_only_while_its_download_runs_or_its_thread_is_still_alive() {
+        let root = std::env::temp_dir().join(format!("art-dl-{}", uuid::Uuid::new_v4().simple()));
+        let d = Downloads::open(&root);
+        assert_eq!(d.downloading_among(&["model-a-q8_0"]), None);
+        for (status, held) in [
+            (DownloadStatus::Downloading, true),
+            (DownloadStatus::Paused, false),
+            (DownloadStatus::Interrupted, false),
+            (DownloadStatus::Failed, false),
+            (DownloadStatus::Completed, false),
+        ] {
+            lock(&d.inner.state).active = Some(job(status));
+            assert_eq!(d.downloading_among(&["other", "model-a-q8_0"]).is_some(), held, "{status:?}");
+            assert_eq!(d.downloading_among(&["other"]), None);
+        }
+        let paused = job(DownloadStatus::Paused);
+        lock(&d.inner.state).active = Some(paused.clone());
+        lock(&d.inner.alive).push((paused.id.clone(), paused.ids.clone()));
+        assert_eq!(d.downloading_among(&["model-a-q8_0"]).as_deref(), Some("model-a-q8_0"), "a paused job whose thread may still publish holds");
+
+        let mut next = job(DownloadStatus::Downloading);
+        next.id = "next".into();
+        next.ids = vec!["model-b".into()];
+        lock(&d.inner.state).active = Some(next);
+        assert_eq!(d.downloading_among(&["model-a-q8_0"]).as_deref(), Some("model-a-q8_0"), "another job started after the pause does not free the build the old thread still publishes");
+        assert_eq!(d.downloading_among(&["model-b"]).as_deref(), Some("model-b"));
+        lock(&d.inner.state).active = None;
+        assert_eq!(d.downloading_among(&["model-a-q8_0"]).as_deref(), Some("model-a-q8_0"), "a job forgotten while its thread lives still holds");
+
+        d.thread_ended(&paused.id);
+        assert_eq!(d.downloading_among(&["model-a-q8_0"]), None);
         std::fs::remove_dir_all(&root).ok();
     }
 
