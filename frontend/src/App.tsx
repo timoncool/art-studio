@@ -14,8 +14,10 @@ import BridgeHost from "./components/BridgeHost";
 import TopBar from "./components/shell/TopBar";
 import Rail from "./components/shell/Rail";
 import CreateScreen from "./components/create/CreateScreen";
+import HomeScreen from "./components/home/HomeScreen";
+import ProjectBars from "./components/projects/ProjectBars";
+import { useProjects } from "./components/projects/projectStore";
 import LaunchWatch from "./components/create/LaunchWatch";
-import LibraryScreen from "./components/library/LibraryScreen";
 import LazyPart from "./components/LazyPart";
 import QueueMark from "./components/queue/QueueMark";
 import QueueWatch from "./components/queue/QueueWatch";
@@ -30,6 +32,7 @@ import { bindKeyAction } from "./lib/keyStore";
 import { applyUiScale, scaleForKey, setUiScale, storedUiScale, UI_SCALE_EVENT } from "./lib/uiScale";
 
 const FirstRun = lazy(() => import("./components/setup/FirstRun"));
+const LibraryScreen = lazy(() => import("./components/library/LibraryScreen"));
 const ModelsScreen = lazy(() => import("./components/models/ModelsScreen"));
 const QueueScreen = lazy(() => import("./components/queue/QueueScreen"));
 
@@ -98,6 +101,10 @@ export default function App() {
         setStage("failed");
       });
   }, [setStage, attempt]);
+  // the project of the last session opens again; one that does not open leads to Home once, with the reason
+  useEffect(() => {
+    if (stage === "ready") void useProjects.getState().boot();
+  }, [stage]);
   // the hub's sections: the open window names its own, else the section maps to one of the hub's
   const overlay = useStore((s) => s.overlay);
   const statusKeys = useStore((s) => s.statusKeys);
@@ -148,8 +155,9 @@ export default function App() {
         <div className="flex-1 min-h-0 flex">
           <Rail />
           <main data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
+            <ProjectBars />
             <GettingStarted />
-            {section === "create" ? <CreateScreen /> : section === "library" ? <LibraryScreen /> : section === "models" ? <LazyPart><ModelsScreen /></LazyPart> : section === "queue" ? <LazyPart><QueueScreen /></LazyPart> : (
+            {section === "home" ? <HomeScreen /> : section === "create" ? <CreateScreen /> : section === "library" ? <LazyPart><LibraryScreen /></LazyPart> : section === "models" ? <LazyPart><ModelsScreen /></LazyPart> : section === "queue" ? <LazyPart><QueueScreen /></LazyPart> : (
               <div className="flex-1 grid place-items-center text-center text-[var(--color-muted)]">
                 <div>
                   <div className="text-base font-semibold text-[var(--color-text)]">{t(`rail.${section}`)}</div>

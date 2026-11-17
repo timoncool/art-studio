@@ -10,7 +10,7 @@ const a = (area: AreaId, id: string, keys: readonly string[], live?: true): Acti
 
 export const ACTIONS: readonly ActionDef[] = [
   a("everywhere", "palette", ["Ctrl+K"], true),
-  a("everywhere", "projects", ["Ctrl+P"]),
+  a("everywhere", "projects", ["Ctrl+P"], true),
   a("everywhere", "settings", ["Ctrl+,"], true),
   a("everywhere", "help", ["F1"], true),
   a("everywhere", "work", ["F11"]),

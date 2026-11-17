@@ -4,7 +4,8 @@ import { useCommands, type Command } from "../../lib/commands";
 import { heard } from "../../lib/keyStore";
 import type { TaskView, UnitView } from "./createStore";
 import { batchFor, cellOf, pendingOf, worksOf } from "./feedLogic";
-import { branchedFrom, branchesOf, promptsOf } from "./promptHistory";
+import { branchedFrom, branchesOf } from "./promptHistory";
+import { usePromptHistory } from "../projects/historyStore";
 import { referencesReady, useFeed } from "./feedStore";
 import { menuOf, runMenuItem } from "./pictureActions";
 import { useCreate } from "./createStore";
@@ -20,6 +21,7 @@ export default function FeedCommands({ tasks, unit }: { tasks: TaskView[]; unit:
   const toggleTasks = useCreate((s) => s.toggleTasks);
   const activeTask = useCreate((s) => s.activeTask);
   const prompt = useCreate((s) => s.prompt);
+  const historyEmpty = usePromptHistory((s) => s.items.length === 0);
   const failedTask = tasks.find((task) => task.id === activeTask && cellOf(task).phase === "failed" && task.recipe);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -57,7 +59,7 @@ export default function FeedCommands({ tasks, unit }: { tasks: TaskView[]; unit:
     step(t("create.feed.step.repeat"), "create-feed-repeat", (work) => feed.repeatStep(work)),
     step(t("create.feed.step.branch"), "create-feed-branch", (work) => feed.branchFrom(work)),
     { id: "create-feed-retry", label: t("create.feed.retry"), group, disabled: !failedTask, run: () => { if (failedTask?.recipe) void useCreate.getState().enqueue(failedTask.recipe, failedTask.units[0]?.size); } },
-    { id: "create-feed-prompt-older", label: t("create.feed.promptOlder"), group, disabled: promptsOf(tasks).length === 0, run: () => feed.stepPrompt("older") },
+    { id: "create-feed-prompt-older", label: t("create.feed.promptOlder"), group, disabled: historyEmpty, run: () => feed.stepPrompt("older") },
     { id: "create-feed-prompt-newer", label: t("create.feed.promptNewer"), group, run: () => feed.stepPrompt("newer") },
     { id: "create-feed-prompt-parent", label: t("create.feed.promptParent"), group, disabled: branchedFrom(tasks, prompt) === null, run: () => feed.promptParent() },
     ...branchesOf(tasks, prompt).slice(0, 8).map((text, index): Command => ({

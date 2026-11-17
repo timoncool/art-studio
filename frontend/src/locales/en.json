@@ -813,6 +813,19 @@
       "top": "Top edge",
       "bottom": "Bottom edge"
     },
+    "history": {
+      "title": "Prompt history",
+      "search": "Search the prompts",
+      "scope": "Whose prompts",
+      "project": "This project",
+      "all": "All work",
+      "failed": "The history could not be read: {{detail}}",
+      "nothingFor": "No prompt with “{{text}}”.",
+      "empty": "No prompts yet. Each prompt you launch is kept here, the latest {{kept}}.",
+      "keys": "Alt+↑ and Alt+↓ in the field walk these prompts; a step past the newest brings back what you were typing. The latest {{kept}} are kept.",
+      "unread": "The prompt history could not be read, so Alt+↑ and Alt+↓ have nothing to walk: {{detail}}",
+      "unrecorded": "The last prompt was not added to the history: {{detail}}. The pictures are being made anyway."
+    },
     "parts": {
       "unlisted": "The catalogue lists no files for {{name}}.",
       "loading": "Reading the catalogue of files",
@@ -2379,6 +2392,189 @@
       "open": "open",
       "delete": "delete",
       "close": "close"
+    }
+  },
+  "projects": {
+    "group": "Projects",
+    "none": "No project",
+    "title": "Projects",
+    "count": "Total: {{count}}",
+    "search": "Search by name",
+    "sort": {
+      "label": "Sort",
+      "opened": "Opened",
+      "changed": "Changed",
+      "created": "Created",
+      "name": "Name"
+    },
+    "view": {
+      "label": "View",
+      "grid": "Grid",
+      "list": "List"
+    },
+    "new": "New project",
+    "toHome": "Home",
+    "import": {
+      "open": "Import…",
+      "label": "Full path of the project file",
+      "placeholder": "D:\\Projects\\harbour.art-project.zip",
+      "run": "Import the project",
+      "hint": "Type or paste the full path of a file made by “Export as one file”. A new project is made with copies of its pictures; nothing existing changes."
+    },
+    "listFailed": "The projects could not be listed: {{detail}}",
+    "nothingFor": "Nothing for “{{text}}”.",
+    "clearSearch": "Clear the search",
+    "emptyAbout": "A project keeps the settings of the form, its prompt history and its boards, and the pictures made in it. There is none yet.",
+    "groups": {
+      "pinned": "Pinned",
+      "today": "Today",
+      "week": "This week",
+      "earlier": "Earlier"
+    },
+    "broken": {
+      "title": "Project {{id}} does not open",
+      "toBin": "Move to the recycle bin"
+    },
+    "openNamed": "Open the project {{name}}",
+    "noPictures": "No pictures yet",
+    "coverFailed": "The cover could not be read: {{detail}}",
+    "unsavedFirst": "“{{name}}” has changes that were not saved. First choose what to do with them in the bar above.",
+    "leaveRunning": "“{{name}}” is making pictures ({{count}}): it stays open until they are done. Wait or cancel them.",
+    "renameOf": "New name of {{name}}",
+    "running": "being made: {{count}}",
+    "openedOn": "opened {{date}}",
+    "pin": "Pin",
+    "unpin": "Unpin",
+    "rename": "Rename",
+    "duplicate": "Duplicate with its pictures",
+    "export": "Export as one file…",
+    "delete": "Delete the project (its pictures stay)",
+    "deleteBusy": "Pictures of this project are being made: stop them or wait, then delete",
+    "undo": "Undo",
+    "dismiss": "Close",
+    "deleted": "The project “{{name}}” went to the recycle bin; its pictures stay in the library.",
+    "duplicated": "A copy was made: “{{name}}”, pictures copied: {{count}}.",
+    "exported": "The project was written to {{path}}.",
+    "imported": "The project “{{name}}” was brought in, pictures: {{count}}.",
+    "draftHanded": "Your draft went to the download as {{name}}. Check that it is in your downloads before you take the saved version.",
+    "lost": {
+      "bar": "“{{name}}” could not keep your changes: {{detail}}. The studio left the project. Export your changes as a draft to keep them in a file.",
+      "barNoDraft": "“{{name}}” could not keep your changes: {{detail}}. The studio left the project."
+    },
+    "problemBar": "The studio could not do that: {{detail}}. Try again; if it keeps happening, make a report in Settings → System diagnostics.",
+    "problemBarNoRetry": "The studio could not do that: {{detail}}. If it keeps happening, make a report in Settings → System diagnostics.",
+    "settingsUnreadable": "The form settings kept in “{{name}}” could not be read. The form stays as it is; they are replaced when you change it.",
+    "modelGone": "“{{name}}” keeps settings for the model {{model}}, which is not installed. The form stays as it is; install the model and open the project again.",
+    "copyName": "{{name}} (copy)",
+    "save": {
+      "saved": "saved",
+      "pending": "not saved yet",
+      "saving": "saving…",
+      "conflict": "changed elsewhere",
+      "failed": "not saved",
+      "failedWhy": "not saved: {{detail}}",
+      "failedBar": "“{{name}}” was not saved: {{detail}}. Try again, take the saved version, or export your draft and leave without saving.",
+      "leaveUnsaved": "Leave without saving",
+      "retry": "Try again"
+    },
+    "conflict": {
+      "by": {
+        "window": "The project “{{name}}” was changed in another window. Your changes here are not saved.",
+        "agent": "The project “{{name}}” was changed by an agent. Your changes here are not saved.",
+        "other": "The project “{{name}}” was changed by another program. Your changes here are not saved."
+      },
+      "saveAsNew": "Save mine as a new project",
+      "takeSaved": "Take the saved version",
+      "exportDraft": "Export my draft"
+    },
+    "switcher": {
+      "title": "Switch project",
+      "placeholder": "Project name…",
+      "new": "New project",
+      "newNamed": "New project “{{name}}”",
+      "none": "Work without a project",
+      "noneRunning": "Work without a project: not while pictures are being made ({{count}})",
+      "all": "All projects",
+      "open": "Pictures are being made",
+      "recent": "Recent",
+      "current": "open now"
+    },
+    "command": {
+      "switch": "Projects: switch ({{keys}})",
+      "new": "Projects: new project from the form",
+      "page": "Projects: all projects",
+      "home": "Projects: Home",
+      "leave": "Projects: work without a project",
+      "leaveRunning": "Projects: work without a project (not while pictures are being made: {{count}})",
+      "leaveUnsaved": "Projects: leave the project whose save failed, without saving",
+      "leaveUnsavedRunning": "Projects: leave without saving (not while pictures are being made: {{count}})",
+      "rename": "Projects: rename the open project",
+      "pin": "Projects: pin the open project",
+      "unpin": "Projects: unpin the open project",
+      "duplicate": "Projects: duplicate the open project with its pictures",
+      "export": "Projects: export the open project as one file",
+      "boards": "Projects: boards of the open project"
+    },
+    "boards": {
+      "title": "Boards of “{{name}}”",
+      "open": "Boards of the project ({{count}})",
+      "openNamed": "Open the boards of “{{name}}” ({{count}})",
+      "about": "A board is a named, ordered list of the project's pictures. Deleting a board never deletes pictures.",
+      "name": "Board name",
+      "count": "boards: {{count}}",
+      "addShown": "Add the picture on screen",
+      "noPicture": "No finished picture is on the Create screen",
+      "already": "This picture is already on the board",
+      "delete": "Delete the board {{name}}",
+      "deleted": "The board “{{name}}” was deleted; its pictures stay.",
+      "empty": "No pictures on this board yet.",
+      "earlier": "Move earlier",
+      "later": "Move later",
+      "remove": "Take off the board",
+      "newPlaceholder": "Name of a new board",
+      "create": "Add a board",
+      "none": "This project has no boards yet."
+    }
+  },
+  "home": {
+    "title": "What to create?",
+    "kicker": {
+      "local": "Local",
+      "cloud": "Cloud",
+      "mixed": "Local + cloud"
+    },
+    "modeUnknown": "The run mode could not be read: {{detail}}. Check that the studio service is running and try again.",
+    "startWith": "Start with:",
+    "start": {
+      "edit": "A picture to edit",
+      "upscale": "A picture to upscale",
+      "scenario": "A scenario",
+      "dataset": "A set for a LoRA",
+      "canvas": "An empty canvas",
+      "later": "Starting from a picture to edit or upscale, or from an empty canvas, arrives with the canvas in a later version. For now: create a picture here, then upscale or refine it on the Create screen."
+    },
+    "continue": "Continue",
+    "continueHere": "Continue where you stopped",
+    "continueNamed": "Continue where you stopped: {{name}}",
+    "allProjects": "All projects",
+    "samples": "Try a sample",
+    "samplesAbout": "No project yet. Pick a sample prompt, change it as you like and press Create: the first picture starts your first project.",
+    "try": "Try",
+    "tryNamed": "Put this prompt into the field: {{text}}",
+    "unopened": "The project you worked in last did not open, so the studio started here. {{detail}}",
+    "library": {
+      "title": "No model is installed yet",
+      "noSet": "No set of models fits this computer's graphics card. Choose a model yourself on the Models screen.",
+      "set": "Recommended for this computer: {{name}} — {{role}}",
+      "needs": "graphics card from {{gb}} GB",
+      "size": "{{size}} to download",
+      "free": "{{size}} free on the disk",
+      "downloading": "Downloading… {{pct}}%",
+      "failed": "Downloads that failed: {{count}}.",
+      "sortOut": "Sort it out",
+      "install": "Install {{name}} · {{size}}",
+      "failedAsk": "The models could not be read: {{detail}}. Check that the studio service is running and try again.",
+      "toModels": "Open Models"
     }
   }
 }

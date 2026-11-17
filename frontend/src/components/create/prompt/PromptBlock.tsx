@@ -14,8 +14,10 @@ import { syntaxFix } from "../sections/style";
 import { replaceWith as replace, takeBack } from "./replace";
 import FrameCard from "./FrameCard";
 import GuidePanel from "./GuidePanel";
+import HistoryPanel from "./HistoryPanel";
 import PromptField from "./PromptField";
 import { usePromptUi } from "./promptUi";
+import { usePromptHistory } from "../../projects/historyStore";
 import { usePromptTools } from "./usePromptTools";
 import { useVariants } from "./variantsStore";
 import { useWildcards } from "./wildcards";
@@ -29,7 +31,6 @@ const EXAMPLES = ["e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8"] as const;
 const LATER = [
   { id: "triggers", Icon: Tag },
   { id: "describe", Icon: ScanSearch },
-  { id: "history", Icon: History },
 ] as const;
 
 /** The prompt of the Create screen: its toolbar, the box with the syntax and the suggestions, the camera card, "Avoid" and the guide. */
@@ -48,8 +49,12 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
   const diceBundled = usePromptUi((s) => s.diceBundled);
   const editRefused = usePromptUi((s) => s.editRefused);
   const undo = usePromptUi((s) => s.undo);
+  const historyError = usePromptHistory((s) => s.error);
+  const unrecorded = usePromptHistory((s) => s.unrecorded);
   const { setView, toggleAvoid, toggleGuide, closeGuide, setDiceError } = usePromptUi.getState();
   const guideButton = useRef<HTMLButtonElement>(null);
+  const historyButton = useRef<HTMLButtonElement>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const avoid = avoidState(model);
   const wildcards = usePromptTools(model, mode, value);
   const stylesOpen = useStyle((s) => s.picker);
@@ -113,6 +118,7 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
     { id: "prompt.clear", label: t("create.prompt.clear"), group, run: clear },
     { id: "prompt.dice", label: t("create.prompt.dice"), group, run: () => void roll() },
     { id: "prompt.guide", label: t("create.prompt.guide"), group, run: toggleGuide },
+    { id: "prompt.history", label: t("create.history.title"), group, run: () => setHistoryOpen(true) },
     {
       id: "prompt.avoid", group, run: toggleAvoid, disabled: !avoid.usable,
       label: avoid.usable ? t("create.prompt.avoid") : `${t("create.prompt.avoid")}: ${t(avoid.reason === "noModel" ? "create.prompt.avoidNoModel" : "create.prompt.avoidUnused")}`,
@@ -160,6 +166,7 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
             <button key={id} type="button" className="cr-icon" disabled title={t("create.prompt.soonFor", { name })} aria-label={name}><Icon size={16} /></button>
           );
         })}
+        <button ref={historyButton} type="button" className={`cr-icon${historyOpen ? " on" : ""}`} title={t("create.history.title")} aria-label={t("create.history.title")} aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}><History size={16} /></button>
         <button type="button" className="cr-icon" title={t("create.prompt.dice")} aria-label={t("create.prompt.dice")} onClick={() => void roll()}><Dices size={16} /></button>
         <button ref={guideButton} type="button" className={`cr-icon${guideOpen ? " on" : ""}`} title={t("create.prompt.guide")} aria-label={t("create.prompt.guide")} aria-expanded={guideOpen} onClick={toggleGuide}><CircleHelp size={16} /></button>
         <button type="button" className="cr-icon" title={t("create.prompt.clear")} aria-label={t("create.prompt.clear")} disabled={value === ""} onClick={clear}><Eraser size={16} /></button>
@@ -187,8 +194,21 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
         </div>
       )}
       {editRefused && <div className="pf-fail" role="alert"><span>{t("create.prompt.editRefused")}</span></div>}
+      {historyError && (
+        <div className="pf-fail" role="alert">
+          <span>{t("create.history.unread", { detail: historyError })}</span>
+          <button type="button" className="cr-chip cr-small" onClick={() => void usePromptHistory.getState().refresh()}>{t("create.prompt.retry")}</button>
+        </div>
+      )}
+      {unrecorded && (
+        <div className="pf-fail" role="alert">
+          <span>{t("create.history.unrecorded", { detail: unrecorded })}</span>
+          <button type="button" className="cr-chip cr-small" onClick={() => usePromptHistory.getState().recorded(undefined)}>{t("projects.dismiss")}</button>
+        </div>
+      )}
       <AvoidRow model={model} />
       {guideOpen && <GuidePanel anchor={guideButton} model={model} onClose={closeGuide} onUse={replaceAll} />}
+      {historyOpen && <HistoryPanel anchor={historyButton} onClose={() => setHistoryOpen(false)} onUse={replaceAll} />}
       {stylesOpen && <LazyPart floating onClose={closeStyles}><Picker anchor={stylesButton} onClose={closeStyles} /></LazyPart>}
       {variantsOpen && <LazyPart floating onClose={closeVariants}><VariantsPanel anchor={variantsButton} onClose={closeVariants} onUse={replaceAll} /></LazyPart>}
       {eyeOpen && <LazyPart floating onClose={closeEye}><EyePanel anchor={eyeButton} model={model} onClose={closeEye} /></LazyPart>}

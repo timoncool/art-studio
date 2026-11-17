@@ -811,6 +811,19 @@
       "top": "上边缘",
       "bottom": "下边缘"
     },
+    "history": {
+      "title": "提示词历史",
+      "search": "搜索提示词",
+      "scope": "谁的提示词",
+      "project": "本项目",
+      "all": "全部作品",
+      "failed": "无法读取历史：{{detail}}",
+      "nothingFor": "没有包含“{{text}}”的提示词。",
+      "empty": "还没有提示词。每次启动的提示词都会保存在这里，保留最近 {{kept}} 条。",
+      "keys": "在输入框中按 Alt+↑ 和 Alt+↓ 可翻阅这些提示词；越过最新一条会恢复你正在输入的内容。保留最近 {{kept}} 条。",
+      "unread": "无法读取提示词历史，因此 Alt+↑ 和 Alt+↓ 无可浏览：{{detail}}",
+      "unrecorded": "上一条提示词未加入历史：{{detail}}。图片仍在照常生成。"
+    },
     "parts": {
       "unlisted": "目录中没有 {{name}} 的文件。",
       "loading": "正在读取文件目录",
@@ -2362,6 +2375,189 @@
       "open": "打开",
       "delete": "删除",
       "close": "关闭"
+    }
+  },
+  "projects": {
+    "group": "项目",
+    "none": "无项目",
+    "title": "项目",
+    "count": "共 {{count}} 个",
+    "search": "按名称搜索",
+    "sort": {
+      "label": "排序",
+      "opened": "打开时间",
+      "changed": "修改时间",
+      "created": "创建时间",
+      "name": "名称"
+    },
+    "view": {
+      "label": "视图",
+      "grid": "网格",
+      "list": "列表"
+    },
+    "new": "新建项目",
+    "toHome": "首页",
+    "import": {
+      "open": "导入…",
+      "label": "项目文件的完整路径",
+      "placeholder": "D:\\项目\\港口.art-project.zip",
+      "run": "导入项目",
+      "hint": "输入或粘贴由“导出为单个文件”生成的文件的完整路径。将新建一个项目并复制其中的图片；现有内容不会改变。"
+    },
+    "listFailed": "无法列出项目：{{detail}}",
+    "nothingFor": "没有找到“{{text}}”。",
+    "clearSearch": "清除搜索",
+    "emptyAbout": "项目保存表单设置、提示词历史、看板以及在其中创作的图片。目前还没有项目。",
+    "groups": {
+      "pinned": "已置顶",
+      "today": "今天",
+      "week": "本周",
+      "earlier": "更早"
+    },
+    "broken": {
+      "title": "项目 {{id}} 无法打开",
+      "toBin": "移到回收站"
+    },
+    "openNamed": "打开项目 {{name}}",
+    "noPictures": "还没有图片",
+    "coverFailed": "无法读取封面：{{detail}}",
+    "unsavedFirst": "“{{name}}”有未保存的更改。请先在上方的提示栏中选择如何处理它们。",
+    "leaveRunning": "“{{name}}”正在生成图片（{{count}}）：完成前项目保持打开。请等待或取消它们。",
+    "renameOf": "{{name}} 的新名称",
+    "running": "正在创作：{{count}}",
+    "openedOn": "打开于 {{date}}",
+    "pin": "置顶",
+    "unpin": "取消置顶",
+    "rename": "重命名",
+    "duplicate": "连同图片一起复制",
+    "export": "导出为单个文件…",
+    "delete": "删除项目（图片保留）",
+    "deleteBusy": "此项目的图片正在创作：先停止或等待完成，再删除",
+    "undo": "撤销",
+    "dismiss": "关闭",
+    "deleted": "项目“{{name}}”已移到回收站；其图片仍在图库中。",
+    "duplicated": "已创建副本“{{name}}”，复制图片：{{count}}。",
+    "exported": "项目已写入 {{path}}。",
+    "imported": "项目“{{name}}”已导入，图片：{{count}}。",
+    "draftHanded": "你的草稿已作为 {{name}} 交给下载。在采用已保存的版本之前，请确认它已在下载文件夹中。",
+    "lost": {
+      "bar": "“{{name}}”无法保存你的更改：{{detail}}。工作室已离开该项目。将你的更改导出为草稿即可保存到文件。",
+      "barNoDraft": "“{{name}}”无法保存你的更改：{{detail}}。工作室已离开该项目。"
+    },
+    "problemBar": "工作室无法完成此操作：{{detail}}。请重试；如果反复出现，请在“设置”→“系统诊断”中生成报告。",
+    "problemBarNoRetry": "工作室无法完成此操作：{{detail}}。如果反复出现，请在“设置”→“系统诊断”中生成报告。",
+    "settingsUnreadable": "无法读取“{{name}}”中保存的表单设置。表单保持原样；修改表单后它们会被替换。",
+    "modelGone": "“{{name}}”保存的是模型 {{model}} 的设置，而该模型未安装。表单保持原样；安装该模型后重新打开项目。",
+    "copyName": "{{name}}（副本）",
+    "save": {
+      "saved": "已保存",
+      "pending": "尚未保存",
+      "saving": "正在保存…",
+      "conflict": "已在别处修改",
+      "failed": "未保存",
+      "failedWhy": "未保存：{{detail}}",
+      "failedBar": "“{{name}}”未保存：{{detail}}。请重试、采用已保存的版本，或导出草稿后不保存离开。",
+      "leaveUnsaved": "不保存并离开",
+      "retry": "重试"
+    },
+    "conflict": {
+      "by": {
+        "window": "项目“{{name}}”已在另一个窗口中修改。你在这里的修改尚未保存。",
+        "agent": "项目“{{name}}”已被智能体修改。你在这里的修改尚未保存。",
+        "other": "项目“{{name}}”已被其他程序修改。你在这里的修改尚未保存。"
+      },
+      "saveAsNew": "把我的修改另存为新项目",
+      "takeSaved": "采用已保存的版本",
+      "exportDraft": "导出我的草稿"
+    },
+    "switcher": {
+      "title": "切换项目",
+      "placeholder": "项目名称…",
+      "new": "新建项目",
+      "newNamed": "新建项目“{{name}}”",
+      "none": "不使用项目",
+      "noneRunning": "不使用项目：图片生成期间不可用（{{count}}）",
+      "all": "全部项目",
+      "open": "正在创作图片",
+      "recent": "最近",
+      "current": "当前打开"
+    },
+    "command": {
+      "switch": "项目：切换（{{keys}}）",
+      "new": "项目：用当前表单新建项目",
+      "page": "项目：全部项目",
+      "home": "项目：首页",
+      "leave": "项目：不使用项目",
+      "leaveRunning": "项目：不使用项目（图片生成期间不可用：{{count}}）",
+      "leaveUnsaved": "项目：不保存并离开保存失败的项目",
+      "leaveUnsavedRunning": "项目：不保存并离开（图片生成期间不可用：{{count}}）",
+      "rename": "项目：重命名当前项目",
+      "pin": "项目：置顶当前项目",
+      "unpin": "项目：取消置顶当前项目",
+      "duplicate": "项目：连同图片复制当前项目",
+      "export": "项目：将当前项目导出为单个文件",
+      "boards": "项目：当前项目的看板"
+    },
+    "boards": {
+      "title": "“{{name}}”的看板",
+      "open": "项目看板（{{count}}）",
+      "openNamed": "打开“{{name}}”的看板（{{count}}）",
+      "about": "看板是项目图片的命名有序列表。删除看板不会删除图片。",
+      "name": "看板名称",
+      "count": "看板：{{count}}",
+      "addShown": "添加屏幕上的图片",
+      "noPicture": "“创作”界面上没有已完成的图片",
+      "already": "这张图片已在看板上",
+      "delete": "删除看板 {{name}}",
+      "deleted": "看板“{{name}}”已删除；其图片保留。",
+      "empty": "这个看板上还没有图片。",
+      "earlier": "前移",
+      "later": "后移",
+      "remove": "从看板移除",
+      "newPlaceholder": "新看板的名称",
+      "create": "添加看板",
+      "none": "这个项目还没有看板。"
+    }
+  },
+  "home": {
+    "title": "想创作什么？",
+    "kicker": {
+      "local": "本地",
+      "cloud": "云端",
+      "mixed": "本地 + 云端"
+    },
+    "modeUnknown": "无法读取运行模式：{{detail}}。请确认工作室服务正在运行，然后重试。",
+    "startWith": "从这里开始：",
+    "start": {
+      "edit": "要编辑的图片",
+      "upscale": "要放大的图片",
+      "scenario": "流程",
+      "dataset": "LoRA 训练集",
+      "canvas": "空白画布",
+      "later": "从要编辑或放大的图片以及空白画布开始，将在后续版本中随画布一起提供。目前：先在这里创作图片，再到“创作”界面放大或细化。"
+    },
+    "continue": "继续",
+    "continueHere": "从上次停下的地方继续",
+    "continueNamed": "从上次停下的地方继续：{{name}}",
+    "allProjects": "全部项目",
+    "samples": "试试示例",
+    "samplesAbout": "还没有项目。选一个示例提示词，随意修改，然后点击“创作”：第一张图片将开启你的第一个项目。",
+    "try": "试一试",
+    "tryNamed": "把这个提示词放入输入框：{{text}}",
+    "unopened": "你上次使用的项目无法打开，因此从这里开始。{{detail}}",
+    "library": {
+      "title": "还没有安装任何模型",
+      "noSet": "没有适合这台电脑显卡的模型套装。请在“模型”界面自行选择模型。",
+      "set": "为这台电脑推荐：{{name}} — {{role}}",
+      "needs": "显卡显存 {{gb}} GB 起",
+      "size": "需下载 {{size}}",
+      "free": "磁盘可用 {{size}}",
+      "downloading": "正在下载… {{pct}}%",
+      "failed": "失败的下载：{{count}}。",
+      "sortOut": "去处理",
+      "install": "安装 {{name}} · {{size}}",
+      "failedAsk": "无法读取模型：{{detail}}。请确认工作室服务正在运行，然后重试。",
+      "toModels": "打开“模型”"
     }
   }
 }

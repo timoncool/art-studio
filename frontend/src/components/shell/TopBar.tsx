@@ -12,6 +12,7 @@ import en from "../../locales/en.json";
 import WhatsNew from "../WhatsNew";
 import HelpModal from "./HelpModal";
 import DownloadsMark from "../models/DownloadsMark";
+import ProjectChip from "../projects/ProjectChip";
 import LazyPart from "../LazyPart";
 
 const SettingsHost = lazy(() => import("../settings/SettingsHost"));
@@ -180,6 +181,7 @@ export default function TopBar() {
         <span className="hidden sm:inline" aria-hidden="true">Studio</span>
         <span className="hidden lg:inline mono font-normal text-[11px] text-[var(--color-muted)] tracking-normal" title={t("app.name") + " v" + __APP_VERSION__}>v{__APP_VERSION__}</span>
       </span>
+      {ready && <ProjectChip />}
       <StatusBar />
       {ready && <DownloadsMark />}
       {ready && <MoreMenu onHelp={() => setHelp(true)} onSettings={() => openSettingsAt("models")} />}

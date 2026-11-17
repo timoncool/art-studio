@@ -12,6 +12,8 @@ import { avoidState } from "./prompt/avoid";
 import { stripComments } from "./prompt/syntax";
 import { NO_MARKS, modelCan, recalled, recalledOfRecipe, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallFailure, type RecallPart } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, marksOf, shownOf } from "./taskViews";
+import { currentProjectId } from "../projects/current";
+import { usePromptHistory } from "../projects/historyStore";
 
 export type UnitView = {
   jobId: string | null;
@@ -40,7 +42,11 @@ export type UnitView = {
   etaAt?: number;
 };
 /** `source` is the work the task's pictures were made from, null for a picture made from words; `planned` is the plan's seconds for one picture. */
-export type TaskView = { id: string; prompt: string; model: string; operation: string; source?: string | null; units: UnitView[]; recipe?: Recipe; planned?: number | null };
+export type TaskView = {
+  id: string; prompt: string; model: string; operation: string; source?: string | null; units: UnitView[]; recipe?: Recipe; planned?: number | null;
+  /** The project the task's pictures belong to; absent for work made outside one. */
+  project?: string | null;
+};
 export type QueueOptions = { ahead?: boolean; planned?: number | null };
 export type PlanLine =
   | { state: "idle" }
@@ -206,11 +212,15 @@ export const useCreate = create<State>((set, get) => {
   };
   const queue = async (recipe: Recipe | (() => Promise<Recipe>), expected?: Size, options: QueueOptions = {}) => {
     if (get().submitting) return false;
+    // read before the first wait: the pictures go to the project the press was made in
+    const project = currentProjectId();
     const { unit: shown } = shownOf(get());
     set({ submitting: true, submitError: null, notice: null });
     try {
       const made = typeof recipe === "function" ? await recipe() : recipe;
-      const view: TaskView = { ...fromTask(await art.create(made, { ahead: options.ahead }), expected), planned: options.planned ?? null };
+      const answer = await art.create(made, { ahead: options.ahead, project });
+      usePromptHistory.getState().recorded(answer.history_error);
+      const view: TaskView = { ...fromTask(answer, expected), planned: options.planned ?? null, project };
       const held = shown?.status === "done" && shown.work ? { task: view.id, work: shown.work, size: shown.size } : null;
       set((state) => ({ tasks: [view, ...state.tasks], activeTask: view.id, activeUnit: 0, submitting: false, held }));
       follow(view);
@@ -280,7 +290,7 @@ export const useCreate = create<State>((set, get) => {
     },
     load: async () => {
       try {
-        const [models, page] = await Promise.all([art.models(), art.works({ limit: 120 })]);
+        const [models, page] = await Promise.all([art.models(), art.works({ limit: 120, project: currentProjectId() ?? undefined })]);
         const usable = models.find((card) => !card.unavailable) ?? models[0];
         const kept = fromWorks(page.works);
         set((state) => {

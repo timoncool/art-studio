@@ -64,10 +64,13 @@ export type Asset = {
   triggers: { word: string; from: string }[]; description: string | null; cover: boolean; examples: AssetExample[]; problems: string[];
 };
 export type Unit = { index: number; job_id: string; seed: number };
-export type Task = { id: string; recipe: Recipe; units: Unit[] };
+/** `history_error`: the prompt history could not keep the prompt; the pictures are made anyway. */
+export type Task = { id: string; recipe: Recipe; units: Unit[]; history_error?: { code: string; detail: string } };
 export type WorkSummary = {
   id: string; created_at: number; width: number; height: number; prompt: string; operation: Operation;
   model: string; seed: number; parent: string | null; task: string | null; favorite: boolean; disliked: boolean;
+  /** The project the work was made in; absent for a work made outside one. */
+  project?: string | null;
 };
 /** A whole work as its sidecar keeps it; the recipe is the prepared one, with every field the model needs filled. */
 export type Work = {
@@ -154,9 +157,10 @@ export const art = {
   assetCoverUrl: (id: string, full = false) => `${BASE}/assets/${encodeURIComponent(id)}/cover${full ? "?size=full" : ""}`,
   assetExampleUrl: (id: string, n: number, full = false) => `${BASE}/assets/${encodeURIComponent(id)}/examples/${n}${full ? "?size=full" : ""}`,
   /** `ahead` asks for the first place in the queue: the service reads it as `first`. */
-  create: (recipe: Recipe, options: { ahead?: boolean } = {}) => post<Task>("/tasks", options.ahead ? { ...recipe, first: true } : recipe),
+  create: (recipe: Recipe, options: { ahead?: boolean; project?: string | null } = {}) =>
+    post<Task>("/tasks", { ...recipe, ...(options.ahead ? { first: true } : {}), ...(options.project ? { project: options.project } : {}) }),
   /** `polled`: the window asks by itself to keep a screen current, which the hub counts as no feature. */
-  works: (query: { limit?: number; before?: number; task?: string } = {}, polled = false) => {
+  works: (query: { limit?: number; before?: number; task?: string; project?: string } = {}, polled = false) => {
     const given = Object.entries(query).filter(([, value]) => value != null).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
     return call<{ works: WorkSummary[]; next: number | null }>(`/works${given.length ? `?${given.join("&")}` : ""}`, polled ? { headers: { "x-hub-skip": "1" } } : {});
   },

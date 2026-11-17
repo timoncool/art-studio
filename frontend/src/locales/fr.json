@@ -815,6 +815,19 @@
       "top": "Bord supérieur",
       "bottom": "Bord inférieur"
     },
+    "history": {
+      "title": "Historique des prompts",
+      "search": "Chercher dans les prompts",
+      "scope": "Prompts de qui",
+      "project": "Ce projet",
+      "all": "Tout le travail",
+      "failed": "L'historique n'a pas pu être lu : {{detail}}",
+      "nothingFor": "Aucun prompt avec « {{text}} ».",
+      "empty": "Pas encore de prompts. Chaque prompt lancé est conservé ici, les {{kept}} derniers.",
+      "keys": "Alt+↑ et Alt+↓ dans le champ parcourent ces prompts ; un pas au-delà du plus récent rend ce que vous étiez en train d'écrire. Les {{kept}} derniers sont conservés.",
+      "unread": "L'historique des prompts n'a pas pu être lu, Alt+↑ et Alt+↓ n'ont donc rien à parcourir : {{detail}}",
+      "unrecorded": "Le dernier prompt n'a pas été ajouté à l'historique : {{detail}}. Les images sont créées quand même."
+    },
     "parts": {
       "unlisted": "Le catalogue ne liste aucun fichier pour {{name}}.",
       "loading": "Lecture du catalogue de fichiers",
@@ -2396,6 +2409,189 @@
       "open": "ouvrir",
       "delete": "supprimer",
       "close": "fermer"
+    }
+  },
+  "projects": {
+    "group": "Projets",
+    "none": "Sans projet",
+    "title": "Projets",
+    "count": "Au total : {{count}}",
+    "search": "Chercher par nom",
+    "sort": {
+      "label": "Tri",
+      "opened": "Ouverture",
+      "changed": "Modification",
+      "created": "Création",
+      "name": "Nom"
+    },
+    "view": {
+      "label": "Affichage",
+      "grid": "Grille",
+      "list": "Liste"
+    },
+    "new": "Nouveau projet",
+    "toHome": "Accueil",
+    "import": {
+      "open": "Importer…",
+      "label": "Chemin complet du fichier du projet",
+      "placeholder": "D:\\Projets\\port.art-project.zip",
+      "run": "Importer le projet",
+      "hint": "Saisissez ou collez le chemin complet d'un fichier créé par « Exporter en un seul fichier ». Un nouveau projet est créé avec des copies de ses images ; rien d'existant ne change."
+    },
+    "listFailed": "Impossible de lister les projets : {{detail}}",
+    "nothingFor": "Rien pour « {{text}} ».",
+    "clearSearch": "Effacer la recherche",
+    "emptyAbout": "Un projet garde les réglages du formulaire, son historique de prompts, ses tableaux et les images créées dedans. Il n'y en a pas encore.",
+    "groups": {
+      "pinned": "Épinglés",
+      "today": "Aujourd'hui",
+      "week": "Cette semaine",
+      "earlier": "Plus tôt"
+    },
+    "broken": {
+      "title": "Le projet {{id}} ne s'ouvre pas",
+      "toBin": "Mettre à la corbeille"
+    },
+    "openNamed": "Ouvrir le projet {{name}}",
+    "noPictures": "Pas encore d'images",
+    "coverFailed": "La couverture n'a pas pu être lue : {{detail}}",
+    "unsavedFirst": "« {{name}} » a des modifications non enregistrées. Choisissez d'abord quoi en faire dans la barre ci-dessus.",
+    "leaveRunning": "« {{name}} » crée des images ({{count}}) : il reste ouvert jusqu'à ce qu'elles soient prêtes. Attendez ou annulez-les.",
+    "renameOf": "Nouveau nom de {{name}}",
+    "running": "en cours de création : {{count}}",
+    "openedOn": "ouvert le {{date}}",
+    "pin": "Épingler",
+    "unpin": "Désépingler",
+    "rename": "Renommer",
+    "duplicate": "Dupliquer avec ses images",
+    "export": "Exporter en un seul fichier…",
+    "delete": "Supprimer le projet (ses images restent)",
+    "deleteBusy": "Des images de ce projet sont en cours de création : arrêtez-les ou attendez, puis supprimez",
+    "undo": "Annuler",
+    "dismiss": "Fermer",
+    "deleted": "Le projet « {{name}} » est parti à la corbeille ; ses images restent dans la bibliothèque.",
+    "duplicated": "Une copie a été créée : « {{name}} », images copiées : {{count}}.",
+    "exported": "Le projet a été écrit dans {{path}}.",
+    "imported": "Le projet « {{name}} » a été importé, images : {{count}}.",
+    "draftHanded": "Votre brouillon a été confié au téléchargement sous {{name}}. Vérifiez qu'il est dans vos téléchargements avant de reprendre la version enregistrée.",
+    "lost": {
+      "bar": "« {{name}} » ne peut pas garder vos modifications : {{detail}}. Le studio a quitté le projet. Exportez vos modifications en brouillon pour les garder dans un fichier.",
+      "barNoDraft": "« {{name}} » ne peut pas garder vos modifications : {{detail}}. Le studio a quitté le projet."
+    },
+    "problemBar": "Le studio n'a pas pu le faire : {{detail}}. Réessayez ; si cela se répète, créez un rapport dans Réglages → Diagnostic du système.",
+    "problemBarNoRetry": "Le studio n'a pas pu le faire : {{detail}}. Si cela se répète, créez un rapport dans Réglages → Diagnostic du système.",
+    "settingsUnreadable": "Les réglages du formulaire gardés dans « {{name}} » sont illisibles. Le formulaire reste tel quel ; ils seront remplacés quand vous le modifierez.",
+    "modelGone": "« {{name}} » garde des réglages pour le modèle {{model}}, qui n'est pas installé. Le formulaire reste tel quel ; installez le modèle et rouvrez le projet.",
+    "copyName": "{{name}} (copie)",
+    "save": {
+      "saved": "enregistré",
+      "pending": "pas encore enregistré",
+      "saving": "enregistrement…",
+      "conflict": "modifié ailleurs",
+      "failed": "non enregistré",
+      "failedWhy": "non enregistré : {{detail}}",
+      "failedBar": "« {{name}} » n'a pas été enregistré : {{detail}}. Réessayez, reprenez la version enregistrée, ou exportez votre brouillon et quittez sans enregistrer.",
+      "leaveUnsaved": "Quitter sans enregistrer",
+      "retry": "Réessayer"
+    },
+    "conflict": {
+      "by": {
+        "window": "Le projet « {{name}} » a été modifié dans une autre fenêtre. Vos modifications ici ne sont pas enregistrées.",
+        "agent": "Le projet « {{name}} » a été modifié par un agent. Vos modifications ici ne sont pas enregistrées.",
+        "other": "Le projet « {{name}} » a été modifié par un autre programme. Vos modifications ici ne sont pas enregistrées."
+      },
+      "saveAsNew": "Enregistrer le mien comme nouveau projet",
+      "takeSaved": "Prendre la version enregistrée",
+      "exportDraft": "Exporter mon brouillon"
+    },
+    "switcher": {
+      "title": "Changer de projet",
+      "placeholder": "Nom du projet…",
+      "new": "Nouveau projet",
+      "newNamed": "Nouveau projet « {{name}} »",
+      "none": "Travailler sans projet",
+      "noneRunning": "Travailler sans projet : pas pendant la création d'images ({{count}})",
+      "all": "Tous les projets",
+      "open": "Images en cours de création",
+      "recent": "Récents",
+      "current": "ouvert en ce moment"
+    },
+    "command": {
+      "switch": "Projets : changer ({{keys}})",
+      "new": "Projets : nouveau projet à partir du formulaire",
+      "page": "Projets : tous les projets",
+      "home": "Projets : accueil",
+      "leave": "Projets : travailler sans projet",
+      "leaveRunning": "Projets : travailler sans projet (pas pendant la création d'images : {{count}})",
+      "leaveUnsaved": "Projets : quitter sans enregistrer le projet qui n'a pas été enregistré",
+      "leaveUnsavedRunning": "Projets : quitter sans enregistrer (pas pendant la création d'images : {{count}})",
+      "rename": "Projets : renommer le projet ouvert",
+      "pin": "Projets : épingler le projet ouvert",
+      "unpin": "Projets : désépingler le projet ouvert",
+      "duplicate": "Projets : dupliquer le projet ouvert avec ses images",
+      "export": "Projets : exporter le projet ouvert en un seul fichier",
+      "boards": "Projets : tableaux du projet ouvert"
+    },
+    "boards": {
+      "title": "Tableaux de « {{name}} »",
+      "open": "Tableaux du projet ({{count}})",
+      "openNamed": "Ouvrir les tableaux de « {{name}} » ({{count}})",
+      "about": "Un tableau est une liste nommée et ordonnée d'images du projet. Supprimer un tableau ne supprime jamais d'images.",
+      "name": "Nom du tableau",
+      "count": "tableaux : {{count}}",
+      "addShown": "Ajouter l'image à l'écran",
+      "noPicture": "Aucune image terminée sur l'écran Création",
+      "already": "Cette image est déjà sur le tableau",
+      "delete": "Supprimer le tableau {{name}}",
+      "deleted": "Le tableau « {{name}} » a été supprimé ; ses images restent.",
+      "empty": "Pas encore d'images sur ce tableau.",
+      "earlier": "Déplacer avant",
+      "later": "Déplacer après",
+      "remove": "Retirer du tableau",
+      "newPlaceholder": "Nom d'un nouveau tableau",
+      "create": "Ajouter un tableau",
+      "none": "Ce projet n'a pas encore de tableaux."
+    }
+  },
+  "home": {
+    "title": "Que créer ?",
+    "kicker": {
+      "local": "En local",
+      "cloud": "Nuage",
+      "mixed": "Local + nuage"
+    },
+    "modeUnknown": "Le mode d'exécution n'a pas pu être lu : {{detail}}. Vérifiez que le service du studio tourne, puis réessayez.",
+    "startWith": "Commencer par :",
+    "start": {
+      "edit": "Une image à retoucher",
+      "upscale": "Une image à agrandir",
+      "scenario": "Un scénario",
+      "dataset": "Un jeu pour LoRA",
+      "canvas": "Une toile vide",
+      "later": "Commencer par une image à retoucher ou à agrandir, ou par une toile vide, arrivera avec la toile dans une version ultérieure. Pour l'instant : créez une image ici, puis agrandissez-la ou affinez-la sur l'écran Création."
+    },
+    "continue": "Continuer",
+    "continueHere": "Reprendre là où vous vous êtes arrêté",
+    "continueNamed": "Reprendre là où vous vous êtes arrêté : {{name}}",
+    "allProjects": "Tous les projets",
+    "samples": "Essayez un exemple",
+    "samplesAbout": "Pas encore de projet. Choisissez un prompt d'exemple, modifiez-le à votre goût et appuyez sur Créer : la première image lance votre premier projet.",
+    "try": "Essayer",
+    "tryNamed": "Mettre ce prompt dans le champ : {{text}}",
+    "unopened": "Le projet sur lequel vous travailliez la dernière fois ne s'est pas ouvert, le studio a donc démarré ici. {{detail}}",
+    "library": {
+      "title": "Aucun modèle n'est encore installé",
+      "noSet": "Aucun ensemble de modèles ne convient à la carte graphique de cet ordinateur. Choisissez vous-même un modèle sur l'écran Modèles.",
+      "set": "Recommandé pour cet ordinateur : {{name}} — {{role}}",
+      "needs": "carte graphique à partir de {{gb}} Go",
+      "size": "{{size}} à télécharger",
+      "free": "{{size}} libres sur le disque",
+      "downloading": "Téléchargement… {{pct}}%",
+      "failed": "Téléchargements échoués : {{count}}.",
+      "sortOut": "Examiner",
+      "install": "Installer {{name}} · {{size}}",
+      "failedAsk": "Les modèles n'ont pas pu être lus : {{detail}}. Vérifiez que le service du studio tourne, puis réessayez.",
+      "toModels": "Ouvrir Modèles"
     }
   }
 }
