@@ -21,6 +21,7 @@ import Stage from "./Stage";
 import Actions from "./Actions";
 import Composer from "./Composer";
 import Panel from "./Panel";
+import ModelSwitchNotice from "./ModelSwitchNotice";
 import "./create.css";
 
 const MODE_KEYS = { upscale: "create.keys.upscale", extend: "create.keys.extend", vary: "create.launch.keys.vary", refine: "create.launch.keys.refine" } as const;
@@ -95,6 +96,7 @@ export default function CreateScreen() {
       <FeedCommands tasks={tasks} unit={unit} />
       <PictureContext />
       <Panel model={model} open={panelOpen} />
+      <ModelSwitchNotice />
       {viewing && task && (
         <Lightbox
           items={itemsOfTask(task)}

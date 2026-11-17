@@ -55,7 +55,6 @@
     "notice": {
       "off": "Desactivadas, no encajan con este modelo: {{names}}",
       "back": "Activadas de nuevo para este modelo: {{names}}",
-      "mixed": "Desactivadas, no encajan con este modelo: {{names}}. Activadas de nuevo: {{back}}",
       "removed": "Quitadas de la pila: {{names}}"
     },
     "cmd": {
@@ -441,6 +440,9 @@
       "recallNone": "Esa obra no se hizo con palabras, así que no hay prompt que recuperar.",
       "recallFailed": "No se pudo leer el prompt de la obra ({{code}}). Comprueba que el estudio esté en marcha y suéltala de nuevo.",
       "cut": "El modelo admite {{limit}} referencias como máximo: se desactivaron {{removed}} del final. Activa otra de nuevo para cambiarla.",
+      "switchOff": "Este modelo admite {{limit}} referencias como máximo: se desactivaron {{count}} del final. Vuelven con un modelo que admita más.",
+      "switchOffNone": "Este modelo no admite referencias: se desactivaron {{count}}. Vuelven con un modelo que las admita.",
+      "switchBack": "Se activaron de nuevo {{count}} referencias para este modelo.",
       "removed": "Referencias quitadas: {{count}}.",
       "undo": "Deshacer",
       "dismiss": "Cerrar el aviso",
@@ -486,6 +488,10 @@
       }
     },
     "chooseSize": "Elegir un tamaño",
+    "switch": {
+      "defaults": "{{names}}: vuelven a los valores de {{model}}. Lo que fijaste para {{previous}} vuelve con él.",
+      "restored": "{{names}}: lo que fijaste antes para {{model}}."
+    },
     "form": {
       "undo": "Deshacer",
       "wasReset": "Los ajustes han vuelto a los valores del modelo",

@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import { art, ArtError, followJob, type ModelCard, type Recipe, type Refusal, type Sides, type Size, type Work } from "../../lib/art";
 import { sizeAccepted } from "../models/modelsLogic";
-import { contributed, recallSections, touchSections, type Words } from "./sections";
+import { contributed, recallSections, switchSections, touchSections, type Words } from "./sections";
+import { budgetFor, settingsLines, settingsOf, useSwitchNotice } from "./modelSwitch";
 import { ownsRecipe, REFINE, refineRecipe, VARIATION_STRENGTH, withNewSeeds, type Variation } from "./launch";
 import { formFrom, useKept } from "./form/kept";
 import type { SeedMode } from "./form/seed";
@@ -111,6 +112,11 @@ type State = {
   load: () => Promise<void>;
   set: (patch: Partial<Pick<State, "modelId" | "prompt" | "aspect" | "count" | "steps" | "seed" | "negative" | "panelOpen" | "modePrompt" | "factor" | "sides" | "viewing" | "viewingCompare" | "variation" | "strength" | "notice">>) => void;
   /**
+   * Sets a patch that may name another model. Moving to another model keeps the person's intent, gives the new model its own
+   * numbers (what was typed for it earlier comes back) and, unless `quiet`, shows one notice with one Undo.
+   */
+  moveTo: (patch: Partial<State>, quiet?: boolean) => void;
+  /**
    * Sends a recipe as a new task and follows it; a refusal lands in `submitError` and the answer is false.
    * A recipe that has to be fetched first is given as a function, so `submitting` covers the fetch and a second press starts nothing.
    */
@@ -149,6 +155,12 @@ const whole = (text: string): number | undefined => {
   const value = Number(text.trim());
   return text.trim() !== "" && Number.isInteger(value) && value >= 0 ? value : undefined;
 };
+
+/** The exact size of an example stays while the model the form moves to accepts it and no proportion was asked for. */
+function keptSize(state: State, patch: Partial<State>): Size | null {
+  const next = state.models.find((card) => card.id === patch.modelId);
+  return !("aspect" in patch) && state.exactSize !== null && next !== undefined && sizeAccepted(state.exactSize, next.size) ? state.exactSize : null;
+}
 
 function recipeOf(state: State, size?: { width: number; height: number }): Recipe | null {
   const model = state.models.find((card) => card.id === state.modelId);
@@ -202,10 +214,30 @@ export const useCreate = create<State>((set, get) => {
     }
   };
   const modelOf = (state: State) => state.models.find((card) => card.id === state.modelId);
+  const switchModel = (before: State, patch: Partial<State>, quiet: boolean) => {
+    const kept = useKept.getState();
+    const typedBefore = kept.typed;
+    if (before.modelId !== null) kept.keepTyped(before.modelId, settingsOf(before));
+    const next = before.models.find((card) => card.id === patch.modelId);
+    const given = patch.modelId != null ? useKept.getState().typed[patch.modelId] : undefined;
+    const budget = budgetFor(next, before.budget);
+    set({ ...(given ?? NO_SETTINGS), budget, ...patch, exactSize: "exactSize" in patch ? (patch.exactSize ?? null) : keptSize(before, patch) });
+    const sections = switchSections(next);
+    if (quiet) return;
+    const now = get();
+    const named = (id: string | null) => before.models.find((card) => card.id === id)?.name ?? id ?? "";
+    const own = settingsLines(settingsOf(before), settingsOf(now), { before: before.budget, after: now.budget }, { from: named(before.modelId), to: named(now.modelId) });
+    const back = () => {
+      useKept.setState({ typed: typedBefore });
+      set({ ...settingsOf(before), budget: before.budget, exactSize: before.exactSize, modelId: before.modelId, ...("aspect" in patch ? { aspect: before.aspect } : {}) });
+      touchSections();
+    };
+    useSwitchNotice.getState().show([...own, ...sections.flatMap((change) => change.lines)], [...sections.map((change) => change.undo), back]);
+  };
   let planAsk = 0;
   let recallAsk = 0;
   const take = (given: Recalled, recipe: Recipe | null) => {
-    set({ ...given, ...(given.aspect ? { exactSize: null } : {}), mode: null, modePrompt: "" });
+    get().moveTo({ ...given, ...(given.aspect ? { exactSize: null } : {}), mode: null, modePrompt: "" }, true);
     const card = get().models.find((one) => one.id === given.modelId);
     if (recipe && card) get().setForm(formFrom(recipe, card, useKept.getState()));
     if (recipe) recallSections(recipe);
@@ -252,21 +284,21 @@ export const useCreate = create<State>((set, get) => {
         set({ loaded: true, loadError: message(problem) });
       }
     },
-    set: (patch) => set((state) => {
-      if (!("aspect" in patch || "modelId" in patch)) return patch;
-      if (!("modelId" in patch)) return { ...patch, exactSize: null };
-      // another model starts from its own defaults: what was typed for the last one is not carried over
-      const other = patch.modelId !== state.modelId ? { ...NO_SETTINGS, budget: null } : {};
-      const next = state.models.find((card) => card.id === patch.modelId);
-      const keep = !("aspect" in patch) && state.exactSize !== null && next !== undefined && sizeAccepted(state.exactSize, next.size);
-      return { ...other, ...patch, exactSize: keep ? state.exactSize : null };
-    }),
-    fill: (example) => set((state) => ({
-      ...(example.modelId && example.modelId !== state.modelId ? { ...NO_SETTINGS, budget: null } : {}),
-      modelId: example.modelId ?? state.modelId, prompt: example.prompt, negative: example.negative, exactSize: example.size,
-      steps: example.steps === null ? "" : String(example.steps), seed: example.seed === null ? "" : String(example.seed),
-      mode: null, modePrompt: "",
-    })),
+    set: (patch) => get().moveTo(patch),
+    moveTo: (patch, quiet = false) => {
+      const before = get();
+      if ("modelId" in patch && patch.modelId !== before.modelId) return switchModel(before, patch, quiet);
+      if ("exactSize" in patch || !("aspect" in patch || "modelId" in patch)) return set(patch);
+      set({ ...patch, exactSize: "modelId" in patch ? keptSize(before, patch) : null });
+    },
+    fill: (example) => {
+      const state = get();
+      state.moveTo({
+        modelId: example.modelId ?? state.modelId, prompt: example.prompt, negative: example.negative, exactSize: example.size,
+        steps: example.steps === null ? "" : String(example.steps), seed: example.seed === null ? "" : String(example.seed),
+        mode: null, modePrompt: "",
+      });
+    },
     askPlan: async () => {
       const recipe = recipeOf(get());
       const mine = ++planAsk;

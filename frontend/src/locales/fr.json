@@ -55,7 +55,6 @@
     "notice": {
       "off": "Désactivées, elles ne conviennent pas à ce modèle : {{names}}",
       "back": "Réactivées pour ce modèle : {{names}}",
-      "mixed": "Désactivées, elles ne conviennent pas à ce modèle : {{names}}. Réactivées : {{back}}",
       "removed": "Retirées de la pile : {{names}}"
     },
     "cmd": {
@@ -441,6 +440,9 @@
       "recallNone": "Cette œuvre n'a pas été faite avec des mots : il n'y a pas de prompt à retrouver.",
       "recallFailed": "Le prompt de l'œuvre n'a pas pu être lu ({{code}}). Vérifiez que le studio tourne, puis déposez-la de nouveau.",
       "cut": "Le modèle prend {{limit}} références au plus : {{removed}} désactivées en fin de liste. Réactivez-en une pour l'échanger.",
+      "switchOff": "Ce modèle prend {{limit}} références au plus : {{count}} désactivées en fin de liste. Elles reviennent avec un modèle qui en prend plus.",
+      "switchOffNone": "Ce modèle ne prend aucune référence : {{count}} désactivées. Elles reviennent avec un modèle qui en prend.",
+      "switchBack": "{{count}} références réactivées pour ce modèle.",
       "removed": "Références retirées : {{count}}.",
       "undo": "Annuler",
       "dismiss": "Fermer l'avis",
@@ -486,6 +488,10 @@
       }
     },
     "chooseSize": "Choisir une taille",
+    "switch": {
+      "defaults": "{{names}} : retour aux valeurs de {{model}}. Ce que vous aviez réglé pour {{previous}} revient avec lui.",
+      "restored": "{{names}} : ce que vous aviez réglé plus tôt pour {{model}}."
+    },
     "form": {
       "undo": "Annuler",
       "wasReset": "Les réglages sont revenus aux valeurs du modèle",

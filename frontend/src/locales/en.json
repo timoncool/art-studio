@@ -55,7 +55,6 @@
     "notice": {
       "off": "Switched off, they do not fit this model: {{names}}",
       "back": "Switched on again for this model: {{names}}",
-      "mixed": "Switched off, they do not fit this model: {{names}}. Switched on again: {{back}}",
       "removed": "Removed from the stack: {{names}}"
     },
     "cmd": {
@@ -439,6 +438,9 @@
       "recallNone": "That work was not made from words, so there is no prompt to bring back.",
       "recallFailed": "The work's prompt could not be read ({{code}}). Check that the studio is running, then drop it again.",
       "cut": "The model takes {{limit}} references at most: {{removed}} switched off from the end. Switch one on again to swap it in.",
+      "switchOff": "This model takes {{limit}} references at most: {{count}} switched off from the end. They come back with a model that takes more.",
+      "switchOffNone": "This model takes no references: {{count}} switched off. They come back with a model that takes them.",
+      "switchBack": "{{count}} references switched on again for this model.",
       "removed": "References removed: {{count}}.",
       "undo": "Undo",
       "dismiss": "Close the notice",
@@ -483,6 +485,10 @@
       }
     },
     "chooseSize": "Choose a size",
+    "switch": {
+      "defaults": "{{names}}: back to the defaults of {{model}}. What you set for {{previous}} returns with it.",
+      "restored": "{{names}}: what you set for {{model}} earlier."
+    },
     "form": {
       "undo": "Undo",
       "wasReset": "Settings are back on the model's defaults",

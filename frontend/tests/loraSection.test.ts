@@ -111,25 +111,25 @@ describe("the problems of the LoRA section", () => {
 });
 
 describe("switching the model", () => {
-  it("switches off what the new model cannot take, says so, and Undo puts it back", () => {
+  const states = () => useLora.getState().entries.map((entry) => [entry.asset, entry.enabled, entry.autoOff]);
+
+  it("switches off what the new model cannot take, returns the lines for the form's notice, and its undo puts it back", () => {
     useLora.getState().add(detail);
     useLora.getState().add(other);
-    useLora.getState().applyModel(flux);
-    const { entries, notice } = useLora.getState();
-    expect(entries.map((entry) => [entry.asset, entry.enabled, entry.autoOff])).toEqual([["detail", false, true], ["other", true, false]]);
-    expect(notice).toMatchObject({ kind: "off", names: ["Detail"], off: ["detail"] });
-    useLora.getState().undo();
-    expect(useLora.getState().entries.map((entry) => [entry.asset, entry.enabled, entry.autoOff])).toEqual([["detail", true, false], ["other", true, false]]);
+    const change = useLora.getState().applyModel(flux);
+    expect(states()).toEqual([["detail", false, true], ["other", true, false]]);
+    expect(change?.lines).toEqual([{ key: "lora.notice.off", values: { names: "Detail" } }]);
     expect(useLora.getState().notice).toBeNull();
+    change?.undo();
+    expect(states()).toEqual([["detail", true, false], ["other", true, false]]);
+    expect(useLora.getState().modelKey).toBeNull();
   });
 
-  it("does not switch a LoRA off again when the same model is announced after an Undo", () => {
+  it("does not switch a LoRA off again when the same model is announced after an undo", () => {
     useLora.getState().add(detail);
-    useLora.getState().applyModel(flux);
-    useLora.getState().undo();
-    useLora.getState().applyModel(flux);
+    useLora.getState().applyModel(flux)?.undo();
+    expect(useLora.getState().applyModel(krea)).toBeNull();
     expect(useLora.getState().entries[0]).toMatchObject({ enabled: true, autoOff: false });
-    expect(useLora.getState().notice).toBeNull();
   });
 
   it("brings back by itself only what the model switch turned off, not what the person did", () => {
@@ -138,17 +138,15 @@ describe("switching the model", () => {
     useLora.getState().toggle("style");
     useLora.getState().applyModel(flux);
     expect(useLora.getState().entries.map((entry) => entry.enabled)).toEqual([false, false]);
-    useLora.getState().applyModel(krea);
+    const change = useLora.getState().applyModel(krea);
     expect(useLora.getState().entries.map((entry) => [entry.asset, entry.enabled])).toEqual([["detail", true], ["style", false]]);
-    expect(useLora.getState().notice).toMatchObject({ kind: "back", names: ["Detail"] });
+    expect(change?.lines).toEqual([{ key: "lora.notice.back", values: { names: "Detail" } }]);
   });
 
   it("switches everything off for a model without LoRA support and says nothing when nothing changes", () => {
-    useLora.getState().applyModel(krea);
-    expect(useLora.getState().notice).toBeNull();
+    expect(useLora.getState().applyModel(krea)).toBeNull();
     useLora.getState().add(detail);
-    useLora.getState().applyModel(krea);
-    expect(useLora.getState().notice).toBeNull();
+    expect(useLora.getState().applyModel(krea)).toBeNull();
     useLora.getState().applyModel(plain);
     expect(useLora.getState().entries[0]).toMatchObject({ enabled: false, autoOff: true });
   });
@@ -156,19 +154,18 @@ describe("switching the model", () => {
   it("lets the person undo the coming back too", () => {
     useLora.getState().add(detail);
     useLora.getState().applyModel(flux);
-    useLora.getState().applyModel(krea);
-    expect(useLora.getState().notice).toMatchObject({ kind: "back", names: ["Detail"], back: ["detail"] });
-    useLora.getState().undo();
+    const change = useLora.getState().applyModel(krea);
+    expect(change?.lines).toEqual([{ key: "lora.notice.back", values: { names: "Detail" } }]);
+    change?.undo();
     expect(useLora.getState().entries[0]).toMatchObject({ enabled: false, autoOff: false });
   });
 
   it("does nothing while the model is not in the list", () => {
     useLora.getState().add(detail);
     useLora.getState().applyModel(flux);
-    useLora.getState().applyModel(undefined);
+    expect(useLora.getState().applyModel(undefined)).toBeNull();
     expect(useLora.getState().entries[0]).toMatchObject({ enabled: false, autoOff: true });
     expect(useLora.getState().modelKey).toBe("flux|flux3|true");
-    expect(useLora.getState().notice).toMatchObject({ kind: "off" });
   });
 
   it("leaves a LoRA with no known base on", () => {
@@ -228,7 +225,7 @@ describe("trigger words", () => {
   });
 });
 
-describe("what is removed and what is switched off by a model can be taken back", () => {
+describe("what is removed can be taken back", () => {
   it("puts a removed LoRA back at its place with its weight and switch", () => {
     useLora.getState().add(detail);
     useLora.getState().add(style);
@@ -237,7 +234,7 @@ describe("what is removed and what is switched off by a model can be taken back"
     useLora.getState().toggle("style");
     useLora.getState().remove("style");
     expect(useLora.getState().entries.map((entry) => entry.asset)).toEqual(["detail", "other"]);
-    expect(useLora.getState().notice).toMatchObject({ kind: "removed", names: ["Style"] });
+    expect(useLora.getState().notice).toMatchObject({ names: ["Style"] });
     useLora.getState().undo();
     expect(useLora.getState().entries.map((entry) => [entry.asset, entry.weight, entry.enabled])).toEqual([["detail", 0.75, true], ["style", 1.5, false], ["other", 0.75, true]]);
     expect(useLora.getState().notice).toBeNull();
@@ -258,15 +255,14 @@ describe("what is removed and what is switched off by a model can be taken back"
     expect(useLora.getState().notice).toBeNull();
   });
 
-  it("names both sides of a switch that turns some off and others on, and Undo reverses both", () => {
+  it("names both sides of a switch that turns some off and others on, and undo reverses both", () => {
     useLora.getState().add(detail);
     useLora.getState().applyModel(flux);
     useLora.getState().add(other);
-    useLora.getState().applyModel(krea);
-    const state = useLora.getState();
-    expect(state.entries.map((entry) => [entry.asset, entry.enabled])).toEqual([["detail", true], ["other", false]]);
-    expect(state.notice).toMatchObject({ kind: "mixed", names: ["Other"], backNames: ["Detail"] });
-    state.undo();
+    const change = useLora.getState().applyModel(krea);
+    expect(useLora.getState().entries.map((entry) => [entry.asset, entry.enabled])).toEqual([["detail", true], ["other", false]]);
+    expect(change?.lines).toEqual([{ key: "lora.notice.off", values: { names: "Other" } }, { key: "lora.notice.back", values: { names: "Detail" } }]);
+    change?.undo();
     expect(useLora.getState().entries.map((entry) => [entry.asset, entry.enabled])).toEqual([["detail", false], ["other", true]]);
   });
 });

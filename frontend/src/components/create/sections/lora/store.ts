@@ -1,21 +1,13 @@
 import { create } from "zustand";
 import { art, type Asset, type ModelCard, type Recipe } from "../../../../lib/art";
-import { touchSections } from "../../sections";
+import { touchSections, type SwitchChange, type SwitchLine } from "../../sections";
 import { clampWeight, DEFAULT_WEIGHT, entryOf, reconcile, refreshed, type Entry } from "./logic";
 
 const RECENT_KEY = "art-studio:lora-recent";
 const RECENT_KEPT = 12;
 
-/** `off` and `back` hold the ids a model switch changed; `removed` the entries a removal took out, with the place each had. */
-export type Notice = {
-  id: number;
-  kind: "off" | "back" | "mixed" | "removed";
-  names: string[];
-  backNames: string[];
-  off: string[];
-  back: string[];
-  removed: { entry: Entry; index: number }[];
-};
+/** What a removal took out, with the place each entry had; what a model switch changed is told by the form's one notice. */
+export type Notice = { id: number; names: string[]; removed: { entry: Entry; index: number }[] };
 export type Picker = { quick: boolean } | null;
 export type Phase = "idle" | "loading" | "ready" | "error";
 
@@ -42,7 +34,8 @@ type State = {
   boot: () => void;
   bootError: string | null;
   switchOff: (ids: string[]) => void;
-  applyModel: (model: ModelCard | undefined) => void;
+  /** Puts the stack in line with the model; what changed is returned for the form's notice, with the way to take it back. */
+  applyModel: (model: ModelCard | undefined) => SwitchChange | null;
   undo: () => void;
   dismiss: () => void;
   open: (quick: boolean) => void;
@@ -109,7 +102,7 @@ export const useLora = create<State>((set, get) => ({
     if (removed.length === 0) return;
     set((state) => ({
       entries: state.entries.filter((entry) => !which(entry)),
-      notice: { id: ++noticeId, kind: "removed", names: removed.map((one) => one.entry.name), backNames: [], off: [], back: [], removed },
+      notice: { id: ++noticeId, names: removed.map((one) => one.entry.name), removed },
     }));
   },
   boot: () => {
@@ -126,40 +119,40 @@ export const useLora = create<State>((set, get) => ({
   },
   switchOff: (ids) => set((state) => ({ entries: state.entries.map((entry) => (ids.includes(entry.asset) ? { ...entry, enabled: false, autoOff: false } : entry)) })),
   applyModel: (model) => {
-    if (!model) return;
+    if (!model) return null;
     const key = `${model.id}|${model.family}|${model.caps.lora}`;
-    if (key === get().modelKey) return;
+    const keyBefore = get().modelKey;
+    if (key === keyBefore) return null;
     set({ modelKey: key });
     const { entries, off, back } = reconcile(get().entries, model);
-    if (off.length === 0 && back.length === 0) return;
-    const kind = off.length > 0 && back.length > 0 ? "mixed" : off.length > 0 ? "off" : "back";
-    set({
-      entries,
-      notice: {
-        id: ++noticeId, kind, names: (kind === "back" ? back : off).map((entry) => entry.name), backNames: kind === "mixed" ? back.map((entry) => entry.name) : [],
-        off: off.map((entry) => entry.asset), back: back.map((entry) => entry.asset), removed: [],
-      },
-    });
+    if (off.length === 0 && back.length === 0) return null;
+    set({ entries });
+    const lines: SwitchLine[] = [];
+    if (off.length > 0) lines.push({ key: "lora.notice.off", values: { names: off.map((entry) => entry.name).join(", ") } });
+    if (back.length > 0) lines.push({ key: "lora.notice.back", values: { names: back.map((entry) => entry.name).join(", ") } });
+    const offIds = off.map((entry) => entry.asset);
+    const backIds = back.map((entry) => entry.asset);
+    return {
+      lines,
+      undo: () => set((state) => ({
+        modelKey: keyBefore,
+        entries: state.entries.map((entry) => {
+          if (offIds.includes(entry.asset)) return { ...entry, enabled: true, autoOff: false };
+          if (backIds.includes(entry.asset)) return { ...entry, enabled: false, autoOff: false };
+          return entry;
+        }),
+      })),
+    };
   },
   undo: () => {
     const notice = get().notice;
     if (!notice) return;
     set((state) => {
-      if (notice.kind === "removed") {
-        const entries = [...state.entries];
-        for (const { entry, index } of notice.removed) {
-          if (!entries.some((one) => one.asset === entry.asset)) entries.splice(Math.min(index, entries.length), 0, entry);
-        }
-        return { notice: null, entries };
+      const entries = [...state.entries];
+      for (const { entry, index } of notice.removed) {
+        if (!entries.some((one) => one.asset === entry.asset)) entries.splice(Math.min(index, entries.length), 0, entry);
       }
-      return {
-        notice: null,
-        entries: state.entries.map((entry) => {
-          if (notice.off.includes(entry.asset)) return { ...entry, enabled: true, autoOff: false };
-          if (notice.back.includes(entry.asset)) return { ...entry, enabled: false, autoOff: false };
-          return entry;
-        }),
-      };
+      return { notice: null, entries };
     });
   },
   dismiss: () => set({ notice: null }),

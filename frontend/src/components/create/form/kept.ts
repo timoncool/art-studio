@@ -30,9 +30,14 @@ export const withPreset = (list: Preset[], preset: Preset): Preset[] => [...list
 /** The list with a deleted item back where it stood. */
 const putBack = <T>(list: T[], item: T, at: number): T[] => [...list.slice(0, at), item, ...list.slice(at)];
 
+
 type KeptState = {
   /** The person's defaults by model id; a model with nothing kept has no entry. */
   defaults: Record<string, Kept>;
+  /** What was typed for a model the form has moved away from, by model id: it returns when the model is chosen again. */
+  typed: Record<string, Settings>;
+  /** Keeps what was typed for a model; nothing typed leaves no entry. */
+  keepTyped: (modelId: string, typed: Settings) => void;
   presets: Preset[];
   aspects: OwnAspect[];
   undo: Undo | null;
@@ -49,6 +54,10 @@ type KeptState = {
   takeBack: () => void;
 };
 
+/** Whether anything is typed in the settings: a step count, a number, a name or an engine setting. */
+export const isTyped = (typed: Settings): boolean =>
+  typed.steps !== "" || typed.guidance !== "" || typed.sampler !== "" || typed.scheduler !== "" || Object.keys(typed.raw).length > 0;
+
 let undoTimer: ReturnType<typeof setTimeout> | undefined;
 
 /**
@@ -64,8 +73,14 @@ export const useKept = create<KeptState>((set, get) => {
     touchSections();
   };
   return {
-    defaults: {}, presets: [], aspects: [], undo: null, notice: null,
+    defaults: {}, typed: {}, presets: [], aspects: [], undo: null, notice: null,
     say: (notice) => set({ notice }),
+    keepTyped: (modelId, typed) => {
+      const all = { ...get().typed };
+      if (isTyped(typed)) all[modelId] = typed;
+      else delete all[modelId];
+      set({ typed: all });
+    },
     keepDefault: (model, field, value) => putDefaults(model, keepDefault(get().defaults[model.id], model, field, value)),
     followDefault: (model, field) => putDefaults(model, dropDefault(get().defaults[model.id], field)),
     savePreset: (preset) => set({ presets: withPreset(get().presets, preset) }),

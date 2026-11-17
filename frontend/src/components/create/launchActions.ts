@@ -32,10 +32,10 @@ export async function repeatSettings(work: string): Promise<void> {
     const whole = await art.work(work);
     const form = useCreate.getState();
     const { patch, missingModel } = repeatedSettings(whole, form.models, { model: form.models.find((card) => card.id === form.modelId), kept: useKept.getState().defaults });
-    useCreate.setState({
+    form.moveTo({
       ...patch, mode: null, modePrompt: "", start: null, submitError: null,
       notice: missingModel ? { key: "create.launch.modelKept", values: { name: missingModel } } : null,
-    });
+    }, true);
     recallSections(whole.recipe);
   } catch (problem) {
     told(problem);

@@ -132,7 +132,7 @@ describe("recall", () => {
   it("applies what the list knows at once and the rest after the answer, the seed untouched", async () => {
     useCreate.getState().select("a");
     const done = useCreate.getState().recall("a");
-    expect(form()).toEqual({ modelId: "m1", prompt: "prompt of a", aspect: "1:1", count: 5, steps: "9", seed: "1234" });
+    expect(form()).toEqual({ modelId: "m1", prompt: "prompt of a", aspect: "1:1", count: 5, steps: "", seed: "1234" });
     expect(asked).toHaveLength(1);
     expect(asked[0].url).toMatch(/\/works\/w-a$/);
     asked[0].answer(work({ model: "m1", prompt: "prompt of a", width: 1360, height: 768, steps: 32, seed: 7, count: 3 }));
@@ -174,7 +174,7 @@ describe("recall", () => {
     useCreate.getState().select("up");
     asked[0].answer(work({ model: "m1", prompt: "prompt of a", width: 1360, height: 768, steps: 32, seed: 7, count: 3 }));
     await done;
-    expect(form()).toEqual({ modelId: "m1", prompt: "prompt of a", aspect: "1:1", count: 5, steps: "9", seed: "1234" });
+    expect(form()).toEqual({ modelId: "m1", prompt: "prompt of a", aspect: "1:1", count: 5, steps: "", seed: "1234" });
     expect(useCreate.getState().tasks.find((one) => one.id === "a")?.recipe?.count).toBe(3);
   });
 
@@ -184,7 +184,7 @@ describe("recall", () => {
     asked[0].answer({ error: "work_not_found", detail: "the work is gone" }, 404);
     await done;
     expect(useCreate.getState().submitError).toBe("the work is gone");
-    expect(form()).toEqual({ modelId: "m1", prompt: "prompt of a", aspect: "1:1", count: 5, steps: "9", seed: "1234" });
+    expect(form()).toEqual({ modelId: "m1", prompt: "prompt of a", aspect: "1:1", count: 5, steps: "", seed: "1234" });
     expect(useCreate.getState().tasks.find((one) => one.id === "a")?.recipe).toBeUndefined();
   });
 
