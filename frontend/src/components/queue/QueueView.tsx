@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ChevronsUp, CircleCheck, CircleX, Clock, CopyPlus, Eraser, Eye, GripVertical, Loader2, OctagonX, Pause, Play, RefreshCw, RotateCcw, Square, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ChevronsUp, CircleCheck, CircleX, Clock, CopyPlus, Eraser, Eye, GripVertical, Loader2, OctagonX, Pause, Play, RefreshCw, RotateCcw, Save, Square, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
 import type { ParseKeys } from "i18next";
 import { named } from "../../lib/a11y";
 import type { Operation } from "../../lib/art";
@@ -167,6 +167,7 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
   const problem = useQueue((s) => s.problem);
   const loaded = useQueue((s) => s.loaded);
   const today = useQueue((s) => s.today);
+  const info = useQueue((s) => s.info);
   const rows = useMemo(() => rowsOf(tasks, asked), [tasks, asked]);
   const counts = countsOf(rows);
   const now = useNow(counts.running > 0);
@@ -192,13 +193,16 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
     if (event.target !== event.currentTarget || typingIn(event.target)) return;
     const combo = comboOf(event.nativeEvent);
     const at = rows.findIndex((row) => row.id === selected);
+    const owned = combo === "ArrowDown" || combo === "ArrowUp" || combo === "Alt+ArrowUp" || combo === "Alt+ArrowDown" || combo === "Shift+X" || combo === "Enter";
+    if (owned) event.stopPropagation();
     const choose = (to: number) => { event.preventDefault(); useQueue.getState().select(rows[Math.min(rows.length - 1, Math.max(0, to))]?.id ?? null); };
     if (combo === "ArrowDown") return choose(at + 1);
     if (combo === "ArrowUp") return choose(at < 0 ? 0 : at - 1);
+    if (owned) event.preventDefault();
     const row = rows[at];
     if (!row) return;
     const allowed = actionsOf(row, waiting);
-    const act = (action: Action) => { if (!allowed.includes(action)) return; event.preventDefault(); runAction(action, row.id); };
+    const act = (action: Action) => { if (allowed.includes(action)) runAction(action, row.id); };
     if (combo === "Alt+ArrowUp") act("up");
     else if (combo === "Alt+ArrowDown") act("down");
     else if (combo === "Shift+X") act(row.state === "running" ? "stopAfter" : "cancel");
@@ -217,9 +221,16 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
         <button type="button" className="qu-btn" onClick={() => void (paused ? useQueue.getState().resume() : useQueue.getState().pause())}>
           {paused ? <Play size={14} /> : <Pause size={14} />}{t(paused ? "queue.resume" : "queue.pause")}
         </button>
+        <button type="button" className="qu-btn" disabled={counts.waiting === 0} onClick={() => void useQueue.getState().save()}><Save size={14} />{t("queue.save")}</button>
         <button type="button" className="qu-btn" disabled={counts.finished === 0} onClick={() => void useQueue.getState().clearFinished()}><Eraser size={14} />{t("queue.clearFinished")}</button>
       </header>
       {paused && <p className="qu-note">{t("queue.pausedWhy")}</p>}
+      {info && (
+        <p className="qu-note" role="status">
+          <span>{info}</span>
+          <button type="button" className="qu-btn icon quiet" {...named(t("a11y.close"))} onClick={() => useQueue.getState().dismiss()}><X size={14} /></button>
+        </p>
+      )}
       {problem && (
         <p className="qu-error" role="alert">
           <span>{problemWords(problem, t)}</span>

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { api } from "../../lib/api";
 import { art, ArtError, followJob, type QueueState, type QueueTask, type QueueTaskStatus } from "../../lib/art";
 import { errorText } from "../../lib/errorText";
 import i18n from "../../lib/i18n";
@@ -10,6 +11,8 @@ import { useFeed } from "../create/feedStore";
 import { withoutWorks } from "../create/feedLogic";
 import type { RecallFailure } from "../create/createLogic";
 import { endedBetween, livingUndo, placeFor, ranLong, rowsOf, startOfDay, startsOf, statusesOf, UNDO_MS, type Live, type QueueProblem, type QueueRow, type Slot, type Starts, type Undo } from "./queueLogic";
+
+export type Confirm = { kind: "discard"; id: string } | { kind: "stopAll" };
 
 const FORM_FAILS = { model: "queue.noModel", source: "queue.noSource", mode: "queue.noMode", operation: "queue.noForm" } as const;
 
@@ -42,6 +45,13 @@ type State = {
   retry: (id: string) => Promise<void>;
   resumeTask: (id: string) => Promise<void>;
   discard: (id: string) => Promise<void>;
+  /** What waits for the person's yes: dropping a task for good, or stopping everything now. */
+  confirm: Confirm | null;
+  ask: (what: Confirm | null) => void;
+  stopAll: () => Promise<void>;
+  /** The line shown after an order went through that has something to tell (where the queue file was written). */
+  info: string | null;
+  save: () => Promise<void>;
   /** Fills the Create form with the task's recipe and shows it; false (with the reason in `problem`) when it cannot. */
   duplicate: (id: string) => Promise<boolean>;
   dismiss: () => void;
@@ -93,12 +103,15 @@ function follow(tasks: QueueTask[], set: (patch: Partial<State>) => void): void 
 /** The sound and the notice of a task that was made for more than a minute; the person's own stop gives neither. */
 function announce(tasks: QueueTask[]): void {
   const now = Date.now();
-  const ended = endedBetween(seen, tasks);
+  const ended = endedBetween(seen, tasks).filter(({ id }) => {
+    const task = tasks.find((one) => one.id === id);
+    return task !== undefined && ranLong(starts, task, now);
+  });
   starts = startsOf(starts, seen, tasks, now);
   seen = statusesOf(tasks);
   for (const { id, outcome } of ended) {
     const task = tasks.find((one) => one.id === id);
-    if (!task || !ranLong(starts, task, now)) continue;
+    if (!task) continue;
     playSfx(outcome === "done" ? "success" : "error");
     if (document.hasFocus() || typeof Notification === "undefined" || Notification.permission !== "granted") continue;
     const made = task.units.filter((unit) => unit.status === "done").length;
@@ -112,6 +125,19 @@ const problemFrom = (problem: unknown): QueueProblem =>
     : { kind: "unreachable", code: problem instanceof ArtError ? problem.code : "unreachable", text: errorText(problem) };
 
 const windowProblem = (code: string, text: string): QueueProblem => ({ kind: "window", code, text });
+
+/** Reads Create's models and tasks again when the last read failed or never happened; the failure, with Create's own words, comes back as a problem. */
+async function readCreate(): Promise<QueueProblem | null> {
+  const form = useCreate.getState();
+  if (!form.loaded || form.loadError) await form.load();
+  const { loadError } = useCreate.getState();
+  return loadError ? { kind: "unreachable", code: "create_unreadable", text: loadError } : null;
+}
+
+const two = (n: number): string => String(n).padStart(2, "0");
+
+/** A local date and time that is safe in a file name. */
+const stampOf = (at: Date): string => `${at.getFullYear()}${two(at.getMonth() + 1)}${two(at.getDate())}-${two(at.getHours())}${two(at.getMinutes())}${two(at.getSeconds())}`;
 
 export const useQueue = create<State>((set, get) => {
   const attempt = async (order: () => Promise<unknown>): Promise<boolean> => {
@@ -189,19 +215,44 @@ export const useQueue = create<State>((set, get) => {
     repeat: (id) => done(() => art.taskRepeat(id)),
     retry: (id) => done(() => art.taskRetry(id)),
     resumeTask: (id) => done(() => art.taskContinue(id)),
-    discard: (id) => done(() => art.taskDiscard(id)),
-    dismiss: () => set({ problem: null }),
+    discard: async (id) => {
+      set({ confirm: null });
+      await done(() => art.taskDiscard(id));
+    },
+    confirm: null,
+    ask: (confirm) => set({ confirm }),
+    stopAll: async () => {
+      set({ confirm: null });
+      await done(art.queueCancel);
+    },
+    info: null,
+    save: async () => {
+      try {
+        const { dir } = await api.pickFolder();
+        if (dir === null) return;
+        const sep = dir.includes("\\") ? "\\" : "/";
+        const saved = await art.queueSave(`${dir.endsWith(sep) ? dir : dir + sep}art-queue-${stampOf(new Date())}.json`);
+        set({ problem: null, info: i18n.t("queue.saved", { count: saved.tasks, path: saved.path }) });
+      } catch (problem) {
+        set({ problem: problemFrom(problem) });
+      }
+    },
+    dismiss: () => set({ problem: null, info: null }),
     duplicate: async (id) => {
       const recipe = rowOf(id)?.recipe;
       if (!recipe) return false;
-      if (!useCreate.getState().loaded) await useCreate.getState().load();
+      const unread = await readCreate();
+      if (unread) {
+        set({ problem: unread });
+        return false;
+      }
       const form = useCreate.getState();
       const failure: RecallFailure | null = form.models.length === 0 ? { why: "operation", operation: recipe.operation ?? "create" } : form.recallRecipe(recipe);
       if (failure) {
         set({ problem: windowProblem(`form_${failure.why}`, i18n.t(FORM_FAILS[failure.why], { model: "model" in failure ? failure.model : "" })) });
         return false;
       }
-      set({ problem: null });
+      set({ problem: null, panelOpen: false });
       askPromptFocus();
       useStore.getState().setSection("create");
       return true;
@@ -209,12 +260,13 @@ export const useQueue = create<State>((set, get) => {
     open: async (id) => {
       const work = rowOf(id)?.firstWork;
       if (!work) return set({ problem: windowProblem("result_missing", i18n.t("queue.noResult")) });
-      await useCreate.getState().load();
+      const unread = await readCreate();
+      if (unread) return set({ problem: unread });
       const shown = withoutWorks(useCreate.getState().tasks, useFeed.getState().hidden);
       const task = shown.find((one) => one.units.some((unit) => unit.work === work));
       const unit = task?.units.find((one) => one.work === work);
       if (!task || !unit) return set({ problem: windowProblem("result_missing", i18n.t("queue.noResult")) });
-      set({ problem: null });
+      set({ problem: null, panelOpen: false });
       useCreate.getState().select(task.id, unit.index);
       useStore.getState().setSection("create");
     },

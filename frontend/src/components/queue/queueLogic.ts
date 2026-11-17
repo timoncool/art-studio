@@ -188,16 +188,21 @@ export const LONG_RUN_MS = 60_000;
 /** When the window first saw each task being made, in ms: the service forgets finished jobs, the window's own record is not pruned. */
 export type Starts = Map<string, number>;
 
+const OVER_OR_STOPPED = new Set<QueueTaskStatus>(["done", "failed", "cancelled", "interrupted", "broken"]);
+
 /**
- * The starts after a look at the tasks. A task seen going from waiting (or any other state) to running starts now; a task first seen
- * already running starts at its creation, the only start the service still names.
+ * The starts after a look at the tasks. The first time a task is seen running it starts now (a batch that waits for another task and
+ * runs again keeps its first start); one first seen already running starts at its creation, the only start the service still names.
+ * A task that is over or stopped loses its start, so a retry or a continue is timed from its own start. Read `ranLong` with the
+ * starts from before the look that shows the end.
  */
 export function startsOf(before: Starts, was: Map<string, QueueTaskStatus> | null, tasks: QueueTask[], now: number): Starts {
   const next: Starts = new Map(before);
   for (const task of tasks) {
-    if (task.status !== "running" || was?.get(task.id) === "running") continue;
-    const seen = was?.get(task.id);
-    next.set(task.id, seen === undefined && typeof task.created_at === "number" ? task.created_at * 1000 : now);
+    if (OVER_OR_STOPPED.has(task.status)) next.delete(task.id);
+    else if (task.status === "running" && !next.has(task.id)) {
+      next.set(task.id, was?.get(task.id) === undefined && typeof task.created_at === "number" ? task.created_at * 1000 : now);
+    }
   }
   return new Map([...next].filter(([id]) => tasks.some((task) => task.id === id)));
 }

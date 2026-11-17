@@ -25,6 +25,16 @@
     "pause": "Mettre en pause",
     "resume": "Reprendre la file",
     "clearFinished": "Effacer le terminé",
+    "save": "Enregistrer la file",
+    "saved": "{{count}} tâches en attente enregistrées dans {{path}}. Rechargez-les avec l’outil queue_load.",
+    "confirm": {
+      "stopAllTitle": "Tout arrêter maintenant ?",
+      "stopAll": "Les tâches en attente ({{waiting}}) sont annulées et ne reviendront pas ; la tâche en cours ({{running}}) s’arrête aussitôt. Les images déjà faites restent dans la bibliothèque.",
+      "stopAllDo": "Tout arrêter",
+      "discardTitle": "Abandonner « {{name}} » ?",
+      "discardInterrupted": "Les {{left}} images non faites ne pourront plus être reprises. Les {{made}} déjà faites restent dans la bibliothèque.",
+      "discardBroken": "L’enregistrement illisible de cette tâche [{{code}}] est supprimé définitivement."
+    },
     "loading": "Lecture de la file…",
     "empty": "Rien dans la file",
     "emptyHint": "Les images que vous créez attendent et se font ici. Appuyez sur « Créer » pour ajouter la première.",
@@ -123,7 +133,7 @@
     },
     "command": {
       "open_screen": "Ouvrir la section File d’attente",
-      "stopAll": "Arrêter la file après l’image en cours",
+      "stopAll": "Arrêter toute la file maintenant",
       "stopAfter": "File : arrêter la tâche en cours après cette image",
       "stopNow": "File : arrêter la tâche en cours maintenant",
       "cancel": "File : arrêter la tâche choisie",

@@ -292,7 +292,6 @@ export function outcomeOf(task: TaskView): Outcome | null {
   return task.units.some((unit) => unit.status === "done") ? "done" : "failed";
 }
 
-/** The tasks that were being made at the last look and have ended since; `seen` is updated to this look. */
 /** A past recipe ready for another launch: what the picture was made of, without its seed and its count. */
 function reusable(recipe: Recipe): Recipe {
   const kept = { ...recipe };

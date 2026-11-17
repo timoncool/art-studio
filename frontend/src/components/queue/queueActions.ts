@@ -19,6 +19,6 @@ export function runAction(action: Action, id: string): void {
     case "open": return void queue.open(id);
     case "retry": return void queue.retry(id);
     case "continue": return void queue.resumeTask(id);
-    case "discard": return void queue.discard(id);
+    case "discard": return queue.ask({ kind: "discard", id });
   }
 }

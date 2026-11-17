@@ -211,7 +211,29 @@ describe("the end of a long task", () => {
     const batch = (status: QueueTask["status"]) => task("big", status, Array.from({ length: 120 }, (_, index) => unit(index, status === "done" ? "done" : "running")), { created_at: NOW / 1000 - 400 });
     const before = [task("big", "queued", [unit(0, "queued", { position: 1 })])];
     const starts = startsOf(new Map(), statusesOf(before), [batch("running")], NOW - 300_000);
-    expect(ranLong(startsOf(starts, statusesOf([batch("running")]), [batch("done")], NOW), batch("done"), NOW)).toBe(true);
+    expect(ranLong(starts, batch("done"), NOW)).toBe(true);
+  });
+
+  it("keeps the first start of a batch that went back to waiting for a task moved to the front, so it is still long when it ends", () => {
+    const at = (status: QueueTask["status"]) => task("big", status, [unit(0, status === "queued" ? "queued" : "running")], { created_at: NOW / 1000 - 700 });
+    let seen = statusesOf([at("queued")]);
+    let starts = startsOf(new Map(), seen, [at("running")], NOW - 600_000);
+    seen = statusesOf([at("running")]);
+    starts = startsOf(starts, seen, [at("queued")], NOW - 100_000);
+    seen = statusesOf([at("queued")]);
+    starts = startsOf(starts, seen, [at("running")], NOW - 30_000);
+    expect(starts.get("big")).toBe(NOW - 600_000);
+    expect(ranLong(starts, at("done"), NOW)).toBe(true);
+  });
+
+  it("times a retry or a continue from its own start, not from the first run", () => {
+    const at = (status: QueueTask["status"]) => task("t", status, [unit(0, status === "running" ? "running" : "error")], { created_at: NOW / 1000 - 4000 });
+    let starts = startsOf(new Map(), statusesOf([at("queued")]), [at("running")], NOW - 3_000_000);
+    starts = startsOf(starts, statusesOf([at("running")]), [at("failed")], NOW - 2_000_000);
+    expect(starts.has("t")).toBe(false);
+    starts = startsOf(starts, statusesOf([at("failed")]), [at("running")], NOW - 5_000);
+    expect(starts.get("t")).toBe(NOW - 5_000);
+    expect(ranLong(starts, at("done"), NOW)).toBe(false);
   });
 
   it("is not long for a task nothing says when it began", () => {
@@ -453,9 +475,99 @@ describe("the orders of the window", () => {
     expect(load).toHaveBeenCalledOnce();
     expect(useCreate.getState().prompt).toBe("a lake");
   });
+
+  it("shows what Create could not read, with its code, instead of saying the picture or the form is missing", async () => {
+    await given([task("d", "done", [unit(0, "done", { work: "w" })])]);
+    const broken = vi.fn(async () => { useCreate.setState({ loaded: true, loadError: "no answer from the service", models: [] }); });
+    useCreate.setState({ loaded: true, loadError: "no answer from the service", models: [], tasks: [], load: broken });
+    useQueue.setState({ panelOpen: true });
+    expect(await useQueue.getState().duplicate("d")).toBe(false);
+    expect(broken).toHaveBeenCalledOnce();
+    expect(useQueue.getState().problem).toMatchObject({ kind: "unreachable", code: "create_unreadable", text: "no answer from the service" });
+    expect(useQueue.getState().panelOpen).toBe(true);
+    await useQueue.getState().open("d");
+    expect(broken).toHaveBeenCalledTimes(2);
+    expect(useQueue.getState().problem).toMatchObject({ code: "create_unreadable" });
+  });
+
+  it("closes the slide-out panel when it opens Create", async () => {
+    await given([task("d", "done", [unit(0, "done", { work: "w" })])]);
+    useCreate.setState({ loaded: true, loadError: null, models: [model], modelId: "m1", load: vi.fn(async () => {}) });
+    useQueue.setState({ panelOpen: true });
+    expect(await useQueue.getState().duplicate("d")).toBe(true);
+    expect(useQueue.getState().panelOpen).toBe(false);
+  });
+
+  it("asks before it drops a task and sends the order only on the yes", async () => {
+    await given([task("cut", "interrupted", [unit(0, "interrupted")])]);
+    const { runAction } = await import("../src/components/queue/queueActions");
+    runAction("discard", "cut");
+    expect(useQueue.getState().confirm).toEqual({ kind: "discard", id: "cut" });
+    expect(calls).toEqual([]);
+    await useQueue.getState().discard("cut");
+    expect(useQueue.getState().confirm).toBeNull();
+    expect(calls).toEqual([["discard", "cut"]]);
+  });
+
+  it("stops the whole queue through the service's own route once confirmed", async () => {
+    await given([waiting("a", [1])]);
+    const cancel = vi.spyOn(art, "queueCancel").mockResolvedValue({} as never);
+    useQueue.getState().ask({ kind: "stopAll" });
+    expect(cancel).not.toHaveBeenCalled();
+    await useQueue.getState().stopAll();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(useQueue.getState().confirm).toBeNull();
+  });
+
+  it("saves the waiting tasks to a new file in the folder the person picks, and does nothing when the dialog is cancelled", async () => {
+    const { api } = await import("../src/lib/api");
+    const save = vi.spyOn(art, "queueSave").mockResolvedValue({ path: "C:\\q\\x.json", tasks: 2 });
+    const pick = vi.spyOn(api, "pickFolder").mockResolvedValueOnce({ dir: null });
+    await useQueue.getState().save();
+    expect(save).not.toHaveBeenCalled();
+    pick.mockResolvedValueOnce({ dir: "C:\\q" });
+    await useQueue.getState().save();
+    expect(save).toHaveBeenCalledOnce();
+    expect(save.mock.calls[0][0]).toMatch(/^C:\\q\\art-queue-\d{8}-\d{6}\.json$/);
+    expect(useQueue.getState().info).toContain("2");
+    pick.mockResolvedValueOnce({ dir: "/home/q/" });
+    save.mockRejectedValueOnce(new ArtError("nothing_to_do", "Nothing waits.", {}));
+    await useQueue.getState().save();
+    expect(save.mock.calls[1][0]).toMatch(/^\/home\/q\/art-queue-/);
+    expect(useQueue.getState().problem).toMatchObject({ kind: "refused", code: "nothing_to_do" });
+  });
 });
 
 describe("the keys of the list", () => {
+  it("keep the Enter and the arrows to themselves, so Create behind the panel does not start a task", async () => {
+    const { createElement, act } = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const { default: QueueView } = await import("../src/components/queue/QueueView");
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal("EventSource", class { onmessage = null; close() {} });
+    vi.spyOn(art, "queueTasks").mockResolvedValue({ tasks: [], queue: { paused: false, running: null, cancelling: false, waiting: 0, removed: 0 } });
+    vi.spyOn(art, "works").mockResolvedValue({ works: [], next: null });
+    useQueue.setState({ tasks: [waiting("w", [1])], selected: "w", loaded: true });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() => root.render(createElement(QueueView)));
+    const seenByWindow = vi.fn();
+    window.addEventListener("keydown", seenByWindow);
+    const list = host.querySelector("ul") as HTMLElement;
+    for (const key of ["Enter", "ArrowDown", "ArrowUp"]) {
+      const event = new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true });
+      act(() => { list.dispatchEvent(event); });
+      expect(event.defaultPrevented).toBe(true);
+    }
+    expect(seenByWindow).not.toHaveBeenCalled();
+    window.removeEventListener("keydown", seenByWindow);
+    act(() => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
   it("do not take the Enter pressed on a button of a row", async () => {
     const { createElement, act } = await import("react");
     const { createRoot } = await import("react-dom/client");

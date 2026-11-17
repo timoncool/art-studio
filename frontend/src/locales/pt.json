@@ -25,6 +25,16 @@
     "pause": "Pausar",
     "resume": "Retomar a fila",
     "clearFinished": "Limpar o concluído",
+    "save": "Guardar a fila",
+    "saved": "{{count}} tarefas em espera guardadas em {{path}}. Carregue-as de novo com a ferramenta queue_load.",
+    "confirm": {
+      "stopAllTitle": "Parar tudo agora?",
+      "stopAll": "As tarefas em espera ({{waiting}}) são canceladas e não voltam; a tarefa em curso ({{running}}) para de imediato. As imagens já feitas ficam na biblioteca.",
+      "stopAllDo": "Parar tudo",
+      "discardTitle": "Descartar «{{name}}»?",
+      "discardInterrupted": "As {{left}} imagens por fazer já não poderão ser continuadas. As {{made}} já feitas ficam na biblioteca.",
+      "discardBroken": "O registo ilegível desta tarefa [{{code}}] é apagado para sempre."
+    },
     "loading": "Lendo a fila…",
     "empty": "Nada na fila",
     "emptyHint": "As imagens que você cria esperam e são feitas aqui. Toque em «Criar» para adicionar a primeira.",
@@ -123,7 +133,7 @@
     },
     "command": {
       "open_screen": "Abrir a seção Fila",
-      "stopAll": "Parar a fila depois da imagem em andamento",
+      "stopAll": "Parar toda a fila agora",
       "stopAfter": "Fila: parar a tarefa em andamento depois desta imagem",
       "stopNow": "Fila: parar a tarefa em andamento agora",
       "cancel": "Fila: parar a tarefa escolhida",

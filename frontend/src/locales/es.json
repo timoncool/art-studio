@@ -25,6 +25,16 @@
     "pause": "Pausar",
     "resume": "Reanudar la cola",
     "clearFinished": "Limpiar lo terminado",
+    "save": "Guardar la cola",
+    "saved": "Se guardaron {{count}} tareas en espera en {{path}}. Vuelve a cargarlas con la herramienta queue_load.",
+    "confirm": {
+      "stopAllTitle": "¿Detener todo ahora?",
+      "stopAll": "Las tareas en espera ({{waiting}}) se cancelan y no se pueden recuperar; la tarea en curso ({{running}}) se detiene al instante. Las imágenes ya hechas se quedan en la biblioteca.",
+      "stopAllDo": "Detener todo",
+      "discardTitle": "¿Descartar «{{name}}»?",
+      "discardInterrupted": "Las {{left}} imágenes sin hacer ya no se podrán continuar. Las {{made}} ya hechas se quedan en la biblioteca.",
+      "discardBroken": "El registro ilegible de esta tarea [{{code}}] se borra para siempre."
+    },
     "loading": "Leyendo la cola…",
     "empty": "No hay nada en la cola",
     "emptyHint": "Las imágenes que crees esperan y se hacen aquí. Pulsa «Crear» para añadir la primera.",
@@ -123,7 +133,7 @@
     },
     "command": {
       "open_screen": "Abrir la sección Cola",
-      "stopAll": "Detener la cola tras la imagen en curso",
+      "stopAll": "Detener toda la cola ahora",
       "stopAfter": "Cola: detener la tarea en curso tras esta imagen",
       "stopNow": "Cola: detener la tarea en curso ahora",
       "cancel": "Cola: detener la tarea elegida",

@@ -7,7 +7,10 @@ import { QUEUE_CHANGED, useChanged } from "../../lib/mcpBridge";
 import { useStore } from "../../store";
 import { useNow } from "../create/useLaunch";
 import QueuePanel from "./QueuePanel";
-import { actionsOf, countsOf, livingUndo, rowsOf, type Action } from "./queueLogic";
+import type { TFunction } from "i18next";
+import ConfirmDialog from "../ConfirmDialog";
+import type { Operation } from "../../lib/art";
+import { actionsOf, countsOf, livingUndo, rowsOf, type Action, type QueueRow } from "./queueLogic";
 import { runAction } from "./queueActions";
 import { useQueue } from "./queueStore";
 import "./queue.css";
@@ -29,17 +32,53 @@ const COMMANDS: { action: Action; id: string; label: ParseKeys }[] = [
   { action: "discard", id: "queue-discard", label: "queue.command.discard" },
 ];
 
+/** What a task is called to the person: its prompt, or its operation and model when it has none. */
+const nameOf = (row: QueueRow, t: TFunction): string => row.prompt || `${t(`queue.operation.${row.operation as Operation}`)} · ${row.model}`;
+
+function Confirming() {
+  const { t } = useTranslation();
+  const confirm = useQueue((s) => s.confirm);
+  const tasks = useQueue((s) => s.tasks);
+  const asked = useQueue((s) => s.asked);
+  const rows = useMemo(() => rowsOf(tasks, asked), [tasks, asked]);
+  if (!confirm) return null;
+  const close = () => useQueue.getState().ask(null);
+  if (confirm.kind === "stopAll") {
+    const counts = countsOf(rows);
+    return (
+      <ConfirmDialog
+        danger title={t("queue.confirm.stopAllTitle")} message={t("queue.confirm.stopAll", { waiting: counts.waiting, running: counts.running })}
+        confirmLabel={t("queue.confirm.stopAllDo")} onConfirm={() => useQueue.getState().stopAll()} onCancel={close}
+      />
+    );
+  }
+  const row = rows.find((one) => one.id === confirm.id);
+  if (!row) return null;
+  const message = row.state === "broken"
+    ? t("queue.confirm.discardBroken", { code: row.problem?.code ?? "" })
+    : t("queue.confirm.discardInterrupted", { left: row.interrupted, made: row.made });
+  return (
+    <ConfirmDialog
+      danger title={t("queue.confirm.discardTitle", { name: nameOf(row, t) })} message={message}
+      confirmLabel={t("queue.action.discard")} onConfirm={() => useQueue.getState().discard(row.id)} onCancel={close}
+    />
+  );
+}
+
 function Undone() {
   const { t } = useTranslation();
   const undo = useQueue((s) => s.undo);
   const tasks = useQueue((s) => s.tasks);
+  const asked = useQueue((s) => s.asked);
+  const rows = useMemo(() => rowsOf(tasks, asked), [tasks, asked]);
   const now = useNow(undo.length > 0);
   const alive = livingUndo(undo, now);
   if (alive.length === 0) return null;
   return (
     <div className="qu-toasts" role="status">
       {alive.map((one) => {
-        const name = tasks.find((task) => task.id === one.task)?.recipe?.prompt ?? "";
+        const row = rows.find((candidate) => candidate.id === one.task);
+        const name = row ? nameOf(row, t) : "";
         return (
           <div key={one.task} className="qu-toast">
             <span>{t("queue.removed", { name })}</span>
@@ -71,8 +110,8 @@ export default function QueueWatch() {
   });
   const rows = useMemo(() => rowsOf(tasks, asked), [tasks, asked]);
   const counts = countsOf(rows);
-  const target = rows.find((row) => row.id === selected) ?? rows.find((row) => row.state === "running");
-  const allowed = target ? actionsOf(target, counts.waiting) : [];
+  const running = rows.find((row) => row.state === "running");
+  const target = rows.find((row) => row.id === selected) ?? running;
   const group = t("palette.groups.queue");
   const paused = queue?.paused ?? false;
   const commands: Command[] = [
@@ -81,17 +120,19 @@ export default function QueueWatch() {
     { id: "queue-pause", label: t("queue.pause"), group, disabled: paused, run: () => void useQueue.getState().pause() },
     { id: "queue-resume", label: t("queue.resume"), group, disabled: !paused, run: () => void useQueue.getState().resume() },
     { id: "queue-clear-finished", label: t("queue.clearFinished"), group, disabled: counts.finished === 0, run: () => void useQueue.getState().clearFinished() },
-    {
-      id: "queue-stop-all", label: t("queue.command.stopAll"), group, disabled: counts.running + counts.waiting === 0,
-      run: () => { for (const row of rows) if (row.state === "running" || row.state === "waiting") void useQueue.getState().stop(row.id, "after_current"); },
-    },
-    ...COMMANDS.map(({ action, id, label }): Command => ({ id, label: t(label), group, disabled: !target || !allowed.includes(action), run: () => { if (target) runAction(action, target.id); } })),
+    { id: "queue-stop-all", label: t("queue.command.stopAll"), group, disabled: counts.running + counts.waiting === 0, run: () => useQueue.getState().ask({ kind: "stopAll" }) },
+    { id: "queue-save", label: t("queue.save"), group, disabled: counts.waiting === 0, run: () => void useQueue.getState().save() },
+    ...COMMANDS.map(({ action, id, label }): Command => {
+      const who = action === "stopAfter" || action === "stopNow" ? running : target;
+      return { id, label: t(label), group, disabled: !who || !actionsOf(who, counts.waiting).includes(action), run: () => { if (who) runAction(action, who.id); } };
+    }),
   ];
   useCommands("queue", commands);
   return (
     <>
       <QueuePanel />
       <Undone />
+      <Confirming />
     </>
   );
 }

@@ -25,6 +25,16 @@
     "pause": "Pause",
     "resume": "Resume",
     "clearFinished": "Clear finished",
+    "save": "Save queue",
+    "saved": "Saved {{count}} waiting tasks to {{path}}. Load them again with the queue_load tool.",
+    "confirm": {
+      "stopAllTitle": "Stop everything now?",
+      "stopAll": "{{waiting}} waiting tasks are cancelled and cannot be brought back; {{running}} task in hand stops at once. Pictures already made stay in the library.",
+      "stopAllDo": "Stop all",
+      "discardTitle": "Discard {{name}}?",
+      "discardInterrupted": "{{left}} pictures not made can no longer be continued. The {{made}} already made stay in the library.",
+      "discardBroken": "The unreadable record of this task [{{code}}] is deleted for good."
+    },
     "loading": "Reading the queue…",
     "empty": "Nothing in the queue",
     "emptyHint": "Pictures you create wait and are made here. Press Create to add one.",
@@ -123,7 +133,7 @@
     },
     "command": {
       "open_screen": "Open the queue section",
-      "stopAll": "Stop the queue after the current picture",
+      "stopAll": "Stop the whole queue now",
       "stopAfter": "Queue: stop the task in hand after this picture",
       "stopNow": "Queue: stop the task in hand now",
       "cancel": "Queue: stop the chosen task",
