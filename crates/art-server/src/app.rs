@@ -39,6 +39,7 @@ pub use state::AppState;
 pub(crate) use downloads::Downloads;
 pub use hub::flush_on_exit as flush_hub_on_exit;
 
+mod fail;
 mod http;
 
 pub(crate) use context::{carry, carry_job};

@@ -1,5 +1,6 @@
 use super::model::{Broken, NAME_MAX};
 use crate::app::Localize;
+use crate::library::LibraryError;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum ProjectError {
@@ -18,6 +19,16 @@ pub(crate) enum ProjectError {
     Changed(u64),
     Io(String),
     History(Broken),
+    /// A picture of the library could not be read or brought in.
+    Works(LibraryError),
+    /// The path given is not a full path of a file (import) or of a file or folder to write into (export).
+    BadPath(String),
+    /// The file is not a zip that can be read at all.
+    ArchiveUnreadable { path: String, error: String },
+    /// The file is a zip, but not a project of this program, or damaged, or of a newer format.
+    ArchiveInvalid(String),
+    /// The file an export would write exists already.
+    ExportExists(String),
 }
 
 impl ProjectError {
@@ -36,6 +47,11 @@ impl ProjectError {
             ProjectError::RestoreFailed(_) => "project_restore_failed",
             ProjectError::Changed(_) => crate::app::PROJECT_CHANGED,
             ProjectError::Io(_) => "project_io",
+            ProjectError::Works(error) => error.code(),
+            ProjectError::BadPath(_) => "project_path_bad",
+            ProjectError::ArchiveUnreadable { .. } => "project_archive_unreadable",
+            ProjectError::ArchiveInvalid(_) => "project_archive_invalid",
+            ProjectError::ExportExists(_) => "project_export_exists",
         }
     }
 }
@@ -68,6 +84,11 @@ impl Localize for ProjectError {
             ProjectError::RestoreFailed(error) => t!("project-restore-failed", error = error.clone()),
             ProjectError::Changed(revision) => t!("project-changed", revision = revision.to_string()),
             ProjectError::Io(error) => t!("project-io", error = error.clone()),
+            ProjectError::Works(error) => error.localize(),
+            ProjectError::BadPath(path) => t!("project-path-bad", path = path.clone()),
+            ProjectError::ArchiveUnreadable { path, error } => t!("project-archive-unreadable", path = path.clone(), error = error.clone()),
+            ProjectError::ArchiveInvalid(error) => t!("project-archive-invalid", error = error.clone()),
+            ProjectError::ExportExists(path) => t!("project-export-exists", path = path.clone()),
         }
     }
 }

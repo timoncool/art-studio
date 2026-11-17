@@ -11,6 +11,7 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
+use super::fail::Fail;
 use super::http::{joined, refuse};
 use super::{carry, Localize};
 use crate::library::LibraryError;
@@ -21,8 +22,16 @@ fn status_of(error: &ProjectError) -> StatusCode {
     match error {
         ProjectError::NotFound(_) | ProjectError::BoardNotFound(_) | ProjectError::RestoreGone(_) => StatusCode::NOT_FOUND,
         ProjectError::Broken { .. } => StatusCode::UNPROCESSABLE_ENTITY,
-        ProjectError::NameEmpty | ProjectError::NameLong | ProjectError::BadSettings | ProjectError::BoardOrder => StatusCode::BAD_REQUEST,
-        ProjectError::Busy(_) | ProjectError::Exists | ProjectError::Changed(_) => StatusCode::CONFLICT,
+        ProjectError::NameEmpty
+        | ProjectError::NameLong
+        | ProjectError::BadSettings
+        | ProjectError::BoardOrder
+        | ProjectError::BadPath(_)
+        | ProjectError::ArchiveUnreadable { .. } => StatusCode::BAD_REQUEST,
+        ProjectError::ArchiveInvalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
+        ProjectError::Works(LibraryError::NotFound(_)) => StatusCode::NOT_FOUND,
+        ProjectError::Works(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        ProjectError::Busy(_) | ProjectError::Exists | ProjectError::Changed(_) | ProjectError::ExportExists(_) => StatusCode::CONFLICT,
         ProjectError::RestoreFailed(_) | ProjectError::Io(_) | ProjectError::History(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
@@ -35,21 +44,6 @@ pub(crate) fn failed(error: &ProjectError) -> Response {
 fn work_failed(error: LibraryError) -> Response {
     let status = if matches!(error, LibraryError::NotFound(_)) { StatusCode::NOT_FOUND } else { StatusCode::INTERNAL_SERVER_ERROR };
     refuse(status, error.code(), error.localize())
-}
-
-/// A refusal on its way to the answer, boxed so a `Result` of it stays small.
-struct Fail(Box<Response>);
-
-impl Fail {
-    fn of(response: Response) -> Self {
-        Fail(Box::new(response))
-    }
-}
-
-impl IntoResponse for Fail {
-    fn into_response(self) -> Response {
-        *self.0
-    }
 }
 
 fn body_of<T: DeserializeOwned>(body: Value) -> Result<T, Fail> {
@@ -97,8 +91,8 @@ pub(super) async fn list(State(state): State<AppState>, Query(asked): Query<Hash
         },
     };
     let limit = match asked.get("limit").map(|limit| limit.parse::<usize>()).transpose() {
+        Ok(Some(0)) | Err(_) => return refuse(StatusCode::BAD_REQUEST, "bad_request", "limit: a number of 1 or more"),
         Ok(limit) => limit,
-        Err(_) => return refuse(StatusCode::BAD_REQUEST, "bad_request", "limit: a number"),
     };
     let query = ListQuery { text: asked.get("q").cloned(), sort, limit };
     let running = running_by_project(&state).await;
@@ -133,7 +127,7 @@ pub(super) async fn create(State(state): State<AppState>, Json(body): Json<Value
 pub(super) async fn get(State(state): State<AppState>, AxPath(pid): AxPath<String>) -> Response {
     let projects = state.projects.clone();
     match blocking(move || projects.get(&pid)).await {
-        Ok(project) => Json(project).into_response(),
+        Ok(project) => ([(super::tools::REV_HEADER, project.project.revision.to_string())], Json(project)).into_response(),
         Err(fail) => fail.into_response(),
     }
 }
@@ -224,6 +218,69 @@ pub(super) async fn restore(State(state): State<AppState>, AxPath(pid): AxPath<S
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Copy {
+    #[serde(default)]
+    name: Option<String>,
+}
+
+/// POST /projects/{pid}/duplicate {name?}: a new project with the settings, history and boards of this one and a
+/// copy of every picture of it; nothing of the original changes. Answers `{project, works, missing}`.
+pub(super) async fn duplicate(State(state): State<AppState>, AxPath(pid): AxPath<String>, Json(body): Json<Value>) -> Response {
+    let asked: Copy = match body_of(body) {
+        Ok(asked) => asked,
+        Err(fail) => return fail.into_response(),
+    };
+    let (projects, library) = (state.projects.clone(), state.library.clone());
+    match blocking(move || projects.duplicate(&library, &pid, asked.name.as_deref())).await {
+        Ok(brought) => {
+            super::publish(json!({ "changed": "projects", "pid": brought.project.id, "by": super::context::current_actor() }));
+            super::publish(json!({ "changed": "works", "project": brought.project.id }));
+            Json(brought).into_response()
+        }
+        Err(fail) => fail.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OnDisk {
+    path: String,
+}
+
+/// POST /projects/{pid}/export {path}: the project and its pictures as one file. `path` is a full path of the file,
+/// or of a folder to write `<pid>.art-project.zip` into; a file that exists is not overwritten.
+pub(super) async fn export(State(state): State<AppState>, AxPath(pid): AxPath<String>, Json(body): Json<Value>) -> Response {
+    let asked: OnDisk = match body_of(body) {
+        Ok(asked) => asked,
+        Err(fail) => return fail.into_response(),
+    };
+    let (projects, library) = (state.projects.clone(), state.library.clone());
+    match blocking(move || projects.export(&library, &pid, std::path::Path::new(&asked.path))).await {
+        Ok(exported) => Json(exported).into_response(),
+        Err(fail) => fail.into_response(),
+    }
+}
+
+/// POST /projects/import {path}: a new project from a file `export` wrote, with its pictures as new works. A file
+/// that is not one is refused and nothing is made. Answers `{project, works, missing}`.
+pub(super) async fn import(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    let asked: OnDisk = match body_of(body) {
+        Ok(asked) => asked,
+        Err(fail) => return fail.into_response(),
+    };
+    let (projects, library) = (state.projects.clone(), state.library.clone());
+    match blocking(move || projects.import(&library, std::path::Path::new(&asked.path))).await {
+        Ok(brought) => {
+            super::publish(json!({ "changed": "projects", "pid": brought.project.id, "by": super::context::current_actor() }));
+            super::publish(json!({ "changed": "works", "project": brought.project.id }));
+            Json(brought).into_response()
+        }
+        Err(fail) => fail.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct BoardCreate {
     name: String,
     #[serde(default)]
@@ -289,8 +346,8 @@ pub(super) async fn board_delete(State(state): State<AppState>, AxPath((pid, boa
 /// GET /prompts/history?project=&q=&limit=: the latest prompts, newest first; of one project, or of all work.
 pub(super) async fn prompt_history(State(state): State<AppState>, Query(asked): Query<HashMap<String, String>>) -> Response {
     let limit = match asked.get("limit").map(|limit| limit.parse::<usize>()).transpose() {
-        Ok(limit) => limit.unwrap_or(HISTORY_KEPT).clamp(1, HISTORY_KEPT),
-        Err(_) => return refuse(StatusCode::BAD_REQUEST, "bad_request", "limit: a number"),
+        Ok(Some(0)) | Err(_) => return refuse(StatusCode::BAD_REQUEST, "bad_request", "limit: a number of 1 or more"),
+        Ok(limit) => limit.unwrap_or(HISTORY_KEPT).min(HISTORY_KEPT),
     };
     let (project, text) = (asked.get("project").filter(|project| !project.is_empty()).cloned(), asked.get("q").cloned());
     let projects = state.projects.clone();
@@ -328,6 +385,10 @@ mod tests {
             .route("/projects/{pid}", get(super::get).put(put).patch(super::patch).delete(delete))
             .route("/projects/{pid}/open", post(open))
             .route("/projects/{pid}/restore", post(restore))
+            .route("/projects/{pid}/duplicate", post(duplicate))
+            .route("/projects/{pid}/export", post(export))
+            .route("/projects/import", post(import))
+            .route("/tasks/plan", post(create_api::task_plan))
             .route("/projects/{pid}/boards", post(board_create))
             .route("/projects/{pid}/boards/{bid}", patch(board_update).delete(board_delete))
             .route("/prompts/history", get(prompt_history))
@@ -461,6 +522,50 @@ mod tests {
         let job = long["units"][0]["job_id"].as_str().unwrap();
         state.jobs.cancel(job).await.unwrap();
         state.jobs.wait(job, 30).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_read_names_the_revision_of_its_body_and_a_project_is_copied_packed_and_unpacked_over_http() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state_in(root.path());
+        let router = studio(&state);
+        let (_, _, made) = call(&router, Method::POST, "/projects", &[], Some(json!({ "name": "Kites" }))).await;
+        let pid = made["id"].as_str().unwrap().to_string();
+        let path = format!("/projects/{pid}");
+        call(&router, Method::PATCH, &path, &[(WINDOW, "tab-a")], Some(json!({ "pinned": true }))).await;
+        let (_, headers, read) = call(&router, Method::GET, &path, &[], None).await;
+        assert_eq!(headers[REV].to_str().unwrap(), read["revision"].to_string());
+
+        let recipe = json!({ "model": "mock", "prompt": "a red kite", "width": 64, "height": 64, "steps": 2, "project": pid });
+        let (_, _, planned) = call(&router, Method::POST, "/tasks/plan", &[], Some(recipe.clone())).await;
+        assert!(planned["error"].is_null(), "a plan takes the same body as a task: {planned}");
+        let (_, _, task) = call(&router, Method::POST, "/tasks", &[], Some(recipe)).await;
+        finished(&state, &task).await;
+
+        let (status, _, copy) = call(&router, Method::POST, &format!("{path}/duplicate"), &[], Some(json!({}))).await;
+        assert_eq!((status, copy["works"].clone(), copy["project"]["name"].clone()), (StatusCode::OK, json!(1), json!("Kites (copy)")), "{copy}");
+        let copied = copy["project"]["id"].as_str().unwrap();
+        let (_, _, works) = call(&router, Method::GET, &format!("/works?project={copied}"), &[], None).await;
+        assert_eq!(works["works"].as_array().unwrap().len(), 1);
+
+        let folder = root.path().join("out");
+        std::fs::create_dir_all(&folder).unwrap();
+        let (status, _, packed) = call(&router, Method::POST, &format!("{path}/export"), &[], Some(json!({ "path": folder.display().to_string() }))).await;
+        assert_eq!(status, StatusCode::OK, "{packed}");
+        let file = packed["path"].as_str().unwrap().to_string();
+        let (status, _, again) = call(&router, Method::POST, &format!("{path}/export"), &[], Some(json!({ "path": file }))).await;
+        assert_eq!((status, again["error"].clone()), (StatusCode::CONFLICT, json!("project_export_exists")));
+        let (status, _, brought) = call(&router, Method::POST, "/projects/import", &[], Some(json!({ "path": file }))).await;
+        assert_eq!((status, brought["works"].clone()), (StatusCode::OK, json!(1)), "{brought}");
+        let (status, _, bad) = call(&router, Method::POST, "/projects/import", &[], Some(json!({ "path": root.path().join("none.zip").display().to_string() }))).await;
+        assert_eq!((status, bad["error"].clone()), (StatusCode::BAD_REQUEST, json!("project_path_bad")));
+        let (_, _, listed) = call(&router, Method::GET, "/projects", &[], None).await;
+        assert_eq!(listed["total"], 3);
+
+        let (status, ..) = call(&router, Method::GET, "/projects?limit=0", &[], None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, ..) = call(&router, Method::GET, "/prompts/history?limit=0", &[], None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

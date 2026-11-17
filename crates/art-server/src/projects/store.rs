@@ -12,7 +12,7 @@ use super::listing::{arrange, Entry, ListQuery};
 use super::model::{Board, Broken, HistoryItem, Project, Shown, Summary, NAME_MAX, VERSION};
 
 /// The most the settings of one project may weigh once written.
-const SETTINGS_MAX_BYTES: usize = 1 << 20;
+pub(super) const SETTINGS_MAX_BYTES: usize = 1 << 20;
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub(crate) struct Listing {
@@ -37,13 +37,13 @@ pub(crate) struct BoardEdit {
 /// The projects folder `<data>/projects/<pid>/project.json` and the global prompt history. One lock orders every
 /// read-modify-write of those files.
 pub(crate) struct Projects {
-    dir: PathBuf,
+    pub(super) dir: PathBuf,
     history: PathBuf,
     bin: Box<dyn Bin>,
     lock: Mutex<()>,
 }
 
-fn now() -> u64 {
+pub(super) fn now() -> u64 {
     crate::platform::time::unix_seconds()
 }
 
@@ -68,7 +68,7 @@ fn write_plain(dir: &Path, project: &Project) -> Result<(), String> {
     crate::platform::fs::write_atomic(&dir.join("project.json"), &bytes)
 }
 
-fn clean_name(text: &str) -> Result<String, ProjectError> {
+pub(super) fn clean_name(text: &str) -> Result<String, ProjectError> {
     let name = text.trim();
     if name.is_empty() {
         return Err(ProjectError::NameEmpty);
@@ -98,7 +98,7 @@ impl Projects {
         Projects { bin, ..Projects::new(data) }
     }
 
-    fn guard(&self) -> MutexGuard<'_, ()> {
+    pub(super) fn guard(&self) -> MutexGuard<'_, ()> {
         self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
@@ -109,7 +109,7 @@ impl Projects {
         Ok(self.dir.join(pid))
     }
 
-    fn load(&self, pid: &str) -> Result<Project, ProjectError> {
+    pub(super) fn load(&self, pid: &str) -> Result<Project, ProjectError> {
         let dir = self.dir_of(pid)?;
         if !dir.is_dir() {
             return Err(ProjectError::NotFound(pid.to_string()));
@@ -193,7 +193,7 @@ impl Projects {
         self.get(pid).map(|_| ())
     }
 
-    fn write_revised(&self, pid: &str, project: &mut Project) -> Result<(), ProjectError> {
+    pub(super) fn write_revised(&self, pid: &str, project: &mut Project) -> Result<(), ProjectError> {
         let dir = self.dir_of(pid)?;
         crate::app::save_with_revision(&dir, |revision, author| {
             project.revision = revision;
@@ -203,7 +203,7 @@ impl Projects {
         .map_err(|error| saved_over(pid, error))
     }
 
-    fn default_name(&self) -> Result<String, ProjectError> {
+    pub(super) fn default_name(&self) -> Result<String, ProjectError> {
         let taken: Vec<String> = self
             .scan()?
             .into_iter()
@@ -216,6 +216,15 @@ impl Projects {
         Ok(name.expect("a number is free"))
     }
 
+    pub(super) fn fresh_pid(&self) -> String {
+        loop {
+            let candidate = crate::platform::ids::new_id();
+            if !self.dir.join(&candidate).exists() {
+                return candidate;
+            }
+        }
+    }
+
     /// A new project; an empty name takes the next numbered default name.
     pub(crate) fn create(&self, name: Option<&str>) -> Result<Shown, ProjectError> {
         let _guard = self.guard();
@@ -223,12 +232,7 @@ impl Projects {
             Some(name) => clean_name(name)?,
             None => self.default_name()?,
         };
-        let pid = loop {
-            let candidate = crate::platform::ids::new_id();
-            if !self.dir.join(&candidate).exists() {
-                break candidate;
-            }
-        };
+        let pid = self.fresh_pid();
         let dir = self.dir.join(&pid);
         std::fs::create_dir_all(&dir).map_err(|error| ProjectError::Io(format!("{}: {error}", dir.display())))?;
         let mut project = Project::fresh(name, now());
@@ -299,7 +303,6 @@ impl Projects {
         let _guard = self.guard();
         match self.load(pid) {
             Ok(project) if running > 0 => Err(ProjectError::Busy(project.name)),
-            // a project that does not open can still be deleted, so it does not stay in the list for good
             Ok(_) | Err(ProjectError::Broken { .. }) => self.bin.discard(&self.dir_of(pid)?),
             Err(error) => Err(error),
         }

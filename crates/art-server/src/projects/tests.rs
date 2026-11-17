@@ -245,3 +245,160 @@ fn a_deleted_project_goes_to_the_bin_comes_back_and_a_busy_one_stays() {
     assert_eq!(back.project.name, "One");
     assert_eq!(projects.restore(&made.id).unwrap_err().code(), "project_exists");
 }
+
+/// A project with three works, two of them stamped with it and one only on its board, the second made from the
+/// first, and a work marked as liked.
+struct Sample {
+    library: crate::library::Library,
+    pid: String,
+    ids: Vec<String>,
+}
+
+fn sample(projects: &Projects, root: &Path) -> Sample {
+    use crate::library::{tests::new_work, Library, Parent};
+    let library = Library::new(root.join("lib"));
+    let made = projects.create(Some("Harbour")).unwrap();
+    let mut first = new_work("a red kite", 1);
+    first.project = Some(made.id.clone());
+    let first = library.add(first).unwrap();
+    let mut second = new_work("a blue kite", 2);
+    second.project = Some(made.id.clone());
+    second.parent = Some(Parent { work: first.id.clone(), relation: "refine".into() });
+    let second = library.add(second).unwrap();
+    let loose = library.add(new_work("a green kite", 3)).unwrap();
+    library.mark(&first.id, Some(true), None).unwrap();
+    let mut settings = Map::new();
+    settings.insert("steps".into(), json!(30));
+    projects.replace(&made.id, None, Some(settings)).unwrap();
+    projects.record_prompt(Some(&made.id), "a red kite").unwrap();
+    let ids = vec![first.id, second.id, loose.id];
+    projects.board_create(&made.id, "Best", vec![ids[1].clone(), ids[2].clone(), "gone1".into()]).unwrap();
+    Sample { library, pid: made.id, ids }
+}
+
+fn works_of(library: &crate::library::Library, pid: &str) -> Vec<crate::library::Summary> {
+    let mut found = library.list(&crate::library::Query { limit: 50, project: Some(pid.to_string()), ..Default::default() }).unwrap().works;
+    found.reverse();
+    found
+}
+
+#[test]
+fn a_duplicate_has_its_own_copies_of_the_pictures_and_the_original_stays_as_it_was() {
+    let _language = crate::i18n::test_language("en");
+    let root = tempfile::tempdir().unwrap();
+    let projects = store(root.path());
+    let sample = sample(&projects, root.path());
+    let before = projects.get(&sample.pid).unwrap();
+
+    let copy = projects.duplicate(&sample.library, &sample.pid, None).unwrap();
+    assert_eq!(copy.project.project.name, "Harbour (copy)");
+    assert_eq!((copy.works, copy.missing), (3, 1), "the stamped works and the board's, and the board's dangling id");
+    assert_ne!(copy.project.id, sample.pid);
+    assert_eq!(copy.project.project.settings["steps"], 30);
+    assert_eq!(copy.project.project.prompt_history[0].prompt, "a red kite");
+    assert!(!copy.project.project.pinned);
+
+    let made = works_of(&sample.library, &copy.project.id);
+    assert_eq!(made.len(), 3);
+    assert!(made.iter().all(|work| !sample.ids.contains(&work.id)), "new ids");
+    assert_eq!(made.iter().map(|work| work.seed).collect::<Vec<_>>(), [1, 2, 3], "oldest first, as they were made");
+    let board = &copy.project.project.boards[0];
+    assert_ne!(board.id, before.project.boards[0].id);
+    assert_eq!(board.works, [made[1].id.clone(), made[2].id.clone()], "the board names the copies, and drops what the library lost");
+    assert_eq!(made[1].parent.as_deref(), Some(made[0].id.as_str()), "a parent inside the project points at its copy");
+    let first = sample.library.get(&made[0].id).unwrap();
+    assert!(first.favorite, "the mark goes with the picture");
+    assert_eq!(sample.library.pixels(&made[0].id).unwrap().pixel(0, 0), sample.library.pixels(&sample.ids[0]).unwrap().pixel(0, 0));
+    assert_eq!(works_of(&sample.library, &sample.pid).iter().map(|work| work.id.clone()).collect::<Vec<_>>(), sample.ids[..2], "the original's works are the same");
+    assert_eq!(projects.get(&sample.pid).unwrap(), before, "the original project is not touched");
+
+    let named = projects.duplicate(&sample.library, &sample.pid, Some(" Second ")).unwrap();
+    assert_eq!(named.project.project.name, "Second");
+    assert_eq!(projects.duplicate(&sample.library, "neverwas1", None).unwrap_err().code(), "project_not_found");
+}
+
+#[test]
+fn a_project_packed_into_one_file_comes_back_as_a_new_project_every_time_and_a_bad_file_makes_nothing() {
+    let _language = crate::i18n::test_language("en");
+    let root = tempfile::tempdir().unwrap();
+    let projects = store(root.path());
+    let sample = sample(&projects, root.path());
+    let folder = root.path().join("out");
+    std::fs::create_dir_all(&folder).unwrap();
+
+    let exported = projects.export(&sample.library, &sample.pid, &folder).unwrap();
+    assert_eq!((exported.works, exported.missing), (3, 1));
+    let file = folder.join(format!("{}.art-project.zip", sample.pid));
+    assert_eq!(exported.path, file.display().to_string());
+    assert_eq!(projects.export(&sample.library, &sample.pid, &folder).unwrap_err().code(), "project_export_exists");
+    assert_eq!(projects.export(&sample.library, &sample.pid, Path::new("relative.zip")).unwrap_err().code(), "project_path_bad");
+    assert!(!folder.join(format!("{}.art-project.zip.part", sample.pid)).exists());
+
+    let first = projects.import(&sample.library, &file).unwrap();
+    let second = projects.import(&sample.library, &file).unwrap();
+    assert_ne!(first.project.id, second.project.id, "the same file twice makes two projects");
+    for brought in [&first, &second] {
+        assert_eq!(brought.project.project.name, "Harbour");
+        assert_eq!(brought.works, 3);
+        let made = works_of(&sample.library, &brought.project.id);
+        assert_eq!(made.len(), 3);
+        assert_eq!(made[1].parent.as_deref(), Some(made[0].id.as_str()));
+        assert_eq!(brought.project.project.boards[0].works, [made[1].id.clone(), made[2].id.clone()]);
+        assert_eq!(brought.project.project.settings["steps"], 30);
+        assert!(sample.library.get(&made[0].id).unwrap().favorite);
+        assert_eq!(sample.library.pixels(&made[2].id).unwrap().pixel(0, 0), &[3, 0, 0]);
+    }
+    assert_eq!(works_of(&sample.library, &sample.pid).len(), 2, "the original keeps its own works");
+
+    let count = |projects: &Projects| projects.list(&query(), local_day_start(), &no_jobs()).unwrap().total;
+    let projects_before = count(&projects);
+    let library_before = sample.library.list(&crate::library::Query { limit: 100, ..Default::default() }).unwrap().works.len();
+    let refuse = |path: &Path| projects.import(&sample.library, path).unwrap_err().code();
+    assert_eq!(refuse(Path::new("relative.zip")), "project_path_bad");
+    assert_eq!(refuse(&folder.join("absent.zip")), "project_path_bad");
+    let text = folder.join("text.zip");
+    std::fs::write(&text, b"not a zip").unwrap();
+    assert_eq!(refuse(&text), "project_archive_unreadable");
+
+    let rewritten = |name: &str, change: &dyn Fn(&mut Value), cut: Option<&str>| {
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&file).unwrap()).unwrap();
+        let mut manifest = Vec::new();
+        std::io::Read::read_to_end(&mut archive.by_name("manifest.json").unwrap(), &mut manifest).unwrap();
+        let mut manifest: Value = serde_json::from_slice(&manifest).unwrap();
+        change(&mut manifest);
+        let path = folder.join(name);
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("manifest.json", options).unwrap();
+        std::io::Write::write_all(&mut zip, manifest.to_string().as_bytes()).unwrap();
+        for row in 0..3 {
+            let entry = format!("works/{row:05}.png");
+            if cut == Some(entry.as_str()) {
+                continue;
+            }
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut archive.by_name(&entry).unwrap(), &mut bytes).unwrap();
+            zip.start_file(&entry, options).unwrap();
+            std::io::Write::write_all(&mut zip, if cut == Some("garble") && row == 2 { b"not a png" } else { &bytes }).unwrap();
+        }
+        zip.finish().unwrap();
+        path
+    };
+    assert_eq!(refuse(&rewritten("other.zip", &|manifest| manifest["format"] = json!("something"), None)), "project_archive_invalid");
+    assert_eq!(refuse(&rewritten("newer.zip", &|manifest| manifest["version"] = json!(2), None)), "project_archive_invalid");
+    assert_eq!(refuse(&rewritten("short.zip", &|_| {}, Some("works/00001.png"))), "project_archive_invalid");
+    assert_eq!(refuse(&rewritten("garbled.zip", &|_| {}, Some("garble"))), "not_a_picture", "the third picture fails after two were made");
+    assert_eq!(count(&projects), projects_before, "no project is made by a file that is refused");
+    let library_after = sample.library.list(&crate::library::Query { limit: 100, ..Default::default() }).unwrap().works.len();
+    assert_eq!(library_after, library_before, "the pictures made before the failure were taken back");
+}
+
+#[test]
+fn a_project_that_does_not_open_is_not_copied_or_packed() {
+    let root = tempfile::tempdir().unwrap();
+    let projects = store(root.path());
+    let sample = sample(&projects, root.path());
+    rewrite(root.path(), &sample.pid, |value| value["version"] = json!(9));
+    assert_eq!(projects.duplicate(&sample.library, &sample.pid, None).unwrap_err().code(), "project_unknown_version");
+    assert_eq!(projects.export(&sample.library, &sample.pid, root.path()).unwrap_err().code(), "project_unknown_version");
+}

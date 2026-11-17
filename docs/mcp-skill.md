@@ -36,7 +36,9 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Projects: `projects_list` (search, sort, groups pinned / today / week / earlier, `continue`), `project_create`,
   `project_get`, `project_open` (stamps the time, keeps the revision), `project_update` (the project's own settings
   and name, saved with a revision), `project_rename`, `project_pin`, `project_delete` (to the recycle bin; the
-  pictures stay), `project_restore`, `project_board_create`, `project_board_update` (rename, add, remove, order)
+  pictures stay), `project_restore`, `project_duplicate` (a copy with copies of its pictures), `project_export` (the
+  project and its pictures into one zip file at a full path) and `project_import` (a new project from such a file;
+  a file that is not one is refused and nothing is made), `project_board_create`, `project_board_update` (rename, add, remove, order)
   and `project_board_delete`; `prompt_history` (the latest 100 prompts, of all work or of one project, with a
   search).
 - Engines: `engines_status`, `engine_unload`.

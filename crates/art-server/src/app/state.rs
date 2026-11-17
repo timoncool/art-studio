@@ -4,7 +4,6 @@ use crate::jobs::store as job_store;
 use crate::{i18n, setup, JobQueue};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::response::Response;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -103,14 +102,14 @@ impl AppState {
         self.downloads.set_file_hooks(super::assets_api::installer(&self.catalog, &self.assets));
     }
 
-    pub(super) fn proj_dir(&self, pid: &str) -> Result<PathBuf, Response> {
+    pub(super) fn proj_dir(&self, pid: &str) -> Result<PathBuf, super::fail::Fail> {
         // the id is checked before it touches the file system: no separators, no `..`
         if !crate::platform::workspace::is_pid(pid) {
-            return Err((StatusCode::NOT_FOUND, "project not found").into_response());
+            return Err(super::fail::Fail::of((StatusCode::NOT_FOUND, "project not found").into_response()));
         }
         let d = self.workspace.join(pid);
         if !d.exists() {
-            return Err((StatusCode::NOT_FOUND, "project not found").into_response());
+            return Err(super::fail::Fail::of((StatusCode::NOT_FOUND, "project not found").into_response()));
         }
         Ok(d)
     }

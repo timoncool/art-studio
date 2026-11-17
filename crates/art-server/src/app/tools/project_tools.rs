@@ -84,6 +84,24 @@ pub(super) fn tools() -> Vec<Tool> {
             call: |args| post(format!("{}/restore", project_path(args)?), json!({})),
         },
         Tool {
+            name: "project_duplicate",
+            description: "Copy a project with its pictures: the new project gets the settings, prompt history and boards of this one, and a copy of every picture of it (the works stamped with it and those its boards name) as new works of the copy. The original and its pictures do not change. name defaults to '<name> (copy)'. Answers {project, works (how many pictures were copied), missing (board entries whose picture the library no longer has)}.",
+            schema: || object(json!({ "pid": pid(), "name": { "type": "string", "description": "at most 120 characters" } }), &["pid"]),
+            call: |args| post(format!("{}/duplicate", project_path(args)?), body_without(args, &["pid"])),
+        },
+        Tool {
+            name: "project_export",
+            description: "Pack a project and its pictures into one file (a zip) on this computer. path is a full path of the file to write, or of a folder, which gets <project id>.art-project.zip. A file that exists is never overwritten (project_export_exists). Answers {path, works, missing}.",
+            schema: || object(json!({ "pid": pid(), "path": { "type": "string", "description": "full path of the file or of an existing folder" } }), &["pid", "path"]),
+            call: |args| post(format!("{}/export", project_path(args)?), body_without(args, &["pid"])),
+        },
+        Tool {
+            name: "project_import",
+            description: "Make a new project from a file project_export wrote, with its pictures as new works; importing the same file twice makes two projects. A file that is not a project of this program, is damaged or is of a newer format is refused (project_archive_unreadable or project_archive_invalid) and nothing is made. Answers {project, works, missing}.",
+            schema: || object(json!({ "path": { "type": "string", "description": "full path of the file" } }), &["path"]),
+            call: |args| post("/projects/import".into(), body_without(args, &[])),
+        },
+        Tool {
             name: "project_board_create",
             description: "Add a named board (an ordered list of works) to a project, with works already on it. Answers the board and the project.",
             schema: || {
@@ -135,3 +153,4 @@ pub(super) fn tools() -> Vec<Tool> {
         },
     ]
 }
+

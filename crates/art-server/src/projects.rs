@@ -5,6 +5,7 @@
 
 mod bin;
 mod error;
+mod exchange;
 mod history;
 mod listing;
 mod model;
