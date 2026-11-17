@@ -252,6 +252,7 @@ families-unknown-file = El modelo no tiene el archivo { $id } para descargar.
 families-purpose = { $role } de { $models }
 families-needs-part = { $model } necesita un archivo: { $part }
 families-pick-installed = Esta cuantización ya está en el disco: se usa tal cual y no se cambia por otra.
+families-pick-chosen = Elegiste esta cuantización para el modelo: se usa en lugar de la que tomaría la tarjeta hasta que la elección vuelva a automática.
 families-pick-largest-that-fits = La cuantización más grande que cabe en la memoria de esta tarjeta junto con su codificador de texto.
 families-pick-largest-with-swap = La cuantización más grande que cabe en esta tarjeta si el codificador de texto sale de la memoria antes de que el modelo dibuje; cada imagen tarda un poco más.
 families-pick-smallest-with-offload = Ninguna cuantización cabe entera en la memoria de esta tarjeta: se ofrece la más pequeña y parte de ella queda en la memoria del equipo; funciona, pero es lento.

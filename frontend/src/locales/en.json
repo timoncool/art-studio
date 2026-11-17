@@ -757,6 +757,7 @@
       },
       "seconds": "~{{value}} s",
       "minutes": "~{{value}} min",
+      "otherStart": "{{time}}, measured on pictures that started otherwise (with or without loading the model)",
       "starting": "Starting the engine",
       "working": "Working",
       "picture": "Picture {{index}}/{{total}}",
@@ -947,7 +948,11 @@
       "calibrating": "Measuring…",
       "stale": "Some measures were taken on another driver and may be out of date. Calibrate again.",
       "peakOver": "The last picture took {{peak}} GB of the card, the plan said {{plan}} GB. Calibrate the model.",
-      "timeOff": "The last picture took {{took}} s, the plan said {{plan}} s. Calibrate the model."
+      "timeOff": "The last picture took {{took}} s, the plan said {{plan}} s. Calibrate the model.",
+      "quants": "Quantization chosen for a model",
+      "quantsHint": "Chosen by a way out of a memory problem. Automatic lets the card choose again.",
+      "quantWaiting": "not on disk yet: the model runs with its earlier quantization",
+      "quantAuto": "Automatic"
     },
     "uiLanguage": "Interface language",
     "uiLanguageHint": "Buttons, hints and messages of the studio",
@@ -1181,7 +1186,8 @@
     "pin": "Pin the model: do not unload it when idle",
     "unpin": "Unpin the model: let it leave when idle",
     "pinFailed": "The pin was not changed: {{reason}}. Try again or change it in Settings → Models → Memory.",
-    "readFailed": "The loaded model is not known: {{reason}}. It is asked again every few seconds."
+    "readFailed": "The loaded model is not known: {{reason}}. It is asked again every few seconds.",
+    "quantAuto": "{{model}}: quantization back to automatic (now {{quant}})"
   },
   "monitor": {
     "popOut": "Detach the resource monitor",

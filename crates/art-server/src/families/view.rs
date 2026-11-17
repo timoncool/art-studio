@@ -185,8 +185,9 @@ fn slots(doc: &Doc, family: &Family, disk: &dyn Disk) -> Vec<SlotView> {
         .collect()
 }
 
-pub(crate) fn family(doc: &Doc, family: &Family, vram: u64, disk: &dyn Disk, runs: &dyn Runs) -> FamilyView {
-    let picked = sets::pick(doc, family, vram, disk, None);
+/// `chosen`: the quantization a person chose for the family (`quant.<family>`), picked once it is on disk.
+pub(crate) fn family(doc: &Doc, family: &Family, vram: u64, disk: &dyn Disk, runs: &dyn Runs, chosen: Option<&str>) -> FamilyView {
+    let picked = sets::in_use(doc, family, vram, disk, chosen);
     let files = picked.as_ref().map(|picked| sets::files_of(doc, family, &picked.chosen, disk)).unwrap_or_default();
     let blocking = match &picked {
         Some(_) => sets::blocking(family, &files),
@@ -253,9 +254,10 @@ fn set(doc: &Doc, set: &Set, families: &[FamilyView], recommended: Option<&str>,
     }
 }
 
-pub(crate) fn overview(loaded: &super::store::Loaded, refreshes: super::store::Refreshes, vram: u64, disk: &dyn Disk, runs: &dyn Runs) -> Overview {
+/// `chosen` names the quantization a person chose for a family, by the family's id.
+pub(crate) fn overview(loaded: &super::store::Loaded, refreshes: super::store::Refreshes, vram: u64, disk: &dyn Disk, runs: &dyn Runs, chosen: &dyn Fn(&str) -> Option<String>) -> Overview {
     let doc = loaded.doc;
-    let families: Vec<FamilyView> = doc.families.iter().map(|one| family(doc, one, vram, disk, runs)).collect();
+    let families: Vec<FamilyView> = doc.families.iter().map(|one| family(doc, one, vram, disk, runs, chosen(&one.id).as_deref())).collect();
     let recommended = sets::recommended(doc, vram, runs).map(|set| set.id.clone());
     Overview {
         schema_version: doc.schema_version,

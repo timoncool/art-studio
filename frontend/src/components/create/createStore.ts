@@ -44,7 +44,8 @@ export type QueueOptions = { ahead?: boolean; planned?: number | null };
 export type PlanLine =
   | { state: "idle" }
   | { state: "asking" }
-  | { state: "ok"; fit: "fits" | "with_offload" | "does_not_fit"; seconds: number | null; width: number; height: number; problems: MemoryProblem[] }
+  /** `otherStart`: the seconds were measured on pictures that started otherwise (loading the model or not) than this one will. */
+  | { state: "ok"; fit: "fits" | "with_offload" | "does_not_fit"; seconds: number | null; otherStart: boolean; width: number; height: number; problems: MemoryProblem[] }
   | { state: "refused"; text: string; refusal: Refusal };
 
 type FormField = "aspect" | "exactSize" | "budget" | "sizeLock" | "steps" | "guidance" | "sampler" | "scheduler" | "raw" | "seed" | "seedMode" | "loop";
@@ -273,10 +274,10 @@ export const useCreate = create<State>((set, get) => {
       if (!recipe) return set({ plan: { state: "idle" } });
       set({ plan: { state: "asking" } });
       try {
-        const { plan, recipe: filled, problems } = await art.plan(recipe);
+        const { plan, recipe: filled, problems, time_source: source } = await art.plan(recipe);
         if (mine !== planAsk) return;
         const seconds = plan.seconds == null ? null : plan.seconds * (recipe.count ?? 1);
-        set({ plan: { state: "ok", fit: plan.fit, seconds, width: filled.width ?? 0, height: filled.height ?? 0, problems } });
+        set({ plan: { state: "ok", fit: plan.fit, seconds, otherStart: source === "measured_other_start", width: filled.width ?? 0, height: filled.height ?? 0, problems } });
       } catch (problem) {
         if (mine !== planAsk) return;
         const refusal = problem instanceof ArtError ? problem.refusal : {};
@@ -324,7 +325,8 @@ export const useCreate = create<State>((set, get) => {
       }
       const recipe = recipeOf(state);
       if (!recipe) return false;
-      const planned = state.plan.state === "ok" && state.plan.seconds != null ? state.plan.seconds / Math.max(1, recipe.count ?? 1) : null;
+      // a time measured on pictures that started otherwise does not set how long the queue waits
+      const planned = state.plan.state === "ok" && state.plan.seconds != null && !state.plan.otherStart ? state.plan.seconds / Math.max(1, recipe.count ?? 1) : null;
       await queue(recipe, undefined, { ahead, planned });
       return true;
     },

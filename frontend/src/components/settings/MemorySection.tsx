@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Gauge, Layers, Loader2, MemoryStick, Pin, Ruler, Scale, Timer, TriangleAlert } from "lucide-react";
+import { Gauge, Layers, Loader2, MemoryStick, Pin, RotateCcw, Ruler, Scale, Shrink, Timer, TriangleAlert } from "lucide-react";
 import { api } from "../../lib/api";
 import { art, type MemoryStatus, type ModelCard } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
@@ -159,6 +159,20 @@ export default function MemorySection() {
             {calibrating ? t("prefs.memory.calibrating") : t("prefs.memory.calibrate")}
           </button>
         </div>
+        {memory.quants.map((chosen) => (
+          <div key={chosen.family} className={row} data-quant={chosen.family}>
+            <Shrink size={15} className="shrink-0 text-[var(--color-accent-2)]" />
+            <span className="min-w-0 flex-1">
+              <span className={title}>{t("prefs.memory.quants")}</span>
+              <span className={`${hint} mono`}>{chosen.name} · {chosen.quant}</span>
+              <span className={hint}>{chosen.in_use ? t("prefs.memory.quantsHint") : t("prefs.memory.quantWaiting")}</span>
+            </span>
+            <button type="button" onClick={() => void change(`quant.${chosen.family}`, "auto")} disabled={saving === `quant.${chosen.family}`}
+              className="shrink-0 inline-flex items-center gap-1.5 rounded-md border border-[var(--color-border)] px-2.5 py-1 text-[12px] hover:border-[var(--color-accent)] disabled:opacity-60">
+              <RotateCcw size={12} />{t("prefs.memory.quantAuto")}
+            </button>
+          </div>
+        ))}
       </div>
       {stale && (
         <p className="flex items-start gap-1.5 text-[12px] text-[var(--color-warn)]"><TriangleAlert size={13} className="mt-0.5 shrink-0" />{t("prefs.memory.stale")}</p>

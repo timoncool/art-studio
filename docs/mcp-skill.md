@@ -67,10 +67,13 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Memory: `memory_status` (the memory rules, the cards with the one the engine computes on first and what a model
   may take of it, the loaded model and when it unloads, the measures of earlier runs, how the last run compared
   with its plan) and `memory_calibrate` (three short runs of a model; its plans then name a measured time and
-  peak). A plan's `time_source` is `measured_other_start` while only runs that started otherwise were measured
-  (the first picture loads the model, the next ones do not); such a time is not checked against the run. The rules are settings: `settings_set` with `memory_mode`, `vram_reserve_mb`, `vram_limit_mb`,
+  peak). A plan's `time_source` is `measured` when runs that start as it will (loading the model first or not)
+  answer its size; a picture of a loaded model is also timed by the steps after the first of the run that loaded
+  it. It is `measured_other_start` when only the other runs answer that size; such a time is not checked against
+  the run. The rules are settings: `settings_set` with `memory_mode`, `vram_reserve_mb`, `vram_limit_mb`,
   `idle_unload_seconds`, `pin_model`, `weights`, and `quant.<family>` for the quantization a model of the catalogue
-  runs with. A picture that does not fit is never made smaller by itself: `image_plan` answers `problems` with
+  runs with (`memory_status.quants` lists the choices; `auto` sets one back; `families_list` marks a chosen one
+  that is on disk as `pick.reason: chosen`). A picture that does not fit is never made smaller by itself: `image_plan` answers `problems` with
   `exits` (each exit's `setting` is the `settings_set` a click makes; a `smaller_quant` exit whose quantization is
   not installed also needs `families_install`), and a failed job carries the same in its `error_details`
   (`problems`, `plan_error` when the memory could not be planned again, and `symptoms` from the guide of known

@@ -85,11 +85,17 @@ mod tests {
         assert_eq!(memory["rules"]["pin"], false);
         assert!(memory["cards"].is_array() && memory["measures"].is_array());
 
-        for (key, value) in [("memory_mode", "ram"), ("vram_reserve_mb", "3072"), ("vram_limit_mb", "8192"), ("idle_unload_seconds", "0"), ("pin_model", "on"), ("weights", "full"), ("quant.krea2-turbo", "Q4_K_M"), ("quant.krea2-turbo", "auto")] {
+        assert_eq!(memory["quants"], json!([]), "no quantization chosen yet");
+        for (key, value) in [("memory_mode", "ram"), ("vram_reserve_mb", "3072"), ("vram_limit_mb", "8192"), ("idle_unload_seconds", "0"), ("pin_model", "on"), ("weights", "full"), ("quant.krea2-turbo", "Q4_K_M")] {
             let (status, answer) = call(&app, "POST", "/engine/select", Some(json!({ "key": key, "value": value }))).await;
             assert_eq!(status, 200, "{key}: {answer}");
         }
         let (_, memory) = call(&app, "GET", "/memory", None).await;
+        assert_eq!(memory["quants"], json!([{ "family": "krea2-turbo", "name": "Krea 2 Turbo", "quant": "Q4_K_M", "in_use": false }]), "the choice is named, its files not on disk");
+        let (status, _) = call(&app, "POST", "/engine/select", Some(json!({ "key": "quant.krea2-turbo", "value": "auto" }))).await;
+        assert_eq!(status, 200);
+        let (_, memory) = call(&app, "GET", "/memory", None).await;
+        assert_eq!(memory["quants"], json!([]), "back to the card's choice");
         assert_eq!(memory["rules"], json!({ "mode": "ram", "reserve_bytes": 3u64 << 30, "limit_bytes": 8u64 << 30, "idle": null, "pin": true, "weights": "full" }));
 
         for (key, value) in [("memory_mode", "turbo"), ("vram_reserve_mb", "1"), ("idle_unload_seconds", "5"), ("pin_model", "yes"), ("quant.krea2-turbo", "Q9_X"), ("quant.no-such-family", "Q4_K_M")] {
@@ -155,9 +161,9 @@ mod tests {
         let overrun = replanned["peak_overrun_bytes"].as_u64().unwrap();
         assert!(peak as f64 <= planned_bytes as f64 * 1.1 && planned_bytes == 6 * GIB + overrun, "{peak} against {planned_bytes}");
 
-        // the second picture has only the run that loaded the model to go by and says so
+        // the second picture is planned from the steps after the first of the run that loaded the model
         let (_, warm) = call(&app, "POST", "/tasks/plan", Some(recipe.clone())).await;
-        assert_eq!(warm["time_source"], "measured_other_start");
+        assert_eq!(warm["time_source"], "measured");
         let (_, task) = call(&app, "POST", "/tasks", Some(recipe.clone())).await;
         ended(&app, task["units"][0]["job_id"].as_str().unwrap()).await;
 

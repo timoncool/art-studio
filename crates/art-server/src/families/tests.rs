@@ -224,7 +224,7 @@ fn the_quantization_for_a_card_is_the_largest_that_fits_and_never_replaces_one_o
     assert_eq!((offload.card_bytes, offload.card_bytes + offload.ram_bytes), (6 * GIB - sets::RESERVE, on_six.need.swap_bytes), "the card is filled to its reserve, the rest is in the computer's memory");
     assert!(offload.ram_bytes > 0 && sets::pick(&doc, family, 8 * GIB, &empty, None).unwrap().offload.is_none());
     // every quantization gets the state on such a card, each with its own bytes
-    let view = super::view::family(&doc, family, 6 * GIB, &empty, &Engines(&[], &[]));
+    let view = super::view::family(&doc, family, 6 * GIB, &empty, &Engines(&[], &[]), None);
     assert!(view.variants.iter().all(|variant| variant.fit == Fit::FitsWithOffload && variant.offload.is_some_and(|offload| offload.card_bytes + offload.ram_bytes == variant.need.swap_bytes)));
     assert_eq!(view.pick.as_ref().map(|pick| (pick.fit, pick.offload)), Some((Fit::FitsWithOffload, Some(offload))));
     // a family of no set has no such card
@@ -255,7 +255,7 @@ fn a_model_counts_its_files_on_disk_and_names_the_missing_parts() {
     let doc = shipped();
     let runs = Engines(&["flux3-klein", "krea2-turbo"], &[]);
     let disk = Lengths::with(&doc, &["image-flux3-klein", "image-encoder-qwen3-vl-4b"]);
-    let klein = super::view::family(&doc, doc.family("flux3-klein").unwrap(), 8 * GIB, &disk, &runs);
+    let klein = super::view::family(&doc, doc.family("flux3-klein").unwrap(), 8 * GIB, &disk, &runs, None);
     assert_eq!((klein.files_on_disk, klein.files_total, klein.complete), (2, 5, false));
     let missing: Vec<(&str, u64)> = klein.missing.iter().map(|file| (file.id.as_str(), file.bytes)).collect();
     assert_eq!(missing, [("image-vae-flux2", 336_211_292), ("image-tae-flux2", 10_723_524), ("image-projector-qwen3-vl-4b", 836_180_576)]);
@@ -269,7 +269,7 @@ fn a_model_counts_its_files_on_disk_and_names_the_missing_parts() {
 
     // the preview decoder alone fills the group: nothing blocks, two files are still to fetch
     let mut with_tae = Lengths::with(&doc, &["image-flux3-klein", "image-encoder-qwen3-vl-4b", "image-tae-flux2"]);
-    let klein = super::view::family(&doc, doc.family("flux3-klein").unwrap(), 8 * GIB, &with_tae, &runs);
+    let klein = super::view::family(&doc, doc.family("flux3-klein").unwrap(), 8 * GIB, &with_tae, &runs, None);
     assert!(klein.blocking.is_empty());
     assert_eq!((klein.files_on_disk, klein.files_total), (3, 5));
 
@@ -282,7 +282,7 @@ fn a_model_counts_its_files_on_disk_and_names_the_missing_parts() {
     assert_eq!(vae(&with_tae, &next), Presence::Outdated);
 
     let nothing = Lengths::default();
-    let overview = overview(store().current(), Default::default(), 8 * GIB, &nothing, &runs);
+    let overview = overview(store().current(), Default::default(), 8 * GIB, &nothing, &runs, &|_| None);
     assert_eq!(overview.recommended_set.as_deref(), Some("flux3-klein"));
     let set = |id: &str| overview.sets.iter().find(|set| set.id == id).unwrap();
     assert!(set("flux3-klein").recommended && !set("qwen-image-21").recommended);
@@ -301,6 +301,30 @@ fn a_model_counts_its_files_on_disk_and_names_the_missing_parts() {
 }
 
 #[test]
+fn the_catalogue_marks_the_quantization_a_person_chose_once_it_is_on_disk() {
+    let doc = shipped();
+    let runs = Engines(&["flux3-klein"], &[]);
+    let family = doc.family("flux3-klein").unwrap();
+    let q8_files: Vec<&str> = family.variants.iter().find(|variant| variant.quant == "Q8_0").unwrap().files.values().map(String::as_str).collect();
+    let small = Lengths::with(&doc, &["image-flux3-klein", "image-encoder-qwen3-vl-4b"]);
+    let picked = |disk: &Lengths, chosen: Option<&str>| {
+        let view = super::view::family(&doc, family, 24 * GIB, disk, &runs, chosen);
+        let marked: Vec<String> = view.variants.iter().filter(|variant| variant.picked).map(|variant| variant.quant.clone()).collect();
+        let pick = view.pick.unwrap();
+        (pick.quant, pick.reason, marked)
+    };
+    assert_eq!(picked(&small, None), ("Q4_K_M".into(), "installed", vec!["Q4_K_M".to_string()]));
+    assert_eq!(picked(&small, Some("Q8_0")), ("Q4_K_M".into(), "installed", vec!["Q4_K_M".to_string()]), "a choice still on its way is not what runs");
+    let mut both = Lengths::with(&doc, &["image-flux3-klein", "image-encoder-qwen3-vl-4b"]);
+    both.0.extend(q8_files.iter().map(|id| doc.file(id).unwrap()).map(|file| (file.dest.clone(), file.bytes)));
+    let (quant, reason, marked) = picked(&both, Some("Q8_0"));
+    assert_eq!((quant.as_str(), reason, marked), ("Q8_0", "chosen", vec!["Q8_0".to_string()]));
+    assert!(super::words::pick("chosen") != super::words::pick("installed"), "the choice is named as a choice");
+    let (_, reason, _) = picked(&both, Some("Q4_K_M"));
+    assert_eq!(reason, "chosen", "a smaller one chosen against the larger one on disk");
+}
+
+#[test]
 fn a_set_that_will_not_run_is_never_the_one_recommended_and_says_why() {
     let doc = shipped();
     let nothing = Lengths::default();
@@ -314,7 +338,7 @@ fn a_set_that_will_not_run_is_never_the_one_recommended_and_says_why() {
     assert!(sets::recommended(&doc, 24 * GIB, &half).is_none(), "no set works: nothing is recommended");
     assert!(sets::recommended(&doc, 24 * GIB, &Engines(&[], &[])).is_none());
 
-    let overview = overview(store().current(), Default::default(), 24 * GIB, &nothing, &some);
+    let overview = overview(store().current(), Default::default(), 24 * GIB, &nothing, &some, &|_| None);
     assert_eq!(overview.recommended_set.as_deref(), Some("flux3-klein"));
     let set = |id: &str| overview.sets.iter().find(|set| set.id == id).unwrap();
     assert_eq!((set("flux3-klein").compat.state, set("flux3-klein").compat.reason, set("flux3-klein").wont_run.len()), (State::Works, "works", 0));
@@ -326,7 +350,7 @@ fn a_set_that_will_not_run_is_never_the_one_recommended_and_says_why() {
         assert_eq!(set.recommended, overview.recommended_set.as_deref() == Some(set.id.as_str()));
         assert!(!set.recommended || set.compat.state == State::Works, "{}", set.id);
     }
-    let half = super::view::overview(store().current(), Default::default(), 24 * GIB, &nothing, &half);
+    let half = super::view::overview(store().current(), Default::default(), 24 * GIB, &nothing, &half, &|_| None);
     assert_eq!(half.sets.iter().find(|set| set.id == "qwen-image-21").unwrap().wont_run, ["qwen-image-21"]);
     assert_eq!(half.recommended_set, None);
 }
@@ -348,7 +372,7 @@ fn the_least_card_of_a_model_is_the_card_its_smallest_files_fit() {
         assert_eq!(sets::pick(&doc, family, least - 1, &nothing, None).unwrap().fit, Fit::TooLarge, "{} on one byte less", family.id);
         // the figure is the model's, not the card's: the answer carries the same one for every card
         for card in cards {
-            let view = super::view::family(&doc, family, card, &nothing, &runs);
+            let view = super::view::family(&doc, family, card, &nothing, &runs, None);
             assert_eq!(view.memory_min_bytes, Some(least), "{} on {card} bytes", family.id);
             let fits = view.variants.iter().any(|variant| matches!(variant.fit, Fit::Fits | Fit::FitsWithSwap | Fit::FitsWithOffload));
             assert_eq!(fits, card >= least, "{} on {card} bytes: the least card and the marks agree", family.id);
@@ -367,7 +391,7 @@ fn the_least_card_of_a_model_is_the_card_its_smallest_files_fit() {
     // FLUX.3 Klein: the light set is for cards from 4 GB, whatever such a card answers above 3.5 GiB
     assert_eq!(least("flux3-klein"), Some(4 * GIB - GIB / 2));
     // the top set on the card of this computer: 24564 MiB is a 24 GB card
-    let minimax = super::view::family(&doc, doc.family("minimax-h3-image").unwrap(), 24564 * MIB, &nothing, &runs);
+    let minimax = super::view::family(&doc, doc.family("minimax-h3-image").unwrap(), 24564 * MIB, &nothing, &runs, None);
     assert!(minimax.memory_min_bytes.is_some_and(|least| least <= 24564 * MIB) && minimax.pick.as_ref().is_some_and(|pick| pick.fit != Fit::TooLarge));
     // a family of no set keeps the estimate: its files and the reserve
     assert!(least("flux3-klein-base").is_some_and(|least| least > 6 * GIB));
@@ -383,12 +407,12 @@ fn a_quantization_runs_well_from_the_card_that_holds_it_whole() {
     const MIB: u64 = 1 << 20;
     let mut seen = 0;
     for family in doc.families.iter().filter(|family| !family.variants.is_empty()) {
-        let view = super::view::family(&doc, family, 24564 * MIB, &nothing, &runs);
+        let view = super::view::family(&doc, family, 24564 * MIB, &nothing, &runs, None);
         let mut last = 0;
         for variant in &view.variants {
             let Some(gigabytes) = variant.runs_well_on_gb else { continue };
             // on a card sold as that many gigabytes the quantization stays whole, on the next smaller one it does not
-            let on = |gigabytes: u64| super::view::family(&doc, family, gigabytes * GIB - GIB / 2, &nothing, &runs).variants.into_iter().find(|other| other.quant == variant.quant).unwrap().fit;
+            let on = |gigabytes: u64| super::view::family(&doc, family, gigabytes * GIB - GIB / 2, &nothing, &runs, None).variants.into_iter().find(|other| other.quant == variant.quant).unwrap().fit;
             assert_eq!(on(u64::from(gigabytes)), Fit::Fits, "{} {} on {gigabytes} GB", family.id, variant.quant);
             if let Some(below) = sets::SOLD_GB.iter().rev().find(|sold| **sold < gigabytes) {
                 assert_ne!(on(u64::from(*below)), Fit::Fits, "{} {} on the card sold below", family.id, variant.quant);
@@ -654,7 +678,7 @@ fn a_data_folder_is_read_by_the_lengths_of_its_files() {
     put("image-vae-wan21", Some(3));
     std::fs::create_dir_all(root.path().join("models/image/krea2-identity-edit-r128.safetensors")).unwrap();
     let disk = Folder::new(root.path());
-    let krea = super::view::family(&doc, doc.family("krea2-turbo").unwrap(), 0, &disk, &Engines(&["krea2-turbo"], &[]));
+    let krea = super::view::family(&doc, doc.family("krea2-turbo").unwrap(), 0, &disk, &Engines(&["krea2-turbo"], &[]), None);
     let seen: Vec<(&str, Presence)> = krea.files.iter().map(|file| (file.id.as_str(), file.presence)).collect();
     assert_eq!(
         seen,

@@ -177,7 +177,7 @@ export function RouteLine({ model, busy }: { model: ModelCard | undefined; busy:
       {route.size && <span className="cr-route-part mono">{route.size.width} × {route.size.height}</span>}
       <span className="cr-route-part">{t("create.launch.formula", { count: route.pictures })}</span>
       <span className="cr-route-part cr-route-to"><ArrowRight size={13} aria-hidden="true" />{t("create.launch.toGallery")}</span>
-      {planned && <span className="cr-route-part mono">{t(planned.key, planned.values ?? {})}</span>}
+      {planned && <span className="cr-route-part mono">{route.otherStart ? t("create.launch.otherStart", { time: t(planned.key, planned.values ?? {}) }) : t(planned.key, planned.values ?? {})}</span>}
       {route.slower && <span className="cr-route-part warn">{t("create.withOffload")}</span>}
     </div>
   );

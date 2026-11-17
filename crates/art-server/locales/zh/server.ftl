@@ -243,6 +243,7 @@ families-unknown-file = 该模型没有可下载的文件 { $id }。
 families-purpose = { $models } 的{ $role }
 families-needs-part = { $model } 需要一个文件：{ $part }
 families-pick-installed = 这个量化版本已在磁盘上：按原样使用，不会换成别的版本。
+families-pick-chosen = 这个量化版本是你为该模型选择的：在改回自动之前，它会代替显卡本会选择的版本。
 families-pick-largest-that-fits = 能与文本编码器一起放进这块显卡显存的最大量化版本。
 families-pick-largest-with-swap = 让文本编码器在模型绘制前离开显存时，这块显卡能放下的最大量化版本；每张图片会稍慢一些。
 families-pick-smallest-with-offload = 没有任何量化版本能完整放进这块显卡的显存：提供最小的版本，其中一部分留在内存里，可以运行，但速度较慢。

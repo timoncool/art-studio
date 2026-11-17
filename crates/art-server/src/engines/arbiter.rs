@@ -29,6 +29,12 @@ pub(crate) struct Machine {
 pub(crate) trait Probe: Send + Sync {
     /// `on_card` is false for an engine that computes on the processor: it has no card to budget.
     fn now(&self, on_card: bool) -> Machine;
+
+    /// Milliseconds on the clock the steps of a run are timed by, from any fixed moment.
+    fn clock_ms(&self) -> f64 {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.0
+    }
 }
 
 pub(crate) struct Drivers;
@@ -71,6 +77,10 @@ impl Probe for DrawingFirst {
             machine.cards.insert(0, drawing);
         }
         machine
+    }
+
+    fn clock_ms(&self) -> f64 {
+        self.inner.clock_ms()
     }
 }
 

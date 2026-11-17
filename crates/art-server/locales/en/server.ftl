@@ -252,6 +252,7 @@ families-unknown-file = The model has no file { $id } to download.
 families-purpose = { $role } of { $models }
 families-needs-part = { $model } needs a file: { $part }
 families-pick-installed = This quantization is on disk: it is used as it is and is not swapped for another.
+families-pick-chosen = You chose this quantization for the model: it is used instead of the one the card would take, until the choice is set back to automatic.
 families-pick-largest-that-fits = The largest quantization that stays in this card's memory together with its text encoder.
 families-pick-largest-with-swap = The largest quantization that fits this card when the text encoder leaves the memory before the model draws; each picture takes a little longer.
 families-pick-smallest-with-offload = No quantization fits this card's memory whole: the smallest one is offered and part of it is kept in the computer's memory, which works and is slow.

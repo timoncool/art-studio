@@ -765,6 +765,7 @@
       },
       "seconds": "~{{value}} s",
       "minutes": "~{{value}} min",
+      "otherStart": "{{time}}, medido em imagens iniciadas de outro modo (com ou sem carregar o modelo)",
       "starting": "Iniciando o motor",
       "working": "Em andamento",
       "picture": "Imagem {{index}}/{{total}}",
@@ -959,7 +960,11 @@
       "calibrating": "Medindo…",
       "stale": "Algumas medidas foram feitas com outro driver e podem estar desatualizadas. Calibre de novo.",
       "peakOver": "A última imagem ocupou {{peak}} GB da placa e o plano dizia {{plan}} GB. Calibre o modelo.",
-      "timeOff": "A última imagem levou {{took}} s e o plano dizia {{plan}} s. Calibre o modelo."
+      "timeOff": "A última imagem levou {{took}} s e o plano dizia {{plan}} s. Calibre o modelo.",
+      "quants": "Quantização escolhida para um modelo",
+      "quantsHint": "Escolhida como saída de um problema de memória. Automática deixa a placa escolher de novo.",
+      "quantWaiting": "ainda não está no disco: o modelo segue com a quantização anterior",
+      "quantAuto": "Automática"
     },
     "uiLanguage": "Idioma da interface",
     "uiLanguageHint": "Botões, dicas e mensagens do estúdio",
@@ -1194,7 +1199,8 @@
     "pin": "Fixar o modelo: não descarregar quando ocioso",
     "unpin": "Soltar o modelo: deixar sair quando ocioso",
     "pinFailed": "A fixação não mudou: {{reason}}. Tente de novo ou altere em Configurações → Modelos → Memória.",
-    "readFailed": "Não se sabe qual modelo está carregado: {{reason}}. A consulta se repete a cada poucos segundos."
+    "readFailed": "Não se sabe qual modelo está carregado: {{reason}}. A consulta se repete a cada poucos segundos.",
+    "quantAuto": "{{model}}: quantização de volta para automática (agora {{quant}})"
   },
   "monitor": {
     "popOut": "Destacar o monitor de recursos",

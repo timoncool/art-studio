@@ -5,7 +5,7 @@ import { api, SELECTION_CHANGED } from "../../lib/api";
 import { art, type MemoryStatus } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
 import { MODES } from "../settings/memoryLogic";
-import { loadedLine } from "./memoryPinLogic";
+import { loadedLine, quantCommands } from "./memoryPinLogic";
 
 /** The model in memory, in the header: its name, what it holds on the card and when it leaves; the pin keeps it loaded. */
 export default function MemoryPin() {
@@ -29,13 +29,13 @@ export default function MemoryPin() {
     if (!set) return;
     art.models().then((models) => setNames(Object.fromEntries(models.map((model) => [model.id, model.name]))), (problem: unknown) => console.warn("[memory] the model names were not read:", problem));
   }, [set]);
-  const rules = memory?.rules;
   const change = (key: string, value: string) => {
     api.setSelection(key, value).then(() => { setFailed(null); load(); }, (problem: unknown) => setFailed(problem instanceof Error ? problem.message : String(problem)));
   };
-  useCommands("memory", rules ? [
+  useCommands("memory", memory ? [
     ...MODES.map((mode) => ({ id: `memory-mode-${mode}`, label: `${t("prefs.memory.mode")}: ${t(`prefs.memory.modes.${mode}`)}`, group: t("prefs.memory.title"), run: () => change("memory_mode", mode) })),
-    { id: "memory-pin", label: rules.pin ? t("prefs.memory.unpin") : t("prefs.memory.pinNow"), group: t("prefs.memory.title"), run: () => change("pin_model", rules.pin ? "off" : "on") },
+    { id: "memory-pin", label: memory.rules.pin ? t("prefs.memory.unpin") : t("prefs.memory.pinNow"), group: t("prefs.memory.title"), run: () => change("pin_model", memory.rules.pin ? "off" : "on") },
+    ...quantCommands(memory.quants).map((command) => ({ id: command.id, label: t("memory.quantAuto", { model: command.model, quant: command.quant }), group: t("prefs.memory.title"), run: () => change(command.setting.key, command.setting.value) })),
   ] : []);
   if (unread) {
     const said = t("memory.readFailed", { reason: unread });

@@ -39,6 +39,7 @@ pub(crate) fn needs(model: &str, part: PartRole) -> String {
 pub(crate) fn pick(reason: &str) -> String {
     match reason {
         "installed" => t!("families-pick-installed"),
+        "chosen" => t!("families-pick-chosen"),
         "largest_that_fits" => t!("families-pick-largest-that-fits"),
         "largest_with_swap" => t!("families-pick-largest-with-swap"),
         "smallest_with_offload" => t!("families-pick-smallest-with-offload"),

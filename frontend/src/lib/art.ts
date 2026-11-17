@@ -67,12 +67,15 @@ export type Planned = { recipe: Recipe; plan: Plan; problems: MemoryProblem[]; t
 export type MemoryRules = { mode: "auto" | "ram" | "disk"; reserve_bytes: number; limit_bytes: number | null; idle: number | null; pin: boolean; weights: "quant" | "full" };
 export type MemoryCard = { index: number; name: string; total_bytes: number; free_bytes: number; shared: boolean; counted_total_bytes: number; counted_free_bytes: number };
 export type MemoryMeasure = { engine: string; set: string; backend: string; offload: boolean; calibrated: boolean; driver: string | null; stale: boolean; runs: number; last_at: number | null };
+export type ChosenQuant = { family: string; name: string; quant: string; in_use: boolean };
 export type MemoryStatus = {
   rules: MemoryRules;
   limits: { vram_reserve_mb: [number, number]; vram_limit_mb: [number, number]; idle_unload_seconds: [number, number] };
   cards: MemoryCard[]; ram: { total_bytes: number; free_bytes: number }; budget: { card_bytes: number | null; ram_bytes: number };
   status: { busy: boolean; loaded: { engine: string; set: string; family: string; vram_bytes: number | null; idle_seconds: number; pinned: boolean; unloads_in_seconds: number | null } | null };
   driver: string | null; measures: MemoryMeasure[];
+  /** The quantization a person chose per family; `in_use` is false while its files are not on disk. */
+  quants: ChosenQuant[];
   last_run: { set: string; planned_vram_bytes: number; peak_vram_bytes: number | null; peak_within: boolean | null; planned_seconds: number | null; seconds: number; time_within: boolean | null; symptom: Symptom | null } | null;
 };
 /** A picture an installed file keeps with the prompt and the settings it was made with. */

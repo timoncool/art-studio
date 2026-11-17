@@ -252,6 +252,7 @@ families-unknown-file = O modelo não tem o arquivo { $id } para baixar.
 families-purpose = { $role } de { $models }
 families-needs-part = { $model } precisa de um arquivo: { $part }
 families-pick-installed = Esta quantização já está no disco: ela é usada como está e não é trocada por outra.
+families-pick-chosen = Você escolheu esta quantização para o modelo: ela é usada no lugar da que a placa escolheria, até a escolha voltar para automática.
 families-pick-largest-that-fits = A maior quantização que cabe na memória desta placa junto com o codificador de texto.
 families-pick-largest-with-swap = A maior quantização que cabe nesta placa se o codificador de texto sair da memória antes de o modelo desenhar; cada imagem leva um pouco mais de tempo.
 families-pick-smallest-with-offload = Nenhuma quantização cabe inteira na memória desta placa: a menor é oferecida e parte dela fica na memória do computador; funciona, mas é lento.

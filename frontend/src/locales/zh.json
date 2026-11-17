@@ -749,6 +749,7 @@
       },
       "seconds": "约 {{value}} 秒",
       "minutes": "约 {{value}} 分钟",
+      "otherStart": "{{time}}，依据启动方式不同的图片测得（是否先加载模型）",
       "starting": "正在启动引擎",
       "working": "正在处理",
       "picture": "图片 {{index}}/{{total}}",
@@ -935,7 +936,11 @@
       "calibrating": "正在测量…",
       "stale": "部分测量是在另一个驱动上做的，可能已过时。请重新校准。",
       "peakOver": "上一张图片占用了显卡 {{peak}} GB，计划为 {{plan}} GB。请校准该模型。",
-      "timeOff": "上一张图片用了 {{took}} 秒，计划为 {{plan}} 秒。请校准该模型。"
+      "timeOff": "上一张图片用了 {{took}} 秒，计划为 {{plan}} 秒。请校准该模型。",
+      "quants": "为模型选择的量化版本",
+      "quantsHint": "由内存不足时的解决办法选定。选“自动”后重新由显卡决定。",
+      "quantWaiting": "尚未下载到磁盘：模型仍使用原来的量化版本",
+      "quantAuto": "自动"
     },
     "uiLanguage": "界面语言",
     "uiLanguageHint": "工作室的按钮、提示和消息",
@@ -1168,7 +1173,8 @@
     "pin": "固定模型：空闲时不卸载",
     "unpin": "取消固定：空闲时让模型卸载",
     "pinFailed": "固定状态未更改：{{reason}}。请重试，或在 设置 → 模型 → 内存 中更改。",
-    "readFailed": "无法得知已加载的模型：{{reason}}。程序每隔几秒会再次查询。"
+    "readFailed": "无法得知已加载的模型：{{reason}}。程序每隔几秒会再次查询。",
+    "quantAuto": "{{model}}：量化版本改回自动（当前 {{quant}}）"
   },
   "monitor": {
     "popOut": "分离资源监视器",

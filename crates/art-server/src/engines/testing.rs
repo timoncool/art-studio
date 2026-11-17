@@ -2,7 +2,7 @@
 //! one that takes memory of a machine a test describes.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -58,11 +58,13 @@ pub(crate) struct FakeMachine {
     /// How many times the machine still answers the numbers of before an unload: a driver gives memory back late.
     pub(crate) lag: AtomicU32,
     late: Mutex<u64>,
+    /// The clock steps are timed by: moved on by the heavy engine as its steps take their counted time.
+    clock_ms: AtomicU64,
 }
 
 impl FakeMachine {
     pub(crate) fn new(cards: Vec<CardNow>, free_ram: u64) -> Arc<Self> {
-        Arc::new(FakeMachine { machine: Mutex::new(Machine { cards, total_ram: free_ram, free_ram }), lag: AtomicU32::new(0), late: Mutex::new(0) })
+        Arc::new(FakeMachine { machine: Mutex::new(Machine { cards, total_ram: free_ram, free_ram }), lag: AtomicU32::new(0), late: Mutex::new(0), clock_ms: AtomicU64::new(0) })
     }
 
     pub(crate) fn card(total: u64, free: u64) -> CardNow {
@@ -100,6 +102,30 @@ impl Probe for FakeMachine {
             machine.cards.clear();
         }
         machine
+    }
+
+    fn clock_ms(&self) -> f64 {
+        self.clock_ms.load(Ordering::SeqCst) as f64
+    }
+}
+
+/// Moves the fake machine's clock on by the counted time of each step it passes on.
+struct Counted<'a> {
+    sink: &'a mut dyn Sink,
+    machine: &'a FakeMachine,
+    step_ms: u64,
+}
+
+impl Sink for Counted<'_> {
+    fn progress(&mut self, progress: art_engine_api::Progress) {
+        if progress.stage == art_engine_api::Stage::Sampling {
+            self.machine.clock_ms.fetch_add(self.step_ms, Ordering::SeqCst);
+        }
+        self.sink.progress(progress);
+    }
+
+    fn preview(&mut self, image: &art_engine_api::Pixels) {
+        self.sink.preview(image);
     }
 }
 
@@ -218,12 +244,13 @@ impl Engine for Heavy {
         let offloaded = budget.vram_bytes.is_some() && on_card < self.weights;
         let mut plain = request.clone();
         plain.raw.remove("tiled_decode");
-        let mut output = self.inner.run(&plain, cancel, sink)?;
+        // a step of the test engine takes 2 ms: counted as a second each, so the times of a plan are whole numbers
+        let step_ms = 1000 * if offloaded { self.slow as u64 } else { 1 };
+        let mut output = self.inner.run(&plain, cancel, &mut Counted { sink, machine: &self.machine, step_ms })?;
         if self.fail_decode.swap(false, Ordering::SeqCst) {
             return Err(EngineError::OutOfMemory { needed_bytes: 0, budget_bytes: 0 });
         }
-        // a step of the test engine takes 2 ms: counted as a second each, so the times of a plan are whole numbers
-        output.timings.steps_ms = request.steps as u64 * 1000 * if offloaded { self.slow as u64 } else { 1 };
+        output.timings.steps_ms = request.steps as u64 * step_ms;
         output.timings.decode_ms = 0;
         output.peak_vram_bytes = budget.vram_bytes.map(|_| on_card + work + self.beside_budget);
         Ok(output)

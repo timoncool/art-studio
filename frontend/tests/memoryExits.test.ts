@@ -38,7 +38,7 @@ function fixes(ran: MemoryExit[]): Fixes {
 describe("a memory problem of the plan on the main button", () => {
   it("is one problem with every way out as a button", () => {
     const ran: MemoryExit[] = [];
-    const plan: PlanLine = { state: "ok", fit: "with_offload", seconds: null, width: 1024, height: 1024, problems: [larger] };
+    const plan: PlanLine = { state: "ok", fit: "with_offload", seconds: null, otherStart: false, width: 1024, height: 1024, problems: [larger] };
     const problems = launchProblems(form(plan), fixes(ran));
     expect(blocking(problems)).toHaveLength(1);
     const [problem] = problems;
@@ -74,9 +74,9 @@ describe("a memory problem of the plan on the main button", () => {
   });
 
   it("a plan that does not fit and names no problem keeps the plain refusal", () => {
-    const plan: PlanLine = { state: "ok", fit: "does_not_fit", seconds: null, width: 1024, height: 1024, problems: [] };
+    const plan: PlanLine = { state: "ok", fit: "does_not_fit", seconds: null, otherStart: false, width: 1024, height: 1024, problems: [] };
     expect(launchProblems(form(plan), fixes([])).map((problem) => problem.id)).toEqual(["does-not-fit"]);
-    const fitting: PlanLine = { state: "ok", fit: "with_offload", seconds: 30, width: 1024, height: 1024, problems: [] };
+    const fitting: PlanLine = { state: "ok", fit: "with_offload", seconds: 30, otherStart: false, width: 1024, height: 1024, problems: [] };
     expect(launchProblems(form(fitting), fixes([]))).toEqual([]);
   });
 });

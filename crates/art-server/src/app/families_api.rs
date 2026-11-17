@@ -43,7 +43,9 @@ fn overview(state: &AppState) -> Value {
     let network = families::network(&state.models_root);
     let store = families::store();
     let disk = Folder::new(&state.repo_root);
-    let view = families::overview(store.current(), store.refreshes(), state.engines.card_for_fit(), &disk, &EngineRuns::of(&state.engines));
+    let selection = crate::engines::selection::load_selection(&state.models_root);
+    let chosen = |family: &str| crate::models::chosen_quant(&selection, family);
+    let view = families::overview(store.current(), store.refreshes(), state.engines.card_for_fit(), &disk, &EngineRuns::of(&state.engines), &chosen);
     let mut answer = json!(view);
     // the speed of a model here is what its runs on this computer measured; a model never run has none
     for family in answer["families"].as_array_mut().into_iter().flatten() {

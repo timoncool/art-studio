@@ -10,6 +10,7 @@ import { useCreate } from "./createStore";
 import { useSections } from "./sections";
 import { LaunchWorkActions } from "./LaunchParts";
 import { useLaunchKeys } from "./useLaunch";
+import { useReplanOnSettings } from "./useReplan";
 import { shownOf } from "./taskViews";
 import { withoutWorks } from "./feedLogic";
 import { useFeed } from "./feedStore";
@@ -61,6 +62,7 @@ export default function CreateScreen() {
   const planKey = useCreate((s) => [s.modelId, s.prompt.trim(), s.aspect, s.exactSize ? `${s.exactSize.width}x${s.exactSize.height}` : "", s.count, s.steps, sectionsRevision].join("|"));
   useModeKeys();
   useLaunchKeys();
+  useReplanOnSettings();
   useEffect(() => () => { void useFeed.getState().flush(); }, []);
   useEffect(() => { void load(); }, [load]);
   useChanged(WORKS_CHANGED, (notice) => {

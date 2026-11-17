@@ -203,6 +203,44 @@ fn unix_now() -> u64 {
 struct Ran {
     free_at_peak: Option<u64>,
     cold: bool,
+    warm_step_ms: Option<f64>,
+}
+
+/// Passes a run's progress on and times its steps from the end of the first to the end of the last: the
+/// steps a warm card takes, whatever the first one spent warming it up.
+struct StepClock<'a> {
+    sink: &'a mut dyn Sink,
+    probe: &'a dyn Probe,
+    first: Option<(u32, f64)>,
+    last: Option<(u32, f64)>,
+}
+
+impl<'a> StepClock<'a> {
+    fn new(sink: &'a mut dyn Sink, probe: &'a dyn Probe) -> Self {
+        StepClock { sink, probe, first: None, last: None }
+    }
+
+    fn warm_step_ms(&self) -> Option<f64> {
+        let ((first, from), (last, to)) = (self.first?, self.last?);
+        (last > first).then(|| (to - from) / (last - first) as f64)
+    }
+}
+
+impl Sink for StepClock<'_> {
+    fn progress(&mut self, progress: Progress) {
+        if progress.stage == Stage::Sampling && progress.step >= 1 {
+            let now = self.probe.clock_ms();
+            self.first.get_or_insert((progress.step, now));
+            if self.last.is_none_or(|(step, _)| progress.step > step) {
+                self.last = Some((progress.step, now));
+            }
+        }
+        self.sink.progress(progress);
+    }
+
+    fn preview(&mut self, image: &art_engine_api::Pixels) {
+        self.sink.preview(image);
+    }
 }
 
 struct Checked<'a> {
@@ -291,7 +329,7 @@ impl Engines {
     /// The measured seconds of a picture of the model `set` at its default size, where it was run here.
     pub(crate) fn measured_seconds(&self, set: &ModelSet, pixels: u64, steps: u32) -> Option<f32> {
         let (entries, bytes) = (self.calibration.entries(), files_bytes(set));
-        let of = |offload: bool| entries.iter().find(|entry| entry.key.set == set.id && entry.key.files_bytes == bytes && entry.key.offload == offload).and_then(|entry| entry.seconds(pixels, steps, false));
+        let of = |offload: bool| entries.iter().find(|entry| entry.key.set == set.id && entry.key.files_bytes == bytes && entry.key.offload == offload).and_then(|entry| entry.seconds(pixels, steps, false)).map(|timed| timed.seconds);
         of(false).or_else(|| of(true))
     }
 
@@ -382,9 +420,9 @@ impl Engines {
             plan.vram_bytes += peak_overrun_bytes.unwrap_or(0);
         }
         if let Some(measured) = &measured {
-            if let Some(seconds) = measured.seconds(pixels, request.steps, cold) {
-                plan.seconds = Some(seconds);
-                time_source = if measured.has_runs_starting(cold) { "measured" } else { "measured_other_start" };
+            if let Some(timed) = measured.seconds(pixels, request.steps, cold) {
+                plan.seconds = Some(timed.seconds);
+                time_source = if timed.alike { "measured" } else { "measured_other_start" };
                 time_stale = measured.driver != driver;
             }
             if plan.fit == Fit::Fits {
@@ -397,7 +435,7 @@ impl Engines {
                 }
             }
         }
-        let offload_seconds = self.calibration.entry(&Self::key(checked, model, true)).and_then(|entry| entry.seconds(pixels, request.steps, cold));
+        let offload_seconds = self.calibration.entry(&Self::key(checked, model, true)).and_then(|entry| entry.seconds(pixels, request.steps, cold)).map(|timed| timed.seconds);
         let planned = |width: u32, height: u32, budget: &MemoryBudget| {
             let mut other = request.clone();
             (other.width, other.height) = (width, height);
@@ -555,14 +593,16 @@ impl Engines {
             return Err(EngineError::Cancelled);
         }
         let watch = has_card.then(|| PeakWatch::start(self.probe.clone()));
-        let mut output = entry.engine.run(request, cancel, sink);
+        let mut clock = StepClock::new(sink, self.probe.as_ref());
+        let mut output = entry.engine.run(request, cancel, &mut clock);
+        let warm_step_ms = clock.warm_step_ms().filter(|_| loaded_now);
         let peak = watch.map(PeakWatch::finish);
         if let Ok(output) = output.as_mut() {
             if let (None, Some(peak)) = (output.peak_vram_bytes, peak) {
                 output.peak_vram_bytes = Some(peak.saturating_sub(others.unwrap_or(0)));
             }
             let free_at_peak = peak.and_then(|peak| machine.cards.first().map(|card| card.total.saturating_sub(peak)));
-            self.measured(&checked, model, request, &advised, output, Ran { free_at_peak, cold: loaded_now });
+            self.measured(&checked, model, request, &advised, output, Ran { free_at_peak, cold: loaded_now, warm_step_ms });
         }
         if let Some(held) = self.held().as_mut() {
             held.last_used = Instant::now();
@@ -572,7 +612,7 @@ impl Engines {
 
     /// Keeps what a finished run took and compares it with its plan.
     fn measured(&self, checked: &Checked<'_>, model: &Model, request: &Request, advised: &Advised, output: &Output, ran: Ran) {
-        let Ran { free_at_peak, cold } = ran;
+        let Ran { free_at_peak, cold, warm_step_ms } = ran;
         // a picture that is only enlarged draws no steps: it says nothing about the model's time
         if request.operation == Operation::Upscale || request.steps == 0 {
             return;
@@ -615,6 +655,7 @@ impl Engines {
             peak_bytes: peak,
             planned_bytes: Some(plan.vram_bytes - advised.peak_overrun_bytes.unwrap_or(0)),
             cold,
+            warm_step_ms,
             at: unix_now(),
         };
         // only a plain creation is a measure of the model: a refinement draws a part of the steps
@@ -676,6 +717,7 @@ impl Engines {
                 peak_bytes: output.peak_vram_bytes,
                 planned_bytes: None,
                 cold: false,
+                warm_step_ms: None,
                 at: unix_now(),
             });
         }
@@ -729,7 +771,7 @@ impl Engines {
                 (other.width, other.height) = (width, height);
                 checked.entry.engine.plan(&model.set, &other, budget).ok()
             };
-            let offload_seconds = self.calibration.entry(&Self::key(&checked, model, true)).and_then(|entry| entry.seconds(request.width as u64 * request.height as u64, request.steps, false));
+            let offload_seconds = self.calibration.entry(&Self::key(&checked, model, true)).and_then(|entry| entry.seconds(request.width as u64 * request.height as u64, request.steps, false)).map(|timed| timed.seconds);
             let asked = Asked { family: &checked.family, request, budget, rules: &rules, planned: &planned, offload_seconds };
             vec![advice::after_failure(stage, *needed_bytes, *budget_bytes, budget.vram_bytes.is_some(), &asked)]
         };
@@ -779,8 +821,20 @@ impl Engines {
                 })
             })
             .collect();
+        let selection = super::selection::load_selection(&crate::app::models_root(&self.root));
+        let (doc, disk) = (crate::families::doc(), crate::families::Folder::new(&self.root));
+        let quants: Vec<Value> = doc
+            .families
+            .iter()
+            .filter_map(|family| {
+                let quant = crate::models::chosen_quant(&selection, &family.id)?;
+                let runs = crate::families::in_use(doc, family, self.card_for_choice(), &disk, Some(&quant)).is_some_and(|picked| picked.reason == "chosen");
+                Some(json!({ "family": family.id, "name": family.name, "quant": quant, "in_use": runs }))
+            })
+            .collect();
         json!({
             "rules": rules,
+            "quants": quants,
             "limits": {
                 "vram_reserve_mb": [rules::RESERVE_MB.start(), rules::RESERVE_MB.end()],
                 "vram_limit_mb": [rules::LIMIT_MB.start(), rules::LIMIT_MB.end()],
@@ -985,12 +1039,13 @@ pub(crate) mod tests {
         let peak = output.peak_vram_bytes.unwrap();
         assert!(calibration::peak_within(first.plan.vram_bytes, peak), "peak {peak} against plan {}", first.plan.vram_bytes);
 
-        // the first run loaded the model: the plan of the loaded model has only that run's time and says so,
-        // and that time is not checked against the run
+        // the first run loaded the model: the plan of the loaded model takes the steps after its first one
         let second = bench.engines.plan(&bench.model, &request).unwrap();
-        assert_eq!(second.time_source, "measured_other_start");
+        assert_eq!(second.time_source, "measured");
+        let sampled = bench.engines.calibration.entries()[0].samples[0];
+        assert!(sampled.cold && sampled.warm_step_ms.is_some(), "{sampled:?}");
         bench.engines.run(&bench.model, &request, &CancelFlag::new(), &mut Quiet).unwrap();
-        assert_eq!(bench.engines.memory()["last_run"]["time_within"], Value::Null);
+        assert_eq!(bench.engines.memory()["last_run"]["time_within"], true, "a time from runs that start as this one is checked");
 
         // a warm run measured: the next plan names its time, and the next run keeps it
         let third = bench.engines.plan(&bench.model, &request).unwrap();
@@ -1195,6 +1250,18 @@ pub(crate) mod tests {
         assert!(calibration::peak_within(advised.plan.vram_bytes, peak), "peak {peak} against plan {}", advised.plan.vram_bytes);
     }
 
+    #[test]
+    fn a_model_calibrated_before_it_was_loaded_plans_its_next_first_picture_with_a_time() {
+        let bench = bench(4 * GIB, Rules::default());
+        bench.engines.calibrate(&bench.model, &bench.model.set.family, &CancelFlag::new()).unwrap().unwrap();
+        let samples = bench.engines.calibration.entries()[0].samples.clone();
+        assert_eq!(samples.iter().map(|sample| sample.cold).collect::<Vec<_>>(), [true, false, false], "the first size loaded the model");
+        assert!(bench.engines.unload().unwrap(), "the idle model leaves");
+        let advised = bench.engines.plan(&bench.model, &megapixel(&bench.model)).unwrap();
+        assert!(advised.plan.seconds.is_some(), "the cold 512² run alone cannot answer 1024²: every run does");
+        assert_eq!(advised.time_source, "measured_other_start");
+    }
+
     /// Regression check 3 on the card: the real engine (`ART_SDCPP_RUNTIME`: the CUDA 12 build's folder, then
     /// `;`-separated folders of its runtime) with Krea 2 Turbo from `ART_SDCPP_MODELS`, the card counted as one of
     /// 8 GB by the setting. Under `auto` the launch stops with its ways out; with swapping chosen the picture is
@@ -1257,7 +1324,7 @@ pub(crate) mod tests {
         }
 
         let timed = engines.plan(&model, &request).unwrap();
-        assert_eq!(timed.time_source, "measured_other_start");
+        assert_eq!(timed.time_source, "measured", "the steps after the first of the cold run give the warm time");
         let second = engines.run(&model, &request, &CancelFlag::new(), &mut Quiet).unwrap();
         let took = (second.timings.steps_ms + second.timings.decode_ms) as f32 / 1000.0;
         let second_peak = second.peak_vram_bytes.unwrap_or(0);
@@ -1272,7 +1339,9 @@ pub(crate) mod tests {
         if !calibration::peak_within(timed.plan.vram_bytes, second_peak) {
             failed.push(format!("second peak {} MiB against the plan's {} MiB", second_peak >> 20, timed.plan.vram_bytes >> 20));
         }
-        // the second plan has only the first, cold run to go by; the first run warmed the card up: the second, warm one is what plans are made from once it exists
+        if !timed.plan.seconds.is_some_and(|planned| calibration::time_within(planned, took)) {
+            failed.push(format!("second: {took} s against {:?} s", timed.plan.seconds));
+        }
         let warm = engines.plan(&model, &request).unwrap();
         assert_eq!(warm.time_source, "measured");
         let third = engines.run(&model, &request, &CancelFlag::new(), &mut Quiet).unwrap();

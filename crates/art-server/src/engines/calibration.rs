@@ -42,6 +42,10 @@ pub(crate) struct Sample {
     /// The run came right after the model was loaded: its first steps also warm the card up.
     #[serde(default)]
     pub(crate) cold: bool,
+    /// For a cold run: the milliseconds of a step after the first, the card warmed up. None for a run of one
+    /// step and for an engine that does not report its steps.
+    #[serde(default)]
+    pub(crate) warm_step_ms: Option<f64>,
     /// Unix seconds.
     pub(crate) at: u64,
 }
@@ -66,6 +70,32 @@ struct Document {
 pub(crate) struct Calibration {
     file: Option<PathBuf>,
     document: Mutex<Document>,
+}
+
+/// A planned time from measures and whether the runs it came from started as the planned one will.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Timed {
+    pub(crate) seconds: f32,
+    pub(crate) alike: bool,
+}
+
+/// The seconds of `steps` steps and the decoding at `pixels` from runs given as (pixels, step ms, decode ms),
+/// each size the mean of its runs.
+fn timed(runs: &[(u64, f64, u64)], pixels: u64, steps: u32) -> Option<f32> {
+    let mut sums: Vec<(u64, f64, f64, u32)> = Vec::new();
+    for (size, step, decode) in runs {
+        match sums.iter_mut().find(|(known, _, _, _)| known == size) {
+            Some((_, steps_sum, decode_sum, count)) => {
+                *steps_sum += step;
+                *decode_sum += *decode as f64;
+                *count += 1;
+            }
+            None => sums.push((*size, *step, *decode as f64, 1)),
+        }
+    }
+    let step = at_size(&sums.iter().map(|(size, sum, _, count)| (*size, sum / *count as f64)).collect::<Vec<_>>(), pixels)?;
+    let decode = at_size(&sums.iter().map(|(size, _, sum, count)| (*size, sum / *count as f64)).collect::<Vec<_>>(), pixels)?;
+    Some(((step * steps as f64 + decode) / 1000.0) as f32)
 }
 
 /// A measure for a size: the size itself was run, or it lies on the line through the sizes that were.
@@ -108,31 +138,24 @@ impl Entry {
     }
 
     /// The seconds of a picture of `pixels` in `steps` steps once the model is loaded.
-    /// `cold`: the run will load the model first. Runs of the same kind are taken where there are any.
-    pub(crate) fn seconds(&self, pixels: u64, steps: u32, cold: bool) -> Option<f32> {
-        let alike = self.samples.iter().any(|sample| sample.cold == cold);
-        let mean = |of: &dyn Fn(&Sample) -> f64| -> Vec<(u64, f64)> {
-            let mut sums: Vec<(u64, f64, u32)> = Vec::new();
-            for sample in self.samples.iter().filter(|sample| !alike || sample.cold == cold) {
-                match sums.iter_mut().find(|(size, _, _)| *size == sample.pixels) {
-                    Some((_, sum, count)) => {
-                        *sum += of(sample);
-                        *count += 1;
-                    }
-                    None => sums.push((sample.pixels, of(sample), 1)),
-                }
-            }
-            sums.into_iter().map(|(size, sum, count)| (size, sum / count as f64)).collect()
-        };
-        let step = at_size(&mean(&|sample| sample.step_ms), pixels)?;
-        let decode = at_size(&mean(&|sample| sample.decode_ms as f64), pixels)?;
-        Some(((step * steps as f64 + decode) / 1000.0) as f32)
-    }
-
-    /// Whether a run that starts as `cold` says has been measured: without one, `seconds` takes the runs that
-    /// started the other way, and the time is not that of the planned run.
-    pub(crate) fn has_runs_starting(&self, cold: bool) -> bool {
-        self.samples.iter().any(|sample| sample.cold == cold)
+    /// `cold`: the run will load the model first. The runs that started as the planned one will give the time
+    /// where they can answer that size (a warm plan also takes the steps after the first of a cold run);
+    /// otherwise every run does, and the answer says so.
+    pub(crate) fn seconds(&self, pixels: u64, steps: u32, cold: bool) -> Option<Timed> {
+        let alike: Vec<(u64, f64, u64)> = self
+            .samples
+            .iter()
+            .filter_map(|sample| match (cold, sample.cold) {
+                (true, true) | (false, false) => Some((sample.pixels, sample.step_ms, sample.decode_ms)),
+                (false, true) => sample.warm_step_ms.map(|step| (sample.pixels, step, sample.decode_ms)),
+                (true, false) => None,
+            })
+            .collect();
+        if let Some(seconds) = timed(&alike, pixels, steps) {
+            return Some(Timed { seconds, alike: true });
+        }
+        let all: Vec<(u64, f64, u64)> = self.samples.iter().map(|sample| (sample.pixels, sample.step_ms, sample.decode_ms)).collect();
+        timed(&all, pixels, steps).map(|seconds| Timed { seconds, alike: false })
     }
 }
 
@@ -257,18 +280,44 @@ mod tests {
     }
 
     fn sample(side: u64, step_ms: f64, peak_mib: u64) -> Sample {
-        Sample { pixels: side * side, steps: 4, step_ms, decode_ms: side, load_ms: 3000, peak_bytes: Some(peak_mib * MIB), planned_bytes: None, cold: false, at: 1 }
+        Sample { pixels: side * side, steps: 4, step_ms, decode_ms: side, load_ms: 3000, peak_bytes: Some(peak_mib * MIB), planned_bytes: None, cold: false, warm_step_ms: None, at: 1 }
+    }
+
+    fn rounded(timed: Option<Timed>) -> Option<(f32, bool)> {
+        timed.map(|timed| (timed.seconds.round(), timed.alike))
     }
 
     #[test]
     fn a_plan_takes_its_time_from_runs_that_start_as_it_will() {
         let entry = |samples: Vec<Sample>| Entry { key: key(), driver: None, calibrated: false, samples };
         let cold = Sample { cold: true, ..sample(768, 1400.0, 2600) };
-        assert_eq!(entry(vec![cold]).seconds(768 * 768, 4, false).map(f32::round), Some(6.0), "4 cold steps of 1.4 s and 0.8 s decoding");
+        assert_eq!(rounded(entry(vec![cold]).seconds(768 * 768, 4, false)), Some((6.0, false)), "4 cold steps of 1.4 s and 0.8 s decoding, from a run that started otherwise");
         let both = entry(vec![cold, sample(768, 400.0, 2600)]);
-        assert_eq!(both.seconds(768 * 768, 4, false).map(f32::round), Some(2.0), "the warm run alone: 4 steps of 0.4 s and 0.8 s");
-        assert_eq!(both.seconds(768 * 768, 4, true).map(f32::round), Some(6.0), "a picture that loads the model first starts cold");
+        assert_eq!(rounded(both.seconds(768 * 768, 4, false)), Some((2.0, true)), "the warm run alone: 4 steps of 0.4 s and 0.8 s");
+        assert_eq!(rounded(both.seconds(768 * 768, 4, true)), Some((6.0, true)), "a picture that loads the model first starts cold");
         assert_eq!(entry(vec![Sample { planned_bytes: Some(2200 * MIB), ..cold }]).overrun_bytes(), Some((400.0 * MIB as f64 * 1.05) as u64));
+    }
+
+    #[test]
+    fn the_steps_after_the_first_of_a_cold_run_plan_a_warm_picture() {
+        let entry = |samples: Vec<Sample>| Entry { key: key(), driver: None, calibrated: false, samples };
+        let cold = Sample { cold: true, warm_step_ms: Some(400.0), ..sample(768, 1400.0, 2600) };
+        assert_eq!(rounded(entry(vec![cold]).seconds(768 * 768, 4, false)), Some((2.0, true)), "4 warm steps of 0.4 s and 0.8 s decoding");
+        assert_eq!(rounded(entry(vec![cold]).seconds(768 * 768, 4, true)), Some((6.0, true)), "the next cold picture keeps the cold time");
+    }
+
+    #[test]
+    fn runs_that_cannot_answer_the_size_give_way_to_every_run() {
+        let entry = |samples: Vec<Sample>| Entry { key: key(), driver: None, calibrated: false, samples };
+        // a calibration of a model that was not loaded: the first size loads it, the others run warm
+        let calibrated = entry(vec![Sample { cold: true, ..sample(512, 900.0, 2000) }, sample(768, 300.0, 2600), sample(1024, 500.0, 3400)]);
+        assert_eq!(rounded(calibrated.seconds(1024 * 1024, 4, true)), Some((3.0, false)), "a cold plan at 1024² takes the warm 1024² run: 4 steps of 0.5 s and 1 s decoding");
+        assert_eq!(rounded(calibrated.seconds(512 * 512, 4, true)), Some((4.0, true)), "at 512² the cold run answers");
+        let one_cold = entry(vec![Sample { cold: true, ..sample(768, 1400.0, 2600) }]);
+        assert_eq!(rounded(one_cold.seconds(768 * 768, 4, true)), Some((6.0, true)));
+        assert_eq!(rounded(one_cold.seconds(1024 * 1024, 4, true)), None, "one size says nothing about another");
+        let two_sizes = entry(vec![Sample { cold: true, ..sample(768, 1400.0, 2600) }, sample(512, 200.0, 2000), sample(1024, 500.0, 3400)]);
+        assert_eq!(rounded(two_sizes.seconds(1024 * 1024, 4, true)).map(|(_, alike)| alike), Some(false), "a cold run at 768² and a cold plan at 1024²");
     }
 
     #[test]
@@ -305,7 +354,7 @@ mod tests {
         assert!(between > 6000 * MIB && between < (7250.0 * 1.05 * MIB as f64) as u64, "{between}");
         let beyond = entry.peak_bytes(1536 * 1536).unwrap();
         assert!(beyond > (9000.0 * 1.05 * MIB as f64) as u64, "a larger picture is planned above the largest measured");
-        let seconds = entry.seconds(1024 * 1024, 20, false).unwrap();
+        let seconds = entry.seconds(1024 * 1024, 20, false).unwrap().seconds;
         assert!((seconds - (0.4 * 20.0 + 1.024)).abs() < 0.001, "{seconds}");
     }
 

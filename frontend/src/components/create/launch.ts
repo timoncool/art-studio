@@ -119,6 +119,8 @@ export type Route = {
   pictures: number;
   /** The plan's time for all of them; null when the plan has no measure or the press is not a plain creation. */
   seconds: number | null;
+  /** The seconds were measured on pictures that started otherwise: shown with that said. */
+  otherStart: boolean;
   slower: boolean;
 };
 
@@ -136,7 +138,7 @@ export function routeOf(state: {
   return {
     model: state.model?.name ?? null, size,
     pictures: mode === "upscale" || mode === "extend" ? 1 : state.count,
-    seconds: planned?.seconds ?? null, slower: planned?.fit === "with_offload",
+    seconds: planned?.seconds ?? null, otherStart: planned?.otherStart === true, slower: planned?.fit === "with_offload",
   };
 }
 

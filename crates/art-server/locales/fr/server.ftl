@@ -252,6 +252,7 @@ families-unknown-file = Le modèle n'a pas de fichier { $id } à télécharger.
 families-purpose = { $role } de { $models }
 families-needs-part = { $model } a besoin d'un fichier : { $part }
 families-pick-installed = Cette quantification est déjà sur le disque : elle est utilisée telle quelle et n'est pas remplacée par une autre.
+families-pick-chosen = Vous avez choisi cette quantification pour le modèle : elle remplace celle que la carte prendrait, jusqu'au retour du choix en automatique.
 families-pick-largest-that-fits = La plus grande quantification qui tient dans la mémoire de cette carte avec son encodeur de texte.
 families-pick-largest-with-swap = La plus grande quantification qui tient sur cette carte si l'encodeur de texte quitte la mémoire avant que le modèle dessine ; chaque image prend un peu plus de temps.
 families-pick-smallest-with-offload = Aucune quantification ne tient en entier dans la mémoire de cette carte : la plus petite est proposée et une partie reste dans la mémoire de l'ordinateur ; cela fonctionne, mais c'est lent.

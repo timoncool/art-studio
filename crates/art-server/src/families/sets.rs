@@ -236,7 +236,7 @@ impl<'a> Chosen<'a> {
 pub(crate) struct Pick<'a> {
     pub(crate) chosen: Chosen<'a>,
     /// `installed`, `largest_that_fits`, `largest_with_swap`, `smallest_with_offload`, `smallest_nothing_fits`,
-    /// `smallest_no_card`.
+    /// `smallest_no_card`, and `chosen` from `in_use`.
     pub(crate) reason: &'static str,
     pub(crate) need: Need,
     pub(crate) fit: Fit,
@@ -320,6 +320,16 @@ pub(crate) fn pick<'a>(doc: &'a Doc, family: &'a Family, vram: u64, disk: &dyn D
         Fit::NoCard => "smallest_no_card",
     };
     Some(Pick { chosen, reason, need, fit, offload: (fit == Fit::FitsWithOffload).then(|| need.offload(vram)) })
+}
+
+/// The quantization a model runs with: the one a person chose (`quant.<family>`) once all its files are on
+/// disk, marked `chosen`; else the one the card chooses (`pick`).
+pub(crate) fn in_use<'a>(doc: &'a Doc, family: &'a Family, vram: u64, disk: &dyn Disk, chosen: Option<&str>) -> Option<Pick<'a>> {
+    let taken = chosen.and_then(|quant| pick(doc, family, vram, disk, Some(quant))).filter(|picked| variant_on_disk(doc, picked.chosen.variant, disk));
+    match taken {
+        Some(picked) => Some(Pick { reason: "chosen", ..picked }),
+        None => pick(doc, family, vram, disk, None),
+    }
 }
 
 /// The memory of the cards that are sold, in gigabytes.
