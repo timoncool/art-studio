@@ -244,6 +244,8 @@ async fn a_preview_that_ends_badly_leaves_its_job_code_and_detail_on_the_style_a
     let (_, second) = call(&app, local("POST", "/prompts/styles/builtin-anime/preview", Some(slow))).await;
     let second_job = second["task"]["units"][0]["job_id"].as_str().unwrap().to_string();
     assert_ne!(first_job, second_job);
+    let (status, snapshot) = call(&app, local("GET", &format!("/jobs/{first_job}"), None)).await;
+    assert_eq!((status, snapshot["info"]["purpose"].as_str()), (StatusCode::OK, Some("style_preview")), "a running preview is marked in the job lists: {snapshot}");
 
     call(&app, local("POST", &format!("/jobs/{first_job}/cancel"), None)).await;
     tokio::time::sleep(Duration::from_millis(300)).await;

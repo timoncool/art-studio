@@ -241,6 +241,10 @@ pub(crate) async fn submit_for(deps: &Deps, asked: Recipe, purpose: Option<&'sta
             "height": one.recipe.height,
             "seed": seed,
         });
+        let mut info = info;
+        if let Some(purpose) = purpose {
+            info["purpose"] = json!(purpose);
+        }
         let mut meta = JobMeta::new(kind_of(one.recipe.operation), None).with_info(info);
         if one.recipe.source.is_some() {
             meta = meta.ahead();

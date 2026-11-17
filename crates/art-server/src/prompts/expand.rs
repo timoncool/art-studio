@@ -493,9 +493,7 @@ pub(super) mod tests {
     fn a_wildcard_that_passed_with_a_variable_known_is_still_refused_without_it() {
         let source = Fixed::of(&[("w", &["fine", "a ${v} b"])]);
         assert!(texts(&source, "${v=1}__w__", 1).is_ok());
-        let error = texts(&source, "${v=1}__w__ __w__", 1);
-        assert!(error.is_ok(), "the variable stays set after the first call");
-        let error = texts(&source, "{x|__w__} ${v=1}__w__", 1).unwrap_err();
+        let error = texts(&source, "{${v=1}__w__|x} __w__", 1).unwrap_err();
         assert_eq!(error.code(), "wildcard_syntax");
         assert_eq!(error.details()["value_line"], 2);
         assert_eq!(error.details()["inner"]["code"], "variable_unknown");

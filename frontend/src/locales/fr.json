@@ -516,7 +516,7 @@
       "key": "clé",
       "job": "tâche",
       "image": "image",
-      "wildcard": "wildcard",
+      "wildcard": "joker",
       "style": "style"
     },
     "quoted": "« {{name}} »"

@@ -518,7 +518,7 @@
       "key": "ключ",
       "job": "задача",
       "image": "картинка",
-      "wildcard": "wildcard",
+      "wildcard": "подстановка",
       "style": "стиль"
     },
     "quoted": "«{{name}}»"
