@@ -9,7 +9,7 @@ import { useCreate, type TaskView } from "./createStore";
 import { useSize } from "./form/hooks";
 import { blocking, launchKey, launchProblems } from "./launch";
 import { fourVariants, openVariations, pickStartFile, refineShown, repeatExactly, repeatSettings, shownWork, varyNow } from "./launchActions";
-import { problemsOf, useSections, type Problem } from "./sections";
+import { contributed, problemsOf, useSections, type Problem } from "./sections";
 import { shownOf } from "./taskViews";
 
 const LABEL_KEYS = {
@@ -90,7 +90,8 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
     void press();
   }
   if (listOpen && stops.length === 0) setListOpen(false);
-  const base = t(LABEL_KEYS[mainLabel({ mode, busy, again: sameAsTask(task, { prompt, model: model?.id ?? null, count, size }) })]);
+  const sent = model && prompt.trim() ? contributed({ model: model.id, prompt: prompt.trim() }, model).prompt ?? prompt : prompt;
+  const base = t(LABEL_KEYS[mainLabel({ mode, busy, again: sameAsTask(task, { prompt: sent, model: model?.id ?? null, count, size }) })]);
   const label = stops.length ? t("create.launch.problems", { label: base, count: stops.length }) : base;
   const reasons = stops.map((problem) => t(problem.words.key, problem.words.values ?? {})).join("; ");
   const go = (options: { ahead?: boolean } = {}) => {

@@ -15,6 +15,98 @@
     "queue": "Queue",
     "soon": "This section is being built."
   },
+  "lora": {
+    "summary": "{{number}} · {{list}}",
+    "add": "Add LoRA",
+    "empty": "No LoRA in the stack. A LoRA changes the style or adds a subject; add one of the installed ones.",
+    "for": "for {{base}}",
+    "baseUnknown": "base not stated",
+    "size": "file {{size}}",
+    "weight": "Weight",
+    "defaultWeight": "default {{value}}",
+    "defaultWeightHint": "The file names no weight of its own, so the default is used. Click to set it.",
+    "scopeLabel": "Where the weight acts",
+    "scope": {
+      "whole": "Whole",
+      "blocks": "By blocks",
+      "steps": "By steps",
+      "reason": "This engine takes one weight for the whole LoRA, not by blocks or by steps.",
+      "splitLabel": "Weight per part",
+      "textEncoder": "Text encoder",
+      "model": "Model",
+      "splitReason": "This engine takes one weight for the whole LoRA, not a separate one for the text encoder and for the model."
+    },
+    "triggers": "Trigger words",
+    "noTriggers": "This LoRA names no trigger words.",
+    "triggerInsert": "Put into the prompt",
+    "triggerRemove": "Take out of the prompt",
+    "willAdd": "Added to the prompt at launch: {{words}}",
+    "length": "Prompt with trigger words: {{chars}} characters",
+    "switchOn": "Switch on {{name}}",
+    "switchOff": "Switch off {{name}}",
+    "remove": "Remove {{name}} from the stack",
+    "badge": {
+      "incompatible": "not for this model",
+      "missing": "not installed",
+      "unknownBase": "base unknown",
+      "autoOff": "off by the model"
+    },
+    "undo": "Undo",
+    "notice": {
+      "off": "Switched off, they do not fit this model: {{names}}",
+      "back": "Switched on again for this model: {{names}}",
+      "mixed": "Switched off, they do not fit this model: {{names}}. Switched on again: {{back}}",
+      "removed": "Removed from the stack: {{names}}"
+    },
+    "cmd": {
+      "add": "Add LoRA",
+      "clear": "Clear LoRAs"
+    },
+    "reason": {
+      "unsupported": "{{model}} cannot take LoRAs.",
+      "wrongFamily": "Made for {{base}}, not for {{model}}.",
+      "unknown": "The base is not stated: it may not fit the model."
+    },
+    "problem": {
+      "unsupported": "{{model}} cannot take LoRAs, but some are on.",
+      "missing": "{{name}} is not installed any more.",
+      "wrongFamily": "{{name}} is made for {{base}} and does not fit {{model}}.",
+      "unknownBase": "{{name}}: the base is not stated, so it may not fit the model.",
+      "host": "The LoRA picker and quick keys did not start: {{detail}}"
+    },
+    "fix": {
+      "retry": "Try again",
+      "switchOffAll": "Switch off all LoRAs",
+      "remove": "Remove it",
+      "switchOff": "Switch it off"
+    },
+    "picker": {
+      "title": "Add LoRA",
+      "search": "Search by name, base or trigger word",
+      "view": "View",
+      "grid": "Cards",
+      "list": "List",
+      "added": "added",
+      "off": "off",
+      "switchOn": "Switch on",
+      "switchOff": "Switch off",
+      "add": "Add",
+      "examples": "Examples",
+      "noExamples": "This LoRA keeps no example pictures.",
+      "noPrompt": "The example has no prompt.",
+      "loading": "Loading LoRAs",
+      "error": "The list of LoRAs did not load: {{error}}. Check that the service runs, then try again.",
+      "retry": "Try again",
+      "empty": "No LoRA installed yet",
+      "emptyHint": "Install one on the Models screen; it shows up here by itself.",
+      "openModels": "Open Models",
+      "nothing": "Nothing for “{{text}}”.",
+      "reset": "Clear the search",
+      "recent": "Recent",
+      "loose": "No folder",
+      "keys": "Up and Down choose, Left and Right jump between groups, Enter adds or switches, Esc closes"
+    }
+  },
   "create": {
     "empty": {
       "title": "The picture will appear here",
@@ -574,7 +666,8 @@
     "esc": "Close / exit fullscreen",
     "settings": "Settings",
     "helpWindow": "Help",
-    "palette": "Command palette"
+    "palette": "Command palette",
+    "loraQuick": "Quick pick of a LoRA (in the prompt field)"
   },
   "setup": {
     "takenFrom": "taken from {{app}} instead of downloading",

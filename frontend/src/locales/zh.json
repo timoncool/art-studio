@@ -15,6 +15,98 @@
     "queue": "队列",
     "soon": "此分区正在制作中。"
   },
+  "lora": {
+    "summary": "{{number}} · {{list}}",
+    "add": "添加 LoRA",
+    "empty": "堆叠中没有 LoRA。LoRA 可以改变风格或加入某个主体，请添加已安装的一个。",
+    "for": "适用于 {{base}}",
+    "baseUnknown": "未标明底模",
+    "size": "文件 {{size}}",
+    "weight": "权重",
+    "defaultWeight": "默认 {{value}}",
+    "defaultWeightHint": "文件没有给出自己的权重，因此使用默认权重。点击即可设置。",
+    "scopeLabel": "权重作用范围",
+    "scope": {
+      "whole": "整体",
+      "blocks": "按块",
+      "steps": "按步",
+      "reason": "此引擎对整个 LoRA 只接受一个权重，不能按块或按步设置。",
+      "splitLabel": "分部分权重",
+      "textEncoder": "文本编码器",
+      "model": "模型",
+      "splitReason": "此引擎对整个 LoRA 只接受一个权重，不能为文本编码器和模型分别设置。"
+    },
+    "triggers": "触发词",
+    "noTriggers": "这个 LoRA 没有触发词。",
+    "triggerInsert": "插入提示词",
+    "triggerRemove": "从提示词中移除",
+    "willAdd": "启动时会加入提示词：{{words}}",
+    "length": "含触发词的提示词：{{chars}} 个字符",
+    "switchOn": "开启 {{name}}",
+    "switchOff": "关闭 {{name}}",
+    "remove": "从堆叠中移除 {{name}}",
+    "badge": {
+      "incompatible": "不适用于此模型",
+      "missing": "未安装",
+      "unknownBase": "底模未知",
+      "autoOff": "因更换模型而关闭"
+    },
+    "undo": "撤销",
+    "notice": {
+      "off": "已关闭，它们不适用于此模型：{{names}}",
+      "back": "已为此模型重新开启：{{names}}",
+      "mixed": "已关闭，与此模型不兼容：{{names}}。已重新开启：{{back}}",
+      "removed": "已从叠加列表移除：{{names}}"
+    },
+    "cmd": {
+      "add": "添加 LoRA",
+      "clear": "清除所有 LoRA"
+    },
+    "reason": {
+      "unsupported": "{{model}} 不支持 LoRA。",
+      "wrongFamily": "为 {{base}} 制作，不适用于 {{model}}。",
+      "unknown": "未标明底模：可能与该模型不兼容。"
+    },
+    "problem": {
+      "unsupported": "{{model}} 不支持 LoRA，但有 LoRA 处于开启状态。",
+      "missing": "{{name}} 已不再安装。",
+      "wrongFamily": "{{name}} 是为 {{base}} 制作的，不适用于 {{model}}。",
+      "unknownBase": "{{name}}：未标明底模，可能与该模型不兼容。",
+      "host": "LoRA 选择器和快捷键未能启动：{{detail}}"
+    },
+    "fix": {
+      "retry": "重试",
+      "switchOffAll": "关闭所有 LoRA",
+      "remove": "移除它",
+      "switchOff": "关闭它"
+    },
+    "picker": {
+      "title": "添加 LoRA",
+      "search": "按名称、底模或触发词搜索",
+      "view": "视图",
+      "grid": "卡片",
+      "list": "列表",
+      "added": "已添加",
+      "off": "已关闭",
+      "switchOn": "开启",
+      "switchOff": "关闭",
+      "add": "添加",
+      "examples": "示例",
+      "noExamples": "这个 LoRA 没有保存示例图片。",
+      "noPrompt": "这个示例没有提示词。",
+      "loading": "正在加载 LoRA",
+      "error": "LoRA 列表加载失败：{{error}}。请确认服务正在运行，然后重试。",
+      "retry": "重试",
+      "empty": "尚未安装任何 LoRA",
+      "emptyHint": "在“模型”界面安装后，它们会自动出现在这里。",
+      "openModels": "打开“模型”",
+      "nothing": "没有找到“{{text}}”。",
+      "reset": "清除搜索",
+      "recent": "最近",
+      "loose": "无文件夹",
+      "keys": "上下键选择，左右键在分组间跳转，Enter 添加或切换，Esc 关闭"
+    }
+  },
   "create": {
     "empty": {
       "title": "图片会出现在这里",
@@ -569,7 +661,8 @@
     "esc": "关闭 / 退出全屏",
     "settings": "设置",
     "helpWindow": "帮助",
-    "palette": "命令面板"
+    "palette": "命令面板",
+    "loraQuick": "快速选择 LoRA（在提示词输入框中）"
   },
   "setup": {
     "takenFrom": "已从 {{app}} 获取，无需下载",

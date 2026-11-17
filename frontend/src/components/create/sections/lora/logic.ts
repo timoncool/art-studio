@@ -1,0 +1,163 @@
+import type { Asset, ModelCard } from "../../../../lib/art";
+
+export const DEFAULT_WEIGHT = 0.75;
+export const WEIGHT_MIN = -4;
+export const WEIGHT_MAX = 4;
+
+/** A LoRA of the stack with what the form needs to know about it without the service. */
+export type Entry = {
+  asset: string;
+  name: string;
+  family: string | null;
+  base: string | null;
+  triggers: string[];
+  weight: number;
+  enabled: boolean;
+  /** Switched off by a change of the model, not by the person: only such a LoRA comes back by itself. */
+  autoOff: boolean;
+};
+
+/** How a LoRA stands to a model; the first two decide `lora_unsupported` and `lora_wrong_family` of the service. */
+export type Fit = "ok" | "unknown" | "unsupported" | "wrong_family";
+
+export function fitOf(model: ModelCard | undefined, family: string | null): Fit {
+  if (!model) return "ok";
+  if (!model.caps.lora) return "unsupported";
+  if (family === null) return "unknown";
+  return family === model.family ? "ok" : "wrong_family";
+}
+
+export const stops = (fit: Fit): boolean => fit === "unsupported" || fit === "wrong_family";
+
+export function clampWeight(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_WEIGHT;
+  return Math.round(Math.min(WEIGHT_MAX, Math.max(WEIGHT_MIN, value)) * 100) / 100;
+}
+
+export const weightText = (weight: number): string => String(Math.round(weight * 100) / 100);
+
+export function entryOf(asset: Asset, weight = DEFAULT_WEIGHT): Entry {
+  return { asset: asset.id, name: asset.name, family: asset.family, base: asset.base, triggers: asset.triggers.map((one) => one.word), weight, enabled: true, autoOff: false };
+}
+
+/** The entry with what the installed file says now; the weight and the switches stay the person's. */
+export function refreshed(entry: Entry, asset: Asset): Entry {
+  return { ...entry, name: asset.name, family: asset.family, base: asset.base, triggers: asset.triggers.map((one) => one.word) };
+}
+
+const WORD = String.raw`[\p{L}\p{N}_]`;
+const pattern = (word: string) => new RegExp(`(^|[^\\p{L}\\p{N}_])${word.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!${WORD})`, "iu");
+
+/** Whether the prompt already holds the whole phrase, whatever its case. */
+export const hasWord = (prompt: string, word: string): boolean => word.trim() !== "" && pattern(word).test(prompt);
+
+const unique = (words: string[]): string[] => {
+  const seen = new Set<string>();
+  return words.map((word) => word.trim()).filter((word) => word !== "" && !seen.has(word.toLowerCase()) && !!seen.add(word.toLowerCase()));
+};
+
+/** The prompt with the words it lacks put at its end; `added` names them. */
+export function withTriggers(prompt: string, words: string[]): { prompt: string; added: string[] } {
+  const added = unique(words).filter((word) => !hasWord(prompt, word));
+  if (added.length === 0) return { prompt, added };
+  const base = prompt.replace(/[\s,]+$/u, "");
+  return { prompt: base ? `${base}, ${added.join(", ")}` : added.join(", "), added };
+}
+
+/** The prompt without the phrase and the one separator next to it (a comma, or the spaces of a plain run); the rest of the text stays as written. */
+export function withoutWord(prompt: string, word: string): string {
+  if (word.trim() === "") return prompt;
+  const found = pattern(word).exec(prompt);
+  if (!found) return prompt;
+  const start = found.index + found[1].length;
+  const end = found.index + found[0].length;
+  const before = prompt.slice(0, start);
+  const after = prompt.slice(end);
+  const comma = after.match(/^[ \t]*,[ \t]*/);
+  if (comma) return before + after.slice(comma[0].length);
+  const lead = before.match(/[ \t]*,[ \t]*$/);
+  if (lead) return before.slice(0, before.length - lead[0].length) + after;
+  const space = after.match(/^[ \t]+/);
+  if (space) return before + after.slice(space[0].length);
+  return before.replace(/[ \t]+$/, "") + after;
+}
+
+export const enabledOf = (entries: Entry[]): Entry[] => entries.filter((entry) => entry.enabled);
+
+/** The words of every switched-on LoRA, each once. */
+export const triggersOf = (entries: Entry[]): string[] => unique(enabledOf(entries).flatMap((entry) => entry.triggers));
+
+/** The recipe's LoRAs: the ones switched on, in the stack's order; a switched-off one stays in the stack only. */
+export const lorasOf = (entries: Entry[]): { asset: string; weight: number }[] => enabledOf(entries).map((entry) => ({ asset: entry.asset, weight: entry.weight }));
+
+/** The closed row's line: how many, and who with which weight. */
+export function summaryOf(entries: Entry[]): { number: number; list: string } | null {
+  const on = enabledOf(entries);
+  if (on.length === 0) return null;
+  return { number: on.length, list: on.map((entry) => `${entry.name} ${weightText(entry.weight)}`).join(", ") };
+}
+
+/** Puts the stack in line with a model: what it cannot take goes off by itself, what went off that way comes back. */
+export function reconcile(entries: Entry[], model: ModelCard | undefined): { entries: Entry[]; off: Entry[]; back: Entry[] } {
+  const off: Entry[] = [];
+  const back: Entry[] = [];
+  const next = entries.map((entry) => {
+    const stopped = stops(fitOf(model, entry.family));
+    if (stopped && entry.enabled) {
+      off.push(entry);
+      return { ...entry, enabled: false, autoOff: true };
+    }
+    if (!stopped && !entry.enabled && entry.autoOff) {
+      back.push(entry);
+      return { ...entry, enabled: true, autoOff: false };
+    }
+    return entry;
+  });
+  return { entries: next, off, back };
+}
+
+export type Pick = { asset: Asset; fit: Fit };
+
+const matches = (asset: Asset, text: string): boolean => {
+  const needle = text.trim().toLowerCase();
+  return needle === "" || [asset.name, asset.base ?? "", ...asset.triggers.map((one) => one.word)].some((part) => part.toLowerCase().includes(needle));
+};
+
+/** The picker's order: what the model takes first, the recent ones ahead, what it cannot take last and grey. */
+export function pickerItems(assets: Asset[], model: ModelCard | undefined, text: string, recent: string[]): Pick[] {
+  return pickerGroups(assets, model, text, recent).flatMap((group) => group.picks);
+}
+
+/** The folder of a LoRA under `models/lora`, with `/`; empty for one that lies loose in it. */
+export function folderOf(asset: Asset): string {
+  const parts = asset.file.split("/");
+  const at = parts.indexOf("lora");
+  return parts.slice(at >= 0 ? at + 1 : 0, -1).join("/");
+}
+
+/** A run of the picker: the recent LoRAs, or the LoRAs of one folder. */
+export type Group = { id: string; recent: boolean; folder: string; picks: Pick[] };
+
+/** The picker's groups in the order they are walked: the recent ones first, then the folders; in each, what the model takes comes before what it cannot take. */
+export function pickerGroups(assets: Asset[], model: ModelCard | undefined, text: string, recent: string[]): Group[] {
+  const picks: Pick[] = assets.filter((asset) => matches(asset, text)).map((asset) => ({ asset, fit: fitOf(model, asset.family) }));
+  const ordered = (list: Pick[], by: (a: Pick, b: Pick) => number) => [...list].sort((a, b) => Number(stops(a.fit)) - Number(stops(b.fit)) || by(a, b));
+  const byName = (a: Pick, b: Pick) => a.asset.name.localeCompare(b.asset.name);
+  const groups: Group[] = [];
+  const recentPicks = recent.flatMap((id) => picks.filter((pick) => pick.asset.id === id));
+  if (recentPicks.length > 0) groups.push({ id: "recent", recent: true, folder: "", picks: ordered(recentPicks, (a, b) => recent.indexOf(a.asset.id) - recent.indexOf(b.asset.id)) });
+  const rest = picks.filter((pick) => !recent.includes(pick.asset.id));
+  const folders = [...new Set(rest.map((pick) => folderOf(pick.asset)))];
+  const folderGroups = folders.map((folder): Group => ({ id: `folder:${folder}`, recent: false, folder, picks: ordered(rest.filter((pick) => folderOf(pick.asset) === folder), byName) }));
+  folderGroups.sort((a, b) => Number(a.picks.every((pick) => stops(pick.fit))) - Number(b.picks.every((pick) => stops(pick.fit))) || a.folder.localeCompare(b.folder));
+  return [...groups, ...folderGroups];
+}
+
+/** The place in the walked order where the group before or after the one holding `at` begins; `at` itself when there is no such group. */
+export function groupJump(groups: Group[], at: number, direction: 1 | -1): number {
+  let start = 0;
+  const starts = groups.map((group) => { const first = start; start += group.picks.length; return first; });
+  const here = starts.reduce((found, first, index) => (first <= at ? index : found), 0);
+  const next = here + direction;
+  return next < 0 || next >= groups.length ? at : starts[next];
+}

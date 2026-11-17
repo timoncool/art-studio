@@ -15,6 +15,98 @@
     "queue": "Cola",
     "soon": "Esta sección está en construcción."
   },
+  "lora": {
+    "summary": "{{number}} · {{list}}",
+    "add": "Añadir LoRA",
+    "empty": "No hay ninguna LoRA en la pila. Una LoRA cambia el estilo o añade un sujeto; añade una de las instaladas.",
+    "for": "para {{base}}",
+    "baseUnknown": "base sin indicar",
+    "size": "archivo {{size}}",
+    "weight": "Peso",
+    "defaultWeight": "por defecto {{value}}",
+    "defaultWeightHint": "El archivo no indica un peso propio, así que se usa el predeterminado. Haz clic para fijarlo.",
+    "scopeLabel": "Dónde actúa el peso",
+    "scope": {
+      "whole": "Entera",
+      "blocks": "Por bloques",
+      "steps": "Por pasos",
+      "reason": "Este motor admite un solo peso para toda la LoRA, no por bloques ni por pasos.",
+      "splitLabel": "Peso por partes",
+      "textEncoder": "Codificador de texto",
+      "model": "Modelo",
+      "splitReason": "Este motor admite un solo peso para toda la LoRA, no uno aparte para el codificador de texto y otro para el modelo."
+    },
+    "triggers": "Palabras gatillo",
+    "noTriggers": "Esta LoRA no indica palabras gatillo.",
+    "triggerInsert": "Poner en el prompt",
+    "triggerRemove": "Quitar del prompt",
+    "willAdd": "Se añadirá al prompt al lanzar: {{words}}",
+    "length": "Prompt con palabras gatillo: {{chars}} caracteres",
+    "switchOn": "Activar {{name}}",
+    "switchOff": "Desactivar {{name}}",
+    "remove": "Quitar {{name}} de la pila",
+    "badge": {
+      "incompatible": "no es para este modelo",
+      "missing": "no instalada",
+      "unknownBase": "base desconocida",
+      "autoOff": "apagada por el modelo"
+    },
+    "undo": "Deshacer",
+    "notice": {
+      "off": "Desactivadas, no encajan con este modelo: {{names}}",
+      "back": "Activadas de nuevo para este modelo: {{names}}",
+      "mixed": "Desactivadas, no encajan con este modelo: {{names}}. Activadas de nuevo: {{back}}",
+      "removed": "Quitadas de la pila: {{names}}"
+    },
+    "cmd": {
+      "add": "Añadir LoRA",
+      "clear": "Quitar todas las LoRA"
+    },
+    "reason": {
+      "unsupported": "{{model}} no admite LoRA.",
+      "wrongFamily": "Hecha para {{base}}, no para {{model}}.",
+      "unknown": "No se indica la base: puede no encajar con el modelo."
+    },
+    "problem": {
+      "unsupported": "{{model}} no admite LoRA, pero hay algunas activadas.",
+      "missing": "{{name}} ya no está instalada.",
+      "wrongFamily": "{{name}} está hecha para {{base}} y no encaja con {{model}}.",
+      "unknownBase": "{{name}}: no se indica la base, así que puede no encajar con el modelo.",
+      "host": "El selector de LoRA y las teclas rápidas no se iniciaron: {{detail}}"
+    },
+    "fix": {
+      "retry": "Reintentar",
+      "switchOffAll": "Desactivar todas las LoRA",
+      "remove": "Quitarla",
+      "switchOff": "Desactivarla"
+    },
+    "picker": {
+      "title": "Añadir LoRA",
+      "search": "Buscar por nombre, base o palabra gatillo",
+      "view": "Vista",
+      "grid": "Tarjetas",
+      "list": "Lista",
+      "added": "añadida",
+      "off": "desactivada",
+      "switchOn": "Activar",
+      "switchOff": "Desactivar",
+      "add": "Añadir",
+      "examples": "Ejemplos",
+      "noExamples": "Esta LoRA no guarda imágenes de ejemplo.",
+      "noPrompt": "El ejemplo no tiene prompt.",
+      "loading": "Cargando LoRA",
+      "error": "No se cargó la lista de LoRA: {{error}}. Comprueba que el servicio funciona y vuelve a intentarlo.",
+      "retry": "Reintentar",
+      "empty": "Aún no hay ninguna LoRA instalada",
+      "emptyHint": "Instala alguna en la pantalla Modelos; aparecerá aquí sola.",
+      "openModels": "Abrir Modelos",
+      "nothing": "Nada para «{{text}}».",
+      "reset": "Borrar la búsqueda",
+      "recent": "Recientes",
+      "loose": "Sin carpeta",
+      "keys": "Arriba y abajo eligen, izquierda y derecha saltan entre grupos, Intro añade o cambia, Esc cierra"
+    }
+  },
   "create": {
     "empty": {
       "title": "Aquí aparecerá la imagen",
@@ -579,7 +671,8 @@
     "esc": "Cerrar / salir de pantalla completa",
     "settings": "Ajustes",
     "helpWindow": "Ayuda",
-    "palette": "Paleta de comandos"
+    "palette": "Paleta de comandos",
+    "loraQuick": "Selección rápida de LoRA (en el campo de descripción)"
   },
   "setup": {
     "takenFrom": "tomado de {{app}} sin descargarlo",

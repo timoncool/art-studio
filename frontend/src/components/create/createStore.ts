@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { art, ArtError, followJob, type ModelCard, type Recipe, type Refusal, type Sides, type Size } from "../../lib/art";
+import { sizeAccepted } from "../models/modelsLogic";
 import { contributed, recallSections, touchSections, type Words } from "./sections";
 import { ownsRecipe, REFINE, refineRecipe, VARIATION_STRENGTH, withNewSeeds, type Variation } from "./launch";
 import { formFrom, useKept } from "./form/kept";
@@ -244,7 +245,9 @@ export const useCreate = create<State>((set, get) => {
       if (!("modelId" in patch)) return { ...patch, exactSize: null };
       // another model starts from its own defaults: what was typed for the last one is not carried over
       const other = patch.modelId !== state.modelId ? { ...NO_SETTINGS, budget: null } : {};
-      return { ...other, ...patch, exactSize: null, negative: "" };
+      const next = state.models.find((card) => card.id === patch.modelId);
+      const keep = !("aspect" in patch) && state.exactSize !== null && next !== undefined && sizeAccepted(state.exactSize, next.size);
+      return { ...other, ...patch, exactSize: keep ? state.exactSize : null };
     }),
     fill: (example) => set((state) => ({
       ...(example.modelId && example.modelId !== state.modelId ? { ...NO_SETTINGS, budget: null } : {}),
