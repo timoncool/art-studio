@@ -152,6 +152,8 @@ pub(crate) struct Heavy {
     pub(crate) fail_decode: std::sync::atomic::AtomicBool,
     /// The engine names its own peak; sd.cpp does not, and the host measures it where the driver can.
     pub(crate) own_peak: bool,
+    /// The next run says nothing until it is stopped, as a run crawling through the computer's memory does.
+    pub(crate) hang: std::sync::atomic::AtomicBool,
 }
 
 pub(crate) const WORK_BASE: u64 = 512 << 20;
@@ -170,6 +172,7 @@ impl Heavy {
             on_card: Mutex::new(0),
             fail_decode: std::sync::atomic::AtomicBool::new(false),
             own_peak: true,
+            hang: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -242,6 +245,12 @@ impl Engine for Heavy {
 
     fn run(&self, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Output, EngineError> {
         let budget = *self.loads.lock().unwrap().last().ok_or(EngineError::NotLoaded)?;
+        if self.hang.swap(false, Ordering::SeqCst) {
+            while cancel.requested().is_none() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            return Err(EngineError::Cancelled);
+        }
         let work = self.work(request);
         let on_card = self.weights_on_card(&budget, work);
         let offloaded = budget.vram_bytes.is_some() && on_card < self.weights;

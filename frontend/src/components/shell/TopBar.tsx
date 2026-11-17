@@ -208,7 +208,7 @@ export default function TopBar() {
       <StatusBar />
       {ready && <DownloadsMark />}
       {ready && <MoreMenu onHelp={() => setHelp(true)} onSettings={() => openSettingsAt("models")} />}
-      <MemoryPin />
+      {ready && <MemoryPin />}
       <div className="hidden md:flex items-center gap-1.5 md:gap-2 shrink-0">
         <div id="dock-slot" className="flex items-center gap-2 shrink-0" />
         <WhatsNew />

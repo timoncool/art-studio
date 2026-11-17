@@ -47,6 +47,11 @@ pub(super) fn build(root: &Path) -> Vec<Entry> {
     all
 }
 
+/// Whether a build of an engine of the list computes on a card.
+pub(super) fn any_on_a_card(entries: &[Entry]) -> bool {
+    entries.iter().any(|entry| super::arbiter::computes_on_a_card(&entry.engine.describe()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -58,6 +63,19 @@ mod tests {
             assert_eq!(entry.engine.describe().id, entry.id);
             assert!(seen.insert(entry.id.clone()), "{} is registered twice", entry.id);
         }
+    }
+
+
+    #[test]
+    fn a_build_computes_on_a_card_once_its_library_is_on_disk() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(!any_on_a_card(&build(root.path())), "no engine library: the test engine computes on nothing that is a card");
+        let vulkan = root.path().join(SDCPP_VULKAN_DIR);
+        std::fs::create_dir_all(&vulkan).unwrap();
+        for name in ["stable-diffusion.dll", "libstable-diffusion.dylib", "libstable-diffusion.so"] {
+            std::fs::write(vulkan.join(name), b"").unwrap();
+        }
+        assert!(any_on_a_card(&build(root.path())), "the Vulkan build counts integrated graphics as a card");
     }
 
     #[test]

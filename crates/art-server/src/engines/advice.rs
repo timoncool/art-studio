@@ -298,10 +298,17 @@ pub(crate) fn symptoms_of_failure(code: &str, detail: &str, stage: Option<Stage>
     if memory && when_of(stage) == "decoding" {
         found.push(symptom(if tiles { "decode_in_tiles" } else { "decode_too_large" }));
     }
-    if code == "engine_stalled" {
-        found.push(symptom("sysmem_fallback"));
-    }
     found
+}
+
+/// A run the watchdog stopped for saying nothing: on an NVIDIA card the driver's Sysmem Fallback is the
+/// known cause, a card that spilled into the computer's memory and crawls instead of refusing.
+pub(crate) fn stall_symptoms(on_nvidia_card: bool) -> Vec<Symptom> {
+    if on_nvidia_card {
+        vec![symptom("sysmem_fallback")]
+    } else {
+        Vec::new()
+    }
 }
 
 /// A run that was far slower than its measured time on an NVIDIA card whose own memory was full: the driver
@@ -458,7 +465,8 @@ mod tests {
         assert_eq!(codes(symptoms_of_failure("out_of_memory", "", Some(Stage::Decoding), true)), ["decode_in_tiles"]);
         assert_eq!(codes(symptoms_of_failure("engine_failed", "CUDA error: out of memory", Some(Stage::Decoding), true)), ["decode_in_tiles"]);
         assert_eq!(codes(symptoms_of_failure("out_of_memory", "", Some(Stage::Decoding), false)), ["decode_too_large"], "no tiles to offer: only a smaller picture");
-        assert_eq!(codes(symptoms_of_failure("engine_stalled", "", Some(Stage::Sampling), true)), ["sysmem_fallback"]);
+        assert_eq!(codes(stall_symptoms(true)), ["sysmem_fallback"]);
+        assert!(stall_symptoms(false).is_empty(), "another vendor's driver has no such switch");
         assert!(symptoms_of_failure("out_of_memory", "", Some(Stage::Sampling), true).is_empty());
         assert!(symptoms_of_failure("missing_file", "model.gguf", None, true).is_empty());
     }

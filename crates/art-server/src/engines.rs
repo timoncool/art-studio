@@ -19,14 +19,12 @@ pub(crate) mod selection;
 #[cfg(test)]
 pub(crate) mod testing;
 
-/// The whole memory of the NVIDIA card a model is judged against where no engine list is at hand: the card
-/// with the limit of the settings; 0 without one.
-pub(crate) fn card_for_fit(models_root: &std::path::Path) -> u64 {
+/// The whole memory of the card a model is judged against where no engine list is at hand: the card with the
+/// limit of the settings, judged by the rule of `Engines::card_for_fit` on the engines `root` holds; 0 without one.
+pub(crate) fn card_for_fit(root: &std::path::Path) -> u64 {
     use arbiter::Probe;
     let drawing = arbiter::DrawingFirst { inner: std::sync::Arc::new(arbiter::Drivers), card: arbiter::drawing_card_of(std::env::var("CUDA_VISIBLE_DEVICES").ok().as_deref()) };
-    let mut machine = drawing.now(true);
-    machine.cards.retain(|card| !card.shared);
-    arbiter::card_for_fit(&machine, &rules::load(models_root))
+    arbiter::card_judged(drawing.now(true), &rules::load(&crate::app::models_root(root)), registry::any_on_a_card(&registry::build(root)))
 }
 
 /// Engines with the heavy test engine of `weights` bytes on a machine with one card of `card` bytes, under

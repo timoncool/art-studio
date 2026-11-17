@@ -325,12 +325,7 @@ impl Engines {
     }
 
     fn card_under(&self, rules: Rules) -> u64 {
-        let mut machine = self.probe.now(true);
-        // a card that shares the computer's memory counts once an engine build computes on it
-        if !self.entries.iter().any(|entry| arbiter::computes_on_a_card(&entry.engine.describe())) {
-            machine.cards.retain(|card| !card.shared);
-        }
-        arbiter::card_for_fit(&machine, &rules)
+        arbiter::card_judged(self.probe.now(true), &rules, registry::any_on_a_card(&self.entries))
     }
 
     /// The measured seconds of a picture of the model `set` at its default size, where it was run here.
@@ -807,6 +802,14 @@ impl Engines {
             })
         });
         Status { busy, loaded }
+    }
+
+    /// What the guide says of a run the watchdog is stopping now: a run on a card the NVIDIA driver measures
+    /// (the load kept what others held on it) points at the driver's Sysmem Fallback.
+    pub(crate) fn stall_symptoms(&self) -> Vec<Symptom> {
+        let running = matches!(self.run.try_lock(), Err(std::sync::TryLockError::WouldBlock));
+        let on_nvidia_card = running && self.held().as_ref().is_some_and(|held| held.others.is_some());
+        advice::stall_symptoms(on_nvidia_card)
     }
 
     /// The memory of this computer as the arbiter sees it now: the rules, the cards, what a model may take,

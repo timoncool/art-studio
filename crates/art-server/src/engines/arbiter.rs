@@ -152,6 +152,16 @@ pub(crate) fn card_for_fit(machine: &Machine, rules: &Rules) -> u64 {
     }
 }
 
+/// `card_for_fit` as every caller judges it: a card that shares the computer's memory counts only once an
+/// engine build computes on a card (the Vulkan build on integrated graphics); for a build on the processor
+/// it is no card.
+pub(crate) fn card_judged(mut machine: Machine, rules: &Rules, any_on_a_card: bool) -> u64 {
+    if !any_on_a_card {
+        machine.cards.retain(|card| !card.shared);
+    }
+    card_for_fit(&machine, rules)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,5 +240,14 @@ mod tests {
         assert_eq!(short.vram_bytes, Some(0), "less than the reserve free: nothing to give");
         let machine = Machine { cards: vec![shared], total_ram: 32 * GIB, free_ram: 10 * GIB };
         assert_eq!(card_for_fit(&machine, &Rules::default()), 6 * GIB);
+    }
+
+
+    #[test]
+    fn a_shared_card_is_judged_only_where_an_engine_computes_on_a_card() {
+        let shared = CardNow { shared: true, live: false, ..card(16, 16) };
+        let machine = Machine { cards: vec![shared], total_ram: 32 * GIB, free_ram: 12 * GIB };
+        assert_eq!(card_judged(machine.clone(), &Rules::default(), true), 8 * GIB, "12 free less 4, below the card's 16");
+        assert_eq!(card_judged(machine, &Rules::default(), false), 0, "a build on the processor has no card");
     }
 }

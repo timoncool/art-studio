@@ -379,6 +379,8 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
     let cancel = CancelFlag::new();
     let told = cancel.clone();
     jobs::on_cancel(move || told.request(CancelKind::Abandon));
+    let engines = deps.engines.clone();
+    jobs::on_stall(move || engines.stall_symptoms().into_iter().map(|symptom| json!(symptom)).collect());
     progress(json!({ "stage": "preparing" }));
     let request = recipe::request(prepared, &deps.library).map_err(failed)?;
     let saving = progress.clone();

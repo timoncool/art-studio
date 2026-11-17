@@ -96,7 +96,7 @@ pub fn setup_status(repo_root: &Path) -> SetupStatus {
     let mroot = crate::app::models_root(repo_root);
     let backend = selection::local_backend(&mroot);
     if backend == "gpu" {
-        fit_to_vram(&mut comps, crate::engines::card_for_fit(&mroot));
+        fit_to_vram(&mut comps, crate::engines::card_for_fit(repo_root));
     }
     installed_variant_covers_group(&mut comps);
     // ready = всё СКАЧИВАЕМОЕ/бандл-обязательное на месте. External (драйвер NVIDIA) НЕ гейтит: без NVIDIA

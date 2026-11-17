@@ -47,7 +47,6 @@ fn overview(state: &AppState) -> Value {
     let chosen = |family: &str| crate::models::chosen_quant(&selection, family);
     let view = families::overview(store.current(), store.refreshes(), families::Cards { choice: state.engines.card_for_choice(), fit: state.engines.card_for_fit() }, &disk, &EngineRuns::of(&state.engines), &chosen);
     let mut answer = json!(view);
-    // the speed of a model here is what its runs on this computer measured; a model never run has none
     for family in answer["families"].as_array_mut().into_iter().flatten() {
         let measured = family["id"].as_str().and_then(|id| crate::models::resolve(&state.engines, id)).and_then(|model| {
             let defaults = &model.family.defaults;
@@ -96,21 +95,27 @@ fn members<'d>(doc: &'d Doc, target: Target<'_>) -> Option<Vec<&'d families::Fam
     }
 }
 
-/// The files an install of `target` puts on disk, for this card or, for a family, for the named quantization.
-fn wanted(doc: &Doc, target: Target<'_>, quant: Option<&str>, root: &Path) -> Result<Vec<PartFile>, Failure> {
+/// The files an install of `target` puts on disk: for a family, those of the named quantization, else of the
+/// quantization the catalogue view marks as picked (the chosen one once on disk, else the card's choice), on the
+/// card `vram` of `Engines::card_for_choice`, so the view and the download it starts agree.
+fn wanted(doc: &Doc, target: Target<'_>, quant: Option<&str>, root: &Path, vram: u64, chosen: &dyn Fn(&str) -> Option<String>) -> Result<Vec<PartFile>, Failure> {
     let unknown_quant = |name: &str| refused(StatusCode::BAD_REQUEST, "unknown_quant", t!("families-unknown-quant", family = name.to_string(), quant = quant.unwrap_or_default().to_string()));
     let members = match (target, members(doc, target)) {
         (Target::Family(id) | Target::Set(id), None) => return Err(refused(StatusCode::NOT_FOUND, "unknown_family", t!("families-unknown", id = id.to_string()))),
         (Target::Set(id), Some(_)) if quant.is_some() => return Err(unknown_quant(id)),
         (_, Some(members)) => members,
     };
-    let (disk, vram) = (Folder::new(root), crate::engines::card_for_fit(&crate::app::models_root(root)));
+    let disk = Folder::new(root);
     let mut lists = Vec::new();
     for family in members {
         if family.variants.is_empty() {
             return Err(refused(StatusCode::CONFLICT, "nothing_listed", t!("families-nothing-listed", family = family.name.clone())));
         }
-        let picked = families::pick(doc, family, vram, &disk, quant).ok_or_else(|| unknown_quant(&family.name))?;
+        let picked = match quant {
+            Some(_) => families::pick(doc, family, vram, &disk, quant),
+            None => families::in_use(doc, family, vram, &disk, chosen(&family.id).as_deref()),
+        };
+        let picked = picked.ok_or_else(|| unknown_quant(&family.name))?;
         lists.push(families::files_of(doc, family, &picked.chosen, &disk));
     }
     Ok(families::union(lists))
@@ -130,8 +135,9 @@ fn engine_builds(doc: &Doc, target: Target<'_>, root: &Path) -> Vec<String> {
     ids
 }
 
-/// `discard` takes files to the recycle bin.
-fn install_now(doc: &Doc, root: &Path, models_root: &Path, downloads: &Downloads, runs: &dyn Runs, body: &Value, discard: &dyn Fn(&[std::path::PathBuf]) -> Result<(), String>) -> Result<Value, Failure> {
+/// `discard` takes files to the recycle bin; `card` is the one the catalogue view picks on (`Engines::card_for_choice`).
+#[allow(clippy::too_many_arguments)]
+fn install_now(doc: &Doc, root: &Path, models_root: &Path, downloads: &Downloads, runs: &dyn Runs, card: u64, body: &Value, discard: &dyn Fn(&[std::path::PathBuf]) -> Result<(), String>) -> Result<Value, Failure> {
     let text = |name: &str| body.get(name).and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty());
     let wrong = |field: &str, detail: &str| refused(StatusCode::BAD_REQUEST, "bad_request", t!("engine-bad-request", field = field.to_string(), detail = detail.to_string()));
     if text("family").is_some() && text("set").is_some() {
@@ -154,7 +160,9 @@ fn install_now(doc: &Doc, root: &Path, models_root: &Path, downloads: &Downloads
     if families::network(models_root).offline {
         return Err(refused(StatusCode::CONFLICT, "offline", t!("families-offline")));
     }
-    let mut files = wanted(doc, target, text("quant"), root)?;
+    let selection = crate::engines::selection::load_selection(models_root);
+    let chosen = |family: &str| crate::models::chosen_quant(&selection, family);
+    let mut files = wanted(doc, target, text("quant"), root, card, &chosen)?;
     if let Some(unknown) = only.iter().flatten().find(|id| !files.iter().any(|file| &file.id == *id)) {
         return Err(refused(StatusCode::BAD_REQUEST, "unknown_file", t!("families-unknown-file", id = unknown.clone())));
     }
@@ -204,7 +212,7 @@ fn install_now(doc: &Doc, root: &Path, models_root: &Path, downloads: &Downloads
 /// `error` and as `code`.
 pub(super) async fn install(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
     let to_bin = |paths: &[std::path::PathBuf]| trash::delete_all(paths).map_err(|error| error.to_string());
-    let answer = tokio::task::spawn_blocking(move || install_now(families::doc(), &state.repo_root, &state.models_root, &state.downloads, &EngineRuns::of(&state.engines), &body, &to_bin)).await;
+    let answer = tokio::task::spawn_blocking(move || install_now(families::doc(), &state.repo_root, &state.models_root, &state.downloads, &EngineRuns::of(&state.engines), state.engines.card_for_choice(), &body, &to_bin)).await;
     match joined(answer) {
         Ok(Ok(answer)) => Json(answer).into_response(),
         Ok(Err(Failure::Refused(status, code, detail))) => (status, Json(json!({ "error": code, "code": code, "detail": detail }))).into_response(),

@@ -170,17 +170,26 @@ pub(crate) fn time_within(planned: f32, measured: f32) -> bool {
 }
 
 impl Calibration {
-    /// The measures kept in `file`; a file that cannot be read starts an empty record and says so in the log.
     pub(crate) fn open(file: &Path) -> Self {
+        let unkept = |document: Document| Calibration { file: None, document: Mutex::new(document) };
         let document = match std::fs::read_to_string(file) {
-            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|error| {
-                tracing::error!("[ERROR] {}: {error}; the measures of earlier runs are not used", file.display());
-                Document::default()
-            }),
+            Ok(text) => match serde_json::from_str(&text) {
+                Ok(document) => document,
+                Err(error) => {
+                    // the next measure would write over it: the broken record is kept beside, for a person to look at
+                    let aside = file.with_extension(format!("json.broken-{}", crate::platform::time::unix_seconds()));
+                    if let Err(moved) = std::fs::rename(file, &aside) {
+                        tracing::error!("[ERROR] {}: {error}; it cannot be moved aside ({moved}): the measures of this session are not written", file.display());
+                        return unkept(Document::default());
+                    }
+                    tracing::error!("[ERROR] {}: {error}; kept as {}, the measures start empty", file.display(), aside.display());
+                    Document::default()
+                }
+            },
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Document::default(),
             Err(error) => {
-                tracing::error!("[ERROR] {}: {error}; the measures of earlier runs are not used", file.display());
-                Document::default()
+                tracing::error!("[ERROR] {}: {error}; the measures of earlier runs are not used and those of this session are not written over it", file.display());
+                return unkept(Document::default());
             }
         };
         Calibration { file: Some(file.to_path_buf()), document: Mutex::new(document) }
@@ -398,6 +407,12 @@ mod tests {
         again.forget(&key());
         assert!(Calibration::open(&file).entries().is_empty());
         std::fs::write(&file, "not json").unwrap();
-        assert!(Calibration::open(&file).entries().is_empty(), "an unreadable record is not trusted");
+        let fresh = Calibration::open(&file);
+        assert!(fresh.entries().is_empty(), "an unreadable record is not trusted");
+        fresh.record(&key(), Some("581.29"), sample(512, 100.0, 6000));
+        let kept: Vec<_> = std::fs::read_dir(file.parent().unwrap()).unwrap().map(|entry| entry.unwrap().path()).filter(|path| path.to_string_lossy().contains(".broken-")).collect();
+        assert_eq!(kept.len(), 1, "the broken record is kept beside the new one");
+        assert_eq!(std::fs::read_to_string(&kept[0]).unwrap(), "not json");
+        assert_eq!(Calibration::open(&file).entries().len(), 1);
     }
 }

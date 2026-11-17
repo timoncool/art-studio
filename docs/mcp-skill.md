@@ -183,7 +183,9 @@ says `history_error` when a history could not be written; the pictures are made 
 - A restart leaves the unfinished pictures of a task `interrupted`; `task_continue` queues only those, the pictures
   that were made are not made again. `task_retry` queues only the pictures that failed.
 - A job that says nothing for the stall limit (the setting `stall_seconds`, 600 by default, 30 to 86400 through
-  `settings_set`) is stopped and ends as an error with the code `engine_stalled`.
+  `settings_set`) is stopped and ends as an error with the code `engine_stalled`; a picture or calibration that
+  was running on an NVIDIA card carries `symptoms: [sysmem_fallback]` in its `error_details` (turn off the
+  driver's CUDA Sysmem Fallback).
 - `image_create` with `first: true` puts the whole task before the jobs that wait.
 
 ## Installing a model file and using a LoRA

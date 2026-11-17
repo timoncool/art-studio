@@ -78,6 +78,9 @@ fn pick<'a>(sel: &'a Value, key: &str) -> Option<&'a str> {
     sel.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
 }
 
+/// The slots `POST /engine/select {key, value}` may set, the quantization chosen per model (`quant.<family>`)
+/// among them. The proxy changes only through its own form, where the password goes to the secret store and the
+/// route is rebuilt at once.
 pub fn is_selection_key(key: &str) -> bool {
     matches!(key, "local_backend" | "gpu_index" | "run_mode" | "cloud_daily_limit_usd" | "stall_seconds" | "offline" | "families_url")
         || super::rules::is_key(key)

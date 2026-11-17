@@ -49,6 +49,8 @@ pub(super) async fn calibrate(State(state): State<AppState>, Json(body): Json<Va
         let cancel = CancelFlag::new();
         let told = cancel.clone();
         jobs::on_cancel(move || told.request(CancelKind::Abandon));
+        let watched = engines.clone();
+        jobs::on_stall(move || watched.stall_symptoms().into_iter().map(|symptom| json!(symptom)).collect());
         let request = art_engine_api::Request::new(resolved.family.id.clone(), art_engine_api::Operation::Create, "", resolved.family.defaults.width, resolved.family.defaults.height, 1, 1);
         let answer = match engines.calibrate(&resolved.model, &resolved.family.id, &cancel) {
             Ok(Ok(calibrated)) => return Ok(json!({ "calibrated": calibrated, "memory": engines.memory() })),
@@ -246,5 +248,40 @@ mod tests {
         assert_eq!(status, 200);
         let (status, paused) = call(&app, "POST", "/memory/calibrate", Some(json!({ "model": "mock" }))).await;
         assert_eq!((status, paused["error"].as_str()), (409, Some("queue_paused")), "{paused}");
+    }
+
+
+    /// A picture that says nothing past the limit of silence is stopped by the queue's watchdog. On a card the
+    /// NVIDIA driver measures, the failure the window shows carries the Sysmem Fallback symptom; elsewhere none.
+    #[tokio::test]
+    async fn a_stalled_picture_on_an_nvidia_card_names_the_driver_s_sysmem_fallback() {
+        use crate::engines::testing::{self, FakeMachine, Heavy};
+        const GIB: u64 = 1 << 30;
+        for live in [true, false] {
+            let root = tempfile::tempdir().unwrap();
+            let mut state = crate::AppState::new(root.path());
+            let mut card = FakeMachine::card(24 * GIB, 24 * GIB);
+            card.live = live;
+            let machine = FakeMachine::new(vec![card], 64 * GIB);
+            let heavy = std::sync::Arc::new(Heavy::new(machine.clone(), 4 * GIB));
+            heavy.hang.store(true, std::sync::atomic::Ordering::SeqCst);
+            let models_root = state.models_root.clone();
+            state.engines = std::sync::Arc::new(crate::engines::Engines::on_machine(testing::heavy(heavy), machine, move || crate::engines::rules::load(&models_root)));
+            state.jobs.set_stall(|| std::time::Duration::from_millis(300));
+            let app = crate::build_router(state);
+
+            let recipe = json!({ "model": "mock-heavy", "prompt": "a red kite", "width": 512, "height": 512, "steps": 4, "seed": 3 });
+            let (status, task) = call(&app, "POST", "/tasks", Some(recipe)).await;
+            assert_eq!(status, 200, "{task}");
+            let failed = ended(&app, task["units"][0]["job_id"].as_str().unwrap()).await;
+            assert_eq!((failed["status"].as_str(), failed["error_details"]["code"].as_str()), (Some("error"), Some("engine_stalled")), "{failed}");
+            if live {
+                let symptoms = failed["error_details"]["symptoms"].as_array().cloned().expect("the stalled failure lists its symptoms");
+                assert_eq!(symptoms.iter().map(|symptom| symptom["code"].as_str()).collect::<Vec<_>>(), [Some("sysmem_fallback")], "{failed}");
+                assert!(symptoms[0]["text"].as_str().is_some_and(|text| !text.is_empty()));
+            } else {
+                assert!(failed["error_details"].get("symptoms").is_none(), "no driver measures this card: {failed}");
+            }
+        }
     }
 }

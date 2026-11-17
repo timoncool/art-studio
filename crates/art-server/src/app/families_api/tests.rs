@@ -227,7 +227,7 @@ fn an_install_with_update_reads_a_file_before_it_replaces_it() {
     let runs = super::EngineRuns { families: Vec::new() };
     let ask = |update: bool| {
         let body = json!({ "family": "flux3-klein", "only": ["image-tae-flux2"], "update": update });
-        super::install_now(&doc, root.path(), &models_root, &downloads, &runs, &body, &full_bin).map_err(|failure| match failure {
+        super::install_now(&doc, root.path(), &models_root, &downloads, &runs, 24 << 30, &body, &full_bin).map_err(|failure| match failure {
             super::Failure::Refused(_, code, detail) => (code, detail, None),
             super::Failure::Download(error) => (error.code, error.detail, error.details),
         })
@@ -258,4 +258,37 @@ fn an_install_with_update_reads_a_file_before_it_replaces_it() {
     assert_eq!(*binned.lock().unwrap(), std::slice::from_ref(&place));
     assert!(downloads.active().is_none(), "nothing started");
     assert_eq!(std::fs::read(&place).unwrap(), b"revision1");
+}
+
+
+/// Integrated graphics with the Vulkan build: the catalogue view and the install it starts judge the shared
+/// card by one rule, so "Install" without a quantization downloads the one the view marks as picked.
+#[test]
+fn on_integrated_graphics_an_install_takes_the_quantization_the_catalogue_picks() {
+    use crate::engines::testing::{self, FakeMachine, Heavy};
+    const GIB: u64 = 1 << 30;
+    let root = tempfile::tempdir().unwrap();
+    let models_root = root.path().join("models");
+    let mut card = FakeMachine::card(32 * GIB, 32 * GIB);
+    card.shared = true;
+    card.live = false;
+    let machine = FakeMachine::new(vec![card], 40 * GIB);
+    let rules_root = models_root.clone();
+    let engines = crate::engines::Engines::on_machine(testing::heavy(std::sync::Arc::new(Heavy::new(machine.clone(), GIB))), machine, move || crate::engines::rules::load(&rules_root));
+    let choice = engines.card_for_choice();
+    assert_eq!((choice, engines.card_for_fit()), (32 * GIB, 32 * GIB), "the shared card counts the computer's free memory less 4 GiB");
+
+    let doc = crate::families::doc();
+    let disk = crate::families::Folder::new(root.path());
+    let mut differs = 0;
+    for family in doc.families.iter().filter(|family| family.variants.len() > 1) {
+        let shown = crate::families::in_use(doc, family, choice, &disk, None).unwrap();
+        let files = super::wanted(doc, super::Target::Family(&family.id), None, root.path(), choice, &|_| None).unwrap_or_else(|_| panic!("{}: nothing to install", family.id));
+        for id in shown.chosen.variant.files.values() {
+            assert!(files.iter().any(|file| &file.id == id), "{}: the install leaves out {id} of the picked {}", family.id, shown.chosen.variant.quant);
+        }
+        let without_card = crate::families::pick(doc, family, 0, &disk, None).unwrap();
+        differs += usize::from(without_card.chosen.variant.quant != shown.chosen.variant.quant);
+    }
+    assert!(differs > 0, "a rule that drops the shared card picks another quantization for some model of the catalogue");
 }
