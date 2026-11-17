@@ -1688,7 +1688,7 @@
       },
       "panels": {
         "title": "Painéis e disposições",
-        "p1": "Um painel fecha pelo próprio ícone e volta como estava: fechar não apaga o conteúdo dele. A lista de tarefas à esquerda de Criar mostra cada tarefa com as suas imagens; o ícone dela a alarga ou a estreita, e um layout lembra como estava.",
+        "p1": "Um painel fecha pelo próprio ícone e volta como estava: fechar não apaga o conteúdo dele. A lista de tarefas à esquerda de Criar mostra cada tarefa com as suas imagens; o ícone dela a alarga ou a estreita, e uma disposição lembra como estava.",
         "p2": "Uma disposição lembra quais painéis estão abertos. As abas no topo de Criar trocam de disposição com um clique. O botão Disposição no cabeçalho troca de disposição, salva os painéis como estão com um nome e os devolve ao que foi salvo. Um ponto no botão significa que os painéis diferem da disposição salva.",
         "p3": "Os ajustes de Criar, a ajuda e o monitor de recursos podem ser destacados e arrastados para qualquer lugar da janela; a janela lembra o lugar."
       },

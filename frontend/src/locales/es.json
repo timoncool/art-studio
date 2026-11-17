@@ -1688,7 +1688,7 @@
       },
       "panels": {
         "title": "Paneles y disposiciones",
-        "p1": "Un panel se cierra con su propio icono y vuelve tal como estaba: cerrarlo no borra su contenido. La lista de tareas a la izquierda de Crear muestra cada tarea con sus imágenes; su icono la ensancha o la estrecha, y un diseño recuerda cómo estaba.",
+        "p1": "Un panel se cierra con su propio icono y vuelve tal como estaba: cerrarlo no borra su contenido. La lista de tareas a la izquierda de Crear muestra cada tarea con sus imágenes; su icono la ensancha o la estrecha, y una disposición recuerda cómo estaba.",
         "p2": "Una disposición recuerda qué paneles están abiertos. Las pestañas de arriba de Crear cambian de disposición con un clic. El botón Disposición de la cabecera cambia de disposición, guarda los paneles tal como están con un nombre y los devuelve a lo guardado. Un punto en el botón significa que los paneles difieren de la disposición guardada.",
         "p3": "Los ajustes de Crear, la ayuda y el monitor de recursos se pueden separar y arrastrar a cualquier lugar de la ventana; la ventana recuerda el lugar."
       },

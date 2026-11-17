@@ -23,13 +23,18 @@ type Read = { online: boolean; engines: EnginesStatus | null; queue: QueueState 
 
 /** What the service holds and queues now. A request that never reached it is a lost connection; an answer with an
  * error is the service speaking, and the status line keeps what it showed. */
+/** Whether the last read failed with an answer of the service: a run of such failures is logged once. */
+let failing = false;
+
 async function readFacts(): Promise<Read | "offline" | null> {
   try {
     const [engines, queue] = await Promise.all([frameApi.engines(), frameApi.queue()]);
+    failing = false;
     return { online: true, engines, queue };
   } catch (problem) {
     if (problem instanceof TypeError) return "offline";
-    console.error("[ERROR] the status line could not be read:", problem);
+    if (!failing) console.error("[ERROR] the status line could not be read:", problem);
+    failing = true;
     return null;
   }
 }
