@@ -51,8 +51,6 @@ export default function MemorySection() {
   };
 
   useCommands("memory-settings", rules ? [
-    ...MODES.map((mode) => ({ id: `memory-mode-${mode}`, label: `${t("prefs.memory.mode")}: ${t(`prefs.memory.modes.${mode}`)}`, group: t("prefs.memory.title"), run: () => void change("memory_mode", mode) })),
-    { id: "memory-pin", label: rules.pin ? t("prefs.memory.unpin") : t("prefs.memory.pinNow"), group: t("prefs.memory.title"), run: () => void change("pin_model", rules.pin ? "off" : "on") },
     { id: "memory-calibrate", label: t("prefs.memory.calibrate"), group: t("prefs.memory.title"), disabled: !chosen || calibrating, run: () => void calibrate() },
   ] : []);
 

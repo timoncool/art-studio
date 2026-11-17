@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Pin, PinOff } from "lucide-react";
 import { api, SELECTION_CHANGED } from "../../lib/api";
 import { art, type MemoryStatus } from "../../lib/art";
+import { useCommands } from "../../lib/commands";
+import { MODES } from "../settings/memoryLogic";
 import { loadedLine } from "./memoryPinLogic";
 
 /** The model in memory, in the header: its name, what it holds on the card and when it leaves; the pin keeps it loaded. */
@@ -26,16 +28,21 @@ export default function MemoryPin() {
     if (!set) return;
     art.models().then((models) => setNames(Object.fromEntries(models.map((model) => [model.id, model.name]))), (problem: unknown) => console.warn("[memory] the model names were not read:", problem));
   }, [set]);
+  const rules = memory?.rules;
+  const change = (key: string, value: string) => {
+    api.setSelection(key, value).then(() => { setFailed(null); load(); }, (problem: unknown) => setFailed(problem instanceof Error ? problem.message : String(problem)));
+  };
+  useCommands("memory", rules ? [
+    ...MODES.map((mode) => ({ id: `memory-mode-${mode}`, label: `${t("prefs.memory.mode")}: ${t(`prefs.memory.modes.${mode}`)}`, group: t("prefs.memory.title"), run: () => change("memory_mode", mode) })),
+    { id: "memory-pin", label: rules.pin ? t("prefs.memory.unpin") : t("prefs.memory.pinNow"), group: t("prefs.memory.title"), run: () => change("pin_model", rules.pin ? "off" : "on") },
+  ] : []);
   if (!memory || !loaded) return null;
   const name = names[loaded.set] ?? loaded.set;
   const pinned = memory.rules.pin;
   const line = loadedLine(loaded);
   const leaves = line.minutes == null ? null : t("memory.leavesIn", { count: line.minutes });
   const label = pinned ? t("memory.unpin") : t("memory.pin");
-  const toggle = () => {
-    api.setSelection("pin_model", pinned ? "off" : "on").then(() => { setFailed(null); load(); },
-      (problem: unknown) => setFailed(problem instanceof Error ? problem.message : String(problem)));
-  };
+  const toggle = () => change("pin_model", pinned ? "off" : "on");
   return (
     <span className="hidden xl:inline-flex shrink-0 items-center gap-1.5 h-8 pl-2.5 pr-1 rounded-md bg-[var(--color-surface-2)] border border-[var(--color-border)] mono text-[11px]"
       title={[t("memory.loaded", { model: name }), pinned ? t("memory.pinned") : leaves].filter(Boolean).join(" · ")}>

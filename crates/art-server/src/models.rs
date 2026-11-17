@@ -167,19 +167,23 @@ pub(crate) fn resolve(engines: &Engines, id: &str) -> Option<Resolved> {
 pub(crate) fn smaller_quant(engines: &Engines, family: &str) -> Option<crate::engines::Quant> {
     let doc = families::doc();
     let listed = doc.family(family)?;
-    let disk = families::Folder::new(engines.root());
-    let vram = engines.card_for_fit();
-    let now = families::pick(doc, listed, vram, &disk, None)?;
+    smaller_quant_of(doc, listed, &families::Folder::new(engines.root()), engines.card_for_choice(), engines.card_for_fit())
+}
+
+/// `smaller_quant` on a catalogue `doc`: the quantization in use is the one chosen by `choice_vram` (the card
+/// the model resolves by), the candidates are judged against `fit_vram` (the card under the limit).
+fn smaller_quant_of(doc: &Doc, listed: &families::Family, disk: &dyn families::Disk, choice_vram: u64, fit_vram: u64) -> Option<crate::engines::Quant> {
+    let now = families::pick(doc, listed, choice_vram, disk, None)?;
     let bytes_of = |picked: &families::Pick<'_>| -> u64 { picked.chosen.variant.files.values().filter_map(|id| doc.file(id)).map(|file| file.bytes).sum() };
     let in_use = bytes_of(&now);
     listed
         .variants
         .iter()
-        .filter_map(|variant| families::pick(doc, listed, vram, &disk, Some(&variant.quant)))
+        .filter_map(|variant| families::pick(doc, listed, fit_vram, disk, Some(&variant.quant)))
         .filter(|picked| matches!(picked.fit, families::Fit::Fits | families::Fit::FitsWithSwap) && bytes_of(picked) < in_use)
         .max_by_key(|picked| bytes_of(picked))
         .map(|picked| {
-            let files = families::files_of(doc, listed, &picked.chosen, &disk);
+            let files = families::files_of(doc, listed, &picked.chosen, disk);
             let own: Vec<&PartFile> = files.iter().filter(|file| picked.chosen.variant.files.values().any(|id| id == &file.id)).collect();
             crate::engines::Quant {
                 family: listed.id.clone(),
@@ -257,5 +261,37 @@ mod tests {
         std::fs::remove_file(root.path().join("models/image/krea2-turbo-Q4_K_M.gguf")).unwrap();
         let (card, _) = of_listed(&doc, &listed, &engines, root.path(), 0).unwrap();
         assert!(card.unavailable.is_some_and(|reason| reason.code == "not_installed" && reason.detail.contains("krea2-turbo-Q4_K_M.gguf")));
+    }
+
+    /// A data folder holding exactly the named files of the catalogue, at their lengths.
+    struct Holding(std::collections::HashMap<String, u64>);
+
+    impl families::Disk for Holding {
+        fn len(&self, dest: &str) -> Option<u64> {
+            self.0.get(dest).copied()
+        }
+
+        fn sha256(&self, _dest: &str) -> Option<String> {
+            None
+        }
+    }
+
+    #[test]
+    fn under_a_limit_the_smaller_quantization_is_offered_against_the_one_in_use() {
+        const GIB: u64 = 1 << 30;
+        let doc = families::doc();
+        let listed = doc.family("qwen-image-21-turbo").unwrap();
+        let other_quants = |id: &str| id.starts_with("image-qwen-image-21-turbo-") && !id.ends_with("q8_0") && !id.ends_with("q4_k_s");
+        let disk = Holding(doc.files.iter().filter(|file| !other_quants(&file.id)).map(|file| (file.dest.clone(), file.bytes)).collect());
+        let in_use = families::pick(doc, listed, 24 * GIB, &disk, None).unwrap();
+        assert_eq!(in_use.chosen.variant.quant, "Q8_0", "the person's card holds the largest installed quantization");
+        let holds = |vram: u64, quant: &str| families::pick(doc, listed, vram, &disk, Some(quant)).is_some_and(|picked| matches!(picked.fit, families::Fit::Fits | families::Fit::FitsWithSwap));
+        let limit = (4..24).map(|gigabytes| gigabytes * GIB).find(|vram| !holds(*vram, "Q8_0") && holds(*vram, "Q4_K_S")).expect("a card that holds Q4_K_S and not Q8_0");
+        let offered = smaller_quant_of(doc, listed, &disk, 24 * GIB, limit).expect("a smaller quantization fits the limited card");
+        let q8 = doc.file("image-qwen-image-21-turbo-q8_0").unwrap().bytes;
+        assert!(offered.bytes < q8, "{offered:?}");
+        assert_eq!(offered.family, "qwen-image-21-turbo");
+        let judged_under_the_limit = smaller_quant_of(doc, listed, &disk, limit, limit);
+        assert_ne!(judged_under_the_limit.map(|quant| quant.quant), Some(offered.quant), "judging the one in use under the limit would hide this exit");
     }
 }

@@ -53,12 +53,12 @@ function Empty() {
 /** The ways out of a picture that failed for lack of memory, as buttons that send it again, and what the symptom guide says. */
 function MemoryWays({ refusal }: { refusal: Refusal }) {
   const { t } = useTranslation();
-  const exits = refusal.problems ? refusal.problems.flatMap((problem) => problem.exits) : [];
-  const symptoms = refusal.symptoms ? refusal.symptoms : [];
-  if (exits.length === 0 && symptoms.length === 0) return null;
+  const exits = refusal.problems?.flatMap((problem) => problem.exits);
+  const symptoms = refusal.symptoms;
+  if (!exits?.length && !symptoms?.length) return null;
   return (
     <>
-      {exits.length > 0 && (
+      {exits?.length ? (
         <div className="cr-ways" role="group" aria-label={t("create.memory.whatToDo")}>
           {exits.map((exit, at) => {
             const timed = exitTime(exit);
@@ -66,13 +66,13 @@ function MemoryWays({ refusal }: { refusal: Refusal }) {
             return <button key={at} type="button" className="cr-chip" onClick={() => void runMemoryExit(exit, true)}>{t(words.key, words.values ?? {})}</button>;
           })}
         </div>
-      )}
-      {symptoms.length > 0 && (
+      ) : null}
+      {symptoms?.length ? (
         <div className="cr-guide">
           <b>{t("create.memory.whatToDo")}</b>
           <ul>{symptoms.map((symptom) => <li key={symptom.code}>{symptom.text}</li>)}</ul>
         </div>
-      )}
+      ) : null}
     </>
   );
 }
