@@ -490,6 +490,18 @@ describe("the orders of the window", () => {
     expect(useQueue.getState().problem).toMatchObject({ code: "create_unreadable" });
   });
 
+  it("reads Create again before it looks for a picture made since Create was last read", async () => {
+    await given([task("d", "done", [unit(0, "done", { work: "w-new" })])]);
+    const fresh = { id: "tk", prompt: "p", model: "m1", operation: "create", units: [{ jobId: null, index: 0, seed: 0, status: "done", position: null, stage: null, step: 0, steps: 0, pct: 100, frame: 0, work: "w-new", size: { width: 1, height: 1 }, error: null, refusal: {} }] } as never;
+    const load = vi.fn(async () => { useCreate.setState({ tasks: [fresh] }); });
+    useCreate.setState({ loaded: true, loadError: null, models: [model], tasks: [], activeTask: null, load });
+    useStore.setState({ section: "queue" });
+    await useQueue.getState().open("d");
+    expect(load).toHaveBeenCalledOnce();
+    expect(useQueue.getState().problem).toBeNull();
+    expect(useStore.getState().section).toBe("create");
+  });
+
   it("closes the slide-out panel when it opens Create", async () => {
     await given([task("d", "done", [unit(0, "done", { work: "w" })])]);
     useCreate.setState({ loaded: true, loadError: null, models: [model], modelId: "m1", load: vi.fn(async () => {}) });

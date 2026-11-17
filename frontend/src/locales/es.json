@@ -26,13 +26,14 @@
     "resume": "Reanudar la cola",
     "clearFinished": "Limpiar lo terminado",
     "save": "Guardar la cola",
-    "saved": "Se guardaron {{count}} tareas en espera en {{path}}. Vuelve a cargarlas con la herramienta queue_load.",
+    "saved": "Tareas en espera guardadas: {{count}}. Archivo: {{path}}",
     "confirm": {
       "stopAllTitle": "¿Detener todo ahora?",
-      "stopAll": "Las tareas en espera ({{waiting}}) se cancelan y no se pueden recuperar; la tarea en curso ({{running}}) se detiene al instante. Las imágenes ya hechas se quedan en la biblioteca.",
+      "stopAll": "Tareas en espera que se cancelan para siempre: {{waiting}}. La imagen en curso se detiene al instante. Las imágenes ya hechas se quedan en la biblioteca.",
+      "stopAllIdle": "Tareas en espera que se cancelan para siempre: {{waiting}}. Las imágenes ya hechas se quedan en la biblioteca.",
       "stopAllDo": "Detener todo",
       "discardTitle": "¿Descartar «{{name}}»?",
-      "discardInterrupted": "Las {{left}} imágenes sin hacer ya no se podrán continuar. Las {{made}} ya hechas se quedan en la biblioteca.",
+      "discardInterrupted": "Imágenes sin hacer: {{left}}. Ya no se podrán continuar. Las imágenes ya hechas se quedan en la biblioteca.",
       "discardBroken": "El registro ilegible de esta tarea [{{code}}] se borra para siempre."
     },
     "loading": "Leyendo la cola…",

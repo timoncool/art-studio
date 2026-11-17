@@ -126,10 +126,10 @@ const problemFrom = (problem: unknown): QueueProblem =>
 
 const windowProblem = (code: string, text: string): QueueProblem => ({ kind: "window", code, text });
 
-/** Reads Create's models and tasks again when the last read failed or never happened; the failure, with Create's own words, comes back as a problem. */
-async function readCreate(): Promise<QueueProblem | null> {
+/** Reads Create's models and tasks again when the last read failed or never happened, or always when a task made since is wanted; a failure comes back as a problem with Create's own words. */
+async function readCreate(always = false): Promise<QueueProblem | null> {
   const form = useCreate.getState();
-  if (!form.loaded || form.loadError) await form.load();
+  if (always || !form.loaded || form.loadError) await form.load();
   const { loadError } = useCreate.getState();
   return loadError ? { kind: "unreachable", code: "create_unreadable", text: loadError } : null;
 }
@@ -260,7 +260,7 @@ export const useQueue = create<State>((set, get) => {
     open: async (id) => {
       const work = rowOf(id)?.firstWork;
       if (!work) return set({ problem: windowProblem("result_missing", i18n.t("queue.noResult")) });
-      const unread = await readCreate();
+      const unread = await readCreate(true);
       if (unread) return set({ problem: unread });
       const shown = withoutWorks(useCreate.getState().tasks, useFeed.getState().hidden);
       const task = shown.find((one) => one.units.some((unit) => unit.work === work));

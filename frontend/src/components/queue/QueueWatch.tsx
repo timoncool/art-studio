@@ -47,7 +47,7 @@ function Confirming() {
     const counts = countsOf(rows);
     return (
       <ConfirmDialog
-        danger title={t("queue.confirm.stopAllTitle")} message={t("queue.confirm.stopAll", { waiting: counts.waiting, running: counts.running })}
+        danger title={t("queue.confirm.stopAllTitle")} message={t(counts.running > 0 ? "queue.confirm.stopAll" : "queue.confirm.stopAllIdle", { waiting: counts.waiting })}
         confirmLabel={t("queue.confirm.stopAllDo")} onConfirm={() => useQueue.getState().stopAll()} onCancel={close}
       />
     );
@@ -56,7 +56,7 @@ function Confirming() {
   if (!row) return null;
   const message = row.state === "broken"
     ? t("queue.confirm.discardBroken", { code: row.problem?.code ?? "" })
-    : t("queue.confirm.discardInterrupted", { left: row.interrupted, made: row.made });
+    : t("queue.confirm.discardInterrupted", { left: row.interrupted });
   return (
     <ConfirmDialog
       danger title={t("queue.confirm.discardTitle", { name: nameOf(row, t) })} message={message}

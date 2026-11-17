@@ -26,13 +26,14 @@
     "resume": "Reprendre la file",
     "clearFinished": "Effacer le terminé",
     "save": "Enregistrer la file",
-    "saved": "{{count}} tâches en attente enregistrées dans {{path}}. Rechargez-les avec l’outil queue_load.",
+    "saved": "Tâches en attente enregistrées : {{count}}. Fichier : {{path}}",
     "confirm": {
       "stopAllTitle": "Tout arrêter maintenant ?",
-      "stopAll": "Les tâches en attente ({{waiting}}) sont annulées et ne reviendront pas ; la tâche en cours ({{running}}) s’arrête aussitôt. Les images déjà faites restent dans la bibliothèque.",
+      "stopAll": "Tâches en attente annulées définitivement : {{waiting}}. L’image en cours s’arrête aussitôt. Les images déjà faites restent dans la bibliothèque.",
+      "stopAllIdle": "Tâches en attente annulées définitivement : {{waiting}}. Les images déjà faites restent dans la bibliothèque.",
       "stopAllDo": "Tout arrêter",
       "discardTitle": "Abandonner « {{name}} » ?",
-      "discardInterrupted": "Les {{left}} images non faites ne pourront plus être reprises. Les {{made}} déjà faites restent dans la bibliothèque.",
+      "discardInterrupted": "Images non faites : {{left}}. Elles ne pourront plus être reprises. Les images déjà faites restent dans la bibliothèque.",
       "discardBroken": "L’enregistrement illisible de cette tâche [{{code}}] est supprimé définitivement."
     },
     "loading": "Lecture de la file…",

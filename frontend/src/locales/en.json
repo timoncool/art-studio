@@ -26,13 +26,14 @@
     "resume": "Resume",
     "clearFinished": "Clear finished",
     "save": "Save queue",
-    "saved": "Saved {{count}} waiting tasks to {{path}}. Load them again with the queue_load tool.",
+    "saved": "Waiting tasks saved: {{count}}. File: {{path}}",
     "confirm": {
       "stopAllTitle": "Stop everything now?",
-      "stopAll": "{{waiting}} waiting tasks are cancelled and cannot be brought back; {{running}} task in hand stops at once. Pictures already made stay in the library.",
+      "stopAll": "Waiting tasks cancelled for good: {{waiting}}. The picture in hand stops at once. Pictures already made stay in the library.",
+      "stopAllIdle": "Waiting tasks cancelled for good: {{waiting}}. Pictures already made stay in the library.",
       "stopAllDo": "Stop all",
       "discardTitle": "Discard {{name}}?",
-      "discardInterrupted": "{{left}} pictures not made can no longer be continued. The {{made}} already made stay in the library.",
+      "discardInterrupted": "Pictures not made: {{left}}. They can no longer be continued. Pictures already made stay in the library.",
       "discardBroken": "The unreadable record of this task [{{code}}] is deleted for good."
     },
     "loading": "Reading the queue…",

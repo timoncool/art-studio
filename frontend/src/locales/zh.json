@@ -26,13 +26,14 @@
     "resume": "继续队列",
     "clearFinished": "清除已完成",
     "save": "保存队列",
-    "saved": "已将 {{count}} 个等待中的任务保存到 {{path}}。可用 queue_load 工具重新载入。",
+    "saved": "已保存的等待任务：{{count}}。文件：{{path}}",
     "confirm": {
       "stopAllTitle": "立即全部停止？",
-      "stopAll": "{{waiting}} 个等待中的任务将被取消且无法恢复；进行中的任务（{{running}}）会立即停止。已完成的图片仍保留在图库中。",
+      "stopAll": "将永久取消的等待任务：{{waiting}}。进行中的图片会立即停止。已完成的图片仍保留在图库中。",
+      "stopAllIdle": "将永久取消的等待任务：{{waiting}}。已完成的图片仍保留在图库中。",
       "stopAllDo": "全部停止",
       "discardTitle": "丢弃“{{name}}”？",
-      "discardInterrupted": "尚未生成的 {{left}} 张图片将无法再继续生成。已完成的 {{made}} 张仍保留在图库中。",
+      "discardInterrupted": "尚未生成的图片：{{left}}。它们将无法再继续生成。已完成的图片仍保留在图库中。",
       "discardBroken": "此任务无法读取的记录 [{{code}}] 将被永久删除。"
     },
     "loading": "正在读取队列…",
