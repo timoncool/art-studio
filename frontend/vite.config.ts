@@ -17,13 +17,15 @@ export default defineConfig({
   },
   define: { __APP_VERSION__: JSON.stringify(appVersion) },
   build: {
+    // `/assets/...` is the service's API for model files: the window's own files must not share that prefix
+    assetsDir: "static",
     rolldownOptions: {
       output: {
         codeSplitting: {
           groups: [
             { name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 3 },
             { name: "vendor", test: /node_modules[\\/]/, priority: 2 },
-            { name: "locales", test: /src[\\/]locales[\\/]/, priority: 1 },
+            { name: "locales", test: /src[\\/]locales[\\/]/, priority: 1, maxSize: 400 * 1024 },
           ],
         },
       },

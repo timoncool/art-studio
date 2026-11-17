@@ -114,7 +114,7 @@ impl Engine for MockEngine {
         let pixels = request.width as u64 * request.height as u64;
         Ok(Plan {
             fit: Fit::Fits,
-            vram_bytes: 0,
+            vram_bytes: planned_bytes(request),
             ram_bytes: pixels * 8,
             seconds: Some(self.step.as_secs_f32() * request.steps as f32),
             strategy: "synthetic".into(),
@@ -169,11 +169,13 @@ impl Engine for MockEngine {
             let image = paint::resize(&source.image, source.image.width * factor, source.image.height * factor);
             sink.progress(Progress { stage: Stage::Upscaling, step: 1, steps: 1, fraction: 1.0 });
             settings.insert("factor".into(), json!(factor));
+            let held = (source.image.data.len() + image.data.len()) as u64;
             return Ok(Output {
                 image,
                 seed: request.seed,
                 timings: Timings { load_ms: 0, steps_ms: started.elapsed().as_millis() as u64, decode_ms: 0 },
-                peak_vram_bytes: Some(0),
+                peak_vram_bytes: Some(held),
+                peak_source: Some("engine"),
                 settings,
             });
         }
@@ -201,17 +203,23 @@ impl Engine for MockEngine {
             return Err(EngineError::Cancelled);
         }
         let decode = Instant::now();
+        let inputs = request.source.iter().map(|source| source.image.data.len()).chain(request.mask.iter().map(|mask| mask.image.data.len())).sum::<usize>();
+        let mut held = (target.data.len() + small.as_ref().map_or(0, |small| small.data.len()) + inputs) as u64;
         let image = match (&request.source, &request.mask) {
             (Some(source), Some(mask)) => paint::blend(&source.image, &target, Some(&mask.image), source.strength),
             (Some(source), None) => paint::blend(&source.image, &target, None, source.strength),
             (None, _) => target,
         };
+        if request.source.is_some() {
+            held += image.data.len() as u64;
+        }
         sink.progress(Progress { stage: Stage::Decoding, step: request.steps, steps: request.steps, fraction: 1.0 });
         Ok(Output {
             image,
             seed: request.seed,
             timings: Timings { load_ms: 0, steps_ms, decode_ms: decode.elapsed().as_millis() as u64 },
-            peak_vram_bytes: Some(0),
+            peak_vram_bytes: Some(held),
+            peak_source: Some("engine"),
             settings,
         })
     }
@@ -224,6 +232,25 @@ fn preview_size(width: u32, height: u32) -> (u32, u32) {
     }
     let scale = PREVIEW_SIDE as f32 / longest as f32;
     (((width as f32 * scale) as u32).max(1), ((height as f32 * scale) as u32).max(1))
+}
+
+/// The bytes of the pictures a run holds at once, which is all the memory the test engine takes on its synthetic
+/// device: what its plan says, and what a run then counts from the pictures it really held.
+fn planned_bytes(request: &Request) -> u64 {
+    let source = request.source.as_ref().map_or(0, |source| source.image.data.len() as u64);
+    let mask = request.mask.as_ref().map_or(0, |mask| mask.image.data.len() as u64);
+    if let (Operation::Upscale, Some(upscale)) = (request.operation, &request.upscale) {
+        let factor = upscale.factor as u64;
+        return source + source * factor * factor;
+    }
+    let preview = if request.preview_every > 0 {
+        let (width, height) = preview_size(request.width, request.height);
+        width as u64 * height as u64 * 3
+    } else {
+        0
+    };
+    // a picture made from a source is a blend of the source's size beside the target
+    request.width as u64 * request.height as u64 * 3 + preview + source * 2 + mask
 }
 
 #[cfg(test)]

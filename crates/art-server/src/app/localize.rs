@@ -31,6 +31,18 @@ impl Localize for art_engine_api::EngineError {
                 alt_height = alternative.height.to_string()
             ),
             EngineError::BadRequest { field, detail } => t!("engine-bad-request", field = field.clone(), detail = detail.clone()),
+            EngineError::OutOfRange { field, max: Some(max), .. } if field == "source.strength" => {
+                t!("engine-strength-above-max", max = format!("{}", (max * 100.0).round()))
+            }
+            EngineError::OutOfRange { field, min, max } => {
+                let bound = |value: &Option<f64>| value.map(|value| value.to_string()).unwrap_or_default();
+                let range = match (min, max) {
+                    (Some(_), Some(_)) => "both",
+                    (None, Some(_)) => "max",
+                    _ => "min",
+                };
+                t!("engine-out-of-range", field = field.clone(), min = bound(min), max = bound(max), range = range)
+            }
             EngineError::NotLoaded => t!("engine-not-loaded"),
             EngineError::MissingFile { path } => t!("engine-missing-file", path = path.clone()),
             EngineError::UnreadableFile { path, detail } => t!("engine-unreadable-file", path = path.clone(), detail = detail.clone()),
@@ -42,6 +54,9 @@ impl Localize for art_engine_api::EngineError {
                 Some(explained) => explained.text,
                 None => t!("engine-unavailable", detail = format!("{code}: {detail}")),
             },
+            EngineError::Backend { code, detail } if code == "device_lost" => t!("engine-device-lost", detail = detail.clone()),
+            EngineError::Backend { code, detail } if code == "hires_not_applied" => t!("engine-hires-not-applied", detail = detail.clone()),
+            EngineError::Backend { code, detail } if code == "upscale_unchanged" => t!("engine-upscale-unchanged", detail = detail.clone()),
             EngineError::Backend { code, detail } => match crate::engines::failures::explain_engine(code, detail, crate::engines::failures::Distro::this_system()) {
                 Some(explained) => explained.text,
                 None => t!("engine-failed", detail = format!("{code}: {detail}")),

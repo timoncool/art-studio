@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 use art_engine_api::{validate, CancelFlag, EngineError, Fit, MemoryBudget, ModelSet, Output, Plan, Progress, Request, Sink, Stage};
 use serde::Serialize;
 
-use super::{arbiter, registry, Entry};
+use super::{arbiter, hw, registry, Entry};
+use crate::runs::Runs;
 
 /// A model set and the engine that runs it.
 #[derive(Clone, Debug)]
@@ -24,37 +25,54 @@ struct Held {
     others: u64,
 }
 
-/// The most memory of the card in use while a run goes, sampled from a thread of its own. An engine that
-/// measures its own peak is believed first; this is for the ones that do not.
 struct PeakWatch {
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The card's memory in use, by every program.
     peak: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// What the driver counts this process holding; stays at `NOT_SEEN` where it does not say.
+    process: std::sync::Arc<std::sync::atomic::AtomicU64>,
     thread: std::thread::JoinHandle<()>,
 }
 
 impl PeakWatch {
     const EVERY: Duration = Duration::from_millis(250);
+    const NOT_SEEN: u64 = u64::MAX;
 
     fn start() -> Self {
         use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         let peak = std::sync::Arc::new(AtomicU64::new(arbiter::card_used()));
-        let (stopped, seen) = (stop.clone(), peak.clone());
+        let process = std::sync::Arc::new(AtomicU64::new(Self::NOT_SEEN));
+        let (stopped, seen, mine) = (stop.clone(), peak.clone(), process.clone());
         let thread = std::thread::spawn(move || {
             while !stopped.load(Ordering::Relaxed) {
-                seen.fetch_max(arbiter::card_used(), Ordering::Relaxed);
+                Self::sample(&seen, &mine);
                 std::thread::sleep(Self::EVERY);
             }
         });
-        PeakWatch { stop, peak, thread }
+        PeakWatch { stop, peak, process, thread }
     }
 
-    fn finish(self) -> u64 {
+    fn sample(card: &std::sync::atomic::AtomicU64, process: &std::sync::atomic::AtomicU64) {
+        use std::sync::atomic::Ordering;
+        card.fetch_max(arbiter::card_used(), Ordering::Relaxed);
+        if let Some(held) = hw::process_vram() {
+            let before = process.load(Ordering::Relaxed);
+            process.store(if before == Self::NOT_SEEN { held } else { before.max(held) }, Ordering::Relaxed);
+        }
+    }
+
+    /// The peak of the run and how it was seen: the driver's count of this process where it gives one, else the
+    /// card's memory in use above what other programs held (`others`).
+    fn finish(self, others: u64) -> (u64, &'static str) {
         use std::sync::atomic::Ordering;
         self.stop.store(true, Ordering::Relaxed);
         let _ = self.thread.join();
-        self.peak.fetch_max(arbiter::card_used(), Ordering::Relaxed);
-        self.peak.load(Ordering::Relaxed)
+        Self::sample(&self.peak, &self.process);
+        match self.process.load(Ordering::Relaxed) {
+            Self::NOT_SEEN => (self.peak.load(Ordering::Relaxed).saturating_sub(others), "card"),
+            held => (held, "process"),
+        }
     }
 }
 
@@ -67,6 +85,8 @@ pub(crate) struct Engines {
     held: Mutex<Option<Held>>,
     /// Tells the component of an engine's build whose download is not finished; set once by the app.
     updating: std::sync::OnceLock<Updating>,
+    /// What every run took: the plans of later requests are measured from it.
+    runs: std::sync::Arc<Runs>,
 }
 
 type Updating = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -102,7 +122,14 @@ pub(crate) enum LibraryHeld {
 impl Engines {
     /// The engines of this build, in the order of the registry.
     pub(crate) fn new(root: &Path) -> Self {
-        Engines { root: root.to_path_buf(), entries: registry::build(root), run: Mutex::new(()), held: Mutex::new(None), updating: std::sync::OnceLock::new() }
+        Engines {
+            root: root.to_path_buf(),
+            entries: registry::build(root),
+            run: Mutex::new(()),
+            held: Mutex::new(None),
+            updating: std::sync::OnceLock::new(),
+            runs: std::sync::Arc::new(Runs::open(root)),
+        }
     }
 
     /// Gives the engines the way to ask which build of an engine is being downloaded; a picture with such an engine
@@ -130,7 +157,11 @@ impl Engines {
     /// Engines with nothing on the disk: the test engine alone can run.
     #[cfg(test)]
     pub(crate) fn bare() -> Self {
-        Self::new(Path::new("no-such-root"))
+        Engines { runs: std::sync::Arc::new(Runs::memory()), ..Self::new(Path::new("no-such-root")) }
+    }
+
+    pub(crate) fn runs(&self) -> &Runs {
+        &self.runs
     }
 
     /// The engines of `bare` and one more.
@@ -200,7 +231,54 @@ impl Engines {
     /// Memory and time of a request before anything is loaded.
     pub(crate) fn plan(&self, model: &Model, request: &Request) -> Result<Plan, EngineError> {
         let (entry, budget) = self.checked(model, request)?;
-        entry.engine.plan(&model.set, request, &budget)
+        let mut plan = entry.engine.plan(&model.set, request, &budget)?;
+        if plan.seconds.is_none() {
+            plan.seconds = self.measured_seconds(entry, request);
+        }
+        Ok(plan)
+    }
+
+    /// The seconds the request should take from what earlier runs took here; `None` before any was measured.
+    fn measured_seconds(&self, entry: &Entry, request: &Request) -> Option<f32> {
+        if Self::tuned(entry, request) {
+            return None;
+        }
+        let backend = Self::backend_of(entry)?;
+        self.runs.seconds(&request.family, &backend, request.width, request.height, crate::runs::reference_count(request), request.steps)
+    }
+
+    /// Whether the request carries LoRAs or settings of the model's own that differ from their defaults (a second
+    /// pass, a step cache): such a run takes a time of its own, which no run of the plain request says (a LoRA
+    /// made Klein's steps half as slow again on the card: 4.5 against 3.0 a second).
+    pub(crate) fn tuned(entry: &Entry, request: &Request) -> bool {
+        if !request.loras.is_empty() {
+            return true;
+        }
+        let manifest = entry.engine.describe();
+        let Some(family) = manifest.family(&request.family) else { return !request.raw.is_empty() };
+        request.raw.iter().any(|(key, value)| {
+            let Some(param) = family.params.iter().find(|param| &param.key == key) else { return true };
+            match (value.as_f64(), param.default.as_f64()) {
+                (Some(asked), Some(default)) => asked != default,
+                _ => *value != param.default,
+            }
+        })
+    }
+
+    /// `tuned` for the engine a model runs on, for the journal of its runs.
+    pub(crate) fn tuned_on(&self, engine: &str, request: &Request) -> bool {
+        self.entry(engine).is_some_and(|entry| Self::tuned(entry, request))
+    }
+
+    /// The build of an engine that runs on this computer, by the name the journal keeps (`cuda12`, `vulkan`).
+    pub(crate) fn backend_of(entry: &Entry) -> Option<String> {
+        let id = entry.engine.describe().usable_backend()?.id;
+        serde_json::to_value(id).ok()?.as_str().map(str::to_string)
+    }
+
+    /// The build a model's engine runs on, for the journal of its runs.
+    pub(crate) fn backend_named(&self, engine: &str) -> Option<String> {
+        self.entry(engine).and_then(Self::backend_of)
     }
 
     #[cfg(test)]
@@ -245,10 +323,11 @@ impl Engines {
         }
         let watch = on_card.then(PeakWatch::start);
         let mut output = entry.engine.run(request, cancel, sink);
-        let peak = watch.map(PeakWatch::finish);
-        if let (Ok(output), Some(peak)) = (output.as_mut(), peak) {
+        let peak = watch.map(|watch| watch.finish(others));
+        if let (Ok(output), Some((peak, source))) = (output.as_mut(), peak) {
             if output.peak_vram_bytes.is_none() {
-                output.peak_vram_bytes = Some(peak.saturating_sub(others));
+                output.peak_vram_bytes = Some(peak);
+                output.peak_source = Some(source);
             }
         }
         if let Some(held) = self.held().as_mut() {
@@ -411,5 +490,107 @@ pub(crate) mod tests {
         cancel.request(art_engine_api::CancelKind::Abandon);
         assert_eq!(run.join().unwrap().unwrap_err(), EngineError::Cancelled);
         assert_eq!(engines.while_library_free(&model.engine, || 7), Err(LibraryHeld::Mapped), "the mock engine keeps its library once a model was loaded");
+    }
+
+    #[test]
+    fn a_request_with_settings_of_the_model_s_own_that_are_not_their_defaults_is_tuned_and_has_no_measured_time() {
+        let engines = Engines::bare();
+        let model = test_model(&engines);
+        let entry = engines.entries().iter().find(|entry| entry.id == model.engine).unwrap();
+        let plain = request(&model);
+        assert!(!Engines::tuned(entry, &plain));
+        let mut odd = plain.clone();
+        odd.raw.insert("no_such_setting".into(), serde_json::json!(1));
+        assert!(Engines::tuned(entry, &odd), "a key the family does not list is not its default");
+        let mut with_lora = plain.clone();
+        with_lora.loras.push(art_engine_api::Lora { path: "style.safetensors".into(), weight: 1.0 });
+        assert!(Engines::tuned(entry, &with_lora), "a LoRA slows every step");
+        let timed = crate::runs::Run { family: plain.family.clone(), backend: engines.backend_named(&model.engine), width: 64, height: 64, steps_ms: 400, decode_ms: 100, steps: 2, ..Default::default() };
+        engines.runs().record(timed).unwrap();
+        assert!(engines.measured_seconds(entry, &plain).is_some(), "a plain request is timed from the runs");
+        assert_eq!(engines.measured_seconds(entry, &odd), None, "a tuned one is not");
+    }
+
+    /// The real engine through the host, on the card: the plan before any run has no seconds, runs of the same
+    /// request are measured, the plan after them has seconds near what a run takes, and the peak of the card's
+    /// memory is within the plan. `ART_STUDIO_REAL_ROOT` is a folder with `models/engine/sd-cuda12`, `models/image`
+    /// and `models/cuda12-runtime`; its `runs.jsonl` is removed first. Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_runs_within_its_plan_and_its_runs_are_measured() {
+        let root = PathBuf::from(std::env::var("ART_STUDIO_REAL_ROOT").expect("ART_STUDIO_REAL_ROOT"));
+        let _ = std::fs::remove_file(root.join("runs.jsonl"));
+        let engines = Engines::new(&root);
+        let model = crate::models::resolve(&engines, "krea2-turbo").expect("the model of the catalogue").model;
+        let request = Request::new("krea2-turbo", Operation::Create, "a red fox in the snow, morning light", 768, 768, 8, 7);
+        let before = engines.plan(&model, &request).expect("plan");
+        assert_eq!(before.seconds, None, "nothing was measured yet");
+        assert_eq!(before.fit, Fit::Fits);
+        let mut measured = Vec::new();
+        for seed in [7, 8, 9] {
+            let mut again = request.clone();
+            again.seed = seed;
+            let output = engines.run(&model, &again, &CancelFlag::new(), &mut Quiet).expect("run");
+            println!("run {seed}: {:?}, peak {:?} by {:?}, plan {} bytes", output.timings, output.peak_vram_bytes, output.peak_source, before.vram_bytes);
+            art_engine_testkit::assert_peak_within_plan(&before, output.peak_vram_bytes.expect("the host measured the peak"));
+            engines
+                .runs()
+                .record(crate::runs::Run {
+                    family: "krea2-turbo".into(),
+                    model: "krea2-turbo".into(),
+                    backend: engines.backend_named(&model.engine),
+                    width: 768,
+                    height: 768,
+                    steps: 8,
+                    steps_ms: output.timings.steps_ms,
+                    decode_ms: output.timings.decode_ms,
+                    load_ms: output.timings.load_ms,
+                    peak_vram_bytes: output.peak_vram_bytes,
+                    ..Default::default()
+                })
+                .expect("the journal is written");
+            measured.push((output.timings.steps_ms + output.timings.decode_ms) as f32 / 1000.0);
+        }
+        let after = engines.plan(&model, &request).expect("plan").seconds.expect("seconds after runs");
+        let actual = measured[2];
+        println!("plan {after:.2} s, last run {actual:.2} s");
+        assert!((after - actual).abs() / actual < 0.25, "the plan says {after:.2} s, a run took {actual:.2} s");
+    }
+
+    /// FLUX.3 Image Klein with no, one, two and as many reference pictures as it offers, and an edit of a source
+    /// with all of them, through the host on the card: the peak of the card's memory stays within the plan of each.
+    /// The root is that of the test above. Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_with_references_runs_within_its_plan() {
+        let root = PathBuf::from(std::env::var("ART_STUDIO_REAL_ROOT").expect("ART_STUDIO_REAL_ROOT"));
+        let engines = Engines::new(&root);
+        let resolved = crate::models::resolve(&engines, "flux3-klein").expect("the model of the catalogue");
+        let offered = resolved.family.caps.references as usize;
+        let model = resolved.model;
+        let picture = |shade: u8| art_engine_api::Pixels::new(1024, 1024, 3, (0..1024 * 1024 * 3).map(|at| shade.wrapping_add((at % 251) as u8)).collect()).unwrap();
+        let mut asked = Vec::new();
+        for count in [0, 1, 2, offered] {
+            let mut create = Request::new("flux3-klein", Operation::Create, "the things of the pictures together on a meadow", 1024, 1024, 4, 7);
+            create.references = (0..count).map(|index| art_engine_api::Reference { image: picture(index as u8 * 40), weight: 1.0 }).collect();
+            asked.push((format!("create with {count}"), create));
+        }
+        let mut edit = asked.last().expect("a create").1.clone();
+        edit.operation = Operation::Edit;
+        edit.source = Some(art_engine_api::Source { image: picture(200), strength: 1.0 });
+        asked.push((format!("edit with the source and {offered}"), edit));
+        let mut seen = Vec::new();
+        for (name, request) in &asked {
+            let plan = engines.plan(&model, request).expect("plan");
+            println!("{name}: plan {:?} {} bytes", plan.fit, plan.vram_bytes);
+            let output = engines.run(&model, request, &CancelFlag::new(), &mut Quiet).expect("run");
+            let peak = output.peak_vram_bytes.expect("the host measured the peak");
+            println!("{name} references at 1024: peak {peak} by {:?}, plan {} bytes ({:+.1} %), {:?}", output.peak_source, plan.vram_bytes, (peak as f64 / plan.vram_bytes as f64 - 1.0) * 100.0, output.timings);
+            seen.push((name.clone(), plan, peak));
+        }
+        for (name, plan, peak) in &seen {
+            println!("checking {name}");
+            art_engine_testkit::assert_peak_within_plan(plan, *peak);
+        }
     }
 }

@@ -45,6 +45,15 @@ describe("repeating settings from a screen where Create was never loaded", () =>
     expect(useCreate.getState()).toMatchObject({ modelId: "m1", prompt: "a lake", seed: "7", count: 2 });
   });
 
+  it("brings back guidance, sampler, scheduler and engine settings with the rest", async () => {
+    const tuned = { ...card("m1"), defaults: { width: 1024, height: 1024, steps: 20, guidance: 7, sampler: "euler", scheduler: null }, params: [{ key: "detail", kind: "int" as const, min: 1, max: 6, step: 1, default: 4, choices: [] }] };
+    service([tuned]);
+    const made = work("m1");
+    made.recipe = { ...made.recipe, guidance: 4.5, sampler: "heun", scheduler: "karras", raw: { detail: 6 } };
+    expect(await repeatSettings(made, "all")).toBeNull();
+    expect(useCreate.getState()).toMatchObject({ steps: "32", guidance: "4.5", sampler: "heun", scheduler: "karras", raw: { detail: 6 } });
+  });
+
   it("says so, and changes nothing, when the model of the picture is not installed", async () => {
     service([card("m0")]);
     expect(await repeatSettings(work("gone"), "all")).toBe("viewer.steps.modelMissing");

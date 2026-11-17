@@ -3,8 +3,8 @@ import type { ModelCard, Recipe, Work } from "../src/lib/art";
 import { mainLabel } from "../src/components/create/createLogic";
 import { useCreate, type PlanLine, type TaskView, type UnitView } from "../src/components/create/createStore";
 import {
-  blocking, buttonMenu, clock, endedSince, exactRecipe, headerStatus, keptStrength, launchKey, launchProblems, leftOf, outcomeOf, paceAfter, progressLine, refineRecipe,
-  remaining, repeatedSettings, routeOf, span, stageKey, startOnStage, typedStrength, withNewSeeds, type Fixes, type LaunchState,
+  blocking, buttonMenu, clock, exactRecipe, headerStatus, heldStrength, keptStrength, refineMax, launchProblems, leftOf, outcomeOf, paceAfter, progressLine, refineRecipe,
+  remaining, repeatedSettings, routeOf, span, stageKey, startOnStage, typedStrength, withNewSeeds, wordsStops, type Fixes, type LaunchState,
 } from "../src/components/create/launch";
 import { fourVariants, repeatExactly } from "../src/components/create/launchActions";
 import type { Problem } from "../src/components/create/sections";
@@ -156,6 +156,18 @@ describe("the strength being typed", () => {
     expect(keptStrength(400)).toBe(95);
     expect(keptStrength(44.6)).toBe(45);
   });
+  it("stops at the strongest the model publishes, never above the window's own", () => {
+    expect(refineMax(card("a", {}, { max_refine_strength: 0.95 }))).toBe(95);
+    expect(refineMax(card("b", {}, { max_refine_strength: 0.8 }))).toBe(80);
+    expect(refineMax(card("c", {}, { max_refine_strength: null }))).toBe(95);
+    expect(refineMax(card("d"))).toBe(95);
+    expect(refineMax(undefined)).toBe(95);
+    expect(keptStrength(90, 80)).toBe(80);
+    expect(typedStrength("90", 80)).toBeNull();
+    expect(typedStrength("80", 80)).toBe(80);
+    expect(heldStrength(95, card("e", {}, { max_refine_strength: 0.7 }))).toBe(70);
+    expect(heldStrength(40, card("f", {}, { max_refine_strength: 0.7 }))).toBe(40);
+  });
 });
 
 describe("routeOf", () => {
@@ -203,26 +215,6 @@ describe("times", () => {
     expect(remaining(3600)).toEqual({ key: "create.launch.leftHours", values: { hours: 1, minutes: 0 } });
     expect(remaining(4500)).toEqual({ key: "create.launch.leftHours", values: { hours: 1, minutes: 15 } });
     expect(remaining(-4)).toEqual(seconds(5));
-  });
-});
-
-describe("the single keys of a finished picture", () => {
-  const press = (change: Partial<Parameters<typeof launchKey>[0]>) => launchKey({ key: "", code: "", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, repeat: false, ...change });
-  it("reads V as variations and U as upscale by the key's place, whatever the layout types", () => {
-    expect(press({ key: "v", code: "KeyV" })).toBe("vary");
-    expect(press({ key: "м", code: "KeyV" })).toBe("vary");
-    expect(press({ key: "u", code: "KeyU" })).toBe("upscale");
-    expect(press({ key: "г", code: "KeyU" })).toBe("upscale");
-    expect(press({ key: "V" })).toBe("vary");
-    expect(press({ key: "u" })).toBe("upscale");
-    expect(press({ key: "e", code: "KeyE" })).toBeNull();
-  });
-  it("is silent with a modifier held and while the key repeats", () => {
-    expect(press({ key: "v", code: "KeyV", ctrlKey: true })).toBeNull();
-    expect(press({ key: "v", code: "KeyV", metaKey: true })).toBeNull();
-    expect(press({ key: "u", code: "KeyU", altKey: true })).toBeNull();
-    expect(press({ key: "V", code: "KeyV", shiftKey: true })).toBeNull();
-    expect(press({ key: "u", code: "KeyU", repeat: true })).toBeNull();
   });
 });
 
@@ -346,14 +338,6 @@ describe("the end of a task", () => {
     expect(outcomeOf(task([unit({ status: "cancelled" })]))).toBe("stopped");
     expect(outcomeOf(task([unit({ status: "done" }), unit({ status: "queued" })]))).toBeNull();
   });
-  it("is told once, and only for a task seen while it was made", () => {
-    const seen = new Set<string>();
-    const old = task([unit({ status: "done" })], { id: "old" });
-    expect(endedSince(seen, [old, task([unit()])])).toEqual([]);
-    const finished = task([unit({ status: "done" })]);
-    expect(endedSince(seen, [old, finished])).toEqual([{ task: finished, outcome: "done" }]);
-    expect(endedSince(seen, [old, finished])).toEqual([]);
-  });
 });
 
 describe("launches from a finished picture", () => {
@@ -378,10 +362,25 @@ describe("launches from a finished picture", () => {
   });
   it("repeats the settings without a size and takes the model only when it can run", () => {
     const taken = repeatedSettings(work, [m1]);
-    expect(taken).toEqual({ patch: { prompt: "a lake", negative: "", steps: "24", seed: "102", modelId: "m1" }, missingModel: null });
+    expect(taken).toEqual({ patch: { prompt: "a lake", negative: "", steps: "24", guidance: "", sampler: "", scheduler: "", raw: {}, seed: "102", modelId: "m1" }, missingModel: null });
     expect(Object.keys(taken.patch)).not.toContain("aspect");
     expect(Object.keys(taken.patch)).not.toContain("exactSize");
     expect(Object.keys(taken.patch)).not.toContain("count");
+  });
+  it("brings back guidance, sampler, scheduler and the engine's own settings of the picture", () => {
+    const tuned = card("m2", {
+      defaults: { width: 1024, height: 1024, steps: 20, guidance: 7, sampler: "euler", scheduler: null },
+      params: [{ key: "detail", kind: "int", min: 1, max: 6, step: 1, default: 4, choices: [] }],
+    });
+    const own = { ...work, recipe: { ...recipe, model: "m2", guidance: 4.5, sampler: "heun", scheduler: "karras", raw: { detail: 6 } } };
+    expect(repeatedSettings(own, [tuned]).patch).toMatchObject({ steps: "24", guidance: "4.5", sampler: "heun", scheduler: "karras", raw: { detail: 6 }, modelId: "m2" });
+    expect(repeatedSettings({ ...own, recipe: { model: "m2", prompt: "x" } }, [tuned], { kept: { m2: { steps: 12 } } }).patch).toMatchObject({ steps: "20", guidance: "", sampler: "", raw: {} });
+  });
+  it("does not put the numbers of a picture whose model is missing on the form's own model", () => {
+    const own = { ...work, recipe: { ...recipe, model: "gone", steps: 30, sampler: "heun" } };
+    const taken = repeatedSettings(own, [card("m3")]);
+    expect(taken.patch).toEqual({ prompt: "a lake", negative: "", seed: "102" });
+    expect(taken.missingModel).toBe("M1");
   });
   it("keeps the form's model when the picture's is not installed or unknown, and says which", () => {
     const absent = repeatedSettings(work, [card("m1", { unavailable: { code: "not_installed", detail: "" } })]);
@@ -462,6 +461,17 @@ describe("the press", () => {
     expect(await useCreate.getState().press()).toBe(false);
     expect(bodies).toEqual([]);
   });
+  it("refines a model that publishes a lower strongest at that strongest, the same the control shows", async () => {
+    const held = card("m1", {}, { max_refine_strength: 0.8 });
+    useCreate.setState({ models: [held], strength: 95 });
+    useCreate.getState().setMode("refine");
+    await useCreate.getState().press();
+    expect(bodies[0].body.source).toEqual({ work: "w1", strength: 0.8 });
+    useCreate.setState({ activeTask: "shown", variation: "strong", models: [card("m1", {}, { max_refine_strength: 0.5 })] });
+    useCreate.getState().setMode("vary");
+    await useCreate.getState().press();
+    expect((bodies[1].body.source as { strength: number }).strength).toBe(0.5);
+  });
   it("refines with the chosen strength and the typed words", async () => {
     useCreate.getState().setMode("refine");
     useCreate.setState({ strength: 45, modePrompt: " at dusk " });
@@ -506,5 +516,32 @@ describe("the start picture on the stage", () => {
     expect(startOnStage(start, unit({ status: "queued" }))).toBeNull();
     expect(startOnStage(start, unit({ status: "done", work: "w1" }))).toBeNull();
     expect(startOnStage(null, null)).toBeNull();
+  });
+});
+
+describe("the four lights share the main button's gate", () => {
+  const section: Problem = { id: "refs-at-zero", words: { key: "create.refs.cut" }, blocks: true };
+  const note: Problem = { id: "lora-note", words: { key: "lora.notice.off" }, blocks: false };
+  const words = (change: Partial<Parameters<typeof wordsStops>[0]> = {}) => ({ model: m1, prompt: "a lake", plan: fits, sections: [] as Problem[], ...change });
+
+  it("lets a form through that the main button lets through", () => {
+    expect(wordsStops(words())).toEqual([]);
+    expect(ids(blocking(launchProblems(form(), fixes)))).toEqual([]);
+  });
+
+  it("is stopped by every reason that stops the main button, a blocking section problem included", () => {
+    const cases: Partial<Parameters<typeof wordsStops>[0]>[] = [
+      { model: undefined }, { model: card("gone", { unavailable: { code: "no_vram", detail: "x" } as ModelCard["unavailable"] }) }, { prompt: "  " },
+      { plan: { state: "refused", text: "no", refusal: {} } }, { plan: { ...fits, fit: "does_not_fit" } }, { sections: [section] },
+    ];
+    for (const change of cases) {
+      const gate = ids(blocking(launchProblems(form({ mode: null, ...change }), fixes)));
+      expect(ids(wordsStops(words(change))), JSON.stringify(change)).toEqual(gate);
+      expect(gate.length, JSON.stringify(change)).toBeGreaterThan(0);
+    }
+  });
+
+  it("is not stopped by a section's note that does not block", () => {
+    expect(wordsStops(words({ sections: [note] }))).toEqual([]);
   });
 });

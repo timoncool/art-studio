@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowRight, Check, ChevronDown, Dices, Expand, Maximize2, Shuffle, SlidersHorizontal, Sparkles, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
+import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
 import { useCreate } from "./createStore";
 import { useSize } from "./form/hooks";
 import { buttonMenu, estimateOf, ownsRecipe, routeOf, span, type MenuEntry } from "./launch";
@@ -63,6 +64,7 @@ const MENU_KEYS = {
   create: "create.go", vary: "create.launch.vary", refine: "create.launch.refine", upscale: "create.operation.upscale", extend: "create.operation.extend",
   four: "create.launch.fourVariants",
 } as const satisfies Record<MenuEntry["id"], string>;
+const MENU_ACTIONS = { vary: "create-vary", upscale: "create-upscale" } as const;
 const MENU_ICONS = { create: Sparkles, vary: Shuffle, refine: SlidersHorizontal, upscale: Maximize2, extend: Expand, four: Dices } satisfies Record<MenuEntry["id"], LucideIcon>;
 
 /** The menu beside the main button: what the button does, chosen by hand, and the quick launches of the picture on screen. */
@@ -71,6 +73,7 @@ function ModeMenu({ off }: { off: boolean }) {
   const mode = useCreate((s) => s.mode);
   const hasPicture = useCreate((s) => { const { unit } = shownOf(s); return unit?.status === "done" && !!unit.work; });
   const setMode = useCreate((s) => s.setMode);
+  useKeymap();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -95,7 +98,7 @@ function ModeMenu({ off }: { off: boolean }) {
   const item = (entry: MenuEntry, role: "menuitemradio" | "menuitem") => {
     const Icon = MENU_ICONS[entry.id];
     return (
-      <button key={entry.id} type="button" role={role} aria-checked={role === "menuitemradio" ? entry.on : undefined} disabled={!entry.ready} onClick={() => pick(entry.id)}>
+      <button key={entry.id} type="button" role={role} aria-checked={role === "menuitemradio" ? entry.on : undefined} disabled={!entry.ready} title={entry.id in MENU_ACTIONS ? withKey(t(MENU_KEYS[entry.id]), MENU_ACTIONS[entry.id as keyof typeof MENU_ACTIONS]) : undefined} onClick={() => pick(entry.id)}>
         <Icon size={15} />{t(MENU_KEYS[entry.id])}
         {!entry.ready && <small>{t("create.launch.needsShown")}</small>}
         {entry.on && <Check size={14} className="cr-menu-on" aria-hidden="true" />}
@@ -156,6 +159,8 @@ export function RouteLine({ model, busy }: { model: ModelCard | undefined; busy:
   const variation = useCreate((s) => s.variation);
   const pictureModel = useCreate((s) => { const id = shownOf(s).task?.model; return id ? s.models.find((card) => card.id === id)?.name ?? id : null; });
   const now = useNow(busy);
+  useKeymap();
+  const createKeys = ["create-go", "create-first"].map(keyLabel).filter(Boolean).join(" · ");
   const route = routeOf({
     mode, model, size, count, plan, factor, sides,
     shown: mode === "refine" && start ? start.size : shown?.status === "done" ? shown.size : null,
@@ -174,6 +179,7 @@ export function RouteLine({ model, busy }: { model: ModelCard | undefined; busy:
       <span className="cr-route-part cr-route-to"><ArrowRight size={13} aria-hidden="true" />{t("create.launch.toGallery")}</span>
       {planned && <span className="cr-route-part mono">{t(planned.key, planned.values ?? {})}</span>}
       {route.slower && <span className="cr-route-part warn">{t("create.withOffload")}</span>}
+      {createKeys && <span className="cr-route-part mono">{createKeys}</span>}
     </div>
   );
 }

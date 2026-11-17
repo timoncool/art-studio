@@ -137,6 +137,15 @@ pub fn local_backend(mroot: &Path) -> &'static str {
     }
 }
 
+/// Where pictures are made: `local` unless the person chose `cloud` or `mixed`.
+pub fn run_mode(mroot: &Path) -> &'static str {
+    match pick(&load_selection(mroot), "run_mode") {
+        Some("cloud") => "cloud",
+        Some("mixed") => "mixed",
+        _ => "local",
+    }
+}
+
 pub fn proxy_mode(sel: &Value) -> dub_llm::net::ProxyMode {
     use dub_llm::net::ProxyMode;
     match pick(sel, "proxy_mode") {

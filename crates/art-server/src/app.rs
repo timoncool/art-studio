@@ -7,6 +7,7 @@ mod endpoints;
 mod engines_api;
 mod events;
 mod families_api;
+mod first_run_api;
 mod guard;
 mod hub;
 mod journal;

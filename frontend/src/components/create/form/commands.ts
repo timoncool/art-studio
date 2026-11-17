@@ -4,6 +4,7 @@ import { useCommands, type Command } from "../../../lib/commands";
 import { MAX_COUNT } from "../createLogic";
 import { useCreate } from "../createStore";
 import { useModelPick } from "../modelPick";
+import { useSwitchNotice } from "../modelSwitch";
 import { shownOf } from "../taskViews";
 import {
   applyPreset, chooseAspect, chooseBudget, chooseQuality, chooseSeedMode, fixSize, followAllDefault, followDefault, makeAllDefault, makeDefault,
@@ -42,6 +43,7 @@ export function useFormCommands(model: ModelCard | undefined, open: { sizes: () 
   const ownAspects = useKept((s) => s.aspects);
   const presets = useKept((s) => s.presets);
   const undo = useKept((s) => s.undo);
+  const switched = useSwitchNotice((s) => s.notice !== null);
   const group = t("create.settings");
   const changed = model ? changedFields(settings, model, kept) : [];
   const ownSize = !model || (!!size && size.width === model.defaults.width && size.height === model.defaults.height);
@@ -60,7 +62,7 @@ export function useFormCommands(model: ModelCard | undefined, open: { sizes: () 
       run: () => { set({ panelOpen: true }); useModelPick.getState().setView("grid"); useModelPick.getState().pin(card.id); open.models(); },
     })),
     { id: "create.model.examples.hide", label: t("create.pick.hideExamples"), group, run: () => useModelPick.getState().pin(null), disabled: pinnedModel === null },
-    { id: "create.count.more", label: t("create.more"), group, run: () => stepCount(1), disabled: count >= MAX_COUNT },
+    { id: "create.count.more", label: t("create.oneMore"), group, run: () => stepCount(1), disabled: count >= MAX_COUNT },
     { id: "create.count.fewer", label: t("create.fewer"), group, run: () => stepCount(-1), disabled: count <= 1 },
     { id: "create.size.open", label: t("create.chooseSize"), group, run: () => { set({ panelOpen: true }); open.sizes(); }, disabled: !model },
     ...aspects.map((ratio) => ({ id: `create.aspect.${ratio}`, label: t("create.form.command.aspect", { name: ratio }), group, run: () => chooseAspect(ratio) })),
@@ -91,6 +93,7 @@ export function useFormCommands(model: ModelCard | undefined, open: { sizes: () 
     ...presets.map((preset) => ({ id: `create.preset.${preset.id}`, label: t("create.form.presetApply", { name: preset.name }), group, run: () => { applyPreset(preset); } })),
     ...presets.map((preset) => ({ id: `create.preset.delete.${preset.id}`, label: t("create.form.presetDelete", { name: preset.name }), group, run: () => { set({ panelOpen: true }); useKept.getState().deletePreset(preset.id); } })),
     { id: "create.form.undo", label: t("create.form.undo"), group, run: () => useKept.getState().takeBack(), disabled: !undo },
+    { id: "create.switch.undo", label: t("create.switch.undo"), group, run: () => useSwitchNotice.getState().undo(), disabled: !switched },
   ];
   useCommands("create-form", commands);
 }

@@ -27,7 +27,7 @@ pub async fn serve(state: AppState, listener: std::net::TcpListener) -> anyhow::
     if let Err(e) = crate::updates::note_start(&state.repo_root, service::app_version()) {
         tracing::error!("[ERROR] the version of this start was not noted, \"What's new\" may be shown again: {e}");
     }
-    hub::start(&state.repo_root, &state.workspace);
+    hub::start(&state.repo_root, &state.models_root);
     // models another program already has are linked in at start; only what is missing everywhere is downloaded
     let root = state.repo_root.clone();
     tokio::task::spawn_blocking(move || {

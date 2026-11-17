@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { lazy, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Boxes, Cloud, Cpu, Gauge, Globe, Info, Languages, Plug, X, type LucideIcon, BarChart3 } from "lucide-react";
+import { Boxes, Cloud, Cpu, Gauge, Globe, Info, Keyboard, Languages, Plug, X, type LucideIcon, BarChart3 } from "lucide-react";
 import { parseSettingsTarget, SECTION_LABEL, type SettingsSection } from "../../lib/settingsNav";
 import { useEscapeLayer } from "../../lib/escape";
 import { dropUnsaved, hasUnsaved } from "../../lib/unsaved";
@@ -8,7 +8,9 @@ import ConfirmDialog from "../ConfirmDialog";
 import DiagnosticsPanel from "./DiagnosticsPanel";
 import EnginesSection from "./EnginesSection";
 import InterfaceSection from "./InterfaceSection";
+const KeysSection = lazy(() => import("./KeysSection"));
 import AboutSection from "./AboutSection";
+import LazyPart from "../LazyPart";
 import PrivacySection from "./PrivacySection";
 
 // Sections whose content the settings window receives from its caller: those components live next to their own state (models, cloud, network). agent appears when its panel is passed.
@@ -20,6 +22,7 @@ const SECTIONS: { id: SettingsSection; icon: LucideIcon }[] = [
   { id: "network", icon: Globe },
   { id: "engines", icon: Cpu },
   { id: "interface", icon: Languages },
+  { id: "keys", icon: Keyboard },
   { id: "agent", icon: Plug },
   { id: "privacy", icon: BarChart3 },
   { id: "quality", icon: Gauge },
@@ -112,6 +115,7 @@ export default function SettingsModal({ target, request, panes, onClose: closeNo
             {section === "network" && panes.network}
             {section === "engines" && <EnginesSection />}
             {section === "interface" && <InterfaceSection />}
+            {section === "keys" && <LazyPart><KeysSection /></LazyPart>}
             {section === "agent" && panes.agent}
             {section === "privacy" && <PrivacySection />}
             {section === "quality" && <DiagnosticsPanel />}
