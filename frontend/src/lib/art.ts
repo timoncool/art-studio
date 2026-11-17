@@ -14,6 +14,15 @@ export type ModelCard = {
   caps: Caps;
   defaults: { width: number; height: number; steps: number; guidance: number | null; sampler: string | null; scheduler: string | null };
   size: SizeRule;
+  /** The settings of the family beyond the normalised ones; a recipe carries their values in `raw`. */
+  params: ParamSpec[];
+  /** What the model predicts at a step; absent while the service does not say it. */
+  prediction?: "eps" | "v" | "flow";
+};
+/** One setting a family describes as data (`ParamSpec` of the engine contract): the form draws a control for it. */
+export type ParamSpec = {
+  key: string; kind: "int" | "float" | "bool" | "choice" | "text";
+  min: number | null; max: number | null; step: number | null; default: unknown; choices: string[];
 };
 export type Operation = "create" | "refine" | "fill" | "edit" | "upscale" | "extend";
 /** Pixels added on each side of the source by an extension. */
@@ -35,6 +44,17 @@ export type Recipe = {
 };
 export type Plan = { fit: "fits" | "with_offload" | "does_not_fit"; vram_bytes: number; ram_bytes: number; seconds: number | null; strategy: string };
 export type Planned = { recipe: Recipe; plan: Plan };
+/** A picture an installed file keeps with the prompt and the settings it was made with. */
+export type AssetExample = { n: number; url: string; prompt: string | null; negative: string | null; params: Record<string, unknown>; width: number | null; height: number | null; adult_level: number };
+/** A file of the library the program holds: a model, a LoRA, a decoder, an upscaler. */
+export type Asset = {
+  id: string; name: string; kind: "checkpoint" | "lora" | "vae" | "upscaler" | "embedding" | "other"; sub_kind: string | null;
+  /** The program's family; null when nothing says which, and such a LoRA is offered to every model. */
+  family: string | null; base: string | null; bytes: number; verified: boolean;
+  /** Under the data folder, with `/`. */
+  file: string;
+  triggers: { word: string; from: string }[]; description: string | null; cover: boolean; examples: AssetExample[]; problems: string[];
+};
 export type Unit = { index: number; job_id: string; seed: number };
 export type Task = { id: string; recipe: Recipe; units: Unit[] };
 export type WorkSummary = {
@@ -54,7 +74,7 @@ export type Refusal = { requested?: Size; alternative?: Size };
 export type ArtJobEvent =
   | { type: "queued"; position: number }
   | { type: "running" }
-  | { type: "progress"; stage?: string; step?: number; steps?: number; pct?: number; preview?: number }
+  | { type: "progress"; stage?: string; step?: number; steps?: number; pct?: number; preview?: number; eta_s?: number }
   | { type: "done"; result: { work: string; seed: number; width: number; height: number } }
   | { type: "error"; error: string; details?: { code: string } & Refusal }
   | { type: "cancelled" };
@@ -90,7 +110,14 @@ const post = <T,>(path: string, body: unknown) => call<T>(path, { method: "POST"
 export const art = {
   models: () => call<{ models: ModelCard[] }>("/models").then((answer) => answer.models),
   plan: (recipe: Recipe) => post<Planned>("/tasks/plan", recipe),
-  create: (recipe: Recipe) => post<Task>("/tasks", recipe),
+  assets: (query: { kind?: Asset["kind"]; family?: string; text?: string } = {}) => {
+    const given = Object.entries(query).filter(([, value]) => value).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
+    return call<{ assets: Asset[] }>(`/assets${given.length ? `?${given.join("&")}` : ""}`).then((answer) => answer.assets);
+  },
+  assetCoverUrl: (id: string, full = false) => `${BASE}/assets/${encodeURIComponent(id)}/cover${full ? "?size=full" : ""}`,
+  assetExampleUrl: (id: string, n: number, full = false) => `${BASE}/assets/${encodeURIComponent(id)}/examples/${n}${full ? "?size=full" : ""}`,
+  /** `ahead` asks for the first place in the queue: the service reads it as `first`. */
+  create: (recipe: Recipe, options: { ahead?: boolean } = {}) => post<Task>("/tasks", options.ahead ? { ...recipe, first: true } : recipe),
   works: (query: { limit?: number; before?: number; task?: string } = {}) => {
     const given = Object.entries(query).filter(([, value]) => value != null).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
     return call<{ works: WorkSummary[]; next: number | null }>(`/works${given.length ? `?${given.join("&")}` : ""}`);

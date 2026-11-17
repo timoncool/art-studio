@@ -67,7 +67,179 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     defaults are compared with the model authors' cards before a family is turned on.
 21. **A model of the catalogue names its files as the neighbour names them.** A file Dungeon Ultimate or another
     studio also downloads has the same address, name, size and checksum, so the shared folder serves one copy.
-22. **A reference is named in the prompt by `@N`, and the window words it for the model.** `@N` is the number on the
+22. **The stall limit of a running picture is 600 seconds** (the setting `stall_seconds`, 30 to 86400, read when a
+    job starts). An engine reports once when it starts loading and then says nothing until its first step: a large
+    model read from a hard disk, or a first step with weights offloaded, can be silent for minutes, and a limit
+    that stops a slow but working run is worse than a run that is stopped late. After the stop is asked the body
+    has 15 seconds to return; if it does not, the queue goes on without it and the job is an error
+    `engine_stalled`.
+23. **A unit's record is its own `job.json`; the task's `batch.json` keeps a copy of the states.** Units live under
+    `data/tasks/<task>/<index>/` (Speech has no batch layout to follow: its `batch.json` hit is a speech
+    request). The copy is updated as the queue tells the task how a unit ended, under the queue's lock, so no
+    reader sees a unit ended before its task knows it; on a start the unit's own record wins.
+24. **Order is counted among the jobs that wait**, from 0: `top` runs next, `up` and `down` move one place,
+    `position` n puts a job after n others. A job moved to the top is marked as put ahead, so a later change to a
+    picture does not slip in front of what the person put first. The `position` of a job's snapshot also counts
+    the job that runs; the `position` an order writes does not (a tool says so).
+25. **The queue's own records are removed for good, not sent to the trash.** `data/tasks/<task>/` holds only the
+    program's bookkeeping (the recipe copy, the units' records); the pictures are works of the library and are
+    never touched by it. "Clear recent" and the cap of 200 finished tasks remove those folders with
+    `remove_dir_all`: hundreds of small folders in the recycle bin would be noise the person never asked for.
+    A task that can still be continued (interrupted) is never removed. Main's ruling: the job records under
+    `data/tasks` are internal bookkeeping, not the person's files, so removing them directly is right and AGENTS.md's
+    trash rule does not apply to them.
+26. **A task is put first with `first: true`** (on `POST /tasks` and `image_create`), after the window's words
+    "first in the queue"; the queue's own word for what it does is "ahead".
+27. **The queue is saved to a file by recipes, not by records.** `POST /queue/save` writes the recipe (seeds
+included) and the `first` flag of every task that still has a waiting picture, in the order the queue runs them,
+to a new file (an existing file is never overwritten); `POST /queue/load` queues each as a new task, so a saved
+task is made whole again, a picture that was already made included. A task the studio cannot make now is named in
+`refused`; the others are queued. This is the file part of rows H13 and R13; scheduling is not part of it.
+28. **A restart that cannot read what it needs never lets a picture be made twice.** If the library cannot be listed
+    when the service starts, the task's interrupted units stay `interrupted` and the task is marked unreconciled in
+    memory; `continue` first checks them against the library again and is refused with the library's error if it
+    still cannot be read. A `batch.json` that cannot be parsed is kept as a `broken` entry (code
+    `task_record_broken`, the reason) in the task list; every order on it is refused except `task_discard`, which
+    removes its folder. A task whose recording failed leaves nothing on disk.
+29. **The grammar of a prompt (`crates/art-server/src/prompts`).** It follows Dynamic Prompts (MIT) and the A1111
+    wildcards extension, with one change: a fault is a refusal, never text. Recognised, in this order of reading:
+    - `{a|b|c}` chooses one option, options may be empty (`{a|}`) and nest; `{3::a|b}` weighs an option (a number
+      above zero, a plain number before `::`); `{2$$a|b|c}` takes two distinct options in their order, `{1-2$$a|b|c}`
+      one or two, `{2$$ and $$a|b|c}` joins them with " and " (", " otherwise). More than the list holds is refused.
+    - `__name__` and `__folder/name__` take one value of a wildcard, by its weight; a value is a line of the file,
+      may be `2::text` and may use the whole syntax, to a depth of 12 (a loop is refused). A name is read only when
+      it closes with `__` on letters, digits, `-`, `_` and `/`; double underscores that close nothing (`__init x`, `__ b`) are text. `__init__` is a call of the wildcard `init`
+      and is refused when there is none; write it literally as `\_\_init\_\_`.
+    - `${name=value}` expands `value` once and keeps the text, prints nothing; `${name}` writes it, so a choice made
+      once is the same everywhere; `${name:default}` writes the default when nothing was set. A variable used before
+      it is defined is refused.
+    - Parameterized templates, as in Dynamic Prompts' syntax guide: `__name(season=winter, mood="calm")__` sets
+      variables (literal texts without commas) for the length of that call and puts them back after it; a variable
+      set before the call is seen inside the wildcard's values, so `In ${season}, I wear ${season} shirts` is a
+      template. A parameter that the value uses and nobody set is refused unless it has a default.
+    - A variable defined inside one option of a choice, or inside one value of a wildcard, is known only there; use
+      outside it is refused whatever the seed, so a refusal never depends on the draw.
+    - `#` or `//` after a space or at the start of a line is a comment to the line's end (`http://`, `C#` are text).
+      A comment is taken out before the template is stored; a bracket inside a comment does not count.
+    - `\` before one of `{ } | $ # / _ \` writes the character; `{prompt}` is special only in a style's text.
+    - Expansion is deterministic: a splitmix64 generator seeded with the picture's seed, one stream per text (the
+      prompt, then the negative part), no hashing of maps. The seed alone decides, not the place in the batch.
+    - Every branch is checked before any seed is drawn (unknown wildcard, unknown variable, loops), so a refusal
+      never depends on the seed and nothing is queued when a task is refused.
+    - "All ways" lists the ways in a fixed order (the last choice moves fastest, a variable is one way) and counts up
+      to 10000; a pick of several is a combination, not a permutation.
+    The text a work keeps is `prompt` (what ran); `template` is what was typed without comments and is stored only
+    when it differs from `prompt` or when styles were put around it. A recipe that has a `template` is final: its
+    `prompt` and `negative` are not expanded or styled again, so a kept recipe repeats the picture. Styles wrap the
+    typed text as trees, not as joined strings: what was typed is parsed once, a style's `{prompt}` takes it whole.
+    YAML is read by a strict reader of the subset an import needs (lists, names holding lists, `[a, b]`, quoted
+    texts, comments), because no YAML library is among the dependencies; anything else is refused with its line.
+    A task continued after a restart writes its pictures' texts again from the kept recipe and the same seeds, so
+    each picture gets the text it would have had; the purpose of a program's own picture (a style's cover) is kept
+    in the task's record.
+
+## 2026-11-17
+
+30. **The catalogue of families is a document, not code** (`catalog/families.json`, schema 1): the build embeds
+    it and a newer revision is fetched without a release. The download manifest keeps one record per file of
+    it, so "every downloaded file is a manifest record with a pinned address, size and SHA-256" still holds. A
+    document that comes into use is leaked for the life of the process, because the manifest's records are
+    `&'static`; that happens at start and when a refresh brings a higher revision.
+31. **Which files the document lists** (sizes and checksums from the Hugging Face API, 15 Nov 2026; nothing was
+    downloaded or run). Qwen-Image 2.1 and Turbo: `unsloth` (one ladder for both; the engine author's repository
+    has no Turbo). FLUX.3 Klein and Klein Base: `unsloth`, Krea 2 Turbo and the 4B encoder Q4_K_M as Dungeon
+    Ultimate names them. Ideogram 4.0: the pairs the spec names, `leejet` Q4_0 and `stduhpf` Q8_0 (the full
+    paired ladder of `molbal` is not taken: the spec does not name it). Fibo 2.0: `molbal`. MiniMax H3-Image:
+    `Abiray` Q4_K_M and Q5_K_M, `Hearthscale` Q8_0. The 8B encoder: `Qwen/Qwen3-VL-8B-Instruct-GGUF` (the spec's
+    table; Q4_K_M and Q8_0 only). The MiniMax encoder: `leejet/MiniMax-H3-GGUF` Q4_K_M (18.2 GB), the file the
+    engine's guide names and whose size is the spec's "about 18 GB"; the spec's table names
+    `nif0/Qwen3-VL-32B-Instruct-MiniMax-H3-GGUF`, whose Q4_K_M is 14.9 GB with the layers after 49 cut and whose
+    README points at a ComfyUI fork, not at the engine: it is the candidate if the engine reads it. Krea 2 Raw
+    has no files yet: no checked record of its quantizations exists. The licence name is written only where a
+    source states it; elsewhere the document gives the model's page.
+32. **The memory a quantization takes is an estimate**: the files' lengths plus the family's `work_bytes`
+    (1.5 GB, 3 GB for MiniMax H3-Image: not measured), against the card's memory minus 2 GiB (decision 7). With
+    it the main set fits 12 GB with the encoder leaving the card before the model draws and 8 GB the same way
+    with the smallest quantizations, as the spec's table says. The figures are replaced by measured ones when
+    the families are run on a card. **Where the estimate and the spec's set table disagree, the table wins**
+    (the spec is the higher document): the estimate puts FLUX.3 Klein's smallest files at about 7.1 GiB, the
+    table makes the light set the one "for 4–6 GB with swapping". So keeping part of a model in the computer's
+    memory is a fit state of its own: on a card of at least the set's `for_gb.with_swap_from` gigabytes (the
+    least of the sets a family is in; the card's memory rounded to the gigabytes it is sold by, since a
+    "24 GB" card answers 24564 MiB) a quantization the estimate calls too large is `fits_with_offload`, with
+    `offload.card_bytes` (the card filled to its reserve) and `offload.ram_bytes` (the rest). Every
+    quantization gets the state on such a card, each with its own bytes; the one picked is the smallest
+    (`smallest_with_offload`), because the less lies in the computer's memory the faster it draws. Below that
+    card it is `does_not_fit`. A family of no set has no such card and keeps the estimate alone.
+33. **What a person added by hand does not run yet, and the answers say so.** A LoRA works when its family is
+    offered by an engine and that family takes LoRAs there; a checkpoint or a VAE put into the folders is
+    "installs, but will not run" until user files are wired into the slots of a model.
+34. **Only a set that works is recommended.** The set offered for a card is the one that asks for the most
+    memory among those the card has enough for and whose models all work in this build (the engines' manifests
+    say so). When no such set works, nothing is recommended. A set that installs and will not run can still be
+    installed: the set says why (`compat`, `wont_run`) and the install answers the same (`wont_run`).
+35. **"At least N GB" is the smallest card a model is not "does not fit" on**, whatever is on disk and whatever
+    the card is: the smaller of the card its smallest files fit by the estimate (the 2 GiB reserve of decision
+    7 included) and the card its set is stated for with a part in the computer's memory (decision 32). The
+    figure and the marks come from one test, so a card below the figure never fits and a card at it does; for
+    a figure that comes from a set it is the least memory a card sold as N GB answers (N GiB less half a GiB),
+    and `for_gb` of the set, the marks and the figure say the same.
+36. **The family a site states stays; tensors speak for a file no site speaks for.** The order for an
+    installed file: the program's own record of the site (`art.json`), another program's site record beside
+    the file (`civitai.info` and the like), then, for a LoRA without either, the names of its tensors, then
+    the folder, then the base a record or a header names. Row J53 puts the tensors above the record inside
+    the file, not above the site: sibling families (FLUX.3 Klein and Klein Base, Qwen-Image 2.1 and Turbo,
+    Krea 2 and Krea 2 Turbo) name their tensors alike and only one of each pair lists markers, so tensors
+    first would move a LoRA the site calls Klein Base to Klein.
+37. **"Krea 2" is the base model (`krea2-raw`) everywhere.** Civitai has two values, "Krea 2" and
+    "Krea 2 Turbo" (its enums, recorded in `tests/fixtures/catalog/civitai_enums.json`); the recorded pages of
+    its "Krea 2" LoRAs link `krea/Krea-2-Raw` as the base they were trained on. So the site's "Krea 2", the
+    same word in a sidecar and `krea2` / `krea 2` / `krea-2` in a header are all `krea2-raw`, and the fast
+    model is named in full (`krea2-turbo`, "Krea 2 Turbo"). A document where one name, however written,
+    belongs to two families is refused (`base_name_twice`). Not decided here: a LoRA of the base is made to
+    run on the fast model too (the catalogue's own identity-edit LoRA is one), while a LoRA whose family is
+    `krea2-raw` is "installs, but will not run" and is refused on a `krea2-turbo` request as of another
+    family; letting sibling families share LoRAs is a rule of the request form, not of the names.
+38. **A file of a pinned length is told by its SHA-256 once it was read whole.** Reading every model on every
+    look would take minutes, so a look reads nothing: it uses the hash kept beside the file
+    (`<file>.json`, the install record of `setup`, with the file's length and time of change; a file changed
+    since is unknown again). The hash is kept by every download of a catalogue file (fetched, found in place
+    or taken from a neighbour: each is read whole there) and by the two routes that may write over a file:
+    `/setup/download` reads a file of a pinned length that has no kept hash before it decides, and
+    `/families/install` with `update` reads the files it would replace before one goes to the recycle bin
+    (the rest of its plan is the look `GET /families` showed). On a step that may write over the file both
+    answer it the same way: named in `unrecognised`, and 409 `unrecognised_file` when nothing else is left
+    to fetch. An install without `update` writes over nothing and reads nothing: an unread file of an earlier
+    pin's length is listed in `outdated` there until something reads it. With the
+    hash known, the same length with another hash is `unrecognised` (never written over), with an earlier
+    pin's hash `outdated` (replaced only with consent); a file never read whole is still told by its length.
+39. **The launches of a finished picture.** "Slightly different" is a refinement of the picture at strength 0.3,
+    "Strongly different" at 0.6 (the service's own default), both by the model chosen in the form, so what stops
+    them is known before the press; "More like this", "4 variants with other seeds" and "Repeat exactly" send the
+    picture's own recipe (new seeds, or the picture's own seed once). The strength of "Refine" stops at 95 %:
+    100 % ignores the start picture and is a creation. "Repeat the settings" gives the form the prompt, the steps,
+    the seed and the sections, never a size, and the model only when it is installed (K42); what it left is said in
+    a line under the main button. These launches live in the picture's "More" menu, in the viewer and in the
+    palette: the approved row of actions under the picture stays as the concept draws it. Words typed in the
+    Variations mode stand in for the picture's prompt in all three kinds; "More like this" is judged by the
+    picture's own model, the other two by the form's.
+    **The main button has a menu beside it** (A29 "a menu beside the button to choose the mode by hand", A45
+    "button menu"): Create, Variations, Refine, Upscale, Extend with the current one marked, then "4 variants with
+    other seeds". The concept `create-proto.html` draws the button without a caret; the row of FEATURES is the
+    senior document, so the caret is added and the departure is recorded here. A mode opens even when the model
+    cannot do it: the button then names the reason, no entry is silenced by a tooltip.
+40. **A blocked main button is not disabled.** It reads "Create · N problems" and a click opens the reasons with
+    their fixes inside the composer; an empty prompt is one of the reasons. The route ("model · size · 1 prompt ×
+    N → N pictures → to the gallery · time") is a visible line under the button. The end of a task is told by a
+    sound, which the switch "Sounds" of the settings turns off, and by a system notification when the window is
+    not in front, which depends only on the permission the person gave the window.
+    **What is left is a rounded estimate, not a clock** (SCREENS 15): up to the next 5 s below a minute ("~40 s
+    left"), whole minutes below an hour, hours with minutes above. In the window header the estimate stands in the
+    place of the spinner; the spinner stays only while nothing measures the time yet (no plan time and no step
+    made). How long a phase already lasts is measured, so it stays a clock ("Loading the model · for 0:12").
+    **V and U** (SCREENS 3 and 18) open the Variations and the Upscale of the finished picture on the Create
+    screen and in its viewer, by the key's place on the keyboard; they open the mode and never launch.
+41. **A reference is named in the prompt by `@N`, and the window words it for the model.** `@N` is the number on the
     reference's card. Before sending, the window turns each `@N` into the family's own name for the picture, where K
     is the picture's place among those sent (switched-off references do not count). Sources: Qwen-Image 2.1 and its
     Turbo take `<image1>`, `<image2>` (kokon, `notes/model-defaults.md` 1.3; Turbo is the same line); Fibo 2.0 takes
@@ -78,7 +250,7 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     notes give a syntax. `<ref_image_N>` of InvokeAI is that program's tag and is not used.
     The meaning of a reference ("composition", "object") has no field in the recipe (`PictureRef` is a work or an
     input and refuses anything else), so it only changes the words of its `@N` ("the composition of image 2").
-23. **References are handed to the model at about 1 MP, by the window.** The service reads a reference at full
+42. **References are handed to the model at about 1 MP, by the window.** The service reads a reference at full
     size, so the window sends a work as it is only when it is uncropped, has no margins and holds at most 1 MiPx;
     anything else is drawn again on a canvas (crop, margins of mid grey, scale down) and kept as an input. The
     switch "Detail of references: normal / full" turns the reduction off.

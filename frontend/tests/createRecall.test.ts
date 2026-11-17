@@ -8,7 +8,7 @@ const card = (id: string, multiple = 16): ModelCard => ({
   id, name: id, engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
   caps: { create: true, refine: false, mask: "none", edit_by_words: false, references: 0, lora: false, negative_prompt: false, preview: false, cancel: true, upscale: false },
   defaults: { width: 1024, height: 1024, steps: 20, guidance: null, sampler: null, scheduler: null },
-  size: { min_side: 256, max_side: 2048, multiple, max_pixels: 1024 * 1024 },
+  size: { min_side: 256, max_side: 2048, multiple, max_pixels: 1024 * 1024 }, params: [],
 });
 const m1 = card("m1");
 const coarse = card("coarse", 64);

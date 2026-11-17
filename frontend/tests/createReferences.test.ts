@@ -20,6 +20,7 @@ const model = (family: string, references: number): ModelCard => ({
   caps: { create: true, refine: false, mask: "none", edit_by_words: references > 0, references, lora: false, negative_prompt: false, preview: false, cancel: true, upscale: false },
   defaults: { width: 1024, height: 1024, steps: 20, guidance: null, sampler: null, scheduler: null },
   size: { min_side: 256, max_side: 2048, multiple: 16, max_pixels: 1024 * 1024 },
+  params: [],
 });
 
 const section = SECTIONS.find((one) => one.id === "references");

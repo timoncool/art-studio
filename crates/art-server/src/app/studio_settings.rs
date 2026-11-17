@@ -22,6 +22,7 @@ pub async fn engine_settings(State(st): State<AppState>) -> Json<Value> {
         "choices": {
             "local_backend": ["auto", "gpu", "vulkan", "cpu"],
             "run_mode": ["local", "cloud", "mixed"],
+            "offline": ["on", "off"],
         },
         "version": crate::app::service::app_version(),
     }))

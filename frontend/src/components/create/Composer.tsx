@@ -1,33 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, ChevronDown, Mic, WandSparkles, X } from "lucide-react";
-import { sizeFor, type ModelCard } from "../../lib/art";
-import { EXTEND_ASPECTS, mainLabel, sameAsTask, type MainLabel } from "./createLogic";
-import { useCreate, type PlanLine, type TaskView } from "./createStore";
+import type { ModelCard } from "../../lib/art";
+import { EXTEND_ASPECTS, type Mode } from "./createLogic";
+import { useCreate, type TaskView } from "./createStore";
+import { MainButton, ProblemList, RouteLine } from "./LaunchButton";
+import { useLaunch, useLaunchCommands } from "./useLaunch";
+import { LaunchModeRow } from "./LaunchParts";
 import { takePromptFocus } from "./promptFocus";
-import { contributed, useSections } from "./sections";
 import ReferencesHost, { ReferenceButton } from "./sections/references/Host";
 
-const LABEL_KEYS = { go: "create.go", again: "create.again", enqueue: "create.enqueue", upscale: "create.upscale", extend: "create.extend" } as const satisfies Record<MainLabel, string>;
-
-/** The text shown keeps the old words while the new ones swap in; the swap is the label's motion. */
-function useSwap(text: string): [string, boolean] {
-  const [shown, setShown] = useState(text);
-  useEffect(() => {
-    if (text === shown) return;
-    const timer = window.setTimeout(() => setShown(text), 120);
-    return () => window.clearTimeout(timer);
-  }, [text, shown]);
-  return [shown, text !== shown];
-}
-
-function PlanText({ plan }: { plan: PlanLine }) {
-  const { t } = useTranslation();
-  if (plan.state === "refused") return <span className="cr-plan bad" title={plan.text}>{plan.text}</span>;
-  if (plan.state !== "ok" || plan.fit === "fits") return null;
-  const text = plan.fit === "with_offload" ? t("create.withOffload") : t("create.doesNotFit");
-  return <span className={`cr-plan${plan.fit === "does_not_fit" ? " bad" : ""}`} title={text}>{text}</span>;
-}
+const PLACEHOLDER_KEYS = {
+  upscale: "create.placeholderUpscale", extend: "create.placeholderExtend", vary: "create.launch.placeholderVary", refine: "create.launch.placeholderRefine",
+} as const satisfies Record<NonNullable<Mode>, string>;
 
 function ModeRow() {
   const { t } = useTranslation();
@@ -71,6 +56,7 @@ function ModeRow() {
           {leave}
         </div>
       )}
+      <LaunchModeRow leave={leave} />
     </div>
   );
 }
@@ -82,13 +68,9 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
   const mode = useCreate((s) => s.mode);
   const aspect = useCreate((s) => s.aspect);
   const count = useCreate((s) => s.count);
-  const sides = useCreate((s) => s.sides);
-  const plan = useCreate((s) => s.plan);
-  const submitting = useCreate((s) => s.submitting);
   const submitError = useCreate((s) => s.submitError);
   const panelOpen = useCreate((s) => s.panelOpen);
   const set = useCreate((s) => s.set);
-  const press = useCreate((s) => s.press);
   const setMode = useCreate((s) => s.setMode);
   const box = useRef<HTMLTextAreaElement>(null);
   const [shaking, setShaking] = useState(false);
@@ -98,27 +80,10 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
   useEffect(() => {
     if (mode) box.current?.focus();
   }, [mode]);
-  const size = model ? sizeFor(model, aspect) : null;
-  useSections((s) => s.revision);
-  const sent = model && prompt ? contributed({ model: model.id, prompt }, model).prompt ?? prompt : prompt;
-  const again = sameAsTask(task, { prompt: sent, model: model?.id ?? null, count, size });
-  const label = t(LABEL_KEYS[mainLabel({ mode, busy, again })]);
-  const [shown, swapping] = useSwap(label);
-  const blocked = mode
-    ? submitting || !model || (mode === "extend" && sides.left + sides.right + sides.top + sides.bottom === 0)
-    : !model || !!model.unavailable || plan.state === "refused" || (plan.state === "ok" && plan.fit === "does_not_fit") || submitting;
-  const empty = !mode && prompt.trim() === "";
-  const go = () => {
-    if (blocked) return;
-    if (empty) {
-      setShaking(true);
-      box.current?.focus();
-      return;
-    }
-    void press();
-  };
-  const goRef = useRef(go);
-  useEffect(() => { goRef.current = go; });
+  const launch = useLaunch({ model, task, busy, focusPrompt: () => box.current?.focus(), shake: () => setShaking(true) });
+  useLaunchCommands(launch);
+  const goRef = useRef(launch.go);
+  useEffect(() => { goRef.current = launch.go; });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (document.querySelector('[aria-modal="true"]')) return;
@@ -128,20 +93,22 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
         setMode(null);
         return;
       }
-      if (event.key !== "Enter" || event.shiftKey || event.altKey) return;
+      if (event.key !== "Enter" || event.altKey) return;
+      const withControl = event.ctrlKey || event.metaKey;
+      if (event.shiftKey && !withControl) return;
       const onControl = event.target instanceof HTMLButtonElement || event.target instanceof HTMLAnchorElement;
-      if (event.ctrlKey || event.metaKey || (inMode && !onControl)) {
+      if (withControl || (inMode && !onControl)) {
         event.preventDefault();
-        goRef.current();
+        goRef.current({ ahead: event.shiftKey });
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [setMode]);
-  const placeholder = mode === "upscale" ? t("create.placeholderUpscale") : mode === "extend" ? t("create.placeholderExtend") : t("create.placeholder");
+  const placeholder = t(mode ? PLACEHOLDER_KEYS[mode] : "create.placeholder");
   return (
     <div className={`cr-composer${shaking ? " shake" : ""}${mode ? " editing" : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setShaking(false); }}>
-      {busyPct != null && <div className="cr-composer-progress" style={{ width: `${busyPct}%` }} />}
+      {busyPct != null && <div className="cr-composer-clip"><div className="cr-composer-progress" style={{ width: `${busyPct}%` }} /></div>}
       <ModeRow />
       <textarea
         ref={box}
@@ -152,6 +119,7 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
       />
       <ReferencesHost box={box} model={model} />
       {submitError && <div className="cr-failure">{submitError}</div>}
+      <ProblemList launch={launch} />
       <div className="cr-row">
         <ReferenceButton />
         <button type="button" className="cr-chip gh" disabled title={t("create.soon")}><WandSparkles size={16} />{t("create.improve")}</button>
@@ -162,11 +130,9 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
           </button>
         </div>
         <span className="cr-grow" />
-        {!mode && <PlanText plan={plan} />}
-        <button type="button" className={`cr-main${blocked || empty ? " off" : ""}`} disabled={blocked} aria-label={label} onClick={go}>
-          <span className={swapping ? "sw" : ""}>{shown}</span>
-        </button>
+        <MainButton launch={launch} />
       </div>
+      <RouteLine model={model} busy={busy} />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { art, sizeFor } from "../../../../lib/art";
 import { recalled } from "../../createLogic";
 import { useCreate } from "../../createStore";
+import { sizeNow } from "../../form/size";
 import { recallSections } from "../../sections";
 import { fromWorks } from "../../taskViews";
 import { addVerdict, aspectOfShape, codeOf, cropToShape, nearestAspect, sameShape, shapeOf, type Slot } from "./logic";
@@ -92,7 +93,7 @@ export function addReference(work: string): Promise<void> {
       dismissOffer(slot.id);
       return;
     }
-    const target = sizeFor(model, form.aspect);
+    const target = sizeNow(model, form);
     if (sameShape(slot.width / slot.height, target.width / target.height)) dismissOffer(slot.id);
   });
 }
@@ -137,7 +138,7 @@ export function takeSizeFrom(slot: Slot): void {
 function formShape(): number | null {
   const { form, model } = formModel();
   if (!model) return null;
-  const size = sizeFor(model, form.aspect);
+  const size = sizeNow(model, form);
   return size.width / size.height;
 }
 

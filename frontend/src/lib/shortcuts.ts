@@ -6,6 +6,7 @@ export const SHORTCUTS = {
   help: "F1",
   fullscreen: "F10",
   shortcuts: "?",
+  loraQuick: "Alt+L",
 } as const;
 export type ShortcutId = keyof typeof SHORTCUTS;
 

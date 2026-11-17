@@ -46,6 +46,9 @@ pub struct JobRecord {
     /// Сколько раз джобу продолжали после сбоя/прерывания.
     #[serde(default)]
     pub resumes: u32,
+    /// What a finished job answered: a task finds the work of a unit that was done before a restart here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<Value>,
     pub started_at: u64,
     pub updated_at: u64,
 }
@@ -101,6 +104,7 @@ pub fn write_queued(dir: &Path, kind: &str, args: &Value, job_id: &str) -> Resul
             error: None,
             job_id: job_id.to_string(),
             resumes,
+            result: None,
             started_at: now,
             updated_at: now,
         },
