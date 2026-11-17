@@ -55,7 +55,8 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   model is the smallest quantization), `first_run_download` (the least model with its engine build as one
   download; the engine build alone when a model that works here is on disk), `first_run_download_set` (the whole set offered for the card), `first_run_finish` (`how`: installed,
   look_around, cloud, mixed, own_models). `privacy_status` says what leaves the computer, where to, whether it is on
-  and how to turn it off, and which consents were given; `consent_set` gives the `download` consent or takes
+  and how to turn it off, which consents were given, and why the studios' hub cannot be reached now (`hub`:
+  `{code, detail}`, `offline` or `statistics_off`; null when it can); `consent_set` gives the `download` consent or takes
   it back. No request of any kind goes to the studios' hub until the person has ticked the statistics box (the
   feed of notices included; an answer "no" or a box left empty keeps it closed), and none while the setting
   `offline` is `on`; the hub routes `/v1/hub/refresh`, `/v1/hub/flush` and `/v1/hub/media/*` answer 409 `offline`

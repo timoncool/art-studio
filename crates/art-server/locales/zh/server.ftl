@@ -312,6 +312,7 @@ queue-file-write = 无法将队列写入 { $path }：{ $error }
 queue-file-read = 无法读取队列文件 { $path }：{ $error }
 queue-file-bad = 文件 { $path } 不是本工作室保存的队列文件：{ $detail }
 first-run-unreadable = 无法读取首次运行记录 { $file }：{ $detail } 请修复或删除该文件，然后重新打开工作室。
+first-run-unwritable = 无法保存首次运行记录 { $file }：{ $detail } 请确认磁盘有可用空间，且该文件不是只读、也未被其他程序打开，然后重试。
 first-run-not-installed = 第一个模型或其引擎构建还不在磁盘上，因此不能把首次运行标记为已安装。请等待下载完成，或选择先随便看看。
 first-run-no-set = 没有适合这台电脑且在此版本中可用的模型套装，所以暂时无法在这里生成图片。请选择云端，或先随便看看，更新后再回来。
 first-run-cannot-run-here = 这台电脑无法运行此套装的模型，因此不会下载它们。请选择云端，或在更换显卡或驱动后点击“重新检查”。

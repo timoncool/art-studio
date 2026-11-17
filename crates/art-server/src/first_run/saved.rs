@@ -31,6 +31,10 @@ fn unreadable(file: &Path, detail: impl std::fmt::Display) -> DlError {
     DlError::new("first_run_unreadable", t!("first-run-unreadable", file = file.display().to_string(), detail = detail.to_string()))
 }
 
+fn unwritable(file: &Path, detail: impl std::fmt::Display) -> DlError {
+    DlError::new("first_run_unwritable", t!("first-run-unwritable", file = file.display().to_string(), detail = detail.to_string()))
+}
+
 fn read<T: for<'de> Deserialize<'de> + Default>(file: &Path) -> Result<T, DlError> {
     match std::fs::read_to_string(file) {
         Ok(text) => serde_json::from_str(&text).map_err(|e| unreadable(file, e)),
@@ -49,11 +53,11 @@ fn changing() -> std::sync::MutexGuard<'static, ()> {
 }
 
 fn write<T: Serialize>(file: &Path, value: &T) -> Result<(), DlError> {
-    let text = serde_json::to_vec_pretty(value).map_err(|e| unreadable(file, e))?;
+    let text = serde_json::to_vec_pretty(value).map_err(|e| unwritable(file, e))?;
     let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let n = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let partial = file.with_file_name(format!("{name}.{}.{n}.tmp", std::process::id()));
-    std::fs::write(&partial, text).and_then(|_| std::fs::rename(&partial, file)).map_err(|e| unreadable(file, e))
+    std::fs::write(&partial, text).and_then(|_| std::fs::rename(&partial, file)).map_err(|e| unwritable(file, e))
 }
 
 fn change<T: Serialize + for<'de> Deserialize<'de> + Default>(file: &Path, edit: impl FnOnce(&mut T)) -> Result<T, DlError> {

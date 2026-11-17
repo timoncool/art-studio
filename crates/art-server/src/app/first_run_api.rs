@@ -189,13 +189,16 @@ pub(super) async fn finish(State(state): State<AppState>, Json(body): Json<Value
 fn privacy_now(state: &AppState) -> Result<Value, DlError> {
     let given = first_run::consents(&state.repo_root)?;
     let consents: Vec<Value> = first_run::consent_ids().iter().map(|id| json!({ "id": id, "given": given.get(*id).copied().unwrap_or(false), "text": t_consent() })).collect();
+    let statistics = super::hub::statistics_on();
+    let offline = crate::families::network(&state.models_root).offline;
     let rows = first_run::privacy_table(&PrivacyInputs {
-        statistics: super::hub::statistics_on(),
-        offline: crate::families::network(&state.models_root).offline,
+        statistics,
+        offline,
         mode: crate::engines::selection::run_mode(&state.models_root),
         cloud_key: crate::platform::credentials::openrouter_source().is_some(),
     });
-    Ok(json!({ "rows": rows, "consents": consents }))
+    let hub = super::hub::network_refusal(offline, statistics).map(|(code, detail)| json!({ "code": code, "detail": detail }));
+    Ok(json!({ "rows": rows, "consents": consents, "hub": hub }))
 }
 
 fn t_consent() -> String {
@@ -203,7 +206,8 @@ fn t_consent() -> String {
 }
 
 /// GET /privacy — what leaves the computer, where to, whether it is on now and how to turn it off (`rows`), and
-/// the consents the person gave with "do not ask again" (`consents`: download).
+/// the consents the person gave with "do not ask again" (`consents`: download), and why the studios' hub cannot be
+/// reached now (`hub`: `{code, detail}` with code `offline` or `statistics_off`, null when it can).
 pub(super) async fn privacy(State(state): State<AppState>) -> Response {
     match blocking(move || privacy_now(&state)).await {
         Ok(answer) => Json(answer).into_response(),

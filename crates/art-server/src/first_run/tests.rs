@@ -205,6 +205,14 @@ fn changes_made_at_once_keep_every_field_and_leave_no_temporary_file() {
 }
 
 #[test]
+fn a_record_that_cannot_be_saved_is_named_as_unsaved_not_as_unreadable() {
+    let root = tempfile::tempdir().unwrap();
+    let missing = root.path().join("no-such-folder");
+    let error = set_low_memory(&missing, true).unwrap_err();
+    assert_eq!(error.code, "first_run_unwritable", "{}", error.detail);
+}
+
+#[test]
 fn the_privacy_table_says_what_is_on() {
     let rows = privacy_table(&PrivacyInputs { statistics: false, offline: true, mode: "local", cloud_key: false });
     let on = |id: &str| rows.iter().find(|row| row.id == id).unwrap().on;

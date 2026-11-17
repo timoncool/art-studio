@@ -46,6 +46,7 @@ export default function FirstRun() {
   const adoptReport = (r: FirstRunReport) => {
     latest.current += 1;
     setReport(r);
+    setLastError(null);
   };
   const loadReport = useCallback(() => {
     const mine = ++latest.current;

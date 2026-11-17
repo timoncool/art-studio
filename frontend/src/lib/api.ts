@@ -97,7 +97,8 @@ export type FirstRunReport = {
 };
 export type PrivacyRow = { id: string; what: string; to: string; on: boolean; how_off: string };
 export type ConsentId = "download";
-export type Privacy = { rows: PrivacyRow[]; consents: { id: ConsentId; given: boolean; text: string }[] };
+/** `hub`: why the studios' hub cannot be reached now (code `offline` or `statistics_off`), null when it can. */
+export type Privacy = { rows: PrivacyRow[]; consents: { id: ConsentId; given: boolean; text: string }[]; hub: { code: string; detail: string } | null };
 export type ImportResult = { imported: string[]; files: number; errors: string[]; status: SetupStatus };
 
 /** A refusal of the download and removal routes: a code for the window's text and a detail for the journal. */

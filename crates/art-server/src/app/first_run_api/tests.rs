@@ -86,6 +86,8 @@ async fn the_download_is_refused_in_the_mode_without_the_network() {
     assert_eq!((status, answer["code"].as_str()), (StatusCode::CONFLICT, Some("offline")), "{answer}");
     let (status, answer) = call(&app, local("POST", "/first-run/recommended-set", None)).await;
     assert_eq!((status, answer["code"].as_str()), (StatusCode::CONFLICT, Some("offline")), "{answer}");
+    let (status, privacy) = call(&app, local("GET", "/privacy", None)).await;
+    assert_eq!((status, privacy["hub"]["code"].as_str()), (StatusCode::OK, Some("offline")), "the hub is closed for the mode first: {privacy}");
 }
 
 #[tokio::test]
@@ -110,6 +112,8 @@ async fn the_privacy_table_and_the_consents_can_be_read_and_changed() {
     assert_eq!(rows.len(), 5);
     assert_eq!(rows.iter().find(|row| row["id"] == "statistics").unwrap()["on"], false, "nothing is counted before the box is ticked");
     assert_eq!(rows.iter().find(|row| row["id"] == "news").unwrap()["on"], false, "the notices are not asked for before the box is ticked");
+    assert_eq!(privacy["hub"]["code"], "statistics_off", "{privacy}");
+    assert!(privacy["hub"]["detail"].as_str().is_some_and(|detail| !detail.is_empty()), "{privacy}");
     assert!(privacy["consents"].as_array().unwrap().iter().all(|consent| consent["given"] == false));
     let (status, given) = call(&app, local("POST", "/consents/download", Some(json!({ "given": true })))).await;
     assert_eq!(status, StatusCode::OK, "{given}");

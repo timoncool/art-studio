@@ -86,7 +86,7 @@ fn reaches_network(path: &str) -> bool {
 }
 
 /// The code and the text of the refusal of a request to the hub, or none when it may go out.
-fn network_refusal(offline: bool, ticked: bool) -> Option<(&'static str, String)> {
+pub(super) fn network_refusal(offline: bool, ticked: bool) -> Option<(&'static str, String)> {
     if offline {
         Some(("offline", t!("hub-offline")))
     } else if !ticked {

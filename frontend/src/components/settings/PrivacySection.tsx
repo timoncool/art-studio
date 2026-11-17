@@ -3,11 +3,11 @@ import { useTranslation } from "react-i18next";
 import { hubChanged, refreshHub, resetInstall, setTelemetry, useHubState } from "../../lib/studioHub";
 import HubTelemetryPreview from "../HubTelemetryPreview";
 import { setConsent, usePrivacy } from "../../lib/consents";
+import type { Privacy } from "../../lib/api";
 
 // What leaves the computer, where to and how to turn it off, and the questions the person stopped being asked.
-function LeavingTable() {
+function LeavingTable({ privacy, error }: { privacy: Privacy | null; error: string | null }) {
   const { t } = useTranslation();
-  const { privacy, error } = usePrivacy();
   const [problem, setProblem] = useState<string | null>(null);
   if (error) return <p role="alert" className="text-[12px] text-[var(--color-warn)]">{t("privacy.failed", { error })}</p>;
   if (!privacy) return null;
@@ -57,6 +57,8 @@ export default function PrivacySection() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const tel = hub?.telemetry;
+  const { privacy, error: privacyError } = usePrivacy();
+  const closed = tel?.disabledByEnv ? t("hub.byEnv") : privacy?.hub ? `${privacy.hub.detail} (${privacy.hub.code})` : null;
   const run = (action: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
@@ -86,10 +88,11 @@ export default function PrivacySection() {
         <p className="text-[var(--color-muted)]">
           {hub?.source ? `${t("hub.feedSource")} ${hub.source} · ${new Date((hub.fetchedAt ?? 0) * 1000).toLocaleString(i18n.language)}` : t("hub.feedNever")}
         </p>
-        <button type="button" className={btn} disabled={busy} onClick={() => run(refreshHub)}>{t("hub.refresh")}</button>
+        <button type="button" className={btn} disabled={busy || !privacy || closed !== null} onClick={() => run(refreshHub)}>{t("hub.refresh")}</button>
+        {closed && <p className="text-[12px] text-[var(--color-muted)]">{closed}</p>}
       </section>
       {error && <p role="alert" className="text-[12px] text-[var(--color-warn)]">{error}</p>}
-      <LeavingTable />
+      <LeavingTable privacy={privacy} error={privacyError} />
       {preview && <HubTelemetryPreview onClose={() => setPreview(false)} />}
     </div>
   );

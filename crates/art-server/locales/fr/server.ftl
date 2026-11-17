@@ -321,6 +321,7 @@ queue-file-write = Impossible d'écrire la file dans { $path } : { $error }
 queue-file-read = Impossible de lire le fichier de file { $path } : { $error }
 queue-file-bad = Le fichier { $path } n'est pas un fichier de file enregistré par ce studio : { $detail }
 first-run-unreadable = Le registre du premier lancement { $file } est illisible : { $detail } Corrigez ou supprimez le fichier, puis rouvrez le studio.
+first-run-unwritable = Le registre du premier lancement { $file } n'a pas pu être enregistré : { $detail } Vérifiez que le disque a de la place et que le fichier n'est ni en lecture seule ni ouvert dans un autre programme, puis réessayez.
 first-run-not-installed = Le premier modèle ou la version de son moteur n'est pas encore sur le disque, le premier lancement ne peut donc pas être marqué comme installé. Terminez le téléchargement ou choisissez de jeter un œil.
 first-run-no-set = Aucun ensemble de modèles ne convient à cet ordinateur et ne fonctionne dans cette version : rien ne peut encore être créé ici. Choisissez le cloud, ou jetez un œil et revenez après une mise à jour.
 first-run-cannot-run-here = Cet ordinateur ne peut pas faire tourner les modèles de cet ensemble, ils ne sont donc pas téléchargés. Choisissez le cloud, ou appuyez sur Vérifier à nouveau après avoir changé de carte ou de pilote.

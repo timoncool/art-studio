@@ -321,6 +321,7 @@ queue-file-write = Não foi possível gravar a fila em { $path }: { $error }
 queue-file-read = Não foi possível ler o arquivo de fila { $path }: { $error }
 queue-file-bad = O arquivo { $path } não é um arquivo de fila salvo por este estúdio: { $detail }
 first-run-unreadable = O registro da primeira execução { $file } não pode ser lido: { $detail } Corrija ou remova o arquivo e abra o estúdio de novo.
+first-run-unwritable = Não foi possível salvar o registro da primeira execução { $file }: { $detail } Verifique se o disco tem espaço livre e se o arquivo não é somente leitura nem está aberto em outro programa, e tente de novo.
 first-run-not-installed = O primeiro modelo ou a versão do seu motor ainda não está no disco, então a primeira execução não pode ser marcada como instalada. Termine o download ou escolha só dar uma olhada.
 first-run-no-set = Nenhum conjunto de modelos serve para este computador e funciona nesta versão, então ainda não dá para criar nada aqui. Escolha a nuvem, ou só dê uma olhada e volte depois de uma atualização.
 first-run-cannot-run-here = Este computador não consegue rodar os modelos deste conjunto, então eles não são baixados. Escolha a nuvem ou toque em Verificar de novo depois de trocar a placa ou o driver.

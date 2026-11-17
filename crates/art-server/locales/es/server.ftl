@@ -321,6 +321,7 @@ queue-file-write = No se pudo escribir la cola en { $path }: { $error }
 queue-file-read = No se pudo leer el archivo de cola { $path }: { $error }
 queue-file-bad = El archivo { $path } no es un archivo de cola guardado por este estudio: { $detail }
 first-run-unreadable = No se puede leer el registro del primer inicio { $file }: { $detail } Corrige o elimina el archivo y abre el estudio de nuevo.
+first-run-unwritable = No se pudo guardar el registro del primer inicio { $file }: { $detail } Comprueba que el disco tenga espacio libre y que el archivo no sea de solo lectura ni esté abierto en otro programa, y vuelve a intentarlo.
 first-run-not-installed = El primer modelo o su compilación del motor aún no están en el disco, así que el primer arranque no puede marcarse como instalado. Termina la descarga o elige echar un vistazo.
 first-run-no-set = Ningún conjunto de modelos es adecuado para este equipo y funciona en esta versión, así que aquí todavía no se puede crear nada. Elige la nube, o echa un vistazo y vuelve tras una actualización.
 first-run-cannot-run-here = Este equipo no puede ejecutar los modelos de este conjunto, así que no se descargan. Elige la nube o pulsa Comprobar de nuevo tras cambiar la tarjeta o el controlador.

@@ -54,7 +54,7 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "privacy_status",
-            description: "What leaves the computer: each row (rows) says what is sent, where to, whether it is on now and how to turn it off; and the consents the person gave with 'do not ask again' (consents: download, given or not).",
+            description: "What leaves the computer: each row (rows) says what is sent, where to, whether it is on now and how to turn it off; the consents the person gave with 'do not ask again' (consents: download, given or not); and why the studios' hub cannot be reached now (hub: {code, detail}, code offline or statistics_off; null when it can).",
             schema: nothing,
             call: |_| get("/privacy".into()),
         },

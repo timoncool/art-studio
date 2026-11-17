@@ -33,10 +33,26 @@ export interface HubState {
 
 const CHANGED = "art:hub-changed";
 
+/** A refusal of a hub route: the service's text (what happened, what to do) with its code in brackets. */
+export class HubError extends Error {
+  code: string;
+  detail: string;
+  constructor(code: string, detail: string) {
+    super(`${detail} (${code})`);
+    this.code = code;
+    this.detail = detail;
+  }
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(`${BASE}${path}`, init);
-  if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
-  return (await r.json()) as T;
+  if (r.ok) return (await r.json()) as T;
+  const text = await r.text();
+  let body: { code?: unknown; error?: unknown; detail?: unknown } | null;
+  try { body = JSON.parse(text) as { code?: unknown; error?: unknown; detail?: unknown }; } catch { body = null; }
+  const code = typeof body?.code === "string" ? body.code : typeof body?.error === "string" ? body.error : `http_${r.status}`;
+  const detail = typeof body?.detail === "string" ? body.detail : body ? "" : text;
+  throw new HubError(code, detail || path);
 }
 
 export const HUB_CHANGED = CHANGED;

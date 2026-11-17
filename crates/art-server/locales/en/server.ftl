@@ -321,6 +321,7 @@ queue-file-write = The queue could not be written to { $path }: { $error }
 queue-file-read = The queue file { $path } could not be read: { $error }
 queue-file-bad = The file { $path } is not a queue file this studio saved: { $detail }
 first-run-unreadable = The first-run record { $file } cannot be read: { $detail } Fix or remove the file, then open the studio again.
+first-run-unwritable = The first-run record { $file } could not be saved: { $detail } Check that the disk has free space and the file is not read-only or open in another program, then try again.
 first-run-not-installed = The first model or its engine build is not on disk yet, so the first run cannot be marked as installed. Finish the download, or choose look around.
 first-run-no-set = No set of models suits this computer and works in this build, so nothing can be made here yet. Choose the cloud, or look around and come back after an update.
 first-run-cannot-run-here = This computer cannot run the models of this set, so they are not downloaded. Choose the cloud, or press Check again after changing the card or the driver.
