@@ -115,29 +115,34 @@ export default function App() {
       {hub && stage !== "setup" && <HubBars items={hub.items} view={view} />}
       {popup && <HubPopup item={popup} onClose={() => closePopup(popup.id)} />}
       <TopBar />
-      {stage === "boot" && <div className="flex-1 grid place-items-center"><Loader2 size={22} className="animate-spin text-[var(--color-muted)]" /></div>}
-      {stage === "offline" && <ServerOffline />}
-      {stage === "setup" && <FirstRun />}
-      {stage === "ready" && (
-        <div className="flex-1 min-h-0 flex">
-          <Rail />
-          <main data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
-            {section === "create" ? <CreateScreen /> : section === "library" ? <LibraryScreen /> : section === "models" ? <ModelsScreen /> : (
-              <div className="flex-1 grid place-items-center text-center text-[var(--color-muted)]">
-                <div>
-                  <div className="text-base font-semibold text-[var(--color-text)]">{t(`rail.${section}`)}</div>
-                  <div className="mt-1 text-sm">{t("rail.soon")}</div>
+      <div className="flex-1 min-h-0 flex">
+        {stage === "ready" ? (
+          <>
+            <Rail />
+            <main data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
+              {section === "create" ? <CreateScreen /> : section === "library" ? <LibraryScreen /> : section === "models" ? <ModelsScreen /> : (
+                <div className="flex-1 grid place-items-center text-center text-[var(--color-muted)]">
+                  <div>
+                    <div className="text-base font-semibold text-[var(--color-text)]">{t(`rail.${section}`)}</div>
+                    <div className="mt-1 text-sm">{t("rail.soon")}</div>
+                  </div>
                 </div>
-              </div>
-            )}
-          </main>
-          {helpOpen && (
-            <LoadFailed onClose={() => useFrame.getState().closeHelp()}>
-              <Suspense fallback={null}><HelpPanel /></Suspense>
-            </LoadFailed>
-          )}
-        </div>
-      )}
+              )}
+            </main>
+          </>
+        ) : (
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+            {stage === "boot" && <div className="flex-1 grid place-items-center"><Loader2 size={22} className="animate-spin text-[var(--color-muted)]" /></div>}
+            {stage === "offline" && <ServerOffline />}
+            {stage === "setup" && <FirstRun />}
+          </div>
+        )}
+        {helpOpen && (
+          <LoadFailed onClose={() => useFrame.getState().closeHelp()}>
+            <Suspense fallback={null}><HelpPanel /></Suspense>
+          </LoadFailed>
+        )}
+      </div>
       <footer className="mono h-6 px-4 flex items-center gap-2 text-[10px] text-[var(--color-muted)] border-t border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">
         {stage === "ready" && <StatusChips />}
         <span className="flex-1" />
