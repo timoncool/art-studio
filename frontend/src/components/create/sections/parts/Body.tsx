@@ -1,0 +1,40 @@
+import { useTranslation } from "react-i18next";
+import { Download } from "lucide-react";
+import type { ModelCard } from "../../../../lib/art";
+import { fmtBytes } from "../../../../lib/format";
+import { consentOfFamily, familyOf, leastGb, slotChoices } from "../../../models/familiesLogic";
+import { useFamilies } from "../../../models/familiesStore";
+import { CompatPlate, FitBadge, InstallTrouble, PartsList } from "../../../models/FamilyBits";
+
+/** The parts of the chosen model: what runs it, what is on disk, what is missing with the one click that fetches it, and how it stands on this card. */
+export default function Body({ model }: { model: ModelCard | undefined }) {
+  const { t } = useTranslation();
+  const overview = useFamilies((s) => s.overview);
+  const chosen = useFamilies((s) => (model ? s.quants[model.family] ?? null : null));
+  const family = familyOf(overview, model?.family);
+  if (!model) return <p className="cr-note">{t("create.noModel")}</p>;
+  if (!overview || !family) return <p className="cr-note">{t("create.parts.unlisted", { name: model.name })}</p>;
+  const gb = leastGb(family.memory_min_bytes);
+  const fit = family.pick?.fit ?? null;
+  const choices = slotChoices(family);
+  return (
+    <div className="fm-fit">
+      <div className="fm-fit-line">
+        <CompatPlate state={family.compat.state} text={family.compat.text} />
+        {fit && <FitBadge fit={fit} title={family.pick?.text} />}
+        {gb !== null && <span className="cr-muted">{t("models.families.memory", { gb })}</span>}
+      </div>
+      {family.pick && <p className="cr-note">{family.pick.text}</p>}
+      <PartsList files={family.files} />
+      {choices.map((choice) => (
+        <p key={choice.slot} className="cr-note">{t("models.families.choices", { slot: choice.label, taken: choice.taken?.name ?? "", others: choice.others.map((file) => file.name).join(", ") })}</p>
+      ))}
+      {family.missing.length > 0 && (
+        <button type="button" className="cr-chip" onClick={() => useFamilies.getState().ask(consentOfFamily(overview, family, chosen))}>
+          <Download size={14} />{t("models.families.getAll", { size: fmtBytes(family.missing_bytes) })}
+        </button>
+      )}
+      <InstallTrouble />
+    </div>
+  );
+}

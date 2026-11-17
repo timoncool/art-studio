@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ChevronDown, Minus, PanelRightClose, Plus } from "lucide-react";
 import { art, type ModelCard } from "../../lib/art";
 import Hint from "../Hint";
+import ModelFit from "./ModelFit";
 import ModelPicker from "./ModelPicker";
 import { MAX_COUNT } from "./createLogic";
 import { useCreate } from "./createStore";
@@ -103,6 +104,7 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
             </span>
             <ChevronDown size={16} />
           </button>
+          <ModelFit model={model} />
           {listOpen && <ModelPicker models={models} current={model?.id} onPick={(id) => { set({ modelId: id }); setListOpen(false); }} />}
         </div>
         <div className="cr-size-block">

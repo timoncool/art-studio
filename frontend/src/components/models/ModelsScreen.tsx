@@ -14,6 +14,9 @@ import AssetPage from "./AssetPage";
 import { useAssets, useOwned } from "./assetsStore";
 import { DeleteConfirm } from "./DeleteConfirm";
 import DownloadsBar from "./DownloadsBar";
+import { useFamilies } from "./familiesStore";
+import { useFamilyCommands } from "./familyCommands";
+import FamilyBlock from "./FamilyBlock";
 import Failure from "./Failure";
 import { AuthorsMenu, BasesMenu, PresetsMenu } from "./FilterMenus";
 import KeySheet from "./KeySheet";
@@ -34,6 +37,7 @@ const settled = () => {
   void useCreate.getState().load();
   void useAssets.getState().load();
   void useModels.getState().reread();
+  void useFamilies.getState().load();
 };
 const HIDES = ["installed", "early", "paid"] as const;
 const SLIDER_STEP = 20;
@@ -209,10 +213,12 @@ export default function ModelsScreen() {
   const fileToGet = opened && version ? primaryFile(version.files.filter((file) => !file.installed)) : null;
 
   const group = t("palette.groups.models");
+  const familyCommands = useFamilyCommands(group);
   useCommands("models", [
     { id: "models-mine", label: t("models.command.tab", { name: t("models.mine") }), group, run: () => act.setTab(MINE) },
     ...sources.map((one) => ({ id: `models-tab-${one.id}`, label: t("models.command.tab", { name: one.name }), group, run: () => act.setTab(one.id) })),
     ...sources.filter(wantsKey).map((one) => ({ id: `models-key-${one.id}`, label: t("models.keys.open", { site: one.name }), group, run: () => act.setKeysOf(one.id) })),
+    ...familyCommands,
     { id: "models-search", label: t("models.search"), group, run: () => { search.current?.focus(); search.current?.select(); } },
     { id: "models-rescan", label: t("models.own.rescan"), group, disabled: scanning, run: () => { act.setTab(MINE); void useAssets.getState().rescan(); } },
     { id: "models-adult", label: t("models.adultHint"), group, run: () => act.setAdult(!useModels.getState().adult) },
@@ -349,6 +355,7 @@ export default function ModelsScreen() {
         {!source && (
           <>
             {setsError && <p className="md-note bad" role="alert">{setsError}</p>}
+            <FamilyBlock onStarted={reload} />
             {sets.length > 0 && <span className="md-kick">{t("models.own.sets")}</span>}
             {shownSets.length > 0 && <div className="md-grid" onKeyDown={gridKey}><SetTiles sets={shownSets} families={setFamilies} install={install} /></div>}
             {sets.length > 0 && shownSets.length === 0 && <p className="md-quiet">{t("models.mineNoMatch")}</p>}
