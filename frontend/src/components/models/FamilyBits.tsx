@@ -87,7 +87,7 @@ export function InstallNotes() {
   return (
     <div className="md-note" role="status">
       <p>{t(started ? "models.families.started" : "models.families.alreadyWhole", { name: consent.name })}</p>
-      {lines.map((line) => <p key={line} className={line === unrecognised || answer.wont_run.some((one) => one.text === line) ? "bad" : undefined}>{line}</p>)}
+      {lines.map((line, index) => <p key={index} className={line === unrecognised || answer.wont_run.some((one) => one.text === line) ? "bad" : undefined}>{line}</p>)}
       {answer.outdated.files.length > 0 && !consent.ask.update && (
         <button type="button" className="md-btn" onClick={() => useFamilies.getState().askUpdate()}>{t("models.families.update")}</button>
       )}

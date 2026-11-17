@@ -112,6 +112,14 @@ export function wantedOf(family: FamilyView, chosen: string | null): Wanted {
   return { variant, exact, files, missing, missingBytes: sumBytes(missing), done: files.length - missing.length, total: files.length, complete: missing.length === 0 };
 }
 
+export function lacksNames(family: FamilyView | null): string[] {
+  return family ? wantedOf(family, null).missing.map((file) => file.name) : [];
+}
+
+export function cardLacks(overview: Pick<Overview, "families"> | null, card: Pick<ModelCard, "place" | "family">): string[] {
+  return card.place === "local" ? lacksNames(familyOf(overview, card.family)) : [];
+}
+
 export function consentOfFamily(overview: Overview, family: FamilyView, chosen: string | null, only?: string[], engine: EngineNeed = []): Consent {
   const quant = quantAsk(family, chosen);
   const wanted = wantedOf(family, chosen);

@@ -7,7 +7,7 @@ import { section } from "../src/components/create/sections/parts";
 import Body from "../src/components/create/sections/parts/Body";
 import type { ModelInstall } from "../src/components/create/useModelInstall";
 import { CatalogueState, InstallTrouble } from "../src/components/models/FamilyBits";
-import type { Consent } from "../src/components/models/familiesLogic";
+import { cardLacks, type Consent } from "../src/components/models/familiesLogic";
 import { useFamilies } from "../src/components/models/familiesStore";
 import type { ModelCard } from "../src/lib/art";
 import { useAllCommands, type Command } from "../src/lib/commands";
@@ -89,6 +89,31 @@ describe("the Create side speaks of the quantization the program runs", () => {
     act(() => { command!.run(); });
     expect(useFamilies.getState().asking?.ask).toEqual({ family: "fam" });
     expect(useFamilies.getState().asking?.files).toEqual([vae.name]);
+  });
+});
+
+describe("an incomplete set names the missing file on the Create side", () => {
+  const lacksText = en.models.families.lacks.replace("{{names}}", vae.name);
+  const grey = { ...model, unavailable: { code: "not_installed", detail: "" } } as unknown as ModelCard;
+
+  it("names the file under the chosen model card", async () => {
+    await act(async () => { root.render(createElement(ModelFit, { model: grey, install })); });
+    expect(host.textContent).toContain(lacksText);
+  });
+
+  it("names the file when the catalogue gives no fitness", async () => {
+    const unfit = { ...family, variants: [], pick: null };
+    useFamilies.setState({ overview: { ...overview, families: [unfit] } as Overview });
+    await act(async () => { root.render(createElement(ModelFit, { model: grey, install })); });
+    expect(host.querySelector(".fm-badge")).toBeNull();
+    expect(host.textContent).toContain(lacksText);
+  });
+
+  it("gives the picker the names for a local card only", () => {
+    expect(cardLacks(overview, grey)).toEqual([vae.name]);
+    expect(cardLacks(overview, { ...grey, place: "cloud" } as ModelCard)).toEqual([]);
+    expect(cardLacks(null, grey)).toEqual([]);
+    expect(cardLacks({ families: [{ ...family, files: [q4File], missing: [], complete: true }] }, grey)).toEqual([]);
   });
 });
 

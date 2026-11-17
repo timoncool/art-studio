@@ -1225,7 +1225,7 @@
       "space": "套装占用：{{used}} · 可用空间：{{free}}",
       "refresh": "刷新目录",
       "refreshHint": "立即获取最新的模型目录",
-      "spaceUnknown": "磁盘上的套件：{{used}} · 无法读取可用空间",
+      "spaceUnknown": "磁盘上的套装：{{used}} · 无法读取可用空间",
       "offline": "程序在离线状态下运行：不获取目录",
       "refused": "获取的目录未被采用：{{detail}}",
       "recommended": "推荐给你的显卡",

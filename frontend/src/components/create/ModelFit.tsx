@@ -4,7 +4,7 @@ import type { ModelCard } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
 import { fmtBytes } from "../../lib/format";
 import { ASSETS_CHANGED, useChanged } from "../../lib/mcpBridge";
-import { familyOf, leastGb, wantedOf } from "../models/familiesLogic";
+import { familyOf, lacksNames, leastGb, wantedOf } from "../models/familiesLogic";
 import { useFamilies } from "../models/familiesStore";
 import { CatalogueState, FitBadge } from "../models/FamilyBits";
 import { useCreate } from "./createStore";
@@ -46,9 +46,9 @@ export default function ModelFit({ model, install }: { model: ModelCard | undefi
         <small className="fm-fit-line">
           <FitBadge fit={fit} title={family.pick?.text} />
           {gb !== null && <span>{t("models.families.memory", { gb })}</span>}
-          {wanted && lacking && <span className="bad">{t("create.parts.lacks", { count: wanted.missing.length })}</span>}
         </small>
       )}
+      {model && lacking && <small className="fm-fit-line"><span className="bad">{t("models.families.lacks", { names: lacksNames(family).join(", ") })}</span></small>}
       {view && (view.running || view.paused || view.failed) && (
         <small className="fm-fit-line" title={view.cause}>
           {view.running && <InstallBar pct={view.pct} />}
