@@ -44,7 +44,8 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Engines: `engines_status`, `engine_unload`, `runs_list` (the run journal: load, step and decode times, the memory at
   the peak and how it was seen, the plan beforehand, the settings the engine really applied, medians by model, build and
   size; the seconds `image_plan` gives come from these and are null until a run of the same model, size and build was
-  made).
+  made). The answer also carries `unreadable_lines` (lines of the file that did not read) and `read_error` (why an
+  existing journal file could not be read at all; null when it read or did not exist yet).
 - Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`, `task_cancel` (stop a task: `after_current` finishes the picture in hand and starts none, `now` drops it too).
 - Components: `models_status`, `models_download`, `models_cancel_download`, `models_remove`, `models_import`,
   `models_import_pick`, `models_folder_open`.

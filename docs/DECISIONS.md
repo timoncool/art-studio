@@ -84,7 +84,14 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     the source and one: what was run on the card); more is raised when more was seen working.
     Krea 2 Turbo is offered none: tried on the card with a reference and no edit LoRA, the engine takes the
     picture in but returns a grid of patches (its edit presets, `docs/guides/edit.md`, are for community edit
-    LoRAs); references on Krea come with such a LoRA, which is not on this disk.
+    LoRAs); references on Krea come with such a LoRA. Run on the card with `krea2_general_edit_v2_r64` and the
+    `krea2_edit` preset an edit by words darkens the picture, but a Krea request without the LoRA would still be
+    accepted and come back as patches, so Krea stays `references: 0` and `edit_by_words` false until a request can
+    carry the LoRA with its preset. `edit_by_words` is its own flag of a family, not implied by `references`.
+    An edit started from the seed of its source redraws the source (the same noise): the card shows it for Klein
+    at seed 11, the source's own; a new seed and an instruction prompt change the scene (`night`: mean luma 108 to
+    35). The adapter cannot know the source's seed: whoever builds an edit request
+    (the window, a tool) must not default its seed to the source's.
 24. **"Stop after the current picture" is a stop of the queue.** The engine's `SD_CANCEL_NEW_LATENTS` skips the
     batch members that have not started; the program makes one picture per run, so what it does for a task is
     cancel the units that wait and let the one in hand finish (`POST /tasks/{task}/cancel`, `when=after_current`;

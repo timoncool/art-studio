@@ -62,6 +62,9 @@ pub(crate) struct Checked {
     /// How many reference pictures a request may carry (the family changes a picture by words with them), and
     /// the engine's preset for reading them, where the family needs one.
     pub references: u8,
+    /// A request may change a picture by words alone, the picture being the engine's one reference. Offered only
+    /// after a picture on the card showed the change asked for.
+    pub edit_by_words: bool,
     pub reference_args: Option<&'static str>,
     /// The second pass at a larger size, and the step cache.
     pub hires: bool,
@@ -73,9 +76,10 @@ pub(crate) const CHECKED: &[Checked] = &[
         recipe: include_str!("../recipes/krea2-turbo.json"),
         refine: true,
         mask: true,
-        lora: false,
+        lora: true,
         size_multiple: Some(16),
         references: 0,
+        edit_by_words: false,
         reference_args: None,
         hires: true,
         cache: true,
@@ -87,6 +91,7 @@ pub(crate) const CHECKED: &[Checked] = &[
         lora: false,
         size_multiple: None,
         references: 1,
+        edit_by_words: true,
         reference_args: None,
         hires: true,
         cache: true,
@@ -158,7 +163,7 @@ fn family_of(recipe: &Recipe, checked: &Checked) -> Family {
             mask: if checked.mask && !recipe.disabled("mask_image") { MaskSupport::Native } else { MaskSupport::None },
             lora: checked.lora,
             references: checked.references,
-            edit_by_words: checked.references > 0,
+            edit_by_words: checked.edit_by_words,
             preview: !recipe.disabled("preview"),
             cancel: true,
             step_cache: checked.cache,
@@ -228,8 +233,8 @@ mod tests {
             let caps = &family(id).caps;
             assert!(caps.create && caps.refine && caps.step_cache && caps.cancel);
             assert_eq!(caps.mask, MaskSupport::Native);
-            assert!(!caps.lora, "{id}: no LoRA file of the family was run on the card yet");
-            assert!(!caps.upscale, "{id}: no upscaler file was run on the card yet");
+            assert_eq!(caps.lora, id == "krea2-turbo", "{id}: only a LoRA that was run on the card is offered: the spec names one for Krea 2 Turbo and none for Klein");
+            assert!(!caps.upscale, "{id}: the engine upscaler has no model choice in the program yet (stage 6)");
             assert_eq!(keys(id), ["hires_scale", "hires_denoise", "hires_steps", "cache_mode", "cache_threshold"]);
         }
         assert_eq!((family("krea2-turbo").caps.references, family("krea2-turbo").caps.edit_by_words), (0, false));

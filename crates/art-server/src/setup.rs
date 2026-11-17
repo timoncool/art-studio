@@ -600,7 +600,6 @@ fn download_dir(repo_root: &Path) -> PathBuf {
 
 /// Куда качается файл до проверки: прямой — рядом с финальным (публикация = rename на том же томе), архив —
 /// в каталог закачек.
-
 fn part_path(repo_root: &Path, f: &FileSpec) -> PathBuf {
     part_of(repo_root, f.dest_rel, f.extract)
 }
@@ -754,7 +753,6 @@ pub struct ImportReport {
 /// Положить src на место dest: жёсткая ссылка (тот же том — мгновенно и без второй копии гигабайт), иначе
 /// копия через .part + rename (частичной копии под финальным именем не бывает). The file already at dest is replaced
 /// only by a finished link or copy: a link that fails (another drive) leaves it as it was.
-
 fn adopt_file(src: &Path, dest: &Path, copy: bool) -> std::io::Result<()> {
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent)?;
@@ -1275,7 +1273,6 @@ type Resp = ureq::http::Response<ureq::Body>;
 
 /// Один GET со слотом из общего бюджета. 429/5xx — не ошибка, а очередь: ждём, сколько попросил сервер, не
 /// тратя попыток; слот на время ожидания отпускается. Вернувшийся слот держать до конца чтения тела.
-
 fn send(agent: &ureq::Agent, url: &str, bearer: Option<&str>, range: Option<(u64, u64)>, stop: &dyn Fn() -> bool,
 ) -> Result<(Resp, SlotGuard), DlError> {
     let mut waited = 0u64;
@@ -1390,7 +1387,6 @@ fn dl_proxy(url: &reqwest::Url) -> Result<ureq::Proxy, String> {
 
 /// Размер файла + поддержка byte-range: 1-байтовый ranged-пробник. HF CDN (в т.ч. Xet-CAS) отдаёт 206 +
 /// content-range на ureq-запрос (reqwest/curl-UA CAS душит 403). Сетевой сбой — повтор с паузой.
-
 fn probe(agent: &ureq::Agent, url: &str, bearer: Option<&str>, stop: &dyn Fn() -> bool) -> Result<(u64, bool), DlError> {
     let mut last = String::new();
     for attempt in 0..RETRIES {
@@ -1633,7 +1629,6 @@ fn discard_part(part: &Path) {
 }
 
 /// Ход проверки SHA-256: `done` из `total` байт проверяемых файлов, имя того, что проверяется сейчас.
-
 fn verify_progress(progress: &ProgressCb, file: &str, done: u64, total: u64) {
     let pct = if total > 0 { (done as f64 / total as f64 * 100.0).min(100.0) } else { 0.0 };
     progress(json!({

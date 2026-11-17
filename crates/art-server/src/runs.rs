@@ -73,6 +73,8 @@ pub(crate) struct Runs {
     lines: Mutex<Vec<Run>>,
     /// Lines of the file that did not read: told once at the opening and counted in every answer.
     unreadable: usize,
+    /// Why an existing journal file could not be read at all; plans then have no measurements and say so.
+    read_error: Option<String>,
 }
 
 fn median(mut values: Vec<f64>) -> Option<f64> {
@@ -88,27 +90,34 @@ impl Runs {
     /// The journal of the studio's root.
     pub(crate) fn open(root: &Path) -> Self {
         let path = root.join("runs.jsonl");
-        let (mut lines, mut unreadable) = (Vec::new(), 0);
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            for (n, row) in text.lines().enumerate().filter(|(_, row)| !row.trim().is_empty()) {
-                match serde_json::from_str::<Run>(row) {
-                    Ok(run) => lines.push(run),
-                    Err(error) => {
-                        unreadable += 1;
-                        tracing::error!("[ERROR] {}:{}: {error}", path.display(), n + 1);
+        let (mut lines, mut unreadable, mut read_error) = (Vec::new(), 0, None);
+        match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                for (n, row) in text.lines().enumerate().filter(|(_, row)| !row.trim().is_empty()) {
+                    match serde_json::from_str::<Run>(row) {
+                        Ok(run) => lines.push(run),
+                        Err(error) => {
+                            unreadable += 1;
+                            tracing::error!("[ERROR] {}:{}: {error}", path.display(), n + 1);
+                        }
                     }
                 }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                tracing::error!("[ERROR] {}: {error}", path.display());
+                read_error = Some(format!("{}: {error}", path.display()));
             }
         }
         let from = lines.len().saturating_sub(KEPT);
         lines.drain(..from);
-        Runs { path: Some(path), lines: Mutex::new(lines), unreadable }
+        Runs { path: Some(path), lines: Mutex::new(lines), unreadable, read_error }
     }
 
     /// A journal that is kept in memory only: for the engines of a test.
     #[cfg(test)]
     pub(crate) fn memory() -> Self {
-        Runs { path: None, lines: Mutex::new(Vec::new()), unreadable: 0 }
+        Runs { path: None, lines: Mutex::new(Vec::new()), unreadable: 0, read_error: None }
     }
 
     fn held(&self) -> std::sync::MutexGuard<'_, Vec<Run>> {
@@ -168,7 +177,7 @@ impl Runs {
                 })
             })
             .collect();
-        json!({ "runs": picked[from..], "summary": summary, "unreadable_lines": self.unreadable })
+        json!({ "runs": picked[from..], "summary": summary, "unreadable_lines": self.unreadable, "read_error": self.read_error })
     }
 }
 
@@ -241,8 +250,21 @@ mod tests {
     #[test]
     fn a_line_that_cannot_be_written_is_an_error_and_the_run_stays_in_memory() {
         let root = tempfile::tempdir().unwrap();
-        let runs = Runs { path: Some(root.path().join("no-such-folder").join("runs.jsonl")), lines: Mutex::new(Vec::new()), unreadable: 0 };
+        let runs = Runs { path: Some(root.path().join("no-such-folder").join("runs.jsonl")), lines: Mutex::new(Vec::new()), unreadable: 0, read_error: None };
         assert!(runs.record(run(1000, 10)).is_err());
         assert_eq!(runs.read(None, 10)["runs"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_missing_journal_is_empty_and_one_that_cannot_be_read_is_reported() {
+        let root = tempfile::tempdir().unwrap();
+        let fresh = Runs::open(root.path()).read(None, 10);
+        assert_eq!(fresh["read_error"], Value::Null);
+        assert_eq!(fresh["unreadable_lines"], 0);
+
+        std::fs::write(root.path().join("runs.jsonl"), [0xff, 0xfe, 0xfd, b'\n']).unwrap();
+        let broken = Runs::open(root.path()).read(None, 10);
+        let why = broken["read_error"].as_str().expect("the read error is in the answer");
+        assert!(why.contains("runs.jsonl"), "{why}");
     }
 }

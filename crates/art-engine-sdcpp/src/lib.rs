@@ -1113,13 +1113,16 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
 
         let mut edit = base.clone();
         edit.operation = Operation::Edit;
-        edit.prompt = "the same cabin at night under stars".into();
+        edit.seed = 7;
+        edit.prompt = "Change the scene to night: a dark sky full of stars, moonlight, the cabin windows glowing".into();
         edit.source = Some(art_engine_api::Source { image: cabin.clone(), strength: 1.0 });
         let by_words = real.engine.run(&edit, &CancelFlag::new(), &mut Quiet).expect("edit by words");
         keep(&real.out, "edit-2-by-words.ppm", &by_words.image);
         assert_eq!(by_words.settings["references"], 1, "the source went in as the one reference");
         assert!(by_words.settings.get("strength").is_none(), "an edit by words has no strength");
-        assert!(by_words.image != cabin);
+        let (day, night) = (mean_luma(&cabin), mean_luma(&by_words.image));
+        println!("edit by words: mean luma {day:.1} -> {night:.1}");
+        assert!(night < day * 0.65, "an edit asked for night darkens the picture by a third or more: {day:.1} -> {night:.1}");
         looks_like_a_picture(&by_words.image).expect("the edit by words");
 
         edit.prompt = "put the red fox from the second picture in the snowless grass in front of the cabin from the first picture".into();
@@ -1129,6 +1132,89 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
         assert_eq!(by_reference.settings["references"], 2, "the source and the picture added");
         assert!(by_reference.image != by_words.image, "a reference changes the picture");
         looks_like_a_picture(&by_reference.image).expect("the edit with a reference");
+    }
+
+    fn mean_luma(image: &Pixels) -> f32 {
+        let data = rgb(image);
+        let (pixels, _) = data.as_chunks::<3>();
+        pixels.iter().map(|pixel| 0.299 * pixel[0] as f32 + 0.587 * pixel[1] as f32 + 0.114 * pixel[2] as f32).sum::<f32>() / pixels.len() as f32
+    }
+
+    /// A LoRA on Krea 2 Turbo, by the real library: `ART_SDCPP_LORA` is the file (the community edit LoRA of the
+    /// spec). A create with it differs from one without; a file that is not there is refused; with the fork's
+    /// `krea2_edit` preset an edit by words asked for night makes the picture darker. Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_applies_a_lora() {
+        let mut real = Real::of("krea2-turbo");
+        let family = real.family.clone();
+        let lora = PathBuf::from(std::env::var("ART_SDCPP_LORA").expect("ART_SDCPP_LORA"));
+        let base = Request::new(family.clone(), Operation::Create, "a wooden cabin by a lake, autumn, photograph", 768, 768, real.steps, 11);
+        let plain = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create").image;
+        keep(&real.out, "lora-0-plain.ppm", &plain);
+
+        let mut with = base.clone();
+        with.loras = vec![art_engine_api::Lora { path: lora.clone(), weight: 1.0 }];
+        let shaped = real.engine.run(&with, &CancelFlag::new(), &mut Quiet).expect("create with a LoRA");
+        keep(&real.out, "lora-1-with.ppm", &shaped.image);
+        let difference = rgb(&plain).iter().zip(rgb(&shaped.image).iter()).map(|(a, b)| (*a as f32 - *b as f32).abs()).sum::<f32>() / rgb(&plain).len() as f32;
+        println!("lora: mean absolute difference per channel value {difference:.2}; settings {}", serde_json::Value::Object(shaped.settings.clone()));
+        assert!(difference > 3.0, "the LoRA must change the picture visibly: {difference:.2}");
+        looks_like_a_picture(&shaped.image).expect("the picture with the LoRA");
+
+        let mut gone = base.clone();
+        gone.loras = vec![art_engine_api::Lora { path: lora.with_file_name("no-such-lora.safetensors"), weight: 1.0 }];
+        assert!(matches!(real.engine.run(&gone, &CancelFlag::new(), &mut Quiet), Err(EngineError::MissingFile { .. })), "a missing LoRA file is refused");
+
+        for known in real.engine.families.iter_mut() {
+            known.reference_args = Some("preset=krea2_edit");
+            known.family.caps.edit_by_words = true;
+            known.family.caps.references = 1;
+        }
+        let before = mean_luma(&plain);
+        let mut edit = with.clone();
+        edit.operation = Operation::Edit;
+        edit.prompt = "make it night: a dark sky full of stars, moonlight".into();
+        edit.source = Some(art_engine_api::Source { image: plain.clone(), strength: 1.0 });
+        let edited = real.engine.run(&edit, &CancelFlag::new(), &mut Quiet).expect("edit with the LoRA");
+        keep(&real.out, "lora-2-edit-night.ppm", &edited.image);
+        let after = mean_luma(&edited.image);
+        println!("lora edit: mean luma {before:.1} -> {after:.1}");
+        looks_like_a_picture(&edited.image).expect("the edited picture");
+        assert!(after < before * 0.65, "an edit asked for night darkens the picture: {before:.1} -> {after:.1}");
+    }
+
+    /// The engine's own upscaler through `SdcppEngine::upscale`: `ART_SDCPP_UPSCALER` is an ESRGAN file. The size
+    /// is the source's times the factor, by whole passes of the model and a resampling to the exact factor. Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_upscales_with_a_model() {
+        let mut real = Real::of("krea2-turbo");
+        let family = real.family.clone();
+        let model = PathBuf::from(std::env::var("ART_SDCPP_UPSCALER").expect("ART_SDCPP_UPSCALER"));
+        let base = Request::new(family.clone(), Operation::Create, "a wooden cabin by a lake, autumn, photograph", 512, 512, real.steps, 11);
+        let small = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create").image;
+        keep(&real.out, "upscale-0-small.ppm", &small);
+        for known in real.engine.families.iter_mut() {
+            known.family.caps.upscale = true;
+        }
+        for factor in [4u32, 2] {
+            let mut up = Request::new(family.clone(), Operation::Upscale, "", 512, 512, 1, 1);
+            up.source = Some(art_engine_api::Source { image: small.clone(), strength: 1.0 });
+            up.upscale = Some(art_engine_api::Upscale { factor, model: Some(model.clone()) });
+            let mut steps = Steps(Vec::new());
+            let big = real.engine.run(&up, &CancelFlag::new(), &mut steps).expect("upscale");
+            keep(&real.out, &format!("upscale-{factor}x.ppm"), &big.image);
+            println!("upscale x{factor}: {}x{}; settings {}", big.image.width, big.image.height, serde_json::Value::Object(big.settings.clone()));
+            assert_eq!((big.image.width, big.image.height), (512 * factor, 512 * factor), "the size is the source's times the factor");
+            looks_like_a_picture(&big.image).expect("the enlarged picture");
+            let last = steps.0.last().expect("progress was told");
+            assert_eq!(last.stage, Stage::Upscaling);
+        }
+        let mut gone = Request::new(family, Operation::Upscale, "", 512, 512, 1, 1);
+        gone.source = Some(art_engine_api::Source { image: small, strength: 1.0 });
+        gone.upscale = Some(art_engine_api::Upscale { factor: 2, model: Some(model.with_file_name("no-such-upscaler.gguf")) });
+        assert!(matches!(real.engine.run(&gone, &CancelFlag::new(), &mut Quiet), Err(EngineError::MissingFile { .. })), "a missing upscaler file is refused");
     }
 
     /// The second pass at a larger size and the step cache, by the real library. Heavy.
