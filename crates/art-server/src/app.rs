@@ -9,7 +9,9 @@ mod guard;
 mod hub;
 mod journal;
 mod localize;
+mod projects_api;
 mod prompts_api;
+mod queue_api;
 mod revisions;
 mod secrets_api;
 pub mod service;
@@ -39,11 +41,15 @@ pub use state::AppState;
 pub(crate) use downloads::Downloads;
 pub use hub::flush_on_exit as flush_hub_on_exit;
 
+mod fail;
 mod http;
 
-pub(crate) use context::carry_job;
+pub(crate) use context::{carry, carry_job};
+pub(crate) use revisions::{last_author, revision, save_with_revision, seed as seed_revision, PROJECT_CHANGED};
 
 pub(crate) use events::publish;
+#[cfg(test)]
+pub(crate) use events::subscribe as subscribe_events;
 
 pub(crate) use localize::Localize;
 

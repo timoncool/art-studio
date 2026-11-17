@@ -201,9 +201,11 @@ impl Styles {
     }
 
     fn shown(&self, style: Style, stored: &Stored) -> Result<Shown, PromptError> {
-        let preview_job = self.previewing.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&style.id).cloned();
+        let previews = self.previewing.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let preview_job = previews.get(&style.id).cloned();
         let preview_error = self.failed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&style.id).cloned();
         let has_cover = self.cover_path(&style.id).is_some();
+        drop(previews);
         let cover = if has_cover { self.read_note(&style.id)? } else { None };
         Ok(Shown { builtin: style.id.starts_with("builtin-"), favorite: stored.favorites.contains(&style.id), has_cover, cover, preview_job, preview_error, style })
     }
@@ -370,10 +372,28 @@ impl Styles {
 
     /// Keeps the picture `job` made as the cover only while `job` is still the preview the style waits for, so an
     /// earlier job that ends late cannot overwrite the cover of a later one. False when it was not.
+    #[cfg(test)]
     pub(crate) fn set_preview_cover(&self, id: &str, job: &str, picture: &Path, note: &CoverNote) -> Result<bool, PromptError> {
         let _write = self.locked();
-        let current = self.previewing.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(id).map(String::as_str) == Some(job);
-        if !current {
+        let previews = self.previewing.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.cover_if_current(&previews, id, job, picture, note)
+    }
+
+    /// `set_preview_cover` that also ends the preview it covered, under the same lock as the style's view reads,
+    /// so no reader sees the new cover while the preview still runs. False when `job` was not the current preview.
+    pub(crate) fn finish_preview_with_cover(&self, id: &str, job: &str, picture: &Path, note: &CoverNote) -> Result<bool, PromptError> {
+        let _write = self.locked();
+        let mut previews = self.previewing.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !self.cover_if_current(&previews, id, job, picture, note)? {
+            return Ok(false);
+        }
+        previews.remove(id);
+        self.failed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(id);
+        Ok(true)
+    }
+
+    fn cover_if_current(&self, previews: &HashMap<String, String>, id: &str, job: &str, picture: &Path, note: &CoverNote) -> Result<bool, PromptError> {
+        if previews.get(id).map(String::as_str) != Some(job) {
             return Ok(false);
         }
         self.write_cover(id, picture, note).map(|()| true)

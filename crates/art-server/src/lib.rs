@@ -12,6 +12,7 @@ mod library;
 mod mcp;
 mod models;
 mod platform;
+mod projects;
 mod prompts;
 mod setup;
 

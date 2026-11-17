@@ -514,6 +514,8 @@
       "key": "key",
       "job": "job",
       "image": "picture",
+      "project": "project",
+      "board": "board",
       "wildcard": "wildcard",
       "style": "style"
     },

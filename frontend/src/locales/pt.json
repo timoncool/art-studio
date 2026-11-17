@@ -516,6 +516,8 @@
       "key": "chave",
       "job": "tarefa",
       "image": "imagem",
+      "project": "projeto",
+      "board": "quadro",
       "wildcard": "curinga",
       "style": "estilo"
     },

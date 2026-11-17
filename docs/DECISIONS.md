@@ -67,7 +67,41 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     defaults are compared with the model authors' cards before a family is turned on.
 21. **A model of the catalogue names its files as the neighbour names them.** A file Dungeon Ultimate or another
     studio also downloads has the same address, name, size and checksum, so the shared folder serves one copy.
-22. **The grammar of a prompt (`crates/art-server/src/prompts`).** It follows Dynamic Prompts (MIT) and the A1111
+22. **The stall limit of a running picture is 600 seconds** (the setting `stall_seconds`, 30 to 86400, read when a
+    job starts). An engine reports once when it starts loading and then says nothing until its first step: a large
+    model read from a hard disk, or a first step with weights offloaded, can be silent for minutes, and a limit
+    that stops a slow but working run is worse than a run that is stopped late. After the stop is asked the body
+    has 15 seconds to return; if it does not, the queue goes on without it and the job is an error
+    `engine_stalled`.
+23. **A unit's record is its own `job.json`; the task's `batch.json` keeps a copy of the states.** Units live under
+    `data/tasks/<task>/<index>/` (Speech has no batch layout to follow: its `batch.json` hit is a speech
+    request). The copy is updated as the queue tells the task how a unit ended, under the queue's lock, so no
+    reader sees a unit ended before its task knows it; on a start the unit's own record wins.
+24. **Order is counted among the jobs that wait**, from 0: `top` runs next, `up` and `down` move one place,
+    `position` n puts a job after n others. A job moved to the top is marked as put ahead, so a later change to a
+    picture does not slip in front of what the person put first. The `position` of a job's snapshot also counts
+    the job that runs; the `position` an order writes does not (a tool says so).
+25. **The queue's own records are removed for good, not sent to the trash.** `data/tasks/<task>/` holds only the
+    program's bookkeeping (the recipe copy, the units' records); the pictures are works of the library and are
+    never touched by it. "Clear recent" and the cap of 200 finished tasks remove those folders with
+    `remove_dir_all`: hundreds of small folders in the recycle bin would be noise the person never asked for.
+    A task that can still be continued (interrupted) is never removed. Main's ruling: the job records under
+    `data/tasks` are internal bookkeeping, not the person's files, so removing them directly is right and AGENTS.md's
+    trash rule does not apply to them.
+26. **A task is put first with `first: true`** (on `POST /tasks` and `image_create`), after the window's words
+    "first in the queue"; the queue's own word for what it does is "ahead".
+27. **The queue is saved to a file by recipes, not by records.** `POST /queue/save` writes the recipe (seeds
+included) and the `first` flag of every task that still has a waiting picture, in the order the queue runs them,
+to a new file (an existing file is never overwritten); `POST /queue/load` queues each as a new task, so a saved
+task is made whole again, a picture that was already made included. A task the studio cannot make now is named in
+`refused`; the others are queued. This is the file part of rows H13 and R13; scheduling is not part of it.
+28. **A restart that cannot read what it needs never lets a picture be made twice.** If the library cannot be listed
+    when the service starts, the task's interrupted units stay `interrupted` and the task is marked unreconciled in
+    memory; `continue` first checks them against the library again and is refused with the library's error if it
+    still cannot be read. A `batch.json` that cannot be parsed is kept as a `broken` entry (code
+    `task_record_broken`, the reason) in the task list; every order on it is refused except `task_discard`, which
+    removes its folder. A task whose recording failed leaves nothing on disk.
+29. **The grammar of a prompt (`crates/art-server/src/prompts`).** It follows Dynamic Prompts (MIT) and the A1111
     wildcards extension, with one change: a fault is a refusal, never text. Recognised, in this order of reading:
     - `{a|b|c}` chooses one option, options may be empty (`{a|}`) and nest; `{3::a|b}` weighs an option (a number
       above zero, a plain number before `::`); `{2$$a|b|c}` takes two distinct options in their order, `{1-2$$a|b|c}`
@@ -100,3 +134,6 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     typed text as trees, not as joined strings: what was typed is parsed once, a style's `{prompt}` takes it whole.
     YAML is read by a strict reader of the subset an import needs (lists, names holding lists, `[a, b]`, quoted
     texts, comments), because no YAML library is among the dependencies; anything else is refused with its line.
+    A task continued after a restart writes its pictures' texts again from the kept recipe and the same seeds, so
+    each picture gets the text it would have had; the purpose of a program's own picture (a style's cover) is kept
+    in the task's record.

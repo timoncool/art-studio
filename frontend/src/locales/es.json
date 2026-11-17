@@ -516,6 +516,8 @@
       "key": "clave",
       "job": "tarea",
       "image": "imagen",
+      "project": "proyecto",
+      "board": "tablero",
       "wildcard": "comodín",
       "style": "estilo"
     },

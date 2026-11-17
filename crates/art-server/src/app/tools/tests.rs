@@ -277,3 +277,16 @@ fn the_tools_that_change_prompts_are_journaled_with_words_the_window_has() {
         assert!(JOURNAL.iter().any(|(tool, _, _)| *tool == name), "{name} is not journaled");
     }
 }
+
+#[test]
+fn image_create_hands_first_to_the_route_as_it_was_given() {
+    let tool = tools().iter().find(|tool| tool.name == "image_create").unwrap();
+    for first in [json!("true"), json!(1), json!(true)] {
+        let call = (tool.call)(&json!({ "model": "mock", "first": first })).unwrap();
+        let Payload::Json(body) = call.payload else { panic!("a task is made with a JSON body") };
+        assert_eq!(body["first"], first);
+    }
+    let call = (tool.call)(&json!({ "model": "mock", "first": null })).unwrap();
+    let Payload::Json(body) = call.payload else { panic!("a task is made with a JSON body") };
+    assert!(body.get("first").is_none());
+}

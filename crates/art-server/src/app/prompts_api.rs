@@ -12,6 +12,7 @@ use axum::Json;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
 
+use super::fail::Fail;
 use super::http::{joined, refuse};
 use super::{publish, serve_file_range, Localize};
 use crate::create::{self, Recipe};
@@ -44,12 +45,12 @@ fn refused(error: &PromptError) -> Response {
     (status, Json(body)).into_response()
 }
 
-fn body_of<T: DeserializeOwned>(body: Value) -> Result<T, Box<Response>> {
-    serde_json::from_value(body).map_err(|error| Box::new(refuse(StatusCode::BAD_REQUEST, "bad_request", error.to_string())))
+fn body_of<T: DeserializeOwned>(body: Value) -> Result<T, Fail> {
+    serde_json::from_value(body).map_err(|error| Fail::of(refuse(StatusCode::BAD_REQUEST, "bad_request", error.to_string())))
 }
 
-fn number(asked: &HashMap<String, String>, key: &str) -> Result<Option<u64>, Box<Response>> {
-    asked.get(key).map(|value| value.parse::<u64>().map_err(|_| Box::new(refuse(StatusCode::BAD_REQUEST, "bad_request", format!("{key}: a number"))))).transpose()
+fn number(asked: &HashMap<String, String>, key: &str) -> Result<Option<u64>, Fail> {
+    asked.get(key).map(|value| value.parse::<u64>().map_err(|_| Fail::of(refuse(StatusCode::BAD_REQUEST, "bad_request", format!("{key}: a number"))))).transpose()
 }
 
 /// Runs a blocking call of the prompts and answers its result as JSON.
@@ -66,7 +67,7 @@ async fn answered<T: serde::Serialize + Send + 'static>(call: impl FnOnce() -> R
 pub(super) async fn wildcards_list(State(state): State<AppState>, Query(asked): Query<HashMap<String, String>>) -> Response {
     let limit = match number(&asked, "limit") {
         Ok(limit) => limit.map_or(500, |limit| (limit as usize).clamp(1, LIST_LIMIT)),
-        Err(response) => return *response,
+        Err(fail) => return fail.into_response(),
     };
     let (prompts, text) = (state.prompts.clone(), asked.get("text").cloned());
     answered(move || prompts.wildcards.list(text.as_deref(), limit)).await
@@ -89,7 +90,7 @@ struct PutWildcard {
 pub(super) async fn wildcard_put(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
     let put: PutWildcard = match body_of(body) {
         Ok(put) => put,
-        Err(response) => return *response,
+        Err(fail) => return fail.into_response(),
     };
     let prompts = state.prompts.clone();
     let saved = tokio::task::spawn_blocking(move || prompts.wildcards.put(&put.name, &put.values)).await;
@@ -112,7 +113,7 @@ struct DeleteWildcards {
 pub(super) async fn wildcards_delete(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
     let asked: DeleteWildcards = match body_of(body) {
         Ok(asked) => asked,
-        Err(response) => return *response,
+        Err(fail) => return fail.into_response(),
     };
     let prompts = state.prompts.clone();
     match joined(tokio::task::spawn_blocking(move || prompts.wildcards.delete(&asked.names)).await) {
@@ -136,7 +137,7 @@ struct ImportWildcards {
 pub(super) async fn wildcards_import(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
     let asked: ImportWildcards = match body_of(body) {
         Ok(asked) => asked,
-        Err(response) => return *response,
+        Err(fail) => return fail.into_response(),
     };
     let prompts = state.prompts.clone();
     match joined(tokio::task::spawn_blocking(move || prompts.wildcards.import(&asked.path, asked.conflict)).await) {
@@ -163,8 +164,8 @@ pub(super) async fn style_get(State(state): State<AppState>, AxPath(id): AxPath<
 }
 
 /// What a style takes from a work: its text as it ran, its negative part and the settings it was made with.
-fn style_of_work(state: &AppState, id: &str, body: &mut Map<String, Value>) -> Result<(), Box<Response>> {
-    let work = state.library.get(id).map_err(|error| Box::new(super::create_api::refused(&create::CreateError::Library(error))))?;
+fn style_of_work(state: &AppState, id: &str, body: &mut Map<String, Value>) -> Result<(), Fail> {
+    let work = state.library.get(id).map_err(|error| Fail::of(super::create_api::refused(&create::CreateError::Library(error))))?;
     let recipe = &work.work.recipe;
     if !body.contains_key("prompt") {
         body.insert("prompt".into(), json!(work.work.prompt));
@@ -198,13 +199,13 @@ pub(super) async fn style_create(State(state): State<AppState>, Json(body): Json
         .await;
         body = match joined(filled) {
             Ok(Ok(body)) => body,
-            Ok(Err(response)) => return *response,
+            Ok(Err(fail)) => return fail.into_response(),
             Err(response) => return response,
         };
     }
     let new: NewStyle = match body_of(Value::Object(body)) {
         Ok(new) => new,
-        Err(response) => return *response,
+        Err(fail) => return fail.into_response(),
     };
     let prompts = state.prompts.clone();
     match joined(tokio::task::spawn_blocking(move || prompts.styles.create(new)).await) {
@@ -221,7 +222,7 @@ pub(super) async fn style_create(State(state): State<AppState>, Json(body): Json
 pub(super) async fn style_update(State(state): State<AppState>, AxPath(id): AxPath<String>, Json(body): Json<Value>) -> Response {
     let patch: StylePatch = match body_of(body) {
         Ok(patch) => patch,
-        Err(response) => return *response,
+        Err(fail) => return fail.into_response(),
     };
     let (prompts, changed) = (state.prompts.clone(), id.clone());
     match joined(tokio::task::spawn_blocking(move || prompts.styles.update(&changed, patch)).await) {
@@ -278,7 +279,7 @@ struct PreviewAsk {
 pub(super) async fn style_preview(State(state): State<AppState>, AxPath(id): AxPath<String>, Json(body): Json<Value>) -> Response {
     let asked: PreviewAsk = match body_of(body) {
         Ok(asked) => asked,
-        Err(response) => return *response,
+        Err(fail) => return fail.into_response(),
     };
     let prompts = state.prompts.clone();
     let known = id.clone();
@@ -297,7 +298,7 @@ pub(super) async fn style_preview(State(state): State<AppState>, AxPath(id): AxP
     }
     let recipe: Recipe = match body_of(recipe) {
         Ok(recipe) => recipe,
-        Err(response) => return *response,
+        Err(fail) => return fail.into_response(),
     };
     let deps = super::create_api::deps(&state);
     let task = match create::submit_for(&deps, recipe, Some(create::STYLE_PREVIEW)).await {
@@ -340,26 +341,29 @@ async fn preview_work(state: &AppState, job: &str) -> Result<String, PreviewFail
 }
 
 async fn keep_cover(state: AppState, id: String, job: String, note: CoverNote) {
-    let failure = match preview_work(&state, &job).await {
+    let ended = match preview_work(&state, &job).await {
         Ok(work) => {
             let (library, prompts, style, preview) = (state.library.clone(), state.prompts.clone(), id.clone(), job.clone());
             let stored = tokio::task::spawn_blocking(move || {
                 let picture = library.image(&work).map_err(|error| PromptError::Io(error.to_string()))?;
-                prompts.styles.set_preview_cover(&style, &preview, &picture, &note)
+                prompts.styles.finish_preview_with_cover(&style, &preview, &picture, &note)
             })
             .await;
             match stored {
-                Ok(Ok(_)) => None,
-                Ok(Err(error)) => Some(failure_of(&job, &error)),
-                Err(error) => Some(failure_of(&job, &PromptError::Io(error.to_string()))),
+                Ok(Ok(current)) => Ok(current),
+                Ok(Err(error)) => Err(failure_of(&job, &error)),
+                Err(error) => Err(failure_of(&job, &PromptError::Io(error.to_string()))),
             }
         }
-        Err(failure) => Some(failure),
+        Err(failure) => Err(failure),
     };
-    if let Some(failure) = &failure {
-        tracing::error!("[ERROR] the cover of style {id}: {} {}", failure.code, failure.detail);
-    }
-    let current = state.prompts.styles.end_preview(&id, &job, failure.clone());
+    let (current, failure) = match ended {
+        Ok(current) => (current, None),
+        Err(failure) => {
+            tracing::error!("[ERROR] the cover of style {id}: {} {}", failure.code, failure.detail);
+            (state.prompts.styles.end_preview(&id, &job, Some(failure.clone())), Some(failure))
+        }
+    };
     let mut event = json!({ "changed": "styles", "style": id, "job": job, "preview": if failure.is_some() { "failed" } else { "done" }, "current": current });
     if let Some(failure) = failure {
         event["code"] = json!(failure.code);
@@ -377,7 +381,7 @@ struct ImportStyles {
 pub(super) async fn styles_import(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
     let asked: ImportStyles = match body_of(body) {
         Ok(asked) => asked,
-        Err(response) => return *response,
+        Err(fail) => return fail.into_response(),
     };
     let prompts = state.prompts.clone();
     match joined(tokio::task::spawn_blocking(move || prompts.styles.import(&asked.path)).await) {
@@ -428,23 +432,23 @@ fn new_seed() -> u64 {
 }
 
 /// Whether the model asked for takes a negative prompt; a text written for no model is written as for one that does.
-fn takes_negative(state: &AppState, model: Option<&str>) -> Result<bool, Box<Response>> {
+fn takes_negative(state: &AppState, model: Option<&str>) -> Result<bool, Fail> {
     let Some(model) = model else { return Ok(true) };
     crate::models::resolve(&state.engines, model)
         .map(|resolved| resolved.family.caps.negative_prompt)
-        .ok_or_else(|| Box::new(super::create_api::refused(&create::CreateError::UnknownModel(model.to_string()))))
+        .ok_or_else(|| Fail::of(super::create_api::refused(&create::CreateError::UnknownModel(model.to_string()))))
 }
 
 /// The final text of a prompt for a seed, with its styles put around it and nothing queued: what the "eye" shows.
 pub(super) async fn prompt_compose(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
     let asked: Written = match body_of(body) {
         Ok(asked) => asked,
-        Err(response) => return *response,
+        Err(fail) => return fail.into_response(),
     };
     let seed = asked.seed.unwrap_or_else(new_seed);
     let takes_negative = match takes_negative(&state, asked.model.as_deref()) {
         Ok(takes) => takes,
-        Err(response) => return *response,
+        Err(fail) => return fail.into_response(),
     };
     let prompts = state.prompts.clone();
     answered(move || {
@@ -464,7 +468,7 @@ pub(super) async fn prompt_compose(State(state): State<AppState>, Json(body): Js
 pub(super) async fn prompt_variants(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
     let asked: Written = match body_of(body) {
         Ok(asked) => asked,
-        Err(response) => return *response,
+        Err(fail) => return fail.into_response(),
     };
     let random = match asked.mode.as_deref() {
         None | Some("all") => false,
@@ -473,7 +477,7 @@ pub(super) async fn prompt_variants(State(state): State<AppState>, Json(body): J
     };
     let takes_negative = match takes_negative(&state, asked.model.as_deref()) {
         Ok(takes) => takes,
-        Err(response) => return *response,
+        Err(fail) => return fail.into_response(),
     };
     let prompts = state.prompts.clone();
     answered(move || {
@@ -491,7 +495,7 @@ pub(super) async fn prompt_variants(State(state): State<AppState>, Json(body): J
 pub(super) async fn prompt_random(State(state): State<AppState>, Query(asked): Query<HashMap<String, String>>) -> Response {
     let count = match number(&asked, "count") {
         Ok(count) => count.map_or(1, |count| (count as usize).clamp(1, 8)),
-        Err(response) => return *response,
+        Err(fail) => return fail.into_response(),
     };
     let language = asked.get("lang").cloned().unwrap_or_else(|| crate::i18n::language().language.as_str().to_string());
     if !crate::i18n::LANGUAGES.contains(&language.as_str()) {

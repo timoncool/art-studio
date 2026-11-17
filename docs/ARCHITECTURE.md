@@ -295,11 +295,21 @@ window / agent
   prompt and the negative prompt; every refusal (syntax, a wildcard, a style, a model that takes no negative
   prompt) is raised there, so nothing is queued. The unit's recipe holds the text that ran in `prompt` and
   `negative`, and what was typed (comments out) in `template`; a recipe that has a `template` is final and is not
-  written again, so a kept recipe repeats the picture. The grammar is decision 22 of `DECISIONS.md`.
+  written again, so a kept recipe repeats the picture. The grammar is decision 29 of `DECISIONS.md`.
 - A **task** is one press of the button; it becomes one **unit** per picture so the queue can stop between
   pictures, reorder and resume. Units of a task share its id. The worker reads the head of the queue again after
   every unit, and a picture made from another one (refine, fill, edit, upscale) is put ahead of the pictures
   that wait in turn: a change to the picture in hand never stands behind a batch.
+- Every unit is a persistent job: its `job.json` is written before it is queued (a unit that cannot be recorded is
+  not queued) and says what became of it; the task's `batch.json` lists the units and keeps their states as a
+  copy, which the queue updates as units end. After a restart the units that were queued or running are
+  `interrupted`; a unit whose work was saved before its record said `done` is `done`. `continue` queues only the
+  interrupted ones, `retry` only the failed ones, `discard` ends the interrupted as cancelled. A removed job
+  (taken out of the queue to be restored) lives in memory only.
+- The queue says what it does: a job's stage is named from the first moment (`preparing`, `waiting_card`,
+  `starting_engine`, `loading`, `encoding`, `sampling`, `decoding`, `saving`), `eta_s` comes from the measured
+  step time of the run, and a watchdog stops a running job that said nothing for `stall_seconds` as
+  `engine_stalled`. Every change of the queue is one `{"changed": "queue"}` event on the global channel.
 - A failed unit says why in the window's language and carries details beside the words: a stable code and what
   the window can offer instead (the size a model would take).
 - The image file carries two text chunks before its pixels: `parameters` in A1111's layout, which Civitai,
@@ -327,6 +337,8 @@ overrides it.
     prompts/covers/          <style id>.<png|webp|jpg> and <style id>.json (the model and subject it was rendered with)
     cache/thumbs/            thumbnails
     projects/<pid>/          project.json, the records of its jobs
+    tasks/<task>/            batch.json: the prepared recipe, the units and their states
+      <index>/job.json       the record of one unit: state, stage, error, resumes, the result (its work)
   logs/  secrets/
 ```
 

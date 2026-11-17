@@ -39,8 +39,25 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   wildcards `wildcards_list`, `wildcard_get`, `wildcard_put`, `wildcards_delete`, `wildcards_import`; styles
   `styles_list`, `style_get`, `style_create`, `style_update`, `style_delete`, `style_image` (the cover),
   `style_render_preview` (render the cover on a common subject), `styles_import`, `styles_export`.
+- Projects: `projects_list` (search, sort, groups pinned / today / week / earlier, `continue`), `project_create`,
+  `project_get`, `project_open` (stamps the time, keeps the revision), `project_update` (the project's own settings
+  and name, saved with a revision), `project_rename`, `project_pin`, `project_delete` (to the recycle bin; the
+  pictures stay), `project_restore`, `project_duplicate` (a copy with copies of its pictures), `project_export` (the
+  project and its pictures into one zip file at a full path) and `project_import` (a new project from such a file;
+  a file that is not one is refused and nothing is made), `project_board_create`, `project_board_update` (rename, add, remove, order)
+  and `project_board_delete`; `prompt_history` (the latest 100 prompts, of all work or of one project, with a
+  search).
 - Engines: `engines_status`, `engine_unload`.
 - Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
+- The queue: `queue_status`, `queue_pause` (finish the picture in hand, take no new one), `queue_resume`,
+  `queue_cancel_all`, `queue_save` and `queue_load` (the waiting tasks to a file and back, to run later),
+  `jobs_clear` (empty the history), `job_move`, `job_remove` and `job_restore` (take a waiting
+  job out and put it back where it stood).
+- Tasks (one press of the button, a unit per picture): `tasks_list`, `task_get`, `task_stop` (after the picture in
+  hand, or now), `task_move`, `task_remove`, `task_restore`, `task_repeat` (the same recipe and seeds),
+  `task_duplicate` (a recipe patch), `task_retry` (only the pictures that failed), `task_continue` and
+  `task_discard` (the pictures a restart interrupted; also the only way out for a task listed as `broken`, whose
+  record could not be read: `status: broken`, code `task_record_broken`, every other order on it is refused).
 - Components: `models_status`, `models_download`, `models_cancel_download`, `models_remove`, `models_import`,
   `models_import_pick`, `models_folder_open`.
 - Settings: `settings_get`, `settings_set`, `engine_presets_get`, `engine_preset_apply`.
@@ -102,6 +119,34 @@ as `template`; a recipe with a `template` is final and is repeated as it is.
   `preview_error` (`job`, `code`, `detail`) on the style until the next preview starts.
 - Wildcards are kept as `<data>/prompts/wildcards/<name>.txt`; `wildcards_import` takes txt, yaml and json files and
   folders (`conflict`: `skip`, `replace`, `keep_both`).
+
+## Projects
+
+A project is a folder with the form values it overrides (`settings`), its prompt history and its boards (named,
+ordered lists of works). A work exists without one. Pass `project` to `image_create` to make the pictures the
+project's works: they get its id, the prompt goes into its history and into the history of all work (the answer
+says `history_error` when a history could not be written; the pictures are made anyway).
+
+- Every save of a project (`project_update`, `project_rename`, `project_pin`, the board tools) raises its
+  `revision` and records who saved (`author`: `window:<tab>`, `agent` or `api`). The window saves with the revision
+  it read; when someone else saved after it, the save is refused with 409 `project_changed`, naming the current
+  `revision` and `changed_by`: read the project again before changing it. An agent has no such precondition.
+- A project whose file does not open is listed with `broken` (a code and what to do); it never stops the others.
+  `project_get` refuses it with the same code. `project_delete` still takes it to the bin.
+- `project_delete` refuses a project whose pictures are being made (`project_busy`).
+
+## The queue
+
+- One picture runs at a time. A job's `stage` names what it is doing from its first moment (`preparing`,
+  `waiting_card`, `starting_engine`, `loading`, `encoding`, `sampling`, `decoding`, `saving`); `pct` and `eta_s`
+  are absent while they are not known, and `eta_s` (seconds left) appears after two steps were measured.
+- `task_stop` with `after_current` lets the picture in hand end and cancels the rest; with `now` it also stops the
+  picture in hand at its next step. A job being stopped shows `cancelling: true` until the engine has stopped.
+- A restart leaves the unfinished pictures of a task `interrupted`; `task_continue` queues only those, the pictures
+  that were made are not made again. `task_retry` queues only the pictures that failed.
+- A job that says nothing for the stall limit (the setting `stall_seconds`, 600 by default, 30 to 86400 through
+  `settings_set`) is stopped and ends as an error with the code `engine_stalled`.
+- `image_create` with `first: true` puts the whole task before the jobs that wait.
 
 ## Installing a model file and using a LoRA
 

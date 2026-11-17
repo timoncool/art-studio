@@ -226,7 +226,7 @@ pub(crate) struct Prepared {
     pub(crate) loras: Vec<Lora>,
     pub(crate) lora_notes: Vec<LoraNote>,
     /// Why the program makes the picture when the person did not ask for it; never part of the recipe.
-    pub(crate) purpose: Option<&'static str>,
+    pub(crate) purpose: Option<String>,
 }
 
 fn bad(field: &str, detail: &str) -> CreateError {

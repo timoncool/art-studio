@@ -70,16 +70,13 @@ impl Library {
         Ok(guard)
     }
 
-    /// Keeps a finished picture: writes the image and the sidecar, then the row.
     pub(crate) fn add(&self, new: NewWork) -> Result<Work, LibraryError> {
         let guard = self.index()?;
         let conn = guard.as_ref().expect("opened above");
-        let day = chrono::Local::now().format("%Y-%m-%d").to_string();
-        let number = files::next_number(&self.works().join(&day))?;
         let work = Work {
             id: uuid::Uuid::new_v4().simple().to_string(),
             created_at: crate::platform::time::unix_seconds(),
-            file: format!("{day}/{number:04}-{}.png", files::slug(&new.prompt)),
+            file: self.next_file(&new.prompt)?,
             width: new.image.width,
             height: new.image.height,
             recipe: new.recipe,
@@ -93,6 +90,31 @@ impl Library {
             purpose: new.purpose,
         };
         files::write_work(&self.works(), &work, &new.image, &new.shared_text)?;
+        index::upsert(conn, &work)?;
+        Ok(work)
+    }
+
+    /// The file a picture made now gets, relative to the works folder: today's folder, the next number, the prompt.
+    fn next_file(&self, prompt: &str) -> Result<String, LibraryError> {
+        let day = chrono::Local::now().format("%Y-%m-%d").to_string();
+        let number = files::next_number(&self.works().join(&day))?;
+        Ok(format!("{day}/{number:04}-{}.png", files::slug(prompt)))
+    }
+
+    /// Brings in a copy of a work made elsewhere (another project's, an exported archive's): `work` is its sidecar
+    /// with the id, parent and project the caller chose, `png` the picture file. The id must be new; the file is
+    /// placed like a picture made now, the time of making stays the work's own.
+    pub(crate) fn import(&self, mut work: Work, png: &[u8]) -> Result<Work, LibraryError> {
+        let (image, shared_text) = files::decode_png(png)?;
+        let guard = self.index()?;
+        let conn = guard.as_ref().expect("opened above");
+        if !crate::platform::workspace::is_pid(&work.id) || index::file_of(conn, &work.id)?.is_some() {
+            return Err(LibraryError::Io(format!("{}: not a new work id", work.id)));
+        }
+        work.file = self.next_file(&work.prompt)?;
+        work.width = image.width;
+        work.height = image.height;
+        files::write_work(&self.works(), &work, &image, &shared_text)?;
         index::upsert(conn, &work)?;
         Ok(work)
     }

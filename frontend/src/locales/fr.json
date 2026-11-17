@@ -516,6 +516,8 @@
       "key": "clé",
       "job": "tâche",
       "image": "image",
+      "project": "projet",
+      "board": "tableau",
       "wildcard": "joker",
       "style": "style"
     },
