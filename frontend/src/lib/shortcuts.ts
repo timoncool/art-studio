@@ -12,7 +12,7 @@ export function comboOf(e: KeyLike): string | null {
   const digit = e.shiftKey && !/^\d$/.test(e.key) ? undefined : /^Digit(\d)$/.exec(e.code)?.[1];
   const letter = /^Key([A-Z])$/.exec(e.code)?.[1] ?? digit;
   // the Russian layout types "." on the slash key
-  const typed = e.code === "Slash" && !e.shiftKey && e.key.length === 1 ? "/" : e.key.length === 1 && e.key.charCodeAt(0) > 127 ? PLACES[e.code] ?? e.key : e.key;
+  const typed = e.code === "Slash" && !e.shiftKey && e.key === "." ? "/" : e.key.length === 1 && e.key.charCodeAt(0) > 127 ? PLACES[e.code] ?? e.key : e.key;
   const name = letter ?? (typed === " " ? "Space" : typed);
   const parts: string[] = [];
   if (e.ctrlKey || e.metaKey) parts.push("Ctrl");

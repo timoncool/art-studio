@@ -95,6 +95,8 @@ describe("the screens read the table", () => {
     useStore.setState({ section: "models" });
     expect(heard(press(".", "Slash", {}, document.body), "models-search")).toBe(true);
     expect(heard(press("?", "Slash", { shiftKey: true }, document.body), "models-search")).toBe(false);
+    expect(heard(press("-", "Slash", {}, document.body), "models-search")).toBe(false);
+    expect(pressed(press("-", "Slash", { ctrlKey: true }), "scale-down")).toBe(true);
   });
 
   it("the models arrows are one action each", () => {
