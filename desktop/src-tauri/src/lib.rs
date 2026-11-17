@@ -250,15 +250,46 @@ fn hide_console_window() {
 /// The DOM event the window answers by showing the task that runs: `RETURN_TO_TASK` of `frontend/src/lib/frame.ts`.
 const RETURN_TO_TASK: &str = "art:return-to-task";
 
-/// The port of the studio's own service and whether a close of the window is being decided.
+/// The port of the studio's own service, whether a close of the window is being decided, and whether the window is
+/// hidden because work went on when it was closed.
 #[derive(Default)]
 struct Shell {
     port: std::sync::atomic::AtomicU16,
     asking: std::sync::atomic::AtomicBool,
+    hidden_for_work: std::sync::atomic::AtomicBool,
 }
 
-/// Closing the window while tasks run hides it instead: the work goes on, and the second launch brings the window
-/// back to it. With nothing running the studio closes. A service that does not answer cannot say whether work runs:
+/// Whether the queue has work going: a job that runs, or jobs that wait in a queue that is not paused. A paused queue
+/// starts nothing by itself, and a restart keeps it (SCREENS section 9), so it does not hold the window hidden.
+fn work_goes_on(queue: &serde_json::Value) -> Option<bool> {
+    let running = !queue.get("running")?.is_null();
+    let paused = queue.get("paused")?.as_bool()?;
+    let waiting = queue.get("waiting")?.as_u64()?;
+    Some(running || (!paused && waiting > 0))
+}
+
+/// Asks the studio's service whether work goes on; None when it does not answer or answers with something else.
+fn work_in_queue(port: u16, timeout: Duration) -> Option<bool> {
+    use std::io::{Read, Write};
+    use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
+    let addr = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
+    let mut stream = TcpStream::connect_timeout(&addr.into(), timeout).ok()?;
+    stream.set_read_timeout(Some(timeout)).ok()?;
+    stream.set_write_timeout(Some(timeout)).ok()?;
+    let request = format!("GET /queue HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nAccept: application/json\r\nx-hub-skip: 1\r\n\r\n");
+    stream.write_all(request.as_bytes()).ok()?;
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).ok()?;
+    let text = String::from_utf8_lossy(&raw);
+    let (head, body) = text.split_once("\r\n\r\n")?;
+    if !head.starts_with("HTTP/1.1 200") && !head.starts_with("HTTP/1.0 200") {
+        return None;
+    }
+    work_goes_on(&serde_json::from_str(body).ok()?)
+}
+
+/// Closing the window while work goes on hides it instead: the work goes on, and the second launch brings the window
+/// back to it. With no work the studio closes. A service that does not answer cannot say whether work goes on:
 /// the studio closes and says so in the log, since a hidden window would then have no end to wait for.
 fn close_or_hide(app: &tauri::AppHandle) {
     use std::sync::atomic::Ordering;
@@ -267,13 +298,14 @@ fn close_or_hide(app: &tauri::AppHandle) {
         return;
     }
     let port = shell.port.load(Ordering::SeqCst);
-    let running = service::jobs_in_progress(port, Duration::from_secs(2));
+    let working = work_in_queue(port, Duration::from_secs(2));
     shell.asking.store(false, Ordering::SeqCst);
-    match running {
-        Some(0) => app.exit(0),
-        Some(_) => match app.get_webview_window("main") {
+    match working {
+        Some(false) => app.exit(0),
+        Some(true) => match app.get_webview_window("main") {
             Some(win) => match win.hide() {
                 Ok(()) => {
+                    shell.hidden_for_work.store(true, Ordering::SeqCst);
                     let app = app.clone();
                     std::thread::spawn(move || close_when_work_ends(&app, port));
                 }
@@ -282,13 +314,13 @@ fn close_or_hide(app: &tauri::AppHandle) {
             None => app.exit(0),
         },
         None => {
-            eprintln!("[ERROR] the service did not say whether tasks run (port {port}); the studio closes");
+            eprintln!("[ERROR] the service did not say whether work goes on (port {port}); the studio closes");
             app.exit(0);
         }
     }
 }
 
-/// While the window stays hidden, the studio ends once the queue is empty. A window shown again by the second launch
+/// While the window stays hidden, the studio ends once no work goes on. A window shown again by the second launch
 /// is the person's again, and nothing is ended for them.
 fn close_when_work_ends(app: &tauri::AppHandle, port: u16) {
     loop {
@@ -302,12 +334,12 @@ fn close_when_work_ends(app: &tauri::AppHandle, port: u16) {
                 return;
             }
         }
-        match service::jobs_in_progress(port, Duration::from_secs(2)) {
-            Some(0) => {
+        match work_in_queue(port, Duration::from_secs(2)) {
+            Some(false) => {
                 app.exit(0);
                 return;
             }
-            Some(_) => {}
+            Some(true) => {}
             None => {
                 eprintln!("[ERROR] the service stopped answering while the window was hidden (port {port}); the studio closes");
                 app.exit(0);
@@ -351,9 +383,15 @@ pub fn run() {
                 if let Err(e) = shown {
                     eprintln!("[ERROR] повторный запуск: окно Art Studio не вышло на передний план: {e}");
                 }
+                // only a window hidden while work went on is brought to that work; any other stays where it was
+                let returning = app
+                    .try_state::<Shell>()
+                    .is_some_and(|shell| shell.hidden_for_work.swap(false, std::sync::atomic::Ordering::SeqCst));
                 // the page runs on http://127.0.0.1 without IPC, so the host speaks to it by a DOM event
-                if let Err(e) = win.eval(format!("window.dispatchEvent(new Event({RETURN_TO_TASK:?}))")) {
-                    eprintln!("[ERROR] повторный запуск: окно не перешло к идущей задаче: {e}");
+                if returning {
+                    if let Err(e) = win.eval(format!("window.dispatchEvent(new Event({RETURN_TO_TASK:?}))")) {
+                        eprintln!("[ERROR] повторный запуск: окно не перешло к идущей задаче: {e}");
+                    }
                 }
             }
         }));
@@ -431,4 +469,21 @@ pub fn run() {
             }
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn work_goes_on_while_a_job_runs_or_jobs_wait_in_a_queue_not_paused() {
+        let queue = |paused: bool, running: Option<&str>, waiting: u64| json!({ "paused": paused, "running": running, "cancelling": false, "waiting": waiting, "removed": 0 });
+        assert_eq!(work_goes_on(&queue(false, None, 0)), Some(false));
+        assert_eq!(work_goes_on(&queue(false, Some("j1"), 0)), Some(true));
+        assert_eq!(work_goes_on(&queue(false, None, 3)), Some(true));
+        assert_eq!(work_goes_on(&queue(true, None, 3)), Some(false));
+        assert_eq!(work_goes_on(&queue(true, Some("j1"), 3)), Some(true));
+        assert_eq!(work_goes_on(&json!({ "error": "boom" })), None);
+    }
 }
