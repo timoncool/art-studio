@@ -1553,5 +1553,135 @@
       "delete": "delete",
       "close": "close"
     }
+  },
+  "frame": {
+    "chip": {
+      "label": "State of the studio",
+      "offline": "the studio's service does not answer",
+      "queue": "queue {{count}}",
+      "queuePaused": "queue paused · {{count}}",
+      "gallery": "gallery {{count}}",
+      "saving": "saving…",
+      "saved": "saved",
+      "saveFailed": "not saved",
+      "notices": "errors {{count}}",
+      "deviceTitle": "Where pictures are counted",
+      "modelTitle": "The model held in memory and the card memory it takes",
+      "queueTitle": "Open the queue",
+      "noticesTitle": "Open the activity log",
+      "offlineTitle": "Start the studio again; if it does not help, look into the logs folder"
+    },
+    "undo": {
+      "label": "Notices with Undo",
+      "undo": "Undo",
+      "close": "Close the notice",
+      "command": "Undo the last action"
+    },
+    "layout": {
+      "button": "Layout",
+      "own": "Create",
+      "changed": "the panels differ from the saved layout",
+      "saveAs": "Save as a new layout",
+      "name": "Name of the layout",
+      "namePlaceholder": "For example: wide preview",
+      "create": "Save the layout",
+      "save": "Save the changes to “{{name}}”",
+      "revert": "Put the panels back as saved",
+      "remove": "Delete the layout “{{name}}”",
+      "applied": "The layout changed the panels.",
+      "saved": "The layout “{{name}}” was saved over.",
+      "reverted": "The panels were put back as saved.",
+      "removed": "The layout “{{name}}” was deleted.",
+      "nameEmpty": "Give the layout a name.",
+      "nameTaken": "A layout with this name already exists. Choose another name.",
+      "switch": "Layout {{slot}}: {{name}}",
+      "group": "Layouts"
+    },
+    "rail": {
+      "words": "Show the names of the sections",
+      "icons": "Show icons only"
+    },
+    "hints": {
+      "label": "Help mode",
+      "hint": "Shows a “?” beside labels and on panels. Switch it off when you know the program",
+      "show": "Help mode: show the “?” marks",
+      "hide": "Help mode: hide the “?” marks",
+      "panel": "Help on this panel"
+    },
+    "tips": {
+      "language": "Six languages. The change applies at once, without a restart; the studio's messages follow it.",
+      "theme": "“As the system” follows the light or dark mode of the computer and changes together with it.",
+      "scale": "From {{min}} to {{max}} % in steps of {{step}}. Ctrl with plus or minus changes it from anywhere in the window, Ctrl+0 brings 100 % back.",
+      "accent": "The text on a button is picked by the program, white or black, so that it stays readable: a contrast of {{ratio}}:1 or more. As a colour of text and icons the accent is made lighter on the dark theme and darker on the light one for the same reason."
+    },
+    "accent": {
+      "label": "Accent colour",
+      "hint": "The colour of buttons and highlights. Applied at once",
+      "own": "Fuchsia, the studio's own",
+      "custom": "Your colour",
+      "violet": "Purple",
+      "blue": "Blue",
+      "teal": "Teal",
+      "green": "Green",
+      "amber": "Amber",
+      "red": "Red"
+    },
+    "help": {
+      "title": "Help",
+      "search": "Search the help",
+      "none": "Nothing in the help for “{{query}}”.",
+      "clear": "Clear the search",
+      "back": "All topics",
+      "topics": "Topics",
+      "detach": "Detach the help into a floating panel",
+      "dock": "Dock the help to the side",
+      "close": "Close the help",
+      "offline": "The help is part of the program and works without a network.",
+      "start": {
+        "title": "The first picture",
+        "p1": "Open Create, type what should be in the picture and press Create ({{create}}). The picture appears in the centre; its settings are in the panel on the right.",
+        "p2": "A model must be on the computer first: Settings › Models shows what is downloaded and how much room it takes.",
+        "p3": "Every result is a new work: nothing is overwritten, and a work keeps the settings it was made with."
+      },
+      "panels": {
+        "title": "Panels and layouts",
+        "p1": "A panel closes by its own icon and comes back as it was: closing does not clear what is in it.",
+        "p2": "A layout remembers which panels are open. The Layout button in the header switches layouts, saves the panels as they are under a name and puts them back as saved. A dot on the button means the panels differ from the saved layout.",
+        "p3": "The help and the resource monitor can be detached and dragged anywhere in the window; the window remembers the place."
+      },
+      "undo": {
+        "title": "Undo instead of questions",
+        "p1": "What can be taken back is done at once, and a notice with Undo stays for at least {{seconds}} seconds; it waits while the pointer is on it.",
+        "p2": "The program asks first only before what cannot be taken back, and names what will be lost."
+      },
+      "keys": {
+        "title": "Keys",
+        "p1": "{{palette}} opens the command palette: every action of the window by its name.",
+        "p2": "{{help}} opens and closes this help, {{settings}} opens the settings, {{shortcuts}} lists the keys.",
+        "p3": "Ctrl with plus, minus or the mouse wheel changes the size of the interface; Ctrl+0 brings the size back."
+      },
+      "symptoms": {
+        "title": "What to do if…",
+        "memoryHead": "The card ran out of memory",
+        "memory": "Close the programs that use the card (a game, a browser playing video, another studio): the monitor in the header shows how much of the card's memory is taken. Then choose a smaller set of models in Settings › Models.",
+        "slowHead": "Pictures are made slowly",
+        "slow": "Look at the monitor in the header while a picture is made. If the card's memory is full, the model does not fit and the computer's memory is used, which is many times slower: free the card or choose a smaller set. The first picture after a start takes longer because the model is being loaded.",
+        "crashHead": "The program closes or a picture fails on an older computer",
+        "crash": "Update the driver of the card: NVIDIA cards need driver {{driver}} or newer for the fastest build. Then make a report in Settings › Diagnostics and send it with “Report a problem”: it carries the logs that say what failed.",
+        "loadHead": "A model does not load",
+        "load": "Open Settings › Models: a file that is missing or was not downloaded whole is marked there and can be downloaded again. Check that the disk with the models has free room."
+      },
+      "memory": {
+        "title": "Who takes the card's memory",
+        "p1": "The status line at the bottom names the model the studio holds in memory and how much of the card it takes. The monitor in the header shows the card's memory taken by all programs together.",
+        "p2": "A list of programs by the memory each takes is not in this version. The Performance tab of the Task Manager in Windows, or the nvidia-smi command, shows it."
+      },
+      "hardware": {
+        "title": "What was checked on which hardware",
+        "p1": "This version was made and checked on one computer: {{gpu}} with {{gb}} GB of memory, {{os}}.",
+        "p2": "Not checked on a real machine yet: cards of AMD and Intel, NVIDIA cards with less memory, computers with several cards, Linux and macOS. The program may work there, but nobody has seen it do so.",
+        "p3": "If something fails on your computer, the report from Settings › Diagnostics tells what your hardware is."
+      }
+    }
   }
 }
