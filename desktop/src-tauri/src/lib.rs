@@ -279,7 +279,9 @@ fn work_in_queue(port: u16, timeout: Duration) -> Option<bool> {
     let request = format!("GET /queue HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nAccept: application/json\r\nx-hub-skip: 1\r\n\r\n");
     stream.write_all(request.as_bytes()).ok()?;
     let mut raw = Vec::new();
-    stream.read_to_end(&mut raw).ok()?;
+    // Windows can report a reset once the service closes the connection, after the whole answer has arrived:
+    // what arrived is parsed, and a cut answer fails the parse below.
+    let _ = stream.read_to_end(&mut raw);
     let text = String::from_utf8_lossy(&raw);
     let (head, body) = text.split_once("\r\n\r\n")?;
     if !head.starts_with("HTTP/1.1 200") && !head.starts_with("HTTP/1.0 200") {
@@ -321,8 +323,10 @@ fn close_or_hide(app: &tauri::AppHandle) {
 }
 
 /// While the window stays hidden, the studio ends once no work goes on. A window shown again by the second launch
-/// is the person's again, and nothing is ended for them.
+/// is the person's again, and nothing is ended for them. One missed answer does not end the work the window was
+/// hidden for: only `SILENT_POLLS_BEFORE_EXIT` misses in a row do.
 fn close_when_work_ends(app: &tauri::AppHandle, port: u16) {
+    let mut silent = 0u32;
     loop {
         std::thread::sleep(Duration::from_secs(2));
         let Some(win) = app.get_webview_window("main") else { return };
@@ -339,12 +343,43 @@ fn close_when_work_ends(app: &tauri::AppHandle, port: u16) {
                 app.exit(0);
                 return;
             }
-            Some(true) => {}
+            Some(true) => silent = 0,
             None => {
-                eprintln!("[ERROR] the service stopped answering while the window was hidden (port {port}); the studio closes");
-                app.exit(0);
-                return;
+                silent += 1;
+                eprintln!("[ERROR] the service did not answer while the window was hidden (port {port}), {silent} of {SILENT_POLLS_BEFORE_EXIT}");
+                if gives_up(silent) {
+                    eprintln!("[ERROR] the service stays silent; the studio closes");
+                    app.exit(0);
+                    return;
+                }
             }
+        }
+    }
+}
+
+/// Polls of 2 s in a row without an answer after which a hidden studio ends.
+const SILENT_POLLS_BEFORE_EXIT: u32 = 5;
+
+/// Whether that many silent polls in a row end a hidden studio.
+fn gives_up(silent_in_a_row: u32) -> bool {
+    silent_in_a_row >= SILENT_POLLS_BEFORE_EXIT
+}
+
+/// A second launch (or, on a Mac, opening the app again) shows the window; a window hidden while work went on is
+/// brought to that work, any other stays where it was.
+fn bring_window_back(app: &tauri::AppHandle) {
+    let Some(win) = app.get_webview_window("main") else { return };
+    let shown = win.unminimize().and_then(|_| win.show()).and_then(|_| win.set_focus());
+    if let Err(e) = shown {
+        eprintln!("[ERROR] повторный запуск: окно Art Studio не вышло на передний план: {e}");
+    }
+    let returning = app
+        .try_state::<Shell>()
+        .is_some_and(|shell| shell.hidden_for_work.swap(false, std::sync::atomic::Ordering::SeqCst));
+    // the page runs on http://127.0.0.1 without IPC, so the host speaks to it by a DOM event
+    if returning {
+        if let Err(e) = win.eval(format!("window.dispatchEvent(new Event({RETURN_TO_TASK:?}))")) {
+            eprintln!("[ERROR] повторный запуск: окно не перешло к идущей задаче: {e}");
         }
     }
 }
@@ -377,24 +412,7 @@ pub fn run() {
         // Первым: второй запуск должен уйти до остальной настройки, отдав фокус открытому окну.
         // Сервис поднимается только в .setup(), который Tauri зовёт после setup плагинов: второй
         // запуск выходит здесь, не тронув порт, и сервер живёт в процессе, чьё окно останется.
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(win) = app.get_webview_window("main") {
-                let shown = win.unminimize().and_then(|_| win.show()).and_then(|_| win.set_focus());
-                if let Err(e) = shown {
-                    eprintln!("[ERROR] повторный запуск: окно Art Studio не вышло на передний план: {e}");
-                }
-                // only a window hidden while work went on is brought to that work; any other stays where it was
-                let returning = app
-                    .try_state::<Shell>()
-                    .is_some_and(|shell| shell.hidden_for_work.swap(false, std::sync::atomic::Ordering::SeqCst));
-                // the page runs on http://127.0.0.1 without IPC, so the host speaks to it by a DOM event
-                if returning {
-                    if let Err(e) = win.eval(format!("window.dispatchEvent(new Event({RETURN_TO_TASK:?}))")) {
-                        eprintln!("[ERROR] повторный запуск: окно не перешло к идущей задаче: {e}");
-                    }
-                }
-            }
-        }));
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| bring_window_back(app)));
     }
     builder
         // a plugin's link script answers a click through IPC, which a page on http://127.0.0.1 is not given;
@@ -462,6 +480,9 @@ pub fn run() {
                 let app = app.clone();
                 std::thread::spawn(move || close_or_hide(&app));
             }
+            // opening the app again on a Mac reaches the running studio as this, not as a second launch
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => bring_window_back(app),
             tauri::RunEvent::Exit => {
                 art_server::flush_hub_on_exit();
                 // the servers and engines the studio started end with it, also where no job object ends them (macOS)
@@ -485,5 +506,12 @@ mod tests {
         assert_eq!(work_goes_on(&queue(true, None, 3)), Some(false));
         assert_eq!(work_goes_on(&queue(true, Some("j1"), 3)), Some(true));
         assert_eq!(work_goes_on(&json!({ "error": "boom" })), None);
+    }
+
+    #[test]
+    fn a_hidden_studio_ends_only_after_several_silent_polls_in_a_row() {
+        assert!(!gives_up(1));
+        assert!(!gives_up(SILENT_POLLS_BEFORE_EXIT - 1));
+        assert!(gives_up(SILENT_POLLS_BEFORE_EXIT));
     }
 }
