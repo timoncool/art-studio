@@ -84,12 +84,15 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   `download_limit_kbps` is the speed all downloads share.
 - Updates and where the program runs from: `launch_get` (`place` normal, temp or archive: a program started from a
   temporary folder or from inside an archive stops and says why), `updates_status` (the program's update, the
-  engines' updates, what is postponed, the news shown once), `updates_check`, `updates_install` (the signed
-  installer; ask the person first), `updates_postpone` (a week), `updates_seen` (the news of this version were seen).
+  engines' updates, what is postponed, the news shown once; `progress.state` is `idle`, `downloading`, `failed`
+  with a `code` (`install_failed` or `no_update_found`) and `detail`, or `check_failed` with a `detail` when the
+  last check could not be made: then `checked` is false and "no program update" does not mean up to date),
+  `updates_check`, `updates_install` (the signed installer; ask the person first), `updates_postpone` (a week), `updates_seen` (the news of this version were seen).
 - Engines (Settings > Engines): `engines_components_get` (each engine and build with its checksum, support on this
   computer in words, held and kept builds, the table of revisions the program takes, the processor against the floor
   of AVX2, FMA, F16C and BMI2), `engines_pin` (hold a build back from updates), `engines_update` (download the build
-  of this release; the one on the disk is kept), `engines_rollback` (go back to the kept build at the next start),
+  of this release; the one on the disk is kept; refused with `engine_in_use` once a picture was made in this run,
+  because the engine's library is loaded: restart the studio and update before the first picture), `engines_rollback` (go back to the kept build at the next start),
   `engines_folder_set` (an engine's library from a folder of the person's own).
 - The machine: `machine_check_start` (a job of kind `benchmark`: short runs of every model that can run here,
   nothing added to the library; `studio_wait` for it) and `machine_check_get` (the last report, numbers and text to

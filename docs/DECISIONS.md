@@ -306,3 +306,16 @@ task is made whole again, a picture that was already made included. A task the s
     finds a build whose record names another checksum (or whose files are there without a record), `installed_commit`
     reads the revision from the address in that record, and a held build is not offered. The same list feeds the
     banner, the Engines section and the postponement.
+51. **An engine update is refused, not staged, while the library is loaded.** Decision 46 stages the rollback because
+    the loaded library cannot be replaced; the update writes into the same folder, so it asks the engine first:
+    the trait method `Engine::library_in_use` (default false; true in `SdcppEngine` after its first `load`, which is
+    the first picture or check of this machine) makes `POST /engines/components/update` answer 409 `engine_in_use`
+    before anything is kept, downloaded or deselected. The person restarts and updates before the first picture.
+    Staging an update into a sibling folder and swapping it in `registry::build` is the later way to lift this.
+52. **A check for updates that could not be made is a state of its own.** The shell reports it with
+    `updates::report_check_failed`; `GET /updates` then has `progress.state = check_failed` and `checked = false`,
+    so "no offer" is never read as "up to date". A failed install carries a `code` (`install_failed`,
+    `no_update_found`) and the installer's raw detail; the window words both.
+53. **Switching the mode without the network on stops downloads that are running.** `setup::fetch_planned` trips the
+    stop flag of the pool when the mode is on and ends with code `offline`; the `.part` files stay for the next
+    round, and the renewal of an expired link asks `ensure_online` first.

@@ -93,16 +93,24 @@ fn a_download_that_runs_when_the_mode_is_switched_on_stops_with_the_code_offline
     let root = tempfile::tempdir().unwrap();
     let models_root = crate::app::models_root(root.path());
     std::fs::create_dir_all(&models_root).unwrap();
+    set_selection(&models_root, LIMIT_KEY, "256").unwrap();
     let body: Vec<u8> = (0..3_000_000u32).map(|n| (n % 251) as u8).collect();
     let served = testserver::serve(body.clone(), true);
     let file = loose(&served.url, "models/lora/other/running.safetensors", &body);
-    let switch = |_: Value| {
-        set_selection(&models_root, OFFLINE_KEY, "on").unwrap();
-        follow(&models_root);
+    let switched = std::sync::atomic::AtomicBool::new(false);
+    let switch = |event: Value| {
+        if event["downloaded"].as_u64().unwrap_or(0) > 0 && !switched.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            set_selection(&models_root, OFFLINE_KEY, "on").unwrap();
+            follow(&models_root);
+        }
     };
     let stopped = crate::setup::fetch_files(root.path(), &crate::setup::direct_agent(), std::slice::from_ref(&file), &|_| None, &|| false, &switch).unwrap_err();
+    assert!(switched.load(std::sync::atomic::Ordering::SeqCst), "the mode was switched on while bytes were coming");
     assert_eq!(stopped.code, "offline");
+    assert!(!served.heads().is_empty(), "the download had started");
     assert!(!root.path().join("models/lora/other/running.safetensors").exists());
     set_selection(&models_root, OFFLINE_KEY, "off").unwrap();
+    set_selection(&models_root, LIMIT_KEY, "0").unwrap();
     follow(&models_root);
+    apply_limit(&models_root);
 }

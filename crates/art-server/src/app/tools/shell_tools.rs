@@ -98,7 +98,7 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "machine_check_start",
-            description: "Check this machine: a short run of every model that can run here (the nearest legal size to 512 x 512, at most four steps), timing the load, the steps, the decoding and the peak memory; where a family has a path the engine can switch (flash attention) both ways are run and the slower path is switched off for it. It is a job of its own (kind benchmark): studio_wait for it. Nothing is added to the library. One at a time.",
+            description: "Check this machine: a short run of every model that can run here (the nearest legal size to 512 x 512, at most four steps), timing the load, the steps, the decoding and the peak memory. It is a job of its own (kind benchmark): studio_wait for it. Nothing is added to the library. One at a time.",
             schema: nothing,
             call: |_| post("/machine/check".into(), json!({})),
         },

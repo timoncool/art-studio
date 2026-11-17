@@ -16,13 +16,9 @@ fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
-/// The components of the manifest the release replaces: id, name, reason and what is still to download.
-fn engine_offers(root: &std::path::Path) -> Vec<(String, String, String, u64)> {
-    let settings = crate::engines::builds::Settings::load(root).unwrap_or_else(|e| {
-        tracing::error!("[ERROR] the engines' settings were not read, held builds show as updates: {e}");
-        Default::default()
-    });
-    crate::engines::builds::pending_updates(root, &settings).into_iter().map(|pending| (pending.id, pending.name, pending.reason, pending.bytes)).collect()
+fn engine_offers(root: &std::path::Path) -> Result<Vec<(String, String, String, u64)>, String> {
+    let settings = crate::engines::builds::Settings::load(root)?;
+    Ok(crate::engines::builds::pending_updates(root, &settings).into_iter().map(|pending| (pending.id, pending.name, pending.reason, pending.bytes)).collect())
 }
 
 /// GET /updates: the program's offer, the engines' offers, the news to show once and where an installation stands.
@@ -30,7 +26,7 @@ pub(super) async fn get(State(st): State<AppState>) -> Response {
     let root = st.repo_root.clone();
     let answer = tokio::task::spawn_blocking(move || {
         let stored = updates::Stored::load(&root)?;
-        Ok::<_, String>(updates::view(super::service::app_version(), &stored, engine_offers(&root), now()))
+        Ok::<_, String>(updates::view(super::service::app_version(), &stored, engine_offers(&root)?, now()))
     })
     .await;
     match answer {
@@ -67,11 +63,15 @@ pub(super) async fn postpone(State(st): State<AppState>, Json(body): Json<Value>
     let root = st.repo_root.clone();
     let offered = {
         let (root, id) = (root.clone(), id.clone());
-        tokio::task::spawn_blocking(move || id == updates::PROGRAM && updates::current_offer().is_some() || engine_offers(&root).iter().any(|offer| offer.0 == id)).await
+        tokio::task::spawn_blocking(move || -> Result<bool, String> {
+            Ok(id == updates::PROGRAM && updates::current_offer().is_some() || engine_offers(&root)?.iter().any(|offer| offer.0 == id))
+        })
+        .await
     };
     match offered {
-        Ok(true) => {}
-        Ok(false) => return refused(StatusCode::NOT_FOUND, "no_update", t!("updates-unknown-offer", id = id)),
+        Ok(Ok(true)) => {}
+        Ok(Ok(false)) => return refused(StatusCode::NOT_FOUND, "no_update", t!("updates-unknown-offer", id = id)),
+        Ok(Err(e)) => return super::setup_api::internal_error(e),
         Err(e) => return super::setup_api::internal_error(e.to_string()),
     }
     match updates::postpone(&root, &id, now()) {

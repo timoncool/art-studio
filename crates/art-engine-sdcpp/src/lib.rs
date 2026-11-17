@@ -116,7 +116,7 @@ fn slots(recipe: &Recipe, set: &ModelSet) -> Result<BTreeMap<String, PathBuf>, E
 fn rgb(image: &Pixels) -> Vec<u8> {
     match image.channels {
         3 => image.data.clone(),
-        4 => image.data.chunks_exact(4).flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect(),
+        4 => image.data.as_chunks::<4>().0.iter().flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect(),
         _ => image.data.iter().flat_map(|&grey| [grey, grey, grey]).collect(),
     }
 }
