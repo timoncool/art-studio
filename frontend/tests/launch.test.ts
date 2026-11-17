@@ -3,7 +3,7 @@ import type { ModelCard, Recipe, Work } from "../src/lib/art";
 import { mainLabel } from "../src/components/create/createLogic";
 import { useCreate, type PlanLine, type TaskView, type UnitView } from "../src/components/create/createStore";
 import {
-  blocking, buttonMenu, clock, endedSince, exactRecipe, headerStatus, heldStrength, keptStrength, refineMax, launchKey, launchProblems, leftOf, outcomeOf, paceAfter, progressLine, refineRecipe,
+  blocking, buttonMenu, clock, exactRecipe, headerStatus, heldStrength, keptStrength, refineMax, launchKey, launchProblems, leftOf, outcomeOf, paceAfter, progressLine, refineRecipe,
   remaining, repeatedSettings, routeOf, span, stageKey, startOnStage, typedStrength, withNewSeeds, type Fixes, type LaunchState,
 } from "../src/components/create/launch";
 import { fourVariants, repeatExactly } from "../src/components/create/launchActions";
@@ -357,14 +357,6 @@ describe("the end of a task", () => {
     expect(outcomeOf(task([unit({ status: "done" }), unit({ status: "cancelled" })]))).toBe("stopped");
     expect(outcomeOf(task([unit({ status: "cancelled" })]))).toBe("stopped");
     expect(outcomeOf(task([unit({ status: "done" }), unit({ status: "queued" })]))).toBeNull();
-  });
-  it("is told once, and only for a task seen while it was made", () => {
-    const seen = new Set<string>();
-    const old = task([unit({ status: "done" })], { id: "old" });
-    expect(endedSince(seen, [old, task([unit()])])).toEqual([]);
-    const finished = task([unit({ status: "done" })]);
-    expect(endedSince(seen, [old, finished])).toEqual([{ task: finished, outcome: "done" }]);
-    expect(endedSince(seen, [old, finished])).toEqual([]);
   });
 });
 

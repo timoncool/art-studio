@@ -109,6 +109,22 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 const post = <T,>(path: string, body: unknown) => call<T>(path, { method: "POST", body: JSON.stringify(body) });
 
+/** The queue as a whole: the picture in hand, how many wait, how many were taken out and are parked. */
+export type QueueState = { paused: boolean; running: string | null; cancelling: boolean; waiting: number; removed: number };
+/** Where an order puts a task: the front (ahead of everything), one place up or down, or after this many other waiting pictures. */
+export type QueuePlace = "top" | "up" | "down" | number;
+export type QueueUnitStatus = "queued" | "running" | "done" | "error" | "cancelled" | "interrupted" | "removed";
+/** A picture of a task as the service tells it now: `position` counts the picture in hand, `error` is the stable code and `error_text` its words. */
+export type QueueUnit = {
+  index: number; seed: number; job_id: string; status: QueueUnitStatus; work: string | null; error: string | null; error_text?: string;
+  stage?: string | null; pct?: number | null; eta_s?: number | null; position?: number | null; cancelling?: boolean;
+};
+export type QueueTaskStatus = "running" | "queued" | "removed" | "interrupted" | "failed" | "cancelled" | "done" | "broken";
+/** A task of the queue; a `broken` one has no recipe and no pictures, only the code and the words of what is wrong with its record. */
+export type QueueTask = {
+  id: string; status: QueueTaskStatus; count: number; units: QueueUnit[]; created_at?: number; stopping?: boolean; partial?: boolean;
+  counts?: Record<string, number>; eta_s?: number | null; recipe?: Recipe; code?: string; error_text?: string;
+};
 export const art = {
   models: () => call<{ models: ModelCard[] }>("/models").then((answer) => answer.models),
   plan: (recipe: Recipe) => post<Planned>("/tasks/plan", recipe),
@@ -131,6 +147,20 @@ export const art = {
   markWork: (id: string, marks: { favorite?: boolean; disliked?: boolean }) =>
     call<{ favorite: boolean; disliked: boolean }>(`/works/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(marks) }),
   cancelJob: (jobId: string) => post<unknown>(`/jobs/${encodeURIComponent(jobId)}/cancel`, {}),
+  queueTasks: () => call<{ tasks: QueueTask[]; queue: QueueState }>("/tasks"),
+  queuePause: () => post<QueueState>("/queue/pause", {}),
+  queueResume: () => post<QueueState>("/queue/resume", {}),
+  queueClearFinished: () => post<{ jobs: number; tasks: number }>("/jobs/clear", {}),
+  queueCancel: () => post<{ waiting_cancelled: number; running_stopping: string[]; queue: QueueState }>("/queue/cancel", {}),
+  queueSave: (path: string) => post<{ path: string; tasks: number }>("/queue/save", { path }),
+  taskStop: (id: string, when: "after_current" | "now") => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/stop`, { when }),
+  taskMove: (id: string, to: QueuePlace) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/move`, { to }),
+  taskRemove: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/remove`, {}),
+  taskRestore: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/restore`, {}),
+  taskRepeat: (id: string) => post<Task>(`/tasks/${encodeURIComponent(id)}/repeat`, {}),
+  taskRetry: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/retry`, {}),
+  taskContinue: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/continue`, {}),
+  taskDiscard: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/discard`, {}),
   /** Keeps a picture (PNG, JPEG or WebP bytes) as an input a recipe can name; the same bytes give the same id. */
   addInput: (picture: Blob) => call<Input>("/inputs", { method: "POST", body: picture, headers: { "Content-Type": picture.type || "application/octet-stream" } }),
   inputUrl: (id: string) => `${BASE}/inputs/${encodeURIComponent(id)}`,
