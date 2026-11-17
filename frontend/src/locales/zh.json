@@ -689,7 +689,11 @@
       "proxy": "代理",
       "key": "密钥",
       "job": "任务",
-      "image": "图片"
+      "image": "图片",
+      "project": "项目",
+      "board": "看板",
+      "wildcard": "通配符",
+      "style": "风格"
     },
     "quoted": "“{{name}}”"
   },

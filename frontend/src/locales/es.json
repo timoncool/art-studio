@@ -693,7 +693,11 @@
       "proxy": "proxy",
       "key": "clave",
       "job": "tarea",
-      "image": "imagen"
+      "image": "imagen",
+      "project": "proyecto",
+      "board": "tablero",
+      "wildcard": "comodín",
+      "style": "estilo"
     },
     "quoted": "«{{name}}»"
   },

@@ -12,7 +12,7 @@ use super::families;
 use super::net::{Auth, Reply};
 use super::source::{Ctx, Source, Spec};
 use super::text;
-use super::{Access, Card, CatalogError, Entry, Example, FileRef, Kind, Licence, Media, MediaKind, Page, Period, Query, Sort, Version};
+use super::{Access, Card, CatalogError, Entry, Example, FileRef, Kind, Licence, Listed, Media, MediaKind, Page, Period, Query, Sort, Version};
 
 const ID: &str = "civitai";
 const HOST: &str = "civitai.com";
@@ -220,8 +220,8 @@ fn period_word(period: Period) -> &'static str {
 fn access(version: &ModelVersion) -> Access {
     match &version.paid_access {
         Some(PaidAccess { permanent: true, .. }) => Access::Paid,
-        Some(PaidAccess { permanent: false, ends_at }) => Access::EarlyAccess { until: ends_at.clone().or_else(|| version.early_access_ends_at.clone()) },
-        None if version.availability.as_deref() == Some("EarlyAccess") => Access::EarlyAccess { until: version.early_access_ends_at.clone() },
+        Some(PaidAccess { permanent: false, ends_at }) => Access::Early { until: ends_at.clone().or_else(|| version.early_access_ends_at.clone()) },
+        None if version.availability.as_deref() == Some("EarlyAccess") => Access::Early { until: version.early_access_ends_at.clone() },
         None => Access::Open,
     }
 }
@@ -275,12 +275,22 @@ fn card(model: &Model, adult: bool) -> Card {
         access: newest.map(access),
         url: page_url(model.id, adult),
         installed: None,
+        mark: None,
         hashes: model
             .model_versions
             .iter()
             .flat_map(|version| &version.files)
             .filter_map(|file| file.hashes.as_ref()?.get("SHA256"))
             .map(|hash| hash.to_ascii_lowercase())
+            .collect(),
+        versions: model
+            .model_versions
+            .iter()
+            .map(|version| Listed {
+                family: version.base_model.as_deref().and_then(families::of_civitai).map(str::to_string),
+                base: version.base_model.clone(),
+                hashes: version.files.iter().filter_map(|file| file.hashes.as_ref()?.get("SHA256")).map(|hash| hash.to_ascii_lowercase()).collect(),
+            })
             .collect(),
     }
 }
@@ -437,7 +447,7 @@ pub(crate) fn search_url(query: &Query) -> Result<Url, CatalogError> {
     if let Some(kind) = query.kind {
         params.extend(types(kind).iter().map(|word| ("types", word.to_string())));
     }
-    let bases: Vec<&str> = query.families.iter().filter_map(|id| families::family(id)).flat_map(|family| family.civitai.iter().copied()).collect();
+    let bases: Vec<&str> = query.families.iter().filter_map(|id| families::family(id)).flat_map(|family| family.civitai).collect();
     if !query.families.is_empty() && bases.is_empty() {
         return Err(CatalogError::UnsupportedFilter { source: ID.into(), filter: format!("family {}", query.families.join(",")) });
     }
@@ -540,6 +550,32 @@ mod tests {
         assert!(page.items.iter().all(|card| card.cover.is_some()));
     }
 
+
+    #[test]
+    fn a_card_of_a_recorded_search_is_marked_by_the_versions_the_site_lists_with_it() {
+        struct Have(String);
+        impl crate::catalog::Installed for Have {
+            fn by_sha256(&self, sha256: &str) -> Option<String> {
+                (sha256 == self.0).then(|| "asset".to_string())
+            }
+            fn by_page(&self, _source: &str, _entry: &str) -> Option<String> {
+                None
+            }
+        }
+        let page = page(fixture(LORA_LIST), false);
+        let card = &page.items[1];
+        assert_eq!(card.versions.len(), 4, "the site lists every version with the card, newest first");
+        assert!(card.versions.iter().all(|version| version.base.as_deref() == Some("Krea 2") && !version.hashes.is_empty()));
+        let marked = |hash: &str| {
+            let mut card = card.clone();
+            card.mark_installed(&Have(hash.to_string()));
+            (card.installed.is_some(), card.mark)
+        };
+        assert_eq!(marked(&card.versions[3].hashes[0]), (true, Some("outdated")), "the oldest version is here: newer ones of the same base exist");
+        assert_eq!(marked(&card.versions[0].hashes[0]), (true, Some("installed")));
+        assert_eq!(marked(&"0".repeat(64)), (false, None));
+    }
+
     #[test]
     fn an_adult_list_keeps_the_levels_and_links_to_the_adult_site() {
         let page = page(fixture(ADULT_LIST), true);
@@ -592,7 +628,8 @@ mod tests {
         let feed: Feed = fixture(include_str!("../../tests/fixtures/catalog/civitai_images_empty.json"));
         let entry = entry(fixture(EARLY), Some(mini), Some(feed), false);
         let version = &entry.versions[0];
-        assert_eq!(version.access, Access::EarlyAccess { until: Some("2026-11-18T19:26:25.711Z".into()) });
+        assert_eq!(version.access, Access::Early { until: Some("2026-11-18T19:26:25.711Z".into()) });
+        assert_eq!(json!(version.access), json!({ "kind": "early_access", "until": "2026-11-18T19:26:25.711Z" }), "the word the window reads");
         assert_eq!(entry.card.access, Some(version.access.clone()));
         assert_eq!(version.triggers, vec!["@irokohaku".to_string()]);
         assert_eq!(version.files[0].needs_key, Some(true));

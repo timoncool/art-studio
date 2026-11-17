@@ -693,7 +693,11 @@
       "proxy": "proxy",
       "key": "chave",
       "job": "tarefa",
-      "image": "imagem"
+      "image": "imagem",
+      "project": "projeto",
+      "board": "quadro",
+      "wildcard": "curinga",
+      "style": "estilo"
     },
     "quoted": "“{{name}}”"
   },

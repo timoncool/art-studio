@@ -65,10 +65,14 @@ fn journal() -> Result<&'static Journal, String> {
 
 /// The name of a project the journal shows instead of its id.
 pub fn project_name(pid: &str) -> Option<String> {
-    if pid.is_empty() || !pid.chars().all(|c| c.is_ascii_alphanumeric()) {
+    name_in(&journal().ok()?.root.join("data").join("projects"), pid)
+}
+
+fn name_in(projects: &Path, pid: &str) -> Option<String> {
+    if !crate::platform::workspace::is_pid(pid) {
         return None;
     }
-    let text = std::fs::read_to_string(journal().ok()?.root.join("workspace").join(pid).join("project.json")).ok()?;
+    let text = std::fs::read_to_string(projects.join(pid).join("project.json")).ok()?;
     serde_json::from_str::<serde_json::Value>(&text).ok()?.get("name")?.as_str().map(str::trim).filter(|n| !n.is_empty()).map(str::to_string)
 }
 
@@ -172,5 +176,20 @@ pub async fn remove(UrlPath(id): UrlPath<u64>) -> Response {
         }
         Ok(false) => (StatusCode::NOT_FOUND, "no such journal line").into_response(),
         Err(e) => failed(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_project_is_named_by_its_file_and_never_by_a_path_outside_the_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(folder.path().join("abc123")).unwrap();
+        std::fs::write(folder.path().join("abc123").join("project.json"), r#"{"name":"  Harbour  "}"#).unwrap();
+        assert_eq!(name_in(folder.path(), "abc123"), Some("Harbour".to_string()));
+        assert_eq!(name_in(folder.path(), "nothing"), None);
+        assert_eq!(name_in(folder.path(), "../abc123"), None);
     }
 }

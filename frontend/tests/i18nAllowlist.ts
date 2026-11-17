@@ -23,5 +23,5 @@ export const SAME_AS_EN: Record<"*" | "ru" | "zh" | "es" | "pt" | "fr", string[]
   zh: ["units.gb", "units.mb", "units.kb", "units.b"],
   es: ["settings.auto", "setup.error", "units.gb", "units.mb", "units.kb", "units.b", "units.watt", "hwPreset.ram", "journal.kind.proxy", "create.layer.control"],
   pt: ["settings.auto", "units.gb", "units.mb", "units.kb", "units.b", "units.watt", "hwPreset.ram", "journal.kind.download", "journal.kind.proxy"],
-  fr: ["settings.auto", "units.watt", "bridge.agent", "journal.kind.proxy", "create.layer.style", "create.operation.extend", "create.chain.extend", "models.page.description", "models.page.versions"],
+  fr: ["settings.auto", "units.watt", "bridge.agent", "journal.kind.proxy", "journal.kind.style", "create.layer.style", "create.operation.extend", "create.chain.extend", "models.page.description", "models.page.versions"],
 };
