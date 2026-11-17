@@ -248,15 +248,16 @@ describe("the help beside the work", () => {
 
 describe("a part of the window loaded on first use", () => {
   it("says what happened and what to do when its file does not load, and the notice closes", async () => {
-    const { default: LoadFailed } = await import("../src/components/shell/LoadFailed");
+    const { default: LazyPart } = await import("../src/components/LazyPart");
     const said = vi.spyOn(console, "error").mockImplementation(() => {});
     const closed = vi.fn();
     const Broken: FunctionComponent = () => { throw new Error("chunk did not load"); };
-    await mount(() => createElement(LoadFailed, { onClose: closed, children: createElement(Broken) }));
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Reload the window (Ctrl+R)");
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain("(window.load_failed)");
+    await mount(() => createElement(LazyPart, { floating: true, onClose: closed, children: createElement(Broken) }));
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Reload the window");
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("(window.part_failed)");
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("chunk did not load");
     expect(Array.from(document.querySelectorAll('[role="alert"] button')).some((one) => one.textContent === "Reload the window")).toBe(true);
-    await click(named("Close the notice"));
+    await click(named("Close"));
     expect(closed).toHaveBeenCalledTimes(1);
     said.mockRestore();
   });

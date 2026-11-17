@@ -2547,9 +2547,6 @@
       "close": "Cerrar el aviso",
       "command": "Deshacer la última acción"
     },
-    "loadFailed": "Esta parte de la ventana no se pudo cargar: el servicio del estudio no entregó su archivo. Recargue la ventana (Ctrl+R); si vuelve a ocurrir, reinicie el estudio.",
-    "loadFailedClose": "Cerrar el aviso",
-    "loadFailedReload": "Recargar la ventana",
     "layout": {
       "button": "Disposición",
       "own": "Crear",

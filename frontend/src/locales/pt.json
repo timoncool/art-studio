@@ -2547,9 +2547,6 @@
       "close": "Fechar o aviso",
       "command": "Desfazer a última ação"
     },
-    "loadFailed": "Esta parte da janela não pôde ser carregada: o serviço do estúdio não entregou o arquivo dela. Recarregue a janela (Ctrl+R); se acontecer de novo, reinicie o estúdio.",
-    "loadFailedClose": "Fechar o aviso",
-    "loadFailedReload": "Recarregar a janela",
     "layout": {
       "button": "Disposição",
       "own": "Criar",

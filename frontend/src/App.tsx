@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from "react";
+import { lazy, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, RefreshCw } from "lucide-react";
 import { api, SetupError } from "./lib/api";
@@ -6,7 +6,6 @@ import { followTheme } from "./lib/accent";
 import { applyHints, followReturnToTask, useFrame } from "./lib/frame";
 import { useStore } from "./store";
 import KeysChip from "./components/shell/KeysChip";
-import LoadFailed from "./components/shell/LoadFailed";
 import StatusChips from "./components/shell/StatusChips";
 import UndoHost from "./components/shell/UndoHost";
 import { useFramePanels } from "./components/shell/framePanels";
@@ -174,9 +173,9 @@ export default function App() {
           </div>
         )}
         {helpOpen && (
-          <LoadFailed onClose={() => useFrame.getState().closeHelp()}>
-            <Suspense fallback={null}><HelpPanel /></Suspense>
-          </LoadFailed>
+          <LazyPart floating onClose={() => useFrame.getState().closeHelp()}>
+            <HelpPanel />
+          </LazyPart>
         )}
       </div>
       <footer className="mono h-6 px-4 flex items-center gap-2 text-[10px] text-[var(--color-muted)] border-t border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">

@@ -2507,9 +2507,6 @@
       "close": "关闭通知",
       "command": "撤销上一步操作"
     },
-    "loadFailed": "窗口的这一部分无法加载：工作室服务没有提供它的文件。请重新加载窗口（Ctrl+R）；如果再次出现，请重启工作室。",
-    "loadFailedClose": "关闭提示",
-    "loadFailedReload": "重新加载窗口",
     "layout": {
       "button": "布局",
       "own": "创作",

@@ -2527,9 +2527,6 @@
       "close": "Close the notice",
       "command": "Undo the last action"
     },
-    "loadFailed": "This part of the window could not be loaded: the studio's service did not give its file. Reload the window (Ctrl+R); if it happens again, restart the studio.",
-    "loadFailedClose": "Close the notice",
-    "loadFailedReload": "Reload the window",
     "layout": {
       "button": "Layout",
       "own": "Create",

@@ -2547,9 +2547,6 @@
       "close": "Fermer l'avis",
       "command": "Annuler la dernière action"
     },
-    "loadFailed": "Cette partie de la fenêtre n'a pas pu être chargée : le service du studio n'a pas fourni son fichier. Rechargez la fenêtre (Ctrl+R) ; si cela se reproduit, redémarrez le studio.",
-    "loadFailedClose": "Fermer l'avis",
-    "loadFailedReload": "Recharger la fenêtre",
     "layout": {
       "button": "Disposition",
       "own": "Création",
