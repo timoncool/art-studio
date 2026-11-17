@@ -1,4 +1,4 @@
-import { ASPECTS, sizeFor, type Aspect, type ModelCard, type Recipe, type Sides, type Size } from "../../lib/art";
+import { ASPECTS, sizeFor, type Aspect, type ModelCard, type Recipe, type Sides, type Size, type Work } from "../../lib/art";
 import type { TaskView } from "./createStore";
 
 export const MAX_COUNT = 16;
@@ -42,26 +42,58 @@ export function aspectFor(model: ModelCard, size: Size): Aspect | null {
 }
 
 /** What a past generation gives back to the form; an absent field leaves the form's own value. */
-export type Recalled = { prompt: string; modelId?: string; aspect?: Aspect; count?: number; steps?: string; negative?: string };
+export type Recalled = { prompt?: string; modelId?: string; aspect?: Aspect; count?: number; steps?: string; negative?: string; seed?: string; exactSize?: Size };
 
-/** The form of a past generation made from words; the count and the steps are known only with its recipe. */
-export function recalled(task: TaskView, recipe: Recipe | null, models: ModelCard[]): Recalled | null {
-  if (task.operation !== "create") return null;
-  const given: Recalled = { prompt: task.prompt };
-  const card = models.find((one) => one.id === task.model);
+type Own = { prompt: string; model: string; size: Size | undefined; units: number };
+
+function formOf(recipe: Recipe | null, own: Own, models: ModelCard[]): Recalled {
+  const given: Recalled = { prompt: own.prompt };
+  const card = models.find((one) => one.id === own.model);
   if (card) {
     given.modelId = card.id;
-    const size = recipe?.width != null && recipe.height != null ? { width: recipe.width, height: recipe.height } : task.units[0]?.size;
+    const size = recipe?.width != null && recipe.height != null ? { width: recipe.width, height: recipe.height } : own.size;
     const aspect = size ? aspectFor(card, size) : null;
     if (aspect) given.aspect = aspect;
   }
   if (recipe) {
     given.negative = recipe.negative ?? "";
-    given.count = Math.min(MAX_COUNT, Math.max(1, recipe.count ?? 1, task.units.length));
+    given.count = Math.min(MAX_COUNT, Math.max(1, recipe.count ?? 1, own.units));
     given.steps = recipe.steps == null || recipe.steps === card?.defaults.steps ? "" : String(recipe.steps);
   }
   return given;
 }
+
+/** The form of a past generation made from words; the count and the steps are known only with its recipe. */
+export function recalled(task: TaskView, recipe: Recipe | null, models: ModelCard[]): Recalled | null {
+  if (task.operation !== "create") return null;
+  return formOf(recipe, { prompt: task.prompt, model: task.model, size: task.units[0]?.size, units: task.units.length }, models);
+}
+
+export type RecallPart = "all" | "noSeed" | "prompt" | "seed" | "size";
+
+/** What one picture gives back to the form for a repeat command; null when it has no such part to give. */
+export function recalledOfWork(work: Work, part: RecallPart, models: ModelCard[]): Recalled | null {
+  const recipe = work.recipe;
+  const size = work.width > 0 && work.height > 0 ? { width: work.width, height: work.height } : undefined;
+  const seed = Number.isFinite(work.origin.seed) ? String(work.origin.seed) : null;
+  const prompt = recipe.prompt ?? work.prompt;
+  switch (part) {
+    case "all":
+    case "noSeed": {
+      if (work.operation !== "create") return null;
+      const given = formOf(recipe, { prompt, model: recipe.model, size, units: 1 }, models);
+      if (!given.aspect && size) given.exactSize = size;
+      return { ...given, negative: recipe.negative ?? "", seed: part === "all" ? (seed ?? "") : "" };
+    }
+    case "prompt": return prompt ? { prompt, negative: recipe.negative ?? "" } : null;
+    case "seed": return seed === null ? null : { seed };
+    case "size": return size ? { exactSize: size } : null;
+  }
+}
+
+/** Whether the model can run the mode on a finished picture. */
+export const modelCan = (model: ModelCard | undefined, mode: "upscale" | "extend"): boolean =>
+  !!model && (mode === "upscale" ? model.caps.upscale : model.caps.mask !== "none");
 
 type Grid = Pick<ModelCard["size"], "multiple" | "max_side">;
 const stepOf = (grid: Grid) => Math.max(1, grid.multiple);

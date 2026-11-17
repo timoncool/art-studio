@@ -1,4 +1,4 @@
-import type { WorkSummary } from "../../lib/art";
+import { art, type WorkSummary } from "../../lib/art";
 import type { TaskView, UnitView } from "../create/createStore";
 
 export const MAX_ZOOM = 8;
@@ -12,13 +12,24 @@ export type Room = { top: number; right: number; bottom: number; left: number };
 const NO_ROOM: Room = { top: 0, right: 0, bottom: 0, left: 0 };
 export const ROOM: Room = { top: 56, right: 24, bottom: 24, left: 24 };
 
-export type KeyAction = "prev" | "next" | "zoomIn" | "zoomOut" | "fit" | "actual" | "fullscreen" | "panel";
-type KeyFields = { key: string; code: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean };
+export type KeyAction =
+  | "prev" | "next" | "zoomIn" | "zoomOut" | "fit" | "actual" | "fullscreen" | "panel" | "compare" | "strip" | "upscale"
+  | "repeatAll" | "repeatNoSeed" | "repeatPrompt" | "repeatSeed" | "repeatSize";
+type KeyFields = { key: string; code: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey?: boolean };
 
-/** The viewer's action for a key event, or null; Shift never matters, Ctrl, Meta and Alt always cancel. */
+const REPEATS: Record<string, KeyAction> = { KeyA: "repeatAll", KeyR: "repeatNoSeed", KeyP: "repeatPrompt", KeyS: "repeatSeed", KeyD: "repeatSize" };
+
+/** Whether the key is the one held to show the original. */
+export const isOriginalKey = (event: { key: string; code: string }) => event.key === "\\" || event.code === "Backslash";
+
+/** The viewer's action for a key event, or null; Shift matters only for the repeat keys, Ctrl, Meta and Alt always cancel. */
 export function keyAction(event: KeyFields): KeyAction | null {
   if (event.ctrlKey || event.metaKey || event.altKey) return null;
   const { key, code } = event;
+  if (event.shiftKey && REPEATS[code]) return REPEATS[code];
+  if (key === "c" || key === "C" || code === "KeyC") return "compare";
+  if (key === "t" || key === "T" || code === "KeyT") return "strip";
+  if (key === "u" || key === "U" || code === "KeyU") return "upscale";
   if (key === "ArrowLeft" || code === "ArrowLeft") return "prev";
   if (key === "ArrowRight" || code === "ArrowRight") return "next";
   if (key === "+" || key === "=" || code === "Equal" || code === "NumpadAdd") return "zoomIn";
@@ -44,6 +55,8 @@ export type LightboxItem = {
   scheduler?: string;
   /** Unix seconds. */
   created?: number;
+  /** The batch the picture belongs to; neighbours with the same group are variants of one batch. */
+  group?: string | null;
   /** A picture that is not a work of the library: its address on a site, and a smaller copy for the strip. */
   remote?: { file: string; thumb: string };
 };
@@ -51,13 +64,16 @@ export type LightboxItem = {
 export type FactKey = "model" | "size" | "steps" | "seed" | "guidance" | "sampler" | "scheduler" | "made";
 export type FactRow = { key: FactKey; value: string };
 
+/** The address of the picture's file. */
+export const fileOf = (item: LightboxItem) => item.remote?.file ?? art.fileUrl(item.id);
+
 export function itemOfWork(work: WorkSummary): LightboxItem {
-  return { id: work.id, prompt: work.prompt, model: work.model, width: work.width, height: work.height, seed: work.seed, created: work.created_at };
+  return { id: work.id, prompt: work.prompt, model: work.model, width: work.width, height: work.height, seed: work.seed, created: work.created_at, group: work.task };
 }
 
 export function itemOfUnit(task: TaskView, unit: UnitView, work: string): LightboxItem {
   return {
-    id: work, prompt: task.prompt, model: task.model, width: unit.size.width, height: unit.size.height,
+    id: work, prompt: task.prompt, model: task.model, width: unit.size.width, height: unit.size.height, group: task.id,
     seed: unit.seed, steps: unit.steps > 0 ? unit.steps : undefined,
   };
 }

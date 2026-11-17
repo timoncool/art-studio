@@ -10,6 +10,7 @@ import { useLibraryNav } from "./libraryNav";
 import { askPromptFocus } from "../create/promptFocus";
 import Lightbox from "../viewer/Lightbox";
 import { itemOfWork } from "../viewer/lightboxLogic";
+import { repeatSettings } from "../viewer/repeat";
 import "./library.css";
 
 const PAGE = 60;
@@ -49,6 +50,7 @@ export default function LibraryScreen() {
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [problem, setProblem] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  const setSection = useStore((s) => s.setSection);
   const [asked, setAsked] = useState<WorkSummary | null>(null);
   const [askProblem, setAskProblem] = useState("");
   const request = useLibraryNav((s) => s.request);
@@ -107,6 +109,7 @@ export default function LibraryScreen() {
           currentId={open}
           onChange={setOpen}
           onClose={() => setOpen(null)}
+          steps={{ repeat: async (work, part) => { const reason = await repeatSettings(work, part); if (reason === null) { setOpen(null); setSection("create"); } return reason; } }}
           actions={(item) => {
             const work = shown.find((one) => one.id === item.id);
             return work ? <LibraryActions key={work.id} work={work} onGone={gone} /> : null;

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { art, ArtError, followJob, type ModelCard, type Recipe, type Refusal, type Sides, type Size } from "../../lib/art";
+import { art, ArtError, followJob, type ModelCard, type Recipe, type Refusal, type Sides, type Size, type Work } from "../../lib/art";
 import { sizeAccepted } from "../models/modelsLogic";
 import { contributed, recallSections, touchSections, type Words } from "./sections";
 import { ownsRecipe, REFINE, refineRecipe, VARIATION_STRENGTH, withNewSeeds, type Variation } from "./launch";
@@ -9,7 +9,7 @@ import { NO_SETTINGS, settingsPart } from "./form/settings";
 import { sizeNow, type Budget } from "./form/size";
 import { avoidState } from "./prompt/avoid";
 import { stripComments } from "./prompt/syntax";
-import { NO_MARKS, recalled, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode } from "./createLogic";
+import { NO_MARKS, modelCan, recalled, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallPart } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, marksOf, shownOf } from "./taskViews";
 
 export type UnitView = {
@@ -96,6 +96,8 @@ type State = {
   lineage: Record<string, Lineage>;
   /** The work open in the viewer. */
   viewing: string | null;
+  /** The viewer opens with the comparison on. */
+  viewingCompare: boolean;
   /** The kind of variation the "vary" mode makes. */
   variation: Variation;
   /** The strength of a refinement in percent, below 100. */
@@ -107,7 +109,7 @@ type State = {
   /** What an action left as it was, in the window's words. */
   notice: Words | null;
   load: () => Promise<void>;
-  set: (patch: Partial<Pick<State, "modelId" | "prompt" | "aspect" | "count" | "steps" | "seed" | "negative" | "panelOpen" | "modePrompt" | "factor" | "sides" | "viewing" | "variation" | "strength" | "notice">>) => void;
+  set: (patch: Partial<Pick<State, "modelId" | "prompt" | "aspect" | "count" | "steps" | "seed" | "negative" | "panelOpen" | "modePrompt" | "factor" | "sides" | "viewing" | "viewingCompare" | "variation" | "strength" | "notice">>) => void;
   /**
    * Sends a recipe as a new task and follows it; a refusal lands in `submitError` and the answer is false.
    * A recipe that has to be fetched first is given as a function, so `submitting` covers the fetch and a second press starts nothing.
@@ -130,6 +132,8 @@ type State = {
   select: (task: string, unit?: number) => void;
   /** Gives the form the prompt and the settings a past task was made with; the seed stays the person's. */
   recall: (task: string) => Promise<void>;
+  /** Gives the form one part of the settings a picture was made with; false when the picture has no such part. */
+  recallWork: (work: Work, part: RecallPart) => boolean;
   stop: (task: string, unit: number) => Promise<void>;
   /** Queues a recipe as a task of its own; `expected` is the size of its pictures when the recipe does not name one. */
   enqueue: (recipe: Recipe, expected?: Size) => Promise<boolean>;
@@ -200,12 +204,15 @@ export const useCreate = create<State>((set, get) => {
   const modelOf = (state: State) => state.models.find((card) => card.id === state.modelId);
   let planAsk = 0;
   let recallAsk = 0;
+  const take = (given: Recalled, recipe: Recipe | null) => {
+    set({ ...given, ...(given.aspect ? { exactSize: null } : {}), mode: null, modePrompt: "" });
+    const card = get().models.find((one) => one.id === given.modelId);
+    if (recipe && card) get().setForm(formFrom(recipe, card, useKept.getState()));
+    if (recipe) recallSections(recipe);
+  };
   const recallFrom = (task: TaskView, recipe: Recipe | null) => {
     const given = recalled(task, recipe, get().models);
-    if (given) set(given);
-    const card = get().models.find((one) => one.id === task.model);
-    if (given && recipe && card) get().setForm(formFrom(recipe, card, useKept.getState()));
-    if (given && recipe) recallSections(recipe);
+    if (given) take(given, recipe);
     return given !== null;
   };
   return {
@@ -214,7 +221,7 @@ export const useCreate = create<State>((set, get) => {
     setForm: (patch) => { set(patch); touchSections(); },
     tasks: [], activeTask: null, activeUnit: 0, plan: { state: "idle" }, submitting: false, submitError: null, panelOpen: false,
     tasksOpen: savedTasksOpen(), mode: null, modePrompt: "", factor: 2, extendAspect: "16:9", sides: { left: 0, right: 0, top: 0, bottom: 0 },
-    marks: {}, lineage: {}, viewing: null,
+    marks: {}, lineage: {}, viewing: null, viewingCompare: false,
     variation: "slight", strength: REFINE.initial, start: null, held: null, notice: null,
     queue,
     startFrom: async (file) => {
@@ -339,6 +346,11 @@ export const useCreate = create<State>((set, get) => {
       const picture = unit?.status === "done" && !!unit.work;
       // a refinement may open with no picture yet: the main button then asks for one
       if (mode && mode !== "refine" && !picture) return;
+      if ((mode === "upscale" || mode === "extend") && !modelCan(model, mode)) {
+        const cannot = mode === "upscale" ? "create.launch.problem.cantUpscale" : "create.launch.problem.cantExtend";
+        set({ notice: model ? { key: cannot, values: { name: model.name } } : { key: "create.launch.problem.noModel" } });
+        return;
+      }
       const sides = mode === "extend" && unit && model ? sidesFor(unit.size, state.extendAspect, model.size) : state.sides;
       set({ mode, modePrompt: "", sides, start: mode === "refine" ? state.start : null });
     },
@@ -381,6 +393,12 @@ export const useCreate = create<State>((set, get) => {
       } catch (problem) {
         set({ submitError: message(problem) });
       }
+    },
+    recallWork: (work, part) => {
+      const given = recalledOfWork(work, part, get().models);
+      if (!given) return false;
+      take(given, part === "all" || part === "noSeed" ? work.recipe : null);
+      return true;
     },
     stop: async (taskId, index) => {
       const unit = get().tasks.find((task) => task.id === taskId)?.units.find((one) => one.index === index);

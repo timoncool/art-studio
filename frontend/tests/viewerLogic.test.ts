@@ -1,0 +1,153 @@
+import { describe, expect, it } from "vitest";
+import { appliedRows, differenceOf, dividerAt, moveDivider, pngText, sameShape, ViewerError } from "../src/components/viewer/viewerLogic";
+import { isOriginalKey, keyAction } from "../src/components/viewer/lightboxLogic";
+import type { Work } from "../src/lib/art";
+
+const key = (code: string, extra: { shiftKey?: boolean; ctrlKey?: boolean } = {}) =>
+  ({ key: code.replace("Key", ""), code, ctrlKey: false, metaKey: false, altKey: false, ...extra });
+
+const work = (patch: Partial<Work> = {}, settings: Record<string, unknown> = {}): Work => ({
+  id: "w1", created_at: 1, file: "a.png", width: 1024, height: 768, prompt: "a lake", operation: "create", favorite: false, disliked: false,
+  recipe: { model: "m1", prompt: "a lake", negative: "blur", steps: 20 },
+  origin: { engine: "sdcpp", engine_version: "1.2", model: "Krea", family: "krea", place: "local", seed: 7, settings },
+  timings: { load_ms: 1000, steps_ms: 2000, decode_ms: 500 },
+  ...patch,
+});
+
+describe("viewer keys", () => {
+  it("opens the comparison on C and the strip on T", () => {
+    expect(keyAction(key("KeyC"))).toBe("compare");
+    expect(keyAction(key("KeyT"))).toBe("strip");
+    expect(keyAction(key("KeyU"))).toBe("upscale");
+    expect(keyAction(key("KeyU", { ctrlKey: true }))).toBeNull();
+  });
+  it("repeats settings only with Shift", () => {
+    expect(keyAction(key("KeyA", { shiftKey: true }))).toBe("repeatAll");
+    expect(keyAction(key("KeyR", { shiftKey: true }))).toBe("repeatNoSeed");
+    expect(keyAction(key("KeyP", { shiftKey: true }))).toBe("repeatPrompt");
+    expect(keyAction(key("KeyS", { shiftKey: true }))).toBe("repeatSeed");
+    expect(keyAction(key("KeyD", { shiftKey: true }))).toBe("repeatSize");
+    expect(keyAction(key("KeyA"))).toBeNull();
+    expect(keyAction(key("KeyA", { shiftKey: true, ctrlKey: true }))).toBeNull();
+  });
+  it("knows the key held for the original", () => {
+    expect(isOriginalKey({ key: "\\", code: "Backslash" })).toBe(true);
+    expect(isOriginalKey({ key: "a", code: "KeyA" })).toBe(false);
+  });
+});
+
+describe("curtain divider", () => {
+  it("moves by arrows and jumps to the ends", () => {
+    expect(moveDivider(50, "ArrowRight")).toBe(55);
+    expect(moveDivider(50, "ArrowLeft")).toBe(45);
+    expect(moveDivider(98, "ArrowRight")).toBe(100);
+    expect(moveDivider(50, "Home")).toBe(0);
+    expect(moveDivider(50, "End")).toBe(100);
+    expect(moveDivider(50, "a")).toBeNull();
+  });
+  it("follows the pointer inside the box only", () => {
+    expect(dividerAt(150, 100, 200)).toBe(25);
+    expect(dividerAt(50, 100, 200)).toBe(0);
+    expect(dividerAt(500, 100, 200)).toBe(100);
+    expect(dividerAt(5, 0, 0)).toBe(50);
+  });
+});
+
+describe("differenceOf", () => {
+  it("is black for equal pictures and counts no changed pixel", () => {
+    const a = new Uint8ClampedArray([10, 20, 30, 255, 40, 50, 60, 255]);
+    const { data, changed } = differenceOf(a, a.slice());
+    expect(Array.from(data)).toEqual([0, 0, 0, 255, 0, 0, 0, 255]);
+    expect(changed).toBe(0);
+  });
+  it("is the absolute difference per channel, amplified and clamped", () => {
+    const a = new Uint8ClampedArray([10, 20, 30, 255, 0, 0, 0, 255]);
+    const b = new Uint8ClampedArray([15, 10, 30, 255, 200, 0, 0, 255]);
+    const { data, changed } = differenceOf(a, b, 2);
+    expect(Array.from(data)).toEqual([10, 20, 0, 255, 255, 0, 0, 255]);
+    expect(changed).toBe(2);
+  });
+  it("refuses pictures of different size", () => {
+    expect(() => differenceOf(new Uint8ClampedArray(4), new Uint8ClampedArray(8))).toThrow();
+  });
+});
+
+const resolvedRecord = {
+  schema: "sdcpp.generation/v1",
+  seed: "7",
+  sample_params: { sample_method: "euler", sample_steps: 8, scheduler: "simple", guidance: { txt_cfg: 1.5 } },
+  loras: [{ path: "style.safetensors", multiplier: 0.8 }, { path: "face.safetensors", multiplier: 1 }],
+  models: { vae: "wan_2.1_vae.safetensors" },
+};
+
+describe("appliedRows", () => {
+  it("takes the engine's own record as what was applied", () => {
+    const rows = appliedRows(work({}, { steps: 20, sampler: "dpm++2m", scheduler: "karras", cfg_scale: 4, loras: [{ file: "other.safetensors", weight: 0.1 }], resolved: resolvedRecord }));
+    const by = Object.fromEntries(rows.map((row) => [row.key, row.value]));
+    expect(by.model).toBe("Krea");
+    expect(by.sampler).toBe("euler");
+    expect(by.steps).toBe("8");
+    expect(by.scheduler).toBe("simple");
+    expect(by.guidance).toBe("1.5");
+    expect(by.loras).toBe("style.safetensors × 0.8, face.safetensors × 1");
+    expect(by.seed).toBe("7");
+    expect(by.time).toBe("3.5 s");
+    expect(by.hash).toBeUndefined();
+  });
+  it("falls back to the keys the adapter writes at the top level when the engine gave no record", () => {
+    const rows = appliedRows(work({}, { steps: 12, scheduled_steps: 24, sampler: "euler", scheduler: "simple", cfg_scale: 3.5, loras: [{ file: "style.safetensors", weight: 0.8 }] }));
+    const by = Object.fromEntries(rows.map((row) => [row.key, row.value]));
+    expect(by.steps).toBe("12");
+    expect(by.sampler).toBe("euler");
+    expect(by.scheduler).toBe("simple");
+    expect(by.guidance).toBe("3.5");
+    expect(by.loras).toBe("style.safetensors × 0.8");
+  });
+  it("has no row for a value neither the record nor the adapter reported", () => {
+    const rows = appliedRows(work({}, { sampler: "euler" }));
+    const by = Object.fromEntries(rows.map((row) => [row.key, row.value]));
+    expect(by.sampler).toBe("euler");
+    expect(by.guidance).toBeUndefined();
+    expect(by.scheduler).toBeUndefined();
+    expect(by.loras).toBeUndefined();
+  });
+  it("does not take the requested steps for applied ones", () => {
+    expect(appliedRows(work()).some((row) => row.key === "steps")).toBe(false);
+  });
+  it("carries the model hash when the record has one", () => {
+    expect(appliedRows(work({}, { model_hash: "abc123" })).find((row) => row.key === "hash")?.value).toBe("abc123");
+  });
+});
+
+describe("sameShape", () => {
+  it("accepts a copy at another scale and refuses another proportion", () => {
+    expect(sameShape(1024, 768, 2048, 1536)).toBe(true);
+    expect(sameShape(1024, 768, 1360, 768)).toBe(false);
+    expect(sameShape(0, 768, 1024, 768)).toBe(false);
+  });
+});
+
+describe("pngText", () => {
+  const chunk = (type: string, body: number[]) => {
+    const out = [0, 0, 0, body.length, ...Array.from(type).map((c) => c.charCodeAt(0)), ...body, 0, 0, 0, 0];
+    return out;
+  };
+  const text = (value: string) => Array.from(new TextEncoder().encode(value));
+  const itxt = (keyword: string, value: string) => chunk("iTXt", [...text(keyword), 0, 0, 0, 0, 0, ...text(value)]);
+  const png = (...chunks: number[][]) => new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, ...chunks.flat(), ...chunk("IDAT", [1])]);
+  it("reads the A1111 text and the own record before the image data", () => {
+    const { text: found } = pngText(png(itxt("parameters", "a lake\nSteps: 20"), itxt("art-studio", "{\"id\":\"w1\"}"), chunk("tEXt", [...text("Software"), 0, ...text("x")])));
+    expect(found.parameters).toBe("a lake\nSteps: 20");
+    expect(found["art-studio"]).toBe("{\"id\":\"w1\"}");
+    expect(found.Software).toBe("x");
+  });
+  it("refuses what is not a PNG with a problem that names its text", () => {
+    expect(() => pngText(new Uint8Array([1, 2, 3]))).toThrow(ViewerError);
+    try { pngText(new Uint8Array([1, 2, 3])); } catch (error) { expect((error as ViewerError).key).toBe("viewer.error.notPng"); }
+  });
+  it("reports a compressed text by its keyword and still reads the others", () => {
+    const read = pngText(png(chunk("iTXt", [...text("Other"), 0, 1, 0, 0, 0, 9]), itxt("parameters", "a lake")));
+    expect(read.compressed).toEqual(["Other"]);
+    expect(read.text.parameters).toBe("a lake");
+  });
+});

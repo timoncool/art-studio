@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Columns2, Expand, Heart, Maximize2, Square, ThumbsDown, Workflow } from "lucide-react";
-import { actionsFor, NO_MARKS } from "./createLogic";
+import { actionsFor, modelCan, NO_MARKS } from "./createLogic";
 import { useCreate, type TaskView, type UnitView } from "./createStore";
 import Lineage from "./Lineage";
 import PictureMenu from "./PictureMenu";
@@ -10,14 +10,15 @@ export default function Actions({ task, unit }: { task: TaskView; unit: UnitView
   const { t } = useTranslation();
   const mode = useCreate((s) => s.mode);
   const setMode = useCreate((s) => s.setMode);
+  const set = useCreate((s) => s.set);
   const stop = useCreate((s) => s.stop);
   const mark = useCreate((s) => s.mark);
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
   const marks = useCreate((s) => (unit.work ? s.marks[unit.work] ?? NO_MARKS : NO_MARKS));
   const shown = actionsFor(unit.status, !!unit.work, mode);
   const work = unit.work;
-  const canUpscale = !!model?.caps.upscale;
-  const canExtend = !!model && model.caps.mask !== "none";
+  const canUpscale = modelCan(model, "upscale");
+  const canExtend = modelCan(model, "extend");
   return (
     <div className="cr-under">
       {work && unit.status === "done" && <Lineage work={work} />}
@@ -33,8 +34,9 @@ export default function Actions({ task, unit }: { task: TaskView; unit: UnitView
             <button type="button" className="cr-act" disabled={!canUpscale} title={canUpscale ? undefined : t("create.modelCant")} aria-keyshortcuts="U" onClick={() => setMode("upscale")}><Maximize2 size={16} />{t("create.upscale")}</button>
             <button type="button" className="cr-act" disabled={!canExtend} title={canExtend ? undefined : t("create.modelCant")} onClick={() => setMode("extend")}><Expand size={16} />{t("create.extend")}</button>
             <button type="button" className="cr-act" disabled title={t("create.soon")}><Workflow size={16} />{t("create.scenario")}</button>
-            <button type="button" className="cr-icon" disabled title={t("create.soon")} aria-label={t("create.compare")}><Columns2 size={16} /></button>
+            <button type="button" className="cr-icon" title={t("create.compare")} aria-label={t("create.compare")} onClick={() => set({ viewing: work, viewingCompare: true })}><Columns2 size={16} /></button>
             <PictureMenu work={work} />
+
           </>
         )}
       </div>

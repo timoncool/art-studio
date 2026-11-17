@@ -361,6 +361,7 @@
     "extend": "Expandir",
     "scenario": "Cenário",
     "compare": "Comparar",
+    "cell": { "download": "Baixar esta imagem", "toReference": "Usar como referência" },
     "more": "Mais",
     "again": "Outro lote",
     "enqueue": "Para a fila",
@@ -822,7 +823,32 @@
     "failed": "Não foi possível carregar a imagem",
     "guidance": "Orientação",
     "sampler": "Amostrador",
-    "scheduler": "Agendador"
+    "scheduler": "Agendador",
+    "negative": "Prompt negativo",
+    "variant": "Variante {{n}} de {{total}} deste lote",
+    "original": "O original",
+    "noOriginal": "Esta imagem não tem original para mostrar.",
+    "originalFailed": "Não foi possível carregar o original. Feche a comparação e tente de novo.",
+    "strip": { "toggle": "Tira de imagens" },
+    "info": { "loading": "Lendo o registro da imagem", "failed": "Não foi possível ler o registro: {{reason}}", "retry": "Tentar de novo" },
+    "error": { "notPng": "O arquivo não é uma imagem PNG. Baixe-o de novo ou escolha outra imagem.", "cutOff": "O arquivo está cortado na parte {{chunk}}. Baixe-o de novo.", "compressed": "A configuração {{name}} do arquivo está comprimida e não pode ser lida aqui. Copie-a do arquivo com outro programa.", "http": "O serviço respondeu {{status}} para o arquivo. Recarregue a lista de imagens e tente de novo.", "notJson": "O registro do programa no arquivo está danificado. O texto A1111 ainda mostra o que foi usado.", "crossOrigin": "O outro site não deixa a janela ler os pixels desta imagem, então a diferença não pode ser calculada. Use a cortina ou a cintilação.", "noCanvas": "A janela não consegue desenhar imagens para a diferença. Reinicie o programa.", "network": "Não foi possível acessar o arquivo da imagem. Verifique se o serviço do programa está em execução e tente de novo.", "unexpected": "Ocorreu um erro inesperado. Tente de novo; os detalhes estão no console." },
+    "applied": { "identity": "Modelo", "title": "O que foi aplicado", "family": "Família", "engine": "Motor", "place": "Onde rodou", "hash": "Hash do conteúdo", "loras": "LoRA", "time": "Tempo" },
+    "file": { "title": "Ajustes no arquivo", "reading": "Lendo o arquivo", "failed": "Não foi possível ler o arquivo: {{reason}}", "none": "O arquivo não traz ajustes.", "a1111": "Texto A1111", "copyA1111": "Copiar o texto A1111", "own": "Registro do programa", "copyFailed": "Não foi possível copiar o texto. Selecione-o e copie à mão.", "copyOwn": "Copiar o registro" },
+    "steps": {
+      "title": "Próximos passos", "editCanvas": "Editar na tela", "asReference": "Como referência", "asControl": "Como controle", "repeat": "Repetir ajustes",
+      "repeatAll": "Repetir tudo", "repeatNoSeed": "Repetir sem a semente", "repeatPrompt": "Repetir o prompt", "repeatSeed": "Repetir a semente", "repeatSize": "Repetir o tamanho",
+      "repeated": "Os ajustes estão no formulário.", "cannotRepeat": "Esta imagem não tem esse ajuste para repetir.", "cannotUpscale": "Esta imagem não pode ser ampliada agora.",
+      "openInCreate": "Abra a imagem em Criar para ampliá-la.", "stage5": "Chega junto com a tela de edição.", "stage6": "Chega junto com o controle por imagem.",
+      "referenceSoon": "A seção de referências ainda não está pronta.", "repeatWait": "O registro da imagem ainda está sendo lido.",
+      "modelsFailed": "Não foi possível ler a lista de modelos, então as configurações desta imagem não podem ser repetidas. Abra Criar e tente de novo.", "modelMissing": "O modelo desta imagem não está instalado. Instale-o ou repita só o texto, a semente ou o tamanho.", "modelCannotUpscale": "O modelo escolhido não consegue ampliar imagens. Escolha outro modelo em Criar.", "repeatFailed": "Não foi possível ler o registro da imagem, então suas configurações não podem ser repetidas. Abra a imagem de novo."
+    },
+    "compare": {
+      "title": "Comparar", "toggle": "Comparar duas imagens", "mode": "Modo de comparação", "curtain": "Cortina", "flicker": "Pisca", "difference": "Diferença",
+      "with": "Com", "choose": "Escolha uma imagem", "parent": "O original", "none": "Nada para comparar. Escolha outra imagem na tira ou abra uma imagem que tenha original.",
+      "close": "Fechar a comparação", "handle": "Divisor entre as duas imagens", "working": "Calculando a diferença", "failed": "Não foi possível calcular a diferença: {{reason}}",
+      "identical": "As imagens são idênticas.", "changed": "{{percent}}% dos pixels diferem.", "this": "Esta imagem", "other": "A outra imagem", "differenceImage": "Diferença de pixels entre as duas imagens",
+      "differentShape": "As duas imagens têm proporções diferentes ({{a}} e {{b}}), então a diferença de pixels seria incorreta. Compare imagens do mesmo formato, por exemplo uma imagem e sua cópia ampliada.", "pause": "Pausar a cintilação", "resume": "Retomar a cintilação", "pictureFailed": "Não foi possível carregar a outra imagem. Escolha outra."
+    }
   },
   "statusline": {
     "create": "criar",

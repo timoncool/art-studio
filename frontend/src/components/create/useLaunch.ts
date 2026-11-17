@@ -147,6 +147,8 @@ export function useLaunchKeys() {
       // the viewer is itself a modal; anything modal above it, or above the screen, keeps its keys
       if (document.querySelectorAll('[aria-modal="true"]').length > (state.viewing ? 1 : 0)) return;
       if (state.viewing) {
+        // the viewer's own upscale step names its refusal and stays open
+        if (key === "upscale") return;
         const { task } = shownOf(state);
         const unit = task?.units.find((one) => one.work === state.viewing);
         if (!task || !unit) return;
