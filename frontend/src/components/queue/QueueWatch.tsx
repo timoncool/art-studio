@@ -64,7 +64,6 @@ export default function QueueWatch() {
     void useQueue.getState().load();
     return () => { if (timer.current !== null) window.clearTimeout(timer.current); };
   }, []);
-  // a burst of notices (one order touches several pictures) is read once
   useChanged(QUEUE_CHANGED, (notice) => {
     if (notice.changed !== "queue" && notice.changed !== "everything") return;
     if (timer.current !== null) return;

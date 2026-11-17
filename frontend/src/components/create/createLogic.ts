@@ -69,9 +69,15 @@ export function recalled(task: TaskView, recipe: Recipe | null, models: ModelCar
   return formOf(recipe, { prompt: task.prompt, model: task.model, size: task.units[0]?.size, units: task.units.length }, models);
 }
 
-/** What a task's recipe gives back to the form when the task is not on this screen (made by an agent, or before a restart); null for a task that is not made from words. The seed stays the person's. */
-export function recalledOfRecipe(recipe: Recipe, models: ModelCard[]): Recalled | null {
-  if ((recipe.operation ?? "create") !== "create") return null;
+/** Why a task's recipe could not be given back to the form: its model is not in the list, its source picture is not among the pictures of the screen, the model cannot do the operation, or the form has no mode for it. */
+export type RecallFailure =
+  | { why: "model"; model: string }
+  | { why: "source" }
+  | { why: "mode"; model: string }
+  | { why: "operation"; operation: string };
+
+/** What a task's recipe gives back to the form when the task is not on this screen (made by an agent, or before a restart). The seed stays the person's. */
+export function recalledOfRecipe(recipe: Recipe, models: ModelCard[]): Recalled {
   const size = recipe.width != null && recipe.height != null ? { width: recipe.width, height: recipe.height } : undefined;
   const given = formOf(recipe, { prompt: recipe.prompt ?? "", model: recipe.model, size, units: recipe.count ?? 1 }, models);
   if (!given.aspect && size) given.exactSize = size;

@@ -195,7 +195,7 @@ describe("recall", () => {
       model: "m1", prompt: "a pier at dusk", negative: "blurry", width: 1360, height: 768, count: 3, steps: 32, seed: 99,
       loras: [{ asset: "style", weight: 1.25 }], references: [{ work: "w-ref" }],
     });
-    expect(given).toBe(true);
+    expect(given).toBeNull();
     expect(form()).toEqual({ modelId: "m1", prompt: "a pier at dusk", aspect: "16:9", count: 3, steps: "32", seed: "1234" });
     expect(useCreate.getState().negative).toBe("blurry");
     expect(useLora.getState().entries.map((entry) => [entry.asset, entry.weight])).toEqual([["style", 1.25]]);
@@ -207,9 +207,15 @@ describe("recall", () => {
     expect(useCreate.getState().exactSize).toEqual({ width: 1280, height: 720 });
   });
 
-  it("takes nothing from a recipe that is not a creation from words", () => {
+  it("takes nothing from a recipe of an operation the form has no mode for", () => {
     const before = form();
-    expect(useCreate.getState().recallRecipe({ model: "m1", prompt: "x", operation: "upscale" })).toBe(false);
+    expect(useCreate.getState().recallRecipe({ model: "m1", prompt: "x", operation: "fill" })).toEqual({ why: "operation", operation: "fill" });
+    expect(form()).toEqual(before);
+  });
+
+  it("takes nothing from a recipe whose model is not in the list, and says which", () => {
+    const before = form();
+    expect(useCreate.getState().recallRecipe({ model: "gone", prompt: "x", count: 4 })).toEqual({ why: "model", model: "gone" });
     expect(form()).toEqual(before);
   });
 

@@ -123,8 +123,6 @@ export type QueueTask = {
   id: string; status: QueueTaskStatus; count: number; units: QueueUnit[]; created_at?: number; stopping?: boolean; partial?: boolean;
   counts?: Record<string, number>; eta_s?: number | null; recipe?: Recipe; code?: string; error_text?: string;
 };
-/** The few facts of a job the queue screen reads: when it ran, in milliseconds. */
-export type QueueJob = { id: string; task?: string | null; status: string; started_at?: number | null; finished_at?: number | null };
 export const art = {
   models: () => call<{ models: ModelCard[] }>("/models").then((answer) => answer.models),
   plan: (recipe: Recipe) => post<Planned>("/tasks/plan", recipe),
@@ -146,9 +144,7 @@ export const art = {
   markWork: (id: string, marks: { favorite?: boolean; disliked?: boolean }) =>
     call<{ favorite: boolean; disliked: boolean }>(`/works/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(marks) }),
   cancelJob: (jobId: string) => post<unknown>(`/jobs/${encodeURIComponent(jobId)}/cancel`, {}),
-  // the queue: tasks and the orders over them
   queueTasks: () => call<{ tasks: QueueTask[]; queue: QueueState }>("/tasks"),
-  queueJobs: () => call<{ jobs: QueueJob[] }>("/jobs").then((answer) => answer.jobs),
   queuePause: () => post<QueueState>("/queue/pause", {}),
   queueResume: () => post<QueueState>("/queue/resume", {}),
   queueClearFinished: () => post<{ jobs: number; tasks: number }>("/jobs/clear", {}),

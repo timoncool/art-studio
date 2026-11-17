@@ -293,16 +293,6 @@ export function outcomeOf(task: TaskView): Outcome | null {
 }
 
 /** The tasks that were being made at the last look and have ended since; `seen` is updated to this look. */
-export function endedSince(seen: Set<string>, tasks: TaskView[]): { task: TaskView; outcome: Outcome }[] {
-  const ended: { task: TaskView; outcome: Outcome }[] = [];
-  for (const task of tasks) {
-    const outcome = outcomeOf(task);
-    if (outcome === null) seen.add(task.id);
-    else if (seen.delete(task.id)) ended.push({ task, outcome });
-  }
-  return ended;
-}
-
 /** A past recipe ready for another launch: what the picture was made of, without its seed and its count. */
 function reusable(recipe: Recipe): Recipe {
   const kept = { ...recipe };

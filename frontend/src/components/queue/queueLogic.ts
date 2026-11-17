@@ -1,5 +1,5 @@
 import type { ParseKeys } from "i18next";
-import type { QueueJob, QueuePlace, QueueState, QueueTask, QueueTaskStatus, QueueUnit, Recipe } from "../../lib/art";
+import type { QueuePlace, QueueTask, QueueTaskStatus, QueueUnit, Recipe } from "../../lib/art";
 import { remaining } from "../create/launch";
 import type { Words } from "../create/sections";
 
@@ -114,10 +114,13 @@ export function placeFor(tasks: QueueTask[], id: string, slot: Slot, inHand = fa
 
 export type Action = "stopAfter" | "stopNow" | "cancel" | "up" | "down" | "top" | "remove" | "restore" | "repeat" | "duplicate" | "open" | "retry" | "continue" | "discard";
 
+/** The operations whose recipe the Create form can take back: fill and edit have no mode there. */
+const DUPLICABLE = new Set(["create", "refine", "upscale", "extend"]);
+
 /** What can be done with a row now; an action that cannot be done is not offered. */
 export function actionsOf(row: QueueRow, waiting: number): Action[] {
   const made = row.made > 0 && row.firstWork !== null;
-  const again: Action[] = row.recipe ? (row.operation === "create" ? ["repeat", "duplicate"] : ["repeat"]) : [];
+  const again: Action[] = row.recipe ? (DUPLICABLE.has(row.operation) ? ["repeat", "duplicate"] : ["repeat"]) : [];
   switch (row.state) {
     case "running": return row.stopping === "now" ? [] : row.stopping === "after_current" ? ["stopNow"] : ["stopAfter", "stopNow"];
     case "waiting": {
@@ -173,9 +176,6 @@ export function runningLine(row: QueueRow, live: Live | null, now: number): Word
   return parts;
 }
 
-/** What the header of a batch row says: "37 of 120 · 2 failed". */
-export const batchOf = (row: QueueRow): { made: number; count: number; failed: number } => ({ made: row.made, count: row.count, failed: row.failed });
-
 export const UNDO_MS = 8000;
 
 export type Undo = { task: string; until: number };
@@ -185,13 +185,27 @@ export const livingUndo = (list: Undo[], now: number): Undo[] => list.filter((on
 
 export const LONG_RUN_MS = 60_000;
 
-/** Whether the task ran for longer than a minute by the queue's own clock: from the first picture's start to the last one's end. */
-export function ranLong(jobs: QueueJob[], task: string): boolean {
-  const mine = jobs.filter((job) => job.task === task);
-  const starts = mine.map((job) => job.started_at).filter((at): at is number => typeof at === "number");
-  const ends = mine.map((job) => job.finished_at).filter((at): at is number => typeof at === "number");
-  if (starts.length === 0 || ends.length === 0) return false;
-  return Math.max(...ends) - Math.min(...starts) >= LONG_RUN_MS;
+/** When the window first saw each task being made, in ms: the service forgets finished jobs, the window's own record is not pruned. */
+export type Starts = Map<string, number>;
+
+/**
+ * The starts after a look at the tasks. A task seen going from waiting (or any other state) to running starts now; a task first seen
+ * already running starts at its creation, the only start the service still names.
+ */
+export function startsOf(before: Starts, was: Map<string, QueueTaskStatus> | null, tasks: QueueTask[], now: number): Starts {
+  const next: Starts = new Map(before);
+  for (const task of tasks) {
+    if (task.status !== "running" || was?.get(task.id) === "running") continue;
+    const seen = was?.get(task.id);
+    next.set(task.id, seen === undefined && typeof task.created_at === "number" ? task.created_at * 1000 : now);
+  }
+  return new Map([...next].filter(([id]) => tasks.some((task) => task.id === id)));
+}
+
+/** Whether the task has been made for longer than a minute; false when nothing says when it began. */
+export function ranLong(starts: Starts, task: QueueTask, now: number): boolean {
+  const from = starts.get(task.id) ?? (typeof task.created_at === "number" ? task.created_at * 1000 : null);
+  return from !== null && now - from >= LONG_RUN_MS;
 }
 
 export type Ended = { id: string; outcome: "done" | "failed" };
@@ -209,9 +223,8 @@ export function endedBetween(before: Map<string, QueueTaskStatus> | null, tasks:
 
 export const statusesOf = (tasks: QueueTask[]): Map<string, QueueTaskStatus> => new Map(tasks.map((task) => [task.id, task.status]));
 
-/** The queue's header numbers; `today` counts the pictures of the library made since midnight. */
-export type Header = { running: number; waiting: number; today: number; paused: boolean };
-export const headerOf = (counts: Counts, queue: QueueState | null, today: number): Header => ({ running: counts.running, waiting: counts.waiting, today, paused: queue?.paused ?? false });
+/** Why the queue could not be read or an order did not go through: the service said no, the service was not reached, or the window itself could not do it. */
+export type QueueProblem = { kind: "refused" | "unreachable" | "window"; code: string; text: string };
 
 /** The first second of the local day. */
 export function startOfDay(now: number): number {

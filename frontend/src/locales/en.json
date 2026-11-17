@@ -33,9 +33,17 @@
     "openPanel": "Open the queue",
     "closePanel": "Close the queue",
     "rail": "{{n}} in the queue",
-    "refused": "The queue did not do it: {{text}}",
+    "refused": "The queue did not do it: {{text}} [{{code}}]",
+    "noModel": "The model of this task (“{{model}}”) is not installed, so the Create form was not filled. Install it on the Models screen, or Repeat the task as it was.",
+    "noSource": "The picture this task was made from is not among the latest pictures on Create, so the form was not filled. Find the picture in the library and make it again from there, or Repeat the task as it was.",
+    "noMode": "The model “{{model}}” cannot do this operation, so the form was not filled. Choose another model on Create, or Repeat the task as it was.",
+    "noResult": "The picture of this task is not among the latest pictures on Create, so it cannot be shown there. Find it in the library.",
+    "todayUnknown": "Made today: unknown",
+    "todayFailed": "The pictures made today could not be counted: {{text}} The number shows as unknown until the next successful read.",
+    "retryRead": "Try again",
+    "notMadeBare": "Not made.",
     "noForm": "The Create form could not be filled with this task. Open Create, wait until the models are loaded and try again.",
-    "problem": "The queue could not be read or changed: {{text}} Check that the studio service is running and try again.",
+    "problem": "The queue could not be read or changed: {{text}} [{{code}}]",
     "stop": "Stop",
     "stopping": "Stopping…",
     "stoppingAfter": "Stopping after this picture…",
@@ -78,7 +86,7 @@
       "extend": "Extension"
     },
     "phase": {
-      "starting": "Starting the engine",
+      "starting": "Started",
       "working": "Working",
       "preparing": "Preparing",
       "waiting_card": "Waiting for the graphics card",
@@ -93,7 +101,9 @@
     "fix": {
       "generic": "Retry the task. If it fails again, check on the Models screen that its model is installed and that the disk has free space.",
       "engine_stalled": "The engine stopped answering and was stopped. Retry the task; if it happens again, restart the studio.",
-      "broken": "Discard it to remove it from the list."
+      "broken": "Discard it to remove it from the list.",
+      "refused": "The list was read again and shows the queue as it is now. Check it and try again.",
+      "unreachable": "Check that the studio service is running, then try again."
     },
     "action": {
       "stopAfter": "After this picture",

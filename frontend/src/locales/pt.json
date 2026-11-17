@@ -33,9 +33,17 @@
     "openPanel": "Abrir a fila",
     "closePanel": "Fechar a fila",
     "rail": "{{n}} na fila",
-    "refused": "A fila não fez isso: {{text}}",
+    "refused": "A fila não fez isso: {{text}} [{{code}}]",
+    "noModel": "O modelo desta tarefa («{{model}}») não está instalado, então o formulário de Criar não foi preenchido. Instale-o na tela Modelos ou repita a tarefa como estava.",
+    "noSource": "A imagem de que esta tarefa partiu não está entre as últimas imagens de Criar, então o formulário não foi preenchido. Encontre a imagem na biblioteca e refaça a partir dela, ou repita a tarefa como estava.",
+    "noMode": "O modelo «{{model}}» não consegue fazer esta operação, então o formulário não foi preenchido. Escolha outro modelo em Criar ou repita a tarefa como estava.",
+    "noResult": "A imagem desta tarefa não está entre as últimas imagens de Criar, então não dá para mostrá-la lá. Procure-a na biblioteca.",
+    "todayUnknown": "Feitas hoje: desconhecido",
+    "todayFailed": "Não foi possível contar as imagens de hoje: {{text}} O número aparece como desconhecido até a próxima leitura bem-sucedida.",
+    "retryRead": "Tentar de novo",
+    "notMadeBare": "Não feita.",
     "noForm": "Não foi possível preencher o formulário de Criar com esta tarefa. Abra Criar, espere os modelos carregarem e tente de novo.",
-    "problem": "Não foi possível ler ou alterar a fila: {{text}} Verifique se o serviço do estúdio está em execução e tente de novo.",
+    "problem": "Não foi possível ler ou alterar a fila: {{text}} [{{code}}]",
     "stop": "Parar",
     "stopping": "Parando…",
     "stoppingAfter": "Vai parar depois desta imagem…",
@@ -78,7 +86,7 @@
       "extend": "Extensão"
     },
     "phase": {
-      "starting": "Iniciando o motor",
+      "starting": "Iniciada",
       "working": "Trabalhando",
       "preparing": "Preparando",
       "waiting_card": "Esperando a placa de vídeo",
@@ -93,7 +101,9 @@
     "fix": {
       "generic": "Repita a tarefa. Se falhar de novo, verifique na tela Modelos se o modelo dela está instalado e se o disco tem espaço livre.",
       "engine_stalled": "O motor parou de responder e foi parado. Repita a tarefa; se acontecer de novo, reinicie o estúdio.",
-      "broken": "Descarte-a para tirá-la da lista."
+      "broken": "Descarte-a para tirá-la da lista.",
+      "refused": "A lista foi lida de novo e mostra a fila como está agora. Confira e tente de novo.",
+      "unreachable": "Verifique se o serviço do estúdio está em execução e tente de novo."
     },
     "action": {
       "stopAfter": "Depois desta imagem",

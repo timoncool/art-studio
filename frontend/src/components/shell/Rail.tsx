@@ -31,7 +31,7 @@ export default function Rail() {
         {on && <span className="absolute -left-1 top-2.5 bottom-2.5 w-[3px] rounded-sm bg-[var(--color-accent)]" />}
         <Icon size={18} strokeWidth={1.75} />
         <span className="whitespace-nowrap">{t(`rail.${name}`)}</span>
-        {name === "queue" && badge > 0 && <span className={`rail-count mono${queued.interrupted > 0 ? " attention" : ""}`} aria-label={t("queue.rail", { n: badge })}>{badge}</span>}
+        {name === "queue" && badge > 0 && <span className={`rail-count mono${queued.interrupted > 0 ? " attention" : ""}`} role="img" aria-label={t("queue.rail", { n: badge })}>{badge}</span>}
       </button>
     );
   };

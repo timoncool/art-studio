@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { art, type ModelCard, type QueueTask, type QueueUnit, type Recipe } from "../src/lib/art";
+import { art, ArtError, type ModelCard, type QueueTask, type QueueUnit, type Recipe } from "../src/lib/art";
 import { useStore } from "../src/store";
 import {
-  actionsOf, activeCount, countsOf, endedBetween, livingUndo, movable, phaseKey, placeFor, ranLong, rowsOf, runningLine, secondsLeft, statusesOf, UNDO_MS,
+  actionsOf, activeCount, countsOf, endedBetween, livingUndo, movable, phaseKey, placeFor, ranLong, rowsOf, runningLine, secondsLeft, startsOf, statusesOf, UNDO_MS,
 } from "../src/components/queue/queueLogic";
 import { useQueue } from "../src/components/queue/queueStore";
 import { useCreate } from "../src/components/create/createStore";
@@ -140,14 +140,20 @@ describe("what a row offers", () => {
     expect(actionsOf(rowsOf([{ id: "x", status: "broken", count: 0, units: [] }])[0], 0)).toEqual(["discard"]);
   });
 
+  it("offers Duplicate for the operations the form can take back and only Repeat for the others", () => {
+    const of = (operation: NonNullable<Recipe["operation"]>) => offered(task("o", "done", [unit(0, "done")], { recipe: recipe({ operation }) }));
+    for (const operation of ["create", "refine", "upscale", "extend"] as const) expect(of(operation)).toEqual(["repeat", "duplicate"]);
+    for (const operation of ["fill", "edit"] as const) expect(of(operation)).toEqual(["repeat"]);
+  });
+
   it("offers Put back to a removed task and repeat and duplicate to a finished one", () => {
     expect(offered(task("g", "removed", [unit(0, "removed")]))).toEqual(["restore", "cancel"]);
     expect(offered(task("d", "done", [unit(0, "done", { work: "w" })]))).toEqual(["repeat", "duplicate", "open"]);
     expect(offered(task("f", "failed", [unit(0, "error")]))).toEqual(["retry", "repeat", "duplicate"]);
   });
 
-  it("does not offer duplication for what is not made from words", () => {
-    expect(offered(task("u", "done", [unit(0, "done", { work: "w" })], { recipe: recipe({ operation: "upscale" }) }))).toEqual(["repeat", "open"]);
+  it("does not offer duplication for what the form has no mode for", () => {
+    expect(offered(task("u", "done", [unit(0, "done", { work: "w" })], { recipe: recipe({ operation: "fill" }) }))).toEqual(["repeat", "open"]);
   });
 });
 
@@ -181,16 +187,36 @@ describe("the line of a task being made", () => {
 });
 
 describe("the end of a long task", () => {
-  it("is a task that ran for a minute by the queue's clock", () => {
-    const jobs = [
-      { id: "a", task: "t", status: "done", started_at: 1_000, finished_at: 40_000 },
-      { id: "b", task: "t", status: "done", started_at: 40_000, finished_at: 61_000 },
-      { id: "c", task: "other", status: "done", started_at: 0, finished_at: 5_000 },
-    ];
-    expect(ranLong(jobs, "t")).toBe(true);
-    expect(ranLong(jobs, "other")).toBe(false);
-    expect(ranLong(jobs, "missing")).toBe(false);
-    expect(ranLong([{ id: "x", task: "t", status: "running", started_at: 1 }], "t")).toBe(false);
+  const NOW = 1_000_000_000;
+  it("starts a task when the window sees it go from waiting to running, and not when it only waited", () => {
+    const waits = [task("t", "queued", [unit(0, "queued", { position: 1 })], { created_at: NOW / 1000 - 600 })];
+    let starts = startsOf(new Map(), statusesOf(waits), waits, NOW - 100_000);
+    expect(starts.size).toBe(0);
+    const runs = [task("t", "running", [unit(0, "running")], { created_at: NOW / 1000 - 600 })];
+    starts = startsOf(starts, statusesOf(waits), runs, NOW - 90_000);
+    expect(starts.get("t")).toBe(NOW - 90_000);
+    expect(ranLong(starts, runs[0], NOW)).toBe(true);
+    expect(ranLong(starts, runs[0], NOW - 40_000)).toBe(false);
+    expect(startsOf(starts, statusesOf(runs), runs, NOW).get("t")).toBe(NOW - 90_000);
+  });
+
+  it("starts a task first seen already running at its creation, and forgets a task that left the list", () => {
+    const runs = [task("t", "running", [unit(0, "running")], { created_at: 5_000 })];
+    const starts = startsOf(new Map(), null, runs, NOW);
+    expect(starts.get("t")).toBe(5_000_000);
+    expect(startsOf(starts, statusesOf(runs), [], NOW).size).toBe(0);
+  });
+
+  it("still measures a long batch after the service forgot its jobs", () => {
+    const batch = (status: QueueTask["status"]) => task("big", status, Array.from({ length: 120 }, (_, index) => unit(index, status === "done" ? "done" : "running")), { created_at: NOW / 1000 - 400 });
+    const before = [task("big", "queued", [unit(0, "queued", { position: 1 })])];
+    const starts = startsOf(new Map(), statusesOf(before), [batch("running")], NOW - 300_000);
+    expect(ranLong(startsOf(starts, statusesOf([batch("running")]), [batch("done")], NOW), batch("done"), NOW)).toBe(true);
+  });
+
+  it("is not long for a task nothing says when it began", () => {
+    const bare = task("t", "done", [unit(0, "done")], { created_at: undefined });
+    expect(ranLong(new Map(), bare, NOW)).toBe(false);
   });
 
   it("names a task that ended well or badly since the last look, not a stop and not the first look", () => {
@@ -220,7 +246,6 @@ describe("the orders of the window", () => {
     vi.stubGlobal("EventSource", class { onmessage = null; close() {} });
     useQueue.setState({ tasks: [], asked: {}, undo: [], selected: null, problem: null, loaded: false, live: null });
     vi.spyOn(art, "works").mockResolvedValue({ works: [], next: null });
-    vi.spyOn(art, "queueJobs").mockResolvedValue([]);
     const note = (name: string) => (...args: unknown[]) => { calls.push([name, ...args]); return Promise.resolve({} as never); };
     vi.spyOn(art, "taskMove").mockImplementation(note("move"));
     vi.spyOn(art, "taskRemove").mockImplementation(note("remove"));
@@ -264,10 +289,10 @@ describe("the orders of the window", () => {
 
   it("does not keep an undo for a removal the service refused", async () => {
     await given([waiting("a", [1])]);
-    vi.spyOn(art, "taskRemove").mockRejectedValue(new Error("not waiting"));
+    vi.spyOn(art, "taskRemove").mockRejectedValue(new ArtError("not_waiting", "not waiting", {}));
     await useQueue.getState().remove("a");
     expect(useQueue.getState().undo).toEqual([]);
-    expect(useQueue.getState().problem).toBe("not waiting");
+    expect(useQueue.getState().problem).toEqual({ kind: "refused", code: "not_waiting", text: "not waiting" });
   });
 
   it("continues or discards what a restart interrupted", async () => {
@@ -286,11 +311,40 @@ describe("the orders of the window", () => {
     expect(useQueue.getState().asked).toEqual({});
   });
 
-  it("shows the service's words when an order is refused", async () => {
+  it("tells a refusal of the service from a service that was not reached", async () => {
     await given([waiting("a", [1])]);
-    vi.spyOn(art, "queuePause").mockRejectedValue(new Error("no answer from the service"));
+    vi.spyOn(art, "queuePause").mockRejectedValue(new Error("Failed to fetch"));
     await useQueue.getState().pause();
-    expect(useQueue.getState().problem).toBe("no answer from the service");
+    expect(useQueue.getState().problem).toEqual({ kind: "unreachable", code: "unreachable", text: "Failed to fetch" });
+    vi.spyOn(art, "queueResume").mockRejectedValue(new ArtError("nothing_to_do", "the queue is not paused", {}));
+    await useQueue.getState().resume();
+    expect(useQueue.getState().problem).toEqual({ kind: "refused", code: "nothing_to_do", text: "the queue is not paused" });
+  });
+
+  it("shows the count of today as unknown, with the reason, when the library cannot be read", async () => {
+    vi.spyOn(art, "works").mockRejectedValue(new Error("library down"));
+    await given([]);
+    await vi.waitFor(() => expect(useQueue.getState().problem?.code).toBe("works_unreadable"));
+    expect(useQueue.getState().today).toBeNull();
+    expect(useQueue.getState().problem?.text).toContain("library down");
+  });
+
+  it("opens the picture the row names, not the first one of the task", async () => {
+    const shownTask = (id: string, works: (string | null)[]) => ({ id, prompt: "p", model: "m1", operation: "create", units: works.map((work, index) => ({ jobId: null, index, seed: index, status: work ? "done" : "error", position: null, stage: null, step: 0, steps: 0, pct: 100, frame: 0, work, size: { width: 1, height: 1 }, error: null, refusal: {} })) }) as never;
+    await given([task("batch", "failed", [unit(0, "error", { error: "x" }), unit(1, "done", { work: "w2" })], { count: 2 })]);
+    useCreate.setState({ loaded: true, models: [model], tasks: [shownTask("batch", [null, "w2"])], activeTask: null, activeUnit: 0, load: vi.fn(async () => {}) });
+    useStore.setState({ section: "queue" });
+    await useQueue.getState().open("batch");
+    expect([useCreate.getState().activeTask, useCreate.getState().activeUnit, useStore.getState().section]).toEqual(["batch", 1, "create"]);
+  });
+
+  it("says so, and stays on the queue, when the picture is not among those Create holds", async () => {
+    await given([task("old", "done", [unit(0, "done", { work: "w-old" })])]);
+    useCreate.setState({ loaded: true, models: [model], tasks: [], activeTask: null, load: vi.fn(async () => {}) });
+    useStore.setState({ section: "queue" });
+    await useQueue.getState().open("old");
+    expect(useQueue.getState().problem?.code).toBe("result_missing");
+    expect(useStore.getState().section).toBe("queue");
   });
 
   it("counts the pictures made today from the library", async () => {
@@ -309,13 +363,11 @@ describe("the orders of the window", () => {
       static permission: NotificationPermission = "granted";
       constructor(title: string, options?: NotificationOptions) { shown.push({ title, options }); }
     }
-    const long = (id: string) => [{ id: `${id}-0`, task: id, status: "done", started_at: 1_000, finished_at: 90_000 }];
-    const ending = async (id: string, status: QueueTask["status"], jobs: ReturnType<typeof long>) => {
-      await given([task(id, "running", [unit(0, "running")])]);
-      vi.spyOn(art, "queueJobs").mockResolvedValue(jobs);
-      await given([task(id, status, [unit(0, status === "done" ? "done" : "error")])]);
-      if (status !== "cancelled") await vi.waitFor(() => expect(art.queueJobs).toHaveBeenCalled());
-      await new Promise((resolve) => setTimeout(resolve, 0));
+    const startedAgo = (seconds: number) => Math.floor(Date.now() / 1000) - seconds;
+    const long = (id: string) => ({ id, ago: 90 });
+    const ending = async (id: string, status: QueueTask["status"], run: { ago: number }) => {
+      await given([task(id, "running", [unit(0, "running")], { created_at: startedAgo(run.ago) })]);
+      await given([task(id, status, [unit(0, status === "done" ? "done" : "error")], { created_at: startedAgo(run.ago) })]);
     };
     beforeEach(() => {
       shown.length = 0;
@@ -331,7 +383,7 @@ describe("the orders of the window", () => {
     });
 
     it("is none for a short task, while the window has the focus, or without the permission", async () => {
-      await ending("short1", "done", [{ id: "s", task: "short1", status: "done", started_at: 1_000, finished_at: 9_000 }]);
+      await ending("short1", "done", { ago: 8 });
       expect(shown).toHaveLength(0);
       vi.spyOn(document, "hasFocus").mockReturnValue(true);
       await ending("long2", "done", long("long2"));
@@ -352,12 +404,45 @@ describe("the orders of the window", () => {
     await given([task("d", "done", [unit(0, "done", { work: "w" })], { recipe: recipe({ prompt: "a pier at dusk", count: 3 }) })]);
     useCreate.setState({ loaded: true, models: [], prompt: "typed" });
     expect(await useQueue.getState().duplicate("d")).toBe(false);
-    expect(useQueue.getState().problem).toContain("could not be filled");
+    expect(useQueue.getState().problem?.text).toContain("could not be filled");
     expect(useCreate.getState().prompt).toBe("typed");
     useCreate.setState({ models: [model], modelId: "m1" });
     useStore.setState({ section: "queue" });
     expect(await useQueue.getState().duplicate("d")).toBe(true);
     expect([useCreate.getState().prompt, useCreate.getState().count, useStore.getState().section]).toEqual(["a pier at dusk", 3, "create"]);
+  });
+
+  it("does not fill the form of a task whose model is gone, and names the model", async () => {
+    await given([task("d", "done", [unit(0, "done", { work: "w" })], { recipe: recipe({ model: "gone-model", prompt: "other" }) })]);
+    useCreate.setState({ loaded: true, models: [model], modelId: "m1", prompt: "typed" });
+    useStore.setState({ section: "queue" });
+    expect(await useQueue.getState().duplicate("d")).toBe(false);
+    expect(useQueue.getState().problem?.code).toBe("form_model");
+    expect(useQueue.getState().problem?.text).toContain("gone-model");
+    expect([useCreate.getState().prompt, useCreate.getState().modelId, useStore.getState().section]).toEqual(["typed", "m1", "queue"]);
+  });
+
+  it("opens an enlargement on its source picture with the task's factor", async () => {
+    const canUpscale = { ...model, caps: { ...model.caps, upscale: true } } as ModelCard;
+    const shownTask = { id: "src", prompt: "p", model: "m1", operation: "create", units: [{ jobId: null, index: 0, seed: 1, status: "done", position: null, stage: null, step: 0, steps: 0, pct: 100, frame: 0, work: "w-src", size: { width: 512, height: 512 }, error: null, refusal: {} }] } as never;
+    await given([task("up", "done", [unit(0, "done", { work: "w-up" })], { recipe: recipe({ operation: "upscale", source: { work: "w-src" }, upscale: { factor: 4 } }) })]);
+    useCreate.setState({ loaded: true, models: [canUpscale], modelId: "m1", tasks: [shownTask], activeTask: null, activeUnit: 0, mode: null });
+    useStore.setState({ section: "queue" });
+    expect(await useQueue.getState().duplicate("up")).toBe(true);
+    expect([useCreate.getState().mode, useCreate.getState().factor, useCreate.getState().activeTask, useStore.getState().section]).toEqual(["upscale", 4, "src", "create"]);
+  });
+
+  it("says why when the source picture of an extension is not on Create, and when the model cannot extend", async () => {
+    const extension = recipe({ operation: "extend", source: { work: "w-src" }, extend: { left: 0, right: 64, top: 0, bottom: 0 } });
+    await given([task("ex", "done", [unit(0, "done", { work: "w-ex" })], { recipe: extension })]);
+    useCreate.setState({ loaded: true, models: [model], modelId: "m1", tasks: [], mode: null });
+    expect(await useQueue.getState().duplicate("ex")).toBe(false);
+    expect(useQueue.getState().problem?.code).toBe("form_source");
+    const shownTask = { id: "src", prompt: "p", model: "m1", operation: "create", units: [{ jobId: null, index: 0, seed: 1, status: "done", position: null, stage: null, step: 0, steps: 0, pct: 100, frame: 0, work: "w-src", size: { width: 512, height: 512 }, error: null, refusal: {} }] } as never;
+    useCreate.setState({ tasks: [shownTask] });
+    expect(await useQueue.getState().duplicate("ex")).toBe(false);
+    expect(useQueue.getState().problem?.code).toBe("form_mode");
+    expect(useCreate.getState().mode).toBeNull();
   });
 
   it("loads the Create models first when the window opened on the queue", async () => {

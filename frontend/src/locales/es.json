@@ -33,9 +33,17 @@
     "openPanel": "Abrir la cola",
     "closePanel": "Cerrar la cola",
     "rail": "{{n}} en la cola",
-    "refused": "La cola no lo hizo: {{text}}",
+    "refused": "La cola no lo hizo: {{text}} [{{code}}]",
+    "noModel": "El modelo de esta tarea («{{model}}») no está instalado, así que no se rellenó el formulario de Crear. Instálalo en la pantalla Modelos o repite la tarea tal como era.",
+    "noSource": "La imagen con la que se hizo esta tarea no está entre las últimas imágenes de Crear, así que no se rellenó el formulario. Busca la imagen en la biblioteca y vuelve a hacerla desde allí, o repite la tarea tal como era.",
+    "noMode": "El modelo «{{model}}» no puede hacer esta operación, así que no se rellenó el formulario. Elige otro modelo en Crear o repite la tarea tal como era.",
+    "noResult": "La imagen de esta tarea no está entre las últimas imágenes de Crear, así que no se puede mostrar allí. Búscala en la biblioteca.",
+    "todayUnknown": "Hechas hoy: desconocido",
+    "todayFailed": "No se pudieron contar las imágenes de hoy: {{text}} El número se muestra como desconocido hasta la próxima lectura correcta.",
+    "retryRead": "Reintentar",
+    "notMadeBare": "No se hizo.",
     "noForm": "No se pudo rellenar el formulario de Crear con esta tarea. Abre Crear, espera a que carguen los modelos y vuelve a intentarlo.",
-    "problem": "No se pudo leer o cambiar la cola: {{text}} Comprueba que el servicio del estudio está en marcha y vuelve a intentarlo.",
+    "problem": "No se pudo leer o cambiar la cola: {{text}} [{{code}}]",
     "stop": "Detener",
     "stopping": "Deteniendo…",
     "stoppingAfter": "Se detendrá tras esta imagen…",
@@ -78,7 +86,7 @@
       "extend": "Extensión"
     },
     "phase": {
-      "starting": "Iniciando el motor",
+      "starting": "Iniciada",
       "working": "Trabajando",
       "preparing": "Preparando",
       "waiting_card": "Esperando la tarjeta gráfica",
@@ -93,7 +101,9 @@
     "fix": {
       "generic": "Repite la tarea. Si vuelve a fallar, comprueba en la pantalla Modelos que su modelo está instalado y que el disco tiene espacio libre.",
       "engine_stalled": "El motor dejó de responder y se detuvo. Repite la tarea; si vuelve a pasar, reinicia el estudio.",
-      "broken": "Descártala para quitarla de la lista."
+      "broken": "Descártala para quitarla de la lista.",
+      "refused": "La lista se ha vuelto a leer y muestra la cola tal como está ahora. Revísala y vuelve a intentarlo.",
+      "unreachable": "Comprueba que el servicio del estudio está en marcha y vuelve a intentarlo."
     },
     "action": {
       "stopAfter": "Tras esta imagen",

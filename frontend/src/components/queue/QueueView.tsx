@@ -7,7 +7,8 @@ import type { Operation } from "../../lib/art";
 import { useEscapeLayer } from "../../lib/escape";
 import { comboOf, typingIn } from "../../lib/shortcuts";
 import { useNow } from "../create/useLaunch";
-import { actionsOf, countsOf, runningLine, rowsOf, type Action, type Live, type QueueRow } from "./queueLogic";
+import type { TFunction } from "i18next";
+import { actionsOf, countsOf, runningLine, rowsOf, type Action, type Live, type QueueProblem, type QueueRow } from "./queueLogic";
 import { runAction } from "./queueActions";
 import { useQueue } from "./queueStore";
 import "./queue.css";
@@ -70,7 +71,8 @@ function Problem({ row }: { row: QueueRow }) {
   const fix = FIXES[row.problem.code];
   return (
     <span className="qu-problem" role="status">
-      {row.state === "failed" ? t("queue.notMade", { text: row.problem.text, code: row.problem.code }) : t("queue.codeOf", { code: row.problem.code })}
+      {row.state === "failed" && row.problem.text ? t("queue.notMade", { text: row.problem.text, code: row.problem.code })
+        : row.state === "failed" ? `${t("queue.notMadeBare")} ${t("queue.codeOf", { code: row.problem.code })}` : t("queue.codeOf", { code: row.problem.code })}
       {" "}
       {row.state === "failed" ? t(fix ?? "queue.fix.generic") : t("queue.fix.broken")}
     </span>
@@ -147,6 +149,13 @@ function Row({ row, waiting, live, now, selected, onSelect, drag }: RowProps) {
   );
 }
 
+/** What happened, its code in brackets, then what to do; a refusal of the window's own carries its whole sentence. */
+function problemWords(problem: QueueProblem, t: TFunction): string {
+  if (problem.kind === "window") return `${problem.text} [${problem.code}]`;
+  const what = t(problem.kind === "refused" ? "queue.refused" : "queue.problem", { text: problem.text, code: problem.code });
+  return `${what} ${t(problem.kind === "refused" ? "queue.fix.refused" : "queue.fix.unreachable")}`;
+}
+
 /** The queue as a list with its header: the screen and the slide-out panel show this one. */
 export default function QueueView({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation();
@@ -156,7 +165,6 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
   const live = useQueue((s) => s.live);
   const selected = useQueue((s) => s.selected);
   const problem = useQueue((s) => s.problem);
-  const refused = useQueue((s) => s.refused);
   const loaded = useQueue((s) => s.loaded);
   const today = useQueue((s) => s.today);
   const rows = useMemo(() => rowsOf(tasks, asked), [tasks, asked]);
@@ -202,7 +210,7 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
         <span className="qu-nums mono">
           <span>{t("queue.now", { n: counts.running })}</span>
           <span>{t("queue.waiting", { n: counts.waiting })}</span>
-          <span>{t("queue.today", { n: today })}</span>
+          <span>{today === null ? t("queue.todayUnknown") : t("queue.today", { n: today })}</span>
           {paused && <b className="qu-paused">{t("queue.paused")}</b>}
         </span>
         <span className="qu-grow" />
@@ -214,7 +222,8 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
       {paused && <p className="qu-note">{t("queue.pausedWhy")}</p>}
       {problem && (
         <p className="qu-error" role="alert">
-          <span>{t(refused ? "queue.refused" : "queue.problem", { text: problem })}</span>
+          <span>{problemWords(problem, t)}</span>
+          {problem.kind === "unreachable" && <button type="button" className="qu-btn" onClick={() => void useQueue.getState().load()}><RefreshCw size={14} />{t("queue.retryRead")}</button>}
           <button type="button" className="qu-btn icon quiet" {...named(t("a11y.close"))} onClick={() => useQueue.getState().dismiss()}><X size={14} /></button>
         </p>
       )}

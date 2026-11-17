@@ -33,9 +33,17 @@
     "openPanel": "Ouvrir la file",
     "closePanel": "Fermer la file",
     "rail": "{{n}} dans la file",
-    "refused": "La file ne l’a pas fait : {{text}}",
+    "refused": "La file ne l’a pas fait : {{text}} [{{code}}]",
+    "noModel": "Le modèle de cette tâche (« {{model}} ») n’est pas installé, le formulaire Créer n’a donc pas été rempli. Installez-le sur l’écran Modèles ou répétez la tâche telle quelle.",
+    "noSource": "L’image dont cette tâche est partie ne figure pas parmi les dernières images de Créer, le formulaire n’a donc pas été rempli. Retrouvez l’image dans la bibliothèque et refaites-la à partir de là, ou répétez la tâche telle quelle.",
+    "noMode": "Le modèle « {{model}} » ne peut pas faire cette opération, le formulaire n’a donc pas été rempli. Choisissez un autre modèle dans Créer ou répétez la tâche telle quelle.",
+    "noResult": "L’image de cette tâche ne figure pas parmi les dernières images de Créer, elle ne peut donc pas y être affichée. Retrouvez-la dans la bibliothèque.",
+    "todayUnknown": "Faites aujourd’hui : inconnu",
+    "todayFailed": "Les images d’aujourd’hui n’ont pas pu être comptées : {{text}} Le nombre reste affiché comme inconnu jusqu’à la prochaine lecture réussie.",
+    "retryRead": "Réessayer",
+    "notMadeBare": "Non faite.",
     "noForm": "Le formulaire Créer n’a pas pu être rempli avec cette tâche. Ouvrez Créer, attendez le chargement des modèles et réessayez.",
-    "problem": "La file n’a pas pu être lue ou modifiée : {{text}} Vérifiez que le service du studio tourne, puis réessayez.",
+    "problem": "La file n’a pas pu être lue ou modifiée : {{text}} [{{code}}]",
     "stop": "Arrêter",
     "stopping": "Arrêt en cours…",
     "stoppingAfter": "S’arrêtera après cette image…",
@@ -78,7 +86,7 @@
       "extend": "Extension"
     },
     "phase": {
-      "starting": "Démarrage du moteur",
+      "starting": "Démarrée",
       "working": "Travail en cours",
       "preparing": "Préparation",
       "waiting_card": "Attente de la carte graphique",
@@ -93,7 +101,9 @@
     "fix": {
       "generic": "Relancez la tâche. Si elle échoue encore, vérifiez sur l’écran Modèles que son modèle est installé et que le disque a de la place.",
       "engine_stalled": "Le moteur ne répondait plus et a été arrêté. Relancez la tâche ; si cela se reproduit, redémarrez le studio.",
-      "broken": "Abandonnez-la pour la retirer de la liste."
+      "broken": "Abandonnez-la pour la retirer de la liste.",
+      "refused": "La liste a été relue et montre la file telle qu’elle est maintenant. Vérifiez-la, puis réessayez.",
+      "unreachable": "Vérifiez que le service du studio tourne, puis réessayez."
     },
     "action": {
       "stopAfter": "Après cette image",
