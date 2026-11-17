@@ -121,6 +121,8 @@
       "soonFor": "{{name}}: aún no conectado",
       "dice": "Un prompt listo al azar",
       "diceFailed": "No se pudo obtener un prompt ({{detail}}).",
+      "diceBundled": "El estudio no dio un prompt ({{detail}}); se puso un ejemplo del programa. Inténtalo de nuevo para obtener el del estudio.",
+      "wildcardsFailed": "No se pudieron leer los nombres de los wildcards ({{detail}}), así que no se sugieren.",
       "diceEmpty": "la fuente devolvió un prompt vacío",
       "retry": "Reintentar",
       "replaced": "Se ha reemplazado el prompt.",

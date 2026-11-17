@@ -121,6 +121,8 @@
       "soonFor": "{{name}}：尚未接入",
       "dice": "随机现成提示词",
       "diceFailed": "无法获取提示词（{{detail}}）。",
+      "diceBundled": "工作室没有给出提示词（{{detail}}），已放入程序自带的示例。再试一次可获取工作室的提示词。",
+      "wildcardsFailed": "无法读取通配符名称（{{detail}}），因此不会给出建议。",
       "diceEmpty": "来源返回了空提示词",
       "retry": "重试",
       "replaced": "提示词已被替换。",
