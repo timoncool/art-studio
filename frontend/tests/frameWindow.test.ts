@@ -81,12 +81,12 @@ describe("the notice with Undo in the window", () => {
 });
 
 describe("the layouts in the header", () => {
-  const open: Record<string, boolean> = { "create.tasks": false, "create.settings": true, help: false };
+  const open: Record<string, boolean> = { "create.tasks": false, "create.settings": false, help: false };
   const listeners = new Set<() => void>();
   const set = (id: string, value: boolean) => act(async () => { open[id] = value; listeners.forEach((tell) => tell()); });
   let stops: (() => void)[] = [];
   beforeEach(() => {
-    Object.assign(open, { "create.tasks": false, "create.settings": true, help: false });
+    Object.assign(open, { "create.tasks": false, "create.settings": false, help: false });
     stops = Object.keys(open).map((id) => registerPanel({
       id, read: () => open[id], write: (value) => { open[id] = value; listeners.forEach((tell) => tell()); },
       subscribe: (changed) => { listeners.add(changed); return () => { listeners.delete(changed); }; },
@@ -100,14 +100,14 @@ describe("the layouts in the header", () => {
     await mount(Menu);
     expect(button()?.textContent).toBe("Create");
     expect(document.querySelector("[data-layout-changed]")).toBeNull();
-    await set("create.settings", false);
+    await set("create.settings", true);
     expect(document.querySelector("[data-layout-changed]")).not.toBeNull();
     expect(button()?.getAttribute("aria-label")).toBe("Layout: Create, the panels differ from the saved layout");
   });
 
   it("saves the panels under a name, lists the layout with its keys and switches back", async () => {
     await mount(Menu, UndoHost);
-    await set("create.tasks", true);
+    await set("create.settings", true);
     await click(button());
     const name = document.querySelector<HTMLInputElement>('input[aria-label="Name of the layout"]')!;
     await click(named("Save the layout"));
@@ -121,10 +121,10 @@ describe("the layouts in the header", () => {
     const rows = Array.from(document.querySelectorAll('[role="menuitemradio"]')).map((row) => row.textContent);
     expect(rows).toEqual(["CreateAlt+1", "WideAlt+2"]);
     await click(byText('[role="menuitemradio"]', "Create"));
-    expect(open["create.tasks"]).toBe(false);
+    expect(open["create.settings"]).toBe(false);
     expect(document.querySelector("[data-undo-notice]")?.textContent).toContain("The layout changed the panels.");
     await click(byText("[data-undo-notice] button", "Undo"));
-    expect(open["create.tasks"]).toBe(true);
+    expect(open["create.settings"]).toBe(true);
     expect(button()?.textContent).toBe("Wide");
   });
 

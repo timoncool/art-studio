@@ -17,14 +17,14 @@ const TITLE: Partial<Record<ChipId, ParseKeys<"t">>> = {
   connection: "frame.chip.offlineTitle", device: "frame.chip.deviceTitle", model: "frame.chip.modelTitle", queue: "frame.chip.queueTitle", notices: "frame.chip.noticesTitle",
 };
 
-type Read = { online: boolean; device: string | null; engines: EnginesStatus | null; queue: QueueState | null };
+type Read = { online: boolean; engines: EnginesStatus | null; queue: QueueState | null };
 
-/** What the service says now. A request that never reached it is a lost connection; an answer with an error is the
- * service speaking, and the status line keeps what it showed. */
+/** What the service holds and queues now. A request that never reached it is a lost connection; an answer with an
+ * error is the service speaking, and the status line keeps what it showed. */
 async function readFacts(): Promise<Read | "offline" | null> {
   try {
-    const [settings, engines, queue] = await Promise.all([api.engineSettings(), frameApi.engines(), frameApi.queue()]);
-    return { online: true, device: slot(settings.selection, "local_backend") ?? null, engines, queue };
+    const [engines, queue] = await Promise.all([frameApi.engines(), frameApi.queue()]);
+    return { online: true, engines, queue };
   } catch (problem) {
     if (problem instanceof TypeError) return "offline";
     console.error("[ERROR] the status line could not be read:", problem);
@@ -32,11 +32,22 @@ async function readFacts(): Promise<Read | "offline" | null> {
   }
 }
 
+/** Where pictures are counted, as the settings say; null while no device is chosen. */
+async function readDevice(): Promise<string | null | undefined> {
+  try {
+    return slot((await api.engineSettings()).selection, "local_backend") ?? null;
+  } catch (problem) {
+    if (!(problem instanceof TypeError)) console.error("[ERROR] the device of the status line could not be read:", problem);
+    return undefined;
+  }
+}
+
 /** The left part of the status line: where pictures are counted, the model held in memory, and a chip for each thing
  * that is not quiet (a lost connection, a waiting or paused queue, unseen errors). */
 export default function StatusChips() {
   const { t } = useTranslation();
-  const [read, setRead] = useState<Read>({ online: true, device: null, engines: null, queue: null });
+  const [read, setRead] = useState<Read>({ online: true, engines: null, queue: null });
+  const [device, setDevice] = useState<string | null>(null);
   const models = useCreate((s) => s.models);
   const seenAt = useFrame((s) => s.journalSeenAt);
   const unseenErrors = useStore((s) => s.activities.filter((line) => line.kind === "error" && line.t > seenAt).length);
@@ -45,24 +56,27 @@ export default function StatusChips() {
     if (next === "offline") setRead((before) => ({ ...before, online: false }));
     else if (next) setRead(next);
   }), []);
+  // The settings are read when they change, not on the clock: the hub counts a read of them as a use of the program.
+  const loadDevice = useCallback(() => readDevice().then((next) => { if (next !== undefined) setDevice(next); }), []);
   useEffect(() => {
     void load();
+    void loadDevice();
     const tick = window.setInterval(() => void load(), POLL_MS);
-    const again = () => void load();
+    const again = () => void loadDevice();
     window.addEventListener(SELECTION_CHANGED, again);
     return () => {
       window.clearInterval(tick);
       window.removeEventListener(SELECTION_CHANGED, again);
     };
-  }, [load]);
+  }, [load, loadDevice]);
   useChanged(JOBS_CHANGED, () => void load());
-  useChanged(SETTINGS_CHANGED, () => void load());
+  useChanged(SETTINGS_CHANGED, () => void loadDevice());
 
   const held = read.engines?.loaded ?? null;
   const card = held ? models.find((model) => model.id === held.set) ?? models.find((model) => model.family === held.family) : undefined;
   const chips = chipsOf({
     online: read.online,
-    device: read.device,
+    device,
     loaded: held ? { name: card?.name ?? held.set, vramBytes: held.vram_bytes } : null,
     queue: read.queue,
     unseenErrors,

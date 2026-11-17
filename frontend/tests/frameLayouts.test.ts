@@ -61,14 +61,14 @@ describe("layouts in the window", () => {
   beforeEach(() => {
     localStorage.clear();
     for (const item of useUndo.getState().items) useUndo.getState().dismiss(item.id);
-    Object.assign(open, { "create.tasks": false, "create.settings": true, help: false });
+    Object.assign(open, { "create.tasks": false, "create.settings": false, help: false });
     useLayouts.setState({ kept: { custom: [], active: BUILT_IN_ID } });
     stops = ["create.tasks", "create.settings", "help"].map((id) => registerPanel(port(id)));
   });
   afterEach(() => stops.forEach((stop) => stop()));
 
   it("follows the panels as they open and close", () => {
-    expect(useLayouts.getState().now).toEqual({ "create.tasks": false, "create.settings": true, help: false });
+    expect(useLayouts.getState().now).toEqual({ "create.tasks": false, "create.settings": false, help: false });
     port("help").write(true);
     expect(useLayouts.getState().now.help).toBe(true);
     expect(differs(BUILT_IN_PANELS, useLayouts.getState().now)).toBe(true);
@@ -76,7 +76,7 @@ describe("layouts in the window", () => {
 
   it("saves the panels under a name, keeps them over a restart, and restores them", () => {
     port("create.tasks").write(true);
-    port("create.settings").write(false);
+    port("create.settings").write(true);
     useLayouts.getState().saveAs("  Wide  ");
     const saved = useLayouts.getState().kept;
     expect(saved.custom.map((layout) => layout.name)).toEqual(["Wide"]);
@@ -84,11 +84,16 @@ describe("layouts in the window", () => {
     expect(parseKept(localStorage.getItem("art-studio:layouts") ?? "")).toEqual(saved);
 
     useLayouts.getState().apply(BUILT_IN_ID);
-    expect(open).toEqual({ "create.tasks": false, "create.settings": true, help: false });
+    expect(open).toEqual({ "create.tasks": true, "create.settings": false, help: false });
     expect(useLayouts.getState().kept.active).toBe(BUILT_IN_ID);
 
+    port("create.tasks").write(false);
     useLayouts.getState().apply(saved.custom[0].id);
-    expect(open).toEqual({ "create.tasks": true, "create.settings": false, help: false });
+    expect(open).toEqual({ "create.tasks": true, "create.settings": true, help: false });
+
+    Object.assign(open, { "create.tasks": false, "create.settings": false, help: false });
+    useLayouts.getState().restore();
+    expect(open).toEqual({ "create.tasks": true, "create.settings": true, help: false });
   });
 
   it("offers Undo for a switch that changed panels, and none for one that changed nothing", () => {
@@ -106,11 +111,11 @@ describe("layouts in the window", () => {
   });
 
   it("puts changed panels back as saved, and Undo brings the change back", () => {
-    port("create.settings").write(false);
+    port("create.settings").write(true);
     useLayouts.getState().revert();
-    expect(open["create.settings"]).toBe(true);
-    expect(undoLast()).toBe(true);
     expect(open["create.settings"]).toBe(false);
+    expect(undoLast()).toBe(true);
+    expect(open["create.settings"]).toBe(true);
   });
 
   it("saves over the person's layout and takes that back", () => {

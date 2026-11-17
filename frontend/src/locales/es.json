@@ -1611,6 +1611,10 @@
       "words": "Mostrar los nombres de las secciones",
       "icons": "Mostrar solo los iconos"
     },
+    "panel": {
+      "detach": "Separar el panel para que flote sobre la ventana",
+      "dock": "Acoplar el panel de nuevo al lado"
+    },
     "hints": {
       "label": "Modo de ayuda",
       "hint": "Muestra un «?» junto a las etiquetas y en los paneles. Desactívelo cuando conozca el programa",
@@ -1657,7 +1661,7 @@
         "title": "Paneles y disposiciones",
         "p1": "Un panel se cierra con su propio icono y vuelve tal como estaba: cerrarlo no borra su contenido.",
         "p2": "Una disposición recuerda qué paneles están abiertos. El botón Disposición de la cabecera cambia de disposición, guarda los paneles tal como están con un nombre y los devuelve a lo guardado. Un punto en el botón significa que los paneles difieren de la disposición guardada.",
-        "p3": "La ayuda y el monitor de recursos se pueden separar y arrastrar a cualquier lugar de la ventana; la ventana recuerda el lugar."
+        "p3": "Los ajustes de Crear, la ayuda y el monitor de recursos se pueden separar y arrastrar a cualquier lugar de la ventana; la ventana recuerda el lugar."
       },
       "undo": {
         "title": "Deshacer en lugar de preguntas",

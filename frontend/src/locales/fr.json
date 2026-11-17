@@ -1611,6 +1611,10 @@
       "words": "Afficher les noms des sections",
       "icons": "Afficher seulement les icônes"
     },
+    "panel": {
+      "detach": "Détacher le panneau pour qu'il flotte sur la fenêtre",
+      "dock": "Ancrer de nouveau le panneau sur le côté"
+    },
     "hints": {
       "label": "Mode d'aide",
       "hint": "Affiche un « ? » près des libellés et sur les panneaux. Désactivez-le quand vous connaissez le programme",
@@ -1657,7 +1661,7 @@
         "title": "Panneaux et dispositions",
         "p1": "Un panneau se ferme par sa propre icône et revient tel qu'il était : le fermer n'efface pas son contenu.",
         "p2": "Une disposition retient quels panneaux sont ouverts. Le bouton Disposition de l'en-tête change de disposition, enregistre les panneaux tels qu'ils sont sous un nom et les remet comme enregistrés. Un point sur le bouton signifie que les panneaux diffèrent de la disposition enregistrée.",
-        "p3": "L'aide et le moniteur de ressources peuvent être détachés et déplacés n'importe où dans la fenêtre ; la fenêtre retient l'endroit."
+        "p3": "Les réglages de Création, l'aide et le moniteur de ressources peuvent être détachés et déplacés n'importe où dans la fenêtre ; la fenêtre retient l'endroit."
       },
       "undo": {
         "title": "Annuler plutôt que demander",

@@ -1601,6 +1601,10 @@
       "words": "Show the names of the sections",
       "icons": "Show icons only"
     },
+    "panel": {
+      "detach": "Detach the panel so it floats over the window",
+      "dock": "Dock the panel back to the side"
+    },
     "hints": {
       "label": "Help mode",
       "hint": "Shows a “?” beside labels and on panels. Switch it off when you know the program",
@@ -1647,7 +1651,7 @@
         "title": "Panels and layouts",
         "p1": "A panel closes by its own icon and comes back as it was: closing does not clear what is in it.",
         "p2": "A layout remembers which panels are open. The Layout button in the header switches layouts, saves the panels as they are under a name and puts them back as saved. A dot on the button means the panels differ from the saved layout.",
-        "p3": "The help and the resource monitor can be detached and dragged anywhere in the window; the window remembers the place."
+        "p3": "The settings of Create, the help and the resource monitor can be detached and dragged anywhere in the window; the window remembers the place."
       },
       "undo": {
         "title": "Undo instead of questions",

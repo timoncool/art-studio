@@ -94,7 +94,7 @@ describe("the status line from the service's answers", () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     await mount();
     answers.broken = true;
-    await act(async () => { window.dispatchEvent(new Event("art:selection-changed")); });
+    await act(async () => { window.dispatchEvent(new CustomEvent("art:jobs-changed", { detail: { changed: "jobs" } })); });
     await settle();
     expect(chips()).toEqual(["device: cuda"]);
     expect(logged).toHaveBeenCalled();

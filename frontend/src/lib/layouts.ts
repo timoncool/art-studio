@@ -8,9 +8,10 @@ export type Layout = { id: string; name: string; panels: Panels };
 /** What the window keeps: the person's layouts and the layout in force. */
 export type Kept = { custom: Layout[]; active: string };
 
-/** The layout the studio comes with: the picture in the centre, the settings beside it. */
+/** The layout the studio comes with: the picture in the centre, the panels closed, as Create opens on a first start.
+ * It does not name the task strip, which Create keeps by itself. */
 export const BUILT_IN_ID = "create";
-export const BUILT_IN_PANELS: Panels = { "create.tasks": false, "create.settings": true, help: false };
+export const BUILT_IN_PANELS: Panels = { "create.settings": false, help: false };
 /** Layouts reachable by Alt+1…4, the studio's own first. */
 export const SLOTS = 4;
 export const NAME_MAX = 40;
@@ -99,6 +100,9 @@ type State = {
   now: Panels;
   /** Opens and closes the panels as a layout says, and offers "Undo" when that changed anything. */
   apply: (id: string) => void;
+  /** On a start: opens the panels as the person's layout in force was saved, since the panels do not keep themselves.
+   * The studio's own layout is how the window starts, so it changes nothing. */
+  restore: () => void;
   /** Saves the panels as they are under a new name; the name must pass `nameProblem`. */
   saveAs: (name: string) => void;
   /** Writes the panels as they are into the person's layout in force. */
@@ -141,6 +145,11 @@ export const useLayouts = create<State>((set, get) => {
           put({ ...get().kept, active: panelsOf(get().kept, before.active) ? before.active : BUILT_IN_ID });
         },
       });
+    },
+    restore: () => {
+      const { kept } = get();
+      const saved = kept.custom.find((layout) => layout.id === kept.active);
+      if (saved) writeAll(saved.panels);
     },
     saveAs: (name) => {
       const { kept } = get();

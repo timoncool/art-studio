@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { registerPanel } from "../../lib/layouts";
+import { registerPanel, useLayouts } from "../../lib/layouts";
 import { useFrame } from "../../lib/frame";
 import { useCreate } from "../create/createStore";
 
@@ -27,6 +27,7 @@ export function useFramePanels(): void {
         subscribe: (changed) => useFrame.subscribe((now, before) => { if (now.helpOpen !== before.helpOpen) changed(); }),
       }),
     ];
+    useLayouts.getState().restore();
     return () => stops.forEach((stop) => stop());
   }, []);
 }

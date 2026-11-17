@@ -1611,6 +1611,10 @@
       "words": "Mostrar os nomes das seções",
       "icons": "Mostrar só os ícones"
     },
+    "panel": {
+      "detach": "Destacar o painel para que flutue sobre a janela",
+      "dock": "Encaixar o painel de volta na lateral"
+    },
     "hints": {
       "label": "Modo de ajuda",
       "hint": "Mostra um “?” ao lado dos rótulos e nos painéis. Desligue quando conhecer o programa",
@@ -1657,7 +1661,7 @@
         "title": "Painéis e disposições",
         "p1": "Um painel fecha pelo próprio ícone e volta como estava: fechar não apaga o conteúdo dele.",
         "p2": "Uma disposição lembra quais painéis estão abertos. O botão Disposição no cabeçalho troca de disposição, salva os painéis como estão com um nome e os devolve ao que foi salvo. Um ponto no botão significa que os painéis diferem da disposição salva.",
-        "p3": "A ajuda e o monitor de recursos podem ser destacados e arrastados para qualquer lugar da janela; a janela lembra o lugar."
+        "p3": "Os ajustes de Criar, a ajuda e o monitor de recursos podem ser destacados e arrastados para qualquer lugar da janela; a janela lembra o lugar."
       },
       "undo": {
         "title": "Desfazer em vez de perguntas",
