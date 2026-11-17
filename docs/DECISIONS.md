@@ -85,7 +85,7 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     Krea 2 Turbo is offered none: tried on the card with a reference and no edit LoRA, the engine takes the
     picture in but returns a grid of patches (its edit presets, `docs/guides/edit.md`, are for community edit
     LoRAs); references on Krea come with such a LoRA. Run on the card with `krea2_general_edit_v2_r64` and the
-    `krea2_edit` preset an edit by words darkens the picture, but a Krea request without the LoRA would still be
+    `krea2_edit` preset an edit by words darkened the sky but replaced the whole scene (the source was not kept), a source plus a fox picture worked, and a Krea request without the LoRA would still be
     accepted and come back as patches, so Krea stays `references: 0` and `edit_by_words` false until a request can
     carry the LoRA with its preset. `edit_by_words` is its own flag of a family, not implied by `references`.
     An edit started from the seed of its source redraws the source (the same noise): the card shows it for Klein

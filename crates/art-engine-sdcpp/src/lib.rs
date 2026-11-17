@@ -1113,17 +1113,28 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
 
         let mut edit = base.clone();
         edit.operation = Operation::Edit;
-        edit.seed = 7;
-        edit.prompt = "Change the scene to night: a dark sky full of stars, moonlight, the cabin windows glowing".into();
         edit.source = Some(art_engine_api::Source { image: cabin.clone(), strength: 1.0 });
-        let by_words = real.engine.run(&edit, &CancelFlag::new(), &mut Quiet).expect("edit by words");
-        keep(&real.out, "edit-2-by-words.ppm", &by_words.image);
-        assert_eq!(by_words.settings["references"], 1, "the source went in as the one reference");
-        assert!(by_words.settings.get("strength").is_none(), "an edit by words has no strength");
-        let (day, night) = (mean_luma(&cabin), mean_luma(&by_words.image));
-        println!("edit by words: mean luma {day:.1} -> {night:.1}");
-        assert!(night < day * 0.65, "an edit asked for night darkens the picture by a third or more: {day:.1} -> {night:.1}");
-        looks_like_a_picture(&by_words.image).expect("the edit by words");
+        let day = mean_luma(&cabin);
+        let mut by_words = None;
+        for seed in [7u64, 3, 21] {
+            edit.seed = seed;
+            edit.prompt = "Change the scene to night: a dark sky full of stars, moonlight, the cabin windows glowing".into();
+            let output = real.engine.run(&edit, &CancelFlag::new(), &mut Quiet).expect("edit by words");
+            keep(&real.out, &format!("edit-2-by-words-seed{seed}.ppm"), &output.image);
+            assert_eq!(output.settings["references"], 1, "the source went in as the one reference");
+            assert!(output.settings.get("strength").is_none(), "an edit by words has no strength");
+            let night = mean_luma(&output.image);
+            println!("edit by words at seed {seed}: mean luma {day:.1} -> {night:.1}");
+            assert!(night < day * 0.65, "an edit asked for night darkens the picture by a third or more at seed {seed}: {day:.1} -> {night:.1}");
+            looks_like_a_picture(&output.image).expect("the edit by words");
+            by_words.get_or_insert(output);
+        }
+        let by_words = by_words.expect("an edit ran");
+        edit.seed = 7;
+        edit.prompt = "the same cabin at night under stars".into();
+        let described = real.engine.run(&edit, &CancelFlag::new(), &mut Quiet).expect("edit by a description");
+        keep(&real.out, "edit-2-by-description-seed7.ppm", &described.image);
+        println!("edit by a description at seed 7: mean luma {day:.1} -> {:.1}", mean_luma(&described.image));
 
         edit.prompt = "put the red fox from the second picture in the snowless grass in front of the cabin from the first picture".into();
         edit.references = vec![art_engine_api::Reference { image: fox.clone(), weight: 1.0 }];
@@ -1132,6 +1143,15 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
         assert_eq!(by_reference.settings["references"], 2, "the source and the picture added");
         assert!(by_reference.image != by_words.image, "a reference changes the picture");
         looks_like_a_picture(&by_reference.image).expect("the edit with a reference");
+
+        let mut created = base.clone();
+        created.seed = 9;
+        created.prompt = "a red fox sitting in front of a wooden cabin by a lake, autumn, photograph".into();
+        created.references = vec![art_engine_api::Reference { image: fox.clone(), weight: 1.0 }];
+        let from_reference = real.engine.run(&created, &CancelFlag::new(), &mut Quiet).expect("create with a reference");
+        keep(&real.out, "edit-4-create-with-reference.ppm", &from_reference.image);
+        assert_eq!(from_reference.settings["references"], 1, "a create with a reference passes the one picture");
+        looks_like_a_picture(&from_reference.image).expect("the create with a reference");
     }
 
     fn mean_luma(image: &Pixels) -> f32 {
@@ -1142,7 +1162,9 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
 
     /// A LoRA on Krea 2 Turbo, by the real library: `ART_SDCPP_LORA` is the file (the community edit LoRA of the
     /// spec). A create with it differs from one without; a file that is not there is refused; with the fork's
-    /// `krea2_edit` preset an edit by words asked for night makes the picture darker. Heavy.
+    /// `krea2_edit` preset an edit asked for night darkens the sky (the run on the card replaced the whole scene
+    /// with a starfield, so this asserts the LoRA is read, not that the source is kept), and an edit with the
+    /// source and a fox picture as references runs to a picture. Heavy.
     #[test]
     #[ignore]
     fn the_real_engine_applies_a_lora() {
@@ -1171,17 +1193,36 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
             known.family.caps.edit_by_words = true;
             known.family.caps.references = 1;
         }
-        let before = mean_luma(&plain);
+        let top_third = |image: &Pixels| {
+            let rows = image.height as usize / 3 * image.width as usize * 3;
+            let part = Pixels::new(image.width, image.height / 3, 3, rgb(image)[..rows].to_vec()).expect("a third of a picture");
+            mean_luma(&part)
+        };
+        let before = top_third(&plain);
         let mut edit = with.clone();
         edit.operation = Operation::Edit;
+        edit.seed = 7;
         edit.prompt = "make it night: a dark sky full of stars, moonlight".into();
         edit.source = Some(art_engine_api::Source { image: plain.clone(), strength: 1.0 });
         let edited = real.engine.run(&edit, &CancelFlag::new(), &mut Quiet).expect("edit with the LoRA");
         keep(&real.out, "lora-2-edit-night.ppm", &edited.image);
-        let after = mean_luma(&edited.image);
-        println!("lora edit: mean luma {before:.1} -> {after:.1}");
+        let after = top_third(&edited.image);
+        println!("lora edit: sky (top third) mean luma {before:.1} -> {after:.1}");
         looks_like_a_picture(&edited.image).expect("the edited picture");
-        assert!(after < before * 0.65, "an edit asked for night darkens the picture: {before:.1} -> {after:.1}");
+        assert!(after < before * 0.6, "an edit asked for night darkens the sky: {before:.1} -> {after:.1}");
+
+        let mut fox = base.clone();
+        fox.prompt = "a red fox sitting in the snow, photograph".into();
+        fox.seed = 5;
+        let fox = real.engine.run(&fox, &CancelFlag::new(), &mut Quiet).expect("create the fox").image;
+        keep(&real.out, "lora-3-fox.ppm", &fox);
+        edit.seed = 7;
+        edit.prompt = "put the red fox from the second picture in front of the cabin from the first picture".into();
+        edit.references = vec![art_engine_api::Reference { image: fox, weight: 1.0 }];
+        let with_fox = real.engine.run(&edit, &CancelFlag::new(), &mut Quiet).expect("edit with a reference and the LoRA");
+        keep(&real.out, "lora-4-edit-with-fox.ppm", &with_fox.image);
+        assert_eq!(with_fox.settings["references"], 2, "the source and the fox");
+        looks_like_a_picture(&with_fox.image).expect("the edit with the fox");
     }
 
     /// The engine's own upscaler through `SdcppEngine::upscale`: `ART_SDCPP_UPSCALER` is an ESRGAN file. The size
