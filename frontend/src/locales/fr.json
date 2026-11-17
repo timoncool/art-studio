@@ -15,6 +15,88 @@
     "queue": "File",
     "soon": "Cette rubrique est en cours de construction."
   },
+  "lora": {
+    "summary": "{{number}} · {{list}}",
+    "add": "Ajouter une LoRA",
+    "empty": "Aucune LoRA dans la pile. Une LoRA change le style ou ajoute un sujet ; ajoutez-en une parmi les installées.",
+    "for": "pour {{base}}",
+    "baseUnknown": "base non indiquée",
+    "size": "fichier {{size}}",
+    "weight": "Poids",
+    "recommended": "recommandé {{value}}",
+    "recommendedHint": "Le poids avec lequel cette LoRA est prévue pour être utilisée. Cliquez pour le fixer.",
+    "scopeLabel": "Où agit le poids",
+    "scope": {
+      "whole": "Entière",
+      "blocks": "Par blocs",
+      "steps": "Par étapes",
+      "reason": "Ce moteur prend un seul poids pour toute la LoRA, pas par blocs ni par étapes."
+    },
+    "triggers": "Mots déclencheurs",
+    "noTriggers": "Cette LoRA n'indique aucun mot déclencheur.",
+    "triggerInsert": "Mettre dans la description",
+    "triggerRemove": "Retirer de la description",
+    "willAdd": "Ajoutés à la description au lancement : {{words}}",
+    "length": "Description avec mots déclencheurs : {{chars}} caractères",
+    "switchOn": "Activer {{name}}",
+    "switchOff": "Désactiver {{name}}",
+    "remove": "Retirer {{name}} de la pile",
+    "badge": {
+      "incompatible": "pas pour ce modèle",
+      "missing": "non installée",
+      "unknownBase": "base inconnue",
+      "autoOff": "coupée par le modèle"
+    },
+    "undo": "Annuler",
+    "notice": {
+      "off": "Désactivées, elles ne conviennent pas à ce modèle : {{names}}",
+      "back": "Réactivées pour ce modèle : {{names}}"
+    },
+    "cmd": {
+      "add": "Ajouter une LoRA",
+      "clear": "Retirer toutes les LoRA"
+    },
+    "reason": {
+      "unsupported": "{{model}} n'accepte pas les LoRA.",
+      "wrongFamily": "Faite pour {{base}}, pas pour {{model}}.",
+      "unknown": "La base n'est pas indiquée : elle peut ne pas convenir au modèle."
+    },
+    "problem": {
+      "unsupported": "{{model}} n'accepte pas les LoRA, mais certaines sont activées.",
+      "missing": "{{name}} n'est plus installée.",
+      "wrongFamily": "{{name}} est faite pour {{base}} et ne convient pas à {{model}}.",
+      "unknownBase": "{{name}} : la base n'est pas indiquée, elle peut donc ne pas convenir au modèle."
+    },
+    "fix": {
+      "switchOffAll": "Désactiver toutes les LoRA",
+      "remove": "La retirer",
+      "switchOff": "La désactiver"
+    },
+    "picker": {
+      "title": "Ajouter une LoRA",
+      "search": "Chercher par nom, base ou mot déclencheur",
+      "view": "Affichage",
+      "grid": "Cartes",
+      "list": "Liste",
+      "added": "ajoutée",
+      "off": "désactivée",
+      "switchOn": "Activer",
+      "switchOff": "Désactiver",
+      "add": "Ajouter",
+      "examples": "Exemples",
+      "noExamples": "Cette LoRA ne garde aucune image d'exemple.",
+      "noPrompt": "L'exemple n'a pas de description.",
+      "loading": "Chargement des LoRA",
+      "error": "La liste des LoRA ne s'est pas chargée : {{error}}. Vérifiez que le service tourne, puis réessayez.",
+      "retry": "Réessayer",
+      "empty": "Aucune LoRA installée pour l'instant",
+      "emptyHint": "Installez-en une dans l'écran Modèles ; elle apparaît ici toute seule.",
+      "openModels": "Ouvrir Modèles",
+      "nothing": "Rien pour « {{text}} ».",
+      "reset": "Effacer la recherche",
+      "keys": "Haut et bas choisissent, Entrée ajoute ou bascule, Échap ferme"
+    }
+  },
   "create": {
     "empty": {
       "title": "L'image apparaîtra ici",

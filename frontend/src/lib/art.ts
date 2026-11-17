@@ -32,7 +32,18 @@ export type Recipe = {
   references?: PictureRef[]; loras?: LoraRef[]; raw?: Record<string, unknown>;
 };
 export type Plan = { fit: "fits" | "with_offload" | "does_not_fit"; vram_bytes: number; ram_bytes: number; seconds: number | null; strategy: string };
-export type Planned = { recipe: Recipe; plan: Plan };
+/** A LoRA of a prepared recipe as the plan shows it; `family_known` is false for one allowed without knowing its family. */
+export type LoraNote = { asset: string; name: string; weight: number; family: string | null; family_known: boolean };
+export type Planned = { recipe: Recipe; plan: Plan; loras: LoraNote[] };
+/** A picture an installed file keeps with the prompt and the settings it was made with. */
+export type AssetExample = { n: number; url: string; prompt: string | null; negative: string | null; params: Record<string, unknown>; width: number | null; height: number | null; adult_level: number };
+/** A file of the library the program holds: a model, a LoRA, a decoder, an upscaler. */
+export type Asset = {
+  id: string; name: string; kind: "checkpoint" | "lora" | "vae" | "upscaler" | "embedding" | "other"; sub_kind: string | null;
+  /** The program's family; null when nothing says which, and such a LoRA is offered to every model. */
+  family: string | null; base: string | null; bytes: number; verified: boolean;
+  triggers: { word: string; from: string }[]; description: string | null; cover: boolean; examples: AssetExample[]; problems: string[];
+};
 export type Unit = { index: number; job_id: string; seed: number };
 export type Task = { id: string; recipe: Recipe; units: Unit[] };
 export type WorkSummary = {
@@ -88,6 +99,12 @@ const post = <T,>(path: string, body: unknown) => call<T>(path, { method: "POST"
 export const art = {
   models: () => call<{ models: ModelCard[] }>("/models").then((answer) => answer.models),
   plan: (recipe: Recipe) => post<Planned>("/tasks/plan", recipe),
+  assets: (query: { kind?: Asset["kind"]; family?: string; text?: string } = {}) => {
+    const given = Object.entries(query).filter(([, value]) => value).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
+    return call<{ assets: Asset[] }>(`/assets${given.length ? `?${given.join("&")}` : ""}`).then((answer) => answer.assets);
+  },
+  assetCoverUrl: (id: string, full = false) => `${BASE}/assets/${encodeURIComponent(id)}/cover${full ? "?size=full" : ""}`,
+  assetExampleUrl: (id: string, n: number, full = false) => `${BASE}/assets/${encodeURIComponent(id)}/examples/${n}${full ? "?size=full" : ""}`,
   create: (recipe: Recipe) => post<Task>("/tasks", recipe),
   works: (query: { limit?: number; before?: number; task?: string } = {}) => {
     const given = Object.entries(query).filter(([, value]) => value != null).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);

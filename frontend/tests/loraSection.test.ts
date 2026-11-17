@@ -1,0 +1,192 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { Asset, ModelCard, Recipe } from "../src/lib/art";
+import { contributed, problemsOf, recallSections, SECTIONS } from "../src/components/create/sections";
+import { entryOf, fitOf, hasWord, pickerItems, reconcile, withoutWord, withTriggers } from "../src/components/create/sections/lora/logic";
+import { useLora } from "../src/components/create/sections/lora/store";
+
+const model = (id: string, family: string, lora = true): ModelCard => ({
+  id, name: id, engine: "mock", engine_name: "Mock", family, place: "local", unavailable: null, components: [],
+  caps: { create: true, refine: false, mask: "none", edit_by_words: false, references: 0, lora, negative_prompt: false, preview: false, cancel: true, upscale: false },
+  defaults: { width: 1024, height: 1024, steps: 20, guidance: null, sampler: null, scheduler: null },
+  size: { min_side: 256, max_side: 2048, multiple: 16, max_pixels: 1024 * 1024 },
+});
+const krea = model("krea", "krea2");
+const flux = model("flux", "flux3");
+const plain = model("plain", "krea2", false);
+
+const lora = (id: string, family: string | null, triggers: string[] = [], name = id): Asset => ({
+  id, name, kind: "lora", sub_kind: null, family, base: family, bytes: 1000, verified: true,
+  triggers: triggers.map((word) => ({ word, from: "site" })), description: null, cover: false, examples: [], problems: [],
+});
+const detail = lora("detail", "krea2", ["detail xl"], "Detail");
+const style = lora("style", "krea2", ["inkwash"], "Style");
+const other = lora("other", "flux3", [], "Other");
+const unknown = lora("unknown", null, [], "Unknown");
+
+const section = SECTIONS.find((one) => one.id === "lora");
+if (!section) throw new Error("the LoRA section is not found in the sections folder");
+
+beforeEach(() => {
+  useLora.setState({ entries: [], assets: [detail, style, other, unknown], phase: "ready", error: null, notice: null, recent: [], picker: null });
+});
+
+describe("the LoRA section's part of the recipe", () => {
+  it("sends the LoRAs that are on, in the stack's order, and keeps the ones that are off out", () => {
+    useLora.getState().add(style);
+    useLora.getState().add(detail);
+    useLora.getState().setWeight("detail", 0.8);
+    useLora.getState().toggle("style");
+    const made = contributed({ model: "krea", prompt: "a cat" }, krea);
+    expect(made.loras).toEqual([{ asset: "detail", weight: 0.8 }]);
+  });
+
+  it("leaves the recipe as it came while the stack is empty or all off", () => {
+    const recipe: Recipe = { model: "krea", prompt: "a cat" };
+    expect(contributed(recipe, krea)).toBe(recipe);
+    useLora.getState().add(detail);
+    useLora.getState().toggle("detail");
+    expect(contributed(recipe, krea)).toBe(recipe);
+  });
+
+  it("adds the trigger words of the LoRAs that are on, once, and never twice", () => {
+    useLora.getState().add(detail);
+    useLora.getState().add(style);
+    const first = contributed({ model: "krea", prompt: "a cat" }, krea);
+    expect(first.prompt).toBe("a cat, detail xl, inkwash");
+    const again = contributed({ model: "krea", prompt: first.prompt }, krea);
+    expect(again.prompt).toBe("a cat, detail xl, inkwash");
+    useLora.getState().toggle("style");
+    expect(contributed({ model: "krea", prompt: "a cat" }, krea).prompt).toBe("a cat, detail xl");
+  });
+
+  it("names the stack in the closed row and marks a change", () => {
+    expect(section.summary(krea)).toBeNull();
+    expect(section.changed()).toBe(false);
+    useLora.getState().add(detail);
+    useLora.getState().add(style);
+    useLora.getState().setWeight("detail", 0.8);
+    expect(section.summary(krea)).toEqual({ key: "lora.summary", values: { number: 2, list: "Detail 0.8, Style 0.75" } });
+    expect(section.changed()).toBe(true);
+  });
+
+  it("takes the LoRAs of a past recipe back and switches the section off for a recipe without them", () => {
+    recallSections({ model: "krea", loras: [{ asset: "style", weight: 1.25 }, { asset: "gone" }] });
+    const { entries } = useLora.getState();
+    expect(entries.map((entry) => [entry.asset, entry.name, entry.weight, entry.enabled])).toEqual([["style", "Style", 1.25, true], ["gone", "gone", 0.75, true]]);
+    recallSections({ model: "krea" });
+    expect(useLora.getState().entries).toEqual([]);
+  });
+});
+
+describe("the problems of the LoRA section", () => {
+  it("blocks on a LoRA of another base and offers to switch it off", () => {
+    useLora.getState().add(other);
+    const found = problemsOf(krea).filter((one) => one.id.startsWith("lora."));
+    expect(found.map((one) => [one.id, one.blocks])).toEqual([["lora.other.family", true]]);
+    found[0].fix?.run();
+    expect(useLora.getState().entries[0].enabled).toBe(false);
+    expect(problemsOf(krea).filter((one) => one.id.startsWith("lora."))).toEqual([]);
+  });
+
+  it("blocks on a LoRA that is not installed once the list is read, and not before", () => {
+    useLora.getState().recall({ model: "krea", loras: [{ asset: "gone" }] });
+    const missing = problemsOf(krea).filter((one) => one.id === "lora.gone.missing");
+    expect(missing).toHaveLength(1);
+    missing[0].fix?.run();
+    expect(useLora.getState().entries).toEqual([]);
+    useLora.getState().recall({ model: "krea", loras: [{ asset: "gone" }] });
+    useLora.setState({ phase: "loading" });
+    expect(problemsOf(krea).filter((one) => one.id === "lora.gone.missing")).toEqual([]);
+  });
+
+  it("blocks when the model cannot take LoRAs, and only warns about a LoRA with no base", () => {
+    useLora.getState().add(detail);
+    expect(problemsOf(plain).filter((one) => one.id.startsWith("lora.")).map((one) => [one.id, one.blocks])).toEqual([["lora.unsupported", true]]);
+    useLora.getState().clear();
+    useLora.getState().add(unknown);
+    expect(problemsOf(krea).filter((one) => one.id.startsWith("lora.")).map((one) => [one.id, one.blocks])).toEqual([["lora.unknown.unknown", false]]);
+  });
+});
+
+describe("switching the model", () => {
+  it("switches off what the new model cannot take, says so, and Undo puts it back", () => {
+    useLora.getState().add(detail);
+    useLora.getState().add(other);
+    useLora.getState().applyModel(flux);
+    const { entries, notice } = useLora.getState();
+    expect(entries.map((entry) => [entry.asset, entry.enabled, entry.autoOff])).toEqual([["detail", false, true], ["other", true, false]]);
+    expect(notice).toMatchObject({ kind: "off", names: ["Detail"], undo: ["detail"] });
+    useLora.getState().undo();
+    expect(useLora.getState().entries.map((entry) => [entry.asset, entry.enabled, entry.autoOff])).toEqual([["detail", true, false], ["other", true, false]]);
+    expect(useLora.getState().notice).toBeNull();
+  });
+
+  it("brings back by itself only what the model switch turned off, not what the person did", () => {
+    useLora.getState().add(detail);
+    useLora.getState().add(style);
+    useLora.getState().toggle("style");
+    useLora.getState().applyModel(flux);
+    expect(useLora.getState().entries.map((entry) => entry.enabled)).toEqual([false, false]);
+    useLora.getState().applyModel(krea);
+    expect(useLora.getState().entries.map((entry) => [entry.asset, entry.enabled])).toEqual([["detail", true], ["style", false]]);
+    expect(useLora.getState().notice).toMatchObject({ kind: "back", names: ["Detail"] });
+  });
+
+  it("switches everything off for a model without LoRA support and says nothing when nothing changes", () => {
+    useLora.getState().applyModel(krea);
+    expect(useLora.getState().notice).toBeNull();
+    useLora.getState().add(detail);
+    useLora.getState().applyModel(krea);
+    expect(useLora.getState().notice).toBeNull();
+    useLora.getState().applyModel(plain);
+    expect(useLora.getState().entries[0]).toMatchObject({ enabled: false, autoOff: true });
+  });
+
+  it("leaves a LoRA with no known base on", () => {
+    const { entries, off } = reconcile([entryOf(unknown)], flux);
+    expect(off).toEqual([]);
+    expect(entries[0].enabled).toBe(true);
+  });
+});
+
+describe("trigger words", () => {
+  it("matches a whole phrase in any case and never a part of a longer word", () => {
+    expect(hasWord("a cat, Detail XL, sunny", "detail xl")).toBe(true);
+    expect(hasWord("a cat, detail xlarge", "detail xl")).toBe(false);
+    expect(hasWord("a cat in ink", "ink")).toBe(true);
+    expect(hasWord("a cat in inkwell", "ink")).toBe(false);
+    expect(hasWord("cat (ink)", "ink")).toBe(true);
+  });
+
+  it("appends only the missing words, each once, whatever the case", () => {
+    expect(withTriggers("a cat, INK", ["ink", "wash", "Wash"])).toEqual({ prompt: "a cat, INK, wash", added: ["wash"] });
+    expect(withTriggers("a cat,", ["ink"])).toEqual({ prompt: "a cat, ink", added: ["ink"] });
+    expect(withTriggers("a cat, ink", ["ink"])).toEqual({ prompt: "a cat, ink", added: [] });
+    expect(withTriggers("", ["ink"]).prompt).toBe("ink");
+  });
+
+  it("takes a word out with the comma it leaves", () => {
+    expect(withoutWord("a cat, ink, sunny", "ink")).toBe("a cat, sunny");
+    expect(withoutWord("ink, a cat", "ink")).toBe("a cat");
+    expect(withoutWord("a cat, ink", "ink")).toBe("a cat");
+    expect(withoutWord("a cat", "ink")).toBe("a cat");
+  });
+});
+
+describe("the picker's list", () => {
+  it("puts what the model takes first with the recent ones ahead, and the others last", () => {
+    const names = (recent: string[], text = "") => pickerItems([other, detail, style, unknown], krea, text, recent).map((pick) => [pick.asset.id, pick.fit]);
+    expect(names([])).toEqual([["detail", "ok"], ["style", "ok"], ["unknown", "unknown"], ["other", "wrong_family"]]);
+    expect(names(["style"]).map(([id]) => id)).toEqual(["style", "detail", "unknown", "other"]);
+    expect(names([], "inkwash")).toEqual([["style", "ok"]]);
+    expect(pickerItems([detail], plain, "", [])[0].fit).toBe("unsupported");
+  });
+
+  it("reads the stand of a LoRA to a model as the service does", () => {
+    expect(fitOf(krea, "krea2")).toBe("ok");
+    expect(fitOf(krea, "flux3")).toBe("wrong_family");
+    expect(fitOf(krea, null)).toBe("unknown");
+    expect(fitOf(plain, "krea2")).toBe("unsupported");
+    expect(fitOf(undefined, "flux3")).toBe("ok");
+  });
+});

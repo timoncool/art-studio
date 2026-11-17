@@ -15,6 +15,88 @@
     "queue": "Fila",
     "soon": "Esta seção está em construção."
   },
+  "lora": {
+    "summary": "{{number}} · {{list}}",
+    "add": "Adicionar LoRA",
+    "empty": "Nenhuma LoRA na pilha. Uma LoRA muda o estilo ou acrescenta um assunto; adicione uma das instaladas.",
+    "for": "para {{base}}",
+    "baseUnknown": "base não informada",
+    "size": "arquivo {{size}}",
+    "weight": "Peso",
+    "recommended": "recomendado {{value}}",
+    "recommendedHint": "O peso com o qual esta LoRA foi pensada para ser usada. Clique para defini-lo.",
+    "scopeLabel": "Onde o peso atua",
+    "scope": {
+      "whole": "Inteira",
+      "blocks": "Por blocos",
+      "steps": "Por passos",
+      "reason": "Este motor aceita um único peso para a LoRA toda, não por blocos nem por passos."
+    },
+    "triggers": "Palavras de ativação",
+    "noTriggers": "Esta LoRA não indica palavras de ativação.",
+    "triggerInsert": "Pôr no prompt",
+    "triggerRemove": "Tirar do prompt",
+    "willAdd": "Será adicionado ao prompt ao iniciar: {{words}}",
+    "length": "Prompt com palavras de ativação: {{chars}} caracteres",
+    "switchOn": "Ligar {{name}}",
+    "switchOff": "Desligar {{name}}",
+    "remove": "Tirar {{name}} da pilha",
+    "badge": {
+      "incompatible": "não é para este modelo",
+      "missing": "não instalada",
+      "unknownBase": "base desconhecida",
+      "autoOff": "desligada pelo modelo"
+    },
+    "undo": "Desfazer",
+    "notice": {
+      "off": "Desligadas, não servem a este modelo: {{names}}",
+      "back": "Ligadas de novo para este modelo: {{names}}"
+    },
+    "cmd": {
+      "add": "Adicionar LoRA",
+      "clear": "Limpar as LoRA"
+    },
+    "reason": {
+      "unsupported": "{{model}} não aceita LoRA.",
+      "wrongFamily": "Feita para {{base}}, não para {{model}}.",
+      "unknown": "A base não foi informada: pode não servir ao modelo."
+    },
+    "problem": {
+      "unsupported": "{{model}} não aceita LoRA, mas algumas estão ligadas.",
+      "missing": "{{name}} não está mais instalada.",
+      "wrongFamily": "{{name}} foi feita para {{base}} e não serve a {{model}}.",
+      "unknownBase": "{{name}}: a base não foi informada, então pode não servir ao modelo."
+    },
+    "fix": {
+      "switchOffAll": "Desligar todas as LoRA",
+      "remove": "Tirá-la",
+      "switchOff": "Desligá-la"
+    },
+    "picker": {
+      "title": "Adicionar LoRA",
+      "search": "Buscar por nome, base ou palavra de ativação",
+      "view": "Visualização",
+      "grid": "Cartões",
+      "list": "Lista",
+      "added": "adicionada",
+      "off": "desligada",
+      "switchOn": "Ligar",
+      "switchOff": "Desligar",
+      "add": "Adicionar",
+      "examples": "Exemplos",
+      "noExamples": "Esta LoRA não guarda imagens de exemplo.",
+      "noPrompt": "O exemplo não tem prompt.",
+      "loading": "Carregando LoRA",
+      "error": "A lista de LoRA não carregou: {{error}}. Verifique se o serviço está em execução e tente de novo.",
+      "retry": "Tentar de novo",
+      "empty": "Nenhuma LoRA instalada ainda",
+      "emptyHint": "Instale alguma na tela Modelos; ela aparece aqui sozinha.",
+      "openModels": "Abrir Modelos",
+      "nothing": "Nada para “{{text}}”.",
+      "reset": "Limpar a busca",
+      "keys": "Cima e baixo escolhem, Enter adiciona ou alterna, Esc fecha"
+    }
+  },
   "create": {
     "empty": {
       "title": "A imagem aparecerá aqui",
