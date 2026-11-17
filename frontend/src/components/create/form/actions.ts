@@ -1,0 +1,176 @@
+import type { ModelCard, Recipe } from "../../../lib/art";
+import { formRecipe, useCreate } from "../createStore";
+import { recallSections } from "../sections";
+import { shownOf } from "../taskViews";
+import { formFrom, presetOf, useKept, type Preset } from "./kept";
+import { modeOf, randomSeed, seedAfter, seedNumber, type SeedMode } from "./seed";
+import { NO_SETTINGS, qualityOf, withField, type FieldId, type Quality, type Settings } from "./settings";
+import { reduced, reproportioned, swapped, swappedSize, type Budget } from "./size";
+
+const modelNow = (): ModelCard | undefined => {
+  const state = useCreate.getState();
+  return state.models.find((card) => card.id === state.modelId);
+};
+
+const settingsNow = (): Settings => {
+  const { steps, guidance, sampler, scheduler, raw } = useCreate.getState();
+  return { steps, guidance, sampler, scheduler, raw };
+};
+
+/** Types a value into a field; undefined puts it back on its default. */
+export function setField(field: FieldId, value: unknown): void {
+  useCreate.getState().setForm(withField(settingsNow(), field, value));
+}
+
+/** A new proportion with the same number of pixels. */
+export function chooseAspect(aspect: string): void {
+  const state = useCreate.getState();
+  const model = modelNow();
+  state.setForm(model ? reproportioned(model, state, aspect) : { aspect, exactSize: null });
+}
+
+export function chooseBudget(budget: Budget): void {
+  useCreate.getState().setForm({ budget, exactSize: null });
+}
+
+export function swapSides(): void {
+  const state = useCreate.getState();
+  state.setForm({ aspect: swapped(state.aspect), exactSize: state.exactSize ? swappedSize(state.exactSize) : null });
+}
+
+export type SizeReset = "optimal" | "model" | "square";
+
+/** The three ways back: the best size for the proportion, the model's own size, the square in its native number of pixels. */
+export function resetSize(to: SizeReset): void {
+  const state = useCreate.getState();
+  const model = modelNow();
+  if (to === "optimal") return state.setForm({ budget: null, exactSize: null });
+  if (to === "square" || !model) return state.setForm({ aspect: "1:1", budget: null, exactSize: null });
+  state.setForm({ aspect: reduced({ width: model.defaults.width, height: model.defaults.height }), budget: null, exactSize: null });
+}
+
+export function chooseQuality(quality: Quality): void {
+  const model = modelNow();
+  if (!model) return;
+  const preset = qualityOf(model, quality);
+  useCreate.getState().setForm({ steps: preset.steps, budget: preset.budget, exactSize: null });
+}
+
+/** The seed mode; leaving random needs a seed, so the one given, the typed one or a new one is taken. */
+export function chooseSeedMode(mode: SeedMode, from?: number): void {
+  const state = useCreate.getState();
+  if (mode === "random") return state.setForm({ seedMode: "random", seed: "" });
+  const seed = from ?? seedNumber(state.seed) ?? shownOf(state).unit?.seed ?? randomSeed();
+  state.setForm({ seedMode: mode, seed: String(seed) });
+}
+
+/** Takes the seed of a picture: the form repeats it until the mode changes. */
+export function takeSeed(seed: number): void {
+  const state = useCreate.getState();
+  const mode = modeOf(state.seedMode, state.seed);
+  state.setForm({ seed: String(seed), seedMode: mode === "random" ? "locked" : mode });
+}
+
+/** Every setting back on the model's own value, with a way back. */
+export function resetSettings(): void {
+  const before = settingsNow();
+  useCreate.getState().setForm(NO_SETTINGS);
+  useKept.getState().offerUndo({ words: { key: "create.form.wasReset" }, run: () => useCreate.getState().setForm(before) });
+}
+
+type Snapshot = { recipe: Recipe; seedMode: SeedMode; prompt: string; negative: string };
+
+function snapshot(): Snapshot | null {
+  const state = useCreate.getState();
+  const model = modelNow();
+  return model ? { recipe: formRecipe(state, model), seedMode: modeOf(state.seedMode, state.seed), prompt: state.prompt, negative: state.negative } : null;
+}
+
+/** Gives the form a kept recipe: the model, the size, the settings, the sections; the prompt only when asked. */
+function applyRecipe(recipe: Recipe, seedMode: SeedMode, words: { prompt: string; negative: string } | null): boolean {
+  const state = useCreate.getState();
+  const model = state.models.find((card) => card.id === recipe.model);
+  if (!model) return false;
+  state.set({ modelId: model.id, count: recipe.count ?? 1 });
+  if (words) {
+    state.set({ prompt: words.prompt });
+    useCreate.setState({ negative: words.negative });
+  }
+  state.setForm({ ...formFrom(recipe, model, useKept.getState()), seed: recipe.seed == null ? "" : String(recipe.seed), seedMode });
+  recallSections(recipe);
+  return true;
+}
+
+export function savePreset(name: string, withPrompt: boolean): boolean {
+  const now = snapshot();
+  if (!now || !name.trim()) return false;
+  useKept.getState().savePreset(presetOf(crypto.randomUUID(), name, { ...now.recipe, prompt: now.prompt, negative: now.negative || undefined }, withPrompt, now.seedMode));
+  return true;
+}
+
+/** Applies a preset; false when its model is not among the models. The state before can be taken back. */
+export function applyPreset(preset: Preset): boolean {
+  const before = snapshot();
+  const words = preset.withPrompt ? { prompt: preset.recipe.prompt ?? "", negative: preset.recipe.negative ?? "" } : null;
+  if (!applyRecipe(preset.recipe, preset.seedMode, words)) return false;
+  if (before) {
+    useKept.getState().offerUndo({
+      words: { key: "create.form.presetApplied", values: { name: preset.name } },
+      run: () => { applyRecipe(before.recipe, before.seedMode, { prompt: before.prompt, negative: before.negative }); },
+    });
+  }
+  return true;
+}
+
+/** Starts or stops "until I stop"; starting makes the first picture at once when nothing is being made. */
+export function setLoop(on: boolean): void {
+  useCreate.getState().setForm({ loop: on });
+}
+
+type Watched = ReturnType<typeof useCreate.getState>;
+const ended = (status: string) => status === "done" || status === "error" || status === "cancelled";
+
+/**
+ * Follows the store for the two things that happen after a launch: the seed walks on in the up and down modes, and
+ * the loop starts the next task from the form as it stands. The loop ends itself on a refusal, an error or a stop.
+ * Returns the function that stops following.
+ */
+export function followLaunches(): () => void {
+  let loopTask: string | null = null;
+  let pressing = false;
+  const next = async () => {
+    if (pressing) return;
+    pressing = true;
+    try {
+      const before = useCreate.getState().tasks[0]?.id ?? null;
+      const started = await useCreate.getState().press();
+      const state = useCreate.getState();
+      const head = state.tasks[0]?.id ?? null;
+      if (!started || state.submitError || head === before) state.setForm({ loop: false });
+      else loopTask = head;
+    } finally {
+      pressing = false;
+    }
+  };
+  const turn = (state: Watched) => {
+    if (!state.loop || pressing || state.submitting || state.mode) return;
+    const task = loopTask ? state.tasks.find((one) => one.id === loopTask) : undefined;
+    if (!task) {
+      const busy = state.tasks.some((one) => one.units.some((unit) => !ended(unit.status)));
+      if (!busy) void next();
+      return;
+    }
+    if (!task.units.every((unit) => ended(unit.status))) return;
+    if (task.units.some((unit) => unit.status !== "done")) return state.setForm({ loop: false });
+    void next();
+  };
+  return useCreate.subscribe((state, before) => {
+    const made = state.tasks[0];
+    if (before.submitting && !state.submitting && made && made !== before.tasks[0] && made.operation === "create") {
+      const seed = seedAfter(state.seedMode, state.seed, made.units.length);
+      if (seed !== state.seed) return state.setForm({ seed });
+    }
+    if (before.loop && !state.loop) loopTask = null;
+    turn(state);
+  });
+}

@@ -1,6 +1,10 @@
 import { create } from "zustand";
-import { art, ArtError, followJob, sizeFor, type Aspect, type ModelCard, type Recipe, type Refusal, type Sides, type Size } from "../../lib/art";
-import { contributed, recallSections } from "./sections";
+import { art, ArtError, followJob, type ModelCard, type Recipe, type Refusal, type Sides, type Size } from "../../lib/art";
+import { contributed, recallSections, touchSections } from "./sections";
+import { formFrom, useKept } from "./form/kept";
+import type { SeedMode } from "./form/seed";
+import { settingsPart } from "./form/settings";
+import { sizeNow, type Budget } from "./form/size";
 import { NO_MARKS, recalled, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, marksOf, shownOf } from "./taskViews";
 
@@ -29,13 +33,16 @@ export type PlanLine =
   | { state: "ok"; fit: "fits" | "with_offload" | "does_not_fit"; seconds: number | null; width: number; height: number }
   | { state: "refused"; text: string; refusal: Refusal };
 
+type FormField = "aspect" | "exactSize" | "budget" | "sizeLock" | "steps" | "guidance" | "sampler" | "scheduler" | "raw" | "seed" | "seedMode" | "loop";
+
 type State = {
   models: ModelCard[];
   loaded: boolean;
   loadError: string | null;
   modelId: string | null;
   prompt: string;
-  aspect: Aspect;
+  /** The proportion as "across:down": one of the usual ones or the person's own. */
+  aspect: string;
   count: number;
   /** Empty asks for the model's own number of steps. */
   steps: string;
@@ -45,6 +52,17 @@ type State = {
   negative: string;
   /** The exact size of an example, used instead of the aspect's until an aspect or a model is picked. */
   exactSize: Size | null;
+  /** The form's own settings (size, quality, seed walk, the loop); `setForm` changes them. */
+  budget: Budget;
+  sizeLock: boolean;
+  guidance: string;
+  sampler: string;
+  scheduler: string;
+  raw: Record<string, unknown>;
+  seedMode: SeedMode;
+  /** "Until I stop": a new task starts from the form as it is each time the last one ends. */
+  loop: boolean;
+  setForm: (patch: Partial<Pick<State, FormField>>) => void;
   tasks: TaskView[];
   activeTask: string | null;
   activeUnit: number;
@@ -97,9 +115,17 @@ const whole = (text: string): number | undefined => {
 function recipeOf(state: State, size?: { width: number; height: number }): Recipe | null {
   const model = state.models.find((card) => card.id === state.modelId);
   if (!model || !state.prompt.trim()) return null;
-  const { width, height } = size ?? state.exactSize ?? sizeFor(model, state.aspect);
+  return formRecipe(state, model, size);
+}
+
+/** The recipe of the form as it stands, with whatever prompt it has: what a launch sends and what a preset keeps. */
+export function formRecipe(state: Pick<State, "prompt" | "negative" | "count" | "seed" | "aspect" | "budget" | "exactSize" | "steps" | "guidance" | "sampler" | "scheduler" | "raw">, model: ModelCard, size?: { width: number; height: number }): Recipe {
+  const { width, height } = size ?? sizeNow(model, state);
   const negative = model.caps.negative_prompt && state.negative ? state.negative : undefined;
-  const base: Recipe = { model: model.id, prompt: state.prompt.trim(), negative, width, height, count: state.count, steps: whole(state.steps) || undefined, seed: whole(state.seed) };
+  const base: Recipe = {
+    model: model.id, prompt: state.prompt.trim(), negative, width, height, count: state.count, seed: whole(state.seed),
+    ...settingsPart(state, model, useKept.getState().defaults[model.id]),
+  };
   return contributed(base, model);
 }
 
@@ -137,11 +163,15 @@ export const useCreate = create<State>((set, get) => {
   const recallFrom = (task: TaskView, recipe: Recipe | null) => {
     const given = recalled(task, recipe, get().models);
     if (given) set(given);
+    const card = get().models.find((one) => one.id === task.model);
+    if (given && recipe && card) get().setForm(formFrom(recipe, card, useKept.getState()));
     if (given && recipe) recallSections(recipe);
     return given !== null;
   };
   return {
     models: [], loaded: false, loadError: null, modelId: null, prompt: "", aspect: "1:1", count: 1, steps: "", seed: "", negative: "", exactSize: null,
+    budget: null, sizeLock: true, guidance: "", sampler: "", scheduler: "", raw: {}, seedMode: "random", loop: false,
+    setForm: (patch) => { set(patch); touchSections(); },
     tasks: [], activeTask: null, activeUnit: 0, plan: { state: "idle" }, submitting: false, submitError: null, panelOpen: false,
     tasksOpen: savedTasksOpen(), mode: null, modePrompt: "", factor: 2, extendAspect: "16:9", sides: { left: 0, right: 0, top: 0, bottom: 0 },
     marks: {}, lineage: {}, viewing: null,

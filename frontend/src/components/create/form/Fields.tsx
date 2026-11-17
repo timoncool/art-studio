@@ -1,0 +1,89 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { ModelCard } from "../../../lib/art";
+import { setField } from "./actions";
+import { useField } from "./hooks";
+import { useKept } from "./kept";
+import type { FieldId } from "./settings";
+
+/** The dot of a field that differs from its default or has the person's own default; a click offers the ways back. */
+export function FieldDot({ model, field }: { model: ModelCard; field: FieldId }) {
+  const { t } = useTranslation();
+  const { value, changed, own } = useField(model, field);
+  const keepDefault = useKept((s) => s.keepDefault);
+  const followDefault = useKept((s) => s.followDefault);
+  const [open, setOpen] = useState(false);
+  if (!changed && !own) return null;
+  const label = t(changed ? "create.form.dotChanged" : "create.form.dotOwn");
+  return (
+    <span className="cr-dotbox" onKeyDown={(event) => { if (event.key === "Escape" && open) { event.stopPropagation(); setOpen(false); } }}>
+      <button type="button" className={`cr-dot-btn${changed ? "" : " own"}`} title={label} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="cr-dot" />
+      </button>
+      {open && (
+        <span className="cr-dot-menu" role="menu">
+          {changed && <button type="button" role="menuitem" onClick={() => { setField(field, undefined); setOpen(false); }}>{t("create.form.reset")}</button>}
+          {changed && <button type="button" role="menuitem" onClick={() => { keepDefault(model, field, value); setField(field, undefined); setOpen(false); }}>{t("create.form.makeDefault")}</button>}
+          {own && <button type="button" role="menuitem" onClick={() => { followDefault(model, field); setOpen(false); }}>{t("create.form.followDefault")}</button>}
+        </span>
+      )}
+    </span>
+  );
+}
+
+type Mark = { value: number; label: string };
+
+/** A slider with its number beside it, the mark of the model's recommended value and the dot of a change. */
+export function RangeField({ model, field, label, min, max, step, marks }: { model: ModelCard; field: FieldId; label: string; min: number; max: number; step: number; marks?: Mark[] }) {
+  const { t } = useTranslation();
+  const { value, recommended, put } = useField(model, field);
+  const shown = typeof value === "number" ? value : min;
+  const place = (at: number) => `${Math.min(100, Math.max(0, ((at - min) / (max - min)) * 100))}%`;
+  const typed = (text: string) => {
+    const number = Number(text);
+    if (text.trim() !== "" && Number.isFinite(number) && number >= min) put(number);
+  };
+  return (
+    <div className="cr-field">
+      <div className="cr-field-head">
+        <span className="cr-label">{label}</span>
+        <FieldDot model={model} field={field} />
+        <span className="cr-grow" />
+        <input className="cr-input cr-num mono" type="number" min={min} step={step} value={shown} aria-label={label} onChange={(event) => typed(event.target.value)} />
+      </div>
+      <div className="cr-range">
+        <input type="range" min={min} max={Math.max(max, shown)} step={step} value={shown} aria-label={label} onChange={(event) => put(Number(event.target.value))} />
+        {typeof recommended === "number" && (
+          <button type="button" className="cr-rec" style={{ left: place(recommended) }} title={t("create.form.recommended", { value: recommended })} aria-label={t("create.form.recommended", { value: recommended })} onClick={() => put(recommended)} />
+        )}
+      </div>
+      {marks && (
+        <div className="cr-words">
+          {marks.map((mark) => (
+            <button key={mark.value} type="button" className={shown === mark.value ? "on" : ""} aria-pressed={shown === mark.value} onClick={() => put(mark.value)}>
+              {mark.label} <span className="mono">{mark.value}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A list of names with the dot of a change; `own` words the entry that leaves the choice to the engine. */
+export function ChoiceField({ model, field, label, names, own }: { model: ModelCard; field: FieldId; label: string; names: string[]; own?: string }) {
+  const { t } = useTranslation();
+  const { value, recommended, put } = useField(model, field);
+  return (
+    <div className="cr-field">
+      <div className="cr-field-head">
+        <span className="cr-label">{label}</span>
+        <FieldDot model={model} field={field} />
+      </div>
+      <select className="cr-input mono" value={typeof value === "string" ? value : ""} aria-label={label} onChange={(event) => put(event.target.value === "" ? undefined : event.target.value)}>
+        {own !== undefined && recommended == null && <option value="">{own}</option>}
+        {names.map((name) => <option key={name} value={name}>{name === recommended ? t("create.form.recommendedName", { name }) : name}</option>)}
+      </select>
+    </div>
+  );
+}

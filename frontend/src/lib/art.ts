@@ -14,6 +14,15 @@ export type ModelCard = {
   caps: Caps;
   defaults: { width: number; height: number; steps: number; guidance: number | null; sampler: string | null; scheduler: string | null };
   size: SizeRule;
+  /** The settings of the family beyond the normalised ones; a recipe carries their values in `raw`. */
+  params: ParamSpec[];
+  /** What the model predicts at a step; absent while the service does not say it. */
+  prediction?: "eps" | "v" | "flow";
+};
+/** One setting a family describes as data (`ParamSpec` of the engine contract): the form draws a control for it. */
+export type ParamSpec = {
+  key: string; kind: "int" | "float" | "bool" | "choice" | "text";
+  min: number | null; max: number | null; step: number | null; default: unknown; choices: string[];
 };
 export type Operation = "create" | "refine" | "fill" | "edit" | "upscale" | "extend";
 /** Pixels added on each side of the source by an extension. */

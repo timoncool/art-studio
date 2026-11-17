@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, ChevronDown, ImagePlus, Mic, WandSparkles, X } from "lucide-react";
-import { sizeFor, type ModelCard } from "../../lib/art";
+import type { ModelCard } from "../../lib/art";
+import { sizeNow } from "./form/size";
 import { EXTEND_ASPECTS, mainLabel, sameAsTask, type MainLabel } from "./createLogic";
 import { useCreate, type PlanLine, type TaskView } from "./createStore";
 import { takePromptFocus } from "./promptFocus";
@@ -96,7 +97,9 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
   useEffect(() => {
     if (mode) box.current?.focus();
   }, [mode]);
-  const size = model ? sizeFor(model, aspect) : null;
+  const budget = useCreate((s) => s.budget);
+  const exactSize = useCreate((s) => s.exactSize);
+  const size = model ? sizeNow(model, { aspect, budget, exactSize }) : null;
   const again = sameAsTask(task, { prompt, model: model?.id ?? null, count, size });
   const label = t(LABEL_KEYS[mainLabel({ mode, busy, again })]);
   const [shown, swapping] = useSwap(label);
