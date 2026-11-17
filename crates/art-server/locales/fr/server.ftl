@@ -218,6 +218,7 @@ queue-bad-place = to : top, up, down ou un numéro de place à partir de 0.
 queue-bad-when = when : after_current ou now.
 queue-bad-path = path : le chemin complet d'un fichier sur cet ordinateur.
 queue-nothing-save = Aucune tâche n'attend dans la file, il n'y a donc rien à enregistrer.
+queue-task-broken = Le dossier de la tâche { $id } est illisible, ses images ne peuvent donc pas être reprises : { $detail } Abandonnez la tâche pour la supprimer.
 queue-file-exists = Le fichier { $path } existe déjà et n'a pas été écrasé. Donnez un autre nom de fichier ou supprimez ce fichier.
 queue-file-write = Impossible d'écrire la file dans { $path } : { $error }
 queue-file-read = Impossible de lire le fichier de file { $path } : { $error }

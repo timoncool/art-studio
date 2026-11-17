@@ -85,7 +85,9 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     program's bookkeeping (the recipe copy, the units' records); the pictures are works of the library and are
     never touched by it. "Clear recent" and the cap of 200 finished tasks remove those folders with
     `remove_dir_all`: hundreds of small folders in the recycle bin would be noise the person never asked for.
-    A task that can still be continued (interrupted) is never removed.
+    A task that can still be continued (interrupted) is never removed. Main's ruling: the job records under
+    `data/tasks` are internal bookkeeping, not the person's files, so removing them directly is right and AGENTS.md's
+    trash rule does not apply to them.
 26. **A task is put first with `first: true`** (on `POST /tasks` and `image_create`), after the window's words
     "first in the queue"; the queue's own word for what it does is "ahead".
 27. **The queue is saved to a file by recipes, not by records.** `POST /queue/save` writes the recipe (seeds
@@ -93,3 +95,9 @@ included) and the `first` flag of every task that still has a waiting picture, i
 to a new file (an existing file is never overwritten); `POST /queue/load` queues each as a new task, so a saved
 task is made whole again, a picture that was already made included. A task the studio cannot make now is named in
 `refused`; the others are queued. This is the file part of rows H13 and R13; scheduling is not part of it.
+28. **A restart that cannot read what it needs never lets a picture be made twice.** If the library cannot be listed
+    when the service starts, the task's interrupted units stay `interrupted` and the task is marked unreconciled in
+    memory; `continue` first checks them against the library again and is refused with the library's error if it
+    still cannot be read. A `batch.json` that cannot be parsed is kept as a `broken` entry (code
+    `task_record_broken`, the reason) in the task list; every order on it is refused except `task_discard`, which
+    removes its folder. A task whose recording failed leaves nothing on disk.

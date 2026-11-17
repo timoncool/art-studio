@@ -218,6 +218,7 @@ queue-bad-place = to: top, up, down ou um número de posição a partir de 0.
 queue-bad-when = when: after_current ou now.
 queue-bad-path = path: o caminho completo de um arquivo neste computador.
 queue-nothing-save = Nenhuma tarefa espera na fila, então não há nada a salvar.
+queue-task-broken = O registro da tarefa { $id } não pode ser lido, então suas imagens não podem ser continuadas: { $detail } Descarte a tarefa para removê-la.
 queue-file-exists = O arquivo { $path } já existe e não foi sobrescrito. Indique outro nome de arquivo ou remova esse arquivo.
 queue-file-write = Não foi possível gravar a fila em { $path }: { $error }
 queue-file-read = Não foi possível ler o arquivo de fila { $path }: { $error }

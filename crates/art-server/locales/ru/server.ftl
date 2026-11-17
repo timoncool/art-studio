@@ -221,6 +221,7 @@ queue-bad-place = to: top, up, down или номер места от 0.
 queue-bad-when = when: after_current или now.
 queue-bad-path = path: полный путь к файлу на этом компьютере.
 queue-nothing-save = В очереди нет ожидающих задач, сохранять нечего.
+queue-task-broken = Запись задачи { $id } не читается, поэтому её картинки нельзя продолжить: { $detail } Откажитесь от задачи, чтобы убрать её.
 queue-file-exists = Файл { $path } уже существует и не был перезаписан. Укажите другое имя файла или удалите этот файл.
 queue-file-write = Не удалось записать очередь в { $path }: { $error }
 queue-file-read = Не удалось прочитать файл очереди { $path }: { $error }

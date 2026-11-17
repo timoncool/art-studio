@@ -16,6 +16,7 @@ use crate::jobs::{EnqueueError, JobMeta, MoveTo, QueueError, Target, UnitEnd};
 use crate::library::{Library, Query};
 
 const BATCH: &str = "batch.json";
+const BROKEN_CODE: &str = "task_record_broken";
 /// How many finished tasks the folder keeps: the oldest go when a restart finds more.
 const KEPT_FINISHED: usize = 200;
 
@@ -28,6 +29,10 @@ pub(super) struct Batch {
     /// The units go before the pictures that wait in turn.
     pub(super) ahead: bool,
     pub(super) units: Vec<UnitRec>,
+    /// Set when a restart could not read the library: interrupted units are not yet checked against the pictures
+    /// already saved, so they are not continued until they are.
+    #[serde(skip)]
+    pub(super) unreconciled: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -64,6 +69,8 @@ struct Shared {
     batches: Mutex<HashMap<String, Batch>>,
     /// Held from taking a task's latest state to the end of writing it: the last write is the latest state.
     files: Mutex<()>,
+    /// Folders whose `batch.json` could not be read: task id to the reason. They are listed, never silently lost.
+    broken: Mutex<HashMap<String, String>>,
 }
 
 fn state_of_record(record: &job_store::JobRecord) -> &'static str {
@@ -101,64 +108,54 @@ impl Tasks {
         folders
     }
 
-    /// Reads what the folder kept. A unit that was queued or running when the process ended becomes
-    /// `interrupted`; a unit whose picture was saved before its record said so becomes `done`.
     pub(crate) fn open(data: &Path, library: &Library) -> (Tasks, usize) {
         let dir = data.join("tasks");
         let mut batches = HashMap::new();
+        let mut broken = HashMap::new();
         let mut interrupted = 0;
-        {
-            for folder in Self::folders(&dir) {
-                let mut batch = match read_batch(&folder) {
-                    Ok(batch) => batch,
+        for folder in Self::folders(&dir) {
+            let mut batch = match read_batch(&folder) {
+                Ok(batch) => batch,
+                Err(error) => {
+                    tracing::error!("[ERROR] task folder {}: {error}", folder.display());
+                    if let Some(name) = folder.file_name().and_then(|name| name.to_str()) {
+                        broken.insert(name.to_string(), error);
+                    }
+                    continue;
+                }
+            };
+            interrupted += job_store::recover(&folder);
+            for unit in &mut batch.units {
+                match job_store::read(&folder.join(unit.index.to_string())) {
+                    Ok(Some(record)) => {
+                        unit.job_id = record.job_id.clone();
+                        unit.state = state_of_record(&record).into();
+                        unit.work = record.result.as_ref().and_then(|result| result["work"].as_str()).map(str::to_string);
+                        unit.error = record.error.as_ref().map(|error| error.code.clone());
+                    }
+                    Ok(None) => unit.state = "interrupted".into(),
                     Err(error) => {
                         tracing::error!("[ERROR] {error}");
-                        continue;
-                    }
-                };
-                interrupted += job_store::recover(&folder);
-                let saved = match library.list(&Query { limit: 200, task: Some(batch.id.clone()), ..Default::default() }) {
-                    Ok(page) => page.works,
-                    Err(error) => {
-                        tracing::error!("[ERROR] task {}: its saved pictures cannot be read, so no interrupted unit is recognized as made: {}", batch.id, error.localize());
-                        Vec::new()
-                    }
-                };
-                for unit in &mut batch.units {
-                    let unit_dir = folder.join(unit.index.to_string());
-                    match job_store::read(&unit_dir) {
-                        Ok(Some(record)) => {
-                            unit.job_id = record.job_id.clone();
-                            unit.state = state_of_record(&record).into();
-                            unit.work = record.result.as_ref().and_then(|result| result["work"].as_str()).map(str::to_string);
-                            unit.error = record.error.as_ref().map(|error| error.code.clone());
-                        }
-                        Ok(None) => unit.state = "interrupted".into(),
-                        Err(error) => {
-                            tracing::error!("[ERROR] {error}");
-                            unit.state = "interrupted".into();
-                        }
-                    }
-                    if unit.state == "interrupted" {
-                        if let Some(work) = saved.iter().find(|work| work.seed == unit.seed) {
-                            unit.state = "done".into();
-                            unit.work = Some(work.id.clone());
-                            let id = work.id.clone();
-                            if let Err(error) = job_store::update(&unit_dir, |record| {
-                                record.state = job_store::STATE_DONE.into();
-                                record.error = None;
-                                record.result = Some(json!({ "work": id }));
-                            }) {
-                                tracing::error!("[ERROR] {error}");
-                            }
-                        }
+                        unit.state = "interrupted".into();
                     }
                 }
-                batches.insert(batch.id.clone(), batch);
             }
+            if batch.units.iter().any(|unit| unit.state == "interrupted") {
+                match library.list(&Query { limit: 200, task: Some(batch.id.clone()), ..Default::default() }) {
+                    Ok(page) => {
+                        let made: Vec<(u64, String)> = page.works.iter().map(|work| (work.seed, work.id.clone())).collect();
+                        adopt_saved(&folder, &mut batch, &made);
+                    }
+                    Err(error) => {
+                        tracing::error!("[ERROR] task {}: its saved pictures cannot be read, so its interrupted units cannot be continued yet: {}", batch.id, error.localize());
+                        batch.unreconciled = true;
+                    }
+                }
+            }
+            batches.insert(batch.id.clone(), batch);
         }
         let ids: Vec<String> = batches.keys().cloned().collect();
-        let shared = Arc::new(Shared { dir, batches: Mutex::new(batches), files: Mutex::new(()) });
+        let shared = Arc::new(Shared { dir, batches: Mutex::new(batches), files: Mutex::new(()), broken: Mutex::new(broken) });
         let (changed, told) = std::sync::mpsc::channel::<String>();
         let writer = shared.clone();
         let spawned = std::thread::Builder::new().name("task-records".into()).spawn(move || {
@@ -185,6 +182,40 @@ impl Tasks {
         }
         tasks.forget_oldest_finished();
         (tasks, interrupted)
+    }
+
+    /// Checks the interrupted units of a task whose restart could not read the library against the pictures it
+    /// holds now: a unit whose picture was saved is done, the others stay interrupted.
+    pub(super) fn reconcile(&self, task: &str, made: &[(u64, String)]) {
+        {
+            let mut all = self.lock();
+            let Some(batch) = all.get_mut(task) else { return };
+            adopt_saved(&self.shared.dir.join(task), batch, made);
+            batch.unreconciled = false;
+        }
+        if let Err(error) = self.persist(task) {
+            tracing::error!("[ERROR] {error}");
+        }
+    }
+
+    /// The task folders that could not be read: id and reason.
+    pub(super) fn broken(&self) -> Vec<(String, String)> {
+        let mut all: Vec<(String, String)> = self.shared.broken.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter().map(|(id, reason)| (id.clone(), reason.clone())).collect();
+        all.sort();
+        all
+    }
+
+    pub(super) fn broken_reason(&self, id: &str) -> Option<String> {
+        self.shared.broken.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(id).cloned()
+    }
+
+    /// Gives up a task whose record cannot be read: its folder is removed and it leaves the list.
+    pub(super) fn forget_broken(&self, id: &str) -> bool {
+        let known = self.shared.broken.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(id).is_some();
+        if known {
+            remove_folder(&self.shared.dir.join(id));
+        }
+        known
     }
 
     /// The tasks learn how their units end from the queue.
@@ -241,7 +272,7 @@ impl Tasks {
             })
         });
         if made.is_err() {
-            self.lock().remove(&id);
+            self.discard(&id);
         }
         made
     }
@@ -323,6 +354,23 @@ impl Tasks {
     }
 }
 
+/// An interrupted unit whose picture is already in the library (same seed) is done: it is never made again.
+fn adopt_saved(folder: &Path, batch: &mut Batch, made: &[(u64, String)]) {
+    for unit in batch.units.iter_mut().filter(|unit| unit.state == "interrupted") {
+        let Some((_, work)) = made.iter().find(|(seed, _)| *seed == unit.seed) else { continue };
+        unit.state = "done".into();
+        unit.work = Some(work.clone());
+        let id = work.clone();
+        if let Err(error) = job_store::update(&folder.join(unit.index.to_string()), |record| {
+            record.state = job_store::STATE_DONE.into();
+            record.error = None;
+            record.result = Some(json!({ "work": id }));
+        }) {
+            tracing::error!("[ERROR] {error}");
+        }
+    }
+}
+
 fn read_batch(folder: &Path) -> Result<Batch, String> {
     let path = folder.join(BATCH);
     let text = std::fs::read_to_string(&path).map_err(|error| t!("common-read", path = path.display().to_string(), error = error.to_string()))?;
@@ -353,6 +401,8 @@ pub(crate) enum TaskError {
     BadPatch(String),
     /// A queue file that could not be written or read: the localized reason.
     File(String),
+    /// A task whose record cannot be read: its id and the localized reason. Only giving it up is possible.
+    Broken(String, String),
     Queue(QueueError),
     Create(CreateError),
 }
@@ -370,6 +420,7 @@ impl TaskError {
             TaskError::Nothing(_) | TaskError::Queue(QueueError::Nothing) => "nothing_to_do",
             TaskError::BadPatch(_) => "bad_patch",
             TaskError::File(_) => "queue_file",
+            TaskError::Broken(..) => BROKEN_CODE,
             TaskError::Queue(QueueError::NotWaiting(_)) => "not_waiting",
             TaskError::Queue(QueueError::NotRemoved(_)) => "not_removed",
             TaskError::Create(error) => error.code(),
@@ -395,6 +446,7 @@ impl Localize for TaskError {
             TaskError::Queue(QueueError::Nothing) => t!("queue-nothing-stop"),
             TaskError::BadPatch(detail) => t!("queue-bad-patch", detail = detail.clone()),
             TaskError::File(message) => message.clone(),
+            TaskError::Broken(id, detail) => t!("queue-task-broken", id = id.clone(), detail = detail.clone()),
             TaskError::Queue(QueueError::NotWaiting(id)) => t!("queue-not-waiting", id = id.clone()),
             TaskError::Queue(QueueError::NotRemoved(id)) => t!("queue-not-removed", id = id.clone()),
             TaskError::Create(error) => error.localize(),
@@ -481,6 +533,9 @@ fn indexes_in(batch: &Batch, state: &str) -> Vec<u32> {
 }
 
 fn known(deps: &Deps, id: &str) -> Result<Batch, TaskError> {
+    if let Some(reason) = deps.tasks.broken_reason(id) {
+        return Err(TaskError::Broken(id.to_string(), reason));
+    }
     deps.tasks.get(id).ok_or_else(|| TaskError::NotFound(id.to_string()))
 }
 
@@ -490,11 +545,25 @@ pub(crate) async fn retry(deps: &Deps, id: &str) -> Result<Value, TaskError> {
 }
 
 pub(crate) async fn resume(deps: &Deps, id: &str) -> Result<Value, TaskError> {
+    if known(deps, id)?.unreconciled {
+        let (library, task) = (deps.library.clone(), id.to_string());
+        let listed = tokio::task::spawn_blocking(move || {
+            library.list(&Query { limit: 200, task: Some(task), ..Default::default() }).map(|page| page.works.into_iter().map(|work| (work.seed, work.id)).collect::<Vec<_>>())
+        })
+        .await
+        .map_err(|error| CreateError::Queue(error.to_string()))?;
+        let made = listed.map_err(CreateError::Library)?;
+        deps.tasks.reconcile(id, &made);
+    }
     requeue(deps, id, "interrupted", "continue").await?;
     view_of(deps, id).await
 }
 
 pub(crate) async fn discard(deps: &Deps, id: &str) -> Result<Value, TaskError> {
+    if deps.tasks.forget_broken(id) {
+        crate::app::publish(json!({ "changed": "queue", "why": "discarded", "task": id }));
+        return Ok(json!({ "id": id, "status": "discarded" }));
+    }
     let (_, taken) = deps.tasks.claim(id, "interrupted", "cancelled")?;
     if taken.is_empty() {
         return Err(TaskError::Nothing("discard"));
@@ -517,22 +586,43 @@ pub(crate) async fn discard(deps: &Deps, id: &str) -> Result<Value, TaskError> {
 
 const QUEUE_FILE: &str = "art-studio-queue";
 
+/// Where the first waiting picture of a task stands in the queue by the queue's own word, or `None` when no
+/// picture of it waits. A picture the queue is making is not waiting; one taken out of the queue still is, and
+/// stands last.
+async fn waiting_place(deps: &Deps, batch: &Batch) -> Option<u64> {
+    let mut best: Option<u64> = None;
+    for unit in batch.units.iter().filter(|unit| unit.state == "queued") {
+        let place = if unit.job_id.is_empty() {
+            Some(u64::MAX)
+        } else {
+            match deps.jobs.snapshot(&unit.job_id).await {
+                Some(job) => match job["status"].as_str() {
+                    Some("queued") => Some(job["position"].as_u64().unwrap_or(u64::MAX)),
+                    Some("removed") => Some(u64::MAX),
+                    _ => None,
+                },
+                None => None,
+            }
+        };
+        if let Some(place) = place {
+            best = Some(best.map_or(place, |found| found.min(place)));
+        }
+    }
+    best
+}
+
 /// Writes the recipes of the tasks that still wait (with their seeds) to a file `load_queue` can read later. The
 /// queue itself is not changed; a task is saved whole.
 pub(crate) async fn save_queue(deps: &Deps, path: &Path) -> Result<Value, TaskError> {
-    let waiting: Vec<Batch> = deps.tasks.newest_first().into_iter().filter(|batch| batch.units.iter().any(|unit| unit.state == "queued")).collect();
-    if waiting.is_empty() {
-        return Err(TaskError::Nothing("save"));
+    // the order the queue runs them in; a task whose waiting pictures were all taken out of the queue goes last
+    let mut ordered = Vec::new();
+    for batch in deps.tasks.newest_first() {
+        if let Some(place) = waiting_place(deps, &batch).await {
+            ordered.push((place, batch));
+        }
     }
-    // the order the queue runs them in; a task whose pictures were taken out of the queue goes last
-    let mut ordered = Vec::with_capacity(waiting.len());
-    for batch in waiting {
-        let waiting_unit = batch.units.iter().find(|unit| unit.state == "queued");
-        let position = match waiting_unit {
-            Some(unit) => deps.jobs.snapshot(&unit.job_id).await.and_then(|job| job["position"].as_u64()),
-            None => None,
-        };
-        ordered.push((position.unwrap_or(u64::MAX), batch));
+    if ordered.is_empty() {
+        return Err(TaskError::Nothing("save"));
     }
     ordered.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.created_at.cmp(&b.1.created_at)));
     let waiting: Vec<Batch> = ordered.into_iter().map(|(_, batch)| batch).collect();
@@ -666,10 +756,21 @@ pub(crate) async fn list(deps: &Deps) -> Value {
     for batch in deps.tasks.newest_first() {
         tasks.push(view(deps, &batch).await);
     }
+    for (id, reason) in deps.tasks.broken() {
+        tasks.push(broken_view(&id, &reason));
+    }
     json!({ "tasks": tasks, "queue": deps.jobs.state().await })
 }
 
+/// A task whose record cannot be read, as the window and the agent see it: the person can only give it up.
+fn broken_view(id: &str, reason: &str) -> Value {
+    json!({ "id": id, "status": "broken", "code": BROKEN_CODE, "error_text": reason, "count": 0, "units": [] })
+}
+
 pub(crate) async fn view_of(deps: &Deps, id: &str) -> Result<Value, TaskError> {
+    if let Some(reason) = deps.tasks.broken_reason(id) {
+        return Ok(broken_view(id, &reason));
+    }
     Ok(view(deps, &known(deps, id)?).await)
 }
 
@@ -742,7 +843,7 @@ async fn view(deps: &Deps, batch: &Batch) -> Value {
 /// Writes a new task's record before any unit is queued: a unit whose record cannot be written is never run.
 pub(super) fn new_batch(id: &str, recipe: Recipe, ahead: bool, first_seed: u64, count: u32) -> Batch {
     let units = (0..count).map(|index| UnitRec { index, seed: super::seed_of(first_seed, index), job_id: String::new(), state: "queued".into(), work: None, error: None }).collect();
-    Batch { id: id.to_string(), created_at: now_secs(), recipe, ahead, units }
+    Batch { id: id.to_string(), created_at: now_secs(), recipe, ahead, units, unreconciled: false }
 }
 
 #[cfg(test)]
@@ -761,6 +862,7 @@ mod tests {
             recipe: serde_json::from_value(json!({ "model": "mock" })).unwrap(),
             ahead: false,
             units: vec![unit(0, "done"), unit(1, "error"), unit(2, "cancelled"), unit(3, "error"), unit(4, "interrupted")],
+            unreconciled: false,
         };
         assert_eq!(indexes_in(&batch, "error"), [1, 3]);
         assert_eq!(indexes_in(&batch, "interrupted"), [4]);

@@ -42,7 +42,8 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Tasks (one press of the button, a unit per picture): `tasks_list`, `task_get`, `task_stop` (after the picture in
   hand, or now), `task_move`, `task_remove`, `task_restore`, `task_repeat` (the same recipe and seeds),
   `task_duplicate` (a recipe patch), `task_retry` (only the pictures that failed), `task_continue` and
-  `task_discard` (the pictures a restart interrupted).
+  `task_discard` (the pictures a restart interrupted; also the only way out for a task listed as `broken`, whose
+  record could not be read: `status: broken`, code `task_record_broken`, every other order on it is refused).
 - Components: `models_status`, `models_download`, `models_cancel_download`, `models_remove`, `models_import`,
   `models_import_pick`, `models_folder_open`.
 - Settings: `settings_get`, `settings_set`, `engine_presets_get`, `engine_preset_apply`.

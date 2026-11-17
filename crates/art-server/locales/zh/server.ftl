@@ -209,6 +209,7 @@ queue-bad-place = to：top、up、down，或从 0 开始的位置编号。
 queue-bad-when = when：after_current 或 now。
 queue-bad-path = path：此电脑上文件的完整路径。
 queue-nothing-save = 队列中没有等待的任务，无需保存。
+queue-task-broken = 任务 { $id } 的记录无法读取，因此无法继续其图片：{ $detail } 请放弃该任务以将其移除。
 queue-file-exists = 文件 { $path } 已存在，未被覆盖。请换一个文件名，或先删除该文件。
 queue-file-write = 无法将队列写入 { $path }：{ $error }
 queue-file-read = 无法读取队列文件 { $path }：{ $error }

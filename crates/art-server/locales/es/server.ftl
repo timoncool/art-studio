@@ -218,6 +218,7 @@ queue-bad-place = to: top, up, down o un número de posición desde 0.
 queue-bad-when = when: after_current o now.
 queue-bad-path = path: la ruta completa de un archivo en este equipo.
 queue-nothing-save = Ninguna tarea espera en la cola, así que no hay nada que guardar.
+queue-task-broken = No se puede leer el registro de la tarea { $id }, así que sus imágenes no se pueden continuar: { $detail } Descarta la tarea para eliminarla.
 queue-file-exists = El archivo { $path } ya existe y no se sobrescribió. Indica otro nombre de archivo o elimina ese archivo.
 queue-file-write = No se pudo escribir la cola en { $path }: { $error }
 queue-file-read = No se pudo leer el archivo de cola { $path }: { $error }
