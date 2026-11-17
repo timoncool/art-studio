@@ -68,6 +68,7 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
   const modePrompt = useCreate((s) => s.modePrompt);
   const mode = useCreate((s) => s.mode);
   const aspect = useCreate((s) => s.aspect);
+  const exactSize = useCreate((s) => s.exactSize);
   const count = useCreate((s) => s.count);
   const submitError = useCreate((s) => s.submitError);
   const panelOpen = useCreate((s) => s.panelOpen);
@@ -128,7 +129,7 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
         <button type="button" className="cr-icon" disabled title={t("create.soon")} aria-label={t("create.dictation")}><Mic size={16} /></button>
         <div className={`cr-sum${panelOpen || mode ? " off" : ""}`} inert={panelOpen || !!mode}>
           <button type="button" className="cr-chip" title={t("create.openSettings")} aria-expanded={panelOpen} onClick={() => set({ panelOpen: true })}>
-            <Box size={16} />{model?.name ?? t("create.noModel")}<span className="cr-muted mono">· {aspect} · ×{count}</span>
+            <Box size={16} />{model?.name ?? t("create.noModel")}<span className="cr-muted mono">· {exactSize ? `${exactSize.width}×${exactSize.height}` : aspect} · ×{count}</span>
           </button>
         </div>
         <span className="cr-grow" />

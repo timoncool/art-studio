@@ -355,3 +355,43 @@
 .cr-screen :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .cr-screen .cr-composer textarea:focus-visible { outline: 0; }
 @media (prefers-reduced-motion: reduce) { .cr-screen * { animation: none !important; transition-duration: 1ms !important; } }
+
+.cr-cell { list-style: none; position: relative; flex: none; }
+.cr-cell-main { width: 100%; }
+.cr-pick { position: absolute; left: 8px; top: 8px; z-index: 2; width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--color-text); background: color-mix(in oklab, var(--color-bg) 70%, transparent); color: var(--color-on-accent); display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity var(--fast), background var(--fast); }
+.cr-cell:hover .cr-pick, .cr-cell:focus-within .cr-pick, .cr-cell.picking .cr-pick { opacity: 1; }
+.cr-cell.picked .cr-pick { background: var(--color-accent-fill); border-color: var(--color-accent-fill); }
+.cr-cell.picked .cr-tk { outline-color: var(--color-accent); }
+.cr-retry { position: absolute; right: 6px; bottom: 6px; z-index: 2; }
+.cr-screen:not(.tasks-open) .cr-rl { display: none; }
+.cr-tkbar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--color-accent-fill); transition: width 360ms linear; }
+.cr-ov { position: absolute; left: 4px; bottom: 4px; display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; line-height: 16px; padding: 0 4px; border-radius: 6px; background: color-mix(in oklab, var(--color-bg) 85%, transparent); }
+.cr-ov.bad { left: auto; right: 4px; top: 4px; bottom: auto; color: var(--color-bad); }
+.cr-tk.bad { outline-color: var(--color-bad); }
+.cr-ti small.bad { color: var(--color-bad); }
+.cr-ti small svg { margin-right: 4px; vertical-align: -1px; }
+.cr-strip.dense { width: 88px; }
+.tasks-open .cr-strip.dense { width: 288px; }
+.no-tasks .cr-strip.dense { width: 0; }
+.cr-strip.dense .cr-tk { width: 56px; height: 56px; }
+.cr-strip.dense .cr-task-list { gap: 4px; }
+.cr-peek { position: fixed; z-index: 20; width: 256px; padding: 4px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-overlay); box-shadow: var(--panel-shadow); pointer-events: none; animation: cr-rise var(--base) var(--out); }
+.cr-peek img { width: 100%; max-height: 256px; object-fit: contain; display: block; border-radius: 8px; }
+
+.cr-bars { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 4; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; max-width: calc(100% - 220px); }
+.cr-batch { pointer-events: auto; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 16px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-overlay); box-shadow: var(--panel-shadow); font-size: 13px; animation: cr-rise var(--base) var(--out); }
+.cr-batch b { font-weight: 500; margin-right: 4px; white-space: nowrap; }
+.cr-batch.bad { color: var(--color-bad); }
+.cr-batch .cr-chip.bad { color: var(--color-bad); }
+.cr-mgroup { display: flex; flex-direction: column; padding-bottom: 4px; }
+.cr-mgroup + .cr-mgroup { border-top: 1px solid var(--color-border); padding-top: 4px; }
+.cr-mgroup:last-child { padding-bottom: 0; }
+.cr-mkick { padding: 4px 12px 2px; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--color-muted); }
+.cr-menu button:disabled { opacity: 0.5; cursor: default; }
+.cr-menu button:disabled:hover { background: none; }
+.cr-menu.left { right: auto; left: 0; }
+.cr-vstep { cursor: pointer; gap: 8px; transition: background var(--fast); }
+.cr-vstep:hover { background: var(--color-surface-2); }
+.cr-vstep img { width: 20px; height: 20px; border-radius: 4px; object-fit: cover; }
+.cr-menu.cr-context { position: fixed; right: auto; bottom: auto; z-index: 30; }
+.cr-steps .cr-v.gone { opacity: 0.6; }

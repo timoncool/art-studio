@@ -650,6 +650,60 @@
       "cancel": "annuler",
       "drag": "les bords du cadre se tirent à la souris"
     },
+    "feed": {
+      "madeFrom": "Créée à partir d'une autre image",
+      "pick": "Sélectionner : {{title}}",
+      "density": "Cellules compactes",
+      "batch": "Actions sur la sélection",
+      "selected_one": "Sélectionnée : {{count}} image",
+      "selected_many": "Sélectionnées : {{count}} d'images",
+      "selected_other": "Sélectionnées : {{count}} images",
+      "batchAction": { "like": "J'aime", "dislike": "Je n'aime pas", "reference": "Comme référence", "download": "Télécharger", "remove": "Supprimer" },
+      "clear": "Effacer la sélection",
+      "deleted_one": "{{count}} image déplacée dans la corbeille",
+      "deleted_many": "{{count}} d'images déplacées dans la corbeille",
+      "deleted_other": "{{count}} images déplacées dans la corbeille",
+      "undo": "Annuler",
+      "dismiss": "Fermer",
+      "nothingFinished": "Aucune image terminée dans la sélection pour l'instant",
+      "referencesMissing": "La section des références n'est pas encore connectée",
+      "stage5": "Arrivera avec le canevas",
+      "stage6": "Arrivera avec la section de contrôle",
+      "notFromWords": "Seule une image créée à partir de mots rend sa description",
+      "group": { "continue": "Continuer", "use": "Utiliser comme", "repeat": "Répéter", "other": "Autres" },
+      "menu": {
+        "newProject": "Nouveau projet à partir de l'image", "template": "Modèle de description", "promptOnly": "Seulement la description vers le formulaire", "seed": "Graine vers le formulaire", "size": "Taille vers le formulaire",
+        "compare": "Comparer", "gallery": "Trouver dans la galerie",
+        "edit": "Modifier sur le canevas", "upscale": "Agrandir", "extend": "Étendre", "reference": "Comme référence", "control": "Comme contrôle",
+        "similar": "Créer une image proche", "prompt": "Description et réglages vers le formulaire", "open": "Ouvrir", "download": "Télécharger", "remove": "Mettre à la corbeille"
+      },
+      "step": { "show": "Afficher cette image", "repeat": "Répéter cette étape", "branch": "Partir d'ici", "similar": "Créer une image proche" },
+      "sourceRemoved": "Source supprimée",
+      "stepMenu": "Une étape de la filiation : afficher, répéter, partir d'ici",
+      "lineage": "Comment l'image a été faite",
+      "sourceUnread": "La source n'est pas encore chargée : cliquez pour la lire",
+      "readFailed": "L'image n'a pas pu être lue. Vérifiez que le service du studio fonctionne, puis réessayez.",
+      "downloadFailed": "L'image n'a pas pu être enregistrée. Vérifiez que le service du studio fonctionne, puis réessayez.",
+      "deleteFailed_one": "{{count}} image n'a pas été mise à la corbeille. Réessayez.",
+      "deleteFailed_many": "{{count}} d'images n'ont pas été mises à la corbeille. Réessayez.",
+      "deleteFailed_other": "{{count}} images n'ont pas été mises à la corbeille. Réessayez.",
+      "undoTooLate_one": "{{count}} image partait déjà à la corbeille : l'annulation est arrivée trop tard.",
+      "undoTooLate_many": "{{count}} d'images partaient déjà à la corbeille : l'annulation est arrivée trop tard.",
+      "undoTooLate_other": "{{count}} images partaient déjà à la corbeille : l'annulation est arrivée trop tard.",
+      "sizeUnknown": "La taille de cette image est inconnue",
+      "failed": "Non créée ({{code}})",
+      "failedHint": "Appuyez sur Réessayer, ou modifiez les réglages et créez de nouveau.",
+      "retry": "Réessayer",
+      "retryUnknown": "Les réglages de cette tâche sont inconnus : recréez-la depuis le formulaire",
+      "promptOlder": "Description précédente",
+      "promptNewer": "Description suivante",
+      "promptParent": "La description dont celle-ci est issue",
+      "promptBranch": "Description issue de celle-ci : {{text}}",
+      "cmd": {
+        "selectAll": "Sélectionner toutes les tâches", "clear": "Effacer la sélection", "like": "Marquer la sélection « J'aime »", "dislike": "Marquer la sélection « Je n'aime pas »",
+        "reference": "Prendre la sélection comme références", "download": "Télécharger la sélection", "remove": "Mettre la sélection à la corbeille"
+      }
+    },
     "launch": {
       "vary": "Variantes",
       "refine": "Retravailler",
@@ -737,6 +791,7 @@
   },
   "library": {
     "title": "Œuvre de la bibliothèque",
+    "readFailed": "Cette image n'a pas pu être ouverte dans la bibliothèque. Vérifiez que le service du studio fonctionne, puis réessayez.",
     "empty": {
       "title": "La bibliothèque est vide",
       "hint": "Chaque image que vous créez est conservée ici."
@@ -1138,7 +1193,8 @@
     "placeholder": "Chercher une action : créer, bibliothèque, réglages…",
     "none": "Aucun résultat",
     "groups": {
-      "window": "Fenêtre"
+      "window": "Fenêtre",
+      "create": "Créer"
     }
   },
   "models": {

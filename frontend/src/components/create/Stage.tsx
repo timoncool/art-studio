@@ -5,6 +5,7 @@ import { art } from "../../lib/art";
 import Grain from "./Grain";
 import ExtendFrame from "./ExtendFrame";
 import { useCreate, type TaskView, type UnitView } from "./createStore";
+import { contextOf, dragWork } from "./feedDrag";
 import { progressLine, startOnStage } from "./launch";
 import { useNow } from "./useLaunch";
 
@@ -93,8 +94,8 @@ function Hero({ task, unit }: { task: TaskView | null; unit: UnitView | null }) 
         </>
       )}
       {finished && (
-        <button key={finished} type="button" className="cr-picture-open" title={t("viewer.open")} aria-label={t("viewer.open")} disabled={!!mode} onClick={() => set({ viewing: finished })}>
-          <img className="cr-picture" src={art.fileUrl(finished)} alt={task?.prompt ?? ""} />
+        <button key={finished} type="button" className="cr-picture-open" title={t("viewer.open")} aria-label={t("viewer.open")} disabled={!!mode} onClick={() => set({ viewing: finished })} onContextMenu={(event) => contextOf(event, finished)}>
+          <img className="cr-picture" src={art.fileUrl(finished)} alt={task?.prompt ?? ""} draggable onDragStart={(event) => dragWork(event, finished)} />
         </button>
       )}
       {finished && unit && (
@@ -121,13 +122,16 @@ function Thumbs({ task, active }: { task: TaskView; active: number }) {
   const marks = useCreate((s) => s.marks);
   return (
     <div className="cr-thumbs">
-      {task.units.map((unit) => (
+      {task.units.map((unit, at) => (
         <button
           key={unit.jobId ?? unit.work ?? unit.index}
           type="button"
           className={`cr-thumb${unit.index === active ? " on" : ""}${working(unit) ? " wait" : ""}${unit.work && marks[unit.work]?.favorite ? " liked" : ""}`}
-          aria-label={`${unit.index + 1}`}
+          aria-label={`${at + 1}`}
           aria-current={unit.index === active}
+          draggable={!!unit.work}
+          onDragStart={(event) => unit.work && dragWork(event, unit.work)}
+          onContextMenu={(event) => contextOf(event, unit.work)}
           onClick={() => select(task.id, unit.index)}
         >
           {unit.work && <img src={art.thumbUrl(unit.work, 192)} alt="" />}

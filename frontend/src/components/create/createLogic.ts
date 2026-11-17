@@ -104,19 +104,6 @@ export function dragSide(sides: Sides, side: Side, delta: number, source: Size, 
 
 export const extended = (source: Size, sides: Sides): Size => ({ width: source.width + sides.left + sides.right, height: source.height + sides.top + sides.bottom });
 
-/** How a work came to be, oldest step first, from the parent links the screen knows; a work it does not know is its own operation. */
-export function chainOf(work: string, lineage: Record<string, Lineage>, own: string): string[] {
-  const steps: string[] = [];
-  const seen = new Set<string>();
-  let at: string | null = work;
-  while (at && !seen.has(at) && lineage[at]) {
-    seen.add(at);
-    steps.unshift(lineage[at].operation);
-    at = lineage[at].parent;
-  }
-  return steps.length ? steps : [own];
-}
-
 export type ActionId = "like" | "dislike" | "upscale" | "extend" | "scenario" | "compare" | "more" | "stop";
 
 /** The actions under the picture: Stop while it is being made, the full row for a finished one, none in a mode or after a failure. */

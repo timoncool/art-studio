@@ -70,7 +70,7 @@ export type Work = {
 };
 export type Size = { width: number; height: number };
 /** What a refusal carries beside its words: the size a model would take instead. */
-export type Refusal = { requested?: Size; alternative?: Size };
+export type Refusal = { code?: string; requested?: Size; alternative?: Size };
 export type ArtJobEvent =
   | { type: "queued"; position: number }
   | { type: "running" }
@@ -123,7 +123,7 @@ export const art = {
     return call<{ works: WorkSummary[]; next: number | null }>(`/works${given.length ? `?${given.join("&")}` : ""}`);
   },
   work: (id: string) => call<Work>(`/works/${encodeURIComponent(id)}`),
-  deleteWork: (id: string) => call<{ deleted: string }>(`/works/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  deleteWork: (id: string, keepalive = false) => call<{ deleted: string }>(`/works/${encodeURIComponent(id)}`, { method: "DELETE", keepalive }),
   /** A like takes a dislike away and the other way round; the answer carries both marks as they now are. */
   markWork: (id: string, marks: { favorite?: boolean; disliked?: boolean }) =>
     call<{ favorite: boolean; disliked: boolean }>(`/works/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(marks) }),

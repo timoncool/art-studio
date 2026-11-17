@@ -647,6 +647,56 @@
       "cancel": "cancel",
       "drag": "the frame's edges drag with the mouse"
     },
+    "feed": {
+      "madeFrom": "Made from another picture",
+      "pick": "Select: {{title}}",
+      "density": "Compact cells",
+      "batch": "Actions for the selected",
+      "selected_one": "Selected: {{count}} picture",
+      "selected_other": "Selected: {{count}} pictures",
+      "batchAction": { "like": "Like", "dislike": "Dislike", "reference": "As reference", "download": "Download", "remove": "Delete" },
+      "clear": "Clear the selection",
+      "deleted_one": "{{count}} picture moved to the trash",
+      "deleted_other": "{{count}} pictures moved to the trash",
+      "undo": "Undo",
+      "dismiss": "Close",
+      "nothingFinished": "Nothing is finished in the selection yet",
+      "referencesMissing": "The references section is not connected yet",
+      "stage5": "Comes with the canvas",
+      "stage6": "Comes with the control section",
+      "notFromWords": "Only a picture made from words gives its prompt back",
+      "group": { "continue": "Continue", "use": "Use as", "repeat": "Repeat", "other": "Other" },
+      "menu": {
+        "newProject": "New project from the picture", "template": "Prompt template", "promptOnly": "Prompt only to the form", "seed": "Seed to the form", "size": "Size to the form",
+        "compare": "Compare", "gallery": "Find in the gallery",
+        "edit": "Edit on the canvas", "upscale": "Enlarge", "extend": "Extend", "reference": "As reference", "control": "As control",
+        "similar": "Create similar", "prompt": "Prompt and settings to the form", "open": "Open", "download": "Download", "remove": "Move to the trash"
+      },
+      "step": { "show": "Show this picture", "repeat": "Repeat this step", "branch": "Branch from here", "similar": "Create similar" },
+      "sourceRemoved": "Source removed",
+      "stepMenu": "A step of the lineage: show, repeat, branch",
+      "lineage": "How the picture was made",
+      "sourceUnread": "The source is not loaded yet: click to read it",
+      "readFailed": "The picture could not be read. Check that the studio service is running and try again.",
+      "downloadFailed": "The picture could not be saved. Check that the studio service is running and try again.",
+      "deleteFailed_one": "{{count}} picture was not moved to the trash. Try again.",
+      "deleteFailed_other": "{{count}} pictures were not moved to the trash. Try again.",
+      "undoTooLate_one": "{{count}} picture was already on its way to the trash: Undo came too late for it.",
+      "undoTooLate_other": "{{count}} pictures were already on their way to the trash: Undo came too late for them.",
+      "sizeUnknown": "The size of this picture is not known",
+      "failed": "Not made ({{code}})",
+      "failedHint": "Press Retry, or change the settings and create again.",
+      "retry": "Retry",
+      "retryUnknown": "The settings of this task are not known: create it again from the form",
+      "promptOlder": "Earlier prompt",
+      "promptNewer": "Later prompt",
+      "promptParent": "The prompt this one was branched from",
+      "promptBranch": "Prompt branched from this one: {{text}}",
+      "cmd": {
+        "selectAll": "Select all tasks", "clear": "Clear the selection", "like": "Like the selected", "dislike": "Dislike the selected",
+        "reference": "Take the selected as references", "download": "Download the selected", "remove": "Move the selected to the trash"
+      }
+    },
     "launch": {
       "vary": "Variations",
       "refine": "Refine",
@@ -731,6 +781,7 @@
   },
   "library": {
     "title": "A work of the library",
+    "readFailed": "This picture could not be opened in the library. Check that the studio service is running and try again.",
     "empty": {
       "title": "The library is empty",
       "hint": "Every picture you make is kept here."
@@ -1132,7 +1183,8 @@
     "placeholder": "Find an action: create, library, settings…",
     "none": "Nothing found",
     "groups": {
-      "window": "Window"
+      "window": "Window",
+      "create": "Create"
     }
   },
   "models": {
