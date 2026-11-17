@@ -53,8 +53,8 @@
     },
     "undo": "撤销",
     "notice": {
-      "off": "已关闭，它们不适用于此模型：{{names}}",
-      "back": "已为此模型重新开启：{{names}}",
+      "off": "LoRA 已关闭，它们不适用于此模型：{{names}}",
+      "back": "已为此模型重新开启 LoRA：{{names}}",
       "removed": "已从叠加列表移除：{{names}}"
     },
     "cmd": {
@@ -484,7 +484,8 @@
     "chooseSize": "选择尺寸",
     "switch": {
       "defaults": "{{names}}：已恢复为 {{model}} 的默认值。你为 {{previous}} 设置的值会随它一起回来。",
-      "restored": "{{names}}：你之前为 {{model}} 设置的值。"
+      "restored": "{{names}}：你之前为 {{model}} 设置的值。",
+      "size": "尺寸已被舍弃：{{model}} 不支持该尺寸。"
     },
     "form": {
       "undo": "撤销",

@@ -6,7 +6,7 @@ import { budgetFor, settingsLines, settingsOf, useSwitchNotice } from "./modelSw
 import { ownsRecipe, REFINE, refineRecipe, VARIATION_STRENGTH, withNewSeeds, type Variation } from "./launch";
 import { formFrom, useKept } from "./form/kept";
 import type { SeedMode } from "./form/seed";
-import { NO_SETTINGS, settingsPart } from "./form/settings";
+import { NO_SETTINGS, settingsPart, type Settings } from "./form/settings";
 import { sizeNow, type Budget } from "./form/size";
 import { avoidState } from "./prompt/avoid";
 import { stripComments } from "./prompt/syntax";
@@ -113,7 +113,8 @@ type State = {
   set: (patch: Partial<Pick<State, "modelId" | "prompt" | "aspect" | "count" | "steps" | "seed" | "negative" | "panelOpen" | "modePrompt" | "factor" | "sides" | "viewing" | "viewingCompare" | "variation" | "strength" | "notice">>) => void;
   /**
    * Sets a patch that may name another model. Moving to another model keeps the person's intent, gives the new model its own
-   * numbers (what was typed for it earlier comes back) and, unless `quiet`, shows one notice with one Undo.
+   * numbers (what was typed for it earlier comes back) and shows one notice with one Undo. `quiet` is for a caller whose recipe
+   * sets the settings and sections right after: it shows nothing and clears the notice of an earlier switch.
    */
   moveTo: (patch: Partial<State>, quiet?: boolean) => void;
   /**
@@ -223,13 +224,17 @@ export const useCreate = create<State>((set, get) => {
     const budget = budgetFor(next, before.budget);
     set({ ...(given ?? NO_SETTINGS), budget, ...patch, exactSize: "exactSize" in patch ? (patch.exactSize ?? null) : keptSize(before, patch) });
     const sections = switchSections(next);
-    if (quiet) return;
+    if (quiet) return useSwitchNotice.getState().show([], []);
     const now = get();
     const named = (id: string | null) => before.models.find((card) => card.id === id)?.name ?? id ?? "";
-    const own = settingsLines(settingsOf(before), settingsOf(now), { before: before.budget, after: now.budget }, { from: named(before.modelId), to: named(now.modelId) });
+    // a value the patch itself wrote (an example's steps) is not one the switch changed
+    const written: Settings = { ...settingsOf(now) };
+    for (const field of ["steps", "guidance", "sampler", "scheduler", "raw"] as const) if (field in patch) Object.assign(written, { [field]: before[field] });
+    const own = settingsLines(settingsOf(before), written, { before: before.budget, after: "budget" in patch ? before.budget : now.budget }, { from: named(before.modelId), to: named(now.modelId) });
+    const wrote = Object.fromEntries(Object.keys(patch).map((key) => [key, before[key as keyof State]]));
     const back = () => {
       useKept.setState({ typed: typedBefore });
-      set({ ...settingsOf(before), budget: before.budget, exactSize: before.exactSize, modelId: before.modelId, ...("aspect" in patch ? { aspect: before.aspect } : {}) });
+      set({ ...wrote, ...settingsOf(before), budget: before.budget, exactSize: before.exactSize, modelId: before.modelId });
       touchSections();
     };
     useSwitchNotice.getState().show([...own, ...sections.flatMap((change) => change.lines)], [...sections.map((change) => change.undo), back]);
@@ -237,7 +242,9 @@ export const useCreate = create<State>((set, get) => {
   let planAsk = 0;
   let recallAsk = 0;
   const take = (given: Recalled, recipe: Recipe | null) => {
-    get().moveTo({ ...given, ...(given.aspect ? { exactSize: null } : {}), mode: null, modePrompt: "" }, true);
+    get().moveTo({ ...given, ...(given.aspect ? { exactSize: null } : {}), mode: null, modePrompt: "" }, recipe !== null);
+    // the recipe sets everything the notice of an earlier pass of this recall told about
+    if (recipe) useSwitchNotice.getState().dismiss();
     const card = get().models.find((one) => one.id === given.modelId);
     if (recipe && card) get().setForm(formFrom(recipe, card, useKept.getState()));
     if (recipe) recallSections(recipe);

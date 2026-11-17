@@ -35,7 +35,7 @@ type State = {
   bootError: string | null;
   switchOff: (ids: string[]) => void;
   /** Puts the stack in line with the model; what changed is returned for the form's notice, with the way to take it back. */
-  applyModel: (model: ModelCard | undefined) => SwitchChange | null;
+  applyModel: (model: ModelCard | undefined, force?: boolean) => SwitchChange | null;
   undo: () => void;
   dismiss: () => void;
   open: (quick: boolean) => void;
@@ -118,11 +118,11 @@ export const useLora = create<State>((set, get) => ({
     });
   },
   switchOff: (ids) => set((state) => ({ entries: state.entries.map((entry) => (ids.includes(entry.asset) ? { ...entry, enabled: false, autoOff: false } : entry)) })),
-  applyModel: (model) => {
+  applyModel: (model, force = false) => {
     if (!model) return null;
     const key = `${model.id}|${model.family}|${model.caps.lora}`;
     const keyBefore = get().modelKey;
-    if (key === keyBefore) return null;
+    if (key === keyBefore && !force) return null;
     set({ modelKey: key });
     const { entries, off, back } = reconcile(get().entries, model);
     if (off.length === 0 && back.length === 0) return null;

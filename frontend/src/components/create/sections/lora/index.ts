@@ -62,6 +62,6 @@ export const section: Section = {
   changed: () => useLora.getState().entries.length > 0,
   problems,
   recall: (recipe) => useLora.getState().recall(recipe),
-  onModelSwitch: (model) => useLora.getState().applyModel(model),
+  onModelSwitch: (model) => useLora.getState().applyModel(model, true),
   Body,
 };

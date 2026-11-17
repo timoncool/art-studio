@@ -53,8 +53,8 @@
     },
     "undo": "Undo",
     "notice": {
-      "off": "Switched off, they do not fit this model: {{names}}",
-      "back": "Switched on again for this model: {{names}}",
+      "off": "LoRAs switched off, they do not fit this model: {{names}}",
+      "back": "LoRAs switched on again for this model: {{names}}",
       "removed": "Removed from the stack: {{names}}"
     },
     "cmd": {
@@ -487,7 +487,8 @@
     "chooseSize": "Choose a size",
     "switch": {
       "defaults": "{{names}}: back to the defaults of {{model}}. What you set for {{previous}} returns with it.",
-      "restored": "{{names}}: what you set for {{model}} earlier."
+      "restored": "{{names}}: what you set for {{model}} earlier.",
+      "size": "The size preset was dropped: {{model}} cannot hold it."
     },
     "form": {
       "undo": "Undo",

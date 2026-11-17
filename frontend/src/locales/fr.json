@@ -53,8 +53,8 @@
     },
     "undo": "Annuler",
     "notice": {
-      "off": "Désactivées, elles ne conviennent pas à ce modèle : {{names}}",
-      "back": "Réactivées pour ce modèle : {{names}}",
+      "off": "LoRA désactivés, ils ne conviennent pas à ce modèle : {{names}}",
+      "back": "LoRA réactivés pour ce modèle : {{names}}",
       "removed": "Retirées de la pile : {{names}}"
     },
     "cmd": {
@@ -490,7 +490,8 @@
     "chooseSize": "Choisir une taille",
     "switch": {
       "defaults": "{{names}} : retour aux valeurs de {{model}}. Ce que vous aviez réglé pour {{previous}} revient avec lui.",
-      "restored": "{{names}} : ce que vous aviez réglé plus tôt pour {{model}}."
+      "restored": "{{names}} : ce que vous aviez réglé plus tôt pour {{model}}.",
+      "size": "La taille a été abandonnée : {{model}} ne la prend pas."
     },
     "form": {
       "undo": "Annuler",

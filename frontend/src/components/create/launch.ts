@@ -2,7 +2,7 @@ import type { ParseKeys } from "i18next";
 import type { ModelCard, Operation, Recipe, Sides, Size, Work } from "../../lib/art";
 import type { Mode } from "./createLogic";
 import type { PlanLine, TaskView, UnitView } from "./createStore";
-import { NO_SETTINGS, settingsFrom, type Kept, type Settings } from "./form/settings";
+import { settingsFrom, type Kept, type Settings } from "./form/settings";
 import { isNotInstalled, unavailableKey } from "./modelDownload";
 import type { Problem, Words } from "./sections";
 
@@ -330,17 +330,16 @@ export function exactRecipe(work: Pick<Work, "recipe" | "origin">): Recipe {
 
 /** What "Repeat the settings" gives the form: never a size, never a model that cannot run. */
 export type Repeated = {
-  patch: Settings & { prompt: string; negative: string; seed: string; modelId?: string };
+  patch: Partial<Settings> & { prompt: string; negative: string; seed: string; modelId?: string };
   /** The name of the picture's model when it is not installed: the form keeps its own. */
   missingModel: string | null;
 };
 
-export function repeatedSettings(work: Pick<Work, "recipe" | "origin" | "prompt">, models: ModelCard[], form: { model?: ModelCard; kept?: Record<string, Kept> } = {}): Repeated {
+export function repeatedSettings(work: Pick<Work, "recipe" | "origin" | "prompt">, models: ModelCard[], form: { kept?: Record<string, Kept> } = {}): Repeated {
   const card = models.find((one) => one.id === work.recipe.model);
   const usable = card && !card.unavailable ? card : null;
-  // the settings go to the model that will run: the picture's when it can, else the form's own
-  const target = usable ?? form.model;
-  const settings = target ? settingsFrom(work.recipe, target, form.kept?.[target.id]) : { ...NO_SETTINGS, steps: work.recipe.steps == null ? "" : String(work.recipe.steps) };
+  // the numbers of a model that cannot run are not put on another model: the form keeps its own
+  const settings = usable ? settingsFrom(work.recipe, usable, form.kept?.[usable.id]) : {};
   return {
     patch: {
       prompt: work.recipe.prompt ?? work.prompt, negative: work.recipe.negative ?? "", ...settings, seed: String(work.origin.seed),

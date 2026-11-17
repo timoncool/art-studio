@@ -53,8 +53,8 @@
     },
     "undo": "Deshacer",
     "notice": {
-      "off": "Desactivadas, no encajan con este modelo: {{names}}",
-      "back": "Activadas de nuevo para este modelo: {{names}}",
+      "off": "LoRA desactivadas, no encajan con este modelo: {{names}}",
+      "back": "LoRA activadas de nuevo para este modelo: {{names}}",
       "removed": "Quitadas de la pila: {{names}}"
     },
     "cmd": {
@@ -490,7 +490,8 @@
     "chooseSize": "Elegir un tamaño",
     "switch": {
       "defaults": "{{names}}: vuelven a los valores de {{model}}. Lo que fijaste para {{previous}} vuelve con él.",
-      "restored": "{{names}}: lo que fijaste antes para {{model}}."
+      "restored": "{{names}}: lo que fijaste antes para {{model}}.",
+      "size": "Se descartó el tamaño: {{model}} no lo admite."
     },
     "form": {
       "undo": "Deshacer",

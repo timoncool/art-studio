@@ -31,7 +31,7 @@ export async function repeatSettings(work: string): Promise<void> {
   try {
     const whole = await art.work(work);
     const form = useCreate.getState();
-    const { patch, missingModel } = repeatedSettings(whole, form.models, { model: form.models.find((card) => card.id === form.modelId), kept: useKept.getState().defaults });
+    const { patch, missingModel } = repeatedSettings(whole, form.models, { kept: useKept.getState().defaults });
     form.moveTo({
       ...patch, mode: null, modePrompt: "", start: null, submitError: null,
       notice: missingModel ? { key: "create.launch.modelKept", values: { name: missingModel } } : null,

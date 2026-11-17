@@ -53,8 +53,8 @@
     },
     "undo": "Desfazer",
     "notice": {
-      "off": "Desligadas, não servem a este modelo: {{names}}",
-      "back": "Ligadas de novo para este modelo: {{names}}",
+      "off": "LoRAs desligadas, não servem a este modelo: {{names}}",
+      "back": "LoRAs ligadas de novo para este modelo: {{names}}",
       "removed": "Removidas da pilha: {{names}}"
     },
     "cmd": {
@@ -490,7 +490,8 @@
     "chooseSize": "Escolher um tamanho",
     "switch": {
       "defaults": "{{names}}: voltaram aos valores de {{model}}. O que você definiu para {{previous}} volta com ele.",
-      "restored": "{{names}}: o que você definiu antes para {{model}}."
+      "restored": "{{names}}: o que você definiu antes para {{model}}.",
+      "size": "O tamanho foi descartado: {{model}} não o aceita."
     },
     "form": {
       "undo": "Desfazer",

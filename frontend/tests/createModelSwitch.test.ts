@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Asset, ModelCard } from "../src/lib/art";
 import { useCreate } from "../src/components/create/createStore";
-import { useKept } from "../src/components/create/form/kept";
+import { applyPreset } from "../src/components/create/form/actions";
+import { presetOf, useKept } from "../src/components/create/form/kept";
 import { settingsLines, useSwitchNotice } from "../src/components/create/modelSwitch";
 import { entryOf } from "../src/components/create/sections/lora/logic";
 import { useLora } from "../src/components/create/sections/lora/store";
-import { useReferences } from "../src/components/create/sections/references/store";
+import { toggle, useReferences } from "../src/components/create/sections/references/store";
 import type { Slot } from "../src/components/create/sections/references/logic";
 
 vi.mock("../src/components/create/sections/lora/watch", () => ({ start: vi.fn() }));
@@ -73,8 +74,7 @@ describe("switching the model in the Create form", () => {
     useCreate.setState({ budget: 2, modelId: "roomy" });
     useCreate.getState().set({ modelId: "fine" });
     expect(useCreate.getState().budget).toBeNull();
-    expect(lines()).toEqual(["create.switch.defaults"]);
-    expect(useSwitchNotice.getState().notice?.lines[0].fields).toEqual([{ key: "create.size" }]);
+    expect(useSwitchNotice.getState().notice?.lines).toEqual([{ key: "create.switch.size", values: { model: "FINE" } }]);
   });
 });
 
@@ -193,5 +193,64 @@ describe("references and a model that takes none", () => {
     useCreate.getState().set({ modelId: "roomy" });
     expect(lines()).toEqual(["create.refs.switchBack"]);
     expect(useReferences.getState().slots.map((one) => [one.enabled, one.autoOff])).toEqual([[true, undefined], [true, undefined]]);
+  });
+});
+
+describe("callers that bring their own settings", () => {
+  it("an example from the Models screen is a loud switch: its own steps are not told as changed, and Undo gives back the words too", () => {
+    useCreate.setState({ prompt: "typed", negative: "typed negative", seed: "5", guidance: "9" });
+    useCreate.getState().fill({ modelId: "turbo", prompt: "an owl", negative: "", size: null, steps: 12, seed: 99 });
+    expect(useCreate.getState()).toMatchObject({ modelId: "turbo", prompt: "an owl", steps: "12", seed: "99", guidance: "" });
+    expect(useSwitchNotice.getState().notice?.lines).toEqual([
+      { key: "create.switch.defaults", values: { model: "TURBO", previous: "FINE" }, fields: [{ key: "create.form.guidance" }] },
+    ]);
+    useSwitchNotice.getState().undo();
+    expect(useCreate.getState()).toMatchObject({ modelId: "fine", prompt: "typed", negative: "typed negative", seed: "5", steps: "", guidance: "9", exactSize: { width: 640, height: 480 } });
+  });
+
+  it("a recall with the recipe in hand is quiet and clears the notice of an earlier switch", () => {
+    useCreate.setState({ steps: "30" });
+    useCreate.getState().set({ modelId: "turbo" });
+    expect(useSwitchNotice.getState().notice).not.toBeNull();
+    useCreate.getState().moveTo({ modelId: "roomy" }, true);
+    expect(useSwitchNotice.getState().notice).toBeNull();
+  });
+
+  it("a recall that is not followed by a recipe tells what it changed", () => {
+    useCreate.setState({ steps: "30" });
+    useCreate.getState().moveTo({ modelId: "turbo" }, false);
+    expect(lines()).toEqual(["create.switch.defaults"]);
+  });
+});
+
+describe("what the person decided stands against a switch", () => {
+  it("a reference the person switched off by hand does not come back with a model that takes it", () => {
+    useReferences.setState({ slots: [slot("a"), slot("b"), slot("c")] });
+    useCreate.setState({ modelId: "roomy" });
+    useCreate.getState().set({ modelId: "turbo" });
+    expect(useReferences.getState().slots.map((one) => [one.enabled, one.autoOff])).toEqual([[true, undefined], [false, true], [false, true]]);
+    toggle("b");
+    toggle("b");
+    useCreate.getState().set({ modelId: "roomy" });
+    expect(useReferences.getState().slots.map((one) => [one.id, one.enabled])).toEqual([["a", true], ["b", false], ["c", true]]);
+  });
+
+  it("Undo of a switch leaves the LoRA key in line with the model, so the same switch again works", () => {
+    useCreate.setState({ steps: "30" });
+    useCreate.getState().set({ modelId: "turbo" });
+    useSwitchNotice.getState().undo();
+    useLora.getState().add(lora("detail", "fine"));
+    useCreate.getState().set({ modelId: "turbo" });
+    expect(useLora.getState().entries[0]).toMatchObject({ enabled: false, autoOff: true });
+  });
+
+  it("applying a preset moves the model quietly", () => {
+    useCreate.setState({ steps: "30" });
+    useCreate.getState().set({ modelId: "turbo" });
+    expect(useSwitchNotice.getState().notice).not.toBeNull();
+    useKept.getState().savePreset(presetOf("p", "Fine", { model: "roomy", count: 2 }, false, "random"));
+    expect(applyPreset(useKept.getState().presets[0])).toBe(true);
+    expect(useCreate.getState().modelId).toBe("roomy");
+    expect(useSwitchNotice.getState().notice).toBeNull();
   });
 });

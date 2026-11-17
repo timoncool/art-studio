@@ -71,8 +71,8 @@ export function settingsLines(before: Settings, after: Settings, size: { before:
     if (sameValue(before.raw[key], after.raw[key])) continue;
     (key in after.raw ? restored : toDefault).push({ text: key });
   }
-  if (size.before !== size.after) toDefault.push({ key: "create.size" });
   const lines: SwitchLine[] = [];
+  if (size.before !== size.after) lines.push({ key: "create.switch.size", values: { model: names.to } });
   if (toDefault.length > 0) lines.push({ key: "create.switch.defaults", values: { model: names.to, previous: names.from }, fields: toDefault });
   if (restored.length > 0) lines.push({ key: "create.switch.restored", values: { model: names.to }, fields: restored });
   return lines;

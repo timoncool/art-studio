@@ -142,12 +142,19 @@ export function undoRemoval(): void {
   for (const { slot } of undo.removed) if (slot.sent.state === "pending") void prepare(slot.id);
 }
 
+/** What the person chose stands against a later model switch: the slot no longer comes back by itself. */
+const decided = (slot: Slot, enabled: boolean): Slot => {
+  const made: Slot = { ...slot, enabled };
+  delete made.autoOff;
+  return made;
+};
+
 export function toggle(id: string): void {
-  useReferences.setState((now) => ({ slots: now.slots.map((slot) => (slot.id === id ? { ...slot, enabled: !slot.enabled } : slot)) }));
+  useReferences.setState((now) => ({ slots: now.slots.map((slot) => (slot.id === id ? decided(slot, !slot.enabled) : slot)) }));
 }
 
 export function switchOffAll(): void {
-  useReferences.setState((now) => ({ slots: now.slots.map((slot) => ({ ...slot, enabled: false })) }));
+  useReferences.setState((now) => ({ slots: now.slots.map((slot) => decided(slot, false)) }));
 }
 
 /** Leaves the first `limit` references on and switches the later ones off. */
