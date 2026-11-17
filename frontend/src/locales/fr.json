@@ -1108,7 +1108,9 @@
     "popOut": "Détacher le moniteur de ressources",
     "title": "Ressources",
     "power": "Alimentation",
-    "process": "Processus"
+    "process": "Processus",
+    "peakNow": "Pic de mémoire de la carte pour ce calcul",
+    "peakLast": "Pic de mémoire de la carte pour le dernier calcul"
   },
   "agent": {
     "intro": "Un agent connecté ici (Claude Code, Cursor, Codex et d'autres) pilote le studio : il télécharge les modèles, gère vos clés et travaille dans cette fenêtre sous vos yeux. Le serveur tourne avec le studio ; il n'y a rien à installer.",
@@ -1626,7 +1628,11 @@
       "language": "Six langues. Le changement s'applique aussitôt, sans redémarrage ; les messages du studio le suivent.",
       "theme": "« Comme le système » suit le mode clair ou sombre de l'ordinateur et change avec lui.",
       "scale": "De {{min}} à {{max}} % par pas de {{step}}. Ctrl avec plus ou moins la change depuis n'importe où dans la fenêtre, Ctrl+0 rétablit 100 %.",
-      "accent": "Le programme choisit la couleur du texte sur un bouton, blanc ou noir, pour qu'il reste lisible : un contraste de {{ratio}}:1 ou plus. Comme couleur de texte et d'icônes, l'accent est éclairci dans le thème sombre et assombri dans le thème clair pour la même raison."
+      "accent": "Le programme choisit la couleur du texte sur un bouton, blanc ou noir, pour qu'il reste lisible : un contraste de {{ratio}}:1 ou plus. Comme couleur de texte et d'icônes, l'accent est éclairci dans le thème sombre et assombri dans le thème clair pour la même raison.",
+      "hintsMode": "Désactivé masque tous les « ? » de la fenêtre, celui-ci aussi. F1 ouvre l'aide quel que soit ce choix.",
+      "sounds": "Trois tons : montant quand le travail est fini, un seul pour un avis, descendant pour un échec. L'activation joue une fois le ton d'avis.",
+      "telemetry": "« Ce qui est envoyé » montre le rapport du jour tel qu'il quittera cet ordinateur, avant tout envoi.",
+      "openrouter": "Nécessaire uniquement pour les modèles en ligne. La clé reste sur cet ordinateur et n'apparaît jamais dans les réponses, les journaux ou l'historique."
     },
     "accent": {
       "label": "Couleur d'accent",

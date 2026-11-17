@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { api } from "./lib/api";
 import { followTheme } from "./lib/accent";
-import { applyHints, useFrame } from "./lib/frame";
+import { applyHints, followReturnToTask, useFrame } from "./lib/frame";
 import { useStore } from "./store";
 import HelpPanel from "./components/shell/HelpPanel";
 import StatusChips from "./components/shell/StatusChips";
@@ -71,7 +71,12 @@ export default function App() {
   useFramePanels();
   useEffect(() => {
     applyHints(useFrame.getState().hints);
-    return followTheme();
+    const stopReturn = followReturnToTask(() => useStore.getState().setSection("queue"));
+    const stopTheme = followTheme();
+    return () => {
+      stopReturn();
+      stopTheme();
+    };
   }, []);
   // A network error (fetch rejected with TypeError) means no service on the port: the offline screen; an HTTP error means the service answered and leads to the window.
   useEffect(() => {

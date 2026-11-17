@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Eye, EyeOff, Trash2 } from "lucide-react";
 import { api, ApiError, type OpenRouterSettings } from "../lib/api";
+import Hint from "./Hint";
 
 // The OpenRouter key (settings and first run). The server never returns it: the field is always empty and a saved key shows only as the placeholder. onSaved runs after a save or a removal.
 export default function OpenRouterKey({ onSaved }: { onSaved?: () => void }) {
@@ -42,7 +43,7 @@ export default function OpenRouterKey({ onSaved }: { onSaved?: () => void }) {
     <div className="px-2.5 py-2 rounded-lg bg-[var(--color-surface-2)] border border-[var(--color-border)]">
       <div className="flex items-center gap-2 mb-1">
         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${settings?.configured ? "bg-[var(--color-accent)]" : "bg-[var(--color-muted)]"}`} />
-        <span className="text-[12px] font-medium">{t("secrets.orTitle")}</span>
+        <span className="text-[12px] font-medium">{t("secrets.orTitle")} <Hint text={t("frame.tips.openrouter")} /></span>
         <span className="mono text-[10px] text-[var(--color-muted)]">{t("secrets.orHint")}</span>
       </div>
       <div className="flex gap-2">

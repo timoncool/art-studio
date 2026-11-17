@@ -1108,7 +1108,9 @@
     "popOut": "Destacar o monitor de recursos",
     "title": "Recursos",
     "power": "Consumo",
-    "process": "Processo"
+    "process": "Processo",
+    "peakNow": "Pico de memória da placa nesta execução",
+    "peakLast": "Pico de memória da placa na última execução"
   },
   "agent": {
     "intro": "Um agente conectado aqui (Claude Code, Cursor, Codex e outros) opera o estúdio: baixa os modelos, cuida das suas chaves e trabalha nesta janela enquanto você assiste. O servidor roda com o estúdio; não há nada para instalar.",
@@ -1626,7 +1628,11 @@
       "language": "Seis idiomas. A mudança vale na hora, sem reiniciar; as mensagens do estúdio a acompanham.",
       "theme": "“Como o sistema” segue o modo claro ou escuro do computador e muda junto com ele.",
       "scale": "De {{min}} a {{max}} % em passos de {{step}}. Ctrl com mais ou menos muda de qualquer lugar da janela, Ctrl+0 devolve 100 %.",
-      "accent": "O programa escolhe a cor do texto sobre um botão, branco ou preto, para que continue legível: um contraste de {{ratio}}:1 ou mais. Como cor de texto e ícones, o destaque fica mais claro no tema escuro e mais escuro no tema claro pelo mesmo motivo."
+      "accent": "O programa escolhe a cor do texto sobre um botão, branco ou preto, para que continue legível: um contraste de {{ratio}}:1 ou mais. Como cor de texto e ícones, o destaque fica mais claro no tema escuro e mais escuro no tema claro pelo mesmo motivo.",
+      "hintsMode": "Desligado esconde todos os “?” da janela, este também. F1 abre a ajuda seja qual for a escolha aqui.",
+      "sounds": "Três tons: ascendente quando o trabalho termina, um só para um aviso, descendente para uma falha. Ao ligar, o tom de aviso toca uma vez.",
+      "telemetry": "“O que é enviado” mostra o relatório de hoje como ele sairá deste computador, antes de qualquer envio.",
+      "openrouter": "Necessária só para modelos na nuvem. A chave fica neste computador e nunca aparece em respostas, logs ou no diário."
     },
     "accent": {
       "label": "Cor de destaque",

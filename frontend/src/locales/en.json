@@ -1098,7 +1098,9 @@
     "popOut": "Detach the resource monitor",
     "title": "Resources",
     "power": "Power",
-    "process": "Process"
+    "process": "Process",
+    "peakNow": "Card memory peak of this run",
+    "peakLast": "Card memory peak of the last run"
   },
   "agent": {
     "intro": "An agent connected here (Claude Code, Cursor, Codex and others) drives the studio: it downloads the models, manages your keys and works in this window while you watch. The server runs with the studio; there is nothing to install.",
@@ -1616,7 +1618,11 @@
       "language": "Six languages. The change applies at once, without a restart; the studio's messages follow it.",
       "theme": "“As the system” follows the light or dark mode of the computer and changes together with it.",
       "scale": "From {{min}} to {{max}} % in steps of {{step}}. Ctrl with plus or minus changes it from anywhere in the window, Ctrl+0 brings 100 % back.",
-      "accent": "The text on a button is picked by the program, white or black, so that it stays readable: a contrast of {{ratio}}:1 or more. As a colour of text and icons the accent is made lighter on the dark theme and darker on the light one for the same reason."
+      "accent": "The text on a button is picked by the program, white or black, so that it stays readable: a contrast of {{ratio}}:1 or more. As a colour of text and icons the accent is made lighter on the dark theme and darker on the light one for the same reason.",
+      "hintsMode": "Off hides every “?” in the window, this one too. F1 opens the help whatever is chosen here.",
+      "sounds": "Three tones: rising when work is done, a single one for a notice, falling for a failure. Switching on plays the notice tone once.",
+      "telemetry": "“What is sent” shows today's report as it will leave this computer, before anything goes.",
+      "openrouter": "Needed only for cloud models. The key stays on this computer and never appears in answers, logs or the journal."
     },
     "accent": {
       "label": "Accent colour",

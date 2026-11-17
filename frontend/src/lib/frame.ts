@@ -32,6 +32,16 @@ export function applyHints(on: boolean): void {
   document.documentElement.dataset.hints = on ? "on" : "off";
 }
 
+/** Sent by the desktop shell when a second launch brings back the window it hid while work ran: the window then
+ * shows the queue, where that work is. The shell names the same event (`RETURN_TO_TASK` of its `lib.rs`). */
+export const RETURN_TO_TASK = "art:return-to-task";
+
+/** Shows the queue each time the shell brings the window back to the work that runs. */
+export function followReturnToTask(show: () => void): () => void {
+  window.addEventListener(RETURN_TO_TASK, show);
+  return () => window.removeEventListener(RETURN_TO_TASK, show);
+}
+
 type State = {
   /** The help panel beside the work: open or not, the topic shown (null: the list) and what is searched for. */
   helpOpen: boolean;

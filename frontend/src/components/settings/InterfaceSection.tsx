@@ -61,8 +61,8 @@ export default function InterfaceSection() {
           className="shrink-0 w-32 accent-[var(--color-accent)]" />
         <span className="w-9 text-right mono text-[11px] tabular-nums text-[var(--color-muted)]">{scale}%</span>
       </div>
-      <SettingSwitch icon={CircleHelp} label={t("frame.hints.label")} hint={t("frame.hints.hint")} on={hints} onToggle={() => useFrame.getState().setHints(!hints)} />
-      <SettingSwitch icon={Music} label={t("settings.sounds")} hint={t("prefs.soundsHint")} on={sfx}
+      <SettingSwitch icon={CircleHelp} label={t("frame.hints.label")} hint={t("frame.hints.hint")} tip={t("frame.tips.hintsMode")} on={hints} onToggle={() => useFrame.getState().setHints(!hints)} />
+      <SettingSwitch icon={Music} label={t("settings.sounds")} hint={t("prefs.soundsHint")} tip={t("frame.tips.sounds")} on={sfx}
         onToggle={() => { const v = !sfx; setSfx(v); setSfxEnabled(v); if (v) playSfx("notify"); }} />
     </div>
     </div>

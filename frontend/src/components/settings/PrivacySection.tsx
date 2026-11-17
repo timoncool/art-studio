@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { hubChanged, refreshHub, resetInstall, setTelemetry, useHubState } from "../../lib/studioHub";
 import HubTelemetryPreview from "../HubTelemetryPreview";
+import Hint from "../Hint";
 
 // "Anonymous statistics": the checkbox, what is sent, a new install id and where the news came from.
 export default function PrivacySection() {
@@ -28,6 +29,7 @@ export default function PrivacySection() {
               <input type="checkbox" className="h-4 w-4 accent-[var(--color-accent)]" checked={Boolean(tel?.enabled)} disabled={!tel || busy}
                 onChange={(e) => run(() => setTelemetry(e.target.checked, true))} />
               <span>{t("hub.checkbox")}</span>
+              <Hint text={t("frame.tips.telemetry")} />
             </label>
           )}
         <div className="flex flex-wrap gap-2">

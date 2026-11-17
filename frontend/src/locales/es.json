@@ -1108,7 +1108,9 @@
     "popOut": "Separar el monitor de recursos",
     "title": "Recursos",
     "power": "Consumo",
-    "process": "Proceso"
+    "process": "Proceso",
+    "peakNow": "Pico de memoria de la tarjeta en esta ejecución",
+    "peakLast": "Pico de memoria de la tarjeta en la última ejecución"
   },
   "agent": {
     "intro": "Un agente conectado aquí (Claude Code, Cursor, Codex y otros) maneja el estudio: descarga los modelos, gestiona tus claves y trabaja en esta ventana mientras miras. El servidor se ejecuta con el estudio; no hay nada que instalar.",
@@ -1626,7 +1628,11 @@
       "language": "Seis idiomas. El cambio se aplica al instante, sin reiniciar; los mensajes del estudio lo siguen.",
       "theme": "«Como el sistema» sigue el modo claro u oscuro del ordenador y cambia junto con él.",
       "scale": "De {{min}} a {{max}} % en pasos de {{step}}. Ctrl con más o menos lo cambia desde cualquier lugar de la ventana, Ctrl+0 devuelve el 100 %.",
-      "accent": "El programa elige el color del texto sobre un botón, blanco o negro, para que se lea: un contraste de {{ratio}}:1 o más. Como color de texto e iconos, el acento se aclara en el tema oscuro y se oscurece en el claro por la misma razón."
+      "accent": "El programa elige el color del texto sobre un botón, blanco o negro, para que se lea: un contraste de {{ratio}}:1 o más. Como color de texto e iconos, el acento se aclara en el tema oscuro y se oscurece en el claro por la misma razón.",
+      "hintsMode": "Desactivado oculta todos los «?» de la ventana, también este. F1 abre la ayuda elija lo que elija aquí.",
+      "sounds": "Tres tonos: ascendente cuando el trabajo termina, uno solo para un aviso, descendente para un fallo. Al activarlo suena una vez el tono de aviso.",
+      "telemetry": "«Qué se envía» muestra el informe de hoy tal como saldrá de este ordenador, antes de que salga nada.",
+      "openrouter": "Solo hace falta para los modelos en la nube. La clave se queda en este ordenador y nunca aparece en respuestas, registros ni en el diario."
     },
     "accent": {
       "label": "Color de acento",

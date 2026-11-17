@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
 import { Move, PictureInPicture2, Minimize2 } from "lucide-react";
 import { api, type HwSnapshot } from "../lib/api";
+import { frameApi } from "../lib/art";
+import { nextPeak, type RunPeak } from "../lib/runPeak";
 import { useFloatable, dockSlot } from "../lib/useFloatable";
 import { useFrame } from "../lib/frame";
 import { COMPACT_BELOW, headerLevel, placeOf } from "../lib/headerLevels";
@@ -44,6 +46,7 @@ export default function ResourceMonitor() {
   const fmtGb = (n: number) => `${gb(n).toFixed(1)} ${unitGb}`;
   const [hw, setHw] = useState<HwSnapshot | null>(null);
   const [ok, setOk] = useState(true);
+  const [peak, setPeak] = useState<RunPeak>(null);
   const [, force] = useState(0);
   const fl = useFloatable("monitor", { x: window.innerWidth - 268, y: 64 });
   const timer = useRef<number | null>(null);
@@ -53,8 +56,15 @@ export default function ResourceMonitor() {
   useEffect(() => {
     let alive = true;
     const poll = async () => {
-      try { const s = await api.hwSnapshot(); if (alive) { setHw(s); setOk(true); } }
-      catch { if (alive) setOk(false); }
+      let s: HwSnapshot;
+      try { s = await api.hwSnapshot(); if (alive) { setHw(s); setOk(true); } }
+      catch { if (alive) setOk(false); return; }
+      try {
+        const engines = await frameApi.engines();
+        if (alive) setPeak((before) => nextPeak(before, engines.busy, s.usedVram));
+      } catch (problem) {
+        if (!(problem instanceof TypeError)) console.error("[ERROR] the monitor could not read whether a run goes on:", problem);
+      }
     };
     poll();
     timer.current = window.setInterval(poll, 1000);
@@ -102,6 +112,11 @@ export default function ResourceMonitor() {
             <>
               <Bar label="GPU" pct={hw.gpuUtilization} right={`${Math.round(hw.gpuUtilization)}%`} />
               <Bar label="VRAM" pct={vramPct} right={`${fmtGb(hw.usedVram)} / ${fmtGb(hw.totalVram)}`} />
+              {peak && (
+                <div className="flex items-center justify-between text-[10px] text-[var(--color-muted)]" data-run-peak={peak.running ? "running" : "last"}>
+                  <span>{t(peak.running ? "monitor.peakNow" : "monitor.peakLast")}</span><span className="mono tabular-nums">{fmtGb(peak.bytes)}</span>
+                </div>
+              )}
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-[var(--color-muted)]">{t("monitor.power")}</span>
                 <span className="mono tabular-nums">{Math.round(hw.powerDraw)} / {Math.round(hw.powerLimit)} {t("units.watt")}</span>
