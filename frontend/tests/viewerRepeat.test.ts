@@ -80,4 +80,11 @@ describe("the palette over the viewer", () => {
     open('<div class="lx-overlay" aria-modal="true"></div><div role="dialog" aria-modal="true"></div>');
     expect(modalOpen(true)).toBe(true);
   });
+
+  it("opens over the viewer that lies over a modal sheet", () => {
+    open('<div id="root"><aside role="dialog" aria-modal="true"></aside></div><div class="lx-overlay" aria-modal="true"></div>');
+    expect(modalOpen(true)).toBe(false);
+    open('<div id="root"><aside role="dialog" aria-modal="true"></aside></div><div class="lx-overlay" aria-modal="true"><div aria-modal="true"></div></div>');
+    expect(modalOpen(true)).toBe(true);
+  });
 });
