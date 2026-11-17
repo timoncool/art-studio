@@ -3,14 +3,14 @@ import { art, ArtError, followJob, type ModelCard, type Recipe, type Refusal, ty
 import { sizeAccepted } from "../models/modelsLogic";
 import { contributed, recallSections, switchSections, touchSections, type Words } from "./sections";
 import { budgetFor, settingsLines, settingsOf, useSwitchNotice } from "./modelSwitch";
-import { ownsRecipe, REFINE, refineRecipe, VARIATION_STRENGTH, withNewSeeds, type Variation } from "./launch";
+import { heldStrength, ownsRecipe, REFINE, refineMax, refineRecipe, VARIATION_STRENGTH, withNewSeeds, type Variation } from "./launch";
 import { formFrom, useKept } from "./form/kept";
 import type { SeedMode } from "./form/seed";
 import { NO_SETTINGS, settingsPart, type Settings } from "./form/settings";
 import { sizeNow, type Budget } from "./form/size";
 import { avoidState } from "./prompt/avoid";
 import { stripComments } from "./prompt/syntax";
-import { NO_MARKS, modelCan, recalled, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallPart } from "./createLogic";
+import { NO_MARKS, modelCan, recalled, recalledOfRecipe, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallFailure, type RecallPart } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, marksOf, shownOf } from "./taskViews";
 
 export type UnitView = {
@@ -139,6 +139,12 @@ type State = {
   select: (task: string, unit?: number) => void;
   /** Gives the form the prompt and the settings a past task was made with; the seed stays the person's. */
   recall: (task: string) => Promise<void>;
+  /**
+   * Gives the form a task's recipe, LoRAs and references included; a refinement, an enlargement or an extension also opens its mode on
+   * the source picture. Null when it was done, else why not. A missing model, operation or source changes nothing; a mode
+   * the form refuses to open is found only after the model and the source picture were chosen.
+   */
+  recallRecipe: (recipe: Recipe) => RecallFailure | null;
   /** Gives the form one part of the settings a picture was made with; false when the picture has no such part. */
   recallWork: (work: Work, part: RecallPart) => boolean;
   stop: (task: string, unit: number) => Promise<void>;
@@ -348,7 +354,7 @@ export const useCreate = create<State>((set, get) => {
         if (!model || (!work && !start)) return false;
         if (start) {
           const words = typed || stripComments(state.prompt).trim();
-          return sent(await queue(refineRecipe(formRecipe({ ...state, prompt: words }, model), { input: start.input }, state.strength / 100, words), start.size, { ahead }));
+          return sent(await queue(refineRecipe(formRecipe({ ...state, prompt: words }, model), { input: start.input }, heldStrength(state.strength, model) / 100, words), start.size, { ahead }));
         }
         if (!work || !unit) return false;
         const source = { work };
@@ -359,7 +365,9 @@ export const useCreate = create<State>((set, get) => {
         if (state.mode === "extend") {
           return sent(await queue({ model: model.id, operation: "extend", prompt: words, source, extend: state.sides }, extended(unit.size, state.sides), { ahead }));
         }
-        const strength = state.mode === "vary" ? VARIATION_STRENGTH[state.variation === "strong" ? "strong" : "slight"] : state.strength / 100;
+        const strength = state.mode === "vary"
+          ? Math.min(VARIATION_STRENGTH[state.variation === "strong" ? "strong" : "slight"], refineMax(model) / 100)
+          : heldStrength(state.strength, model) / 100;
         return sent(await queue(refineRecipe(formRecipe({ ...state, prompt: words }, model), source, strength, words), unit.size, { ahead }));
       }
       const recipe = recipeOf(state);
@@ -434,6 +442,35 @@ export const useCreate = create<State>((set, get) => {
       } catch (problem) {
         set({ submitError: message(problem) });
       }
+    },
+    recallRecipe: (recipe) => {
+      const operation = recipe.operation ?? "create";
+      const card = get().models.find((one) => one.id === recipe.model);
+      if (!card) return { why: "model", model: recipe.model };
+      if (operation === "create") {
+        take(recalledOfRecipe(recipe, get().models), recipe);
+        return null;
+      }
+      if (operation !== "refine" && operation !== "upscale" && operation !== "extend") return { why: "operation", operation };
+      const input = operation === "refine" ? recipe.source?.input : undefined;
+      const work = recipe.source?.work;
+      const owner = work ? get().tasks.find((task) => task.units.some((unit) => unit.work === work)) : undefined;
+      const picture = owner?.units.find((unit) => unit.work === work);
+      const start = input && recipe.width != null && recipe.height != null ? { input, size: { width: recipe.width, height: recipe.height } } : null;
+      if (!start && (!owner || !picture)) return { why: "source" };
+      if ((operation === "upscale" || operation === "extend") && !modelCan(card, operation)) return { why: "mode", model: card.name };
+      if (owner && picture && !start) get().select(owner.id, picture.index);
+      if (operation === "refine") take(recalledOfRecipe(recipe, get().models), recipe);
+      else get().moveTo({ modelId: card.id }, true);
+      if (start) set({ start, mode: "refine", modePrompt: "" });
+      else get().setMode(operation);
+      if (get().mode !== operation) return { why: "mode", model: card.name };
+      if (operation === "refine") {
+        const percent = Math.round((recipe.source?.strength ?? REFINE.initial / 100) * 100);
+        set({ strength: Math.min(REFINE.max, Math.max(REFINE.min, percent)) });
+      } else if (operation === "upscale") set({ factor: recipe.upscale?.factor === 4 ? 4 : 2 });
+      else if (recipe.extend) set({ sides: recipe.extend });
+      return null;
     },
     recallWork: (work, part) => {
       const given = recalledOfWork(work, part, get().models);

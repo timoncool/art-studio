@@ -22,7 +22,15 @@ import Actions from "./Actions";
 import Composer from "./Composer";
 import Panel from "./Panel";
 import ModelSwitchNotice from "./ModelSwitchNotice";
+import { ConsentDialog, InstallTrouble } from "../models/FamilyBits";
+import { useFamilies } from "../models/familiesStore";
+import { useModelInstall } from "./useModelInstall";
 import "./create.css";
+
+const modelsInstalled = () => {
+  void useFamilies.getState().load();
+  void useCreate.getState().load();
+};
 
 const MODE_KEYS = { upscale: "create.keys.upscale", extend: "create.keys.extend", vary: "create.launch.keys.vary", refine: "create.launch.keys.refine" } as const;
 
@@ -60,6 +68,7 @@ export default function CreateScreen() {
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
   const sectionsRevision = useSections((s) => s.revision);
   const planKey = useCreate((s) => [s.modelId, s.prompt.trim(), s.aspect, s.exactSize ? `${s.exactSize.width}x${s.exactSize.height}` : "", s.count, s.steps, sectionsRevision].join("|"));
+  const install = useModelInstall(modelsInstalled);
   useModeKeys();
   useLaunchKeys();
   useEffect(() => () => { void useFeed.getState().flush(); }, []);
@@ -91,12 +100,14 @@ export default function CreateScreen() {
         <BatchBar tasks={tasks} />
         <Stage task={task} unit={unit} />
         {task && unit ? <Actions task={task} unit={unit} /> : <div className="cr-under" />}
+        <InstallTrouble />
         <Composer model={model} task={task} busy={busy} busyPct={running ? running.pct : null} />
       </section>
       <FeedCommands tasks={tasks} unit={unit} />
       <PictureContext />
-      <Panel model={model} open={panelOpen} />
+      <Panel model={model} open={panelOpen} install={install} />
       <ModelSwitchNotice />
+      <ConsentDialog onStarted={install.reload} />
       {viewing && task && (
         <Lightbox
           items={itemsOfTask(task)}

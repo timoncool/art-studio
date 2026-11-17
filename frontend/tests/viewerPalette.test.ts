@@ -26,13 +26,13 @@ afterEach(() => {
   Object.defineProperty(document, "fullscreenElement", { value: null, configurable: true });
 });
 
-async function mount(under: "sheet" | "settings" | null = null) {
+async function mount(under: "sheet" | "settings" | null = null, steps?: { upscale: () => null }) {
   const i18n = createInstance();
   await i18n.init({ resources: { en: { t: en } }, lng: "en", defaultNS: "t", interpolation: { escapeValue: false } });
   host = document.createElement("div");
   document.body.append(host);
   const below = under ? createElement("aside", { id: "below", role: "dialog", "aria-modal": "true", ...(under === "sheet" ? { "data-under-viewer": "" } : {}) }) : null;
-  const app = createElement(I18nextProvider, { i18n }, below, createElement(Hotkeys),createElement(Lightbox, { items, currentId: "a", onChange: () => {}, onClose: () => {} }));
+  const app = createElement(I18nextProvider, { i18n }, below, createElement(Hotkeys),createElement(Lightbox, { items, currentId: "a", onChange: () => {}, onClose: () => {}, steps }));
   root = createRoot(host);
   await act(async () => root!.render(app));
 }
@@ -53,6 +53,50 @@ describe("a viewer command from the palette", () => {
     expect(pressed("Film strip")).not.toBe(before);
   });
 
+  it("shows the keys of the viewer's own commands, found by their key", async () => {
+    await mount(null, { upscale: () => null });
+    await ctrlK();
+    const keyOf = (label: string) => option(label)?.querySelector("kbd")?.textContent;
+    expect(keyOf("Compare two pictures")).toBe("C");
+    expect(keyOf("Film strip")).toBe("T");
+    expect(keyOf("Parameters")).toBe("I");
+    expect(keyOf("Enlarge")).toBe("U");
+  });
+
+  it("lists a show-only command for every panel of the screen under 'panel' and never closes one (W9)", async () => {
+    await mount();
+    await ctrlK();
+    const field = document.querySelector<HTMLInputElement>('[role="dialog"] input, input[aria-label]')!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => { setter.call(field, "panel"); field.dispatchEvent(new Event("input", { bubbles: true })); });
+    const labels = Array.from(document.querySelectorAll('[role="option"]')).map((li) => li.textContent ?? "");
+    for (const name of ["Settings", "Film strip", "Parameters"]) expect(labels.some((text) => text.includes(`Show panel: ${name}`))).toBe(true);
+    const panel = () => document.querySelector(".lx-overlay")?.classList.contains("with-panel");
+    for (let round = 0; round < 2; round += 1) {
+      await act(async () => option("Show panel: Parameters")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+      expect(panel()).toBe(true);
+      await ctrlK();
+      await act(async () => { setter.call(document.querySelector<HTMLInputElement>("input[aria-label]")!, "panel"); document.querySelector("input[aria-label]")!.dispatchEvent(new Event("input", { bubbles: true })); });
+    }
+    await act(async () => option("Show panel: Film strip")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(pressed("Film strip")).toBe("true");
+  });
+
+  it("lets the interface scale keys act while the palette is open, and no other key", async () => {
+    const { bindKeyAction } = await import("../src/lib/keyStore");
+    const scaled = vi.fn();
+    const other = vi.fn();
+    const unbind = [bindKeyAction("scale-up", scaled), bindKeyAction("viewer-strip", other)];
+    await mount();
+    await ctrlK();
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "=", code: "Equal", ctrlKey: true, bubbles: true, cancelable: true })); });
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "t", code: "KeyT", bubbles: true, cancelable: true })); });
+    unbind.forEach((off) => off());
+    expect(scaled).toHaveBeenCalledTimes(1);
+    expect(other).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="listbox"]')).not.toBeNull();
+  });
+
   it("runs the compare command", async () => {
     await mount();
     await ctrlK();
@@ -70,11 +114,11 @@ describe("a viewer command from the palette", () => {
     expect(pressed("Film strip")).not.toBe(before);
   });
 
-  it("stays shut over another modal window", async () => {
+  it("opens over another modal window too (W9)", async () => {
     await mount("settings");
     expect(document.querySelector("#below")).not.toBeNull();
     await ctrlK();
-    expect(document.querySelector('[role="listbox"]')).toBeNull();
+    expect(document.querySelector('[role="listbox"]')).not.toBeNull();
   });
 
   it("draws the palette inside the viewer's own fullscreen and runs a command there", async () => {

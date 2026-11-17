@@ -4,7 +4,10 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use art_engine_api::{CancelFlag, CancelKind, Engine, EngineError, Fit, MemoryBudget, ModelSet, Pixels, Progress, Request, Sink};
+use art_engine_api::{CancelFlag, CancelKind, Engine, EngineError, Fit, MemoryBudget, ModelSet, Pixels, Plan, Progress, Request, Sink, Stage};
+
+/// What is called on every progress report of a recorded run.
+pub type ProgressHook = Box<dyn FnMut(&Progress) + Send>;
 
 /// Records what an engine reports during a run.
 #[derive(Default)]
@@ -12,7 +15,7 @@ pub struct Recorder {
     pub progress: Vec<Progress>,
     pub previews: usize,
     /// Called on every progress report, to cancel from inside a run.
-    pub on_progress: Option<Box<dyn FnMut(&Progress) + Send>>,
+    pub on_progress: Option<ProgressHook>,
 }
 
 impl Sink for Recorder {
@@ -45,6 +48,8 @@ pub fn check(engine: &dyn Engine, set: &ModelSet, request: &Request) {
     a_run_cancelled_before_it_starts_makes_nothing(engine, request);
     a_run_cancelled_during_a_step_stops_within_it(engine, request);
     what_the_family_cannot_do_is_refused_by_code(engine, request);
+    a_stop_after_the_current_picture_lets_it_finish(engine, request);
+    the_plan_covers_the_peak_an_engine_measures(engine, set, request);
     engine.unload();
     assert!(engine.loaded().is_none(), "unload() leaves nothing loaded");
 }
@@ -159,5 +164,86 @@ fn what_the_family_cannot_do_is_refused_by_code(engine: &dyn Engine, request: &R
     if !family.size.accepts(odd.width, odd.height) {
         let refused = engine.run(&odd, &CancelFlag::new(), &mut Recorder::default());
         assert!(matches!(refused, Err(EngineError::GeometryRefused { .. })), "a size the family does not accept is refused with another");
+    }
+}
+
+fn a_stop_after_the_current_picture_lets_it_finish(engine: &dyn Engine, request: &Request) {
+    let mut long = request.clone();
+    long.steps = request.steps.max(4);
+    let mut told = Recorder::default();
+    engine.run(&long, &CancelFlag::new(), &mut told).expect("run");
+    let before_sampling = told.progress.iter().take_while(|progress| progress.stage < Stage::Sampling).count() as u32;
+    // Asked at every event the engine tells while it prepares the picture (the first one is the run's own start,
+    // before an engine can be watching), and then while it samples: the picture in hand finishes in each.
+    let asked_at: Vec<Option<u32>> = (2..=before_sampling).map(Some).chain([None]).collect();
+    for from_event in asked_at {
+        let cancel = CancelFlag::new();
+        let flag = cancel.clone();
+        let events = std::sync::atomic::AtomicU32::new(0);
+        let mut recorder = Recorder {
+            on_progress: Some(Box::new(move |progress| {
+                let seen = events.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                let asks = match from_event {
+                    Some(event) => seen == event,
+                    None => progress.step >= 1,
+                };
+                if asks {
+                    flag.request(CancelKind::AfterCurrent);
+                }
+            })),
+            ..Default::default()
+        };
+        let output = engine.run(&long, &cancel, &mut recorder);
+        let output = output.unwrap_or_else(|error| panic!("a stop after the current picture (asked at {from_event:?}) ends the run with its picture, not with {error:?}"));
+        assert_eq!((output.image.width, output.image.height), (long.width, long.height), "the picture finished by a soft stop is whole");
+        assert!(recorder.progress.iter().any(|progress| progress.step >= long.steps), "a soft stop does not cut the steps of the picture in hand");
+        assert_eq!(cancel.requested(), Some(CancelKind::AfterCurrent));
+    }
+}
+
+/// The most memory a run may take beyond what its plan promised, in percent.
+pub const PEAK_TOLERANCE_PERCENT: u64 = 10;
+
+/// A plan does not underestimate: the peak a run reached is within the tolerance above what the plan said.
+pub fn assert_peak_within_plan(plan: &Plan, peak_vram_bytes: u64) {
+    let allowed = plan.vram_bytes + plan.vram_bytes * PEAK_TOLERANCE_PERCENT / 100;
+    assert!(peak_vram_bytes <= allowed, "the run took {peak_vram_bytes} bytes of the card, the plan said {} (up to {allowed} is allowed)", plan.vram_bytes);
+}
+
+/// For an engine that measures its own peak: what it measured is held to its plan. An engine that does not
+/// measure (`peak_vram_bytes` is `None`) is measured by whoever hosts it, and held by `assert_peak_within_plan`.
+fn the_plan_covers_the_peak_an_engine_measures(engine: &dyn Engine, set: &ModelSet, request: &Request) {
+    let card = MemoryBudget { vram_bytes: Some(1 << 40), ram_bytes: u64::MAX };
+    let plan = engine.plan(set, request, &card).expect("plan on a card");
+    assert_eq!(plan.fit, Fit::Fits, "the request under test fits a card of a terabyte");
+    let output = engine.run(request, &CancelFlag::new(), &mut Recorder::default()).expect("run");
+    match (output.peak_vram_bytes, output.peak_source) {
+        (None, None) => {}
+        (Some(peak), Some("engine")) => {
+            assert!(peak > 0, "a run that made a picture held some memory: a measured peak of 0 measured nothing");
+            assert_peak_within_plan(&plan, peak);
+        }
+        (peak, source) => panic!("an engine names its own measured peak as `engine`, with the peak: {peak:?} by {source:?}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plan(vram_bytes: u64) -> Plan {
+        Plan { fit: Fit::Fits, vram_bytes, ram_bytes: 0, seconds: None, strategy: "x".into() }
+    }
+
+    #[test]
+    fn a_peak_up_to_ten_percent_above_the_plan_passes() {
+        assert_peak_within_plan(&plan(1000), 1100);
+        assert_peak_within_plan(&plan(1000), 10);
+    }
+
+    #[test]
+    #[should_panic(expected = "the plan said 1000")]
+    fn a_peak_beyond_ten_percent_above_the_plan_fails() {
+        assert_peak_within_plan(&plan(1000), 1101);
     }
 }

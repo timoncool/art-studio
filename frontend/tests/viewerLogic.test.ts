@@ -3,8 +3,8 @@ import { appliedRows, differenceOf, dividerAt, moveDivider, pngText, sameShape, 
 import { isOriginalKey, keyAction } from "../src/components/viewer/lightboxLogic";
 import type { Work } from "../src/lib/art";
 
-const key = (code: string, extra: { shiftKey?: boolean; ctrlKey?: boolean } = {}) =>
-  ({ key: code.replace("Key", ""), code, ctrlKey: false, metaKey: false, altKey: false, ...extra });
+const key = (code: string, extra: { shiftKey?: boolean; ctrlKey?: boolean; key?: string } = {}) =>
+  ({ key: code.replace("Key", ""), code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...extra });
 
 const work = (patch: Partial<Work> = {}, settings: Record<string, unknown> = {}): Work => ({
   id: "w1", created_at: 1, file: "a.png", width: 1024, height: 768, prompt: "a lake", operation: "create", favorite: false, disliked: false,
@@ -31,8 +31,8 @@ describe("viewer keys", () => {
     expect(keyAction(key("KeyA", { shiftKey: true, ctrlKey: true }))).toBeNull();
   });
   it("knows the key held for the original", () => {
-    expect(isOriginalKey({ key: "\\", code: "Backslash" })).toBe(true);
-    expect(isOriginalKey({ key: "a", code: "KeyA" })).toBe(false);
+    expect(isOriginalKey(key("Backslash", { key: "\\" }))).toBe(true);
+    expect(isOriginalKey(key("KeyA"))).toBe(false);
   });
 });
 

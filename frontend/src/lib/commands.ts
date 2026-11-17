@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
-/** An action of the window the command palette lists: its name, where it comes from, and what it does. */
-export type Command = { id: string; label: string; group: string; run: () => void; disabled?: boolean };
+/** An action of the window the command palette lists: its name, where it comes from, and what it does. `action` names the key action of the table when the command's id is not that action's id; the palette shows its keys. */
+export type Command = { id: string; label: string; group: string; run: () => void; disabled?: boolean; action?: string };
 
 const sources = new Map<string, Command[]>();
 const listeners = new Set<() => void>();

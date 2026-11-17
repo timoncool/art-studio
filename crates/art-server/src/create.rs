@@ -27,6 +27,7 @@ use crate::engines::Engines;
 use crate::jobs::{self, JobKind, JobQueue, ProgressFn};
 use crate::library::{Library, LibraryError, NewWork, Origin, Parent};
 use crate::prompts::{PromptError, Prompts};
+use crate::runs::Run;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum CreateError {
@@ -88,6 +89,12 @@ impl CreateError {
                 details["requested"] = json!(requested);
                 details["alternative"] = json!(alternative);
             }
+            CreateError::Engine(EngineError::BadRequest { field, .. }) => details["field"] = json!(field),
+            CreateError::Engine(EngineError::OutOfRange { field, min, max }) => {
+                details["field"] = json!(field);
+                details["min"] = json!(min);
+                details["max"] = json!(max);
+            }
             CreateError::LoraNotInstalled(asset) => details["asset"] = json!(asset),
             CreateError::LoraWrongFamily { asset, lora_family, model_family, .. } => {
                 details["asset"] = json!(asset);
@@ -108,7 +115,11 @@ impl CreateError {
             CreateError::LoraNotInstalled(_) | CreateError::LoraWrongFamily { .. } | CreateError::LoraUnsupported { .. } => true,
             CreateError::Engine(error) => matches!(
                 error,
-                EngineError::Unsupported { .. } | EngineError::UnknownFamily { .. } | EngineError::GeometryRefused { .. } | EngineError::BadRequest { .. }
+                EngineError::Unsupported { .. }
+                    | EngineError::UnknownFamily { .. }
+                    | EngineError::GeometryRefused { .. }
+                    | EngineError::BadRequest { .. }
+                    | EngineError::OutOfRange { .. }
             ),
             CreateError::Library(error) => matches!(error, LibraryError::NotFound(_)),
             CreateError::Prompt(error) => error.is_refusal(),
@@ -353,6 +364,7 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
     let starting = progress.clone();
     progress(json!({ "stage": "waiting_card" }));
     let mut sink = UnitSink { progress, slot, frame: 0 };
+    let planned = deps.engines.plan(&prepared.model.model, &request).map_err(|error| failed(CreateError::Engine(error)))?;
     let output = match deps.engines.run_phased(&prepared.model.model, &request, &cancel, &mut sink, &|| starting(json!({ "stage": "starting_engine" }))) {
         Ok(output) => output,
         Err(EngineError::Cancelled) => return Err(jobs::CANCELLED.to_string()),
@@ -370,8 +382,10 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
         "steps_ms": output.timings.steps_ms,
         "decode_ms": output.timings.decode_ms,
         "peak_vram_bytes": output.peak_vram_bytes,
+        "peak_source": output.peak_source,
         "at": crate::platform::time::unix_seconds(),
     }));
+    let applied = output.settings.clone();
     let mut kept = recipe.clone();
     kept.seed = Some(output.seed);
     let work = deps
@@ -402,8 +416,38 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
             image: output.image,
         })
         .map_err(|error| failed(CreateError::Library(error)))?;
+    let run = Run {
+        at: crate::platform::time::unix_seconds(),
+        task: Some(task.to_string()),
+        work: work.id.clone(),
+        operation: kept.operation.name().to_string(),
+        engine: prepared.model.model.engine.clone(),
+        engine_version: prepared.model.engine_version.clone(),
+        backend: deps.engines.backend_named(&prepared.model.model.engine),
+        model: kept.model.clone(),
+        family: prepared.model.family.id.clone(),
+        width: work.width,
+        height: work.height,
+        steps: request.steps,
+        seed: output.seed,
+        references: crate::runs::reference_count(&request),
+        tuned: deps.engines.tuned_on(&prepared.model.model.engine, &request),
+        load_ms: output.timings.load_ms,
+        steps_ms: output.timings.steps_ms,
+        decode_ms: output.timings.decode_ms,
+        peak_vram_bytes: output.peak_vram_bytes,
+        peak_source: output.peak_source.map(str::to_string),
+        plan_vram_bytes: Some(planned.vram_bytes),
+        plan_seconds: planned.seconds,
+        settings: Value::Object(applied),
+    };
+    let mut answer = json!({ "work": work.id, "task": task, "index": index, "seed": output.seed, "width": work.width, "height": work.height });
+    if let Err(detail) = deps.engines.runs().record(run) {
+        tracing::error!("[ERROR] the run journal: {detail}");
+        answer["run_journal_error"] = json!({ "code": "run_journal_unwritable", "detail": detail });
+    }
     crate::app::publish(json!({ "changed": "works", "work": work.id, "task": task, "purpose": work.purpose }));
-    Ok(json!({ "work": work.id, "task": task, "index": index, "seed": output.seed, "width": work.width, "height": work.height }))
+    Ok(answer)
 }
 
 #[cfg(test)]
@@ -470,6 +514,12 @@ mod tests {
         assert_eq!(refused(json!({ "model": "mock", "prompt": "x", "count": 0 })).await.code(), "bad_count");
         assert_eq!(refused(json!({ "model": "mock", "prompt": "x", "raw": { "nothing": 1 } })).await.code(), "unknown_setting");
         assert_eq!(refused(json!({ "model": "mock", "prompt": "x", "operation": "refine" })).await.code(), "bad_request");
+        let outside = refused(json!({ "model": "mock", "prompt": "x", "raw": { "detail": 9 } })).await;
+        assert_eq!((outside.code(), outside.is_refusal()), ("bad_request", true));
+        assert_eq!(outside.details(), json!({ "code": "bad_request", "field": "detail", "min": 1.0, "max": 6.0 }), "a setting outside its range is refused with the range");
+        let strongest = CreateError::Engine(EngineError::OutOfRange { field: "source.strength".into(), min: Some(0.0), max: Some(0.95) });
+        assert!(strongest.localize().contains("95") && !strongest.localize().contains("engine-"), "{}", strongest.localize());
+        assert_eq!(strongest.details()["max"], json!(0.95));
         assert_eq!(refused(json!({ "model": "mock", "prompt": "x", "source": { "work": "nothing" }, "operation": "refine" })).await.code(), "work_not_found");
         let wrong_size = refused(json!({ "model": "mock", "prompt": "x", "width": 65, "height": 64 })).await;
         assert_eq!(wrong_size.details()["alternative"], json!({ "width": 64, "height": 64 }));

@@ -1,12 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { playSfx } from "../../lib/sfx";
 import { useStore } from "../../store";
 import { useCreate } from "./createStore";
-import { endedSince, headerStatus } from "./launch";
+import { headerStatus } from "./launch";
 import { useNow } from "./useLaunch";
 
-/** Follows the tasks being made on every screen of the window: the header's line, and the sound and the notification at a task's end. */
+/** Follows the tasks being made on every screen of the window: the header's line. The sound and the notice at a long task's end are the queue's (QueueWatch). */
 export default function LaunchWatch() {
   const { t } = useTranslation();
   const tasks = useCreate((s) => s.tasks);
@@ -23,16 +22,5 @@ export default function LaunchWatch() {
     setLive(text ? { text, said, left, pct } : null);
   }, [text, said, left, pct, setLive]);
   useEffect(() => () => setLive(null), [setLive]);
-  const seen = useRef(new Set<string>());
-  useEffect(() => {
-    for (const { task, outcome } of endedSince(seen.current, tasks)) {
-      if (outcome === "stopped") continue;
-      playSfx(outcome === "done" ? "success" : "error");
-      if (document.hasFocus() || typeof Notification === "undefined" || Notification.permission !== "granted") continue;
-      const made = task.units.filter((unit) => unit.status === "done").length;
-      const title = outcome === "done" ? t("create.launch.doneTitle", { count: made }) : t("create.launch.failedTitle");
-      new Notification(title, { body: task.prompt, tag: task.id });
-    }
-  }, [tasks, t]);
   return null;
 }

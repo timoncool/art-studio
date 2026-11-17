@@ -40,7 +40,7 @@ export default function Host() {
   const group = t("create.layer.lora");
   useCommands("lora", [
     {
-      id: "lora-add", label: t("lora.cmd.add"), group, disabled: !canTake,
+      id: "lora-add", action: "prompt-lora", label: t("lora.cmd.add"), group, disabled: !canTake,
       run: () => { useStore.getState().setSection("create"); useLora.getState().open(false); },
     },
     { id: "lora-clear", label: t("lora.cmd.clear"), group, disabled: count === 0, run: () => useLora.getState().clear() },
