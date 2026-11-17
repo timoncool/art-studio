@@ -9,6 +9,8 @@ import { useStore, type Activity } from "../../store";
 import type { JobKind } from "../../lib/api";
 import en from "../../locales/en.json";
 import SettingsModal from "../settings/SettingsModal";
+import MemorySection from "../settings/MemorySection";
+import MemoryPin from "./MemoryPin";
 import WhatsNew from "../WhatsNew";
 import ProxySection from "../ProxySection";
 import AgentPanel from "../AgentPanel";
@@ -185,6 +187,7 @@ export default function TopBar() {
       {ready && <DownloadsMark />}
       {ready && <MoreMenu onHelp={() => setHelp(true)} onSettings={() => openSettingsAt("models")} />}
       <div className="hidden md:flex items-center gap-1.5 md:gap-2 shrink-0">
+        <MemoryPin />
         <div id="dock-slot" className="flex items-center gap-2 shrink-0" />
         <WhatsNew />
         <button onClick={() => setHelp(true)} title={t("help.title")} aria-label={t("help.title")}
@@ -195,7 +198,7 @@ export default function TopBar() {
       {help && <HelpModal onClose={() => setHelp(false)} />}
       {settings !== null && (
         <SettingsModal target={settings.target} request={settings.request} onClose={() => setSettings(null)}
-          panes={{ models: <><PresetsSection /><ModelsSection /></>, cloud: <div data-settings-part="key" className="max-w-2xl"><OpenRouterKey /></div>, network: <ProxySection />, agent: <AgentPanel /> }} />
+          panes={{ models: <><PresetsSection /><ModelsSection /><MemorySection /></>, cloud: <div data-settings-part="key" className="max-w-2xl"><OpenRouterKey /></div>, network: <ProxySection />, agent: <AgentPanel /> }} />
       )}
     </header>
   );

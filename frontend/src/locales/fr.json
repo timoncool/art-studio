@@ -705,6 +705,24 @@
         "reference": "Prendre la sélection comme références", "download": "Télécharger la sélection", "remove": "Mettre la sélection à la corbeille"
       }
     },
+    "memory": {
+      "problem": {
+        "larger": "Le modèle ne tient pas sur la carte : il lui faut {{needed}} Go, la carte en a {{budget}} pour lui",
+        "ram": "Le modèle ne tient pas dans la mémoire de l'ordinateur : il lui faut {{needed}} Go, {{budget}} Go sont libres",
+        "work": "Une image aussi grande ne tient pas dans les {{budget}} Go dont le modèle dispose",
+        "ranOut": "La mémoire a manqué"
+      },
+      "exit": {
+        "ram": "Avec échange (plus lent)",
+        "ramTimed": "Avec échange ({{time}} par image)",
+        "disk": "Lire sur le disque (beaucoup plus lent)",
+        "size": "Passer à {{width}} × {{height}}",
+        "quant": "Prendre {{quant}} ({{size}} Go)",
+        "tiles": "Décoder par tuiles"
+      },
+      "whatToDo": "Que faire",
+      "quantStarted": "{{quant}} est en cours de téléchargement. Cliquez de nouveau sur « Créer » une fois l'installation finie."
+    },
     "launch": {
       "vary": "Variantes",
       "refine": "Retravailler",
@@ -879,6 +897,56 @@
       "aboutHint": "Version, liens et dossier de données",
       "privacy": "Confidentialité",
       "privacyHint": "Où vont les données, statistiques anonymes et nouvelles"
+    },
+    "memory": {
+      "title": "Mémoire",
+      "loading": "Lecture de l'état de la mémoire",
+      "now": "Un modèle peut prendre {{budget}} Go de la carte en ce moment · {{free}} Go libres sur {{total}}",
+      "nowNoCard": "Aucune carte graphique n'est utilisée : les modèles tournent dans la mémoire de l'ordinateur, {{free}} Go libres",
+      "shared": "la carte prend sur la mémoire de l'ordinateur, dont 4 Go restent libres",
+      "mode": "Quand un modèle est plus grand que la carte",
+      "modes": {
+        "auto": "S'arrêter et demander",
+        "ram": "Utiliser la mémoire de l'ordinateur",
+        "disk": "Utiliser la mémoire et le disque"
+      },
+      "modeHint": {
+        "auto": "Le lancement s'arrête et propose les issues. Rien n'est ralenti sans votre choix.",
+        "ram": "Ce que la carte ne contient pas reste dans la mémoire de l'ordinateur et lui est envoyé par morceaux. L'image est la même, elle prend plus de temps.",
+        "disk": "Ce que la mémoire ne contient pas non plus est lu sur le disque au fur et à mesure. L'image est la même, elle prend beaucoup plus de temps."
+      },
+      "reserve": "Mémoire laissée libre sur la carte",
+      "reserveHint": "Pour l'écran, les autres programmes et les pics du moteur. Le modèle reçoit la mémoire libre moins cette réserve.",
+      "limit": "Compter la carte comme une plus petite",
+      "limitHint": "Pour voir comment le studio se comporte sur une carte avec moins de mémoire, ou pour laisser une partie de la carte à un autre programme.",
+      "limitOff": "Sans limite",
+      "idle": "Décharger un modèle au repos après",
+      "idleHint": "La carte est alors libre pour les jeux et les autres programmes, la fenêtre restant ouverte.",
+      "idleNever": "Jamais",
+      "minutes_one": "{{count}} min",
+      "minutes_many": "{{count}} min",
+      "minutes_other": "{{count}} min",
+      "pin": "Garder le modèle en mémoire",
+      "pinHint": "Un modèle épinglé n'est pas déchargé parce qu'il est au repos.",
+      "pinNow": "Épingler le modèle en mémoire",
+      "unpin": "Désépingler le modèle",
+      "weights": "Poids",
+      "weightsQuant": "Quantifiés : plus rapides et plus légers",
+      "weightsFull": "Complets : plus exacts, plus lents",
+      "weightsHint": {
+        "quant": "La quantification choisie pour cette carte.",
+        "full": "Les poids complets sont pris lorsqu'ils sont installés. Ce que la carte ne contient pas lui est envoyé pendant le calcul ; le temps est mesuré sur la première image."
+      },
+      "calibration": "Étalonner les plans",
+      "calibrationHint": "Trois essais courts à 512, 768 et 1024 pixels mesurent le vrai pic de mémoire et le temps d'un pas sur cette carte.",
+      "measured_one": "Étalonné : {{count}} modèle",
+      "measured_many": "Étalonnés : {{count}} de modèles",
+      "measured_other": "Étalonnés : {{count}} modèles",
+      "calibrate": "Étalonner",
+      "calibrating": "Mesure en cours…",
+      "stale": "Certaines mesures ont été prises avec un autre pilote et sont peut-être dépassées. Étalonnez de nouveau.",
+      "peakOver": "La dernière image a pris {{peak}} Go de la carte, le plan annonçait {{plan}} Go. Étalonnez le modèle.",
+      "timeOff": "La dernière image a pris {{took}} s, le plan annonçait {{plan}} s. Étalonnez le modèle."
     },
     "uiLanguage": "Langue de l'interface",
     "uiLanguageHint": "Boutons, astuces et messages du studio",
@@ -1103,6 +1171,16 @@
   },
   "float": {
     "dock": "Remettre dans l'en-tête"
+  },
+  "memory": {
+    "loaded": "En mémoire : {{model}}",
+    "leavesIn_one": "part dans {{count}} minute",
+    "leavesIn_many": "part dans {{count}} de minutes",
+    "leavesIn_other": "part dans {{count}} minutes",
+    "pinned": "épinglé : reste jusqu'à ce que vous libériez la carte",
+    "pin": "Épingler le modèle : ne pas le décharger au repos",
+    "unpin": "Désépingler le modèle : le laisser partir au repos",
+    "pinFailed": "L'épinglage n'a pas changé : {{reason}}. Réessayez ou changez-le dans Réglages → Modèles → Mémoire."
   },
   "monitor": {
     "popOut": "Détacher le moniteur de ressources",

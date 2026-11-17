@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { art, ArtError, followJob, type ModelCard, type Recipe, type Refusal, type Sides, type Size, type Work } from "../../lib/art";
+import { art, ArtError, followJob, type MemoryProblem, type ModelCard, type Recipe, type Refusal, type Sides, type Size, type Work } from "../../lib/art";
 import { sizeAccepted } from "../models/modelsLogic";
 import { contributed, recallSections, touchSections, type Words } from "./sections";
 import { ownsRecipe, REFINE, refineRecipe, VARIATION_STRENGTH, withNewSeeds, type Variation } from "./launch";
@@ -44,7 +44,7 @@ export type QueueOptions = { ahead?: boolean; planned?: number | null };
 export type PlanLine =
   | { state: "idle" }
   | { state: "asking" }
-  | { state: "ok"; fit: "fits" | "with_offload" | "does_not_fit"; seconds: number | null; width: number; height: number }
+  | { state: "ok"; fit: "fits" | "with_offload" | "does_not_fit"; seconds: number | null; width: number; height: number; problems: MemoryProblem[] }
   | { state: "refused"; text: string; refusal: Refusal };
 
 type FormField = "aspect" | "exactSize" | "budget" | "sizeLock" | "steps" | "guidance" | "sampler" | "scheduler" | "raw" | "seed" | "seedMode" | "loop";
@@ -273,10 +273,10 @@ export const useCreate = create<State>((set, get) => {
       if (!recipe) return set({ plan: { state: "idle" } });
       set({ plan: { state: "asking" } });
       try {
-        const { plan, recipe: filled } = await art.plan(recipe);
+        const { plan, recipe: filled, problems } = await art.plan(recipe);
         if (mine !== planAsk) return;
         const seconds = plan.seconds == null ? null : plan.seconds * (recipe.count ?? 1);
-        set({ plan: { state: "ok", fit: plan.fit, seconds, width: filled.width ?? 0, height: filled.height ?? 0 } });
+        set({ plan: { state: "ok", fit: plan.fit, seconds, width: filled.width ?? 0, height: filled.height ?? 0, problems } });
       } catch (problem) {
         if (mine !== planAsk) return;
         const refusal = problem instanceof ArtError ? problem.refusal : {};

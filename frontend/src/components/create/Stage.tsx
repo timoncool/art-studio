@@ -1,8 +1,10 @@
 import type { CSSProperties, DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Brush, Download, Eraser, Heart, Image as ImageIcon, ImagePlus, MousePointerClick, SquareDashed, TriangleAlert, Type } from "lucide-react";
-import { art } from "../../lib/art";
+import { art, type Refusal } from "../../lib/art";
 import Grain from "./Grain";
+import { exitTime, exitWords } from "./memoryExits";
+import { runMemoryExit } from "./useMemoryExit";
 import ExtendFrame from "./ExtendFrame";
 import { useCreate, type TaskView, type UnitView } from "./createStore";
 import { contextOf, dragWork } from "./feedDrag";
@@ -45,6 +47,33 @@ function Empty() {
         ))}
       </div>
     </div>
+  );
+}
+
+/** The ways out of a picture that failed for lack of memory, as buttons that send it again, and what the symptom guide says. */
+function MemoryWays({ refusal }: { refusal: Refusal }) {
+  const { t } = useTranslation();
+  const exits = refusal.problems ? refusal.problems.flatMap((problem) => problem.exits) : [];
+  const symptoms = refusal.symptoms ? refusal.symptoms : [];
+  if (exits.length === 0 && symptoms.length === 0) return null;
+  return (
+    <>
+      {exits.length > 0 && (
+        <div className="cr-ways" role="group" aria-label={t("create.memory.whatToDo")}>
+          {exits.map((exit, at) => {
+            const timed = exitTime(exit);
+            const words = exitWords(exit, timed ? t(timed.key, timed.values ?? {}) : null);
+            return <button key={at} type="button" className="cr-chip" onClick={() => void runMemoryExit(exit, true)}>{t(words.key, words.values ?? {})}</button>;
+          })}
+        </div>
+      )}
+      {symptoms.length > 0 && (
+        <div className="cr-guide">
+          <b>{t("create.memory.whatToDo")}</b>
+          <ul>{symptoms.map((symptom) => <li key={symptom.code}>{symptom.text}</li>)}</ul>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -111,6 +140,7 @@ function Hero({ task, unit }: { task: TaskView | null; unit: UnitView | null }) 
           {alternative && (
             <button type="button" className="cr-chip" onClick={() => void submit(alternative)}>{t("create.useSize", { width: alternative.width, height: alternative.height })}</button>
           )}
+          {unit.status === "error" && <MemoryWays refusal={unit.refusal} />}
         </div>
       )}
     </div>

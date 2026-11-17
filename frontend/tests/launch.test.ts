@@ -20,7 +20,7 @@ const card = (id: string, change: Partial<ModelCard> = {}, caps: Partial<ModelCa
 const m1 = card("m1");
 const square = { width: 1024, height: 1024 };
 const none = { left: 0, right: 0, top: 0, bottom: 0 };
-const fits: PlanLine = { state: "ok", fit: "fits", seconds: 24, width: 1024, height: 1024 };
+const fits: PlanLine = { state: "ok", fit: "fits", seconds: 24, width: 1024, height: 1024, problems: [] };
 
 const unit = (change: Partial<UnitView> = {}): UnitView => ({
   jobId: "j", index: 0, seed: 7, status: "running", position: null, stage: null, step: 0, steps: 0, pct: 0, frame: 0, work: null, size: square, error: null, refusal: {}, ...change,

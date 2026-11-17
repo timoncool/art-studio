@@ -12,6 +12,7 @@ import { fourVariants, openVariations, pickStartFile, refineShown, repeatExactly
 import { contributed, problemsOf, useSections, type Problem } from "./sections";
 import { shownOf } from "./taskViews";
 import { stripComments } from "./prompt/syntax";
+import { runMemoryExit } from "./useMemoryExit";
 
 const LABEL_KEYS = {
   go: "create.go", again: "create.again", enqueue: "create.enqueue", upscale: "create.upscale", extend: "create.extend",
@@ -80,6 +81,7 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
     {
       openPanel: () => set({ panelOpen: true }), openModels: () => openSettings("models"), focusPrompt, pickStart: pickStartFile,
       useSize: (size) => atSize(size),
+      exit: (exit) => void runMemoryExit(exit), word: (words) => t(words.key, words.values ?? {}),
     },
   );
   const stops = blocking(problems);

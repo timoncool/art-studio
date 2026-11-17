@@ -1,7 +1,8 @@
 import type { ParseKeys } from "i18next";
-import type { ModelCard, Operation, Recipe, Sides, Size, Work } from "../../lib/art";
+import type { MemoryExit, ModelCard, Operation, Recipe, Sides, Size, Work } from "../../lib/art";
 import type { Mode } from "./createLogic";
 import type { PlanLine, TaskView, UnitView } from "./createStore";
+import { memoryProblem } from "./memoryExits";
 import { isNotInstalled, unavailableKey } from "./modelDownload";
 import type { Problem, Words } from "./sections";
 
@@ -19,6 +20,9 @@ export type Fixes = {
   focusPrompt: () => void;
   useSize: (size: Size) => void;
   pickStart: () => void;
+  /** Applies a way out of a memory problem; with `word` (words into text) the plan's memory problems are listed with their exits. */
+  exit?: (exit: MemoryExit) => void;
+  word?: (words: Words) => string;
 };
 
 /** The strength a control may hold: whole percents inside the range. */
@@ -93,7 +97,11 @@ export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
       add("refused", { key: "create.launch.problem.refused", values: { text: plan.text } },
         size ? { words: { key: "create.launch.fix.useSize", values: { width: size.width, height: size.height } }, run: () => fixes.useSize(size) } : undefined);
     }
-    if (plan.state === "ok" && plan.fit === "does_not_fit") add("does-not-fit", { key: "create.launch.problem.doesNotFit" }, anotherModel);
+    const memory = plan.state === "ok" ? plan.problems : [];
+    const { exit, word } = fixes;
+    // the service names the memory that is short and the ways out; without them the refusal stays a plain one
+    if (memory.length > 0 && exit && word) memory.forEach((problem, at) => found.push(memoryProblem(problem, at, word, exit)));
+    else if (plan.state === "ok" && plan.fit === "does_not_fit") add("does-not-fit", { key: "create.launch.problem.doesNotFit" }, anotherModel);
   }
   return mode === "upscale" || mode === "extend" ? found : [...found, ...state.sections];
 }

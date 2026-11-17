@@ -705,6 +705,24 @@
         "reference": "Usar o selecionado como referências", "download": "Baixar o selecionado", "remove": "Mover o selecionado para a lixeira"
       }
     },
+    "memory": {
+      "problem": {
+        "larger": "O modelo não cabe na placa: ele ocupa {{needed}} GB e a placa tem {{budget}} GB para ele",
+        "ram": "O modelo não cabe na memória do computador: ele ocupa {{needed}} GB e há {{budget}} GB livres",
+        "work": "Uma imagem tão grande não cabe nos {{budget}} GB que o modelo pode usar",
+        "ranOut": "A memória acabou"
+      },
+      "exit": {
+        "ram": "Com troca (mais lento)",
+        "ramTimed": "Com troca ({{time}} por imagem)",
+        "disk": "Ler do disco (muito mais lento)",
+        "size": "Fazer em {{width}} × {{height}}",
+        "quant": "Usar {{quant}} ({{size}} GB)",
+        "tiles": "Decodificar em blocos"
+      },
+      "whatToDo": "O que fazer",
+      "quantStarted": "{{quant}} está sendo baixado. Clique em «Criar» de novo quando estiver instalado."
+    },
     "launch": {
       "vary": "Variações",
       "refine": "Refinar",
@@ -879,6 +897,56 @@
       "aboutHint": "Versão, links e pasta de dados",
       "privacy": "Privacidade",
       "privacyHint": "Para onde vão os dados, estatísticas anônimas e novidades"
+    },
+    "memory": {
+      "title": "Memória",
+      "loading": "Lendo o estado da memória",
+      "now": "Agora um modelo pode usar {{budget}} GB da placa · {{free}} de {{total}} GB livres",
+      "nowNoCard": "Nenhuma placa de vídeo é usada: os modelos rodam na memória do computador, {{free}} GB livres",
+      "shared": "a placa usa a memória do computador e 4 GB dela ficam livres",
+      "mode": "Quando um modelo é maior que a placa",
+      "modes": {
+        "auto": "Parar e perguntar",
+        "ram": "Usar a memória do computador",
+        "disk": "Usar a memória e o disco"
+      },
+      "modeHint": {
+        "auto": "O início para e oferece as saídas. Nada fica mais lento sem a sua escolha.",
+        "ram": "O que não cabe na placa fica na memória do computador e vai para a placa em partes. A imagem é a mesma e demora mais.",
+        "disk": "O que também não cabe na memória é lido do disco conforme necessário. A imagem é a mesma e demora muito mais."
+      },
+      "reserve": "Memória deixada livre na placa",
+      "reserveHint": "Para a tela, outros programas e os picos do motor. O modelo recebe a memória livre menos esta reserva.",
+      "limit": "Contar a placa como uma menor",
+      "limitHint": "Para ver como o estúdio se comporta em uma placa com menos memória, ou para deixar parte da placa a outro programa.",
+      "limitOff": "Sem limite",
+      "idle": "Descarregar um modelo ocioso após",
+      "idleHint": "A placa fica livre para jogos e outros programas enquanto a janela continua aberta.",
+      "idleNever": "Nunca",
+      "minutes_one": "{{count}} minuto",
+      "minutes_many": "{{count}} de minutos",
+      "minutes_other": "{{count}} minutos",
+      "pin": "Manter o modelo na memória",
+      "pinHint": "Um modelo fixado não é descarregado por estar ocioso.",
+      "pinNow": "Fixar o modelo na memória",
+      "unpin": "Soltar o modelo",
+      "weights": "Pesos",
+      "weightsQuant": "Quantizados: mais rápidos e leves",
+      "weightsFull": "Completos: mais exatos, mais lentos",
+      "weightsHint": {
+        "quant": "A quantização escolhida para esta placa.",
+        "full": "Os pesos completos são usados quando estão instalados. O que não cabe na placa é enviado a ela durante o cálculo; o tempo é medido na primeira imagem."
+      },
+      "calibration": "Calibrar os planos",
+      "calibrationHint": "Três execuções curtas em 512, 768 e 1024 pixels medem o pico real de memória e o tempo de um passo nesta placa.",
+      "measured_one": "Calibrado: {{count}} modelo",
+      "measured_many": "Calibrados: {{count}} de modelos",
+      "measured_other": "Calibrados: {{count}} modelos",
+      "calibrate": "Calibrar",
+      "calibrating": "Medindo…",
+      "stale": "Algumas medidas foram feitas com outro driver e podem estar desatualizadas. Calibre de novo.",
+      "peakOver": "A última imagem ocupou {{peak}} GB da placa e o plano dizia {{plan}} GB. Calibre o modelo.",
+      "timeOff": "A última imagem levou {{took}} s e o plano dizia {{plan}} s. Calibre o modelo."
     },
     "uiLanguage": "Idioma da interface",
     "uiLanguageHint": "Botões, dicas e mensagens do estúdio",
@@ -1103,6 +1171,16 @@
   },
   "float": {
     "dock": "Devolver ao cabeçalho"
+  },
+  "memory": {
+    "loaded": "Na memória: {{model}}",
+    "leavesIn_one": "sai em {{count}} minuto",
+    "leavesIn_many": "sai em {{count}} de minutos",
+    "leavesIn_other": "sai em {{count}} minutos",
+    "pinned": "fixado: fica até você liberar a placa",
+    "pin": "Fixar o modelo: não descarregar quando ocioso",
+    "unpin": "Soltar o modelo: deixar sair quando ocioso",
+    "pinFailed": "A fixação não mudou: {{reason}}. Tente de novo ou altere em Configurações → Modelos → Memória."
   },
   "monitor": {
     "popOut": "Destacar o monitor de recursos",

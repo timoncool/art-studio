@@ -38,9 +38,11 @@ export function ProblemList({ launch }: { launch: Launch }) {
         {launch.problems.map((problem) => (
           <li key={problem.id} className={problem.blocks ? "" : "note"}>
             <span>{t(problem.words.key, problem.words.values ?? {})}</span>
-            {problem.fix && (
-              <button type="button" className="cr-chip cr-small" onClick={problem.fix.run}>{t(problem.fix.words.key, problem.fix.words.values ?? {})}</button>
-            )}
+            <span className="cr-fixes">
+              {[...(problem.fix ? [problem.fix] : []), ...(problem.more ? problem.more : [])].map((fix, at) => (
+                <button key={at} type="button" className="cr-chip cr-small" onClick={fix.run}>{t(fix.words.key, fix.words.values ?? {})}</button>
+              ))}
+            </span>
           </li>
         ))}
       </ul>

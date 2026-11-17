@@ -10,8 +10,10 @@ export type Words = { key: ParseKeys; values?: Record<string, string | number> }
 /** The name of a section in the panel is the text `create.layer.<id>`, present in all six languages. */
 export type SectionId = keyof typeof en.create.layer;
 
-/** What stops or spoils a launch, with the fix one click can make. */
-export type Problem = { id: string; words: Words; blocks: boolean; fix?: { words: Words; run: () => void } };
+export type Fix = { words: Words; run: () => void };
+
+/** What stops or spoils a launch, with the fix one click can make; a problem with several ways out lists the rest in `more`. */
+export type Problem = { id: string; words: Words; blocks: boolean; fix?: Fix; more?: Fix[] };
 
 /**
  * One section of the request form (LoRA, references, style...). A section lives in its own folder
