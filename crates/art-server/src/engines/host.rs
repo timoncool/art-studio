@@ -173,9 +173,31 @@ impl Engines {
 
     /// The seconds the request should take from what earlier runs took here; `None` before any was measured.
     fn measured_seconds(&self, entry: &Entry, request: &Request) -> Option<f32> {
+        if Self::tuned(entry, request) {
+            return None;
+        }
         let backend = Self::backend_of(entry)?;
         let references = !request.references.is_empty() || request.operation == art_engine_api::Operation::Edit;
         self.runs.seconds(&request.family, &backend, request.width, request.height, references, request.steps)
+    }
+
+    /// Whether the request carries settings of the model's own that differ from their defaults (a second pass,
+    /// a step cache): such a run takes a time of its own, which no run of the plain request says.
+    pub(crate) fn tuned(entry: &Entry, request: &Request) -> bool {
+        let manifest = entry.engine.describe();
+        let Some(family) = manifest.family(&request.family) else { return !request.raw.is_empty() };
+        request.raw.iter().any(|(key, value)| {
+            let Some(param) = family.params.iter().find(|param| &param.key == key) else { return true };
+            match (value.as_f64(), param.default.as_f64()) {
+                (Some(asked), Some(default)) => asked != default,
+                _ => *value != param.default,
+            }
+        })
+    }
+
+    /// `tuned` for the engine a model runs on, for the journal of its runs.
+    pub(crate) fn tuned_on(&self, engine: &str, request: &Request) -> bool {
+        self.entry(engine).is_some_and(|entry| Self::tuned(entry, request))
     }
 
     /// The build of an engine that runs on this computer, by the name the journal keeps (`cuda12`, `vulkan`).
@@ -354,5 +376,77 @@ pub(crate) mod tests {
         let cancel = CancelFlag::new();
         cancel.request(art_engine_api::CancelKind::Abandon);
         assert_eq!(engines.run(&model, &request(&model), &cancel, &mut Quiet).unwrap_err(), EngineError::Cancelled);
+    }
+
+    #[test]
+    fn a_stop_after_the_current_picture_does_not_end_a_run_whose_model_is_loading() {
+        let engines = Engines::bare();
+        let model = test_model(&engines);
+        let cancel = CancelFlag::new();
+        cancel.request(art_engine_api::CancelKind::AfterCurrent);
+        let output = engines.run(&model, &request(&model), &cancel, &mut Quiet).unwrap();
+        assert_eq!((output.image.width, output.image.height), (64, 64));
+    }
+
+    #[test]
+    fn a_request_with_settings_of_the_model_s_own_that_are_not_their_defaults_is_tuned_and_has_no_measured_time() {
+        let engines = Engines::bare();
+        let model = test_model(&engines);
+        let entry = engines.entries().iter().find(|entry| entry.id == model.engine).unwrap();
+        let plain = request(&model);
+        assert!(!Engines::tuned(entry, &plain));
+        let mut odd = plain.clone();
+        odd.raw.insert("no_such_setting".into(), serde_json::json!(1));
+        assert!(Engines::tuned(entry, &odd), "a key the family does not list is not its default");
+        let timed = crate::runs::Run { family: plain.family.clone(), backend: engines.backend_named(&model.engine), width: 64, height: 64, steps_ms: 400, decode_ms: 100, steps: 2, ..Default::default() };
+        engines.runs().record(timed).unwrap();
+        assert!(engines.measured_seconds(entry, &plain).is_some(), "a plain request is timed from the runs");
+        assert_eq!(engines.measured_seconds(entry, &odd), None, "a tuned one is not");
+    }
+
+    /// The real engine through the host, on the card: the plan before any run has no seconds, runs of the same
+    /// request are measured, the plan after them has seconds near what a run takes, and the peak of the card's
+    /// memory is within the plan. `ART_STUDIO_REAL_ROOT` is a folder with `models/engine/sd-cuda12`, `models/image`
+    /// and `models/cuda12-runtime`; its `runs.jsonl` is removed first. Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_runs_within_its_plan_and_its_runs_are_measured() {
+        let root = PathBuf::from(std::env::var("ART_STUDIO_REAL_ROOT").expect("ART_STUDIO_REAL_ROOT"));
+        let _ = std::fs::remove_file(root.join("runs.jsonl"));
+        let engines = Engines::new(&root);
+        let model = crate::models::resolve(&engines, "krea2-turbo").expect("the model of the catalogue").model;
+        let request = Request::new("krea2-turbo", Operation::Create, "a red fox in the snow, morning light", 768, 768, 8, 7);
+        let before = engines.plan(&model, &request).expect("plan");
+        assert_eq!(before.seconds, None, "nothing was measured yet");
+        assert_eq!(before.fit, Fit::Fits);
+        let mut measured = Vec::new();
+        for seed in [7, 8, 9] {
+            let mut again = request.clone();
+            again.seed = seed;
+            let output = engines.run(&model, &again, &CancelFlag::new(), &mut Quiet).expect("run");
+            println!("run {seed}: {:?}, peak {:?} by {:?}, plan {} bytes", output.timings, output.peak_vram_bytes, output.peak_source, before.vram_bytes);
+            art_engine_testkit::assert_peak_within_plan(&before, output.peak_vram_bytes.expect("the host measured the peak"));
+            engines
+                .runs()
+                .record(crate::runs::Run {
+                    family: "krea2-turbo".into(),
+                    model: "krea2-turbo".into(),
+                    backend: engines.backend_named(&model.engine),
+                    width: 768,
+                    height: 768,
+                    steps: 8,
+                    steps_ms: output.timings.steps_ms,
+                    decode_ms: output.timings.decode_ms,
+                    load_ms: output.timings.load_ms,
+                    peak_vram_bytes: output.peak_vram_bytes,
+                    ..Default::default()
+                })
+                .expect("the journal is written");
+            measured.push((output.timings.steps_ms + output.timings.decode_ms) as f32 / 1000.0);
+        }
+        let after = engines.plan(&model, &request).expect("plan").seconds.expect("seconds after runs");
+        let actual = measured[2];
+        println!("plan {after:.2} s, last run {actual:.2} s");
+        assert!((after - actual).abs() / actual < 0.25, "the plan says {after:.2} s, a run took {actual:.2} s");
     }
 }

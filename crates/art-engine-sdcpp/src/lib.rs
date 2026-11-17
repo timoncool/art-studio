@@ -5,6 +5,7 @@
 //! context makes one picture at a time, which is the service's rule too, so nothing here runs two at once.
 //! What a family needs and defaults to comes from the engine's own recipes ([`recipes`]).
 
+mod extras;
 mod library;
 mod recipes;
 
@@ -117,7 +118,7 @@ fn slots(recipe: &Recipe, set: &ModelSet) -> Result<BTreeMap<String, PathBuf>, E
 fn rgb(image: &Pixels) -> Vec<u8> {
     match image.channels {
         3 => image.data.clone(),
-        4 => image.data.chunks_exact(4).flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect(),
+        4 => image.data.as_chunks::<4>().0.iter().flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect(),
         _ => image.data.iter().flat_map(|&grey| [grey, grey, grey]).collect(),
     }
 }
@@ -141,6 +142,15 @@ fn keep_unmasked(image: &mut Pixels, source: &Pixels, mask: &Pixels) {
 /// The strongest a redraw of a whole picture may be: at 1 the engine drops the source and starts from noise.
 const MAX_REFINE_STRENGTH: f32 = 0.95;
 const MAX_SCHEDULE_STEPS: u32 = 1000;
+
+/// The second pass a request asks for, held to the sizes the family takes: an enlargement past them is refused.
+fn second_pass(family: &art_engine_api::Family, request: &Request) -> Result<Option<extras::Hires>, EngineError> {
+    let Some(hires) = extras::Hires::of(&request.raw, request.width, request.height, family.size.multiple)? else { return Ok(None) };
+    if !family.size.accepts(hires.width, hires.height) {
+        return Err(bad(extras::HIRES_SCALE, format!("{}x{} is not a size the model takes", hires.width, hires.height)));
+    }
+    Ok(Some(hires))
+}
 
 /// What a picture made from another one is scheduled as. The engine cuts the schedule of `scheduled` steps to
 /// its last `floor(scheduled * strength) + 1` steps (its own count starts at zero and includes the step that
@@ -273,6 +283,15 @@ impl Drop for PreviewRegistration<'_> {
 
 struct ProgressRegistration<'a>(&'a Library, *mut library::Ctx);
 
+/// An upscaler of the engine, freed when the work with it ends however it ends.
+struct UpscalerOwner<'a>(&'a Library, *mut library::Upscaler);
+
+impl Drop for UpscalerOwner<'_> {
+    fn drop(&mut self) {
+        unsafe { (self.0.api.sd_upscaler_free)(self.1) };
+    }
+}
+
 impl Drop for ProgressRegistration<'_> {
     fn drop(&mut self) {
         unsafe { (self.0.api.sd_set_generation_progress_callback)(self.1, None, std::ptr::null_mut()) };
@@ -317,8 +336,96 @@ impl SdcppEngine {
         Ok(library)
     }
 
-    fn weights(files: &BTreeMap<String, PathBuf>) -> u64 {
-        files.values().filter_map(|path| std::fs::metadata(path).ok()).map(|meta| meta.len()).sum()
+    /// The memory the files take once loaded: Vulkan holds 8-bit float weights as BF16, twice their size.
+    fn weights(files: &BTreeMap<String, PathBuf>, backend: BackendId) -> u64 {
+        files.values().filter_map(|path| std::fs::metadata(path).ok().map(|meta| extras::bytes_in_memory(path, meta.len(), backend))).sum()
+    }
+
+    /// The build the next run goes through: the first whose library is on the disk.
+    fn backend(&self) -> BackendId {
+        self.runtimes.iter().find(|runtime| Self::present(runtime)).or(self.runtimes.first()).map_or(BackendId::Cpu, |runtime| runtime.backend)
+    }
+
+    /// A picture enlarged by one of the engine's own upscalers (ESRGAN, MoSR), as many passes as the factor needs
+    /// and then resampled to the exact factor.
+    fn upscale(library: &Arc<Library>, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Output, EngineError> {
+        let source = request.source.as_ref().ok_or_else(|| bad("source", "the operation needs a source picture"))?;
+        let asked = request.upscale.as_ref().ok_or_else(|| bad("upscale", "the operation needs a factor"))?;
+        let model = asked.model.as_ref().ok_or_else(|| bad("upscale.model", "the engine upscales with a model: an ESRGAN or MoSR file"))?;
+        if !model.is_file() {
+            return Err(EngineError::MissingFile { path: model.display().to_string() });
+        }
+        let path = std::ffi::CString::new(model.to_string_lossy().into_owned()).map_err(|_| bad("upscale.model", "a zero byte in the path"))?;
+        let scale = unsafe { (library.api.sd_upscaler_probe_scale)(path.as_ptr()) };
+        if scale < 2 {
+            return Err(bad("upscale.model", "not an upscaler the engine can build: only ESRGAN (RRDBNet) and MoSR files are"));
+        }
+        let scale = scale as u32;
+        let steps = extras::passes(scale, asked.factor);
+        let mut telling = Telling { library, sink, steps, fraction: 0.0, stage: Stage::Loading, sampling_since: None, sampling_until: None };
+        telling.tell(Stage::Loading, 0, steps, 0.0);
+        let started = Instant::now();
+        let load = Options::upscaler_load(library)?;
+        load.path("model_path", model)?;
+        library::forget_logged_error();
+        let mut upscaler: *mut library::Upscaler = std::ptr::null_mut();
+        let status = unsafe { (library.api.sd_upscaler_create)(load.raw(), &mut upscaler) };
+        drop(load);
+        if status != library::STATUS_OK || upscaler.is_null() {
+            return Err(EngineError::Backend { code: "load_failed".into(), detail: library.last_error() });
+        }
+        let _free = UpscalerOwner(library, upscaler);
+        let loaded = Instant::now();
+        let mut image = Pixels::new(source.image.width, source.image.height, 3, rgb(&source.image)).ok_or_else(|| bad("source", "not a picture"))?;
+        for pass in 1..=steps {
+            if cancel.abandoned() {
+                return Err(EngineError::Cancelled);
+            }
+            let options = Options::upscaling(library)?;
+            options.picture("image", image.width, image.height, 3, &image.data)?;
+            let mut outcome: *mut library::Outcome = std::ptr::null_mut();
+            library::forget_logged_error();
+            let status = unsafe { (library.api.sd_upscale)(upscaler, options.raw(), &mut outcome) };
+            if status != library::STATUS_OK || outcome.is_null() {
+                let detail = library.last_error();
+                return Err(if status == library::STATUS_CANCELLED || cancel.abandoned() {
+                    EngineError::Cancelled
+                } else {
+                    EngineError::Backend { code: "upscale_failed".into(), detail }
+                });
+            }
+            let bigger = unsafe {
+                let made = if (library.api.sd_result_get_image_count)(outcome) > 0 { library::picture_of(library, (library.api.sd_result_get_image)(outcome, 0)) } else { None };
+                (library.api.sd_result_free)(outcome);
+                made
+            };
+            let bigger = bigger.ok_or_else(|| EngineError::Backend { code: "upscale_failed".into(), detail: "the engine returned no picture".into() })?;
+            let (width, height) = extras::upscaled_size(image.width, image.height, scale);
+            if (bigger.width, bigger.height) != (width, height) {
+                return Err(EngineError::Backend {
+                    code: "upscale_unchanged".into(),
+                    detail: format!("the engine returned {}x{} for {}x{} at {scale} times", bigger.width, bigger.height, image.width, image.height),
+                });
+            }
+            image = bigger;
+            telling.tell(Stage::Upscaling, pass, steps, pass as f32 / steps as f32 * 0.97);
+        }
+        let (width, height) = (source.image.width * asked.factor, source.image.height * asked.factor);
+        if (image.width, image.height) != (width, height) {
+            image = extras::resample(&image, width, height);
+        }
+        telling.tell(Stage::Upscaling, steps, steps, 1.0);
+        let mut settings = Map::new();
+        settings.insert("upscale".into(), json!({ "model": model.file_name().map(|name| name.to_string_lossy().into_owned()), "model_scale": scale, "passes": steps, "factor": asked.factor }));
+        settings.insert("engine_commit".into(), json!(library.commit()));
+        Ok(Output {
+            image,
+            seed: request.seed,
+            timings: Timings { load_ms: loaded.duration_since(started).as_millis() as u64, steps_ms: loaded.elapsed().as_millis() as u64, decode_ms: 0 },
+            peak_vram_bytes: None,
+            peak_source: None,
+            settings,
+        })
     }
 }
 
@@ -369,8 +476,10 @@ impl Engine for SdcppEngine {
         let (_, known) = self.known(&set.family)?;
         validate(&known.family, request)?;
         let files = slots(&known.recipe, set)?;
-        let weights = Self::weights(&files);
-        let work = WORK_BASE_BYTES + request.width as u64 * request.height as u64 * WORK_BYTES_PER_PIXEL;
+        let weights = Self::weights(&files, self.backend());
+        let hires = second_pass(&known.family, request)?;
+        let (width, height) = hires.map_or((request.width, request.height), |hires| (hires.width, hires.height));
+        let work = WORK_BASE_BYTES + width as u64 * height as u64 * WORK_BYTES_PER_PIXEL;
         let (fit, vram, strategy) = match budget.vram_bytes {
             Some(card) if weights + work <= card => (Fit::Fits, weights + work, "the whole model on the card"),
             Some(card) if work <= card && weights <= budget.ram_bytes => (Fit::WithOffload, card, "weights in memory, fed to the card in parts"),
@@ -410,6 +519,9 @@ impl Engine for SdcppEngine {
         if let Some(card) = budget.vram_bytes {
             options.string("max_vram", &format!("{:.2}", card as f64 / GIB as f64))?;
         }
+        // Fast attention and direct convolution are chosen by the engine for each module of the model.
+        options.string("flash_attn_mode", "auto")?;
+        options.string("conv_direct_mode", "auto")?;
         library::forget_logged_error();
         let mut context: *mut library::Ctx = std::ptr::null_mut();
         let status = unsafe { (library.api.sd_ctx_create)(options.raw(), &mut context) };
@@ -417,9 +529,9 @@ impl Engine for SdcppEngine {
         if status != library::STATUS_OK || context.is_null() {
             let detail = library.last_error();
             return Err(if status == library::STATUS_OUT_OF_MEMORY {
-                EngineError::OutOfMemory { needed_bytes: Self::weights(&files), budget_bytes: budget.vram_bytes.unwrap_or(budget.ram_bytes) }
+                EngineError::OutOfMemory { needed_bytes: Self::weights(&files, self.backend()), budget_bytes: budget.vram_bytes.unwrap_or(budget.ram_bytes) }
             } else {
-                EngineError::Backend { code: "load_failed".into(), detail }
+                EngineError::Backend { code: if extras::device_lost(&detail) { "device_lost" } else { "load_failed" }.into(), detail }
             });
         }
         *model = Some(Model {
@@ -455,6 +567,9 @@ impl Engine for SdcppEngine {
             return Err(EngineError::Cancelled);
         }
         let library = model.library.clone();
+        if request.operation == Operation::Upscale {
+            return Self::upscale(&library, request, cancel, sink);
+        }
         let context = model.context.0;
         let defaults = &known.recipe.defaults;
         let mut settings = Map::new();
@@ -543,6 +658,25 @@ impl Engine for SdcppEngine {
         if let Some(mask) = &request.mask {
             options.picture("mask_image", mask.image.width, mask.image.height, 1, &mask.image.data)?;
         }
+        let hires = second_pass(&known.family, request)?;
+        if let Some(hires) = &hires {
+            options.bool("hires.enabled", true)?;
+            options.string("hires.upscaler", "latent")?;
+            options.int("hires.target_width", hires.width as i64)?;
+            options.int("hires.target_height", hires.height as i64)?;
+            options.float("hires.denoising_strength", hires.denoise)?;
+            if hires.steps > 0 {
+                options.int("hires.steps", hires.steps as i64)?;
+            }
+            settings.insert("hires".into(), json!({ "width": hires.width, "height": hires.height, "denoise": hires.denoise, "steps": if hires.steps > 0 { hires.steps } else { request.steps } }));
+        }
+        if let Some(cache) = extras::StepCache::of(&request.raw)? {
+            options.string("cache.mode", &cache.mode)?;
+            if let Some(threshold) = cache.threshold {
+                options.float("cache.reuse_threshold", threshold)?;
+            }
+            settings.insert("cache".into(), json!({ "mode": cache.mode, "threshold": cache.threshold }));
+        }
         settings.insert("engine_commit".into(), json!(library.commit()));
 
         let started = Instant::now();
@@ -592,7 +726,7 @@ impl Engine for SdcppEngine {
             } else if status == library::STATUS_OUT_OF_MEMORY {
                 EngineError::OutOfMemory { needed_bytes: 0, budget_bytes: 0 }
             } else {
-                EngineError::Backend { code: "generation_failed".into(), detail }
+                EngineError::Backend { code: if extras::device_lost(&detail) { "device_lost" } else { "generation_failed" }.into(), detail }
             });
         }
         let (image, resolved) = unsafe {
@@ -606,6 +740,13 @@ impl Engine for SdcppEngine {
             settings.insert("resolved".into(), resolved);
         }
         let mut image = image.ok_or_else(|| EngineError::Backend { code: "generation_failed".into(), detail: "the engine returned no picture".into() })?;
+        // The engine drops a second pass it finds nothing to do for with a warning and the first picture comes back.
+        if let Some(hires) = hires.filter(|hires| (image.width, image.height) != (hires.width, hires.height)) {
+            return Err(EngineError::Backend {
+                code: "hires_not_applied".into(),
+                detail: format!("{}x{} asked, the engine returned {}x{}", hires.width, hires.height, image.width, image.height),
+            });
+        }
         if let (Some(source), Some(mask)) = (&request.source, &request.mask) {
             keep_unmasked(&mut image, &source.image, &mask.image);
         }
@@ -725,14 +866,6 @@ impl Real {
         let family = std::env::var("ART_SDCPP_FAMILY").unwrap_or_else(|_| "krea2-turbo".into());
         let mut engine = SdcppEngine::new(vec![Runtime { backend: BackendId::Cuda12, dir, beside: folders }]);
         engine.families = recipes::with_candidates();
-        for known in &mut engine.families {
-            known.family.caps.refine = true;
-            known.family.caps.mask = art_engine_api::MaskSupport::Native;
-            if known.family.id == "flux3-klein" {
-                known.family.caps.references = 2;
-                known.family.caps.edit_by_words = true;
-            }
-        }
         let part = |role, name: &str| ModelPart { role, slot: String::new(), path: models.join(name) };
         let (parts, steps) = match family.as_str() {
             "krea2-turbo" => (vec![part(Role::Diffusion, "krea2-turbo-Q4_K_M.gguf"), part(Role::TextEncoder, "qwen3-vl-4b-abliterated-Q4_K_M.gguf"), part(Role::Vae, "wan_2.1_vae.safetensors")], 8),
@@ -758,7 +891,8 @@ impl Real {
 fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
     let data = rgb(image);
     let width = image.width as usize;
-    let luma: Vec<f32> = data.chunks_exact(3).map(|pixel| 0.299 * pixel[0] as f32 + 0.587 * pixel[1] as f32 + 0.114 * pixel[2] as f32).collect();
+    let (pixels, _) = data.as_chunks::<3>();
+    let luma: Vec<f32> = pixels.iter().map(|pixel| 0.299 * pixel[0] as f32 + 0.587 * pixel[1] as f32 + 0.114 * pixel[2] as f32).collect();
     let mean = luma.iter().sum::<f32>() / luma.len() as f32;
     let deviation = (luma.iter().map(|value| (value - mean).powi(2)).sum::<f32>() / luma.len() as f32).sqrt();
     let neighbours: f32 = luma.chunks_exact(width).map(|row| row.windows(2).map(|pair| (pair[0] - pair[1]).abs()).sum::<f32>()).sum::<f32>() / (luma.len() - luma.len() / width) as f32;
@@ -851,6 +985,16 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
         assert_eq!(fill.engine_runs(), 8);
         let one = Schedule::from_source(Operation::Refine, 1, 0.3);
         assert_eq!(one.engine_runs(), 1);
+    }
+
+    #[test]
+    fn no_setting_the_engine_decides_alone_is_sent_and_the_old_flags_of_attention_and_convolution_are_not() {
+        let source = include_str!("lib.rs").split("mod tests {").next().unwrap();
+        let sets = |key: &str| source.contains(&format!("\"{key}\""));
+        for key in ["params_backend", "offload_to_cpu", "flash_attn", "diffusion_flash_attn", "vae_conv_direct", "diffusion_conv_direct", "keep_clip_on_cpu", "keep_vae_on_cpu"] {
+            assert!(!sets(key), "{key}: naming a placement or an old flag turns the engine's own fitting off");
+        }
+        assert!(sets("flash_attn_mode") && sets("conv_direct_mode"), "one setting each, the engine chooses by module");
     }
 
     struct Steps(Vec<Progress>);
@@ -949,12 +1093,43 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
         assert!(by_words.image != cabin);
         looks_like_a_picture(&by_words.image).expect("the edit by words");
 
-        edit.prompt = "the red fox sits in front of the cabin".into();
+        edit.prompt = "put the red fox from the second picture in the snowless grass in front of the cabin from the first picture".into();
         edit.references = vec![art_engine_api::Reference { image: fox.clone(), weight: 1.0 }];
         let by_reference = real.engine.run(&edit, &CancelFlag::new(), &mut Quiet).expect("edit with a reference");
         keep(&real.out, "edit-3-by-reference.ppm", &by_reference.image);
         assert_eq!(by_reference.settings["references"], 2);
         assert!(by_reference.image != by_words.image, "a reference changes the picture");
         looks_like_a_picture(&by_reference.image).expect("the edit with a reference");
+    }
+
+    /// The second pass at a larger size and the step cache, by the real library. Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_enlarges_in_a_second_pass_and_caches_steps() {
+        let real = Real::load();
+        let family = real.family.clone();
+        let mut base = Request::new(family.clone(), Operation::Create, "a wooden cabin by a lake, autumn, photograph", 768, 768, real.steps, 11);
+        let plain = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create");
+        keep(&real.out, &format!("{family}-hires-0-plain.ppm"), &plain.image);
+
+        base.raw.insert(extras::HIRES_SCALE.into(), json!(1.5));
+        let mut steps = Steps(Vec::new());
+        let big = real.engine.run(&base, &CancelFlag::new(), &mut steps).expect("create with a second pass");
+        keep(&real.out, &format!("{family}-hires-1-big.ppm"), &big.image);
+        println!("hires: {}x{}, timings {:?} against {:?}; settings {}", big.image.width, big.image.height, big.timings, plain.timings, serde_json::Value::Object(big.settings.clone()));
+        assert_eq!((big.image.width, big.image.height), (1152, 1152), "the picture of a second pass is the size of its target");
+        assert_eq!(big.settings["hires"]["width"], 1152);
+        looks_like_a_picture(&big.image).expect("the picture of the second pass");
+        assert!(steps.0.windows(2).all(|pair| pair[1].fraction >= pair[0].fraction), "progress never goes back through the second pass");
+        assert!(big.timings.steps_ms > plain.timings.steps_ms, "a second pass takes steps of its own");
+
+        base.raw.remove(extras::HIRES_SCALE);
+        base.raw.insert(extras::CACHE_MODE.into(), json!("easycache"));
+        let cached = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create with the step cache");
+        keep(&real.out, &format!("{family}-cache-0.ppm"), &cached.image);
+        println!("cache: timings {:?} against {:?}; settings {}", cached.timings, plain.timings, serde_json::Value::Object(cached.settings.clone()));
+        assert_eq!(cached.settings["cache"]["mode"], "easycache");
+        assert!(cached.settings["resolved"].get("cache").is_some(), "the engine's own record names the cache it used");
+        looks_like_a_picture(&cached.image).expect("the picture made with the step cache");
     }
 }

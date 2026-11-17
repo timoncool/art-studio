@@ -71,7 +71,16 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 4. `work_image` to see it. To change it, `image_create` again with `source_work` and an operation: `refine`
    redraws it by `strength`, `fill` redraws what a mask covers (`mask_input` from `input_add`), `extend` adds new
    edges (`extend_left` and the other sides, in pixels), `upscale` enlarges it. Every result is a new work;
-   nothing is overwritten, and what a mask does not cover stays as it was, bit for bit.
+   nothing is overwritten, and what a mask does not cover stays as it was, bit for bit. A `refine` runs exactly the
+   `steps` asked for at any `strength` (a refine is held to 0.95: at 1 the source would be dropped). With a model
+   whose `caps.references` is above 0, an `edit` changes the source by the prompt's words and takes the source as
+   its first reference.
+5. A model's own settings (`raw`, the keys of its `params` in `image_models`): `hires_scale` above 1 makes the
+   picture at the size asked and then redraws it larger in a second pass (`hires_denoise`, `hires_steps`; the
+   result is the enlarged size), `cache_mode: easycache` with `cache_threshold` reuses steps that change little, for
+   a model whose `caps.step_cache` is true. `runs_list` then shows what each run took.
+6. `task_cancel` stops a task: `when: after_current` (default) finishes the picture in hand and starts no other,
+   `when: now` ends the one in hand too.
 
 ## Projects
 

@@ -63,26 +63,33 @@ pub(crate) struct Checked {
     /// the engine's preset for reading them, where the family needs one.
     pub references: u8,
     pub reference_args: Option<&'static str>,
+    /// The second pass at a larger size, and the step cache.
+    pub hires: bool,
+    pub cache: bool,
 }
 
 pub(crate) const CHECKED: &[Checked] = &[
     Checked {
         recipe: include_str!("../recipes/krea2-turbo.json"),
-        refine: false,
-        mask: false,
+        refine: true,
+        mask: true,
         lora: false,
         size_multiple: Some(16),
         references: 0,
         reference_args: None,
+        hires: true,
+        cache: true,
     },
     Checked {
         recipe: include_str!("../recipes/flux3-klein.json"),
-        refine: false,
-        mask: false,
+        refine: true,
+        mask: true,
         lora: false,
         size_multiple: None,
-        references: 0,
+        references: 2,
         reference_args: None,
+        hires: true,
+        cache: true,
     },
 ];
 
@@ -154,6 +161,7 @@ fn family_of(recipe: &Recipe, checked: &Checked) -> Family {
             edit_by_words: checked.references > 0,
             preview: !recipe.disabled("preview"),
             cancel: true,
+            step_cache: checked.cache,
             ..Default::default()
         },
         defaults: Defaults {
@@ -165,7 +173,7 @@ fn family_of(recipe: &Recipe, checked: &Checked) -> Family {
             scheduler: recipe.defaults.scheduler.clone(),
         },
         size: SizeRule { min_side: MIN_SIDE, max_side: MAX_SIDE, multiple, max_pixels: MAX_PIXELS },
-        params: Vec::new(),
+        params: crate::extras::params(checked.hires, checked.cache),
     }
 }
 
@@ -209,6 +217,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_family_offers_what_was_seen_working_on_the_card_and_nothing_else() {
+        let all = known();
+        let family = |id: &str| &all.iter().find(|known| known.family.id == id).unwrap().family;
+        let keys = |id: &str| family(id).params.iter().map(|param| param.key.as_str()).collect::<Vec<_>>();
+        for id in ["krea2-turbo", "flux3-klein"] {
+            let caps = &family(id).caps;
+            assert!(caps.create && caps.refine && caps.step_cache && caps.cancel);
+            assert_eq!(caps.mask, MaskSupport::Native);
+            assert!(!caps.lora, "{id}: no LoRA file of the family was run on the card yet");
+            assert!(!caps.upscale, "{id}: no upscaler file was run on the card yet");
+            assert_eq!(keys(id), ["hires_scale", "hires_denoise", "hires_steps", "cache_mode", "cache_threshold"]);
+        }
+        assert_eq!((family("krea2-turbo").caps.references, family("krea2-turbo").caps.edit_by_words), (0, false));
+        assert_eq!((family("flux3-klein").caps.references, family("flux3-klein").caps.edit_by_words), (2, true));
     }
 
     #[test]

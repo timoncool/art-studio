@@ -15,6 +15,7 @@ pub(crate) type Opt = c_void;
 pub(crate) type Ctx = c_void;
 pub(crate) type Outcome = c_void;
 pub(crate) type Tensor = c_void;
+pub(crate) type Upscaler = c_void;
 
 pub(crate) const STATUS_OK: c_int = 0;
 pub(crate) const STATUS_OUT_OF_MEMORY: c_int = 6;
@@ -100,6 +101,12 @@ api! {
     sd_set_generation_progress_callback: unsafe extern "C" fn(*mut Ctx, Option<ProgressCb>, *mut c_void),
     sd_set_preview_callback: unsafe extern "C" fn(Option<PreviewCb>, *const c_char, c_int, bool, bool, *mut c_void) -> c_int,
     sd_list_devices: unsafe extern "C" fn(*mut c_char, usize) -> usize,
+    sd_upscaler_opt_create: unsafe extern "C" fn() -> *mut Opt,
+    sd_upscale_opt_create: unsafe extern "C" fn() -> *mut Opt,
+    sd_upscaler_create: unsafe extern "C" fn(*const Opt, *mut *mut Upscaler) -> c_int,
+    sd_upscaler_free: unsafe extern "C" fn(*mut Upscaler),
+    sd_upscale: unsafe extern "C" fn(*mut Upscaler, *const Opt, *mut *mut Outcome) -> c_int,
+    sd_upscaler_probe_scale: unsafe extern "C" fn(*const c_char) -> c_int,
     sd_commit: unsafe extern "C" fn() -> *const c_char,
     sd_version: unsafe extern "C" fn() -> *const c_char,
 }
@@ -290,6 +297,16 @@ impl<'a> Options<'a> {
 
     pub(crate) fn image(library: &'a Library) -> Result<Self, EngineError> {
         Self::made(library, unsafe { (library.api.sd_img_gen_opt_create)() })
+    }
+
+    /// The options that load an image upscaler (`model_path`).
+    pub(crate) fn upscaler_load(library: &'a Library) -> Result<Self, EngineError> {
+        Self::made(library, unsafe { (library.api.sd_upscaler_opt_create)() })
+    }
+
+    /// The options of one upscaling (`image`).
+    pub(crate) fn upscaling(library: &'a Library) -> Result<Self, EngineError> {
+        Self::made(library, unsafe { (library.api.sd_upscale_opt_create)() })
     }
 
     fn made(library: &'a Library, raw: *mut Opt) -> Result<Self, EngineError> {

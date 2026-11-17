@@ -2716,11 +2716,8 @@ mod tests {
     fn the_engine_builds_are_assets_of_the_pinned_release_and_their_runtime_comes_with_the_program() {
         let pin = art_engine_sdcpp::PINS[0];
         let wanted = [("sd-engine-vulkan", "vulkan", "sd-vulkan"), ("sd-engine-cuda12", "cuda12", "sd-cuda12")];
-        for (id, build, folder) in wanted {
-            let Some(component) = manifest().into_iter().find(|c| c.id == id) else {
-                assert!(!cfg!(windows), "{id} is in the manifest of Windows");
-                continue;
-            };
+        for (id, build, folder) in wanted.into_iter().filter(|_| cfg!(windows)) {
+            let component = manifest().into_iter().find(|c| c.id == id).unwrap_or_else(|| panic!("{id} is in the manifest of Windows"));
             let file = &component.files[0];
             assert_eq!(file.url, format!("https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-{pin}/sd-{pin}-win-{build}-x64.zip"));
             assert_eq!(file.dest_rel, format!("models/engine/{folder}/_engine.zip"));

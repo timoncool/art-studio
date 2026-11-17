@@ -6,13 +6,16 @@ use std::time::{Duration, Instant};
 
 use art_engine_api::{CancelFlag, CancelKind, Engine, EngineError, Fit, MemoryBudget, ModelSet, Pixels, Plan, Progress, Request, Sink};
 
+/// What is called on every progress report of a recorded run.
+pub type ProgressHook = Box<dyn FnMut(&Progress) + Send>;
+
 /// Records what an engine reports during a run.
 #[derive(Default)]
 pub struct Recorder {
     pub progress: Vec<Progress>,
     pub previews: usize,
     /// Called on every progress report, to cancel from inside a run.
-    pub on_progress: Option<Box<dyn FnMut(&Progress) + Send>>,
+    pub on_progress: Option<ProgressHook>,
 }
 
 impl Sink for Recorder {

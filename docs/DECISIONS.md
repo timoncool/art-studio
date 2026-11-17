@@ -67,3 +67,36 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     defaults are compared with the model authors' cards before a family is turned on.
 21. **A model of the catalogue names its files as the neighbour names them.** A file Dungeon Ultimate or another
     studio also downloads has the same address, name, size and checksum, so the shared folder serves one copy.
+22. **A refine runs exactly the steps the person asked for.** The engine keeps the last `floor(S * strength) + 1`
+    steps of a schedule of `S` (`pipeline/image.cpp`, img2img: its count starts at zero and includes the step that
+    leaves the source's noise level; checked on the card, 8 asked at strength 0.5 ran 9 before). The adapter
+    schedules `S = ceil(steps / strength)` and hands the engine the strength `(steps - 0.5) / S`, so `floor` lands
+    on `steps - 1` whatever the rounding. A refine is limited to strength 0.95 (at 1 the engine drops the source
+    and starts from noise); a fill keeps its 1. What the person sees as the strength, the scheduled steps and the
+    strength given to the engine are kept in the picture's settings.
+23. **A picture changed by words is a reference, not a start.** An edit by words passes its source to the engine
+    as the first reference picture (`ref_images`) and sets no `init_image` and no strength, which is how FLUX.3
+    Image Klein edits; the pictures a person adds follow it.
+24. **"Stop after the current picture" is a stop of the queue.** The engine's `SD_CANCEL_NEW_LATENTS` skips the
+    batch members that have not started; the program makes one picture per run, so what it does for a task is
+    cancel the units that wait and let the one in hand finish (`POST /tasks/{task}/cancel`, `when=after_current`;
+    `now` ends the one in hand too). The adapter still sends the engine `NEW_LATENTS` for a soft stop that
+    arrives while it samples, and never before the first latent (the engine would end the run with no picture).
+25. **The CUDA 12 build is a download of the pinned release** (`sd-engine-cuda12`, the asset of `engine-b0d4b74`,
+    186 998 878 bytes, SHA-256 in `setup.rs`), chosen on an NVIDIA card the build and the driver run on
+    (`hw::cuda_build`), else Vulkan. Its import `VCOMP140.DLL` belongs to the VC++ runtime the release script
+    already brings beside the executable (`build-release.ps1`), so no manifest component is added; because a
+    library loaded by a full path does not look in the program's folder, the adapter puts that folder on the
+    search path. A test keeps the release script naming `VCOMP140.DLL`.
+26. **A time is known or it is unknown.** `plan().seconds` is the median step time of the latest runs of the same
+    family, size, build and kind (with references or not) times the steps, plus the median decode, from the run
+    journal `runs.jsonl`; with no such run it is `null`. The peak memory of a run is read by the host from the
+    driver's count of the process where it gives one (Linux; NVML answers "not available" on a Windows card in
+    WDDM mode) and else from the card's memory in use above what other programs held, and the journal says which.
+27. **Second pass and step cache are settings of a family, offered after they ran on the card.** `hires_scale`
+    (above 1; the target is rounded to the family's size step), `hires_denoise`, `hires_steps`, and `cache_mode`
+    (`easycache`, DiT models) with `cache_threshold` are `params` of a family checked with them, so a request
+    names them in `raw` and any other key is refused. A second pass the engine drops (it only warns) is an
+    error, `hires_not_applied`; an upscaler is asked what it is (`sd_upscaler_probe_scale`) before use and its
+    result is held to the size it must have. Fast attention and direct convolution are chosen by the engine per
+    module: the adapter sends `flash_attn_mode=auto` and `conv_direct_mode=auto` and none of the old flags.

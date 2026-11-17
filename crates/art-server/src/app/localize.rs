@@ -39,6 +39,9 @@ impl Localize for art_engine_api::EngineError {
             }
             EngineError::Cancelled => crate::jobs::CANCELLED.to_string(),
             EngineError::Unavailable { code, detail } => t!("engine-unavailable", detail = format!("{code}: {detail}")),
+            EngineError::Backend { code, detail } if code == "device_lost" => t!("engine-device-lost", detail = detail.clone()),
+            EngineError::Backend { code, detail } if code == "hires_not_applied" => t!("engine-hires-not-applied", detail = detail.clone()),
+            EngineError::Backend { code, detail } if code == "upscale_unchanged" => t!("engine-upscale-unchanged", detail = detail.clone()),
             EngineError::Backend { code, detail } => t!("engine-failed", detail = format!("{code}: {detail}")),
         }
     }

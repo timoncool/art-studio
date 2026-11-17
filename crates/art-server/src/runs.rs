@@ -35,6 +35,9 @@ pub(crate) struct Run {
     pub(crate) steps: u32,
     pub(crate) seed: u64,
     pub(crate) references: u32,
+    /// The request carried settings of the model's own that differ from their defaults (a second pass, a step
+    /// cache): the run is not a measure of the plain request.
+    pub(crate) tuned: bool,
     pub(crate) load_ms: u64,
     pub(crate) steps_ms: u64,
     pub(crate) decode_ms: u64,
@@ -60,6 +63,7 @@ impl Run {
             && self.backend.as_deref() == Some(backend)
             && (self.width, self.height) == (width, height)
             && (self.references > 0) == references
+            && !self.tuned
             && self.steps_ms > 0
     }
 }
@@ -195,6 +199,9 @@ mod tests {
         assert_eq!(runs.seconds("f", "cuda12", 1024, 768, false, 8), None, "another size");
         assert_eq!(runs.seconds("f", "cuda12", 768, 768, true, 8), None, "references cost more");
         assert_eq!(runs.seconds("g", "cuda12", 768, 768, false, 8), None, "another family");
+        let mut tuned = run(30000, 8);
+        tuned.tuned = true;
+        runs.record(tuned).unwrap();
         let seconds = runs.seconds("f", "cuda12", 768, 768, false, 16).unwrap();
         assert!((seconds - 6.3).abs() < 1e-3, "16 steps of 375 ms and a decode of 300 ms: {seconds}");
     }
