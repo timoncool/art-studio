@@ -95,9 +95,9 @@ export default function Picker({ anchor, onClose }: { anchor: RefObject<HTMLElem
             </label>
             <button type="button" className={`cr-chip cr-small${liked ? " on" : ""}`} aria-pressed={liked} onClick={() => setLiked(!liked)}><Star size={14} />{t("prompts.style.likedOnly")}</button>
           </div>
-          {phase === "error" && (
-            <div className="pf-fail" role="alert"><span>{t("prompts.style.loadFailed", { detail: error ?? "" })}</span>
-              <button type="button" className="cr-chip cr-small" onClick={() => void useStyle.getState().load()}>{t("create.prompt.retry")}</button></div>
+          {phase === "error" && error && (
+            <FaultNote fault={error} what={t("prompts.style.loadFailed", { detail: error.detail })} why={t("prompts.fix.other")}
+              action={{ label: t("create.prompt.retry"), run: () => void useStyle.getState().load() }} />
           )}
           {phase !== "error" && list.length === 0 && <p className="st-muted" aria-busy={phase !== "ready"}>{phase === "ready" ? t("prompts.style.none") : t("prompts.style.loading")}</p>}
           {list.length > 0 && shown.length === 0 && <p className="st-muted">{t("prompts.style.nothing", { text })}</p>}
@@ -115,7 +115,10 @@ export default function Picker({ anchor, onClose }: { anchor: RefObject<HTMLElem
             <button type="button" className="cr-chip cr-small" disabled={!work} title={work ? undefined : t("prompts.style.fromPictureNone")} onClick={() => void fromPicture()}><FilePlus2 size={14} />{t("prompts.style.fromPicture")}</button>
             <button type="button" className="cr-chip cr-small" disabled={chosen.length === 0} onClick={() => useStyle.getState().clear()}>{t("prompts.style.clear")}</button>
           </div>
-          {renderError && <div className="pf-fail" role="alert"><span>{t("prompts.style.renderFailed", { detail: renderError })}</span></div>}
+          {renderError && (
+            <FaultNote fault={renderError} what={t("prompts.style.renderFailed", { detail: renderError.detail })} why={t("prompts.fix.other")}
+              action={model ? { label: t("create.prompt.retry"), run: () => void useStyle.getState().render(model.id) } : undefined} />
+          )}
           <label className="st-subject">{t("prompts.style.subject")}
             <input className="cr-input" value={subject} placeholder={t("prompts.style.subjectPlaceholder")} onChange={(event) => useStyle.getState().setSubject(event.target.value)} />
           </label>

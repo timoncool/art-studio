@@ -10,11 +10,35 @@ import Editor from "../src/components/create/sections/style/Editor";
 
 const anchor = createRef<HTMLButtonElement>();
 
-function Panel({ onClose, dirty }: { onClose: () => void; dirty: boolean }) {
-  useUnsavedDraft(dirty);
-  useAway(anchor, ".test-pop", onClose);
-  return createElement("div", { className: "test-pop" }, createElement("input", { className: "inside" }));
+function Panel({ onClose, dirty, name = "test-pop", from = anchor }: { onClose: () => void; dirty: boolean; name?: string; from?: typeof anchor }) {
+  useUnsavedDraft(`.${name}`, dirty);
+  useAway(from, `.${name}`, onClose);
+  return createElement("div", { className: name }, createElement("input", { className: `${name}-inside` }));
 }
+
+describe("two panels open at once", () => {
+  it("lets the panel without a draft close while the other keeps its draft", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const other = createRef<HTMLButtonElement>();
+    const keep = vi.fn();
+    const close = vi.fn();
+    act(() => root.render(createElement("div", null,
+      createElement("button", { ref: anchor }),
+      createElement("button", { ref: other }),
+      createElement("input", { className: "elsewhere" }),
+      createElement(Panel, { onClose: keep, dirty: true, name: "drafted" }),
+      createElement(Panel, { onClose: close, dirty: false, name: "plain", from: other }))));
+    act(() => { document.querySelector(".plain-inside")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(close).toHaveBeenCalledTimes(1);
+    act(() => { document.querySelector(".elsewhere")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
+    expect(close).toHaveBeenCalledTimes(2);
+    expect(keep).not.toHaveBeenCalled();
+    act(() => root.unmount());
+    host.remove();
+  });
+});
 
 describe("what closes a panel", () => {
   let host: HTMLDivElement;
@@ -41,7 +65,7 @@ describe("what closes a panel", () => {
 
   it("closes on Escape pressed inside the panel and on a press outside it", () => {
     show(false);
-    escape(".inside");
+    escape(".test-pop-inside");
     expect(onClose).toHaveBeenCalledTimes(1);
     act(() => { document.querySelector(".elsewhere")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
     expect(onClose).toHaveBeenCalledTimes(2);
@@ -53,17 +77,17 @@ describe("what closes a panel", () => {
     expect(onClose).not.toHaveBeenCalled();
     const taken = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
     taken.preventDefault();
-    act(() => { document.querySelector(".inside")!.dispatchEvent(taken); });
+    act(() => { document.querySelector(".test-pop-inside")!.dispatchEvent(taken); });
     expect(onClose).not.toHaveBeenCalled();
   });
 
   it("keeps the panel open while it holds an unsaved draft", () => {
     show(true);
-    escape(".inside");
+    escape(".test-pop-inside");
     act(() => { document.querySelector(".elsewhere")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
     expect(onClose).not.toHaveBeenCalled();
     show(false);
-    escape(".inside");
+    escape(".test-pop-inside");
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

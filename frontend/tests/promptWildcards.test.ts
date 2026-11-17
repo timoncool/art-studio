@@ -14,7 +14,64 @@ vi.mock("../src/lib/art", async (original) => {
 beforeEach(() => {
   for (const call of [art.wildcards, art.wildcard, art.putWildcard, art.deleteWildcards, art.importWildcards]) vi.mocked(call).mockReset();
   vi.mocked(art.wildcards).mockResolvedValue({ wildcards: [{ name: "animal", count: 2 }, { name: "color", count: 3 }], total: 2 });
-  useWildcards.setState({ names: [], known: [], exists: null, selected: [], removed: null, editing: null, draft: { name: "", text: "" }, report: null, importError: null, saveError: null, phase: "idle", text: "" });
+  useWildcards.setState({ names: [], known: [], exists: null, selected: [], removed: null, editing: null, fetching: false, draft: { name: "", text: "" }, saved: { name: "", text: "" }, dropped: null, retry: null, report: null, importError: null, saveError: null, phase: "idle", text: "" });
+});
+
+describe("a draft the editor is asked to leave", () => {
+  const typed = () => useWildcards.setState({ editing: "", draft: { name: "beast", text: Array.from({ length: 30 }, (_, at) => `v${at}`).join("\n") }, saved: { name: "", text: "" } });
+
+  it("puts an unsaved new list aside when another list is opened, and Undo brings it back", async () => {
+    typed();
+    vi.mocked(art.wildcard).mockResolvedValue({ name: "animal", values: ["cat"] });
+    await useWildcards.getState().edit("animal");
+    expect(useWildcards.getState()).toMatchObject({ editing: "animal", draft: { name: "animal", text: "cat" }, dropped: { editing: "", draft: { name: "beast" } } });
+    useWildcards.getState().restoreDraft();
+    const back = useWildcards.getState();
+    expect(back).toMatchObject({ editing: "", dropped: null, draft: { name: "beast" } });
+    expect(back.draft.text.split("\n")).toHaveLength(30);
+  });
+
+  it("puts it aside on New list and on Cancel too, and drops nothing that was saved", () => {
+    typed();
+    useWildcards.getState().create();
+    expect(useWildcards.getState().dropped?.draft.name).toBe("beast");
+    useWildcards.getState().forgetDropped();
+    useWildcards.getState().cancel();
+    expect(useWildcards.getState().dropped).toBeNull();
+    typed();
+    useWildcards.getState().cancel();
+    expect(useWildcards.getState()).toMatchObject({ editing: null, dropped: { draft: { name: "beast" } } });
+  });
+
+  it("keeps the draft when the same list is pressed again", async () => {
+    useWildcards.setState({ editing: "animal", draft: { name: "animal", text: "cat\nfox" }, saved: { name: "animal", text: "cat" } });
+    await useWildcards.getState().edit("animal");
+    expect(art.wildcard).not.toHaveBeenCalled();
+    expect(useWildcards.getState().draft.text).toBe("cat\nfox");
+  });
+
+  it("takes no typing while a list is read, and closes the editor with the error and a retry when the read fails", async () => {
+    let fail: (problem: unknown) => void = () => {};
+    vi.mocked(art.wildcard).mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    const reading = useWildcards.getState().edit("animal");
+    expect(useWildcards.getState()).toMatchObject({ editing: "animal", fetching: true });
+    fail(new ArtError("wildcard_not_found", "No list animal.", {}));
+    await reading;
+    expect(useWildcards.getState()).toMatchObject({ editing: null, fetching: false, saveError: { code: "wildcard_not_found" } });
+    vi.mocked(art.wildcard).mockResolvedValueOnce({ name: "animal", values: ["cat"] });
+    useWildcards.getState().retry?.();
+    await vi.waitFor(() => expect(useWildcards.getState()).toMatchObject({ editing: "animal", fetching: false, draft: { text: "cat" } }));
+  });
+
+  it("drops the answer of a read that another choice replaced", async () => {
+    let land: (value: { name: string; values: string[] }) => void = () => {};
+    vi.mocked(art.wildcard).mockReturnValueOnce(new Promise((resolve) => { land = resolve; }));
+    const slow = useWildcards.getState().edit("animal");
+    useWildcards.getState().create();
+    land({ name: "animal", values: ["cat"] });
+    await slow;
+    expect(useWildcards.getState()).toMatchObject({ editing: "", draft: { name: "", text: "" } });
+  });
 });
 
 describe("the values of a wildcard as written", () => {

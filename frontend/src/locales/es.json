@@ -32,7 +32,10 @@
       "other": "Inténtalo de nuevo; si sigue igual, busca la causa en el diario.",
       "styleRemove": "Quitar el estilo",
       "recheck": "Comprobar de nuevo",
-      "useRandom": "Crear imágenes con una muestra aleatoria"
+      "useRandom": "Crear imágenes con una muestra aleatoria",
+      "showPlace": "Mostrar el lugar",
+      "openAvoid": "Abrir Evitar",
+      "openStyles": "Abrir los estilos"
     },
     "problem": {
       "styleMissing": "El estilo {{name}} ya no está en el estudio.",
@@ -54,6 +57,7 @@
       "launchMode": "Cómo se crean las imágenes",
       "launchAll": "Todas las combinaciones",
       "launchAllHint": "Se crea una imagen por cada texto; imágenes en total: {{total}}.",
+      "styledMore": "Con los estilos elegidos hay {{total}} formas en total: la lista muestra las formas de tu texto y los estilos añaden opciones propias.",
       "totalCapped": "El prompt da más de {{total}} textos distintos.",
       "one": "El prompt da un solo texto.",
       "loading": "Contando los textos...",
@@ -183,7 +187,10 @@
       "fix_import": "Revisa la ruta y el archivo: txt lleva un valor por línea; yaml y json contienen una lista o nombres con listas.",
       "fix_failed": "Inténtalo de nuevo; si sigue igual, busca la causa en el diario.",
       "exists": "La lista {{name}} ya existe; al guardar se reemplazaría.",
-      "openExisting": "Abrir esa lista"
+      "openExisting": "Abrir esa lista",
+      "reading": "Leyendo los valores de {{name}}…",
+      "draftAside": "Tus cambios sin guardar de {{name}} se han apartado.",
+      "unnamed": "la lista nueva"
     }
   },
   "lora": {
@@ -964,6 +971,7 @@
   "library": {
     "title": "Obra de la biblioteca",
     "readFailed": "No se pudo abrir esta imagen en la biblioteca. Comprueba que el servicio del estudio está en marcha y vuelve a intentarlo.",
+    "recallFailed": "No se pudo leer el prompt de esta imagen ({{detail}}).",
     "empty": {
       "title": "La biblioteca está vacía",
       "hint": "Aquí se guarda cada imagen que creas."

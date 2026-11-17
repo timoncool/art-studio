@@ -1,8 +1,17 @@
 import type { Problem, Section } from "../../sections";
+import type { Fault } from "../../prompt/faults";
+import { usePromptUi } from "../../prompt/promptUi";
 import { MOST_PICTURES, countingFor, launchPlanOf, useVariants } from "../../prompt/variantsStore";
 import Body from "./Body";
 import { missingOf, namesOf } from "./logic";
 import { useStyle } from "./store";
+
+/** The one click that takes the person to the refused text: the marked place in the prompt, the Avoid text, or the styles. */
+export function syntaxFix(field: Fault["field"]): NonNullable<Problem["fix"]> {
+  if (field === "negative") return { words: { key: "prompts.fix.openAvoid" }, run: () => usePromptUi.getState().openAvoid() };
+  if (field === "style") return { words: { key: "prompts.fix.openStyles" }, run: () => useStyle.getState().open() };
+  return { words: { key: "prompts.fix.showPlace" }, run: () => usePromptUi.getState().askFault() };
+}
 
 function problems(): Problem[] {
   const { chosen, list, phase } = useStyle.getState();
@@ -19,7 +28,7 @@ function problems(): Problem[] {
   const { fault, failure } = variants;
   if (fault) {
     const key = fault.field === "negative" ? "prompts.problem.syntaxNegative" : fault.field === "style" ? "prompts.problem.syntaxStyle" : "prompts.problem.syntax";
-    found.push({ id: "prompt.syntax", blocks: true, words: { key, values: { detail: fault.detail } } });
+    found.push({ id: "prompt.syntax", blocks: true, words: { key, values: { detail: fault.detail } }, fix: syntaxFix(fault.field) });
   }
   if (failure) {
     found.push({

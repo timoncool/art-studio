@@ -12,6 +12,10 @@ type PromptUi = {
   editRefused: boolean;
   /** The text a whole-prompt replacement (clear, dice, guide example) put aside, so "Undo" can bring it back. */
   undo: { text: string; id: number } | null;
+  /** Counts the requests to show where the prompt is refused: the field selects the marked place on each. */
+  faultAsk: number;
+  askFault: () => void;
+  openAvoid: () => void;
   setView: (view: PromptView) => void;
   toggleAvoid: () => void;
   toggleGuide: () => void;
@@ -34,6 +38,9 @@ export const usePromptUi = create<PromptUi>((set) => ({
   diceError: null,
   editRefused: false,
   undo: null,
+  faultAsk: 0,
+  askFault: () => set((state) => ({ faultAsk: state.faultAsk + 1 })),
+  openAvoid: () => set({ avoidOpen: true }),
   setView: (view) => set({ view }),
   toggleAvoid: () => set((state) => ({ avoidOpen: !state.avoidOpen })),
   toggleGuide: () => set((state) => ({ guideOpen: !state.guideOpen })),

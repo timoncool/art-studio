@@ -32,7 +32,10 @@
       "other": "Réessayez ; si cela persiste, cherchez la cause dans le journal.",
       "styleRemove": "Retirer le style",
       "recheck": "Vérifier à nouveau",
-      "useRandom": "Créer les images à partir d'un échantillon aléatoire"
+      "useRandom": "Créer les images à partir d'un échantillon aléatoire",
+      "showPlace": "Montrer l'endroit",
+      "openAvoid": "Ouvrir « Éviter »",
+      "openStyles": "Ouvrir les styles"
     },
     "problem": {
       "styleMissing": "Le style {{name}} n'est plus dans le studio.",
@@ -54,6 +57,7 @@
       "launchMode": "Comment les images sont créées",
       "launchAll": "Toutes les combinaisons",
       "launchAllHint": "Une image est créée pour chaque texte ; images au total : {{total}}.",
+      "styledMore": "Avec les styles choisis, il y a {{total}} formulations en tout : la liste montre celles de votre texte, les styles ajoutent leurs propres choix.",
       "totalCapped": "Le prompt donne plus de {{total}} textes différents.",
       "one": "Le prompt donne un seul texte.",
       "loading": "Comptage des textes...",
@@ -183,7 +187,10 @@
       "fix_import": "Vérifiez le chemin et le fichier : txt a une valeur par ligne ; yaml et json contiennent une liste ou des noms avec des listes.",
       "fix_failed": "Réessayez ; si cela persiste, cherchez la cause dans le journal.",
       "exists": "La liste {{name}} existe déjà ; l'enregistrer la remplacerait.",
-      "openExisting": "Ouvrir cette liste"
+      "openExisting": "Ouvrir cette liste",
+      "reading": "Lecture des valeurs de {{name}}…",
+      "draftAside": "Vos modifications non enregistrées de {{name}} ont été mises de côté.",
+      "unnamed": "la nouvelle liste"
     }
   },
   "lora": {
@@ -964,6 +971,7 @@
   "library": {
     "title": "Œuvre de la bibliothèque",
     "readFailed": "Cette image n'a pas pu être ouverte dans la bibliothèque. Vérifiez que le service du studio fonctionne, puis réessayez.",
+    "recallFailed": "Le prompt de cette image n'a pas pu être lu ({{detail}}).",
     "empty": {
       "title": "La bibliothèque est vide",
       "hint": "Chaque image que vous créez est conservée ici."

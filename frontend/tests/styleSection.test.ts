@@ -10,6 +10,26 @@ const section = SECTIONS.find((one) => one.id === "style");
 
 beforeEach(() => useStyle.setState({ chosen: [], list: [style("ink"), style("gold"), style("neon")], phase: "ready", error: null }));
 
+describe("the fix of a prompt that cannot be written", () => {
+  it("takes the person to the field that holds the error", async () => {
+    const { syntaxFix } = await import("../src/components/create/sections/style");
+    const { usePromptUi } = await import("../src/components/create/prompt/promptUi");
+    const { useVariants } = await import("../src/components/create/prompt/variantsStore");
+    usePromptUi.setState({ avoidOpen: false, faultAsk: 0 });
+    useStyle.setState({ picker: false });
+    syntaxFix("prompt").run();
+    expect(usePromptUi.getState().faultAsk).toBe(1);
+    syntaxFix("negative").run();
+    expect(usePromptUi.getState().avoidOpen).toBe(true);
+    syntaxFix("style").run();
+    expect(useStyle.getState().picker).toBe(true);
+    useVariants.setState({ fault: { code: "prompt_unclosed", detail: "d", position: 2, line: 1, column: 3, field: "prompt" }, failure: null });
+    const found = problemsOf(model, section ? [section] : []).find((one) => one.id === "prompt.syntax");
+    useVariants.setState({ fault: null });
+    expect(found?.fix?.words.key).toBe("prompts.fix.showPlace");
+  });
+});
+
 describe("the order of the chosen styles", () => {
   it("adds at the end, takes off, and moves one place at a time within the ends", () => {
     expect(toggled(["a"], "b")).toEqual(["a", "b"]);

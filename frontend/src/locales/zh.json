@@ -32,7 +32,10 @@
       "other": "请重试；如果仍然失败，请在日志中查找原因。",
       "styleRemove": "取消该风格",
       "recheck": "重新检查",
-      "useRandom": "改用随机抽样生成图片"
+      "useRandom": "改用随机抽样生成图片",
+      "showPlace": "显示出错位置",
+      "openAvoid": "打开“避免”",
+      "openStyles": "打开风格"
     },
     "problem": {
       "styleMissing": "风格 {{name}} 已不在工作室中。",
@@ -52,6 +55,7 @@
       "launchMode": "生成图片的方式",
       "launchAll": "全部组合",
       "launchAllHint": "每个文本生成一张图片；图片总数：{{total}}。",
+      "styledMore": "加上所选风格，共有 {{total}} 种写法：列表显示的是你的文本的写法，风格还会加入它们自己的选项。",
       "totalCapped": "该提示词可生成超过 {{total}} 种不同的文本。",
       "one": "该提示词只生成一种文本。",
       "loading": "正在统计文本……",
@@ -181,7 +185,10 @@
       "fix_import": "请检查路径和文件：txt 每行一个值；yaml 和 json 是一个列表，或名称对应的列表。",
       "fix_failed": "请重试；如果仍然失败，请在日志中查找原因。",
       "exists": "列表 {{name}} 已存在；保存会覆盖它。",
-      "openExisting": "打开该列表"
+      "openExisting": "打开该列表",
+      "reading": "正在读取 {{name}} 的值…",
+      "draftAside": "对 {{name}} 未保存的修改已暂存。",
+      "unnamed": "新列表"
     }
   },
   "lora": {
@@ -942,6 +949,7 @@
   "library": {
     "title": "作品库中的作品",
     "readFailed": "无法在作品库中打开这张图片。请确认工作室服务正在运行，然后重试。",
+    "recallFailed": "无法读取这张图片的提示词（{{detail}}）。",
     "empty": {
       "title": "作品库还是空的",
       "hint": "你生成的每张图片都保存在这里。"

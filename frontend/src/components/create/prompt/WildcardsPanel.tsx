@@ -7,7 +7,7 @@ import FaultNote from "./FaultNote";
 import { faultOf, type Fault } from "./faults";
 import Popover from "./Popover";
 import { useAway, useUnsavedDraft } from "./useAway";
-import { importCounts, useWildcards, valuesOf, wildcardHint } from "./wildcards";
+import { draftChanged, importCounts, useWildcards, valuesOf, wildcardHint } from "./wildcards";
 
 const CONFLICTS: ImportConflict[] = ["skip", "replace", "keep_both"];
 const NOTICE_MS = 10000;
@@ -43,7 +43,8 @@ function Importer() {
         <button type="button" className="cr-chip cr-small" disabled={path.trim() === ""} onClick={() => void useWildcards.getState().importFrom(path, conflict)}><Upload size={14} />{t("prompts.wildcards.importRun")}</button>
       </div>
       {pickFault && <FaultNote fault={pickFault} />}
-      {failure && <div className="pf-fail" role="alert"><span>{failure.detail}</span><span className="pf-why">{t(`prompts.wildcards.fix_${wildcardHint(failure.code)}`)}</span></div>}
+      {failure && <FaultNote fault={failure} why={t(`prompts.wildcards.fix_${wildcardHint(failure.code)}`)}
+        action={{ label: t("create.prompt.retry"), run: () => void useWildcards.getState().importFrom(path, conflict) }} />}
       {report && counts && (
         <div role="status" className="wc-report">
           <p>{t("prompts.wildcards.imported", counts)}</p>
@@ -58,19 +59,19 @@ function Importer() {
 
 function Editor() {
   const { t } = useTranslation();
-  const { editing, draft, saving, exists } = useWildcards();
+  const { editing, fetching, draft, saving, exists } = useWildcards();
   if (editing === null) return <p className="st-muted wc-pick">{t("prompts.wildcards.pickOne")}</p>;
   const fresh = editing === "";
   return (
-    <form className="wc-editor" onSubmit={(event) => { event.preventDefault(); void useWildcards.getState().save(); }}>
+    <form className="wc-editor" aria-busy={fetching} onSubmit={(event) => { event.preventDefault(); void useWildcards.getState().save(); }}>
       <label>{t("prompts.wildcards.name")}
         <input className="cr-input mono" value={draft.name} readOnly={!fresh} placeholder={t("prompts.wildcards.namePlaceholder")} autoFocus={fresh}
           onChange={(event) => useWildcards.getState().setDraft({ name: event.target.value })} />
       </label>
       <label>{t("prompts.wildcards.values")}
-        <textarea className="cr-input mono wc-values" value={draft.text} spellCheck={false} onChange={(event) => useWildcards.getState().setDraft({ text: event.target.value })} />
+        <textarea className="cr-input mono wc-values" value={draft.text} spellCheck={false} disabled={fetching} onChange={(event) => useWildcards.getState().setDraft({ text: event.target.value })} />
       </label>
-      <small className="st-muted">{t("prompts.wildcards.valuesHint", { n: valuesOf(draft.text).length, name: draft.name.trim() === "" ? t("prompts.wildcards.name").toLowerCase() : draft.name.trim() })}</small>
+      <small className="st-muted" role={fetching ? "status" : undefined}>{fetching ? t("prompts.wildcards.reading", { name: editing }) : t("prompts.wildcards.valuesHint", { n: valuesOf(draft.text).length, name: draft.name.trim() === "" ? t("prompts.wildcards.name").toLowerCase() : draft.name.trim() })}</small>
       {exists !== null && (
         <div className="pf-fail" role="alert">
           <span>{t("prompts.wildcards.exists", { name: exists })}</span>
@@ -78,8 +79,8 @@ function Editor() {
         </div>
       )}
       <div className="st-acts">
-        <button type="submit" className="cr-main" disabled={saving || draft.name.trim() === ""}>{t("prompts.wildcards.save")}</button>
-        <button type="button" className="cr-chip" onClick={() => useWildcards.setState({ editing: null, saveError: null, exists: null })}>{t("prompts.cancel")}</button>
+        <button type="submit" className="cr-main" disabled={saving || fetching || draft.name.trim() === ""}>{t("prompts.wildcards.save")}</button>
+        <button type="button" className="cr-chip" onClick={() => useWildcards.getState().cancel()}>{t("prompts.cancel")}</button>
       </div>
     </form>
   );
@@ -88,8 +89,9 @@ function Editor() {
 /** The lists the prompt draws from with `__name__`: find, make, change, delete many at once and bring in more from files and folders. */
 export default function WildcardsPanel({ anchor, onClose }: { anchor: RefObject<HTMLElement | null>; onClose: () => void }) {
   const { t } = useTranslation();
-  const { names, total, text, phase, error, editing, selected, removed, saveError, draft, saved } = useWildcards();
-  useUnsavedDraft(editing !== null && (draft.name !== saved.name || draft.text !== saved.text));
+  const { names, total, text, phase, error, editing, selected, removed, saveError, retry, dropped } = useWildcards();
+  const dirty = useWildcards(draftChanged);
+  useUnsavedDraft(".wc-pop", dirty);
   useAway(anchor, ".wc-pop", onClose);
   const removedId = removed?.id;
   useEffect(() => {
@@ -97,6 +99,12 @@ export default function WildcardsPanel({ anchor, onClose }: { anchor: RefObject<
     const timer = window.setTimeout(() => useWildcards.getState().dismiss(), NOTICE_MS);
     return () => window.clearTimeout(timer);
   }, [removedId]);
+  const droppedId = dropped?.id;
+  useEffect(() => {
+    if (droppedId === undefined) return;
+    const timer = window.setTimeout(() => useWildcards.getState().forgetDropped(), NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [droppedId]);
   const all = names.length > 0 && selected.length === names.length;
   return (
     <Popover anchor={anchor} className="pf-guide wc-pop" role="dialog" label={t("prompts.wildcards.title")} align="right" focus>
@@ -115,8 +123,8 @@ export default function WildcardsPanel({ anchor, onClose }: { anchor: RefObject<
             <button type="button" className="cr-chip cr-small" disabled={selected.length === 0} onClick={() => void useWildcards.getState().removeSelected()}><Trash2 size={14} />{t("prompts.wildcards.deleteSelected", { n: selected.length })}</button>
           </div>
           {phase === "error" && error && (
-            <div className="pf-fail" role="alert"><span>{t("prompts.wildcards.loadFailed", { detail: error.detail })}</span>
-              <button type="button" className="cr-chip cr-small" onClick={() => void useWildcards.getState().load()}>{t("create.prompt.retry")}</button></div>
+            <FaultNote fault={error} what={t("prompts.wildcards.loadFailed", { detail: error.detail })} why={t(`prompts.wildcards.fix_${wildcardHint(error.code)}`)}
+              action={{ label: t("create.prompt.retry"), run: () => void useWildcards.getState().load() }} />
           )}
           {phase !== "error" && names.length === 0 && <p className="st-muted" aria-busy={phase !== "ready"}>{phase !== "ready" ? t("prompts.wildcards.loading") : text.trim() === "" ? t("prompts.wildcards.none") : t("prompts.wildcards.nothing", { text })}</p>}
           <ul className="wc-list" aria-label={t("prompts.wildcards.title")}>
@@ -133,7 +141,13 @@ export default function WildcardsPanel({ anchor, onClose }: { anchor: RefObject<
           <Editor />
         </div>
       </div>
-      {saveError && <div className="pf-fail" role="alert"><span>{saveError.detail}</span><span className="pf-why">{t(`prompts.wildcards.fix_${wildcardHint(saveError.code)}`)}</span></div>}
+      {saveError && <FaultNote fault={saveError} why={t(`prompts.wildcards.fix_${wildcardHint(saveError.code)}`)} action={retry ? { label: t("create.prompt.retry"), run: retry } : undefined} />}
+      {dropped && (
+        <div className="pf-note" role="status">
+          <span>{t("prompts.wildcards.draftAside", { name: dropped.draft.name.trim() === "" ? t("prompts.wildcards.unnamed") : dropped.draft.name.trim() })}</span>
+          <button type="button" className="cr-chip cr-small" onClick={() => useWildcards.getState().restoreDraft()}><Undo2 size={14} />{t("create.prompt.undo")}</button>
+        </div>
+      )}
       {removed && (
         <div className="pf-note" role="status">
           <span>{t("prompts.wildcards.deleted", { n: removed.items.length })}</span>

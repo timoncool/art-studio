@@ -22,7 +22,7 @@ export default function Editor({ style, onDone }: { style: PromptStyle | null; o
   const [busy, setBusy] = useState(false);
   const changed = name !== (style?.name ?? "") || prompt !== (style?.prompt ?? "") || negative !== (style?.negative ?? "")
     || JSON.stringify(texts) !== JSON.stringify(paramTexts(style?.params));
-  useUnsavedDraft(changed || asked);
+  useUnsavedDraft(".st-pop", changed || asked);
   const run = async (work: () => Promise<unknown>) => {
     setBusy(true);
     setFault(null);

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { art, type PromptStyle, type Recipe } from "../../../../lib/art";
+import { faultOf, type Fault } from "../../prompt/faults";
 import { touchSections } from "../../sections";
 import { moved, toRender, toggled } from "./logic";
 
@@ -11,10 +12,10 @@ type State = {
   /** Per style, how many previews finished in this window: the cover address changes with it, so a cover made again under the same model and subject is fetched again. */
   covers: Record<string, number>;
   phase: Phase;
-  error: string | null;
+  error: Fault | null;
   picker: boolean;
   /** Why the last "render previews" stopped, in the service's words. */
-  renderError: string | null;
+  renderError: Fault | null;
   /** True from the press of "make pictures" until every style is queued; a second press in that time does nothing. */
   queuing: boolean;
   /** What the covers show, in words; empty is the studio's own subject. */
@@ -42,7 +43,6 @@ export function coversAfter(covers: Record<string, number>, before: PromptStyle[
 
 let reading = false;
 let askedAgain = false;
-const message = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
 
 export const useStyle = create<State>((set, get) => ({
   chosen: [], list: [], covers: {}, phase: "idle", error: null, picker: false, renderError: null, queuing: false, subject: "",
@@ -60,7 +60,7 @@ export const useStyle = create<State>((set, get) => ({
           const list = await art.styles();
           set((state) => ({ list, phase: "ready", error: null, covers: coversAfter(state.covers, state.list, list) }));
         } catch (problem) {
-          set({ phase: "error", error: message(problem) });
+          set({ phase: "error", error: faultOf(problem) });
         }
       } while (askedAgain);
     } finally {
@@ -87,7 +87,7 @@ export const useStyle = create<State>((set, get) => ({
           await art.previewStyle(style.id, { model: modelId, subject });
           queued.push(style.id);
         } catch (problem) {
-          set({ renderError: message(problem) });
+          set({ renderError: faultOf(problem) });
           break;
         }
       }

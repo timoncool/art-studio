@@ -6,7 +6,9 @@ import { useStyle } from "../sections/style/store";
 import { useCreate } from "../createStore";
 import { avoidState } from "./avoid";
 import FaultNote from "./FaultNote";
-import { faultOf, marked, styleWords, type Fault } from "./faults";
+import { faultOf, marked, refusesText, styleWords, type Fault } from "./faults";
+import { locate } from "./variantsStore";
+import { syntaxFix } from "../sections/style";
 import Popover from "./Popover";
 import { useAway } from "./useAway";
 
@@ -26,6 +28,7 @@ export default function EyePanel({ anchor, model, onClose }: { anchor: RefObject
   const chosen = useStyle((s) => s.chosen);
   const list = useStyle((s) => s.list);
   const [seed, setSeed] = useState<number | undefined>(undefined);
+  const [round, setRound] = useState(0);
   const [result, setResult] = useState<{ key: string; shown: Composed | null; fault: Fault | null } | null>(null);
   useAway(anchor, ".pf-eye", onClose);
   const usable = avoidState(model).usable;
@@ -33,10 +36,23 @@ export default function EyePanel({ anchor, model, onClose }: { anchor: RefObject
   const key = JSON.stringify(asked);
   useEffect(() => {
     let alive = true;
-    art.compose(JSON.parse(key) as typeof asked)
-      .then((made) => { if (alive) setResult({ key, shown: made, fault: null }); }, (problem: unknown) => { if (alive) setResult({ key, shown: null, fault: faultOf(problem) }); });
+    const ask = JSON.parse(key) as typeof asked;
+    const refused = async (problem: unknown): Promise<Fault> => {
+      const fault = faultOf(problem);
+      if (!refusesText(fault)) return fault;
+      return locate({ prompt: ask.prompt, negative: ask.negative, styles: ask.styles, model: ask.model }, fault).catch(faultOf);
+    };
+    art.compose(ask)
+      .then((made) => { if (alive) setResult({ key, shown: made, fault: null }); }, async (problem: unknown) => {
+        const fault = await refused(problem);
+        if (alive) setResult({ key, shown: null, fault });
+      });
     return () => { alive = false; };
-  }, [key]);
+  }, [key, round]);
+  const retry = () => {
+    setResult(null);
+    setRound(round + 1);
+  };
   const current = result?.key === key ? result : null;
   const shown = current?.shown ?? null;
   const fault = current?.fault ?? null;
@@ -47,7 +63,9 @@ export default function EyePanel({ anchor, model, onClose }: { anchor: RefObject
         <h3>{t("prompts.eye.title")}</h3>
         <button type="button" className="cr-chip cr-small" onClick={() => setSeed(Math.floor(Math.random() * 2 ** 31))}><Dices size={14} />{t("prompts.eye.another")}</button>
       </div>
-      {fault && <FaultNote fault={fault} />}
+      {fault && (refusesText(fault)
+        ? <FaultNote fault={fault} action={{ label: t(syntaxFix(fault.field).words.key), run: () => { onClose(); syntaxFix(fault.field).run(); } }} />
+        : <FaultNote fault={fault} why={t("prompts.fix.other")} action={{ label: t("create.prompt.retry"), run: retry }} />)}
       {!fault && !shown && <p>{t("prompts.eye.loading")}</p>}
       {shown && (
         <>

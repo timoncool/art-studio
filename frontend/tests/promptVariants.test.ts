@@ -21,6 +21,16 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+describe("the list of variants beside a style with choices of its own", () => {
+  it("counts the list by the typed text and keeps the styled total apart", async () => {
+    vi.mocked(art.variants).mockImplementation(async (ask) => (ask.styles ? answer(6) : answer(2)));
+    useVariants.setState({ open: true });
+    useVariants.getState().check({ prompt: "a {red|blue} kite", styles: ["ink"] });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(useVariants.getState()).toMatchObject({ phase: "ready", total: 6, listTotal: 2, list: [{ n: 1 }, { n: 2 }] });
+  });
+});
+
 describe("the variants of the prompt", () => {
   it("does not ask for a text with no syntax and no styles", async () => {
     useVariants.getState().check({ prompt: "a red kite", styles: [] });

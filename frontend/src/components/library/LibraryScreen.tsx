@@ -8,6 +8,8 @@ import { useCreate } from "../create/createStore";
 import { summaryOf } from "../create/feedLogic";
 import { typedOf } from "../create/createLogic";
 import { recallSections } from "../create/sections";
+import FaultNote from "../create/prompt/FaultNote";
+import { faultOf, type Fault } from "../create/prompt/faults";
 import { useLibraryNav } from "./libraryNav";
 import { askPromptFocus } from "../create/promptFocus";
 import Lightbox from "../viewer/Lightbox";
@@ -17,11 +19,17 @@ import "./library.css";
 
 const PAGE = 60;
 
+// Only the latest "use its prompt" press of any row may fill the form.
+let recalls = 0;
+
 function LibraryActions({ work, onGone }: { work: WorkSummary; onGone: (id: string) => void }) {
   const { t } = useTranslation();
   const setSection = useStore((s) => s.setSection);
   const [problem, setProblem] = useState<string | null>(null);
+  const [recallFault, setRecallFault] = useState<Fault | null>(null);
   const again = () => {
+    const mine = (recalls += 1);
+    setRecallFault(null);
     const form = useCreate.getState();
     const open = () => {
       askPromptFocus();
@@ -34,11 +42,14 @@ function LibraryActions({ work, onGone }: { work: WorkSummary; onGone: (id: stri
       return;
     }
     art.work(work.id).then((found) => {
+      if (mine !== recalls) return;
       useCreate.getState().set({ prompt: typedOf(found.recipe, found.prompt) });
       recallSections(found.recipe);
       if (work.task) useCreate.getState().select(work.task);
       open();
-    }).catch((error: Error) => setProblem(error.message));
+    }, (error: unknown) => {
+      if (mine === recalls) setRecallFault(faultOf(error));
+    });
   };
   const remove = () => {
     art.deleteWork(work.id).then(() => onGone(work.id)).catch((error: Error) => setProblem(error.message));
@@ -46,6 +57,7 @@ function LibraryActions({ work, onGone }: { work: WorkSummary; onGone: (id: stri
   return (
     <>
       {problem && <p className="lb-problem">{problem}</p>}
+      {recallFault && <FaultNote fault={recallFault} what={t("library.recallFailed", { detail: recallFault.detail })} why={t("prompts.fix.other")} action={{ label: t("create.prompt.retry"), run: again }} />}
       {work.prompt && <button type="button" className="lb-act" onClick={again}><Sparkles size={16} />{t("library.again")}</button>}
       <button type="button" className="lb-act" onClick={remove}><Trash2 size={16} />{t("library.delete")}</button>
     </>

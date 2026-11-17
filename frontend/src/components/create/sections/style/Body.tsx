@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowUp, Palette, Plus, X } from "lucide-react";
 import { art, type ModelCard } from "../../../../lib/art";
+import FaultNote from "../../prompt/FaultNote";
 import { useStyle } from "./store";
 import "./style.css";
 
@@ -9,9 +10,9 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
   const { chosen, list, covers, phase, error } = useStyle();
   return (
     <div className="st-body">
-      {phase === "error" && (
-        <div className="pf-fail" role="alert"><span>{t("prompts.style.loadFailed", { detail: error ?? "" })}</span>
-          <button type="button" className="cr-chip cr-small" onClick={() => void useStyle.getState().load()}>{t("create.prompt.retry")}</button></div>
+      {phase === "error" && error && (
+        <FaultNote fault={error} what={t("prompts.style.loadFailed", { detail: error.detail })} why={t("prompts.fix.other")}
+          action={{ label: t("create.prompt.retry"), run: () => void useStyle.getState().load() }} />
       )}
       {chosen.length === 0 ? (
         <p className="st-muted">{t("prompts.style.empty")}</p>

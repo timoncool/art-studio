@@ -16,6 +16,9 @@ type State = {
   total: number;
   capped: boolean;
   list: VariantList["variants"];
+  /** How many ways the typed text alone has, which the list is drawn from; `total` also counts the ways the chosen styles add. */
+  listTotal: number;
+  listCapped: boolean;
   /** The service refused the text. */
   fault: Fault | null;
   /** The ask itself failed (no network, the program failing): the text is not judged and the launch is not blocked. */
@@ -42,7 +45,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let turn = 0;
 
 const same = (a: PromptAsk | null, b: PromptAsk | null) => JSON.stringify(a) === JSON.stringify(b);
-const blank = { phase: "idle" as const, total: 1, capped: false, list: [], fault: null, failure: null };
+const blank = { phase: "idle" as const, total: 1, capped: false, list: [], listTotal: 1, listCapped: false, fault: null, failure: null };
 
 const refusalOf = async (ask: PromptAsk): Promise<Fault | null> => {
   try {
@@ -56,7 +59,7 @@ const refusalOf = async (ask: PromptAsk): Promise<Fault | null> => {
 };
 
 /** Whose fault a refusal is: the typed prompt on its own is asked first, then with its styles; the negative part and the styles are separate texts, so a place they name is not a place of the prompt field. */
-async function locate(asked: PromptAsk, fault: Fault): Promise<Fault> {
+export async function locate(asked: PromptAsk, fault: Fault): Promise<Fault> {
   const styles = asked.styles ?? [];
   if (!asked.negative && styles.length === 0) return fault;
   const alone = await refusalOf({ prompt: asked.prompt, model: asked.model });
@@ -94,7 +97,8 @@ export const useVariants = create<State>((set, get) => {
       if (mine !== turn) return;
       const answer = counted ?? listed;
       if (!answer) return;
-      set({ phase: "ready", total: answer.total, capped: answer.capped, list: listed ? listed.variants : [], fault: null, failure: null });
+      const own = listed ?? answer;
+      set({ phase: "ready", total: answer.total, capped: answer.capped, list: listed ? listed.variants : [], listTotal: own.total, listCapped: own.capped, fault: null, failure: null });
     } catch (problem) {
       const first = faultOf(problem);
       let fault: Fault | null = null;
@@ -109,7 +113,7 @@ export const useVariants = create<State>((set, get) => {
         failure = first;
       }
       if (mine !== turn) return;
-      set({ phase: "error", total: 1, capped: false, list: [], fault, failure });
+      set({ phase: "error", total: 1, capped: false, list: [], listTotal: 1, listCapped: false, fault, failure });
     }
     touchSections();
   };

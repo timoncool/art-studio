@@ -32,7 +32,10 @@
       "other": "Try again; if it stays, look in the journal for the cause.",
       "styleRemove": "Take the style off",
       "recheck": "Check again",
-      "useRandom": "Make pictures from a random sample"
+      "useRandom": "Make pictures from a random sample",
+      "showPlace": "Show the place",
+      "openAvoid": "Open Avoid",
+      "openStyles": "Open the styles"
     },
     "problem": {
       "styleMissing": "The style {{name}} is not in the studio any more.",
@@ -53,6 +56,7 @@
       "launchMode": "When pictures are made",
       "launchAll": "All combinations",
       "launchAllHint": "One picture is made for each text; pictures in all: {{total}}.",
+      "styledMore": "With the chosen styles there are {{total}} ways in all: the list shows the ways of your text, and the styles add choices of their own.",
       "totalCapped": "The prompt makes more than {{total}} different texts.",
       "one": "The prompt makes one text.",
       "loading": "Counting the texts...",
@@ -182,7 +186,10 @@
       "fix_import": "Check the path and the file: txt has one value per line; yaml and json hold a list, or names with lists.",
       "fix_failed": "Try again; if it stays, look in the journal for the cause.",
       "exists": "The list {{name}} already exists; saving would replace it.",
-      "openExisting": "Open that list"
+      "openExisting": "Open that list",
+      "reading": "Reading the values of {{name}}…",
+      "draftAside": "Your unsaved changes to {{name}} were put aside.",
+      "unnamed": "the new list"
     }
   },
   "lora": {
@@ -953,6 +960,7 @@
   "library": {
     "title": "A work of the library",
     "readFailed": "This picture could not be opened in the library. Check that the studio service is running and try again.",
+    "recallFailed": "The prompt of this picture could not be read ({{detail}}).",
     "empty": {
       "title": "The library is empty",
       "hint": "Every picture you make is kept here."

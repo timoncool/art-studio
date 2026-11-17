@@ -34,6 +34,11 @@ export function wildcardHint(code: string): "name" | "empty" | "value" | "syntax
 
 export type Removed = { id: number; items: { name: string; values: string[] }[] };
 
+export type Draft = { name: string; text: string };
+
+/** An unsaved draft another list or a new one pushed out of the editor; Undo puts it back. */
+export type Dropped = { id: number; editing: string; draft: Draft; saved: Draft };
+
 type State = {
   /** The lists the search shows. */
   names: { name: string; count: number }[];
@@ -48,11 +53,16 @@ type State = {
   open: boolean;
   /** The list being edited: null for none, "" for a new one. */
   editing: string | null;
-  draft: { name: string; text: string };
+  /** True while the values of the list being edited are read: the editor takes no typing until they land. */
+  fetching: boolean;
+  draft: Draft;
   /** The draft as it was loaded or last saved: what a changed draft is measured against. */
-  saved: { name: string; text: string };
+  saved: Draft;
+  dropped: Dropped | null;
   saving: boolean;
   saveError: Fault | null;
+  /** Does again what `saveError` stopped. */
+  retry: (() => void) | null;
   selected: string[];
   removed: Removed | null;
   report: WildcardImport | null;
@@ -62,7 +72,11 @@ type State = {
   setOpen: (open: boolean) => void;
   edit: (name: string) => Promise<void>;
   create: () => void;
-  setDraft: (draft: Partial<State["draft"]>) => void;
+  /** Puts the dropped draft back in the editor; a changed draft there now is put aside in its place. */
+  restoreDraft: () => void;
+  forgetDropped: () => void;
+  cancel: () => void;
+  setDraft: (draft: Partial<Draft>) => void;
   save: () => Promise<void>;
   toggle: (name: string) => void;
   selectAll: (on: boolean) => void;
@@ -72,14 +86,23 @@ type State = {
   importFrom: (path: string, conflict: ImportConflict) => Promise<void>;
 };
 
+/** Whether the editor holds typing that is not saved. */
+export const draftChanged = (state: Pick<State, "editing" | "fetching" | "draft" | "saved">): boolean =>
+  state.editing !== null && !state.fetching && (state.draft.name !== state.saved.name || state.draft.text !== state.saved.text);
+
 let reading = 0;
+let opening = 0;
+let drops = 0;
+
+const putAside = (state: State): { dropped: Dropped } | Record<string, never> =>
+  draftChanged(state) && state.editing !== null ? { dropped: { id: (drops += 1), editing: state.editing, draft: state.draft, saved: state.saved } } : {};
 let removals = 0;
 let restoring = false;
 let searching: ReturnType<typeof setTimeout> | undefined;
 
 export const useWildcards = create<State>((set, get) => ({
-  names: [], known: [], exists: null, total: 0, text: "", phase: "idle", error: null, open: false, editing: null, draft: { name: "", text: "" }, saved: { name: "", text: "" }, saving: false, saveError: null,
-  selected: [], removed: null, report: null, importError: null,
+  names: [], known: [], exists: null, total: 0, text: "", phase: "idle", error: null, open: false, editing: null, fetching: false, draft: { name: "", text: "" }, saved: { name: "", text: "" },
+  dropped: null, saving: false, saveError: null, retry: null, selected: [], removed: null, report: null, importError: null,
   load: async () => {
     const mine = (reading += 1);
     if (get().phase !== "ready") set({ phase: "loading", error: null });
@@ -100,29 +123,44 @@ export const useWildcards = create<State>((set, get) => ({
     searching = setTimeout(() => void get().load(), 250);
   },
   setOpen: (open) => {
-    const { editing, draft, saved } = get();
-    const unsaved = editing !== null && (draft.name !== saved.name || draft.text !== saved.text);
-    set({ open, ...(open || unsaved ? {} : { editing: null }) });
+    set((state) => ({ open, ...(open || draftChanged(state) ? {} : { editing: null, fetching: false }) }));
     if (open) void get().load();
   },
   edit: async (name) => {
-    set({ editing: name, saveError: null, exists: null, draft: { name, text: "" }, saved: { name, text: "" } });
+    const now = get();
+    if (now.editing === name && (now.fetching || draftChanged(now))) return;
+    const mine = (opening += 1);
+    set((state) => ({ ...putAside(state), editing: name, fetching: true, saveError: null, retry: null, exists: null, draft: { name, text: "" }, saved: { name, text: "" } }));
     try {
       const file = await art.wildcard(name);
-      if (get().editing === name) {
-        const loaded = { name: file.name, text: file.values.join("\n") };
-        set({ draft: loaded, saved: loaded });
-      }
+      if (mine !== opening) return;
+      const loaded = { name: file.name, text: file.values.join("\n") };
+      set({ fetching: false, draft: loaded, saved: loaded });
     } catch (problem) {
-      if (get().editing === name) set({ saveError: faultOf(problem) });
+      if (mine !== opening) return;
+      set({ editing: null, fetching: false, saveError: faultOf(problem), retry: () => void get().edit(name) });
     }
   },
-  create: () => set({ editing: "", saveError: null, exists: null, draft: { name: "", text: "" }, saved: { name: "", text: "" } }),
+  create: () => {
+    opening += 1;
+    set((state) => ({ ...putAside(state), editing: "", fetching: false, saveError: null, retry: null, exists: null, draft: { name: "", text: "" }, saved: { name: "", text: "" } }));
+  },
+  restoreDraft: () => {
+    const dropped = get().dropped;
+    if (!dropped) return;
+    opening += 1;
+    set((state) => ({ dropped: null, ...putAside(state), editing: dropped.editing, fetching: false, draft: dropped.draft, saved: dropped.saved, saveError: null, retry: null, exists: null }));
+  },
+  forgetDropped: () => set({ dropped: null }),
+  cancel: () => {
+    opening += 1;
+    set((state) => ({ ...putAside(state), editing: null, fetching: false, saveError: null, retry: null, exists: null }));
+  },
   setDraft: (draft) => set((state) => ({ draft: { ...state.draft, ...draft }, exists: null })),
   save: async () => {
     const { draft, editing } = get();
     const name = draft.name.trim();
-    set({ saving: true, saveError: null, exists: null });
+    set({ saving: true, saveError: null, retry: null, exists: null });
     try {
       if (editing === "") {
         const taken = await art.wildcard(name).then(() => true, (problem: unknown) => {
@@ -139,7 +177,7 @@ export const useWildcards = create<State>((set, get) => ({
       set({ saving: false, editing: saved.name, saved: draft });
       await get().load();
     } catch (problem) {
-      set({ saving: false, saveError: faultOf(problem) });
+      set({ saving: false, saveError: faultOf(problem), retry: () => void get().save() });
     }
   },
   toggle: (name) => set((state) => ({ selected: toggledName(state.selected, name) })),
@@ -152,7 +190,7 @@ export const useWildcards = create<State>((set, get) => ({
       await art.deleteWildcards(names);
       set((state) => ({ removed: { id: (removals += 1), items }, selected: [], editing: state.editing !== null && names.includes(state.editing) ? null : state.editing }));
     } catch (problem) {
-      set({ saveError: faultOf(problem) });
+      set({ saveError: faultOf(problem), retry: () => void get().removeSelected() });
     }
     await get().load();
   },
@@ -169,7 +207,7 @@ export const useWildcards = create<State>((set, get) => ({
       set({ removed: null });
     } catch (problem) {
       const rest = get().removed;
-      set({ saveError: faultOf(problem), removed: rest ? { id: (removals += 1), items: rest.items } : null });
+      set({ saveError: faultOf(problem), retry: () => void get().undoRemove(), removed: rest ? { id: (removals += 1), items: rest.items } : null });
     } finally {
       restoring = false;
     }

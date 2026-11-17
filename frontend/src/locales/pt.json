@@ -32,7 +32,10 @@
       "other": "Tente de novo; se continuar, procure a causa no diário.",
       "styleRemove": "Tirar o estilo",
       "recheck": "Verificar de novo",
-      "useRandom": "Criar as imagens a partir de uma amostra aleatória"
+      "useRandom": "Criar as imagens a partir de uma amostra aleatória",
+      "showPlace": "Mostrar o local",
+      "openAvoid": "Abrir Evitar",
+      "openStyles": "Abrir os estilos"
     },
     "problem": {
       "styleMissing": "O estilo {{name}} não está mais no estúdio.",
@@ -54,6 +57,7 @@
       "launchMode": "Como as imagens são criadas",
       "launchAll": "Todas as combinações",
       "launchAllHint": "Uma imagem é criada para cada texto; imagens no total: {{total}}.",
+      "styledMore": "Com os estilos escolhidos há {{total}} formas no total: a lista mostra as formas do seu texto e os estilos acrescentam opções próprias.",
       "totalCapped": "O prompt gera mais de {{total}} textos diferentes.",
       "one": "O prompt gera um só texto.",
       "loading": "Contando os textos...",
@@ -183,7 +187,10 @@
       "fix_import": "Confira o caminho e o arquivo: txt tem um valor por linha; yaml e json contêm uma lista ou nomes com listas.",
       "fix_failed": "Tente de novo; se continuar, procure a causa no diário.",
       "exists": "A lista {{name}} já existe; salvar a substituiria.",
-      "openExisting": "Abrir essa lista"
+      "openExisting": "Abrir essa lista",
+      "reading": "Lendo os valores de {{name}}…",
+      "draftAside": "Suas alterações não salvas de {{name}} foram deixadas de lado.",
+      "unnamed": "a nova lista"
     }
   },
   "lora": {
@@ -964,6 +971,7 @@
   "library": {
     "title": "Obra da biblioteca",
     "readFailed": "Não foi possível abrir esta imagem na biblioteca. Verifique se o serviço do estúdio está em execução e tente de novo.",
+    "recallFailed": "Não foi possível ler o prompt desta imagem ({{detail}}).",
     "empty": {
       "title": "A biblioteca está vazia",
       "hint": "Cada imagem que você cria fica guardada aqui."

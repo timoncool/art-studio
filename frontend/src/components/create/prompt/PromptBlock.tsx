@@ -8,7 +8,8 @@ import AvoidRow from "./AvoidRow";
 import { avoidState } from "./avoid";
 import { EmptyPromptError, bundledSource, rollPrompt } from "./dice";
 import FaultNote from "./FaultNote";
-import { countBadge } from "./faults";
+import { countBadge, errorRange } from "./faults";
+import { syntaxFix } from "../sections/style";
 import { replaceWith as replace, takeBack } from "./replace";
 import FrameCard from "./FrameCard";
 import GuidePanel from "./GuidePanel";
@@ -91,6 +92,18 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
     if (mode) closeGuide();
   }, [mode, closeGuide]);
 
+  const faultAsk = usePromptUi((s) => s.faultAsk);
+  const seenAsk = useRef(faultAsk);
+  useEffect(() => {
+    if (faultAsk === seenAsk.current) return;
+    seenAsk.current = faultAsk;
+    const box = boxRef.current;
+    if (!box) return;
+    box.focus();
+    const range = fault?.field === "prompt" ? errorRange(box.value, fault.position) : null;
+    if (range) box.setSelectionRange(range[0], range[1]);
+  }, [faultAsk, fault, boxRef]);
+
   const group = t("create.prompt.group");
   useCommands("prompt", mode ? [] : [
     { id: "prompt.clear", label: t("create.prompt.clear"), group, run: clear },
@@ -149,13 +162,8 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
       </div>
       {view === "frame" && <FrameCard value={value} onChange={fromCard} />}
       <PromptField boxRef={boxRef} value={value} onChange={onChange} placeholder={placeholder} wildcards={wildcardNames} fault={fault?.field === "prompt" ? fault : null} />
-      {fault && <FaultNote fault={fault} />}
-      {failure && (
-        <div className="pf-fail" role="alert">
-          <span>{t("prompts.problem.unchecked", { detail: failure.detail })}</span>
-          <button type="button" className="cr-chip cr-small" onClick={() => useVariants.getState().retry()}>{t("prompts.fix.recheck")}</button>
-        </div>
-      )}
+      {fault && <FaultNote fault={fault} action={{ label: t(syntaxFix(fault.field).words.key), run: syntaxFix(fault.field).run }} />}
+      {failure && <FaultNote fault={failure} what={t("prompts.problem.unchecked", { detail: failure.detail })} why={t("prompts.fix.other")} action={{ label: t("prompts.fix.recheck"), run: () => useVariants.getState().retry() }} />}
       {undo && (
         <div className="pf-note" role="status">
           <span>{t("create.prompt.replaced")}</span>
