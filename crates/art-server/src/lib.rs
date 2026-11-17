@@ -8,6 +8,7 @@ mod catalog;
 mod create;
 mod engines;
 mod families;
+mod first_run;
 mod jobs;
 mod library;
 mod mcp;

@@ -282,8 +282,20 @@ fn probe_adapter() -> Option<String> {
 
 /// Отчёт о видеокарте (считается один раз за процесс: драйвер не меняется без перезапуска приложения).
 pub fn gpu_report() -> GpuReport {
-    static R: OnceLock<GpuReport> = OnceLock::new();
-    R.get_or_init(probe_gpu).clone()
+    gpu_cache().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_or_insert_with(probe_gpu).clone()
+}
+
+fn gpu_cache() -> &'static Mutex<Option<GpuReport>> {
+    static R: OnceLock<Mutex<Option<GpuReport>>> = OnceLock::new();
+    R.get_or_init(|| Mutex::new(None))
+}
+
+/// Looks at the card and the driver again ("check again" of the first run): a card that was plugged in or a
+/// driver that was installed since the start is seen here, though a driver the process already loaded stays.
+pub fn probe_again() -> GpuReport {
+    let report = probe_gpu();
+    *gpu_cache().lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(report.clone());
+    report
 }
 
 fn probe_gpu() -> GpuReport {

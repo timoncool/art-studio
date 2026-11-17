@@ -92,7 +92,15 @@ fn installed_variant_covers_group(comps: &mut [ComponentStatus]) {
 }
 
 pub fn setup_status(repo_root: &Path) -> SetupStatus {
+    setup_status_gated(repo_root, &[])
+}
+
+/// The status with the components of `gate` (the least a first run needs, `first_run::gate`) made required.
+pub fn setup_status_gated(repo_root: &Path, gate: &[String]) -> SetupStatus {
     let mut comps: Vec<ComponentStatus> = manifest().iter().map(|c| component_status(repo_root, c)).collect();
+    for c in comps.iter_mut().filter(|c| gate.contains(&c.id)) {
+        c.requirement = Requirement::Required;
+    }
     let mroot = crate::app::models_root(repo_root);
     let backend = selection::local_backend(&mroot);
     if backend == "gpu" {

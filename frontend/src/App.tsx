@@ -5,7 +5,7 @@ import { api, SELECTION_CHANGED, slot } from "./lib/api";
 import { SETTINGS_CHANGED } from "./lib/mcpBridge";
 import { useStore } from "./store";
 import { SHORTCUTS } from "./lib/shortcuts";
-import { hubChanged, setTelemetry, showsNow, useHubState, type HubView } from "./lib/studioHub";
+import { hubChanged, showsNow, useHubState, type HubView } from "./lib/studioHub";
 import { HubBars } from "./components/HubBars";
 import HubPopup from "./components/HubPopup";
 import ServerOffline from "./components/ServerOffline";
@@ -18,7 +18,10 @@ import LaunchWatch from "./components/create/LaunchWatch";
 import LibraryScreen from "./components/library/LibraryScreen";
 import ModelsScreen from "./components/models/ModelsScreen";
 import Hotkeys from "./components/shell/Hotkeys";
+import GettingStarted from "./components/shell/GettingStarted";
+import FirstRunCommands from "./components/shell/FirstRunCommands";
 import FirstRun from "./components/setup/FirstRun";
+import { stageOf } from "./lib/firstRunStage";
 import { applyUiScale, scaleForKey, setUiScale, storedUiScale, UI_SCALE_EVENT } from "./lib/uiScale";
 
 export default function App() {
@@ -26,7 +29,7 @@ export default function App() {
   const stage = useStore((s) => s.stage);
   const section = useStore((s) => s.section);
   const setStage = useStore((s) => s.setStage);
-  // Anonymous statistics are on by default: the first-run checkbox decides on a first start, an install updated past it keeps the default until the box is cleared in Settings.
+  // Anonymous statistics stay off until the person ticks the box, in the first run or in Settings: nothing here records a choice for them.
   const hub = useHubState(i18n.language);
   // The interface scale kept from the last session, and Ctrl with plus, minus, nought or the wheel to change it.
   useEffect(() => {
@@ -58,11 +61,6 @@ export default function App() {
       window.removeEventListener(UI_SCALE_EVENT, onScale);
     };
   }, []);
-  useEffect(() => {
-    const tel = hub?.telemetry;
-    if (stage === "setup" || !tel || tel.acknowledged || tel.disabledByEnv) return;
-    setTelemetry(tel.enabled, true).catch((e: Error) => console.warn("[hub] the statistics default was not saved:", e.message)).finally(hubChanged);
-  }, [stage, hub?.telemetry.acknowledged]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [capText, setCapText] = useState("");
   const [capOffline, setCapOffline] = useState(false);
   useEffect(() => {
@@ -82,7 +80,7 @@ export default function App() {
   // A network error (fetch rejected with TypeError) means no service on the port: the offline screen; an HTTP error means the service answered and leads to the window.
   useEffect(() => {
     api.setupStatus()
-      .then((s) => setStage(s.ready ? "ready" : "setup"))
+      .then((s) => setStage(stageOf(s)))
       .catch((e: unknown) => setStage(e instanceof TypeError ? "offline" : "ready"));
   }, [setStage]);
   // the hub's sections: the open window names its own, else the section maps to one of the hub's
@@ -120,6 +118,7 @@ export default function App() {
         <div className="flex-1 min-h-0 flex">
           <Rail />
           <main data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
+            <GettingStarted />
             {section === "create" ? <CreateScreen /> : section === "library" ? <LibraryScreen /> : section === "models" ? <ModelsScreen /> : (
               <div className="flex-1 grid place-items-center text-center text-[var(--color-muted)]">
                 <div>
@@ -151,6 +150,7 @@ export default function App() {
       <BridgeHost />
       <LaunchWatch />
       <Hotkeys />
+      <FirstRunCommands />
       {stage === "ready" && <ResourceMonitor />}
     </div>
   );

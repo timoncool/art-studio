@@ -51,14 +51,19 @@ pub(super) fn body_ids(body: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Полный статус «Первого запуска» с фоновой закачкой (ФС-обход и первая проба драйвера — в блокирующем пуле).
-/// Ошибка — текст для ответа 500 (internal_error).
-pub(super) async fn full_setup_status(root: std::path::PathBuf, downloads: &super::Downloads) -> Result<Value, String> {
-    let mut status = tokio::task::spawn_blocking(move || app::engine_setup::setup_status(&root))
-        .await
-        .map_err(|e| e.to_string())?;
-    status.active = downloads.active();
-    serde_json::to_value(status).map_err(|e| e.to_string())
+pub(super) async fn full_setup_status(st: &AppState) -> Result<Value, String> {
+    let (root, models_root, engines) = (st.repo_root.clone(), st.models_root.clone(), st.engines.clone());
+    let (mut status, saved) = tokio::task::spawn_blocking(move || {
+        let saved = crate::first_run::saved(&root).map_err(|e| e.detail)?;
+        let gate = crate::first_run::gate(&root, &models_root, &super::families_api::EngineRuns::of(&engines), saved.low_memory);
+        Ok::<_, String>((app::engine_setup::setup_status_gated(&root, &gate), saved))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    status.active = st.downloads.active();
+    let mut value = serde_json::to_value(status).map_err(|e| e.to_string())?;
+    value["firstRun"] = serde_json::to_value(saved).map_err(|e| e.to_string())?;
+    Ok(value)
 }
 
 pub(super) fn internal_error(detail: String) -> Response {
@@ -72,7 +77,7 @@ pub(super) fn internal_error(detail: String) -> Response {
 /// GET /setup/status — статус каждого компонента (installed/missing/размер/место), папка моделей и свободное
 /// место, видеокарта против CUDA 13 и фоновая закачка (active). Читает только диск — безопасно до закачки.
 pub(super) async fn setup_status(State(st): State<AppState>) -> Response {
-    match full_setup_status(st.repo_root.clone(), &st.downloads).await {
+    match full_setup_status(&st).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => internal_error(e),
     }
@@ -160,7 +165,7 @@ pub(super) async fn setup_remove(State(st): State<AppState>, Json(body): Json<Va
         Ok(Err(e)) => return dl_error_response(e),
         Err(e) => return join_failure(e),
     };
-    let status = match full_setup_status(st.repo_root.clone(), &st.downloads).await {
+    let status = match full_setup_status(&st).await {
         Ok(v) => v,
         Err(e) => return internal_error(e),
     };
@@ -201,7 +206,7 @@ pub(super) async fn setup_browse(State(st): State<AppState>, Json(body): Json<Va
         Ok(r) => r,
         Err(e) => return join_failure(e),
     };
-    let status = match full_setup_status(st.repo_root.clone(), &st.downloads).await {
+    let status = match full_setup_status(&st).await {
         Ok(v) => v,
         Err(e) => return internal_error(e),
     };
@@ -229,7 +234,7 @@ pub(super) async fn setup_import(State(st): State<AppState>, Json(body): Json<Va
             Ok(r) => r,
             Err(e) => return join_failure(e),
         };
-    let status = match full_setup_status(st.repo_root.clone(), &st.downloads).await {
+    let status = match full_setup_status(&st).await {
         Ok(v) => v,
         Err(e) => return internal_error(e),
     };

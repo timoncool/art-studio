@@ -1,0 +1,207 @@
+import { useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
+import { motion } from "motion/react";
+import { Check, Download, ExternalLink, FolderDown, Loader2, X } from "lucide-react";
+import { api, SetupError, type DownloadJob, type SetupComponent, type SetupStatus } from "../../lib/api";
+import { useStore } from "../../store";
+import { playSfx } from "../../lib/sfx";
+import { useSetupStatus } from "../../lib/useSetupStatus";
+import { useDownloadErrorText } from "../../lib/setupText";
+import { fmtBytes } from "../../lib/format";
+import GpuNotice from "../GpuNotice";
+import DownloadProgress from "../DownloadProgress";
+import ModelsFolder from "../ModelsFolder";
+import OpenRouterKey from "../OpenRouterKey";
+import PresetsSection from "./PresetsSection";
+import { takenFromLabel } from "../../lib/programs";
+
+const EASE = [0.22, 1, 0.36, 1] as const;
+
+// The panel that downloads what a release replaces (models, engines, system libraries) on a computer that had the earlier version.
+// Everything missing and downloadable is checked by default, except optional quants (those are downloaded by hand).
+const preselect = (s: SetupStatus) =>
+  new Set(s.components.filter((c) => c.delivery === "download" && !c.installed && c.requirement !== "optional").map((c) => c.id));
+
+/** Required components without which the first run does not let go further, by name, for the hint. */
+
+function owedNames(s: SetupStatus): string {
+  return s.components.filter((c) => c.requirement === "required" && !c.installed && c.delivery !== "external").map((c) => c.name).join(", ");
+}
+
+export default function ComponentsUpdate() {
+  const { t } = useTranslation();
+  const errText = useDownloadErrorText();
+  const setStage = useStore((s) => s.setStage);
+  // The person's choice; null means untouched yet, so the preselect comes from the current status (polling does not reset it).
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  // The download runs in the background on the server: progress is polled and survives a reload of the window and of the app.
+  const onSettled = (job: DownloadJob, s: SetupStatus) => {
+    if (job.status === "completed") useStore.getState().pushActivity(s.ready ? t("setup.ready") : t("setup.owed", { list: owedNames(s) }), "done");
+    if (job.status === "completed" && s.ready) { setStage("ready"); playSfx("success"); }
+    else if (job.status === "failed") useStore.getState().pushActivity(`${errText(job.errorCode)} · ${job.error ?? ""}`, "error");
+  };
+  const { status, error: statusErr, refresh, adopt, downloading: busy } = useSetupStatus(onSettled);
+  const owed = status && !status.ready ? owedNames(status) : "";
+  const sel = picked ?? (status ? preselect(status) : new Set<string>());
+  const setSel = (f: (prev: Set<string>) => Set<string>) => setPicked(f(sel));
+  const active = status?.active ?? null;
+  const partPct = (id: string): number | null => {
+    if (!busy || !active) return null;
+    const p = active.parts.find((x) => x.id === id);
+    return p && p.total > 0 ? (p.done / p.total) * 100 : active.ids.includes(id) ? 0 : null;
+  };
+
+  async function download(ids: string[]) {
+    if (ids.length === 0 || busy) return;
+    setErr(null);
+    try {
+      await api.setupDownload(ids);
+      await refresh();
+    } catch (e) {
+      const msg = e instanceof SetupError ? `${errText(e.code)} · ${e.detail}` : String(e);
+      setErr(msg); useStore.getState().pushActivity(msg, "error");
+    }
+  }
+  const pause = () => { api.setupCancel().then(() => refresh()).catch((e) => setErr(String(e))); };
+
+  const toggle = (id: string) => setSel((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const selectedComps = status ? status.components.filter((c) => sel.has(c.id) && c.delivery === "download" && !c.installed) : [];
+  const selectedBytes = selectedComps.reduce((a, c) => a + Math.max(0, c.size - c.bytesOnDisk), 0);
+  const selectedSpace = selectedComps.reduce((a, c) => a + c.spaceNeeded, 0);
+  const noSpace = status?.freeBytes != null && selectedSpace > status.freeBytes;
+
+  const reqLabel = (r: string) => t(r === "required" ? "setup.required" : r === "recommended" ? "setup.recommended" : "setup.optional");
+  const deliveryNote = (c: SetupComponent) =>
+    c.delivery === "bundled" ? t("setup.reinstallHint") : c.delivery === "external" ? t("setup.external") : "";
+  const rows = (status?.components ?? []).filter((c) => !(c.delivery === "external" && c.installed));
+  const updating = !!status?.updates?.length;
+
+  return (
+    <div className="flex-1 min-h-0 overflow-y-auto grid place-items-center px-6 py-10">
+      <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: EASE }}
+        className="w-full max-w-2xl">
+        <div className="mono text-[11px] tracking-[0.2em] text-[var(--color-muted)] flex items-center gap-2">
+          <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent)] shadow-[0_0_8px_var(--color-accent)]" />{t(updating ? "setup.updateTitle" : "setup.title")}
+        </div>
+        <h1 className="mt-4 text-2xl lg:text-[28px] leading-tight font-extrabold tracking-tight">{t(updating ? "setup.updateTitle" : "setup.title")}</h1>
+        <p className="mt-3 text-[14px] leading-relaxed text-[var(--color-muted)]">{t(updating ? "setup.updateSubtitle" : "setup.subtitle")}</p>
+        {updating && (
+          <ul aria-label={t("setup.updateList")} className="mt-3 space-y-1.5 rounded-lg border border-[var(--color-border)] px-3 py-2.5 text-[13px]">
+            {status?.updates.map((u) => (
+              <li key={u.id}><span className="font-semibold">{u.name}</span><span className="text-[var(--color-muted)]"> — {u.reason}</span></li>
+            ))}
+          </ul>
+        )}
+
+        {err && (
+          <div className="mt-4 rounded-lg border border-[var(--color-warn)]/40 bg-[color-mix(in_oklab,var(--color-warn)_10%,transparent)] px-3 py-2 text-[13px] text-[var(--color-warn)]">
+            <span className="font-semibold">{t("setup.error")}</span> · <span className="mono text-[11px] break-words">{err}</span>
+          </div>
+        )}
+
+        {statusErr && (
+          <div className="mt-4 rounded-lg border border-[var(--color-warn)]/40 px-3 py-2 mono text-[11px] text-[var(--color-warn)] break-words">{statusErr}</div>
+        )}
+
+        {status && (
+          <div className="mt-4 space-y-2">
+            <GpuNotice gpu={status.gpu} driverUrl={status.components.find((c) => c.delivery === "external")?.externalUrl} />
+            {active && active.status !== "completed" && <DownloadProgress job={active} onPause={pause} onResume={(ids) => { download(ids); }} />}
+            <ModelsFolder status={status} need={selectedSpace} />
+          </div>
+        )}
+
+        <div className="mt-4 rounded-lg border border-[var(--color-accent)]/30 bg-[color-mix(in_oklab,var(--color-accent)_8%,transparent)] px-3.5 py-2.5 text-[12.5px] leading-snug text-[var(--color-text)]">
+          <span className="font-semibold text-[var(--color-accent)]">{t("setup.pickNoteTitle")}</span> {t("setup.pickNote")}
+        </div>
+
+        {/* The hardware preset and the OpenRouter key: picking "Cloud" makes the cloud engines the choice and the local models below optional. Refresh updates the checklist to the choice. */}
+        <div className="mt-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-3 space-y-2">
+          <PresetsSection onApplied={() => { setPicked(null); refresh().catch(() => {}); }} />
+          <OpenRouterKey onSaved={() => { setPicked(null); refresh().catch(() => {}); }} />
+          <div className="text-[11px] text-[var(--color-muted)] leading-snug"><Trans i18nKey="setup.cloudHint" components={{ b: <span className="text-[var(--color-text)]" /> }} /></div>
+        </div>
+
+        <div className="mt-4 space-y-2">
+          {rows.map((c) => {
+            const pct = partPct(c.id);
+            const canPick = c.delivery === "download" && !c.installed;
+            return (
+              <div key={c.id} className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-3">
+                <div className="flex items-center gap-3">
+                  {canPick ? (
+                    <input type="checkbox" checked={sel.has(c.id)} onChange={() => toggle(c.id)} disabled={busy} aria-label={c.name}
+                      className="w-4 h-4 accent-[var(--color-accent)] shrink-0" />
+                  ) : (
+                    <span className={`w-4 h-4 shrink-0 grid place-items-center rounded ${c.installed ? "text-[var(--color-accent)]" : "text-[var(--color-muted)]"}`}>
+                      {c.installed ? <Check size={16} strokeWidth={3} /> : <X size={14} />}
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-[14px] truncate">{c.name}</span>
+                      <span className={`text-[10px] px-1.5 py-0.5 rounded uppercase tracking-wide ${c.requirement === "required" ? "bg-[color-mix(in_oklab,var(--color-accent)_16%,transparent)] text-[var(--color-accent)]" : "bg-[var(--color-surface-2)] text-[var(--color-muted)]"}`}>{reqLabel(c.requirement)}</span>
+                    </div>
+                    <div className="text-[12px] text-[var(--color-muted)] break-words">{c.purpose}</div>
+                    {c.delivery === "external" && c.detail && <div className="mono text-[10.5px] text-[var(--color-muted)] break-words">{c.detail}</div>}
+                    {pct != null && (
+                      <div className="mt-1.5 h-1.5 rounded-full bg-[var(--color-surface-2)] overflow-hidden">
+                        <div className="h-full bg-[var(--color-accent)] transition-[width] duration-200" style={{ width: `${pct}%` }} />
+                      </div>
+                    )}
+                  </div>
+                  <div className="text-right shrink-0">
+                    {c.delivery === "external" ? (
+                      c.installed ? <span className="text-[12px] text-[var(--color-accent)]">{t("setup.installed")}</span>
+                        : <button onClick={() => c.externalUrl && window.open(c.externalUrl, "_blank")}
+                            className="inline-flex items-center gap-1 text-[12px] text-[var(--color-accent-2)] hover:underline"><ExternalLink size={13} />{t("setup.openDriver")}</button>
+                    ) : c.installed ? (
+                      <span className="text-[12px] text-[var(--color-accent)]">{c.takenFrom ? takenFromLabel(t, c.takenFrom) : t("setup.installed")}</span>
+                    ) : c.delivery === "bundled" ? (
+                      <span className="text-[11px] text-[var(--color-muted)] max-w-[120px] inline-block leading-tight">{deliveryNote(c)}</span>
+                    ) : (
+                      <div className="flex flex-col items-end gap-1">
+                        <span className="mono text-[11px] text-[var(--color-muted)]">{fmtBytes(c.size)}</span>
+                        <button onClick={() => download([c.id])} disabled={busy} aria-label={`${t("setup.downloadOne")}: ${c.name}`}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--color-surface-2)] border border-[var(--color-border)] text-[11px] hover:border-[var(--color-accent)] disabled:opacity-40">
+                          <Download size={12} />{t("setup.downloadOne")}</button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="mt-6 flex items-center gap-3">
+          {status && !status.ready && (
+            <button onClick={() => { download(selectedComps.map((c) => c.id)); }} disabled={busy || selectedComps.length === 0 || noSpace} title={noSpace ? t("downloads.noSpace", { need: fmtBytes(selectedSpace), free: fmtBytes(status.freeBytes ?? 0) }) : undefined}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[var(--color-accent-fill)] text-[var(--color-on-accent)] text-sm font-semibold disabled:opacity-40 hover:brightness-105">
+              {busy ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+              {t("setup.download")} {selectedBytes > 0 && <span className="opacity-80">· {fmtBytes(selectedBytes)}</span>}
+            </button>
+          )}
+          {!busy && (
+            <button onClick={async () => {
+                try {
+                  const r = await api.setupBrowse();
+                  if (r.picked) { adopt(r.status); setPicked(null); }
+                  if (r.errors.length > 0) setErr(`${t("downloads.importErrors")} · ${r.errors.join("; ")}`);
+                } catch (e) { setErr(e instanceof SetupError ? `${errText(e.code)} · ${e.detail}` : String(e)); }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-lg border border-dashed border-[var(--color-border)] text-sm text-[var(--color-muted)] hover:border-[var(--color-accent)] hover:text-[var(--color-text)] transition-colors">
+              <FolderDown size={14} />{t("settings.browseFolder")}</button>
+          )}
+          {status?.ready && !busy && (
+            <button onClick={() => { setStage("ready"); }}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[var(--color-accent-fill)] text-[var(--color-on-accent)] text-sm font-semibold hover:brightness-105">
+              <Check size={16} />{t("setup.continue")}</button>
+          )}
+        </div>
+        {owed && !busy && <div className="mt-3 text-[13px] leading-snug text-[var(--color-text)]">{t("setup.owed", { list: owed })}</div>}
+      </motion.div>
+    </div>
+  );
+}

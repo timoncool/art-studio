@@ -100,6 +100,11 @@ pub fn setup_ready() {
     }
 }
 
+/// Whether anonymous statistics are being counted now: the person ticked the box and nothing turned it off.
+pub fn statistics_on() -> bool {
+    HUB.get().and_then(Option::as_ref).is_some_and(studio_hub_client::Hub::telemetry_on)
+}
+
 /// A model download failed: its error code (network, disk_space, hash_mismatch...), the components and the host it
 /// failed on. The detail itself is in the window's language and would split one cause into rows per language.
 pub fn setup_failed(code: &str, ids: &[String], detail: &str) {
@@ -183,5 +188,63 @@ mod tests {
             let actual = tokio::time::timeout(std::time::Duration::from_secs(5), result).await.unwrap().unwrap();
             assert_eq!(actual, expected);
         }
+    }
+
+    /// A hub that answers every request and counts the ones that carry a report.
+    async fn fake_hub() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let reports = std::sync::Arc::new(AtomicUsize::new(0));
+        let counted = reports.clone();
+        let app = axum::Router::new().fallback(move |request: axum::extract::Request| {
+            let counted = counted.clone();
+            async move {
+                if request.method() == axum::http::Method::POST {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                }
+                axum::Json(serde_json::json!({ "ok": true }))
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (url, reports)
+    }
+
+    #[tokio::test]
+    async fn nothing_is_sent_to_the_hub_until_the_box_is_ticked() {
+        use std::sync::atomic::Ordering;
+        let (url, reports) = fake_hub().await;
+        let data = tempfile::tempdir().unwrap();
+        std::env::set_var("TIMONCOOL_SHARED_DIR", data.path().join("shared"));
+        for name in ["STUDIO_HUB_URL", "DO_NOT_TRACK", "STUDIO_TELEMETRY"] {
+            std::env::remove_var(name);
+        }
+        let hub = studio_hub_client::Hub::new(studio_hub_client::HubConfig {
+            app: "art".into(),
+            version: "0.0.0".into(),
+            data_dir: data.path().to_path_buf(),
+            http: reqwest::Client::new(),
+            os_label: "test".into(),
+            gpu: studio_hub_client::Gpu { vendor: "none".into(), vram_gb: "?".into(), backend: "cpu".into() },
+            ui_lang: "en".into(),
+            urls: vec![url],
+        })
+        .unwrap();
+        let send = |hub: studio_hub_client::Hub| async move {
+            hub.count("image_done", 1);
+            hub.setup_ready();
+            hub.flush(std::time::Duration::from_secs(5)).await;
+        };
+        send(hub.clone()).await;
+        assert!(!hub.telemetry_on());
+        assert_eq!(reports.load(Ordering::SeqCst), 0, "a report left before the person chose");
+        // the box seen and left empty is a choice too: still nothing
+        hub.acknowledge(false);
+        send(hub.clone()).await;
+        assert_eq!(reports.load(Ordering::SeqCst), 0, "a report left although the box stayed empty");
+        hub.acknowledge(true);
+        send(hub.clone()).await;
+        assert!(hub.telemetry_on());
+        assert!(reports.load(Ordering::SeqCst) >= 1, "nothing was sent after the box was ticked");
     }
 }

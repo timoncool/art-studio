@@ -70,7 +70,32 @@ export type SetupStatus = {
   updates: { id: string; name: string; reason: string }[];
   downloadPending: number; driverOk: boolean; llamaBuild: string; llamaNote: string | null;
   modelsDir: string; freeBytes: number | null; gpu: GpuReport; active: DownloadJob | null;
+  /** How the first run stands: passed once the person left it, and how. */
+  firstRun: { passed: boolean; how: FirstRunHow | null; lowMemory: boolean };
 };
+export type FirstRunHow = "installed" | "look_around" | "cloud" | "mixed" | "own_models";
+export type RunMode = "local" | "cloud" | "mixed";
+export type FirstRunExit = "cloud" | "look_around" | "check_again";
+export type FirstRunFile = { id: string; name: string; role: string; bytes: number; presence: "installed" | "outdated" | "missing" | "unrecognised"; required: boolean };
+export type FirstRunSet = {
+  id: string; name: string; role: string; role_text: string; families: string[]; for_gb: { from: number; with_swap_from: number };
+  compat: { state: "works" | "installs_wont_run" | "not_supported"; text: string }; recommended: boolean; missing_bytes: number; complete: boolean;
+};
+/** The first run's account of this computer (`GET /first-run`). */
+export type FirstRunReport = {
+  passed: boolean; how: FirstRunHow | null; low_memory: boolean; mode: RunMode;
+  gpu: { name: string | null; vram_bytes: number }; ram_bytes: number;
+  verdict: "ready" | "slow" | "cannot"; reason: string; exits: FirstRunExit[];
+  recommended_set: string | null; free_bytes: number | null;
+  minimum: null | {
+    set: string; family: string; name: string; quant: string; fit: string; files: FirstRunFile[];
+    builds: { id: string; name: string; bytes: number; installed: boolean }[]; missing_bytes: number; gated: boolean;
+  };
+  sets: FirstRunSet[];
+};
+export type PrivacyRow = { id: string; what: string; to: string; on: boolean; how_off: string };
+export type ConsentId = "download" | "memory";
+export type Privacy = { rows: PrivacyRow[]; consents: { id: ConsentId; given: boolean; text: string }[] };
 export type ImportResult = { imported: string[]; files: number; errors: string[]; status: SetupStatus };
 
 /** A refusal of the download and removal routes: a code for the window's text and a detail for the journal. */
@@ -178,6 +203,15 @@ export const api = {
   setupRemove: (ids: string[]) => setupPost<{ removed: string[]; freedBytes: number; errors: string[]; status: SetupStatus }>("/setup/remove", { ids }),
   setupOpenModels: () => setupPost<{ path: string }>("/setup/open-models", {}),
   hwSnapshot: () => getPolled<HwSnapshot>("/hw/snapshot"),
+  firstRun: () => getPolled<FirstRunReport>("/first-run"),
+  firstRunRecheck: () => setupPost<FirstRunReport>("/first-run/recheck", {}),
+  firstRunMode: (mode: RunMode) => setupPost<FirstRunReport>("/first-run/mode", { mode }).then(selectionChanged),
+  firstRunLowMemory: (on: boolean) => setupPost<FirstRunReport>("/first-run/low-memory", { on }),
+  firstRunStart: () => setupPost<{ download?: DownloadJob; installed?: boolean }>("/first-run/start", {}),
+  firstRunRecommendedSet: () => setupPost<{ download?: DownloadJob; installed?: boolean }>("/first-run/recommended-set", {}),
+  firstRunFinish: (how: FirstRunHow) => setupPost<FirstRunReport>("/first-run/finish", { how }),
+  privacy: () => getPolled<Privacy>("/privacy"),
+  setConsent: (id: ConsentId, given: boolean) => setupPost<Privacy>(`/consents/${id}`, { given }),
   setupBrowse: (id?: string) => setupPost<ImportResult & { picked: boolean }>("/setup/browse", id ? { id } : {}),
   /** Sets a slot of the selection directly: {key,value} -> active.json. */
   setSelection: (key: string, value: string) => postJson<Selection>("/engine/select", { key, value }).then(selectionChanged),

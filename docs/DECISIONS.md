@@ -266,3 +266,20 @@ task is made whole again, a picture that was already made included. A task the s
     guidance, sampler, scheduler and engine settings take the new model's defaults, and what the person tuned for
     the previous model is kept for that model and returns when it is chosen again. The notice of the switch lists
     every value that changed or was switched off, and its Undo brings all of them back at once.
+44. **The first run waits for the least model of the card, and `ready` keeps meaning "pictures can be made here".**
+    The least model is the smallest family (by the card it needs, `least_card_bytes`; ties keep the order the set
+    names them) of the set offered for the card (`recommend_from_gb`), with the engine build for the platform; on
+    8 GB and below that is FLUX.3 Image Klein, on 24 GB Qwen-Image 2.1 Turbo, with no card the light set. The
+    quantization is the one the card holds, or the smallest with the low-memory choice. These components are
+    required while the mode is local, the card can run the least model (below the set's `with_swap_from` it
+    cannot) and no model that works here is on disk whole. The rule is `families::minimum`, pure over the
+    document, the card's memory, the engines and the disk, so tests need no hardware.
+45. **How the first run is left is its own fact** (`first-run.json`: passed, how, low memory), apart from `ready`:
+    the cloud, "mixed" and "just look around" leave it without models, and the window opens on `ready` or
+    `passed`. A computer that cannot run the least model is not held back: its exits are the cloud, looking
+    around, and checking again, and no download is required.
+46. **Statistics are off until the box is ticked.** The hub client counts and sends only after a recorded
+    choice and while it is on; the window used to record the default (on) for an install that never saw the box.
+    The first-run box starts unticked, leaving the first run records the box as it stands, and nothing records a
+    choice on the person's behalf. Consents ("do not ask again" for downloads and for a model using the
+    computer's memory) are kept in `consents.json` and taken back in Settings, Privacy.

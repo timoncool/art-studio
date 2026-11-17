@@ -182,16 +182,12 @@ fn install_now(doc: &Doc, root: &Path, models_root: &Path, downloads: &Downloads
     Ok(json!({ "download": job, "ids": ids, "bytes": plan.bytes + build_bytes, "free_bytes": crate::setup::free_bytes(models_root), "outdated": outdated, "unrecognised": unrecognised, "wont_run": wont_run }))
 }
 
-/// POST /families/install `{family | set, quant?, only?, update?}` — downloads everything the model or the set
-/// is missing as one job of the downloader: `{download, ids, bytes, free_bytes}`; `{installed: true}` when
-/// nothing is missing. `only` narrows it to the named downloads (one missing part; an empty list is refused); `update` also replaces the
-/// files that are an earlier revision, which without it are only listed in `outdated`; such a file is read
-/// first, and one that is not that revision is left as it is. A file the catalogue does not know at a place of
-/// the install is never fetched over: it is named in `unrecognised`, and when nothing else is left to fetch the
-/// request is refused with 409 `unrecognised_file`, as `/setup/download` does. `wont_run` names the
-/// models of the install that do not work in this build, each with its reason. An error carries its code as
-/// `error` and as `code`.
 pub(super) async fn install(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    install_body(state, body).await
+}
+
+/// The install of `install`, for the routes that start one for the person (the first run's download).
+pub(super) async fn install_body(state: AppState, body: Value) -> Response {
     let to_bin = |paths: &[std::path::PathBuf]| trash::delete_all(paths).map_err(|error| error.to_string());
     let answer = tokio::task::spawn_blocking(move || install_now(families::doc(), &state.repo_root, &state.models_root, &state.downloads, &EngineRuns::of(&state.engines), &body, &to_bin)).await;
     match joined(answer) {
