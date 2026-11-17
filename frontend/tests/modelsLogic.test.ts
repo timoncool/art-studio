@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { ModelCard } from "../src/lib/art";
-import { CatalogFailure, type Example, type SourceInfo } from "../src/lib/catalog";
+import type { DownloadJob } from "../src/lib/api";
+import { CatalogFailure, type Asset, type Example, type Kind, type SourceInfo } from "../src/lib/catalog";
 import {
-  baseWord, blurRadius, clampTile, coverWork, dateWord, exampleRecipe, failureView, familiesFor, fileInstalled, filtersFor, matchesWord, PAGE_SIZE,
-  programFamilies, recognise, searchQuery, setFor, sizeAccepted, stepIndex, TILE_DEFAULT, TILE_MAX, TILE_MIN, toggleFamily, versionMarks, wantsKey, withTriggers,
+  baseWord, blurRadius, clampTile, columnsFor, coverWork, dateWord, DELETE_ARM_MS, deleteArmsIn, downloaderFree, downloadsSum, dueDeletes, exampleLoras, exampleRecipe, failureView,
+  familiesFor, fileJobId, filtersFor, installCheck, isLink, loraCard, matchesWord, PAGE_SIZE, plainText, primaryFile, programFamilies, recognise, rowsShown, searchQuery, setFor,
+  shownAssets, siteFamilies, sizeAccepted, stepIndex, TILE_DEFAULT, TILE_MAX, TILE_MIN, tileMark, toggleFamily, UNDO_MS, versionMarks, wantsKey, withTriggers,
 } from "../src/components/models/modelsLogic";
 
 const civitai = { id: "civitai", many_families: true, sorts: ["downloads", "newest", "rating"], periods: true, adult_toggle: true } as SourceInfo;
@@ -125,25 +127,158 @@ describe("tiles", () => {
 });
 
 describe("what is installed", () => {
-  const file = { sha256: "ABCDEF", name: "model.gguf", bytes: 100 };
-
-  it("matches a file by its hash, whatever the case", () => {
-    expect(fileInstalled(file, [{ sha256: "abcdef", name: "renamed.gguf", bytes: 100 }])).toBe(true);
-    expect(fileInstalled(file, [{ sha256: "000000", name: "model.gguf", bytes: 100 }])).toBe(false);
-  });
-
-  it("matches by name and size when a side has no hash", () => {
-    expect(fileInstalled(file, [{ sha256: null, name: "model.gguf", bytes: 100 }])).toBe(true);
-    expect(fileInstalled({ ...file, sha256: null }, [{ sha256: "abcdef", name: "model.gguf", bytes: 101 }])).toBe(false);
-    expect(fileInstalled(file, [])).toBe(false);
-  });
-
-  it("marks the versions in the library and the ones newer than them", () => {
-    const versions = [{ files: [{ ...file, sha256: "v3" }] }, { files: [{ ...file, sha256: "v2" }] }, { files: [{ ...file, sha256: "v1" }] }];
-    expect(versionMarks(versions, [{ sha256: "v2", name: "x", bytes: 1 }])).toEqual([
+  it("marks the versions the service found in the library and the ones newer than them", () => {
+    expect(versionMarks([{ installed: null }, { installed: "asset-2" }, { installed: null }])).toEqual([
       { inLibrary: false, newer: true }, { inLibrary: true, newer: false }, { inLibrary: false, newer: false },
     ]);
-    expect(versionMarks(versions, [])).toEqual([{ inLibrary: false, newer: false }, { inLibrary: false, newer: false }, { inLibrary: false, newer: false }]);
+    expect(versionMarks([{ installed: null }, { installed: null }])).toEqual([{ inLibrary: false, newer: false }, { inLibrary: false, newer: false }]);
+  });
+
+  it("frames a tile as installed, and as outdated once its page shows a newer version", () => {
+    expect(tileMark({ installed: null }, null)).toBeNull();
+    expect(tileMark({ installed: null }, [{ installed: null }])).toBeNull();
+    expect(tileMark({ installed: "a" }, null)).toBe("installed");
+    expect(tileMark({ installed: "a" }, [{ installed: "a" }, { installed: null }])).toBe("installed");
+    expect(tileMark({ installed: "a" }, [{ installed: null }, { installed: "a" }])).toBe("outdated");
+  });
+
+  it("orders and filters the installed files, without the ones being deleted", () => {
+    const asset = (id: string, name: string, kind: Kind, bytes: number, installed_at: number | null) => ({ id, name, kind, bytes, installed_at }) as Asset;
+    const all = [asset("a", "Beta", "lora", 10, 100), asset("b", "alpha", "lora", 30, 300), asset("c", "Gamma", "checkpoint", 20, null)];
+    const ids = (found: Asset[]) => found.map((one) => one.id);
+    expect(ids(shownAssets([...all], null, "", "date", new Set()))).toEqual(["b", "a", "c"]);
+    expect(ids(shownAssets([...all], null, "", "name", new Set()))).toEqual(["b", "a", "c"]);
+    expect(ids(shownAssets([...all], null, "", "size", new Set()))).toEqual(["b", "c", "a"]);
+    expect(ids(shownAssets([...all], "lora", "", "size", new Set()))).toEqual(["b", "a"]);
+    expect(ids(shownAssets([...all], null, " ALP ", "date", new Set()))).toEqual(["b"]);
+    expect(ids(shownAssets([...all], null, "", "date", new Set(["b"])))).toEqual(["a", "c"]);
+  });
+});
+
+describe("the base filter of a site", () => {
+  const set = (family: string, engine: string, place: "local" | "cloud" = "local") => ({ family, name: family.toUpperCase(), engine, place });
+
+  it("offers the families of the local sets and never the test engine's", () => {
+    const sets = [set("krea2-turbo", "sdcpp"), set("mock", "mock"), set("qwen-image-21", "sdcpp"), set("gpt-image", "openrouter", "cloud")];
+    expect(siteFamilies(sets).map((family) => family.id)).toEqual(["krea2-turbo", "qwen-image-21"]);
+    expect(programFamilies(sets).map((family) => family.id)).toContain("mock");
+  });
+
+  it("starts a site's filters without the test family", () => {
+    const families = siteFamilies([set("mock", "mock"), set("krea2-turbo", "sdcpp")]).map((family) => family.id);
+    expect(filtersFor(civitai, families).families).toEqual(["krea2-turbo"]);
+    expect(searchQuery(civitai, filtersFor(civitai, families), false, null)).not.toContain("mock");
+    expect(filtersFor(civitai, siteFamilies([set("mock", "mock")]).map((family) => family.id)).families).toEqual([]);
+  });
+});
+
+describe("a pasted address", () => {
+  it("tells an address from a word and from an id being typed", () => {
+    expect(isLink(" https://civitai.com/models/5 ")).toBe(true);
+    expect(isLink("huggingface.co/owner/name")).toBe(true);
+    expect(isLink("owner/name")).toBe(false);
+    expect(isLink("cat")).toBe(false);
+  });
+});
+
+describe("a description of a site", () => {
+  it("drops the front matter, the tags and the marks of Markdown and keeps the words", () => {
+    const raw = "---\nlicense: mit\ntags:\n- lora\n---\n# Krea LoRA\n\n<p align=\"center\"><img src=\"x.png\"></p>\n\nA **bold** and *soft* style, see [the guide](https://example.com).\n\n![sample](a.png)\n\n```\ntrigger: krea\n```\n<!-- hidden -->";
+    expect(plainText(raw)).toBe("Krea LoRA\n\nA bold and soft style, see the guide.\n\ntrigger: krea");
+  });
+
+  it("turns the breaks and the entities of HTML into text and runs no tag", () => {
+    expect(plainText("<p>one &amp; two</p><p>three<br>four &lt;b&gt;</p><script>alert(1)</script>")).toBe("one & two\nthree\nfour <b>");
+    expect(plainText("plain words_with_underscores and 2 * 3 * 4")).toBe("plain words_with_underscores and 2 * 3 * 4");
+    expect(plainText("&#8212; &#99999999999;")).toBe("— &#99999999999;");
+  });
+});
+
+describe("the grid that draws only what is near", () => {
+  it("counts the columns of a width", () => {
+    expect(columnsFor(0, 220, 12)).toBe(1);
+    expect(columnsFor(220, 220, 12)).toBe(1);
+    expect(columnsFor(452, 220, 12)).toBe(2);
+    expect(columnsFor(1000, 220, 12)).toBe(4);
+  });
+
+  it("draws the rows in view with spare ones and keeps the height of the rest", () => {
+    expect(rowsShown(0, 4, 300, 12, 0, 600)).toEqual({ first: 0, last: -1, before: 0, after: 0 });
+    expect(rowsShown(4000, 4, 300, 12, 0, 600)).toEqual({ first: 0, last: 3, before: 0, after: 996 * 312 });
+    expect(rowsShown(4000, 4, 300, 12, 31200, 600)).toEqual({ first: 98, last: 103, before: 98 * 312, after: 896 * 312 });
+    expect(rowsShown(10, 4, 300, 12, 99999, 600)).toEqual({ first: 2, last: 2, before: 624, after: 0 });
+  });
+});
+
+describe("the downloads", () => {
+  const job = (status: DownloadJob["status"], downloaded: number, total: number, speedBps = 0) => ({ id: "j1", status, downloaded, total, speedBps });
+
+  it("names a file's download as the downloader does", () => {
+    expect(fileJobId({ source: "civitai", entry: "5", version: "9", file: "a.safetensors" })).toBe("catalog:civitai:5:9:a.safetensors");
+  });
+
+  it("sums the running download and the waiting files against the free space", () => {
+    expect(downloadsSum(job("downloading", 40, 100, 7), [{ bytes: 50 }, { bytes: 25 }], 1000)).toEqual({ count: 3, total: 175, done: 40, left: 135, speed: 7, free: 1000, short: 0 });
+    expect(downloadsSum(job("paused", 40, 100, 7), [], 10)).toEqual({ count: 1, total: 100, done: 40, left: 60, speed: 0, free: 10, short: 50 });
+    expect(downloadsSum(job("completed", 100, 100), [{ bytes: 50 }], null)).toEqual({ count: 1, total: 50, done: 0, left: 50, speed: 0, free: null, short: 0 });
+    expect(downloadsSum(null, [], 5).count).toBe(0);
+  });
+
+  it("starts the next file only when no download would be replaced", () => {
+    expect(downloaderFree(null, null)).toBe(true);
+    expect(downloaderFree(job("completed", 1, 1), null)).toBe(true);
+    expect(downloaderFree(job("downloading", 0, 1), null)).toBe(false);
+    expect(downloaderFree(job("paused", 0, 1), null)).toBe(false);
+    expect(downloaderFree(job("failed", 0, 1), null)).toBe(false);
+    expect(downloaderFree(job("failed", 0, 1), "j1")).toBe(true);
+    expect(downloaderFree(job("downloading", 0, 1), "j1")).toBe(false);
+  });
+
+  it("knows before a download what cannot be checked, whether a key is missing and whether the disk has room", () => {
+    const file = { bytes: 100, sha256: "ab", needs_key: true };
+    expect(installCheck(file, { key_set: true }, 500)).toEqual({ missing: [], needsKey: false, short: 0 });
+    expect(installCheck(file, { key_set: false }, 60)).toEqual({ missing: [], needsKey: true, short: 40 });
+    expect(installCheck({ bytes: 0, sha256: null, needs_key: null }, undefined, null)).toEqual({ missing: ["size", "sha256"], needsKey: false, short: 0 });
+  });
+});
+
+describe("the deletion of a file", () => {
+  it("arms the Delete button a second and a half after the question appears", () => {
+    expect(DELETE_ARM_MS).toBe(1500);
+    expect(deleteArmsIn(1000, 1000)).toBe(1500);
+    expect(deleteArmsIn(1000, 2499)).toBe(1);
+    expect(deleteArmsIn(1000, 2500)).toBe(0);
+    expect(deleteArmsIn(1000, 9000)).toBe(0);
+  });
+
+  it("sends a deletion only when the time of Undo is out", () => {
+    const staged = [{ asset: { id: "a" } as Asset, at: 1000 }, { asset: { id: "b" } as Asset, at: 5000 }];
+    expect(UNDO_MS).toBeGreaterThanOrEqual(6000);
+    expect(dueDeletes(staged, 1000 + UNDO_MS - 1)).toEqual([]);
+    expect(dueDeletes(staged, 1000 + UNDO_MS).map((one) => one.asset.id)).toEqual(["a"]);
+    expect(dueDeletes(staged, Infinity).map((one) => one.asset.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("the LoRAs of an example", () => {
+  it("lists the named LoRAs once each with their weights", () => {
+    expect(exampleLoras(example({ params: { loras: [{ name: " Detail ", weight: 0.8 }, { name: "detail", weight: 1 }, { name: "" }, null, { name: "Glow", weight: "x" }] } }))).toEqual([
+      { name: "Detail", weight: 0.8 }, { name: "Glow", weight: null },
+    ]);
+    expect(exampleLoras(example({ params: {} }))).toEqual([]);
+  });
+
+  it("takes the one LoRA with exactly the name and no near one", () => {
+    const cards = [{ name: "Detail Tweaker", kind: "lora" as const }, { name: "detail", kind: "lora" as const }, { name: "Detail", kind: "checkpoint" as const }];
+    expect(loraCard(" DETAIL ", cards)).toBe(cards[1]);
+    expect(loraCard("Detail Tweak", cards)).toBeNull();
+    expect(loraCard("detail", [...cards, { name: "Detail", kind: "lora" as const }])).toBeNull();
+  });
+
+  it("takes the primary file of a version, else the first", () => {
+    expect(primaryFile([{ primary: false, name: "a" }, { primary: true, name: "b" }])).toMatchObject({ name: "b" });
+    expect(primaryFile([{ primary: false, name: "a" }])).toMatchObject({ name: "a" });
+    expect(primaryFile([])).toBeNull();
   });
 });
 

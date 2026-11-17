@@ -1,0 +1,112 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { ExternalLink, KeyRound, Loader2, Pause, Play, RotateCw, X } from "lucide-react";
+import ConfirmDialog from "../ConfirmDialog";
+import type { DownloadJob } from "../../lib/api";
+import { named } from "../../lib/a11y";
+import { fmtBytes } from "../../lib/format";
+import { useDownloadErrorText } from "../../lib/setupText";
+import type { ModelInstall } from "../create/useModelInstall";
+import { useAssets } from "./assetsStore";
+import { downloadsSum, wantsKey } from "./modelsLogic";
+import { useModels } from "./modelsStore";
+
+const PHASES = { waiting: "downloads.phaseWaiting", verify: "downloads.phaseVerify", download: "downloads.phaseDownload", extract: "downloads.phaseExtract", "": "downloads.phaseStarting" } as const;
+
+/** The site a download's file is of: the downloader's id of such a file starts with `catalog:<source>:`. */
+const siteOf = (job: DownloadJob): string | null => /^catalog:([^:]+):/.exec(job.ids[0] ?? "")?.[1] ?? null;
+
+/** Every download at the bottom of the screen: the one that runs or is stopped, the files that wait for it, their sum and the free space. */
+export default function DownloadsBar({ install }: { install: ModelInstall }) {
+  const { t } = useTranslation();
+  const errText = useDownloadErrorText();
+  const waiting = useAssets((s) => s.waiting);
+  const aside = useAssets((s) => s.aside);
+  const placed = useAssets((s) => s.placed);
+  const sources = useModels((s) => s.sources);
+  const [dropping, setDropping] = useState<DownloadJob | null>(null);
+  const active = install.status?.active;
+  const job = active && active.status !== "completed" && active.id !== aside ? active : null;
+  const free = install.status ? install.status.freeBytes : null;
+  const sum = downloadsSum(job, waiting, free);
+  if (sum.count === 0) return null;
+
+  const running = job?.status === "downloading";
+  const site = job ? sources.find((source) => source.id === siteOf(job)) : undefined;
+  const place = job ? placed[job.ids[0]] : undefined;
+  const drop = (one: DownloadJob) => {
+    if (one.status === "downloading") install.pause();
+    useAssets.getState().setAside(one.id);
+    setDropping(null);
+  };
+  const state = !job ? ""
+    : running ? t(PHASES[job.phase])
+    : job.status === "paused" ? t("downloads.paused")
+    : job.status === "interrupted" ? t("downloads.interrupted")
+    : errText(job.errorCode);
+  const pct = job && job.total > 0 ? Math.min(100, (job.downloaded / job.total) * 100) : 0;
+
+  return (
+    <section className="md-bar" aria-label={t("models.bar.title")}>
+      <div className="md-bar-sum" aria-live="polite">
+        <span className="md-kick">{t("models.bar.title")}</span>
+        <span className="mono">{t("models.bar.sum", { count: sum.count, done: fmtBytes(sum.done), total: fmtBytes(sum.total) })}</span>
+        {sum.speed > 0 && <span className="mono">{t("downloads.speed", { speed: fmtBytes(sum.speed) })}</span>}
+        <span className="md-grow" />
+        <span className={`mono${sum.short > 0 ? " bad" : ""}`}>
+          {sum.free === null ? t("downloads.freeUnknown") : sum.short > 0 ? t("downloads.noSpace", { need: fmtBytes(sum.left), free: fmtBytes(sum.free) }) : t("downloads.free", { size: fmtBytes(sum.free) })}
+        </span>
+        {waiting.length > 1 && <button type="button" className="md-btn" onClick={() => waiting.forEach((one) => useAssets.getState().drop(one.ask))}>{t("models.bar.clear", { count: waiting.length })}</button>}
+      </div>
+      <ul className="md-bar-rows">
+        {job && (
+          <li className="md-bar-row">
+            {running && <Loader2 size={14} className="animate-spin" />}
+            <span className="md-bar-text">
+              <b title={job.label ?? undefined}>{job.label ?? t("models.bar.program")}</b>
+              <small className={job.status === "failed" ? "bad" : ""} title={job.error ?? undefined}>
+                {state}
+                {job.total > 0 && <span className="mono">{t("downloads.progress", { done: fmtBytes(job.downloaded), total: fmtBytes(job.total) })}</span>}
+                {running && job.waitingS > 0 && <span>{t("downloads.waitingServer", { s: job.waitingS })}</span>}
+                {place && <span className="mono" title={place}>{t("models.bar.to", { path: place })}</span>}
+              </small>
+              {job.status === "failed" && job.error && <small className="md-bar-cause">{job.error}</small>}
+              {job.total > 0 && <span className="cr-dl-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}><i style={{ width: `${pct}%` }} /></span>}
+            </span>
+            {job.status === "failed" && site && wantsKey(site) && (
+              <button type="button" className="md-btn" onClick={() => useModels.getState().setKeysOf(site.id)}><KeyRound size={14} />{t("models.keys.open", { site: site.name })}</button>
+            )}
+            {running
+              ? <button type="button" className="md-btn" onClick={install.pause}><Pause size={14} />{t("downloads.pause")}</button>
+              : <button type="button" className="md-btn" onClick={() => { void install.start(job.ids); }}>
+                  {job.status === "failed" ? <RotateCw size={14} /> : <Play size={14} />}{job.status === "failed" ? t("models.error.retry") : t("downloads.resume")}
+                </button>}
+            <button type="button" className="md-icon" {...named(t("models.bar.drop"))} onClick={() => (job.downloaded > 0 ? setDropping(job) : drop(job))}><X size={16} /></button>
+          </li>
+        )}
+        {waiting.map((one) => {
+          const keyed = sources.find((source) => source.id === one.problem?.keyOf);
+          return (
+            <li key={`${one.ask.source}:${one.ask.entry}:${one.ask.version}:${one.ask.file}`} className="md-bar-row">
+              <span className="md-bar-text">
+                <b title={one.name}>{one.name}</b>
+                <small className={one.problem ? "bad" : ""}>
+                  {one.problem ? one.problem.text ?? t("models.error.offline") : t("models.bar.waits")}
+                  {one.bytes > 0 && <span className="mono">{fmtBytes(one.bytes)}</span>}
+                </small>
+              </span>
+              {keyed && <button type="button" className="md-btn" onClick={() => useModels.getState().setKeysOf(keyed.id)}><KeyRound size={14} />{t("models.keys.open", { site: keyed.name })}</button>}
+              {one.problem?.url && <a className="md-btn" href={one.problem.url} target="_blank" rel="noreferrer"><ExternalLink size={14} />{t("models.openSite")}</a>}
+              {one.problem && <button type="button" className="md-btn" onClick={() => useAssets.getState().retry(one.ask)}><RotateCw size={14} />{t("models.error.retry")}</button>}
+              <button type="button" className="md-icon" {...named(t("models.bar.drop"))} onClick={() => useAssets.getState().drop(one.ask)}><X size={16} /></button>
+            </li>
+          );
+        })}
+      </ul>
+      {dropping && (
+        <ConfirmDialog danger title={t("models.bar.dropTitle", { name: dropping.label ?? t("models.bar.program") })} message={t("models.bar.dropPart", { size: fmtBytes(dropping.downloaded) })}
+          confirmLabel={t("models.bar.drop")} onConfirm={() => drop(dropping)} onCancel={() => setDropping(null)} />
+      )}
+    </section>
+  );
+}

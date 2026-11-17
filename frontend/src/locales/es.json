@@ -535,7 +535,8 @@
     "placeholder": "Buscar una acción: crear, biblioteca, ajustes…",
     "none": "No se encontró nada",
     "groups": {
-      "window": "Ventana"
+      "window": "Ventana",
+      "models": "Modelos"
     }
   },
   "models": {
@@ -624,7 +625,85 @@
     },
     "mark": {
       "inLibrary": "En la biblioteca",
-      "newer": "Más nueva"
+      "newer": "Más nueva",
+      "outdated": "Hay una versión más nueva"
+    },
+    "adultLevel": "Nivel adulto {{level}}",
+    "nothingFor": "Nada para «{{word}}».",
+    "resetFilters": "Restablecer los filtros",
+    "command": {
+      "tab": "Modelos: {{name}}",
+      "pause": "Pausar la descarga",
+      "resume": "Continuar la descarga"
+    },
+    "own": {
+      "sets": "Conjuntos del estudio",
+      "files": "Archivos de los sitios",
+      "file": "Archivo",
+      "sort": {
+        "date": "Primero los nuevos",
+        "name": "Por nombre",
+        "size": "Primero los grandes"
+      },
+      "sum": "Archivos: {{count}} · {{size}}",
+      "rescan": "Revisar las carpetas",
+      "rescanHint": "Tomar los archivos puestos a mano en las carpetas de modelos",
+      "pending": "Archivos nuevos que aún se están escribiendo: {{count}}. Revisa las carpetas cuando estén completos.",
+      "emptyTitle": "Aún no hay archivos de los sitios",
+      "emptyHint": "Busca un modelo o un LoRA en un sitio, o pon un archivo en la carpeta de modelos y revisa las carpetas.",
+      "find": "Buscar en {{site}}",
+      "verified": "Comprobado con el hash que indicó el sitio",
+      "unverified": "Sin comprobar con un hash del sitio",
+      "copies": "Otras copias de este archivo: {{count}}",
+      "page": "Página en el catálogo",
+      "show": "Mostrar en Míos",
+      "noExamples": "No se guardaron ejemplos con este archivo."
+    },
+    "delete": {
+      "title": "¿Eliminar {{name}}?",
+      "frees": "Libera {{size}}.",
+      "toBin": "El archivo va a la papelera del sistema.",
+      "confirm": "Eliminar",
+      "ask": "Eliminar · libera {{size}}",
+      "done": "Eliminado: {{name}}",
+      "undo": "Deshacer",
+      "failed": "El archivo no se eliminó: {{why}}"
+    },
+    "bar": {
+      "title": "Descargas",
+      "program": "Partes del estudio",
+      "sum": "{{count}} · {{done}} de {{total}}",
+      "waits": "Espera en la cola",
+      "stopped": "Detenida",
+      "to": "a {{path}}",
+      "drop": "Quitar de la cola",
+      "dropTitle": "¿Quitar «{{name}}» de la cola?",
+      "dropPart": "La descarga se detiene. Los {{size}} ya descargados quedan en la carpeta de modelos como archivo incompleto.",
+      "clear": "Vaciar la cola ({{count}})"
+    },
+    "install": {
+      "title": "Descargar el archivo",
+      "notStated": "el sitio no lo indica",
+      "hash": "Hash de comprobación",
+      "inFile": "El propio archivo dice",
+      "reading": "Leyendo la cabecera del archivo…",
+      "unread": "No se leyó la cabecera del archivo: {{why}}",
+      "unverified": "El sitio no indicó {{what}}: la descarga no se puede comprobar.",
+      "missing": {
+        "size": "el tamaño",
+        "sha256": "el hash SHA-256"
+      },
+      "unchecked": "Descargar sin comprobar",
+      "start": "Descargar · {{size}}"
+    },
+    "loras": {
+      "title": "LoRA del ejemplo",
+      "why": "El ejemplo se hizo con estos LoRA. Los que faltan en la biblioteca se pueden descargar antes.",
+      "looking": "Buscando en el sitio…",
+      "manual": "Mira su página antes de descargar",
+      "absent": "El sitio no tiene un LoRA con exactamente este nombre",
+      "without": "Al generador sin ellos",
+      "install": "Descargar {{count}} · {{size}} y abrir"
     },
     "licence": {
       "commercialYes": "Se permite el uso comercial",
@@ -657,6 +736,7 @@
       "search": "buscar",
       "move": "entre tarjetas",
       "open": "abrir",
+      "delete": "eliminar",
       "close": "cerrar"
     }
   }

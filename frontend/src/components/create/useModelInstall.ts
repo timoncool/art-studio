@@ -24,6 +24,8 @@ export type ModelInstall = {
   ask: (ids: string[] | null) => void;
   start: (ids: string[]) => Promise<void>;
   pause: () => void;
+  /** Reads the status again: a download started outside this hook shows at once. */
+  refresh: () => Promise<unknown>;
   view: (card: Pick<ModelCard, "components">) => InstallView;
 };
 
@@ -54,5 +56,5 @@ export function useModelInstall(onSettled: () => void): ModelInstall {
       : `${t("create.notInstalled")}${need.bytes > 0 ? ` · ${fmtBytes(need.bytes)}` : ""}`;
     return { need, job, running, paused, failed, pct, line, cause: failed ? job.error ?? undefined : undefined };
   };
-  return { status, downloading, asking, error, ask: setAsking, start, pause, view };
+  return { status, downloading, asking, error, ask: setAsking, start, pause, refresh, view };
 }

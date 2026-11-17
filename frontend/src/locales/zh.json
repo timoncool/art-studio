@@ -531,7 +531,8 @@
     "placeholder": "查找操作：创作、作品库、设置…",
     "none": "未找到",
     "groups": {
-      "window": "窗口"
+      "window": "窗口",
+      "models": "模型"
     }
   },
   "models": {
@@ -620,7 +621,85 @@
     },
     "mark": {
       "inLibrary": "已在库中",
-      "newer": "更新"
+      "newer": "更新",
+      "outdated": "有更新的版本"
+    },
+    "adultLevel": "成人级别 {{level}}",
+    "nothingFor": "没有找到“{{word}}”。",
+    "resetFilters": "重置筛选",
+    "command": {
+      "tab": "模型：{{name}}",
+      "pause": "暂停下载",
+      "resume": "继续下载"
+    },
+    "own": {
+      "sets": "工作室的套件",
+      "files": "来自站点的文件",
+      "file": "文件",
+      "sort": {
+        "date": "最新在前",
+        "name": "按名称",
+        "size": "最大在前"
+      },
+      "sum": "文件：{{count}} · {{size}}",
+      "rescan": "重新扫描文件夹",
+      "rescanHint": "收录手动放入模型文件夹的文件",
+      "pending": "仍在写入的新文件：{{count}}。写完后请重新扫描。",
+      "emptyTitle": "还没有来自站点的文件",
+      "emptyHint": "在站点上找一个模型或 LoRA，或把文件放进模型文件夹后重新扫描。",
+      "find": "在 {{site}} 上搜索",
+      "verified": "已与站点给出的哈希核对",
+      "unverified": "未与站点的哈希核对",
+      "copies": "此文件的其他副本：{{count}}",
+      "page": "目录中的页面",
+      "show": "在“我的”中显示",
+      "noExamples": "此文件没有保存示例。"
+    },
+    "delete": {
+      "title": "删除 {{name}}？",
+      "frees": "将释放 {{size}}。",
+      "toBin": "文件会移到系统回收站。",
+      "confirm": "删除",
+      "ask": "删除 · 释放 {{size}}",
+      "done": "已删除：{{name}}",
+      "undo": "撤销",
+      "failed": "文件未删除：{{why}}"
+    },
+    "bar": {
+      "title": "下载",
+      "program": "工作室的组件",
+      "sum": "{{count}} · {{done}} / {{total}}",
+      "waits": "在队列中等待",
+      "stopped": "已停止",
+      "to": "到 {{path}}",
+      "drop": "从队列中移除",
+      "dropTitle": "把“{{name}}”从队列中移除？",
+      "dropPart": "下载会停止。已下载的 {{size}} 会作为未完成的文件留在模型文件夹里。",
+      "clear": "清空队列（{{count}}）"
+    },
+    "install": {
+      "title": "下载文件",
+      "notStated": "站点未给出",
+      "hash": "核对用的哈希",
+      "inFile": "文件自身写明",
+      "reading": "正在读取文件头…",
+      "unread": "未能读取文件头：{{why}}",
+      "unverified": "站点没有给出{{what}}：下载的内容无法核对。",
+      "missing": {
+        "size": "大小",
+        "sha256": "SHA-256 哈希"
+      },
+      "unchecked": "不核对直接下载",
+      "start": "下载 · {{size}}"
+    },
+    "loras": {
+      "title": "示例用到的 LoRA",
+      "why": "这个示例是用这些 LoRA 生成的。库里没有的可以先下载。",
+      "looking": "正在站点上查找…",
+      "manual": "下载前请先看它的页面",
+      "absent": "站点上没有名称完全相同的 LoRA",
+      "without": "不带它们送到生成器",
+      "install": "下载 {{count}} 个 · {{size}} 并打开"
     },
     "licence": {
       "commercialYes": "允许商业使用",
@@ -653,6 +732,7 @@
       "search": "搜索",
       "move": "在卡片间移动",
       "open": "打开",
+      "delete": "删除",
       "close": "关闭"
     }
   }

@@ -535,7 +535,8 @@
     "placeholder": "Chercher une action : créer, bibliothèque, réglages…",
     "none": "Aucun résultat",
     "groups": {
-      "window": "Fenêtre"
+      "window": "Fenêtre",
+      "models": "Modèles"
     }
   },
   "models": {
@@ -624,7 +625,85 @@
     },
     "mark": {
       "inLibrary": "Dans la bibliothèque",
-      "newer": "Plus récente"
+      "newer": "Plus récente",
+      "outdated": "Une version plus récente existe"
+    },
+    "adultLevel": "Niveau adulte {{level}}",
+    "nothingFor": "Rien pour « {{word}} ».",
+    "resetFilters": "Réinitialiser les filtres",
+    "command": {
+      "tab": "Modèles : {{name}}",
+      "pause": "Mettre le téléchargement en pause",
+      "resume": "Reprendre le téléchargement"
+    },
+    "own": {
+      "sets": "Ensembles du studio",
+      "files": "Fichiers venus des sites",
+      "file": "Fichier",
+      "sort": {
+        "date": "Les plus récents d'abord",
+        "name": "Par nom",
+        "size": "Les plus gros d'abord"
+      },
+      "sum": "Fichiers : {{count}} · {{size}}",
+      "rescan": "Relire les dossiers",
+      "rescanHint": "Prendre les fichiers placés à la main dans les dossiers de modèles",
+      "pending": "Nouveaux fichiers encore en cours d'écriture : {{count}}. Relisez les dossiers quand ils seront complets.",
+      "emptyTitle": "Pas encore de fichiers venus des sites",
+      "emptyHint": "Trouvez un modèle ou un LoRA sur un site, ou placez un fichier dans le dossier des modèles puis relisez les dossiers.",
+      "find": "Chercher sur {{site}}",
+      "verified": "Vérifié avec le hash indiqué par le site",
+      "unverified": "Non vérifié avec un hash du site",
+      "copies": "Autres copies de ce fichier : {{count}}",
+      "page": "Page dans le catalogue",
+      "show": "Afficher dans Mes modèles",
+      "noExamples": "Aucun exemple n'est conservé avec ce fichier."
+    },
+    "delete": {
+      "title": "Supprimer {{name}} ?",
+      "frees": "Cela libère {{size}}.",
+      "toBin": "Le fichier va dans la corbeille du système.",
+      "confirm": "Supprimer",
+      "ask": "Supprimer · libère {{size}}",
+      "done": "Supprimé : {{name}}",
+      "undo": "Annuler",
+      "failed": "Le fichier n'a pas été supprimé : {{why}}"
+    },
+    "bar": {
+      "title": "Téléchargements",
+      "program": "Composants du studio",
+      "sum": "{{count}} · {{done}} sur {{total}}",
+      "waits": "Attend dans la file",
+      "stopped": "Arrêté",
+      "to": "vers {{path}}",
+      "drop": "Retirer de la file",
+      "dropTitle": "Retirer « {{name}} » de la file ?",
+      "dropPart": "Le téléchargement s'arrête. Les {{size}} déjà téléchargés restent dans le dossier des modèles sous forme de fichier incomplet.",
+      "clear": "Vider la file ({{count}})"
+    },
+    "install": {
+      "title": "Télécharger le fichier",
+      "notStated": "non indiqué par le site",
+      "hash": "Hash de vérification",
+      "inFile": "Le fichier lui-même indique",
+      "reading": "Lecture de l'en-tête du fichier…",
+      "unread": "L'en-tête du fichier n'a pas été lu : {{why}}",
+      "unverified": "Le site n'a pas indiqué {{what}} : le téléchargement ne peut pas être vérifié.",
+      "missing": {
+        "size": "la taille",
+        "sha256": "le hash SHA-256"
+      },
+      "unchecked": "Télécharger sans vérification",
+      "start": "Télécharger · {{size}}"
+    },
+    "loras": {
+      "title": "LoRA de l'exemple",
+      "why": "L'exemple a été fait avec ces LoRA. Ceux qui manquent à la bibliothèque peuvent être téléchargés d'abord.",
+      "looking": "Recherche sur le site…",
+      "manual": "Regardez sa page avant de télécharger",
+      "absent": "Le site n'a pas de LoRA portant exactement ce nom",
+      "without": "Vers le générateur sans eux",
+      "install": "Télécharger {{count}} · {{size}} et ouvrir"
     },
     "licence": {
       "commercialYes": "L'usage commercial est autorisé",
@@ -657,6 +736,7 @@
       "search": "chercher",
       "move": "entre les vignettes",
       "open": "ouvrir",
+      "delete": "supprimer",
       "close": "fermer"
     }
   }

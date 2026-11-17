@@ -2,14 +2,9 @@ import { create } from "zustand";
 import type { Card, Entry, SourceInfo } from "../../lib/catalog";
 import { catalog } from "../../lib/catalogClient";
 import { useCreate } from "../create/createStore";
-import {
-  clampTile, failureView, filtersFor, programFamilies, searchQuery, TILE_DEFAULT, toggleFamily,
-  type FailureView, type Filters, type InstalledFile,
-} from "./modelsLogic";
+import { clampTile, failureView, filtersFor, searchQuery, siteFamilies, tileMark, TILE_DEFAULT, toggleFamily, type FailureView, type Filters, type TileMark } from "./modelsLogic";
 
 export const MINE = "mine";
-/** The files of the sites the library holds. The service has no list of installed assets yet, so none is known. */
-export const INSTALLED: readonly InstalledFile[] = [];
 
 const ADULT_KEY = "art-studio:models-adult";
 const TILE_KEY = "art-studio:models-tile";
@@ -47,6 +42,8 @@ type State = {
   entryPhase: Phase;
   entryProblem: FailureView | null;
   version: string | null;
+  /** The frame of a tile whose page was read, by `source:id`: the page knows more than the tile's card. */
+  marks: Record<string, TileMark | null>;
   /** The source whose key sheet is open. */
   keysOf: string | null;
   init: () => Promise<void>;
@@ -62,6 +59,8 @@ type State = {
   more: () => Promise<void>;
   retryMore: () => Promise<void>;
   open: (opened: Opened) => Promise<void>;
+  /** Reads the open page again, keeping the chosen version: after the "18+" switch, an install or a deletion. */
+  reread: () => Promise<void>;
   close: () => void;
   /** Opens the tile before or after the open one. */
   step: (by: 1 | -1) => void;
@@ -85,7 +84,7 @@ export const useModels = create<State>((set, get) => {
     sources: [], sourcesPhase: "idle", sourcesProblem: null, tab: MINE, filters: {}, mineText: "",
     adult: saved(ADULT_KEY) === "1", tile: clampTile(Number(saved(TILE_KEY) ?? TILE_DEFAULT)),
     items: [], next: null, phase: "idle", problem: null, loadingMore: false, moreProblem: null,
-    opened: null, entry: null, entryPhase: "idle", entryProblem: null, version: null, keysOf: null,
+    opened: null, entry: null, entryPhase: "idle", entryProblem: null, version: null, marks: {}, keysOf: null,
     init: async () => {
       if (!useCreate.getState().loaded) await useCreate.getState().load();
       if (get().sourcesPhase === "idle") await get().loadSources();
@@ -103,7 +102,7 @@ export const useModels = create<State>((set, get) => {
       clearTimeout(typing);
       const source = state.sources.find((one) => one.id === tab);
       if (!source) return set({ tab: MINE });
-      const families = programFamilies(useCreate.getState().models).map((family) => family.id);
+      const families = siteFamilies(useCreate.getState().models).map((family) => family.id);
       set({ tab, filters: state.filters[tab] ? state.filters : { ...state.filters, [tab]: filtersFor(source, families) } });
       void get().search();
     },
@@ -122,6 +121,7 @@ export const useModels = create<State>((set, get) => {
       keep(ADULT_KEY, adult ? "1" : "0");
       set({ adult });
       if (sourceOf(get())?.adult_toggle) void get().search();
+      void get().reread();
     },
     setTile: (value) => {
       const tile = clampTile(value);
@@ -170,9 +170,28 @@ export const useModels = create<State>((set, get) => {
       const adult = state.adult && !!state.sources.find((source) => source.id === opened.source)?.adult_toggle;
       try {
         const entry = await catalog.entry(opened.source, opened.id, adult);
-        if (mine === entryAsk) set({ entry, entryPhase: "ready", version: entry.versions[0]?.id ?? null });
+        if (mine === entryAsk) set((now) => ({ entry, entryPhase: "ready", version: entry.versions[0]?.id ?? null, marks: { ...now.marks, [`${entry.source}:${entry.id}`]: tileMark(entry, entry.versions) } }));
       } catch (problem) {
         if (mine === entryAsk) set({ entryPhase: "failed", entryProblem: failureView(problem) });
+      }
+    },
+    reread: async () => {
+      const state = get();
+      const { opened, version } = state;
+      if (!opened || state.entryPhase === "loading") return;
+      const mine = ++entryAsk;
+      const adult = state.adult && !!state.sources.find((source) => source.id === opened.source)?.adult_toggle;
+      try {
+        const entry = await catalog.entry(opened.source, opened.id, adult);
+        if (mine !== entryAsk) return;
+        const kept = entry.versions.find((one) => one.id === version) ?? entry.versions[0];
+        set((now) => ({
+          entry, entryPhase: "ready", entryProblem: null, version: kept ? kept.id : null,
+          marks: { ...now.marks, [`${entry.source}:${entry.id}`]: tileMark(entry, entry.versions) },
+          items: now.items.map((card) => (card.source === entry.source && card.id === entry.id ? { ...card, installed: entry.installed } : card)),
+        }));
+      } catch (problem) {
+        if (mine === entryAsk) set({ entry: null, entryPhase: "failed", entryProblem: failureView(problem) });
       }
     },
     close: () => {

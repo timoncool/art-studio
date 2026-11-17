@@ -533,7 +533,8 @@
     "placeholder": "Find an action: create, library, settings…",
     "none": "Nothing found",
     "groups": {
-      "window": "Window"
+      "window": "Window",
+      "models": "Models"
     }
   },
   "models": {
@@ -622,7 +623,85 @@
     },
     "mark": {
       "inLibrary": "In the library",
-      "newer": "Newer"
+      "newer": "Newer",
+      "outdated": "A newer version is out"
+    },
+    "adultLevel": "Adult level {{level}}",
+    "nothingFor": "Nothing for “{{word}}”.",
+    "resetFilters": "Reset the filters",
+    "command": {
+      "tab": "Models: {{name}}",
+      "pause": "Pause the download",
+      "resume": "Continue the download"
+    },
+    "own": {
+      "sets": "Sets of the studio",
+      "files": "Files from the sites",
+      "file": "File",
+      "sort": {
+        "date": "Newest first",
+        "name": "By name",
+        "size": "Largest first"
+      },
+      "sum": "Files: {{count}} · {{size}}",
+      "rescan": "Rescan the folders",
+      "rescanHint": "Take the files put into the models folders by hand",
+      "pending": "New files still being written: {{count}}. Rescan once they are whole.",
+      "emptyTitle": "No files from the sites yet",
+      "emptyHint": "Find a model or a LoRA on a site, or put a file into the models folder and rescan.",
+      "find": "Search {{site}}",
+      "verified": "Checked against the hash the site stated",
+      "unverified": "Not checked against a hash of the site",
+      "copies": "More copies of this file: {{count}}",
+      "page": "Page in the catalogue",
+      "show": "Show in Mine",
+      "noExamples": "No examples are kept with this file."
+    },
+    "delete": {
+      "title": "Delete {{name}}?",
+      "frees": "This frees {{size}}.",
+      "toBin": "The file goes to the system's recycle bin.",
+      "confirm": "Delete",
+      "ask": "Delete · frees {{size}}",
+      "done": "Deleted: {{name}}",
+      "undo": "Undo",
+      "failed": "The file was not deleted: {{why}}"
+    },
+    "bar": {
+      "title": "Downloads",
+      "program": "Parts of the studio",
+      "sum": "{{count}} · {{done}} of {{total}}",
+      "waits": "Waits in the queue",
+      "stopped": "Stopped",
+      "to": "to {{path}}",
+      "drop": "Remove from the queue",
+      "dropTitle": "Remove “{{name}}” from the queue?",
+      "dropPart": "The download stops. The {{size}} already downloaded stay in the models folder as an unfinished file.",
+      "clear": "Clear the queue ({{count}})"
+    },
+    "install": {
+      "title": "Download the file",
+      "notStated": "not stated by the site",
+      "hash": "Hash it is checked against",
+      "inFile": "The file itself says",
+      "reading": "Reading the file's header…",
+      "unread": "The file's header was not read: {{why}}",
+      "unverified": "The site did not state {{what}}: the download cannot be checked against it.",
+      "missing": {
+        "size": "the size",
+        "sha256": "the SHA-256 hash"
+      },
+      "unchecked": "Download without the check",
+      "start": "Download · {{size}}"
+    },
+    "loras": {
+      "title": "LoRAs of the example",
+      "why": "The example was made with these LoRAs. The ones the library lacks can be downloaded first.",
+      "looking": "Looking on the site…",
+      "manual": "Look at its page before the download",
+      "absent": "The site has no LoRA with exactly this name",
+      "without": "To the generator without them",
+      "install": "Download {{count}} · {{size}} and open"
     },
     "licence": {
       "commercialYes": "Commercial use is allowed",
@@ -655,6 +734,7 @@
       "search": "search",
       "move": "between tiles",
       "open": "open",
+      "delete": "delete",
       "close": "close"
     }
   }

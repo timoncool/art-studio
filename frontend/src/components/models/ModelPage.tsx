@@ -1,24 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { BadgeDollarSign, ChevronLeft, ChevronRight, CircleSlash, Download, ExternalLink, GitFork, KeyRound, Loader2, Sparkles, UserCheck, X } from "lucide-react";
+import { BadgeDollarSign, ChevronLeft, ChevronRight, CircleSlash, Download, ExternalLink, FolderOpen, GitFork, KeyRound, Loader2, Sparkles, UserCheck, X } from "lucide-react";
 import { named } from "../../lib/a11y";
-import type { Entry, Example, Version } from "../../lib/catalog";
+import type { Entry, Example, FileRef, Version } from "../../lib/catalog";
 import { useEscapeLayer } from "../../lib/escape";
 import { fmtBytes } from "../../lib/format";
 import { typingIn } from "../../lib/shortcuts";
-import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
 import { isNotInstalled } from "../create/modelDownload";
 import { InstallBar, InstallButton } from "../create/ModelInstall";
-import { askPromptFocus } from "../create/promptFocus";
 import type { ModelInstall } from "../create/useModelInstall";
 import Lightbox from "../viewer/Lightbox";
 import type { LightboxItem } from "../viewer/lightboxLogic";
+import { useAssets } from "./assetsStore";
 import Cover from "./Cover";
 import Failure from "./Failure";
+import InstallSheet from "./InstallSheet";
+import LoraSheet from "./LoraSheet";
 import { AccessMark } from "./ModelTile";
-import { baseWord, blurRadius, dateWord, exampleRecipe, fileInstalled, setFor, versionMarks, withTriggers, type Family } from "./modelsLogic";
-import { INSTALLED, useModels } from "./modelsStore";
+import { baseWord, blurRadius, dateWord, exampleLoras, exampleRecipe, fileJobId, plainText, versionMarks, type Family } from "./modelsLogic";
+import { MINE, useModels } from "./modelsStore";
+import { addToPrompt, sendToCreate } from "./toCreate";
 
 const EXAMPLE_TILE = 220;
 const LONG_LINES = 8;
@@ -61,52 +63,57 @@ function Licence({ entry }: { entry: Entry }) {
   );
 }
 
-function Body({ entry, version, install }: { entry: Entry; version: Version; install: ModelInstall }) {
+function Body({ entry, version, install, families }: { entry: Entry; version: Version; install: ModelInstall; families: Family[] }) {
   const { t, i18n } = useTranslation();
   const adult = useModels((s) => s.adult);
   const sources = useModels((s) => s.sources);
   const chosen = useModels((s) => s.version);
   const sets = useCreate((s) => s.models);
-  const setSection = useStore((s) => s.setSection);
+  const assets = useAssets((s) => s.assets);
+  const waiting = useAssets((s) => s.waiting);
   const [whole, setWhole] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
   const [added, setAdded] = useState(false);
+  const [installing, setInstalling] = useState<FileRef | null>(null);
+  const [lorasOf, setLorasOf] = useState<Example | null>(null);
   const source = sources.find((one) => one.id === entry.source);
+  const description = useMemo(() => (entry.description ? plainText(entry.description) : ""), [entry.description]);
   const blurOf = (example: Example) => blurRadius(example.media.adult_level, EXAMPLE_TILE, adult);
   const shown = useMemo(
     () => version.examples.flatMap((example, at) => (example.media.kind === "image" && blurRadius(example.media.adult_level, EXAMPLE_TILE, adult) === 0 ? [viewerItem(example, at)] : [])),
     [version, adult],
   );
-  const marks = versionMarks(entry.versions, INSTALLED);
+  const marks = versionMarks(entry.versions);
   const own = sets.filter((set) => set.family === version.family);
   const absent = own.length > 0 && own.every(isNotInstalled) ? own[0] : null;
   const absentView = absent ? install.view(absent) : null;
   const parts = absentView ? absentView.need.ids.flatMap((id) => install.status?.components.filter((part) => part.id === id).map((part) => part.name) ?? []) : [];
+  const free = install.status ? install.status.freeBytes : null;
+  const active = install.status?.active;
 
   const toCreate = (example: Example) => {
-    const create = useCreate.getState();
-    const set = setFor(version.family, create.models, create.modelId);
-    const recipe = exampleRecipe(example, set);
-    if (!recipe) return;
-    create.fill({ modelId: set ? set.id : null, prompt: recipe.prompt, negative: recipe.negative, size: recipe.size, steps: recipe.steps, seed: recipe.seed });
-    askPromptFocus();
-    useModels.getState().close();
-    setSection("create");
+    if (exampleLoras(example).length > 0) return setLorasOf(example);
+    if (sendToCreate(example, version.family)) useModels.getState().close();
   };
   const toPrompt = (words: string[]) => {
-    const create = useCreate.getState();
-    create.set({ prompt: withTriggers(create.prompt, words) });
+    addToPrompt(words);
     setAdded(true);
+  };
+  const toMine = (asset: string) => {
+    const models = useModels.getState();
+    models.close();
+    models.setTab(MINE);
+    useAssets.getState().open(asset);
   };
 
   return (
     <div className="md-cols">
       <div className="md-left">
-        {entry.description && (
+        {description && (
           <section className="md-block">
             <span className="md-kick">{t("models.page.description")}</span>
-            <p className={`md-desc${whole || !isLong(entry.description) ? "" : " clamp"}`}>{entry.description}</p>
-            {isLong(entry.description) && <button type="button" className="md-more" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? t("models.page.less") : t("models.page.more")}</button>}
+            <p className={`md-desc${whole || !isLong(description) ? "" : " clamp"}`}>{description}</p>
+            {isLong(description) && <button type="button" className="md-more" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? t("models.page.less") : t("models.page.more")}</button>}
           </section>
         )}
         <section className="md-block">
@@ -142,23 +149,33 @@ function Body({ entry, version, install }: { entry: Entry; version: Version; ins
         <section className="md-block">
           <span className="md-kick">{t("models.page.download")}</span>
           {version.files.map((file) => {
-            const have = fileInstalled(file, INSTALLED);
+            const id = fileJobId({ source: entry.source, entry: entry.id, version: version.id, file: file.name });
+            const job = active && active.status !== "completed" && active.ids.includes(id) ? active : null;
+            const queued = waiting.some((one) => fileJobId(one.ask) === id);
+            const have = file.installed;
+            const path = file.installed ? assets.find((asset) => asset.id === file.installed)?.file : undefined;
+            const pct = job && job.total > 0 ? Math.round(Math.min(100, (job.downloaded / job.total) * 100)) : 0;
             return (
               <div key={file.url} className="md-file">
                 <span className="md-file-text">
                   <b title={file.name}>{file.name}</b>
                   <small>
-                    {fmtBytes(file.bytes)}{file.quant && <span className="md-chip mono">{file.quant}</span>}
-                    <span className={have ? "good" : ""}>{have ? t("setup.installed") : t("create.notInstalled")}</span>
+                    {file.bytes > 0 ? fmtBytes(file.bytes) : t("models.install.notStated")}{file.quant && <span className="md-chip mono">{file.quant}</span>}
+                    <span className={file.installed ? "good" : ""}>
+                      {file.installed ? t("setup.installed") : job?.status === "downloading" ? `${t("downloads.phaseDownload")} ${pct}%` : job ? t("models.bar.stopped") : queued ? t("models.bar.waits") : t("create.notInstalled")}
+                    </span>
                   </small>
-                  {file.needs_key && (
+                  {path && <small className="mono" title={path}>{path}</small>}
+                  {job && <InstallBar pct={pct} />}
+                  {file.needs_key && !file.installed && (
                     <small className="warn">
                       <KeyRound size={12} />{t("models.needsKey")}
                       {source && !source.key_set && <button type="button" className="md-more" onClick={() => useModels.getState().setKeysOf(source.id)}>{t("models.keys.open", { site: source.name })}</button>}
                     </small>
                   )}
                 </span>
-                {!have && <button type="button" className="md-btn" disabled title={t("create.soon")}><Download size={14} />{t("setup.downloadOne")}</button>}
+                {have && <button type="button" className="md-btn" onClick={() => toMine(have)}><FolderOpen size={14} />{t("models.own.show")}</button>}
+                {!file.installed && !job && !queued && <button type="button" className="md-btn" onClick={() => setInstalling(file)}><Download size={14} />{t("setup.downloadOne")}</button>}
               </div>
             );
           })}
@@ -223,6 +240,8 @@ function Body({ entry, version, install }: { entry: Entry; version: Version; ins
       </div>
 
       {viewing !== null && <Lightbox items={shown} currentId={viewing} onChange={setViewing} onClose={() => setViewing(null)} />}
+      {installing && <InstallSheet entry={entry} version={version} file={installing} free={free} families={families} onClose={() => setInstalling(null)} />}
+      {lorasOf && <LoraSheet source={entry.source} version={version} example={lorasOf} free={free} onClose={() => setLorasOf(null)} />}
     </div>
   );
 }
@@ -253,7 +272,7 @@ export default function ModelPage({ families, install }: { families: Family[]; i
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typingIn(event.target)) return;
-      if (useModels.getState().keysOf || document.querySelector(".lx-overlay")) return;
+      if (useModels.getState().keysOf || document.querySelector(".lx-overlay, .md-dialog")) return;
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       event.preventDefault();
       useModels.getState().step(event.key === "ArrowLeft" ? -1 : 1);
@@ -290,7 +309,7 @@ export default function ModelPage({ families, install }: { families: Family[]; i
         </header>
         {phase === "loading" && <div className="md-rowline" role="status"><Loader2 size={16} className="animate-spin" />{t("models.loading")}</div>}
         {phase === "failed" && problem && <Failure view={problem} onRetry={() => { void act.open(opened); }} />}
-        {phase === "ready" && entry && version && <Body key={`${entry.source}:${entry.id}:${version.id}`} entry={entry} version={version} install={install} />}
+        {phase === "ready" && entry && version && <Body key={`${entry.source}:${entry.id}:${version.id}`} entry={entry} version={version} install={install} families={families} />}
         {phase === "ready" && entry && !version && <p className="md-quiet md-pad">{t("models.page.noVersions")}</p>}
       </aside>
     </>

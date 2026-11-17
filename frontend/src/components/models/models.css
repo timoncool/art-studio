@@ -131,6 +131,38 @@
 .md-input::placeholder { color: var(--color-muted); }
 .md-key-note { margin: 0; font-size: 12.5px; color: var(--color-good); }
 
+.md-tile.outdated { outline-color: color-mix(in oklab, var(--color-warn) 70%, transparent); }
+.md-mark.good { color: var(--color-good); }
+.md-skel { display: block; aspect-ratio: 2 / 3; border-radius: 12px; background: linear-gradient(160deg, var(--color-surface-2), var(--color-surface)); animation: md-pulse 1.2s ease-in-out infinite alternate; }
+@keyframes md-pulse { from { opacity: 0.45; } to { opacity: 1; } }
+.md-mine { display: flex; flex-direction: column; gap: 16px; min-width: 0; flex: 1; }
+.md-vgrid { min-width: 0; }
+.md-btn.danger { color: var(--color-bad); border-color: color-mix(in oklab, var(--color-bad) 45%, transparent); }
+.md-btn.danger:hover:not(:disabled) { background: color-mix(in oklab, var(--color-bad) 12%, transparent); }
+.md-acts.end { justify-content: flex-end; }
+.md-inline { display: flex; align-items: center; gap: 8px; }
+
+.md-dialog { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(480px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-overlay); box-shadow: var(--panel-shadow); animation: md-appear var(--base) var(--out); }
+.md-dialog-name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.md-facts-list { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; font-size: 13px; }
+.md-facts-list dt { color: var(--color-muted); }
+.md-facts-list dd { margin: 0; overflow-wrap: anywhere; }
+.md-missing .md-more { align-self: center; }
+
+.md-bar { flex: none; display: flex; flex-direction: column; gap: 8px; max-height: 40%; padding: 12px 32px; border-top: 1px solid var(--color-border); background: var(--color-surface); }
+.md-bar-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; font-size: 12.5px; color: var(--color-muted); }
+.md-bar-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow-y: auto; }
+.md-bar-row { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-bg); }
+.md-bar-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.md-bar-text b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md-bar-text small { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12px; color: var(--color-muted); }
+.md-bar-text small span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.md-bar-cause { overflow-wrap: anywhere; user-select: text; }
+
+.md-toasts { position: absolute; left: 50%; bottom: 24px; z-index: 40; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; max-width: calc(100% - 32px); }
+.md-toast { display: flex; align-items: center; gap: 16px; padding: 8px 8px 8px 16px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-overlay); box-shadow: var(--panel-shadow); font-size: 13px; animation: md-appear var(--base) var(--out); }
+.md-toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .md-screen :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .md-screen .md-search input:focus-visible, .md-screen .md-input:focus-visible, .md-screen .md-sheet:focus-visible { outline: 0; }
 @media (max-width: 1199px) { .md-sheet { left: 0; width: auto; border-left: 0; } }

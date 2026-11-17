@@ -1,5 +1,6 @@
+import type { DownloadJob } from "../../lib/api";
 import type { ModelCard, Size, SizeRule } from "../../lib/art";
-import { CatalogFailure, type Example, type FileRef, type Kind, type Period, type Sort, type SourceInfo } from "../../lib/catalog";
+import { CatalogFailure, type Asset, type Card, type Example, type FileAsk, type FileRef, type Kind, type Period, type Sort, type SourceInfo, type Version } from "../../lib/catalog";
 
 export const TILE_MIN = 160;
 export const TILE_MAX = 360;
@@ -9,8 +10,6 @@ export const KINDS = [null, "checkpoint", "lora", "vae", "upscaler"] as const sa
 export const PERIODS: Period[] = ["all_time", "year", "month", "week", "day"];
 
 export type Filters = { text: string; kind: Kind | null; families: string[]; sort: Sort; period: Period };
-
-// ---------------------------------------------------------------- the search field
 
 export type Found = { kind: "text"; text: string } | { kind: "entry"; source: "civitai" | "hf"; id: string };
 
@@ -47,7 +46,10 @@ export function recognise(input: string): Found {
   return { kind: "text", text };
 }
 
-// ---------------------------------------------------------------- the query
+/** Whether the text is the address of a page, not a word or an `owner/name` id that is still being typed. */
+export function isLink(text: string): boolean {
+  return address(text.trim()) !== null;
+}
 
 /** The families a source can be asked for at once: all of the chosen ones, or one where a search names one base. */
 export function familiesFor(source: Pick<SourceInfo, "many_families">, chosen: string[]): string[] {
@@ -79,8 +81,6 @@ export function searchQuery(source: Pick<SourceInfo, "id" | "periods" | "adult_t
   return query.toString();
 }
 
-// ---------------------------------------------------------------- tiles
-
 const BLUR_PER_LEVEL = [0, 0.05, 0.08, 0.11, 0.14];
 
 /** The blur radius of a cover in pixels: none with "18+" on or for a safe picture, else wider for a higher level and a larger tile. */
@@ -100,6 +100,14 @@ export function programFamilies(sets: Pick<ModelCard, "family" | "name">[]): Fam
   const seen = new Map<string, string>();
   for (const set of sets) if (set.family && !seen.has(set.family)) seen.set(set.family, set.name);
   return [...seen].map(([id, name]) => ({ id, name }));
+}
+
+/** The engine of the test set of debug builds: no site has a base of its family. */
+const TEST_ENGINE = "mock";
+
+/** The families a site can be asked for: those of the sets that run on this computer, without the test engine's. */
+export function siteFamilies(sets: Pick<ModelCard, "family" | "name" | "engine" | "place">[]): Family[] {
+  return programFamilies(sets.filter((set) => set.place === "local" && set.engine !== TEST_ENGINE));
 }
 
 /** The word a tile shows for its base: the program's name of the family when the base is one, else the site's word. */
@@ -129,26 +137,21 @@ export function stepIndex(index: number, key: string, columns: number, count: nu
   return to < 0 || to >= count ? index : to;
 }
 
-// ---------------------------------------------------------------- what is installed
-
-export type InstalledFile = { sha256: string | null; name: string; bytes: number };
-
-/** A catalogue file is on the disk when a file with its hash is; without a hash on either side, by name and size. */
-export function fileInstalled(file: Pick<FileRef, "sha256" | "name" | "bytes">, installed: readonly InstalledFile[]): boolean {
-  return installed.some((have) =>
-    file.sha256 && have.sha256 ? file.sha256.toLowerCase() === have.sha256.toLowerCase() : have.name === file.name && have.bytes === file.bytes);
-}
-
 export type VersionMark = { inLibrary: boolean; newer: boolean };
 
-/** Marks of a version list (newest first): which versions are in the library, and which are newer than the newest one that is. */
-export function versionMarks(versions: { files: Pick<FileRef, "sha256" | "name" | "bytes">[] }[], installed: readonly InstalledFile[]): VersionMark[] {
-  const have = versions.map((version) => version.files.some((file) => fileInstalled(file, installed)));
-  const newest = have.indexOf(true);
-  return have.map((inLibrary, at) => ({ inLibrary, newer: newest >= 0 && at < newest }));
+/** Marks of a version list (newest first): which versions the service found in the library, and which are newer than the newest one that is. */
+export function versionMarks(versions: Pick<Version, "installed">[]): VersionMark[] {
+  const newest = versions.findIndex((version) => version.installed);
+  return versions.map((version, at) => ({ inLibrary: !!version.installed, newer: newest >= 0 && at < newest }));
 }
 
-// ---------------------------------------------------------------- an example into the generator
+export type TileMark = "installed" | "outdated";
+
+/** The frame of a tile: the model is in the library; with its page read, whether a newer version than the installed one is out. */
+export function tileMark(card: Pick<Card, "installed">, versions: Pick<Version, "installed">[] | null): TileMark | null {
+  if (!card.installed) return null;
+  return versions && versionMarks(versions).some((mark) => mark.newer) ? "outdated" : "installed";
+}
 
 export function sizeAccepted(size: Size, rule: SizeRule): boolean {
   const step = Math.max(1, rule.multiple);
@@ -226,8 +229,6 @@ export function dateWord(iso: string | null, language: string): string | null {
   return Number.isNaN(time) ? null : new Intl.DateTimeFormat(language, { dateStyle: "medium" }).format(time);
 }
 
-// ---------------------------------------------------------------- failures
-
 export type FailureView = {
   /** The service's code; null when the service did not answer at all. */
   code: string | null;
@@ -258,4 +259,150 @@ export function failureView(problem: unknown): FailureView {
 /** Whether a source's tab carries the key mark: the site keeps something behind a key. */
 export function wantsKey(source: Pick<SourceInfo, "needs_key_for">): boolean {
   return source.needs_key_for.length > 0;
+}
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const MAX_CODE_POINT = 0x10ffff;
+
+/** A description of a site as plain text: front matter, tags, pictures and the marks of Markdown go, the words and the line breaks stay. */
+export function plainText(markup: string): string {
+  return markup
+    .replace(/^\s*---\r?\n[\s\S]*?\r?\n---\r?\n/, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, "")
+    .replace(/```[^\n]*\n([\s\S]*?)```/g, "$1")
+    .replace(/<br\s*\/?>\n?/gi, "\n")
+    .replace(/<\/(p|div|h[1-6]|li|tr|table|ul|ol|blockquote)>/gi, "\n")
+    .replace(/<[a-z!/][^>]*>/gi, "")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, "")
+    .replace(/^[ \t]{0,3}>[ \t]?/gm, "")
+    .replace(/^[ \t]*([-*_])([ \t]*\1){2,}[ \t]*$/gm, "")
+    .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, "$2")
+    .replace(/(^|[\s(])([*_])(?=\S)([^*_\n]*?\S)\2(?=[\s).,;:!?]|$)/gm, "$1$3")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (_, name: string) => ENTITIES[name])
+    .replace(/&#(\d+);/g, (whole: string, code: string) => (Number(code) <= MAX_CODE_POINT ? String.fromCodePoint(Number(code)) : whole))
+    .replace(/[ \t]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export const ASSET_SORTS = ["date", "name", "size"] as const;
+export type AssetSort = (typeof ASSET_SORTS)[number];
+
+/** The installed files a grid shows: of one kind, with the word in the name, without the ones being deleted, in the chosen order. */
+export function shownAssets(assets: Asset[], kind: Kind | null, word: string, sort: AssetSort, hidden: ReadonlySet<string>): Asset[] {
+  const found = assets.filter((asset) => !hidden.has(asset.id) && (!kind || asset.kind === kind) && (!word.trim() || matchesWord(asset.name, word)));
+  const byName = (a: Asset, b: Asset) => a.name.localeCompare(b.name);
+  if (sort === "name") return found.sort(byName);
+  if (sort === "size") return found.sort((a, b) => b.bytes - a.bytes || byName(a, b));
+  return found.sort((a, b) => (b.installed_at ?? 0) - (a.installed_at ?? 0) || byName(a, b));
+}
+
+export function columnsFor(width: number, tile: number, gap: number): number {
+  return Math.max(1, Math.floor((width + gap) / (tile + gap)));
+}
+
+export type Rows = { first: number; last: number; before: number; after: number };
+
+/** The rows of a grid to draw for a scroll position, with `spare` rows on both sides, and the heights of what is not drawn. */
+export function rowsShown(count: number, columns: number, rowHeight: number, gap: number, scrollTop: number, viewHeight: number, spare = 2): Rows {
+  const rows = Math.ceil(count / columns);
+  if (rows === 0) return { first: 0, last: -1, before: 0, after: 0 };
+  const pitch = rowHeight + gap;
+  const first = Math.max(0, Math.min(rows - 1, Math.floor(scrollTop / pitch) - spare));
+  const last = Math.max(first, Math.min(rows - 1, Math.floor((scrollTop + viewHeight) / pitch) + spare));
+  return { first, last, before: first * pitch, after: (rows - 1 - last) * pitch };
+}
+
+/** The id the downloader gives a file of a site; the file's row on a page finds its download by it. */
+export function fileJobId(ask: Pick<FileAsk, "source" | "entry" | "version" | "file">): string {
+  return `catalog:${ask.source}:${ask.entry}:${ask.version}:${ask.file}`;
+}
+
+/** A file that waits for the downloader, which fetches one download at a time; `problem` when the service refused to start it. */
+export type Waiting = { ask: FileAsk; name: string; bytes: number; problem: FailureView | null };
+
+type JobFacts = Pick<DownloadJob, "status" | "total" | "downloaded" | "speedBps">;
+
+/** Whether the downloader takes the next file. A stopped download is kept until a person continues it or sets it aside (`aside` is its id), since a new one replaces it. */
+export function downloaderFree(job: Pick<DownloadJob, "id" | "status"> | null, aside: string | null): boolean {
+  return !job || job.status === "completed" || (job.id === aside && job.status !== "downloading");
+}
+
+export type DownloadsSum = {
+  count: number; total: number; done: number; left: number; speed: number; free: number | null;
+  /** Bytes the disk lacks for what is left; 0 when it fits or the free space is unknown. */
+  short: number;
+};
+
+/** The downloads bar's sum: the download that runs or is stopped and the files that wait, against the free space. */
+export function downloadsSum(job: JobFacts | null, waiting: Pick<Waiting, "bytes">[], free: number | null): DownloadsSum {
+  const live = job && job.status !== "completed" ? job : null;
+  const total = (live ? live.total : 0) + waiting.reduce((sum, one) => sum + one.bytes, 0);
+  const done = live ? Math.min(live.downloaded, live.total) : 0;
+  const left = total - done;
+  return {
+    count: (live ? 1 : 0) + waiting.length, total, done, left, speed: live?.status === "downloading" ? live.speedBps : 0, free,
+    short: free === null ? 0 : Math.max(0, left - free),
+  };
+}
+
+export type InstallCheck = {
+  /** What the site did not state, so the download cannot be checked against it. */
+  missing: ("size" | "sha256")[];
+  /** The site gives the file only with a key and none is set. */
+  needsKey: boolean;
+  /** Bytes the disk lacks for the file. */
+  short: number;
+};
+
+/** What is known about a file before its download starts. */
+export function installCheck(file: Pick<FileRef, "bytes" | "sha256" | "needs_key">, source: Pick<SourceInfo, "key_set"> | undefined, free: number | null): InstallCheck {
+  const missing: InstallCheck["missing"] = [];
+  if (file.bytes === 0) missing.push("size");
+  if (!file.sha256) missing.push("sha256");
+  return { missing, needsKey: file.needs_key === true && !source?.key_set, short: free === null ? 0 : Math.max(0, file.bytes - free) };
+}
+
+export const DELETE_ARM_MS = 1500;
+export const UNDO_MS = 6000;
+
+/** Milliseconds until the Delete button of the confirmation can be pressed; 0 when it can. */
+export function deleteArmsIn(shownAt: number, now: number): number {
+  return Math.max(0, DELETE_ARM_MS - (now - shownAt));
+}
+
+/** A deleted file while "Undo" is offered: it is hidden, and goes to the bin when the time is out. */
+export type Staged = { asset: Asset; at: number };
+
+export function dueDeletes(staged: Staged[], now: number): Staged[] {
+  return staged.filter((one) => now - one.at >= UNDO_MS);
+}
+
+export type NamedLora = { name: string; weight: number | null };
+
+/** The LoRAs an example of a site names, each name once. */
+export function exampleLoras(example: Pick<Example, "params">): NamedLora[] {
+  const listed = Array.isArray(example.params.loras) ? example.params.loras : [];
+  const seen = new Set<string>();
+  return listed.flatMap((one) => {
+    const { name, weight } = (one ?? {}) as { name?: unknown; weight?: unknown };
+    if (typeof name !== "string" || !name.trim() || seen.has(name.trim().toLocaleLowerCase())) return [];
+    seen.add(name.trim().toLocaleLowerCase());
+    return [{ name: name.trim(), weight: typeof weight === "number" && Number.isFinite(weight) ? weight : null }];
+  });
+}
+
+/** The card of a LoRA an example names: the only LoRA of the search with exactly that name. A near name is another model. */
+export function loraCard<T extends Pick<Card, "name" | "kind">>(name: string, cards: T[]): T | null {
+  const same = cards.filter((card) => card.kind === "lora" && card.name.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase());
+  return same.length === 1 ? same[0] : null;
+}
+
+/** The file of a version a download takes when none is chosen: the one the site marks as primary, else the first. */
+export function primaryFile<T extends Pick<FileRef, "primary">>(files: T[]): T | null {
+  return files.find((file) => file.primary) ?? files[0] ?? null;
 }
