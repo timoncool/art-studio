@@ -46,6 +46,22 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   downloaded over, it is named in `unrecognised` and alone refuses the call with `unrecognised_file`; `wont_run` names the models that are downloaded and will not run in this
   build), `families_refresh` (fetch the catalogue now; nothing is asked in the
   mode without the network, setting `offline`).
+- The first run: `first_run_status` (the card and its memory, the set offered, the least model to start with with
+  its files, engine builds and `missing_bytes` (only the engine when `models_ready`: a model that works here is
+  on disk whole and `picture_family` names it), `verdict` ready / slow / cannot with the reason in words and the
+  `exits` of a computer that cannot run it, the run mode, `low_memory`, `passed` and `how`, and every set with its
+  marks), `first_run_recheck` (look at the card and driver again), `first_run_set_mode` (local, cloud or mixed;
+  cloud and mixed leave the first run and need a key: `openrouter_set_key`), `first_run_set_low_memory` (the first
+  model is the smallest quantization), `first_run_download` (the least model with its engine build as one
+  download; the engine build alone when a model that works here is on disk), `first_run_download_set` (the whole set offered for the card), `first_run_finish` (`how`: installed,
+  look_around, cloud, mixed, own_models). `privacy_status` says what leaves the computer, where to, whether it is on
+  and how to turn it off, which consents were given, and why the studios' hub cannot be reached now (`hub`:
+  `{code, detail}`, `offline` or `statistics_off`; null when it can); `consent_set` gives the `download` consent or takes
+  it back. No request of any kind goes to the studios' hub until the person has ticked the statistics box (the
+  feed of notices included; an answer "no" or a box left empty keeps it closed), and none while the setting
+  `offline` is `on`; the hub routes `/v1/hub/refresh`, `/v1/hub/flush` and `/v1/hub/media/*` answer 409 `offline`
+  or `statistics_off` then. `first_run_download` and `first_run_download_set` are refused with `cannot_run_here`
+  on a computer whose verdict is `cannot`.
 - Installed model files (LoRAs first; checkpoints, VAEs, upscalers and embeddings the same way): `assets_list`,
   `asset_get`, `asset_image` (the cover or an example kept on this computer), `asset_updates` (the versions on
   the file's site marked installed, newer or newer on another base; an update never jumps to another base),

@@ -146,7 +146,7 @@ fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, root: &Pat
 }
 
 fn all(engines: &Engines) -> Vec<(Card, Resolved)> {
-    let (root, doc, vram) = (engines.root(), families::doc(), crate::engines::hw::total_vram());
+    let (root, doc, vram) = (engines.root(), families::doc(), crate::engines::hw::card_memory());
     doc.families.iter().filter_map(|listed| of_listed(doc, listed, engines, root, vram)).chain(engines.entries().iter().flat_map(of_entry)).collect()
 }
 

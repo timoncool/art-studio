@@ -8,6 +8,7 @@ mod catalog;
 mod create;
 mod engines;
 mod families;
+mod first_run;
 mod jobs;
 mod library;
 mod mcp;
@@ -17,6 +18,8 @@ mod projects;
 mod prompts;
 mod runs;
 mod setup;
+#[cfg(test)]
+mod test_env;
 
 pub use app::flush_hub_on_exit;
 pub use app::{

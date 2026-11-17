@@ -1,5 +1,5 @@
 use super::{files::*, jobs_api::*, setup_api::*, ui_api::*};
-use crate::app::{assets_api, catalog_api, create_api, diagnostics, endpoints, families_api, guard, hub, journal, projects_api, prompts_api, queue_api, secrets_api, service, studio_settings, timings, tools};
+use crate::app::{assets_api, catalog_api, create_api, diagnostics, endpoints, families_api, first_run_api, guard, hub, journal, projects_api, prompts_api, queue_api, secrets_api, service, studio_settings, timings, tools};
 use crate::{mcp, AppState};
 use axum::routing::{get, post};
 use axum::Router;
@@ -106,6 +106,15 @@ pub fn build_router(state: AppState) -> Router {
         .route("/families", get(families_api::list))
         .route("/families/install", post(families_api::install))
         .route("/families/refresh", post(families_api::refresh))
+        .route("/first-run", get(first_run_api::status))
+        .route("/first-run/recheck", post(first_run_api::recheck))
+        .route("/first-run/mode", post(first_run_api::set_mode))
+        .route("/first-run/low-memory", post(first_run_api::set_low_memory))
+        .route("/first-run/start", post(first_run_api::start))
+        .route("/first-run/recommended-set", post(first_run_api::recommended_set))
+        .route("/first-run/finish", post(first_run_api::finish))
+        .route("/privacy", get(first_run_api::privacy))
+        .route("/consents/{id}", post(first_run_api::set_consent))
         .route("/assets/{id}/examples/{n}", get(assets_api::example))
         .route("/prompts/wildcards", get(prompts_api::wildcards_list))
         .route("/prompts/wildcards/one", get(prompts_api::wildcard_get).put(prompts_api::wildcard_put))

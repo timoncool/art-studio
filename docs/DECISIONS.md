@@ -342,3 +342,48 @@ task is made whole again, a picture that was already made included. A task the s
     ranges of their own, so `hires_steps` stops at the 60 its `ParamSpec` says (it took a thousand before).
     The test engine counts the bytes of the pictures each run holds and plans the same, so the testkit's check that
     a plan covers a measured peak (`peak_source` `engine`) asserts a real number for it.
+51. **The first run waits for the least model of the card, and `ready` keeps meaning "pictures can be made here".**
+    The least model is the smallest family (by the card it needs, `least_card_bytes`; ties keep the order the set
+    names them) of the set offered for the card (`recommend_from_gb`), with the engine build for the platform; on
+    8 GB and below that is FLUX.3 Image Klein, on 24 GB Qwen-Image 2.1 Turbo, with no card the light set. The
+    quantization is the one the card holds, or the smallest with the low-memory choice. These components are
+    required while the mode is local, the card can run the least model (below the set's `with_swap_from` it
+    cannot) and no model that works here is on disk whole. The rule is `families::minimum`, pure over the
+    document, the card's memory, the engines and the disk, so tests need no hardware.
+52. **How the first run is left is its own fact** (`first-run.json`: passed, how, low memory), apart from `ready`:
+    the cloud, "mixed" and "just look around" leave it without models, and the window opens on `ready` or
+    `passed`. A computer that cannot run the least model is not held back: its exits are the cloud, looking
+    around, and checking again, and no download is required.
+53. **Statistics are off until the box is ticked.** The hub client counts and sends only after a recorded
+    choice and while it is on; the window used to record the default (on) for an install that never saw the box.
+    The first-run box starts unticked, leaving the first run records the box as it stands, and nothing records a
+    choice on the person's behalf. Consents ("do not ask again") are kept in `consents.json` and taken back in
+    Settings, Privacy; today the only one is the download question. The "memory" consent is not shipped: no
+    question that could use it exists until the swap/offload confirmation of the stage-2 launch task.
+54. **A model on disk whole is the model of the first run.** When a model that works here is complete on disk
+    (the least model's family first, else the first in the catalogue), no file is owed: the gate, `missing_bytes`
+    and the download name only the engine build of that model's engine, the first picture is made with it
+    (`picture_family`), and the run is recorded as `own_models` when it was there at the start or imported.
+55. **The memory of the card that chooses the set is `hw::card_memory`:** NVML first, else the display adapter's
+    own memory (AMD, Intel Arc: the Vulkan build). An adapter that reports under 1 GiB is an integrated one with no
+    memory of its own and counts as no card, so it takes the processor path and is not told it cannot run.
+    CUDA memory budgets (the arbiter, `fit_to_vram`) stay on NVML; the CUDA build is chosen by `hw::cuda_build`
+    (decision 47).
+56. **A computer that cannot run the least model always sees the first run** (`firstRun.waitsForExit` of
+    `/setup/status`, from `first_run::waits_for_an_exit`): the gate names nothing there, so `ready` is vacuously true,
+    and the window shows the Machine screen with its exits until one is taken (`passed`). `ready` keeps its meaning.
+57. **Nothing reaches the studios' hub before the statistics box is ticked, and nothing in the mode without the
+    network** (main, fix round 4: the brief and regression 20 hold; an answer "no" or a box left empty does not
+    open the hub). The client is wired as CONTRACT step 1 says: `Hub::spawn` runs once the box is ticked and
+    `offline` is off (`app::hub::start_when_open`), so its feed and its report turns, the re-send after work
+    included, are the client's own. The hub's HTTP client refuses every connection while the hub is closed (a
+    connector layer reading the tick and `offline` on each request, no connection kept for reuse), so a tick taken
+    back or the mode switched on after the start stops it too. The hub's own routes that reach the network
+    (`/v1/hub/refresh`, `/flush`, `/media/*`) answer 409 `offline` or `statistics_off`, and the exit flush is
+    skipped offline. The privacy table's news row is on only while the box is ticked and `offline` is off.
+58. **The first run's refusals and its record.** A refused precondition answers 409 (`not_installed`, `no_set`,
+    `cannot_run_here`: a download of a set or a least model this computer cannot run), an unreadable
+    `first-run.json` 422 `first_run_unreadable`. The setup status never fails on that file: `firstRun.error`
+    names it, `ready` is false and the window shows the error with "Try again", so `/setup/remove`, `/browse`
+    and `/import` still answer after their action. The record and the consents are changed read-modify-write
+    under one lock of the process and written to a temporary file of a unique name renamed into place.

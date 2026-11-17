@@ -2450,7 +2450,8 @@ mod tests {
         std::fs::write(neighbor.join("models/same/other.bin"), bytes).unwrap();
         let studios = serde_json::json!({ "studios": [{ "app": "yue2", "version": "1", "data_dir": neighbor, "seen": 1 }] });
         std::fs::write(shared.join("studios.json"), studios.to_string()).unwrap();
-        std::env::set_var("TIMONCOOL_SHARED_DIR", &shared);
+        let mut env = crate::test_env::EnvGuard::take_blocking();
+        env.set("TIMONCOOL_SHARED_DIR", &shared);
         std::fs::create_dir_all(tmp.path().join("art")).unwrap();
         studio_hub_client::neighbors::register("art", "test", &tmp.path().join("art"));
         let sha: &'static str = Box::leak(<sha2::Sha256 as sha2::Digest>::digest(bytes).iter().map(|b| format!("{b:02x}")).collect::<String>().into_boxed_str());
@@ -2462,7 +2463,6 @@ mod tests {
         assert!(!other.exists() && !PathBuf::from(format!("{}.neighbor", other.display())).exists());
         assert_eq!(take_from_neighbor(&dest, &spec, &|| false).as_deref(), Some("yue2"));
         assert_eq!(std::fs::read(&dest).unwrap(), bytes);
-        std::env::remove_var("TIMONCOOL_SHARED_DIR");
     }
 
     fn download_proxy(address: &str, kind: dub_llm::net::ProxyKind) -> Result<ureq::Proxy, String> {
