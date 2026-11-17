@@ -71,6 +71,15 @@ async fn the_catalogue_is_answered_with_what_is_on_disk_and_an_install_is_refuse
         let (status, refused) = call(&app, install(wrong.clone())).await;
         assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_request")), "{wrong}: {refused}");
     }
+    // an install of models that will not run says so; with nothing to fetch (an empty `only`) no download starts
+    let (status, nothing) = call(&app, install(json!({ "set": "qwen-image-21", "only": [] }))).await;
+    assert_eq!((status, nothing["installed"].as_bool()), (StatusCode::OK, Some(true)), "{nothing}");
+    let wont_run: Vec<(&str, &str)> = nothing["wont_run"].as_array().unwrap().iter().map(|model| (model["family"].as_str().unwrap(), model["reason"].as_str().unwrap())).collect();
+    assert_eq!(wont_run, [("qwen-image-21-turbo", "family_not_enabled"), ("qwen-image-21", "family_not_enabled")]);
+    assert!(nothing["wont_run"][0]["text"].as_str().is_some_and(|words| words.contains("Qwen-Image 2.1")));
+    let (_, nothing) = call(&app, install(json!({ "family": "flux3-klein", "only": [] }))).await;
+    assert_eq!(nothing["wont_run"], json!([]), "{nothing}");
+    assert!(downloads.active().is_none(), "nothing started");
     let (status, refused) = call(&app, install(json!({ "family": "krea2-raw" }))).await;
     assert_eq!((status, refused["error"].as_str()), (StatusCode::CONFLICT, Some("nothing_listed")), "{refused}");
     let (status, refused) = call(&app, install(json!({ "set": "qwen-image-21", "quant": "Q8_0" }))).await;
