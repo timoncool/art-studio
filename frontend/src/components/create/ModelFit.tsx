@@ -11,27 +11,29 @@ import { useCreate } from "./createStore";
 import { InstallBar } from "./ModelInstall";
 import type { ModelInstall } from "./useModelInstall";
 
+// "everything" is what the bridge sends after a reconnect; the other names it routes here (queue, styles, wildcards) do not touch the files.
+const RELOADS = ["assets", "families", "everything"];
+
 export default function ModelFit({ model, install }: { model: ModelCard | undefined; install: ModelInstall }) {
   const { t } = useTranslation();
   const overview = useFamilies((s) => s.overview);
   const phase = useFamilies((s) => s.phase);
-  const chosen = useFamilies((s) => (model ? s.quants[model.family] ?? null : null));
   useEffect(() => { if (phase === "idle") void useFamilies.getState().load(); }, [phase]);
   useChanged(ASSETS_CHANGED, (notice) => {
-    if (notice.changed === "assets" || notice.changed === "families") {
+    if (RELOADS.includes(notice.changed)) {
       void useFamilies.getState().load();
       void useCreate.getState().load();
     }
   });
   const local = model?.place === "local";
   const family = local ? familyOf(overview, model?.family) : null;
-  const wanted = family ? wantedOf(family, chosen) : null;
+  const wanted = family ? wantedOf(family, null) : null;
   const lacking = !!wanted && wanted.missing.length > 0;
   const group = t("palette.groups.create");
   useCommands("create-parts", [
     {
       id: "parts-install-missing", label: t("create.parts.command"), group, disabled: !family || !lacking,
-      run: () => { if (family) useFamilies.getState().askFamily(family.id); },
+      run: () => { if (family) useFamilies.getState().askFamily(family.id, undefined, true); },
     },
   ]);
   const gb = family ? leastGb(family.memory_min_bytes) : null;
@@ -44,7 +46,7 @@ export default function ModelFit({ model, install }: { model: ModelCard | undefi
         <small className="fm-fit-line">
           <FitBadge fit={fit} title={family.pick?.text} />
           {gb !== null && <span>{t("models.families.memory", { gb })}</span>}
-          {wanted && lacking && wanted.exact && <span className="bad">{t("create.parts.lacks", { count: wanted.missing.length })}</span>}
+          {wanted && lacking && <span className="bad">{t("create.parts.lacks", { count: wanted.missing.length })}</span>}
         </small>
       )}
       {view && (view.running || view.paused || view.failed) && (

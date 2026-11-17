@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Check, CircleAlert, Download, Loader2 } from "lucide-react";
+import { Check, CircleAlert, Download, Loader2, RotateCw } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { fmtBytes } from "../../lib/format";
 import type { Fit, CompatState, PartFile } from "../../lib/families";
@@ -65,10 +65,14 @@ export function InstallTrouble() {
   if (starting) return <p className="md-quiet" role="status"><Loader2 size={14} className="animate-spin" /> {t("models.families.starting")}</p>;
   if (!problem) return <InstallNotes />;
   return (
-    <p className="md-note bad" role="alert">
-      {problem.text ?? t("models.error.offline")}{problem.code && <> <span className="mono">({problem.code})</span></>}
-      <button type="button" className="md-btn" onClick={() => useFamilies.getState().clearInstallProblem()}>{t("models.families.dismiss")}</button>
-    </p>
+    <div className="md-note bad" role="alert">
+      <p>{problem.text ?? t(problem.code ? "models.error.noReason" : "models.error.offline")}{problem.code && <> <span className="mono">({problem.code})</span></>}</p>
+      {problem.text && <p>{t("models.error.next")}</p>}
+      <p>
+        <button type="button" className="md-btn" onClick={() => useFamilies.getState().retryInstall()}><RotateCw size={14} />{t("models.error.retry")}</button>
+        <button type="button" className="md-btn" onClick={() => useFamilies.getState().clearInstallProblem()}>{t("models.families.dismiss")}</button>
+      </p>
+    </div>
   );
 }
 

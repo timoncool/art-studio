@@ -394,7 +394,6 @@
       "loading": "正在读取文件目录",
       "summaryDone_other": "磁盘上有 {{count}} 个文件",
       "summaryMissing_other": "磁盘上有 {{done}}/{{count}} 个文件",
-      "summaryChosen": "共用部分在安装时选定",
       "problem": "{{text}} 可在“部件”分区获取。",
       "fix": "获取此部件 · {{size}}",
       "command": "获取模型缺少的部件",
@@ -1338,6 +1337,8 @@
     "mineNoMatch": "工作室的套件名称中都没有这个词。",
     "error": {
       "offline": "工作室的服务没有响应。请确认它正在运行，然后重试。",
+      "noReason": "工作室的服务拒绝了请求，但没有说明原因。",
+      "next": "请重试。如果仍然失败，可按括号中的代码在程序日志中查找原因。",
       "wait": "{{seconds}} 秒后可以重试。",
       "retry": "重试"
     },

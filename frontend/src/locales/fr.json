@@ -400,7 +400,6 @@
       "summaryMissing_one": "{{done}} fichier sur {{count}} sur le disque",
       "summaryMissing_many": "{{done}} fichiers sur {{count}} de fichiers sur le disque",
       "summaryMissing_other": "{{done}} fichiers sur {{count}} sur le disque",
-      "summaryChosen": "Parties communes choisies à l'installation",
       "problem": "{{text}} Vous pouvez l'obtenir dans la section « Parties ».",
       "fix": "Obtenir la partie · {{size}}",
       "command": "Obtenir les parties manquantes du modèle",
@@ -1372,6 +1371,8 @@
     "mineNoMatch": "Aucun ensemble du studio n'a ce mot dans son nom.",
     "error": {
       "offline": "Le service du studio n'a pas répondu. Vérifiez qu'il tourne et réessayez.",
+      "noReason": "Le service du studio a refusé sans donner de raison.",
+      "next": "Réessayez. Si l'échec se répète, le code entre parenthèses indique la cause dans le journal du programme.",
       "wait": "Il sera possible de réessayer dans {{seconds}} s.",
       "retry": "Réessayer"
     },

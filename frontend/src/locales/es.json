@@ -400,7 +400,6 @@
       "summaryMissing_one": "{{done}} de {{count}} archivo en el disco",
       "summaryMissing_many": "{{done}} de {{count}} de archivos en el disco",
       "summaryMissing_other": "{{done}} de {{count}} archivos en el disco",
-      "summaryChosen": "Partes compartidas elegidas al instalar",
       "problem": "{{text}} Puedes obtenerlo en la sección «Partes».",
       "fix": "Obtener la parte · {{size}}",
       "command": "Obtener las partes que faltan del modelo",
@@ -1372,6 +1371,8 @@
     "mineNoMatch": "Ningún conjunto del estudio tiene esta palabra en su nombre.",
     "error": {
       "offline": "El servicio del estudio no respondió. Comprueba que está en marcha y vuelve a intentarlo.",
+      "noReason": "El servicio del estudio se negó sin dar un motivo.",
+      "next": "Vuelve a intentarlo. Si sigue fallando, el código entre paréntesis indica la causa en el registro del programa.",
       "wait": "Se podrá reintentar en {{seconds}} s.",
       "retry": "Reintentar"
     },

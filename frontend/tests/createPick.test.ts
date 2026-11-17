@@ -1,0 +1,138 @@
+import { act, createElement, Fragment, useEffect } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import ModelFit from "../src/components/create/ModelFit";
+import { useCreate } from "../src/components/create/createStore";
+import { section } from "../src/components/create/sections/parts";
+import Body from "../src/components/create/sections/parts/Body";
+import type { ModelInstall } from "../src/components/create/useModelInstall";
+import { InstallTrouble } from "../src/components/models/FamilyBits";
+import type { Consent } from "../src/components/models/familiesLogic";
+import { useFamilies } from "../src/components/models/familiesStore";
+import type { ModelCard } from "../src/lib/art";
+import { useAllCommands, type Command } from "../src/lib/commands";
+import type { FamilyView, Overview, PartFile, Variant } from "../src/lib/families";
+import { ASSETS_CHANGED } from "../src/lib/mcpBridge";
+import en from "../src/locales/en.json";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const need = { resident_bytes: 0, swap_bytes: 0 };
+const q4File: PartFile = { id: "m-q4", name: "m-q4.gguf", role: "diffusion", slot: "diffusion", quant: "Q4", bytes: 4000, file: "m-q4.gguf", presence: "installed", required: true };
+const q8File: PartFile = { id: "m-q8", name: "m-q8.gguf", role: "diffusion", slot: "diffusion", quant: "Q8", bytes: 8000, file: "m-q8.gguf", presence: "missing", required: true };
+const vae: PartFile = { id: "vae", name: "ae.safetensors", role: "vae", slot: "vae", quant: null, bytes: 300, file: "ae.safetensors", presence: "missing", required: true };
+const q4: Variant = { quant: "Q4", format: "q4", bytes: 4000, files: [q4File], need, fit: "fits", offload: null, installed: true, picked: true };
+const q8: Variant = { quant: "Q8", format: "q8", bytes: 8000, files: [q8File], need, fit: "does_not_fit", offload: null, installed: false, picked: false };
+const family: FamilyView = {
+  id: "fam", name: "Fam", engine: "e", compat: { state: "works", reason: "works", text: "ok" }, licence: { name: null, url: null }, access: "open", original_access: null,
+  can: [], defaults: { steps: null, guidance: null, sampler: null, width: null, height: null, size_multiple: null }, lora_weight: 1, memory_min_bytes: 6 * 1024 ** 3,
+  variants: [q4, q8], slots: [], pick: { quant: "Q4", reason: "on_disk", text: "Q4 is on disk.", fit: "fits", need, offload: null },
+  files: [q4File, vae], files_total: 2, files_on_disk: 1, complete: false, missing: [vae], missing_bytes: 300, blocking: [],
+};
+const overview = { families: [family], sets: [], formats: [], free_bytes: 100_000, recommended_set: null } as unknown as Overview;
+const model = {
+  id: "m1", name: "M1", engine: "e", engine_name: "E", family: "fam", place: "local", unavailable: null, components: [], params: [],
+  caps: { create: true, refine: true, mask: "native", edit_by_words: false, references: 0, lora: false, negative_prompt: false, preview: false, cancel: true, upscale: true },
+  defaults: { width: 1024, height: 1024, steps: 20, guidance: null, sampler: null, scheduler: null },
+  size: { min_side: 256, max_side: 2048, multiple: 16, max_pixels: 1024 * 1024 },
+} as unknown as ModelCard;
+const install = { view: () => null } as unknown as ModelInstall;
+
+let host: HTMLDivElement;
+let root: Root;
+let commands: Command[] = [];
+const loadFamilies = useFamilies.getState().load;
+const loadCreate = useCreate.getState().load;
+
+function Probe() {
+  const all = useAllCommands();
+  useEffect(() => { commands = all; });
+  return null;
+}
+
+beforeEach(() => {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  useFamilies.setState({ overview, phase: "ready", quants: { fam: "Q8" }, asking: null, cards: [], components: [], last: null, installProblem: null, failed: null });
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  useFamilies.setState({ load: loadFamilies, quants: {} });
+  useCreate.setState({ load: loadCreate });
+  vi.restoreAllMocks();
+});
+
+describe("the Create side speaks of the quantization the program runs", () => {
+  it("ignores the quantization last clicked on the Models screen", async () => {
+    await act(async () => { root.render(createElement(Fragment, null, createElement(Probe), createElement(ModelFit, { model, install }), createElement(Body, { model }))); });
+
+    const badges = [...host.querySelectorAll(".fm-badge")].map((one) => one.textContent);
+    expect(badges).toContain(en.models.fit.fits);
+    expect(badges).not.toContain(en.models.fit.no);
+    expect(section.summary(model)).toEqual({ key: "create.parts.summaryMissing", values: { done: 1, count: 2 } });
+    expect(host.textContent).not.toContain(en.models.families.partsPending);
+
+    const getAll = [...host.querySelectorAll("button")].find((one) => one.textContent?.includes("300 B"));
+    expect(getAll).toBeDefined();
+    act(() => { getAll!.click(); });
+    const asked = useFamilies.getState().asking;
+    expect(asked?.ask).toEqual({ family: "fam" });
+    expect(asked?.bytes).toBe(300);
+    expect(asked?.exact).toBe(true);
+    expect(asked?.files).toEqual([vae.name]);
+
+    act(() => { useFamilies.setState({ asking: null }); });
+    const command = commands.find((one) => one.id === "parts-install-missing");
+    expect(command?.disabled).toBe(false);
+    act(() => { command!.run(); });
+    expect(useFamilies.getState().asking?.ask).toEqual({ family: "fam" });
+    expect(useFamilies.getState().asking?.files).toEqual([vae.name]);
+  });
+});
+
+describe("the Create side reads the sets again after the service comes back", () => {
+  it("reloads on the reconnect notice and on file changes, not on queue notices", async () => {
+    const families = vi.fn(async () => {});
+    const create = vi.fn(async () => {});
+    useFamilies.setState({ load: families });
+    useCreate.setState({ load: create });
+    await act(async () => { root.render(createElement(ModelFit, { model, install })); });
+
+    act(() => { window.dispatchEvent(new CustomEvent(ASSETS_CHANGED, { detail: { changed: "queue" } })); });
+    expect(families).not.toHaveBeenCalled();
+
+    act(() => { window.dispatchEvent(new CustomEvent(ASSETS_CHANGED, { detail: { changed: "everything" } })); });
+    expect(families).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledTimes(1);
+
+    act(() => { window.dispatchEvent(new CustomEvent(ASSETS_CHANGED, { detail: { changed: "families" } })); });
+    expect(families).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("an install that failed", () => {
+  it("says the service refused when it answered with a code and no words, and asks the same question again", async () => {
+    const consent: Consent = { ask: { family: "fam" }, name: "Fam", files: [vae.name], bytes: 300, free: 100_000, fits: true, exact: true };
+    await act(async () => { root.render(createElement(InstallTrouble)); });
+    act(() => { useFamilies.setState({ installProblem: { code: "engine_busy", text: null, seconds: null, keyOf: null, url: null }, failed: consent }); });
+    const note = host.querySelector("[role='alert']");
+    expect(note?.textContent).toContain(en.models.error.noReason);
+    expect(note?.textContent).toContain("(engine_busy)");
+    expect(note?.textContent).not.toContain(en.models.error.offline);
+
+    const retry = [...note!.querySelectorAll("button")].find((one) => one.textContent === en.models.error.retry);
+    act(() => { retry!.click(); });
+    expect(useFamilies.getState().asking).toBe(consent);
+    expect(useFamilies.getState().installProblem).toBeNull();
+  });
+
+  it("adds what to do under the service's own words", async () => {
+    await act(async () => { root.render(createElement(InstallTrouble)); });
+    act(() => { useFamilies.setState({ installProblem: { code: "disk_full", text: "The disk is full.", seconds: null, keyOf: null, url: null }, failed: null }); });
+    const note = host.querySelector("[role='alert']");
+    expect(note?.textContent).toContain("The disk is full.");
+    expect(note?.textContent).toContain(en.models.error.next);
+  });
+});

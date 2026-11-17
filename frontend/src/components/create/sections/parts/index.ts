@@ -7,7 +7,7 @@ import { touchSections, type Problem, type Section, type Words } from "../../sec
 import Body from "./Body";
 
 useFamilies.subscribe((state, before) => {
-  if (state.overview !== before.overview || state.quants !== before.quants) touchSections();
+  if (state.overview !== before.overview) touchSections();
 });
 
 /** /models decides whether a model can run: a part is named here only while that card says "not installed", never from the catalogue alone. */
@@ -33,8 +33,7 @@ export const section: Section = {
   summary: (model): Words | null => {
     const family = familyOf(useFamilies.getState().overview, model?.family);
     if (!family || family.files_total === 0) return null;
-    const wanted = wantedOf(family, model ? useFamilies.getState().quants[model.family] ?? null : null);
-    if (!wanted.exact) return { key: "create.parts.summaryChosen" };
+    const wanted = wantedOf(family, null);
     if (wanted.complete) return { key: "create.parts.summaryDone", values: { count: wanted.total } };
     return { key: "create.parts.summaryMissing", values: { done: wanted.done, count: wanted.total } };
   },

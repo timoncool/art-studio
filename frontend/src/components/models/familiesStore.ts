@@ -26,6 +26,7 @@ type State = {
   quants: Record<string, string>;
   last: Last | null;
   installProblem: Trouble | null;
+  failed: Consent | null;
   refreshing: boolean;
   load: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -36,6 +37,7 @@ type State = {
   start: () => Promise<boolean>;
   chooseQuant: (family: string, quant: string | null) => void;
   clearInstallProblem: () => void;
+  retryInstall: () => void;
   clearLast: () => void;
 };
 
@@ -53,6 +55,7 @@ export const useFamilies = create<State>((set, get) => ({
   quants: {},
   last: null,
   installProblem: null,
+  failed: null,
   refreshing: false,
   load: async () => {
     const mine = ++sequence;
@@ -65,17 +68,17 @@ export const useFamilies = create<State>((set, get) => ({
     }
   },
   refresh: async () => {
-    set({ refreshing: true, installProblem: null });
+    set({ refreshing: true, installProblem: null, failed: null });
     try {
       await familiesApi.refresh();
       await get().load();
     } catch (problem) {
-      set({ installProblem: troubleOf(problem) });
+      set({ installProblem: troubleOf(problem), failed: null });
     } finally {
       set({ refreshing: false });
     }
   },
-  ask: (consent) => set({ asking: consent, installProblem: null, last: null }),
+  ask: (consent) => set({ asking: consent, installProblem: null, failed: null, last: null }),
   askFamily: (id, only, pick = false) => {
     const { overview, quants, cards, components } = get();
     const family = familyOf(overview, id);
@@ -104,7 +107,7 @@ export const useFamilies = create<State>((set, get) => ({
       await get().load();
       return true;
     } catch (problem) {
-      set({ installProblem: troubleOf(problem), asking: null });
+      set({ installProblem: troubleOf(problem), failed: consent, asking: null });
       return false;
     } finally {
       set({ starting: false });
@@ -116,6 +119,11 @@ export const useFamilies = create<State>((set, get) => ({
     else quants[family] = quant;
     return { quants };
   }),
-  clearInstallProblem: () => set({ installProblem: null }),
+  clearInstallProblem: () => set({ installProblem: null, failed: null }),
+  retryInstall: () => {
+    const { failed } = get();
+    if (failed) get().ask(failed);
+    else void get().refresh();
+  },
   clearLast: () => set({ last: null }),
 }));
