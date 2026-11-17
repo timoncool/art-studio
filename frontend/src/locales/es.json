@@ -33,6 +33,8 @@
     "openPanel": "Abrir la cola",
     "closePanel": "Cerrar la cola",
     "rail": "{{n}} en la cola",
+    "refused": "La cola no lo hizo: {{text}}",
+    "noForm": "No se pudo rellenar el formulario de Crear con esta tarea. Abre Crear, espera a que carguen los modelos y vuelve a intentarlo.",
     "problem": "No se pudo leer o cambiar la cola: {{text}} Comprueba que el servicio del estudio está en marcha y vuelve a intentarlo.",
     "stop": "Detener",
     "stopping": "Deteniendo…",

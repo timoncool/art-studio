@@ -94,20 +94,22 @@ export type Slot = number;
  * the number is how many other pictures stand before the task. The pictures of the task in hand stay in front of every slot, so a
  * task is never put inside the picture run that is already going. Null when the task already stands there.
  */
-export function placeFor(tasks: QueueTask[], id: string, slot: Slot): QueuePlace | null {
+export function placeFor(tasks: QueueTask[], id: string, slot: Slot, inHand = false): QueuePlace | null {
   const order = movable(tasks);
   const at = order.findIndex((task) => task.id === id);
   if (at < 0) return null;
   const others = order.filter((task) => task.id !== id);
   const wanted = Math.min(Math.max(slot, 0), others.length);
   if (wanted === at) return null;
-  const line = tasks
-    .filter((task) => task.id !== id)
-    .flatMap((task) => task.units.filter(waits).map((unit) => ({ task: task.id, running: task.status === "running", position: unit.position as number })))
-    .sort((a, b) => a.position - b.position);
-  const lastOf = (match: (entry: (typeof line)[number]) => boolean) => line.reduce((last, entry, index) => (match(entry) ? index : last), -1);
-  if (wanted === 0) return lastOf((entry) => entry.running) + 1;
-  return lastOf((entry) => entry.task === others[wanted - 1].id) + 1;
+  const mine = tasks.find((task) => task.id === id)?.units.filter(waits).map((unit) => unit.position as number) ?? [];
+  const entries = tasks.flatMap((task) => task.units.filter(waits).map((unit) => ({ task: task.id, running: task.status === "running", position: unit.position as number })));
+  // the service counts the waiting jobs that stay when the moved ones are lifted out; a snapshot's `position` also counts the job in hand
+  const after = (match: (entry: (typeof entries)[number]) => boolean): number => {
+    const last = entries.filter((entry) => entry.task !== id && match(entry)).reduce((most, entry) => Math.max(most, entry.position), -1);
+    if (last < 0) return 0;
+    return last - (inHand ? 1 : 0) + 1 - mine.filter((position) => position < last).length;
+  };
+  return wanted === 0 ? after((entry) => entry.running) : after((entry) => entry.task === others[wanted - 1].id);
 }
 
 export type Action = "stopAfter" | "stopNow" | "cancel" | "up" | "down" | "top" | "remove" | "restore" | "repeat" | "duplicate" | "open" | "retry" | "continue" | "discard";

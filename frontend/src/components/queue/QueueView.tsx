@@ -156,6 +156,7 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
   const live = useQueue((s) => s.live);
   const selected = useQueue((s) => s.selected);
   const problem = useQueue((s) => s.problem);
+  const refused = useQueue((s) => s.refused);
   const loaded = useQueue((s) => s.loaded);
   const today = useQueue((s) => s.today);
   const rows = useMemo(() => rowsOf(tasks, asked), [tasks, asked]);
@@ -180,7 +181,7 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
     if (selected) list.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: "nearest" });
   }, [selected]);
   const keys = (event: ReactKeyboardEvent<HTMLUListElement>) => {
-    if (typingIn(event.target)) return;
+    if (event.target !== event.currentTarget || typingIn(event.target)) return;
     const combo = comboOf(event.nativeEvent);
     const at = rows.findIndex((row) => row.id === selected);
     const choose = (to: number) => { event.preventDefault(); useQueue.getState().select(rows[Math.min(rows.length - 1, Math.max(0, to))]?.id ?? null); };
@@ -211,7 +212,12 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
         <button type="button" className="qu-btn" disabled={counts.finished === 0} onClick={() => void useQueue.getState().clearFinished()}><Eraser size={14} />{t("queue.clearFinished")}</button>
       </header>
       {paused && <p className="qu-note">{t("queue.pausedWhy")}</p>}
-      {problem && <p className="qu-error" role="alert">{t("queue.problem", { text: problem })}</p>}
+      {problem && (
+        <p className="qu-error" role="alert">
+          <span>{t(refused ? "queue.refused" : "queue.problem", { text: problem })}</span>
+          <button type="button" className="qu-btn icon quiet" {...named(t("a11y.close"))} onClick={() => useQueue.getState().dismiss()}><X size={14} /></button>
+        </p>
+      )}
       {!loaded && <p className="qu-note" role="status"><Loader2 size={14} className="animate-spin" />{t("queue.loading")}</p>}
       {loaded && rows.length === 0 && !problem && (
         <div className="qu-empty">

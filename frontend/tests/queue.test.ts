@@ -1,11 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { art, type QueueTask, type QueueUnit, type Recipe } from "../src/lib/art";
+import { art, type ModelCard, type QueueTask, type QueueUnit, type Recipe } from "../src/lib/art";
+import { useStore } from "../src/store";
 import {
   actionsOf, activeCount, countsOf, endedBetween, livingUndo, movable, phaseKey, placeFor, ranLong, rowsOf, runningLine, secondsLeft, statusesOf, UNDO_MS,
 } from "../src/components/queue/queueLogic";
 import { useQueue } from "../src/components/queue/queueStore";
 import { useCreate } from "../src/components/create/createStore";
 
+const model = {
+  id: "m1", name: "m1", engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
+  caps: { create: true, refine: false, mask: "none", edit_by_words: false, references: 0, lora: false, negative_prompt: false, preview: false, cancel: true, upscale: false },
+  defaults: { width: 1024, height: 1024, steps: 20, guidance: null, sampler: null, scheduler: null },
+  size: { min_side: 256, max_side: 2048, multiple: 16, max_pixels: 1024 * 1024 }, params: [],
+} as ModelCard;
 const recipe = (change: Partial<Recipe> = {}): Recipe => ({ model: "m1", prompt: "a lake", ...change });
 const unit = (index: number, status: QueueUnit["status"], change: Partial<QueueUnit> = {}): QueueUnit => ({ index, seed: index, job_id: `j${index}`, status, work: null, error: null, ...change });
 const task = (id: string, status: QueueTask["status"], units: QueueUnit[], change: Partial<QueueTask> = {}): QueueTask => ({
@@ -71,7 +78,7 @@ describe("the counter", () => {
 });
 
 describe("the order", () => {
-  const line = [waiting("a", [1, 2]), waiting("b", [3]), waiting("c", [4, 5, 6])];
+  const line = [waiting("a", [0, 1]), waiting("b", [2]), waiting("c", [3, 4, 5])];
 
   it("lists the waiting tasks by the place of their first picture", () => {
     expect(movable([line[2], line[0], line[1]]).map((one) => one.id)).toEqual(["a", "b", "c"]);
@@ -95,8 +102,15 @@ describe("the order", () => {
 
   it("never puts a task inside the pictures of the task in hand", () => {
     const tasks = [task("run", "running", [unit(0, "running"), unit(1, "queued", { position: 1 }), unit(2, "queued", { position: 2 })]), waiting("a", [3]), waiting("b", [4])];
-    expect(placeFor(tasks, "b", 0)).toBe(2);
-    expect(placeFor(tasks, "a", 1)).toBe(3);
+    // the snapshot's position counts the picture in hand, so the pictures that wait stand at 1 and 2 behind it
+    expect(placeFor(tasks, "b", 0, true)).toBe(2);
+    expect(placeFor(tasks, "a", 1, true)).toBe(3);
+  });
+
+  it("counts a waiting job that is no task of the list, so the place is right with such a job in the queue", () => {
+    const withForeignJob = [waiting("a", [0]), waiting("b", [2]), waiting("c", [3])];
+    expect(placeFor(withForeignJob, "c", 1)).toBe(1);
+    expect(placeFor(withForeignJob, "a", 2)).toBe(3);
   });
 
   it("leaves a task that was taken out of the queue where it is", () => {
@@ -224,7 +238,7 @@ describe("the orders of the window", () => {
   };
 
   it("sends an arrow or a drop as a number of pictures", async () => {
-    await given([waiting("a", [1, 2]), waiting("b", [3]), waiting("c", [4])]);
+    await given([waiting("a", [0, 1]), waiting("b", [2]), waiting("c", [3])]);
     await useQueue.getState().move("c", 1);
     await useQueue.getState().move("a", 2);
     await useQueue.getState().top("b");
@@ -334,11 +348,58 @@ describe("the orders of the window", () => {
     });
   });
 
-  it("gives the form the recipe of a duplicated task", async () => {
+  it("fills the Create form with the recipe of a duplicated task and says why when it cannot", async () => {
     await given([task("d", "done", [unit(0, "done", { work: "w" })], { recipe: recipe({ prompt: "a pier at dusk", count: 3 }) })]);
-    const recall = vi.spyOn(useCreate.getState(), "recallRecipe").mockReturnValue(true);
-    useCreate.setState({ recallRecipe: recall });
-    expect(useQueue.getState().duplicate("d")).toBe(true);
-    expect(recall).toHaveBeenCalledWith(expect.objectContaining({ prompt: "a pier at dusk" }));
+    useCreate.setState({ loaded: true, models: [], prompt: "typed" });
+    expect(await useQueue.getState().duplicate("d")).toBe(false);
+    expect(useQueue.getState().problem).toContain("could not be filled");
+    expect(useCreate.getState().prompt).toBe("typed");
+    useCreate.setState({ models: [model], modelId: "m1" });
+    useStore.setState({ section: "queue" });
+    expect(await useQueue.getState().duplicate("d")).toBe(true);
+    expect([useCreate.getState().prompt, useCreate.getState().count, useStore.getState().section]).toEqual(["a pier at dusk", 3, "create"]);
+  });
+
+  it("loads the Create models first when the window opened on the queue", async () => {
+    await given([task("d", "done", [unit(0, "done", { work: "w" })])]);
+    const load = vi.fn(async () => { useCreate.setState({ loaded: true, models: [model], modelId: "m1" }); });
+    useCreate.setState({ loaded: false, models: [], load });
+    expect(await useQueue.getState().duplicate("d")).toBe(true);
+    expect(load).toHaveBeenCalledOnce();
+    expect(useCreate.getState().prompt).toBe("a lake");
+  });
+});
+
+describe("the keys of the list", () => {
+  it("do not take the Enter pressed on a button of a row", async () => {
+    const { createElement, act } = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const { default: QueueView } = await import("../src/components/queue/QueueView");
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal("EventSource", class { onmessage = null; close() {} });
+    const repeat = vi.spyOn(art, "taskRepeat").mockResolvedValue({} as never);
+    vi.spyOn(art, "queueTasks").mockResolvedValue({ tasks: [], queue: { paused: false, running: null, cancelling: false, waiting: 0, removed: 0 } });
+    vi.spyOn(art, "works").mockResolvedValue({ works: [], next: null });
+    const open = vi.spyOn(art, "work");
+    useQueue.setState({ tasks: [task("d", "done", [unit(0, "done", { work: "w" })])], selected: "d", loaded: true });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() => root.render(createElement(QueueView)));
+    const button = [...host.querySelectorAll("button")].find((one) => one.textContent === "Repeat");
+    expect(button).toBeDefined();
+    const enter = new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true });
+    act(() => { button?.dispatchEvent(enter); });
+    expect(enter.defaultPrevented).toBe(false);
+    expect(open).not.toHaveBeenCalled();
+    const list = host.querySelector("ul") as HTMLElement;
+    const own = new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown", bubbles: true, cancelable: true });
+    act(() => { list.dispatchEvent(own); });
+    expect(own.defaultPrevented).toBe(true);
+    expect(repeat).not.toHaveBeenCalled();
+    act(() => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 });

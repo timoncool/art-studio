@@ -33,6 +33,8 @@
     "openPanel": "Open the queue",
     "closePanel": "Close the queue",
     "rail": "{{n}} in the queue",
+    "refused": "The queue did not do it: {{text}}",
+    "noForm": "The Create form could not be filled with this task. Open Create, wait until the models are loaded and try again.",
     "problem": "The queue could not be read or changed: {{text}} Check that the studio service is running and try again.",
     "stop": "Stop",
     "stopping": "Stopping…",

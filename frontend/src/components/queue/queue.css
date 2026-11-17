@@ -7,7 +7,7 @@
 .qu-paused { color: var(--color-warn); font-weight: 600; }
 .qu-grow { flex: 1; }
 .qu-note, .qu-error { margin: 0; font-size: 12.5px; display: flex; align-items: center; gap: 8px; color: var(--color-muted); }
-.qu-error { color: var(--color-warn); }
+.qu-error { color: var(--color-warn); justify-content: space-between; }
 .qu-empty { display: flex; flex-direction: column; gap: 4px; padding: 32px 16px; text-align: center; color: var(--color-muted); font-size: 13px; }
 .qu-empty b { color: var(--color-text); font-weight: 600; }
 .qu-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; outline: none; }

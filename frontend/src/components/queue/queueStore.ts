@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { art, followJob, type QueueState, type QueueTask, type QueueTaskStatus } from "../../lib/art";
+import { art, ArtError, followJob, type QueueState, type QueueTask, type QueueTaskStatus } from "../../lib/art";
 import { errorText } from "../../lib/errorText";
 import i18n from "../../lib/i18n";
 import { playSfx } from "../../lib/sfx";
@@ -14,6 +14,8 @@ type State = {
   loaded: boolean;
   /** Why the queue could not be read or an order was refused: the service's words, shown on the screen until the next success. */
   problem: string | null;
+  /** The service answered and said no (the words are its own), as against not being reached at all. */
+  refused: boolean;
   asked: Record<string, "now" | "after_current">;
   live: Live | null;
   undo: Undo[];
@@ -36,12 +38,15 @@ type State = {
   retry: (id: string) => Promise<void>;
   resumeTask: (id: string) => Promise<void>;
   discard: (id: string) => Promise<void>;
-  duplicate: (id: string) => boolean;
+  /** Fills the Create form with the task's recipe and shows it; false (with the reason in `problem`) when it cannot. */
+  duplicate: (id: string) => Promise<boolean>;
+  dismiss: () => void;
   open: (id: string) => Promise<void>;
 };
 
 let ask = 0;
 let readFailed = false;
+let madeSeen = -1;
 let followed: { job: string; stop: () => void } | null = null;
 let seen: Map<string, QueueTaskStatus> | null = null;
 let todayAsk = 0;
@@ -109,7 +114,7 @@ export const useQueue = create<State>((set, get) => {
       set({ problem: null });
       return true;
     } catch (problem) {
-      set({ problem: errorText(problem) });
+      set({ problem: errorText(problem), refused: problem instanceof ArtError });
       return false;
     }
   };
@@ -119,13 +124,14 @@ export const useQueue = create<State>((set, get) => {
   };
   const rowOf = (id: string): QueueRow | undefined => rowsOf(get().tasks, get().asked).find((row) => row.id === id);
   return {
-    tasks: [], queue: null, loaded: false, problem: null, asked: {}, live: null, undo: [], today: 0, panelOpen: false, selected: null,
+    tasks: [], queue: null, loaded: false, problem: null, refused: false, asked: {}, live: null, undo: [], today: 0, panelOpen: false, selected: null,
     load: async () => {
       const mine = ++ask;
       try {
         const { tasks, queue } = await art.queueTasks();
         if (mine !== ask) return;
         const wasFailed = readFailed;
+        const firstLook = !get().loaded;
         readFailed = false;
         const settled = new Set(tasks.filter((task) => task.status !== "running" && task.status !== "queued").map((task) => task.id));
         set((state) => ({
@@ -136,12 +142,19 @@ export const useQueue = create<State>((set, get) => {
         }));
         follow(tasks, set);
         void announce(tasks);
+        const made = tasks.reduce((sum, task) => sum + task.units.filter((unit) => unit.status === "done").length, 0);
+        if (!firstLook && made === madeSeen) return;
+        madeSeen = made;
         const today = ++todayAsk;
-        madeToday().then((count) => { if (today === todayAsk) set({ today: count }); }, (problem: unknown) => console.error("[ERROR] the pictures of today were not counted:", problem));
+        madeToday().then((count) => { if (today === todayAsk) set({ today: count }); }, (problem: unknown) => {
+          madeSeen = -1;
+          console.error("[ERROR] the pictures of today were not counted:", problem);
+        });
       } catch (problem) {
         if (mine !== ask) return;
         readFailed = true;
-        set({ loaded: true, problem: errorText(problem) });
+        madeSeen = -1;
+        set({ loaded: true, problem: errorText(problem), refused: problem instanceof ArtError });
       }
     },
     setPanel: (panelOpen) => set({ panelOpen }),
@@ -155,7 +168,7 @@ export const useQueue = create<State>((set, get) => {
     },
     cancel: (id) => done(() => art.taskStop(id, "after_current")),
     move: (id, slot) => {
-      const to = placeFor(get().tasks, id, slot);
+      const to = placeFor(get().tasks, id, slot, get().queue?.running != null);
       return to === null ? Promise.resolve() : done(() => art.taskMove(id, to));
     },
     top: (id) => done(() => art.taskMove(id, "top")),
@@ -171,9 +184,16 @@ export const useQueue = create<State>((set, get) => {
     retry: (id) => done(() => art.taskRetry(id)),
     resumeTask: (id) => done(() => art.taskContinue(id)),
     discard: (id) => done(() => art.taskDiscard(id)),
-    duplicate: (id) => {
+    dismiss: () => set({ problem: null }),
+    duplicate: async (id) => {
       const recipe = rowOf(id)?.recipe;
-      if (!recipe || !useCreate.getState().recallRecipe(recipe)) return false;
+      if (!recipe) return false;
+      if (!useCreate.getState().loaded) await useCreate.getState().load();
+      const form = useCreate.getState();
+      if (form.models.length === 0 || !form.recallRecipe(recipe)) {
+        set({ problem: i18n.t("queue.noForm"), refused: true });
+        return false;
+      }
       askPromptFocus();
       useStore.getState().setSection("create");
       return true;

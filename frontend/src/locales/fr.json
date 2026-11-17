@@ -33,6 +33,8 @@
     "openPanel": "Ouvrir la file",
     "closePanel": "Fermer la file",
     "rail": "{{n}} dans la file",
+    "refused": "La file ne l’a pas fait : {{text}}",
+    "noForm": "Le formulaire Créer n’a pas pu être rempli avec cette tâche. Ouvrez Créer, attendez le chargement des modèles et réessayez.",
     "problem": "La file n’a pas pu être lue ou modifiée : {{text}} Vérifiez que le service du studio tourne, puis réessayez.",
     "stop": "Arrêter",
     "stopping": "Arrêt en cours…",

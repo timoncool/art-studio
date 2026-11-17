@@ -33,6 +33,8 @@
     "openPanel": "Abrir a fila",
     "closePanel": "Fechar a fila",
     "rail": "{{n}} na fila",
+    "refused": "A fila não fez isso: {{text}}",
+    "noForm": "Não foi possível preencher o formulário de Criar com esta tarefa. Abra Criar, espere os modelos carregarem e tente de novo.",
     "problem": "Não foi possível ler ou alterar a fila: {{text}} Verifique se o serviço do estúdio está em execução e tente de novo.",
     "stop": "Parar",
     "stopping": "Parando…",
