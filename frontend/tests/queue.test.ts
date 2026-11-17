@@ -534,10 +534,21 @@ describe("the orders of the window", () => {
   it("counts what stop-all loses from the service's state: parked tasks too, and a running job that is no picture", () => {
     const state = (over: Partial<QueueState>): QueueState => ({ paused: false, running: null, cancelling: false, waiting: 0, removed: 0, ...over });
     const rows = rowsOf([waiting("a", [1])]);
-    expect(stopAllLosses(null, rows)).toEqual({ waiting: 0, running: "none" });
-    expect(stopAllLosses(state({ waiting: 2, removed: 1 }), rows)).toEqual({ waiting: 3, running: "none" });
+    expect(stopAllLosses(null, rows)).toEqual({ pictures: 0, tasks: 0, jobs: 0, running: "none" });
+    expect(stopAllLosses(state({ waiting: 2, removed: 1 }), rows)).toEqual({ pictures: 1, tasks: 1, jobs: 2, running: "none" });
     expect(stopAllLosses(state({ running: "a-0" }), rowsOf([task("a", "running", [unit(0, "running", { job_id: "a-0" })])])).running).toBe("picture");
     expect(stopAllLosses(state({ running: "train-1" }), rows).running).toBe("other");
+  });
+
+  it("counts a batch's pictures as pictures, not as tasks, and names the queue's other jobs apart", () => {
+    const state: QueueState = { paused: false, running: "run-0", cancelling: false, waiting: 6, removed: 1 };
+    const rows = rowsOf([
+      task("run", "running", [unit(0, "running", { job_id: "run-0" }), unit(1, "queued", { job_id: "run-1", position: 0 }), unit(2, "queued", { job_id: "run-2", position: 1 }), unit(3, "queued", { job_id: "run-3", position: 2 })]),
+      waiting("batch", [3, 4]),
+      task("parked", "removed", [unit(0, "removed", { job_id: "parked-0" })]),
+      task("over", "done", [unit(0, "done", { work: "w" })]),
+    ]);
+    expect(stopAllLosses(state, rows)).toEqual({ pictures: 6, tasks: 3, jobs: 1, running: "picture" });
   });
 
   it("saves the waiting tasks to a new file in the folder the person picks, and does nothing when the dialog is cancelled", async () => {
@@ -556,6 +567,62 @@ describe("the orders of the window", () => {
     await useQueue.getState().save();
     expect(save.mock.calls[1][0]).toMatch(/^\/home\/q\/art-queue-/);
     expect(useQueue.getState().problem).toMatchObject({ kind: "refused", code: "nothing_to_do" });
+  });
+});
+
+describe("an order given away from the Queue section", () => {
+  it("slides the panel out with what came of it, on Create with the panel closed", async () => {
+    const { createElement, act } = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const { api } = await import("../src/lib/api");
+    const { default: QueueWatch } = await import("../src/components/queue/QueueWatch");
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal("EventSource", class { onmessage = null; close() {} });
+    vi.spyOn(art, "queueTasks").mockResolvedValue({ tasks: [waiting("w", [1])], queue: { paused: false, running: null, cancelling: false, waiting: 1, removed: 0 } });
+    vi.spyOn(art, "works").mockResolvedValue({ works: [], next: null });
+    vi.spyOn(art, "queuePause").mockRejectedValue(new ArtError("queue_refused", "The queue is busy.", {}));
+    vi.spyOn(api, "pickFolder").mockResolvedValue({ dir: "C:\\q" });
+    vi.spyOn(art, "queueSave").mockResolvedValue({ path: "C:\\q\\x.json", tasks: 1 });
+    useStore.setState({ section: "create" });
+    useQueue.setState({ tasks: [], problem: null, info: null, panelOpen: false, loaded: false });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(QueueWatch)));
+    expect(host.querySelector("aside")).toBeNull();
+    await act(async () => { await useQueue.getState().pause(); });
+    await vi.waitFor(() => expect(host.querySelector("[role=alert]")?.textContent).toContain("The queue is busy. [queue_refused]"));
+    expect(useStore.getState().section).toBe("create");
+    act(() => { useQueue.getState().dismiss(); useQueue.getState().setPanel(false); });
+    expect(host.querySelector("aside")).toBeNull();
+    await act(async () => { await useQueue.getState().save(); });
+    await vi.waitFor(() => expect(host.querySelector("aside")?.textContent).toContain("Waiting tasks saved: 1. File: C:\\q\\x.json"));
+    act(() => root.unmount());
+    host.remove();
+    useStore.setState({ section: "queue" });
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("stays on the Queue section without sliding the panel out", async () => {
+    vi.spyOn(art, "queueTasks").mockResolvedValue({ tasks: [], queue: { paused: false, running: null, cancelling: false, waiting: 0, removed: 0 } });
+    vi.spyOn(art, "works").mockResolvedValue({ works: [], next: null });
+    vi.spyOn(art, "queuePause").mockRejectedValue(new ArtError("queue_refused", "The queue is busy.", {}));
+    useStore.setState({ section: "queue" });
+    useQueue.setState({ problem: null, panelOpen: false });
+    await useQueue.getState().pause();
+    expect(useQueue.getState().problem).toMatchObject({ code: "queue_refused" });
+    expect(useQueue.getState().panelOpen).toBe(false);
+    vi.restoreAllMocks();
+  });
+
+  it("reads Create again when Try again follows a failed read of Create", async () => {
+    const load = vi.fn(async () => { useCreate.setState({ loaded: true, loadError: null }); });
+    useCreate.setState({ loaded: false, loadError: "down", load });
+    useQueue.setState({ problem: { kind: "unreachable", code: "create_unreadable", text: "down" } });
+    await useQueue.getState().again();
+    expect(load).toHaveBeenCalledOnce();
+    expect(useQueue.getState().problem).toBeNull();
   });
 });
 

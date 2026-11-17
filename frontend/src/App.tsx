@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { api, SELECTION_CHANGED, slot } from "./lib/api";
@@ -16,13 +16,14 @@ import Rail from "./components/shell/Rail";
 import CreateScreen from "./components/create/CreateScreen";
 import LaunchWatch from "./components/create/LaunchWatch";
 import LibraryScreen from "./components/library/LibraryScreen";
-import ModelsScreen from "./components/models/ModelsScreen";
-import QueueScreen from "./components/queue/QueueScreen";
 import QueueMark from "./components/queue/QueueMark";
 import QueueWatch from "./components/queue/QueueWatch";
 import Hotkeys from "./components/shell/Hotkeys";
 import FirstRun from "./components/setup/FirstRun";
 import { applyUiScale, scaleForKey, setUiScale, storedUiScale, UI_SCALE_EVENT } from "./lib/uiScale";
+
+const ModelsScreen = lazy(() => import("./components/models/ModelsScreen"));
+const QueueScreen = lazy(() => import("./components/queue/QueueScreen"));
 
 export default function App() {
   const { t, i18n } = useTranslation();
@@ -123,7 +124,7 @@ export default function App() {
         <div className="flex-1 min-h-0 flex">
           <Rail />
           <main data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
-            {section === "create" ? <CreateScreen /> : section === "library" ? <LibraryScreen /> : section === "models" ? <ModelsScreen /> : section === "queue" ? <QueueScreen /> : (
+            {section === "create" ? <CreateScreen /> : section === "library" ? <LibraryScreen /> : section === "models" ? <Suspense fallback={null}><ModelsScreen /></Suspense> : section === "queue" ? <Suspense fallback={null}><QueueScreen /></Suspense> : (
               <div className="flex-1 grid place-items-center text-center text-[var(--color-muted)]">
                 <div>
                   <div className="text-base font-semibold text-[var(--color-text)]">{t(`rail.${section}`)}</div>

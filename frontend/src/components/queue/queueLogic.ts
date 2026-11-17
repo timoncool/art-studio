@@ -83,13 +83,23 @@ export function countsOf(rows: QueueRow[]): Counts {
   return { running: of("running"), waiting: of("waiting"), interrupted: of("interrupted", "broken"), removed: of("removed"), finished: of("done", "failed", "cancelled") };
 }
 
-export type StopAllLosses = { waiting: number; running: "none" | "picture" | "other" };
+export type StopAllLosses = { pictures: number; tasks: number; jobs: number; running: "none" | "picture" | "other" };
 
-/** What `/queue/cancel` stops, from the service's own state: parked (removed) tasks are cancelled with the waiting ones, and a running job that is no task of this list is not a picture. */
+/** A picture that stands in the queue by the service's word: waiting with a place, or taken out and parked. */
+const queued = (unit: QueueUnit): boolean => waits(unit) || unit.status === "removed";
+
+/**
+ * What `/queue/cancel` stops, from the service's own state. The service counts jobs: every picture of a task is one, and
+ * training, downloads and captions wait in the same queue. So the pictures of the listed tasks are counted apart, the tasks
+ * that lose them apart (a running batch's remaining pictures included), and what is left of the queue's jobs is other work.
+ */
 export function stopAllLosses(queue: QueueState | null, rows: QueueRow[]): StopAllLosses {
-  if (!queue) return { waiting: 0, running: "none" };
+  if (!queue) return { pictures: 0, tasks: 0, jobs: 0, running: "none" };
   const running = queue.running === null ? "none" : rows.some((row) => row.units.some((unit) => unit.job_id === queue.running)) ? "picture" : "other";
-  return { waiting: queue.waiting + queue.removed, running };
+  const losing = rows.filter((row) => row.units.some(queued));
+  const pictures = losing.reduce((sum, row) => sum + row.units.filter(queued).length, 0);
+  // `/tasks` reads the tasks before the queue's counts, so a picture that starts in between is counted on the tasks' side only
+  return { pictures, tasks: losing.length, jobs: Math.max(0, queue.waiting + queue.removed - pictures), running };
 }
 
 /** The number on the rail and in the status line: the tasks that are made or wait. */

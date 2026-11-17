@@ -55,6 +55,8 @@ type State = {
   /** Fills the Create form with the task's recipe and shows it; false (with the reason in `problem`) when it cannot. */
   duplicate: (id: string) => Promise<boolean>;
   dismiss: () => void;
+  /** Runs again the read that failed: Create's when that was the problem, the queue's otherwise; the problem goes when it succeeds. */
+  again: () => Promise<void>;
   open: (id: string) => Promise<void>;
 };
 
@@ -140,13 +142,15 @@ const two = (n: number): string => String(n).padStart(2, "0");
 const stampOf = (at: Date): string => `${at.getFullYear()}${two(at.getMonth() + 1)}${two(at.getDate())}-${two(at.getHours())}${two(at.getMinutes())}${two(at.getSeconds())}`;
 
 export const useQueue = create<State>((set, get) => {
+  /** The outcome of an order the person gave: off the Queue section the panel slides out, so it is seen where the order was given. */
+  const tell = (patch: Partial<State>) => set(useStore.getState().section === "queue" ? patch : { ...patch, panelOpen: true });
   const attempt = async (order: () => Promise<unknown>): Promise<boolean> => {
     try {
       await order();
       set({ problem: null });
       return true;
     } catch (problem) {
-      set({ problem: problemFrom(problem) });
+      tell({ problem: problemFrom(problem) });
       return false;
     }
   };
@@ -232,24 +236,32 @@ export const useQueue = create<State>((set, get) => {
         if (dir === null) return;
         const sep = dir.includes("\\") ? "\\" : "/";
         const saved = await art.queueSave(`${dir.endsWith(sep) ? dir : dir + sep}art-queue-${stampOf(new Date())}.json`);
-        set({ problem: null, info: i18n.t("queue.saved", { count: saved.tasks, path: saved.path }) });
+        tell({ problem: null, info: i18n.t("queue.saved", { count: saved.tasks, path: saved.path }) });
       } catch (problem) {
-        set({ problem: problemFrom(problem) });
+        tell({ problem: problemFrom(problem) });
       }
     },
     dismiss: () => set({ problem: null, info: null }),
+    again: async () => {
+      if (get().problem?.code === "create_unreadable") {
+        set({ problem: await readCreate(true) });
+        return;
+      }
+      await get().load();
+      if (!readFailed) set({ problem: null });
+    },
     duplicate: async (id) => {
       const recipe = rowOf(id)?.recipe;
       if (!recipe) return false;
       const unread = await readCreate();
       if (unread) {
-        set({ problem: unread });
+        tell({ problem: unread });
         return false;
       }
       const form = useCreate.getState();
       const failure: RecallFailure | null = form.models.length === 0 ? { why: "operation", operation: recipe.operation ?? "create" } : form.recallRecipe(recipe);
       if (failure) {
-        set({ problem: windowProblem(`form_${failure.why}`, i18n.t(FORM_FAILS[failure.why], { model: "model" in failure ? failure.model : "" })) });
+        tell({ problem: windowProblem(`form_${failure.why}`, i18n.t(FORM_FAILS[failure.why], { model: "model" in failure ? failure.model : "" })) });
         return false;
       }
       set({ problem: null, panelOpen: false });
@@ -259,13 +271,13 @@ export const useQueue = create<State>((set, get) => {
     },
     open: async (id) => {
       const work = rowOf(id)?.firstWork;
-      if (!work) return set({ problem: windowProblem("result_missing", i18n.t("queue.noResult")) });
+      if (!work) return tell({ problem: windowProblem("result_missing", i18n.t("queue.noResult")) });
       const unread = await readCreate(true);
-      if (unread) return set({ problem: unread });
+      if (unread) return tell({ problem: unread });
       const shown = withoutWorks(useCreate.getState().tasks, useFeed.getState().hidden);
       const task = shown.find((one) => one.units.some((unit) => unit.work === work));
       const unit = task?.units.find((one) => one.work === work);
-      if (!task || !unit) return set({ problem: windowProblem("result_missing", i18n.t("queue.noResult")) });
+      if (!task || !unit) return tell({ problem: windowProblem("result_missing", i18n.t("queue.noResult")) });
       set({ problem: null, panelOpen: false });
       useCreate.getState().select(task.id, unit.index);
       useStore.getState().setSection("create");

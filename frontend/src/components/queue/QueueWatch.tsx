@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { ParseKeys } from "i18next";
 import { Undo2 } from "lucide-react";
@@ -6,7 +6,6 @@ import { useCommands, type Command } from "../../lib/commands";
 import { QUEUE_CHANGED, useChanged } from "../../lib/mcpBridge";
 import { useStore } from "../../store";
 import { useNow } from "../create/useLaunch";
-import QueuePanel from "./QueuePanel";
 import type { TFunction } from "i18next";
 import ConfirmDialog from "../ConfirmDialog";
 import type { Operation } from "../../lib/art";
@@ -14,6 +13,8 @@ import { actionsOf, countsOf, livingUndo, rowsOf, stopAllLosses, type Action, ty
 import { runAction } from "./queueActions";
 import { useQueue } from "./queueStore";
 import "./queue.css";
+
+const QueuePanel = lazy(() => import("./QueuePanel"));
 
 const COMMANDS: { action: Action; id: string; label: ParseKeys }[] = [
   { action: "stopAfter", id: "queue-stop-after", label: "queue.command.stopAfter" },
@@ -49,7 +50,7 @@ function Confirming() {
     const key = { picture: "queue.confirm.stopAll", other: "queue.confirm.stopAllOther", none: "queue.confirm.stopAllIdle" }[lost.running] as ParseKeys;
     return (
       <ConfirmDialog
-        danger title={t("queue.confirm.stopAllTitle")} message={t(key, { waiting: lost.waiting })}
+        danger title={t("queue.confirm.stopAllTitle")} message={t(key, { pictures: lost.pictures, tasks: lost.tasks, jobs: lost.jobs })}
         confirmLabel={t("queue.confirm.stopAllDo")} onConfirm={() => useQueue.getState().stopAll()} onCancel={close}
       />
     );
@@ -117,7 +118,7 @@ export default function QueueWatch() {
   const group = t("palette.groups.queue");
   const paused = queue?.paused ?? false;
   const lost = stopAllLosses(queue, rows);
-  const nothingToStop = lost.running === "none" && lost.waiting === 0;
+  const nothingToStop = lost.running === "none" && lost.pictures === 0 && lost.jobs === 0;
   const commands: Command[] = [
     { id: "queue-open", label: t("queue.command.open_screen"), group, run: () => useStore.getState().setSection("queue") },
     { id: "queue-panel", label: t(panelOpen ? "queue.closePanel" : "queue.openPanel"), group, run: () => useQueue.getState().setPanel(!panelOpen) },
@@ -134,7 +135,7 @@ export default function QueueWatch() {
   useCommands("queue", commands);
   return (
     <>
-      <QueuePanel />
+      {panelOpen && <Suspense fallback={null}><QueuePanel /></Suspense>}
       <Undone />
       <Confirming />
     </>

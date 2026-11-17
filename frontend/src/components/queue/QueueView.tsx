@@ -1,11 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ChevronsUp, CircleCheck, CircleX, Clock, CopyPlus, Eraser, Eye, GripVertical, Loader2, OctagonX, Pause, Play, RefreshCw, RotateCcw, Save, Square, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, ChevronRight, ChevronsUp, CircleCheck, CircleX, Clock, CopyPlus, Eraser, Eye, GripVertical, Loader2, OctagonX, Pause, Play, RefreshCw, RotateCcw, Save, Square, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
 import type { ParseKeys } from "i18next";
 import { named } from "../../lib/a11y";
 import type { Operation } from "../../lib/art";
 import { useEscapeLayer } from "../../lib/escape";
 import { comboOf, typingIn } from "../../lib/shortcuts";
+import { useStore, type Section } from "../../store";
 import { useNow } from "../create/useLaunch";
 import type { TFunction } from "i18next";
 import { actionsOf, countsOf, runningLine, rowsOf, type Action, type Live, type QueueProblem, type QueueRow } from "./queueLogic";
@@ -156,6 +157,30 @@ function problemWords(problem: QueueProblem, t: TFunction): string {
   return `${what} ${t(problem.kind === "refused" ? "queue.fix.refused" : "queue.fix.unreachable")}`;
 }
 
+/** Where a problem the window found sends the person to put it right. */
+const GO_TO: Record<string, { section: Section; label: ParseKeys }> = {
+  result_missing: { section: "library", label: "queue.openLibrary" },
+  form_source: { section: "library", label: "queue.openLibrary" },
+  form_model: { section: "models", label: "queue.openModels" },
+  form_mode: { section: "create", label: "queue.openCreate" },
+  form_operation: { section: "create", label: "queue.openCreate" },
+};
+
+/** The button of a banner: read again what could not be read, or go where the problem is put right. */
+function ProblemButton({ problem }: { problem: QueueProblem }) {
+  const { t } = useTranslation();
+  const go = problem.kind === "window" ? GO_TO[problem.code] : undefined;
+  if (go) {
+    return (
+      <button type="button" className="qu-btn" onClick={() => { useQueue.getState().dismiss(); useQueue.getState().setPanel(false); useStore.getState().setSection(go.section); }}>
+        <ArrowRight size={14} />{t(go.label)}
+      </button>
+    );
+  }
+  if (problem.kind === "refused") return null;
+  return <button type="button" className="qu-btn" onClick={() => void useQueue.getState().again()}><RefreshCw size={14} />{t("queue.retryRead")}</button>;
+}
+
 /** The queue as a list with its header: the screen and the slide-out panel show this one. */
 export default function QueueView({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation();
@@ -234,7 +259,7 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
       {problem && (
         <p className="qu-error" role="alert">
           <span>{problemWords(problem, t)}</span>
-          {problem.kind === "unreachable" && <button type="button" className="qu-btn" onClick={() => void useQueue.getState().load()}><RefreshCw size={14} />{t("queue.retryRead")}</button>}
+          <ProblemButton problem={problem} />
           <button type="button" className="qu-btn icon quiet" {...named(t("a11y.close"))} onClick={() => useQueue.getState().dismiss()}><X size={14} /></button>
         </p>
       )}
