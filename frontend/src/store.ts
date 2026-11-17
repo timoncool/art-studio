@@ -11,7 +11,7 @@ export type Activity = { t: number; text: string; kind: "work" | "done" | "error
 export type StatusKey = { keys?: string; label: string };
 
 /** The header's line of work in progress; `said` is its part a screen reader hears, without the numbers that change every second. */
-export type Live = { text: string; said: string; pct: number | null };
+export type Live = { text: string; said: string; left: string | null; pct: number | null };
 
 const SECTION_KEY = "art-studio:section";
 
@@ -75,7 +75,7 @@ export const useStore = create<State>((set) => ({
   setStatusKeys: (statusKeys) => set({ statusKeys }),
   setStage: (stage) => set({ stage }),
   live: null,
-  setLive: (live) => set((s) => (s.live?.text === live?.text && s.live?.pct === live?.pct ? {} : { live })),
+  setLive: (live) => set((s) => (s.live?.text === live?.text && s.live?.left === live?.left && s.live?.pct === live?.pct ? {} : { live })),
   setSection: (section) => {
     try { localStorage.setItem(SECTION_KEY, section); } catch { /* the section is only remembered where storage works */ }
     set({ section });

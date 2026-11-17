@@ -166,7 +166,9 @@
       "stepOf": "步骤 {{step}}/{{steps}}",
       "pace": "{{value}} 秒/步",
       "elapsed": "已用 {{time}}",
-      "left": "还剩约 {{time}}",
+      "leftSeconds": "还剩约 {{value}} 秒",
+      "leftMinutes": "还剩约 {{value}} 分钟",
+      "leftHours": "还剩约 {{hours}} 小时 {{minutes}} 分钟",
       "busy": {
         "create": "正在生成",
         "refine": "正在细化",

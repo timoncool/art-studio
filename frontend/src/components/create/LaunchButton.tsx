@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowRight, Check, ChevronDown, Dices, Expand, Maximize2, Shuffle, SlidersHorizontal, Sparkles, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { sizeFor, type ModelCard } from "../../lib/art";
 import { useCreate } from "./createStore";
-import { buttonMenu, clock, leftOf, ownsRecipe, routeOf, span, type MenuEntry } from "./launch";
+import { buttonMenu, leftOf, ownsRecipe, remaining, routeOf, span, type MenuEntry } from "./launch";
 import { fourVariants, openVariations, refineShown, shownWork } from "./launchActions";
 import { shownOf } from "./taskViews";
 import { useNow, type Launch } from "./useLaunch";
@@ -160,14 +160,15 @@ export function RouteLine({ model, busy }: { model: ModelCard | undefined; busy:
     mode, model, size: model ? exactSize ?? sizeFor(model, aspect) : null, count, plan, factor, sides,
     shown: mode === "refine" && start ? start.size : shown?.status === "done" ? shown.size : null,
   });
-  const left = busy && making ? leftOf(making, now) : null;
+  const seconds = busy && making ? leftOf(making, now) : null;
+  const left = seconds == null ? null : remaining(seconds);
   const planned = route.seconds == null ? null : span(route.seconds);
   return (
     <div className="cr-route">
       {notice && <span className="cr-route-note">{t(notice.key, notice.values ?? {})}</span>}
       <span className="cr-grow" />
       {busy && <span className="cr-route-part">{t("create.launch.firstHint")}</span>}
-      {left != null && <span className="cr-route-part mono" role="timer">{t("create.launch.left", { time: clock(left) })}</span>}
+      {left && <span className="cr-route-part mono" role="timer">{t(left.key, left.values ?? {})}</span>}
       <span className="cr-route-part">{(ownsRecipe(mode, variation) ? pictureModel : route.model) ?? t("create.noModel")}</span>
       {route.size && <span className="cr-route-part mono">{route.size.width} × {route.size.height}</span>}
       <span className="cr-route-part">{t("create.launch.formula", { count: route.pictures })}</span>

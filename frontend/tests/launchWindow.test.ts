@@ -5,7 +5,9 @@ import { useCreate, type TaskView, type UnitView } from "../src/components/creat
 import Stage from "../src/components/create/Stage";
 import { MainButton } from "../src/components/create/LaunchButton";
 import { StrengthField } from "../src/components/create/LaunchParts";
-import { useLaunch, useNow, type Launch } from "../src/components/create/useLaunch";
+import LaunchWatch from "../src/components/create/LaunchWatch";
+import { useLaunch, useLaunchKeys, useNow, type Launch } from "../src/components/create/useLaunch";
+import { useStore } from "../src/store";
 import type { ModelCard } from "../src/lib/art";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -226,5 +228,125 @@ describe("the stage while a refinement of a picture file is set up", () => {
     stage(null);
     expect(host.querySelector('img.cr-picture[src*="in1"]')).not.toBeNull();
     expect(Number(ratio())).toBeCloseTo(640 / 480);
+  });
+});
+
+describe("the end of a task, told to the person", () => {
+  const shown: { title: string; options?: NotificationOptions }[] = [];
+  class FakeNotification {
+    static permission: NotificationPermission = "granted";
+    constructor(title: string, options?: NotificationOptions) { shown.push({ title, options }); }
+  }
+  const unit = (status: UnitView["status"]): UnitView => ({
+    jobId: "j1", index: 0, seed: 1, status, position: null, stage: null, step: 0, steps: 0, pct: 0, frame: 0, work: status === "done" ? "w1" : null,
+    size: { width: 64, height: 64 }, error: null, refusal: {},
+  });
+  const made = (status: UnitView["status"]): TaskView => ({ id: "t1", prompt: "a lake", model: "m1", operation: "create", units: [unit(status)] });
+  const end = (status: UnitView["status"]) => {
+    useCreate.setState({ tasks: [made("running")] });
+    show(createElement(LaunchWatch));
+    act(() => useCreate.setState({ tasks: [made(status)] }));
+  };
+  beforeEach(() => {
+    shown.length = 0;
+    FakeNotification.permission = "granted";
+    vi.stubGlobal("Notification", FakeNotification);
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    localStorage.removeItem("art-sfx");
+    useCreate.setState({ tasks: [] });
+  });
+
+  it("is a system notification with the sounds switched off as well as on", () => {
+    localStorage.setItem("art-sfx", "0");
+    end("done");
+    expect(shown).toHaveLength(1);
+    expect(shown[0].options).toEqual({ body: "a lake", tag: "t1" });
+    act(() => root.unmount());
+    root = createRoot(host);
+    localStorage.setItem("art-sfx", "1");
+    end("error");
+    expect(shown).toHaveLength(2);
+  });
+  it("is no notification while the window has the focus, after a stop, or without the permission", () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    end("done");
+    expect(shown).toHaveLength(0);
+    act(() => root.unmount());
+    root = createRoot(host);
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    end("cancelled");
+    expect(shown).toHaveLength(0);
+    act(() => root.unmount());
+    root = createRoot(host);
+    FakeNotification.permission = "denied";
+    end("done");
+    expect(shown).toHaveLength(0);
+  });
+  it("puts the rounded estimate of what is left beside the header's words, not inside them", () => {
+    const running: UnitView = { ...unit("running"), stage: "sampling", step: 5, steps: 20, pace: 2.2, stepAt: Date.now() };
+    useCreate.setState({ tasks: [{ ...made("running"), units: [running] }] });
+    show(createElement(LaunchWatch));
+    const live = useStore.getState().live;
+    expect(live?.left).toBe("~35 s left");
+    expect(live?.text).toBe("Creating · step 5 of 20");
+  });
+});
+
+describe("the keys V and U of a finished picture", () => {
+  function Keys() {
+    useLaunchKeys();
+    return null;
+  }
+  const unit = (index: number, work: string): UnitView => ({
+    jobId: null, index, seed: 1, status: "done", position: null, stage: null, step: 0, steps: 0, pct: 100, frame: 0, work, size: { width: 64, height: 64 }, error: null, refusal: {},
+  });
+  const done: TaskView = { id: "t1", prompt: "a lake", model: "m1", operation: "create", units: [unit(0, "w1"), unit(1, "w2")] };
+  const key = (code: string, target: EventTarget = document.body, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key: code.slice(3).toLowerCase(), code, bubbles: true, cancelable: true, ...init });
+    act(() => { target.dispatchEvent(event); });
+    return event;
+  };
+  beforeEach(() => {
+    useCreate.setState({ tasks: [done], activeTask: "t1", activeUnit: 0, mode: null, start: null, viewing: null });
+    show(createElement(Keys));
+  });
+  afterEach(() => useCreate.setState({ tasks: [], activeTask: null, mode: null, viewing: null }));
+
+  it("opens the variations by V and the enlargement by U without launching", () => {
+    expect(key("KeyV").defaultPrevented).toBe(true);
+    expect(useCreate.getState().mode).toBe("vary");
+    key("KeyU");
+    expect(useCreate.getState().mode).toBe("upscale");
+    expect(useCreate.getState().submitting).toBe(false);
+  });
+  it("is silent in a text field, with a modifier and while no finished picture is on screen", () => {
+    const field = document.createElement("textarea");
+    host.append(field);
+    expect(key("KeyV", field).defaultPrevented).toBe(false);
+    key("KeyV", document.body, { ctrlKey: true });
+    expect(useCreate.getState().mode).toBeNull();
+    act(() => useCreate.setState({ tasks: [], activeTask: null }));
+    expect(key("KeyU").defaultPrevented).toBe(false);
+    expect(useCreate.getState().mode).toBeNull();
+  });
+  it("works on the picture open in the viewer and leaves the viewer, and keeps out of another dialog", () => {
+    const dialog = document.createElement("div");
+    dialog.setAttribute("aria-modal", "true");
+    host.append(dialog);
+    key("KeyV");
+    expect(useCreate.getState().mode).toBeNull();
+    act(() => useCreate.setState({ viewing: "w2" }));
+    key("KeyV");
+    expect(useCreate.getState()).toMatchObject({ mode: "vary", viewing: null, activeUnit: 1 });
+    const above = document.createElement("div");
+    above.setAttribute("aria-modal", "true");
+    host.append(above);
+    act(() => useCreate.setState({ viewing: "w1", mode: null }));
+    key("KeyU");
+    expect(useCreate.getState()).toMatchObject({ mode: null, viewing: "w1" });
   });
 });

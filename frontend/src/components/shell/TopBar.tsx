@@ -61,6 +61,7 @@ function StatusBar() {
     return ` · ${t("status.eta", { time: left >= 3600 ? `${Math.floor(left / 3600)}:${String(Math.floor((left % 3600) / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` })}`;
   })();
   const busyText = working || !live ? `${progress.msg || stageText}${progress.pct != null ? ` · ${progress.pct}%` : ""}${eta}` : live.text;
+  const counted = !working && live ? live.left : null;
   // a finished step stays in the bar for a moment; an error stays until the log is opened
   const errored = !busy && last?.kind === "error" && last.t > seen;
   const recent = !!last && (errored || now - last.t < 10_000);
@@ -72,7 +73,9 @@ function StatusBar() {
       <button onClick={() => { setOpen((o) => !o); setSeen(Date.now()); }} title={t("status.log")} aria-label={`${t("status.log")}: ${text}`} aria-expanded={open}
         className="inline-flex items-center gap-2 max-w-full px-3 py-1 rounded-md text-[12px] text-[var(--color-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-2)] transition-colors">
         {busy
-          ? <Loader2 size={13} className="animate-spin text-[var(--color-accent)] shrink-0" />
+          ? (counted
+            ? <span role="timer" className="mono tabnum text-[11px] text-[var(--color-accent)] shrink-0">{counted}</span>
+            : <Loader2 size={13} className="animate-spin text-[var(--color-accent)] shrink-0" />)
           : <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${errored ? "bg-[var(--color-warn)]" : "bg-[var(--color-accent)]"}`} />}
         <span className="truncate hidden sm:inline">{text}</span>
         {activities.length > 0 && <ChevronDown size={13} className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />}

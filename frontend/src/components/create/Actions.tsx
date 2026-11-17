@@ -78,7 +78,7 @@ export default function Actions({ task, unit }: { task: TaskView; unit: UnitView
             <button type="button" className={`cr-act cr-like${marks.favorite ? " on" : ""}`} aria-pressed={marks.favorite} onClick={() => void mark(work, "favorite")}><Heart size={16} />{t("create.like")}</button>
             <button type="button" className={`cr-icon cr-dislike${marks.disliked ? " on" : ""}`} aria-pressed={marks.disliked} title={t("create.dislike")} aria-label={t("create.dislike")} onClick={() => void mark(work, "disliked")}><ThumbsDown size={16} /></button>
             <span className="cr-sp" />
-            <button type="button" className="cr-act" disabled={!canUpscale} title={canUpscale ? undefined : t("create.modelCant")} onClick={() => setMode("upscale")}><Maximize2 size={16} />{t("create.upscale")}</button>
+            <button type="button" className="cr-act" disabled={!canUpscale} title={canUpscale ? undefined : t("create.modelCant")} aria-keyshortcuts="U" onClick={() => setMode("upscale")}><Maximize2 size={16} />{t("create.upscale")}</button>
             <button type="button" className="cr-act" disabled={!canExtend} title={canExtend ? undefined : t("create.modelCant")} onClick={() => setMode("extend")}><Expand size={16} />{t("create.extend")}</button>
             <button type="button" className="cr-act" disabled title={t("create.soon")}><Workflow size={16} />{t("create.scenario")}</button>
             <button type="button" className="cr-icon" disabled title={t("create.soon")} aria-label={t("create.compare")}><Columns2 size={16} /></button>

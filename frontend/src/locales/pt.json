@@ -172,7 +172,9 @@
       "stepOf": "Passo {{step}}/{{steps}}",
       "pace": "{{value}} s/passo",
       "elapsed": "há {{time}}",
-      "left": "faltam ~{{time}}",
+      "leftSeconds": "faltam ~{{value}} s",
+      "leftMinutes": "faltam ~{{value}} min",
+      "leftHours": "faltam ~{{hours}} h {{minutes}} min",
       "busy": {
         "create": "Criando",
         "refine": "Refinando",

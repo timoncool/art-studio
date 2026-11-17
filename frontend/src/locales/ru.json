@@ -175,7 +175,9 @@
       "stepOf": "Шаг {{step}}/{{steps}}",
       "pace": "{{value}} с/шаг",
       "elapsed": "уже {{time}}",
-      "left": "осталось ~{{time}}",
+      "leftSeconds": "осталось ~{{value}} с",
+      "leftMinutes": "осталось ~{{value}} мин",
+      "leftHours": "осталось ~{{hours}} ч {{minutes}} мин",
       "busy": {
         "create": "Создаётся",
         "refine": "Дорабатывается",

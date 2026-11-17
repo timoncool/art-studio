@@ -149,7 +149,7 @@ export function buttonMenu(mode: Mode, hasPicture: boolean): { modes: MenuEntry[
   };
 }
 
-/** Seconds as a clock: 0:40, 1:05, 1:02:03. */
+/** A measured time as a clock: 0:40, 1:05, 1:02:03. */
 export function clock(seconds: number): string {
   const whole = Math.max(0, Math.round(seconds));
   const pad = (value: number) => String(value).padStart(2, "0");
@@ -161,6 +161,27 @@ export function clock(seconds: number): string {
 export function span(seconds: number): Words {
   const whole = Math.max(1, Math.round(seconds));
   return whole < 90 ? { key: "create.launch.seconds", values: { value: whole } } : { key: "create.launch.minutes", values: { value: Math.round(whole / 60) } };
+}
+
+
+/** What is left as a rounded estimate in a person's units: up to the next 5 s below a minute, whole minutes below an hour, hours with minutes above. */
+export function remaining(seconds: number): Words {
+  const whole = Math.max(0, seconds);
+  if (whole <= 55) return { key: "create.launch.leftSeconds", values: { value: Math.max(5, Math.ceil(whole / 5) * 5) } };
+  const minutes = Math.max(1, Math.round(whole / 60));
+  if (minutes < 60) return { key: "create.launch.leftMinutes", values: { value: minutes } };
+  return { key: "create.launch.leftHours", values: { hours: Math.floor(minutes / 60), minutes: minutes % 60 } };
+}
+
+export type LaunchKey = "vary" | "upscale";
+type KeyFields = { key: string; code: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean; repeat: boolean };
+
+/** The single keys of a finished picture, by their place on the keyboard so any layout gives them: V opens its variations, U its enlargement. */
+export function launchKey(event: KeyFields): LaunchKey | null {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.repeat) return null;
+  if (event.code === "KeyV" || (!event.code && event.key.toLowerCase() === "v")) return "vary";
+  if (event.code === "KeyU" || (!event.code && event.key.toLowerCase() === "u")) return "upscale";
+  return null;
 }
 
 type Paced = Pick<UnitView, "step" | "pace" | "stepAt">;
@@ -211,7 +232,7 @@ export function stageKey(stage: string | null): ParseKeys {
   return stage in STAGE_KEYS ? STAGE_KEYS[stage as keyof typeof STAGE_KEYS] : "create.launch.working";
 }
 
-/** The progress of the picture on screen: "Picture 2/4 · Step 7/20 · 1.23 s/step · ~0:40 left", or its phase and how long it lasts. */
+/** The progress of the picture on screen: "Picture 2/4 · Step 7/20 · 1.23 s/step · ~40 s left", or its phase and how long it lasts. */
 export function progressLine(task: TaskView, unit: UnitView, now: number, decimal: (value: number) => string): Words[] {
   if (unit.status === "queued") return [unit.position ? { key: "create.queued", values: { position: unit.position } } : { key: "create.waiting" }];
   const parts: Words[] = [];
@@ -225,7 +246,7 @@ export function progressLine(task: TaskView, unit: UnitView, now: number, decima
     if (lasted >= 3) parts.push({ key: "create.launch.elapsed", values: { time: clock(lasted) } });
   }
   const left = leftOf(task, now);
-  if (left != null) parts.push({ key: "create.launch.left", values: { time: clock(left) } });
+  if (left != null) parts.push(remaining(left));
   return parts;
 }
 
@@ -234,9 +255,14 @@ const BUSY_KEYS = {
   edit: "create.launch.busy.edit", upscale: "create.launch.busy.upscale", extend: "create.launch.busy.extend",
 } as const satisfies Record<Operation, ParseKeys>;
 
-export type HeaderStatus = { words: Words[]; pct: number };
+export type HeaderStatus = {
+  words: Words[];
+  /** The rounded estimate of what is left; null while nothing measures it. */
+  left: Words | null;
+  pct: number;
+};
 
-/** The window header's line while something is made: "Creating · picture 1 of 4 · step 7 of 20 · ~0:40 left"; null when nothing is. */
+/** The window header's line while something is made: "Creating · picture 1 of 4 · step 7 of 20" and the estimate of what is left; null when nothing is. */
 export function headerStatus(tasks: TaskView[], now: number): HeaderStatus | null {
   const task = tasks.find((one) => one.units.some((unit) => unit.status === "running")) ?? tasks.find((one) => one.units.some(working));
   const unit = task?.units.find((one) => one.status === "running") ?? task?.units.find(working);
@@ -247,9 +273,8 @@ export function headerStatus(tasks: TaskView[], now: number): HeaderStatus | nul
   else if (unit.stage === "sampling" && unit.steps > 0) words.push({ key: "create.launch.stepOfLong", values: { step: unit.step, steps: unit.steps } });
   else words.push({ key: stageKey(unit.stage) });
   const left = leftOf(task, now);
-  if (left != null) words.push({ key: "create.launch.left", values: { time: clock(left) } });
   const done = task.units.filter((one) => one.status === "done").length;
-  return { words, pct: Math.round((done * 100 + (unit.status === "running" ? unit.pct : 0)) / task.units.length) };
+  return { words, left: left == null ? null : remaining(left), pct: Math.round((done * 100 + (unit.status === "running" ? unit.pct : 0)) / task.units.length) };
 }
 
 export type Outcome = "done" | "failed" | "stopped";

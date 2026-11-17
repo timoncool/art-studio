@@ -84,5 +84,12 @@ What is decided, when and why. A decision is changed by a new entry, not by edit
     cannot do it: the button then names the reason, no entry is silenced by a tooltip.
 23. **A blocked main button is not disabled.** It reads "Create · N problems" and a click opens the reasons with
     their fixes inside the composer; an empty prompt is one of the reasons. The route ("model · size · 1 prompt ×
-    N → N pictures → to the gallery · time") is a visible line under the button, and the end of a task is told by
-    the sound and a system notification under the one switch "Sounds" of the settings.
+    N → N pictures → to the gallery · time") is a visible line under the button. The end of a task is told by a
+    sound, which the switch "Sounds" of the settings turns off, and by a system notification when the window is
+    not in front, which depends only on the permission the person gave the window.
+    **What is left is a rounded estimate, not a clock** (SCREENS 15): up to the next 5 s below a minute ("~40 s
+    left"), whole minutes below an hour, hours with minutes above. In the window header the estimate stands in the
+    place of the spinner; the spinner stays only while nothing measures the time yet (no plan time and no step
+    made). How long a phase already lasts is measured, so it stays a clock ("Loading the model · for 0:12").
+    **V and U** (SCREENS 3 and 18) open the Variations and the Upscale of the finished picture on the Create
+    screen and in its viewer, by the key's place on the keyboard; they open the mode and never launch.

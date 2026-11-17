@@ -169,7 +169,9 @@
       "stepOf": "Step {{step}}/{{steps}}",
       "pace": "{{value}} s/step",
       "elapsed": "for {{time}}",
-      "left": "~{{time}} left",
+      "leftSeconds": "~{{value}} s left",
+      "leftMinutes": "~{{value}} min left",
+      "leftHours": "~{{hours}} h {{minutes}} min left",
       "busy": {
         "create": "Creating",
         "refine": "Refining",

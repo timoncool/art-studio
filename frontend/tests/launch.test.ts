@@ -3,8 +3,8 @@ import type { ModelCard, Recipe, Work } from "../src/lib/art";
 import { mainLabel } from "../src/components/create/createLogic";
 import { useCreate, type PlanLine, type TaskView, type UnitView } from "../src/components/create/createStore";
 import {
-  blocking, buttonMenu, clock, endedSince, exactRecipe, headerStatus, keptStrength, launchProblems, leftOf, outcomeOf, paceAfter, progressLine, refineRecipe,
-  repeatedSettings, routeOf, span, stageKey, startOnStage, typedStrength, withNewSeeds, type Fixes, type LaunchState,
+  blocking, buttonMenu, clock, endedSince, exactRecipe, headerStatus, keptStrength, launchKey, launchProblems, leftOf, outcomeOf, paceAfter, progressLine, refineRecipe,
+  remaining, repeatedSettings, routeOf, span, stageKey, startOnStage, typedStrength, withNewSeeds, type Fixes, type LaunchState,
 } from "../src/components/create/launch";
 import { fourVariants, repeatExactly } from "../src/components/create/launchActions";
 import type { Problem } from "../src/components/create/sections";
@@ -187,6 +187,43 @@ describe("times", () => {
     expect(span(89)).toEqual({ key: "create.launch.seconds", values: { value: 89 } });
     expect(span(150)).toEqual({ key: "create.launch.minutes", values: { value: 3 } });
   });
+  it("rounds what is left: up to 5 s below a minute, whole minutes below an hour, hours with minutes above", () => {
+    const seconds = (value: number) => ({ key: "create.launch.leftSeconds", values: { value } });
+    const minutes = (value: number) => ({ key: "create.launch.leftMinutes", values: { value } });
+    expect(remaining(0)).toEqual(seconds(5));
+    expect(remaining(3)).toEqual(seconds(5));
+    expect(remaining(38)).toEqual(seconds(40));
+    expect(remaining(40)).toEqual(seconds(40));
+    expect(remaining(41)).toEqual(seconds(45));
+    expect(remaining(55)).toEqual(seconds(55));
+    expect(remaining(56)).toEqual(minutes(1));
+    expect(remaining(89)).toEqual(minutes(1));
+    expect(remaining(95)).toEqual(minutes(2));
+    expect(remaining(3569)).toEqual(minutes(59));
+    expect(remaining(3600)).toEqual({ key: "create.launch.leftHours", values: { hours: 1, minutes: 0 } });
+    expect(remaining(4500)).toEqual({ key: "create.launch.leftHours", values: { hours: 1, minutes: 15 } });
+    expect(remaining(-4)).toEqual(seconds(5));
+  });
+});
+
+describe("the single keys of a finished picture", () => {
+  const press = (change: Partial<Parameters<typeof launchKey>[0]>) => launchKey({ key: "", code: "", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, repeat: false, ...change });
+  it("reads V as variations and U as upscale by the key's place, whatever the layout types", () => {
+    expect(press({ key: "v", code: "KeyV" })).toBe("vary");
+    expect(press({ key: "м", code: "KeyV" })).toBe("vary");
+    expect(press({ key: "u", code: "KeyU" })).toBe("upscale");
+    expect(press({ key: "г", code: "KeyU" })).toBe("upscale");
+    expect(press({ key: "V" })).toBe("vary");
+    expect(press({ key: "u" })).toBe("upscale");
+    expect(press({ key: "e", code: "KeyE" })).toBeNull();
+  });
+  it("is silent with a modifier held and while the key repeats", () => {
+    expect(press({ key: "v", code: "KeyV", ctrlKey: true })).toBeNull();
+    expect(press({ key: "v", code: "KeyV", metaKey: true })).toBeNull();
+    expect(press({ key: "u", code: "KeyU", altKey: true })).toBeNull();
+    expect(press({ key: "V", code: "KeyV", shiftKey: true })).toBeNull();
+    expect(press({ key: "u", code: "KeyU", repeat: true })).toBeNull();
+  });
 });
 
 describe("the pace of the steps", () => {
@@ -246,8 +283,10 @@ describe("progressLine", () => {
       { key: "create.launch.picture", values: { index: 2, total: 4 } },
       { key: "create.launch.stepOf", values: { step: 7, steps: 20 } },
       { key: "create.launch.pace", values: { value: "1.23" } },
-      { key: "create.launch.left", values: { time: clock(13 * 1.234 + 2 * 20 * 1.234) } },
+      { key: "create.launch.leftMinutes", values: { value: 1 } },
     ]);
+    const last = unit({ stage: "sampling", step: 12, steps: 20, pace: 2, stepAt: 10_000 });
+    expect(progressLine(task([last]), last, 13_000, decimal).at(-1)).toEqual({ key: "create.launch.leftSeconds", values: { value: 15 } });
   });
   it("names the phase from the first moment and how long it lasts", () => {
     const fresh = unit({ stageAt: 1000 });
@@ -277,8 +316,15 @@ describe("headerStatus", () => {
         { key: "create.launch.pictureOf", values: { index: 2, total: 4 } },
         { key: "create.launch.stepOfLong", values: { step: 7, steps: 20 } },
       ],
+      left: null,
       pct: 35,
     });
+  });
+  it("gives the estimate of what is left apart from the words, rounded", () => {
+    const running = unit({ stage: "sampling", step: 5, steps: 20, pace: 2.2, stepAt: 1000 });
+    const status = headerStatus([task([running])], 1000);
+    expect(status?.left).toEqual({ key: "create.launch.leftSeconds", values: { value: 35 } });
+    expect(status?.words).toEqual([{ key: "create.launch.busy.create" }, { key: "create.launch.stepOfLong", values: { step: 5, steps: 20 } }]);
   });
   it("names the operation and the phase of a single picture", () => {
     const one = task([unit({ stage: "loading" })], { operation: "upscale" });

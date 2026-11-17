@@ -83,12 +83,12 @@ export function LaunchModeRow({ leave }: { leave: ReactNode }) {
 /** The launches a finished picture offers, as items of its menu. */
 export function LaunchMenuItems({ work, onPick }: { work: string; onPick: () => void }) {
   const { t } = useTranslation();
-  const item = (Icon: typeof Copy, label: string, run: () => void) => (
-    <button type="button" role="menuitem" onClick={() => { onPick(); run(); }}><Icon size={15} />{label}</button>
+  const item = (Icon: typeof Copy, label: string, run: () => void, keys?: string) => (
+    <button type="button" role="menuitem" aria-keyshortcuts={keys} onClick={() => { onPick(); run(); }}><Icon size={15} />{label}</button>
   );
   return (
     <>
-      {item(Shuffle, t("create.launch.vary"), () => openVariations())}
+      {item(Shuffle, t("create.launch.vary"), () => openVariations(), "V")}
       {item(SlidersHorizontal, t("create.launch.refine"), refineShown)}
       {item(Dices, t("create.launch.fourVariants"), () => void fourVariants(work))}
       {item(Copy, t("create.launch.repeatExactly"), () => void repeatExactly(work))}

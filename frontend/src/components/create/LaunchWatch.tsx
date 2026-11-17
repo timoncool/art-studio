@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { playSfx, sfxEnabled } from "../../lib/sfx";
+import { playSfx } from "../../lib/sfx";
 import { useStore } from "../../store";
 import { useCreate } from "./createStore";
 import { endedSince, headerStatus } from "./launch";
@@ -17,17 +17,18 @@ export default function LaunchWatch() {
   const words = status?.words.map((part) => t(part.key, part.values ?? {})) ?? [];
   const text = words.join(" · ");
   const said = words.slice(0, 2).join(" · ");
+  const left = status?.left ? t(status.left.key, status.left.values ?? {}) : null;
   const pct = status?.pct ?? null;
   useEffect(() => {
-    setLive(text ? { text, said, pct } : null);
-  }, [text, said, pct, setLive]);
+    setLive(text ? { text, said, left, pct } : null);
+  }, [text, said, left, pct, setLive]);
   useEffect(() => () => setLive(null), [setLive]);
   const seen = useRef(new Set<string>());
   useEffect(() => {
     for (const { task, outcome } of endedSince(seen.current, tasks)) {
       if (outcome === "stopped") continue;
       playSfx(outcome === "done" ? "success" : "error");
-      if (!sfxEnabled() || document.hasFocus() || typeof Notification === "undefined" || Notification.permission !== "granted") continue;
+      if (document.hasFocus() || typeof Notification === "undefined" || Notification.permission !== "granted") continue;
       const made = task.units.filter((unit) => unit.status === "done").length;
       const title = outcome === "done" ? t("create.launch.doneTitle", { count: made }) : t("create.launch.failedTitle");
       new Notification(title, { body: task.prompt, tag: task.id });

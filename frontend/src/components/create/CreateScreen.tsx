@@ -8,6 +8,7 @@ import { itemsOfTask } from "../viewer/lightboxLogic";
 import { useCreate } from "./createStore";
 import { useSections } from "./sections";
 import { LaunchWorkActions } from "./LaunchParts";
+import { useLaunchKeys } from "./useLaunch";
 import { shownOf } from "./taskViews";
 import Strip from "./Strip";
 import Stage from "./Stage";
@@ -49,6 +50,7 @@ export default function CreateScreen() {
   const sectionsRevision = useSections((s) => s.revision);
   const planKey = useCreate((s) => [s.modelId, s.prompt.trim(), s.aspect, s.exactSize ? `${s.exactSize.width}x${s.exactSize.height}` : "", s.count, s.steps, sectionsRevision].join("|"));
   useModeKeys();
+  useLaunchKeys();
   useEffect(() => { void load(); }, [load]);
   useChanged(WORKS_CHANGED, (notice) => {
     const known = useCreate.getState().tasks.some((one) => one.id === notice.task || one.units.some((made) => made.work === notice.work));

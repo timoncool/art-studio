@@ -172,7 +172,9 @@
       "stepOf": "Paso {{step}}/{{steps}}",
       "pace": "{{value}} s/paso",
       "elapsed": "desde hace {{time}}",
-      "left": "quedan ~{{time}}",
+      "leftSeconds": "quedan ~{{value}} s",
+      "leftMinutes": "quedan ~{{value}} min",
+      "leftHours": "quedan ~{{hours}} h {{minutes}} min",
       "busy": {
         "create": "Creando",
         "refine": "Refinando",

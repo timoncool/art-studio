@@ -1,13 +1,13 @@
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { sizeFor, type ModelCard, type Size } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
 import { openSettings } from "../../lib/settingsNav";
-import { sfxEnabled } from "../../lib/sfx";
+import { typingIn } from "../../lib/shortcuts";
 import { mainLabel, sameAsTask, type MainLabel } from "./createLogic";
 import { useCreate, type TaskView } from "./createStore";
-import { blocking, launchProblems } from "./launch";
-import { fourVariants, pickStartFile, refineShown, repeatExactly, repeatSettings, shownWork, varyNow } from "./launchActions";
+import { blocking, launchKey, launchProblems } from "./launch";
+import { fourVariants, openVariations, pickStartFile, refineShown, repeatExactly, repeatSettings, shownWork, varyNow } from "./launchActions";
 import { problemsOf, useSections, type Problem } from "./sections";
 import { shownOf } from "./taskViews";
 
@@ -32,7 +32,7 @@ export function useNow(active: boolean): number {
 
 /** The end of a task is told by a system notification only when the person let the window show them; asked once, at a launch. */
 function askToNotify() {
-  if (!sfxEnabled() || typeof Notification === "undefined" || Notification.permission !== "default") return;
+  if (typeof Notification === "undefined" || Notification.permission !== "default") return;
   Notification.requestPermission().catch((problem: unknown) => console.warn("[create] the notification permission was not asked:", problem));
 }
 
@@ -129,4 +129,32 @@ export function useLaunchCommands(launch: Launch) {
     { id: "create-refine", label: t("create.launch.refine"), group, disabled: !has, run: refineShown },
     { id: "create-refine-file", label: t("create.launch.refineFile"), group, run: pickStartFile },
   ]);
+}
+
+
+/** V and U on the finished picture of the screen or of its viewer: the key opens the mode, the launch stays a press of the main button. */
+export function useLaunchKeys() {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || typingIn(event.target) || event.target instanceof HTMLSelectElement) return;
+      const key = launchKey(event);
+      if (!key) return;
+      const state = useCreate.getState();
+      // the viewer is itself a modal; anything modal above it, or above the screen, keeps its keys
+      if (document.querySelectorAll('[aria-modal="true"]').length > (state.viewing ? 1 : 0)) return;
+      if (state.viewing) {
+        const { task } = shownOf(state);
+        const unit = task?.units.find((one) => one.work === state.viewing);
+        if (!task || !unit) return;
+        state.select(task.id, unit.index);
+        state.set({ viewing: null });
+      }
+      if (!shownWork()) return;
+      event.preventDefault();
+      if (key === "vary") openVariations();
+      else useCreate.getState().setMode("upscale");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 }

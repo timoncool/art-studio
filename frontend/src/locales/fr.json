@@ -172,7 +172,9 @@
       "stepOf": "Étape {{step}}/{{steps}}",
       "pace": "{{value}} s/étape",
       "elapsed": "depuis {{time}}",
-      "left": "encore ~{{time}}",
+      "leftSeconds": "encore ~{{value}} s",
+      "leftMinutes": "encore ~{{value}} min",
+      "leftHours": "encore ~{{hours}} h {{minutes}} min",
       "busy": {
         "create": "Création",
         "refine": "Retravail",
