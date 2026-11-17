@@ -59,7 +59,10 @@ function CropEditor({ slot, n }: { slot: Slot; n: number }) {
             return;
           }
           const next = nudged(keyed.current ?? slot.crop ?? whole(), event.key, event.shiftKey);
-          if (!next) return;
+          if (!next) {
+            if (event.key.startsWith("Arrow")) event.preventDefault();
+            return;
+          }
           event.preventDefault();
           keyed.current = next;
           setDraft(next);
@@ -174,7 +177,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
           ))}
         </span>
       </div>
-      <p className="cr-muted">{model && limitOf(model.caps) > 0 ? t("create.refs.limit.line", { on, limit: limitOf(model.caps) }) : t(why?.key ?? "create.refs.limit.nomodel", why?.values ?? {})}</p>
+      <p className="cr-muted">{model && limitOf(model.caps) > 0 ? t("create.refs.limit.line", { on, limit: limitOf(model.caps) }) : t(why ? why.key : "create.refs.limit.nomodel", { ...(why && why.values) })}</p>
       {slots.length === 0 && <p className="cr-muted">{t("create.refs.empty")}</p>}
       <ol className="cr-ref-list">
         {slots.map((slot, at) => <Card key={slot.id} slot={slot} at={at} last={at === slots.length - 1} />)}

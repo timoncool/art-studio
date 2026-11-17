@@ -416,6 +416,19 @@ describe("a work dropped on the prompt field", () => {
     expect(slots.map((one) => one.meaning)).toEqual(["none", "object"]);
   });
 
+  it("reads a work whose task is not in the list and brings back its recipe", async () => {
+    const recipe: Recipe = { model: "qwen-image-21", prompt: "the object from <image2> next to <image1>", references: [{ work: "a" }, { work: "b" }], count: 2 };
+    vi.spyOn(art, "work").mockResolvedValue({
+      id: "w-5", created_at: "2026-01-01T00:00:00Z", width: 1024, height: 1024, prompt: recipe.prompt, recipe, favorite: false, disliked: false, task: null, parent: null,
+      origin: { model: "qwen-image-21", seed: 1 },
+    } as never);
+    useCreate.setState({ models: [model("qwen-image-21", 3)], modelId: "qwen-image-21", tasks: [], prompt: "" });
+    useReferences.setState({ slots: [slot("stale")] });
+    await recallWork("w-5");
+    expect(useCreate.getState().prompt).toBe("@2 next to @1");
+    expect(useReferences.getState().slots.map((one) => one.source)).toEqual([{ work: "a" }, { work: "b" }]);
+  });
+
   it("says so when the task of the work is not one made from words", async () => {
     useCreate.setState({ tasks: [{ id: "t2", prompt: "p", model: "m", operation: "upscale", units: [{ work: "w-9" }] }] as never, activeTask: null });
     await recallWork("w-9");

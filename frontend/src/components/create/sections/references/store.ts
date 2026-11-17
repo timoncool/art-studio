@@ -60,6 +60,7 @@ export async function prepare(id: string): Promise<void> {
     }
     if (asked.get(id) === ask) patch(id, { sent: { state: "ready", ref } });
   } catch (problem) {
+    console.warn("[references] a reference was not prepared:", problem);
     if (asked.get(id) === ask) patch(id, { sent: { state: "failed", code: codeOf(problem, "prepare_failed") } });
   }
 }
@@ -158,7 +159,11 @@ export function keepFirst(limit: number): void {
 /** Makes the change a problem's fix names. */
 export function applyFix(fix: { kind: "off" | "first" | "retry"; values?: Record<string, string | number>; slot?: string }): void {
   if (fix.kind === "off") switchOffAll();
-  else if (fix.kind === "first") keepFirst(Number(fix.values?.limit ?? 0));
+  else if (fix.kind === "first") {
+    const limit = Number(fix.values?.limit);
+    if (Number.isNaN(limit)) throw new Error("the fix \"first\" was given no limit");
+    keepFirst(limit);
+  }
   else if (fix.slot) void prepare(fix.slot);
 }
 
@@ -213,7 +218,7 @@ export function cutTo(limit: number): void {
 /** Gives the slots back what a past recipe sent; a recipe without references leaves none. */
 export function recallRefs(refs: PictureRef[] | undefined, family?: string): void {
   asked.clear();
-  const list = (refs ?? []).filter((ref) => ref.work || ref.input);
+  const list = refs ? refs.filter((ref) => ref.work || ref.input) : [];
   const form = useCreate.getState();
   const back = unworded(form.prompt, list.length, family);
   if (back.prompt !== form.prompt) form.set({ prompt: back.prompt });

@@ -10,6 +10,7 @@ export async function bitmapOf(url: string): Promise<ImageBitmap> {
     if (!response.ok) throw new PictureError("picture_gone");
     return await createImageBitmap(await response.blob());
   } catch (problem) {
+    console.warn("[references] a picture could not be read:", problem);
     throw problem instanceof PictureError ? problem : new PictureError("picture_gone");
   }
 }
