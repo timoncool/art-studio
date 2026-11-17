@@ -248,6 +248,9 @@
       "loopStopped": "«Até eu parar» está desligado: uma imagem falhou ou foi parada. Volte a ligar para continuar.",
       "presetNeedsName": "A predefinição não foi guardada: não tem nome. Escreva um nome e prima Guardar.",
       "presetNeedsModel": "A predefinição não foi guardada: nenhum modelo está escolhido. Escolha um modelo e guarde de novo.",
+      "seedTooLarge": "{{seed}} é demasiado grande para uma semente, por isso a semente não mudou. Escreva um número de 0 a {{max}}.",
+      "nothingChanged": "Nada a fazer: todas as definições estão no valor padrão.",
+      "loopNotInMode": "Indisponível enquanto uma imagem é ampliada ou estendida. Termine ou cancele isso primeiro.",
       "hint": {
         "model": "Começa em {{width}} × {{height}} e {{steps}} passos. Outro modelo repõe os megapíxeis e as definições nos seus valores próprios.",
         "size": "A proporção e os megapíxeis dão os píxeis. O tamanho próprio deste modelo é {{width}} × {{height}}.",
@@ -256,7 +259,7 @@
         "megapixels": "O número de píxeis: 1 Mpx é 1024 × 1024, e mais píxeis demoram mais. 2K dá um lado maior de 2048.",
         "exact": "Escreva qualquer lado, de {{min}} a {{max}} px. Com o bloqueio ligado, o outro lado mantém a proporção.",
         "ownAspect": "Guarde uma proporção sua com um nome, por exemplo 21:9. Até {{max}}.",
-        "quality": "Rápido: metade dos passos e dos píxeis; Qualidade: 1,5 vezes ambos, dentro do limite do modelo. Equilibrado: os {{steps}} passos próprios do modelo.",
+        "quality": "Equilibrado é o valor padrão deste modelo: {{steps}} passos. Rápido: metade dos passos e dos píxeis; Qualidade: 1,5 vezes ambos, dentro do limite do modelo.",
         "steps": "Quantas passagens o modelo faz sobre a imagem; o tempo cresce com elas. O valor do modelo é {{value}}.",
         "guidance": "Quão de perto a imagem segue o pedido: mais baixo é mais livre, mais alto é mais rigoroso. O valor do modelo é {{value}}.",
         "sampler": "O método de cada passo. O do modelo é {{name}}; outro muda a imagem com a mesma semente.",
@@ -273,7 +276,13 @@
         "budget": "Tamanho: {{value}} megapíxeis",
         "native2k": "Tamanho: 2K nativo",
         "loopOn": "Criar até eu parar",
-        "loopOff": "Parar a criação em ciclo"
+        "loopOff": "Parar a criação em ciclo",
+        "model": "Modelo: {{name}}",
+        "sampler": "Amostrador: {{name}}",
+        "scheduler": "Agendamento: {{name}}",
+        "resetField": "Repor no valor padrão: {{name}}",
+        "makeDefault": "Tornar o meu valor padrão: {{name}}",
+        "followDefault": "Seguir o valor do modelo: {{name}}"
       }
     },
     "keys": {

@@ -27,6 +27,9 @@ export function presetOf(id: string, name: string, recipe: Recipe, withPrompt: b
 /** The list with a preset added; one of the same name is replaced. */
 export const withPreset = (list: Preset[], preset: Preset): Preset[] => [...list.filter((one) => one.name !== preset.name), preset];
 
+/** The list with a deleted item back where it stood. */
+const putBack = <T>(list: T[], item: T, at: number): T[] => [...list.slice(0, at), item, ...list.slice(at)];
+
 type KeptState = {
   /** The person's defaults by model id; a model with nothing kept has no entry. */
   defaults: Record<string, Kept>;
@@ -71,7 +74,7 @@ export const useKept = create<KeptState>((set, get) => {
       const gone = before.find((one) => one.id === id);
       if (!gone) return;
       set({ presets: before.filter((one) => one.id !== id) });
-      get().offerUndo({ words: { key: "create.form.presetDeleted", values: { name: gone.name } }, run: () => set({ presets: withPreset(get().presets, gone) }) });
+      get().offerUndo({ words: { key: "create.form.presetDeleted", values: { name: gone.name } }, run: () => set({ presets: putBack(get().presets.filter((one) => one.name !== gone.name), gone, before.indexOf(gone)) }) });
     },
     addAspect: (name, ratio) => {
       const made = withOwnAspect(get().aspects, name, ratio);
@@ -84,7 +87,7 @@ export const useKept = create<KeptState>((set, get) => {
       const gone = before.find((one) => one.ratio === ratio);
       if (!gone) return;
       set({ aspects: before.filter((one) => one.ratio !== ratio) });
-      get().offerUndo({ words: { key: "create.form.aspectDeleted", values: { name: gone.name } }, run: () => set({ aspects: [...get().aspects, gone] }) });
+      get().offerUndo({ words: { key: "create.form.aspectDeleted", values: { name: gone.name } }, run: () => set({ aspects: putBack(get().aspects.filter((one) => one.ratio !== gone.ratio), gone, before.indexOf(gone)) }) });
     },
     offerUndo: (undo) => {
       clearTimeout(undoTimer);

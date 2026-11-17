@@ -5,10 +5,22 @@ export const SEED_SPACE = 2 ** 53;
 export type SeedMode = "random" | "locked" | "up" | "down";
 export const SEED_MODES: SeedMode[] = ["random", "locked", "up", "down"];
 
+export const MAX_SEED = SEED_SPACE - 1;
+
 export const seedNumber = (text: string): number | undefined => {
   const value = Number(text.trim());
-  return text.trim() !== "" && Number.isInteger(value) && value >= 0 ? value : undefined;
+  return text.trim() !== "" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 };
+
+/**
+ * What typing or pasting into the seed field gives: the digits of the text as the seed, an empty field, or a refusal.
+ * A number the service would count modulo its seed space is refused whole: cutting it would lock another picture.
+ */
+export function seedTyped(text: string): { seed: string } | { refused: string } {
+  const digits = text.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+  if (digits === "") return { seed: "" };
+  return digits.length > 16 || BigInt(digits) > BigInt(MAX_SEED) ? { refused: digits } : { seed: digits };
+}
 
 /** The mode the form is in: an empty seed is always random, a seed with no walk is locked. */
 export function modeOf(mode: SeedMode, seed: string): SeedMode {

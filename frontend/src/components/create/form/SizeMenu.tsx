@@ -4,7 +4,7 @@ import { ArrowLeftRight, Check, Lock, LockOpen, Plus, X } from "lucide-react";
 import type { ModelCard, Size } from "../../../lib/art";
 import Hint from "../../Hint";
 import { useCreate } from "../createStore";
-import { chooseAspect, chooseBudget, resetSize, swapSides, type SizeReset } from "./actions";
+import { chooseAspect, chooseBudget, fixSize, resetSize, swapSides, toggleSizeLock, type SizeReset } from "./actions";
 import { useSize } from "./hooks";
 import { useKept } from "./kept";
 import { accepts, budgetsFor, canonicalSizes, MAX_OWN_ASPECTS, megapixels, nearest, reduced, size2k, sizeNow, typedSide, type OwnAspectProblem } from "./size";
@@ -62,13 +62,13 @@ function ExactSize({ model, size }: { model: ModelCard; size: Size }) {
         {side("width", t("create.form.width"))}
         <span className="cr-muted">×</span>
         {side("height", t("create.form.height"))}
-        <button type="button" className="cr-icon cr-icon-s" title={lockLabel} aria-label={lockLabel} aria-pressed={lock} onClick={() => setForm({ sizeLock: !lock })}>{lock ? <Lock size={15} /> : <LockOpen size={15} />}</button>
+        <button type="button" className="cr-icon cr-icon-s" title={lockLabel} aria-label={lockLabel} aria-pressed={lock} onClick={toggleSizeLock}>{lock ? <Lock size={15} /> : <LockOpen size={15} />}</button>
         <button type="button" className="cr-icon cr-icon-s" title={t("create.form.swap")} aria-label={t("create.form.swap")} onClick={swapSides}><ArrowLeftRight size={15} /></button>
       </div>
       {fixed && (
         <div className="cr-note warn" role="status">
           <span>{t("create.form.sizeRefused", { width: size.width, height: size.height, multiple: Math.max(1, model.size.multiple) })}</span>
-          <button type="button" className="cr-chip cr-small" onClick={() => setForm({ exactSize: fixed })}>{t("create.form.sizeFix", { width: fixed.width, height: fixed.height })}</button>
+          <button type="button" className="cr-chip cr-small" onClick={fixSize}>{t("create.form.sizeFix", { width: fixed.width, height: fixed.height })}</button>
         </div>
       )}
     </>

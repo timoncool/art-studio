@@ -248,6 +248,9 @@
       "loopStopped": "« Jusqu'à ce que j'arrête » est désactivé : une image a échoué ou a été arrêtée. Réactivez-le pour continuer.",
       "presetNeedsName": "Le préréglage n'a pas été enregistré : il n'a pas de nom. Saisissez un nom, puis appuyez sur Enregistrer.",
       "presetNeedsModel": "Le préréglage n'a pas été enregistré : aucun modèle n'est choisi. Choisissez un modèle, puis enregistrez de nouveau.",
+      "seedTooLarge": "{{seed}} est trop grand pour une graine, la graine n'a donc pas changé. Saisissez un nombre de 0 à {{max}}.",
+      "nothingChanged": "Rien à faire : tous les réglages sont sur leur valeur par défaut.",
+      "loopNotInMode": "Indisponible pendant l'agrandissement ou l'extension d'une image. Terminez ou annulez d'abord cette opération.",
       "hint": {
         "model": "Démarre à {{width}} × {{height}} et {{steps}} étapes. Un autre modèle remet les mégapixels et les réglages sur ses propres valeurs.",
         "size": "Le format et les mégapixels donnent les pixels. La taille propre à ce modèle est {{width}} × {{height}}.",
@@ -256,7 +259,7 @@
         "megapixels": "Le nombre de pixels : 1 Mpx, c'est 1024 × 1024, et plus de pixels, c'est plus long. 2K donne un grand côté de 2048.",
         "exact": "Saisissez l'un des côtés, de {{min}} à {{max}} px. Avec le verrou, l'autre côté conserve le format.",
         "ownAspect": "Gardez un format à vous sous un nom, par exemple 21:9. Jusqu'à {{max}}.",
-        "quality": "Rapide : moitié des étapes et des pixels ; Qualité : 1,5 fois les deux, dans la limite du modèle. Équilibré : les {{steps}} étapes propres au modèle.",
+        "quality": "Équilibré est la valeur par défaut de ce modèle : {{steps}} étapes. Rapide : moitié des étapes et des pixels ; Qualité : 1,5 fois les deux, dans la limite du modèle.",
         "steps": "Combien de passes le modèle fait sur l'image ; le temps augmente avec elles. La valeur du modèle est {{value}}.",
         "guidance": "À quel point l'image suit la demande : plus bas, plus libre ; plus haut, plus strict. La valeur du modèle est {{value}}.",
         "sampler": "La méthode de chaque étape. Celle du modèle est {{name}} ; une autre change l'image avec la même graine.",
@@ -273,7 +276,13 @@
         "budget": "Taille : {{value}} mégapixels",
         "native2k": "Taille : 2K natif",
         "loopOn": "Créer jusqu'à ce que j'arrête",
-        "loopOff": "Arrêter la création en boucle"
+        "loopOff": "Arrêter la création en boucle",
+        "model": "Modèle : {{name}}",
+        "sampler": "Échantillonneur : {{name}}",
+        "scheduler": "Planification : {{name}}",
+        "resetField": "Remettre sur la valeur par défaut : {{name}}",
+        "makeDefault": "En faire ma valeur par défaut : {{name}}",
+        "followDefault": "Suivre la valeur du modèle : {{name}}"
       }
     },
     "keys": {

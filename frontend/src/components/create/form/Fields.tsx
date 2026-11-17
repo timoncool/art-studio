@@ -1,31 +1,30 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ModelCard } from "../../../lib/art";
+import { useEscapeLayer } from "../../../lib/escape";
 import Hint from "../../Hint";
-import { setField } from "./actions";
+import { followDefault, makeDefault, setField } from "./actions";
 import { useField } from "./hooks";
-import { useKept } from "./kept";
 import type { FieldId } from "./settings";
 
 /** The dot of a field that differs from its default or has the person's own default; a click offers the ways back. */
 export function FieldDot({ model, field }: { model: ModelCard; field: FieldId }) {
   const { t } = useTranslation();
-  const { value, changed, own } = useField(model, field);
-  const keepDefault = useKept((s) => s.keepDefault);
-  const followDefault = useKept((s) => s.followDefault);
+  const { changed, own } = useField(model, field);
   const [open, setOpen] = useState(false);
+  useEscapeLayer(() => setOpen(false), open && (changed || own), false);
   if (!changed && !own) return null;
   const label = t(changed ? "create.form.dotChanged" : "create.form.dotOwn");
   return (
-    <span className="cr-dotbox" onKeyDown={(event) => { if (event.key === "Escape" && open) { event.stopPropagation(); setOpen(false); } }}>
+    <span className="cr-dotbox">
       <button type="button" className={`cr-dot-btn${changed ? "" : " own"}`} title={label} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="cr-dot" />
       </button>
       {open && (
         <span className="cr-dot-menu" role="menu">
           {changed && <button type="button" role="menuitem" onClick={() => { setField(field, undefined); setOpen(false); }}>{t("create.form.reset")}</button>}
-          {changed && <button type="button" role="menuitem" onClick={() => { keepDefault(model, field, value); setField(field, undefined); setOpen(false); }}>{t("create.form.makeDefault")}</button>}
-          {own && <button type="button" role="menuitem" onClick={() => { followDefault(model, field); setOpen(false); }}>{t("create.form.followDefault")}</button>}
+          {changed && <button type="button" role="menuitem" onClick={() => { makeDefault(field); setOpen(false); }}>{t("create.form.makeDefault")}</button>}
+          {own && <button type="button" role="menuitem" onClick={() => { followDefault(field); setOpen(false); }}>{t("create.form.followDefault")}</button>}
         </span>
       )}
     </span>
@@ -77,7 +76,10 @@ export function RangeField({ model, field, label, hint, min, max, step, marks }:
 /** A list of names with the dot of a change; `own` words the entry that leaves the choice to the engine. */
 export function ChoiceField({ model, field, label, hint, names, own }: { model: ModelCard; field: FieldId; label: string; hint?: string; names: string[]; own?: string }) {
   const { t } = useTranslation();
-  const { value, recommended, put } = useField(model, field);
+  const { value, follows, recommended, put } = useField(model, field);
+  const listed = typeof value === "string" && names.includes(value);
+  // a value the list does not name is shown as it is, not as the first name of the list
+  const unnamed = listed ? null : value == null ? own ?? t("create.form.asModel") : String(value);
   return (
     <div className="cr-field">
       <div className="cr-field-head">
@@ -85,8 +87,8 @@ export function ChoiceField({ model, field, label, hint, names, own }: { model: 
         {hint && <Hint text={hint} />}
         <FieldDot model={model} field={field} />
       </div>
-      <select className="cr-input mono" value={typeof value === "string" ? value : ""} aria-label={label} onChange={(event) => put(event.target.value === "" ? undefined : event.target.value)}>
-        {own !== undefined && recommended == null && <option value="">{own}</option>}
+      <select className="cr-input mono" value={listed ? value : ""} aria-label={label} onChange={(event) => put(event.target.value === "" ? undefined : event.target.value)}>
+        {unnamed !== null ? <option value="">{unnamed}</option> : follows == null && own !== undefined && <option value="">{own}</option>}
         {names.map((name) => <option key={name} value={name}>{name === recommended ? t("create.form.recommendedName", { name }) : name}</option>)}
       </select>
     </div>

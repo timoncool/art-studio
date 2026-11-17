@@ -5,13 +5,13 @@ import { art, type ModelCard, type ParamSpec } from "../../../lib/art";
 import Hint from "../../Hint";
 import { useCreate } from "../createStore";
 import { shownOf } from "../taskViews";
-import { chooseQuality, chooseSeedMode, resetSettings, setLoop, takeSeed } from "./actions";
+import { chooseQuality, chooseSeedMode, followAllDefault, makeAllDefault, resetSettings, setLoop, takeSeed } from "./actions";
 import { ChoiceField, FieldDot, RangeField } from "./Fields";
-import { useField, useSettings } from "./hooks";
+import { useField, useSettings, useSize } from "./hooks";
 import { useKept } from "./kept";
 import { fitting, SAMPLERS, SCHEDULERS } from "./sampling";
-import { modeOf, nextSeeds, RECENT_SEEDS, recentSeeds, SEED_MODES } from "./seed";
-import { changedFields, fieldsOf, GUIDANCE_MARKS, guidanceWord, isTuned, QUALITIES, qualityNow, qualityOf, valueOf, type FieldId } from "./settings";
+import { MAX_SEED, modeOf, nextSeeds, RECENT_SEEDS, recentSeeds, SEED_MODES, seedTyped } from "./seed";
+import { changedFields, fieldsOf, GUIDANCE_MARKS, guidanceWord, isTuned, QUALITIES, qualityBase, qualityNow, qualityOf, qualitySteps, valueOf, type FieldId } from "./settings";
 import { megapixels, sizeAt } from "./size";
 
 /** A row of the panel that opens its body in place: the name, the dot of a change, the summary. */
@@ -43,25 +43,25 @@ export function QualityRow({ model }: { model: ModelCard | undefined }) {
   const aspect = useCreate((s) => s.aspect);
   const exact = useCreate((s) => s.exactSize !== null);
   const kept = useKept((s) => (model ? s.defaults[model.id] : undefined));
-  const keepDefault = useKept((s) => s.keepDefault);
-  const followDefault = useKept((s) => s.followDefault);
+  const size = useSize(model);
   if (!model) return <Row name={t("create.layer.quality")} summary="" changed={false}>{null}</Row>;
   const fields = fieldsOf(model);
   const changed = changedFields(settings, model, kept);
   const steps = valueOf(settings, model, kept, "steps") as number;
   const guidance = valueOf(settings, model, kept, "guidance");
-  const now = qualityNow(model, settings.steps, budget, exact);
+  const now = qualityNow(model, kept, settings.steps, budget, exact);
   const stepsText = t("create.stepsN", { count: steps });
   const numbers = (quality: (typeof QUALITIES)[number]) => {
-    const preset = qualityOf(model, quality);
-    const size = sizeAt(model, aspect, preset.budget);
-    return t("create.form.qualityNumbers", { steps: preset.steps === "" ? model.defaults.steps : Number(preset.steps), width: size.width, height: size.height, mp: megapixels(size) });
+    const at = sizeAt(model, aspect, qualityOf(model, kept, quality).budget);
+    return t("create.form.qualityNumbers", { steps: qualitySteps(model, kept, quality), width: at.width, height: at.height, mp: megapixels(at) });
   };
   const tuned = isTuned(kept);
+  const ownSize = !!size && size.width === model.defaults.width && size.height === model.defaults.height;
+  const nothing = t("create.form.nothingChanged");
   return (
     <Row name={t("create.layer.quality")} summary={now ? `${t(`create.form.quality.${now}`)} · ${stepsText}` : stepsText} changed={changed.some((field) => SETTING_FIELDS.includes(field))}>
       <div>
-        <div className="cr-label">{t("create.layer.quality")} <Hint text={t("create.form.hint.quality", { steps: model.defaults.steps })} /></div>
+        <div className="cr-label">{t("create.layer.quality")} <Hint text={t("create.form.hint.quality", { steps: qualityBase(model, kept) })} /></div>
         <div className="cr-seg cr-wide-seg">
           {QUALITIES.map((quality) => (
             <button key={quality} type="button" className={now === quality ? "on" : ""} aria-pressed={now === quality} title={numbers(quality)} onClick={() => chooseQuality(quality)}>{t(`create.form.quality.${quality}`)}</button>
@@ -84,9 +84,9 @@ export function QualityRow({ model }: { model: ModelCard | undefined }) {
         </div>
       )}
       <div className="cr-resets">
-        <button type="button" className="cr-chip cr-small" disabled={changed.length === 0} onClick={resetSettings}>{t("create.form.resetAll")}</button>
-        <button type="button" className="cr-chip cr-small" disabled={changed.length === 0} onClick={() => { for (const field of changed) keepDefault(model, field, valueOf(settings, model, kept, field)); useCreate.getState().setForm({ steps: "", guidance: "", sampler: "", scheduler: "", raw: {} }); }}>{t("create.form.makeAllDefault")}</button>
-        {tuned && <button type="button" className="cr-chip cr-small" onClick={() => { for (const field of Object.keys(kept ?? {}) as FieldId[]) followDefault(model, field); }}>{t("create.form.followAllDefault")}</button>}
+        <button type="button" className="cr-chip cr-small" disabled={changed.length === 0 && ownSize} title={changed.length === 0 && ownSize ? nothing : undefined} onClick={resetSettings}>{t("create.form.resetAll")}</button>
+        <button type="button" className="cr-chip cr-small" disabled={changed.length === 0} title={changed.length === 0 ? nothing : undefined} onClick={makeAllDefault}>{t("create.form.makeAllDefault")}</button>
+        {tuned && <button type="button" className="cr-chip cr-small" onClick={followAllDefault}>{t("create.form.followAllDefault")}</button>}
       </div>
     </Row>
   );
@@ -105,9 +105,12 @@ export function SeedRow({ onResize }: { onResize: () => void }) {
   const next = nextSeeds(kept, seed, count);
   const recent = recentSeeds(tasks);
   const summary = mode === "random" ? t("create.form.seedMode.random") : `${t(`create.form.seedMode.${mode}`)} · ${seed}`;
+  const [refused, setRefused] = useState<string | null>(null);
   const typed = (text: string) => {
-    const digits = text.replace(/\D/g, "").slice(0, 15);
-    setForm(digits === "" ? { seed: "", seedMode: "random" } : { seed: digits, seedMode: mode === "random" ? "locked" : mode });
+    const got = seedTyped(text);
+    if ("refused" in got) return setRefused(got.refused);
+    setRefused(null);
+    setForm(got.seed === "" ? { seed: "", seedMode: "random" } : { seed: got.seed, seedMode: mode === "random" ? "locked" : mode });
   };
   return (
     <Row name={t("create.seed")} summary={summary} changed={mode !== "random"}>
@@ -122,6 +125,7 @@ export function SeedRow({ onResize }: { onResize: () => void }) {
         </div>
       </div>
       <input className="cr-input mono" inputMode="numeric" value={seed} placeholder={t("create.seedNew")} aria-label={t("create.seed")} onChange={(event) => typed(event.target.value)} />
+      {refused && <div className="cr-note warn" role="alert">{t("create.form.seedTooLarge", { seed: refused, max: MAX_SEED })}</div>}
       <div className="cr-note mono">{next ? t("create.form.seedNext", { seeds: next.slice(0, 4).join(", ") + (next.length > 4 ? " …" : "") }) : t("create.form.seedNextNew")}</div>
       {recent.length > 0 && (
         <div>
@@ -205,7 +209,7 @@ export function LoopRow() {
   const mode = useCreate((s) => s.mode);
   return (
     <div className="cr-loop">
-      <button type="button" className="cr-layer" role="switch" aria-checked={loop} disabled={!!mode && !loop} onClick={() => setLoop(!loop)}>
+      <button type="button" className="cr-layer" role="switch" aria-checked={loop} disabled={!!mode && !loop} title={mode && !loop ? t("create.form.loopNotInMode") : undefined} onClick={() => setLoop(!loop)}>
         <span className="cr-l"><span className={`cr-tg${loop ? " on" : ""}`} aria-hidden="true" />{t("create.form.loop")}</span>
         <span className="cr-lv">{loop ? t("create.form.loopStop") : t("create.off")}</span>
       </button>

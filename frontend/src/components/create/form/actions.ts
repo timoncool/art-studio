@@ -4,8 +4,8 @@ import { recallSections, type Words } from "../sections";
 import { shownOf } from "../taskViews";
 import { formFrom, presetOf, useKept, type Preset } from "./kept";
 import { modeOf, randomSeed, seedAfter, seedNumber, type SeedMode } from "./seed";
-import { NO_SETTINGS, qualityOf, withField, type FieldId, type Quality, type Settings } from "./settings";
-import { reduced, reproportioned, swapped, swappedSize, type Budget } from "./size";
+import { changedFields, NO_SETTINGS, qualityOf, valueOf, withField, type FieldId, type Quality, type Settings } from "./settings";
+import { accepts, nearest, reduced, reproportioned, swapped, swappedSize, type Budget } from "./size";
 
 const modelNow = (): ModelCard | undefined => {
   const state = useCreate.getState();
@@ -17,15 +17,59 @@ const settingsNow = (): Settings => {
   return { steps, guidance, sampler, scheduler, raw };
 };
 
-/** Types a value into a field; undefined puts it back on its default. */
 /** Says in the panel why something was not done and what to do; the panel is inert while closed, so it opens. */
 function tell(key: Words["key"], values?: Words["values"]): void {
   useKept.getState().say({ key, values });
   useCreate.setState({ panelOpen: true });
 }
 
+/** Types a value into a field; undefined puts it back on its default. */
 export function setField(field: FieldId, value: unknown): void {
   useCreate.getState().setForm(withField(settingsNow(), field, value));
+}
+
+const keptNow = (model: ModelCard) => useKept.getState().defaults[model.id];
+
+/** Makes the value a field has now the person's default for the model; the field then follows it. */
+export function makeDefault(field: FieldId): void {
+  const model = modelNow();
+  if (!model) return;
+  useKept.getState().keepDefault(model, field, valueOf(settingsNow(), model, keptNow(model), field));
+  setField(field, undefined);
+}
+
+/** Drops the person's default of a field: it follows the model's own value again. */
+export function followDefault(field: FieldId): void {
+  const model = modelNow();
+  if (model) useKept.getState().followDefault(model, field);
+}
+
+/** Makes every changed setting the person's default for the model. */
+export function makeAllDefault(): void {
+  const model = modelNow();
+  if (!model) return;
+  const settings = settingsNow();
+  for (const field of changedFields(settings, model, keptNow(model))) useKept.getState().keepDefault(model, field, valueOf(settings, model, keptNow(model), field));
+  useCreate.getState().setForm(NO_SETTINGS);
+}
+
+/** Drops every default the person keeps for the model. */
+export function followAllDefault(): void {
+  const model = modelNow();
+  if (!model) return;
+  for (const field of Object.keys(keptNow(model) ?? {}) as FieldId[]) useKept.getState().followDefault(model, field);
+}
+
+export function toggleSizeLock(): void {
+  const state = useCreate.getState();
+  state.setForm({ sizeLock: !state.sizeLock });
+}
+
+/** Puts an exact size the model does not take on the nearest one it does. */
+export function fixSize(): void {
+  const state = useCreate.getState();
+  const model = modelNow();
+  if (model && state.exactSize && !accepts(model.size, state.exactSize)) state.setForm({ exactSize: nearest(model.size, state.exactSize) });
 }
 
 /** A new proportion with the same number of pixels. */
@@ -58,7 +102,7 @@ export function resetSize(to: SizeReset): void {
 export function chooseQuality(quality: Quality): void {
   const model = modelNow();
   if (!model) return;
-  const preset = qualityOf(model, quality);
+  const preset = qualityOf(model, keptNow(model), quality);
   useCreate.getState().setForm({ steps: preset.steps, budget: preset.budget, exactSize: null });
 }
 
@@ -77,10 +121,13 @@ export function takeSeed(seed: number): void {
   state.setForm({ seed: String(seed), seedMode: mode === "random" ? "locked" : mode });
 }
 
-/** Every setting back on the model's own value, with a way back. */
+/** Every setting and the size back on the defaults, with a way back. */
 export function resetSettings(): void {
-  const before = settingsNow();
-  useCreate.getState().setForm(NO_SETTINGS);
+  const state = useCreate.getState();
+  const model = modelNow();
+  const before = { ...settingsNow(), aspect: state.aspect, budget: state.budget, exactSize: state.exactSize };
+  const aspect = model ? reduced({ width: model.defaults.width, height: model.defaults.height }) : state.aspect;
+  state.setForm({ ...NO_SETTINGS, aspect, budget: null, exactSize: null });
   useKept.getState().offerUndo({ words: { key: "create.form.wasReset" }, run: () => useCreate.getState().setForm(before) });
 }
 

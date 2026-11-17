@@ -142,9 +142,18 @@ export function guidanceWord(value: number): GuidanceWord {
 export const QUALITIES = ["fast", "balanced", "quality"] as const;
 export type Quality = (typeof QUALITIES)[number];
 
-/** What a quality preset sets: the steps as typed and the budget of pixels; balanced is the model's own. */
-export function qualityOf(model: ModelCard, quality: Quality): { steps: string; budget: Budget } {
-  const steps = model.defaults.steps;
+/** The steps the presets are counted from: the person's default for the model when there is one, else the model's. */
+export const qualityBase = (model: ModelCard, kept: Kept | undefined): number => {
+  const steps = defaultOf(model, kept, "steps");
+  return typeof steps === "number" ? steps : model.defaults.steps;
+};
+
+/**
+ * What a quality preset sets: the steps as typed and the budget of pixels. Balanced follows the default; fast and
+ * quality are counted from the same default, so that fast never takes more steps than balanced.
+ */
+export function qualityOf(model: ModelCard, kept: Kept | undefined, quality: Quality): { steps: string; budget: Budget } {
+  const steps = qualityBase(model, kept);
   const own = ownPixels(model) / MEGAPIXEL;
   const round = (value: number) => Math.round(value * 100) / 100;
   if (quality === "fast") return { steps: String(Math.max(1, Math.round(steps * 0.5))), budget: round(own * 0.5) };
@@ -155,12 +164,18 @@ export function qualityOf(model: ModelCard, quality: Quality): { steps: string; 
   return { steps: "", budget: null };
 }
 
+/** The steps a preset runs with: what the launch sends when the preset is chosen. */
+export function qualitySteps(model: ModelCard, kept: Kept | undefined, quality: Quality): number {
+  const preset = qualityOf(model, kept, quality);
+  return preset.steps === "" ? qualityBase(model, kept) : Number(preset.steps);
+}
+
 /** The preset the form stands on; null when the steps or the size are the person's own. */
-export function qualityNow(model: ModelCard, steps: string, budget: Budget, exact: boolean): Quality | null {
+export function qualityNow(model: ModelCard, kept: Kept | undefined, steps: string, budget: Budget, exact: boolean): Quality | null {
   if (exact) return null;
-  const typed = steps.trim() === String(model.defaults.steps) ? "" : steps.trim();
+  const typed = steps.trim() === String(qualityBase(model, kept)) ? "" : steps.trim();
   return QUALITIES.find((quality) => {
-    const preset = qualityOf(model, quality);
+    const preset = qualityOf(model, kept, quality);
     return preset.steps === typed && preset.budget === budget;
   }) ?? null;
 }

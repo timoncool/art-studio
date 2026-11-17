@@ -1,12 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelCard } from "../src/lib/art";
 import { formRecipe, useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
-import { applyPreset, chooseAspect, chooseQuality, chooseSeedMode, followLaunches, resetSettings, resetSize, savePreset, setField, setLoop, swapSides, takeSeed } from "../src/components/create/form/actions";
+import {
+  applyPreset, chooseAspect, chooseQuality, chooseSeedMode, fixSize, followAllDefault, followDefault, followLaunches, makeAllDefault, makeDefault, resetSettings, resetSize,
+  savePreset, setField, setLoop, swapSides, takeSeed, toggleSizeLock,
+} from "../src/components/create/form/actions";
 import { formFrom, presetOf, useKept, withPreset } from "../src/components/create/form/kept";
 import { fitting, SAMPLERS, SCHEDULERS } from "../src/components/create/form/sampling";
-import { modeOf, nextSeeds, recentSeeds, seedAfter, SEED_SPACE } from "../src/components/create/form/seed";
+import { MAX_SEED, modeOf, nextSeeds, recentSeeds, seedAfter, SEED_SPACE, seedTyped } from "../src/components/create/form/seed";
 import {
-  changedFields, dropDefault, fieldsOf, guidanceWord, isChanged, isTuned, keepDefault, NO_SETTINGS, qualityNow, qualityOf, settingsFrom, settingsPart, valueOf, withField,
+  changedFields, dropDefault, fieldsOf, guidanceWord, isChanged, isTuned, keepDefault, NO_SETTINGS, QUALITIES, qualityNow, qualityOf, qualitySteps, settingsFrom, settingsPart, valueOf, withField,
 } from "../src/components/create/form/settings";
 import {
   accepts, budgetsFor, canonicalSizes, choiceOf, MAX_OWN_ASPECTS, megapixels, nearest, ratioOf, reduced, reproportioned, size2k, sizeAt, sizeNow, swapped, typedSide, withOwnAspect, type OwnAspect,
@@ -185,16 +188,47 @@ describe("settings against the defaults", () => {
   });
 
   it("has three quality presets with the steps and the size inside", () => {
-    expect(qualityOf(model, "fast")).toEqual({ steps: "10", budget: 0.5 });
-    expect(qualityOf(model, "balanced")).toEqual({ steps: "", budget: null });
-    expect(qualityOf(model, "quality")).toEqual({ steps: "30", budget: 1.5 });
-    expect(qualityOf(small, "quality").budget).toBe(1);
-    expect(qualityNow(model, "", null, false)).toBe("balanced");
-    expect(qualityNow(model, "20", null, false)).toBe("balanced");
-    expect(qualityNow(model, "10", 0.5, false)).toBe("fast");
-    expect(qualityNow(model, "30", 1.5, false)).toBe("quality");
-    expect(qualityNow(model, "25", null, false)).toBeNull();
-    expect(qualityNow(model, "", null, true)).toBeNull();
+    expect(qualityOf(model, undefined, "fast")).toEqual({ steps: "10", budget: 0.5 });
+    expect(qualityOf(model, undefined, "balanced")).toEqual({ steps: "", budget: null });
+    expect(qualityOf(model, undefined, "quality")).toEqual({ steps: "30", budget: 1.5 });
+    expect(qualityOf(small, undefined, "quality").budget).toBe(1);
+    expect(qualityNow(model, undefined, "", null, false)).toBe("balanced");
+    expect(qualityNow(model, undefined, "20", null, false)).toBe("balanced");
+    expect(qualityNow(model, undefined, "10", 0.5, false)).toBe("fast");
+    expect(qualityNow(model, undefined, "30", 1.5, false)).toBe("quality");
+    expect(qualityNow(model, undefined, "25", null, false)).toBeNull();
+    expect(qualityNow(model, undefined, "", null, true)).toBeNull();
+  });
+
+  it("counts the quality presets from the person's default, so the numbers shown are the ones sent", () => {
+    const kept = { steps: 6 };
+    expect(QUALITIES.map((quality) => qualitySteps(model, kept, quality))).toEqual([3, 6, 9]);
+    expect(QUALITIES.map((quality) => qualitySteps(model, undefined, quality))).toEqual([10, 20, 30]);
+    expect(qualityOf(model, kept, "balanced")).toEqual({ steps: "", budget: null });
+    expect(qualityNow(model, kept, "", null, false)).toBe("balanced");
+    expect(qualityNow(model, kept, "6", null, false)).toBe("balanced");
+    expect(qualityNow(model, kept, "20", null, false)).toBeNull();
+    expect(qualityNow(model, kept, "3", 0.5, false)).toBe("fast");
+    expect(qualityNow(model, kept, "10", 0.5, false)).toBeNull();
+    for (const quality of QUALITIES) {
+      const preset = qualityOf(model, kept, quality);
+      expect(settingsPart({ ...NO_SETTINGS, steps: preset.steps }, model, kept).steps, quality).toBe(qualitySteps(model, kept, quality));
+    }
+  });
+
+  it("reads a typed or pasted seed whole, and refuses one the service would count round instead of cutting it", () => {
+    expect(seedTyped("4821937465019283")).toEqual({ seed: "4821937465019283" });
+    expect(seedTyped(" 48 219-37 ")).toEqual({ seed: "4821937" });
+    expect(seedTyped("007")).toEqual({ seed: "7" });
+    expect(seedTyped("0")).toEqual({ seed: "0" });
+    expect(seedTyped("")).toEqual({ seed: "" });
+    expect(seedTyped("abc")).toEqual({ seed: "" });
+    expect(seedTyped(String(MAX_SEED))).toEqual({ seed: "9007199254740991" });
+    expect(seedTyped("9007199254740992")).toEqual({ refused: "9007199254740992" });
+    expect(seedTyped("9007199254740993")).toEqual({ refused: "9007199254740993" });
+    expect(seedTyped("48219374650192831")).toEqual({ refused: "48219374650192831" });
+    expect(modeOf("locked", "9007199254740993")).toBe("random");
+    expect(nextSeeds("locked", "4821937465019283", 2)).toEqual([4821937465019283, 4821937465019284]);
   });
 
   it("names a prompt adherence value by the nearest point of the scale", () => {
@@ -278,6 +312,63 @@ describe("the form in the store", () => {
     useKept.getState().takeBack();
     expect(form()).toMatchObject({ steps: "30", sampler: "heun" });
     expect(useKept.getState().undo).toBeNull();
+  });
+
+  it("resets the size with the settings and gives both back", () => {
+    chooseAspect("16:9");
+    useCreate.getState().setForm({ budget: 2 });
+    setField("steps", 30);
+    resetSettings();
+    expect(form()).toMatchObject({ steps: "", aspect: "1:1", budget: null, exactSize: null });
+    useKept.getState().takeBack();
+    expect(form()).toMatchObject({ steps: "30", aspect: "16:9", budget: 2 });
+  });
+
+  it("sends a 16-digit seed as it was pasted", () => {
+    const got = seedTyped("4821937465019283");
+    if ("refused" in got) throw new Error("refused");
+    useCreate.getState().setForm({ seed: got.seed, seedMode: "locked" });
+    expect(formRecipe(useCreate.getState(), model).seed).toBe(4821937465019283);
+  });
+
+  it("makes a field or every changed field the person's default, and follows the model again", () => {
+    setField("steps", 6);
+    setField("guidance", 9);
+    makeDefault("steps");
+    expect(useKept.getState().defaults.m).toEqual({ steps: 6 });
+    expect(form()).toMatchObject({ steps: "", guidance: "9" });
+    expect(formRecipe(useCreate.getState(), model)).toMatchObject({ steps: 6, guidance: 9 });
+    makeAllDefault();
+    expect(useKept.getState().defaults.m).toEqual({ steps: 6, guidance: 9 });
+    expect(form()).toMatchObject({ steps: "", guidance: "" });
+    chooseQuality("fast");
+    expect(form()).toMatchObject({ steps: "3", budget: 0.5 });
+    followDefault("steps");
+    expect(useKept.getState().defaults.m).toEqual({ guidance: 9 });
+    followAllDefault();
+    expect(useKept.getState().defaults.m).toBeUndefined();
+  });
+
+  it("locks and unlocks the proportion, and fixes an exact size the model does not take", () => {
+    const locked = useCreate.getState().sizeLock;
+    toggleSizeLock();
+    expect(useCreate.getState().sizeLock).toBe(!locked);
+    toggleSizeLock();
+    useCreate.getState().setForm({ exactSize: { width: 1000, height: 700 } });
+    fixSize();
+    expect(useCreate.getState().exactSize).toEqual(nearest(model.size, { width: 1000, height: 700 }));
+    const fixed = useCreate.getState().exactSize;
+    fixSize();
+    expect(useCreate.getState().exactSize).toBe(fixed);
+  });
+
+  it("gives a deleted preset back where it stood", () => {
+    const made = ["a", "b", "c"].map((name) => presetOf(name, name, { model: "m" }, false, "random"));
+    for (const one of made) useKept.getState().savePreset(one);
+    useKept.getState().deletePreset("b");
+    expect(useKept.getState().presets.map((one) => one.id)).toEqual(["a", "c"]);
+    useKept.getState().takeBack();
+    expect(useKept.getState().presets.map((one) => one.id)).toEqual(["a", "b", "c"]);
   });
 
   it("locks a seed, takes a picture's seed and goes back to random", () => {

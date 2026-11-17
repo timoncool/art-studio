@@ -2,19 +2,19 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, Minus, PanelRightClose, Plus } from "lucide-react";
 import { art, type ModelCard } from "../../lib/art";
-import { useCommands } from "../../lib/commands";
+import { useEscapeLayer } from "../../lib/escape";
 import Hint from "../Hint";
 import ModelList from "./ModelList";
 import { MAX_COUNT } from "./createLogic";
 import { useCreate } from "./createStore";
-import { applyPreset, chooseAspect, chooseBudget, chooseQuality, chooseSeedMode, followLaunches, resetSettings, resetSize, setLoop, swapSides } from "./form/actions";
+import { followLaunches, setLoop } from "./form/actions";
+import { useFormCommands } from "./form/commands";
 import { useSize } from "./form/hooks";
 import { useKept } from "./form/kept";
 import { FormNotice, Presets, PresetsButton, UndoNote } from "./form/Presets";
 import { AdvancedRow, LoopRow, QualityRow, SeedRow } from "./form/Rows";
-import { SEED_MODES } from "./form/seed";
-import { isTuned, QUALITIES } from "./form/settings";
-import { budgetsFor, canonicalSizes, megapixels, size2k } from "./form/size";
+import { isTuned } from "./form/settings";
+import { megapixels } from "./form/size";
 import SizeMenu, { SizeLine } from "./form/SizeMenu";
 import { unavailableKey } from "./modelDownload";
 import { SECTIONS, useSections, type Section } from "./sections";
@@ -56,11 +56,8 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
   const aspect = useCreate((s) => s.aspect);
   const exact = useCreate((s) => s.exactSize !== null);
   const count = useCreate((s) => s.count);
-  const loop = useCreate((s) => s.loop);
   const set = useCreate((s) => s.set);
   const tuned = useKept((s) => !!model && isTuned(s.defaults[model.id]));
-  const ownAspects = useKept((s) => s.aspects);
-  const presets = useKept((s) => s.presets);
   const [listOpen, setListOpen] = useState(false);
   const [sizesOpen, setSizesOpen] = useState(false);
   const [presetsOpen, setPresetsOpen] = useState(false);
@@ -72,22 +69,9 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
       if (useCreate.getState().loop) setLoop(false);
     };
   }, []);
-  const group = t("create.settings");
-  useCommands("create-form", [
-    ...QUALITIES.map((quality) => ({ id: `create.quality.${quality}`, label: t("create.form.command.quality", { name: t(`create.form.quality.${quality}`) }), group, run: () => chooseQuality(quality), disabled: !model })),
-    ...SEED_MODES.map((mode) => ({ id: `create.seed.${mode}`, label: t("create.form.command.seed", { name: t(`create.form.seedMode.${mode}`) }), group, run: () => chooseSeedMode(mode) })),
-    { id: "create.size.swap", label: t("create.form.swap"), group, run: swapSides },
-    { id: "create.size.optimal", label: t("create.form.sizeReset.optimal"), group, run: () => resetSize("optimal") },
-    { id: "create.size.model", label: t("create.form.sizeReset.model"), group, run: () => resetSize("model"), disabled: !model },
-    { id: "create.settings.reset", label: t("create.form.resetAll"), group, run: resetSettings, disabled: !model },
-    { id: "create.loop", label: t(loop ? "create.form.command.loopOff" : "create.form.command.loopOn"), group, run: () => setLoop(!loop) },
-    { id: "create.presets", label: t("create.form.presets"), group, run: () => { set({ panelOpen: true }); setPresetsOpen(true); } },
-    ...[...new Set(model ? [...canonicalSizes(model).map((one) => one.aspect), ...ownAspects.map((one) => one.ratio)] : [])].map((ratio) => ({ id: `create.aspect.${ratio}`, label: t("create.form.command.aspect", { name: ratio }), group, run: () => chooseAspect(ratio) })),
-    ...(model ? budgetsFor(model) : []).map((value) => ({ id: `create.budget.${value}`, label: t("create.form.command.budget", { value }), group, run: () => chooseBudget(value) })),
-    { id: "create.budget.own", label: t("create.form.budgetModel"), group, run: () => chooseBudget(null), disabled: !model },
-    { id: "create.budget.2k", label: t("create.form.command.native2k"), group, run: () => chooseBudget("2k"), disabled: !model || !size2k(model.size, aspect) },
-    ...presets.map((preset) => ({ id: `create.preset.${preset.id}`, label: t("create.form.presetApply", { name: preset.name }), group, run: () => { applyPreset(preset); } })),
-  ]);
+  useFormCommands(model, { sizes: () => setSizesOpen(true), presets: () => setPresetsOpen(true) });
+  useEscapeLayer(() => setSizesOpen(false), open && sizesOpen, false);
+  useEscapeLayer(() => setPresetsOpen(false), open && presetsOpen, false);
   return (
     <aside className="cr-panel" aria-label={t("create.settings")} aria-hidden={!open} inert={!open}>
       <div className="cr-pin">
@@ -119,7 +103,7 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
           <div className="cr-pair cr-size-count">
             <div>
               <div className="cr-label">{t("create.size")}{model && <> <Hint text={t("create.form.hint.size", { width: model.defaults.width, height: model.defaults.height })} /></>}</div>
-              <button type="button" className="cr-chip cr-wide" aria-label={t("create.chooseSize")} aria-expanded={sizesOpen} disabled={!model} title={size ? `${size.width} × ${size.height}` : undefined} onClick={() => setSizesOpen(!sizesOpen)}>
+              <button type="button" className="cr-chip cr-wide" aria-label={t("create.chooseSize")} aria-expanded={sizesOpen} disabled={!model} title={size ? `${size.width} × ${size.height}` : t("create.noModel")} onClick={() => setSizesOpen(!sizesOpen)}>
                 <span className="mono">{exact && size ? `${size.width} × ${size.height}` : <>{aspect}{size && <> · {t("create.mp", { value: megapixels(size) })}</>}</>}</span><ChevronDown size={16} />
               </button>
             </div>

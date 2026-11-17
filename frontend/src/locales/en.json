@@ -246,6 +246,9 @@
       "loopStopped": "“Until I stop” is off: a picture failed or was stopped. Turn it on again to go on.",
       "presetNeedsName": "The preset was not saved: it has no name. Type a name, then press Save.",
       "presetNeedsModel": "The preset was not saved: no model is chosen. Choose a model, then save again.",
+      "seedTooLarge": "{{seed}} is too large for a seed, so the seed was not changed. Type a number from 0 to {{max}}.",
+      "nothingChanged": "Nothing to do: every setting is on its default.",
+      "loopNotInMode": "Not while a picture is being enlarged or extended. Finish or cancel that first.",
       "hint": {
         "model": "Starts at {{width}} × {{height}} and {{steps}} steps. Another model puts megapixels and settings back on its own values.",
         "size": "The proportion and the megapixels give the pixels. This model's own size is {{width}} × {{height}}.",
@@ -254,7 +257,7 @@
         "megapixels": "The number of pixels: 1 MP is 1024 × 1024, and more pixels take longer. 2K gives a long side of 2048.",
         "exact": "Type either side, from {{min}} to {{max}} px. With the lock on, the other side keeps the proportion.",
         "ownAspect": "Keep a proportion of your own under a name, for example 21:9. Up to {{max}}.",
-        "quality": "Fast halves the steps and the pixels; Quality takes 1.5× of both, within the model's limit. Balanced is the model's own {{steps}} steps.",
+        "quality": "Balanced is the default for this model: {{steps}} steps. Fast halves the steps and the pixels; Quality takes 1.5× of both, within the model's limit.",
         "steps": "How many passes the model makes over the picture; time grows with them. The model's own is {{value}}.",
         "guidance": "How closely the picture follows the prompt: lower is freer, higher is stricter. The model's own is {{value}}.",
         "sampler": "The method of each step. The model's own is {{name}}; another one changes the picture at the same seed.",
@@ -271,7 +274,13 @@
         "budget": "Size: {{value}} megapixels",
         "native2k": "Size: native 2K",
         "loopOn": "Create until I stop",
-        "loopOff": "Stop creating in a loop"
+        "loopOff": "Stop creating in a loop",
+        "model": "Model: {{name}}",
+        "sampler": "Sampler: {{name}}",
+        "scheduler": "Schedule: {{name}}",
+        "resetField": "Reset to the default: {{name}}",
+        "makeDefault": "Make my default: {{name}}",
+        "followDefault": "Follow the model's default: {{name}}"
       }
     },
     "keys": {
