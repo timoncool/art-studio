@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { openHelp, openSettings, OPEN_KEYS_EVENT } from "../../lib/settingsNav";
 import { useCommands } from "../../lib/commands";
 import { modalOpen } from "../../lib/modal";
-import { areaAt, useFocusArea } from "../../lib/keyArea";
+import { areaAt, useTrackFocusArea } from "../../lib/keyArea";
 import { resolveKey } from "../../lib/keymap";
 import { currentOverrides, hasHandler, isPaletteOpen, isRecording, keysOf, runHandler, setPaletteOpen, useKeyAction } from "../../lib/keyStore";
 import { comboOf, typingIn } from "../../lib/shortcuts";
@@ -28,6 +28,8 @@ const SECTION_KEYS: Section[] = ["home", "create", "library", "models", "trainin
 // Over a modal window these still act: the palette opens over dialogs (W9), fullscreen and the scale are the page's.
 const OVER_MODAL: ReadonlySet<string> = new Set(["palette", "fullscreen", "scale-up", "scale-down", "scale-reset"]);
 
+const SCALE: ReadonlySet<string> = new Set(["scale-up", "scale-down", "scale-reset"]);
+
 // Held down, only the scale keeps going; the rest act once per press.
 const REPEATING: ReadonlySet<string> = new Set(["scale-up", "scale-down"]);
 
@@ -45,7 +47,7 @@ export default function Hotkeys() {
   const setSection = useStore((s) => s.setSection);
   const ready = useStore((s) => s.stage === "ready");
   const group = t("palette.groups.window");
-  useFocusArea();
+  useTrackFocusArea();
   useKeyAction("palette", () => setPalette(true));
   useKeyAction("settings", () => openSettings("models"));
   useKeyAction("help", openHelp);
@@ -72,11 +74,11 @@ export default function Hotkeys() {
       if (combo === null) return;
       if (isPaletteOpen()) {
         if (keysOf("palette").includes(combo)) { e.preventDefault(); setPalette(false); return; }
-        if (![...REPEATING, "scale-reset"].some((id) => keysOf(id).includes(combo))) return;
       }
       const area = areaAt(e.target instanceof Element ? e.target : null, useStore.getState().section);
       const def = resolveKey(combo, { area, typing: typing(e) }, currentOverrides(), hasHandler);
       if (!def) return;
+      if (isPaletteOpen() && !SCALE.has(def.id)) return;
       if (!OVER_MODAL.has(def.id) && modalOpen()) return;
       e.preventDefault();
       if (e.repeat && !REPEATING.has(def.id)) return;

@@ -95,19 +95,27 @@ describe("the palette rows of the real commands", () => {
 });
 
 describe("the task list command", () => {
-  it("only shows the list: run twice it stays open", async () => {
+  it("lists every panel of Create under 'panel' and only shows the task list: run twice it stays open", async () => {
     const { default: CommandPalette } = await import("../src/components/shell/CommandPalette");
+    const { default: Hotkeys } = await import("../src/components/shell/Hotkeys");
     const i18n = createInstance();
     await i18n.init({ resources: { en: { t: en } }, lng: "en", defaultNS: "t", interpolation: { escapeValue: false } });
     await act(async () => useCreate.setState({ tasksOpen: false }));
-    await act(async () => root!.render(createElement(I18nextProvider, { i18n }, createElement(FeedCommands, { tasks: [], unit: null }), createElement(CommandPalette, { onClose: () => undefined }))));
-    const input = document.querySelector<HTMLInputElement>("input[aria-label]")!;
+    await act(async () => root!.render(createElement(I18nextProvider, { i18n }, createElement(Hotkeys), createElement(FeedCommands, { tasks: [], unit: null }), createElement(CommandPalette, { onClose: () => undefined }))));
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-    await act(async () => { setter.call(input, "panel"); input.dispatchEvent(new Event("input", { bubbles: true })); });
-    const row = () => Array.from(document.querySelectorAll('[role="option"]')).find((li) => li.textContent?.includes("Show panel: Tasks"));
-    expect(row()).toBeDefined();
-    await act(async () => row()!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    expect(useCreate.getState().tasksOpen).toBe(true);
+    const search = async () => {
+      const input = document.querySelector<HTMLInputElement>("input[aria-label]")!;
+      await act(async () => { setter.call(input, "panel"); input.dispatchEvent(new Event("input", { bubbles: true })); });
+    };
+    const row = (name: string) => Array.from(document.querySelectorAll('[role="option"]')).find((li) => li.textContent?.includes(`Show panel: ${name}`));
+    await search();
+    expect(row("Settings")).toBeDefined();
+    expect(row("Tasks")).toBeDefined();
+    for (let round = 0; round < 2; round += 1) {
+      await act(async () => row("Tasks")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+      expect(useCreate.getState().tasksOpen).toBe(true);
+      await search();
+    }
   });
 });
 

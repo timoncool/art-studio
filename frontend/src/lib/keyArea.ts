@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { AREAS, type AreaId } from "./keymap";
 import { useStore, type Section } from "../store";
 
@@ -36,15 +36,28 @@ export function markActive(element: Element | null, root: ParentNode = document)
   element?.setAttribute("data-key-active", "");
 }
 
+let activeArea: AreaId = "everywhere";
+const areaListeners = new Set<() => void>();
+const subscribeArea = (listener: () => void) => { areaListeners.add(listener); return () => { areaListeners.delete(listener); }; };
+function setActiveArea(area: AreaId): void {
+  if (area === activeArea) return;
+  activeArea = area;
+  areaListeners.forEach((listener) => listener());
+}
+
 /** The area that has the keys now, following the focus and the screen; its element carries the outline. */
 export function useFocusArea(): AreaId {
+  return useSyncExternalStore(subscribeArea, () => activeArea);
+}
+
+/** Follows the focus and the screen, outlines the area that has the keys and publishes it for `useFocusArea`. Mounted once, by the window's key handler. */
+export function useTrackFocusArea(): void {
   const section = useStore((s) => s.section);
-  const [area, setArea] = useState<AreaId>(() => areaAt(document.activeElement, section));
   useEffect(() => {
     const update = () => {
       const found = areaOf(document.activeElement, section);
       markActive(found.element);
-      setArea(found.area);
+      setActiveArea(found.area);
     };
     update();
     document.addEventListener("focusin", update);
@@ -57,5 +70,4 @@ export function useFocusArea(): AreaId {
       markActive(null);
     };
   }, [section]);
-  return area;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { actionOf, areasOf, isPlainKey, keysIn, parseOverrides, showKey, type Overrides } from "./keymap";
+import { actionOf, areasOf, isPlainKey, keysIn, mustAction, parseOverrides, showKey, type Overrides } from "./keymap";
 import { areaAt } from "./keyArea";
 import { comboOf, typingIn, type KeyLike } from "./shortcuts";
 import { useStore } from "../store";
@@ -53,8 +53,7 @@ export const currentOverrides = (): Overrides => snapshot.overrides;
 
 /** The keys of an action now. */
 export function keysOf(id: string): readonly string[] {
-  const def = actionOf(id);
-  return def ? keysIn(def, snapshot.overrides) : [];
+  return keysIn(mustAction(id), snapshot.overrides);
 }
 
 /** Whether the key event is one of the action's keys now. The caller owns the place: an element's own handler. */
@@ -73,9 +72,9 @@ export const extendsBy = (event: KeyLike, id: string): boolean => event.shiftKey
 
 /** `pressed`, and the press is in the action's area and is not a plain key typed into a field. For a handler on the window. */
 export function heard(event: KeyLike & { target?: EventTarget | null }, id: string): boolean {
-  const def = actionOf(id);
+  const def = mustAction(id);
   const combo = comboOf(event);
-  if (!def || combo === null || !keysOf(id).includes(combo)) return false;
+  if (combo === null || !keysOf(id).includes(combo)) return false;
   const target = event.target instanceof Element ? event.target : null;
   if (!areasOf(def).includes(areaAt(target, useStore.getState().section))) return false;
   return !(isPlainKey(combo) && (typingIn(event.target ?? null) || event.target instanceof HTMLSelectElement));

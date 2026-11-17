@@ -82,6 +82,21 @@ describe("a viewer command from the palette", () => {
     expect(pressed("Film strip")).toBe("true");
   });
 
+  it("lets the interface scale keys act while the palette is open, and no other key", async () => {
+    const { bindKeyAction } = await import("../src/lib/keyStore");
+    const scaled = vi.fn();
+    const other = vi.fn();
+    const unbind = [bindKeyAction("scale-up", scaled), bindKeyAction("viewer-strip", other)];
+    await mount();
+    await ctrlK();
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "=", code: "Equal", ctrlKey: true, bubbles: true, cancelable: true })); });
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "t", code: "KeyT", bubbles: true, cancelable: true })); });
+    unbind.forEach((off) => off());
+    expect(scaled).toHaveBeenCalledTimes(1);
+    expect(other).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="listbox"]')).not.toBeNull();
+  });
+
   it("runs the compare command", async () => {
     await mount();
     await ctrlK();
