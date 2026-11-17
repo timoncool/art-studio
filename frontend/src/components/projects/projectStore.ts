@@ -3,7 +3,7 @@ import { api } from "../../lib/api";
 import { ArtError } from "../../lib/art";
 import { codedText } from "../../lib/errorText";
 import i18n from "../../lib/i18n";
-import { JOBS_CHANGED, WORKS_CHANGED, type ChangeNotice } from "../../lib/mcpBridge";
+import { JOBS_CHANGED, QUEUE_CHANGED, WORKS_CHANGED, type ChangeNotice } from "../../lib/mcpBridge";
 import { projectsApi, ProjectChangedError, type Board, type Project, type ProjectSort, type ProjectSummary } from "../../lib/projectsApi";
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
@@ -539,8 +539,9 @@ useCreate.subscribe((state, before) => {
   }
 });
 useSections.subscribe(() => touchForm());
-// no notice says when a task started elsewhere begins or ends: a picture made by a task is the sign its counts moved
+// the counts of pictures being made move with the queue (a task added, a job started or ended, a task discarded) and with each picture a task makes
 window.addEventListener(WORKS_CHANGED, (event) => {
   if ((event as CustomEvent<ChangeNotice>).detail.task) void useProjects.getState().refresh();
 });
 window.addEventListener(JOBS_CHANGED, () => void useProjects.getState().refresh());
+window.addEventListener(QUEUE_CHANGED, () => void useProjects.getState().refresh());

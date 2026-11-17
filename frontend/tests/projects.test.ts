@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ModelCard } from "../src/lib/art";
 import i18n from "../src/lib/i18n";
-import { JOBS_CHANGED, WORKS_CHANGED } from "../src/lib/mcpBridge";
+import { JOBS_CHANGED, QUEUE_CHANGED, WORKS_CHANGED } from "../src/lib/mcpBridge";
 import type { Project, ProjectSummary } from "../src/lib/projectsApi";
 import { useStore } from "../src/store";
 import { useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
@@ -533,6 +533,26 @@ describe("the open project", () => {
     window.dispatchEvent(new CustomEvent(JOBS_CHANGED, { detail: { changed: "jobs", job_id: "j9", kind: "upscale", project_id: "r3", by: "agent" } }));
     await vi.advanceTimersByTimeAsync(0);
     expect(runningOfR3()).toBe(1);
+  });
+
+  it("reads the list again on a queue notice, so pictures started in another window show before the first one is made", async () => {
+    const fake = service({ q1: project("q1") });
+    await useProjects.getState().open("q1");
+    await vi.advanceTimersByTimeAsync(0);
+    const reads = () => fake.calls.filter((call) => call.method === "GET" && call.path.startsWith("/projects?")).length;
+    const runningOfQ1 = () => useProjects.getState().projects.find((one) => one.id === "q1")?.running;
+    expect(runningOfQ1()).toBe(0);
+    fake.state.running.q1 = 4;
+    const before = reads();
+    window.dispatchEvent(new CustomEvent(QUEUE_CHANGED, { detail: { changed: "queue", why: "queued", jobs: ["j1"] } }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect([reads(), runningOfQ1()]).toEqual([before + 1, 4]);
+    expect(await useProjects.getState().leave()).toBe(false);
+    fake.state.running.q1 = 0;
+    window.dispatchEvent(new CustomEvent(QUEUE_CHANGED, { detail: { changed: "queue", why: "discarded", task: "t1" } }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect([reads(), runningOfQ1()]).toEqual([before + 2, 0]);
+    expect(await useProjects.getState().leave()).toBe(true);
   });
 
   it("raises no conflict while Home holds the saves, and takes the version saved elsewhere when Home lets go with nothing typed there", async () => {
