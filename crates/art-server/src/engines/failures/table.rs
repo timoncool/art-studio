@@ -109,6 +109,15 @@ fn libraries_named(detail: &str) -> Vec<String> {
     found
 }
 
+/// The libraries as the messages put them after their sentence, ` (a.dll, b.dll)`; nothing when there are none.
+fn in_brackets(names: &[String]) -> String {
+    if names.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", names.join(", "))
+    }
+}
+
 /// What an error of the engine means, told with an action; none when the error has no cause here that the person
 /// can act on, so the engine's own words stay. `os_release` is the text of `/etc/os-release` on Linux.
 pub(crate) fn explain_engine(code: &str, detail: &str, distro: Distro) -> Option<Explained> {
@@ -142,11 +151,11 @@ pub(crate) fn explain_engine(code: &str, detail: &str, distro: Distro) -> Option
                 return Some(Explained { cause: "bad_image", text: t!("failure-bad-image"), command: None });
             }
             if lower.contains("os error 1114") || lower.contains("initialization routine failed") {
-                return Some(Explained { cause: "dll_init_failed", text: t!("failure-dll-init-failed", what = libraries_named(detail).join(", ")), command: None });
+                return Some(Explained { cause: "dll_init_failed", text: t!("failure-dll-init-failed", what = in_brackets(&libraries_named(detail))), command: None });
             }
             if lower.contains("os error 126") || lower.contains("module could not be found") || lower.contains("0xc0000135") || lower.contains("cannot open shared object file") || lower.contains("os error 127") {
                 let named: Vec<String> = libraries_named(detail).into_iter().skip(1).collect();
-                return Some(Explained { cause: "dll_not_found", text: t!("failure-dll-not-found", what = if named.is_empty() { String::new() } else { format!(" ({})", named.join(", ")) }), command: None });
+                return Some(Explained { cause: "dll_not_found", text: t!("failure-dll-not-found", what = in_brackets(&named)), command: None });
             }
             None
         }

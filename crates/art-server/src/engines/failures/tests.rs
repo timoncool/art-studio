@@ -57,6 +57,24 @@ fn a_missing_library_names_what_the_loader_named() {
 }
 
 #[test]
+fn a_library_that_did_not_start_is_named_in_brackets_after_the_sentence() {
+    let _language = crate::i18n::test_language("en");
+    let detail = r"C:\a\stable-diffusion.dll: A dynamic link library (DLL) initialization routine failed. (os error 1114)";
+    let said = |detail: &str| explain_engine("engine_library_failed", detail, Distro::Other).unwrap().text;
+    assert!(said(detail).starts_with("A library of the engine did not start (stable-diffusion.dll). Usually"), "{}", said(detail));
+    assert!(said("initialization routine failed").starts_with("A library of the engine did not start. Usually"), "{}", said("initialization routine failed"));
+    crate::i18n::set_language("ru").unwrap();
+    assert!(said(detail).starts_with("Библиотека движка не запустилась (stable-diffusion.dll). Обычно"), "{}", said(detail));
+    for lang in crate::i18n::LANGUAGES {
+        crate::i18n::set_language(lang).unwrap();
+        let text = said(detail);
+        assert!(text.contains(" (stable-diffusion.dll)") && !text.contains("failure-"), "{lang}: {text}");
+        let missing = explain_engine("engine_library_failed", r"C:\a\stable-diffusion.dll: cublas64_12.dll: The specified module could not be found. (os error 126)", Distro::Other).unwrap().text;
+        assert!(missing.contains(" (cublas64_12.dll)"), "{lang}: {missing}");
+    }
+}
+
+#[test]
 fn linux_commands_are_for_the_family_of_the_system() {
     let release = |id: &str, like: &str| format!("NAME=\"x\"\nID={id}\nID_LIKE=\"{like}\"\n");
     assert_eq!(Distro::of(&release("ubuntu", "debian")), Distro::Debian);
