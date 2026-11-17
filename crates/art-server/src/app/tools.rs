@@ -341,7 +341,7 @@ async fn run_tool(tool: &'static Tool, args: &Value, caller: Caller) -> Result<A
         return Err(format!("Unknown tool: {name}"));
     }
     let target = if JOURNAL.iter().any(|(tool, _, _)| *tool == name) {
-        journal_target(args)
+        journal_subject(name, args)
     } else {
         String::new()
     };

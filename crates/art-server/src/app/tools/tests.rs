@@ -239,3 +239,25 @@ fn a_journal_line_names_what_the_agent_named() {
     assert_eq!(journal_target(&json!({ "pid": "abc" })), "abc");
     assert_eq!(journal_target(&json!({})), "");
 }
+
+#[test]
+fn a_journal_line_never_carries_a_key() {
+    let secret = "sk-or-v1-0123456789abcdef";
+    for (tool, _, kind) in JOURNAL {
+        if *kind != "key" {
+            continue;
+        }
+        for args in [
+            json!({ "key": secret }),
+            json!({ "api_key": secret }),
+            json!({ "provider": "civitai", "api_key": secret, "key": secret }),
+        ] {
+            let line = journal_subject(tool, &args);
+            assert!(!line.contains(secret), "{tool} journals its key: {line}");
+            assert!(!line.is_empty(), "{tool} journals nothing");
+        }
+    }
+    assert_eq!(journal_subject("openrouter_set_key", &json!({ "key": secret })), "openrouter");
+    assert_eq!(journal_subject("catalog_key_set", &json!({ "provider": "civitai", "api_key": secret })), "civitai");
+    assert_eq!(journal_subject("settings_set", &json!({ "key": "run_mode", "value": "local" })), "run_mode");
+}

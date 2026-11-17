@@ -56,6 +56,24 @@ pub(super) fn journal_target(args: &Value) -> String {
         .collect()
 }
 
+/// What a journal line names for a tool. A tool that sets or deletes a key names its provider and never an argument:
+/// the arguments of such a tool carry the secret itself.
+pub(super) fn journal_subject(tool: &str, args: &Value) -> String {
+    let secret = JOURNAL.iter().any(|(name, _, kind)| *name == tool && *kind == "key");
+    if !secret {
+        return journal_target(args);
+    }
+    args.get("provider")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .or_else(|| tool.split('_').next())
+        .unwrap_or_default()
+        .chars()
+        .take(80)
+        .collect()
+}
+
 /// Journals a tool's change once it succeeded; work an agent still waits for (`done: false`) is journaled when it is
 /// asked for again and answers whole, and a call that found its finished work (`reused`) changed nothing.
 pub(super) fn journal_call(name: &str, target: &str, answer: Option<&Value>) {
