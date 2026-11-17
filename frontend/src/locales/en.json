@@ -47,6 +47,7 @@
     "remove": "Remove {{name}} from the stack",
     "badge": {
       "incompatible": "not for this model",
+      "noEffect": "would change nothing",
       "missing": "not installed",
       "unknownBase": "base unknown",
       "autoOff": "off by the model"
@@ -1203,6 +1204,28 @@
     "refresh": "Refresh",
     "packed": "Pack saved:",
     "show": "Show in folder"
+  },
+  "runs": {
+    "title": "Run journal",
+    "hint": "What every picture took on this computer: the medians of loading, a step and decoding, and the memory of the card at its peak for each model, quantization, engine build and size, then the latest runs with the settings the engine applied.",
+    "open": "Run journal: what the pictures took",
+    "refresh": "Refresh",
+    "problem": "The run journal could not be read: {{detail}}. Press Refresh; if it stays, the logs folder has the reason.",
+    "unreadable": "The journal file cannot be read: {{detail}}. Check the file and its folder, then press Refresh.",
+    "badLines": "{{count}} lines of the journal file were not understood and are left out.",
+    "empty": "No picture has been made yet: the journal fills as you create.",
+    "medians": "Medians by model",
+    "last": "Latest runs",
+    "col": { "model": "Model", "quant": "Quantization", "build": "Build", "size": "Size", "runs": "Runs", "load": "Load", "step": "Step", "decode": "Decode", "peak": "Peak memory" },
+    "unit": { "s": "s", "ms": "ms" },
+    "operation": { "create": "create", "refine": "refine", "fill": "fill", "edit": "edit", "upscale": "upscale", "extend": "extend" },
+    "source": { "process": "by the engine's process", "card": "by the card", "engine": "by the engine", "none": "unknown" },
+    "steps": "steps: {{count}}",
+    "took": "load {{load}} s, steps {{step}} s, decode {{decode}} s",
+    "peak": "peak {{size}} ({{source}})",
+    "noPeak": "peak not measured",
+    "plan": "planned {{size}}",
+    "applied": "What the engine applied"
   },
   "palette": {
     "title": "Commands",

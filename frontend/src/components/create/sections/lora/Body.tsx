@@ -8,7 +8,8 @@ import { blurRadius } from "../../../models/modelsLogic";
 import { useModels } from "../../../models/modelsStore";
 import { useCreate } from "../../createStore";
 import { coverOf } from "./cover";
-import { clampWeight, DEFAULT_WEIGHT, enabledOf, fitOf, hasWord, stops, triggersOf, weightText, withoutWord, withTriggers, type Entry } from "./logic";
+import { shownOf } from "../../taskViews";
+import { clampWeight, DEFAULT_WEIGHT, enabledOf, fitOf, hasWord, refusalOf, stops, triggersOf, weightText, withoutWord, withTriggers, type Entry, type Heard } from "./logic";
 import { useLora } from "./store";
 import "./lora.css";
 
@@ -59,7 +60,7 @@ function Triggers({ entry }: { entry: Entry }) {
   );
 }
 
-function EntryCard({ entry, model, asset, ready }: { entry: Entry; model: ModelCard | undefined; asset: Asset | undefined; ready: boolean }) {
+function EntryCard({ entry, model, asset, ready, refusal }: { entry: Entry; model: ModelCard | undefined; asset: Asset | undefined; ready: boolean; refusal: string | null }) {
   const { t } = useTranslation();
   const adult = useModels((s) => s.adult);
   const toggle = useLora((s) => s.toggle);
@@ -67,9 +68,9 @@ function EntryCard({ entry, model, asset, ready }: { entry: Entry; model: ModelC
   const missing = ready && !asset;
   const fit = fitOf(model, entry.family);
   const level = asset && asset.examples.length > 0 ? asset.examples[0].adult_level : 0;
-  const badge = missing ? t("lora.badge.missing") : stops(fit) ? t("lora.badge.incompatible") : fit === "unknown" ? t("lora.badge.unknownBase") : null;
+  const badge = missing ? t("lora.badge.missing") : stops(fit) ? t("lora.badge.incompatible") : refusal !== null ? t("lora.badge.noEffect") : fit === "unknown" ? t("lora.badge.unknownBase") : null;
   return (
-    <li className={`lr-entry${entry.enabled ? "" : " off"}${stops(fit) || missing ? " bad" : ""}`}>
+    <li className={`lr-entry${entry.enabled ? "" : " off"}${stops(fit) || missing || refusal !== null ? " bad" : ""}`}>
       <div className="lr-entry-head">
         <span className="lr-thumb"><Cover media={coverOf(asset)} blur={blurRadius(level, 44, adult)} label="" /></span>
         <span className="lr-entry-name">
@@ -86,6 +87,7 @@ function EntryCard({ entry, model, asset, ready }: { entry: Entry; model: ModelC
           aria-label={entry.enabled ? t("lora.switchOff", { name: entry.name }) : t("lora.switchOn", { name: entry.name })} onClick={() => toggle(entry.asset)} />
         <button type="button" className="cr-icon lr-x" title={t("lora.remove", { name: entry.name })} aria-label={t("lora.remove", { name: entry.name })} onClick={() => remove(entry.asset)}><X size={14} /></button>
       </div>
+      {refusal !== null && <p className="lr-reason bad" role="alert">{refusal}</p>}
       <Weight entry={entry} />
       <div className="lr-scope">
         <span className="cr-seg" role="group" aria-label={t("lora.scopeLabel")}>
@@ -116,6 +118,15 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
   const bootError = useLora((s) => s.bootError);
   const open = useLora((s) => s.open);
   const prompt = useCreate((s) => s.prompt);
+  const plan = useCreate((s) => s.plan);
+  const submitError = useCreate((s) => s.submitError);
+  const submitRefusal = useCreate((s) => s.submitRefusal);
+  const shown = useCreate((s) => shownOf(s).unit);
+  const heard: Heard[] = [
+    ...(plan.state === "refused" ? [{ refusal: plan.refusal, text: plan.text }] : []),
+    { refusal: submitRefusal, text: submitError },
+    ...(shown ? [{ refusal: shown.refusal, text: shown.error }] : []),
+  ];
   const cannot = !!model && !model.caps.lora;
   const modelName = model ? model.name : "";
   const on = enabledOf(entries);
@@ -139,7 +150,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
         <p className="lr-muted lr-empty">{t("lora.empty")}</p>
       ) : (
         <ul className="lr-stack">
-          {entries.map((entry) => <EntryCard key={entry.asset} entry={entry} model={model} asset={assets.find((one) => one.id === entry.asset)} ready={phase === "ready"} />)}
+          {entries.map((entry) => <EntryCard key={entry.asset} entry={entry} model={model} asset={assets.find((one) => one.id === entry.asset)} ready={phase === "ready"} refusal={entry.enabled ? refusalOf(entry.asset, heard) : null} />)}
         </ul>
       )}
       <button type="button" className="cr-chip lr-add" disabled={cannot} title={cannot ? t("lora.reason.unsupported", { model: modelName }) : undefined} onClick={() => open(false)}>

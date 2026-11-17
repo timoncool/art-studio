@@ -1,4 +1,4 @@
-import type { Asset, ModelCard } from "../../../../lib/art";
+import type { Asset, ModelCard, Refusal } from "../../../../lib/art";
 
 export const DEFAULT_WEIGHT = 0.75;
 export const WEIGHT_MIN = -4;
@@ -28,6 +28,18 @@ export function fitOf(model: ModelCard | undefined, family: string | null): Fit 
 }
 
 export const stops = (fit: Fit): boolean => fit === "unsupported" || fit === "wrong_family";
+
+/** The service's refusals that name one LoRA of the recipe: its file would change nothing on the model. */
+export const LORA_REFUSALS: readonly string[] = ["lora_not_matching", "lora_not_applied"];
+
+/** A refusal the window heard (a plan, a press, a picture that ended in an error) with its words in the window's language. */
+export type Heard = { refusal: Refusal; text: string | null };
+
+/** The words of the first refusal that names this LoRA, or null when none does. */
+export function refusalOf(asset: string, heard: Heard[]): string | null {
+  const found = heard.find((one) => one.refusal.asset === asset && one.refusal.code !== undefined && LORA_REFUSALS.includes(one.refusal.code));
+  return found ? found.text ?? found.refusal.code ?? null : null;
+}
 
 export function clampWeight(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_WEIGHT;

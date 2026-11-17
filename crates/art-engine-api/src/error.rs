@@ -33,6 +33,10 @@ pub enum EngineError {
     Cancelled,
     #[error("the engine is not available: {code}: {detail}")]
     Unavailable { code: String, detail: String },
+    #[error("the LoRA {path} does not fit {family}: {detail}")]
+    LoraNotMatching { path: String, family: String, detail: String },
+    #[error("the engine applied no tensor of the LoRA {path}")]
+    LoraNotApplied { path: String },
     #[error("the engine failed: {code}: {detail}")]
     Backend { code: String, detail: String },
 }
@@ -50,6 +54,8 @@ impl EngineError {
             EngineError::OutOfMemory { .. } => "out_of_memory",
             EngineError::Cancelled => "cancelled",
             EngineError::Unavailable { .. } => "engine_unavailable",
+            EngineError::LoraNotMatching { .. } => "lora_not_matching",
+            EngineError::LoraNotApplied { .. } => "lora_not_applied",
             EngineError::Backend { .. } => "engine_failed",
         }
     }

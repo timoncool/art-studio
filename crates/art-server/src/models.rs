@@ -36,6 +36,8 @@ pub(crate) struct Resolved {
     pub(crate) family: Family,
     pub(crate) place: Place,
     pub(crate) engine_version: String,
+    /// The quantization of the catalogue's files the model runs on; none for a model an engine brings itself.
+    pub(crate) quant: Option<String>,
 }
 
 /// A file's role as the engine contract names it; the engine's own slot goes with the part.
@@ -94,8 +96,8 @@ fn card(id: &str, name: &str, manifest: &EngineManifest, family: &Family, unavai
     }
 }
 
-fn resolved(manifest: &EngineManifest, family: &Family, set: ModelSet) -> Resolved {
-    Resolved { model: Model { engine: manifest.id.clone(), set }, family: family.clone(), place: manifest.place, engine_version: manifest.version.clone() }
+fn resolved(manifest: &EngineManifest, family: &Family, set: ModelSet, quant: Option<String>) -> Resolved {
+    Resolved { model: Model { engine: manifest.id.clone(), set }, family: family.clone(), place: manifest.place, engine_version: manifest.version.clone(), quant }
 }
 
 fn of_entry(entry: &Entry) -> Vec<(Card, Resolved)> {
@@ -106,7 +108,7 @@ fn of_entry(entry: &Entry) -> Vec<(Card, Resolved)> {
         .iter()
         .filter_map(|set| {
             let family = manifest.family(&set.family)?;
-            Some((card(&set.id, &family.name, &manifest, family, unavailable.clone(), &[]), resolved(&manifest, family, set.clone())))
+            Some((card(&set.id, &family.name, &manifest, family, unavailable.clone(), &[]), resolved(&manifest, family, set.clone(), None)))
         })
         .collect()
 }
@@ -142,7 +144,7 @@ fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, root: &Pat
     };
     let mut components = engine_downloads(&listed.engine);
     components.extend(files.iter().map(|file| file.id.as_str()));
-    Some((card(&listed.id, &listed.name, &manifest, family, unavailable, &components), resolved(&manifest, family, set)))
+    Some((card(&listed.id, &listed.name, &manifest, family, unavailable, &components), resolved(&manifest, family, set, Some(picked.chosen.variant.quant.clone()))))
 }
 
 fn all(engines: &Engines) -> Vec<(Card, Resolved)> {

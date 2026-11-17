@@ -47,6 +47,7 @@
     "remove": "Tirar {{name}} da pilha",
     "badge": {
       "incompatible": "não é para este modelo",
+      "noEffect": "não mudaria nada",
       "missing": "não instalada",
       "unknownBase": "base desconhecida",
       "autoOff": "desligada pelo modelo"
@@ -1213,6 +1214,28 @@
     "refresh": "Atualizar",
     "packed": "Pacote salvo:",
     "show": "Mostrar na pasta"
+  },
+  "runs": {
+    "title": "Registro de execuções",
+    "hint": "O que cada imagem levou neste computador: as medianas de carga, de um passo e de decodificação, e a memória da placa no pico, por modelo, quantização, versão do motor e tamanho; depois as últimas execuções com os ajustes que o motor aplicou.",
+    "open": "Registro de execuções: o que as imagens levaram",
+    "refresh": "Atualizar",
+    "problem": "Não foi possível ler o registro de execuções: {{detail}}. Toque em Atualizar; se continuar, o motivo está na pasta de registros.",
+    "unreadable": "O arquivo do registro não pode ser lido: {{detail}}. Verifique o arquivo e sua pasta e toque em Atualizar.",
+    "badLines": "{{count}} linhas do arquivo do registro não foram entendidas e foram ignoradas.",
+    "empty": "Nenhuma imagem foi criada ainda: o registro se preenche ao criar.",
+    "medians": "Medianas por modelo",
+    "last": "Últimas execuções",
+    "col": { "model": "Modelo", "quant": "Quantização", "build": "Versão", "size": "Tamanho", "runs": "Execuções", "load": "Carga", "step": "Passo", "decode": "Decodificação", "peak": "Memória no pico" },
+    "unit": { "s": "s", "ms": "ms" },
+    "operation": { "create": "criar", "refine": "refinar", "fill": "preencher", "edit": "editar", "upscale": "ampliar", "extend": "estender" },
+    "source": { "process": "pelo processo do motor", "card": "pela placa", "engine": "pelo motor", "none": "desconhecido" },
+    "steps": "passos: {{count}}",
+    "took": "carga {{load}} s, passos {{step}} s, decodificação {{decode}} s",
+    "peak": "pico {{size}} ({{source}})",
+    "noPeak": "pico não medido",
+    "plan": "previsto {{size}}",
+    "applied": "O que o motor aplicou"
   },
   "palette": {
     "title": "Comandos",

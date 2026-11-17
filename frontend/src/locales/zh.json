@@ -47,6 +47,7 @@
     "remove": "从堆叠中移除 {{name}}",
     "badge": {
       "incompatible": "不适用于此模型",
+      "noEffect": "不会产生任何效果",
       "missing": "未安装",
       "unknownBase": "底模未知",
       "autoOff": "因更换模型而关闭"
@@ -1193,6 +1194,28 @@
     "refresh": "刷新",
     "packed": "报告包已保存：",
     "show": "在文件夹中显示"
+  },
+  "runs": {
+    "title": "运行日志",
+    "hint": "每张图片在这台电脑上用了多少：每个模型、量化、引擎构建和尺寸的加载、单步和解码的中位数，以及显存峰值；下面是最近的运行和引擎实际应用的设置。",
+    "open": "运行日志：图片用了多少",
+    "refresh": "刷新",
+    "problem": "无法读取运行日志：{{detail}}。请点击“刷新”；若仍失败，原因在日志文件夹中。",
+    "unreadable": "日志文件无法读取：{{detail}}。请检查该文件及其文件夹，然后点击“刷新”。",
+    "badLines": "日志文件中有 {{count}} 行无法理解，已跳过。",
+    "empty": "还没有生成过图片：日志会随创作逐渐填充。",
+    "medians": "按模型的中位数",
+    "last": "最近的运行",
+    "col": { "model": "模型", "quant": "量化", "build": "构建", "size": "尺寸", "runs": "次数", "load": "加载", "step": "单步", "decode": "解码", "peak": "峰值内存" },
+    "unit": { "s": "秒", "ms": "毫秒" },
+    "operation": { "create": "创建", "refine": "精修", "fill": "填充", "edit": "编辑", "upscale": "放大", "extend": "扩展" },
+    "source": { "process": "按引擎进程", "card": "按显卡", "engine": "按引擎", "none": "未知" },
+    "steps": "步数：{{count}}",
+    "took": "加载 {{load}} 秒，步进 {{step}} 秒，解码 {{decode}} 秒",
+    "peak": "峰值 {{size}}（{{source}}）",
+    "noPeak": "未测量峰值",
+    "plan": "计划 {{size}}",
+    "applied": "引擎实际应用的设置"
   },
   "palette": {
     "title": "命令",

@@ -65,6 +65,7 @@ export default function Hotkeys() {
   useCommands("hotkeys", [
     { id: "fullscreen", label: t("hotkeys.fsWindow"), group, run: toggleFullscreen },
     { id: "shortcuts", label: t("hotkeys.title"), group, run: () => setShown(true) },
+    { id: "run-journal", label: t("runs.open"), group, run: () => openSettings("quality:runs") },
   ]);
   useEffect(() => {
     const h = (e: KeyboardEvent) => {

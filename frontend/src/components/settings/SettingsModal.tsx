@@ -4,6 +4,7 @@ import { Boxes, Cloud, Gauge, Globe, Info, Languages, Plug, X, type LucideIcon, 
 import { parseSettingsTarget, type SettingsSection } from "../../lib/settingsNav";
 import { useEscapeLayer } from "../../lib/escape";
 import DiagnosticsPanel from "./DiagnosticsPanel";
+import RunJournal from "./RunJournal";
 import InterfaceSection from "./InterfaceSection";
 import AboutSection from "./AboutSection";
 import PrivacySection from "./PrivacySection";
@@ -114,7 +115,7 @@ export default function SettingsModal({ target, request, panes, onClose }: { tar
             {section === "interface" && <InterfaceSection />}
             {section === "agent" && panes.agent}
             {section === "privacy" && <PrivacySection />}
-            {section === "quality" && <DiagnosticsPanel />}
+            {section === "quality" && <><DiagnosticsPanel /><RunJournal /></>}
             {section === "about" && <AboutSection />}
           </div>
 

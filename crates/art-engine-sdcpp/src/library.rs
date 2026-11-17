@@ -128,12 +128,43 @@ const GGML: &str = "libggml.so";
 /// The last error line of the engine's log. A failed load says why only there; calls go one at a time.
 static LAST_LOGGED_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
+/// How many tensors of each LoRA file the engine placed on the model, by the engine's own line of the log
+/// (`(applied / total) LoRA tensors have been applied, lora_file_path = <path>`); the last line of a file wins.
+static LORA_COUNTS: Mutex<Vec<(String, u64, u64)>> = Mutex::new(Vec::new());
+
+/// The counts the engine told since the last call of [`forget_lora_counts`]: file path, applied, total.
+pub(crate) fn lora_counts() -> Vec<(String, u64, u64)> {
+    LORA_COUNTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+}
+
+pub(crate) fn forget_lora_counts() {
+    LORA_COUNTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+}
+
+/// `(applied, total, path)` of a line the engine writes about a LoRA's tensors; none for any other line.
+pub(crate) fn lora_count_in(line: &str) -> Option<(String, u64, u64)> {
+    let (counts, rest) = line.split_once("LoRA tensors have been applied")?;
+    let counts = &counts[counts.rfind('(')? + 1..];
+    let (applied, total) = counts.split_once(')')?.0.split_once('/')?;
+    let path = rest.split_once("lora_file_path = ")?.1.trim();
+    Some((path.to_string(), applied.trim().parse().ok()?, total.trim().parse().ok()?))
+}
+
+fn note_lora_count(line: &str) {
+    if let Some((path, applied, total)) = lora_count_in(line) {
+        let mut counts = LORA_COUNTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        counts.retain(|(known, _, _)| *known != path);
+        counts.push((path, applied, total));
+    }
+}
+
 extern "C" fn on_log(level: c_int, text: *const c_char, _data: *mut c_void) {
     if text.is_null() {
         return;
     }
     let line = unsafe { CStr::from_ptr(text) }.to_string_lossy();
     let line = line.trim_end();
+    note_lora_count(line);
     match level {
         LOG_DEBUG => tracing::debug!(target: "sdcpp", "{line}"),
         LOG_VERBOSE => tracing::trace!(target: "sdcpp", "{line}"),
@@ -432,4 +463,23 @@ pub(crate) unsafe fn picture_of(library: &Library, tensor: *const Tensor) -> Opt
         return None;
     }
     art_engine_api::Pixels::new(width as u32, height as u32, channels as u8, std::slice::from_raw_parts(data, bytes).to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_engine_s_count_of_a_loras_tensors_is_read_from_both_forms_of_its_line_and_the_last_wins() {
+        let path = r"D:\models\lora\a.safetensors";
+        assert_eq!(lora_count_in(&format!("(0 / 304) LoRA tensors have been applied, lora_file_path = {path}")), Some((path.to_string(), 0, 304)));
+        assert_eq!(lora_count_in(&format!("Only (12 / 304) LoRA tensors have been applied, lora_file_path = {path}")), Some((path.to_string(), 12, 304)));
+        assert_eq!(lora_count_in("sampling 3/16"), None);
+        forget_lora_counts();
+        note_lora_count(&format!("(0 / 304) LoRA tensors have been applied, lora_file_path = {path}"));
+        note_lora_count(&format!("(304 / 304) LoRA tensors have been applied, lora_file_path = {path}"));
+        assert_eq!(lora_counts(), [(path.to_string(), 304, 304)]);
+        forget_lora_counts();
+        assert!(lora_counts().is_empty());
+    }
 }
