@@ -5,7 +5,7 @@
   },
   "shell": {
     "notices": "Avisos do estúdio",
-    "sections": { "engines": "Motores", "enginesHint": "As versões do motor, o suporte delas neste computador e a verificação da máquina" },
+    "sections": { "engines": "Motores", "enginesHint": "As versões do motor, o suporte delas neste computador, manter ou voltar a uma versão e a sua própria pasta" },
     "cmd": { "group": "Estúdio", "checkUpdates": "Procurar atualizações", "engines": "Abrir as configurações dos motores", "machine": "Verificar esta máquina", "install": "Instalar a atualização do programa", "later": "Adiar a atualização do programa por uma semana", "offlineOn": "Ligar o modo sem rede", "offlineOff": "Desligar o modo sem rede" },
     "update": {
       "to": "Atualizar para {{version}}",

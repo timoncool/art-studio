@@ -53,6 +53,12 @@ pub(crate) fn reserve(bytes: u64) -> Duration {
     SHARED.reserve_at(bytes, Instant::now())
 }
 
+/// The limit the downloads follow now, in bytes per second.
+#[cfg(test)]
+pub(crate) fn limit_now() -> u64 {
+    SHARED.limit()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

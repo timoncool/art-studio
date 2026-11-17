@@ -44,7 +44,7 @@ fn wire_engines(engines: &std::sync::Arc<crate::engines::Engines>, downloads: &D
     let fetching = downloads.clone();
     engines.watch_updates(move |engine| {
         let components: Vec<&str> = crate::engines::builds::BUILDS.iter().filter(|build| build.engine == engine).map(|build| build.component).collect();
-        fetching.unfinished_among(&components)
+        fetching.downloading_among(&components)
     });
     let weak = std::sync::Arc::downgrade(engines);
     let root = repo_root.to_path_buf();

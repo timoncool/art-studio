@@ -347,3 +347,9 @@ task is made whole again, a picture that was already made included. A task the s
     build of that component is on the disk the refusal has the same code (`engine_busy`, `engine_in_use`) and words
     of adding the build, not of replacing files. Refusing the first install of the other backend while one is
     loaded is stricter than needed (it is a separate folder) and stays so by decision 55.
+61. **Only a download that is fetching holds pictures of its engine back (replaces the "paused or interrupted" part
+    of 55).** `Downloads::downloading_among` names a build while its job is `downloading` or a download thread is
+    still alive after a pause (it may still publish what it finished). A paused or interrupted download publishes
+    nothing until it is continued, and continuing is a new start through the gate of 55, so a library mapped in
+    the meantime refuses it with `engine_in_use`. Blocking during a pause protected nothing and, in the mode without
+    the network (where continuing is refused), left no way to make a local picture.

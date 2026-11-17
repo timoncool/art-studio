@@ -114,3 +114,42 @@ fn a_download_that_runs_when_the_mode_is_switched_on_stops_with_the_code_offline
     follow(&models_root);
     apply_limit(&models_root);
 }
+
+/// Other tests start downloads under their own settings (no limit) and reset the shared limit; a run during which
+/// that happened is detected by the limit not being 256 KB/s at its end and is made again.
+fn timed_download_at_256(ranged: bool) -> (std::time::Duration, Vec<String>) {
+    let body: Vec<u8> = (0..600_000u32).map(|n| (n % 241) as u8).collect();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while std::time::Instant::now() < deadline {
+        let root = tempfile::tempdir().unwrap();
+        let models_root = crate::app::models_root(root.path());
+        std::fs::create_dir_all(&models_root).unwrap();
+        set_selection(&models_root, LIMIT_KEY, "256").unwrap();
+        let served = testserver::serve(body.clone(), ranged);
+        let file = loose(&served.url, "models/lora/other/paced.safetensors", &body);
+        let started = std::time::Instant::now();
+        let fetched = crate::setup::fetch_files(root.path(), &crate::setup::direct_agent(), std::slice::from_ref(&file), &|_| None, &|| false, &|_| {});
+        let elapsed = started.elapsed();
+        let undisturbed = super::pace::limit_now() == 256_000;
+        fetched.unwrap();
+        if undisturbed {
+            return (elapsed, served.heads());
+        }
+    }
+    panic!("for two minutes every run had the limit reset by another test");
+}
+
+#[test]
+fn a_download_under_the_speed_limit_takes_as_long_as_the_limit_says_on_both_read_loops() {
+    let _held = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let ranged = timed_download_at_256(true);
+    let whole = timed_download_at_256(false);
+    let reset = tempfile::tempdir().unwrap();
+    apply_limit(reset.path());
+    let probe = |head: &String| head.contains("range: bytes=0-0");
+    assert!(ranged.1.iter().any(|head| head.contains("range: bytes=") && !probe(head)), "the ranged run used the range loop: {:?}", ranged.1);
+    assert!(whole.1.iter().any(|head| !head.contains("range:")) && !whole.1.iter().any(|head| head.contains("range: bytes=") && !probe(head)), "the other run read the file whole: {:?}", whole.1);
+    for (loop_name, elapsed) in [("range", ranged.0), ("whole", whole.0)] {
+        assert!(elapsed >= std::time::Duration::from_millis(1500), "600 KB at 256 KB/s through the {loop_name} loop took {elapsed:?}");
+    }
+}

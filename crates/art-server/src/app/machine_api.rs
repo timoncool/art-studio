@@ -46,7 +46,11 @@ pub(super) async fn start(State(st): State<AppState>) -> Response {
         Ok(job_id) => (StatusCode::ACCEPTED, Json(json!({ "job_id": job_id }))).into_response(),
         Err(e) => {
             RUNNING.store(false, Ordering::SeqCst);
-            refused(StatusCode::CONFLICT, "not_queued", format!("{e:?}"))
+            let detail = match e {
+                crate::jobs::EnqueueError::Store(detail) => t!("queue-store-failed", detail = detail),
+                crate::jobs::EnqueueError::Conflict { job_id, .. } => t!("queue-conflict", job = job_id),
+            };
+            refused(StatusCode::CONFLICT, "not_queued", detail)
         }
     }
 }

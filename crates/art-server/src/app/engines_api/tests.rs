@@ -133,7 +133,7 @@ async fn the_downloads_bar_cannot_fetch_a_build_over_a_library_that_is_loaded() 
 }
 
 #[tokio::test]
-async fn a_download_of_a_build_that_was_interrupted_keeps_pictures_of_its_engine_waiting_after_a_restart() {
+async fn a_download_of_a_build_that_was_interrupted_does_not_keep_pictures_of_its_engine_waiting_after_a_restart() {
     let _language = crate::i18n::test_language("en");
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(root.path().join("models")).unwrap();
@@ -148,8 +148,12 @@ async fn a_download_of_a_build_that_was_interrupted_keeps_pictures_of_its_engine
     let set = art_engine_mock::MockEngine::set();
     let model = crate::engines::Model { engine: art_engine_sdcpp::ENGINE_ID.into(), set: set.clone() };
     let request = art_engine_api::Request::new(set.family.clone(), art_engine_api::Operation::Create, "a red kite", 64, 64, 2, 7);
-    let refused = state.engines.plan(&model, &request).unwrap_err();
-    assert_eq!(refused, art_engine_api::EngineError::Unavailable { code: "engine_updating".into(), detail: "sd-engine-vulkan".into() });
+    assert_eq!(state.downloads.active().unwrap().status, crate::app::downloads::DownloadStatus::Interrupted);
+    let planned = state.engines.plan(&model, &request);
+    assert!(
+        !matches!(&planned, Err(art_engine_api::EngineError::Unavailable { code, .. }) if code == "engine_updating"),
+        "an interrupted download fetches nothing, so it must not block pictures: {planned:?}"
+    );
     assert!(crate::engines::failures::explain_engine("engine_updating", "sd-engine-vulkan", crate::engines::failures::Distro::Other).unwrap().text.contains("downloaded"));
 }
 

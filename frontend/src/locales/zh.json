@@ -5,7 +5,7 @@
   },
   "shell": {
     "notices": "工作室通知",
-    "sections": { "engines": "引擎", "enginesHint": "引擎版本、它们在本机上的支持情况与本机检测" },
+    "sections": { "engines": "引擎", "enginesHint": "引擎版本、它们在本机上的支持情况、保留与回退版本，以及自己的文件夹" },
     "cmd": { "group": "工作室", "checkUpdates": "检查更新", "engines": "打开引擎设置", "machine": "检测本机", "install": "安装程序更新", "later": "把程序更新推迟一周", "offlineOn": "开启离线模式", "offlineOff": "关闭离线模式" },
     "update": {
       "to": "更新到 {{version}}",

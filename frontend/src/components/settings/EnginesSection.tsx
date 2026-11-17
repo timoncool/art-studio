@@ -194,7 +194,7 @@ export function MachineCheck() {
 
 /** Settings > Engines: what each engine is and how this computer supports it, the build on the disk with its
  * checksum, updates held back or taken, going back to the earlier build, a folder of the person's own, the table of
- * revisions the program takes, and the check of this machine. */
+ * revisions the program takes. The check of this machine sits in Models and hardware. */
 export default function EnginesSection() {
   const { t } = useTranslation();
   const view = useShell(enginesView);

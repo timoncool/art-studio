@@ -5,7 +5,7 @@
   },
   "shell": {
     "notices": "Notices of the studio",
-    "sections": { "engines": "Engines", "enginesHint": "The engine builds, their support on this computer and the check of this machine" },
+    "sections": { "engines": "Engines", "enginesHint": "The engine builds, their support on this computer, holding and going back to a build, and your own folder" },
     "cmd": { "group": "Studio", "checkUpdates": "Check for updates", "engines": "Open the engines settings", "machine": "Check this machine", "install": "Install the program's update", "later": "Put the program's update off for a week", "offlineOn": "Turn the mode without the network on", "offlineOff": "Turn the mode without the network off" },
     "update": {
       "to": "Update to {{version}}",

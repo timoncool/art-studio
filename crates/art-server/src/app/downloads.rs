@@ -4,7 +4,7 @@
 //! download shows as interrupted and resumes where it stopped (Range + chunk manifest); pause is the same by button.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -99,6 +99,8 @@ struct Inner {
     last_persist: Mutex<Instant>,
     hooks: Mutex<Option<Arc<dyn FileHooks>>>,
     gate: Mutex<Option<Gate>>,
+    /// Download threads still alive: a paused job's thread may still be publishing what it finished.
+    threads: AtomicUsize,
 }
 
 /// What stands between a request for components and the start of their download: it is given the ids and the start
@@ -165,6 +167,7 @@ impl Downloads {
                 last_persist: Mutex::new(Instant::now()),
                 hooks: Mutex::new(None),
                 gate: Mutex::new(None),
+                threads: AtomicUsize::new(0),
             }),
         }
     }
@@ -173,11 +176,13 @@ impl Downloads {
         lock(&self.inner.state).active.clone()
     }
 
-    /// The first of `components` that the current download has not finished: running, paused or interrupted
-    /// (a stopped one publishes when it is continued); a failed or completed one publishes nothing more.
-    pub(crate) fn unfinished_among(&self, components: &[&str]) -> Option<String> {
+    /// The first of `components` that the current download is fetching now: its job is downloading, or a thread of
+    /// it is still alive after a pause and may yet publish. A paused, interrupted, failed or completed job holds
+    /// nothing: continuing it is a new start and passes the gate again.
+    pub(crate) fn downloading_among(&self, components: &[&str]) -> Option<String> {
         let state = lock(&self.inner.state);
-        let job = state.active.as_ref().filter(|job| matches!(job.status, DownloadStatus::Downloading | DownloadStatus::Paused | DownloadStatus::Interrupted))?;
+        let alive = self.inner.threads.load(Ordering::SeqCst) > 0;
+        let job = state.active.as_ref().filter(|job| job.status == DownloadStatus::Downloading || alive)?;
         job.ids.iter().find(|id| components.contains(&id.as_str())).cloned()
     }
 
@@ -287,10 +292,15 @@ impl Downloads {
         drop(state);
         let me = self.clone();
         let id = job.id.clone();
+        self.inner.threads.fetch_add(1, Ordering::SeqCst);
         std::thread::Builder::new()
             .name("setup-download".into())
-            .spawn(move || me.run(&id, work, pause))
+            .spawn(move || {
+                me.run(&id, work, pause);
+                me.inner.threads.fetch_sub(1, Ordering::SeqCst);
+            })
             .map_err(|e| {
+                self.inner.threads.fetch_sub(1, Ordering::SeqCst);
                 let mut state = lock(&self.inner.state);
                 if let Some(j) = state.active.as_mut() {
                     j.status = DownloadStatus::Failed;
@@ -543,21 +553,26 @@ mod tests {
     }
 
     #[test]
-    fn a_component_is_unfinished_while_its_download_runs_is_paused_or_was_interrupted_and_not_after() {
+    fn a_component_is_held_only_while_its_download_runs_or_its_thread_is_still_alive() {
         let root = std::env::temp_dir().join(format!("art-dl-{}", uuid::Uuid::new_v4().simple()));
         let d = Downloads::open(&root);
-        assert_eq!(d.unfinished_among(&["model-a-q8_0"]), None);
-        for (status, unfinished) in [
+        assert_eq!(d.downloading_among(&["model-a-q8_0"]), None);
+        for (status, held) in [
             (DownloadStatus::Downloading, true),
-            (DownloadStatus::Paused, true),
-            (DownloadStatus::Interrupted, true),
+            (DownloadStatus::Paused, false),
+            (DownloadStatus::Interrupted, false),
             (DownloadStatus::Failed, false),
             (DownloadStatus::Completed, false),
         ] {
             lock(&d.inner.state).active = Some(job(status));
-            assert_eq!(d.unfinished_among(&["other", "model-a-q8_0"]).is_some(), unfinished, "{status:?}");
-            assert_eq!(d.unfinished_among(&["other"]), None);
+            assert_eq!(d.downloading_among(&["other", "model-a-q8_0"]).is_some(), held, "{status:?}");
+            assert_eq!(d.downloading_among(&["other"]), None);
         }
+        lock(&d.inner.state).active = Some(job(DownloadStatus::Paused));
+        d.inner.threads.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(d.downloading_among(&["model-a-q8_0"]).as_deref(), Some("model-a-q8_0"), "a paused job whose thread may still publish holds");
+        d.inner.threads.fetch_sub(1, Ordering::SeqCst);
+        assert_eq!(d.downloading_among(&["model-a-q8_0"]), None);
         std::fs::remove_dir_all(&root).ok();
     }
 

@@ -5,7 +5,7 @@
   },
   "shell": {
     "notices": "Avis du studio",
-    "sections": { "engines": "Moteurs", "enginesHint": "Les versions du moteur, leur prise en charge sur cet ordinateur et la vérification de la machine" },
+    "sections": { "engines": "Moteurs", "enginesHint": "Les versions du moteur, leur prise en charge sur cet ordinateur, garder ou revenir à une version, et votre propre dossier" },
     "cmd": { "group": "Studio", "checkUpdates": "Rechercher les mises à jour", "engines": "Ouvrir les réglages des moteurs", "machine": "Vérifier cette machine", "install": "Installer la mise à jour du programme", "later": "Reporter la mise à jour du programme d'une semaine", "offlineOn": "Activer le mode sans réseau", "offlineOff": "Désactiver le mode sans réseau" },
     "update": {
       "to": "Mettre à jour vers {{version}}",

@@ -123,3 +123,24 @@ impl Localize for LlmError {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Localize;
+
+    #[test]
+    fn a_missing_model_file_is_named_with_its_path_and_what_to_do() {
+        let _language = crate::i18n::test_language("en");
+        let missing = art_engine_api::EngineError::MissingFile { path: "models/flux/ae.safetensors".into() };
+        assert_eq!(
+            missing.localize(),
+            "A file of the model is missing: models/flux/ae.safetensors. Download the model or the part this path names again in Models, or put the file back at this path, then try again."
+        );
+        for lang in crate::i18n::LANGUAGES {
+            crate::i18n::set_language(lang).unwrap();
+            let text = missing.localize();
+            let after = text.split_once("models/flux/ae.safetensors").map(|(_, after)| after.trim()).unwrap_or_default();
+            assert!(after.chars().count() > 20, "{lang}: the path is kept and an action follows it: {text}");
+        }
+    }
+}

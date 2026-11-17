@@ -92,7 +92,7 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   computer in words, held and kept builds, the table of revisions the program takes, the processor against the floor
   of AVX2, FMA, F16C and BMI2), `engines_pin` (hold a build back from updates), `engines_update` (download the build
   of this release; the one on the disk is kept; refused with `engine_in_use` once a picture was made in this run,
-  because the engine's library is loaded: restart the studio and update before the first picture; while the build downloads, a picture with this engine is refused with `engine_updating` until the download is finished), `engines_rollback` (go back to the kept build at the next start),
+  because the engine's library is loaded: restart the studio and update before the first picture; while the build downloads, a picture with this engine is refused with `engine_updating` until the download is finished; a paused or interrupted download does not hold pictures back), `engines_rollback` (go back to the kept build at the next start),
   `engines_folder_set` (an engine's library from a folder of the person's own).
 - The machine: `machine_check_start` (a job of kind `benchmark`: short runs of every model that can run here,
   nothing added to the library; `studio_wait` for it) and `machine_check_get` (the last report, numbers and text to
