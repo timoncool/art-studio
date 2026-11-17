@@ -1,5 +1,4 @@
-import { BASE, WINDOW_ID } from "./api";
-import { CatalogFailure } from "./catalog";
+import { call } from "./catalogClient";
 
 export type Role = "diffusion" | "uncond_diffusion" | "text_encoder" | "projector" | "vae" | "preview_decoder" | "connector" | "lora";
 export type Presence = "installed" | "outdated" | "unrecognised" | "missing";
@@ -12,9 +11,7 @@ export type Compat = { state: CompatState; reason: string; text: string };
 export type Licence = { name: string | null; url: string | null };
 export type Access = "open" | "on_request";
 
-/** A file of a model as the catalogue lists it. */
 export type PartFile = {
-  /** The id of the download. */
   id: string; name: string; role: Role; slot: string | null; quant: string | null; bytes: number;
   file: string; presence: Presence; required: boolean;
 };
@@ -34,7 +31,6 @@ export type Defaults = { steps: number | null; guidance: number | null; sampler:
 export type FamilyView = {
   id: string; name: string; engine: string; compat: Compat; licence: Licence; access: Access; original_access: Access | null;
   can: string[]; defaults: Defaults; lora_weight: number;
-  /** The least memory a quantization of the model draws on. */
   memory_min_bytes: number | null;
   variants: Variant[]; slots: Slot[]; pick: Pick | null;
   files: PartFile[]; files_total: number; files_on_disk: number; complete: boolean;
@@ -54,26 +50,11 @@ export type Overview = {
   on_disk_bytes: number; free_bytes: number | null; url: string; offline: boolean;
 };
 
-/** What an install of a family or a set is asked for. */
 export type InstallAsk = { family?: string; set?: string; quant?: string; only?: string[]; update?: boolean };
 export type WontRun = { family: string; state: CompatState; reason: string; text: string };
 export type Installed =
   | { installed: true; outdated: { files: string[]; text: string | null }; wont_run: WontRun[] }
   | { download: unknown; ids: string[]; bytes: number; free_bytes: number | null; outdated: { files: string[]; text: string | null }; unrecognised: { files: string[]; text: string | null }; wont_run: WontRun[] };
-
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers);
-  headers.set("x-art-window", WINDOW_ID);
-  if (init.body) headers.set("Content-Type", "application/json");
-  const response = await fetch(BASE + path, { ...init, headers });
-  const text = await response.text();
-  if (!response.ok) {
-    let body: { error?: string; code?: string; detail?: string; details?: Record<string, unknown> };
-    try { body = JSON.parse(text) as typeof body; } catch { body = { detail: text }; }
-    throw new CatalogFailure(body.error ?? body.code ?? `http_${response.status}`, body.detail ?? text, body.details ?? {});
-  }
-  return JSON.parse(text) as T;
-}
 
 export const familiesApi = {
   overview: () => call<Overview>("/families"),

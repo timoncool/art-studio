@@ -5,26 +5,21 @@ import { CatalogFailure } from "../../lib/catalog";
 import { familiesApi, type Installed, type Overview } from "../../lib/families";
 import { consentOfFamily, consentOfSet, consentOfUpdate, engineNeed, engineOf, familyOf, isEmpty, membersOf, type Consent } from "./familiesLogic";
 
-/** A refusal or failure told in the service's own words with its stable code. */
 export type Trouble = { code: string; detail: string };
 
 const trouble = (problem: unknown): Trouble =>
   problem instanceof CatalogFailure ? { code: problem.code, detail: problem.message } : { code: "window", detail: problem instanceof Error ? problem.message : String(problem) };
 
-/** What the last install answered with the question it was asked: the models that install and will not run, the files left as they are. */
 export type Last = { answer: Installed; consent: Consent };
 
 type State = {
   overview: Overview | null;
-  /** The model cards and the downloads of /setup/status: what the engine builds of a family are and whether they are on disk. */
   cards: Pick<ModelCard, "id" | "family" | "components" | "unavailable">[];
   components: Pick<SetupComponent, "id" | "name" | "size" | "installed">[];
   phase: "idle" | "loading" | "ready" | "failed";
   problem: Trouble | null;
-  /** The install being asked about: what, how big, and whether the free space holds it. */
   asking: Consent | null;
   starting: boolean;
-  /** The families whose quantization the person chose on a card, by family id. */
   quants: Record<string, string>;
   last: Last | null;
   installProblem: Trouble | null;
@@ -32,10 +27,8 @@ type State = {
   load: () => Promise<void>;
   refresh: () => Promise<void>;
   ask: (consent: Consent | null) => void;
-  /** Asks for a family at the quantization chosen on its card, or at the program's pick; `only` narrows it to named files. */
   askFamily: (id: string, only?: string[], pick?: boolean) => void;
   askSet: (id: string) => void;
-  /** Asks again for the answered install with `update` on. */
   askUpdate: () => void;
   start: () => Promise<boolean>;
   chooseQuant: (family: string, quant: string | null) => void;
@@ -122,4 +115,4 @@ export const useFamilies = create<State>((set, get) => ({
   }),
   clearInstallProblem: () => set({ installProblem: null }),
   clearLast: () => set({ last: null }),
-}));;
+}));

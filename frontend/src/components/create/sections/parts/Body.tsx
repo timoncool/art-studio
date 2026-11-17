@@ -6,7 +6,6 @@ import { engineBytes, engineNeed, familyOf, leastGb, slotChoices, wantedOf } fro
 import { useFamilies } from "../../../models/familiesStore";
 import { CatalogueState, CompatPlate, FitBadge, PartsList } from "../../../models/FamilyBits";
 
-/** The parts of the chosen model: what runs it, what is on disk, what is missing with the one click that fetches it, and how it stands on this card. */
 export default function Body({ model }: { model: ModelCard | undefined }) {
   const { t } = useTranslation();
   const overview = useFamilies((s) => s.overview);
@@ -15,6 +14,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
   const family = familyOf(overview, model?.family);
   const engine = useFamilies((s) => (family ? engineBytes(engineNeed(family, s.cards, s.components)) : 0));
   if (!model) return <p className="cr-note">{t("create.noModel")}</p>;
+  if (model.place !== "local") return null;
   if (!family) return phase === "ready" ? <p className="cr-note">{t("create.parts.unlisted", { name: model.name })}</p> : <CatalogueState />;
   const wanted = wantedOf(family, chosen);
   const gb = leastGb(family.memory_min_bytes);
@@ -30,12 +30,13 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
       </div>
       {family.pick && <p className="cr-note">{family.pick.text}</p>}
       <PartsList files={wanted.files} />
-      {choices.map((choice) => (
+      {wanted.exact && choices.map((choice) => (
         <p key={choice.slot} className="cr-note">{t("models.families.choices", { slot: choice.label, taken: choice.taken?.name ?? "", others: choice.others.map((file) => file.name).join(", ") })}</p>
       ))}
+      {!wanted.exact && <p className="cr-note">{t("models.families.partsPending")}</p>}
       {wanted.missing.length > 0 && (
         <button type="button" className="cr-chip" onClick={() => useFamilies.getState().askFamily(family.id)}>
-          <Download size={14} />{t("models.families.getAll", { size: fmtBytes(wanted.missingBytes + engine) })}
+          <Download size={14} />{t(wanted.exact ? "models.families.getAll" : "models.families.getAllLeast", { size: fmtBytes(wanted.missingBytes + engine) })}
         </button>
       )}
     </div>

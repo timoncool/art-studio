@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FamilyView, Overview, PartFile, SetView, Variant } from "../src/lib/families";
-import { absent, chosenVariant, compatMark, consentFor, consentOfFamily, consentOfUpdate, countOf, criteriaOf, engineNeed, familyOf, filesWith, fitMark, isEmpty, leastGb, mergeEngines, quantAsk, OWN_SETTINGS, quantMark, recommendedIn, slotChoices, stopsOf, usableCard, wantedOf } from "../src/components/models/familiesLogic";
+import { absent, chosenVariant, compatMark, consentFor, consentOfFamily, consentOfUpdate, countOf, criteriaOf, engineNeed, familyOf, fitMark, isEmpty, leastGb, mergeEngines, quantAsk, OWN_SETTINGS, quantMark, recommendedIn, slotChoices, stopsOf, usableCard, wantedOf } from "../src/components/models/familiesLogic";
 import en from "../src/locales/en.json";
 
 const GIB = 1024 ** 3;
@@ -99,10 +99,6 @@ describe("the choice of a quantization", () => {
     expect(quantAsk(family(), null)).toBeUndefined();
   });
 
-  it("swaps the files of the pick for the files of the chosen quantization and keeps the shared parts", () => {
-    expect(filesWith(family(), q8).map((one) => one.id)).toEqual(["enc", "vae", "m-q8"]);
-  });
-
   it("states what the card shows as criteria for the chosen quantization", () => {
     expect(criteriaOf(family(), "Q8")).toEqual({ bytes: 800, quant: "Q8", licence: "Apache-2.0", onRequest: false, steps: 8 });
   });
@@ -120,27 +116,40 @@ describe("the question before a download", () => {
     const one = consentOfFamily(overview([family()]), family(), null, ["enc"]);
     expect(one.ask).toEqual({ family: "fam", only: ["enc"] });
     expect(one.bytes).toBe(50);
+    expect(one.exact).toBe(true);
     const other = consentOfFamily(overview([family()]), family(), "Q8");
     expect(other.ask).toEqual({ family: "fam", quant: "Q8" });
-    expect(other.bytes).toBe(50);
+    expect(other).toMatchObject({ exact: false, bytes: 0 });
   });
 });
 
 describe("a family at the quantization the person chose", () => {
-  it("counts, lists the missing parts and sizes them for the chosen quantization, not the pick", () => {
+  it("is exact at the program's pick: the service's own file list", () => {
     const pick = wantedOf(family(), null);
-    expect(pick.missing.map((one) => one.id)).toEqual(["enc", "m-q4"]);
+    expect(pick.exact).toBe(true);
+    expect(pick.missing.map((one) => one.id)).toEqual(["m-q4", "enc"]);
     expect(pick).toMatchObject({ done: 1, total: 3, complete: false, missingBytes: 450 });
-    const other = wantedOf(family(), "Q8");
-    expect(other.missing.map((one) => one.id)).toEqual(["enc"]);
-    expect(other).toMatchObject({ done: 2, total: 3, missingBytes: 50 });
+    expect(wantedOf(family(), "Q4").exact).toBe(true);
   });
 
-  it("never lets a part of another quantization into the consent of the chosen one", () => {
-    const stale = consentOfFamily(overview([family()]), family(), "Q8", ["m-q4"]);
-    expect(stale.files).toEqual([]);
-    expect(isEmpty(stale)).toBe(true);
-    expect(isEmpty(consentOfFamily(overview([family()]), family(), "Q8", ["enc"]))).toBe(false);
+  it("knows only the variant's own files at another quantization, because the service chooses the shared parts again", () => {
+    const other = wantedOf(family(), "Q8");
+    expect(other.exact).toBe(false);
+    expect(other.files.map((one) => one.id)).toEqual(["m-q8"]);
+    expect(other.files.some((one) => one.id === "enc")).toBe(false);
+  });
+
+  it("never sends per-part ids for another quantization, which the service would refuse as unknown_file", () => {
+    const asked = consentOfFamily(overview([family()]), family(), "Q8", ["enc"]);
+    expect(asked.ask).toEqual({ family: "fam", quant: "Q8" });
+    expect(asked.exact).toBe(false);
+    expect(isEmpty(asked)).toBe(true);
+  });
+
+  it("asks the lower bound of the variant's own missing files at another quantization", () => {
+    const own = variant("Q6", [file("m-q6", "missing", 600, { quant: "Q6" })]);
+    const asked = consentOfFamily(overview([family({ variants: [q4, own] })]), family({ variants: [q4, own] }), "Q6");
+    expect(asked).toMatchObject({ bytes: 600, files: ["m-q6"], exact: false });
   });
 });
 

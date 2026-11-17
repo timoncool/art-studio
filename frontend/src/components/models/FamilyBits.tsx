@@ -7,23 +7,21 @@ import ConfirmDialog from "../ConfirmDialog";
 import Failure from "./Failure";
 import { compatMark, fitMark, isEmpty, partLines, type Consent } from "./familiesLogic";
 import { useFamilies } from "./familiesStore";
+import "./models.css";
 import "./families.css";
 
-/** How a model stands against this card's memory: a mark with its words. */
 export function FitBadge({ fit, title }: { fit: Fit; title?: string }) {
   const { t } = useTranslation();
   const mark = fitMark(fit);
   return <span className={`fm-badge ${mark.tone}`} title={title}>{t(mark.key)}</span>;
 }
 
-/** The plate of the three honest states of a model on this build; the reason is its hover. */
 export function CompatPlate({ state, text }: { state: CompatState; text: string }) {
   const { t } = useTranslation();
   const mark = compatMark(state);
   return <span className={`fm-plate ${mark.tone}`} title={text}>{state !== "works" && <CircleAlert size={12} />}{t(mark.key)}</span>;
 }
 
-/** The files of a model as lines: what, how big, whether on disk. */
 export function PartsList({ files }: { files: PartFile[] }) {
   const { t } = useTranslation();
   return (
@@ -39,7 +37,6 @@ export function PartsList({ files }: { files: PartFile[] }) {
   );
 }
 
-/** The question before a model's files are downloaded: what, how much, how much room there is. */
 export function ConsentDialog({ onStarted }: { onStarted: () => void }) {
   const asking = useFamilies((s) => s.asking);
   const starting = useFamilies((s) => s.starting);
@@ -51,7 +48,7 @@ function Question({ consent, busy, onStarted }: { consent: Consent; busy: boolea
   const { t } = useTranslation();
   const none = isEmpty(consent);
   const message = none ? t("models.families.consentEmpty") : [
-    t("models.families.consentSize", { size: fmtBytes(consent.bytes), files: consent.files.length }),
+    t(consent.exact ? "models.families.consentSize" : "models.families.consentAtLeast", { size: fmtBytes(consent.bytes), files: consent.files.length }),
     consent.free !== null ? t(consent.fits ? "models.families.consentFree" : "models.families.consentNoSpace", { free: fmtBytes(consent.free), missing: fmtBytes(Math.max(0, consent.bytes - consent.free)) }) : "",
     consent.files.join(", "),
   ].filter(Boolean).join(" ");
@@ -61,7 +58,6 @@ function Question({ consent, busy, onStarted }: { consent: Consent; busy: boolea
   );
 }
 
-/** The refusal of the last install in the service's words: what happened, what to do. */
 export function InstallTrouble() {
   const { t } = useTranslation();
   const problem = useFamilies((s) => s.installProblem);
@@ -76,7 +72,6 @@ export function InstallTrouble() {
   );
 }
 
-/** What the last install answered, in the service's own words: that it started, the models that install and will not run, the files left as they are, the earlier revisions it only listed. */
 export function InstallNotes() {
   const { t } = useTranslation();
   const last = useFamilies((s) => s.last);
@@ -97,7 +92,6 @@ export function InstallNotes() {
   );
 }
 
-/** The catalogue of files is not there yet or could not be read: the loading line, or the service's words with the code and Retry; null when it is there. */
 export function CatalogueState() {
   const { t } = useTranslation();
   const phase = useFamilies((s) => s.phase);
