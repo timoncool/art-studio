@@ -30,6 +30,8 @@ pub struct AppState {
     pub(crate) catalog: std::sync::Arc<crate::catalog::Catalog>,
     /// The model files a person added: LoRAs and the other kinds under `<root>/models/<kind>`.
     pub(crate) assets: std::sync::Arc<crate::assets::Assets>,
+    /// The wildcards and the styles: `<root>/data/prompts`.
+    pub(crate) prompts: std::sync::Arc<crate::prompts::Prompts>,
 }
 
 impl AppState {
@@ -66,6 +68,7 @@ impl AppState {
             previews: crate::create::Previews::default(),
             catalog,
             assets,
+            prompts: std::sync::Arc::new(crate::prompts::Prompts::new(repo_root.join("data"))),
             repo_root,
             workspace,
             web_root,

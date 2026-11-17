@@ -3,6 +3,7 @@
 //! on the model's engine through the one owner of the card and ends as a work of the library.
 
 mod preview;
+mod prompting;
 mod recipe;
 
 use std::sync::Arc;
@@ -20,6 +21,7 @@ use crate::assets::{AssetError, Assets};
 use crate::engines::Engines;
 use crate::jobs::{self, JobKind, JobMeta, JobQueue, ProgressFn};
 use crate::library::{Library, LibraryError, NewWork, Origin, Parent};
+use crate::prompts::{PromptError, Prompts};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum CreateError {
@@ -37,7 +39,15 @@ pub(crate) enum CreateError {
     Engine(EngineError),
     Library(LibraryError),
     Assets(AssetError),
+    /// The words of the prompt cannot be written: its syntax, a wildcard, a style, the ways it can be read.
+    Prompt(PromptError),
     Queue(String),
+}
+
+impl From<PromptError> for CreateError {
+    fn from(error: PromptError) -> Self {
+        CreateError::Prompt(error)
+    }
 }
 
 impl From<LibraryError> for CreateError {
@@ -59,6 +69,7 @@ impl CreateError {
             CreateError::Engine(error) => error.code(),
             CreateError::Library(error) => error.code(),
             CreateError::Assets(error) => error.code(),
+            CreateError::Prompt(error) => error.code(),
             CreateError::Queue(_) => "queue",
         }
     }
@@ -79,6 +90,7 @@ impl CreateError {
                 details["model_family"] = json!(model_family);
             }
             CreateError::LoraUnsupported { family } => details["model_family"] = json!(family),
+            CreateError::Prompt(error) => return error.details(),
             _ => {}
         }
         details
@@ -94,6 +106,7 @@ impl CreateError {
                 EngineError::Unsupported { .. } | EngineError::UnknownFamily { .. } | EngineError::GeometryRefused { .. } | EngineError::BadRequest { .. }
             ),
             CreateError::Library(error) => matches!(error, LibraryError::NotFound(_)),
+            CreateError::Prompt(error) => error.is_refusal(),
             CreateError::Assets(_) | CreateError::Queue(_) => false,
         }
     }
@@ -114,6 +127,7 @@ impl Localize for CreateError {
             CreateError::Engine(error) => error.localize(),
             CreateError::Library(error) => error.localize(),
             CreateError::Assets(error) => error.localize(),
+            CreateError::Prompt(error) => error.localize(),
             CreateError::Queue(detail) => detail.clone(),
         }
     }
@@ -127,6 +141,7 @@ pub(crate) struct Deps {
     pub(crate) library: Arc<Library>,
     pub(crate) assets: Arc<Assets>,
     pub(crate) previews: Previews,
+    pub(crate) prompts: Arc<Prompts>,
 }
 
 /// One press of the button: the recipe as it was prepared and a unit of the queue per picture.
@@ -153,9 +168,11 @@ pub(crate) struct Planned {
     pub(crate) loras: Vec<LoraNote>,
 }
 
-/// Memory and time of a recipe before anything is queued or loaded.
-pub(crate) fn plan(asked: Recipe, library: &Library, engines: &Engines, assets: &Assets) -> Result<Planned, CreateError> {
+pub(crate) fn plan(asked: Recipe, library: &Library, engines: &Engines, assets: &Assets, prompts: &Prompts) -> Result<Planned, CreateError> {
+    let asked = prompting::with_style_params(asked, prompts)?;
     let prepared = prepare(asked, library, engines, assets)?;
+    let first = prepared.recipe.seed.expect("a prepared recipe has its seed");
+    prompting::units(&prepared, prompts, &[first])?;
     let plan = engines.plan(&prepared.model.model, &recipe::planned(&prepared))?;
     Ok(Planned { recipe: prepared.recipe, plan, loras: prepared.lora_notes })
 }
@@ -168,20 +185,22 @@ fn kind_of(operation: Op) -> JobKind {
     }
 }
 
-/// Checks a recipe and queues its pictures. A picture made from another one goes ahead of the pictures that
-/// wait in turn.
 pub(crate) async fn submit(deps: &Deps, asked: Recipe) -> Result<Task, CreateError> {
-    let (library, engines, assets) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone());
-    let prepared = tokio::task::spawn_blocking(move || prepare(asked, &library, &engines, &assets)).await.map_err(|error| CreateError::Queue(error.to_string()))??;
+    let (library, engines, assets, prompts) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone(), deps.prompts.clone());
+    let (prepared, written) = tokio::task::spawn_blocking(move || {
+        let prepared = prepare(prompting::with_style_params(asked, &prompts)?, &library, &engines, &assets)?;
+        let first = prepared.recipe.seed.expect("a prepared recipe has its seed");
+        let seeds: Vec<u64> = (0..prepared.recipe.count).map(|index| seed_of(first, index)).collect();
+        let written = prompting::units(&prepared, &prompts, &seeds)?;
+        Ok::<_, CreateError>((prepared, written))
+    })
+    .await
+    .map_err(|error| CreateError::Queue(error.to_string()))??;
     let task = crate::platform::ids::new_id();
-    let first = prepared.recipe.seed.expect("a prepared recipe has its seed");
     let count = prepared.recipe.count;
     let mut units = Vec::with_capacity(count as usize);
-    for index in 0..count {
-        let seed = seed_of(first, index);
-        let mut one = prepared.clone();
-        one.recipe.seed = Some(seed);
-        one.recipe.count = 1;
+    for (index, one) in (0..count).zip(written) {
+        let seed = one.recipe.seed.expect("a written unit has its seed");
         let info = json!({
             "task": task,
             "index": index,
@@ -350,7 +369,7 @@ mod tests {
     use crate::library::Query;
 
     fn deps(root: &std::path::Path) -> Deps {
-        Deps { jobs: JobQueue::new(), engines: Arc::new(Engines::bare()), library: Arc::new(Library::new(root.join("data"))), assets: Arc::new(Assets::new(root)), previews: Previews::default() }
+        Deps { jobs: JobQueue::new(), engines: Arc::new(Engines::bare()), library: Arc::new(Library::new(root.join("data"))), assets: Arc::new(Assets::new(root)), previews: Previews::default(), prompts: Arc::new(Prompts::new(root.join("data"))) }
     }
 
     fn recipe(json: Value) -> Recipe {
@@ -501,5 +520,101 @@ mod tests {
     fn the_shared_text_is_what_other_programs_read() {
         let asked = recipe(json!({ "model": "mock", "prompt": "a kite", "negative": "blur", "width": 64, "height": 48, "steps": 8, "seed": 5, "guidance": 3.5 }));
         assert_eq!(shared_text(&asked, "Test, engine"), "a kite\nNegative prompt: blur\nSteps: 8, CFG scale: 3.5, Seed: 5, Size: 64x48, Model: \"Test, engine\", Version: Art Studio 0.1.0");
+    }
+
+    fn animals(deps: &Deps) {
+        deps.prompts.wildcards.put("animal", &["cat".into(), "dog".into(), "fox".into(), "owl".into()]).unwrap();
+    }
+
+    async fn works_of(deps: &Deps, task: &Task) -> Vec<crate::library::Work> {
+        let ended = finished(deps, task).await;
+        assert!(ended.iter().all(|job| job["status"] == "done"), "{ended:?}");
+        ended.iter().map(|job| deps.library.get(job["result"]["work"].as_str().unwrap()).unwrap().work).collect()
+    }
+
+    #[tokio::test]
+    async fn every_picture_of_a_batch_gets_its_own_text_and_its_work_keeps_the_template_and_what_ran() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        animals(&deps);
+        let asked = recipe(json!({ "model": "mock", "prompt": "a __animal__ in a {red|green|blue} hat # a note", "width": 64, "height": 64, "steps": 2, "seed": 7, "count": 4 }));
+        let task = submit(&deps, asked).await.unwrap();
+        let works = works_of(&deps, &task).await;
+        let expected = deps.prompts.launches(&crate::prompts::Ask { prompt: "a __animal__ in a {red|green|blue} hat # a note", negative: None, styles: &[] }, &[7, 8, 9, 10]).unwrap();
+        assert_eq!(works.len(), 4);
+        for (work, launch) in works.iter().zip(&expected) {
+            assert_eq!(work.prompt, launch.prompt);
+            assert_eq!(work.recipe["prompt"], json!(launch.prompt));
+            assert_eq!(work.recipe["template"], "a __animal__ in a {red|green|blue} hat");
+            assert!(!work.prompt.contains(['#', '{', '_']), "{}", work.prompt);
+        }
+        assert!(works.iter().map(|work| work.prompt.as_str()).collect::<std::collections::HashSet<_>>().len() > 1, "four pictures, not one text four times");
+
+        let plain = submit(&deps, recipe(json!({ "model": "mock", "prompt": "a red kite", "width": 64, "height": 64, "steps": 2 }))).await.unwrap();
+        let work = &works_of(&deps, &plain).await[0];
+        assert!(work.recipe.get("template").is_none() && work.prompt == "a red kite");
+    }
+
+    #[tokio::test]
+    async fn a_kept_recipe_with_styles_repeats_the_same_text_and_is_not_styled_twice() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        animals(&deps);
+        let ink = deps.prompts.styles.create(crate::prompts::NewStyle { name: "Ink".into(), prompt: "ink drawing of {prompt}".into(), negative: Some("color".into()), params: Default::default(), loras: Vec::new() }).unwrap().style.id;
+        let asked = recipe(json!({ "model": "mock", "prompt": "a {red|blue} __animal__ // c", "negative": "bad hands", "styles": [ink], "width": 64, "height": 64, "steps": 2, "seed": 5 }));
+        let first = works_of(&deps, &submit(&deps, asked).await.unwrap()).await.remove(0);
+        assert!(first.prompt.starts_with("ink drawing of a ") && !first.prompt.contains(['{', '_', '/']), "{}", first.prompt);
+        assert_eq!(first.recipe["negative"], "bad hands, color");
+        assert_eq!(first.recipe["template"], "a {red|blue} __animal__");
+        assert_eq!(first.recipe["styles"], json!([ink]));
+
+        let kept: Recipe = serde_json::from_value(first.recipe.clone()).unwrap();
+        let again = works_of(&deps, &submit(&deps, kept).await.unwrap()).await.remove(0);
+        assert_eq!((again.prompt.as_str(), again.recipe["negative"].clone(), again.recipe["template"].clone()), (first.prompt.as_str(), first.recipe["negative"].clone(), first.recipe["template"].clone()));
+        assert_eq!(deps.library.pixels(&again.id).unwrap(), deps.library.pixels(&first.id).unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_prompt_that_cannot_be_written_is_refused_before_any_picture_is_queued() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        animals(&deps);
+        let refused = |json: Value| {
+            let deps = deps.clone();
+            async move { submit(&deps, recipe(json)).await.unwrap_err() }
+        };
+        let unknown = refused(json!({ "model": "mock", "prompt": "a {red|__missing__}", "count": 8, "seed": 1 })).await;
+        assert_eq!((unknown.code(), unknown.details()["column"].as_u64(), unknown.is_refusal()), ("wildcard_unknown", Some(8), true));
+        assert_eq!(refused(json!({ "model": "mock", "prompt": "a {red|blue", "count": 3 })).await.details()["position"], 2);
+        assert_eq!(refused(json!({ "model": "mock", "prompt": "x", "styles": ["nothing"] })).await.code(), "style_not_found");
+        assert_eq!(refused(json!({ "model": "mock", "prompt": "__animal__", "variants": "all", "count": 5 })).await.code(), "variants_fewer");
+        assert!(deps.jobs.list(None).await.is_empty());
+        let planned = plan(recipe(json!({ "model": "mock", "prompt": "a {red|__missing__}" })), &deps.library, &deps.engines, &deps.assets, &deps.prompts).unwrap_err();
+        assert_eq!(planned.code(), "wildcard_unknown");
+    }
+
+    #[tokio::test]
+    async fn all_ways_of_a_prompt_make_its_pictures_in_order() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        animals(&deps);
+        let task = submit(&deps, recipe(json!({ "model": "mock", "prompt": "a __animal__", "variants": "all", "count": 3, "width": 64, "height": 64, "steps": 2, "seed": 1 }))).await.unwrap();
+        let works = works_of(&deps, &task).await;
+        assert_eq!(works.iter().map(|work| work.prompt.as_str()).collect::<Vec<_>>(), ["a cat", "a dog", "a fox"]);
+        assert_eq!(works[0].recipe["variants"], "all");
+    }
+
+    #[tokio::test]
+    async fn the_settings_of_a_style_fill_only_what_the_recipe_leaves_out() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        let params = json!({ "steps": 3, "guidance": 4.5 }).as_object().unwrap().clone();
+        let style = deps.prompts.styles.create(crate::prompts::NewStyle { name: "Quick".into(), prompt: "{prompt}, quick".into(), negative: None, params, loras: Vec::new() }).unwrap().style.id;
+        let filled = submit(&deps, recipe(json!({ "model": "mock", "prompt": "x", "styles": [style], "width": 64, "height": 64 }))).await.unwrap();
+        assert_eq!((filled.recipe.steps, filled.recipe.guidance), (Some(3), Some(4.5)));
+        let own = submit(&deps, recipe(json!({ "model": "mock", "prompt": "x", "styles": [style], "width": 64, "height": 64, "steps": 5 }))).await.unwrap();
+        assert_eq!(own.recipe.steps, Some(5));
+        finished(&deps, &filled).await;
+        finished(&deps, &own).await;
     }
 }
