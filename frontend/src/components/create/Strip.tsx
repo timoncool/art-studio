@@ -9,6 +9,7 @@ import { cellOf, feedKey, shownWork, worksOf } from "./feedLogic";
 import { useFeed } from "./feedStore";
 import { runKeyItem } from "./pictureActions";
 import { useUnitLabel } from "./useUnitLabel";
+import PanelHelp from "../shell/PanelHelp";
 
 type Peek = { work: string; top: number; left: number };
 
@@ -174,6 +175,7 @@ export default function Strip({ tasks, active }: { tasks: TaskView[]; active: st
       <div className="cr-sh">
         <span className="cr-kick cr-st2">{t("create.tasks")}</span>
         <span className="cr-grow" />
+        {tasksOpen && <PanelHelp topic="panels" />}
         <button type="button" className="cr-icon cr-st2" title={t("create.feed.density")} aria-label={t("create.feed.density")} aria-pressed={density === "compact"} onClick={toggleDensity}>
           {density === "compact" ? <Rows2 size={16} /> : <Rows3 size={16} />}
         </button>

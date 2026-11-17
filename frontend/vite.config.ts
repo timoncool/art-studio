@@ -26,6 +26,7 @@ export default defineConfig({
             { name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 3 },
             { name: "vendor", test: /node_modules[\\/]/, priority: 2 },
             { name: "locales", test: /src[\\/]locales[\\/]/, priority: 1, maxSize: 400 * 1024 },
+            { name: "create", test: /src[\\/]components[\\/]create[\\/]/, priority: 1 },
           ],
         },
       },

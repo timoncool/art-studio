@@ -1,4 +1,5 @@
 import { BASE, WINDOW_ID } from "./api";
+import type { TimingStep } from "./runPeak";
 
 /** What a model family can do through its engine: the zero value can do nothing. */
 export type Caps = {
@@ -292,6 +293,20 @@ export function followJob(jobId: string, on: (event: ArtJobEvent) => void): () =
   };
   return () => source.close();
 }
+
+
+/** What the engines hold: whether a run is going and the model kept in memory, with the card memory the engine says it takes. */
+export type EnginesStatus = { busy: boolean; loaded: { engine: string; set: string; family: string; vram_bytes: number | null; idle_seconds: number } | null };
+
+const POLLED = { headers: { "x-hub-skip": "1" } };
+
+/** What the window's frame reads by itself to keep the status line current. */
+export const frameApi = {
+  engines: () => call<{ loaded: EnginesStatus }>("/engines", POLLED).then((answer) => answer.loaded),
+  queue: () => call<QueueState>("/queue", POLLED),
+  /** Every picture the service still keeps (it keeps the last 500), oldest first. */
+  timings: () => call<{ steps: TimingStep[] }>("/timings?last=500", POLLED).then((answer) => answer.steps),
+};
 
 export const ASPECTS = ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"] as const;
 export type Aspect = (typeof ASPECTS)[number];

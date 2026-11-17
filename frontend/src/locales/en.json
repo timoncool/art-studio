@@ -106,6 +106,8 @@
     "scenarios": "Scenarios",
     "plugins": "Plugins",
     "queue": "Queue",
+    "assistant": "Assistant",
+    "assistantOpens": "Assistant: connect an agent over MCP to drive the studio",
     "soon": "This section is being built."
   },
   "prompts": {
@@ -1347,8 +1349,8 @@
       "qualityHint": "System state, logs and a bug-report pack",
       "network": "Network",
       "networkHint": "Proxy for model downloads and the cloud",
-      "interface": "Language & sounds",
-      "interfaceHint": "Interface language and notification sounds",
+      "interface": "Language and look",
+      "interfaceHint": "Language, theme, accent colour, scale, help mode and sounds",
       "keys": "Keys",
       "keysHint": "Change, search and reset the shortcuts",
       "agent": "Agent (MCP)",
@@ -1867,7 +1869,10 @@
     "popOut": "Detach the resource monitor",
     "title": "Resources",
     "power": "Power",
-    "process": "Process"
+    "process": "Process",
+    "peakNow": "Studio's card memory peak, this run",
+    "peakLast": "Studio's card memory peak, last run",
+    "peakTip": "The most card memory the studio's engine took for a picture of the run; other programs on the card are not counted"
   },
   "agent": {
     "intro": "An agent connected here (Claude Code, Cursor, Codex and others) drives the studio: it downloads the models, manages your keys and works in this window while you watch. The server runs with the studio; there is nothing to install.",
@@ -2493,6 +2498,161 @@
       "open": "open",
       "delete": "delete",
       "close": "close"
+    }
+  },
+  "frame": {
+    "chip": {
+      "label": "State of the studio",
+      "offline": "the studio's service does not answer",
+      "queue": "queue {{count}}",
+      "queuePaused": "queue paused · {{count}}",
+      "gallery": "gallery {{count}}",
+      "saving": "saving…",
+      "saved": "saved",
+      "saveFailed": "not saved",
+      "notices": "errors {{count}}",
+      "deviceTitle": "Where pictures are counted",
+      "cloud": "cloud",
+      "mixed": "local + cloud",
+      "runModeTitle": "Run mode of the engine settings: pictures may be made in the cloud",
+      "modelTitle": "The model held in memory and the card memory it takes",
+      "queueTitle": "Open the queue",
+      "noticesTitle": "Open the activity log",
+      "offlineTitle": "Start the studio again; if it does not help, look into the logs folder",
+      "offlineAgain": "Click to check again"
+    },
+    "undo": {
+      "label": "Notices with Undo",
+      "undo": "Undo",
+      "close": "Close the notice",
+      "command": "Undo the last action"
+    },
+    "layout": {
+      "button": "Layout",
+      "own": "Create",
+      "changed": "the panels differ from the saved layout",
+      "saveAs": "Save as a new layout",
+      "name": "Name of the layout",
+      "namePlaceholder": "For example: wide preview",
+      "create": "Save the layout",
+      "save": "Save the changes to “{{name}}”",
+      "revert": "Put the panels back as saved",
+      "remove": "Delete the layout “{{name}}”",
+      "applied": "The layout changed the panels.",
+      "saved": "The layout “{{name}}” was saved over.",
+      "reverted": "The panels were put back as saved.",
+      "removed": "The layout “{{name}}” was deleted.",
+      "nameEmpty": "Give the layout a name.",
+      "nameTaken": "A layout with this name already exists. Choose another name.",
+      "unreadable": "The saved layouts could not be read. They are left as they are, and changes to the layouts last until the window closes. To save layouts again, choose “Start over with the layouts” in the Layout menu of the header: the unreadable ones are kept aside.",
+      "notKept": "The layouts could not be saved: the browser storage refused. Changes to the layouts last until the window closes; free the storage or reload the window.",
+      "startOver": "Start over with the layouts",
+      "retry": "Try saving again",
+      "switch": "Layout {{slot}}: {{name}}",
+      "group": "Layouts"
+    },
+    "rail": {
+      "words": "Show the names of the sections",
+      "icons": "Show icons only"
+    },
+    "panel": {
+      "detach": "Detach the panel so it floats over the window",
+      "dock": "Dock the panel back to the side"
+    },
+    "hints": {
+      "label": "Help mode",
+      "hint": "Shows a “?” beside labels and on panels. Switch it off when you know the program",
+      "show": "Help mode: show the “?” marks",
+      "hide": "Help mode: hide the “?” marks",
+      "panel": "Help on this panel"
+    },
+    "tips": {
+      "language": "Six languages. The change applies at once, without a restart; the studio's messages follow it.",
+      "theme": "“As the system” follows the light or dark mode of the computer and changes together with it.",
+      "scale": "From {{min}} to {{max}} % in steps of {{step}}. Ctrl with plus or minus changes it from anywhere in the window, Ctrl+0 brings 100 % back.",
+      "accent": "The text on a button is picked by the program, white or black, so that it stays readable: a contrast of {{ratio}}:1 or more. As a colour of text and icons the accent is made lighter on the dark theme and darker on the light one for the same reason.",
+      "hintsMode": "Off hides every “?” in the window, this one too. F1 opens the help whatever is chosen here.",
+      "sounds": "Three tones: rising when work is done, a single one for a notice, falling for a failure. Switching on plays the notice tone once.",
+      "telemetry": "“What is sent” shows today's report as it will leave this computer, before anything goes.",
+      "proxyKind": "Used only when the address starts with no http://, https://, socks5:// or socks4://, as sellers often write it.",
+      "preset": "Writes a set of engine choices that suits this computer in one step; ★ marks the one recommended for it.",
+      "openrouter": "Needed only for cloud models. The key stays on this computer and never appears in answers, logs or the journal."
+    },
+    "accent": {
+      "label": "Accent colour",
+      "hint": "The colour of buttons and highlights. Applied at once",
+      "own": "Fuchsia, the studio's own",
+      "custom": "Your colour",
+      "violet": "Purple",
+      "blue": "Blue",
+      "teal": "Teal",
+      "green": "Green",
+      "amber": "Amber",
+      "red": "Red",
+      "unreadable": "This colour could not be read from the theme. Reload the window (Ctrl+R)"
+    },
+    "help": {
+      "title": "Help",
+      "search": "Search the help",
+      "none": "Nothing in the help for “{{query}}”.",
+      "clear": "Clear the search",
+      "back": "All topics",
+      "topics": "Topics",
+      "detach": "Detach the help into a floating panel",
+      "dock": "Dock the help to the side",
+      "close": "Close the help",
+      "offline": "The help is part of the program and works without a network.",
+      "start": {
+        "title": "The first picture",
+        "p1": "Open Create, type what should be in the picture and press Create ({{create}}). The picture appears in the centre; its settings are in the panel on the right.",
+        "p2": "A model must be on the computer first: Settings › Models shows what is downloaded and how much room it takes.",
+        "p3": "Every result is a new work: nothing is overwritten, and a work keeps the settings it was made with."
+      },
+      "settings": {
+        "title": "The Create settings panel",
+        "p1": "The panel on the right holds what the next picture is made with: the model, the size and how many pictures to make. The presets button in its head keeps these settings under a name and puts them back.",
+        "p2": "Below them are the additions the model takes (LoRA, references and the others), the quality, the seed, the advanced settings and making pictures in a loop. A greyed row is not in this version yet.",
+        "p3": "The panel closes by its icon in the head, and a layout remembers whether it is open. The detach icon makes it float over the picture; drag it by its head, and the dock icon puts it back."
+      },
+      "panels": {
+        "title": "Panels and layouts",
+        "p1": "A panel closes by its own icon and comes back as it was: closing does not clear what is in it. The task list on the left of Create shows each task with its pictures; its icon widens or narrows it, and a layout remembers which.",
+        "p2": "A layout remembers which panels are open. The tabs at the top of Create switch layouts by a click. The Layout button in the header switches layouts, saves the panels as they are under a name and puts them back as saved. A dot on the button means the panels differ from the saved layout.",
+        "p3": "The settings of Create, the help and the resource monitor can be detached and dragged anywhere in the window; the window remembers the place."
+      },
+      "undo": {
+        "title": "Undo instead of questions",
+        "p1": "What can be taken back is done at once, and a notice with Undo stays for at least {{seconds}} seconds; it waits while the pointer is on it.",
+        "p2": "The program asks first only before what cannot be taken back, and names what will be lost."
+      },
+      "keys": {
+        "title": "Keys",
+        "p1": "{{palette}} opens the command palette: every action of the window by its name.",
+        "p2": "{{help}} opens and closes this help, {{settings}} opens the settings, {{shortcuts}} lists the keys.",
+        "p3": "Ctrl with plus, minus or the mouse wheel changes the size of the interface; Ctrl+0 brings the size back."
+      },
+      "symptoms": {
+        "title": "What to do if…",
+        "memoryHead": "The card ran out of memory",
+        "memory": "Close the programs that use the card (a game, a browser playing video, another studio): the monitor in the header shows how much of the card's memory is taken. Then choose a smaller set of models in Settings › Models.",
+        "slowHead": "Pictures are made slowly",
+        "slow": "Look at the monitor in the header while a picture is made. If the card's memory is full, the model does not fit and the computer's memory is used, which is many times slower: free the card or choose a smaller set. The first picture after a start takes longer because the model is being loaded.",
+        "crashHead": "The program closes or a picture fails on an older computer",
+        "crash": "Update the driver of the card: NVIDIA cards need driver {{driver}} or newer for the fastest build. Then make a report in Settings › Diagnostics and send it with “Report a problem”: it carries the logs that say what failed.",
+        "loadHead": "A model does not load",
+        "load": "Open Settings › Models: a file that is missing or was not downloaded whole is marked there and can be downloaded again. Check that the disk with the models has free room."
+      },
+      "memory": {
+        "title": "Who takes the card's memory",
+        "p1": "The status line at the bottom names the model the studio holds in memory and how much of the card it takes. The monitor in the header shows the card's memory taken by all programs together.",
+        "p2": "A list of programs by the memory each takes is not in this version. The Performance tab of the Task Manager in Windows, or the nvidia-smi command, shows it."
+      },
+      "hardware": {
+        "title": "What was checked on which hardware",
+        "p1": "This version was made and checked on one computer: {{gpu}} with {{gb}} GB of memory, {{os}}.",
+        "p2": "Not checked on a real machine yet: cards of AMD and Intel, NVIDIA cards with less memory, computers with several cards, Linux and macOS. The program may work there, but nobody has seen it do so.",
+        "p3": "If something fails on your computer, the report from Settings › Diagnostics tells what your hardware is."
+      }
     }
   },
   "projects": {

@@ -106,6 +106,8 @@
     "scenarios": "Escenarios",
     "plugins": "Complementos",
     "queue": "Cola",
+    "assistant": "Asistente",
+    "assistantOpens": "Asistente: conecte un agente por MCP para que maneje el estudio",
     "soon": "Esta sección está en construcción."
   },
   "prompts": {
@@ -1360,8 +1362,8 @@
       "qualityHint": "Estado del sistema, registros y paquete de informe de error",
       "network": "Red",
       "networkHint": "Proxy para descargar modelos y para la nube",
-      "interface": "Idioma y sonidos",
-      "interfaceHint": "Idioma de la interfaz y sonidos de aviso",
+      "interface": "Idioma y aspecto",
+      "interfaceHint": "Idioma, tema, color de acento, escala, modo de ayuda y sonidos",
       "keys": "Teclas",
       "keysHint": "Cambiar, buscar y restablecer los atajos",
       "agent": "Agente (MCP)",
@@ -1883,7 +1885,10 @@
     "popOut": "Separar el monitor de recursos",
     "title": "Recursos",
     "power": "Consumo",
-    "process": "Proceso"
+    "process": "Proceso",
+    "peakNow": "Pico de memoria de la tarjeta del estudio, esta ejecución",
+    "peakLast": "Pico de memoria de la tarjeta del estudio, última ejecución",
+    "peakTip": "La mayor memoria de la tarjeta que tomó el motor del estudio para una imagen de la ejecución; no cuenta otros programas"
   },
   "agent": {
     "intro": "Un agente conectado aquí (Claude Code, Cursor, Codex y otros) maneja el estudio: descarga los modelos, gestiona tus claves y trabaja en esta ventana mientras miras. El servidor se ejecuta con el estudio; no hay nada que instalar.",
@@ -2513,6 +2518,161 @@
       "open": "abrir",
       "delete": "eliminar",
       "close": "cerrar"
+    }
+  },
+  "frame": {
+    "chip": {
+      "label": "Estado del estudio",
+      "offline": "el servicio del estudio no responde",
+      "queue": "cola {{count}}",
+      "queuePaused": "cola en pausa · {{count}}",
+      "gallery": "galería {{count}}",
+      "saving": "guardando…",
+      "saved": "guardado",
+      "saveFailed": "no guardado",
+      "notices": "errores {{count}}",
+      "deviceTitle": "Dónde se calculan las imágenes",
+      "cloud": "nube",
+      "mixed": "local + nube",
+      "runModeTitle": "Modo de ejecución de los ajustes del motor: las imágenes pueden hacerse en la nube",
+      "modelTitle": "El modelo en memoria y la memoria de la tarjeta que ocupa",
+      "queueTitle": "Abrir la cola",
+      "noticesTitle": "Abrir el registro de actividad",
+      "offlineTitle": "Inicie el estudio de nuevo; si no ayuda, mire la carpeta de registros",
+      "offlineAgain": "Haga clic para comprobar de nuevo"
+    },
+    "undo": {
+      "label": "Avisos con Deshacer",
+      "undo": "Deshacer",
+      "close": "Cerrar el aviso",
+      "command": "Deshacer la última acción"
+    },
+    "layout": {
+      "button": "Disposición",
+      "own": "Crear",
+      "changed": "los paneles difieren de la disposición guardada",
+      "saveAs": "Guardar como disposición nueva",
+      "name": "Nombre de la disposición",
+      "namePlaceholder": "Por ejemplo: vista previa ancha",
+      "create": "Guardar la disposición",
+      "save": "Guardar los cambios en «{{name}}»",
+      "revert": "Devolver los paneles a lo guardado",
+      "remove": "Eliminar la disposición «{{name}}»",
+      "applied": "La disposición cambió los paneles.",
+      "saved": "La disposición «{{name}}» se sobrescribió.",
+      "reverted": "Los paneles volvieron a lo guardado.",
+      "removed": "La disposición «{{name}}» se eliminó.",
+      "nameEmpty": "Dé un nombre a la disposición.",
+      "nameTaken": "Ya existe una disposición con ese nombre. Elija otro nombre.",
+      "unreadable": "No se pudieron leer las disposiciones guardadas. Se dejan como están, y los cambios en las disposiciones duran hasta que se cierre la ventana. Para volver a guardar disposiciones, elija «Empezar de nuevo las disposiciones» en el menú Disposición de la cabecera: las ilegibles se apartan.",
+      "notKept": "No se pudieron guardar las disposiciones: el almacenamiento del navegador se negó. Los cambios duran hasta que se cierre la ventana; libere el almacenamiento o recargue la ventana.",
+      "startOver": "Empezar de nuevo las disposiciones",
+      "retry": "Intentar guardar de nuevo",
+      "switch": "Disposición {{slot}}: {{name}}",
+      "group": "Disposiciones"
+    },
+    "rail": {
+      "words": "Mostrar los nombres de las secciones",
+      "icons": "Mostrar solo los iconos"
+    },
+    "panel": {
+      "detach": "Separar el panel para que flote sobre la ventana",
+      "dock": "Acoplar el panel de nuevo al lado"
+    },
+    "hints": {
+      "label": "Modo de ayuda",
+      "hint": "Muestra un «?» junto a las etiquetas y en los paneles. Desactívelo cuando conozca el programa",
+      "show": "Modo de ayuda: mostrar las marcas «?»",
+      "hide": "Modo de ayuda: ocultar las marcas «?»",
+      "panel": "Ayuda sobre este panel"
+    },
+    "tips": {
+      "language": "Seis idiomas. El cambio se aplica al instante, sin reiniciar; los mensajes del estudio lo siguen.",
+      "theme": "«Como el sistema» sigue el modo claro u oscuro del ordenador y cambia junto con él.",
+      "scale": "De {{min}} a {{max}} % en pasos de {{step}}. Ctrl con más o menos lo cambia desde cualquier lugar de la ventana, Ctrl+0 devuelve el 100 %.",
+      "accent": "El programa elige el color del texto sobre un botón, blanco o negro, para que se lea: un contraste de {{ratio}}:1 o más. Como color de texto e iconos, el acento se aclara en el tema oscuro y se oscurece en el claro por la misma razón.",
+      "hintsMode": "Desactivado oculta todos los «?» de la ventana, también este. F1 abre la ayuda elija lo que elija aquí.",
+      "sounds": "Tres tonos: ascendente cuando el trabajo termina, uno solo para un aviso, descendente para un fallo. Al activarlo suena una vez el tono de aviso.",
+      "telemetry": "«Qué se envía» muestra el informe de hoy tal como saldrá de este ordenador, antes de que salga nada.",
+      "proxyKind": "Solo se usa cuando la dirección no empieza por http://, https://, socks5:// o socks4://, como suelen escribirla los vendedores.",
+      "preset": "Escribe de una vez un conjunto de opciones del motor adecuado a este ordenador; ★ marca el recomendado para él.",
+      "openrouter": "Solo hace falta para los modelos en la nube. La clave se queda en este ordenador y nunca aparece en respuestas, registros ni en el diario."
+    },
+    "accent": {
+      "label": "Color de acento",
+      "hint": "El color de los botones y los resaltados. Se aplica al instante",
+      "own": "Fucsia, el del estudio",
+      "custom": "Su color",
+      "violet": "Violeta",
+      "blue": "Azul",
+      "teal": "Verde azulado",
+      "green": "Verde",
+      "amber": "Ámbar",
+      "red": "Rojo",
+      "unreadable": "No se pudo leer este color del tema. Recargue la ventana (Ctrl+R)"
+    },
+    "help": {
+      "title": "Ayuda",
+      "search": "Buscar en la ayuda",
+      "none": "No hay nada en la ayuda sobre «{{query}}».",
+      "clear": "Borrar la búsqueda",
+      "back": "Todos los temas",
+      "topics": "Temas",
+      "detach": "Separar la ayuda en un panel flotante",
+      "dock": "Acoplar la ayuda al lado",
+      "close": "Cerrar la ayuda",
+      "offline": "La ayuda forma parte del programa y funciona sin red.",
+      "start": {
+        "title": "La primera imagen",
+        "p1": "Abra Crear, escriba qué debe haber en la imagen y pulse Crear ({{create}}). La imagen aparece en el centro; sus ajustes están en el panel de la derecha.",
+        "p2": "Primero debe haber un modelo en el ordenador: Ajustes › Modelos muestra qué está descargado y cuánto ocupa.",
+        "p3": "Cada resultado es una obra nueva: nada se sobrescribe, y la obra conserva los ajustes con los que se hizo."
+      },
+      "settings": {
+        "title": "El panel de ajustes de Crear",
+        "p1": "El panel de la derecha guarda con qué se hará la siguiente imagen: el modelo, el tamaño y cuántas imágenes hacer. El botón de preajustes de su cabecera guarda estos ajustes con un nombre y los recupera.",
+        "p2": "Debajo están los añadidos que acepta el modelo (LoRA, referencias y los demás), la calidad, la semilla, los ajustes avanzados y la creación en bucle. Una fila en gris aún no está en esta versión.",
+        "p3": "El panel se cierra con su icono de la cabecera, y la disposición recuerda si está abierto. El icono de separar lo hace flotar sobre la imagen; arrástrelo por su cabecera, y el icono de acoplar lo devuelve a su sitio."
+      },
+      "panels": {
+        "title": "Paneles y disposiciones",
+        "p1": "Un panel se cierra con su propio icono y vuelve tal como estaba: cerrarlo no borra su contenido. La lista de tareas a la izquierda de Crear muestra cada tarea con sus imágenes; su icono la ensancha o la estrecha, y una disposición recuerda cómo estaba.",
+        "p2": "Una disposición recuerda qué paneles están abiertos. Las pestañas de arriba de Crear cambian de disposición con un clic. El botón Disposición de la cabecera cambia de disposición, guarda los paneles tal como están con un nombre y los devuelve a lo guardado. Un punto en el botón significa que los paneles difieren de la disposición guardada.",
+        "p3": "Los ajustes de Crear, la ayuda y el monitor de recursos se pueden separar y arrastrar a cualquier lugar de la ventana; la ventana recuerda el lugar."
+      },
+      "undo": {
+        "title": "Deshacer en lugar de preguntas",
+        "p1": "Lo que se puede revertir se hace al instante, y un aviso con Deshacer permanece al menos {{seconds}} segundos; espera mientras el puntero está sobre él.",
+        "p2": "El programa pregunta antes solo cuando algo no se puede revertir, y dice qué se perderá."
+      },
+      "keys": {
+        "title": "Teclas",
+        "p1": "{{palette}} abre la paleta de comandos: cualquier acción de la ventana por su nombre.",
+        "p2": "{{help}} abre y cierra esta ayuda, {{settings}} abre los ajustes, {{shortcuts}} muestra la lista de teclas.",
+        "p3": "Ctrl con más, menos o la rueda del ratón cambia el tamaño de la interfaz; Ctrl+0 devuelve el tamaño original."
+      },
+      "symptoms": {
+        "title": "Qué hacer si…",
+        "memoryHead": "La tarjeta se quedó sin memoria",
+        "memory": "Cierre los programas que usan la tarjeta (un juego, un navegador con vídeo, otro estudio): el monitor de la cabecera muestra cuánta memoria de la tarjeta está ocupada. Después elija un conjunto de modelos más pequeño en Ajustes › Modelos.",
+        "slowHead": "Las imágenes se crean despacio",
+        "slow": "Mire el monitor de la cabecera mientras se crea una imagen. Si la memoria de la tarjeta está llena, el modelo no cabe y se usa la memoria del ordenador, que es muchas veces más lenta: libere la tarjeta o elija un conjunto más pequeño. La primera imagen tras el inicio tarda más porque se está cargando el modelo.",
+        "crashHead": "El programa se cierra o una imagen falla en un ordenador antiguo",
+        "crash": "Actualice el controlador de la tarjeta: las tarjetas NVIDIA necesitan el controlador {{driver}} o más reciente para la compilación más rápida. Después cree un informe en Ajustes › Diagnóstico y envíelo con «Informar de un problema»: contiene los registros que dicen qué falló.",
+        "loadHead": "Un modelo no se carga",
+        "load": "Abra Ajustes › Modelos: un archivo que falta o que no se descargó entero aparece marcado allí y se puede descargar de nuevo. Compruebe que el disco de los modelos tiene espacio libre."
+      },
+      "memory": {
+        "title": "Quién ocupa la memoria de la tarjeta",
+        "p1": "La línea de estado de abajo nombra el modelo que el estudio mantiene en memoria y cuánta memoria de la tarjeta ocupa. El monitor de la cabecera muestra la memoria de la tarjeta ocupada por todos los programas juntos.",
+        "p2": "En esta versión no hay una lista de programas con la memoria de cada uno. La muestra la pestaña Rendimiento del Administrador de tareas de Windows o el comando nvidia-smi."
+      },
+      "hardware": {
+        "title": "Qué se comprobó y en qué equipo",
+        "p1": "Esta versión se hizo y se comprobó en un solo ordenador: {{gpu}} con {{gb}} GB de memoria, {{os}}.",
+        "p2": "Aún no comprobado en una máquina real: tarjetas de AMD e Intel, tarjetas NVIDIA con menos memoria, ordenadores con varias tarjetas, Linux y macOS. Puede que el programa funcione allí, pero nadie lo ha visto.",
+        "p3": "Si algo falla en su ordenador, el informe de Ajustes › Diagnóstico dice cuál es su equipo."
+      }
     }
   },
   "projects": {

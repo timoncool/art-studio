@@ -106,6 +106,8 @@
     "scenarios": "Cenários",
     "plugins": "Plug-ins",
     "queue": "Fila",
+    "assistant": "Assistente",
+    "assistantOpens": "Assistente: conecte um agente por MCP para conduzir o estúdio",
     "soon": "Esta seção está em construção."
   },
   "prompts": {
@@ -1360,8 +1362,8 @@
       "qualityHint": "Estado do sistema, logs e pacote de relatório de erro",
       "network": "Rede",
       "networkHint": "Proxy para baixar modelos e para a nuvem",
-      "interface": "Idioma e sons",
-      "interfaceHint": "Idioma da interface e sons de notificação",
+      "interface": "Idioma e aparência",
+      "interfaceHint": "Idioma, tema, cor de destaque, escala, modo de ajuda e sons",
       "keys": "Teclas",
       "keysHint": "Alterar, buscar e redefinir os atalhos",
       "agent": "Agente (MCP)",
@@ -1883,7 +1885,10 @@
     "popOut": "Destacar o monitor de recursos",
     "title": "Recursos",
     "power": "Consumo",
-    "process": "Processo"
+    "process": "Processo",
+    "peakNow": "Pico de memória da placa do estúdio, esta execução",
+    "peakLast": "Pico de memória da placa do estúdio, última execução",
+    "peakTip": "A maior memória da placa que o motor do estúdio usou para uma imagem da execução; outros programas não contam"
   },
   "agent": {
     "intro": "Um agente conectado aqui (Claude Code, Cursor, Codex e outros) opera o estúdio: baixa os modelos, cuida das suas chaves e trabalha nesta janela enquanto você assiste. O servidor roda com o estúdio; não há nada para instalar.",
@@ -2513,6 +2518,161 @@
       "open": "abrir",
       "delete": "excluir",
       "close": "fechar"
+    }
+  },
+  "frame": {
+    "chip": {
+      "label": "Estado do estúdio",
+      "offline": "o serviço do estúdio não responde",
+      "queue": "fila {{count}}",
+      "queuePaused": "fila em pausa · {{count}}",
+      "gallery": "galeria {{count}}",
+      "saving": "salvando…",
+      "saved": "salvo",
+      "saveFailed": "não salvo",
+      "notices": "erros {{count}}",
+      "deviceTitle": "Onde as imagens são calculadas",
+      "cloud": "nuvem",
+      "mixed": "local + nuvem",
+      "runModeTitle": "Modo de execução das definições do motor: as imagens podem ser feitas na nuvem",
+      "modelTitle": "O modelo na memória e a memória da placa que ele ocupa",
+      "queueTitle": "Abrir a fila",
+      "noticesTitle": "Abrir o registro de atividade",
+      "offlineTitle": "Inicie o estúdio de novo; se não ajudar, veja a pasta de registros",
+      "offlineAgain": "Clique para verificar de novo"
+    },
+    "undo": {
+      "label": "Avisos com Desfazer",
+      "undo": "Desfazer",
+      "close": "Fechar o aviso",
+      "command": "Desfazer a última ação"
+    },
+    "layout": {
+      "button": "Disposição",
+      "own": "Criar",
+      "changed": "os painéis diferem da disposição salva",
+      "saveAs": "Salvar como nova disposição",
+      "name": "Nome da disposição",
+      "namePlaceholder": "Por exemplo: prévia larga",
+      "create": "Salvar a disposição",
+      "save": "Salvar as mudanças em “{{name}}”",
+      "revert": "Devolver os painéis ao que foi salvo",
+      "remove": "Excluir a disposição “{{name}}”",
+      "applied": "A disposição mudou os painéis.",
+      "saved": "A disposição “{{name}}” foi sobrescrita.",
+      "reverted": "Os painéis voltaram ao que foi salvo.",
+      "removed": "A disposição “{{name}}” foi excluída.",
+      "nameEmpty": "Dê um nome à disposição.",
+      "nameTaken": "Já existe uma disposição com esse nome. Escolha outro nome.",
+      "unreadable": "Não foi possível ler as disposições salvas. Elas ficam como estão, e as mudanças nas disposições duram até a janela fechar. Para salvar disposições de novo, escolha “Recomeçar as disposições” no menu Disposição do cabeçalho: as ilegíveis são guardadas à parte.",
+      "notKept": "Não foi possível salvar as disposições: o armazenamento do navegador recusou. As mudanças duram até a janela fechar; libere o armazenamento ou recarregue a janela.",
+      "startOver": "Recomeçar as disposições",
+      "retry": "Tentar salvar de novo",
+      "switch": "Disposição {{slot}}: {{name}}",
+      "group": "Disposições"
+    },
+    "rail": {
+      "words": "Mostrar os nomes das seções",
+      "icons": "Mostrar só os ícones"
+    },
+    "panel": {
+      "detach": "Destacar o painel para que flutue sobre a janela",
+      "dock": "Encaixar o painel de volta na lateral"
+    },
+    "hints": {
+      "label": "Modo de ajuda",
+      "hint": "Mostra um “?” ao lado dos rótulos e nos painéis. Desligue quando conhecer o programa",
+      "show": "Modo de ajuda: mostrar as marcas “?”",
+      "hide": "Modo de ajuda: ocultar as marcas “?”",
+      "panel": "Ajuda sobre este painel"
+    },
+    "tips": {
+      "language": "Seis idiomas. A mudança vale na hora, sem reiniciar; as mensagens do estúdio a acompanham.",
+      "theme": "“Como o sistema” segue o modo claro ou escuro do computador e muda junto com ele.",
+      "scale": "De {{min}} a {{max}} % em passos de {{step}}. Ctrl com mais ou menos muda de qualquer lugar da janela, Ctrl+0 devolve 100 %.",
+      "accent": "O programa escolhe a cor do texto sobre um botão, branco ou preto, para que continue legível: um contraste de {{ratio}}:1 ou mais. Como cor de texto e ícones, o destaque fica mais claro no tema escuro e mais escuro no tema claro pelo mesmo motivo.",
+      "hintsMode": "Desligado esconde todos os “?” da janela, este também. F1 abre a ajuda seja qual for a escolha aqui.",
+      "sounds": "Três tons: ascendente quando o trabalho termina, um só para um aviso, descendente para uma falha. Ao ligar, o tom de aviso toca uma vez.",
+      "telemetry": "“O que é enviado” mostra o relatório de hoje como ele sairá deste computador, antes de qualquer envio.",
+      "proxyKind": "Usado só quando o endereço não começa com http://, https://, socks5:// ou socks4://, como os vendedores costumam escrever.",
+      "preset": "Grava de uma vez um conjunto de opções do motor adequado a este computador; ★ marca o recomendado para ele.",
+      "openrouter": "Necessária só para modelos na nuvem. A chave fica neste computador e nunca aparece em respostas, logs ou no diário."
+    },
+    "accent": {
+      "label": "Cor de destaque",
+      "hint": "A cor dos botões e dos realces. Vale na hora",
+      "own": "Fúcsia, a do estúdio",
+      "custom": "Sua cor",
+      "violet": "Violeta",
+      "blue": "Azul",
+      "teal": "Verde-azulado",
+      "green": "Verde",
+      "amber": "Âmbar",
+      "red": "Vermelho",
+      "unreadable": "Não foi possível ler esta cor do tema. Recarregue a janela (Ctrl+R)"
+    },
+    "help": {
+      "title": "Ajuda",
+      "search": "Buscar na ajuda",
+      "none": "Nada na ajuda sobre “{{query}}”.",
+      "clear": "Limpar a busca",
+      "back": "Todos os tópicos",
+      "topics": "Tópicos",
+      "detach": "Destacar a ajuda em um painel flutuante",
+      "dock": "Encaixar a ajuda na lateral",
+      "close": "Fechar a ajuda",
+      "offline": "A ajuda faz parte do programa e funciona sem rede.",
+      "start": {
+        "title": "A primeira imagem",
+        "p1": "Abra Criar, escreva o que deve haver na imagem e pressione Criar ({{create}}). A imagem aparece no centro; os ajustes dela ficam no painel à direita.",
+        "p2": "Primeiro é preciso ter um modelo no computador: Configurações › Modelos mostra o que foi baixado e quanto ocupa.",
+        "p3": "Cada resultado é uma obra nova: nada é sobrescrito, e a obra guarda os ajustes com que foi feita."
+      },
+      "settings": {
+        "title": "O painel de ajustes de Criar",
+        "p1": "O painel à direita guarda com o que a próxima imagem será feita: o modelo, o tamanho e quantas imagens fazer. O botão de predefinições no seu cabeçalho guarda estes ajustes com um nome e os traz de volta.",
+        "p2": "Abaixo estão os acréscimos que o modelo aceita (LoRA, referências e os outros), a qualidade, a semente, os ajustes avançados e a criação em ciclo. Uma linha em cinza ainda não está nesta versão.",
+        "p3": "O painel fecha pelo seu ícone no cabeçalho, e uma disposição lembra se ele está aberto. O ícone de soltar faz ele flutuar sobre a imagem; arraste-o pelo cabeçalho, e o ícone de encaixar o devolve ao lugar."
+      },
+      "panels": {
+        "title": "Painéis e disposições",
+        "p1": "Um painel fecha pelo próprio ícone e volta como estava: fechar não apaga o conteúdo dele. A lista de tarefas à esquerda de Criar mostra cada tarefa com as suas imagens; o ícone dela a alarga ou a estreita, e uma disposição lembra como estava.",
+        "p2": "Uma disposição lembra quais painéis estão abertos. As abas no topo de Criar trocam de disposição com um clique. O botão Disposição no cabeçalho troca de disposição, salva os painéis como estão com um nome e os devolve ao que foi salvo. Um ponto no botão significa que os painéis diferem da disposição salva.",
+        "p3": "Os ajustes de Criar, a ajuda e o monitor de recursos podem ser destacados e arrastados para qualquer lugar da janela; a janela lembra o lugar."
+      },
+      "undo": {
+        "title": "Desfazer em vez de perguntas",
+        "p1": "O que pode ser revertido é feito na hora, e um aviso com Desfazer fica por pelo menos {{seconds}} segundos; ele espera enquanto o ponteiro está sobre ele.",
+        "p2": "O programa só pergunta antes do que não pode ser revertido, e diz o que será perdido."
+      },
+      "keys": {
+        "title": "Teclas",
+        "p1": "{{palette}} abre a paleta de comandos: qualquer ação da janela pelo nome.",
+        "p2": "{{help}} abre e fecha esta ajuda, {{settings}} abre as configurações, {{shortcuts}} lista as teclas.",
+        "p3": "Ctrl com mais, menos ou a roda do mouse muda o tamanho da interface; Ctrl+0 devolve o tamanho original."
+      },
+      "symptoms": {
+        "title": "O que fazer se…",
+        "memoryHead": "A placa ficou sem memória",
+        "memory": "Feche os programas que usam a placa (um jogo, um navegador com vídeo, outro estúdio): o monitor no cabeçalho mostra quanta memória da placa está ocupada. Depois escolha um conjunto de modelos menor em Configurações › Modelos.",
+        "slowHead": "As imagens são criadas devagar",
+        "slow": "Olhe o monitor no cabeçalho enquanto uma imagem é criada. Se a memória da placa está cheia, o modelo não cabe e a memória do computador é usada, o que é muitas vezes mais lento: libere a placa ou escolha um conjunto menor. A primeira imagem depois de iniciar demora mais porque o modelo está sendo carregado.",
+        "crashHead": "O programa fecha ou uma imagem falha em um computador antigo",
+        "crash": "Atualize o driver da placa: placas NVIDIA precisam do driver {{driver}} ou mais novo para a compilação mais rápida. Depois crie um relatório em Configurações › Diagnóstico e envie com “Relatar um problema”: ele leva os registros que dizem o que falhou.",
+        "loadHead": "Um modelo não carrega",
+        "load": "Abra Configurações › Modelos: um arquivo que falta ou que não foi baixado inteiro aparece marcado ali e pode ser baixado de novo. Verifique se o disco dos modelos tem espaço livre."
+      },
+      "memory": {
+        "title": "Quem ocupa a memória da placa",
+        "p1": "A linha de estado embaixo nomeia o modelo que o estúdio mantém na memória e quanta memória da placa ele ocupa. O monitor no cabeçalho mostra a memória da placa ocupada por todos os programas juntos.",
+        "p2": "Esta versão não tem uma lista de programas com a memória de cada um. A aba Desempenho do Gerenciador de Tarefas do Windows ou o comando nvidia-smi mostra isso."
+      },
+      "hardware": {
+        "title": "O que foi verificado e em qual hardware",
+        "p1": "Esta versão foi feita e verificada em um único computador: {{gpu}} com {{gb}} GB de memória, {{os}}.",
+        "p2": "Ainda não verificado em uma máquina real: placas da AMD e da Intel, placas NVIDIA com menos memória, computadores com várias placas, Linux e macOS. O programa talvez funcione nelas, mas ninguém viu isso acontecer.",
+        "p3": "Se algo falhar no seu computador, o relatório de Configurações › Diagnóstico diz qual é o seu hardware."
+      }
     }
   },
   "projects": {

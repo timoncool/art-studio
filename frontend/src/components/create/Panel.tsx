@@ -1,8 +1,10 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, Minus, PanelRightClose, Plus } from "lucide-react";
+import { ChevronDown, Minus, PanelRightClose, PanelRightDashed, PictureInPicture2, Plus } from "lucide-react";
 import { art, type ModelCard } from "../../lib/art";
+import { useFloatable } from "../../lib/useFloatable";
 import Hint from "../Hint";
+import PanelHelp from "../shell/PanelHelp";
 import ModelFit from "./ModelFit";
 import ModelPicker from "./ModelPicker";
 import { MAX_COUNT } from "./createLogic";
@@ -64,6 +66,7 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
   const [sizesOpen, setSizesOpen] = useState(false);
   const [presetsOpen, setPresetsOpen] = useState(false);
   const size = useSize(model);
+  const float = useFloatable("create.settings", { x: window.innerWidth - 380, y: 72 });
   useEffect(() => {
     const stop = followLaunches();
     return () => {
@@ -80,11 +83,15 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
     else setListOpen(false);
   };
   return (
-    <aside className="cr-panel" aria-label={t("create.settings")} aria-hidden={!open} inert={!open} onKeyDown={onEscape}>
+    <aside className={`cr-panel${float.floating ? " cr-float" : ""}`} style={float.floating ? { left: float.pos.x, top: float.pos.y } : undefined} aria-label={t("create.settings")} aria-hidden={!open} inert={!open} onKeyDown={onEscape}>
       <div className="cr-pin">
-        <div className="cr-panel-head">
+        <div className="cr-panel-head" onPointerDown={float.floating ? (event) => { if (!(event.target as Element).closest("button")) float.onDragStart(event); } : undefined}>
           <span className="cr-kick">{t("create.settings")}</span>
           <span className="cr-grow" />
+          <PanelHelp topic="settings" />
+          <button type="button" className="cr-icon" title={t(float.floating ? "frame.panel.dock" : "frame.panel.detach")} aria-label={t(float.floating ? "frame.panel.dock" : "frame.panel.detach")} aria-pressed={float.floating} onClick={float.floating ? float.dock : float.pop}>
+            {float.floating ? <PanelRightDashed size={16} /> : <PictureInPicture2 size={16} />}
+          </button>
           <PresetsButton open={presetsOpen} onToggle={() => setPresetsOpen(!presetsOpen)} />
           <button type="button" className="cr-icon" title={t("create.closeSettings")} aria-label={t("create.closeSettings")} onClick={() => set({ panelOpen: false })}><PanelRightClose size={16} /></button>
         </div>

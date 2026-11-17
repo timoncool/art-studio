@@ -1,6 +1,12 @@
-import { lazy, useCallback, useEffect, useState } from "react";
+import { lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, ChevronDown, HelpCircle, Keyboard, Loader2, MoreHorizontal, ScrollText, Search, Settings, type LucideIcon } from "lucide-react";
+import { Bot, ChevronDown, HelpCircle, Keyboard, Loader2, MoreVertical, ScrollText, Search, Settings, type LucideIcon } from "lucide-react";
+import { SWATCHES, pickSwatch, setAccent } from "../../lib/accent";
+import { useFrame } from "../../lib/frame";
+import { COMPACT_BELOW, headerLevel, inMenu, placeOf } from "../../lib/headerLevels";
+import { HELP_TOPICS } from "../../lib/helpTopics";
+import { pageZoom, UI_SCALE_EVENT } from "../../lib/uiScale";
+import LayoutMenu from "./LayoutMenu";
 import { OPEN_HELP_EVENT, OPEN_SETTINGS_EVENT, SECTION_LABEL, SETTINGS_SECTIONS, openKeys } from "../../lib/settingsNav";
 import { keyLabel, runHandler, useKeymap, withKey } from "../../lib/keyStore";
 import { JOURNAL_CHANGED, bridgeError, takeArgs, textArg, useBridgeCommand, useChanged } from "../../lib/mcpBridge";
@@ -11,7 +17,6 @@ import type { JobKind } from "../../lib/api";
 import en from "../../locales/en.json";
 import MemoryPin from "./MemoryPin";
 import WhatsNew from "../WhatsNew";
-import HelpModal from "./HelpModal";
 import DownloadsMark from "../models/DownloadsMark";
 import ProjectChip from "../projects/ProjectChip";
 import LazyPart from "../LazyPart";
@@ -51,6 +56,13 @@ function StatusBar() {
     return () => window.removeEventListener("keydown", close);
   }, [open]);
   const [seen, setSeen] = useState(0);
+  const look = () => { setSeen(Date.now()); useFrame.getState().markJournalSeen(); };
+  useEffect(() => useFrame.subscribe((now, before) => {
+    if (now.journalAsked === before.journalAsked) return;
+    setOpen(true);
+    setSeen(Date.now());
+    useFrame.getState().markJournalSeen();
+  }), []);
   const last = activities[activities.length - 1];
   const live = useStore((s) => s.live);
   const working = progress.pct != null || (!!progress.stage && !["", "done", "error"].includes(progress.stage));
@@ -71,7 +83,7 @@ function StatusBar() {
   return (
     <div className="relative flex-1 min-w-0 flex justify-center px-3">
       <span className="sr-only" role="status" aria-live="polite">{live && !working ? live.said : text}</span>
-      <button onClick={() => { setOpen((o) => !o); setSeen(Date.now()); }} title={t("status.log")} aria-label={`${t("status.log")}: ${text}`} aria-expanded={open}
+      <button onClick={() => { setOpen((o) => !o); look(); }} title={t("status.log")} aria-label={`${t("status.log")}: ${text}`} aria-expanded={open}
         className="inline-flex items-center gap-2 max-w-full px-3 py-1 rounded-md text-[12px] text-[var(--color-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-2)] transition-colors">
         {busy
           ? (counted
@@ -125,14 +137,14 @@ function MoreMenu({ onHelp, onSettings }: { onHelp: () => void; onSettings: () =
     </button>
   );
   return (
-    <div className="relative md:hidden shrink-0">
+    <div className="relative shrink-0">
       <button onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label={t("nav.more")} title={t("nav.more")}
-        className="grid place-items-center w-11 h-11 rounded-lg text-[var(--color-text)] hover:bg-[var(--color-surface-2)]"><MoreHorizontal size={20} /></button>
+        className="grid place-items-center w-9 h-9 rounded-lg text-[var(--color-text)] hover:bg-[var(--color-surface-2)]"><MoreVertical size={18} /></button>
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
           <div role="menu" aria-label={t("nav.more")} className="absolute right-0 top-full mt-1 z-50 w-64 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl p-1.5">
-            {item(HelpCircle, t("help.title"), onHelp)}
+            {item(HelpCircle, t("frame.help.title"), onHelp)}
             {item(Settings, t("prefs.title"), onSettings)}
           </div>
         </>
@@ -147,21 +159,38 @@ export default function TopBar() {
   useKeymap();
   // The open settings: the target "section[:part]" and a request number, so asking for the same target again leads to it again.
   const [settings, setSettings] = useState<{ target: string; request: number } | null>(null);
-  const [help, setHelp] = useState(false);
   const setOverlay = useStore((s) => s.setOverlay);
   const settingsOpen = settings !== null;
   useEffect(() => { setOverlay(settingsOpen ? "settings" : null); }, [settingsOpen, setOverlay]);
   const openSettingsAt = (target: string) => setSettings(settingsRequest(target));
+  const showHelp = () => useFrame.getState().openHelp();
   useEffect(() => {
     const open = (e: Event) => setSettings(settingsRequest((e as CustomEvent<string>).detail));
-    const openHelp = () => setHelp(true);
+    const toggleHelp = () => useFrame.getState().toggleHelp();
     window.addEventListener(OPEN_SETTINGS_EVENT, open);
-    window.addEventListener(OPEN_HELP_EVENT, openHelp);
+    window.addEventListener(OPEN_HELP_EVENT, toggleHelp);
     return () => {
       window.removeEventListener(OPEN_SETTINGS_EVENT, open);
-      window.removeEventListener(OPEN_HELP_EVENT, openHelp);
+      window.removeEventListener(OPEN_HELP_EVENT, toggleHelp);
     };
   }, []);
+  // The header's own width, not the screen's: the interface scale narrows it as a smaller window does.
+  const bar = useRef<HTMLElement>(null);
+  const width = useFrame((s) => s.width);
+  useEffect(() => {
+    const element = bar.current;
+    if (!element) return;
+    const measure = () => useFrame.getState().setWidth(Math.round(element.getBoundingClientRect().width / pageZoom()));
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(element);
+    window.addEventListener(UI_SCALE_EVENT, measure);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener(UI_SCALE_EVENT, measure);
+    };
+  }, []);
+  const level = headerLevel(width ?? COMPACT_BELOW);
   useBridgeCommand("open_settings", (args) => {
     takeArgs("ui_open_settings", args, ["section"]);
     const section = textArg("ui_open_settings", args, "section") ?? "models";
@@ -169,25 +198,30 @@ export default function TopBar() {
     openSettingsAt(section);
     return { open: "settings", section };
   });
-  useBridgeCommand("open_help", (args) => { takeArgs("ui_open_help", args, []); setHelp(true); return { open: "help" }; });
+  useBridgeCommand("open_help", (args) => { takeArgs("ui_open_help", args, []); showHelp(); return { open: "help" }; });
   const group = t("palette.groups.window");
+  const hints = useFrame((s) => s.hints);
   useCommands("topbar", [
-    { id: "help", label: t("help.title"), group, run: () => setHelp(true) },
+    { id: "help", label: t("frame.help.title"), group, run: showHelp },
+    ...HELP_TOPICS.map((topic): Command => ({ id: `help-${topic.id}`, label: `${t("frame.help.title")}: ${t(topic.title)}`, group, run: () => useFrame.getState().openHelp(topic.id) })),
+    { id: "help-mode", label: t(hints ? "frame.hints.hide" : "frame.hints.show"), group, run: () => useFrame.getState().setHints(!hints) },
+    { id: "accent-own", label: `${t("frame.accent.label")}: ${t("frame.accent.own")}`, group, run: () => setAccent(null) },
+    ...SWATCHES.map((swatch): Command => ({ id: `accent-${swatch.id}`, label: `${t("frame.accent.label")}: ${t(`frame.accent.${swatch.id}`)}`, group, run: () => pickSwatch(swatch.token) })),
     ...SETTINGS_SECTIONS.map((section): Command => ({ id: section === "models" ? "settings" : `settings-${section}`, label: `${t("prefs.title")}: ${t(SECTION_LABEL[section][0])}`, group, run: () => openSettingsAt(section) })),
   ]);
   return (
-    <header className="flex items-center gap-2 px-3 md:gap-3 md:px-5 h-14 border-b border-[var(--color-border)] bg-[var(--color-surface)]">
+    <header ref={bar} data-header-level={level} className="flex items-center gap-2 px-3 md:gap-3 md:px-5 h-14 border-b border-[var(--color-border)] bg-[var(--color-surface)]">
       <span className="flex items-center gap-2 font-bold tracking-tight shrink-0">
         <img src="/favicon.png" alt={t("app.name")} width={40} height={40} />
-        <span className="hidden sm:inline" aria-hidden="true">Studio</span>
-        <span className="hidden lg:inline mono font-normal text-[11px] text-[var(--color-muted)] tracking-normal" title={t("app.name") + " v" + __APP_VERSION__}>v{__APP_VERSION__}</span>
+        {level !== "tight" && <span aria-hidden="true">Studio</span>}
+        {placeOf(level, "version") && <span className="mono font-normal text-[11px] text-[var(--color-muted)] tracking-normal" title={t("app.name") + " v" + __APP_VERSION__}>v{__APP_VERSION__}</span>}
       </span>
       {ready && <ProjectChip />}
+      {ready && <LayoutMenu words={placeOf(level, "layouts") === "words"} />}
       <StatusBar />
       {ready && <DownloadsMark />}
-      {ready && <MoreMenu onHelp={() => setHelp(true)} onSettings={() => openSettingsAt("models")} />}
       {ready && <MemoryPin />}
-      <div className="hidden md:flex items-center gap-1.5 md:gap-2 shrink-0">
+      <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
         <div id="dock-slot" className="flex items-center gap-2 shrink-0" />
         {ready && (
           <button type="button" onClick={() => runHandler("palette")} title={withKey(t("palette.title"), "palette")} aria-label={t("palette.title")}
@@ -198,12 +232,16 @@ export default function TopBar() {
         <WhatsNew />
         <button onClick={openKeys} title={withKey(t("hotkeys.title"), "shortcuts")} aria-label={t("hotkeys.title")}
           className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><Keyboard size={18} /></button>
-        <button onClick={() => setHelp(true)} title={withKey(t("help.title"), "help")} aria-label={t("help.title")}
-          className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><HelpCircle size={18} /></button>
-        <button onClick={() => openSettingsAt("models")} title={withKey(t("prefs.title"), "settings")} aria-label={t("prefs.title")}
-          className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><Settings size={18} /></button>
+        {placeOf(level, "help") === "icon" && (
+          <button onClick={showHelp} title={withKey(t("frame.help.title"), "help")} aria-label={t("frame.help.title")}
+            className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><HelpCircle size={18} /></button>
+        )}
+        {placeOf(level, "settings") === "icon" && (
+          <button onClick={() => openSettingsAt("models")} title={withKey(t("prefs.title"), "settings")} aria-label={t("prefs.title")}
+            className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><Settings size={18} /></button>
+        )}
       </div>
-      {help && <HelpModal onClose={() => setHelp(false)} />}
+      {inMenu(level).length > 0 && <MoreMenu onHelp={showHelp} onSettings={() => openSettingsAt("models")} />}
       {settings !== null && (
         <LazyPart floating onClose={() => setSettings(null)}>
           <SettingsHost target={settings.target} request={settings.request} onClose={() => setSettings(null)} />

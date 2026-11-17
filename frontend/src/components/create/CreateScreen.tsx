@@ -23,6 +23,7 @@ import Stage from "./Stage";
 import Actions from "./Actions";
 import Composer from "./Composer";
 import Panel from "./Panel";
+import LayoutTabs from "../shell/LayoutTabs";
 import ModelSwitchNotice from "./ModelSwitchNotice";
 import { ConsentDialog, InstallTrouble } from "../models/FamilyBits";
 import { useFamilies } from "../models/familiesStore";
@@ -94,6 +95,7 @@ export default function CreateScreen() {
       <Strip tasks={tasks} active={activeTask} />
       <section className="cr-center">
         <button type="button" className="cr-chip cr-edge" aria-expanded={panelOpen} inert={panelOpen} onClick={() => set({ panelOpen: true })}><SlidersHorizontal size={16} />{t("create.settings")}</button>
+        <LayoutTabs />
         {loadError && <div className="cr-failure">{loadError}</div>}
         <BatchBar tasks={tasks} />
         <Stage task={task} unit={unit} />

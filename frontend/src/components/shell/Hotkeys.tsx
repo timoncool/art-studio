@@ -12,6 +12,8 @@ import { useCreate } from "../create/createStore";
 import LazyPart from "../LazyPart";
 import CommandPalette from "./CommandPalette";
 import { useProjects } from "../projects/projectStore";
+import { SLOTS, applyLayoutSlot } from "../../lib/layouts";
+import { useUndo } from "../../lib/undo";
 const KeysList = lazy(() => import("./KeysList"));
 
 // A select takes the keys of a list as a field does.
@@ -38,6 +40,19 @@ const PRINT_KEPT: ReadonlySet<string> = new Set(["projects"]);
 // Held down, only the scale keeps going; the rest act once per press.
 const REPEATING: ReadonlySet<string> = new Set(["scale-up", "scale-down"]);
 
+// In a text field these chords stay the field's own: Ctrl+Z undoes the typing, Alt with a digit types.
+const FIELD_KEEPS: ReadonlySet<string> = new Set(["undo", "layout-1", "layout-2", "layout-3", "layout-4"]);
+
+// With nothing to take back, Ctrl+Z is left to the page.
+const undoable = (): boolean => useUndo.getState().items.length > 0;
+
+const LAYOUT_SLOTS = Array.from({ length: SLOTS }, (_, at) => at + 1);
+
+function LayoutKey({ slot }: { slot: number }) {
+  useKeyAction(`layout-${slot}`, () => { applyLayoutSlot(slot); });
+  return null;
+}
+
 function SectionKey({ section }: { section: Section }) {
   const setSection = useStore((s) => s.setSection);
   useKeyAction(`section-${section}`, () => setSection(section));
@@ -63,6 +78,8 @@ export default function Hotkeys() {
   useKeyAction("fullscreen", toggleFullscreen);
   useKeyAction("shortcuts", () => setShown(true));
   useKeyAction("projects", openSwitcher);
+  useKeyAction("undo", () => { useUndo.getState().takeBackLast(); });
+  const inCreate = useStore((s) => s.section === "create");
   useCommands("hotkeys", [
     { id: "fullscreen", label: t("hotkeys.fsWindow"), group, run: toggleFullscreen },
     { id: "shortcuts", label: t("hotkeys.title"), group, run: () => setShown(true) },
@@ -88,6 +105,8 @@ export default function Hotkeys() {
       const area = areaAt(e.target instanceof Element ? e.target : null, useStore.getState().section);
       const def = resolveKey(combo, { area, typing: typing(e) }, currentOverrides(), hasHandler);
       if (!def) return;
+      if (FIELD_KEEPS.has(def.id) && typing(e)) return;
+      if (def.id === "undo" && !undoable()) return;
       if (isPaletteOpen() && !SCALE.has(def.id) && !PRINT_KEPT.has(def.id)) return;
       if (!OVER_MODAL.has(def.id) && modalOpen()) return;
       e.preventDefault();
@@ -100,6 +119,7 @@ export default function Hotkeys() {
   return (
     <>
       {ready && SECTION_KEYS.map((name) => <SectionKey key={name} section={name} />)}
+      {inCreate && LAYOUT_SLOTS.map((slot) => <LayoutKey key={slot} slot={slot} />)}
       {shown && <LazyPart floating onClose={() => setShown(false)}><KeysList onClose={() => setShown(false)} /></LazyPart>}
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
     </>

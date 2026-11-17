@@ -106,6 +106,8 @@
     "scenarios": "Scénarios",
     "plugins": "Extensions",
     "queue": "File",
+    "assistant": "Assistant",
+    "assistantOpens": "Assistant : connectez un agent par MCP pour qu’il pilote le studio",
     "soon": "Cette rubrique est en cours de construction."
   },
   "prompts": {
@@ -1360,8 +1362,8 @@
       "qualityHint": "État du système, journaux et paquet de rapport de bug",
       "network": "Réseau",
       "networkHint": "Proxy pour le téléchargement des modèles et le cloud",
-      "interface": "Langue et sons",
-      "interfaceHint": "Langue de l'interface et sons de notification",
+      "interface": "Langue et apparence",
+      "interfaceHint": "Langue, thème, couleur d'accent, échelle, mode d'aide et sons",
       "keys": "Touches",
       "keysHint": "Modifier, chercher et réinitialiser les raccourcis",
       "agent": "Agent IA (MCP)",
@@ -1883,7 +1885,10 @@
     "popOut": "Détacher le moniteur de ressources",
     "title": "Ressources",
     "power": "Alimentation",
-    "process": "Processus"
+    "process": "Processus",
+    "peakNow": "Pic de mémoire de la carte du studio, ce calcul",
+    "peakLast": "Pic de mémoire de la carte du studio, dernier calcul",
+    "peakTip": "Le plus de mémoire de la carte pris par le moteur du studio pour une image du calcul ; les autres programmes ne comptent pas"
   },
   "agent": {
     "intro": "Un agent connecté ici (Claude Code, Cursor, Codex et d'autres) pilote le studio : il télécharge les modèles, gère vos clés et travaille dans cette fenêtre sous vos yeux. Le serveur tourne avec le studio ; il n'y a rien à installer.",
@@ -2513,6 +2518,161 @@
       "open": "ouvrir",
       "delete": "supprimer",
       "close": "fermer"
+    }
+  },
+  "frame": {
+    "chip": {
+      "label": "État du studio",
+      "offline": "le service du studio ne répond pas",
+      "queue": "file {{count}}",
+      "queuePaused": "file en pause · {{count}}",
+      "gallery": "galerie {{count}}",
+      "saving": "enregistrement…",
+      "saved": "enregistré",
+      "saveFailed": "non enregistré",
+      "notices": "erreurs {{count}}",
+      "deviceTitle": "Où les images sont calculées",
+      "cloud": "dans le cloud",
+      "mixed": "local et cloud",
+      "runModeTitle": "Mode d'exécution des réglages du moteur : les images peuvent être faites dans le cloud",
+      "modelTitle": "Le modèle en mémoire et la mémoire de la carte qu'il occupe",
+      "queueTitle": "Ouvrir la file",
+      "noticesTitle": "Ouvrir le journal d'activité",
+      "offlineTitle": "Relancez le studio ; si cela n'aide pas, regardez le dossier des journaux",
+      "offlineAgain": "Cliquez pour vérifier à nouveau"
+    },
+    "undo": {
+      "label": "Avis avec Annuler",
+      "undo": "Annuler",
+      "close": "Fermer l'avis",
+      "command": "Annuler la dernière action"
+    },
+    "layout": {
+      "button": "Disposition",
+      "own": "Création",
+      "changed": "les panneaux diffèrent de la disposition enregistrée",
+      "saveAs": "Enregistrer comme nouvelle disposition",
+      "name": "Nom de la disposition",
+      "namePlaceholder": "Par exemple : aperçu large",
+      "create": "Enregistrer la disposition",
+      "save": "Enregistrer les changements dans « {{name}} »",
+      "revert": "Remettre les panneaux comme enregistrés",
+      "remove": "Supprimer la disposition « {{name}} »",
+      "applied": "La disposition a changé les panneaux.",
+      "saved": "La disposition « {{name}} » a été remplacée.",
+      "reverted": "Les panneaux sont revenus à l'état enregistré.",
+      "removed": "La disposition « {{name}} » a été supprimée.",
+      "nameEmpty": "Donnez un nom à la disposition.",
+      "nameTaken": "Une disposition porte déjà ce nom. Choisissez un autre nom.",
+      "unreadable": "Les dispositions enregistrées n'ont pas pu être lues. Elles restent telles quelles, et les changements de dispositions durent jusqu'à la fermeture de la fenêtre. Pour enregistrer à nouveau, choisissez « Recommencer les dispositions » dans le menu Disposition de l'en-tête : les illisibles sont mises de côté.",
+      "notKept": "Les dispositions n'ont pas pu être enregistrées : le stockage du navigateur a refusé. Les changements durent jusqu'à la fermeture de la fenêtre ; libérez le stockage ou rechargez la fenêtre.",
+      "startOver": "Recommencer les dispositions",
+      "retry": "Réessayer d'enregistrer",
+      "switch": "Disposition {{slot}} : {{name}}",
+      "group": "Dispositions"
+    },
+    "rail": {
+      "words": "Afficher les noms des sections",
+      "icons": "Afficher seulement les icônes"
+    },
+    "panel": {
+      "detach": "Détacher le panneau pour qu'il flotte sur la fenêtre",
+      "dock": "Ancrer de nouveau le panneau sur le côté"
+    },
+    "hints": {
+      "label": "Mode d'aide",
+      "hint": "Affiche un « ? » près des libellés et sur les panneaux. Désactivez-le quand vous connaissez le programme",
+      "show": "Mode d'aide : afficher les marques « ? »",
+      "hide": "Mode d'aide : masquer les marques « ? »",
+      "panel": "Aide sur ce panneau"
+    },
+    "tips": {
+      "language": "Six langues. Le changement s'applique aussitôt, sans redémarrage ; les messages du studio le suivent.",
+      "theme": "« Comme le système » suit le mode clair ou sombre de l'ordinateur et change avec lui.",
+      "scale": "De {{min}} à {{max}} % par pas de {{step}}. Ctrl avec plus ou moins la change depuis n'importe où dans la fenêtre, Ctrl+0 rétablit 100 %.",
+      "accent": "Le programme choisit la couleur du texte sur un bouton, blanc ou noir, pour qu'il reste lisible : un contraste de {{ratio}}:1 ou plus. Comme couleur de texte et d'icônes, l'accent est éclairci dans le thème sombre et assombri dans le thème clair pour la même raison.",
+      "hintsMode": "Désactivé masque tous les « ? » de la fenêtre, celui-ci aussi. F1 ouvre l'aide quel que soit ce choix.",
+      "sounds": "Trois tons : montant quand le travail est fini, un seul pour un avis, descendant pour un échec. L'activation joue une fois le ton d'avis.",
+      "telemetry": "« Ce qui est envoyé » montre le rapport du jour tel qu'il quittera cet ordinateur, avant tout envoi.",
+      "proxyKind": "Sert seulement quand l'adresse ne commence pas par http://, https://, socks5:// ou socks4://, comme les vendeurs l'écrivent souvent.",
+      "preset": "Écrit en une fois un ensemble de choix du moteur adapté à cet ordinateur ; ★ marque celui qui lui est recommandé.",
+      "openrouter": "Nécessaire uniquement pour les modèles en ligne. La clé reste sur cet ordinateur et n'apparaît jamais dans les réponses, les journaux ou l'historique."
+    },
+    "accent": {
+      "label": "Couleur d'accent",
+      "hint": "La couleur des boutons et des surbrillances. Appliquée aussitôt",
+      "own": "Fuchsia, celle du studio",
+      "custom": "Votre couleur",
+      "violet": "Violet",
+      "blue": "Bleu",
+      "teal": "Sarcelle",
+      "green": "Vert",
+      "amber": "Ambre",
+      "red": "Rouge",
+      "unreadable": "Cette couleur n'a pas pu être lue dans le thème. Rechargez la fenêtre (Ctrl+R)"
+    },
+    "help": {
+      "title": "Aide",
+      "search": "Chercher dans l'aide",
+      "none": "Rien dans l'aide pour « {{query}} ».",
+      "clear": "Effacer la recherche",
+      "back": "Tous les sujets",
+      "topics": "Sujets",
+      "detach": "Détacher l'aide en panneau flottant",
+      "dock": "Ancrer l'aide sur le côté",
+      "close": "Fermer l'aide",
+      "offline": "L'aide fait partie du programme et fonctionne sans réseau.",
+      "start": {
+        "title": "La première image",
+        "p1": "Ouvrez Création, écrivez ce qui doit figurer sur l'image et appuyez sur Créer ({{create}}). L'image apparaît au centre ; ses réglages sont dans le panneau de droite.",
+        "p2": "Il faut d'abord un modèle sur l'ordinateur : Paramètres › Modèles montre ce qui est téléchargé et la place que cela prend.",
+        "p3": "Chaque résultat est une nouvelle œuvre : rien n'est écrasé, et l'œuvre garde les réglages avec lesquels elle a été faite."
+      },
+      "settings": {
+        "title": "Le panneau des réglages de Créer",
+        "p1": "Le panneau de droite contient ce avec quoi la prochaine image sera faite : le modèle, la taille et le nombre d'images. Le bouton des préréglages dans son en-tête garde ces réglages sous un nom et les remet.",
+        "p2": "En dessous se trouvent les ajouts que le modèle accepte (LoRA, références et les autres), la qualité, la graine, les réglages avancés et la création en boucle. Une ligne grisée n'est pas encore dans cette version.",
+        "p3": "Le panneau se ferme par son icône dans l'en-tête, et une disposition retient s'il est ouvert. L'icône de détachement le fait flotter au-dessus de l'image ; déplacez-le par son en-tête, et l'icône d'ancrage le remet en place."
+      },
+      "panels": {
+        "title": "Panneaux et dispositions",
+        "p1": "Un panneau se ferme par sa propre icône et revient tel qu'il était : le fermer n'efface pas son contenu. La liste des tâches à gauche de Création montre chaque tâche avec ses images ; son icône l'élargit ou la rétrécit, et une disposition retient son état.",
+        "p2": "Une disposition retient quels panneaux sont ouverts. Les onglets en haut de Création changent de disposition d'un clic. Le bouton Disposition de l'en-tête change de disposition, enregistre les panneaux tels qu'ils sont sous un nom et les remet comme enregistrés. Un point sur le bouton signifie que les panneaux diffèrent de la disposition enregistrée.",
+        "p3": "Les réglages de Création, l'aide et le moniteur de ressources peuvent être détachés et déplacés n'importe où dans la fenêtre ; la fenêtre retient l'endroit."
+      },
+      "undo": {
+        "title": "Annuler plutôt que demander",
+        "p1": "Ce qui peut être repris est fait aussitôt, et un avis avec Annuler reste au moins {{seconds}} secondes ; il attend tant que le pointeur est dessus.",
+        "p2": "Le programme ne demande d'abord que pour ce qui ne peut pas être repris, et dit ce qui sera perdu."
+      },
+      "keys": {
+        "title": "Touches",
+        "p1": "{{palette}} ouvre la palette de commandes : toute action de la fenêtre par son nom.",
+        "p2": "{{help}} ouvre et ferme cette aide, {{settings}} ouvre les paramètres, {{shortcuts}} liste les touches.",
+        "p3": "Ctrl avec plus, moins ou la molette change la taille de l'interface ; Ctrl+0 rétablit la taille d'origine."
+      },
+      "symptoms": {
+        "title": "Que faire si…",
+        "memoryHead": "La carte n'a plus de mémoire",
+        "memory": "Fermez les programmes qui utilisent la carte (un jeu, un navigateur avec de la vidéo, un autre studio) : le moniteur de l'en-tête montre combien de mémoire de la carte est prise. Choisissez ensuite un ensemble de modèles plus petit dans Paramètres › Modèles.",
+        "slowHead": "Les images se créent lentement",
+        "slow": "Regardez le moniteur de l'en-tête pendant qu'une image se crée. Si la mémoire de la carte est pleine, le modèle ne tient pas et la mémoire de l'ordinateur est utilisée, ce qui est bien plus lent : libérez la carte ou choisissez un ensemble plus petit. La première image après le démarrage est plus longue, car le modèle se charge.",
+        "crashHead": "Le programme se ferme ou une image échoue sur un ordinateur ancien",
+        "crash": "Mettez à jour le pilote de la carte : les cartes NVIDIA ont besoin du pilote {{driver}} ou plus récent pour la version la plus rapide. Créez ensuite un rapport dans Paramètres › Diagnostic et envoyez-le avec « Signaler un problème » : il contient les journaux qui disent ce qui a échoué.",
+        "loadHead": "Un modèle ne se charge pas",
+        "load": "Ouvrez Paramètres › Modèles : un fichier manquant ou téléchargé en partie y est signalé et peut être retéléchargé. Vérifiez que le disque des modèles a de la place."
+      },
+      "memory": {
+        "title": "Qui occupe la mémoire de la carte",
+        "p1": "La ligne d'état en bas nomme le modèle que le studio garde en mémoire et la mémoire de la carte qu'il occupe. Le moniteur de l'en-tête montre la mémoire de la carte prise par tous les programmes ensemble.",
+        "p2": "Cette version n'a pas de liste des programmes avec la mémoire de chacun. L'onglet Performances du Gestionnaire des tâches de Windows ou la commande nvidia-smi la montre."
+      },
+      "hardware": {
+        "title": "Ce qui a été vérifié et sur quel matériel",
+        "p1": "Cette version a été faite et vérifiée sur un seul ordinateur : {{gpu}} avec {{gb}} Go de mémoire, {{os}}.",
+        "p2": "Pas encore vérifié sur une vraie machine : les cartes AMD et Intel, les cartes NVIDIA avec moins de mémoire, les ordinateurs à plusieurs cartes, Linux et macOS. Le programme y fonctionne peut-être, mais personne ne l'a vu.",
+        "p3": "Si quelque chose échoue sur votre ordinateur, le rapport de Paramètres › Diagnostic dit quel est votre matériel."
+      }
     }
   },
   "projects": {

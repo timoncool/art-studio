@@ -1,10 +1,14 @@
 import { lazy, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, RefreshCw } from "lucide-react";
-import { api, SELECTION_CHANGED, SetupError, slot } from "./lib/api";
-import { SETTINGS_CHANGED } from "./lib/mcpBridge";
+import { api, SetupError } from "./lib/api";
+import { followTheme } from "./lib/accent";
+import { applyHints, followReturnToTask, useFrame } from "./lib/frame";
 import { useStore } from "./store";
 import KeysChip from "./components/shell/KeysChip";
+import StatusChips from "./components/shell/StatusChips";
+import UndoHost from "./components/shell/UndoHost";
+import { useFramePanels } from "./components/shell/framePanels";
 import { hubChanged, showsNow, useHubState, type HubView } from "./lib/studioHub";
 import { HubBars } from "./components/HubBars";
 import HubPopup from "./components/HubPopup";
@@ -35,8 +39,10 @@ const FirstRun = lazy(() => import("./components/setup/FirstRun"));
 const LibraryScreen = lazy(() => import("./components/library/LibraryScreen"));
 const ModelsScreen = lazy(() => import("./components/models/ModelsScreen"));
 const QueueScreen = lazy(() => import("./components/queue/QueueScreen"));
+const HelpPanel = lazy(() => import("./components/shell/HelpPanel"));
 
 export default function App() {
+  const helpOpen = useFrame((s) => s.helpOpen);
   const { t, i18n } = useTranslation();
   const stage = useStore((s) => s.stage);
   const section = useStore((s) => s.section);
@@ -69,22 +75,16 @@ export default function App() {
       window.removeEventListener(UI_SCALE_EVENT, onScale);
     };
   }, []);
-  const [capText, setCapText] = useState("");
-  const [capOffline, setCapOffline] = useState(false);
+  useFramePanels();
   useEffect(() => {
-    if (stage !== "ready") return;
-    const load = () => api.engineSettings().then((s) => {
-      setCapText([slot(s.selection, "local_backend") ?? "auto", slot(s.selection, "run_mode") ?? "local"].join(" · "));
-      setCapOffline(false);
-    }).catch(() => setCapOffline(true));
-    void load();
-    window.addEventListener(SELECTION_CHANGED, load);
-    window.addEventListener(SETTINGS_CHANGED, load);
+    applyHints(useFrame.getState().hints);
+    const stopReturn = followReturnToTask((place) => useStore.getState().setSection(place));
+    const stopTheme = followTheme();
     return () => {
-      window.removeEventListener(SELECTION_CHANGED, load);
-      window.removeEventListener(SETTINGS_CHANGED, load);
+      stopReturn();
+      stopTheme();
     };
-  }, [stage]);
+  }, []);
   // A network error (fetch rejected with TypeError) means no service on the port: the offline screen; an HTTP error means the service answered and leads to the window.
   const [setupError, setSetupError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -134,42 +134,52 @@ export default function App() {
       {popup && <HubPopup item={popup} onClose={() => closePopup(popup.id)} />}
       <TopBar />
       {stage === "ready" && <ShellNotices />}
-      {stage === "boot" && <div className="flex-1 grid place-items-center"><Loader2 size={22} className="animate-spin text-[var(--color-muted)]" /></div>}
-      {stage === "offline" && <ServerOffline />}
-      {stage === "failed" && (
-        <div className="flex-1 grid place-items-center px-6 py-10">
-          <div role="alert" className="w-full max-w-md text-center space-y-3 break-words">
-            <p className="text-[14px]">{t("setupStatus.failed", { error: setupError ?? "" })}</p>
-            <button type="button" onClick={() => { setStage("boot"); setAttempt((n) => n + 1); }} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[var(--color-border)] text-sm hover:border-[var(--color-accent)]">
-              <RefreshCw size={14} />{t("setupStatus.retry")}
-            </button>
-          </div>
-        </div>
-      )}
-      {stage === "setup" && (
-        <LazyPart>
-          <FirstRun />
-        </LazyPart>
-      )}
-      {stage === "ready" && (
-        <div className="flex-1 min-h-0 flex">
-          <Rail />
-          <main data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
-            <ProjectBars />
-            <GettingStarted />
-            {section === "home" ? <HomeScreen /> : section === "create" ? <CreateScreen /> : section === "library" ? <LazyPart><LibraryScreen /></LazyPart> : section === "models" ? <LazyPart><ModelsScreen /></LazyPart> : section === "queue" ? <LazyPart><QueueScreen /></LazyPart> : (
-              <div className="flex-1 grid place-items-center text-center text-[var(--color-muted)]">
-                <div>
-                  <div className="text-base font-semibold text-[var(--color-text)]">{t(`rail.${section}`)}</div>
-                  <div className="mt-1 text-sm">{t("rail.soon")}</div>
+      <div className="flex-1 min-h-0 flex">
+        {stage === "ready" ? (
+          <>
+            <Rail />
+            <main data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
+              <ProjectBars />
+              <GettingStarted />
+              {section === "home" ? <HomeScreen /> : section === "create" ? <CreateScreen /> : section === "library" ? <LazyPart><LibraryScreen /></LazyPart> : section === "models" ? <LazyPart><ModelsScreen /></LazyPart> : section === "queue" ? <LazyPart><QueueScreen /></LazyPart> : (
+                <div className="flex-1 grid place-items-center text-center text-[var(--color-muted)]">
+                  <div>
+                    <div className="text-base font-semibold text-[var(--color-text)]">{t(`rail.${section}`)}</div>
+                    <div className="mt-1 text-sm">{t("rail.soon")}</div>
+                  </div>
+                </div>
+              )}
+            </main>
+          </>
+        ) : (
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+            {stage === "boot" && <div className="flex-1 grid place-items-center"><Loader2 size={22} className="animate-spin text-[var(--color-muted)]" /></div>}
+            {stage === "offline" && <ServerOffline />}
+            {stage === "failed" && (
+              <div className="flex-1 grid place-items-center px-6 py-10">
+                <div role="alert" className="w-full max-w-md text-center space-y-3 break-words">
+                  <p className="text-[14px]">{t("setupStatus.failed", { error: setupError ?? "" })}</p>
+                  <button type="button" onClick={() => { setStage("boot"); setAttempt((n) => n + 1); }} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[var(--color-border)] text-sm hover:border-[var(--color-accent)]">
+                    <RefreshCw size={14} />{t("setupStatus.retry")}
+                  </button>
                 </div>
               </div>
             )}
-          </main>
-        </div>
-      )}
+            {stage === "setup" && (
+              <LazyPart>
+                <FirstRun />
+              </LazyPart>
+            )}
+          </div>
+        )}
+        {helpOpen && (
+          <LazyPart floating onClose={() => useFrame.getState().closeHelp()}>
+            <HelpPanel />
+          </LazyPart>
+        )}
+      </div>
       <footer className="mono h-6 px-4 flex items-center gap-2 text-[10px] text-[var(--color-muted)] border-t border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">
-        <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent)] shrink-0" /><span className="truncate" title={capOffline ? t("status.backendOffline") : capText}>{capOffline ? t("status.backendOffline") : capText}</span>
+        {stage === "ready" && <StatusChips />}
         <span className="flex-1" />
         {stage === "ready" && <QueueMark />}
         {stage === "ready" && statusKeys && (
@@ -184,6 +194,7 @@ export default function App() {
         )}
       </footer>
       <BridgeHost />
+      <UndoHost />
       <LaunchGuard />
       <ServiceWatch />
       <LaunchWatch />

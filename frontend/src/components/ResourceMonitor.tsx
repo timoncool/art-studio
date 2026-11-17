@@ -3,7 +3,12 @@ import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
 import { Move, PictureInPicture2, Minimize2 } from "lucide-react";
 import { api, type HwSnapshot } from "../lib/api";
+import { frameApi } from "../lib/art";
+import { nextPeak, wantsTimings, type RunPeak } from "../lib/runPeak";
 import { useFloatable, dockSlot } from "../lib/useFloatable";
+import { useFrame } from "../lib/frame";
+import { COMPACT_BELOW, headerLevel, placeOf } from "../lib/headerLevels";
+import PanelHelp from "./shell/PanelHelp";
 
 const gb = (n: number) => n / 1024 ** 3;
 
@@ -42,16 +47,40 @@ export default function ResourceMonitor() {
   const fmtGb = (n: number) => `${gb(n).toFixed(1)} ${unitGb}`;
   const [hw, setHw] = useState<HwSnapshot | null>(null);
   const [ok, setOk] = useState(true);
+  const [peak, setPeak] = useState<RunPeak>(null);
   const [, force] = useState(0);
   const fl = useFloatable("monitor", { x: window.innerWidth - 268, y: 64 });
   const timer = useRef<number | null>(null);
+  const peakFailing = useRef(false);
+  const peakNow = useRef<RunPeak>(null);
+  const words = useFrame((s) => placeOf(headerLevel(s.width ?? COMPACT_BELOW), "monitor") === "words");
 
   useEffect(() => { const frame = requestAnimationFrame(() => force((n) => n + 1)); return () => cancelAnimationFrame(frame); }, []); // wait for #dock-slot
   useEffect(() => {
     let alive = true;
+    let reading = false;
     const poll = async () => {
-      try { const s = await api.hwSnapshot(); if (alive) { setHw(s); setOk(true); } }
-      catch { if (alive) setOk(false); }
+      if (reading) return;
+      reading = true;
+      try { await readOnce(); } finally { reading = false; }
+    };
+    const readOnce = async () => {
+      let s: HwSnapshot;
+      try { s = await api.hwSnapshot(); if (alive) { setHw(s); setOk(true); } }
+      catch { if (alive) setOk(false); return; }
+      let read = "whether a run goes on";
+      try {
+        const engines = await frameApi.engines();
+        read = "the card memory peaks of the run's pictures";
+        const steps = wantsTimings(peakNow.current, engines.busy) ? await frameApi.timings() : null;
+        const next = nextPeak(peakNow.current, engines.busy, Date.now() / 1000, steps);
+        peakNow.current = next;
+        if (alive) setPeak(next);
+        peakFailing.current = false;
+      } catch (problem) {
+        if (!(problem instanceof TypeError) && !peakFailing.current) console.error(`[ERROR] the monitor could not read ${read}:`, problem);
+        peakFailing.current = true;
+      }
     };
     poll();
     timer.current = window.setInterval(poll, 1000);
@@ -75,7 +104,7 @@ export default function ResourceMonitor() {
         className="inline-flex shrink-0 whitespace-nowrap items-center gap-2 px-2.5 h-8 rounded-md bg-[var(--color-surface-2)] border border-[var(--color-border)] hover:border-[var(--color-accent)] transition-colors">
         <Dot pct={lead} />
         {hasGpu && <span className="mono text-[11px] tabular-nums">{Math.round(hw.gpuUtilization)}%</span>}
-        <span className="mono text-[10px] text-[var(--color-muted)] tabular-nums hidden lg:inline">{hasGpu ? `${fmtGb(hw.usedVram)}/${fmtGb(hw.totalVram)}` : `RAM ${Math.round(ramPct)}%`}</span>
+        {words && <span className="mono text-[10px] text-[var(--color-muted)] tabular-nums">{hasGpu ? `${fmtGb(hw.usedVram)}/${fmtGb(hw.totalVram)}` : `RAM ${Math.round(ramPct)}%`}</span>}
         <PictureInPicture2 size={13} className="text-[var(--color-muted)]" />
       </button>,
       slot,
@@ -86,12 +115,13 @@ export default function ResourceMonitor() {
   return (
     <div className="fixed z-50 select-none w-[248px]" style={{ left: fl.pos.x, top: fl.pos.y }}>
       <div className="rounded-xl glass-panel overflow-hidden">
-        <div onPointerDown={fl.onDragStart}
+        <div onPointerDown={(event) => { if (!(event.target as Element).closest("button")) fl.onDragStart(event); }}
           className={`flex items-center gap-2 px-3 py-2 ${fl.dragging ? "cursor-grabbing" : "cursor-grab"} border-b border-[var(--color-border)]`}>
           <Move size={12} className="text-[var(--color-muted)]" />
           <Dot pct={lead} />
           <span className="text-[12px] font-semibold truncate flex-1">{hasGpu ? hw.gpuName.replace(/NVIDIA GeForce /i, "") : t("monitor.title")}</span>
           {hasGpu && <span className="mono text-[11px] text-[var(--color-muted)]">{Math.round(hw.temperature)}°</span>}
+          <PanelHelp topic="memory" />
           <button onClick={fl.dock} title={t("float.dock")} className="text-[var(--color-muted)] hover:text-[var(--color-text)]"><Minimize2 size={13} /></button>
         </div>
         <div className="px-3 pb-3 pt-2 space-y-2.5">
@@ -99,6 +129,11 @@ export default function ResourceMonitor() {
             <>
               <Bar label="GPU" pct={hw.gpuUtilization} right={`${Math.round(hw.gpuUtilization)}%`} />
               <Bar label="VRAM" pct={vramPct} right={`${fmtGb(hw.usedVram)} / ${fmtGb(hw.totalVram)}`} />
+              {peak && peak.bytes != null && (
+                <div className="flex items-center justify-between text-[10px] text-[var(--color-muted)]" data-run-peak={peak.running ? "running" : "last"} title={t("monitor.peakTip")}>
+                  <span>{t(peak.running ? "monitor.peakNow" : "monitor.peakLast")}</span><span className="mono tabular-nums">{fmtGb(peak.bytes)}</span>
+                </div>
+              )}
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-[var(--color-muted)]">{t("monitor.power")}</span>
                 <span className="mono tabular-nums">{Math.round(hw.powerDraw)} / {Math.round(hw.powerLimit)} {t("units.watt")}</span>

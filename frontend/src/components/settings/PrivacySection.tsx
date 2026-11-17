@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { hubChanged, refreshHub, resetInstall, setTelemetry, useHubState } from "../../lib/studioHub";
 import HubTelemetryPreview from "../HubTelemetryPreview";
+import Hint from "../Hint";
 import { setConsent, usePrivacy } from "../../lib/consents";
 import type { Privacy } from "../../lib/api";
 
@@ -76,6 +77,7 @@ export default function PrivacySection() {
               <input type="checkbox" className="h-4 w-4 accent-[var(--color-accent)]" checked={Boolean(tel?.enabled && tel.acknowledged)} disabled={!tel || busy}
                 onChange={(e) => run(() => setTelemetry(e.target.checked, true))} />
               <span>{t("hub.checkbox")}</span>
+              <Hint text={t("frame.tips.telemetry")} />
             </label>
           )}
         <div className="flex flex-wrap gap-2">

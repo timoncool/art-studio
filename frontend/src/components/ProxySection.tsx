@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Eye, EyeOff, X } from "lucide-react";
 import { api, ApiError, type ProxyKind, type ProxyMode, type ProxyProbe, type ProxySettings } from "../lib/api";
+import Hint from "./Hint";
 import { useUnsaved } from "../lib/unsaved";
 
 const KINDS: { id: ProxyKind; label: string }[] = [
@@ -116,7 +117,7 @@ export default function ProxySection() {
       {mode === "custom" && (
         <>
           <div>
-            <div className="text-[11px] text-[var(--color-muted)] mb-0.5">{t("secrets.proxyKind")}</div>
+            <div className="text-[11px] text-[var(--color-muted)] mb-0.5">{t("secrets.proxyKind")} <Hint text={t("frame.tips.proxyKind")} /></div>
             <div className="flex gap-1">
               {KINDS.map((k) => <button key={k.id} disabled={!loaded} onClick={() => pickKind(k.id)} className={tabCls(kind === k.id)}>{k.label}</button>)}
             </div>
