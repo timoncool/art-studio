@@ -21,6 +21,15 @@ function refused(): boolean {
   return why !== null;
 }
 
+let turns: Promise<unknown> = Promise.resolve();
+
+/** Runs adds one after another, so the limit is checked when the earlier add already holds its slot. */
+function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  const run = turns.then(job);
+  turns = run.catch(() => undefined);
+  return run;
+}
+
 export const carriesPicture = (data: DataTransfer | null): boolean =>
   !!data && (data.types.includes(WORK_TYPE) || Array.from(data.items).some((item) => item.kind === "file" && item.type.startsWith("image/")));
 
@@ -65,25 +74,27 @@ export async function recallWork(work: string): Promise<void> {
  * Sends a work of the library into the references. The size of the form follows when a size of the model has the
  * picture's own; when the shape only differs, the card offers to crop it to the form or to set it on margins.
  */
-export async function addReference(work: string): Promise<void> {
-  if (refused()) return;
-  let slot: Slot;
-  try {
-    slot = await addWork(work, true);
-  } catch (problem) {
-    noticeNotKept(problem);
-    return;
-  }
-  const { form, model } = formModel();
-  if (!model) return;
-  const own = aspectOfShape(slot.width / slot.height, (aspect) => sizeFor(model, aspect));
-  if (own) {
-    form.set({ aspect: own });
-    dismissOffer(slot.id);
-    return;
-  }
-  const target = sizeFor(model, form.aspect);
-  if (sameShape(slot.width / slot.height, target.width / target.height)) dismissOffer(slot.id);
+export function addReference(work: string): Promise<void> {
+  return inTurn(async () => {
+    if (refused()) return;
+    let slot: Slot;
+    try {
+      slot = await addWork(work, true);
+    } catch (problem) {
+      noticeNotKept(problem);
+      return;
+    }
+    const { form, model } = formModel();
+    if (!model) return;
+    const own = aspectOfShape(slot.width / slot.height, (aspect) => sizeFor(model, aspect));
+    if (own) {
+      form.set({ aspect: own });
+      dismissOffer(slot.id);
+      return;
+    }
+    const target = sizeFor(model, form.aspect);
+    if (sameShape(slot.width / slot.height, target.width / target.height)) dismissOffer(slot.id);
+  });
 }
 
 /** Copies the tag of a reference (`@N`) to the clipboard and says whether it was copied. */
@@ -109,8 +120,12 @@ export function insertTag(number: number): void {
 /** Adds the pictures among the given files, in their order. */
 export async function addFiles(files: Iterable<Blob>): Promise<void> {
   for (const file of files) {
-    if (refused()) return;
-    await addFile(file);
+    const refusedNow = await inTurn(async () => {
+      if (refused()) return true;
+      await addFile(file);
+      return false;
+    });
+    if (refusedNow) return;
   }
 }
 

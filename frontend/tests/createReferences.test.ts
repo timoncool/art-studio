@@ -379,6 +379,16 @@ describe("adding is limited to what the model takes", () => {
     expect(get).not.toHaveBeenCalled();
     expect(useReferences.getState().slots).toEqual([]);
   });
+
+  it("lets exactly one of two adds started together in when one place is left", async () => {
+    vi.spyOn(art, "work").mockImplementation(async (id: string) => ({ id, width: 1000, height: 1000 }) as never);
+    vi.spyOn(art, "addInput").mockResolvedValue({ id: "in", width: 1000, height: 1000 });
+    useCreate.setState({ models: [model("two", 2)], modelId: "two" });
+    useReferences.setState({ slots: [slot("a")] });
+    await Promise.all([addReference("w1"), addReference("w2"), addFiles([new Blob(["x"], { type: "image/png" })])]);
+    expect(useReferences.getState().slots.filter((one) => one.enabled)).toHaveLength(2);
+    expect(useReferences.getState().notice).toEqual({ key: "create.refs.limit.full", values: { limit: 2 } });
+  });
 });
 
 describe("what the person is told when a reference fails", () => {

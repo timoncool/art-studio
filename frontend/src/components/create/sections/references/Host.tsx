@@ -61,6 +61,7 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
   const prompt = useCreate((s) => s.prompt);
   const limit = model ? limitOf(model.caps) : 0;
   const notes = problemList(slots, model ? limit : undefined, prompt);
+  const refusal = addVerdict(model, slots);
   const modelId = model?.id;
   const choices = mention ? offered(slots, mention.query) : [];
   const live = useRef({ mention, choices, chosen });
@@ -187,7 +188,7 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
 
   return (
     <>
-      {over && <div className="cr-ref-drop" aria-hidden="true">{t(over === "work" ? "create.refs.dropRecall" : "create.refs.drop")}</div>}
+      {over && <div className="cr-ref-drop" aria-hidden="true">{over === "work" ? t("create.refs.dropRecall") : refusal ? t(refusal.key, refusal.values ?? {}) : t("create.refs.drop")}</div>}
       {slots.length > 0 && (
         <ul className="cr-ref-strip" aria-label={t("create.layer.references")}>
           {slots.map((slot, at) => (
