@@ -6,6 +6,7 @@ import ModelList from "./ModelList";
 import { MAX_COUNT } from "./createLogic";
 import { useCreate } from "./createStore";
 import { unavailableKey } from "./modelDownload";
+import { SECTIONS, useSections, type Section } from "./sections";
 
 const LAYERS = ["references", "style", "lora", "post", "control"] as const;
 
@@ -14,6 +15,28 @@ function Cover({ model }: { model: ModelCard | undefined }) {
   const work = useCreate((s) => s.tasks.find((task) => task.model === model?.id && task.units.some((unit) => unit.work))?.units.find((unit) => unit.work)?.work);
   if (!work) return <span className="cr-model-mark" />;
   return <img className="cr-cover" src={art.thumbUrl(work, 96)} alt="" />;
+}
+
+/** A section of the form as a row of the panel: its summary and the dot of a change closed, its body open. */
+function SectionRow({ section, model }: { section: Section; model: ModelCard | undefined }) {
+  const { t } = useTranslation();
+  useSections((s) => s.revision);
+  const [open, setOpen] = useState(false);
+  const summary = section.summary(model);
+  const { Body } = section;
+  return (
+    <>
+      <button type="button" className="cr-layer" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="cr-l">
+          <span className={`cr-tg${summary ? " on" : ""}`} aria-hidden="true" />
+          {t(`create.layer.${section.id}`)}
+          {section.changed() && <span className="cr-dot" role="img" aria-label={t("create.changed")} />}
+        </span>
+        <span className="cr-lv">{summary ? t(summary.key, summary.values ?? {}) : t("create.off")}</span>
+      </button>
+      {open && <div className="cr-section"><Body model={model} /></div>}
+    </>
+  );
 }
 
 function Quality({ model }: { model: ModelCard | undefined }) {
@@ -102,7 +125,8 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
           </div>
         )}
         <div className="cr-layers">
-          {LAYERS.map((key) => (
+          {SECTIONS.map((section) => <SectionRow key={section.id} section={section} model={model} />)}
+          {LAYERS.filter((key) => !SECTIONS.some((section) => section.id === key)).map((key) => (
             <button key={key} type="button" className="cr-layer" disabled title={t("create.soon")}>
               <span className="cr-l"><span className="cr-tg" aria-hidden="true" />{t(`create.layer.${key}`)}</span>
               <span className="cr-lv">{t("create.off")}</span>

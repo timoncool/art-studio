@@ -56,7 +56,7 @@ export function recalled(task: TaskView, recipe: Recipe | null, models: ModelCar
     if (aspect) given.aspect = aspect;
   }
   if (recipe) {
-    given.count = Math.min(MAX_COUNT, Math.max(1, recipe.count ?? 1));
+    given.count = Math.min(MAX_COUNT, Math.max(1, recipe.count ?? 1, task.units.length));
     given.steps = recipe.steps == null || recipe.steps === card?.defaults.steps ? "" : String(recipe.steps);
   }
   return given;

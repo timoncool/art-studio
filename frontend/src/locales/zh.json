@@ -121,6 +121,7 @@
       "quality": "质量"
     },
     "off": "已关闭",
+    "changed": "已更改",
     "stepsN_other": "{{count}} 步",
     "mp": "{{value}} 百万像素",
     "chooseModel": "选择模型",

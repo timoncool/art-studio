@@ -18,10 +18,18 @@ export type ModelCard = {
 export type Operation = "create" | "refine" | "fill" | "edit" | "upscale" | "extend";
 /** Pixels added on each side of the source by an extension. */
 export type Sides = { left: number; right: number; top: number; bottom: number };
+/** A picture a recipe names: a work of the library or an uploaded input, by id. */
+export type PictureRef = { work?: string; input?: string };
+/** A LoRA by the id of its installed asset; an absent weight is the asset's own. */
+export type LoraRef = { asset: string; weight?: number };
+/** The request as the service takes it (`Recipe` of `create/recipe.rs`); an unknown field is refused there. */
 export type Recipe = {
   model: string; operation?: Operation; prompt?: string; negative?: string;
   width?: number; height?: number; steps?: number; seed?: number; count?: number;
-  source?: { work?: string; input?: string; of?: string; strength?: number }; upscale?: { factor: number }; extend?: Sides;
+  guidance?: number; sampler?: string; scheduler?: string;
+  source?: { work?: string; input?: string; of?: string; strength?: number }; mask?: PictureRef;
+  upscale?: { factor: number }; extend?: Sides;
+  references?: PictureRef[]; loras?: LoraRef[]; raw?: Record<string, unknown>;
 };
 export type Plan = { fit: "fits" | "with_offload" | "does_not_fit"; vram_bytes: number; ram_bytes: number; seconds: number | null; strategy: string };
 export type Planned = { recipe: Recipe; plan: Plan };

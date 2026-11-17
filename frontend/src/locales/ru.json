@@ -124,6 +124,7 @@
       "quality": "Качество"
     },
     "off": "выключено",
+    "changed": "изменено",
     "stepsN_one": "{{count}} шаг",
     "stepsN_few": "{{count}} шага",
     "stepsN_many": "{{count}} шагов",

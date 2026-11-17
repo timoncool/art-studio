@@ -84,6 +84,15 @@ describe("recalled", () => {
   });
 });
 
+describe("recalled count", () => {
+  it("counts the pictures of the task when the recipe is the one a single work keeps", () => {
+    const kept: Recipe = { model: "m1", prompt: "x", width: 1024, height: 1024, steps: 20, seed: 7 };
+    const two = task("a", { units: [unit("w1"), unit("w2")] });
+    expect(recalled(two, kept, [m1])?.count).toBe(2);
+    expect(recalled(two, { ...kept, count: 1 }, [m1])?.count).toBe(2);
+  });
+});
+
 describe("fromTask", () => {
   it("keeps the recipe the service answered with", () => {
     const recipe: Recipe = { model: "m1", prompt: "x", width: 1024, height: 1024, count: 2, steps: 12 };

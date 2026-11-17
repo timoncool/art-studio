@@ -122,6 +122,7 @@
       "quality": "Quality"
     },
     "off": "off",
+    "changed": "changed",
     "stepsN_one": "{{count}} step",
     "stepsN_other": "{{count}} steps",
     "mp": "{{value}} MP",

@@ -6,6 +6,7 @@ import { useStore } from "../../store";
 import Lightbox from "../viewer/Lightbox";
 import { itemsOfTask } from "../viewer/lightboxLogic";
 import { useCreate } from "./createStore";
+import { useSections } from "./sections";
 import { shownOf } from "./taskViews";
 import Strip from "./Strip";
 import Stage from "./Stage";
@@ -42,7 +43,8 @@ export default function CreateScreen() {
   const set = useCreate((s) => s.set);
   const askPlan = useCreate((s) => s.askPlan);
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
-  const planKey = useCreate((s) => [s.modelId, s.prompt.trim(), s.aspect, s.count, s.steps].join("|"));
+  const sectionsRevision = useSections((s) => s.revision);
+  const planKey = useCreate((s) => [s.modelId, s.prompt.trim(), s.aspect, s.count, s.steps, sectionsRevision].join("|"));
   useModeKeys();
   useEffect(() => { void load(); }, [load]);
   useChanged(WORKS_CHANGED, (notice) => {

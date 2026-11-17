@@ -1,0 +1,59 @@
+import type { ComponentType } from "react";
+import type { ParseKeys } from "i18next";
+import { create } from "zustand";
+import type { ModelCard, Recipe } from "../../lib/art";
+import type en from "../../locales/en.json";
+
+/** A text of the window by its key: a section returns keys, the form words them in the window's language. */
+export type Words = { key: ParseKeys; values?: Record<string, string | number> };
+
+/** The name of a section in the panel is the text `create.layer.<id>`, present in all six languages. */
+export type SectionId = keyof typeof en.create.layer;
+
+/** What stops or spoils a launch, with the fix one click can make. */
+export type Problem = { id: string; words: Words; blocks: boolean; fix?: { words: Words; run: () => void } };
+
+/**
+ * One section of the request form (LoRA, references, style...). A section lives in its own folder
+ * `sections/<id>/index.ts`, keeps its state in its own store and is known to the form only through this.
+ * A section module reads `createStore` only inside functions, never while the module is evaluated.
+ */
+export type Section = {
+  id: SectionId;
+  /** Place in the panel: a lower number stands higher. */
+  order: number;
+  /** Adds the section's part to the recipe being sent; a section that is off returns the recipe as it came. */
+  contribute: (recipe: Recipe, model: ModelCard) => Recipe;
+  /** The line of the closed section; null while the section is off. */
+  summary: (model: ModelCard | undefined) => Words | null;
+  /** True while the section differs from its defaults: the form marks it with a dot. */
+  changed: () => boolean;
+  problems: (model: ModelCard | undefined) => Problem[];
+  /** Takes the section's part back from the recipe of a past work; a recipe without that part switches it off. */
+  recall: (recipe: Recipe) => void;
+  Body: ComponentType<{ model: ModelCard | undefined }>;
+};
+
+const found = import.meta.glob<{ section: Section }>("./sections/*/index.ts", { eager: true });
+
+export const SECTIONS: Section[] = Object.values(found)
+  .map((module) => module.section)
+  .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+
+/** Counts the changes of every section: the form asks the plan again and redraws its summaries on each. */
+export const useSections = create<{ revision: number }>(() => ({ revision: 0 }));
+
+/** A section calls this after any change of its state; `store.subscribe(touchSections)` does it for a store. */
+export const touchSections = () => useSections.setState((state) => ({ revision: state.revision + 1 }));
+
+export function contributed(recipe: Recipe, model: ModelCard, sections: Section[] = SECTIONS): Recipe {
+  return sections.reduce((made, section) => section.contribute(made, model), recipe);
+}
+
+export function problemsOf(model: ModelCard | undefined, sections: Section[] = SECTIONS): Problem[] {
+  return sections.flatMap((section) => section.problems(model));
+}
+
+export function recallSections(recipe: Recipe, sections: Section[] = SECTIONS): void {
+  for (const section of sections) section.recall(recipe);
+}

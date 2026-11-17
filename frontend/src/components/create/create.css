@@ -162,6 +162,8 @@
 .cr-tg.on { background: var(--color-accent-fill); }
 .cr-tg.on::after { transform: translateX(12px); background: var(--color-on-accent); }
 .cr-tg-room { width: 28px; flex: none; }
+.cr-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--color-accent-text); }
+.cr-section { padding: 4px 4px 12px; }
 .cr-quality { padding: 4px 4px 12px; }
 .cr-kick { font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--color-muted); display: flex; align-items: center; gap: 8px; }
 .cr-kick::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--color-accent); }

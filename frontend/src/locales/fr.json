@@ -123,6 +123,7 @@
       "quality": "Qualité"
     },
     "off": "désactivé",
+    "changed": "modifié",
     "stepsN_one": "{{count}} étape",
     "stepsN_many": "{{count}} d'étapes",
     "stepsN_other": "{{count}} étapes",

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { art, ArtError, followJob, sizeFor, type Aspect, type ModelCard, type Recipe, type Refusal, type Sides, type Size } from "../../lib/art";
+import { contributed, recallSections } from "./sections";
 import { NO_MARKS, recalled, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, marksOf, shownOf } from "./taskViews";
 
@@ -98,7 +99,8 @@ function recipeOf(state: State, size?: { width: number; height: number }): Recip
   if (!model || !state.prompt.trim()) return null;
   const { width, height } = size ?? state.exactSize ?? sizeFor(model, state.aspect);
   const negative = model.caps.negative_prompt && state.negative ? state.negative : undefined;
-  return { model: model.id, prompt: state.prompt.trim(), negative, width, height, count: state.count, steps: whole(state.steps) || undefined, seed: whole(state.seed) };
+  const base: Recipe = { model: model.id, prompt: state.prompt.trim(), negative, width, height, count: state.count, steps: whole(state.steps) || undefined, seed: whole(state.seed) };
+  return contributed(base, model);
 }
 
 export const useCreate = create<State>((set, get) => {
@@ -135,6 +137,7 @@ export const useCreate = create<State>((set, get) => {
   const recallFrom = (task: TaskView, recipe: Recipe | null) => {
     const given = recalled(task, recipe, get().models);
     if (given) set(given);
+    if (given && recipe) recallSections(recipe);
     return given !== null;
   };
   return {
