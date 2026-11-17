@@ -32,9 +32,7 @@ export type Recipe = {
   references?: PictureRef[]; loras?: LoraRef[]; raw?: Record<string, unknown>;
 };
 export type Plan = { fit: "fits" | "with_offload" | "does_not_fit"; vram_bytes: number; ram_bytes: number; seconds: number | null; strategy: string };
-/** A LoRA of a prepared recipe as the plan shows it; `family_known` is false for one allowed without knowing its family. */
-export type LoraNote = { asset: string; name: string; weight: number; family: string | null; family_known: boolean };
-export type Planned = { recipe: Recipe; plan: Plan; loras: LoraNote[] };
+export type Planned = { recipe: Recipe; plan: Plan };
 /** A picture an installed file keeps with the prompt and the settings it was made with. */
 export type AssetExample = { n: number; url: string; prompt: string | null; negative: string | null; params: Record<string, unknown>; width: number | null; height: number | null; adult_level: number };
 /** A file of the library the program holds: a model, a LoRA, a decoder, an upscaler. */
