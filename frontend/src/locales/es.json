@@ -138,7 +138,7 @@
     },
     "feed": {
       "madeFrom": "Hecha a partir de otra imagen",
-      "pick": "Seleccionar",
+      "pick": "Seleccionar: {{title}}",
       "density": "Celdas compactas",
       "batch": "Acciones sobre lo seleccionado",
       "selected_one": "Seleccionada: {{count}} imagen",
@@ -158,10 +158,13 @@
       "notFromWords": "Solo una imagen hecha con palabras devuelve su prompt",
       "group": { "continue": "Continuar", "use": "Usar como", "repeat": "Repetir", "other": "Otros" },
       "menu": {
+        "newProject": "Nuevo proyecto a partir de la imagen", "template": "Plantilla de prompt", "promptOnly": "Solo el prompt al formulario", "seed": "Semilla al formulario",
+        "compare": "Comparar", "gallery": "Buscar en la galería",
         "edit": "Editar en el lienzo", "upscale": "Ampliar", "extend": "Extender", "reference": "Como referencia", "control": "Como control",
         "similar": "Crear una parecida", "prompt": "Prompt y ajustes al formulario", "open": "Abrir", "download": "Descargar", "remove": "Mover a la papelera"
       },
       "step": { "show": "Mostrar esta imagen", "repeat": "Repetir este paso", "branch": "Ramificar desde aquí", "similar": "Crear una parecida" },
+      "sourceRemoved": "Origen eliminado",
       "stepMenu": "Un paso del linaje: mostrar, repetir, ramificar",
       "lineage": "Cómo se hizo la imagen",
       "sourceUnread": "El origen aún no está cargado: pulsa para leerlo",

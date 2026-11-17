@@ -93,7 +93,7 @@ export type FeedKey =
   | { do: "all" }
   | { do: "clear" };
 
-type KeyEvent = { key: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean };
+type KeyEvent = { key: string; code: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean };
 
 /** What a key does in the feed: the cells are walked with the arrows, marked with Space, opened with Enter. */
 export function feedKey(order: string[], focus: string | null, event: KeyEvent, hasSelection: boolean): FeedKey | null {
@@ -111,8 +111,7 @@ export function feedKey(order: string[], focus: string | null, event: KeyEvent, 
     case "Enter": return { do: "open", id: current };
     case "Delete": return { do: "remove" };
     case "Escape": return hasSelection ? { do: "clear" } : null;
-    case "a": case "A": return ctrl ? { do: "all" } : null;
-    default: return null;
+    default: return ctrl && event.code === "KeyA" ? { do: "all" } : null;
   }
 }
 
@@ -149,7 +148,9 @@ export function marksToFlip(works: string[], marks: Record<string, Marks>, kind:
 }
 
 export type MenuGroupId = "continue" | "use" | "repeat" | "other";
-export type MenuItemId = "edit" | "upscale" | "extend" | "reference" | "control" | "similar" | "prompt" | "open" | "download" | "remove";
+export type MenuItemId =
+  | "edit" | "newProject" | "upscale" | "extend" | "reference" | "control" | "template" | "similar" | "prompt" | "promptOnly" | "seed"
+  | "compare" | "gallery" | "open" | "download" | "remove";
 export type MenuItem = { id: MenuItemId } & Availability;
 export type MenuGroup = { id: MenuGroupId; items: MenuItem[] };
 
@@ -157,11 +158,34 @@ export type MenuGroup = { id: MenuGroupId; items: MenuItem[] };
 export function menuFor(facts: { canUpscale: boolean; canExtend: boolean; referencesReady: boolean; fromWords: boolean }): MenuGroup[] {
   const item = (id: MenuItemId, reason: string | null = null): MenuItem => ({ id, enabled: reason === null, reason });
   return [
-    { id: "continue", items: [item("edit", "create.feed.stage5"), item("upscale", facts.canUpscale ? null : "create.modelCant"), item("extend", facts.canExtend ? null : "create.modelCant")] },
-    { id: "use", items: [item("reference", facts.referencesReady ? null : "create.feed.referencesMissing"), item("control", "create.feed.stage6")] },
-    { id: "repeat", items: [item("similar"), item("prompt", facts.fromWords ? null : "create.feed.notFromWords")] },
-    { id: "other", items: [item("open"), item("download"), item("remove")] },
+    {
+      id: "continue",
+      items: [
+        item("edit", "create.feed.stage5"), item("newProject", "create.feed.stage5"),
+        item("upscale", facts.canUpscale ? null : "create.modelCant"), item("extend", facts.canExtend ? null : "create.modelCant"),
+      ],
+    },
+    { id: "use", items: [item("reference", facts.referencesReady ? null : "create.feed.referencesMissing"), item("control", "create.feed.stage6"), item("template", "create.soon")] },
+    {
+      id: "repeat",
+      items: [
+        item("similar"), item("prompt", facts.fromWords ? null : "create.feed.notFromWords"),
+        item("promptOnly", facts.fromWords ? null : "create.feed.notFromWords"), item("seed"),
+      ],
+    },
+    { id: "other", items: [item("compare", "create.soon"), item("gallery", "create.soon"), item("open"), item("download"), item("remove")] },
   ];
+}
+
+/** The picture and the batch on screen once some works are gone: the same ones when they are untouched, else the first that is left. */
+export function activeAfter(tasks: TaskView[], active: { task: string | null; unit: number }, gone: Iterable<string>): { task: string | null; unit: number; moved: boolean } {
+  const wanted = new Set(gone);
+  const shown = tasks.find((one) => one.id === active.task);
+  const unit = shown?.units.find((one) => one.index === active.unit) ?? shown?.units[0];
+  if (!unit?.work || !wanted.has(unit.work)) return { ...active, moved: false };
+  const left = withoutWorks(tasks, wanted);
+  const same = left.find((one) => one.id === active.task) ?? left[0];
+  return { task: same?.id ?? null, unit: same?.units[0].index ?? 0, moved: true };
 }
 
 export type Step = { work: string; operation: string };

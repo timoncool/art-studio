@@ -236,3 +236,5 @@
 .cr-vstep { cursor: pointer; gap: 8px; transition: background var(--fast); }
 .cr-vstep:hover { background: var(--color-surface-2); }
 .cr-vstep img { width: 20px; height: 20px; border-radius: 4px; object-fit: cover; }
+.cr-menu.cr-context { position: fixed; right: auto; bottom: auto; z-index: 30; }
+.cr-steps .cr-v.gone { opacity: 0.6; }

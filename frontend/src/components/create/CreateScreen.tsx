@@ -12,6 +12,7 @@ import { withoutWorks } from "./feedLogic";
 import { useFeed } from "./feedStore";
 import BatchBar from "./BatchBar";
 import FeedCommands from "./FeedCommands";
+import { PictureContext } from "./PictureMenu";
 import Strip from "./Strip";
 import Stage from "./Stage";
 import Actions from "./Actions";
@@ -53,6 +54,7 @@ export default function CreateScreen() {
   const sectionsRevision = useSections((s) => s.revision);
   const planKey = useCreate((s) => [s.modelId, s.prompt.trim(), s.aspect, s.count, s.steps, sectionsRevision].join("|"));
   useModeKeys();
+  useEffect(() => () => { void useFeed.getState().flush(); }, []);
   useEffect(() => { void load(); }, [load]);
   useChanged(WORKS_CHANGED, (notice) => {
     const known = useCreate.getState().tasks.some((one) => one.id === notice.task || one.units.some((made) => made.work === notice.work));
@@ -84,6 +86,7 @@ export default function CreateScreen() {
         <Composer model={model} task={task} busy={busy} busyPct={running ? running.pct : null} />
       </section>
       <FeedCommands tasks={tasks} unit={unit} />
+      <PictureContext />
       <Panel model={model} open={panelOpen} />
       {viewing && task && <Lightbox items={itemsOfTask(task)} currentId={viewing} onChange={(id) => set({ viewing: id })} onClose={() => set({ viewing: null })} />}
     </div>

@@ -138,7 +138,7 @@
     },
     "feed": {
       "madeFrom": "Créée à partir d'une autre image",
-      "pick": "Sélectionner",
+      "pick": "Sélectionner : {{title}}",
       "density": "Cellules compactes",
       "batch": "Actions sur la sélection",
       "selected_one": "Sélectionnée : {{count}} image",
@@ -158,10 +158,13 @@
       "notFromWords": "Seule une image créée à partir de mots rend sa description",
       "group": { "continue": "Continuer", "use": "Utiliser comme", "repeat": "Répéter", "other": "Autres" },
       "menu": {
+        "newProject": "Nouveau projet à partir de l'image", "template": "Modèle de description", "promptOnly": "Seulement la description vers le formulaire", "seed": "Graine vers le formulaire",
+        "compare": "Comparer", "gallery": "Trouver dans la galerie",
         "edit": "Modifier sur le canevas", "upscale": "Agrandir", "extend": "Étendre", "reference": "Comme référence", "control": "Comme contrôle",
         "similar": "Créer une image proche", "prompt": "Description et réglages vers le formulaire", "open": "Ouvrir", "download": "Télécharger", "remove": "Mettre à la corbeille"
       },
       "step": { "show": "Afficher cette image", "repeat": "Répéter cette étape", "branch": "Partir d'ici", "similar": "Créer une image proche" },
+      "sourceRemoved": "Source supprimée",
       "stepMenu": "Une étape de la filiation : afficher, répéter, partir d'ici",
       "lineage": "Comment l'image a été faite",
       "sourceUnread": "La source n'est pas encore chargée : cliquez pour la lire",

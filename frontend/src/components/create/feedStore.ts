@@ -1,8 +1,8 @@
 import { create } from "zustand";
-import { art, type Recipe, type Work } from "../../lib/art";
+import { art, ArtError, type Recipe, type Work } from "../../lib/art";
 import { useCreate, type TaskView } from "./createStore";
 import {
-  extendTo, marksToFlip, mergedTasks, NO_SELECTION, pick, pruned, repeatRecipe, selectAll, similarRecipe, sizeOfWork, stepsOf, summaryOf, toggle, UNDO_MS, withoutWorks,
+  activeAfter, extendTo, marksToFlip, mergedTasks, NO_SELECTION, pick, pruned, repeatRecipe, selectAll, similarRecipe, sizeOfWork, stepsOf, summaryOf, toggle, UNDO_MS, withoutWorks,
   type Density, type Selection,
 } from "./feedLogic";
 import { fromWorks } from "./taskViews";
@@ -27,6 +27,12 @@ type FeedState = {
   selection: Selection;
   /** Works taken off the feed while their deletion waits for "Undo". */
   hidden: string[];
+  /** Parents the service no longer has: a lineage ends there. */
+  gone: string[];
+  /** The menu of a picture opened with a right click, at the pointer. */
+  context: { work: string; x: number; y: number } | null;
+  openContext: (work: string, x: number, y: number) => void;
+  closeContext: () => void;
   notice: Notice | null;
   toggleDensity: () => void;
   pickCell: (order: string[], id: string, how: { ctrl: boolean; shift: boolean }) => void;
@@ -95,7 +101,11 @@ export const useFeed = create<FeedState>((set, get) => {
     const results = await Promise.allSettled(works.map((work) => art.deleteWork(work, keepalive)));
     const gone = works.filter((_, at) => results[at].status === "fulfilled");
     const refused = results.flatMap((result) => (result.status === "rejected" ? [result.reason as unknown] : []));
-    useCreate.setState((state) => ({ tasks: withoutWorks(state.tasks, gone) }));
+    useCreate.setState((state) => ({
+      tasks: withoutWorks(state.tasks, gone),
+      lineage: Object.fromEntries(Object.entries(state.lineage).filter(([work]) => !gone.includes(work))),
+      marks: Object.fromEntries(Object.entries(state.marks).filter(([work]) => !gone.includes(work))),
+    }));
     set((state) => ({
       hidden: state.hidden.filter((work) => !gone.includes(work) && !works.includes(work)),
       notice: refused.length ? { words: { key: "create.feed.deleteFailed", values: { count: refused.length } }, detail: detailOf(refused[0]) } : state.notice,
@@ -106,6 +116,10 @@ export const useFeed = create<FeedState>((set, get) => {
     density: savedDensity(),
     selection: NO_SELECTION,
     hidden: [],
+    gone: [],
+    context: null,
+    openContext: (work, x, y) => set({ context: { work, x, y } }),
+    closeContext: () => set({ context: null }),
     notice: null,
     toggleDensity: () => {
       const density: Density = get().density === "compact" ? "comfortable" : "compact";
@@ -124,6 +138,9 @@ export const useFeed = create<FeedState>((set, get) => {
     removeWorks: (works) => {
       if (works.length === 0) return;
       window.clearTimeout(timer);
+      const create = useCreate.getState();
+      const next = activeAfter(create.tasks, { task: create.activeTask, unit: create.activeUnit }, [...get().hidden, ...works]);
+      if (next.moved) useCreate.setState({ activeTask: next.task, activeUnit: next.unit, mode: null, modePrompt: "" });
       set((state) => ({ hidden: [...new Set([...state.hidden, ...works])], notice: null }));
       timer = window.setTimeout(() => { void commit(false); }, UNDO_MS);
     },
@@ -167,8 +184,14 @@ export const useFeed = create<FeedState>((set, get) => {
       for (let guard = 0; guard < 24; guard++) {
         const { missing } = stepsOf(work, useCreate.getState().lineage);
         if (!missing) return;
-        const read = await fetchWork(missing);
-        if (!read) return;
+        let read: Work;
+        try {
+          read = await art.work(missing);
+        } catch (problem) {
+          if (problem instanceof ArtError && problem.code === "work_not_found") set((state) => ({ gone: [...new Set([...state.gone, missing])] }));
+          else fail({ key: "create.feed.readFailed" }, problem);
+          return;
+        }
         useCreate.setState((state) => ({
           lineage: { ...state.lineage, [read.id]: { parent: read.parent?.work ?? null, operation: read.operation } },
           marks: { ...state.marks, [read.id]: state.marks[read.id] ?? { favorite: read.favorite, disliked: read.disliked } },

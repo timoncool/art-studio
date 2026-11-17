@@ -5,7 +5,7 @@ import { art } from "../../lib/art";
 import Grain from "./Grain";
 import ExtendFrame from "./ExtendFrame";
 import { useCreate, type TaskView, type UnitView } from "./createStore";
-import { dragWork } from "./feedDrag";
+import { contextOf, dragWork } from "./feedDrag";
 import { useUnitLabel } from "./useUnitLabel";
 
 const working = (unit: UnitView | null) => unit?.status === "queued" || unit?.status === "running";
@@ -70,7 +70,7 @@ function Hero({ task, unit }: { task: TaskView | null; unit: UnitView | null }) 
         </>
       )}
       {finished && (
-        <button key={finished} type="button" className="cr-picture-open" title={t("viewer.open")} aria-label={t("viewer.open")} disabled={!!mode} onClick={() => set({ viewing: finished })}>
+        <button key={finished} type="button" className="cr-picture-open" title={t("viewer.open")} aria-label={t("viewer.open")} disabled={!!mode} onClick={() => set({ viewing: finished })} onContextMenu={(event) => contextOf(event, finished)}>
           <img className="cr-picture" src={art.fileUrl(finished)} alt={task?.prompt ?? ""} draggable onDragStart={(event) => dragWork(event, finished)} />
         </button>
       )}
@@ -107,6 +107,7 @@ function Thumbs({ task, active }: { task: TaskView; active: number }) {
           aria-current={unit.index === active}
           draggable={!!unit.work}
           onDragStart={(event) => unit.work && dragWork(event, unit.work)}
+          onContextMenu={(event) => contextOf(event, unit.work)}
           onClick={() => select(task.id, unit.index)}
         >
           {unit.work && <img src={art.thumbUrl(unit.work, 192)} alt="" />}

@@ -41,13 +41,17 @@ export default function Lineage({ work }: { work: string }) {
   const { t } = useTranslation();
   const lineage = useCreate((s) => s.lineage);
   const ensureLineage = useFeed((s) => s.ensureLineage);
+  const gone = useFeed((s) => s.gone);
   const { steps, missing } = stepsOf(work, lineage);
-  useEffect(() => { if (missing) void ensureLineage(work); }, [missing, work, ensureLineage]);
+  const removed = missing !== null && gone.includes(missing);
+  useEffect(() => { if (missing && !removed) void ensureLineage(work); }, [missing, removed, work, ensureLineage]);
   return (
     <div className="cr-steps" role="group" aria-label={t("create.feed.lineage")}>
       {missing && (
         <span className="cr-steps-item">
-          <button type="button" className="cr-v" title={t("create.feed.sourceUnread")} aria-label={t("create.feed.sourceUnread")} onClick={() => void ensureLineage(work)}><Link2 size={14} />…</button>
+          {removed
+            ? <span className="cr-v gone" title={t("create.feed.sourceRemoved")}><Link2 size={14} />{t("create.feed.sourceRemoved")}</span>
+            : <button type="button" className="cr-v" title={t("create.feed.sourceUnread")} aria-label={t("create.feed.sourceUnread")} onClick={() => void ensureLineage(work)}><Link2 size={14} />…</button>}
           {steps.length > 0 && <span className="cr-muted" aria-hidden="true">›</span>}
         </span>
       )}

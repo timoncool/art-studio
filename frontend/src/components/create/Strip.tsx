@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Clock, Link2, PanelLeftClose, PanelLeftOpen, Rows2, Rows3, TriangleAlert } from "lucide-react";
 import { art } from "../../lib/art";
+import { pageZoom } from "../../lib/uiScale";
 import { useCreate, type TaskView } from "./createStore";
 import { dragWork } from "./feedDrag";
 import { cellOf, feedKey, shownWork, worksOf } from "./feedLogic";
@@ -16,6 +17,7 @@ function Cell({ task, order, active, selected, picking, roving, onPeek, onOpen }
   const { t } = useTranslation();
   const label = useUnitLabel();
   const models = useCreate((s) => s.models);
+  const openContext = useFeed((s) => s.openContext);
   const cell = cellOf(task);
   const shown = shownWork(task);
   const live = cell.running && cell.running.frame > 0 && cell.running.jobId ? art.previewUrl(cell.running.jobId, cell.running.frame) : null;
@@ -29,10 +31,11 @@ function Cell({ task, order, active, selected, picking, roving, onPeek, onOpen }
   const peek = (target: HTMLElement) => {
     if (!shown || cell.phase !== "done") return onPeek(null);
     const box = target.getBoundingClientRect();
-    onPeek({ work: shown, top: Math.max(8, Math.min(window.innerHeight - 280, box.top + box.height / 2 - 136)), left: box.right + 16 });
+    const zoom = pageZoom();
+    onPeek({ work: shown, top: Math.max(8, Math.min(window.innerHeight / zoom - 280, (box.top + box.height / 2) / zoom - 136)), left: (box.right + 16) / zoom });
   };
   return (
-    <li className={`cr-cell${selected ? " picked" : ""}${picking ? " picking" : ""}`} data-cell={task.id}>
+    <li className={`cr-cell${selected ? " picked" : ""}${picking ? " picking" : ""}`} data-cell={task.id} data-mcp-row={title}>
       <button
         type="button"
         className="cr-tr cr-cell-main"
@@ -42,6 +45,7 @@ function Cell({ task, order, active, selected, picking, roving, onPeek, onOpen }
         tabIndex={roving ? 0 : -1}
         draggable={!!shown}
         onClick={onOpen}
+        onContextMenu={(event) => { if (!shown) return; event.preventDefault(); onPeek(null); openContext(shown, event.clientX / pageZoom(), event.clientY / pageZoom()); }}
         onDragStart={(event) => { onPeek(null); if (shown) dragWork(event, shown); }}
         onPointerEnter={(event) => peek(event.currentTarget)}
         onPointerLeave={() => onPeek(null)}
@@ -61,12 +65,12 @@ function Cell({ task, order, active, selected, picking, roving, onPeek, onOpen }
           <small className={cell.phase === "failed" ? "bad" : undefined}>{task.source && <Link2 size={11} aria-label={t("create.feed.madeFrom")} />}{line}</small>
         </span>
       </button>
-      <PickBox id={task.id} order={order} selected={selected} roving={roving} />
+      <PickBox id={task.id} title={title} order={order} selected={selected} roving={roving} />
     </li>
   );
 }
 
-function PickBox({ id, order, selected, roving }: { id: string; order: string[]; selected: boolean; roving: boolean }) {
+function PickBox({ id, title, order, selected, roving }: { id: string; title: string; order: string[]; selected: boolean; roving: boolean }) {
   const { t } = useTranslation();
   const toggleCell = useFeed((s) => s.toggleCell);
   const pickCell = useFeed((s) => s.pickCell);
@@ -76,8 +80,8 @@ function PickBox({ id, order, selected, roving }: { id: string; order: string[];
       role="checkbox"
       aria-checked={selected}
       className="cr-pick"
-      title={t("create.feed.pick")}
-      aria-label={t("create.feed.pick")}
+      title={t("create.feed.pick", { title })}
+      aria-label={t("create.feed.pick", { title })}
       tabIndex={roving ? 0 : -1}
       onClick={(event: MouseEvent) => (event.shiftKey ? pickCell(order, id, { ctrl: event.ctrlKey || event.metaKey, shift: true }) : toggleCell(order, id))}
     >

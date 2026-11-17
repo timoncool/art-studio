@@ -134,7 +134,7 @@
     },
     "feed": {
       "madeFrom": "由另一张图片生成",
-      "pick": "选择",
+      "pick": "选择：{{title}}",
       "density": "紧凑单元格",
       "batch": "对所选项的操作",
       "selected_other": "已选择 {{count}} 张图片",
@@ -150,10 +150,13 @@
       "notFromWords": "只有由文字生成的图片才能找回提示词",
       "group": { "continue": "继续", "use": "用作", "repeat": "重复", "other": "其他" },
       "menu": {
+        "newProject": "用图片新建项目", "template": "提示词模板", "promptOnly": "仅把提示词放入表单", "seed": "把种子放入表单",
+        "compare": "比较", "gallery": "在图库中查找",
         "edit": "在画布上编辑", "upscale": "放大", "extend": "扩展", "reference": "作为参考图", "control": "作为控制",
         "similar": "生成相似图", "prompt": "提示词和设置回到表单", "open": "打开", "download": "下载", "remove": "移到回收站"
       },
       "step": { "show": "显示这张图片", "repeat": "重复此步骤", "branch": "从这里分支", "similar": "生成相似图" },
+      "sourceRemoved": "来源已删除",
       "stepMenu": "谱系中的一步：显示、重复、分支",
       "lineage": "这张图片的生成过程",
       "sourceUnread": "来源尚未加载：点击读取",

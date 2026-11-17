@@ -1,44 +1,80 @@
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { Download, Ellipsis, Expand, ImagePlus, Maximize2, Pencil, Shuffle, SlidersHorizontal, TextCursorInput, Trash2, ZoomIn, type LucideIcon } from "lucide-react";
+import {
+  Columns2, Download, Ellipsis, Expand, FilePlus, Hash, ImagePlus, LayoutTemplate, Maximize2, Pencil, Quote, Search, Shuffle, SlidersHorizontal,
+  TextCursorInput, Trash2, ZoomIn, type LucideIcon,
+} from "lucide-react";
+import { pageZoom } from "../../lib/uiScale";
 import type { MenuItemId } from "./feedLogic";
+import { useFeed } from "./feedStore";
 import { menuOf, runMenuItem } from "./pictureActions";
 import { useMenu } from "./useMenu";
 
 const ICONS: Record<MenuItemId, LucideIcon> = {
-  edit: Pencil, upscale: Maximize2, extend: Expand, reference: ImagePlus, control: SlidersHorizontal,
-  similar: Shuffle, prompt: TextCursorInput, open: ZoomIn, download: Download, remove: Trash2,
+  edit: Pencil, newProject: FilePlus, upscale: Maximize2, extend: Expand, reference: ImagePlus, control: SlidersHorizontal, template: LayoutTemplate,
+  similar: Shuffle, prompt: TextCursorInput, promptOnly: Quote, seed: Hash, compare: Columns2, gallery: Search, open: ZoomIn, download: Download, remove: Trash2,
 };
 
-/** The menu of the picture on screen, in groups: Continue, Use as, Repeat, the rest. */
+/** The groups of a picture's menu: Continue, Use as, Repeat, the rest. Where unavailable items are hidden, a group with none left goes too. */
+function MenuGroups({ work, hideOff, done }: { work: string; hideOff: boolean; done: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {menuOf(work).map((group) => ({ ...group, items: hideOff ? group.items.filter((item) => item.enabled) : group.items })).filter((group) => group.items.length > 0).map((group) => (
+        <div key={group.id} role="group" aria-label={t(`create.feed.group.${group.id}`)} className="cr-mgroup">
+          <span className="cr-mkick">{t(`create.feed.group.${group.id}`)}</span>
+          {group.items.map((item) => {
+            const Icon = ICONS[item.id];
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="menuitem"
+                className={item.id === "remove" ? "bad" : undefined}
+                disabled={!item.enabled}
+                title={item.reason ? t(item.reason as "create.soon") : undefined}
+                onClick={() => { done(); runMenuItem(item.id, work); }}
+              ><Icon size={15} />{t(`create.feed.menu.${item.id}`)}</button>
+            );
+          })}
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** The menu of the picture on screen, under its "More" button; what cannot be done is dimmed with its reason. */
 export default function PictureMenu({ work }: { work: string }) {
   const { t } = useTranslation();
   const { open, setOpen, box } = useMenu();
   return (
     <div className="cr-more" ref={box}>
       <button type="button" className="cr-icon" title={t("create.more")} aria-label={t("create.more")} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Ellipsis size={16} /></button>
-      {open && (
-        <div className="cr-menu" role="menu">
-          {menuOf(work).map((group) => (
-            <div key={group.id} role="group" aria-label={t(`create.feed.group.${group.id}`)} className="cr-mgroup">
-              <span className="cr-mkick">{t(`create.feed.group.${group.id}`)}</span>
-              {group.items.map((item) => {
-                const Icon = ICONS[item.id];
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="menuitem"
-                    className={item.id === "remove" ? "bad" : undefined}
-                    disabled={!item.enabled}
-                    title={item.reason ? t(item.reason as "create.soon") : undefined}
-                    onClick={() => { setOpen(false); runMenuItem(item.id, work); }}
-                  ><Icon size={15} />{t(`create.feed.menu.${item.id}`)}</button>
-                );
-              })}
-            </div>
-          ))}
-        </div>
-      )}
+      {open && <div className="cr-menu" role="menu"><MenuGroups work={work} hideOff={false} done={() => setOpen(false)} /></div>}
+    </div>
+  );
+}
+
+/** The same menu at the pointer after a right click on a cell, a batch thumbnail or the picture; what cannot be done is left out. */
+export function PictureContext() {
+  const context = useFeed((s) => s.context);
+  const closeContext = useFeed((s) => s.closeContext);
+  useEffect(() => {
+    if (!context) return;
+    const away = (event: MouseEvent) => { if (!(event.target as HTMLElement).closest(".cr-context")) closeContext(); };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") closeContext(); };
+    window.addEventListener("mousedown", away);
+    window.addEventListener("keydown", escape);
+    window.addEventListener("blur", closeContext);
+    return () => { window.removeEventListener("mousedown", away); window.removeEventListener("keydown", escape); window.removeEventListener("blur", closeContext); };
+  }, [context, closeContext]);
+  if (!context) return null;
+  const zoom = pageZoom();
+  const left = Math.max(8, Math.min(context.x, window.innerWidth / zoom - 240));
+  const top = Math.max(8, Math.min(context.y, window.innerHeight / zoom - 420));
+  return (
+    <div className="cr-menu cr-context" role="menu" style={{ left, top }}>
+      <MenuGroups work={context.work} hideOff done={closeContext} />
     </div>
   );
 }

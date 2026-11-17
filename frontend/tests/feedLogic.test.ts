@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Work } from "../src/lib/art";
 import type { TaskView, UnitView } from "../src/components/create/createStore";
 import {
-  batchFor, cellOf, extendTo, feedKey, marksToFlip, menuFor, mergedTasks, NO_SELECTION, pick, pruned, repeatRecipe, selectAll, shownWork,
+  activeAfter, batchFor, cellOf, extendTo, feedKey, marksToFlip, menuFor, mergedTasks, NO_SELECTION, pick, pruned, repeatRecipe, selectAll, shownWork,
   similarRecipe, stepsOf, summaryOf, toggle, withoutWorks, worksOf,
 } from "../src/components/create/feedLogic";
 
@@ -13,7 +13,7 @@ const unit = (patch: Partial<UnitView> = {}): UnitView => ({
 const task = (id: string, units: Partial<UnitView>[]): TaskView => ({
   id, prompt: id, model: "m", operation: "create", units: units.map((one, index) => unit({ index, ...one })),
 });
-const key = (name: string, extra: Partial<KeyboardEvent> = {}) => ({ key: name, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...extra });
+const key = (name: string, extra: Partial<KeyboardEvent> = {}) => ({ key: name, code: "", shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...extra });
 const order = ["a", "b", "c", "d", "e"];
 
 describe("cellOf", () => {
@@ -88,8 +88,9 @@ describe("feedKey", () => {
   it("clears with Esc only while something is selected, selects all with Ctrl+A", () => {
     expect(feedKey(order, "c", key("Escape"), true)).toEqual({ do: "clear" });
     expect(feedKey(order, "c", key("Escape"), false)).toBeNull();
-    expect(feedKey(order, "c", key("a", { ctrlKey: true }), false)).toEqual({ do: "all" });
-    expect(feedKey(order, "c", key("a"), false)).toBeNull();
+    expect(feedKey(order, "c", key("a", { ctrlKey: true, code: "KeyA" }), false)).toEqual({ do: "all" });
+    expect(feedKey(order, "c", key("ф", { ctrlKey: true, code: "KeyA" }), false)).toEqual({ do: "all" });
+    expect(feedKey(order, "c", key("a", { code: "KeyA" }), false)).toBeNull();
   });
   it("leaves Alt combinations and an empty feed alone", () => {
     expect(feedKey(order, "c", key("ArrowDown", { altKey: true }), false)).toBeNull();
@@ -163,7 +164,30 @@ describe("menuFor", () => {
     expect(items.extend.reason).toBe("create.modelCant");
     expect(items.reference.reason).toBe("create.feed.referencesMissing");
     expect(items.prompt.reason).toBe("create.feed.notFromWords");
-    expect(items.similar.enabled && items.open.enabled && items.download.enabled && items.remove.enabled).toBe(true);
+    expect(items.promptOnly.reason).toBe("create.feed.notFromWords");
+    expect(items.similar.enabled && items.seed.enabled && items.open.enabled && items.download.enabled && items.remove.enabled).toBe(true);
+  });
+  it("carries every item of the row: new project, template, compare and the gallery are present and dimmed", () => {
+    const items = all({ canUpscale: true, canExtend: true, referencesReady: true, fromWords: true });
+    expect(items.newProject.reason).toBe("create.feed.stage5");
+    for (const id of ["template", "compare", "gallery"] as const) expect(items[id]).toEqual({ id, enabled: false, reason: "create.soon" });
+  });
+});
+
+describe("activeAfter", () => {
+  const tasks = [task("t1", [{ work: "w1" }, { work: "w2" }]), task("t2", [{ work: "w3" }])];
+  it("keeps the picture on screen when it is not among the gone", () => {
+    expect(activeAfter(tasks, { task: "t1", unit: 1 }, ["w1"])).toEqual({ task: "t1", unit: 1, moved: false });
+  });
+  it("moves to the first picture left of the task when the one on screen goes", () => {
+    expect(activeAfter(tasks, { task: "t1", unit: 0 }, ["w1"])).toEqual({ task: "t1", unit: 1, moved: true });
+  });
+  it("moves to the first task when the whole task goes, and to nothing when nothing is left", () => {
+    expect(activeAfter(tasks, { task: "t1", unit: 0 }, ["w1", "w2"])).toEqual({ task: "t2", unit: 0, moved: true });
+    expect(activeAfter(tasks, { task: "t1", unit: 0 }, ["w1", "w2", "w3"])).toEqual({ task: null, unit: 0, moved: true });
+  });
+  it("takes the first picture for an index the task does not have", () => {
+    expect(activeAfter(tasks, { task: "t2", unit: 5 }, ["w3"]).moved).toBe(true);
   });
 });
 

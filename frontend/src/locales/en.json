@@ -136,7 +136,7 @@
     },
     "feed": {
       "madeFrom": "Made from another picture",
-      "pick": "Select",
+      "pick": "Select: {{title}}",
       "density": "Compact cells",
       "batch": "Actions for the selected",
       "selected_one": "Selected: {{count}} picture",
@@ -154,10 +154,13 @@
       "notFromWords": "Only a picture made from words gives its prompt back",
       "group": { "continue": "Continue", "use": "Use as", "repeat": "Repeat", "other": "Other" },
       "menu": {
+        "newProject": "New project from the picture", "template": "Prompt template", "promptOnly": "Prompt only to the form", "seed": "Seed to the form",
+        "compare": "Compare", "gallery": "Find in the gallery",
         "edit": "Edit on the canvas", "upscale": "Enlarge", "extend": "Extend", "reference": "As reference", "control": "As control",
         "similar": "Create similar", "prompt": "Prompt and settings to the form", "open": "Open", "download": "Download", "remove": "Move to the trash"
       },
       "step": { "show": "Show this picture", "repeat": "Repeat this step", "branch": "Branch from here", "similar": "Create similar" },
+      "sourceRemoved": "Source removed",
       "stepMenu": "A step of the lineage: show, repeat, branch",
       "lineage": "How the picture was made",
       "sourceUnread": "The source is not loaded yet: click to read it",
