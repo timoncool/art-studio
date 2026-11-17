@@ -53,14 +53,15 @@ pub(crate) fn minimum(doc: &Doc, vram: u64, runs: &dyn Runs, disk: &dyn Disk, lo
     Some(Minimum { set: set.id.clone(), family: family.id.clone(), engine: family.engine.clone(), quant: picked.chosen.variant.quant.clone(), fit, files })
 }
 
-/// Whether a model that works here is on disk whole, whichever it is: a person who brought a model needs no
-/// download to start.
-pub(crate) fn any_complete(doc: &Doc, vram: u64, runs: &dyn Runs, disk: &dyn Disk) -> bool {
-    doc.families.iter().filter(|family| works(family, runs)).any(|family| {
-        sets::pick(doc, family, vram, disk, None).is_some_and(|picked| {
-            picked.reason == "installed" && sets::blocking(family, &sets::files_of(doc, family, &picked.chosen, disk)).is_empty()
-        })
-    })
+/// A model that works here and is on disk whole, whichever it is: a person who brought a model needs no download
+/// to start. The family named by `prefer` is taken when it is one of them, else the first in the catalogue.
+pub(crate) fn complete_model<'a>(doc: &'a Doc, vram: u64, runs: &dyn Runs, disk: &dyn Disk, prefer: Option<&str>) -> Option<&'a Family> {
+    let whole = |family: &&Family| {
+        works(family, runs)
+            && sets::pick(doc, family, vram, disk, None)
+                .is_some_and(|picked| picked.reason == "installed" && sets::blocking(family, &sets::files_of(doc, family, &picked.chosen, disk)).is_empty())
+    };
+    doc.families.iter().filter(whole).min_by_key(|family| prefer != Some(family.id.as_str()))
 }
 
 #[cfg(test)]

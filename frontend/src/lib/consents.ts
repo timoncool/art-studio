@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, type ConsentId, type Privacy } from "./api";
+import { api, SELECTION_CHANGED, type ConsentId, type Privacy } from "./api";
+import { HUB_CHANGED } from "./studioHub";
 
 const CHANGED = "art:consents-changed";
 
@@ -11,8 +12,9 @@ export function usePrivacy(): { privacy: Privacy | null; error: string | null } 
     let alive = true;
     const load = () => api.privacy().then((p) => { if (alive) { setPrivacy(p); setError(null); } }, (e: Error) => { if (alive) setError(e.message); });
     void load();
-    window.addEventListener(CHANGED, load);
-    return () => { alive = false; window.removeEventListener(CHANGED, load); };
+    const events = [CHANGED, HUB_CHANGED, SELECTION_CHANGED];
+    events.forEach((name) => window.addEventListener(name, load));
+    return () => { alive = false; events.forEach((name) => window.removeEventListener(name, load)); };
   }, []);
   return { privacy, error };
 }

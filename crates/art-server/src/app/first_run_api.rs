@@ -24,7 +24,8 @@ fn refused(error: DlError) -> Response {
 fn machine() -> Machine {
     let gpu = crate::engines::hw::gpu_report();
     let snapshot = crate::engines::hw::snapshot();
-    Machine { gpu_name: gpu.name.clone().or_else(|| Some(snapshot.gpu_name.clone()).filter(|name| !name.is_empty())), vram: crate::engines::hw::total_vram(), ram: snapshot.total_ram }
+    let gpu_name = gpu.name.clone().or_else(|| Some(snapshot.gpu_name.clone()).filter(|name| !name.is_empty())).or_else(crate::engines::hw::display_adapter);
+    Machine { gpu_name, vram: crate::engines::hw::card_memory(), ram: snapshot.total_ram }
 }
 
 fn report_now(state: &AppState) -> Result<Value, DlError> {
@@ -41,7 +42,7 @@ fn report_now(state: &AppState) -> Result<Value, DlError> {
     );
     let store = crate::families::store();
     let disk = crate::families::Folder::new(&state.repo_root);
-    let overview = crate::families::overview(store.current(), store.refreshes(), crate::engines::hw::total_vram(), &disk, &EngineRuns::of(&state.engines));
+    let overview = crate::families::overview(store.current(), store.refreshes(), crate::engines::hw::card_memory(), &disk, &EngineRuns::of(&state.engines));
     answer["sets"] = json!(overview.sets);
     Ok(answer)
 }
@@ -121,9 +122,8 @@ pub(super) async fn start(State(state): State<AppState>) -> Response {
     let work = state.clone();
     let body = blocking(move || {
         let kept = first_run::saved(&work.repo_root)?;
-        let least = crate::families::minimum(crate::families::doc(), crate::engines::hw::total_vram(), &EngineRuns::of(&work.engines), &crate::families::Folder::new(&work.repo_root), kept.low_memory)
-            .ok_or_else(|| DlError::new("no_set", t!("first-run-no-set")))?;
-        Ok(if kept.low_memory { json!({ "family": least.family, "quant": least.quant }) } else { json!({ "family": least.family }) })
+        first_run::install_target(crate::families::doc(), crate::engines::hw::card_memory(), &EngineRuns::of(&work.engines), &crate::families::Folder::new(&work.repo_root), kept.low_memory)
+            .ok_or_else(|| DlError::new("no_set", t!("first-run-no-set")))
     })
     .await;
     match body {
@@ -137,7 +137,7 @@ pub(super) async fn start(State(state): State<AppState>) -> Response {
 pub(super) async fn recommended_set(State(state): State<AppState>) -> Response {
     let work = state.clone();
     let body = blocking(move || {
-        let set = crate::families::recommended(crate::families::doc(), crate::engines::hw::total_vram(), &EngineRuns::of(&work.engines)).ok_or_else(|| DlError::new("no_set", t!("first-run-no-set")))?;
+        let set = crate::families::recommended(crate::families::doc(), crate::engines::hw::card_memory(), &EngineRuns::of(&work.engines)).ok_or_else(|| DlError::new("no_set", t!("first-run-no-set")))?;
         Ok(json!({ "set": set.id }))
     })
     .await;

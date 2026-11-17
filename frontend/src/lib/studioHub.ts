@@ -39,6 +39,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return (await r.json()) as T;
 }
 
+export const HUB_CHANGED = CHANGED;
 export const hubChanged = (): void => { window.dispatchEvent(new Event(CHANGED)); };
 
 export const setTelemetry = (enabled: boolean, acknowledge = false) =>

@@ -227,10 +227,10 @@ fn recent_log() -> Vec<String> {
 }
 
 /// The diagnostics as data.
-fn report(root: &Path) -> Value {
+fn report(root: &Path, gate: &[String]) -> Value {
     let gpu = crate::engines::hw::gpu_report();
     let hw = crate::engines::hw::snapshot();
-    let setup = super::engine_setup::setup_status(root);
+    let setup = super::engine_setup::setup_status_gated(root, gate);
     let components: Vec<Value> = setup.components.iter().map(|c| json!({ "id": c.id, "installed": c.installed, "size": c.size, "on_disk": c.bytes_on_disk })).collect();
     #[cfg(windows)]
     // ffmpeg found on PATH counts as installed (setup's rule), so its own files are not checked
@@ -292,18 +292,24 @@ fn text(report: &Value, log: &[String]) -> String {
 
 /// GET /diagnostics: the report and its text.
 pub async fn get(State(st): State<AppState>) -> Response {
-    let root = st.repo_root.clone();
-    match tokio::task::spawn_blocking(move || report(&root)).await {
-        Ok(report) => {
+    match tokio::task::spawn_blocking(move || gate_of(&st).map(|gate| report(&st.repo_root, &gate))).await {
+        Ok(Ok(report)) => {
             let log = recent_log();
             Json(json!({ "text": text(&report, &log), "report": report })).into_response()
         }
+        Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "report_failed", "detail": e }))).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
 
-fn pack(root: &Path) -> Result<PathBuf, String> {
-    let report = report(root);
+/// What the first run waits for on this computer, so that `ready` here is the one of `/setup/status`.
+fn gate_of(st: &AppState) -> Result<Vec<String>, String> {
+    let saved = crate::first_run::saved(&st.repo_root).map_err(|e| e.detail)?;
+    Ok(crate::first_run::gate(&st.repo_root, &st.models_root, &super::families_api::EngineRuns::of(&st.engines), saved.low_memory))
+}
+
+fn pack(root: &Path, gate: &[String]) -> Result<PathBuf, String> {
+    let report = report(root, gate);
     let log = recent_log();
     let dir = root.join("reports");
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -331,8 +337,7 @@ fn pack(root: &Path) -> Result<PathBuf, String> {
 
 /// POST /diagnostics/report: packs the bug report into the data folder and answers its path.
 pub async fn make_report(State(st): State<AppState>) -> Response {
-    let root = st.repo_root.clone();
-    match tokio::task::spawn_blocking(move || pack(&root)).await {
+    match tokio::task::spawn_blocking(move || gate_of(&st).and_then(|gate| pack(&st.repo_root, &gate))).await {
         Ok(Ok(path)) => Json(json!({ "path": path.to_string_lossy() })).into_response(),
         Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "report_failed", "detail": e }))).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),

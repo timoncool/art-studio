@@ -1183,6 +1183,7 @@
     "total": "In total {{size}}",
     "free": "{{free}} free on the disk",
     "nothingToFetch": "Everything needed is already on this computer.",
+    "foundModel": "A model that works here is already on this computer: {{name}}. The first picture is made with it, and only the engine is fetched.",
     "start": "Start the download",
     "lookMeanwhile": "Look around meanwhile",
     "folder": "Use a folder that already has models",

@@ -17,6 +17,8 @@ mod platform;
 mod projects;
 mod prompts;
 mod setup;
+#[cfg(test)]
+mod test_env;
 
 pub use app::flush_hub_on_exit;
 pub use app::{

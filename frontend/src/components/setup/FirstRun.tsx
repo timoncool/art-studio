@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, KeyRound, Loader2, RefreshCw } from "lucide-react";
 import { api, SetupError, type FirstRunHow, type FirstRunReport, type RunMode, type SetupStatus } from "../../lib/api";
@@ -8,6 +8,7 @@ import { useDownloadErrorText } from "../../lib/setupText";
 import { hubChanged, setTelemetry } from "../../lib/studioHub";
 import { openSettings } from "../../lib/settingsNav";
 import { fmtBytes } from "../../lib/format";
+import { howInstalled } from "../../lib/firstRunPlan";
 import { playSfx } from "../../lib/sfx";
 import GpuNotice from "../GpuNotice";
 import HubTelemetryPreview from "../HubTelemetryPreview";
@@ -34,13 +35,23 @@ export default function FirstRun() {
   const [lastError, setLastError] = useState<string | null>(null);
 
   const failed = (e: unknown) => setError(t("firstRun.actionFailed", { error: e instanceof SetupError ? `${errText(e.code)} · ${e.detail}` : e instanceof Error ? e.message : String(e) }));
-  const loadReport = useCallback(() => api.firstRun().then((r) => { setReport(r); setMode(r.mode); setLastError(null); }, (e: Error) => setLastError(e.message)), []);
+  const ownAtStart = useRef<boolean | null>(null);
+  const imported = useRef(false);
+  const loadReport = useCallback(() => api.firstRun().then((r) => {
+    ownAtStart.current ??= r.minimum?.models_ready === true;
+    setReport(r);
+    setMode(r.mode);
+    setLastError(null);
+  }, (e: Error) => setLastError(e.message)), []);
   useEffect(() => { void loadReport(); }, [loadReport]);
 
   const onSettled = (job: { status: string; error?: string | null; errorCode?: string | null }, s: SetupStatus) => {
     void loadReport();
     if (job.status === "failed") useStore.getState().pushActivity(`${errText(job.errorCode)} · ${job.error ?? ""}`, "error");
-    if (job.status === "completed" && s.ready) { playSfx("success"); setStep("picture"); }
+    if (job.status === "completed" && s.ready) {
+      playSfx("success");
+      setStep((current) => (current === "download" ? "picture" : current));
+    }
   };
   const { status, adopt, refresh, downloading } = useSetupStatus(onSettled);
 
@@ -88,8 +99,9 @@ export default function FirstRun() {
   const folder = () => act(async () => {
     const picked = await api.setupBrowse();
     if (picked.picked) adopt(picked.status);
-    if (picked.errors.length > 0) throw new Error(picked.errors.join("; "));
+    if (picked.imported.length > 0) imported.current = true;
     await loadReport();
+    if (picked.errors.length > 0) throw new Error(picked.errors.join("; "));
   });
   const recheck = () => act(async () => { setReport(await api.firstRunRecheck()); });
   const lowMemory = (on: boolean) => act(async () => { setReport(await api.firstRunLowMemory(on)); });
@@ -122,9 +134,10 @@ export default function FirstRun() {
     );
   }
   if (step === "picture") {
-    const family = report.minimum?.family;
+    const family = report.minimum?.picture_family;
+    const done = () => void leave(howInstalled(ownAtStart.current === true, imported.current));
     return shell(family
-      ? <PictureStep family={family} onOpen={() => void leave("installed")} onSkip={() => void leave("installed")} />
+      ? <PictureStep family={family} onOpen={done} onSkip={done} />
       : <div className="mt-6 text-[13px]">{t("firstRun.notReady")}</div>);
   }
 

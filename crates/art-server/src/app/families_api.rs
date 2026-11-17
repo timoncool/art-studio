@@ -43,7 +43,7 @@ fn overview(state: &AppState) -> Value {
     let network = families::network(&state.models_root);
     let store = families::store();
     let disk = Folder::new(&state.repo_root);
-    let view = families::overview(store.current(), store.refreshes(), crate::engines::hw::total_vram(), &disk, &EngineRuns::of(&state.engines));
+    let view = families::overview(store.current(), store.refreshes(), crate::engines::hw::card_memory(), &disk, &EngineRuns::of(&state.engines));
     let mut answer = json!(view);
     answer["on_disk_bytes"] = json!(store.current().doc.files.iter().filter(|file| families::presence(file, &disk) != families::Presence::Missing).map(|file| file.bytes).sum::<u64>());
     answer["free_bytes"] = json!(crate::setup::free_bytes(&state.models_root));
@@ -93,7 +93,7 @@ fn wanted(doc: &Doc, target: Target<'_>, quant: Option<&str>, root: &Path) -> Re
         (Target::Set(id), Some(_)) if quant.is_some() => return Err(unknown_quant(id)),
         (_, Some(members)) => members,
     };
-    let (disk, vram) = (Folder::new(root), crate::engines::hw::total_vram());
+    let (disk, vram) = (Folder::new(root), crate::engines::hw::card_memory());
     let mut lists = Vec::new();
     for family in members {
         if family.variants.is_empty() {
@@ -182,6 +182,15 @@ fn install_now(doc: &Doc, root: &Path, models_root: &Path, downloads: &Downloads
     Ok(json!({ "download": job, "ids": ids, "bytes": plan.bytes + build_bytes, "free_bytes": crate::setup::free_bytes(models_root), "outdated": outdated, "unrecognised": unrecognised, "wont_run": wont_run }))
 }
 
+/// POST /families/install `{family | set, quant?, only?, update?}` — downloads everything the model or the set
+/// is missing as one job of the downloader: `{download, ids, bytes, free_bytes}`; `{installed: true}` when
+/// nothing is missing. `only` narrows it to the named downloads (one missing part; an empty list is refused); `update` also replaces the
+/// files that are an earlier revision, which without it are only listed in `outdated`; such a file is read
+/// first, and one that is not that revision is left as it is. A file the catalogue does not know at a place of
+/// the install is never fetched over: it is named in `unrecognised`, and when nothing else is left to fetch the
+/// request is refused with 409 `unrecognised_file`, as `/setup/download` does. `wont_run` names the
+/// models of the install that do not work in this build, each with its reason. An error carries its code as
+/// `error` and as `code`.
 pub(super) async fn install(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
     install_body(state, body).await
 }

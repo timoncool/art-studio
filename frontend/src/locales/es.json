@@ -1193,6 +1193,7 @@
     "total": "En total {{size}}",
     "free": "{{free}} libres en el disco",
     "nothingToFetch": "Todo lo necesario ya está en este equipo.",
+    "foundModel": "Ya hay en este equipo un modelo que funciona aquí: {{name}}. La primera imagen se hace con él y solo se descarga el motor.",
     "start": "Empezar la descarga",
     "lookMeanwhile": "Echar un vistazo mientras tanto",
     "folder": "Usar una carpeta que ya tiene modelos",

@@ -207,25 +207,57 @@ pub fn cuda13_verdict(compute: (u32, u32), cuda_driver: u32) -> Result<(), &'sta
 /// class of the registry; Linux: the first DRM card on PCI), named for the log, as YuE2 Studio finds it. None without
 /// one, and on a Mac, whose one build is the processor's. Probed once a process.
 pub fn display_adapter() -> Option<String> {
-    static ADAPTER: OnceLock<Option<String>> = OnceLock::new();
+    adapter().map(|(name, _)| name)
+}
+
+/// The memory of the display adapter, bytes; 0 when the system does not say or when it is an integrated one. None
+/// without an adapter.
+pub fn display_adapter_memory() -> Option<u64> {
+    adapter().map(|(_, bytes)| own_memory(bytes))
+}
+
+/// An adapter that reports less than this has no memory of its own: an integrated one, whose few hundred
+/// megabytes are a corner of the computer's memory, and which runs a model no better than the processor does.
+const OWN_MEMORY_FLOOR: u64 = 1 << 30;
+
+fn own_memory(bytes: u64) -> u64 {
+    if bytes >= OWN_MEMORY_FLOOR {
+        bytes
+    } else {
+        0
+    }
+}
+
+fn adapter() -> Option<(String, u64)> {
+    static ADAPTER: OnceLock<Option<(String, u64)>> = OnceLock::new();
     ADAPTER.get_or_init(probe_adapter).clone()
 }
 
+/// The memory of the card the sets and the first run are chosen for: the card CUDA computes on (NVML), else the
+/// display adapter's own memory, which is the card of the Vulkan build (AMD, Intel Arc). 0 — no card with memory
+/// of its own is known.
+pub fn card_memory() -> u64 {
+    match total_vram() {
+        0 => display_adapter_memory().unwrap_or(0),
+        bytes => bytes,
+    }
+}
+
 #[cfg(windows)]
-fn probe_adapter() -> Option<String> {
+fn probe_adapter() -> Option<(String, u64)> {
     use std::os::windows::process::CommandExt;
     const CLASS: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
     let query = |value: &str| -> Option<String> {
         let output = std::process::Command::new("reg").args(["query", CLASS, "/s", "/v", value]).creation_flags(0x0800_0000).output().ok()?;
         output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
     };
-    best_adapter(&query("DriverDesc")?, &query("HardwareInformation.qwMemorySize")?)
+    best_adapter_with_memory(&query("DriverDesc")?, &query("HardwareInformation.qwMemorySize")?)
 }
 
 /// Joins `reg query /s` listings of the adapter names and memory sizes by their subkey and keeps the adapter with the
 /// most memory that is not Microsoft's.
 #[cfg(any(windows, test))]
-fn best_adapter(names: &str, sizes: &str) -> Option<String> {
+fn best_adapter_with_memory(names: &str, sizes: &str) -> Option<(String, u64)> {
     fn values(listing: &str) -> Vec<(String, String)> {
         let mut key = String::new();
         let mut out = Vec::new();
@@ -249,11 +281,10 @@ fn best_adapter(names: &str, sizes: &str) -> Option<String> {
             (!name.starts_with("Microsoft")).then_some((name, bytes))
         })
         .max_by_key(|(_, bytes)| *bytes)
-        .map(|(name, _)| name)
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-fn probe_adapter() -> Option<String> {
+fn probe_adapter() -> Option<(String, u64)> {
     let mut cards: Vec<std::path::PathBuf> = std::fs::read_dir("/sys/class/drm")
         .ok()?
         .flatten()
@@ -271,12 +302,13 @@ fn probe_adapter() -> Option<String> {
             "10de" => "NVIDIA",
             _ => "PCI",
         };
-        Some(format!("{who} display adapter ({vendor}:{device})"))
+        let bytes = read("mem_info_vram_total").and_then(|v| v.parse().ok()).unwrap_or(0);
+        Some((format!("{who} display adapter ({vendor}:{device})"), bytes))
     })
 }
 
 #[cfg(target_os = "macos")]
-fn probe_adapter() -> Option<String> {
+fn probe_adapter() -> Option<(String, u64)> {
     None
 }
 
@@ -471,6 +503,20 @@ fn driver_api_probe(sym: impl Fn(&[u8]) -> *mut std::ffi::c_void) -> CudaProbe {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_adapter_with_the_most_memory_is_named_with_its_memory() {
+        let names = "HKEY_X\\0000\n    DriverDesc    REG_SZ    Microsoft Basic Display\nHKEY_X\\0001\n    DriverDesc    REG_SZ    AMD Radeon RX 7800 XT\nHKEY_X\\0002\n    DriverDesc    REG_SZ    Intel UHD\n";
+        let sizes = "HKEY_X\\0000\n    HardwareInformation.qwMemorySize    REG_QWORD    0x40000000\nHKEY_X\\0001\n    HardwareInformation.qwMemorySize    REG_QWORD    0x400000000\nHKEY_X\\0002\n    HardwareInformation.qwMemorySize    REG_QWORD    0x10000000\n";
+        assert_eq!(best_adapter_with_memory(names, sizes), Some(("AMD Radeon RX 7800 XT".to_string(), 16 << 30)));
+    }
+
+    #[test]
+    fn an_integrated_adapter_has_no_memory_of_its_own() {
+        assert_eq!(own_memory(256 << 20), 0);
+        assert_eq!(own_memory(0), 0);
+        assert_eq!(own_memory(8 << 30), 8 << 30);
+    }
 
     #[test]
     fn cuda13_needs_turing_and_a_cuda13_driver() {

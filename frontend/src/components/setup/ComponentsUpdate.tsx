@@ -23,7 +23,6 @@ const preselect = (s: SetupStatus) =>
   new Set(s.components.filter((c) => c.delivery === "download" && !c.installed && c.requirement !== "optional").map((c) => c.id));
 
 /** Required components without which the first run does not let go further, by name, for the hint. */
-
 function owedNames(s: SetupStatus): string {
   return s.components.filter((c) => c.requirement === "required" && !c.installed && c.delivery !== "external").map((c) => c.name).join(", ");
 }

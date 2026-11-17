@@ -1173,6 +1173,7 @@
     "total": "共 {{size}}",
     "free": "磁盘剩余 {{free}}",
     "nothingToFetch": "所需内容已在这台电脑上。",
+    "foundModel": "这台电脑上已有可在此运行的模型：{{name}}。第一张图片用它生成，只需下载引擎。",
     "start": "开始下载",
     "lookMeanwhile": "先随便看看",
     "folder": "指定已有模型的文件夹",

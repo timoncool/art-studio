@@ -10,7 +10,7 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use crate::families::{self, Doc, Fit, Folder, Minimum, Runs};
+use crate::families::{self, Disk, Doc, Fit, Folder, Minimum, Runs};
 use crate::setup::{self, DlError};
 
 pub(crate) use privacy::{consent_ids, privacy_table, Inputs as PrivacyInputs};
@@ -29,31 +29,91 @@ fn engine_builds(engine: &str) -> Vec<&'static str> {
     crate::models::engine_downloads(engine).into_iter().filter(|id| listed.iter().any(|component| component.id == *id)).collect()
 }
 
+/// What the first run installs and makes the first picture with: the least model, or a model that works here and is
+/// on disk whole already (`own`), for which only its engine build is owed.
+struct Chosen {
+    least: Minimum,
+    own: Option<Own>,
+}
+
+struct Own {
+    family: String,
+    name: String,
+    engine: String,
+}
+
+impl Chosen {
+    fn of(doc: &Doc, vram: u64, runs: &dyn Runs, disk: &dyn Disk, low_memory: bool) -> Option<Chosen> {
+        let least = families::minimum(doc, vram, runs, disk, low_memory)?;
+        let own = families::complete_model(doc, vram, runs, disk, Some(&least.family)).map(|family| Own { family: family.id.clone(), name: family.name.clone(), engine: family.engine.clone() });
+        Some(Chosen { least, own })
+    }
+
+    fn engine(&self) -> &str {
+        self.own.as_ref().map_or(self.least.engine.as_str(), |own| own.engine.as_str())
+    }
+
+    fn family(&self) -> &str {
+        self.own.as_ref().map_or(self.least.family.as_str(), |own| own.family.as_str())
+    }
+}
+
 /// The components a first run waits for in the local mode: the engine build and the files of the least model
-/// (`families::minimum`). Nothing when pictures are made in the cloud, when the computer cannot run the least
-/// model, or, for the files, when a model that works here is on disk already.
-pub(crate) fn gate_for(doc: &Doc, vram: u64, runs: &dyn Runs, root: &Path, mode: &str, low_memory: bool) -> Vec<String> {
+/// (`families::minimum`). Nothing when pictures are made in the cloud or when the computer cannot run the least
+/// model; when a model that works here is on disk whole, only the engine build it runs on.
+pub(crate) fn gate_for(doc: &Doc, vram: u64, runs: &dyn Runs, disk: &dyn Disk, mode: &str, low_memory: bool) -> Vec<String> {
     if mode != "local" {
         return Vec::new();
     }
-    let disk = Folder::new(root);
-    let Some(least) = families::minimum(doc, vram, runs, &disk, low_memory).filter(Minimum::runs_locally) else {
+    let Some(chosen) = Chosen::of(doc, vram, runs, disk, low_memory).filter(|chosen| chosen.least.runs_locally()) else {
         return Vec::new();
     };
-    let mut ids: Vec<String> = engine_builds(&least.engine).into_iter().map(str::to_string).collect();
-    if !families::any_complete(doc, vram, runs, &disk) {
-        ids.extend(least.files.iter().map(|file| file.id.clone()));
+    let mut ids: Vec<String> = engine_builds(chosen.engine()).into_iter().map(str::to_string).collect();
+    if chosen.own.is_none() {
+        ids.extend(chosen.least.files.iter().map(|file| file.id.clone()));
     }
     ids
 }
 
+/// The body of the install the first run's download starts: the model on disk when there is one (only its engine
+/// build is fetched), else the least model, in its smallest quantization when memory is low.
+pub(crate) fn install_target(doc: &Doc, vram: u64, runs: &dyn Runs, disk: &dyn Disk, low_memory: bool) -> Option<Value> {
+    let chosen = Chosen::of(doc, vram, runs, disk, low_memory)?;
+    Some(match chosen.own {
+        Some(own) => json!({ "family": own.family }),
+        None if low_memory => json!({ "family": chosen.least.family, "quant": chosen.least.quant }),
+        None => json!({ "family": chosen.least.family }),
+    })
+}
+
 /// `gate_for` on this computer.
 pub(crate) fn gate(root: &Path, models_root: &Path, runs: &dyn Runs, low_memory: bool) -> Vec<String> {
-    gate_for(families::doc(), crate::engines::hw::total_vram(), runs, root, crate::engines::selection::run_mode(models_root), low_memory)
+    gate_for(families::doc(), crate::engines::hw::card_memory(), runs, &Folder::new(root), crate::engines::selection::run_mode(models_root), low_memory)
 }
 
 fn gigabytes(bytes: u64) -> String {
     format!("{:.0}", bytes as f64 / (1u64 << 30) as f64)
+}
+
+/// The `minimum` of the report: what the run installs, and what is still owed for it. When a model that works here
+/// is on disk (`models_ready`), no file is owed, only the engine build, and `picture_family` names that model.
+fn minimum_view(chosen: &Chosen, family_name: &dyn Fn(&str) -> String, builds: Vec<Value>, build_bytes: u64, gated: bool) -> Value {
+    let least = &chosen.least;
+    let models_owed = if chosen.own.is_some() { 0 } else { least.bytes_missing() };
+    json!({
+        "set": least.set,
+        "family": least.family,
+        "name": family_name(&least.family),
+        "quant": least.quant,
+        "fit": least.fit,
+        "files": least.files,
+        "builds": builds,
+        "models_ready": chosen.own.is_some(),
+        "picture_family": chosen.family(),
+        "picture_name": chosen.own.as_ref().map_or_else(|| family_name(&least.family), |own| own.name.clone()),
+        "missing_bytes": models_owed + build_bytes,
+        "gated": gated,
+    })
 }
 
 /// The first run's account of this computer: the card, the set and the least model with its files and sizes, how
@@ -61,8 +121,9 @@ fn gigabytes(bytes: u64) -> String {
 pub(crate) fn report(doc: &Doc, machine: &Machine, runs: &dyn Runs, root: &Path, mode: &str, kept: &Saved, free_bytes: Option<u64>) -> Value {
     let disk = Folder::new(root);
     let set = families::recommended(doc, machine.vram, runs);
-    let least = families::minimum(doc, machine.vram, runs, &disk, kept.low_memory);
-    let verdict = match &least {
+    let chosen = Chosen::of(doc, machine.vram, runs, &disk, kept.low_memory);
+    let least = chosen.as_ref().map(|chosen| &chosen.least);
+    let verdict = match least {
         None => "cannot",
         Some(least) if !least.runs_locally() => "cannot",
         Some(_) if machine.vram == 0 => "slow",
@@ -70,9 +131,10 @@ pub(crate) fn report(doc: &Doc, machine: &Machine, runs: &dyn Runs, root: &Path,
     };
     let card = machine.gpu_name.clone().unwrap_or_default();
     let family_name = |id: &str| doc.family(id).map_or_else(|| id.to_string(), |family| family.name.clone());
-    let reason = match (&least, set) {
+    let reason = match (least, set) {
         (None, _) => t!("first-run-no-set"),
         (Some(least), _) if !least.runs_locally() => t!("first-run-too-small", card = card.clone(), gb = gigabytes(machine.vram), model = family_name(&least.family)),
+        (Some(_), Some(set)) if machine.vram == 0 && !card.is_empty() => t!("first-run-card-memory-unknown", card = card.clone(), set = set.name.clone()),
         (Some(_), Some(set)) if machine.vram == 0 => t!("first-run-no-card", set = set.name.clone()),
         (Some(_), Some(set)) => t!(
             "first-run-found",
@@ -85,9 +147,9 @@ pub(crate) fn report(doc: &Doc, machine: &Machine, runs: &dyn Runs, root: &Path,
     };
     let exits: &[&str] = if verdict == "cannot" { &["cloud", "look_around", "check_again"] } else { &["look_around"] };
     let manifest = setup::manifest();
-    let builds: Vec<Value> = least
+    let builds: Vec<Value> = chosen
         .iter()
-        .flat_map(|least| engine_builds(&least.engine))
+        .flat_map(|chosen| engine_builds(chosen.engine()))
         .filter_map(|id| manifest.iter().find(|component| component.id == id))
         .map(|component| {
             let status = setup::component_status(root, component);
@@ -95,19 +157,8 @@ pub(crate) fn report(doc: &Doc, machine: &Machine, runs: &dyn Runs, root: &Path,
         })
         .collect();
     let build_bytes: u64 = builds.iter().filter(|build| build["installed"] == json!(false)).filter_map(|build| build["bytes"].as_u64()).sum();
-    let minimum = least.as_ref().map(|least| {
-        json!({
-            "set": least.set,
-            "family": least.family,
-            "name": family_name(&least.family),
-            "quant": least.quant,
-            "fit": least.fit,
-            "files": least.files,
-            "builds": builds,
-            "missing_bytes": least.bytes_missing() + build_bytes,
-            "gated": !gate_for(doc, machine.vram, runs, root, mode, kept.low_memory).is_empty(),
-        })
-    });
+    let gated = !gate_for(doc, machine.vram, runs, &disk, mode, kept.low_memory).is_empty();
+    let minimum = chosen.as_ref().map(|chosen| minimum_view(chosen, &family_name, builds, build_bytes, gated));
     json!({
         "passed": kept.passed,
         "how": kept.how,

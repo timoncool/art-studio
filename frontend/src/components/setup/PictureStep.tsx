@@ -15,6 +15,8 @@ export default function PictureStep({ family, onOpen, onSkip }: { family: string
   useEffect(() => () => stop.current?.(), []);
 
   const create = () => {
+    stop.current?.();
+    stop.current = null;
     setMaking(true);
     setError(null);
     setWork(null);

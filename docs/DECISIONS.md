@@ -283,3 +283,11 @@ task is made whole again, a picture that was already made included. A task the s
     The first-run box starts unticked, leaving the first run records the box as it stands, and nothing records a
     choice on the person's behalf. Consents ("do not ask again" for downloads and for a model using the
     computer's memory) are kept in `consents.json` and taken back in Settings, Privacy.
+47. **A model on disk whole is the model of the first run.** When a model that works here is complete on disk
+    (the least model's family first, else the first in the catalogue), no file is owed: the gate, `missing_bytes`
+    and the download name only the engine build of that model's engine, the first picture is made with it
+    (`picture_family`), and the run is recorded as `own_models` when it was there at the start or imported.
+48. **The memory of the card that chooses the set is `hw::card_memory`:** NVML first, else the display adapter's
+    own memory (AMD, Intel Arc: the Vulkan build). An adapter that reports under 1 GiB is an integrated one with no
+    memory of its own and counts as no card, so it takes the processor path and is not told it cannot run.
+    CUDA memory budgets (the arbiter, `fit_to_vram`, the CUDA build choice) stay on NVML.

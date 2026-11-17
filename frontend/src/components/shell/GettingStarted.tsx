@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Circle, Download, ImagePlus, Loader2 } from "lucide-react";
-import { api, SetupError, type FirstRunReport } from "../../lib/api";
+import { api, SELECTION_CHANGED, SetupError, type FirstRunReport } from "../../lib/api";
 import { art } from "../../lib/art";
 import { startExample } from "../../lib/example";
 import { useStore } from "../../store";
@@ -19,10 +19,18 @@ export default function GettingStarted() {
   const [error, setError] = useState<string | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
 
+  const [mark, setMark] = useState(0);
+  useEffect(() => {
+    const again = () => setMark((n) => n + 1);
+    window.addEventListener(SELECTION_CHANGED, again);
+    return () => window.removeEventListener(SELECTION_CHANGED, again);
+  }, []);
+
   const done = made === true;
   useEffect(() => {
     if (done) return;
     let alive = true;
+    let timer = 0;
     const look = () => {
       Promise.all([api.firstRun(), art.works({ limit: 1 }, true), api.setupStatus()]).then(([first, works, setup]) => {
         if (!alive) return;
@@ -30,18 +38,19 @@ export default function GettingStarted() {
         setMade(works.works.length > 0);
         setDownloading(setup.active?.status === "downloading");
         setUnread(null);
+        if (first.mode !== "local") window.clearInterval(timer);
       }, (e: Error) => { if (alive) setUnread(e.message); });
     };
     look();
-    const timer = window.setInterval(look, EVERY_MS);
+    timer = window.setInterval(look, EVERY_MS);
     return () => { alive = false; window.clearInterval(timer); };
-  }, [done]);
+  }, [done, mark]);
 
   const least = report?.minimum;
   if (!report && unread) return <div role="alert" className="px-4 py-1.5 text-[12px] text-[var(--color-warn)] border-b border-[var(--color-border)] break-words">{t("strip.unread", { error: unread })}</div>;
   if (done || !report || !least || report.mode !== "local" || report.verdict === "cannot") return null;
   const engine = least.builds.every((build) => build.installed);
-  const models = least.files.every((file) => file.presence !== "missing");
+  const models = least.models_ready || least.files.every((file) => file.presence !== "missing");
   const say = (e: unknown) => setError(e instanceof SetupError ? `${e.detail}` : e instanceof Error ? e.message : String(e));
   const run = (work: () => Promise<unknown>) => {
     setWorking(true);
@@ -62,7 +71,7 @@ export default function GettingStarted() {
         {item(false, t("strip.picture"))}
       </ul>
       {engine && models ? (
-        <button type="button" disabled={working} onClick={() => run(async () => { await startExample(least.family, t("firstRun.examplePrompt")); setSection("create"); })}
+        <button type="button" disabled={working} onClick={() => run(async () => { await startExample(least.picture_family, t("firstRun.examplePrompt")); setSection("create"); })}
           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--color-accent-fill)] text-[var(--color-on-accent)] font-semibold disabled:opacity-40">
           {working ? <Loader2 size={12} className="animate-spin" /> : <ImagePlus size={12} />}{working ? t("strip.making") : t("strip.example")}
         </button>

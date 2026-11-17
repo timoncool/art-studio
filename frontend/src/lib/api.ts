@@ -90,6 +90,7 @@ export type FirstRunReport = {
   minimum: null | {
     set: string; family: string; name: string; quant: string; fit: string; files: FirstRunFile[];
     builds: { id: string; name: string; bytes: number; installed: boolean }[]; missing_bytes: number; gated: boolean;
+    models_ready: boolean; picture_family: string; picture_name: string;
   };
   sets: FirstRunSet[];
 };

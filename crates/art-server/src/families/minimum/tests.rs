@@ -90,7 +90,15 @@ fn low_memory_takes_the_smallest_quantization() {
 
 #[test]
 fn a_model_on_disk_whole_is_enough_whichever_it_is() {
-    assert!(!any_complete(doc(), 24 * GIB, &Every, &Empty));
-    assert!(any_complete(doc(), 24 * GIB, &Every, &Full(doc())));
-    assert!(!any_complete(doc(), 24 * GIB, &Only("nothing-here"), &Full(doc())), "a model no engine runs is not a model that works here");
+    assert!(complete_model(doc(), 24 * GIB, &Every, &Empty, None).is_none());
+    assert!(complete_model(doc(), 24 * GIB, &Every, &Full(doc()), None).is_some());
+    assert!(complete_model(doc(), 24 * GIB, &Only("nothing-here"), &Full(doc()), None).is_none(), "a model no engine runs is not a model that works here");
+}
+
+#[test]
+fn the_model_asked_for_is_taken_when_it_is_whole() {
+    let named = complete_model(doc(), 24 * GIB, &Every, &Full(doc()), Some("flux3-klein")).unwrap();
+    assert_eq!(named.id, "flux3-klein");
+    let only = complete_model(doc(), 24 * GIB, &Only("qwen-image-21-turbo"), &Full(doc()), Some("flux3-klein")).unwrap();
+    assert_eq!(only.id, "qwen-image-21-turbo", "a preferred model that does not work here is not taken");
 }

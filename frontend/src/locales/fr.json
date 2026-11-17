@@ -1193,6 +1193,7 @@
     "total": "Au total {{size}}",
     "free": "{{free}} libres sur le disque",
     "nothingToFetch": "Tout le nécessaire est déjà sur cet ordinateur.",
+    "foundModel": "Un modèle qui fonctionne ici est déjà sur cet ordinateur : {{name}}. La première image est faite avec lui et seul le moteur est téléchargé.",
     "start": "Lancer le téléchargement",
     "lookMeanwhile": "Jeter un œil en attendant",
     "folder": "Utiliser un dossier qui contient déjà des modèles",

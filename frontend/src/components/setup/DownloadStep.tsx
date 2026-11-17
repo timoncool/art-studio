@@ -4,6 +4,8 @@ import type { DownloadJob, FirstRunReport, SetupStatus } from "../../lib/api";
 import ModelsFolder from "../ModelsFolder";
 import { fmtBytes } from "../../lib/format";
 import DownloadProgress from "../DownloadProgress";
+import { downloadPlan } from "../../lib/firstRunPlan";
+import { takenFromLabel } from "../../lib/programs";
 
 const CAN = ["create", "edit", "lora", "library"] as const;
 
@@ -22,24 +24,20 @@ export default function DownloadStep({ report, status, active, busy, onStart, on
   onBack: () => void;
 }) {
   const { t } = useTranslation();
-  const least = report.minimum;
   const running = active?.status === "downloading";
-  const missing = least?.missing_bytes ?? 0;
+  const { rows, missing, found } = downloadPlan(report, t("firstRun.engine"), status?.components ?? []);
   const noSpace = report.free_bytes != null && missing > report.free_bytes;
-  const rows = [
-    ...(least?.builds ?? []).map((build) => ({ id: build.id, name: `${t("firstRun.engine")}: ${build.name}`, bytes: build.bytes, done: build.installed })),
-    ...(least?.files ?? []).map((file) => ({ id: file.id, name: file.name, bytes: file.bytes, done: file.presence !== "missing" })),
-  ];
   return (
     <div className="mt-6 space-y-4">
       <h2 className="text-lg font-bold">{t("firstRun.downloadTitle")}</h2>
       <p className="text-[14px] text-[var(--color-muted)]">{t("firstRun.downloadLead")}</p>
       {active && active.status !== "completed" && <DownloadProgress job={active} onPause={onPause} onResume={onResume} />}
+      {found && <p className="text-[13px]">{t("firstRun.foundModel", { name: found })}</p>}
       <ul className="space-y-1.5">
         {rows.map((row) => (
           <li key={row.id} className="flex items-center gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[13px]">
             <span className="w-4 shrink-0 text-[var(--color-accent)]">{row.done && <Check size={15} strokeWidth={3} />}</span>
-            <span className="min-w-0 flex-1 truncate">{row.name}</span>
+            <span className="min-w-0 flex-1 truncate">{row.name}{row.takenFrom && <span className="ml-2 text-[11px] text-[var(--color-accent)]">{takenFromLabel(t, row.takenFrom)}</span>}</span>
             <span className="mono text-[11px] text-[var(--color-muted)]">{fmtBytes(row.bytes)}</span>
           </li>
         ))}

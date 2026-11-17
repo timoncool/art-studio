@@ -47,12 +47,13 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   build), `families_refresh` (fetch the catalogue now; nothing is asked in the
   mode without the network, setting `offline`).
 - The first run: `first_run_status` (the card and its memory, the set offered, the least model to start with with
-  its files, engine builds and `missing_bytes`, `verdict` ready / slow / cannot with the reason in words and the
+  its files, engine builds and `missing_bytes` (only the engine when `models_ready`: a model that works here is
+  on disk whole and `picture_family` names it), `verdict` ready / slow / cannot with the reason in words and the
   `exits` of a computer that cannot run it, the run mode, `low_memory`, `passed` and `how`, and every set with its
   marks), `first_run_recheck` (look at the card and driver again), `first_run_set_mode` (local, cloud or mixed;
   cloud and mixed leave the first run and need a key: `openrouter_set_key`), `first_run_set_low_memory` (the first
   model is the smallest quantization), `first_run_download` (the least model with its engine build as one
-  download), `first_run_download_set` (the whole set offered for the card), `first_run_finish` (`how`: installed,
+  download; the engine build alone when a model that works here is on disk), `first_run_download_set` (the whole set offered for the card), `first_run_finish` (`how`: installed,
   look_around, cloud, mixed, own_models). `privacy_status` says what leaves the computer, where to, whether it is on
   and how to turn it off, and which consents were given; `consent_set` gives one (`download`, `memory`) or takes it
   back. Nothing goes to the studios' hub until the person ticks the statistics box.

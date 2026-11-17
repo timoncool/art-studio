@@ -208,12 +208,13 @@ mod tests {
 
     #[tokio::test]
     async fn nothing_is_sent_to_the_hub_until_the_box_is_ticked() {
+        let mut env = crate::test_env::EnvGuard::take().await;
         let (url, seen) = fake_hub().await;
         let reports = || seen.lock().unwrap().iter().filter(|(method, _)| method != "GET").count();
         let data = tempfile::tempdir().unwrap();
-        std::env::set_var("TIMONCOOL_SHARED_DIR", data.path().join("shared"));
+        env.set("TIMONCOOL_SHARED_DIR", data.path().join("shared"));
         for name in ["STUDIO_HUB_URL", "DO_NOT_TRACK", "STUDIO_TELEMETRY"] {
-            std::env::remove_var(name);
+            env.remove(name);
         }
         let hub = studio_hub_client::Hub::new(studio_hub_client::HubConfig {
             app: "art".into(),
