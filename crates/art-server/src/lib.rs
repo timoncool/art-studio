@@ -16,6 +16,7 @@ mod models;
 mod platform;
 mod projects;
 mod prompts;
+mod runs;
 mod setup;
 #[cfg(test)]
 mod test_env;

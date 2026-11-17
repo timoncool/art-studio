@@ -45,6 +45,8 @@ export-pick-folder = Dónde guardar los resultados
 jobs-wait-not-number = wait: se esperaba un número de segundos
 setup-comp-sd-engine-vulkan-name = Motor de imágenes, Vulkan
 setup-comp-sd-engine-vulkan-purpose = Crea las imágenes: stable-diffusion.cpp para cualquier tarjeta gráfica con controlador Vulkan
+setup-comp-sd-engine-cuda12-name = Motor de imágenes, CUDA 12
+setup-comp-sd-engine-cuda12-purpose = Crea las imágenes: stable-diffusion.cpp para tarjetas NVIDIA, la compilación más rápida para ellas
 setup-comp-cuda12-runtime-name = Bibliotecas de CUDA 12
 setup-comp-cuda12-runtime-purpose = Las necesita el motor de imágenes para calcular en tarjetas NVIDIA
 setup-comp-nvidia-driver-name = Controlador NVIDIA
@@ -148,12 +150,21 @@ engine-unsupported = Este modelo no puede hacerlo: { $feature }.
 engine-unknown-family = El motor no conoce la familia de modelos { $family }.
 engine-geometry-refused = El modelo no admite el tamaño { $width }×{ $height }. Admite { $alt_width }×{ $alt_height }.
 engine-bad-request = La solicitud tiene un error en { $field }: { $detail }
+engine-strength-above-max = Este modelo redibuja una imagen con una fuerza de { $max } % como máximo: con más, descartaría la imagen y empezaría desde ruido. Ponga la fuerza en { $max } % o menos.
+engine-out-of-range = { $range ->
+    [max] El ajuste { $field } admite valores hasta { $max }.
+    [min] El ajuste { $field } admite valores desde { $min }.
+   *[both] El ajuste { $field } admite valores de { $min } a { $max }.
+}
 engine-not-loaded = No hay ningún modelo cargado.
 engine-missing-file = Falta un archivo del modelo: { $path }
 engine-unreadable-file = El motor no puede leer este archivo: { $path }. { $detail }
 engine-out-of-memory = No hay memoria suficiente para esta imagen: necesita { $needed } GB y el modelo dispone de { $budget } GB.
 engine-unavailable = El motor no puede funcionar en este equipo: { $detail }
 engine-failed = El motor se detuvo con un error: { $detail }
+engine-device-lost = La tarjeta gráfica dejó de responder; en una tarjeta casi llena significa que el controlador rechazó una petición de memoria. Deje más memoria de la tarjeta libre en los ajustes de memoria y cree la imagen de nuevo. { $detail }
+engine-hires-not-applied = La segunda pasada a mayor tamaño no se hizo y la imagen habría quedado pequeña: { $detail }. Cree la imagen sin la segunda pasada o con otra escala.
+engine-upscale-unchanged = El ampliador devolvió la imagen sin ampliarla: { $detail }. Puede que el archivo no sea un ampliador que el motor pueda usar; elija otro.
 create-unknown-model = No existe el modelo { $model }.
 create-bad-count = Una tarea crea de 1 a { $max } imágenes.
 create-bad-raw = El modelo no tiene el ajuste { $key }.

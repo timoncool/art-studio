@@ -45,6 +45,8 @@ export-pick-folder = Où enregistrer les résultats
 jobs-wait-not-number = wait : un nombre de secondes était attendu
 setup-comp-sd-engine-vulkan-name = Moteur d'images, Vulkan
 setup-comp-sd-engine-vulkan-purpose = Crée les images : stable-diffusion.cpp pour toute carte graphique avec un pilote Vulkan
+setup-comp-sd-engine-cuda12-name = Moteur d'images, CUDA 12
+setup-comp-sd-engine-cuda12-purpose = Crée les images : stable-diffusion.cpp pour les cartes NVIDIA, la version la plus rapide pour elles
 setup-comp-cuda12-runtime-name = Bibliothèques CUDA 12
 setup-comp-cuda12-runtime-purpose = Le moteur d'images en a besoin pour calculer sur les cartes NVIDIA
 setup-comp-nvidia-driver-name = Pilote NVIDIA
@@ -148,12 +150,21 @@ engine-unsupported = Ce modèle ne sait pas le faire : { $feature }.
 engine-unknown-family = Le moteur ne connaît pas la famille de modèles { $family }.
 engine-geometry-refused = Le modèle n'accepte pas la taille { $width }×{ $height }. Il accepte { $alt_width }×{ $alt_height }.
 engine-bad-request = La demande contient une erreur dans { $field } : { $detail }
+engine-strength-above-max = Ce modèle redessine une image avec une force de { $max } % au plus : au-delà, il abandonnerait l'image et partirait du bruit. Réglez la force sur { $max } % ou moins.
+engine-out-of-range = { $range ->
+    [max] Le réglage { $field } accepte des valeurs jusqu'à { $max }.
+    [min] Le réglage { $field } accepte des valeurs à partir de { $min }.
+   *[both] Le réglage { $field } accepte des valeurs de { $min } à { $max }.
+}
 engine-not-loaded = Aucun modèle n'est chargé.
 engine-missing-file = Il manque un fichier du modèle : { $path }
 engine-unreadable-file = Le moteur ne peut pas lire ce fichier : { $path }. { $detail }
 engine-out-of-memory = Mémoire insuffisante pour cette image : il faut { $needed } Go, le modèle dispose de { $budget } Go.
 engine-unavailable = Le moteur ne peut pas fonctionner sur cet ordinateur : { $detail }
 engine-failed = Le moteur s'est arrêté sur une erreur : { $detail }
+engine-device-lost = La carte graphique a cessé de répondre ; sur une carte presque pleine, cela veut dire que le pilote a abandonné une demande de mémoire. Laissez plus de mémoire de la carte libre dans les réglages de mémoire et refaites l'image. { $detail }
+engine-hires-not-applied = La seconde passe à une taille plus grande n'a pas eu lieu et l'image serait restée petite : { $detail }. Faites l'image sans seconde passe ou avec une autre échelle.
+engine-upscale-unchanged = L'agrandisseur a rendu l'image sans l'agrandir : { $detail }. Le fichier n'est peut-être pas un agrandisseur utilisable par le moteur ; choisissez-en un autre.
 create-unknown-model = Le modèle { $model } n'existe pas.
 create-bad-count = Une tâche crée de 1 à { $max } images.
 create-bad-raw = Le modèle n'a pas de réglage { $key }.

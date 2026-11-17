@@ -79,7 +79,12 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   a file that is not one is refused and nothing is made), `project_board_create`, `project_board_update` (rename, add, remove, order)
   and `project_board_delete`; `prompt_history` (the latest 100 prompts, of all work or of one project, with a
   search).
-- Engines: `engines_status`, `engine_unload`.
+- Engines: `engines_status`, `engine_unload`, `runs_list` (the run journal: load, step and decode times, the memory at
+  the peak and how it was seen (`peak_source`: `engine` counted by the engine itself, `process` the driver's count of
+  the program, `card` the card's use above what other programs held), the plan beforehand, the settings the engine really applied, medians by model, build and
+  size; the seconds `image_plan` gives come from these and are null until a run of the same model, size, build and
+  number of reference pictures was made, and for a request with a LoRA or a setting of the model's own changed). The answer also carries `unreadable_lines` (lines of the file that did not read) and `read_error` (why an
+  existing journal file could not be read at all; null when it read or did not exist yet).
 - Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
 - The queue: `queue_status`, `queue_pause` (finish the picture in hand, take no new one), `queue_resume`,
   `queue_cancel_all`, `queue_save` and `queue_load` (the waiting tasks to a file and back, to run later),
@@ -119,7 +124,17 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 4. `work_image` to see it. To change it, `image_create` again with `source_work` and an operation: `refine`
    redraws it by `strength`, `fill` redraws what a mask covers (`mask_input` from `input_add`), `extend` adds new
    edges (`extend_left` and the other sides, in pixels), `upscale` enlarges it. Every result is a new work;
-   nothing is overwritten, and what a mask does not cover stays as it was, bit for bit.
+   nothing is overwritten, and what a mask does not cover stays as it was, bit for bit. A `refine` runs exactly the
+   `steps` asked for at any `strength`; a refine above the model's `caps.max_refine_strength` (0.95 for the
+   engine's models: at 1 the source would be dropped) is refused with `bad_request` and `details.field`
+   `source.strength`, `details.max` the limit, never run weaker than asked. A model's own setting (`raw`) outside
+   its `params` range is refused the same way, with `details.min` and `details.max`. With a model
+   whose `caps.references` is above 0, an `edit` changes the source by the prompt's words and takes the source as
+   its first reference (FLUX.3 Image Klein takes up to four references beside the source).
+5. A model's own settings (`raw`, the keys of its `params` in `image_models`): `hires_scale` above 1 makes the
+   picture at the size asked and then redraws it larger in a second pass (`hires_denoise`, `hires_steps`; the
+   result is the enlarged size), `cache_mode: easycache` with `cache_threshold` reuses steps that change little, for
+   a model whose `caps.step_cache` is true. `runs_list` then shows what each run took.
 
 ## Writing a prompt that makes many
 

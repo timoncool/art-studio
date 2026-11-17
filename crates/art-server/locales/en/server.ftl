@@ -45,6 +45,8 @@ export-pick-folder = Where to save the results
 jobs-wait-not-number = wait: a number of seconds was expected
 setup-comp-sd-engine-vulkan-name = Picture engine, Vulkan
 setup-comp-sd-engine-vulkan-purpose = Makes the pictures: stable-diffusion.cpp for any graphics card with a Vulkan driver
+setup-comp-sd-engine-cuda12-name = Picture engine, CUDA 12
+setup-comp-sd-engine-cuda12-purpose = Makes the pictures: stable-diffusion.cpp for NVIDIA cards, the fastest build for them
 setup-comp-cuda12-runtime-name = CUDA 12 runtime
 setup-comp-cuda12-runtime-purpose = Libraries the picture engine needs to compute on NVIDIA cards
 setup-comp-nvidia-driver-name = NVIDIA driver
@@ -148,12 +150,21 @@ engine-unsupported = This model cannot do it: { $feature }.
 engine-unknown-family = The engine does not know the model family { $family }.
 engine-geometry-refused = The model does not take the size { $width }×{ $height }. It takes { $alt_width }×{ $alt_height }.
 engine-bad-request = The request is wrong in { $field }: { $detail }
+engine-strength-above-max = This model redraws a picture at a strength of at most { $max } %: stronger, it would drop the picture and start from noise. Set the strength to { $max } % or less.
+engine-out-of-range = { $range ->
+    [max] The setting { $field } takes values up to { $max }.
+    [min] The setting { $field } takes values from { $min }.
+   *[both] The setting { $field } takes values from { $min } to { $max }.
+}
 engine-not-loaded = No model is loaded.
 engine-missing-file = A file of the model is missing: { $path }
 engine-unreadable-file = The engine cannot read this file: { $path }. { $detail }
 engine-out-of-memory = Not enough memory for this picture: it needs { $needed } GB, the model may take { $budget } GB.
 engine-unavailable = The engine cannot run on this computer: { $detail }
 engine-failed = The engine stopped with an error: { $detail }
+engine-device-lost = The graphics card stopped answering, which on a card that is nearly full means the driver gave up on a memory request. Leave more of the card's memory free in the memory settings and make the picture again. { $detail }
+engine-hires-not-applied = The second pass at a larger size did not happen and the picture would have stayed small: { $detail }. Make the picture without the second pass or with another scale.
+engine-upscale-unchanged = The upscaler returned the picture without enlarging it: { $detail }. The file may not be an upscaler the engine can use; choose another one.
 create-unknown-model = There is no model { $model }.
 create-bad-count = One task makes from 1 to { $max } pictures.
 create-bad-raw = The model has no setting { $key }.

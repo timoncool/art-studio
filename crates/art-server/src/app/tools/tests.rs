@@ -132,6 +132,18 @@ fn reached_by(tool: &Tool, file: &std::path::Path) -> Vec<(String, String)> {
 }
 
 #[test]
+fn no_route_takes_the_folder_of_the_window_files() {
+    // the window's build puts its files under `static/` (vite `build.assetsDir`); a route there would answer them
+    let routes = router_routes();
+    assert!(routes.len() > 30, "build_router read: {routes:?}");
+    for (_, path) in &routes {
+        assert!(!(path == "/static" || path.starts_with("/static/")), "the route {path} takes the window's files");
+    }
+    let vite = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../frontend/vite.config.ts")).unwrap();
+    assert!(vite.contains("assetsDir: \"static\""), "the window's build no longer puts its files under static/");
+}
+
+#[test]
 fn every_route_is_a_tool() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("clip.wav");
