@@ -26,6 +26,15 @@ describe("a LoRA the plan refuses", () => {
     expect(useLora.getState().entries.find((one) => one.asset === "lora-b")?.enabled).toBe(true);
   });
 
+  it("takes a refusal of any kind that names a LoRA the window did not already hold against", () => {
+    useLora.setState({ entries: [entry("lora-a")], phase: "ready", assets: [{ id: "lora-a" }] as never });
+    useCreate.setState({ plan: { state: "refused", text: "The LoRA lora-a is not installed.", refusal: { code: "lora_not_installed", asset: "lora-a" } } });
+    expect(problemsOf(klein).filter((one) => one.id.endsWith(".refused")).map((one) => one.id)).toEqual(["lora.lora-a.refused"]);
+    // a LoRA the window already holds against (gone from the assets) keeps that problem alone
+    useLora.setState({ assets: [] as never });
+    expect(problemsOf(klein).map((one) => one.id)).toEqual(["lora.lora-a.missing"]);
+  });
+
   it("says nothing when the refused LoRA is not on the stack any more", () => {
     useLora.setState({ entries: [entry("lora-b")], phase: "ready", assets: [{ id: "lora-b" }] as never });
     useCreate.setState({ plan: { state: "refused", text: "x", refusal: { code: "lora_not_applied", asset: "lora-a" } } });

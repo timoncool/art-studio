@@ -19,7 +19,8 @@ export default function RunJournal() {
     .finally(() => setLoading(false)), []);
   useEffect(() => { void fetchRuns(); }, [fetchRuns]);
   const load = () => { setLoading(true); void fetchRuns(); };
-  const revealLogs = () => { postCoded("/diagnostics/logs/reveal", {}).catch((e: unknown) => setProblem(shown(e))); };
+  const [logsProblem, setLogsProblem] = useState<Shown | null>(null);
+  const revealLogs = () => { setLogsProblem(null); postCoded("/diagnostics/logs/reveal", {}).catch((e: unknown) => setLogsProblem(shown(e))); };
   const actions = [{ label: t("runs.refresh"), run: load }, { label: t("diag.logs"), run: revealLogs }];
   const btn = "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] text-[12px] hover:border-[var(--color-accent)] disabled:opacity-40";
   const operations: Record<string, string> = {
@@ -42,15 +43,16 @@ export default function RunJournal() {
         </button>
       </div>
       {problem && <Problem className="mb-2" problem={{ text: t("runs.problem", { detail: problem.text }), code: problem.code }} actions={actions} />}
+      {logsProblem && <Problem className="mb-2" problem={logsProblem} actions={[{ label: t("diag.logs"), run: revealLogs }]} />}
       {journal?.read_error && <Problem className="mb-2" problem={{ text: t("runs.unreadable", { detail: journal.read_error }), code: null }} actions={actions} />}
       {journal && journal.unreadable_lines > 0 && <p className="mb-2 text-[11px] text-[var(--color-warn)]">{t("runs.badLines", { count: journal.unreadable_lines })}</p>}
       {!journal && !problem && <Loader2 size={14} className="animate-spin text-[var(--color-muted)]" />}
       {journal && journal.runs.length === 0 && !journal.read_error && <p className="text-[12px] text-[var(--color-muted)]">{t("runs.empty")}</p>}
       {journal && journal.summary.length > 0 && (
         <>
-        <h5 className="mb-1 text-[11px] text-[var(--color-muted)]">{t("runs.medians")}</h5>
+        <h5 id="runs-medians" className="mb-1 text-[11px] text-[var(--color-muted)]">{t("runs.medians")}</h5>
         <div className="mb-3 overflow-x-auto rounded-lg border border-[var(--color-border)]">
-          <table className="w-full mono text-[11px]">
+          <table className="w-full mono text-[11px]" aria-labelledby="runs-medians">
             <thead><tr>
               <th scope="col" className={head}>{t("runs.col.model")}</th><th scope="col" className={head}>{t("runs.col.quant")}</th><th scope="col" className={head}>{t("runs.col.build")}</th>
               <th scope="col" className={number}>{t("runs.col.size")}</th><th scope="col" className={number}>{t("runs.col.runs")}</th><th scope="col" className={number}>{t("runs.col.load")}</th>
@@ -75,9 +77,9 @@ export default function RunJournal() {
         </div>
         </>
       )}
-      {journal && journal.runs.length > 0 && <h5 className="mb-1 text-[11px] text-[var(--color-muted)]">{t("runs.last")}</h5>}
+      {journal && journal.runs.length > 0 && <h5 id="runs-last" className="mb-1 text-[11px] text-[var(--color-muted)]">{t("runs.last")}</h5>}
       {journal && journal.runs.length > 0 && (
-        <ul className="grid gap-1.5">
+        <ul className="grid gap-1.5" aria-labelledby="runs-last">
           {newestFirst(journal.runs).map((run) => (
             <li key={`${run.work}|${run.at}`} className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5 text-[11px]">
               <div className="flex flex-wrap gap-x-3 gap-y-0.5 mono">

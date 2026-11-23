@@ -103,8 +103,9 @@ export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
     if (state.prompt.trim() === "") add("empty-prompt", { key: "create.launch.problem.emptyPrompt" }, { words: { key: "create.launch.fix.writePrompt" }, run: fixes.focusPrompt });
     // a model that cannot run is refused by the plan too: that is one reason, not two
     if (!model || model.unavailable) return [...found, ...state.sections];
-    // a refusal that names an asset of the form is said by the section that holds it, with its own fix
-    if (plan.state === "refused" && !plan.refusal.asset) {
+    // a refusal that names an asset is left to the section that said it, with its own fix; one no section said stays here
+    const said = plan.state === "refused" && !!plan.refusal.asset && state.sections.some((problem) => problem.blocks && problem.id.includes(`.${plan.refusal.asset}.`));
+    if (plan.state === "refused" && !said) {
       const size = plan.refusal.alternative;
       add("refused", { key: "create.launch.problem.refused", values: { text: plan.text } },
         size ? { words: { key: "create.launch.fix.useSize", values: { width: size.width, height: size.height } }, run: () => fixes.useSize(size) } : undefined);
