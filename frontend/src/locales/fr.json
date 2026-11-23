@@ -2124,7 +2124,7 @@
       "refusedForeign": "Le catalogue téléchargé n'a pas été retenu : il ne vient pas d'Art Studio ou a été modifié après sa signature. Le catalogue actuel reste en service et tout ce qui est installé fonctionne. Cliquez sur « Actualiser le catalogue » plus tard.",
       "refusedKept": "Le catalogue téléchargé n'a pas été retenu : il contient une erreur. Le catalogue actuel reste en service et tout ce qui est installé fonctionne. Cliquez sur « Actualiser le catalogue » plus tard.",
       "refusedNewer": "Le nouveau catalogue est fait pour une version plus récente d'Art Studio. Le catalogue actuel reste en service et tout ce qui est installé fonctionne. Mettez le programme à jour pour l'obtenir.",
-      "refusedNotKept": "Le nouveau catalogue n'a pas pu être enregistré sur cet ordinateur : pas de place ou pas d'accès au dossier de données. Le catalogue actuel reste en service. Libérez de la place, puis cliquez sur « Actualiser le catalogue ».",
+      "refusedNotKept": "Le nouveau catalogue n'a pas pu être enregistré sur cet ordinateur : pas de place ou pas d'accès au dossier de données. Le catalogue actuel reste en service. Libérez de la place ou vérifiez l'accès au dossier de données, puis cliquez sur « Actualiser le catalogue ».",
       "notPublished": "Il n'y a pas encore de nouveau catalogue. Le catalogue actuel reste en service ; rien à faire.",
       "recommended": "Recommandé pour votre carte",
       "recommendedHint": "Le meilleur ensemble qui fonctionne dans cette version et tient dans la mémoire de votre carte",

@@ -20,6 +20,8 @@ pub(crate) struct Build {
     pub(crate) backend: BackendId,
     pub(crate) dir: &'static str,
     pub(crate) beside: &'static [&'static str],
+    /// The release of the catalogue this build is of.
+    pub(crate) version: &'static str,
 }
 
 /// The builds of this platform the catalogue in use publishes.
@@ -82,9 +84,9 @@ pub(crate) fn pending_updates(root: &Path, settings: &Settings) -> Vec<Pending> 
         .collect()
 }
 
-/// The revision the manifest of this release lists for a component.
+/// The release the catalogue in use lists for a component.
 pub(crate) fn listed_commit(component: &str) -> Option<String> {
-    crate::setup::manifest().into_iter().find(|c| c.id == component).and_then(|c| c.files.first().and_then(|file| commit_of_url(file.url)))
+    build_of(component).map(|build| build.version.to_string())
 }
 
 /// A folder of the person's own that holds an engine's library.
@@ -128,8 +130,14 @@ impl Settings {
     }
 }
 
-/// The revision of an engine's build as its download address names it: `.../engine-b0d4b74/sd-b0d4b74-...`.
+/// The release a build's address is of: the catalogue's release that publishes this address, else the revision the
+/// address names (`.../engine-b0d4b74/sd-b0d4b74-...`), as builds installed before the catalogue named releases.
 pub(crate) fn commit_of_url(url: &str) -> Option<String> {
+    let doc = crate::families::doc();
+    let listed = doc.engines.values().flat_map(|engine| &engine.releases).find(|release| release.builds.iter().any(|build| build.program.url == url));
+    if let Some(release) = listed {
+        return Some(release.version.clone());
+    }
     let tag = url.split('/').find_map(|part| part.strip_prefix("engine-"))?;
     (!tag.is_empty() && tag.chars().all(|c| c.is_ascii_hexdigit())).then(|| tag.to_string())
 }

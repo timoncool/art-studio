@@ -435,6 +435,8 @@ pub(crate) fn parse(text: &str) -> Result<Doc, Refused> {
     let version = serde_json::from_str::<serde_json::Value>(text).map_err(|error| Refused::new("bad_json", error.to_string()))?;
     match version.get("schema_version").and_then(serde_json::Value::as_u64) {
         Some(version) if version == u64::from(SCHEMA_VERSION) => {}
+        // a newer schema is for a newer program; an older one is a document this program was never meant to read
+        Some(version) if version < u64::from(SCHEMA_VERSION) => return Err(Refused::new("schema_old", format!("the document is of schema {version}, this build reads {SCHEMA_VERSION}"))),
         other => return Err(Refused::new("schema_version", format!("the document is of schema {other:?}, this build reads {SCHEMA_VERSION}"))),
     }
     let doc: Doc = serde_json::from_value(version).map_err(|error| Refused::new("bad_document", error.to_string()))?;

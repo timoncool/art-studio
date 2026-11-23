@@ -600,4 +600,11 @@ task is made whole again, a picture that was already made included. A task the s
     C API, a moved address, new weights or a new set are a new signed catalogue (`scripts/publish-components.ps1`);
     a new protocol or a new kind of engine is a new adapter, a release of the program. The repository is private
     until the release (point 11), so nothing is served yet: the window says so with what to do, and the shipped
-    catalogue works without the network.
+    catalogue works without the network. As YuE2 does (Fable's review, 23 Nov): each kind of computing of a
+    platform comes from the newest release that has a build of it, so a release built for one platform or card
+    does not take the engine away from the others; a build's release is the catalogue's `version`, not a part of
+    its address (a moved or mirrored file stays the same release); a fetched document that leaves this platform
+    no build of an engine the shipped one has is refused (`engine_missing`); the adapter asks for its builds each
+    time (`SdcppEngine::listing`), so a new kind of computing of a newer catalogue is offered without a restart;
+    and a published release never leaves the catalogue (`withdrawn` stops offering it), which the publishing
+    script checks, so a build someone holds or went back to keeps loading.

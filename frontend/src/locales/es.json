@@ -2124,7 +2124,7 @@
       "refusedForeign": "El catálogo descargado no se aceptó: no es de Art Studio o se modificó después de firmarlo. Se sigue usando el catálogo actual y todo lo instalado funciona. Pulsa «Actualizar el catálogo» más tarde.",
       "refusedKept": "El catálogo descargado no se aceptó: contiene un error. Se sigue usando el catálogo actual y todo lo instalado funciona. Pulsa «Actualizar el catálogo» más tarde.",
       "refusedNewer": "El catálogo nuevo está hecho para una versión más reciente de Art Studio. Se sigue usando el catálogo actual y todo lo instalado funciona. Actualiza el programa para obtenerlo.",
-      "refusedNotKept": "No se pudo guardar el catálogo nuevo en este equipo: no hay espacio o acceso a la carpeta de datos. Se sigue usando el catálogo actual. Libera espacio y pulsa «Actualizar el catálogo».",
+      "refusedNotKept": "No se pudo guardar el catálogo nuevo en este equipo: no hay espacio o acceso a la carpeta de datos. Se sigue usando el catálogo actual. Libera espacio o revisa el acceso a la carpeta de datos y pulsa «Actualizar el catálogo».",
       "notPublished": "Todavía no hay un catálogo nuevo. Se sigue usando el actual; no hace falta hacer nada.",
       "recommended": "Recomendado para tu tarjeta",
       "recommendedHint": "El mejor conjunto que funciona en esta versión y cabe en la memoria de tu tarjeta",

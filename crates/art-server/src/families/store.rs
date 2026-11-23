@@ -88,6 +88,22 @@ fn folder_of(dest: &'static str) -> &'static str {
     dest.rsplit_once('/').map_or(dest, |(folder, _)| folder)
 }
 
+
+/// Whether `doc` publishes a build of `engine` for `platform` in a release whose protocol this program speaks.
+fn has_build(doc: &Doc, engine: &str, platform: &str) -> bool {
+    let speaks = crate::engines::builds::protocols(engine);
+    doc.engines.get(engine).is_some_and(|published| {
+        published.releases.iter().any(|release| !release.withdrawn && speaks.contains(&release.protocol.as_str()) && release.builds.iter().any(|build| build.platform == platform))
+    })
+}
+
+
+/// Whether the shipped catalogue has an engine build for this platform.
+#[cfg(test)]
+pub(crate) fn shipped_builds_here() -> bool {
+    !shipped().builds.is_empty()
+}
+
 fn program_download(program: &'static Program) -> ProgramDownload {
     let extract = match program.unpack {
         Unpack::Flat => Extract::Flat,
@@ -107,15 +123,21 @@ fn engines_of(doc: &'static Doc) -> (Vec<ProgramDownload>, Vec<Build>, Vec<(&'st
         let speaks = crate::engines::builds::protocols(engine);
         let usable: Vec<_> = published.releases.iter().filter(|release| !release.withdrawn && speaks.contains(&release.protocol.as_str())).collect();
         accepted.extend(usable.iter().map(|release| (engine.as_str(), release.version.as_str())));
-        let Some(release) = usable.first() else { continue };
-        for build in release.builds.iter().filter(|build| build.platform == here) {
+        // each kind of computing of this platform from the newest release that has a build of it: a release made for
+        // one platform or one card does not take the engine away from the others
+        let mut taken: Vec<&str> = Vec::new();
+        for (release, build) in usable.iter().flat_map(|release| release.builds.iter().map(move |build| (*release, build))) {
+            if build.platform != here || taken.contains(&build.accelerator.as_str()) {
+                continue;
+            }
+            taken.push(build.accelerator.as_str());
             let Some(backend) = crate::engines::builds::backend_of(&build.accelerator) else {
                 tracing::warn!("[ERROR] {} of {engine} {} computes on {}, which this program does not know; it is passed over", build.program.id, release.version, build.accelerator);
                 continue;
             };
             let needs: Vec<&'static Program> = build.needs.iter().filter_map(|id| published.runtimes.iter().find(|runtime| runtime.id == *id)).collect();
             let beside: &'static [&'static str] = Box::leak(needs.iter().map(|runtime| folder_of(&runtime.dest)).collect::<Vec<_>>().into_boxed_slice());
-            builds.push(Build { engine: engine.as_str(), component: build.program.id.as_str(), backend, dir: folder_of(&build.program.dest), beside });
+            builds.push(Build { engine: engine.as_str(), component: build.program.id.as_str(), backend, dir: folder_of(&build.program.dest), beside, version: release.version.as_str() });
             for program in std::iter::once(&build.program).chain(needs) {
                 if !programs.iter().any(|known| known.program.id == program.id) {
                     programs.push(program_download(program));
@@ -252,6 +274,11 @@ impl Store {
     pub(crate) fn take(&self, text: &str, signed: &[u8]) -> Result<Taken, Refused> {
         signature::check(text.as_bytes(), signed)?;
         let mut next = doc::parse(text)?;
+        // an engine this program runs here keeps a build here: a document that drops it would leave nothing to run on
+        let here = super::platform();
+        if let Some(engine) = shipped().builds.iter().map(|build| build.engine).find(|engine| !has_build(&next, engine, &here)) {
+            return Err(Refused { code: "engine_missing", detail: format!("the document has no build of {engine} for {here} this program can load") });
+        }
         let mut current = self.current.write().unwrap_or_else(|poisoned| poisoned.into_inner());
         match next.revision.cmp(&current.doc.revision) {
             std::cmp::Ordering::Less => return Ok(Taken::Older),

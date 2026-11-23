@@ -49,6 +49,16 @@ $text = [IO.File]::ReadAllText($catalogue)
 $data = $text | ConvertFrom-Json
 if ($data.product -ne 'art-studio') { throw "[ERROR] the catalogue is for '$($data.product)', not art-studio" }
 
+# a published release never leaves the catalogue: a build someone holds or went back to must keep loading
+foreach ($earlier in @($old, $live) | Where-Object { $_ -and $_.engines }) {
+    foreach ($engine in $earlier.engines.PSObject.Properties) {
+        $now = @($data.engines.($engine.Name).releases | ForEach-Object { $_.version })
+        foreach ($release in $engine.Value.releases) {
+            if ($now -notcontains $release.version) { throw "[ERROR] release $($release.version) of $($engine.Name) was published and is gone; keep it (withdrawn: true stops offering it)" }
+        }
+    }
+}
+
 # every downloadable entry, by id: the model files and each engine's builds and runtimes
 function Get-Entries($doc) {
     $all = @{}

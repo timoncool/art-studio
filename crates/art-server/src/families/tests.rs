@@ -620,6 +620,50 @@ fn the_shipped_catalogue_is_signed_with_the_program_s_key() {
     assert_eq!(store::signature_address("https://host.example/a/components.json?token=t#x"), "https://host.example/a/components.json.sig?token=t#x");
 }
 
+
+#[test]
+fn each_kind_of_computing_comes_from_the_newest_release_that_has_it_and_a_document_without_a_build_here_is_refused() {
+    let store = Store::shipped();
+    let first = store.current().doc.clone();
+    let here = super::platform();
+    // a newer release built only for CUDA 12 on this platform: Vulkan stays on the earlier release
+    let mut next = first.clone();
+    next.revision += 1;
+    let engine = next.engines.get_mut(art_engine_sdcpp::ENGINE_ID).unwrap();
+    let mut newer = engine.releases[0].clone();
+    newer.version = "c0ffee1".into();
+    newer.builds.retain(|build| build.accelerator == "cuda12");
+    for build in &mut newer.builds {
+        build.platform = here.clone();
+        build.program.url = build.program.url.replace("engine-b0d4b74", "engine-c0ffee1");
+    }
+    for build in &mut engine.releases[0].builds {
+        build.platform = here.clone();
+    }
+    engine.releases.insert(0, newer);
+    let text = serde_json::to_string(&next).unwrap();
+    assert_eq!(store.take(&text, crate::families::test_signature(text.as_bytes()).as_bytes()), Ok(Taken::Newer));
+    let builds: Vec<(&str, &str)> = store.current().builds.iter().map(|build| (build.component, build.version)).collect();
+    assert_eq!(builds, [("sd-engine-cuda12", "c0ffee1"), ("sd-engine-vulkan", "b0d4b74")]);
+    assert!(store.current().accepted.contains(&(art_engine_sdcpp::ENGINE_ID, "c0ffee1")) && store.current().accepted.contains(&(art_engine_sdcpp::ENGINE_ID, "b0d4b74")));
+
+    // a document that leaves this platform no build of the engine is refused, and the one in use stays (where the
+    // shipped catalogue has a build here at all)
+    if !store::shipped_builds_here() {
+        return;
+    }
+    let mut bare = next.clone();
+    bare.revision += 1;
+    for release in &mut bare.engines.get_mut(art_engine_sdcpp::ENGINE_ID).unwrap().releases {
+        for build in &mut release.builds {
+            build.platform = "plan9-mips".into();
+        }
+    }
+    let text = serde_json::to_string(&bare).unwrap();
+    assert_eq!(store.take(&text, crate::families::test_signature(text.as_bytes()).as_bytes()).unwrap_err().code, "engine_missing");
+    assert_eq!(store.current().doc.revision, next.revision);
+}
+
 #[test]
 fn without_the_network_no_request_is_made() {
     let store = Store::shipped();

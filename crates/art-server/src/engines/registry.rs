@@ -1,7 +1,7 @@
 //! The engines the program runs. An adapter crate is named here and nowhere else: a new engine is a new crate
 //! and one more entry of `build`. The order is the order the window shows them in.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -40,18 +40,21 @@ pub(super) fn listed(root: &Path) -> Vec<Entry> {
         tracing::error!("[ERROR] the engines' settings were not read, the engines stay on their own folders: {e}");
         super::builds::Settings::default()
     });
-    // the catalogue lists an engine's builds in the order they are tried: the first whose library is on the disk
-    let mut runtimes: Vec<art_engine_sdcpp::Runtime> = super::builds::builds()
-        .iter()
-        .filter(|build| build.engine == art_engine_sdcpp::ENGINE_ID)
-        .map(|build| art_engine_sdcpp::Runtime { backend: build.backend, dir: root.join(build.dir), beside: build.beside.iter().map(|folder| root.join(folder)).collect() })
-        .collect();
-    if let Some(own) = settings.folders.get(art_engine_sdcpp::ENGINE_ID) {
-        runtimes.insert(0, own_runtime(root, own.backend, Path::new(&own.dir)));
-    }
+    let own = settings.folders.get(art_engine_sdcpp::ENGINE_ID).map(|own| (own.backend, PathBuf::from(&own.dir)));
+    let at = root.to_path_buf();
+    // the catalogue in use lists an engine's builds in the order they are tried: the first whose library is on the
+    // disk; a person's own folder comes first
+    let listing = move || -> Vec<art_engine_sdcpp::Runtime> {
+        let published = super::builds::builds()
+            .iter()
+            .filter(|build| build.engine == art_engine_sdcpp::ENGINE_ID)
+            .map(|build| art_engine_sdcpp::Runtime { backend: build.backend, dir: at.join(build.dir), beside: build.beside.iter().map(|folder| at.join(folder)).collect() });
+        own.iter().map(|(backend, dir)| own_runtime(&at, *backend, dir)).chain(published).collect()
+    };
+    let runtimes = listing();
     let mut all = vec![Entry {
         id: art_engine_sdcpp::ENGINE_ID.to_string(),
-        engine: Arc::new(art_engine_sdcpp::SdcppEngine::new(runtimes).accepting(super::compat::is_accepted)),
+        engine: Arc::new(art_engine_sdcpp::SdcppEngine::new(runtimes).listing(Arc::new(listing)).accepting(super::compat::is_accepted)),
         own_sets: Vec::new(),
     }];
     if test_engine_wanted() {

@@ -94,6 +94,8 @@ impl Drop for Model {
 
 pub struct SdcppEngine {
     runtimes: Vec<Runtime>,
+    /// Where the builds come from when they can change while the program runs: the program's catalogue.
+    listing: Option<Arc<dyn Fn() -> Vec<Runtime> + Send + Sync>>,
     accepts: fn(&str) -> bool,
     families: Vec<Known>,
     library: Mutex<Option<Arc<Library>>>,
@@ -341,7 +343,21 @@ impl Drop for ProgressRegistration<'_> {
 impl SdcppEngine {
     /// `runtimes` in the order of preference: the first whose library is on the disk is the one loaded.
     pub fn new(runtimes: Vec<Runtime>) -> Self {
-        SdcppEngine { runtimes, accepts: pinned, families: recipes::known(), library: Mutex::new(None), model: Mutex::new(None), loaded: Mutex::new(None) }
+        SdcppEngine { runtimes, listing: None, accepts: pinned, families: recipes::known(), library: Mutex::new(None), model: Mutex::new(None), loaded: Mutex::new(None) }
+    }
+
+    /// The builds are asked for each time they are needed, in the order of preference, so a build a newer
+    /// catalogue publishes is seen without a restart. A loaded library stays until the program closes.
+    pub fn listing(mut self, listing: Arc<dyn Fn() -> Vec<Runtime> + Send + Sync>) -> Self {
+        self.listing = Some(listing);
+        self
+    }
+
+    fn runtimes(&self) -> Vec<Runtime> {
+        match &self.listing {
+            Some(listing) => listing(),
+            None => self.runtimes.clone(),
+        }
     }
 
     /// Which revisions of the library are loaded: the program judges them by the releases of its catalogue that
@@ -368,9 +384,10 @@ impl SdcppEngine {
         if let Some(library) = held.as_ref() {
             return Ok(library.clone());
         }
-        let runtime = self.runtimes.iter().find(|runtime| Self::present(runtime)).ok_or_else(|| EngineError::Unavailable {
+        let runtimes = self.runtimes();
+        let runtime = runtimes.iter().find(|runtime| Self::present(runtime)).ok_or_else(|| EngineError::Unavailable {
             code: "engine_library_missing".into(),
-            detail: self.runtimes.first().map(|runtime| runtime.dir.join(library::FILE).display().to_string()).unwrap_or_default(),
+            detail: runtimes.first().map(|runtime| runtime.dir.join(library::FILE).display().to_string()).unwrap_or_default(),
         })?;
         let library = Library::load(&runtime.dir, &runtime.beside)?;
         let commit = library.commit();
@@ -396,7 +413,8 @@ impl SdcppEngine {
 
     /// The build the next run goes through: the first whose library is on the disk.
     fn backend(&self) -> BackendId {
-        self.runtimes.iter().find(|runtime| Self::present(runtime)).or(self.runtimes.first()).map_or(BackendId::Cpu, |runtime| runtime.backend)
+        let runtimes = self.runtimes();
+        runtimes.iter().find(|runtime| Self::present(runtime)).or(runtimes.first()).map_or(BackendId::Cpu, |runtime| runtime.backend)
     }
 
     /// A picture enlarged by one of the engine's own upscalers (ESRGAN, MoSR), as many passes as the factor needs
@@ -503,7 +521,7 @@ impl Engine for SdcppEngine {
             },
             place: Place::Local,
             backends: self
-                .runtimes
+                .runtimes()
                 .iter()
                 .map(|runtime| Backend {
                     id: runtime.backend,
