@@ -1,7 +1,9 @@
 import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { SlidersHorizontal } from "lucide-react";
-import { FAMILIES_CHANGED, QUEUE_CHANGED, useChanged, WORKS_CHANGED, type ChangeNotice } from "../../lib/mcpBridge";
+import { FAMILIES_CHANGED, GRIDS_CHANGED, QUEUE_CHANGED, useChanged, WORKS_CHANGED, type ChangeNotice } from "../../lib/mcpBridge";
+import { gridTasks, useGrids } from "./grid/gridsStore";
+import GridStage from "./grid/GridStage";
 import { useStore } from "../../store";
 import Lightbox from "../viewer/Lightbox";
 import { itemsOfTask } from "../viewer/lightboxLogic";
@@ -57,7 +59,11 @@ export default function CreateScreen() {
   const stored = useCreate((s) => s.tasks);
   const hidden = useFeed((s) => s.hidden);
   const project = useProjects((s) => s.current?.id ?? null);
-  const tasks = useMemo(() => inProject(withoutWorks(stored, hidden), project), [stored, hidden, project]);
+  const gridList = useGrids((s) => s.list);
+  const owner = useMemo(() => gridTasks(gridList), [gridList]);
+  const grids = useMemo(() => gridList.filter((grid) => (grid.project ?? null) === project), [gridList, project]);
+  const gridShown = useGrids((s) => s.shown);
+  const tasks = useMemo(() => inProject(withoutWorks(stored, hidden), project).filter((task) => !owner.has(task.id)), [stored, hidden, project, owner]);
   const chosenTask = useCreate((s) => s.activeTask);
   const activeTask = tasks.some((one) => one.id === chosenTask) ? chosenTask : tasks[0]?.id ?? null;
   const activeUnit = useCreate((s) => s.activeUnit);
@@ -74,7 +80,10 @@ export default function CreateScreen() {
   useReplanOnSettings();
   useEffect(() => () => { void useFeed.getState().flush(); }, []);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void useGrids.getState().load(); }, []);
+  useChanged(GRIDS_CHANGED, () => void useGrids.getState().load());
   const madeElsewhere = (notice: ChangeNotice) => {
+    if (notice.task && gridTasks(useGrids.getState().list).has(notice.task)) return;
     const known = useCreate.getState().tasks.some((one) => one.id === notice.task || one.units.some((made) => made.work === notice.work));
     if (!known && !notice.deleted) void load();
   };
@@ -92,14 +101,18 @@ export default function CreateScreen() {
   ].filter(Boolean).join(" ");
   return (
     <div className={`cr-screen ${state}`}>
-      <Strip tasks={tasks} active={activeTask} />
+      <Strip tasks={tasks} active={gridShown ? null : activeTask} grids={grids} />
       <section className="cr-center">
         <button type="button" className="cr-chip cr-edge" aria-expanded={panelOpen} inert={panelOpen} onClick={() => set({ panelOpen: true })}><SlidersHorizontal size={16} />{t("create.settings")}</button>
         <LayoutTabs />
         {loadError && <div className="cr-failure">{loadError}</div>}
         <BatchBar tasks={tasks} />
-        <Stage task={task} unit={unit} />
-        {task && unit ? <Actions task={task} unit={unit} /> : <div className="cr-under" />}
+        {gridShown ? <GridStage id={gridShown} /> : (
+          <>
+            <Stage task={task} unit={unit} />
+            {task && unit ? <Actions task={task} unit={unit} /> : <div className="cr-under" />}
+          </>
+        )}
         <InstallTrouble />
         <Composer model={model} task={task} busy={busy} busyPct={running ? running.pct : null} />
       </section>

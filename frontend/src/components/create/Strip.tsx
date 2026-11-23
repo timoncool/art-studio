@@ -10,6 +10,9 @@ import { useFeed } from "./feedStore";
 import { runKeyItem } from "./pictureActions";
 import { useUnitLabel } from "./useUnitLabel";
 import PanelHelp from "../shell/PanelHelp";
+import type { GridSummary } from "../../lib/grids";
+import { useGrids } from "./grid/gridsStore";
+import GridEntries from "./grid/GridEntries";
 
 type Peek = { work: string; top: number; left: number };
 
@@ -106,7 +109,7 @@ function PickBox({ id, title, order, selected, roving }: { id: string; title: st
 }
 
 /** The tasks of the session, newest first, as cells: a picture each, its place in the queue or its live step, and the flag for a batch action. */
-export default function Strip({ tasks, active }: { tasks: TaskView[]; active: string | null }) {
+export default function Strip({ tasks, active, grids = [] }: { tasks: TaskView[]; active: string | null; grids?: GridSummary[] }) {
   const { t } = useTranslation();
   const select = useCreate((s) => s.select);
   const recall = useCreate((s) => s.recall);
@@ -130,6 +133,7 @@ export default function Strip({ tasks, active }: { tasks: TaskView[]; active: st
   const chosen = new Set(selection.cells);
 
   const open = (task: TaskView, viewer: boolean) => {
+    useGrids.getState().close();
     select(task.id);
     void recall(task.id);
     const work = shownWork(task);
@@ -171,7 +175,7 @@ export default function Strip({ tasks, active }: { tasks: TaskView[]; active: st
     }
   };
   return (
-    <aside className={`cr-strip${density === "compact" ? " dense" : ""}`} aria-label={t("create.tasks")} inert={tasks.length === 0}>
+    <aside className={`cr-strip${density === "compact" ? " dense" : ""}`} aria-label={t("create.tasks")} inert={tasks.length === 0 && grids.length === 0}>
       <div className="cr-sh">
         <span className="cr-kick cr-st2">{t("create.tasks")}</span>
         <span className="cr-grow" />
@@ -183,6 +187,7 @@ export default function Strip({ tasks, active }: { tasks: TaskView[]; active: st
           {tasksOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
         </button>
       </div>
+      <GridEntries grids={grids} />
       <ul className="cr-task-list" ref={list} aria-label={t("create.tasks")} onKeyDown={onKeyDown} onKeyUp={(event) => { if (event.key === " " && (event.target as HTMLElement).classList.contains("cr-cell-main")) event.preventDefault(); }} onClickCapture={(event) => {
         const main = (event.target as HTMLElement).closest<HTMLElement>(".cr-cell-main");
         const id = main?.closest<HTMLElement>("[data-cell]")?.dataset.cell;

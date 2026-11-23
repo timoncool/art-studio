@@ -1,0 +1,95 @@
+import { create } from "zustand";
+import { art, ArtError, type Recipe } from "../../../../lib/art";
+import { cellCount, MOST_AXES, type GridAxis, type GridPlan, type GridView } from "../../../../lib/grids";
+import { touchSections, touchShown } from "../../sections";
+import { blank, type Draft, type What } from "./logic";
+
+export type GridPlanLine =
+  | { state: "idle" }
+  | { state: "asking" }
+  | { state: "ok"; plan: GridPlan }
+  | { state: "refused"; code: string; text: string; cell: number | null };
+
+type State = {
+  /** The main button makes a grid while this is on; it goes off after a grid was made, the axes stay. */
+  on: boolean;
+  drafts: Draft[];
+  plan: GridPlanLine;
+  /** The draft whose first control takes the focus once it is drawn. */
+  focus: number | null;
+  /** The section asks the panel to open it. */
+  wanted: number;
+  add: (what: What, field?: string, values?: string[]) => void;
+  update: (id: number, patch: Partial<Draft>) => void;
+  remove: (id: number) => void;
+  /** Puts the axis one place earlier: the second becomes the columns, the first the rows. */
+  earlier: (id: number) => void;
+  setOn: (on: boolean) => void;
+  focused: () => void;
+  askPlan: (base: Recipe, axes: GridAxis[] | null) => Promise<void>;
+  /** Queues the grid; the view of the grid made, or null when the service refused it (the refusal is the plan line). */
+  launch: (base: Recipe, axes: GridAxis[], project?: string) => Promise<GridView | null>;
+};
+
+let nextId = 1;
+let asked = 0;
+const message = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
+const refusalOf = (problem: unknown): GridPlanLine => {
+  const code = problem instanceof ArtError ? problem.code : "failed";
+  const cell = problem instanceof ArtError ? problem.refusal.cell ?? null : null;
+  return { state: "refused", code, text: message(problem), cell };
+};
+
+export const useGrid = create<State>((set, get) => ({
+  on: false, drafts: [], plan: { state: "idle" }, focus: null, wanted: 0,
+  add: (what, field = "", values = []) => {
+    const { drafts } = get();
+    const same = drafts.find((draft) => draft.what === what && draft.field === field && what !== "replace");
+    if (same) return set({ on: true, focus: same.id, wanted: get().wanted + 1 });
+    if (drafts.length >= MOST_AXES) return set({ on: true, wanted: get().wanted + 1 });
+    const draft = { ...blank(nextId++, what, field), values };
+    set({ on: true, drafts: [...drafts, draft], focus: draft.id, wanted: get().wanted + 1 });
+  },
+  update: (id, patch) => set({ drafts: get().drafts.map((draft) => (draft.id === id ? { ...draft, ...patch } : draft)) }),
+  remove: (id) => {
+    const drafts = get().drafts.filter((draft) => draft.id !== id);
+    set({ drafts, on: get().on && drafts.length > 0 });
+  },
+  earlier: (id) => {
+    const drafts = [...get().drafts];
+    const at = drafts.findIndex((draft) => draft.id === id);
+    if (at <= 0) return;
+    [drafts[at - 1], drafts[at]] = [drafts[at], drafts[at - 1]];
+    set({ drafts });
+  },
+  setOn: (on) => set({ on: on && get().drafts.length > 0 }),
+  focused: () => set({ focus: null }),
+  askPlan: async (base, axes) => {
+    const mine = ++asked;
+    if (!get().on || !axes || cellCount(axes) === 0) return set({ plan: { state: "idle" } });
+    set({ plan: { state: "asking" } });
+    try {
+      const plan = await art.gridPlan({ base, axes });
+      if (mine === asked) set({ plan: { state: "ok", plan } });
+    } catch (problem) {
+      if (mine === asked) set({ plan: refusalOf(problem) });
+    }
+  },
+  launch: async (base, axes, project) => {
+    try {
+      const view = await art.gridCreate({ base, axes, ...(project ? { project } : {}) });
+      ++asked;
+      set({ on: false, plan: { state: "idle" } });
+      return view;
+    } catch (problem) {
+      ++asked;
+      set({ plan: refusalOf(problem) });
+      return null;
+    }
+  },
+}));
+
+useGrid.subscribe((state, before) => {
+  if (state.on !== before.on || state.drafts !== before.drafts) touchSections();
+  else if (state.plan !== before.plan) touchShown();
+});

@@ -35,7 +35,7 @@ function Cover({ model }: { model: ModelCard | undefined }) {
 /** A section of the form as a row of the panel: its summary and the dot of a change closed, its body open. */
 function SectionRow({ section, model }: { section: Section; model: ModelCard | undefined }) {
   const { t } = useTranslation();
-  useSections((s) => s.revision);
+  useSections((s) => s.revision + s.shown);
   const [open, setOpen] = useState(false);
   const summary = section.summary(model);
   const { Body } = section;

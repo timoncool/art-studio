@@ -499,6 +499,7 @@ export const WILDCARDS_CHANGED = PROMPTS_CHANGED;
 export const QUEUE_CHANGED = "art:queue-changed";
 export const HISTORY_CHANGED = "art:history-changed";
 export const FAMILIES_CHANGED = "art:families-changed";
+export const GRIDS_CHANGED = "art:grids-changed";
 
 /** A notice of the studio: what changed, which project, its revision, who changed it, a job's facts, a work and its task. */
 export type ChangeNotice = { changed: string; pid?: string | null; rev?: number; by?: string; job?: boolean; job_id?: string; kind?: string; project_id?: string | null; deleted?: boolean; work?: string; task?: string; preview?: string };
@@ -530,11 +531,12 @@ const EVENTS: Record<string, string[]> = {
   styles: [PROMPTS_CHANGED],
   wildcards: [WILDCARDS_CHANGED],
   queue: [QUEUE_CHANGED],
+  grids: [GRIDS_CHANGED],
   history: [HISTORY_CHANGED],
   // the model cards, the files on disk and the setup's downloads are all read through the catalogue of families
   families: [FAMILIES_CHANGED, ASSETS_CHANGED, SETTINGS_CHANGED],
 };
-const EVERYTHING = [PROJECT_CHANGED, PROJECTS_CHANGED, SETTINGS_CHANGED, JOURNAL_CHANGED, WORKS_CHANGED, ASSETS_CHANGED, PROMPTS_CHANGED, QUEUE_CHANGED, HISTORY_CHANGED, FAMILIES_CHANGED];
+const EVERYTHING = [PROJECT_CHANGED, PROJECTS_CHANGED, SETTINGS_CHANGED, JOURNAL_CHANGED, WORKS_CHANGED, ASSETS_CHANGED, PROMPTS_CHANGED, QUEUE_CHANGED, HISTORY_CHANGED, FAMILIES_CHANGED, GRIDS_CHANGED];
 
 function changed(notice: ChangeNotice): void {
   // a job this window started is followed by the window itself; its own list and settings changes it already shows

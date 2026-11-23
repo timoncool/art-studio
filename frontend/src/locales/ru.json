@@ -855,7 +855,8 @@
       "lora": "LoRA",
       "post": "Постобработка",
       "control": "Управление",
-      "quality": "Качество"
+      "quality": "Качество",
+      "grid": "Сравнение"
     },
     "refs": {
       "autoOff": "несовместимо: выключен для этой модели, вернётся с моделью, которая его принимает",
@@ -2904,6 +2905,108 @@
       "install": "Установить {{name}} · {{size}}",
       "failedAsk": "Модели не удалось прочитать: {{detail}}. Проверьте, что служба студии запущена, и повторите.",
       "toModels": "Открыть «Модели»"
+    }
+  },
+  "grid": {
+    "on": "Главная кнопка делает сетку",
+    "hint": "Тот же запрос и сид делаются заново для каждого сравниваемого значения. Картинки встают таблицей: значения первой оси — над столбцами, второй — у строк, третья ось — страницами.",
+    "empty": "Выберите, что сравнить: параметр, модели или слова запроса.",
+    "start": { "value": "Параметр", "model": "Модели", "words": "Слова запроса" },
+    "addAxis": "Добавить ось",
+    "place": { "columns": "Столбцы", "rows": "Строки", "pages": "Страницы" },
+    "what": {
+      "label": "Что сравнить", "choose": "Выберите…", "value": "Параметр", "model": "Модели", "lora_weight": "Сила LoRA",
+      "prompt": "Запрос", "replace": "Замена слов", "matrix": "Все сочетания", "drop": "Без каждой части"
+    },
+    "how": "Как задать значения",
+    "howList": "Список",
+    "howRange": "Диапазон",
+    "range": { "from": "От", "to": "До", "step": "Шаг", "values_one": "{{list}} · {{count}} значение", "values_few": "{{list}} · {{count}} значения", "values_many": "{{list}} · {{count}} значений", "values_other": "{{list}} · {{count}} значения" },
+    "values": "Значения",
+    "numbersHint": "10, 20, 30",
+    "sizesHint": "1024x1024, 1344x768",
+    "removeValue": "Убрать {{value}}",
+    "valuesN_one": "{{count}} значение",
+    "valuesN_few": "{{count}} значения",
+    "valuesN_many": "{{count}} значений",
+    "valuesN_other": "{{count}} значения",
+    "current": "текущая",
+    "modelOwn": "У каждой модели свои шаги, соответствие запросу, сэмплер и размер, пока их не задаёт другая ось.",
+    "noFragments": "В запросе нет частей для переключения: разделите их запятыми.",
+    "fragmentsCount": "Выбрано {{chosen}}, не больше {{most}} · картинок: {{pictures}}",
+    "find": "Найти в запросе",
+    "findHint": "рыжая лиса",
+    "replaceWith": "Поставить на это место",
+    "replaceHint": "Введите и нажмите Enter",
+    "earlier": "Поднять",
+    "earlierOf": "Поднять «{{place}}»",
+    "removeAxis": "Убрать ось",
+    "removeAxisOf": "Убрать «{{place}}»",
+    "total_one": "{{formula}} = {{count}} картинка · один сид на все",
+    "total_few": "{{formula}} = {{count}} картинки · один сид на все",
+    "total_many": "{{formula}} = {{count}} картинок · один сид на все",
+    "total_other": "{{formula}} = {{count}} картинки · один сид на все",
+    "plan": {
+      "asking": "Оцениваю сетку…",
+      "pictures_one": "{{count}} картинка", "pictures_few": "{{count}} картинки", "pictures_many": "{{count}} картинок", "pictures_other": "{{count}} картинки",
+      "time": "около {{time}}", "timeAtLeast": "не меньше {{time}}", "timeUnknown": "время пока неизвестно",
+      "memory": "до {{size}} памяти",
+      "loads_one": "загрузится {{count}} модель", "loads_few": "загрузятся {{count}} модели", "loads_many": "загрузятся {{count}} моделей", "loads_other": "загрузятся {{count}} модели"
+    },
+    "fix": { "open": "Открыть сравнение" },
+    "problem": {
+      "cell": "Картинка «{{where}}»: {{detail}}",
+      "refused": "Сетку сделать нельзя: {{detail}}",
+      "blocked_one": "{{count}} картинка сетки не влезет в память",
+      "blocked_few": "{{count}} картинки сетки не влезут в память",
+      "blocked_many": "{{count}} картинок сетки не влезут в память",
+      "blocked_other": "{{count}} картинки сетки не влезут в память"
+    },
+    "summary_one": "{{count}} картинка",
+    "summary_few": "{{count}} картинки",
+    "summary_many": "{{count}} картинок",
+    "summary_other": "{{count}} картинки",
+    "summaryWrong": "нужно поправить",
+    "wrong": {
+      "tooManyValues": "На оси не больше {{most}} значений: уберите {{over}}.",
+      "noField": "Выберите, что сравнить.",
+      "badRange": "Диапазон пустой: проверьте «от», «до» и шаг.",
+      "noValues": "Добавьте хотя бы одно значение.",
+      "notNumbers": "Не числа: {{words}}",
+      "notSizes": "Размер пишется как 1024x768: {{words}}",
+      "twoModels": "Выберите хотя бы две модели.",
+      "noLora": "Выберите LoRA.",
+      "loraWeight": "Сила LoRA — от −4 до 4.",
+      "noFind": "Введите слова, которые заменить.",
+      "findMissing": "В запросе нет «{{words}}».",
+      "noFragments": "Выберите хотя бы одну часть запроса.",
+      "tooManyFragments": "Не больше {{most}} частей.",
+      "tooManyCells": "В сетке не больше {{most}} картинок, сейчас {{cells}}."
+    },
+    "launch": "Создать сетку · {{cells}}",
+    "cell": {
+      "queued": "ждёт", "running": "{{pct}} %", "done": "готово", "failed": "ошибка", "cancelled": "отменено",
+      "interrupted": "прервано", "removed": "убрано", "broken": "не читается", "gone": "нет задачи", "open": "открыть"
+    },
+    "view": {
+      "loading": "Читаю сетку…",
+      "caption": "Сетка сравнения: {{name}}",
+      "progress": "Готово {{done}} из {{total}}",
+      "failed_one": "{{count}} с ошибкой", "failed_few": "{{count}} с ошибкой", "failed_many": "{{count}} с ошибкой", "failed_other": "{{count}} с ошибкой",
+      "pageOf": "{{axis}} {{label}} · {{at}} из {{total}}",
+      "pageBack": "Предыдущая страница", "pageNext": "Следующая страница",
+      "stop": "Стоп", "stopAfter": "После текущей картинки", "stopNow": "Сейчас",
+      "continue_one": "Продолжить · {{count}}", "continue_few": "Продолжить · {{count}}", "continue_many": "Продолжить · {{count}}", "continue_other": "Продолжить · {{count}}",
+      "retry_one": "Повторить неудачные · {{count}}", "retry_few": "Повторить неудачные · {{count}}", "retry_many": "Повторить неудачные · {{count}}", "retry_other": "Повторить неудачные · {{count}}",
+      "save": "Сохранить картинкой", "saved": "Сетка сохранена в ленту",
+      "more": "Ещё", "download": "Скачать PNG",
+      "remove": "Убрать сетку", "removeTitle": "Убрать сетку?",
+      "removeText_one": "Пропадут оси и подписи. {{count}} готовая картинка останется в ленте отдельной задачей.",
+      "removeText_few": "Пропадут оси и подписи. {{count}} готовые картинки останутся в ленте отдельными задачами.",
+      "removeText_many": "Пропадут оси и подписи. {{count}} готовых картинок останутся в ленте отдельными задачами.",
+      "removeText_other": "Пропадут оси и подписи. {{count}} готовые картинки останутся в ленте отдельными задачами.",
+      "removeBusy": "Сначала остановите сетку",
+      "close": "Закрыть сетку", "open": "Открыть сетку: {{name}}", "badge": "Сетка"
     }
   }
 }

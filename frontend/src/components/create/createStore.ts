@@ -14,6 +14,10 @@ import { NO_MARKS, modelCan, recalled, recalledOfRecipe, recalledOfWork, sidesFo
 import { applied, fromTask, fromWorks, lineageOf, marksOf, shownOf } from "./taskViews";
 import { currentProjectId } from "../projects/current";
 import { usePromptHistory } from "../projects/historyStore";
+import { useGrid } from "./sections/grid/store";
+import { fieldsNow, promptNow } from "./sections/grid/fields";
+import { axesOf, baseOf } from "./sections/grid/logic";
+import { useGrids } from "./grid/gridsStore";
 
 export type UnitView = {
   jobId: string | null;
@@ -330,6 +334,11 @@ export const useCreate = create<State>((set, get) => {
       const recipe = recipeOf(get());
       const mine = ++planAsk;
       if (!recipe) return set({ plan: { state: "idle" } });
+      const grid = useGrid.getState();
+      if (grid.on) {
+        const made = axesOf(grid.drafts, fieldsNow(modelOf(get())), promptNow());
+        void grid.askPlan(baseOf(recipe), "axes" in made ? made.axes : null);
+      }
       set({ plan: { state: "asking" } });
       try {
         const { plan, recipe: filled, problems, time_source: source } = await art.plan(recipe);
@@ -385,6 +394,16 @@ export const useCreate = create<State>((set, get) => {
       }
       const recipe = recipeOf(state);
       if (!recipe) return false;
+      const grid = useGrid.getState();
+      if (grid.on) {
+        const made = axesOf(grid.drafts, fieldsNow(model), promptNow());
+        if (!("axes" in made)) return false;
+        set({ submitting: true, submitError: null });
+        const view = await grid.launch(baseOf(recipe), made.axes, currentProjectId() ?? undefined);
+        set({ submitting: false });
+        if (view) useGrids.getState().made(view);
+        return view !== null;
+      }
       // a time measured on pictures that started otherwise does not set how long the queue waits
       const planned = state.plan.state === "ok" && state.plan.seconds != null && !state.plan.otherStart ? state.plan.seconds / Math.max(1, recipe.count ?? 1) : null;
       await queue(recipe, undefined, { ahead, planned });

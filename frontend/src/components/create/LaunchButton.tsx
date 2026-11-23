@@ -10,6 +10,9 @@ import { fourVariants, openVariations, refineShown, shownWork } from "./launchAc
 import { launchPlanOf, useVariants } from "./prompt/variantsStore";
 import { shownOf } from "./taskViews";
 import { useNow, type Launch } from "./useLaunch";
+import { useSections } from "./sections";
+import { useGrid } from "./sections/grid/store";
+import { gridCellsNow } from "./sections/grid/fields";
 
 /** What stops the launch, each reason with the button that fixes it; reasons that only spoil the result follow. */
 export function ProblemList({ launch }: { launch: Launch }) {
@@ -174,7 +177,12 @@ export function RouteLine({ model, busy }: { model: ModelCard | undefined; busy:
     shown: mode === "refine" && start ? start.size : shown?.status === "done" ? shown.size : null,
   });
   const left = busy && making ? estimateOf(making, now) : null;
-  const planned = route.seconds == null ? null : span(route.seconds);
+  const gridPlan = useGrid((s) => (s.on && !mode ? s.plan : null));
+  useSections((s) => s.revision);
+  const gridCells = gridPlan ? gridCellsNow(model) : null;
+  const pictures = gridPlan ? gridCells ?? 0 : route.pictures;
+  const seconds = gridPlan ? (gridPlan.state === "ok" && gridPlan.plan.seconds > 0 ? gridPlan.plan.seconds : null) : route.seconds;
+  const planned = seconds == null ? null : span(seconds);
   return (
     <div className="cr-route">
       {notice && <span className="cr-route-note">{t(notice.key, notice.values ?? {})}</span>}
@@ -183,10 +191,10 @@ export function RouteLine({ model, busy }: { model: ModelCard | undefined; busy:
       {left && <span className="cr-route-part mono" role="timer">{t(left.key, left.values ?? {})}</span>}
       <span className="cr-route-part">{(ownsRecipe(mode, variation) ? pictureModel : route.model) ?? t("create.noModel")}</span>
       {route.size && <span className="cr-route-part mono">{route.size.width} × {route.size.height}</span>}
-      <span className="cr-route-part">{t("create.launch.formula", { count: route.pictures })}</span>
+      <span className="cr-route-part">{t("create.launch.formula", { count: pictures })}</span>
       <span className="cr-route-part cr-route-to"><ArrowRight size={13} aria-hidden="true" />{t("create.launch.toGallery")}</span>
-      {planned && <span className="cr-route-part mono">{route.otherStart ? t("create.launch.otherStart", { time: t(planned.key, planned.values ?? {}) }) : t(planned.key, planned.values ?? {})}</span>}
-      {route.slower && <span className="cr-route-part warn">{t("create.withOffload")}</span>}
+      {planned && <span className="cr-route-part mono">{!gridPlan && route.otherStart ? t("create.launch.otherStart", { time: t(planned.key, planned.values ?? {}) }) : t(planned.key, planned.values ?? {})}</span>}
+      {!gridPlan && route.slower && <span className="cr-route-part warn">{t("create.withOffload")}</span>}
       {createKeys && <span className="cr-route-part mono">{createKeys}</span>}
     </div>
   );

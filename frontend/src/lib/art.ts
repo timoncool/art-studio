@@ -1,5 +1,6 @@
 import { BASE, WINDOW_ID } from "./api";
 import type { TimingStep } from "./runPeak";
+import type { GridOrder, GridPlan, GridSummary, GridView } from "./grids";
 
 /** What a model family can do through its engine: the zero value can do nothing. */
 export type Caps = {
@@ -116,7 +117,7 @@ export type Work = {
 };
 export type Size = { width: number; height: number };
 /** What a refusal carries beside its words: the size a model would take instead, the LoRA (an installed asset's id) a refusal is about. */
-export type Refusal = { code?: string; requested?: Size; alternative?: Size; asset?: string; problems?: MemoryProblem[]; symptoms?: Symptom[] };
+export type Refusal = { code?: string; requested?: Size; alternative?: Size; asset?: string; problems?: MemoryProblem[]; symptoms?: Symptom[]; cell?: number };
 export type ArtJobEvent =
   | { type: "queued"; position: number }
   | { type: "running" }
@@ -157,7 +158,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ArtError(
       body.error ?? `http_${response.status}`,
       body.detail ?? text,
-      { code: body.error, requested: body.requested, alternative: body.alternative, asset: body.asset, problems: body.problems, symptoms: body.symptoms },
+      { code: body.error, requested: body.requested, alternative: body.alternative, asset: body.asset, problems: body.problems, symptoms: body.symptoms, cell: body.cell },
       { position: body.position, line: body.line, column: body.column, name: body.name, inner: body.inner },
     );
   }
@@ -229,6 +230,17 @@ export const art = {
   taskRetry: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/retry`, {}),
   taskContinue: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/continue`, {}),
   taskDiscard: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/discard`, {}),
+  gridPlan: (order: GridOrder) => post<GridPlan>("/grids/plan", order),
+  gridCreate: (order: GridOrder) => post<GridView>("/grids", order),
+  grids: () => call<{ grids: GridSummary[] }>("/grids").then((answer) => answer.grids),
+  grid: (id: string) => call<GridView>(`/grids/${encodeURIComponent(id)}`),
+  gridStop: (id: string, when: "after_current" | "now") => post<GridView>(`/grids/${encodeURIComponent(id)}/stop`, { when }),
+  gridContinue: (id: string) => post<GridView>(`/grids/${encodeURIComponent(id)}/continue`, {}),
+  gridRetry: (id: string) => post<GridView>(`/grids/${encodeURIComponent(id)}/retry`, {}),
+  gridRemove: (id: string) => call<{ id: string; removed: boolean }>(`/grids/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  /** The picture of a page as the service draws it; `stamp` makes the address new when the cells changed. */
+  gridPictureUrl: (id: string, page: number, stamp = 0) => `${BASE}/grids/${encodeURIComponent(id)}/picture?page=${page}&v=${stamp}`,
+  gridPictureSave: (id: string, page: number) => post<{ grid: string; page: number; work: Work }>(`/grids/${encodeURIComponent(id)}/picture`, { page }),
   /** Keeps a picture (PNG, JPEG or WebP bytes) as an input a recipe can name; the same bytes give the same id. */
   addInput: (picture: Blob) => call<Input>("/inputs", { method: "POST", body: picture, headers: { "Content-Type": picture.type || "application/octet-stream" } }),
   inputUrl: (id: string) => `${BASE}/inputs/${encodeURIComponent(id)}`,

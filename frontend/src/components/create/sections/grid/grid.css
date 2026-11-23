@@ -1,0 +1,32 @@
+.gr-body { display: grid; gap: 12px; }
+.gr-head { display: flex; align-items: center; gap: 8px; }
+.gr-on { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; font-size: 13px; cursor: pointer; }
+.gr-on input { width: 16px; height: 16px; accent-color: var(--color-accent); }
+.gr-empty { display: grid; gap: 8px; }
+.gr-empty p { margin: 0; font-size: 13px; }
+.gr-starts { display: flex; flex-wrap: wrap; gap: 6px; }
+.gr-axis { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); }
+.gr-axis-head { display: flex; align-items: center; gap: 4px; min-height: 28px; }
+.gr-axis-head .mono { font-size: 12px; margin-right: 4px; }
+.gr-what, .gr-find { display: grid; gap: 4px; font-size: 12px; }
+.gr-what select, .gr-find input { width: 100%; }
+.gr-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 36px; padding: 4px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-bg); cursor: text; }
+.gr-chips:focus-within { border-color: var(--color-accent); }
+.gr-chip { display: inline-flex; align-items: center; gap: 2px; height: 26px; padding: 0 2px 0 8px; border-radius: 6px; background: var(--color-surface-2); font-size: 13px; }
+.gr-x { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 5px; color: var(--color-muted); }
+.gr-x:hover { color: var(--color-text); background: var(--color-surface); }
+.gr-type { flex: 1 1 80px; min-width: 80px; height: 26px; border: 0; outline: 0; background: transparent; color: var(--color-text); font: inherit; font-size: 13px; }
+.gr-range { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.gr-range label { display: grid; gap: 4px; font-size: 12px; }
+.gr-range input { width: 100%; }
+.gr-checks { display: grid; gap: 2px; margin: 0; padding: 0; border: 0; max-height: 220px; overflow-y: auto; }
+.gr-check { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 4px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+.gr-check:hover { background: var(--color-surface-2); }
+.gr-check input { width: 16px; height: 16px; accent-color: var(--color-accent); }
+.gr-check small { margin-left: auto; }
+.gr-frags { display: flex; flex-wrap: wrap; gap: 6px; }
+.gr-frag.on { border-color: var(--color-accent); color: var(--color-text); background: var(--color-surface-2); }
+.gr-line { font-size: 12px; line-height: 1.4; }
+.gr-total { color: var(--color-text); }
+.gr-plan { color: var(--color-text); }
+.gr-add { justify-self: start; }

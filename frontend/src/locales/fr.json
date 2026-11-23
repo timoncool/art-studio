@@ -851,7 +851,8 @@
       "lora": "LoRA",
       "post": "Post-traitement",
       "control": "Contrôle",
-      "quality": "Qualité"
+      "quality": "Qualité",
+      "grid": "Comparaison"
     },
     "refs": {
       "autoOff": "incompatible : désactivée pour ce modèle, revient avec un modèle qui l'accepte",
@@ -2884,6 +2885,103 @@
       "install": "Installer {{name}} · {{size}}",
       "failedAsk": "Les modèles n'ont pas pu être lus : {{detail}}. Vérifiez que le service du studio tourne, puis réessayez.",
       "toModels": "Ouvrir Modèles"
+    }
+  },
+  "grid": {
+    "on": "Le bouton principal fait une grille",
+    "hint": "La même demande et la même graine refaites pour chaque valeur comparée. Les images forment un tableau : les valeurs du premier axe au-dessus des colonnes, du deuxième à côté des lignes, un troisième axe en pages.",
+    "empty": "Choisissez quoi comparer : un réglage, des modèles ou les mots de la demande.",
+    "start": { "value": "Un réglage", "model": "Modèles", "words": "Mots de la demande" },
+    "addAxis": "Ajouter un axe",
+    "place": { "columns": "Colonnes", "rows": "Lignes", "pages": "Pages" },
+    "what": {
+      "label": "Quoi comparer", "choose": "Choisir…", "value": "Réglage", "model": "Modèles", "lora_weight": "Poids de LoRA",
+      "prompt": "Demande", "replace": "Remplacer des mots", "matrix": "Toutes les combinaisons", "drop": "Sans chaque partie"
+    },
+    "how": "Comment donner les valeurs",
+    "howList": "Liste",
+    "howRange": "Plage",
+    "range": { "from": "De", "to": "À", "step": "Pas", "values_one": "{{list}} · {{count}} valeur", "values_many": "{{list}} · {{count}} de valeurs", "values_other": "{{list}} · {{count}} valeurs" },
+    "values": "Valeurs",
+    "numbersHint": "10, 20, 30",
+    "sizesHint": "1024x1024, 1344x768",
+    "removeValue": "Retirer {{value}}",
+    "valuesN_one": "{{count}} valeur",
+    "valuesN_many": "{{count}} de valeurs",
+    "valuesN_other": "{{count}} valeurs",
+    "current": "actuel",
+    "modelOwn": "Chaque modèle garde ses étapes, sa fidélité, son échantillonneur et sa taille, sauf si un autre axe les fixe.",
+    "noFragments": "La demande n'a pas de parties à alterner : séparez-les par des virgules.",
+    "fragmentsCount": "Choisies {{chosen}}, au plus {{most}} · images : {{pictures}}",
+    "find": "Chercher dans la demande",
+    "findHint": "renard roux",
+    "replaceWith": "Mettre à sa place",
+    "replaceHint": "Tapez puis Entrée",
+    "earlier": "Monter",
+    "earlierOf": "Monter {{place}}",
+    "removeAxis": "Retirer l'axe",
+    "removeAxisOf": "Retirer {{place}}",
+    "total_one": "{{formula}} = {{count}} image · une graine pour toutes",
+    "total_many": "{{formula}} = {{count}} d'images · une graine pour toutes",
+    "total_other": "{{formula}} = {{count}} images · une graine pour toutes",
+    "plan": {
+      "asking": "Estimation de la grille…",
+      "pictures_one": "{{count}} image", "pictures_many": "{{count}} d'images", "pictures_other": "{{count}} images",
+      "time": "environ {{time}}", "timeAtLeast": "au moins {{time}}", "timeUnknown": "durée encore inconnue",
+      "memory": "jusqu'à {{size}} de mémoire",
+      "loads_one": "{{count}} modèle se charge", "loads_many": "{{count}} de modèles se chargent", "loads_other": "{{count}} modèles se chargent"
+    },
+    "fix": { "open": "Ouvrir la comparaison" },
+    "problem": {
+      "cell": "Image « {{where}} » : {{detail}}",
+      "refused": "La grille ne peut pas être faite : {{detail}}",
+      "blocked_one": "{{count}} image de la grille ne tiendra pas en mémoire",
+      "blocked_many": "{{count}} d'images de la grille ne tiendront pas en mémoire",
+      "blocked_other": "{{count}} images de la grille ne tiendront pas en mémoire"
+    },
+    "summary_one": "{{count}} image",
+    "summary_many": "{{count}} d'images",
+    "summary_other": "{{count}} images",
+    "summaryWrong": "à corriger",
+    "wrong": {
+      "tooManyValues": "Au plus {{most}} valeurs par axe : retirez-en {{over}}.",
+      "noField": "Choisissez quoi comparer.",
+      "badRange": "La plage ne mène nulle part : vérifiez de, à et le pas.",
+      "noValues": "Ajoutez au moins une valeur.",
+      "notNumbers": "Pas des nombres : {{words}}",
+      "notSizes": "Une taille s'écrit 1024x768 : {{words}}",
+      "twoModels": "Choisissez au moins deux modèles.",
+      "noLora": "Choisissez une LoRA.",
+      "loraWeight": "Le poids d'une LoRA va de −4 à 4.",
+      "noFind": "Tapez les mots à remplacer.",
+      "findMissing": "La demande ne contient pas « {{words}} ».",
+      "noFragments": "Choisissez au moins une partie de la demande.",
+      "tooManyFragments": "Au plus {{most}} parties.",
+      "tooManyCells": "Au plus {{most}} images par grille, maintenant {{cells}}."
+    },
+    "launch": "Créer la grille · {{cells}}",
+    "cell": {
+      "queued": "en attente", "running": "{{pct}} %", "done": "faite", "failed": "erreur", "cancelled": "annulée",
+      "interrupted": "interrompue", "removed": "retirée", "broken": "illisible", "gone": "sans tâche", "open": "ouvrir"
+    },
+    "view": {
+      "loading": "Lecture de la grille…",
+      "caption": "Grille de comparaison : {{name}}",
+      "progress": "Faites {{done}} sur {{total}}",
+      "failed_one": "{{count}} en erreur", "failed_many": "{{count}} en erreur", "failed_other": "{{count}} en erreur",
+      "pageOf": "{{axis}} {{label}} · {{at}} sur {{total}}",
+      "pageBack": "Page précédente", "pageNext": "Page suivante",
+      "stop": "Arrêter", "stopAfter": "Après l'image en cours", "stopNow": "Maintenant",
+      "continue_one": "Continuer · {{count}}", "continue_many": "Continuer · {{count}}", "continue_other": "Continuer · {{count}}",
+      "retry_one": "Refaire les échecs · {{count}}", "retry_many": "Refaire les échecs · {{count}}", "retry_other": "Refaire les échecs · {{count}}",
+      "save": "Enregistrer en image", "saved": "La grille est enregistrée dans la galerie",
+      "more": "Plus", "download": "Télécharger le PNG",
+      "remove": "Retirer la grille", "removeTitle": "Retirer la grille ?",
+      "removeText_one": "Les axes et les libellés disparaissent. L'{{count}} image faite reste dans la galerie comme tâche à part.",
+      "removeText_many": "Les axes et les libellés disparaissent. Les {{count}} d'images faites restent dans la galerie comme tâches à part.",
+      "removeText_other": "Les axes et les libellés disparaissent. Les {{count}} images faites restent dans la galerie comme tâches à part.",
+      "removeBusy": "Arrêtez d'abord la grille",
+      "close": "Fermer la grille", "open": "Ouvrir la grille : {{name}}", "badge": "Grille"
     }
   }
 }

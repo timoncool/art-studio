@@ -50,11 +50,17 @@ export const SECTIONS: Section[] = Object.values(found)
   .map((module) => module.section)
   .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
 
-/** Counts the changes of every section: the form asks the plan again and redraws its summaries on each. */
-export const useSections = create<{ revision: number }>(() => ({ revision: 0 }));
+/**
+ * Counts the changes of every section: the form asks the plan again and redraws its summaries on each `revision`;
+ * `shown` counts what changes only what the form shows (a plan a section asked for itself), so it asks nothing again.
+ */
+export const useSections = create<{ revision: number; shown: number }>(() => ({ revision: 0, shown: 0 }));
 
 /** A section calls this after any change of its state; `store.subscribe(touchSections)` does it for a store. */
 export const touchSections = () => useSections.setState((state) => ({ revision: state.revision + 1 }));
+
+/** A section calls this when only its words or problems changed, not what goes into the recipe. */
+export const touchShown = () => useSections.setState((state) => ({ shown: state.shown + 1 }));
 
 export function contributed(recipe: Recipe, model: ModelCard, sections: Section[] = SECTIONS): Recipe {
   const typed = recipe.prompt ?? "";

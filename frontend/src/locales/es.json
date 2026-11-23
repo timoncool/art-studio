@@ -851,7 +851,8 @@
       "lora": "LoRA",
       "post": "Posprocesado",
       "control": "Control",
-      "quality": "Calidad"
+      "quality": "Calidad",
+      "grid": "Comparación"
     },
     "refs": {
       "autoOff": "incompatible: desactivada para este modelo, vuelve con un modelo que la admita",
@@ -2884,6 +2885,103 @@
       "install": "Instalar {{name}} · {{size}}",
       "failedAsk": "No se pudieron leer los modelos: {{detail}}. Comprueba que el servicio del estudio está en marcha e inténtalo de nuevo.",
       "toModels": "Abrir Modelos"
+    }
+  },
+  "grid": {
+    "on": "El botón principal hace una cuadrícula",
+    "hint": "La misma petición y semilla se hacen de nuevo para cada valor que comparas. Las imágenes quedan en una tabla: los valores del primer eje sobre las columnas, los del segundo junto a las filas y un tercer eje en páginas.",
+    "empty": "Elige qué comparar: un ajuste, modelos o las palabras de la petición.",
+    "start": { "value": "Un ajuste", "model": "Modelos", "words": "Palabras de la petición" },
+    "addAxis": "Añadir un eje",
+    "place": { "columns": "Columnas", "rows": "Filas", "pages": "Páginas" },
+    "what": {
+      "label": "Qué comparar", "choose": "Elige…", "value": "Ajuste", "model": "Modelos", "lora_weight": "Peso de LoRA",
+      "prompt": "Petición", "replace": "Reemplazar palabras", "matrix": "Todas las combinaciones", "drop": "Sin cada parte"
+    },
+    "how": "Cómo se dan los valores",
+    "howList": "Lista",
+    "howRange": "Rango",
+    "range": { "from": "Desde", "to": "Hasta", "step": "Paso", "values_one": "{{list}} · {{count}} valor", "values_many": "{{list}} · {{count}} de valores", "values_other": "{{list}} · {{count}} valores" },
+    "values": "Valores",
+    "numbersHint": "10, 20, 30",
+    "sizesHint": "1024x1024, 1344x768",
+    "removeValue": "Quitar {{value}}",
+    "valuesN_one": "{{count}} valor",
+    "valuesN_many": "{{count}} de valores",
+    "valuesN_other": "{{count}} valores",
+    "current": "actual",
+    "modelOwn": "Cada modelo conserva sus pasos, fidelidad, muestreador y tamaño, salvo que otro eje los fije.",
+    "noFragments": "La petición no tiene partes que alternar: sepáralas con comas.",
+    "fragmentsCount": "Elegidas {{chosen}}, hasta {{most}} · imágenes: {{pictures}}",
+    "find": "Buscar en la petición",
+    "findHint": "zorro rojo",
+    "replaceWith": "Poner en su lugar",
+    "replaceHint": "Escribe y pulsa Enter",
+    "earlier": "Subir",
+    "earlierOf": "Subir {{place}}",
+    "removeAxis": "Quitar el eje",
+    "removeAxisOf": "Quitar {{place}}",
+    "total_one": "{{formula}} = {{count}} imagen · una semilla para todas",
+    "total_many": "{{formula}} = {{count}} de imágenes · una semilla para todas",
+    "total_other": "{{formula}} = {{count}} imágenes · una semilla para todas",
+    "plan": {
+      "asking": "Estimando la cuadrícula…",
+      "pictures_one": "{{count}} imagen", "pictures_many": "{{count}} de imágenes", "pictures_other": "{{count}} imágenes",
+      "time": "unos {{time}}", "timeAtLeast": "al menos {{time}}", "timeUnknown": "tiempo aún desconocido",
+      "memory": "hasta {{size}} de memoria",
+      "loads_one": "se carga {{count}} modelo", "loads_many": "se cargan {{count}} de modelos", "loads_other": "se cargan {{count}} modelos"
+    },
+    "fix": { "open": "Abrir la comparación" },
+    "problem": {
+      "cell": "Imagen «{{where}}»: {{detail}}",
+      "refused": "No se puede hacer la cuadrícula: {{detail}}",
+      "blocked_one": "{{count}} imagen de la cuadrícula no cabe en la memoria",
+      "blocked_many": "{{count}} de imágenes de la cuadrícula no caben en la memoria",
+      "blocked_other": "{{count}} imágenes de la cuadrícula no caben en la memoria"
+    },
+    "summary_one": "{{count}} imagen",
+    "summary_many": "{{count}} de imágenes",
+    "summary_other": "{{count}} imágenes",
+    "summaryWrong": "hay que corregir",
+    "wrong": {
+      "tooManyValues": "Como máximo {{most}} valores por eje: quita {{over}}.",
+      "noField": "Elige qué comparar.",
+      "badRange": "El rango no lleva a ningún sitio: revisa desde, hasta y paso.",
+      "noValues": "Añade al menos un valor.",
+      "notNumbers": "No son números: {{words}}",
+      "notSizes": "Un tamaño se escribe 1024x768: {{words}}",
+      "twoModels": "Elige al menos dos modelos.",
+      "noLora": "Elige una LoRA.",
+      "loraWeight": "El peso de una LoRA va de −4 a 4.",
+      "noFind": "Escribe las palabras que reemplazar.",
+      "findMissing": "La petición no contiene «{{words}}».",
+      "noFragments": "Elige al menos una parte de la petición.",
+      "tooManyFragments": "Como máximo {{most}} partes.",
+      "tooManyCells": "Como máximo {{most}} imágenes por cuadrícula, ahora {{cells}}."
+    },
+    "launch": "Crear cuadrícula · {{cells}}",
+    "cell": {
+      "queued": "en espera", "running": "{{pct}} %", "done": "hecha", "failed": "error", "cancelled": "cancelada",
+      "interrupted": "interrumpida", "removed": "retirada", "broken": "ilegible", "gone": "sin tarea", "open": "abrir"
+    },
+    "view": {
+      "loading": "Leyendo la cuadrícula…",
+      "caption": "Cuadrícula de comparación: {{name}}",
+      "progress": "Hechas {{done}} de {{total}}",
+      "failed_one": "{{count}} con error", "failed_many": "{{count}} con error", "failed_other": "{{count}} con error",
+      "pageOf": "{{axis}} {{label}} · {{at}} de {{total}}",
+      "pageBack": "Página anterior", "pageNext": "Página siguiente",
+      "stop": "Detener", "stopAfter": "Tras la imagen actual", "stopNow": "Ahora",
+      "continue_one": "Continuar · {{count}}", "continue_many": "Continuar · {{count}}", "continue_other": "Continuar · {{count}}",
+      "retry_one": "Repetir las fallidas · {{count}}", "retry_many": "Repetir las fallidas · {{count}}", "retry_other": "Repetir las fallidas · {{count}}",
+      "save": "Guardar como imagen", "saved": "La cuadrícula se guardó en la galería",
+      "more": "Más", "download": "Descargar PNG",
+      "remove": "Quitar la cuadrícula", "removeTitle": "¿Quitar la cuadrícula?",
+      "removeText_one": "Se pierden los ejes y las etiquetas. La {{count}} imagen hecha queda en la galería como tarea propia.",
+      "removeText_many": "Se pierden los ejes y las etiquetas. Las {{count}} de imágenes hechas quedan en la galería como tareas propias.",
+      "removeText_other": "Se pierden los ejes y las etiquetas. Las {{count}} imágenes hechas quedan en la galería como tareas propias.",
+      "removeBusy": "Primero detén la cuadrícula",
+      "close": "Cerrar la cuadrícula", "open": "Abrir la cuadrícula: {{name}}", "badge": "Cuadrícula"
     }
   }
 }

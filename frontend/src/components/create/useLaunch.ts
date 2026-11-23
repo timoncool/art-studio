@@ -13,6 +13,8 @@ import { contributed, problemsOf, useSections, type Problem } from "./sections";
 import { shownOf } from "./taskViews";
 import { stripComments } from "./prompt/syntax";
 import { runMemoryExit } from "./useMemoryExit";
+import { useGrid } from "./sections/grid/store";
+import { gridCellsNow } from "./sections/grid/fields";
 
 const LABEL_KEYS = {
   go: "create.go", again: "create.again", enqueue: "create.enqueue", upscale: "create.upscale", extend: "create.extend",
@@ -70,7 +72,7 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
   const pictureModel = useCreate((s) => shownOf(s).task?.model ?? null);
   const set = useCreate((s) => s.set);
   const press = useCreate((s) => s.press);
-  useSections((s) => s.revision);
+  useSections((s) => s.revision + s.shown);
   const [listOpen, setListOpen] = useState(false);
   const problems = launchProblems(
     {
@@ -94,7 +96,11 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
   }
   if (listOpen && stops.length === 0) setListOpen(false);
   const sent = model && prompt.trim() ? contributed({ model: model.id, prompt: prompt.trim() }, model).prompt ?? prompt : prompt;
-  const base = t(LABEL_KEYS[mainLabel({ mode, busy, again: sameAsTask(task, { prompt: sent, model: model?.id ?? null, count, size }) })]);
+  const gridOn = !mode && useGrid.getState().on;
+  const cells = gridOn ? gridCellsNow(model) : null;
+  const base = gridOn
+    ? t("grid.launch", { cells: cells ?? "…" })
+    : t(LABEL_KEYS[mainLabel({ mode, busy, again: sameAsTask(task, { prompt: sent, model: model?.id ?? null, count, size }) })]);
   const label = stops.length ? t("create.launch.problems", { label: base, count: stops.length }) : base;
   const reasons = stops.map((problem) => t(problem.words.key, problem.words.values ?? {})).join("; ");
   const go = (options: { ahead?: boolean } = {}) => {

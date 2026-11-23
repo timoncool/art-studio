@@ -847,7 +847,8 @@
       "lora": "LoRA",
       "post": "Post-processing",
       "control": "Control",
-      "quality": "Quality"
+      "quality": "Quality",
+      "grid": "Comparison"
     },
     "refs": {
       "autoOff": "incompatible: off for this model, comes back with a model that takes it",
@@ -2864,6 +2865,98 @@
       "install": "Install {{name}} · {{size}}",
       "failedAsk": "The models could not be read: {{detail}}. Check that the studio service is running and try again.",
       "toModels": "Open Models"
+    }
+  },
+  "grid": {
+    "on": "Make a grid with the main button",
+    "hint": "The same prompt and seed made again for every value you compare. The pictures stand as a table: the values of the first axis over the columns, of the second beside the rows, a third axis on pages.",
+    "empty": "Choose what to compare: a setting, models or the words of the prompt.",
+    "start": { "value": "A setting", "model": "Models", "words": "Prompt words" },
+    "addAxis": "Add an axis",
+    "place": { "columns": "Columns", "rows": "Rows", "pages": "Pages" },
+    "what": {
+      "label": "What to compare", "choose": "Choose…", "value": "Setting", "model": "Models", "lora_weight": "LoRA weight",
+      "prompt": "Prompt", "replace": "Replace words", "matrix": "Every combination", "drop": "Without each part"
+    },
+    "how": "How the values are given",
+    "howList": "List",
+    "howRange": "Range",
+    "range": { "from": "From", "to": "To", "step": "Step", "values_one": "{{list}} · {{count}} value", "values_other": "{{list}} · {{count}} values" },
+    "values": "Values",
+    "numbersHint": "10, 20, 30",
+    "sizesHint": "1024x1024, 1344x768",
+    "removeValue": "Remove {{value}}",
+    "valuesN_one": "{{count}} value",
+    "valuesN_other": "{{count}} values",
+    "current": "current",
+    "modelOwn": "Each model keeps its own steps, guidance, sampler and size unless another axis sets them.",
+    "noFragments": "The prompt has no parts to switch: separate them with commas.",
+    "fragmentsCount": "Chosen {{chosen}}, up to {{most}} · pictures: {{pictures}}",
+    "find": "Find in the prompt",
+    "findHint": "red fox",
+    "replaceWith": "Put in its place",
+    "replaceHint": "Type and press Enter",
+    "earlier": "Move earlier",
+    "earlierOf": "Move {{place}} earlier",
+    "removeAxis": "Remove the axis",
+    "removeAxisOf": "Remove {{place}}",
+    "total_one": "{{formula}} = {{count}} picture · one seed for all",
+    "total_other": "{{formula}} = {{count}} pictures · one seed for all",
+    "plan": {
+      "asking": "Estimating the grid…",
+      "pictures_one": "{{count}} picture", "pictures_other": "{{count}} pictures",
+      "time": "about {{time}}", "timeAtLeast": "at least {{time}}", "timeUnknown": "time not known yet",
+      "memory": "up to {{size}} of memory",
+      "loads_one": "{{count}} model loads", "loads_other": "{{count}} models load"
+    },
+    "fix": { "open": "Open the comparison" },
+    "problem": {
+      "cell": "Picture «{{where}}»: {{detail}}",
+      "refused": "The grid cannot be made: {{detail}}",
+      "blocked_one": "{{count}} picture of the grid will not fit in memory",
+      "blocked_other": "{{count}} pictures of the grid will not fit in memory"
+    },
+    "summary_one": "{{count}} picture",
+    "summary_other": "{{count}} pictures",
+    "summaryWrong": "needs a fix",
+    "wrong": {
+      "tooManyValues": "At most {{most}} values on an axis: remove {{over}}.",
+      "noField": "Choose what to compare.",
+      "badRange": "The range goes nowhere: check from, to and step.",
+      "noValues": "Add at least one value.",
+      "notNumbers": "Not numbers: {{words}}",
+      "notSizes": "A size is written as 1024x768: {{words}}",
+      "twoModels": "Choose at least two models.",
+      "noLora": "Choose a LoRA.",
+      "loraWeight": "A LoRA weight is from −4 to 4.",
+      "noFind": "Type the words to replace.",
+      "findMissing": "The prompt has no «{{words}}».",
+      "noFragments": "Choose at least one part of the prompt.",
+      "tooManyFragments": "At most {{most}} parts.",
+      "tooManyCells": "At most {{most}} pictures in a grid, now {{cells}}."
+    },
+    "launch": "Make a grid · {{cells}}",
+    "cell": {
+      "queued": "waiting", "running": "{{pct}} %", "done": "made", "failed": "failed", "cancelled": "cancelled",
+      "interrupted": "interrupted", "removed": "taken out", "broken": "unreadable", "gone": "no task", "open": "open"
+    },
+    "view": {
+      "loading": "Reading the grid…",
+      "caption": "Comparison grid: {{name}}",
+      "progress": "Made {{done}} of {{total}}",
+      "failed_one": "{{count}} failed", "failed_other": "{{count}} failed",
+      "pageOf": "{{axis}} {{label}} · {{at}} of {{total}}",
+      "pageBack": "Previous page", "pageNext": "Next page",
+      "stop": "Stop", "stopAfter": "After the current picture", "stopNow": "Now",
+      "continue_one": "Continue · {{count}}", "continue_other": "Continue · {{count}}",
+      "retry_one": "Retry the failed · {{count}}", "retry_other": "Retry the failed · {{count}}",
+      "save": "Save as a picture", "saved": "The grid is saved to the gallery",
+      "more": "More", "download": "Download PNG",
+      "remove": "Remove the grid", "removeTitle": "Remove the grid?",
+      "removeText_one": "Its axes and labels go. The {{count}} picture made stays in the gallery as a task of its own.",
+      "removeText_other": "Its axes and labels go. The {{count}} pictures made stay in the gallery as tasks of their own.",
+      "removeBusy": "Stop the grid first",
+      "close": "Close the grid", "open": "Open the grid: {{name}}", "badge": "Grid"
     }
   }
 }

@@ -851,7 +851,8 @@
       "lora": "LoRA",
       "post": "Pós-processamento",
       "control": "Controle",
-      "quality": "Qualidade"
+      "quality": "Qualidade",
+      "grid": "Comparação"
     },
     "refs": {
       "autoOff": "incompatível: desligada para este modelo, volta com um modelo que a aceite",
@@ -2884,6 +2885,103 @@
       "install": "Instalar {{name}} · {{size}}",
       "failedAsk": "Não foi possível ler os modelos: {{detail}}. Confira se o serviço do estúdio está rodando e tente de novo.",
       "toModels": "Abrir Modelos"
+    }
+  },
+  "grid": {
+    "on": "O botão principal faz uma grade",
+    "hint": "O mesmo pedido e a mesma semente feitos de novo para cada valor comparado. As imagens ficam numa tabela: os valores do primeiro eixo sobre as colunas, os do segundo ao lado das linhas e um terceiro eixo em páginas.",
+    "empty": "Escolha o que comparar: um ajuste, modelos ou as palavras do pedido.",
+    "start": { "value": "Um ajuste", "model": "Modelos", "words": "Palavras do pedido" },
+    "addAxis": "Adicionar um eixo",
+    "place": { "columns": "Colunas", "rows": "Linhas", "pages": "Páginas" },
+    "what": {
+      "label": "O que comparar", "choose": "Escolha…", "value": "Ajuste", "model": "Modelos", "lora_weight": "Peso da LoRA",
+      "prompt": "Pedido", "replace": "Substituir palavras", "matrix": "Todas as combinações", "drop": "Sem cada parte"
+    },
+    "how": "Como dar os valores",
+    "howList": "Lista",
+    "howRange": "Intervalo",
+    "range": { "from": "De", "to": "Até", "step": "Passo", "values_one": "{{list}} · {{count}} valor", "values_many": "{{list}} · {{count}} de valores", "values_other": "{{list}} · {{count}} valores" },
+    "values": "Valores",
+    "numbersHint": "10, 20, 30",
+    "sizesHint": "1024x1024, 1344x768",
+    "removeValue": "Remover {{value}}",
+    "valuesN_one": "{{count}} valor",
+    "valuesN_many": "{{count}} de valores",
+    "valuesN_other": "{{count}} valores",
+    "current": "atual",
+    "modelOwn": "Cada modelo mantém seus passos, fidelidade, amostrador e tamanho, a menos que outro eixo os defina.",
+    "noFragments": "O pedido não tem partes para alternar: separe-as com vírgulas.",
+    "fragmentsCount": "Escolhidas {{chosen}}, até {{most}} · imagens: {{pictures}}",
+    "find": "Procurar no pedido",
+    "findHint": "raposa ruiva",
+    "replaceWith": "Pôr no lugar",
+    "replaceHint": "Digite e pressione Enter",
+    "earlier": "Subir",
+    "earlierOf": "Subir {{place}}",
+    "removeAxis": "Remover o eixo",
+    "removeAxisOf": "Remover {{place}}",
+    "total_one": "{{formula}} = {{count}} imagem · uma semente para todas",
+    "total_many": "{{formula}} = {{count}} de imagens · uma semente para todas",
+    "total_other": "{{formula}} = {{count}} imagens · uma semente para todas",
+    "plan": {
+      "asking": "Estimando a grade…",
+      "pictures_one": "{{count}} imagem", "pictures_many": "{{count}} de imagens", "pictures_other": "{{count}} imagens",
+      "time": "cerca de {{time}}", "timeAtLeast": "pelo menos {{time}}", "timeUnknown": "tempo ainda desconhecido",
+      "memory": "até {{size}} de memória",
+      "loads_one": "{{count}} modelo é carregado", "loads_many": "{{count}} de modelos são carregados", "loads_other": "{{count}} modelos são carregados"
+    },
+    "fix": { "open": "Abrir a comparação" },
+    "problem": {
+      "cell": "Imagem «{{where}}»: {{detail}}",
+      "refused": "A grade não pode ser feita: {{detail}}",
+      "blocked_one": "{{count}} imagem da grade não cabe na memória",
+      "blocked_many": "{{count}} de imagens da grade não cabem na memória",
+      "blocked_other": "{{count}} imagens da grade não cabem na memória"
+    },
+    "summary_one": "{{count}} imagem",
+    "summary_many": "{{count}} de imagens",
+    "summary_other": "{{count}} imagens",
+    "summaryWrong": "precisa de correção",
+    "wrong": {
+      "tooManyValues": "No máximo {{most}} valores por eixo: remova {{over}}.",
+      "noField": "Escolha o que comparar.",
+      "badRange": "O intervalo não leva a lugar nenhum: confira de, até e passo.",
+      "noValues": "Adicione pelo menos um valor.",
+      "notNumbers": "Não são números: {{words}}",
+      "notSizes": "Um tamanho se escreve 1024x768: {{words}}",
+      "twoModels": "Escolha pelo menos dois modelos.",
+      "noLora": "Escolha uma LoRA.",
+      "loraWeight": "O peso de uma LoRA vai de −4 a 4.",
+      "noFind": "Digite as palavras a substituir.",
+      "findMissing": "O pedido não contém «{{words}}».",
+      "noFragments": "Escolha pelo menos uma parte do pedido.",
+      "tooManyFragments": "No máximo {{most}} partes.",
+      "tooManyCells": "No máximo {{most}} imagens por grade, agora {{cells}}."
+    },
+    "launch": "Criar grade · {{cells}}",
+    "cell": {
+      "queued": "na fila", "running": "{{pct}} %", "done": "feita", "failed": "erro", "cancelled": "cancelada",
+      "interrupted": "interrompida", "removed": "retirada", "broken": "ilegível", "gone": "sem tarefa", "open": "abrir"
+    },
+    "view": {
+      "loading": "Lendo a grade…",
+      "caption": "Grade de comparação: {{name}}",
+      "progress": "Feitas {{done}} de {{total}}",
+      "failed_one": "{{count}} com erro", "failed_many": "{{count}} com erro", "failed_other": "{{count}} com erro",
+      "pageOf": "{{axis}} {{label}} · {{at}} de {{total}}",
+      "pageBack": "Página anterior", "pageNext": "Próxima página",
+      "stop": "Parar", "stopAfter": "Depois da imagem atual", "stopNow": "Agora",
+      "continue_one": "Continuar · {{count}}", "continue_many": "Continuar · {{count}}", "continue_other": "Continuar · {{count}}",
+      "retry_one": "Refazer as falhas · {{count}}", "retry_many": "Refazer as falhas · {{count}}", "retry_other": "Refazer as falhas · {{count}}",
+      "save": "Salvar como imagem", "saved": "A grade foi salva na galeria",
+      "more": "Mais", "download": "Baixar PNG",
+      "remove": "Remover a grade", "removeTitle": "Remover a grade?",
+      "removeText_one": "Os eixos e os rótulos somem. A {{count}} imagem feita fica na galeria como tarefa própria.",
+      "removeText_many": "Os eixos e os rótulos somem. As {{count}} de imagens feitas ficam na galeria como tarefas próprias.",
+      "removeText_other": "Os eixos e os rótulos somem. As {{count}} imagens feitas ficam na galeria como tarefas próprias.",
+      "removeBusy": "Pare a grade primeiro",
+      "close": "Fechar a grade", "open": "Abrir a grade: {{name}}", "badge": "Grade"
     }
   }
 }

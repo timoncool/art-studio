@@ -843,7 +843,8 @@
       "lora": "LoRA",
       "post": "后期处理",
       "control": "控制",
-      "quality": "质量"
+      "quality": "质量",
+      "grid": "比较"
     },
     "refs": {
       "autoOff": "不兼容：当前模型下已关闭，换成支持它的模型后会自动恢复",
@@ -2844,6 +2845,93 @@
       "install": "安装 {{name}} · {{size}}",
       "failedAsk": "无法读取模型：{{detail}}。请确认工作室服务正在运行，然后重试。",
       "toModels": "打开“模型”"
+    }
+  },
+  "grid": {
+    "on": "主按钮生成网格",
+    "hint": "同一提示词和种子，按每个要比较的值重新生成。图片排成表格：第一个轴的值在列上方，第二个轴的值在行旁，第三个轴分页。",
+    "empty": "选择要比较的内容：一项设置、多个模型或提示词中的词。",
+    "start": { "value": "一项设置", "model": "模型", "words": "提示词中的词" },
+    "addAxis": "添加轴",
+    "place": { "columns": "列", "rows": "行", "pages": "页" },
+    "what": {
+      "label": "比较什么", "choose": "请选择…", "value": "设置", "model": "模型", "lora_weight": "LoRA 权重",
+      "prompt": "提示词", "replace": "替换词语", "matrix": "全部组合", "drop": "逐个去掉部分"
+    },
+    "how": "如何给出取值",
+    "howList": "列表",
+    "howRange": "范围",
+    "range": { "from": "从", "to": "到", "step": "步长", "values_other": "{{list}} · {{count}} 个值" },
+    "values": "取值",
+    "numbersHint": "10, 20, 30",
+    "sizesHint": "1024x1024, 1344x768",
+    "removeValue": "移除 {{value}}",
+    "valuesN_other": "{{count}} 个值",
+    "current": "当前",
+    "modelOwn": "除非另一个轴设定，每个模型保留自己的步数、提示词遵循度、采样器和尺寸。",
+    "noFragments": "提示词中没有可切换的部分：请用逗号分隔。",
+    "fragmentsCount": "已选 {{chosen}}，最多 {{most}} · 图片：{{pictures}}",
+    "find": "在提示词中查找",
+    "findHint": "红狐狸",
+    "replaceWith": "替换为",
+    "replaceHint": "输入后按 Enter",
+    "earlier": "上移",
+    "earlierOf": "上移“{{place}}”",
+    "removeAxis": "移除轴",
+    "removeAxisOf": "移除“{{place}}”",
+    "total_other": "{{formula}} = {{count}} 张图片 · 全部同一个种子",
+    "plan": {
+      "asking": "正在估算网格…",
+      "pictures_other": "{{count}} 张图片",
+      "time": "约 {{time}}", "timeAtLeast": "至少 {{time}}", "timeUnknown": "时间暂不清楚",
+      "memory": "最多占用 {{size}} 内存",
+      "loads_other": "将加载 {{count}} 个模型"
+    },
+    "fix": { "open": "打开比较" },
+    "problem": {
+      "cell": "图片“{{where}}”：{{detail}}",
+      "refused": "无法生成网格：{{detail}}",
+      "blocked_other": "网格中有 {{count}} 张图片内存放不下"
+    },
+    "summary_other": "{{count}} 张图片",
+    "summaryWrong": "需要修改",
+    "wrong": {
+      "tooManyValues": "每个轴最多 {{most}} 个值：请移除 {{over}} 个。",
+      "noField": "请选择要比较的内容。",
+      "badRange": "范围无效：请检查起点、终点和步长。",
+      "noValues": "请至少添加一个值。",
+      "notNumbers": "不是数字：{{words}}",
+      "notSizes": "尺寸写作 1024x768：{{words}}",
+      "twoModels": "请至少选择两个模型。",
+      "noLora": "请选择一个 LoRA。",
+      "loraWeight": "LoRA 权重范围为 −4 到 4。",
+      "noFind": "请输入要替换的词。",
+      "findMissing": "提示词中没有“{{words}}”。",
+      "noFragments": "请至少选择提示词的一个部分。",
+      "tooManyFragments": "最多 {{most}} 个部分。",
+      "tooManyCells": "网格最多 {{most}} 张图片，现在是 {{cells}} 张。"
+    },
+    "launch": "生成网格 · {{cells}}",
+    "cell": {
+      "queued": "等待中", "running": "{{pct}} %", "done": "已完成", "failed": "出错", "cancelled": "已取消",
+      "interrupted": "已中断", "removed": "已移出", "broken": "无法读取", "gone": "任务不存在", "open": "打开"
+    },
+    "view": {
+      "loading": "正在读取网格…",
+      "caption": "比较网格：{{name}}",
+      "progress": "已完成 {{done}} / {{total}}",
+      "failed_other": "{{count}} 张出错",
+      "pageOf": "{{axis}} {{label}} · 第 {{at}} 页，共 {{total}} 页",
+      "pageBack": "上一页", "pageNext": "下一页",
+      "stop": "停止", "stopAfter": "当前图片完成后", "stopNow": "立即",
+      "continue_other": "继续 · {{count}}",
+      "retry_other": "重试失败的 · {{count}}",
+      "save": "保存为图片", "saved": "网格已保存到图库",
+      "more": "更多", "download": "下载 PNG",
+      "remove": "移除网格", "removeTitle": "移除网格？",
+      "removeText_other": "轴和标签将消失。已生成的 {{count}} 张图片作为单独任务保留在图库中。",
+      "removeBusy": "请先停止网格",
+      "close": "关闭网格", "open": "打开网格：{{name}}", "badge": "网格"
     }
   }
 }
