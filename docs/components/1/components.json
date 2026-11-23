@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "product": "art-studio",
-  "sequence": 2,
+  "sequence": 3,
   "published": "2026-11-23",
   "files": [
     { "id": "image-qwen-image-21-turbo-q4_k_s", "name": "Qwen-Image 2.1 Turbo Q4_K_S", "role": "diffusion", "quant": "Q4_K_S", "url": "https://huggingface.co/unsloth/Qwen-Image-2.1-Turbo-GGUF/resolve/bd53e520a64472adaff780da0b2f2d7eb1605e30/qwen-image-2.1-turbo-Q4_K_S.gguf", "bytes": 3906357056, "sha256": "2a8e536a9e615d1407a82a600d1e695f34acbe36c7c169fb4be7eb0ecfa56cbe", "dest": "models/image/qwen-image-2.1-turbo-Q4_K_S.gguf" },
@@ -305,6 +305,30 @@
   "engines": {
     "sdcpp": {
       "releases": [
+        {
+          "version": "4da3dd9",
+          "protocol": "sdcpp-c-1",
+          "builds": [
+            {
+              "id": "sd-engine-cuda12", "platform": "windows-x86_64", "accelerator": "cuda12", "needs": ["cuda12-runtime"],
+              "label": { "en": "Picture engine, CUDA 12", "ru": "Движок картинок, CUDA 12", "zh": "图片引擎，CUDA 12", "es": "Motor de imágenes, CUDA 12", "fr": "Moteur d'images, CUDA 12", "pt": "Motor de imagens, CUDA 12" },
+              "purpose": { "en": "Makes the pictures: stable-diffusion.cpp for NVIDIA cards, the fastest build for them", "ru": "Создаёт картинки: stable-diffusion.cpp для видеокарт NVIDIA, самая быстрая для них сборка", "zh": "生成图片：适用于 NVIDIA 显卡的 stable-diffusion.cpp，对它们最快的版本", "es": "Crea las imágenes: stable-diffusion.cpp para tarjetas NVIDIA, la compilación más rápida para ellas", "fr": "Crée les images : stable-diffusion.cpp pour les cartes NVIDIA, la version la plus rapide pour elles", "pt": "Cria as imagens: stable-diffusion.cpp para placas NVIDIA, a versão mais rápida para elas" },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-4da3dd9/sd-4da3dd9-win-cuda12-x64.zip",
+              "bytes": 187921056, "sha256": "0e13fd2b6e8b845a0b0f7afeee6df4689b013100d78737b150490cc71c5c9def",
+              "dest": "models/engine/sd-cuda12/_engine.zip", "unpack": "flat",
+              "marker": "models/engine/sd-cuda12/stable-diffusion.dll", "marker_bytes": 268545024
+            },
+            {
+              "id": "sd-engine-vulkan", "platform": "windows-x86_64", "accelerator": "vulkan",
+              "label": { "en": "Picture engine, Vulkan", "ru": "Движок картинок, Vulkan", "zh": "图片引擎，Vulkan", "es": "Motor de imágenes, Vulkan", "fr": "Moteur d'images, Vulkan", "pt": "Motor de imagens, Vulkan" },
+              "purpose": { "en": "Makes the pictures: stable-diffusion.cpp for any graphics card with a Vulkan driver", "ru": "Создаёт картинки: stable-diffusion.cpp для любой видеокарты с драйвером Vulkan", "zh": "生成图片：适用于任何带 Vulkan 驱动的显卡的 stable-diffusion.cpp", "es": "Crea las imágenes: stable-diffusion.cpp para cualquier tarjeta gráfica con controlador Vulkan", "fr": "Crée les images : stable-diffusion.cpp pour toute carte graphique avec un pilote Vulkan", "pt": "Cria as imagens: stable-diffusion.cpp para qualquer placa de vídeo com driver Vulkan" },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-4da3dd9/sd-4da3dd9-win-vulkan-x64.zip",
+              "bytes": 29416670, "sha256": "396efc2f10caeeb5877c7822051afc950ad883fad8f6a89b6c40bb2a5134324e",
+              "dest": "models/engine/sd-vulkan/_engine.zip", "unpack": "flat",
+              "marker": "models/engine/sd-vulkan/stable-diffusion.dll", "marker_bytes": 82964992
+            }
+          ]
+        },
         {
           "version": "b0d4b74",
           "protocol": "sdcpp-c-1",

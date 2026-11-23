@@ -96,7 +96,7 @@ if (-not $SkipFetch) {
     } finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-$sequence = 1 + (@(0, $(if ($old) { [int64]$old.sequence } else { 0 }), $(if ($live) { [int64]$live.sequence } else { 0 }), [int64]$data.sequence - 1) | Measure-Object -Maximum).Maximum
+$sequence = 1 + (@(0, $(if ($old) { [int64]$old.sequence } else { 0 }), $(if ($live) { [int64]$live.sequence } else { 0 }), ([int64]$data.sequence - 1)) | Measure-Object -Maximum).Maximum
 $today = (Get-Date).ToString('yyyy-MM-dd')
 $text = [regex]::Replace($text, '"sequence":\s*\d+', "`"sequence`": $sequence", 1)
 $text = [regex]::Replace($text, '"published":\s*"[^"]*"', "`"published`": `"$today`"", 1)

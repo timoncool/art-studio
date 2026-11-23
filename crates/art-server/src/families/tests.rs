@@ -646,12 +646,14 @@ fn each_kind_of_computing_comes_from_the_newest_release_that_has_it_and_a_docume
     let mut next = first.clone();
     next.revision += 1;
     let engine = next.engines.get_mut(art_engine_sdcpp::ENGINE_ID).unwrap();
+    // the newest release of the shipped catalogue, whichever it is now
+    let shipped = engine.releases[0].version.clone();
     let mut newer = engine.releases[0].clone();
     newer.version = "c0ffee1".into();
     newer.builds.retain(|build| build.accelerator == "cuda12");
     for build in &mut newer.builds {
         build.platform = here.clone();
-        build.program.url = build.program.url.replace("engine-b0d4b74", "engine-c0ffee1");
+        build.program.url = build.program.url.replace(&format!("engine-{shipped}"), "engine-c0ffee1");
     }
     for build in &mut engine.releases[0].builds {
         build.platform = here.clone();
@@ -660,8 +662,8 @@ fn each_kind_of_computing_comes_from_the_newest_release_that_has_it_and_a_docume
     let text = serde_json::to_string(&next).unwrap();
     assert_eq!(store.take(&text, crate::families::test_signature(text.as_bytes()).as_bytes()), Ok(Taken::Newer));
     let builds: Vec<(&str, &str)> = store.current().builds.iter().map(|build| (build.component, build.version)).collect();
-    assert_eq!(builds, [("sd-engine-cuda12", "c0ffee1"), ("sd-engine-vulkan", "b0d4b74")]);
-    assert!(store.current().accepted.contains(&(art_engine_sdcpp::ENGINE_ID, "c0ffee1")) && store.current().accepted.contains(&(art_engine_sdcpp::ENGINE_ID, "b0d4b74")));
+    assert_eq!(builds, [("sd-engine-cuda12", "c0ffee1"), ("sd-engine-vulkan", shipped.as_str())]);
+    assert!(store.current().accepted.contains(&(art_engine_sdcpp::ENGINE_ID, "c0ffee1")) && store.current().accepted.contains(&(art_engine_sdcpp::ENGINE_ID, shipped.as_str())));
 
     // a document that leaves this platform no build of the engine is refused, and the one in use stays (where the
     // shipped catalogue has a build here at all)
