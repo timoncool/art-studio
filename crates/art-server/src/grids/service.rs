@@ -254,6 +254,11 @@ async fn view_record(deps: &Deps, record: &Record) -> Result<Value, GridsError> 
     let mut counts: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
     for cell in &record.cells {
         let mut row = json!({ "at": cell.at, "task": cell.task, "status": "gone" });
+        for key in ["model", "prompt", "width", "height", "steps"] {
+            if let Some(value) = cell.recipe.get(key) {
+                row[key] = value.clone();
+            }
+        }
         if let Some(task) = &cell.task {
             match create::task_view(deps, task).await {
                 Ok(view) => {
@@ -309,6 +314,7 @@ pub(crate) fn list(root: &Path) -> Result<Value, GridsError> {
                 "created_at": record.created_at,
                 "project": record.project,
                 "cells": record.cells.len(),
+                "tasks": record.cells.iter().filter_map(|cell| cell.task.clone()).collect::<Vec<_>>(),
                 "axes": record.axes,
                 "labels": record.labels,
                 "model": record.base["model"],
