@@ -34,3 +34,5 @@
 .cr-field:hover .gr-compare, .cr-field:focus-within .gr-compare, .cr-field-head:hover .gr-compare, .gr-compare:focus-visible, .gr-compare.on { opacity: 1; }
 .gr-compare.on { color: var(--color-accent); }
 @media (hover: none) { .gr-compare { opacity: 1; } }
+.gr-words-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; display: grid; min-width: 200px; }
+.gr-words-menu button { display: flex; align-items: center; min-height: 32px; padding: 0 10px; text-align: left; color: var(--color-text); }

@@ -2856,6 +2856,7 @@
     "addAxis": "添加轴",
     "compareField": "比较取值：{{name}}",
     "compareWords": "比较词语",
+    "compareWordsHint": "比较词语：图片排成带标签的表格",
     "off": "关闭比较",
     "place": { "columns": "列", "rows": "行", "pages": "页" },
     "what": {

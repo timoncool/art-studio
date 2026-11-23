@@ -2876,6 +2876,7 @@
     "addAxis": "Add an axis",
     "compareField": "Compare values: {{name}}",
     "compareWords": "Compare words",
+    "compareWordsHint": "Compare words: the pictures stand as a table with labels",
     "off": "Stop comparing",
     "place": { "columns": "Columns", "rows": "Rows", "pages": "Pages" },
     "what": {

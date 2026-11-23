@@ -2896,6 +2896,7 @@
     "addAxis": "Ajouter un axe",
     "compareField": "Comparer des valeurs : {{name}}",
     "compareWords": "Comparer des mots",
+    "compareWordsHint": "Comparer des mots : les images forment un tableau avec libellés",
     "off": "Arrêter la comparaison",
     "place": { "columns": "Colonnes", "rows": "Lignes", "pages": "Pages" },
     "what": {

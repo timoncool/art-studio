@@ -20,6 +20,7 @@ import { usePromptUi } from "./promptUi";
 import { usePromptHistory } from "../../projects/historyStore";
 import { usePromptTools } from "./usePromptTools";
 import { useVariants } from "./variantsStore";
+import CompareWords from "../sections/grid/CompareWords";
 import { useWildcards } from "./wildcards";
 
 const Picker = lazy(() => import("../sections/style/Picker"));
@@ -157,6 +158,7 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
           onClick={() => useVariants.getState().setOpen(!variantsOpen)}>
           <Shuffle size={16} />{badge && <span className="pf-count mono">{badge}</span>}
         </button>
+        <CompareWords boxRef={boxRef} />
         <button ref={eyeButton} type="button" className={`cr-icon${eyeOpen ? " on" : ""}`} title={t("prompts.eye.title")} aria-label={t("prompts.eye.title")} aria-expanded={eyeOpen} onClick={() => setEyeOpen(!eyeOpen)}><Eye size={16} /></button>
         <button ref={wildcardsButton} type="button" className={`cr-icon${wildcardsOpen ? " on" : ""}`} title={t("prompts.wildcards.title")} aria-label={t("prompts.wildcards.title")} aria-expanded={wildcardsOpen}
           onClick={() => useWildcards.getState().setOpen(!wildcardsOpen)}><Library size={16} /></button>

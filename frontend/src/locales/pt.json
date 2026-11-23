@@ -2896,6 +2896,7 @@
     "addAxis": "Adicionar um eixo",
     "compareField": "Comparar valores: {{name}}",
     "compareWords": "Comparar palavras",
+    "compareWordsHint": "Comparar palavras: as imagens ficam numa tabela com rótulos",
     "off": "Parar de comparar",
     "place": { "columns": "Colunas", "rows": "Linhas", "pages": "Páginas" },
     "what": {
