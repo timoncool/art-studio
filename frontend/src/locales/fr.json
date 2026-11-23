@@ -2970,6 +2970,7 @@
       "tooManyCells": "Au plus {{most}} images par grille, maintenant {{cells}}."
     },
     "launch": "Créer la grille · {{cells}}",
+    "launching": "Mise en file de la grille…",
     "cell": {
       "queued": "en attente", "running": "{{pct}} %", "done": "faite", "failed": "erreur", "cancelled": "annulée",
       "interrupted": "interrompue", "removed": "retirée", "broken": "illisible", "gone": "sans tâche", "open": "ouvrir"

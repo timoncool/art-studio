@@ -1,9 +1,9 @@
-.gs-stage { display: flex; flex-direction: column; gap: 10px; min-height: 0; flex: 1 1 auto; padding: 8px 12px; }
+.gs-stage { display: flex; flex-direction: column; gap: 10px; align-self: stretch; width: 100%; min-width: 0; min-height: 0; flex: 1 1 auto; padding: 8px 12px; }
 .gs-head { display: flex; align-items: center; gap: 10px; min-height: 32px; flex-wrap: wrap; }
 .gs-name { font-size: 14px; }
 .gs-head .mono { font-size: 12px; }
 .gs-pager { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
-.gs-scroll { scroll-padding: 48px 0 0 168px; overflow: auto; min-height: 0; flex: 1 1 auto; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); }
+.gs-scroll { max-width: 100%; scroll-padding: 48px 0 0 168px; overflow: auto; min-height: 0; flex: 1 1 auto; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); }
 .gs-table { border-collapse: separate; border-spacing: 4px; }
 .gs-caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .gs-table th { font-weight: 500; font-size: 12px; color: var(--color-text); background: var(--color-surface); }
@@ -13,7 +13,7 @@
 .gs-corner { left: 0; z-index: 3 !important; text-align: left !important; display: table-cell; }
 .gs-corner span { display: block; font-size: 11px; }
 .gs-cell { padding: 0; }
-.gs-tile { position: relative; display: grid; place-items: center; width: clamp(96px, 14vw, 200px); overflow: hidden; border-radius: 8px; background: var(--color-surface-2); border: 1px solid var(--color-border); color: var(--color-muted); }
+.gs-tile { position: relative; display: grid; place-items: center; width: clamp(96px, 11vw, 176px); overflow: hidden; border-radius: 8px; background: var(--color-surface-2); border: 1px solid var(--color-border); color: var(--color-muted); }
 .gs-tile img { width: 100%; height: 100%; object-fit: contain; }
 .gs-tile:not([aria-disabled="true"]) { cursor: zoom-in; }
 .gs-tile:not([aria-disabled="true"]):hover { border-color: var(--color-accent); }
@@ -25,8 +25,8 @@
 .gs-bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--color-accent); transition: width var(--fast); }
 .cr-actions.gs-actions { height: auto; min-height: 40px; flex-wrap: wrap; row-gap: 6px; }
 .gs-menu-box { position: relative; display: inline-flex; }
-.gs-menu { position: absolute; bottom: calc(100% + 4px); left: 0; z-index: 10; display: grid; min-width: 200px; }
-.gs-menu.end { left: auto; right: 0; }
+.cr-menu.gs-menu { position: absolute; bottom: calc(100% + 4px); left: 0; right: auto; z-index: 10; min-width: 200px; }
+.cr-menu.gs-menu.end { left: auto; right: 0; }
 .gs-menu a, .gs-menu button { display: flex; align-items: center; min-height: 32px; padding: 0 10px; text-align: left; color: var(--color-text); text-decoration: none; }
 .gs-menu [aria-disabled="true"] { opacity: 0.5; cursor: default; }
 .cr-strip .gs-badge { position: absolute; top: 4px; left: 4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; background: var(--color-bg); color: var(--color-text); }

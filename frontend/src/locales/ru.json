@@ -2995,6 +2995,7 @@
       "tooManyCells": "В сетке не больше {{most}} картинок, сейчас {{cells}}."
     },
     "launch": "Создать сетку · {{cells}}",
+    "launching": "Ставлю сетку в очередь…",
     "cell": {
       "queued": "ждёт", "running": "{{pct}} %", "done": "готово", "failed": "ошибка", "cancelled": "отменено",
       "interrupted": "прервано", "removed": "убрано", "broken": "не читается", "gone": "нет задачи", "open": "открыть"

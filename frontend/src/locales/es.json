@@ -2970,6 +2970,7 @@
       "tooManyCells": "Como máximo {{most}} imágenes por cuadrícula, ahora {{cells}}."
     },
     "launch": "Crear cuadrícula · {{cells}}",
+    "launching": "Poniendo la cuadrícula en cola…",
     "cell": {
       "queued": "en espera", "running": "{{pct}} %", "done": "hecha", "failed": "error", "cancelled": "cancelada",
       "interrupted": "interrumpida", "removed": "retirada", "broken": "ilegible", "gone": "sin tarea", "open": "abrir"

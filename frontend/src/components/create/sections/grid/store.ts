@@ -15,6 +15,8 @@ type State = {
   on: boolean;
   drafts: Draft[];
   plan: GridPlanLine;
+  /** The service is queueing the cells of a grid the main button asked for. */
+  launching: boolean;
   /** The draft whose first control takes the focus once it is drawn. */
   focus: number | null;
   add: (what: What, field?: string, values?: string[]) => void;
@@ -39,7 +41,7 @@ const refusalOf = (problem: unknown): GridPlanLine => {
 };
 
 export const useGrid = create<State>((set, get) => ({
-  on: false, drafts: [], plan: { state: "idle" }, focus: null,
+  on: false, drafts: [], plan: { state: "idle" }, focus: null, launching: false,
   add: (what, field = "", values = []) => {
     const { drafts } = get();
     const same = drafts.find((draft) => draft.what === what && draft.field === field && what !== "replace");
@@ -74,14 +76,15 @@ export const useGrid = create<State>((set, get) => ({
     }
   },
   launch: async (base, axes, project) => {
+    set({ launching: true });
     try {
       const view = await art.gridCreate({ base, axes, ...(project ? { project } : {}) });
       ++asked;
-      set({ on: false, plan: { state: "idle" } });
+      set({ on: false, plan: { state: "idle" }, launching: false });
       return view;
     } catch (problem) {
       ++asked;
-      set({ plan: refusalOf(problem) });
+      set({ plan: refusalOf(problem), launching: false });
       return null;
     }
   },

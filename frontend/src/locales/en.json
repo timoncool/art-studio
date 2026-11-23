@@ -2945,6 +2945,7 @@
       "tooManyCells": "At most {{most}} pictures in a grid, now {{cells}}."
     },
     "launch": "Make a grid · {{cells}}",
+    "launching": "Queueing the grid…",
     "cell": {
       "queued": "waiting", "running": "{{pct}} %", "done": "made", "failed": "failed", "cancelled": "cancelled",
       "interrupted": "interrupted", "removed": "taken out", "broken": "unreadable", "gone": "no task", "open": "open"

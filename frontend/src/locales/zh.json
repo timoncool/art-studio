@@ -2920,6 +2920,7 @@
       "tooManyCells": "网格最多 {{most}} 张图片，现在是 {{cells}} 张。"
     },
     "launch": "生成网格 · {{cells}}",
+    "launching": "正在将网格加入队列…",
     "cell": {
       "queued": "等待中", "running": "{{pct}} %", "done": "已完成", "failed": "出错", "cancelled": "已取消",
       "interrupted": "已中断", "removed": "已移出", "broken": "无法读取", "gone": "任务不存在", "open": "打开"

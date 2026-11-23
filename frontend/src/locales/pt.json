@@ -2970,6 +2970,7 @@
       "tooManyCells": "No máximo {{most}} imagens por grade, agora {{cells}}."
     },
     "launch": "Criar grade · {{cells}}",
+    "launching": "Pondo a grade na fila…",
     "cell": {
       "queued": "na fila", "running": "{{pct}} %", "done": "feita", "failed": "erro", "cancelled": "cancelada",
       "interrupted": "interrompida", "removed": "retirada", "broken": "ilegível", "gone": "sem tarefa", "open": "abrir"

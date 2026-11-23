@@ -25,7 +25,7 @@ export default function GridEntries({ grids }: { grids: GridSummary[] }) {
     <section className="gs-entries" aria-label={t("grid.view.list", { count: grids.length })}>
       <button type="button" className="gs-entries-head" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
         {folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-        <span className="cr-kick">{t("grid.view.list", { count: grids.length })}</span>
+        <span className="cr-kick cr-st2">{t("grid.view.list", { count: grids.length })}</span>
       </button>
       {!folded && (
         <ul className="cr-task-list gs-entries-list">

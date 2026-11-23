@@ -4,6 +4,7 @@ import { SlidersHorizontal } from "lucide-react";
 import { FAMILIES_CHANGED, GRIDS_CHANGED, QUEUE_CHANGED, useChanged, WORKS_CHANGED, type ChangeNotice } from "../../lib/mcpBridge";
 import { gridTasks, useGrids } from "./grid/gridsStore";
 import GridStage from "./grid/GridStage";
+import { useGrid } from "./sections/grid/store";
 import FieldMenu from "./sections/grid/FieldMenu";
 import { useStore } from "../../store";
 import Lightbox from "../viewer/Lightbox";
@@ -84,7 +85,8 @@ export default function CreateScreen() {
   useEffect(() => { void useGrids.getState().load(); }, []);
   useChanged(GRIDS_CHANGED, () => void useGrids.getState().load());
   const madeElsewhere = (notice: ChangeNotice) => {
-    if (notice.task && gridTasks(useGrids.getState().list).has(notice.task)) return;
+    // the cells of a grid being queued are no tasks of the strip: the grid shows them once it is made
+    if (useGrid.getState().launching || (notice.task && gridTasks(useGrids.getState().list).has(notice.task))) return;
     const known = useCreate.getState().tasks.some((one) => one.id === notice.task || one.units.some((made) => made.work === notice.work));
     if (!known && !notice.deleted) void load();
   };

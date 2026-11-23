@@ -98,8 +98,11 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
   if (listOpen && stops.length === 0) setListOpen(false);
   const sent = model && prompt.trim() ? contributed({ model: model.id, prompt: prompt.trim() }, model).prompt ?? prompt : prompt;
   const gridOn = !mode && useGrid.getState().on;
+  const launching = useGrid((s) => s.launching);
   const cells = gridOn ? gridCellsNow(model) : null;
-  const base = gridOn
+  const base = launching
+    ? t("grid.launching")
+    : gridOn
     ? t("grid.launch", { cells: cells ?? "…" })
     : t(LABEL_KEYS[mainLabel({ mode, busy, again: sameAsTask(task, { prompt: sent, model: model?.id ?? null, count, size }) })]);
   const label = stops.length ? t("create.launch.problems", { label: base, count: stops.length }) : base;
