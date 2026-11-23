@@ -326,5 +326,10 @@ pub(crate) fn expand(base: &Value, axes: &[Axis], new_seed: impl FnOnce() -> u64
     Ok(Expanded { base, reset, labels, cells })
 }
 
+mod service;
+
+pub(crate) use service::{GridsError, Order};
+pub(crate) use service::{create, list, plan, remove, resume, retry, stop, view};
+
 #[cfg(test)]
 mod tests;

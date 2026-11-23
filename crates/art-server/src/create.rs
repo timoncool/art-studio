@@ -14,7 +14,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 pub(crate) use preview::Previews;
-pub(crate) use recipe::Recipe;
+pub(crate) use recipe::{new_seed, Recipe};
 use recipe::{prepare, seed_of, LoraNote, Op, Prepared};
 pub(crate) use tasks::{
     clear_finished as clear_history, discard as discard_task, duplicate as duplicate_task, list as list_tasks, move_task, remove_task, repeat as repeat_task,
@@ -263,7 +263,7 @@ pub(crate) async fn submit(deps: &Deps, asked: Recipe, first: bool) -> Result<Ta
 /// Checks a recipe and queues its pictures; the works of the task are the project's. A picture made from another
 /// one, and every picture of a task asked `first`, goes ahead of the pictures that wait in turn.
 pub(crate) async fn submit_in(deps: &Deps, asked: Recipe, project: Option<String>, first: bool) -> Result<Task, CreateError> {
-    submit_with(deps, asked, project, first, None).await
+    submit_with(deps, asked, project, first, None, None).await
 }
 
 /// The purpose of the picture that becomes the cover of a style.
@@ -272,10 +272,25 @@ pub(crate) const STYLE_PREVIEW: &str = "style_preview";
 /// `submit_in` for pictures the program makes for its own sake, outside any project; their works carry the purpose
 /// and stay out of the library's lists unless asked for.
 pub(crate) async fn submit_for(deps: &Deps, asked: Recipe, purpose: Option<&'static str>) -> Result<Task, CreateError> {
-    submit_with(deps, asked, None, false, purpose).await
+    submit_with(deps, asked, None, false, purpose, None).await
 }
 
-async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first: bool, purpose: Option<&'static str>) -> Result<Task, CreateError> {
+
+/// `submit_in` for a cell of a comparison grid: the task knows its grid, so the queue can show the cells together.
+pub(crate) async fn submit_cell(deps: &Deps, asked: Recipe, project: Option<String>, grid: &str) -> Result<Task, CreateError> {
+    submit_with(deps, asked, project, false, None, Some(grid.to_string())).await
+}
+
+/// Takes back a task just queued: its jobs are cancelled and its record goes. A grid that cannot queue every cell
+/// queues none.
+pub(crate) async fn withdraw(deps: &Deps, task: &Task) {
+    for unit in &task.units {
+        let _ = deps.jobs.cancel(&unit.job_id).await;
+    }
+    deps.tasks.discard(&task.id);
+}
+
+async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first: bool, purpose: Option<&'static str>, grid: Option<String>) -> Result<Task, CreateError> {
     let (library, engines, assets, prompts) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone(), deps.prompts.clone());
     let (mut prepared, written) = tokio::task::spawn_blocking(move || {
         let prepared = prepare(prompting::with_style_params(asked, &prompts)?, &library, &engines, &assets)?;
@@ -291,6 +306,7 @@ async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first:
     let count = prepared.recipe.count;
     let mut batch = tasks::new_batch(&task, prepared.recipe.clone(), project.clone(), first || prepared.recipe.source.is_some(), first_seed, count);
     batch.purpose = prepared.purpose.clone();
+    batch.grid = grid;
     let ahead = batch.ahead;
     let seeds: Vec<u64> = batch.units.iter().map(|unit| unit.seed).collect();
     deps.tasks.create(batch).map_err(|detail| CreateError::Queue(t!("queue-store-failed", detail = detail)))?;

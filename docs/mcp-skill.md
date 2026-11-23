@@ -244,6 +244,24 @@ says `history_error` when a history could not be written; the pictures are made 
   driver's CUDA Sysmem Fallback).
 - `image_create` with `first: true` puts the whole task before the jobs that wait.
 
+## Comparison grids
+
+- A grid makes one recipe again along one to three axes; every cell is an ordinary task of one picture, so the
+  queue, the works and the projects treat it like any other. `grid_plan` answers the cells, the header of each
+  axis (`labels`), the seed they share, the seconds they add up to and the most memory one takes, and queues
+  nothing; `grid_create` queues every cell or none (a cell that cannot be made refuses the grid with its number,
+  `cell_refused`).
+- Axes (`kind`): `value` (a field: `steps`, `guidance`, `seed`, `sampler`, `scheduler`, `size` as `"1024x768"`,
+  `raw.<key>`; `values` or `range {from, to, step}`), `model` (model ids on the same prompt and seed, each on its
+  own defaults unless another axis sets them), `lora_weight` (`asset` of a LoRA of the base, weights -4..4),
+  `replace` (`find` in the prompt, then each of `values` in its place), `matrix` (every combination of up to 5
+  fragments added) and `drop` (the prompt as it is, then with each fragment taken out). At most 12 values on an
+  axis and 256 cells.
+- `grids_list`, `grid_get` (each cell with `at`, `task`, `status`, `work`; `live` while a cell waits or runs),
+  `grid_stop` (`when` as for `task_stop`: the waiting cells from the end, the running one last), `grid_continue`
+  (the cells a restart interrupted), `grid_retry` (the cells that failed), `grid_delete` (the record only; the
+  works stay; refused while the grid is `live`).
+
 ## Installing a model file and using a LoRA
 
 1. `catalog_search`, then `catalog_entry`: a version's `id` and a file's `name` name the file. `installed` on a

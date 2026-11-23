@@ -46,7 +46,7 @@ fn place(body: &Value) -> Result<MoveTo, String> {
     }
 }
 
-fn stop_now(body: &Value) -> Result<bool, String> {
+pub(super) fn stop_now(body: &Value) -> Result<bool, String> {
     match body["when"].as_str() {
         Some("now") => Ok(true),
         Some("after_current") => Ok(false),

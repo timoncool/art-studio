@@ -1,6 +1,6 @@
 use super::{files::*, jobs_api::*, setup_api::*, ui_api::*};
 use crate::app::{
-    assets_api, catalog_api, create_api, diagnostics, endpoints, engines_api, families_api, first_run_api, guard, hub, journal, machine_api, memory_api, network_api, projects_api, prompts_api,
+    assets_api, catalog_api, create_api, diagnostics, endpoints, engines_api, families_api, first_run_api, grids_api, guard, hub, journal, machine_api, memory_api, network_api, projects_api, prompts_api,
     queue_api, secrets_api, service, studio_settings, timings, tools, updates_api,
 };
 use crate::{mcp, AppState};
@@ -95,6 +95,12 @@ pub fn build_router(state: AppState) -> Router {
         .route("/models", get(create_api::models_get))
         .route("/tasks", get(queue_api::tasks_list).post(create_api::task_create))
         .route("/tasks/plan", post(create_api::task_plan))
+        .route("/grids", get(grids_api::list).post(grids_api::create))
+        .route("/grids/plan", post(grids_api::plan))
+        .route("/grids/{id}", get(grids_api::get).delete(grids_api::delete))
+        .route("/grids/{id}/stop", post(grids_api::stop))
+        .route("/grids/{id}/continue", post(grids_api::resume))
+        .route("/grids/{id}/retry", post(grids_api::retry))
         .route("/inputs", post(create_api::input_add))
         .route("/inputs/{id}", get(create_api::input_file))
         .route("/projects", get(projects_api::list).post(projects_api::create))

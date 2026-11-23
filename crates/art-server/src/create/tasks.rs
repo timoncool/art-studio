@@ -34,6 +34,9 @@ pub(super) struct Batch {
     /// Why the program makes the pictures when the person did not ask for them; a continued unit keeps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) purpose: Option<String>,
+    /// The comparison grid the task is a cell of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) grid: Option<String>,
     pub(super) units: Vec<UnitRec>,
     /// Set when a restart could not read the library: interrupted units are not yet checked against the pictures
     /// already saved, so they are not continued until they are.
@@ -867,6 +870,7 @@ async fn view(deps: &Deps, batch: &Batch) -> Value {
         "counts": counts,
         "eta_s": eta,
         "recipe": batch.recipe,
+        "grid": batch.grid,
         "units": units,
     })
 }
@@ -874,7 +878,7 @@ async fn view(deps: &Deps, batch: &Batch) -> Value {
 /// Writes a new task's record before any unit is queued: a unit whose record cannot be written is never run.
 pub(super) fn new_batch(id: &str, recipe: Recipe, project: Option<String>, ahead: bool, first_seed: u64, count: u32) -> Batch {
     let units = (0..count).map(|index| UnitRec { index, seed: super::seed_of(first_seed, index), job_id: String::new(), state: "queued".into(), work: None, error: None }).collect();
-    Batch { id: id.to_string(), created_at: now_secs(), recipe, ahead, project, purpose: None, units, unreconciled: false }
+    Batch { id: id.to_string(), created_at: now_secs(), recipe, ahead, project, purpose: None, grid: None, units, unreconciled: false }
 }
 
 #[cfg(test)]
@@ -894,6 +898,7 @@ mod tests {
             ahead: false,
             project: None,
             purpose: None,
+            grid: None,
             units: vec![unit(0, "done"), unit(1, "error"), unit(2, "cancelled"), unit(3, "error"), unit(4, "interrupted")],
             unreconciled: false,
         };
