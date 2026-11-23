@@ -1,4 +1,5 @@
 use super::*;
+use crate::engines::registry::SDCPP_VULKAN_DIR;
 
 fn build_in(root: &Path, text: &str) -> PathBuf {
     let dir = root.join(SDCPP_VULKAN_DIR);
@@ -16,14 +17,28 @@ fn the_revision_is_read_from_the_address_of_a_build() {
 }
 
 #[test]
-fn every_engine_build_of_the_manifest_names_a_revision_the_adapter_knows() {
-    for component in crate::setup::manifest().into_iter().filter(|c| c.id.starts_with("sd-engine-")) {
-        let build = build_of(component.id).unwrap_or_else(|| panic!("{} is not a build of the Engines screen", component.id));
+fn every_engine_build_of_the_manifest_is_of_a_release_the_adapter_accepts() {
+    let builds = builds();
+    if cfg!(windows) {
+        assert_eq!(builds.iter().map(|build| (build.component, build.backend, build.dir)).collect::<Vec<_>>(), [("sd-engine-cuda12", BackendId::Cuda12, crate::engines::registry::SDCPP_CUDA12_DIR), ("sd-engine-vulkan", BackendId::Vulkan, SDCPP_VULKAN_DIR)], "the shipped catalogue's builds, CUDA first");
+        assert_eq!(builds[0].beside, ["models/cuda12-runtime"]);
+    }
+    for build in builds {
+        let component = crate::setup::manifest().into_iter().find(|c| c.id == build.component).unwrap_or_else(|| panic!("{} is not in the manifest", build.component));
         for file in component.files {
             let commit = commit_of_url(file.url).unwrap_or_else(|| panic!("{}: no revision in {}", component.id, file.url));
-            assert!(art_engine_sdcpp::PINS.iter().any(|pin| commit.starts_with(pin)), "{} is {commit}, which the adapter is not written for", build.component);
+            assert!(crate::engines::compat::is_accepted(&commit), "{} is {commit}, which the adapter does not take", build.component);
         }
     }
+}
+
+#[test]
+fn a_release_of_a_protocol_the_adapter_does_not_speak_is_neither_offered_nor_loaded() {
+    assert_eq!(protocols(art_engine_sdcpp::ENGINE_ID), art_engine_sdcpp::PROTOCOLS);
+    assert!(protocols("an-engine-this-program-has-no-adapter-for").is_empty());
+    assert_eq!(backend_of("cuda13"), Some(BackendId::Cuda13));
+    assert_eq!(backend_of("remote"), None, "a downloaded build computes here");
+    assert_eq!(backend_of("quantum"), None);
 }
 
 #[test]

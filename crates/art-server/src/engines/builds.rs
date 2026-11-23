@@ -8,25 +8,40 @@ use std::path::{Path, PathBuf};
 use art_engine_api::BackendId;
 use serde::{Deserialize, Serialize};
 
-use super::registry::{SDCPP_CUDA12_DIR, SDCPP_VULKAN_DIR};
 
 pub(crate) const FILE: &str = "engines.json";
 
-/// A build of an engine the program downloads: the manifest component, what it computes on and where it lies.
+/// A build of an engine the program downloads: the manifest component, what it computes on, where it lies and the
+/// folders of the runtimes it loads its libraries from. The builds come from the catalogue in use.
+#[derive(Debug)]
 pub(crate) struct Build {
     pub(crate) engine: &'static str,
     pub(crate) component: &'static str,
     pub(crate) backend: BackendId,
     pub(crate) dir: &'static str,
+    pub(crate) beside: &'static [&'static str],
 }
 
-pub(crate) const BUILDS: &[Build] = &[
-    Build { engine: art_engine_sdcpp::ENGINE_ID, component: "sd-engine-cuda12", backend: BackendId::Cuda12, dir: SDCPP_CUDA12_DIR },
-    Build { engine: art_engine_sdcpp::ENGINE_ID, component: "sd-engine-vulkan", backend: BackendId::Vulkan, dir: SDCPP_VULKAN_DIR },
-];
+/// The builds of this platform the catalogue in use publishes.
+pub(crate) fn builds() -> &'static [Build] {
+    &crate::families::current().builds
+}
+
+/// The protocols of an engine's library this program's adapter speaks: a release of another protocol is passed over.
+pub(crate) fn protocols(engine: &str) -> &'static [&'static str] {
+    match engine {
+        art_engine_sdcpp::ENGINE_ID => art_engine_sdcpp::PROTOCOLS,
+        _ => &[],
+    }
+}
+
+/// The kind of computing a build's `accelerator` names; none for one this program does not know.
+pub(crate) fn backend_of(accelerator: &str) -> Option<BackendId> {
+    serde_json::from_value(serde_json::Value::String(accelerator.to_string())).ok().filter(|backend| !matches!(backend, BackendId::Remote | BackendId::Synthetic))
+}
 
 pub(crate) fn build_of(component: &str) -> Option<&'static Build> {
-    BUILDS.iter().find(|build| build.component == component)
+    builds().iter().find(|build| build.component == component)
 }
 
 /// The revision of a component's build on the disk: the one a rollback left, else the one its install record names

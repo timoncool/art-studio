@@ -111,7 +111,7 @@ async fn the_catalogue_is_answered_with_what_is_on_disk_and_an_install_is_refuse
 
     // without the network nothing is downloaded and nothing is asked
     set_selection(&models_root, "offline", "on").unwrap();
-    let served = testserver::serve(b"{}".to_vec(), false);
+    let served = testserver::serve_signed(b"{}".to_vec());
     set_selection(&models_root, "families_url", &served.url).unwrap();
     let (status, refused) = call(&app, install(json!({ "family": "flux3-klein" }))).await;
     assert_eq!((status, refused["error"].as_str()), (StatusCode::CONFLICT, Some("offline")), "{refused}");
@@ -126,8 +126,12 @@ async fn the_catalogue_is_answered_with_what_is_on_disk_and_an_install_is_refuse
     set_selection(&models_root, "offline", "off").unwrap();
     let (status, refused) = call(&app, local("POST", "/families/refresh", None)).await;
     assert_eq!((status, refused["error"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("schema_version")), "{refused}");
-    assert_eq!(served.heads().len(), 1);
-    let same = testserver::serve(serde_json::to_vec(crate::families::doc()).unwrap(), false);
+    assert_eq!(served.heads().len(), 2, "the document and its signature");
+    let unsigned = testserver::serve(serde_json::to_vec(crate::families::doc()).unwrap(), false);
+    set_selection(&models_root, "families_url", &unsigned.url).unwrap();
+    let (status, refused) = call(&app, local("POST", "/families/refresh", None)).await;
+    assert_eq!((status, refused["error"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("unsigned")), "a document without the program's signature: {refused}");
+    let same = testserver::serve_signed(serde_json::to_vec(crate::families::doc()).unwrap());
     set_selection(&models_root, "families_url", &same.url).unwrap();
     let (status, taken) = call(&app, local("POST", "/families/refresh", None)).await;
     assert_eq!((status, taken["taken"].as_str(), taken["revision"].as_u64()), (StatusCode::OK, Some("same"), Some(crate::families::doc().revision)), "{taken}");

@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 /// The newest shape of the document this build reads.
 pub(crate) const SCHEMA_VERSION: u32 = 1;
 
+/// The program the document is for.
+pub(crate) const PRODUCT: &str = "art-studio";
+
 /// Where a file of the catalogue may be written: `models/<one of these>/<name>`.
 const FOLDERS: &[&str] = &["image", "lora", "vae", "upscaler", "embedding", "aux"];
 /// What a file of the catalogue may be: weights, never a program.
@@ -17,14 +20,20 @@ const EXTENSIONS: &[&str] = &["gguf", "safetensors", "onnx"];
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Doc {
     pub(crate) schema_version: u32,
+    /// The program the document is for: the updater key that signs it signs other programs' files too.
+    pub(crate) product: String,
     /// Grows with every published change: a document replaces the one in use only with a higher number.
+    #[serde(rename = "sequence", alias = "revision")]
     pub(crate) revision: u64,
-    #[serde(default)]
+    #[serde(default, rename = "published", alias = "updated")]
     pub(crate) updated: Option<String>,
     pub(crate) files: Vec<FileEntry>,
     pub(crate) families: Vec<Family>,
     #[serde(default)]
     pub(crate) sets: Vec<Set>,
+    /// The builds of each engine the program has an adapter for, by the engine's id.
+    #[serde(default)]
+    pub(crate) engines: BTreeMap<String, Engine>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -214,6 +223,70 @@ pub(crate) struct Set {
     pub(crate) recommend_from_gb: Option<u32>,
 }
 
+
+/// The published builds of one engine: its releases, newest first, and the runtimes their builds need.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Engine {
+    pub(crate) releases: Vec<Release>,
+    #[serde(default)]
+    pub(crate) runtimes: Vec<Program>,
+}
+
+/// One revision of an engine's source and its builds. `protocol` is how the adapter talks to the library: a
+/// release of a protocol this program does not speak is passed over, so a newer engine does not reach an older
+/// program.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Release {
+    pub(crate) version: String,
+    pub(crate) protocol: String,
+    #[serde(default)]
+    pub(crate) withdrawn: bool,
+    pub(crate) builds: Vec<Build>,
+}
+
+/// A build of a release for one platform and one kind of computing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Build {
+    /// `windows-x86_64`, `linux-x86_64`, `macos-aarch64`.
+    pub(crate) platform: String,
+    /// `cuda13`, `cuda12`, `vulkan`, `metal`, `cpu`.
+    pub(crate) accelerator: String,
+    #[serde(flatten)]
+    pub(crate) program: Program,
+    /// The runtimes of the engine this build loads its libraries from.
+    #[serde(default)]
+    pub(crate) needs: Vec<String>,
+}
+
+/// A downloaded program: an archive unpacked into its folder, and the file that shows it is there.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Program {
+    pub(crate) id: String,
+    /// The name for a person, by language; `en` is required.
+    pub(crate) label: BTreeMap<String, String>,
+    /// What it is for, by language; `en` is required.
+    pub(crate) purpose: BTreeMap<String, String>,
+    pub(crate) url: String,
+    pub(crate) bytes: u64,
+    pub(crate) sha256: String,
+    /// The archive, under the data folder with `/`; its folder is where it is unpacked.
+    pub(crate) dest: String,
+    pub(crate) unpack: Unpack,
+    /// A file the archive leaves in its folder, and its size (0 = any).
+    pub(crate) marker: String,
+    #[serde(default)]
+    pub(crate) marker_bytes: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Unpack {
+    /// Every file, flat: the engine and its libraries.
+    Flat,
+    /// Only the platform's shared libraries, flat: a runtime packed as a wheel.
+    Libs,
+}
+
 /// Why a document is not taken, as a stable code with what it is about.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct Refused {
@@ -295,6 +368,41 @@ fn check_file(file: &FileEntry) -> Result<(), Refused> {
     Ok(())
 }
 
+
+/// `models/engine/<build>/<archive>` or `models/<name>-runtime/<archive>`: a program's own folder, apart from
+/// the folders of weights, with its marker beside the archive.
+fn check_program(program: &Program) -> Result<(), Refused> {
+    let id = program.id.clone();
+    if !is_id(&program.id) {
+        return Err(Refused::new("bad_id", id));
+    }
+    if !program.url.starts_with("https://") || program.url.contains(['@', ' ']) {
+        return Err(Refused::new("file_unpinned", format!("{id}: {}", program.url)));
+    }
+    if program.bytes == 0 {
+        return Err(Refused::new("file_without_size", id));
+    }
+    if !is_sha256(&program.sha256) {
+        return Err(Refused::new("file_without_sha256", id));
+    }
+    let segments: Vec<&str> = program.dest.split('/').collect();
+    let plain = segments.iter().all(|segment| !segment.is_empty() && !segment.starts_with('.') && !segment.contains(['\\', ':', '\0']) && *segment != "..");
+    let own = match segments.as_slice() {
+        ["models", "engine", _, _] => true,
+        ["models", folder, _] => folder.ends_with("-runtime"),
+        _ => false,
+    };
+    let archive = [".zip", ".whl", ".tar.gz", ".tar.xz"].iter().any(|extension| program.dest.ends_with(extension));
+    let beside = program.marker.rsplit_once('/').is_some_and(|(folder, name)| Some(folder) == program.dest.rsplit_once('/').map(|(folder, _)| folder) && !name.is_empty() && !name.starts_with('.'));
+    if !(plain && own && archive && beside) {
+        return Err(Refused::new("bad_destination", format!("{id}: {} ({})", program.dest, program.marker)));
+    }
+    if !program.label.contains_key("en") || !program.purpose.contains_key("en") {
+        return Err(Refused::new("bad_document", format!("{id}: no English name or purpose")));
+    }
+    Ok(())
+}
+
 fn check_family(family: &Family, files: &HashSet<&str>) -> Result<(), Refused> {
     if !is_id(&family.id) || family.engine.is_empty() {
         return Err(Refused::new("bad_id", family.id.clone()));
@@ -330,8 +438,11 @@ pub(crate) fn parse(text: &str) -> Result<Doc, Refused> {
         other => return Err(Refused::new("schema_version", format!("the document is of schema {other:?}, this build reads {SCHEMA_VERSION}"))),
     }
     let doc: Doc = serde_json::from_value(version).map_err(|error| Refused::new("bad_document", error.to_string()))?;
+    if doc.product != PRODUCT {
+        return Err(Refused::new("other_product", format!("the document is for {}, not {PRODUCT}", doc.product)));
+    }
     if doc.revision == 0 {
-        return Err(Refused::new("bad_document", "revision 0"));
+        return Err(Refused::new("bad_document", "sequence 0"));
     }
     let (mut ids, mut places) = (HashSet::new(), HashSet::new());
     for file in &doc.files {
@@ -364,6 +475,37 @@ pub(crate) fn parse(text: &str) -> Result<Doc, Refused> {
         }
         if let Some(unknown) = set.families.iter().find(|family| !families.contains(family.as_str())) {
             return Err(Refused::new("unknown_family", format!("{}: {unknown}", set.id)));
+        }
+    }
+    for (engine, published) in &doc.engines {
+        if !is_id(engine) {
+            return Err(Refused::new("bad_id", engine.clone()));
+        }
+        let mut runtimes = HashSet::new();
+        for runtime in &published.runtimes {
+            check_program(runtime)?;
+            if !ids.insert(runtime.id.as_str()) || !places.insert(runtime.dest.to_ascii_lowercase()) {
+                return Err(Refused::new("file_twice", runtime.id.clone()));
+            }
+            runtimes.insert(runtime.id.as_str());
+        }
+        let mut versions = HashSet::new();
+        for release in &published.releases {
+            if release.version.len() < 7 || !release.version.chars().all(|c| c.is_ascii_hexdigit()) || !versions.insert(release.version.as_str()) {
+                return Err(Refused::new("bad_release", format!("{engine}: {}", release.version)));
+            }
+            if !is_id(&release.protocol) {
+                return Err(Refused::new("bad_release", format!("{engine} {}: protocol {}", release.version, release.protocol)));
+            }
+            for build in &release.builds {
+                check_program(&build.program)?;
+                if !is_id(&build.platform) || !is_id(&build.accelerator) {
+                    return Err(Refused::new("bad_release", format!("{}: {} {}", build.program.id, build.platform, build.accelerator)));
+                }
+                if let Some(unknown) = build.needs.iter().find(|need| !runtimes.contains(need.as_str())) {
+                    return Err(Refused::new("unknown_runtime", format!("{}: {unknown}", build.program.id)));
+                }
+            }
         }
     }
     Ok(doc)

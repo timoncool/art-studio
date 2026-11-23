@@ -49,7 +49,7 @@ fn describe(st: &AppState, settings: &Settings) -> Value {
                 .backends
                 .iter()
                 .map(|backend| {
-                    let build = builds::BUILDS.iter().find(|b| b.engine == manifest.id && b.backend == backend.id);
+                    let build = builds::builds().iter().find(|b| b.engine == manifest.id && b.backend == backend.id);
                     let component = build.and_then(|b| crate::setup::manifest().into_iter().find(|c| c.id == b.component));
                     let comp_status = build.and_then(|b| status.components.iter().find(|c| c.id == b.component));
                     let dir = build.map(|b| st.repo_root.join(b.dir));
@@ -89,7 +89,7 @@ fn describe(st: &AppState, settings: &Settings) -> Value {
             })
         })
         .collect();
-    let shipped = builds::BUILDS.iter().find_map(&installed_commit);
+    let shipped = builds::builds().iter().find_map(&installed_commit);
     let floor = floor();
     json!({
         "engines": engines,

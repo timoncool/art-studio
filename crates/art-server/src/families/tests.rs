@@ -532,53 +532,110 @@ fn a_fetched_catalogue_is_taken_when_it_is_newer_and_a_bad_one_changes_nothing()
     let store = Store::open(root.path());
     let first = store.current().doc.clone();
     assert_eq!(store.current().origin, Origin::Shipped);
+    let at = |served: &crate::setup::testserver::Served| vec![served.url.clone()];
 
-    let served = crate::setup::testserver::serve(newer(&first, |doc| doc.files[0].bytes += 1).into_bytes(), false);
+    let served = crate::setup::testserver::serve_signed(newer(&first, |doc| doc.files[0].bytes += 1).into_bytes());
     let agent = crate::setup::direct_agent();
     let fetch = |url: &str| store::get(&agent, url);
-    assert_eq!(store.refresh(&served.url, false, &fetch), Ok(Taken::Newer));
+    assert_eq!(store.refresh(&at(&served), false, &fetch), Ok(Taken::Newer));
     let second = store.current();
     assert_eq!((second.doc.revision, second.origin), (first.revision + 1, Origin::Fetched));
     assert_eq!(second.doc.files[0].replaces, [doc::Earlier { bytes: first.files[0].bytes, sha256: first.files[0].sha256.clone() }], "the earlier pin is kept, though the file's hash is the same here");
-    assert_eq!(store.refresh(&served.url, false, &fetch), Ok(Taken::Same));
+    assert_eq!(store.refresh(&at(&served), false, &fetch), Ok(Taken::Same));
     assert!(store.refreshes().checked_at.is_some() && store.refreshes().refused.is_none());
 
     // a document that is not acceptable: the one in use stays, in memory and on disk
-    let bad = crate::setup::testserver::serve(newer(second.doc, |doc| doc.files[0].url = "https://huggingface.co/a/b/resolve/main/x.gguf".into()).into_bytes(), false);
-    assert_eq!(store.refresh(&bad.url, false, &fetch).unwrap_err().code, "file_unpinned");
+    let bad = crate::setup::testserver::serve_signed(newer(second.doc, |doc| doc.files[0].url = "https://huggingface.co/a/b/resolve/main/x.gguf".into()).into_bytes());
+    assert_eq!(store.refresh(&at(&bad), false, &fetch).unwrap_err().code, "file_unpinned");
     assert_eq!(store.refreshes().refused.unwrap().code, "file_unpinned");
-    let garbage = crate::setup::testserver::serve(b"<html>not found</html>".to_vec(), false);
-    assert_eq!(store.refresh(&garbage.url, false, &fetch).unwrap_err().code, "bad_json");
-    assert_eq!(store.refresh("http://127.0.0.1:9/families.json", false, &fetch).unwrap_err().code, "unreachable");
+    let garbage = crate::setup::testserver::serve_signed(b"<html>not found</html>".to_vec());
+    assert_eq!(store.refresh(&at(&garbage), false, &fetch).unwrap_err().code, "bad_json");
+    assert_eq!(store.refresh(&["http://127.0.0.1:9/families.json".to_string()], false, &fetch).unwrap_err().code, "unreachable");
+    let other = crate::setup::testserver::serve_signed(newer(second.doc, |doc| doc.product = "yue2-studio".into()).into_bytes());
+    assert_eq!(store.refresh(&at(&other), false, &fetch).unwrap_err().code, "other_product");
     assert_eq!(store.current().doc.revision, first.revision + 1);
-    let older = crate::setup::testserver::serve(text(&first).into_bytes(), false);
-    assert_eq!(store.refresh(&older.url, false, &fetch), Ok(Taken::Older));
+    let older = crate::setup::testserver::serve_signed(text(&first).into_bytes());
+    assert_eq!(store.refresh(&at(&older), false, &fetch), Ok(Taken::Older));
 
     // the kept copy is the one in use after a restart, and a kept copy that is not newer than the shipped one is not
     let reopened = Store::open(root.path());
     assert_eq!((reopened.current().doc.revision, reopened.current().origin), (first.revision + 1, Origin::Fetched));
-    std::fs::write(root.path().join("data/catalog/families.json"), text(&first)).unwrap();
+    assert_eq!(reopened.current().doc.files[0].replaces, second.doc.files[0].replaces, "the earlier pins come back from beside the kept copy");
+    let kept = root.path().join("data/components/1/components.json");
+    let kept_signature = root.path().join("data/components/1/components.json.sig");
+    let mut changed = std::fs::read_to_string(&kept).unwrap();
+    changed = changed.replacen("\"bytes\":", "\"bytes\": 1", 1);
+    std::fs::write(&kept, &changed).unwrap();
+    assert_eq!(Store::open(root.path()).current().origin, Origin::Shipped, "a kept copy changed after it was signed is not used");
+    std::fs::write(&kept, text(&first)).unwrap();
+    std::fs::write(&kept_signature, crate::families::test_signature(text(&first).as_bytes())).unwrap();
     assert_eq!(Store::open(root.path()).current().origin, Origin::Shipped);
-    std::fs::write(root.path().join("data/catalog/families.json"), "{").unwrap();
+    std::fs::write(&kept, "{").unwrap();
     assert_eq!(Store::open(root.path()).current().origin, Origin::Shipped);
+}
+
+#[test]
+fn a_catalogue_without_the_program_s_signature_is_never_taken() {
+    let store = Store::shipped();
+    let first = store.current().doc.clone();
+    let agent = crate::setup::direct_agent();
+    let fetch = |url: &str| store::get(&agent, url);
+    let next = newer(&first, |_| {});
+    // no signature beside it: the server answers its own text at the .sig address
+    let unsigned = crate::setup::testserver::serve(next.clone().into_bytes(), false);
+    assert_eq!(store.refresh(std::slice::from_ref(&unsigned.url), false, &fetch).unwrap_err().code, "unsigned");
+    // signed, then changed
+    let signature = crate::families::test_signature(next.as_bytes());
+    let changed = next.replacen("\"bytes\":", "\"bytes\": 1", 1);
+    let tampered = |url: &str| if url.ends_with(".sig") { Ok(signature.clone()) } else { Ok(changed.clone()) };
+    assert_eq!(store.refresh(&["https://host.example/components.json".to_string()], false, &tampered).unwrap_err().code, "signature_mismatch");
+    // another key's signature
+    let other = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let foreign = {
+        use base64::Engine;
+        let signed = minisign::sign(Some(&other.pk), &other.sk, std::io::Cursor::new(next.as_bytes()), None, None).unwrap();
+        base64::engine::general_purpose::STANDARD.encode(signed.into_string())
+    };
+    let foreign_signed = |url: &str| if url.ends_with(".sig") { Ok(foreign.clone()) } else { Ok(next.clone()) };
+    assert_eq!(store.refresh(&["https://host.example/components.json".to_string()], false, &foreign_signed).unwrap_err().code, "signature_mismatch");
+    assert_eq!(store.current().origin, Origin::Shipped);
+    // every site says it has no such document: nothing is published, which is not a fault of the network
+    let missing = |url: &str| Err(format!("{url}: HTTP 404"));
+    let refused = store.refresh(&["https://a.example/components.json".to_string(), "https://b.example/components.json".to_string()], false, &missing).unwrap_err();
+    assert_eq!(refused.code, "not_published");
+    assert!(refused.detail.contains("a.example") && refused.detail.contains("b.example"), "both addresses are named: {}", refused.detail);
+    let partly = |url: &str| if url.contains("a.example") { Err(format!("{url}: HTTP 404")) } else { Err(format!("{url}: connection refused")) };
+    assert_eq!(store.refresh(&["https://a.example/components.json".to_string(), "https://b.example/components.json".to_string()], false, &partly).unwrap_err().code, "unreachable");
+    // the first address that answers decides; one that does not is passed over
+    let served = crate::setup::testserver::serve_signed(next.into_bytes());
+    assert_eq!(store.refresh(&["http://127.0.0.1:9/components.json".to_string(), served.url.clone()], false, &fetch), Ok(Taken::Newer));
+}
+
+#[test]
+fn the_shipped_catalogue_is_signed_with_the_program_s_key() {
+    let text = include_str!("../../../../docs/components/1/components.json");
+    let signed = include_str!("../../../../docs/components/1/components.json.sig");
+    super::signature::check(text.as_bytes(), signed.as_bytes()).expect("the shipped catalogue is signed");
+    assert_eq!(super::signature::check(format!("{text} ").as_bytes(), signed.as_bytes()).unwrap_err().code, "signature_mismatch");
+    assert_eq!(store::signature_address("https://host.example/a/components.json?token=t#x"), "https://host.example/a/components.json.sig?token=t#x");
 }
 
 #[test]
 fn without_the_network_no_request_is_made() {
     let store = Store::shipped();
-    let served = crate::setup::testserver::serve(newer(store.current().doc, |_| {}).into_bytes(), false);
+    let served = crate::setup::testserver::serve_signed(newer(store.current().doc, |_| {}).into_bytes());
     let asked = AtomicUsize::new(0);
     let agent = crate::setup::direct_agent();
     let fetch = |url: &str| {
         asked.fetch_add(1, Ordering::SeqCst);
         store::get(&agent, url)
     };
-    assert_eq!(store.refresh(&served.url, true, &fetch).unwrap_err().code, "offline");
+    assert_eq!(store.refresh(std::slice::from_ref(&served.url), true, &fetch).unwrap_err().code, "offline");
     assert_eq!(asked.load(Ordering::SeqCst), 0);
     assert!(served.heads().is_empty(), "the server saw {:?}", served.heads());
     assert_eq!(store.current().origin, Origin::Shipped);
-    assert_eq!(store.refresh(&served.url, false, &fetch), Ok(Taken::Newer));
-    assert_eq!(served.heads().len(), 1);
+    assert_eq!(store.refresh(std::slice::from_ref(&served.url), false, &fetch), Ok(Taken::Newer));
+    assert_eq!(served.heads().len(), 2, "the document and its signature");
 }
 
 
@@ -597,19 +654,19 @@ fn an_address_with_a_key_is_never_repeated_in_a_refusal() {
     // the server refuses the request: the address is in the refusal, bare
     let refusing = crate::setup::testserver::serve_expiring(b"{}".to_vec(), 0);
     let signed = refusing.url.replace("/file.safetensors", "/signed/families.json");
-    let refused = store.refresh(&keyed(&signed), false, &fetch).unwrap_err();
+    let refused = store.refresh(&[keyed(&signed)], false, &fetch).unwrap_err();
     assert_eq!(refused.code, "unreachable");
     assert!(refused.detail.contains(&signed) && clean(&refused.detail), "{}", refused.detail);
     assert_eq!(refusing.heads().len(), 1, "the request itself went to the address as it was set");
     // nobody listens
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let refused = store.refresh(&keyed(&format!("http://127.0.0.1:{port}/families.json")), false, &fetch).unwrap_err();
+    let refused = store.refresh(&[keyed(&format!("http://127.0.0.1:{port}/families.json"))], false, &fetch).unwrap_err();
     assert!(refused.code == "unreachable" && clean(&refused.detail), "{}", refused.detail);
     // an error text that repeats the address or a part of it
     let echoing = |url: &str| Err(format!("cannot ask {url}: the key t0kenvalue of alice was refused"));
-    let refused = store.refresh(&keyed("http://127.0.0.1:9/families.json"), false, &echoing).unwrap_err();
+    let refused = store.refresh(&[keyed("http://127.0.0.1:9/families.json")], false, &echoing).unwrap_err();
     assert!(clean(&refused.detail) && refused.detail.contains("http://127.0.0.1:9/families.json"), "{}", refused.detail);
-    let refused = store.refresh(&keyed("http://127.0.0.1:9/families.json"), true, &fetch).unwrap_err();
+    let refused = store.refresh(&[keyed("http://127.0.0.1:9/families.json")], true, &fetch).unwrap_err();
     assert_eq!((refused.code, refused.detail.as_str()), ("offline", "http://127.0.0.1:9/families.json"));
     assert!(clean(&serde_json::to_string(&store.refreshes()).unwrap()), "what GET /families answers as refused");
 }

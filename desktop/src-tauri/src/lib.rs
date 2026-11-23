@@ -436,7 +436,7 @@ fn close_when_work_ends(app: &tauri::AppHandle, port: u16) {
                 silent = 0;
                 if let Some(shell) = app.try_state::<Shell>() {
                     // a hidden window shown meanwhile is the person's: only a still-hidden one is retargeted
-                    let _ = shell.hidden_for.fetch_update(std::sync::atomic::Ordering::SeqCst, std::sync::atomic::Ordering::SeqCst, |was| (was != 0).then_some(work.code()));
+                    let _ = shell.hidden_for.try_update(std::sync::atomic::Ordering::SeqCst, std::sync::atomic::Ordering::SeqCst, |was| (was != 0).then_some(work.code()));
                 }
             }
             None => {

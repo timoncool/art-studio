@@ -165,6 +165,13 @@ function SetHead({ overview, set }: { overview: Overview; set: SetView }) {
   );
 }
 
+/** What to do after a refused catalogue: a site that did not answer, a document that is not the program's, or one that did not pass the checks or is not published. */
+function refusalNext(code: string): "models.families.refusedNet" | "models.families.refusedForeign" | "models.families.refusedKept" {
+  if (code === "unreachable") return "models.families.refusedNet";
+  if (code === "unsigned" || code === "signature_mismatch" || code === "other_product") return "models.families.refusedForeign";
+  return "models.families.refusedKept";
+}
+
 export default function FamilyBlock({ recommendedOnly = false }: { recommendedOnly?: boolean }) {
   const { t } = useTranslation();
   const overview = useFamilies((s) => s.overview);
@@ -191,7 +198,11 @@ export default function FamilyBlock({ recommendedOnly = false }: { recommendedOn
           <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} />{t("models.families.refresh")}
         </button>
       </div>
-      {overview.refused && <p className="md-note bad" role="alert">{t("models.families.refused", { detail: overview.refused.detail })} <span className="mono">({overview.refused.code})</span></p>}
+      {overview.refused && (
+        <p className="md-note bad" role="alert">
+          {t("models.families.refused", { detail: overview.refused.detail })} {t(refusalNext(overview.refused.code))} <span className="mono">({overview.refused.code})</span>
+        </p>
+      )}
       {!recommendedOnly && (
         <div className="md-bases" role="group" aria-label={t("models.families.sets")}>
           {overview.sets.map((one) => (

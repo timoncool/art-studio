@@ -7,10 +7,10 @@ use std::time::Duration;
 
 use art_engine_api::{BackendId, Engine, ModelSet};
 
-/// Where the downloads put the engine's CUDA 12 build and the CUDA 12 runtime it needs, under the root.
+/// Where the shipped catalogue puts the engine's builds, under the root: what the tests lay out.
+#[cfg(test)]
 pub(crate) const SDCPP_CUDA12_DIR: &str = "models/engine/sd-cuda12";
-pub(crate) const CUDA12_RUNTIME_DIR: &str = "models/cuda12-runtime";
-/// The engine's Vulkan build, for cards without CUDA; taken when the CUDA build is not on the disk.
+#[cfg(test)]
 pub(crate) const SDCPP_VULKAN_DIR: &str = "models/engine/sd-vulkan";
 
 pub(crate) struct Entry {
@@ -40,16 +40,18 @@ pub(super) fn listed(root: &Path) -> Vec<Entry> {
         tracing::error!("[ERROR] the engines' settings were not read, the engines stay on their own folders: {e}");
         super::builds::Settings::default()
     });
-    let mut runtimes = vec![
-        art_engine_sdcpp::Runtime { backend: BackendId::Cuda12, dir: root.join(SDCPP_CUDA12_DIR), beside: vec![root.join(CUDA12_RUNTIME_DIR)] },
-        art_engine_sdcpp::Runtime { backend: BackendId::Vulkan, dir: root.join(SDCPP_VULKAN_DIR), beside: Vec::new() },
-    ];
+    // the catalogue lists an engine's builds in the order they are tried: the first whose library is on the disk
+    let mut runtimes: Vec<art_engine_sdcpp::Runtime> = super::builds::builds()
+        .iter()
+        .filter(|build| build.engine == art_engine_sdcpp::ENGINE_ID)
+        .map(|build| art_engine_sdcpp::Runtime { backend: build.backend, dir: root.join(build.dir), beside: build.beside.iter().map(|folder| root.join(folder)).collect() })
+        .collect();
     if let Some(own) = settings.folders.get(art_engine_sdcpp::ENGINE_ID) {
         runtimes.insert(0, own_runtime(root, own.backend, Path::new(&own.dir)));
     }
     let mut all = vec![Entry {
         id: art_engine_sdcpp::ENGINE_ID.to_string(),
-        engine: Arc::new(art_engine_sdcpp::SdcppEngine::new(runtimes)),
+        engine: Arc::new(art_engine_sdcpp::SdcppEngine::new(runtimes).accepting(super::compat::is_accepted)),
         own_sets: Vec::new(),
     }];
     if test_engine_wanted() {
@@ -69,7 +71,12 @@ pub(super) fn any_on_a_card(entries: &[Entry]) -> bool {
 }
 
 fn own_runtime(root: &Path, backend: BackendId, dir: &Path) -> art_engine_sdcpp::Runtime {
-    let beside = if backend == BackendId::Cuda12 { vec![root.join(CUDA12_RUNTIME_DIR)] } else { Vec::new() };
+    // a folder of the person's own takes the runtimes the published build of its kind of computing takes
+    let beside = super::builds::builds()
+        .iter()
+        .find(|build| build.engine == art_engine_sdcpp::ENGINE_ID && build.backend == backend)
+        .map(|build| build.beside.iter().map(|folder| root.join(folder)).collect())
+        .unwrap_or_default();
     art_engine_sdcpp::Runtime { backend, dir: dir.to_path_buf(), beside }
 }
 
@@ -78,7 +85,7 @@ pub(crate) fn probe_folder(root: &Path, engine: &str, backend: BackendId, dir: &
     if engine != art_engine_sdcpp::ENGINE_ID {
         return Err(art_engine_api::Unavailable { code: "engine_not_registered".into(), detail: engine.to_string() });
     }
-    let probe = art_engine_sdcpp::SdcppEngine::new(vec![own_runtime(root, backend, dir)]);
+    let probe = art_engine_sdcpp::SdcppEngine::new(vec![own_runtime(root, backend, dir)]).accepting(super::compat::is_accepted);
     match probe.describe().backends.into_iter().find_map(|found| found.unavailable) {
         Some(reason) => Err(reason),
         None => Ok(()),

@@ -73,7 +73,9 @@ export const useFamilies = create<State>((set, get) => ({
       await familiesApi.refresh();
       await get().load();
     } catch (problem) {
-      set({ installProblem: troubleOf(problem), failed: null });
+      // a refused catalogue is said under the catalogue's header, with what to do for its kind; other failures here
+      await get().load();
+      if (!get().overview?.refused) set({ installProblem: troubleOf(problem), failed: null });
     } finally {
       set({ refreshing: false });
     }

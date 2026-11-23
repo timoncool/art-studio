@@ -40,7 +40,7 @@ fn send_body(stream: &mut TcpStream, bytes: &[u8], slow: bool) -> std::io::Resul
     Ok(())
 }
 
-fn answer(mut stream: TcpStream, body: &[u8], ranged: bool, slow: bool, heads: &Mutex<Vec<String>>, expiry: Option<Expiry>) -> std::io::Result<()> {
+fn answer(mut stream: TcpStream, body: &[u8], ranged: bool, slow: bool, heads: &Mutex<Vec<String>>, expiry: Option<Expiry>, signature: Option<&[u8]>) -> std::io::Result<()> {
     let mut head = Vec::new();
     let mut byte = [0u8; 1];
     while !head.ends_with(b"\r\n\r\n") {
@@ -64,6 +64,10 @@ fn answer(mut stream: TcpStream, body: &[u8], ranged: bool, slow: bool, heads: &
         }
         return stream.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
     }
+    let body = match signature {
+        Some(signature) if head.lines().next().is_some_and(|line| line.split(' ').nth(1).is_some_and(|path| path.split(['?', '#']).next().is_some_and(|path| path.ends_with(".sig")))) => signature,
+        _ => body,
+    };
     let span = header(&head, "range: bytes=").filter(|_| ranged).and_then(|span| {
         let (first, last) = span.split_once('-')?;
         Some((first.parse::<usize>().ok()?, last.parse::<usize>().ok()?.min(body.len().saturating_sub(1))))
@@ -82,19 +86,30 @@ fn answer(mut stream: TcpStream, body: &[u8], ranged: bool, slow: bool, heads: &
 }
 
 fn serve_with(body: Vec<u8>, ranged: bool, slow: bool, expiry: Option<Expiry>) -> Served {
+    serve_signed_with(body, None, ranged, slow, expiry)
+}
+
+fn serve_signed_with(body: Vec<u8>, signature: Option<Vec<u8>>, ranged: bool, slow: bool, expiry: Option<Expiry>) -> Served {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/file.safetensors", listener.local_addr().unwrap());
     let heads = Arc::new(Mutex::new(Vec::new()));
     let seen = heads.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let (body, seen) = (body.clone(), seen.clone());
+            let (body, signature, seen) = (body.clone(), signature.clone(), seen.clone());
             std::thread::spawn(move || {
-                let _ = answer(stream, &body, ranged, slow, &seen, expiry);
+                let _ = answer(stream, &body, ranged, slow, &seen, expiry, signature.as_deref());
             });
         }
     });
     Served { url, heads }
+}
+
+/// Serves `body`, and at any address ending in `.sig` its signature with the tests' key: a catalogue as it is
+/// published.
+pub(crate) fn serve_signed(body: Vec<u8>) -> Served {
+    let signature = crate::families::test_signature(&body).into_bytes();
+    serve_signed_with(body, Some(signature), false, false, None)
 }
 
 /// Serves `body` on a free loopback port until the test process ends.

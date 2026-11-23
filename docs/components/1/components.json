@@ -1,7 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 1,
-  "updated": "2026-11-17",
+  "product": "art-studio",
+  "sequence": 2,
+  "published": "2026-11-23",
   "files": [
     { "id": "image-qwen-image-21-turbo-q4_k_s", "name": "Qwen-Image 2.1 Turbo Q4_K_S", "role": "diffusion", "quant": "Q4_K_S", "url": "https://huggingface.co/unsloth/Qwen-Image-2.1-Turbo-GGUF/resolve/bd53e520a64472adaff780da0b2f2d7eb1605e30/qwen-image-2.1-turbo-Q4_K_S.gguf", "bytes": 3906357056, "sha256": "2a8e536a9e615d1407a82a600d1e695f34acbe36c7c169fb4be7eb0ecfa56cbe", "dest": "models/image/qwen-image-2.1-turbo-Q4_K_S.gguf" },
     { "id": "image-qwen-image-21-turbo-q4_k_m", "name": "Qwen-Image 2.1 Turbo Q4_K_M", "role": "diffusion", "quant": "Q4_K_M", "url": "https://huggingface.co/unsloth/Qwen-Image-2.1-Turbo-GGUF/resolve/bd53e520a64472adaff780da0b2f2d7eb1605e30/qwen-image-2.1-turbo-Q4_K_M.gguf", "bytes": 4199565120, "sha256": "8940e8b522af886e0c0f5afddf720e82dd223cb9a43580b5f61c4d740452ac20", "dest": "models/image/qwen-image-2.1-turbo-Q4_K_M.gguf" },
@@ -300,5 +301,46 @@
     { "id": "ideogram4", "name": "Ideogram 4.0", "role": "text", "families": ["ideogram4"], "for_gb": { "from": 12, "with_swap_from": 12 } },
     { "id": "fibo2-dev", "name": "Fibo 2.0", "role": "composition", "families": ["fibo2-dev"], "for_gb": { "from": 12, "with_swap_from": 12 } },
     { "id": "krea2-turbo", "name": "Krea 2 Turbo", "role": "photo", "families": ["krea2-turbo"], "for_gb": { "from": 12, "with_swap_from": 12 } }
-  ]
+  ],
+  "engines": {
+    "sdcpp": {
+      "releases": [
+        {
+          "version": "b0d4b74",
+          "protocol": "sdcpp-c-1",
+          "builds": [
+            {
+              "id": "sd-engine-cuda12", "platform": "windows-x86_64", "accelerator": "cuda12", "needs": ["cuda12-runtime"],
+              "label": { "en": "Picture engine, CUDA 12", "ru": "Движок картинок, CUDA 12", "zh": "图片引擎，CUDA 12", "es": "Motor de imágenes, CUDA 12", "fr": "Moteur d'images, CUDA 12", "pt": "Motor de imagens, CUDA 12" },
+              "purpose": { "en": "Makes the pictures: stable-diffusion.cpp for NVIDIA cards, the fastest build for them", "ru": "Создаёт картинки: stable-diffusion.cpp для видеокарт NVIDIA, самая быстрая для них сборка", "zh": "生成图片：适用于 NVIDIA 显卡的 stable-diffusion.cpp，对它们最快的版本", "es": "Crea las imágenes: stable-diffusion.cpp para tarjetas NVIDIA, la compilación más rápida para ellas", "fr": "Crée les images : stable-diffusion.cpp pour les cartes NVIDIA, la version la plus rapide pour elles", "pt": "Cria as imagens: stable-diffusion.cpp para placas NVIDIA, a versão mais rápida para elas" },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-b0d4b74/sd-b0d4b74-win-cuda12-x64.zip",
+              "bytes": 186998878, "sha256": "0fe3a6789b874df4ce440610e60ed42513ca8f70e6634cea75aa80ad1514d827",
+              "dest": "models/engine/sd-cuda12/_engine.zip", "unpack": "flat",
+              "marker": "models/engine/sd-cuda12/stable-diffusion.dll", "marker_bytes": 266308096
+            },
+            {
+              "id": "sd-engine-vulkan", "platform": "windows-x86_64", "accelerator": "vulkan",
+              "label": { "en": "Picture engine, Vulkan", "ru": "Движок картинок, Vulkan", "zh": "图片引擎，Vulkan", "es": "Motor de imágenes, Vulkan", "fr": "Moteur d'images, Vulkan", "pt": "Motor de imagens, Vulkan" },
+              "purpose": { "en": "Makes the pictures: stable-diffusion.cpp for any graphics card with a Vulkan driver", "ru": "Создаёт картинки: stable-diffusion.cpp для любой видеокарты с драйвером Vulkan", "zh": "生成图片：适用于任何带 Vulkan 驱动的显卡的 stable-diffusion.cpp", "es": "Crea las imágenes: stable-diffusion.cpp para cualquier tarjeta gráfica con controlador Vulkan", "fr": "Crée les images : stable-diffusion.cpp pour toute carte graphique avec un pilote Vulkan", "pt": "Cria as imagens: stable-diffusion.cpp para qualquer placa de vídeo com driver Vulkan" },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-b0d4b74/sd-b0d4b74-win-vulkan-x64.zip",
+              "bytes": 28436792, "sha256": "fe01ff0de3da7bfe9a81804f48685079c294891ca33d3905a60ea2029049dea6",
+              "dest": "models/engine/sd-vulkan/_engine.zip", "unpack": "flat",
+              "marker": "models/engine/sd-vulkan/stable-diffusion.dll", "marker_bytes": 80613376
+            }
+          ]
+        }
+      ],
+      "runtimes": [
+        {
+          "id": "cuda12-runtime",
+          "label": { "en": "CUDA 12 runtime", "ru": "Библиотеки CUDA 12", "zh": "CUDA 12 运行库", "es": "Bibliotecas de CUDA 12", "fr": "Bibliothèques CUDA 12", "pt": "Bibliotecas CUDA 12" },
+          "purpose": { "en": "Libraries the picture engine needs to compute on NVIDIA cards", "ru": "Нужны движку картинок, чтобы считать на видеокартах NVIDIA", "zh": "图片引擎在 NVIDIA 显卡上计算所需的库", "es": "Las necesita el motor de imágenes para calcular en tarjetas NVIDIA", "fr": "Le moteur d'images en a besoin pour calculer sur les cartes NVIDIA", "pt": "O motor de imagens precisa delas para calcular em placas NVIDIA" },
+          "url": "https://files.pythonhosted.org/packages/20/e2/fc9a0e985249d873150276d5afb02e39a66817fedbf1a385724393e505ed/nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl",
+          "bytes": 553162896, "sha256": "623f43027d40d44ceadf0043f002bd25cf353e8f13ce90b9a87057019f560661",
+          "dest": "models/cuda12-runtime/_cublas.whl", "unpack": "libs",
+          "marker": "models/cuda12-runtime/cublas64_12.dll"
+        }
+      ]
+    }
+  }
 }

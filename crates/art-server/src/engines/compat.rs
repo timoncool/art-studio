@@ -7,13 +7,20 @@ use std::path::Path;
 
 use serde::Serialize;
 
-/// The revisions of an engine the adapter accepts; the first is the build the program ships.
-pub(crate) fn accepted() -> &'static [&'static str] {
-    art_engine_sdcpp::PINS
+/// The revisions of the engine the adapter accepts: the releases of the catalogue in use whose protocol it speaks,
+/// newest first, then the revisions it was written against.
+pub(crate) fn accepted() -> Vec<&'static str> {
+    let mut all: Vec<&'static str> = crate::families::current().accepted.iter().filter(|(engine, _)| *engine == art_engine_sdcpp::ENGINE_ID).map(|(_, version)| *version).collect();
+    for pin in art_engine_sdcpp::PINS {
+        if !all.iter().any(|known| known.starts_with(pin) || pin.starts_with(known)) {
+            all.push(pin);
+        }
+    }
+    all
 }
 
 pub(crate) fn is_accepted(commit: &str) -> bool {
-    accepted().iter().any(|pin| commit.starts_with(pin))
+    !commit.is_empty() && accepted().iter().any(|known| commit.starts_with(known))
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

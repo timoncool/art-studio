@@ -31,6 +31,15 @@ pub const ENGINE_ID: &str = "sdcpp";
 /// that upstream revision. A library of another revision is refused, since option keys may have changed.
 pub const PINS: &[&str] = &["b0d4b74", "532d2c1"];
 
+/// How this adapter talks to the library: the options and calls of the opaque C API (`docs/guides/c_api.md` of
+/// the fork) as of `PINS`. A release of the engine in the program's catalogue names its protocol; one this adapter
+/// does not list is not offered or loaded. A change of the C API that breaks the adapter is a new protocol.
+pub const PROTOCOLS: &[&str] = &["sdcpp-c-1"];
+
+fn pinned(commit: &str) -> bool {
+    PINS.iter().any(|pin| commit.starts_with(pin))
+}
+
 const GIB: u64 = 1 << 30;
 /// Memory a run takes beyond the weights. Estimates until the measurements of `docs/BENCH.md` replace them.
 const WORK_BASE_BYTES: u64 = GIB;
@@ -85,6 +94,7 @@ impl Drop for Model {
 
 pub struct SdcppEngine {
     runtimes: Vec<Runtime>,
+    accepts: fn(&str) -> bool,
     families: Vec<Known>,
     library: Mutex<Option<Arc<Library>>>,
     model: Mutex<Option<Model>>,
@@ -331,7 +341,14 @@ impl Drop for ProgressRegistration<'_> {
 impl SdcppEngine {
     /// `runtimes` in the order of preference: the first whose library is on the disk is the one loaded.
     pub fn new(runtimes: Vec<Runtime>) -> Self {
-        SdcppEngine { runtimes, families: recipes::known(), library: Mutex::new(None), model: Mutex::new(None), loaded: Mutex::new(None) }
+        SdcppEngine { runtimes, accepts: pinned, families: recipes::known(), library: Mutex::new(None), model: Mutex::new(None), loaded: Mutex::new(None) }
+    }
+
+    /// Which revisions of the library are loaded: the program judges them by the releases of its catalogue that
+    /// speak one of `PROTOCOLS`. Without it only `PINS` are.
+    pub fn accepting(mut self, accepts: fn(&str) -> bool) -> Self {
+        self.accepts = accepts;
+        self
     }
 
     fn known(&self, family: &str) -> Result<(usize, &Known), EngineError> {
@@ -357,7 +374,7 @@ impl SdcppEngine {
         })?;
         let library = Library::load(&runtime.dir, &runtime.beside)?;
         let commit = library.commit();
-        if !PINS.iter().any(|pin| commit.starts_with(pin)) {
+        if !(self.accepts)(&commit) {
             return Err(EngineError::Unavailable { code: "engine_version_unknown".into(), detail: commit });
         }
         tracing::info!(target: "sdcpp", "engine {} ({commit}) from {}; devices: {}", library.version(), runtime.dir.display(), library.devices().join(" | "));

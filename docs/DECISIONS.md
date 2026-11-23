@@ -583,3 +583,21 @@ task is made whole again, a picture that was already made included. A task the s
     the set it offers keep `hw::card_memory` (decision 55), whose adapter is the same one decision 86 reads.
     `setup::setup_status` asks for the card with the engines as their folders hold them, without the swap of a
     staged build (decision 65), which only the start of the service makes.
+89. **Engines and models are delivered by one signed catalogue, without a release of the program** (the
+    customer, 23 Nov 2026: engines updated separately, models updated and added separately, as YuE2 Studio does;
+    YuE2's decision `superpowers\yue2-studio\ARCH-components-2026-11-23.md`). Decision 30's document moves to
+    `docs/components/1/components.json` (served by the site from `docs/` of main; `1` is the format) and gains
+    `product`, `sequence` (was `revision`), `published` and `engines`: each engine's releases, newest first, with
+    the protocol the adapter speaks and the builds by platform and kind of computing, and the runtimes they need.
+    The engine builds and the CUDA runtime were constants of `setup.rs` and `engines/builds.rs`; now the
+    download manifest, the Engines screen and the registry read them from the catalogue in use, in its order of
+    preference. The document is taken only with a minisign signature of the updater key (`signature.rs`, the
+    check of YuE2's `components.rs`): it carries programs every user runs. The shipped copy is checked at start;
+    a fetched one is kept as it came with its `.sig` and checked again at every start; its earlier pins
+    (decision 30) are kept beside it, unsigned, since they only tell an outdated copy from a stranger. The adapter
+    no longer loads only its `PINS`: it takes a library of any release of the catalogue in use whose protocol it
+    speaks (`art_engine_sdcpp::PROTOCOLS`, `sdcpp-c-1`), and the `PINS`. So a new build of the engine on the same
+    C API, a moved address, new weights or a new set are a new signed catalogue (`scripts/publish-components.ps1`);
+    a new protocol or a new kind of engine is a new adapter, a release of the program. The repository is private
+    until the release (point 11), so nothing is served yet: the window says so with what to do, and the shipped
+    catalogue works without the network.

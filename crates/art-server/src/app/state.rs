@@ -43,13 +43,13 @@ pub struct AppState {
 fn wire_engines(engines: &std::sync::Arc<crate::engines::Engines>, downloads: &Downloads, repo_root: &Path) {
     let fetching = downloads.clone();
     engines.watch_updates(move |engine| {
-        let components: Vec<&str> = crate::engines::builds::BUILDS.iter().filter(|build| build.engine == engine).map(|build| build.component).collect();
+        let components: Vec<&str> = crate::engines::builds::builds().iter().filter(|build| build.engine == engine).map(|build| build.component).collect();
         fetching.downloading_among(&components)
     });
     let weak = std::sync::Arc::downgrade(engines);
     let root = repo_root.to_path_buf();
     downloads.set_gate(std::sync::Arc::new(move |ids, start| {
-        let build = crate::engines::builds::BUILDS.iter().find(|build| ids.iter().any(|id| id == build.component));
+        let build = crate::engines::builds::builds().iter().find(|build| ids.iter().any(|id| id == build.component));
         let (Some(build), Some(engines)) = (build, weak.upgrade()) else { return start() };
         engines.while_library_free(build.engine, start).unwrap_or_else(|held| Err(held_refusal(&held, !root.join(build.dir).is_dir())))
     }));

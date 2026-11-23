@@ -1,9 +1,5 @@
 use crate::platform::process_group;
-use axum::{
-    http::StatusCode,
-    response::{IntoResponse, Response},
-    Json,
-};
+use axum::{response::Response, Json};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -84,6 +80,6 @@ pub(crate) async fn serve_file_range(path: &Path, req: axum::http::Request<axum:
             }
             resp.map(axum::body::Body::new)
         }
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(never) => match never {},
     }
 }

@@ -38,7 +38,10 @@ pub(super) async fn respond(call: Call) -> Result<Response, String> {
         Payload::Json(body) | Payload::Stream { body: Some(body), .. } => builder.header(header::CONTENT_TYPE, "application/json").body(Body::from(body.to_string())),
     }
     .map_err(|error| error.to_string())?;
-    let response = api.oneshot(request).await.map_err(|error| error.to_string())?;
+    let response = match api.oneshot(request).await {
+        Ok(response) => response,
+        Err(never) => match never {},
+    };
     if mime_of(&response).starts_with("text/html") {
         return Err(format!("The studio has no route {asked}: its page answered instead."));
     }

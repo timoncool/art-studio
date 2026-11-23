@@ -201,34 +201,11 @@ pub fn manifest() -> Vec<Component> {
     all
 }
 
-/// The files pictures are made with: the engine's runtime, and every file of the catalogue of families
-/// (`families`), one record each. A file another program of the studios also downloads has the same address,
-/// name, size and checksum there (Dungeon Ultimate's `setup.rs`, the CUDA 12 runtime of the audio.cpp server),
-/// so one copy serves both.
+/// The files pictures are made with: every file of the catalogue (`families`), one record each, and the engine
+/// builds of this platform the catalogue publishes with the runtimes they need. A file another program of the
+/// studios also downloads has the same address, name, size and checksum there (Dungeon Ultimate's `setup.rs`, the
+/// CUDA 12 runtime of the audio.cpp server), so one copy serves both.
 fn picture_components() -> Vec<Component> {
-    const CUDA12_RUNTIME: &[FileSpec] = &[FileSpec {
-        url: "https://files.pythonhosted.org/packages/20/e2/fc9a0e985249d873150276d5afb02e39a66817fedbf1a385724393e505ed/nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl",
-        dest_rel: "models/cuda12-runtime/_cublas.whl",
-        size: 553_162_896,
-        sha256: "623f43027d40d44ceadf0043f002bd25cf353e8f13ce90b9a87057019f560661",
-        extract: Extract::Libs,
-    }];
-    // The engine's own builds are assets of the fork's release `engine-<commit>`: the commit is one of the
-    // adapter's pins (`art_engine_sdcpp::PINS`).
-    const SD_ENGINE_VULKAN: &[FileSpec] = &[FileSpec {
-        url: "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-b0d4b74/sd-b0d4b74-win-vulkan-x64.zip",
-        dest_rel: "models/engine/sd-vulkan/_engine.zip",
-        size: 28_436_792,
-        sha256: "fe01ff0de3da7bfe9a81804f48685079c294891ca33d3905a60ea2029049dea6",
-        extract: Extract::Flat,
-    }];
-    const SD_ENGINE_CUDA12: &[FileSpec] = &[FileSpec {
-        url: "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-b0d4b74/sd-b0d4b74-win-cuda12-x64.zip",
-        dest_rel: "models/engine/sd-cuda12/_engine.zip",
-        size: 186_998_878,
-        sha256: "0fe3a6789b874df4ce440610e60ed42513ca8f70e6634cea75aa80ad1514d827",
-        extract: Extract::Flat,
-    }];
     let downloaded = |id: &'static str, name: String, purpose: String, files: &'static [FileSpec], markers: &'static [Marker]| Component {
         id,
         name,
@@ -246,30 +223,14 @@ fn picture_components() -> Vec<Component> {
         .iter()
         .map(|download| downloaded(download.id, crate::families::title(download.role, download.name), crate::families::purpose(download.role, &catalogue.doc.users(download.id)), download.files, download.markers))
         .collect();
-    if cfg!(windows) {
-        all.push(downloaded(
-            "sd-engine-vulkan",
-            t!("setup-comp-sd-engine-vulkan-name"),
-            t!("setup-comp-sd-engine-vulkan-purpose"),
-            SD_ENGINE_VULKAN,
-            &[Marker { rel: "models/engine/sd-vulkan/stable-diffusion.dll", expect: 80_613_376 }],
-        ));
-        all.push(downloaded(
-            "sd-engine-cuda12",
-            t!("setup-comp-sd-engine-cuda12-name"),
-            t!("setup-comp-sd-engine-cuda12-purpose"),
-            SD_ENGINE_CUDA12,
-            &[Marker { rel: "models/engine/sd-cuda12/stable-diffusion.dll", expect: 266_308_096 }],
-        ));
-        all.push(downloaded(
-            "cuda12-runtime",
-            t!("setup-comp-cuda12-runtime-name"),
-            t!("setup-comp-cuda12-runtime-purpose"),
-            CUDA12_RUNTIME,
-            &[Marker { rel: "models/cuda12-runtime/cublas64_12.dll", expect: 0 }],
-        ));
-    }
+    all.extend(catalogue.programs.iter().map(|program| downloaded(&program.program.id, in_language(&program.program.label), in_language(&program.program.purpose), program.files, program.markers)));
     all
+}
+
+/// A text of the catalogue in the window's language, else in English.
+fn in_language(texts: &std::collections::BTreeMap<String, String>) -> String {
+    let language = crate::i18n::language().language.to_string();
+    texts.get(&language).or_else(|| texts.get("en")).cloned().unwrap_or_default()
 }
 
 /// Stand-ins the tests of the downloader run on, in the manifest only in a test build: a model of two direct
@@ -2714,7 +2675,7 @@ mod tests {
             .collect();
         let provided: Vec<&str> = from_system.iter().map(String::as_str).collect();
         // the engine loaded into the process: its folders must ask for ggml by a name of their own (rule 15)
-        let engine_folders: Vec<&str> = crate::engines::builds::BUILDS.iter().map(|build| build.dir).collect();
+        let engine_folders: Vec<&str> = crate::engines::builds::builds().iter().map(|build| build.dir).collect();
         let how = dub_core::compat::Tree {
             path_folders: &["tools/ffmpeg", "models/cuda12-runtime", "models/engine-runtime"],
             provided: &provided,
