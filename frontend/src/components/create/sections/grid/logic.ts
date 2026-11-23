@@ -165,12 +165,12 @@ function valuesOf(axis: GridAxis): string[] {
 }
 
 /** Where cell `cell` (counted from 1, the first axis changing fastest, as the service counts) stands on the axes. */
-export function labelsOf(drafts: Draft[], fields: Field[], prompt: string, cell: number): string {
+export function labelsOf(drafts: Draft[], fields: Field[], prompt: string, cell: number, modelName: (id: string) => string = (id) => id): string {
   const made = axesOf(drafts, fields, prompt);
   if ("wrong" in made) return "";
   let rest = cell - 1;
   return made.axes.map((axis) => {
-    const values = valuesOf(axis);
+    const values = axis.kind === "model" ? axis.values.map(modelName) : valuesOf(axis);
     const here = values[rest % values.length] ?? "";
     rest = Math.floor(rest / values.length);
     return here;

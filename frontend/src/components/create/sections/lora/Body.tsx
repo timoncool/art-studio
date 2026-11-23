@@ -12,6 +12,7 @@ import { coverOf } from "./cover";
 import { shownOf } from "../../taskViews";
 import { clampWeight, DEFAULT_WEIGHT, enabledOf, fitOf, hasWord, refusalOf, stops, triggersOf, weightText, withoutWord, withTriggers, type Entry, type Heard } from "./logic";
 import { useLora } from "./store";
+import CompareButton from "../grid/CompareButton";
 import "./lora.css";
 
 const SLIDER_MIN = -2;
@@ -36,6 +37,7 @@ function Weight({ entry }: { entry: Entry }) {
       <button type="button" className={`cr-chip lr-reco${atDefault ? " on" : ""}`} aria-pressed={atDefault} title={t("lora.defaultWeightHint")} onClick={() => setWeight(entry.asset, clampWeight(DEFAULT_WEIGHT))}>
         <RotateCcw size={12} />{t("lora.defaultWeight", { value: weightText(DEFAULT_WEIGHT) })}
       </button>
+      <CompareButton what="lora_weight" asset={entry.asset} name={`${t("lora.weight")} · ${entry.name}`} />
     </div>
   );
 }

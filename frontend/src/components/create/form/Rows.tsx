@@ -4,6 +4,7 @@ import { Dices, Lock, Scaling } from "lucide-react";
 import { art, type ModelCard, type ParamSpec } from "../../../lib/art";
 import Hint from "../../Hint";
 import { useCreate } from "../createStore";
+import CompareButton from "../sections/grid/CompareButton";
 import { shownOf } from "../taskViews";
 import { chooseQuality, chooseSeedMode, followAllDefault, lockShownSeed, makeAllDefault, resetSettings, setLoop, takeSeed } from "./actions";
 import { ChoiceField, FieldDot, RangeField } from "./Fields";
@@ -117,7 +118,7 @@ export function SeedRow({ onResize }: { onResize: () => void }) {
   return (
     <Row name={t("create.seed")} summary={summary} changed={mode !== "random"}>
       <div>
-        <div className="cr-label">{t("create.seed")} <Hint text={t("create.form.hint.seed")} /></div>
+        <div className="cr-label gr-label">{t("create.seed")} <Hint text={t("create.form.hint.seed")} /><CompareButton field="seed" values={[seed]} name={t("create.seed")} /></div>
         <div className="cr-seg cr-wide-seg">
           {SEED_MODES.map((one) => (
             <button key={one} type="button" className={mode === one ? "on" : ""} aria-pressed={mode === one} aria-label={t(`create.form.seedMode.${one}`)} title={t(`create.form.seedHint.${one}`)} onClick={() => chooseSeedMode(one)}>

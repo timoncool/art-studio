@@ -12,6 +12,8 @@ type State = {
   /** An order on the open grid that failed, in the service's words. */
   failure: string | null;
   busy: boolean;
+  /** Grids a stop was asked for that still have cells waiting or running. */
+  stopping: Record<string, boolean>;
   load: () => Promise<void>;
   open: (id: string) => Promise<void>;
   close: () => void;
@@ -27,6 +29,9 @@ type State = {
   savePicture: (id: string, page: number) => Promise<string | null>;
 };
 
+/** The newest grids whose state the strip shows without opening them. */
+export const WATCHED = 12;
+
 const message = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
 
 const summaryOf = (view: GridView): GridSummary => ({
@@ -36,7 +41,10 @@ const summaryOf = (view: GridView): GridSummary => ({
 });
 
 export const useGrids = create<State>((set, get) => {
-  const keep = (view: GridView) => set((state) => ({ views: { ...state.views, [view.id]: view }, failure: null }));
+  const keep = (view: GridView) => set((state) => ({
+    views: { ...state.views, [view.id]: view }, failure: null,
+    stopping: view.live ? state.stopping : { ...state.stopping, [view.id]: false },
+  }));
   const order = async (run: () => Promise<GridView>) => {
     set({ busy: true });
     try {
@@ -48,10 +56,12 @@ export const useGrids = create<State>((set, get) => {
     }
   };
   return {
-    list: [], views: {}, shown: null, page: 0, failure: null, busy: false,
+    list: [], views: {}, shown: null, page: 0, failure: null, busy: false, stopping: {},
     load: async () => {
       try {
-        set({ list: await art.grids() });
+        const list = await art.grids();
+        set({ list });
+        await Promise.all(list.slice(0, WATCHED).map((grid) => get().refresh(grid.id)));
       } catch (problem) {
         console.error("[ERROR] the grids could not be listed:", problem);
       }
@@ -72,7 +82,10 @@ export const useGrids = create<State>((set, get) => {
     made: (view) => set((state) => ({
       views: { ...state.views, [view.id]: view }, list: [summaryOf(view), ...state.list.filter((one) => one.id !== view.id)], shown: view.id, page: 0, failure: null,
     })),
-    stop: (id, when) => order(() => art.gridStop(id, when)),
+    stop: (id, when) => {
+      set((state) => ({ stopping: { ...state.stopping, [id]: true } }));
+      return order(() => art.gridStop(id, when));
+    },
     resume: (id) => order(() => art.gridContinue(id)),
     retry: (id) => order(() => art.gridRetry(id)),
     remove: async (id) => {

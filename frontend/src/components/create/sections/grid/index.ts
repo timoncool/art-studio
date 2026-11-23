@@ -5,6 +5,7 @@ import Body from "./Body";
 import { fieldsNow, promptNow } from "./fields";
 import { axesOf, cellsOver, labelsOf } from "./logic";
 import { useGrid } from "./store";
+import { useCreate } from "../../createStore";
 import { showComparison } from "./entry";
 
 function problems(model: ModelCard | undefined): Problem[] {
@@ -17,7 +18,8 @@ function problems(model: ModelCard | undefined): Problem[] {
   const over = cellsOver(cellCount(made.axes));
   if (over) return [{ id: "grid.cells", blocks: true, words: over, fix: open }];
   if (plan.state === "refused") {
-    const where = plan.cell ? labelsOf(drafts, fields, promptNow(), plan.cell) : "";
+    const models = useCreate.getState().models;
+    const where = plan.cell ? labelsOf(drafts, fields, promptNow(), plan.cell, (id) => models.find((card) => card.id === id)?.name ?? id) : "";
     return [{ id: "grid.refused", blocks: true, words: { key: where ? "grid.problem.cell" : "grid.problem.refused", values: { where, detail: plan.text } }, fix: open }];
   }
   if (plan.state === "ok" && plan.plan.blocked.length > 0) {

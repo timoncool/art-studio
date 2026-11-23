@@ -112,7 +112,7 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
         <FormNotice />
         {presetsOpen && <Presets onApplied={() => setPresetsOpen(false)} />}
         <div>
-          <div className="cr-label cr-field-head">{t("create.model")}{model && <> <Hint text={t("create.form.hint.model", { width: model.defaults.width, height: model.defaults.height, steps: model.defaults.steps })} /></>}{model && <CompareButton what="model" values={[model.id]} name={t("create.model")} />}</div>
+          <div className="cr-label gr-label">{t("create.model")}{model && <> <Hint text={t("create.form.hint.model", { width: model.defaults.width, height: model.defaults.height, steps: model.defaults.steps })} /></>}{model && <CompareButton what="model" values={[model.id]} name={t("create.model")} label={t("grid.compareModels")} />}</div>
           <button type="button" className="cr-chip cr-model-card" aria-label={t("create.chooseModel")} aria-expanded={listOpen} onClick={() => setListOpen(!listOpen)}>
             <span className="cr-model-who">
               <Cover model={model} />
@@ -131,7 +131,7 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
         <div className="cr-size-block">
           <div className="cr-pair cr-size-count">
             <div>
-              <div className="cr-label">{t("create.size")}{model && <> <Hint text={t("create.form.hint.size", { width: model.defaults.width, height: model.defaults.height })} /></>}</div>
+              <div className="cr-label gr-label">{t("create.size")}{model && <> <Hint text={t("create.form.hint.size", { width: model.defaults.width, height: model.defaults.height })} /></>}{size && <CompareButton field="size" values={[`${size.width}x${size.height}`]} name={t("create.size")} />}</div>
               <button type="button" className="cr-chip cr-wide" aria-label={t("create.chooseSize")} aria-expanded={sizesOpen} disabled={!model} title={size ? `${size.width} × ${size.height}` : t("create.noModel")} onClick={() => setSizesOpen(!sizesOpen)}>
                 <span className="mono">{exact && size ? `${size.width} × ${size.height}` : <>{aspect}{size && <> · {t("create.mp", { value: megapixels(size) })}</>}</>}</span><ChevronDown size={16} />
               </button>

@@ -2898,6 +2898,9 @@
     "addAxis": "Adicionar um eixo",
     "compareField": "Comparar valores: {{name}}",
     "compareWords": "Comparar palavras",
+    "compareModels": "Comparar modelos",
+    "quoted": "“{{words}}”",
+    "isAxis": "{{what}} · já é um eixo",
     "compareWordsHint": "Comparar palavras: as imagens ficam numa tabela com rótulos",
     "off": "Parar de comparar",
     "place": { "columns": "Colunas", "rows": "Linhas", "pages": "Páginas" },
@@ -2940,7 +2943,7 @@
     },
     "fix": { "open": "Abrir a comparação" },
     "problem": {
-      "cell": "Imagem «{{where}}»: {{detail}}",
+      "cell": "Imagem “{{where}}”: {{detail}}",
       "refused": "A grade não pode ser feita: {{detail}}",
       "blocked_one": "{{count}} imagem da grade não cabe na memória",
       "blocked_many": "{{count}} de imagens da grade não cabem na memória",
@@ -2961,7 +2964,7 @@
       "noLora": "Escolha uma LoRA.",
       "loraWeight": "O peso de uma LoRA vai de −4 a 4.",
       "noFind": "Digite as palavras a substituir.",
-      "findMissing": "O pedido não contém «{{words}}».",
+      "findMissing": "O pedido não contém “{{words}}”.",
       "noFragments": "Escolha pelo menos uma parte do pedido.",
       "tooManyFragments": "No máximo {{most}} partes.",
       "tooManyCells": "No máximo {{most}} imagens por grade, agora {{cells}}."
@@ -2973,6 +2976,10 @@
     },
     "view": {
       "loading": "Lendo a grade…",
+      "stopping": "Parando…",
+      "list_one": "Grades · {{count}}",
+      "list_many": "Grades · {{count}}",
+      "list_other": "Grades · {{count}}",
       "caption": "Grade de comparação: {{name}}",
       "progress": "Feitas {{done}} de {{total}}",
       "failed_one": "{{count}} com erro", "failed_many": "{{count}} com erro", "failed_other": "{{count}} com erro",

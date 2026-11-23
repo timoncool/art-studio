@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { moveIn } from "../src/components/create/grid/tableKeys";
+import { blank, labelsOf } from "../src/components/create/sections/grid/logic";
 import { axisCount, cellCount, layoutPage, pageCount, parseLines, parseNumbers, progress, rangeValues, type GridCell } from "../src/lib/grids";
 
 describe("the values typed for an axis", () => {
@@ -54,5 +56,32 @@ describe("a grid laid out", () => {
 
   it("counts the cells made and failed", () => {
     expect(progress(view)).toEqual({ done: 5, failed: 1, total: 8 });
+  });
+});
+
+describe("the keys of a grid's table", () => {
+  it("moves by the arrows and stops at the edges, Home and End go to the ends of the row", () => {
+    // 3 columns × 2 rows: 0 1 2 / 3 4 5
+    expect(moveIn("ArrowRight", 1, 3, 2)).toBe(2);
+    expect(moveIn("ArrowRight", 2, 3, 2)).toBe(2);
+    expect(moveIn("ArrowDown", 1, 3, 2)).toBe(4);
+    expect(moveIn("ArrowDown", 4, 3, 2)).toBe(4);
+    expect(moveIn("ArrowUp", 1, 3, 2)).toBe(1);
+    expect(moveIn("ArrowLeft", 3, 3, 2)).toBe(3);
+    expect(moveIn("Home", 5, 3, 2)).toBe(3);
+    expect(moveIn("End", 3, 3, 2)).toBe(5);
+    expect(moveIn("a", 3, 3, 2)).toBeNull();
+  });
+});
+
+describe("where a refused cell stands", () => {
+  const fields = [{ id: "steps", kind: "number" as const, label: { text: "steps" } }];
+  it("counts the cells with the first axis changing fastest, as the service does, and names models by their names", () => {
+    const steps = { ...blank(1, "value", "steps"), values: ["8", "16"] };
+    const models = { ...blank(2, "model"), values: ["klein", "krea"] };
+    const name = (id: string) => ({ klein: "FLUX.3 Klein", krea: "Krea 2" })[id] ?? id;
+    expect(labelsOf([steps, models], fields, "a fox", 1, name)).toBe("8 × FLUX.3 Klein");
+    expect(labelsOf([steps, models], fields, "a fox", 2, name)).toBe("16 × FLUX.3 Klein");
+    expect(labelsOf([steps, models], fields, "a fox", 3, name)).toBe("8 × Krea 2");
   });
 });

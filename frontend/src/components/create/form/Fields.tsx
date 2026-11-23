@@ -6,9 +6,21 @@ import Hint from "../../Hint";
 import { followDefault, makeDefault, setField } from "./actions";
 import { useField } from "./hooks";
 import { typedNumber, type FieldId } from "./settings";
+import type { TFunction } from "i18next";
 import CompareButton from "../sections/grid/CompareButton";
+import { compare } from "../sections/grid/entry";
+import { openFieldMenu, type FieldItem } from "../sections/grid/fieldMenuStore";
 
 /** The dot of a field that differs from its default or has the person's own default; a click offers the ways back. */
+/** The context menu of a field: Compare values first, then what the field's dot offers. */
+function fieldItems(t: TFunction, field: FieldId, label: string, values: unknown[], changed: boolean, own: boolean): FieldItem[] {
+  return [
+    { label: t("grid.compareField", { name: label }), run: () => compare("value", field, values) },
+    ...(changed ? [{ label: t("create.form.reset"), run: () => setField(field, undefined) }, { label: t("create.form.makeDefault"), run: () => makeDefault(field) }] : []),
+    ...(own ? [{ label: t("create.form.followDefault"), run: () => followDefault(field) }] : []),
+  ];
+}
+
 export function FieldDot({ model, field }: { model: ModelCard; field: FieldId }) {
   const { t } = useTranslation();
   const { changed, own } = useField(model, field);
@@ -37,7 +49,8 @@ type Mark = { value: number; label: string };
 /** A slider with its number beside it, the mark of the model's recommended value and the dot of a change. */
 export function RangeField({ model, field, label, hint, min, max, step, marks }: { model: ModelCard; field: FieldId; label: string; hint?: string; min: number; max: number; step: number; marks?: Mark[] }) {
   const { t } = useTranslation();
-  const { value, recommended, put } = useField(model, field);
+  const { value, recommended, put, changed, own } = useField(model, field);
+  const items = fieldItems(t, field, label, [value, recommended], changed, own);
   // what is being typed lives here until the box is left, so it can be emptied and typed again
   const [draft, setDraft] = useState<string | null>(null);
   const shown = typeof value === "number" ? value : min;
@@ -51,7 +64,7 @@ export function RangeField({ model, field, label, hint, min, max, step, marks }:
     if (typeof number === "number") put(number);
   };
   return (
-    <div className="cr-field">
+    <div className="cr-field" onContextMenu={(event) => openFieldMenu(event, items)}>
       <div className="cr-field-head">
         <span className="cr-label">{label}</span>
         {hint && <Hint text={hint} />}
@@ -84,12 +97,13 @@ export function RangeField({ model, field, label, hint, min, max, step, marks }:
 /** A list of names with the dot of a change; `own` words the entry that leaves the choice to the engine. */
 export function ChoiceField({ model, field, label, hint, names, own }: { model: ModelCard; field: FieldId; label: string; hint?: string; names: string[]; own?: string }) {
   const { t } = useTranslation();
-  const { value, follows, recommended, put } = useField(model, field);
+  const { value, follows, recommended, put, changed, own: followsOwn } = useField(model, field);
+  const items = fieldItems(t, field, label, [value, recommended], changed, followsOwn);
   const listed = typeof value === "string" && names.includes(value);
   // a value the list does not name is shown as it is, not as the first name of the list
   const unnamed = listed ? null : value == null ? own ?? t("create.form.asModel") : String(value);
   return (
-    <div className="cr-field">
+    <div className="cr-field" onContextMenu={(event) => openFieldMenu(event, items)}>
       <div className="cr-field-head">
         <span className="cr-label">{label}</span>
         {hint && <Hint text={hint} />}

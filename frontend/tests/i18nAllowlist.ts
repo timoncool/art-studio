@@ -18,7 +18,7 @@ export const ALLOW: Allow = {
  * spelled the same in the language. "*" applies to every language.
  */
 export const SAME_AS_EN: Record<"*" | "ru" | "zh" | "es" | "pt" | "fr", string[]> = {
-  "*": ["app.name", "journal.line", "journal.quoted", "downloads.speed", "create.layer.lora", "models.kinds.lora", "models.kinds.vae", "models.kind.lora", "models.kind.vae", "lora.summary", "create.guide.minimaxH3.ex1", "create.guide.minimaxH3.ex2", "viewer.applied.loras", "shell.engines.backend.cuda13", "shell.engines.backend.cuda12", "shell.engines.backend.vulkan", "shell.engines.backend.metal", "shell.engines.sha", "shell.problem.code", "grid.numbersHint", "grid.sizesHint", "grid.cell.running"],
+  "*": ["app.name", "journal.line", "journal.quoted", "downloads.speed", "create.layer.lora", "models.kinds.lora", "models.kinds.vae", "models.kind.lora", "models.kind.vae", "lora.summary", "create.guide.minimaxH3.ex1", "create.guide.minimaxH3.ex2", "viewer.applied.loras", "shell.engines.backend.cuda13", "shell.engines.backend.cuda12", "shell.engines.backend.vulkan", "shell.engines.backend.metal", "shell.engines.sha", "shell.problem.code", "grid.numbersHint", "grid.sizesHint", "grid.cell.running", "grid.quoted"],
   ru: [],
   zh: ["units.gb", "units.mb", "units.kb", "units.b"],
   es: ["runs.unit.s", "runs.unit.ms", "shell.offline.limitUnit", "settings.auto", "setup.error", "units.gb", "units.mb", "units.kb", "units.b", "units.watt", "hwPreset.ram", "journal.kind.proxy", "create.layer.control", "create.launch.seconds", "create.launch.minutes", "create.refs.detail.normal", "create.prompt.group", "create.prompt.viewText", "create.frame.opt.macro", "prompts.eye.prompt"],

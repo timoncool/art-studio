@@ -232,6 +232,8 @@ export const useCreate = create<State>((set, get) => {
       const view: TaskView = { ...fromTask(answer, expected), planned: options.planned ?? null, project };
       const held = shown?.status === "done" && shown.work ? { task: view.id, work: shown.work, size: shown.size } : null;
       set((state) => ({ tasks: [view, ...state.tasks], activeTask: view.id, activeUnit: 0, submitting: false, held }));
+      // a new task is shown at once, not hidden under a grid that was open
+      useGrids.getState().close();
       follow(view);
       return true;
     } catch (problem) {
@@ -460,7 +462,10 @@ export const useCreate = create<State>((set, get) => {
         set((state) => ({ marks: { ...state.marks, [work]: before }, submitError: message(problem) }));
       }
     },
-    select: (task, unit = 0) => set({ activeTask: task, activeUnit: unit, mode: null, modePrompt: "", start: null }),
+    select: (task, unit = 0) => {
+      useGrids.getState().close();
+      set({ activeTask: task, activeUnit: unit, mode: null, modePrompt: "", start: null });
+    },
     recall: async (id) => {
       const task = get().tasks.find((one) => one.id === id);
       if (!task) return;

@@ -184,7 +184,8 @@ function AxisCard({ draft, at, model, fields }: { draft: Draft; at: number; mode
   const remove = useGrid((s) => s.remove);
   const earlier = useGrid((s) => s.earlier);
   const focus = useGrid((s) => s.focus === draft.id);
-  const loras = useLora((s) => s.entries.filter((entry) => entry.enabled));
+  const entries = useLora((s) => s.entries);
+  const loras = entries.filter((entry) => entry.enabled);
   const select = useRef<HTMLSelectElement>(null);
   useEffect(() => {
     if (!focus) return;

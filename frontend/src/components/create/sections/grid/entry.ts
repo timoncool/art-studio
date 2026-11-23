@@ -19,6 +19,19 @@ export function compare(what: What, field = "", values: unknown[] = []): void {
   showComparison();
 }
 
+/** Compares the weight of one LoRA of the stack, from 0 to 1 by a quarter to start with. */
+export function compareLora(asset: string): void {
+  const grid = useGrid.getState();
+  const same = grid.drafts.find((draft) => draft.what === "lora_weight" && draft.asset === asset);
+  if (same) useGrid.setState({ on: true, focus: same.id });
+  else {
+    grid.add("lora_weight", `lora:${asset}`);
+    const made = useGrid.getState().drafts.at(-1);
+    if (made?.what === "lora_weight" && !made.asset) grid.update(made.id, { field: "", asset, how: "range", range: { from: "0", to: "1", step: "0.25" } });
+  }
+  showComparison();
+}
+
 /** The key G: the section opens with the focus on its first axis. */
 export function compareKey(): void {
   const first = useGrid.getState().drafts[0];

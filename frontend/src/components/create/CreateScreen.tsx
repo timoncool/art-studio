@@ -4,6 +4,7 @@ import { SlidersHorizontal } from "lucide-react";
 import { FAMILIES_CHANGED, GRIDS_CHANGED, QUEUE_CHANGED, useChanged, WORKS_CHANGED, type ChangeNotice } from "../../lib/mcpBridge";
 import { gridTasks, useGrids } from "./grid/gridsStore";
 import GridStage from "./grid/GridStage";
+import FieldMenu from "./sections/grid/FieldMenu";
 import { useStore } from "../../store";
 import Lightbox from "../viewer/Lightbox";
 import { itemsOfTask } from "../viewer/lightboxLogic";
@@ -96,7 +97,7 @@ export default function CreateScreen() {
   const running = units.find((one) => one.status === "running");
   const busy = units.some((one) => one.status === "queued" || one.status === "running");
   const state = [
-    panelOpen && "panel-open", tasksOpen && "tasks-open", tasks.length === 0 && "no-tasks", unit?.status === "done" && "has-result",
+    panelOpen && "panel-open", tasksOpen && "tasks-open", tasks.length === 0 && grids.length === 0 && "no-tasks", unit?.status === "done" && "has-result",
     mode && "editing", mode === "upscale" && "m-up", mode === "extend" && "m-out",
   ].filter(Boolean).join(" ");
   return (
@@ -118,6 +119,7 @@ export default function CreateScreen() {
       </section>
       <FeedCommands tasks={tasks} unit={unit} />
       <PictureContext />
+      <FieldMenu />
       <Panel model={model} open={panelOpen} install={install} />
       <ModelSwitchNotice />
       <ConsentDialog onStarted={install.reload} />

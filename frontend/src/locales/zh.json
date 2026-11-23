@@ -2856,6 +2856,9 @@
     "addAxis": "添加轴",
     "compareField": "比较取值：{{name}}",
     "compareWords": "比较词语",
+    "compareModels": "比较模型",
+    "quoted": "“{{words}}”",
+    "isAxis": "{{what}} · 已是比较轴",
     "compareWordsHint": "比较词语：图片排成带标签的表格",
     "off": "关闭比较",
     "place": { "columns": "列", "rows": "行", "pages": "页" },
@@ -2923,6 +2926,8 @@
     },
     "view": {
       "loading": "正在读取网格…",
+      "stopping": "正在停止…",
+      "list_other": "网格 · {{count}}",
       "caption": "比较网格：{{name}}",
       "progress": "已完成 {{done}} / {{total}}",
       "failed_other": "{{count}} 张出错",

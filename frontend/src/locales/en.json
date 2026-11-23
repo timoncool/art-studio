@@ -2877,6 +2877,9 @@
     "addAxis": "Add an axis",
     "compareField": "Compare values: {{name}}",
     "compareWords": "Compare words",
+    "compareModels": "Compare models",
+    "quoted": "“{{words}}”",
+    "isAxis": "{{what}} · already an axis",
     "compareWordsHint": "Compare words: the pictures stand as a table with labels",
     "off": "Stop comparing",
     "place": { "columns": "Columns", "rows": "Rows", "pages": "Pages" },
@@ -2917,7 +2920,7 @@
     },
     "fix": { "open": "Open the comparison" },
     "problem": {
-      "cell": "Picture «{{where}}»: {{detail}}",
+      "cell": "Picture “{{where}}”: {{detail}}",
       "refused": "The grid cannot be made: {{detail}}",
       "blocked_one": "{{count}} picture of the grid will not fit in memory",
       "blocked_other": "{{count}} pictures of the grid will not fit in memory"
@@ -2936,7 +2939,7 @@
       "noLora": "Choose a LoRA.",
       "loraWeight": "A LoRA weight is from −4 to 4.",
       "noFind": "Type the words to replace.",
-      "findMissing": "The prompt has no «{{words}}».",
+      "findMissing": "The prompt has no “{{words}}”.",
       "noFragments": "Choose at least one part of the prompt.",
       "tooManyFragments": "At most {{most}} parts.",
       "tooManyCells": "At most {{most}} pictures in a grid, now {{cells}}."
@@ -2948,6 +2951,9 @@
     },
     "view": {
       "loading": "Reading the grid…",
+      "stopping": "Stopping…",
+      "list_one": "Grids · {{count}}",
+      "list_other": "Grids · {{count}}",
       "caption": "Comparison grid: {{name}}",
       "progress": "Made {{done}} of {{total}}",
       "failed_one": "{{count}} failed", "failed_other": "{{count}} failed",
