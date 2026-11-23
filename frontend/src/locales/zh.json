@@ -1431,7 +1431,7 @@
   "status": {
     "working": "处理中…",
     "idle": "就绪",
-    "setupNeeded": "需要下载组件",
+    "setupNeeded": "首次运行",
     "log": "活动日志",
     "clear": "清除",
     "backendOffline": "后端不可用",

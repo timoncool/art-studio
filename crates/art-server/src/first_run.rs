@@ -150,13 +150,15 @@ pub(crate) fn report(doc: &Doc, machine: &Machine, runs: &dyn Runs, root: &Path,
         (Some(least), _) if !least.runs_locally() => t!("first-run-too-small", card = card.clone(), gb = gigabytes(machine.vram), model = family_name(&least.family)),
         (Some(_), Some(set)) if machine.vram == 0 && !card.is_empty() => t!("first-run-card-memory-unknown", card = card.clone(), set = set.name.clone()),
         (Some(_), Some(set)) if machine.vram == 0 => t!("first-run-no-card", set = set.name.clone()),
-        (Some(_), Some(set)) => t!(
-            "first-run-found",
-            card = card.clone(),
-            gb = gigabytes(machine.vram),
-            set = set.name.clone(),
-            models = set.families.iter().map(|id| family_name(id)).collect::<Vec<_>>().join(", ")
-        ),
+        (Some(_), Some(set)) => {
+            let models: Vec<String> = set.families.iter().map(|id| family_name(id)).collect();
+            // a set of one model of its own name is named once
+            if models.len() == 1 && models[0] == set.name {
+                t!("first-run-found-one", card = card.clone(), gb = gigabytes(machine.vram), set = set.name.clone())
+            } else {
+                t!("first-run-found", card = card.clone(), gb = gigabytes(machine.vram), set = set.name.clone(), models = models.join(", "))
+            }
+        }
         (Some(_), None) => t!("first-run-no-set"),
     };
     let exits: &[&str] = if verdict == "cannot" { &["cloud", "look_around", "check_again"] } else { &["look_around"] };

@@ -346,6 +346,7 @@ first-run-too-small = { $card } con { $gb } GB es demasiado pequeña para { $mod
 first-run-no-card = No se encontró ninguna tarjeta gráfica con memoria propia. El conjunto { $set } funcionará en el procesador, que es lento. En este equipo la nube es más rápida.
 first-run-card-memory-unknown = Encontrada: { $card }, pero no tiene memoria propia que el sistema indique (un adaptador integrado, o uno que no la indica). El conjunto { $set } funcionará en el procesador, que es lento. En este equipo la nube es más rápida.
 first-run-found =Encontrada: { $card } con { $gb } GB. Le va bien el conjunto { $set }: { $models }.
+first-run-found-one =Encontrada: { $card } con { $gb } GB. Le va bien { $set }.
 consent-download = No preguntar antes de una descarga
 consent-unknown = No existe el consentimiento { $id }. El único consentimiento es download.
 hub-offline = El modo sin red está activado, así que el estudio no contacta con el hub de los estudios. Desactiva el modo en los ajustes.

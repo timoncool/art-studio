@@ -346,6 +346,7 @@ first-run-too-small = { $card } avec { $gb } Go est trop petite pour { $model },
 first-run-no-card = Aucune carte graphique avec sa propre mémoire n'a été trouvée. L'ensemble { $set } tournera sur le processeur, ce qui est lent. Le cloud est plus rapide sur cet ordinateur.
 first-run-card-memory-unknown = Trouvée : { $card }, mais elle n'a pas de mémoire propre que le système indique (un adaptateur intégré, ou un qui ne l'indique pas). L'ensemble { $set } tournera sur le processeur, ce qui est lent. Le cloud est plus rapide sur cet ordinateur.
 first-run-found =Trouvée : { $card } avec { $gb } Go. L'ensemble { $set } lui convient : { $models }.
+first-run-found-one =Trouvée : { $card } avec { $gb } Go. { $set } lui convient.
 consent-download = Ne pas demander avant un téléchargement
 consent-unknown = Le consentement { $id } n'existe pas. Le seul consentement est download.
 hub-offline = Le mode sans réseau est activé, donc le studio ne contacte pas le hub des studios. Désactivez le mode dans les réglages.

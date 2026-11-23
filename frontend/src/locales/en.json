@@ -1446,7 +1446,7 @@
   "status": {
     "working": "Working…",
     "idle": "Ready",
-    "setupNeeded": "Components to download",
+    "setupNeeded": "First run",
     "log": "Activity log",
     "clear": "Clear",
     "backendOffline": "backend offline",

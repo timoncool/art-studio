@@ -337,6 +337,7 @@ first-run-too-small = { $card }（{ $gb } GB）对工作室提供的最轻量模
 first-run-no-card = 未找到带独立显存的显卡。套装 { $set } 将在处理器上运行，速度较慢。这台电脑用云端会更快。
 first-run-card-memory-unknown = 检测到：{ $card }，但它没有系统可报告的独立显存（集成显卡，或未报告显存）。套装 { $set } 将在处理器上运行，速度较慢。这台电脑用云端会更快。
 first-run-found =检测到：{ $card }，{ $gb } GB。适合套装 { $set }：{ $models }。
+first-run-found-one =检测到：{ $card }，{ $gb } GB。适合 { $set }。
 consent-download = 下载前不再询问
 consent-unknown = 没有名为 { $id } 的许可。唯一的许可是 download。
 hub-offline = 无网络模式已开启，因此工作室不会联系工作室中心。请在设置中关闭该模式。

@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import { WORKS_CHANGED, type ChangeNotice } from "../../../../lib/mcpBridge";
+import { ASSETS_CHANGED } from "../../../../lib/mcpBridge";
 import { heard } from "../../../../lib/keyStore";
 import { useCreate } from "../../createStore";
 import { useSwitchNotice } from "../../modelSwitch";
@@ -25,9 +25,8 @@ export function start(): void {
   useCreate.subscribe((state, before) => {
     if (state.models !== before.models && (state.modelId === before.modelId || before.modelId === null)) follow(modelOf(state));
   });
-  window.addEventListener(WORKS_CHANGED, (event) => {
-    if ((event as CustomEvent<ChangeNotice>).detail.changed === "assets") void useLora.getState().load();
-  });
+  // a LoRA added, installed or removed anywhere (the Models screen, another window, an agent) is an assets notice
+  window.addEventListener(ASSETS_CHANGED, () => void useLora.getState().load());
   window.addEventListener("keydown", (event) => {
     if (!heard(event, "prompt-lora") || document.querySelector('[aria-modal="true"]')) return;
     if (!(event.target instanceof Element) || !event.target.matches(".cr-composer textarea")) return;

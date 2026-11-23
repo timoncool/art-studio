@@ -346,6 +346,7 @@ first-run-too-small = { $card } com { $gb } GB é pequena demais para { $model }
 first-run-no-card = Nenhuma placa de vídeo com memória própria foi encontrada. O conjunto { $set } vai rodar no processador, o que é lento. A nuvem é mais rápida neste computador.
 first-run-card-memory-unknown = Encontrada: { $card }, mas ela não tem memória própria que o sistema informe (um adaptador integrado, ou um que não informa). O conjunto { $set } vai rodar no processador, o que é lento. A nuvem é mais rápida neste computador.
 first-run-found =Encontrada: { $card } com { $gb } GB. O conjunto { $set } serve: { $models }.
+first-run-found-one =Encontrada: { $card } com { $gb } GB. { $set } serve.
 consent-download = Não perguntar antes de um download
 consent-unknown = Não existe o consentimento { $id }. O único consentimento é download.
 hub-offline = O modo sem rede está ativado, então o estúdio não contata o hub dos estúdios. Desative o modo nas configurações.

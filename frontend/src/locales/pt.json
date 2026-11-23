@@ -1461,7 +1461,7 @@
   "status": {
     "working": "Processando…",
     "idle": "Pronto",
-    "setupNeeded": "Componentes a baixar",
+    "setupNeeded": "Primeira execução",
     "log": "Registro de atividade",
     "clear": "Limpar",
     "backendOffline": "backend indisponível",
