@@ -7,6 +7,7 @@ import { dropUnsaved, hasUnsaved } from "../../lib/unsaved";
 import ConfirmDialog from "../ConfirmDialog";
 import DiagnosticsPanel from "./DiagnosticsPanel";
 import EnginesSection from "./EnginesSection";
+import RunJournal from "./RunJournal";
 import InterfaceSection from "./InterfaceSection";
 const KeysSection = lazy(() => import("./KeysSection"));
 import AboutSection from "./AboutSection";
@@ -118,7 +119,7 @@ export default function SettingsModal({ target, request, panes, onClose: closeNo
             {section === "keys" && <LazyPart><KeysSection /></LazyPart>}
             {section === "agent" && panes.agent}
             {section === "privacy" && <PrivacySection />}
-            {section === "quality" && <DiagnosticsPanel />}
+            {section === "quality" && <><DiagnosticsPanel /><RunJournal /></>}
             {section === "about" && <AboutSection />}
           </div>
 

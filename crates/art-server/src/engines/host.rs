@@ -1702,7 +1702,11 @@ pub(crate) mod tests {
         let model = resolved.model;
         let picture = |shade: u8| art_engine_api::Pixels::new(1024, 1024, 3, (0..1024 * 1024 * 3).map(|at| shade.wrapping_add((at % 251) as u8)).collect()).unwrap();
         let mut asked = Vec::new();
-        for count in [0, 1, 2, offered] {
+        let mut counts = vec![0usize, 1, 2, 4, 5, 7, 10, offered];
+        counts.retain(|count| *count <= offered);
+        counts.sort_unstable();
+        counts.dedup();
+        for count in counts {
             let mut create = Request::new("flux3-klein", Operation::Create, "the things of the pictures together on a meadow", 1024, 1024, 4, 7);
             create.references = (0..count).map(|index| art_engine_api::Reference { image: picture(index as u8 * 40), weight: 1.0 }).collect();
             asked.push((format!("create with {count}"), create));

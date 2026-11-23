@@ -115,8 +115,8 @@ export type Work = {
   parent?: { work: string; relation: string }; task?: string; project?: string; favorite: boolean; disliked: boolean;
 };
 export type Size = { width: number; height: number };
-/** What a refusal carries beside its words: the size a model would take instead. */
-export type Refusal = { code?: string; requested?: Size; alternative?: Size; problems?: MemoryProblem[]; symptoms?: Symptom[] };
+/** What a refusal carries beside its words: the size a model would take instead, the LoRA (an installed asset's id) a refusal is about. */
+export type Refusal = { code?: string; requested?: Size; alternative?: Size; asset?: string; problems?: MemoryProblem[]; symptoms?: Symptom[] };
 export type ArtJobEvent =
   | { type: "queued"; position: number }
   | { type: "running" }
@@ -157,7 +157,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ArtError(
       body.error ?? `http_${response.status}`,
       body.detail ?? text,
-      { requested: body.requested, alternative: body.alternative, problems: body.problems, symptoms: body.symptoms },
+      { code: body.error, requested: body.requested, alternative: body.alternative, asset: body.asset, problems: body.problems, symptoms: body.symptoms },
       { position: body.position, line: body.line, column: body.column, name: body.name, inner: body.inner },
     );
   }

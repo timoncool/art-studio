@@ -13,6 +13,10 @@ fn shown(path: &std::path::Path) -> String {
     path.display().to_string()
 }
 
+fn file_name_of(path: &str) -> String {
+    std::path::Path::new(path).file_name().map_or_else(|| path.to_string(), |name| name.to_string_lossy().into_owned())
+}
+
 fn gigabytes(bytes: u64) -> String {
     format!("{:.1}", bytes as f64 / (1u64 << 30) as f64)
 }
@@ -54,6 +58,8 @@ impl Localize for art_engine_api::EngineError {
                 Some(explained) => explained.text,
                 None => t!("engine-unavailable", detail = format!("{code}: {detail}")),
             },
+            EngineError::LoraNotMatching { path, family, .. } => t!("create-lora-not-matching", name = file_name_of(path), family = family.clone()),
+            EngineError::LoraNotApplied { path } => t!("create-lora-not-applied", name = file_name_of(path)),
             EngineError::Backend { code, detail } if code == "device_lost" => t!("engine-device-lost", detail = detail.clone()),
             EngineError::Backend { code, detail } if code == "hires_not_applied" => t!("engine-hires-not-applied", detail = detail.clone()),
             EngineError::Backend { code, detail } if code == "upscale_unchanged" => t!("engine-upscale-unchanged", detail = detail.clone()),

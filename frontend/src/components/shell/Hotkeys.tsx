@@ -83,6 +83,7 @@ export default function Hotkeys() {
   useCommands("hotkeys", [
     { id: "fullscreen", label: t("hotkeys.fsWindow"), group, run: toggleFullscreen },
     { id: "shortcuts", label: t("hotkeys.title"), group, run: () => setShown(true) },
+    { id: "run-journal", label: t("runs.open"), group, run: () => openSettings("quality:runs") },
     ...SECTION_KEYS.map((name) => ({ id: `section-${name}`, label: t("keys.openSection", { name: t(`rail.${name}`) }), group, run: () => setSection(name) })),
     { id: "show-panel-create-settings", label: t("keys.showPanel", { name: t("create.settings") }), group, run: () => { setSection("create"); useCreate.getState().set({ panelOpen: true }); } },
   ]);

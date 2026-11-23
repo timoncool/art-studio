@@ -474,6 +474,7 @@
     "remove": "Retirer {{name}} de la pile",
     "badge": {
       "incompatible": "pas pour ce modèle",
+      "noEffect": "ne changerait rien",
       "missing": "non installée",
       "unknownBase": "base inconnue",
       "autoOff": "coupée par le modèle"
@@ -2096,6 +2097,28 @@
     "refresh": "Actualiser",
     "packed": "Paquet enregistré :",
     "show": "Afficher dans le dossier"
+  },
+  "runs": {
+    "title": "Journal des exécutions",
+    "hint": "Ce que chaque image a demandé sur cet ordinateur : les médianes du chargement, d'une étape et du décodage, et la mémoire de la carte à son pic, par modèle, quantification, version du moteur et taille ; puis les dernières exécutions avec les réglages appliqués par le moteur.",
+    "open": "Journal des exécutions : ce qu'ont demandé les images",
+    "refresh": "Actualiser",
+    "problem": "Le journal des exécutions n'a pas pu être lu : {{detail}}. Appuyez sur Actualiser ; si cela persiste, la raison est dans le dossier des journaux.",
+    "unreadable": "Le fichier du journal est illisible : {{detail}}. Vérifiez le fichier et son dossier, puis appuyez sur Actualiser.",
+    "badLines": "{{count}} lignes du fichier du journal n'ont pas été comprises et sont ignorées.",
+    "empty": "Aucune image n'a encore été créée : le journal se remplit au fil des créations.",
+    "medians": "Médianes par modèle",
+    "last": "Dernières exécutions",
+    "col": { "model": "Modèle", "quant": "Quantification", "build": "Version", "size": "Taille", "runs": "Exécutions", "load": "Chargement", "step": "Étape", "decode": "Décodage", "peak": "Mémoire au pic" },
+    "unit": { "s": "s", "ms": "ms" },
+    "operation": { "create": "création", "refine": "retouche", "fill": "remplissage", "edit": "modification", "upscale": "agrandissement", "extend": "extension" },
+    "source": { "process": "par le processus du moteur", "card": "par la carte", "engine": "par le moteur", "none": "inconnu" },
+    "steps": "étapes : {{count}}",
+    "took": "chargement {{load}} s, étapes {{step}} s, décodage {{decode}} s",
+    "peak": "pic {{size}} ({{source}})",
+    "noPeak": "pic non mesuré",
+    "plan": "prévu {{size}}",
+    "applied": "Ce que le moteur a appliqué"
   },
   "palette": {
     "title": "Commandes",

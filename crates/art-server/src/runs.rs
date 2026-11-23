@@ -29,6 +29,8 @@ pub(crate) struct Run {
     /// The engine build the run was made on (`cuda12`, `vulkan`).
     pub(crate) backend: Option<String>,
     pub(crate) model: String,
+    /// The quantization the model ran on; none for a model that has no catalogue files and for lines written before it was kept.
+    pub(crate) quant: Option<String>,
     pub(crate) family: String,
     pub(crate) width: u32,
     pub(crate) height: u32,
@@ -163,16 +165,17 @@ impl Runs {
         let lines = self.held();
         let picked: Vec<&Run> = lines.iter().filter(|run| model.is_none_or(|model| run.model == model)).collect();
         let from = picked.len().saturating_sub(last);
-        let mut groups: BTreeMap<(String, String, u32, u32), Vec<&Run>> = BTreeMap::new();
+        let mut groups: BTreeMap<(String, String, String, u32, u32), Vec<&Run>> = BTreeMap::new();
         for run in &picked {
-            groups.entry((run.model.clone(), run.backend.clone().unwrap_or_default(), run.width, run.height)).or_default().push(run);
+            groups.entry((run.model.clone(), run.quant.clone().unwrap_or_default(), run.backend.clone().unwrap_or_default(), run.width, run.height)).or_default().push(run);
         }
         let summary: Vec<Value> = groups
             .into_iter()
-            .map(|((model, backend, width, height), runs)| {
+            .map(|((model, quant, backend, width, height), runs)| {
                 let medians = |value: &dyn Fn(&Run) -> Option<f64>| median(runs.iter().filter_map(|run| value(run)).collect());
                 json!({
                     "model": model,
+                    "quant": (!quant.is_empty()).then_some(quant),
                     "backend": backend,
                     "width": width,
                     "height": height,

@@ -81,8 +81,8 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   search).
 - Engines: `engines_status`, `engine_unload`, `runs_list` (the run journal: load, step and decode times, the memory at
   the peak and how it was seen (`peak_source`: `engine` counted by the engine itself, `process` the driver's count of
-  the program, `card` the card's use above what other programs held), the plan beforehand, the settings the engine really applied, medians by model, build and
-  size; `image_plan` takes its seconds from these, with `time_source: journal`, when neither the engine nor the measures
+  the program, `card` the card's use above what other programs held), the plan beforehand, the settings the engine really applied, medians by model, quantization (`quant`), build and
+  size; the window shows it in Settings › Quality and in the palette ("Run journal"); `image_plan` takes its seconds from these, with `time_source: journal`, when neither the engine nor the measures
   of the model (`memory_calibrate`) give them; they are null until a run of the same model, size, build and
   number of reference pictures was made, and for a request with a LoRA or a setting of the model's own changed). The answer also carries `unreadable_lines` (lines of the file that did not read) and `read_error` (why an
   existing journal file could not be read at all; null when it read or did not exist yet).
@@ -265,7 +265,11 @@ says `history_error` when a history could not be written; the pictures are made 
    `{asset, weight}` (weight from -4 to 4, 0.75 when absent). `image_plan` answers the LoRAs it found; one with
    `family_known: false` is allowed but may not fit the model. Refusals: `lora_not_installed` (no such asset: a
    work's recipe repeated after its LoRA was deleted is refused, never run without it), `lora_wrong_family` (the
-   details carry `lora_family` and `model_family`), `lora_unsupported` (the model's `caps.lora` is false).
+   details carry `lora_family` and `model_family`), `lora_unsupported` (the model's `caps.lora` is false),
+   `lora_not_matching` (before the run: the tensor names in the file are none the engine places on this model, so
+   it would change nothing; details carry `asset`, `model_family` and `reason`). A run whose engine placed none of
+   a LoRA's tensors ends as an error `lora_not_applied` (details `asset`), never as a picture; a picture made with
+   LoRAs keeps `tensors_applied` and `tensors_total` of each in its settings (`runs_list`).
 5. A file put into `models/lora/<family>/` by hand is taken by `assets_scan` once its length is the same in two
    scans. Sidecars of other managers beside it (`.civitai.info`, `.metadata.json`, `.cm-info.json`) are read,
    never written.

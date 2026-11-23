@@ -506,6 +506,16 @@ mod tests {
         assert_eq!(kept["loras"], json!([{ "asset": known, "weight": -1.5 }, { "asset": unknown, "weight": 4.0 }]), "a work keeps ids and weights, never a path");
         assert_eq!(serde_json::from_value::<Recipe>(kept).unwrap(), prepared.recipe);
 
+        // the engine names a file; the window gets the asset the person picked, and the words in its language
+        let file = prepared.loras[1].path.display().to_string();
+        use crate::app::Localize;
+        use crate::create::engine_error;
+        let refused = engine_error(&prepared, EngineError::LoraNotMatching { path: file.clone(), family: "krea2-turbo".into(), detail: "no key".into() });
+        assert_eq!((refused.code(), refused.is_refusal(), refused.details()["asset"].as_str()), ("lora_not_matching", true, Some(unknown.as_str())));
+        assert!(refused.localize().contains("unknown"), "the text names the LoRA");
+        let unused = engine_error(&prepared, EngineError::LoraNotApplied { path: file });
+        assert_eq!((unused.code(), unused.is_refusal(), unused.details()["asset"].as_str()), ("lora_not_applied", false, Some(unknown.as_str())));
+
         // deleted while the picture waited: it is not made without the LoRA
         std::fs::remove_file(root.path().join("models/lora/krea2-turbo/known.safetensors")).unwrap();
         assert_eq!(request(&prepared, &library).unwrap_err(), CreateError::LoraNotInstalled(known));

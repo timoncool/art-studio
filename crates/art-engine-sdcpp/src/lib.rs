@@ -7,6 +7,7 @@
 
 mod extras;
 mod library;
+mod lora_keys;
 mod recipes;
 
 use std::collections::BTreeMap;
@@ -251,6 +252,31 @@ fn resolved_settings(record: &str) -> Option<Value> {
     fields.remove("negative_prompt");
     file_names(&mut record);
     Some(record)
+}
+
+/// Adds to each LoRA of the settings how many of its tensors the engine placed on the model, from the engine's
+/// own count; a LoRA of which it placed none changed nothing, and that is an error, never a picture. With LoRAs
+/// applied at run time the engine counts every file that gave any module a tensor on every run, so a file it
+/// does not count gave none.
+
+fn tell_lora_counts(request: &Request, settings: &mut Map<String, Value>) -> Result<(), EngineError> {
+    let counts = library::lora_counts();
+    let same_file = |left: &Path, right: &Path| left.file_name().map(|name| name.to_ascii_lowercase()) == right.file_name().map(|name| name.to_ascii_lowercase());
+    let told: Vec<(u64, u64)> = request
+        .loras
+        .iter()
+        .map(|lora| counts.iter().find(|(path, _, _)| same_file(Path::new(path), &lora.path)).map_or((0, 0), |(_, applied, total)| (*applied, *total)))
+        .collect();
+    if let Some(index) = told.iter().position(|(applied, _)| *applied == 0) {
+        return Err(EngineError::LoraNotApplied { path: request.loras[index].path.display().to_string() });
+    }
+    if let Some(Value::Array(named)) = settings.get_mut("loras") {
+        for (entry, (applied, total)) in named.iter_mut().zip(&told) {
+            entry["tensors_applied"] = json!(applied);
+            entry["tensors_total"] = json!(total);
+        }
+    }
+    Ok(())
 }
 
 /// What a run tells the sink, kept on the stack of the run and reached from the engine's callbacks.
@@ -577,6 +603,12 @@ impl Engine for SdcppEngine {
     fn plan(&self, set: &ModelSet, request: &Request, budget: &MemoryBudget) -> Result<Plan, EngineError> {
         let known = self.known(&set.family)?;
         validate(&known.family, request)?;
+        for lora in &request.loras {
+            if !lora.path.is_file() {
+                return Err(EngineError::MissingFile { path: lora.path.display().to_string() });
+            }
+            lora_keys::check(&lora.path, &request.family)?;
+        }
         let files = slots(&known.recipe, set)?;
         let weights = Self::weights(&files, self.backend())?;
         let hires = second_pass(&known.family, request)?;
@@ -624,6 +656,9 @@ impl Engine for SdcppEngine {
         // Fast attention and direct convolution are chosen by the engine for each module of the model.
         options.string("flash_attn_mode", "auto")?;
         options.string("conv_direct_mode", "auto")?;
+        // At run time the engine counts every LoRA's placed tensors on each run (`lora_stat`); merged into the
+        // weights it counts only when it merges, so a missing count would not mean "nothing placed".
+        options.string("lora_apply_mode", "at_runtime")?;
         library::forget_logged_error();
         let mut context: *mut library::Ctx = std::ptr::null_mut();
         let status = unsafe { (library.api.sd_ctx_create)(options.raw(), &mut context) };
@@ -752,6 +787,9 @@ impl Engine for SdcppEngine {
             if let Some(gone) = request.loras.iter().find(|lora| !lora.path.is_file()) {
                 return Err(EngineError::MissingFile { path: gone.path.display().to_string() });
             }
+            for lora in &request.loras {
+                lora_keys::check(&lora.path, &request.family)?;
+            }
             let loras: Vec<(PathBuf, f32)> = request.loras.iter().map(|lora| (lora.path.clone(), lora.weight)).collect();
             options.loras("loras", &loras)?;
             let named: Vec<Value> = request
@@ -828,6 +866,7 @@ impl Engine for SdcppEngine {
         });
 
         library::forget_logged_error();
+        library::forget_lora_counts();
         let mut outcome: *mut library::Outcome = std::ptr::null_mut();
         let status = unsafe { (library.api.sd_generate_image)(context, options.raw(), &mut outcome) };
         if status != library::STATUS_OK || outcome.is_null() {
@@ -847,6 +886,9 @@ impl Engine for SdcppEngine {
             (library.api.sd_result_free)(outcome);
             (image, resolved)
         };
+        if !request.loras.is_empty() {
+            tell_lora_counts(request, &mut settings)?;
+        }
         if let Some(resolved) = resolved_settings(&resolved) {
             settings.insert("resolved".into(), resolved);
         }
@@ -1373,6 +1415,124 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
         looks_like_a_picture(&output.image).expect("the edit with references");
     }
 
+    /// FLUX.3 Image Klein with many reference pictures at 1024 x 1024, each of a subject of its own: every subject
+    /// must be seen in the picture made (looked at), and an edit keeps its source. `ART_SDCPP_REF_COUNTS` (comma
+    /// separated, `5,7,10` when absent) names the counts, `ART_SDCPP_REF_SIDE` the side of the subject pictures
+    /// (1024 when absent), `ART_SDCPP_REF_SEED` the seed of the creates (21), `ART_SDCPP_REF_EDIT=0` leaves the
+    /// edit out. Subject pictures kept by an earlier run in `ART_SDCPP_OUT` are taken again. With
+    /// `ART_SDCPP_REF_PROBE=1` the family is opened up to the largest count asked, to find where the engine stops;
+    /// without it a count above what the family offers is a failure. Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_takes_many_references() {
+        let mut real = Real::of("flux3-klein");
+        let family = real.family.clone();
+        let var = |name: &str| std::env::var(name).ok().filter(|value| !value.trim().is_empty());
+        let counts: Vec<usize> = var("ART_SDCPP_REF_COUNTS").unwrap_or_else(|| "5,7,10".into()).split(',').map(|count| count.trim().parse().expect("a count")).collect();
+        let side: u32 = var("ART_SDCPP_REF_SIDE").map_or(1024, |side| side.parse().expect("a side"));
+        let seed: u64 = var("ART_SDCPP_REF_SEED").map_or(21, |seed| seed.parse().expect("a seed"));
+        let most = *counts.iter().max().expect("a count");
+        if var("ART_SDCPP_REF_PROBE").as_deref() == Some("1") {
+            for known in real.engine.families.iter_mut().filter(|known| known.family.id == family) {
+                known.family.caps.references = known.family.caps.references.max(most as u8);
+            }
+        }
+        let offered = real.engine.families.iter().find(|known| known.family.id == family).unwrap().family.caps.references as usize;
+        assert!(most <= offered, "the family offers {offered} references, the run asks for {counts:?}");
+        let subjects = [
+            ("fox", "the red fox", "a red fox sitting on a plain grey studio floor, full body, photograph"),
+            ("bicycle", "the blue bicycle", "a light blue vintage bicycle standing on a plain grey studio floor, photograph"),
+            ("umbrella", "the yellow umbrella", "an open bright yellow umbrella lying on a plain grey studio floor, photograph"),
+            ("teapot", "the green teapot", "a green ceramic teapot on a plain grey studio floor, photograph"),
+            ("pumpkin", "the orange pumpkin", "a big orange pumpkin on a plain grey studio floor, photograph"),
+            ("guitar", "the purple guitar", "a purple electric guitar leaning on a plain grey studio wall, photograph"),
+            ("flamingo", "the pink flamingo", "a pink flamingo standing on a plain grey studio floor, photograph"),
+            ("hat", "the black top hat", "a black top hat on a plain grey studio floor, photograph"),
+            ("bear", "the brown teddy bear", "a brown teddy bear sitting on a plain grey studio floor, photograph"),
+            ("rocket", "the silver toy rocket", "a silver toy rocket on a plain grey studio floor, photograph"),
+        ];
+        let read_ppm = |path: &Path| -> Option<Pixels> {
+            let bytes = std::fs::read(path).ok()?;
+            let mut fields = Vec::new();
+            let mut at = 0;
+            while fields.len() < 4 {
+                while bytes.get(at)?.is_ascii_whitespace() {
+                    at += 1;
+                }
+                let start = at;
+                while !bytes.get(at)?.is_ascii_whitespace() {
+                    at += 1;
+                }
+                fields.push(String::from_utf8(bytes[start..at].to_vec()).ok()?);
+            }
+            let (width, height): (u32, u32) = (fields[1].parse().ok()?, fields[2].parse().ok()?);
+            Pixels::new(width, height, 3, bytes[at + 1..].to_vec())
+        };
+        let shrink = |image: &Pixels, to: u32| -> Pixels {
+            if image.width == to {
+                return image.clone();
+            }
+            let data = rgb(image);
+            let step = image.width / to;
+            let mut out = Vec::with_capacity((to * to * 3) as usize);
+            for y in 0..to {
+                for x in 0..to {
+                    for channel in 0..3 {
+                        let mut sum = 0u32;
+                        for dy in 0..step {
+                            for dx in 0..step {
+                                sum += data[(((y * step + dy) * image.width + x * step + dx) * 3 + channel) as usize] as u32;
+                            }
+                        }
+                        out.push((sum / (step * step)) as u8);
+                    }
+                }
+            }
+            Pixels::new(to, to, 3, out).expect("a shrunk picture")
+        };
+        let made: Vec<(&str, &str, Pixels)> = subjects
+            .iter()
+            .take(most)
+            .enumerate()
+            .map(|(index, (name, words, prompt))| {
+                let kept = real.out.join(format!("many-0-{name}.ppm"));
+                let image = read_ppm(&kept).filter(|image| image.width == 1024 && image.height == 1024).unwrap_or_else(|| {
+                    let request = Request::new(family.clone(), Operation::Create, *prompt, 1024, 1024, real.steps, 5 + index as u64);
+                    let image = real.engine.run(&request, &CancelFlag::new(), &mut Quiet).expect("create a subject").image;
+                    keep(&real.out, &format!("many-0-{name}.ppm"), &image);
+                    image
+                });
+                (*name, *words, shrink(&image, side))
+            })
+            .collect();
+        for count in &counts {
+            let started = Instant::now();
+            let named: Vec<String> = made[..*count].iter().enumerate().map(|(index, (_, words, _))| format!("{words} from picture {}", index + 1)).collect();
+            let mut create = Request::new(family.clone(), Operation::Create, format!("{} together on a sunny meadow, photograph", named.join(", ")), 1024, 1024, real.steps, seed);
+            create.references = made[..*count].iter().map(|(_, _, image)| art_engine_api::Reference { image: image.clone(), weight: 1.0 }).collect();
+            let output = real.engine.run(&create, &CancelFlag::new(), &mut Quiet).expect("create with references");
+            let name = format!("many-1-create-{count}-side-{side}-seed-{seed}.ppm");
+            keep(&real.out, &name, &output.image);
+            println!("create with {count} references of {side} px, seed {seed}, in {:.1} s, steps {} ms -> {name}: {}", started.elapsed().as_secs_f32(), output.timings.steps_ms, create.prompt);
+            assert_eq!(output.settings["references"], *count, "every reference went in");
+            looks_like_a_picture(&output.image).unwrap_or_else(|why| panic!("{count} references of {side} px: {why}"));
+        }
+        if var("ART_SDCPP_REF_EDIT").as_deref() == Some("0") {
+            return;
+        }
+        let cabin = real.engine.run(&Request::new(family.clone(), Operation::Create, "a wooden cabin by a lake, autumn, photograph", 1024, 1024, real.steps, 11), &CancelFlag::new(), &mut Quiet).expect("create the cabin").image;
+        keep(&real.out, "many-0-cabin.ppm", &cabin);
+        let named: Vec<String> = made[..most].iter().enumerate().map(|(index, (_, words, _))| format!("{words} from picture {}", index + 2)).collect();
+        let mut edit = Request::new(family.clone(), Operation::Edit, format!("put {} on the grass in front of the cabin from picture 1", named.join(", ")), 1024, 1024, real.steps, 7);
+        edit.source = Some(art_engine_api::Source { image: cabin, strength: 1.0 });
+        edit.references = made[..most].iter().map(|(_, _, image)| art_engine_api::Reference { image: image.clone(), weight: 1.0 }).collect();
+        let output = real.engine.run(&edit, &CancelFlag::new(), &mut Quiet).expect("edit with references");
+        keep(&real.out, &format!("many-2-edit-{most}-side-{side}.ppm"), &output.image);
+        println!("edit with the source and {most} references of {side} px: {}", edit.prompt);
+        assert_eq!(output.settings["references"], most + 1, "the source and every reference went in");
+        looks_like_a_picture(&output.image).expect("the edit with references");
+    }
+
     fn mean_luma(image: &Pixels) -> f32 {
         let data = rgb(image);
         let (pixels, _) = data.as_chunks::<3>();
@@ -1465,13 +1625,87 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
             keep(&real.out, &format!("klein-lora-1-weight-{weight}.ppm"), &shaped.image);
             let changed = difference(&shaped.image);
             let named = shaped.settings["resolved"]["loras"].as_array().expect("the engine's record lists its LoRAs");
-            println!("klein lora at {weight}: mean absolute difference {changed:.2}; resolved {named:?}");
+            println!("klein lora at {weight}: mean absolute difference {changed:.2}; resolved {named:?}; tensors applied {} of {}", shaped.settings["loras"][0]["tensors_applied"], shaped.settings["loras"][0]["tensors_total"]);
             assert!(named.iter().any(|named| named["multiplier"].as_f64().is_some_and(|multiplier| (multiplier - weight as f64).abs() < 1e-3)), "the LoRA at {weight}: {named:?}");
             assert!(changed > 3.0, "the LoRA at {weight} must change the picture visibly: {changed:.2}");
             looks_like_a_picture(&shaped.image).unwrap_or_else(|why| panic!("the LoRA at {weight}: {why}"));
             seen.push(changed);
         }
         assert!(seen[0] > seen[1], "a LoRA at 1 changes the picture more than at 0.6: {seen:?}");
+    }
+
+    /// LoRA files of Klein in other key styles, by the real library. `ART_SDCPP_LORA_KLEIN_COMFY` (ai-toolkit keys
+    /// `diffusion_model.content_mode_blocks...`, the ComfyUI style) and `ART_SDCPP_LORA_KLEIN_BARE` (PEFT keys
+    /// `mode_blocks...` with no prefix) are placed, change the picture, and the engine's own count of applied
+    /// tensors is kept in the settings. A file with the keys of a UNet LoRA is refused by the first gate (plan and
+    /// run), and with the gate off the engine places none of it, which makes the run an error. Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_counts_the_tensors_of_loras_in_other_key_styles() {
+        let real = Real::of("flux3-klein");
+        let base = Request::new(real.family.clone(), Operation::Create, "the words FONT BOX written on a wooden sign, photograph", 768, 768, real.steps, 11);
+        let plain = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create").image;
+        keep(&real.out, "klein-keys-0-plain.ppm", &plain);
+
+        for (variable, name) in [("ART_SDCPP_LORA_KLEIN_COMFY", "comfy"), ("ART_SDCPP_LORA_KLEIN_BARE", "bare")] {
+            let file = PathBuf::from(std::env::var(variable).unwrap_or_else(|_| panic!("{variable}")));
+            let mut with = base.clone();
+            with.loras = vec![art_engine_api::Lora { path: file, weight: 1.0 }];
+            let shaped = real.engine.run(&with, &CancelFlag::new(), &mut Quiet).unwrap_or_else(|error| panic!("the {name} LoRA is placed: {error}"));
+            keep(&real.out, &format!("klein-keys-1-{name}.ppm"), &shaped.image);
+            let told = &shaped.settings["loras"][0];
+            let changed = rgb(&plain).iter().zip(rgb(&shaped.image).iter()).map(|(a, b)| (*a as f32 - *b as f32).abs()).sum::<f32>() / rgb(&plain).len() as f32;
+            println!("{name} LoRA: tensors applied {} of {}, mean absolute difference {changed:.2}", told["tensors_applied"], told["tensors_total"]);
+            assert!(told["tensors_applied"].as_u64().is_some_and(|applied| applied > 0), "the engine told no count: {told}");
+            assert!(changed > 3.0, "the placed LoRA must change the picture visibly: {changed:.2}");
+            looks_like_a_picture(&shaped.image).unwrap_or_else(|why| panic!("the picture with the {name} LoRA: {why}"));
+        }
+
+        let folder = std::env::temp_dir().join(format!("art-lora-unet-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let unet = folder.join("unet-style.safetensors");
+        let header = r#"{"lora_unet_down_blocks_0_attentions_0_proj_in.lora_down.weight":{"dtype":"F16","shape":[4,4],"data_offsets":[0,32]},"lora_unet_down_blocks_0_attentions_0_proj_in.lora_up.weight":{"dtype":"F16","shape":[4,4],"data_offsets":[32,64]}}"#;
+        let mut bytes = (header.len() as u64).to_le_bytes().to_vec();
+        bytes.extend_from_slice(header.as_bytes());
+        bytes.extend(std::iter::repeat_n(0u8, 64));
+        std::fs::write(&unet, bytes).unwrap();
+        let mut refused = base.clone();
+        refused.loras = vec![art_engine_api::Lora { path: unet.clone(), weight: 1.0 }];
+        let error = real.engine.run(&refused, &CancelFlag::new(), &mut Quiet).expect_err("a UNet LoRA is refused before the run");
+        println!("unet keys, gate on: {error}");
+        assert_eq!(error.code(), "lora_not_matching");
+        assert_eq!(real.engine.plan(&ModelSet { id: real.family.clone(), family: real.family.clone(), parts: Vec::new() }, &refused, &MemoryBudget { vram_bytes: None, ram_bytes: u64::MAX }).map(|_| ()).unwrap_err().code(), "lora_not_matching");
+
+        lora_keys::tests::OFF.store(true, std::sync::atomic::Ordering::SeqCst);
+        let outcome = real.engine.run(&refused, &CancelFlag::new(), &mut Quiet);
+        lora_keys::tests::OFF.store(false, std::sync::atomic::Ordering::SeqCst);
+        println!("unet keys, gate off: {outcome:?}", outcome = outcome.as_ref().map(|output| output.settings["loras"].clone()));
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(outcome.expect_err("the engine places none of the tensors").code(), "lora_not_applied");
+    }
+
+
+    /// A LoRA of Krea 2 as Civitai hands it out (`ART_SDCPP_LORA_CIVITAI`, the "[KREA 2] Detail Slider", ComfyUI
+    /// keys `diffusion_model.blocks...`): the engine places its tensors, says how many, and the picture changes.
+    /// Heavy.
+    #[test]
+    #[ignore]
+    fn the_real_engine_applies_a_civitai_lora_on_krea() {
+        let real = Real::of("krea2-turbo");
+        let file = PathBuf::from(std::env::var("ART_SDCPP_LORA_CIVITAI").expect("ART_SDCPP_LORA_CIVITAI"));
+        let base = Request::new(real.family.clone(), Operation::Create, "an old fisherman mending a net on a pier, photograph", 768, 768, real.steps, 11);
+        let plain = real.engine.run(&base, &CancelFlag::new(), &mut Quiet).expect("create").image;
+        keep(&real.out, "krea-civitai-0-plain.ppm", &plain);
+        let mut with = base.clone();
+        with.loras = vec![art_engine_api::Lora { path: file, weight: 2.0 }];
+        let shaped = real.engine.run(&with, &CancelFlag::new(), &mut Quiet).expect("the Civitai LoRA is placed");
+        keep(&real.out, "krea-civitai-1-slider-2.ppm", &shaped.image);
+        let told = &shaped.settings["loras"][0];
+        let changed = rgb(&plain).iter().zip(rgb(&shaped.image).iter()).map(|(a, b)| (*a as f32 - *b as f32).abs()).sum::<f32>() / rgb(&plain).len() as f32;
+        println!("civitai LoRA: tensors applied {} of {}, mean absolute difference {changed:.2}", told["tensors_applied"], told["tensors_total"]);
+        assert!(told["tensors_applied"].as_u64().is_some_and(|applied| applied > 0), "the engine told no count: {told}");
+        assert!(changed > 1.0, "the placed LoRA must change the picture: {changed:.2}");
+        looks_like_a_picture(&shaped.image).expect("the picture with the Civitai LoRA");
     }
 
     /// The engine's own upscaler through `SdcppEngine::upscale`: `ART_SDCPP_UPSCALER` is an ESRGAN file. The size

@@ -43,6 +43,10 @@ pub(crate) enum CreateError {
     LoraWrongFamily { asset: String, name: String, lora_family: String, model_family: String },
     /// The model's family takes no LoRAs.
     LoraUnsupported { family: String },
+    /// The tensor names of the LoRA's file are none the engine places on the model, found before the run.
+    LoraNotMatching { asset: String, name: String, family: String, detail: String },
+    /// The engine placed no tensor of the LoRA on the model: the picture would not have shown it.
+    LoraNotApplied { asset: String, name: String },
     Engine(EngineError),
     Library(LibraryError),
     Assets(AssetError),
@@ -73,6 +77,8 @@ impl CreateError {
             CreateError::LoraNotInstalled(_) => "lora_not_installed",
             CreateError::LoraWrongFamily { .. } => "lora_wrong_family",
             CreateError::LoraUnsupported { .. } => "lora_unsupported",
+            CreateError::LoraNotMatching { .. } => "lora_not_matching",
+            CreateError::LoraNotApplied { .. } => "lora_not_applied",
             CreateError::Engine(error) => error.code(),
             CreateError::Library(error) => error.code(),
             CreateError::Assets(error) => error.code(),
@@ -103,6 +109,12 @@ impl CreateError {
                 details["model_family"] = json!(model_family);
             }
             CreateError::LoraUnsupported { family } => details["model_family"] = json!(family),
+            CreateError::LoraNotMatching { asset, family, detail, .. } => {
+                details["asset"] = json!(asset);
+                details["model_family"] = json!(family);
+                details["reason"] = json!(detail);
+            }
+            CreateError::LoraNotApplied { asset, .. } => details["asset"] = json!(asset),
             CreateError::Prompt(error) => return error.details(),
             _ => {}
         }
@@ -113,7 +125,8 @@ impl CreateError {
     pub(crate) fn is_refusal(&self) -> bool {
         match self {
             CreateError::UnknownModel(_) | CreateError::BadCount | CreateError::UnknownSetting(_) | CreateError::MaskSize { .. } => true,
-            CreateError::LoraNotInstalled(_) | CreateError::LoraWrongFamily { .. } | CreateError::LoraUnsupported { .. } => true,
+            CreateError::LoraNotInstalled(_) | CreateError::LoraWrongFamily { .. } | CreateError::LoraUnsupported { .. } | CreateError::LoraNotMatching { .. } => true,
+            CreateError::LoraNotApplied { .. } => false,
             CreateError::Engine(error) => matches!(
                 error,
                 EngineError::Unsupported { .. }
@@ -141,6 +154,8 @@ impl Localize for CreateError {
                 t!("create-lora-wrong-family", name = name.clone(), lora_family = lora_family.clone(), model_family = model_family.clone())
             }
             CreateError::LoraUnsupported { family } => t!("create-lora-unsupported", family = family.clone()),
+            CreateError::LoraNotMatching { name, family, .. } => t!("create-lora-not-matching", name = name.clone(), family = family.clone()),
+            CreateError::LoraNotApplied { name, .. } => t!("create-lora-not-applied", name = name.clone()),
             CreateError::Engine(error) => error.localize(),
             CreateError::Library(error) => error.localize(),
             CreateError::Assets(error) => error.localize(),
@@ -200,12 +215,30 @@ fn seeds_of(recipe: &Recipe) -> Vec<u64> {
     (0..recipe.count).map(|index| seed_of(first, index)).collect()
 }
 
+/// An error of the engine about a LoRA names its file; the window needs the asset the person picked.
+pub(crate) fn engine_error(prepared: &Prepared, error: EngineError) -> CreateError {
+    let place = |path: &str| prepared.loras.iter().position(|lora| lora.path.display().to_string() == path);
+    let named = |index: usize| (prepared.recipe.loras[index].asset.clone(), prepared.lora_notes[index].name.clone());
+    match &error {
+        EngineError::LoraNotMatching { path, family, detail } => place(path).map(|index| {
+            let (asset, name) = named(index);
+            CreateError::LoraNotMatching { asset, name, family: family.clone(), detail: detail.clone() }
+        }),
+        EngineError::LoraNotApplied { path } => place(path).map(|index| {
+            let (asset, name) = named(index);
+            CreateError::LoraNotApplied { asset, name }
+        }),
+        _ => None,
+    }
+    .unwrap_or(CreateError::Engine(error))
+}
+
 /// Memory and time of a recipe before anything is queued or loaded.
 pub(crate) fn plan(asked: Recipe, library: &Library, engines: &Engines, assets: &Assets, prompts: &Prompts) -> Result<Planned, CreateError> {
     let asked = prompting::with_style_params(asked, prompts)?;
     let prepared = prepare(asked, library, engines, assets)?;
     let written = prompting::texts(&prepared, prompts, &seeds_of(&prepared.recipe))?;
-    let mut advised = engines.plan(&prepared.model.model, &recipe::planned(&prepared))?;
+    let mut advised = engines.plan(&prepared.model.model, &recipe::planned(&prepared)).map_err(|error| engine_error(&prepared, error))?;
     if advised.problems.iter().any(|problem| models::quant_helps(problem.code, problem.when)) {
         models::with_smaller_quant(&mut advised.problems, models::smaller_quant(engines, &prepared.model.family.id));
     }
@@ -398,13 +431,13 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
     let starting = progress.clone();
     progress(json!({ "stage": "waiting_card" }));
     let mut sink = UnitSink { progress, slot, frame: 0, stage: None };
-    let planned = deps.engines.plan(&prepared.model.model, &request).map_err(|error| failed(CreateError::Engine(error)))?.plan;
+    let planned = deps.engines.plan(&prepared.model.model, &request).map_err(|error| failed(engine_error(prepared, error)))?.plan;
     let output = match deps.engines.run_phased(&prepared.model.model, &request, &cancel, &mut sink, &|| starting(json!({ "stage": "starting_engine" }))) {
         Ok(output) => output,
         Err(EngineError::Cancelled) => return Err(jobs::CANCELLED.to_string()),
         Err(error) => {
             let memory = memory_details(deps, prepared, &request, &error, sink.stage);
-            let error = CreateError::Engine(error);
+            let error = engine_error(prepared, error);
             let mut details = error.details();
             if let (Some(details), Value::Object(memory)) = (details.as_object_mut(), memory) {
                 details.extend(memory);
@@ -479,6 +512,7 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
         engine_version: prepared.model.engine_version.clone(),
         backend: deps.engines.backend_named(&prepared.model.model.engine),
         model: kept.model.clone(),
+        quant: prepared.model.quant.clone(),
         family: prepared.model.family.id.clone(),
         width: work.width,
         height: work.height,
