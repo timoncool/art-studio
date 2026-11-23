@@ -258,7 +258,6 @@ fn resolved_settings(record: &str) -> Option<Value> {
 /// own count; a LoRA of which it placed none changed nothing, and that is an error, never a picture. With LoRAs
 /// applied at run time the engine counts every file that gave any module a tensor on every run, so a file it
 /// does not count gave none.
-
 fn tell_lora_counts(request: &Request, settings: &mut Map<String, Value>) -> Result<(), EngineError> {
     let counts = library::lora_counts();
     let same_file = |left: &Path, right: &Path| left.file_name().map(|name| name.to_ascii_lowercase()) == right.file_name().map(|name| name.to_ascii_lowercase());
