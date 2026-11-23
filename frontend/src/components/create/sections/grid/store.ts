@@ -31,6 +31,9 @@ type State = {
   launch: (base: Recipe, axes: GridAxis[], project?: string) => Promise<GridView | null>;
 };
 
+/** `focus` asking the empty section's first button to take the focus. */
+export const EMPTY_FOCUS = -1;
+
 let nextId = 1;
 let asked = 0;
 const message = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));

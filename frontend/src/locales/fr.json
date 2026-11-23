@@ -2934,6 +2934,9 @@
     "total_one": "{{formula}} = {{count}} image · une graine pour toutes",
     "total_many": "{{formula}} = {{count}} d'images · une graine pour toutes",
     "total_other": "{{formula}} = {{count}} images · une graine pour toutes",
+    "totalSeeds_one": "{{formula}} = {{count}} image, chaque graine la sienne",
+    "totalSeeds_many": "{{formula}} = {{count}} d'images, chaque graine les siennes",
+    "totalSeeds_other": "{{formula}} = {{count}} images, chaque graine les siennes",
     "plan": {
       "asking": "Estimation de la grille…",
       "pictures_one": "{{count}} image", "pictures_many": "{{count}} d'images", "pictures_other": "{{count}} images",

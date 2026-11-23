@@ -3,7 +3,7 @@
 .gs-name { font-size: 14px; }
 .gs-head .mono { font-size: 12px; }
 .gs-pager { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
-.gs-scroll { max-width: 100%; scroll-padding: 48px 0 0 168px; overflow: auto; min-height: 0; flex: 1 1 auto; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); }
+.gs-scroll { max-width: 100%; overflow: auto; min-height: 0; flex: 1 1 auto; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); }
 .gs-table { border-collapse: separate; border-spacing: 4px; }
 .gs-caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .gs-table th { font-weight: 500; font-size: 12px; color: var(--color-text); background: var(--color-surface); }

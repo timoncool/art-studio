@@ -2934,6 +2934,9 @@
     "total_one": "{{formula}} = {{count}} imagem · uma semente para todas",
     "total_many": "{{formula}} = {{count}} de imagens · uma semente para todas",
     "total_other": "{{formula}} = {{count}} imagens · uma semente para todas",
+    "totalSeeds_one": "{{formula}} = {{count}} imagem, cada semente a sua",
+    "totalSeeds_many": "{{formula}} = {{count}} de imagens, cada semente as suas",
+    "totalSeeds_other": "{{formula}} = {{count}} imagens, cada semente as suas",
     "plan": {
       "asking": "Estimando a grade…",
       "pictures_one": "{{count}} imagem", "pictures_many": "{{count}} de imagens", "pictures_other": "{{count}} imagens",

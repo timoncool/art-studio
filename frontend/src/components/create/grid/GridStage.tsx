@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronLeft, ChevronRight, Clock, Image as ImageIcon, MoreHorizontal, Play, RotateCcw, Square, TriangleAlert, X } from "lucide-react";
 import { art } from "../../../lib/art";
@@ -103,6 +103,11 @@ function Actions({ view, page }: { view: GridView; page: number }) {
   const { open: moreOpen, setOpen: setMoreOpen, box: moreBox } = useMenu();
   const [asking, setAsking] = useState(false);
   const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    if (!saved) return;
+    const timer = window.setTimeout(() => setSaved(false), 5000);
+    return () => window.clearTimeout(timer);
+  }, [saved]);
   const interrupted = view.cells.filter((cell) => cell.status === "interrupted").length;
   const failed = view.cells.filter((cell) => cell.status === "failed").length;
   const made = view.cells.filter((cell) => cell.status === "done").length;
@@ -149,7 +154,15 @@ export default function GridStage({ id }: { id: string }) {
   const [viewing, setViewing] = useState<string | null>(null);
   const [current, setCurrent] = useState(0);
   const table = useRef<HTMLTableElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const isLive = view?.live ?? true;
+  // a cell reached by the arrows stops beside the sticky headings, whatever their width in this language
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    const head = table.current?.querySelector<HTMLElement>("thead");
+    const side = table.current?.querySelector<HTMLElement>(".gs-row");
+    if (box) box.style.scrollPadding = `${head?.offsetHeight ?? 0}px 0 0 ${side?.offsetWidth ?? 0}px`;
+  });
   useEffect(() => {
     if (!isLive) return;
     const timer = window.setInterval(() => void refresh(id), 1500);
@@ -202,7 +215,7 @@ export default function GridStage({ id }: { id: string }) {
         <button type="button" className="cr-icon" title={t("grid.view.close")} aria-label={t("grid.view.close")} onClick={close}><X size={16} /></button>
       </div>
       {failure && <div className="cr-note warn" role="alert">{failure}</div>}
-      <div className="gs-scroll">
+      <div className="gs-scroll" ref={scroller}>
         <table ref={table} className="gs-table" onKeyDown={onKey}>
           <caption className="gs-caption">{t("grid.view.caption", { name })}</caption>
           <thead>

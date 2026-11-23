@@ -2957,6 +2957,10 @@
     "total_few": "{{formula}} = {{count}} картинки · один сид на все",
     "total_many": "{{formula}} = {{count}} картинок · один сид на все",
     "total_other": "{{formula}} = {{count}} картинки · один сид на все",
+    "totalSeeds_one": "{{formula}} = {{count}} картинка, у каждого сида своя",
+    "totalSeeds_few": "{{formula}} = {{count}} картинки, у каждого сида свои",
+    "totalSeeds_many": "{{formula}} = {{count}} картинок, у каждого сида свои",
+    "totalSeeds_other": "{{formula}} = {{count}} картинки, у каждого сида свои",
     "plan": {
       "asking": "Оцениваю сетку…",
       "pictures_one": "{{count}} картинка", "pictures_few": "{{count}} картинки", "pictures_many": "{{count}} картинок", "pictures_other": "{{count}} картинки",

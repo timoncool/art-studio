@@ -2888,6 +2888,7 @@
     "removeAxis": "移除轴",
     "removeAxisOf": "移除“{{place}}”",
     "total_other": "{{formula}} = {{count}} 张图片 · 全部同一个种子",
+    "totalSeeds_other": "{{formula}} = {{count}} 张图片，每个种子各自生成",
     "plan": {
       "asking": "正在估算网格…",
       "pictures_other": "{{count}} 张图片",

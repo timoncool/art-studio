@@ -1,7 +1,7 @@
 import { useCreate } from "../../createStore";
 import { openSection } from "../../sections";
 import type { What } from "./logic";
-import { useGrid } from "./store";
+import { EMPTY_FOCUS, useGrid } from "./store";
 
 /** Opens the panel on the Comparison section: every entry point leads there. */
 export function showComparison(): void {
@@ -35,6 +35,6 @@ export function compareLora(asset: string): void {
 /** The key G: the section opens with the focus on its first axis. */
 export function compareKey(): void {
   const first = useGrid.getState().drafts[0];
-  if (first) useGrid.setState({ focus: first.id });
+  useGrid.setState({ focus: first ? first.id : EMPTY_FOCUS });
   showComparison();
 }

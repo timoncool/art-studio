@@ -10,7 +10,7 @@ import { span } from "../../launch";
 import { useLora } from "../lora/store";
 import { fieldsNow, promptNow } from "./fields";
 import { axisOf, canAddAxis, fragmentsOf, type Draft, type Field, type What } from "./logic";
-import { useGrid } from "./store";
+import { EMPTY_FOCUS, useGrid } from "./store";
 import "./grid.css";
 
 const PLACES = ["grid.place.columns", "grid.place.rows", "grid.place.pages"] as const;
@@ -256,6 +256,13 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
   const drafts = useGrid((s) => s.drafts);
   const add = useGrid((s) => s.add);
   const setOn = useGrid((s) => s.setOn);
+  const focusEmpty = useGrid((s) => s.focus === EMPTY_FOCUS);
+  const firstStart = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!focusEmpty) return;
+    firstStart.current?.focus();
+    useGrid.getState().focused();
+  }, [focusEmpty]);
   useCreate((s) => s.prompt);
   const fields = fieldsNow(model);
   const made = drafts.map((draft) => axisOf(draft, fields, promptNow()));
@@ -274,7 +281,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
         <div className="gr-empty">
           <p className="cr-muted">{t("grid.empty")}</p>
           <div className="gr-starts">
-            <button type="button" className="cr-chip" onClick={() => add("value", "steps")}><Plus size={14} />{t("grid.start.value")}</button>
+            <button ref={firstStart} type="button" className="cr-chip" onClick={() => add("value", "steps")}><Plus size={14} />{t("grid.start.value")}</button>
             <button type="button" className="cr-chip" onClick={() => add("model", "", model ? [model.id] : [])}><Plus size={14} />{t("grid.start.model")}</button>
             <button type="button" className="cr-chip" onClick={() => add("matrix")}><Plus size={14} />{t("grid.start.words")}</button>
           </div>
@@ -286,7 +293,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
         <button type="button" className="cr-chip gr-add" onClick={() => add("value")}><Plus size={14} />{t("grid.addAxis")}</button>
       )}
       {total !== null && (
-        <div className="gr-line gr-total mono">{t("grid.total", { formula: counts.join(" × "), count: total })}</div>
+        <div className="gr-line gr-total mono">{t(drafts.some((draft) => draft.what === "value" && draft.field === "seed") ? "grid.totalSeeds" : "grid.total", { formula: counts.join(" × "), count: total })}</div>
       )}
       {on && <PlanLine />}
     </div>

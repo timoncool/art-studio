@@ -12,6 +12,7 @@
 .gr-what select, .gr-find input { width: 100%; }
 .gr-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 36px; padding: 4px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-bg); cursor: text; }
 .gr-chips:focus-within { border-color: var(--color-accent); }
+.gr-type:focus, .gr-type:focus-visible { outline: none; box-shadow: none; }
 .gr-chip { display: inline-flex; align-items: center; gap: 2px; height: 26px; padding: 0 2px 0 8px; border-radius: 6px; background: var(--color-surface-2); font-size: 13px; }
 .gr-x { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 5px; color: var(--color-muted); }
 .gr-x:hover { color: var(--color-text); background: var(--color-surface); }

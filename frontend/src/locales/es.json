@@ -2934,6 +2934,9 @@
     "total_one": "{{formula}} = {{count}} imagen · una semilla para todas",
     "total_many": "{{formula}} = {{count}} de imágenes · una semilla para todas",
     "total_other": "{{formula}} = {{count}} imágenes · una semilla para todas",
+    "totalSeeds_one": "{{formula}} = {{count}} imagen, cada semilla la suya",
+    "totalSeeds_many": "{{formula}} = {{count}} de imágenes, cada semilla las suyas",
+    "totalSeeds_other": "{{formula}} = {{count}} imágenes, cada semilla las suyas",
     "plan": {
       "asking": "Estimando la cuadrícula…",
       "pictures_one": "{{count}} imagen", "pictures_many": "{{count}} de imágenes", "pictures_other": "{{count}} imágenes",

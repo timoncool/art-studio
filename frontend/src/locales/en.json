@@ -2911,6 +2911,8 @@
     "removeAxisOf": "Remove {{place}}",
     "total_one": "{{formula}} = {{count}} picture · one seed for all",
     "total_other": "{{formula}} = {{count}} pictures · one seed for all",
+    "totalSeeds_one": "{{formula}} = {{count}} picture, each seed its own",
+    "totalSeeds_other": "{{formula}} = {{count}} pictures, each seed its own",
     "plan": {
       "asking": "Estimating the grid…",
       "pictures_one": "{{count}} picture", "pictures_other": "{{count}} pictures",
