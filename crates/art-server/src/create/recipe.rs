@@ -233,7 +233,7 @@ fn bad(field: &str, detail: &str) -> CreateError {
     CreateError::Engine(EngineError::BadRequest { field: field.to_string(), detail: detail.to_string() })
 }
 
-fn new_seed() -> u64 {
+pub(crate) fn new_seed() -> u64 {
     (uuid::Uuid::new_v4().as_u128() as u64) % SEED_SPACE
 }
 

@@ -9,6 +9,7 @@ mod create;
 mod engines;
 mod families;
 mod first_run;
+mod grids;
 mod jobs;
 pub mod launch;
 mod library;
