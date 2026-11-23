@@ -93,6 +93,8 @@ type State = {
   submitError: string | null;
   /** What the refused press carried beside its words (the code and the LoRA it names); empty when nothing was refused. */
   submitRefusal: Refusal;
+  /** The model the refused press was for: its refusal is said only while that model is chosen. */
+  submitRefusalModel: string | null;
   panelOpen: boolean;
   /** The task strip shows each task's prompt beside its tile; kept between sessions. */
   tasksOpen: boolean;
@@ -229,7 +231,7 @@ export const useCreate = create<State>((set, get) => {
       follow(view);
       return true;
     } catch (problem) {
-      set({ submitting: false, submitError: message(problem), submitRefusal: problem instanceof ArtError ? problem.refusal : {} });
+      set({ submitting: false, submitError: message(problem), submitRefusal: problem instanceof ArtError ? problem.refusal : {}, submitRefusalModel: get().modelId });
       return false;
     }
   };
@@ -277,7 +279,7 @@ export const useCreate = create<State>((set, get) => {
     models: [], loaded: false, loadError: null, modelId: null, prompt: "", aspect: "1:1", count: 1, steps: "", seed: "", negative: "", exactSize: null,
     budget: null, sizeLock: true, guidance: "", sampler: "", scheduler: "", raw: {}, seedMode: "random", loop: false,
     setForm: (patch) => { set(patch); touchSections(); },
-    tasks: [], activeTask: null, activeUnit: 0, plan: { state: "idle" }, submitting: false, submitError: null, submitRefusal: {}, panelOpen: false,
+    tasks: [], activeTask: null, activeUnit: 0, plan: { state: "idle" }, submitting: false, submitError: null, submitRefusal: {}, submitRefusalModel: null, panelOpen: false,
     tasksOpen: savedTasksOpen(), mode: null, modePrompt: "", factor: 2, extendAspect: "16:9", sides: { left: 0, right: 0, top: 0, bottom: 0 },
     marks: {}, lineage: {}, viewing: null, viewingCompare: false,
     variation: "slight", strength: REFINE.initial, start: null, held: null, notice: null,

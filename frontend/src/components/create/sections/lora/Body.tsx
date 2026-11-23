@@ -123,11 +123,14 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
   const plan = useCreate((s) => s.plan);
   const submitError = useCreate((s) => s.submitError);
   const submitRefusal = useCreate((s) => s.submitRefusal);
+  const submitModel = useCreate((s) => s.submitRefusalModel);
   const shown = useCreate((s) => shownOf(s).unit);
+  const shownModel = useCreate((s) => shownOf(s).task?.model ?? null);
+  // a refusal is about the model it was given for: after a switch it says nothing of the LoRA on this one
   const heard: Heard[] = [
     ...(plan.state === "refused" ? [{ refusal: plan.refusal, text: plan.text }] : []),
-    { refusal: submitRefusal, text: submitError },
-    ...(shown ? [{ refusal: shown.refusal, text: shown.error }] : []),
+    ...(model && submitModel === model.id ? [{ refusal: submitRefusal, text: submitError }] : []),
+    ...(shown && model && shownModel === model.id ? [{ refusal: shown.refusal, text: shown.error }] : []),
   ];
   const cannot = !!model && !model.caps.lora;
   const modelName = model ? model.name : "";
