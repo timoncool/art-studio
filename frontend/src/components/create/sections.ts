@@ -54,7 +54,10 @@ export const SECTIONS: Section[] = Object.values(found)
  * Counts the changes of every section: the form asks the plan again and redraws its summaries on each `revision`;
  * `shown` counts what changes only what the form shows (a plan a section asked for itself), so it asks nothing again.
  */
-export const useSections = create<{ revision: number; shown: number }>(() => ({ revision: 0, shown: 0 }));
+export const useSections = create<{ revision: number; shown: number; asked: { id: SectionId; at: number } | null }>(() => ({ revision: 0, shown: 0, asked: null }));
+
+/** Asks the panel to open a section and bring it into view: an entry point elsewhere on the screen leads there. */
+export const openSection = (id: SectionId) => useSections.setState((state) => ({ asked: { id, at: (state.asked?.at ?? 0) + 1 } }));
 
 /** A section calls this after any change of its state; `store.subscribe(touchSections)` does it for a store. */
 export const touchSections = () => useSections.setState((state) => ({ revision: state.revision + 1 }));

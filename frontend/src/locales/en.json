@@ -1619,6 +1619,7 @@
       "feed-to-canvas": "Send to the canvas",
       "create-upscale": "Upscale",
       "create-vary": "Variations",
+      "create-compare": "Compare values",
       "feed-delete": "Delete",
       "feed-paste": "Paste a picture from the clipboard",
       "feed-first": "First tile",
@@ -2873,6 +2874,9 @@
     "empty": "Choose what to compare: a setting, models or the words of the prompt.",
     "start": { "value": "A setting", "model": "Models", "words": "Prompt words" },
     "addAxis": "Add an axis",
+    "compareField": "Compare values: {{name}}",
+    "compareWords": "Compare words",
+    "off": "Stop comparing",
     "place": { "columns": "Columns", "rows": "Rows", "pages": "Pages" },
     "what": {
       "label": "What to compare", "choose": "Choose…", "value": "Setting", "model": "Models", "lora_weight": "LoRA weight",

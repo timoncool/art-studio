@@ -17,8 +17,6 @@ type State = {
   plan: GridPlanLine;
   /** The draft whose first control takes the focus once it is drawn. */
   focus: number | null;
-  /** The section asks the panel to open it. */
-  wanted: number;
   add: (what: What, field?: string, values?: string[]) => void;
   update: (id: number, patch: Partial<Draft>) => void;
   remove: (id: number) => void;
@@ -41,14 +39,14 @@ const refusalOf = (problem: unknown): GridPlanLine => {
 };
 
 export const useGrid = create<State>((set, get) => ({
-  on: false, drafts: [], plan: { state: "idle" }, focus: null, wanted: 0,
+  on: false, drafts: [], plan: { state: "idle" }, focus: null,
   add: (what, field = "", values = []) => {
     const { drafts } = get();
     const same = drafts.find((draft) => draft.what === what && draft.field === field && what !== "replace");
-    if (same) return set({ on: true, focus: same.id, wanted: get().wanted + 1 });
-    if (drafts.length >= MOST_AXES) return set({ on: true, wanted: get().wanted + 1 });
+    if (same) return set({ on: true, focus: same.id });
+    if (drafts.length >= MOST_AXES) return set({ on: true });
     const draft = { ...blank(nextId++, what, field), values };
-    set({ on: true, drafts: [...drafts, draft], focus: draft.id, wanted: get().wanted + 1 });
+    set({ on: true, drafts: [...drafts, draft], focus: draft.id });
   },
   update: (id, patch) => set({ drafts: get().drafts.map((draft) => (draft.id === id ? { ...draft, ...patch } : draft)) }),
   remove: (id) => {

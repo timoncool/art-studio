@@ -48,6 +48,7 @@ export const ACTIONS: readonly ActionDef[] = [
   a("feed", "feed-to-canvas", ["E"], true),
   a("feed", "create-upscale", ["U"], true),
   a("feed", "create-vary", ["V"], true),
+  a("feed", "create-compare", ["G"], true),
   a("feed", "feed-delete", ["Delete"], true),
   a("feed", "feed-paste", ["Ctrl+V"]),
   a("feed", "feed-first", ["Home"], true),

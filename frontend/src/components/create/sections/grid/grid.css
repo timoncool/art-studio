@@ -30,3 +30,7 @@
 .gr-total { color: var(--color-text); }
 .gr-plan { color: var(--color-text); }
 .gr-add { justify-self: start; }
+.gr-compare { width: 24px; height: 24px; opacity: 0; transition: opacity var(--fast); }
+.cr-field:hover .gr-compare, .cr-field:focus-within .gr-compare, .cr-field-head:hover .gr-compare, .gr-compare:focus-visible, .gr-compare.on { opacity: 1; }
+.gr-compare.on { color: var(--color-accent); }
+@media (hover: none) { .gr-compare { opacity: 1; } }

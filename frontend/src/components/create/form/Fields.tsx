@@ -6,6 +6,7 @@ import Hint from "../../Hint";
 import { followDefault, makeDefault, setField } from "./actions";
 import { useField } from "./hooks";
 import { typedNumber, type FieldId } from "./settings";
+import CompareButton from "../sections/grid/CompareButton";
 
 /** The dot of a field that differs from its default or has the person's own default; a click offers the ways back. */
 export function FieldDot({ model, field }: { model: ModelCard; field: FieldId }) {
@@ -55,6 +56,7 @@ export function RangeField({ model, field, label, hint, min, max, step, marks }:
         <span className="cr-label">{label}</span>
         {hint && <Hint text={hint} />}
         <FieldDot model={model} field={field} />
+        <CompareButton field={field} values={[value, recommended]} name={label} />
         <span className="cr-grow" />
         <input className="cr-input cr-num mono" type="number" min={min} max={max} step={step} value={draft ?? (typeof value === "number" ? value : "")} aria-label={label} aria-invalid={refused !== null}
           onChange={(event) => typed(event.target.value)} onBlur={() => setDraft(null)} />
@@ -92,6 +94,7 @@ export function ChoiceField({ model, field, label, hint, names, own }: { model: 
         <span className="cr-label">{label}</span>
         {hint && <Hint text={hint} />}
         <FieldDot model={model} field={field} />
+        <CompareButton field={field} values={[value, recommended]} name={label} />
       </div>
       <select className="cr-input mono" value={listed ? value : ""} aria-label={label} onChange={(event) => put(event.target.value === "" ? undefined : event.target.value)}>
         {unnamed !== null ? <option value="">{unnamed}</option> : follows == null && own !== undefined && <option value="">{own}</option>}

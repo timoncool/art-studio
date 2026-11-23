@@ -1634,6 +1634,7 @@
       "feed-to-canvas": "Enviar al lienzo",
       "create-upscale": "Ampliar",
       "create-vary": "Variaciones",
+      "create-compare": "Comparar valores",
       "feed-delete": "Eliminar",
       "feed-paste": "Pegar una imagen del portapapeles",
       "feed-first": "Primera miniatura",
@@ -2893,6 +2894,9 @@
     "empty": "Elige qué comparar: un ajuste, modelos o las palabras de la petición.",
     "start": { "value": "Un ajuste", "model": "Modelos", "words": "Palabras de la petición" },
     "addAxis": "Añadir un eje",
+    "compareField": "Comparar valores: {{name}}",
+    "compareWords": "Comparar palabras",
+    "off": "Dejar de comparar",
     "place": { "columns": "Columnas", "rows": "Filas", "pages": "Páginas" },
     "what": {
       "label": "Qué comparar", "choose": "Elige…", "value": "Ajuste", "model": "Modelos", "lora_weight": "Peso de LoRA",

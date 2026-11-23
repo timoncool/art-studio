@@ -15,6 +15,7 @@ import { stripComments } from "./prompt/syntax";
 import { runMemoryExit } from "./useMemoryExit";
 import { useGrid } from "./sections/grid/store";
 import { gridCellsNow } from "./sections/grid/fields";
+import { compareKey } from "./sections/grid/entry";
 
 const LABEL_KEYS = {
   go: "create.go", again: "create.again", enqueue: "create.enqueue", upscale: "create.upscale", extend: "create.extend",
@@ -150,6 +151,11 @@ export function useLaunchKeys() {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat) return;
       const state = useCreate.getState();
+      if (!state.viewing && heard(event, "create-compare") && document.querySelectorAll('[aria-modal="true"]').length === 0) {
+        event.preventDefault();
+        compareKey();
+        return;
+      }
       const key = heard(event, state.viewing ? "viewer-vary" : "create-vary") ? "vary" : heard(event, state.viewing ? "viewer-upscale" : "create-upscale") ? "upscale" : null;
       if (!key) return;
       // the viewer is itself a modal; anything modal above it, or above the screen, keeps its keys

@@ -1604,6 +1604,7 @@
       "feed-to-canvas": "送到画布",
       "create-upscale": "放大",
       "create-vary": "变体",
+      "create-compare": "比较取值",
       "feed-delete": "删除",
       "feed-paste": "粘贴剪贴板中的图片",
       "feed-first": "第一张缩略图",
@@ -2853,6 +2854,9 @@
     "empty": "选择要比较的内容：一项设置、多个模型或提示词中的词。",
     "start": { "value": "一项设置", "model": "模型", "words": "提示词中的词" },
     "addAxis": "添加轴",
+    "compareField": "比较取值：{{name}}",
+    "compareWords": "比较词语",
+    "off": "关闭比较",
     "place": { "columns": "列", "rows": "行", "pages": "页" },
     "what": {
       "label": "比较什么", "choose": "请选择…", "value": "设置", "model": "模型", "lora_weight": "LoRA 权重",

@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, Minus, PanelRightClose, PanelRightDashed, PictureInPicture2, Plus } from "lucide-react";
 import { art, type ModelCard } from "../../lib/art";
@@ -22,6 +22,8 @@ import SizeMenu, { SizeLine } from "./form/SizeMenu";
 import { unavailableKey } from "./modelDownload";
 import type { ModelInstall } from "./useModelInstall";
 import { SECTIONS, useSections, type Section } from "./sections";
+import CompareButton from "./sections/grid/CompareButton";
+import { useGridCommands } from "./sections/grid/useGridCommands";
 
 const LAYERS = ["references", "style", "lora", "post", "control"] as const;
 
@@ -37,11 +39,21 @@ function SectionRow({ section, model }: { section: Section; model: ModelCard | u
   const { t } = useTranslation();
   useSections((s) => s.revision + s.shown);
   const [open, setOpen] = useState(false);
+  const asked = useSections((s) => (s.asked?.id === section.id ? s.asked.at : 0));
+  const [answered, setAnswered] = useState(asked);
+  const row = useRef<HTMLButtonElement>(null);
+  if (asked !== answered) {
+    setAnswered(asked);
+    setOpen(true);
+  }
+  useEffect(() => {
+    if (asked) window.requestAnimationFrame(() => row.current?.scrollIntoView({ block: "nearest" }));
+  }, [asked]);
   const summary = section.summary(model);
   const { Body } = section;
   return (
     <>
-      <button type="button" className="cr-layer" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button ref={row} type="button" className="cr-layer" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="cr-l">
           <span className={`cr-tg${summary ? " on" : ""}`} aria-hidden="true" />
           {t(`create.layer.${section.id}`)}
@@ -74,6 +86,7 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
       if (useCreate.getState().loop) setLoop(false);
     };
   }, []);
+  useGridCommands(model);
   useFormCommands(model, { sizes: () => setSizesOpen(true), presets: () => setPresetsOpen(true), models: () => setListOpen(true) });
   const onEscape = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || (!presetsOpen && !sizesOpen && !listOpen)) return;
@@ -99,7 +112,7 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
         <FormNotice />
         {presetsOpen && <Presets onApplied={() => setPresetsOpen(false)} />}
         <div>
-          <div className="cr-label">{t("create.model")}{model && <> <Hint text={t("create.form.hint.model", { width: model.defaults.width, height: model.defaults.height, steps: model.defaults.steps })} /></>}</div>
+          <div className="cr-label cr-field-head">{t("create.model")}{model && <> <Hint text={t("create.form.hint.model", { width: model.defaults.width, height: model.defaults.height, steps: model.defaults.steps })} /></>}{model && <CompareButton what="model" values={[model.id]} name={t("create.model")} />}</div>
           <button type="button" className="cr-chip cr-model-card" aria-label={t("create.chooseModel")} aria-expanded={listOpen} onClick={() => setListOpen(!listOpen)}>
             <span className="cr-model-who">
               <Cover model={model} />

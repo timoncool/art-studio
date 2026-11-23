@@ -92,8 +92,8 @@ describe("the key editor", () => {
 
   it("accepts a plain key for the feed, and a Ctrl chord for the prompt field", async () => {
     await click(addButton("create-go"));
-    await record("g", "KeyG");
-    expect(keysOf("create-go")).toEqual(["Ctrl+Enter", "G"]);
+    await record("j", "KeyJ");
+    expect(keysOf("create-go")).toEqual(["Ctrl+Enter", "J"]);
     await click(addButton("prompt-lora"));
     await record("l", "KeyL", { ctrlKey: true, shiftKey: true });
     expect(keysOf("prompt-lora")).toEqual(["Alt+L", "Ctrl+Shift+L"]);

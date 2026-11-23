@@ -5,11 +5,12 @@ import Body from "./Body";
 import { fieldsNow, promptNow } from "./fields";
 import { axesOf, cellsOver, labelsOf } from "./logic";
 import { useGrid } from "./store";
+import { showComparison } from "./entry";
 
 function problems(model: ModelCard | undefined): Problem[] {
   const { on, drafts, plan } = useGrid.getState();
   if (!on) return [];
-  const open = { words: { key: "grid.fix.open" as const }, run: () => useGrid.setState((state) => ({ wanted: state.wanted + 1 })) };
+  const open = { words: { key: "grid.fix.open" as const }, run: showComparison };
   const fields = fieldsNow(model);
   const made = axesOf(drafts, fields, promptNow());
   if ("wrong" in made) return [{ id: "grid.axis", blocks: true, words: made.wrong, fix: open }];
