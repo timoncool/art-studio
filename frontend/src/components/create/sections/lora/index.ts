@@ -1,5 +1,6 @@
 import type { ModelCard, Recipe } from "../../../../lib/art";
 import type { Problem, Section } from "../../sections";
+import { useCreate } from "../../createStore";
 import Body from "./Body";
 import { enabledOf, fitOf, lorasOf, summaryOf, triggersOf, withTriggers } from "./logic";
 import { useLora } from "./store";
@@ -40,6 +41,16 @@ function problems(model: ModelCard | undefined): Problem[] {
     } else if (fit === "unknown") {
       found.push({ id: `lora.${asset}.unknown`, blocks: false, words: { key: "lora.problem.unknownBase", values: { name: entry.name } } });
     }
+  }
+  // the plan refused one LoRA of the stack that the window did not already hold against: said here, with its fix
+  const plan = useCreate.getState().plan;
+  const named = plan.state === "refused" ? plan.refusal.asset : undefined;
+  const held = (asset: string) => found.some((problem) => problem.blocks && problem.id.startsWith(`lora.${asset}.`));
+  if (plan.state === "refused" && named && on.some((entry) => entry.asset === named) && !held(named)) {
+    found.push({
+      id: `lora.${named}.refused`, blocks: true, words: { key: "create.launch.problem.refused", values: { text: plan.text } },
+      fix: { words: { key: "lora.fix.switchOff" }, run: () => useLora.getState().switchOff([named]) },
+    });
   }
   return found;
 }

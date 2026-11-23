@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { useCallback, useEffect, useState } from "react";
 import { BASE, coded, postCoded, sendCoded } from "./api";
 import { shown, type Shown } from "./errorText";
@@ -100,3 +101,13 @@ export function useShell<T>(read: () => Promise<T>, everyMs: number | null = nul
   const reload = useCallback(() => setTick((n) => n + 1), []);
   return { value, error, reload };
 }
+
+
+const BACKEND_LABEL = {
+  cuda13: "shell.engines.backend.cuda13", cuda12: "shell.engines.backend.cuda12", vulkan: "shell.engines.backend.vulkan", metal: "shell.engines.backend.metal",
+  cpu: "shell.engines.backend.cpu", remote: "shell.engines.backend.remote", synthetic: "shell.engines.backend.synthetic",
+} as const;
+
+/** A build's name in the window's language; an id the window does not know is shown as the engine names it. */
+export const backendName = (t: TFunction, id: string): string =>
+  id in BACKEND_LABEL ? t(BACKEND_LABEL[id as keyof typeof BACKEND_LABEL]) : id;

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { TFunction } from "i18next";
 import { Check, Copy, ExternalLink, FolderOpen, Loader2, Play, RotateCcw, ShieldAlert } from "lucide-react";
 import { api } from "../../lib/api";
 import { shown, type Shown } from "../../lib/errorText";
@@ -8,17 +7,10 @@ import { openSettings } from "../../lib/settingsNav";
 import { Problem } from "../shell/Problem";
 import { fmtBytes } from "../../lib/format";
 import {
-  enginesView, holdEngine, machineReport, rollbackEngine, setEngineFolder, shellChanged, startMachineCheck, updateEngine, useShell,
+  backendName, enginesView, holdEngine, machineReport, rollbackEngine, setEngineFolder, shellChanged, startMachineCheck, updateEngine, useShell,
   type BackendView, type CompatRow, type EngineView,
 } from "../../lib/shell";
 
-const BACKEND_LABEL = {
-  cuda13: "shell.engines.backend.cuda13", cuda12: "shell.engines.backend.cuda12", vulkan: "shell.engines.backend.vulkan", metal: "shell.engines.backend.metal",
-  cpu: "shell.engines.backend.cpu", remote: "shell.engines.backend.remote", synthetic: "shell.engines.backend.synthetic",
-} as const;
-/** A build's name in the window's language; an id the window does not know is shown as the engine names it. */
-const backendName = (t: TFunction, id: string): string =>
-  id in BACKEND_LABEL ? t(BACKEND_LABEL[id as keyof typeof BACKEND_LABEL]) : id;
 
 const btn = "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] text-[12px] hover:border-[var(--color-accent)] disabled:opacity-40";
 const heading = "text-[11px] uppercase tracking-[0.14em] text-[var(--color-muted)] mb-2";
