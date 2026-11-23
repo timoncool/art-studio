@@ -200,6 +200,27 @@ pub(crate) struct Family {
     pub(crate) slots: Vec<Slot>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) extras: Vec<Extra>,
+    /// How the engine runs the family, for a family the program was not built with: a new family arrives with the
+    /// catalogue, no release needed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) recipe: Option<EngineRecipe>,
+}
+
+/// A family's recipe for its engine. A recipe of another `schema`, or one that `needs` what this program does not
+/// have, is not run: the family is shown and says the program needs an update.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct EngineRecipe {
+    pub(crate) schema: u32,
+    /// The engine's own recipe (for sd.cpp, the JSON of `recipes/*.json`).
+    pub(crate) spec: serde_json::Value,
+    /// What was verified through the adapter before the catalogue was signed.
+    #[serde(default)]
+    pub(crate) verified: serde_json::Value,
+    /// The oldest release of the engine that runs the family; a build older than it says the engine needs an update.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) min_release: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) needs: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

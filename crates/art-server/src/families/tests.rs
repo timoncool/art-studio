@@ -515,6 +515,22 @@ fn compatibility_has_three_honest_states() {
     assert_eq!(family("flux3-klein"), (State::Works, "works"));
     assert_eq!(family("ideogram4"), (State::InstallsWontRun, "family_not_enabled"));
     assert_eq!(family("krea2-raw"), (State::InstallsWontRun, "no_set"));
+    // a family the catalogue brings with its recipe: one this program cannot read says the program needs an update,
+    // one the engine does not run yet says the engine does
+    let mut brought = doc.family("ideogram4").unwrap().clone();
+    brought.recipe = Some(doc::EngineRecipe { schema: 1, spec: serde_json::json!({}), verified: serde_json::json!({}), min_release: None, needs: Vec::new() });
+    let said = |family: &Family| {
+        let compat = of_family(family, &runs);
+        (compat.state, compat.reason, compat.text)
+    };
+    let (state, reason, text) = said(&brought);
+    assert_eq!((state, reason), (State::InstallsWontRun, "needs_engine_update"));
+    assert!(!text.starts_with("families-") && text.contains(&brought.name), "{text}");
+    brought.recipe.as_mut().unwrap().schema = 2;
+    assert_eq!(said(&brought).1, "needs_program_update");
+    brought.recipe.as_mut().unwrap().schema = 1;
+    brought.recipe.as_mut().unwrap().needs = vec!["control_picture".into()];
+    assert_eq!(said(&brought).1, "needs_program_update");
     let words = of_file(&doc, "a.safetensors", Kind::Lora, None, &runs).text;
     assert!(!words.is_empty() && !words.starts_with("families-"), "{words}");
 }

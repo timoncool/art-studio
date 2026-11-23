@@ -52,9 +52,11 @@ pub(super) fn listed(root: &Path) -> Vec<Entry> {
         own.iter().map(|(backend, dir)| own_runtime(&at, *backend, dir)).chain(published).collect()
     };
     let runtimes = listing();
+    let home = root.to_path_buf();
+    let recipes = move || catalogue_recipes(&home);
     let mut all = vec![Entry {
         id: art_engine_sdcpp::ENGINE_ID.to_string(),
-        engine: Arc::new(art_engine_sdcpp::SdcppEngine::new(runtimes).listing(Arc::new(listing)).accepting(super::compat::is_accepted)),
+        engine: Arc::new(art_engine_sdcpp::SdcppEngine::new(runtimes).listing(Arc::new(listing)).recipes(Arc::new(recipes)).accepting(super::compat::is_accepted)),
         own_sets: Vec::new(),
     }];
     if test_engine_wanted() {
@@ -81,6 +83,37 @@ fn own_runtime(root: &Path, backend: BackendId, dir: &Path) -> art_engine_sdcpp:
         .map(|build| build.beside.iter().map(|folder| root.join(folder)).collect())
         .unwrap_or_default();
     art_engine_sdcpp::Runtime { backend, dir: dir.to_path_buf(), beside }
+}
+
+
+/// The families of the catalogue in use the engine runs by their recipe: a recipe this program reads, verified
+/// through the adapter, whose oldest release of the engine is not newer than a build on the disk.
+pub(crate) fn catalogue_recipes(root: &Path) -> Vec<art_engine_sdcpp::CatalogueRecipe> {
+    let doc = crate::families::doc();
+    let releases: Vec<&str> = doc.engines.get(art_engine_sdcpp::ENGINE_ID).map(|engine| engine.releases.iter().map(|release| release.version.as_str()).collect()).unwrap_or_default();
+    let settings = super::builds::Settings::load(root).unwrap_or_default();
+    // releases are listed newest first: a smaller place is a newer release
+    let newest_here = super::builds::builds()
+        .iter()
+        .filter(|build| build.engine == art_engine_sdcpp::ENGINE_ID)
+        .filter_map(|build| super::builds::installed_commit(root, build.component, &settings))
+        .filter_map(|commit| releases.iter().position(|release| commit.starts_with(release) || release.starts_with(commit.as_str())))
+        .min();
+    doc.families
+        .iter()
+        .filter(|family| family.engine == art_engine_sdcpp::ENGINE_ID)
+        .filter_map(|family| {
+            let recipe = family.recipe.as_ref().filter(|recipe| crate::families::recipe_supported(recipe))?;
+            if let Some(oldest) = &recipe.min_release {
+                let needed = releases.iter().position(|release| release == oldest)?;
+                if newest_here.is_none_or(|here| here > needed) {
+                    return None;
+                }
+            }
+            let verified = serde_json::from_value(recipe.verified.clone()).ok()?;
+            Some(art_engine_sdcpp::CatalogueRecipe { spec: recipe.spec.clone(), verified })
+        })
+        .collect()
 }
 
 /// Whether `dir` holds the library of the engine `engine` for `backend`; the reason when it does not.

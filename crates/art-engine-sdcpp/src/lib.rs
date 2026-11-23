@@ -23,6 +23,7 @@ use art_engine_api::{
 };
 use library::{Library, Options, ProgressEvent, Tensor};
 use recipes::{Known, Recipe};
+pub use recipes::{CatalogueRecipe, Verified};
 use serde_json::{json, Map, Value};
 
 pub const ENGINE_ID: &str = "sdcpp";
@@ -80,7 +81,7 @@ struct Model {
     library: Arc<Library>,
     context: ContextPointer,
     set: String,
-    family: usize,
+    family: String,
     preview_mode: &'static str,
     /// The time the load took, reported with the first run after it.
     load_ms: Option<u64>,
@@ -97,7 +98,10 @@ pub struct SdcppEngine {
     /// Where the builds come from when they can change while the program runs: the program's catalogue.
     listing: Option<Arc<dyn Fn() -> Vec<Runtime> + Send + Sync>>,
     accepts: fn(&str) -> bool,
+    /// The families this adapter was built with.
     families: Vec<Known>,
+    /// The families of the program's catalogue: a family there replaces a built-in one of its id.
+    recipes: Option<Arc<dyn Fn() -> Vec<CatalogueRecipe> + Send + Sync>>,
     library: Mutex<Option<Arc<Library>>>,
     model: Mutex<Option<Model>>,
     loaded: Mutex<Option<Loaded>>,
@@ -343,7 +347,7 @@ impl Drop for ProgressRegistration<'_> {
 impl SdcppEngine {
     /// `runtimes` in the order of preference: the first whose library is on the disk is the one loaded.
     pub fn new(runtimes: Vec<Runtime>) -> Self {
-        SdcppEngine { runtimes, listing: None, accepts: pinned, families: recipes::known(), library: Mutex::new(None), model: Mutex::new(None), loaded: Mutex::new(None) }
+        SdcppEngine { runtimes, listing: None, accepts: pinned, families: recipes::known(), recipes: None, library: Mutex::new(None), model: Mutex::new(None), loaded: Mutex::new(None) }
     }
 
     /// The builds are asked for each time they are needed, in the order of preference, so a build a newer
@@ -367,12 +371,34 @@ impl SdcppEngine {
         self
     }
 
-    fn known(&self, family: &str) -> Result<(usize, &Known), EngineError> {
-        self.families
+    /// The families of the catalogue are asked for each time, so a family a newer catalogue brings is run without a
+    /// restart. A recipe this adapter cannot use is said in the log and passed over.
+    pub fn recipes(mut self, recipes: Arc<dyn Fn() -> Vec<CatalogueRecipe> + Send + Sync>) -> Self {
+        self.recipes = Some(recipes);
+        self
+    }
+
+    fn families(&self) -> Vec<Known> {
+        let listed: Vec<Known> = self
+            .recipes
+            .as_ref()
+            .map(|recipes| recipes())
+            .unwrap_or_default()
             .iter()
-            .enumerate()
-            .find(|(_, known)| known.family.id == family)
-            .ok_or_else(|| EngineError::UnknownFamily { family: family.to_string() })
+            .filter_map(|catalogue| match recipes::known_of(catalogue) {
+                Ok(known) => Some(known),
+                Err(reason) => {
+                    tracing::warn!(target: "sdcpp", "[ERROR] a recipe of the catalogue is passed over: {reason}");
+                    None
+                }
+            })
+            .collect();
+        let built_in = self.families.iter().filter(|known| !listed.iter().any(|one| one.family.id == known.family.id)).cloned();
+        listed.iter().cloned().chain(built_in).collect()
+    }
+
+    fn known(&self, family: &str) -> Result<Known, EngineError> {
+        self.families().into_iter().find(|known| known.family.id == family).ok_or_else(|| EngineError::UnknownFamily { family: family.to_string() })
     }
 
     fn present(runtime: &Runtime) -> bool {
@@ -529,7 +555,7 @@ impl Engine for SdcppEngine {
                         .then(|| Unavailable { code: "engine_library_missing".into(), detail: runtime.dir.join(library::FILE).display().to_string() }),
                 })
                 .collect(),
-            families: self.families.iter().map(|known| known.family.clone()).collect(),
+            families: self.families().into_iter().map(|known| known.family).collect(),
         }
     }
 
@@ -549,7 +575,7 @@ impl Engine for SdcppEngine {
     }
 
     fn plan(&self, set: &ModelSet, request: &Request, budget: &MemoryBudget) -> Result<Plan, EngineError> {
-        let (_, known) = self.known(&set.family)?;
+        let known = self.known(&set.family)?;
         validate(&known.family, request)?;
         let files = slots(&known.recipe, set)?;
         let weights = Self::weights(&files, self.backend())?;
@@ -567,7 +593,7 @@ impl Engine for SdcppEngine {
     }
 
     fn load(&self, set: &ModelSet, budget: &MemoryBudget) -> Result<(), EngineError> {
-        let (index, known) = self.known(&set.family)?;
+        let known = self.known(&set.family)?;
         let mut model = locked(&self.model);
         if model.as_ref().is_some_and(|model| model.set == set.id) {
             return Ok(());
@@ -579,7 +605,7 @@ impl Engine for SdcppEngine {
         let started = Instant::now();
         let options = Options::context(&library)?;
         for (slot, path) in &files {
-            options.path(Recipe::key_of(slot).ok_or_else(|| bad("set.parts", format!("the slot {slot} has no place in the engine")))?, path)?;
+            options.path(known.recipe.option_of(slot).ok_or_else(|| bad("set.parts", format!("the slot {slot} has no place in the engine")))?, path)?;
         }
         if let Some(format) = &known.recipe.context.vae_format {
             options.string("vae_format", format)?;
@@ -614,7 +640,7 @@ impl Engine for SdcppEngine {
             library,
             context: ContextPointer(context),
             set: set.id.clone(),
-            family: index,
+            family: known.family.id.clone(),
             preview_mode: if tiny_decoder { "tae" } else { "proj" },
             load_ms: Some(started.elapsed().as_millis() as u64),
         });
@@ -636,11 +662,11 @@ impl Engine for SdcppEngine {
     }
 
     fn run(&self, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Output, EngineError> {
-        let (index, known) = self.known(&request.family)?;
+        let known = self.known(&request.family)?;
         validate(&known.family, request)?;
         let mut held = locked(&self.model);
         let model = held.as_mut().ok_or(EngineError::NotLoaded)?;
-        if model.family != index {
+        if model.family != known.family.id {
             return Err(EngineError::NotLoaded);
         }
         if cancel.abandoned() {
@@ -715,7 +741,7 @@ impl Engine for SdcppEngine {
         if !shown.is_empty() {
             let images: Vec<(u32, u32, Vec<u8>)> = shown.iter().map(|image| (image.width, image.height, rgb(image))).collect();
             options.pictures("ref_images", &images)?;
-            if let Some(args) = self.families[index].reference_args {
+            if let Some(args) = known.reference_args.as_deref() {
                 options.string("ref_image_args", args)?;
                 settings.insert("ref_image_args".into(), json!(args));
             }
@@ -861,6 +887,35 @@ mod tests {
 
     fn engine_nowhere() -> SdcppEngine {
         SdcppEngine::new(vec![Runtime { backend: BackendId::Cuda12, dir: PathBuf::from("no-such-folder"), beside: Vec::new() }])
+    }
+
+
+    #[test]
+    fn a_family_of_the_catalogue_is_run_without_a_release_and_replaces_a_built_in_one() {
+        let offered = Arc::new(std::sync::Mutex::new(Vec::<CatalogueRecipe>::new()));
+        let asked = offered.clone();
+        let engine = engine_nowhere().recipes(Arc::new(move || asked.lock().unwrap().clone()));
+        let ids = |engine: &SdcppEngine| engine.describe().families.into_iter().map(|family| family.id).collect::<Vec<_>>();
+        assert!(!ids(&engine).contains(&"new-family".to_string()));
+        let spec = json!({
+            "id": "new-family", "name": "A new family", "size_multiple": 16,
+            "slots": [ { "id": "diffusion_model", "required": true }, { "id": "second_encoder", "required": true, "option": "t5xxl_path" } ],
+            "defaults": { "steps": 12, "width": 1024, "height": 1024 }
+        });
+        offered.lock().unwrap().push(CatalogueRecipe { spec, verified: Verified { refine: true, references: 2, ..Default::default() } });
+        // a recipe whose slot has no option of the engine is passed over, the rest stays
+        offered.lock().unwrap().push(CatalogueRecipe { spec: json!({ "id": "broken", "name": "Broken", "slots": [ { "id": "unheard_of", "required": true } ] }), verified: Verified::default() });
+        let families = engine.describe().families;
+        let new = families.iter().find(|family| family.id == "new-family").expect("the catalogue's family is offered at once");
+        assert_eq!((new.caps.refine, new.caps.references, new.defaults.steps, new.size.multiple), (true, 2, 12, 16));
+        assert!(!ids(&engine).contains(&"broken".to_string()));
+        // the catalogue's recipe of a built-in family is the one used
+        let mut klein: serde_json::Value = serde_json::from_str(include_str!("../recipes/flux3-klein.json")).unwrap();
+        klein["defaults"]["steps"] = json!(9);
+        offered.lock().unwrap().push(CatalogueRecipe { spec: klein, verified: Verified::default() });
+        let families = engine.describe().families;
+        assert_eq!(families.iter().filter(|family| family.id == "flux3-klein").count(), 1);
+        assert_eq!(families.iter().find(|family| family.id == "flux3-klein").unwrap().defaults.steps, 9);
     }
 
     #[test]
@@ -1353,7 +1408,7 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
         assert!(matches!(real.engine.run(&gone, &CancelFlag::new(), &mut Quiet), Err(EngineError::MissingFile { .. })), "a missing LoRA file is refused");
 
         for known in real.engine.families.iter_mut() {
-            known.reference_args = Some("preset=krea2_edit");
+            known.reference_args = Some("preset=krea2_edit".to_string());
             known.family.caps.edit_by_words = true;
             known.family.caps.references = 1;
         }

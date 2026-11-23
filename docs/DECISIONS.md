@@ -608,3 +608,17 @@ task is made whole again, a picture that was already made included. A task the s
     time (`SdcppEngine::listing`), so a new kind of computing of a newer catalogue is offered without a restart;
     and a published release never leaves the catalogue (`withdrawn` stops offering it), which the publishing
     script checks, so a build someone holds or went back to keeps loading.
+90. **A new model family arrives with the catalogue too** (the customer, 23 Nov: a new backend and a new model
+    without a new installer, as LM Studio's runtimes and model files). stable-diffusion.cpp needs no code per
+    family: its C API takes the component paths and string options, so a family is its recipe. A family of the
+    catalogue may carry `recipe` {`schema`, `spec` = the engine's recipe JSON as `recipes/*.json`, `verified` = what
+    was run through the adapter before signing, `min_release`, `needs`}; the adapter asks for the catalogue's
+    families each time (`SdcppEngine::recipes`) and one of them replaces a built-in family of its id; a slot the
+    engine's table does not name carries its own `option`. A recipe of another schema, or one that `needs` what this
+    program has not, is not run and the family says the program needs an update; a recipe whose `min_release` is
+    newer than every build on the disk says the engine needs an update (releases are compared by their place in the
+    catalogue, newest first, since a commit hash has no order). `verified` is kept apart from the family's `can`,
+    which is what the model's authors claim; `verified` is what the adapter was seen doing. What still needs a
+    release: a new kind of input of a request (a control picture, frames), a new capability or parameter of the
+    window, a new protocol of the C API, a new kind of computing. The model at load keeps its family's id, not a
+    place in a list that a new catalogue may reorder.

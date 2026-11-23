@@ -74,6 +74,16 @@ pub(crate) fn platform() -> String {
     format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
 }
 
+
+/// The shape of a family's recipe this program reads, and what a recipe may need from it.
+const RECIPE_SCHEMA: u32 = 1;
+const RECIPE_NEEDS: &[&str] = &[];
+
+/// Whether this program can run a family by the recipe the catalogue gives it.
+pub(crate) fn recipe_supported(recipe: &doc::EngineRecipe) -> bool {
+    recipe.schema == RECIPE_SCHEMA && recipe.needs.iter().all(|need| RECIPE_NEEDS.contains(&need.as_str()))
+}
+
 pub(crate) fn network(models_root: &Path) -> Network {
     let selection = crate::engines::selection::load_selection(models_root);
     let slot = |key: &str| selection.get(key).and_then(serde_json::Value::as_str).map(str::trim).filter(|value| !value.is_empty());
