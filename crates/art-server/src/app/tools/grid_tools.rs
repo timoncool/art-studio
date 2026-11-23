@@ -89,6 +89,18 @@ pub(super) fn tools() -> Vec<Tool> {
             call: |args| post(format!("/grids/{}/retry", segment(&text(args, "id")?)), json!({})),
         },
         Tool {
+            name: "grid_image",
+            description: "The picture of a grid's page to look at: the works of the cells side by side, the values of the first axis over the columns, of the second beside the rows; a cell not made yet is an empty square. page is the value of the third axis, from 0.",
+            schema: || object(json!({ "id": { "type": "string", "description": "grid id" }, "page": { "type": "integer", "minimum": 0 } }), &["id"]),
+            call: |args| get(format!("/grids/{}/picture?page={}", segment(&text(args, "id")?), args.get("page").and_then(Value::as_u64).unwrap_or(0))),
+        },
+        Tool {
+            name: "grid_picture_save",
+            description: "Keep the picture of a grid's page as a work of the library, in the grid's project. Answers the work.",
+            schema: || object(json!({ "id": { "type": "string", "description": "grid id" }, "page": { "type": "integer", "minimum": 0 } }), &["id"]),
+            call: |args| post(format!("/grids/{}/picture", segment(&text(args, "id")?)), json!({ "page": args.get("page").and_then(Value::as_u64).unwrap_or(0) })),
+        },
+        Tool {
             name: "grid_delete",
             description: "Remove a grid's record; the works of its cells stay in the library. Refused while a cell waits or runs: stop the grid first.",
             schema: || id_only("id", "grid id"),

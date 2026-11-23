@@ -102,4 +102,20 @@ async fn every_cell_of_a_grid_ends_with_its_work() {
     assert!(seeds.windows(2).all(|pair| pair[0] == pair[1]), "every cell shares the seed: {seeds:?}");
     let (_, work) = call(&app, "GET", &format!("/works/{}", cells[3]["work"].as_str().unwrap()), None).await;
     assert_eq!((work["recipe"]["steps"].as_u64(), work["recipe"]["prompt"].as_str()), (Some(3), Some("a blue fox")), "{work}");
+
+    let id = grid["id"].as_str().unwrap();
+    let response = app.clone().oneshot(local("GET", &format!("/grids/{id}/picture"), None)).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let picture = image::load_from_memory(&bytes).unwrap();
+    // two columns and two rows of 64-pixel works, the row labels beside them and the headers above
+    assert!(picture.width() > 2 * 64 + 160 && picture.height() > 2 * 64, "{}x{}", picture.width(), picture.height());
+    let (status, wrong) = call(&app, "GET", &format!("/grids/{id}/picture?page=1"), None).await;
+    assert_eq!((status, wrong["error"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_page")));
+    let (status, saved) = call(&app, "POST", &format!("/grids/{id}/picture"), Some(json!({}))).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let kept = saved["work"]["id"].as_str().unwrap();
+    let (_, kept) = call(&app, "GET", &format!("/works/{kept}"), None).await;
+    assert_eq!((kept["width"].as_u64(), kept["recipe"]["grid"].as_str()), (Some(u64::from(picture.width())), Some(id)), "{kept}");
 }

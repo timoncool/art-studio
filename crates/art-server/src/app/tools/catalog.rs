@@ -284,6 +284,7 @@ pub(crate) fn annotations(name: &str) -> Value {
     const READ_NAMES: &[&str] = &[
         "image_plan",
         "grid_plan",
+        "grid_image",
         "input_image",
         "work_image",
         "job_preview",

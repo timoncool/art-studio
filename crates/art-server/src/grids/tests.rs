@@ -114,3 +114,24 @@ fn a_raw_setting_and_a_size_axis_land_where_the_recipe_keeps_them() {
     assert_eq!(grid.cells[0].recipe["raw"], json!({ "flow_shift": 1.5 }));
     assert_eq!((grid.cells[2].recipe["width"].clone(), grid.cells[2].recipe["height"].clone()), (json!(768), json!(1024)));
 }
+
+#[test]
+fn the_picture_of_a_page_puts_the_labels_over_the_columns_and_beside_the_rows() {
+    let _language = crate::i18n::test_language("ru");
+    let axes = [value("steps", vec![json!(8), json!(16), json!(32)]), Axis::Replace { find: "лиса".into(), values: vec!["волк в длинном зимнем лесу на закате".into()] }];
+    let labels = vec![vec!["8".into(), "16".into(), "32".into()], vec!["лиса".into(), "волк в длинном зимнем лесу на закате".into()]];
+    let tile = |shade: u8| image::RgbaImage::from_pixel(96, 64, image::Rgba([shade, 120, 200, 255]));
+    let cells: Vec<(Vec<usize>, Option<image::RgbaImage>)> = (0..6).map(|flat| (vec![flat % 3, flat / 3], (flat != 4).then(|| tile(40 * flat as u8)))).collect();
+    let picture = picture::compose(&axes, &labels, &cells, 0).unwrap();
+    if let Some(path) = std::env::var_os("ART_GRID_PICTURE_OUT") {
+        picture.save(path).unwrap();
+    }
+    let row_width = 160;
+    assert_eq!(picture.width(), row_width + 3 * (96 + 4) + 4);
+    let inked = |x0: u32, y0: u32, x1: u32, y1: u32| (y0..y1).any(|y| (x0..x1).any(|x| picture.get_pixel(x, y).0[0] < 128 && picture.get_pixel(x, y).0[2] < 128));
+    let top = picture.height() - 2 * (64 + 4) - 4;
+    assert!(inked(row_width, 0, picture.width(), top), "the column labels and the title are drawn");
+    assert!(inked(0, top, row_width, picture.height()), "the row labels are drawn");
+    assert_eq!(picture.get_pixel(row_width + 4 + 96 + 4 + 10, top + 4 + 64 + 4 + 10).0, [230, 230, 230, 255], "the cell not made is empty");
+    assert_eq!(picture::compose(&axes, &labels, &cells, 1).unwrap_err().code, "bad_page");
+}

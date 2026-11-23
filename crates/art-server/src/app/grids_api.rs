@@ -1,6 +1,7 @@
 //! HTTP adapters of the comparison grids.
 
-use axum::extract::{Path as AxPath, State};
+use axum::extract::{Path as AxPath, Query, State};
+use axum::http::header;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -99,4 +100,35 @@ pub(super) async fn retry(State(state): State<AppState>, AxPath(id): AxPath<Stri
 
 pub(super) async fn delete(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Response {
     answered(grids::remove(&deps(&state), &state.repo_root, &id).await)
+}
+
+fn page_of(query: &std::collections::HashMap<String, String>) -> Result<usize, Response> {
+    match query.get("page") {
+        None => Ok(0),
+        Some(page) => page.parse().map_err(|_| refuse(StatusCode::BAD_REQUEST, "bad_request", "page: a number from 0")),
+    }
+}
+
+/// GET /grids/{id}/picture?page=: the page as a PNG, the works of its cells under the values of the axes.
+pub(super) async fn picture(State(state): State<AppState>, AxPath(id): AxPath<String>, Query(query): Query<std::collections::HashMap<String, String>>) -> Response {
+    let page = match page_of(&query) {
+        Ok(page) => page,
+        Err(response) => return response,
+    };
+    match grids::picture(&deps(&state), &state.repo_root, &id, page).await {
+        Ok(bytes) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+        Err(error) => failed(&error),
+    }
+}
+
+/// POST /grids/{id}/picture `{page}`: the page kept as a work of the library.
+pub(super) async fn picture_save(State(state): State<AppState>, AxPath(id): AxPath<String>, Json(body): Json<Value>) -> Response {
+    let page = match &body["page"] {
+        Value::Null => 0,
+        page => match page.as_u64() {
+            Some(page) => page as usize,
+            None => return refuse(StatusCode::BAD_REQUEST, "bad_request", "page: a number from 0"),
+        },
+    };
+    answered(grids::save_picture(&deps(&state), &state.repo_root, &id, page).await)
 }

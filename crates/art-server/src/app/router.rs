@@ -101,6 +101,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/grids/{id}/stop", post(grids_api::stop))
         .route("/grids/{id}/continue", post(grids_api::resume))
         .route("/grids/{id}/retry", post(grids_api::retry))
+        .route("/grids/{id}/picture", get(grids_api::picture).post(grids_api::picture_save))
         .route("/inputs", post(create_api::input_add))
         .route("/inputs/{id}", get(create_api::input_file))
         .route("/projects", get(projects_api::list).post(projects_api::create))

@@ -14,6 +14,11 @@ made there can be carried over here and the other way round.
 `minisign-verify` 0.3 checks the catalogue's signature, the crate Tauri's updater checks updates with; `minisign`
 0.9 (tests only) signs the tests' catalogues with a key made in the test.
 
+`cosmic-text` 0.19 (features `std`, `swash`, without `fontconfig`) sets the labels of a grid's picture: shaping,
+wrapping and the fallback to the computer's fonts for the scripts the window's font lacks. The window's font,
+Onest (SIL OFL 1.1, `crates/art-server/fonts/OFL-Onest.txt`), is built in from `google/fonts`
+`ofl/onest/Onest[wght].ttf` at `4c1db3aec83c67dd223dd82a68c039cab30917a9`.
+
 ## The catalogue of components: YuE2 Studio
 
 | Here | There | How it differs |

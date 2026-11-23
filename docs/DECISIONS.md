@@ -622,3 +622,13 @@ task is made whole again, a picture that was already made included. A task the s
     release: a new kind of input of a request (a control picture, frames), a new capability or parameter of the
     window, a new protocol of the C API, a new kind of computing. The model at load keeps its family's id, not a
     place in a list that a new catalogue may reorder.
+91. **A comparison grid is tasks tied by a record** (H2, H3, H4; Fable's review, 23 Nov). Each cell is an ordinary
+    task of one picture, so pause, stop, continue after a restart, retry, the works and the projects are the
+    queue's own; the grid keeps only `data/grids/<id>.json` (the base, the axes, the labels, the task of each cell).
+    Every cell is planned before any is queued and the cells go in with the model axis outermost, so each model
+    loads once; a cell that cannot be queued takes back the ones before it. One seed for every cell; a model axis
+    leaves the settings that depend on the model (steps, guidance, sampler, scheduler, size, raw) to each model
+    unless another axis sets them. Limits: three axes, 12 values on an axis, 256 cells, 5 fragments of a prompt
+    matrix. The picture with the labels is made by the service, not the window, so an agent gets the same picture
+    (`grid_image`) and it can be kept as a work: `cosmic-text` sets the labels in Onest, the window's font, built
+    in, and falls back to the computer's fonts for other scripts. Deleting a grid removes its record only.

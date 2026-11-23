@@ -17,6 +17,8 @@ dub-core = { git = "https://github.com/timoncool/dub-studio", rev = "78d87e77736
 dub-llm = { git = "https://github.com/timoncool/dub-studio", rev = "78d87e77736c34cfe02235591d6b5096cc3114d2" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 png = "0.18"
+# the labels of a grid's picture: shaping and font fallback for every script, glyphs rasterized by swash
+cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 axum = { version = "0.8", features = ["multipart"] }
 tower = { version = "0.5", features = ["util"] }

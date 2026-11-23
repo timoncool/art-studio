@@ -261,6 +261,9 @@ says `history_error` when a history could not be written; the pictures are made 
   `grid_stop` (`when` as for `task_stop`: the waiting cells from the end, the running one last), `grid_continue`
   (the cells a restart interrupted), `grid_retry` (the cells that failed), `grid_delete` (the record only; the
   works stay; refused while the grid is `live`).
+- `grid_image` shows a page of the grid as one picture (the first axis over the columns, the second beside the
+  rows, the third axis is the `page`; a cell not made yet is an empty square); `grid_picture_save` keeps that
+  picture as a work in the grid's project.
 
 ## Installing a model file and using a LoRA
 

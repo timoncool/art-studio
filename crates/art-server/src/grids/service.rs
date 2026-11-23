@@ -88,6 +88,7 @@ impl Localize for GridError {
             "bad_count" => t!("grid-bad-count"),
             "field_twice" => t!("grid-field-twice"),
             "prompt_final" => t!("grid-prompt-final"),
+            "bad_page" => t!("grid-bad-page"),
             _ => t!("grid-bad-recipe"),
         }
     }
@@ -411,4 +412,75 @@ pub(crate) async fn remove(deps: &Deps, root: &Path, id: &str) -> Result<Value, 
     std::fs::remove_file(file_of(root, id)?).map_err(|error| GridsError::File(error.to_string()))?;
     crate::app::publish(json!({ "changed": "grids", "why": "removed", "grid": id }));
     Ok(json!({ "id": id, "removed": true }))
+}
+
+/// The picture of one page of a grid, from the works of its cells; a cell not made yet is an empty square.
+async fn compose(deps: &Deps, root: &Path, id: &str, page: usize) -> Result<(Record, image::RgbaImage), GridsError> {
+    let record = read(root, id)?;
+    let view = view_record(deps, &record).await?;
+    let works: Vec<(Vec<usize>, Option<String>)> = record
+        .cells
+        .iter()
+        .zip(view["cells"].as_array().into_iter().flatten())
+        .map(|(cell, shown)| (cell.at.clone(), shown["work"].as_str().filter(|_| shown["status"] == "done").map(str::to_string)))
+        .collect();
+    let library = deps.library.clone();
+    let (axes, labels) = (record.axes.clone(), record.labels.clone());
+    let picture = tokio::task::spawn_blocking(move || {
+        let mut cells = Vec::with_capacity(works.len());
+        for (at, work) in works {
+            let image = match work {
+                Some(work) => {
+                    let path = library.image(&work).map_err(|error| GridsError::File(error.to_string()))?;
+                    let opened = image::open(&path).map_err(|error| GridsError::File(format!("{}: {error}", path.display())))?;
+                    Some(opened.to_rgba8())
+                }
+                None => None,
+            };
+            cells.push((at, image));
+        }
+        super::picture::compose(&axes, &labels, &cells, page).map_err(GridsError::Grid)
+    })
+    .await
+    .map_err(|error| GridsError::File(error.to_string()))??;
+    Ok((record, picture))
+}
+
+/// GET /grids/{id}/picture?page=: the picture of a page as PNG.
+pub(crate) async fn picture(deps: &Deps, root: &Path, id: &str, page: usize) -> Result<Vec<u8>, GridsError> {
+    let (_, picture) = compose(deps, root, id, page).await?;
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    picture.write_to(&mut bytes, image::ImageFormat::Png).map_err(|error| GridsError::File(error.to_string()))?;
+    Ok(bytes.into_inner())
+}
+
+/// POST /grids/{id}/picture: the picture of a page kept as a work of the library, in the grid's project.
+pub(crate) async fn save_picture(deps: &Deps, root: &Path, id: &str, page: usize) -> Result<Value, GridsError> {
+    let (record, picture) = compose(deps, root, id, page).await?;
+    let (width, height) = picture.dimensions();
+    let new = crate::library::NewWork {
+        image: art_engine_api::Pixels { width, height, channels: 4, data: picture.into_raw() },
+        shared_text: String::new(),
+        recipe: json!({ "grid": record.id, "page": page }),
+        prompt: record.base["prompt"].as_str().unwrap_or_default().to_string(),
+        operation: "grid".into(),
+        origin: crate::library::Origin {
+            engine: "grid".into(),
+            engine_version: env!("CARGO_PKG_VERSION").into(),
+            model: record.base["model"].as_str().unwrap_or_default().to_string(),
+            family: String::new(),
+            place: "local".into(),
+            seed: record.base["seed"].as_u64().unwrap_or_default(),
+            settings: serde_json::Map::new(),
+        },
+        timings: art_engine_api::Timings::default(),
+        parent: None,
+        task: None,
+        project: record.project.clone(),
+        purpose: None,
+    };
+    let library = deps.library.clone();
+    let work = tokio::task::spawn_blocking(move || library.add(new)).await.map_err(|error| GridsError::File(error.to_string()))?.map_err(|error| GridsError::File(error.to_string()))?;
+    crate::app::publish(json!({ "changed": "works", "why": "grid_picture", "work": work.id }));
+    Ok(json!({ "grid": record.id, "page": page, "work": work }))
 }
