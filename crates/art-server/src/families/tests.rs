@@ -224,7 +224,7 @@ fn the_quantization_for_a_card_is_the_largest_that_fits_and_never_replaces_one_o
     assert_eq!((offload.card_bytes, offload.card_bytes + offload.ram_bytes), (6 * GIB - sets::RESERVE, on_six.need.swap_bytes), "the card is filled to its reserve, the rest is in the computer's memory");
     assert!(offload.ram_bytes > 0 && sets::pick(&doc, family, 8 * GIB, &empty, None).unwrap().offload.is_none());
     // every quantization gets the state on such a card, each with its own bytes
-    let view = super::view::family(&doc, family, 6 * GIB, &empty, &Engines(&[], &[]));
+    let view = super::view::family(&doc, family, 6 * GIB, &empty, &Engines(&[], &[]), None);
     assert!(view.variants.iter().all(|variant| variant.fit == Fit::FitsWithOffload && variant.offload.is_some_and(|offload| offload.card_bytes + offload.ram_bytes == variant.need.swap_bytes)));
     assert_eq!(view.pick.as_ref().map(|pick| (pick.fit, pick.offload)), Some((Fit::FitsWithOffload, Some(offload))));
     // a family of no set has no such card
@@ -255,7 +255,7 @@ fn a_model_counts_its_files_on_disk_and_names_the_missing_parts() {
     let doc = shipped();
     let runs = Engines(&["flux3-klein", "krea2-turbo"], &[]);
     let disk = Lengths::with(&doc, &["image-flux3-klein", "image-encoder-qwen3-vl-4b"]);
-    let klein = super::view::family(&doc, doc.family("flux3-klein").unwrap(), 8 * GIB, &disk, &runs);
+    let klein = super::view::family(&doc, doc.family("flux3-klein").unwrap(), 8 * GIB, &disk, &runs, None);
     assert_eq!((klein.files_on_disk, klein.files_total, klein.complete), (2, 5, false));
     let missing: Vec<(&str, u64)> = klein.missing.iter().map(|file| (file.id.as_str(), file.bytes)).collect();
     assert_eq!(missing, [("image-vae-flux2", 336_211_292), ("image-tae-flux2", 10_723_524), ("image-projector-qwen3-vl-4b", 836_180_576)]);
@@ -269,7 +269,7 @@ fn a_model_counts_its_files_on_disk_and_names_the_missing_parts() {
 
     // the preview decoder alone fills the group: nothing blocks, two files are still to fetch
     let mut with_tae = Lengths::with(&doc, &["image-flux3-klein", "image-encoder-qwen3-vl-4b", "image-tae-flux2"]);
-    let klein = super::view::family(&doc, doc.family("flux3-klein").unwrap(), 8 * GIB, &with_tae, &runs);
+    let klein = super::view::family(&doc, doc.family("flux3-klein").unwrap(), 8 * GIB, &with_tae, &runs, None);
     assert!(klein.blocking.is_empty());
     assert_eq!((klein.files_on_disk, klein.files_total), (3, 5));
 
@@ -282,7 +282,7 @@ fn a_model_counts_its_files_on_disk_and_names_the_missing_parts() {
     assert_eq!(vae(&with_tae, &next), Presence::Outdated);
 
     let nothing = Lengths::default();
-    let overview = overview(store().current(), Default::default(), 8 * GIB, &nothing, &runs);
+    let overview = overview(store().current(), Default::default(), 8 * GIB, &nothing, &runs, &|_| None);
     assert_eq!(overview.recommended_set.as_deref(), Some("flux3-klein"));
     let set = |id: &str| overview.sets.iter().find(|set| set.id == id).unwrap();
     assert!(set("flux3-klein").recommended && !set("qwen-image-21").recommended);
@@ -301,6 +301,53 @@ fn a_model_counts_its_files_on_disk_and_names_the_missing_parts() {
 }
 
 #[test]
+fn the_catalogue_marks_the_quantization_a_person_chose_once_it_is_on_disk() {
+    let doc = shipped();
+    let runs = Engines(&["flux3-klein"], &[]);
+    let family = doc.family("flux3-klein").unwrap();
+    let q8_files: Vec<&str> = family.variants.iter().find(|variant| variant.quant == "Q8_0").unwrap().files.values().map(String::as_str).collect();
+    let small = Lengths::with(&doc, &["image-flux3-klein", "image-encoder-qwen3-vl-4b"]);
+    let picked = |disk: &Lengths, chosen: Option<&str>| {
+        let view = super::view::family(&doc, family, 24 * GIB, disk, &runs, chosen);
+        let marked: Vec<String> = view.variants.iter().filter(|variant| variant.picked).map(|variant| variant.quant.clone()).collect();
+        let pick = view.pick.unwrap();
+        (pick.quant, pick.reason, marked)
+    };
+    assert_eq!(picked(&small, None), ("Q4_K_M".into(), "installed", vec!["Q4_K_M".to_string()]));
+    assert_eq!(picked(&small, Some("Q8_0")), ("Q4_K_M".into(), "installed", vec!["Q4_K_M".to_string()]), "a choice still on its way is not what runs");
+    let mut both = Lengths::with(&doc, &["image-flux3-klein", "image-encoder-qwen3-vl-4b"]);
+    both.0.extend(q8_files.iter().map(|id| doc.file(id).unwrap()).map(|file| (file.dest.clone(), file.bytes)));
+    let (quant, reason, marked) = picked(&both, Some("Q8_0"));
+    assert_eq!((quant.as_str(), reason, marked), ("Q8_0", "chosen", vec!["Q8_0".to_string()]));
+    assert!(super::words::pick("chosen") != super::words::pick("installed"), "the choice is named as a choice");
+    let (_, reason, _) = picked(&both, Some("Q4_K_M"));
+    assert_eq!(reason, "chosen", "a smaller one chosen against the larger one on disk");
+}
+
+#[test]
+fn under_a_memory_limit_the_catalogue_picks_what_runs_and_judges_its_fit_on_the_limited_card() {
+    let doc = shipped();
+    let runs = Engines(&["flux3-klein"], &[]);
+    let family = doc.family("flux3-klein").unwrap();
+    let q8_files: Vec<&str> = family.variants.iter().find(|variant| variant.quant == "Q8_0").unwrap().files.values().map(String::as_str).collect();
+    let mut both = Lengths::with(&doc, &["image-flux3-klein", "image-encoder-qwen3-vl-4b"]);
+    both.0.extend(q8_files.iter().map(|id| doc.file(id).unwrap()).map(|file| (file.dest.clone(), file.bytes)));
+    let limit = 4 * GIB;
+    let judged_alone = super::view::family(&doc, family, limit, &both, &runs, None).pick.unwrap();
+    assert_eq!(judged_alone.quant, "Q4_K_M", "the limited card alone would pick the smaller one on disk");
+    let view = super::view::family(&doc, family, super::Cards { choice: 24 * GIB, fit: limit }, &both, &runs, None);
+    let pick = view.pick.unwrap();
+    assert_eq!(pick.quant, "Q8_0", "the quantization that runs is chosen without the limit");
+    let marked: Vec<&str> = view.variants.iter().filter(|variant| variant.picked).map(|variant| variant.quant.as_str()).collect();
+    assert_eq!(marked, ["Q8_0"]);
+    let q8 = view.variants.iter().find(|variant| variant.quant == "Q8_0").unwrap();
+    assert_eq!(pick.fit, q8.fit, "the pick's fit is judged on the limited card like its variant's");
+    assert_ne!(pick.fit, Fit::Fits, "Q8_0 does not stay whole on a 4 GB card");
+    let unlimited = super::view::family(&doc, family, 24 * GIB, &both, &runs, None).pick.unwrap();
+    assert_eq!(unlimited.fit, Fit::Fits);
+}
+
+#[test]
 fn a_set_that_will_not_run_is_never_the_one_recommended_and_says_why() {
     let doc = shipped();
     let nothing = Lengths::default();
@@ -314,7 +361,7 @@ fn a_set_that_will_not_run_is_never_the_one_recommended_and_says_why() {
     assert!(sets::recommended(&doc, 24 * GIB, &half).is_none(), "no set works: nothing is recommended");
     assert!(sets::recommended(&doc, 24 * GIB, &Engines(&[], &[])).is_none());
 
-    let overview = overview(store().current(), Default::default(), 24 * GIB, &nothing, &some);
+    let overview = overview(store().current(), Default::default(), 24 * GIB, &nothing, &some, &|_| None);
     assert_eq!(overview.recommended_set.as_deref(), Some("flux3-klein"));
     let set = |id: &str| overview.sets.iter().find(|set| set.id == id).unwrap();
     assert_eq!((set("flux3-klein").compat.state, set("flux3-klein").compat.reason, set("flux3-klein").wont_run.len()), (State::Works, "works", 0));
@@ -326,7 +373,7 @@ fn a_set_that_will_not_run_is_never_the_one_recommended_and_says_why() {
         assert_eq!(set.recommended, overview.recommended_set.as_deref() == Some(set.id.as_str()));
         assert!(!set.recommended || set.compat.state == State::Works, "{}", set.id);
     }
-    let half = super::view::overview(store().current(), Default::default(), 24 * GIB, &nothing, &half);
+    let half = super::view::overview(store().current(), Default::default(), 24 * GIB, &nothing, &half, &|_| None);
     assert_eq!(half.sets.iter().find(|set| set.id == "qwen-image-21").unwrap().wont_run, ["qwen-image-21"]);
     assert_eq!(half.recommended_set, None);
 }
@@ -348,7 +395,7 @@ fn the_least_card_of_a_model_is_the_card_its_smallest_files_fit() {
         assert_eq!(sets::pick(&doc, family, least - 1, &nothing, None).unwrap().fit, Fit::TooLarge, "{} on one byte less", family.id);
         // the figure is the model's, not the card's: the answer carries the same one for every card
         for card in cards {
-            let view = super::view::family(&doc, family, card, &nothing, &runs);
+            let view = super::view::family(&doc, family, card, &nothing, &runs, None);
             assert_eq!(view.memory_min_bytes, Some(least), "{} on {card} bytes", family.id);
             let fits = view.variants.iter().any(|variant| matches!(variant.fit, Fit::Fits | Fit::FitsWithSwap | Fit::FitsWithOffload));
             assert_eq!(fits, card >= least, "{} on {card} bytes: the least card and the marks agree", family.id);
@@ -367,11 +414,38 @@ fn the_least_card_of_a_model_is_the_card_its_smallest_files_fit() {
     // FLUX.3 Klein: the light set is for cards from 4 GB, whatever such a card answers above 3.5 GiB
     assert_eq!(least("flux3-klein"), Some(4 * GIB - GIB / 2));
     // the top set on the card of this computer: 24564 MiB is a 24 GB card
-    let minimax = super::view::family(&doc, doc.family("minimax-h3-image").unwrap(), 24564 * MIB, &nothing, &runs);
+    let minimax = super::view::family(&doc, doc.family("minimax-h3-image").unwrap(), 24564 * MIB, &nothing, &runs, None);
     assert!(minimax.memory_min_bytes.is_some_and(|least| least <= 24564 * MIB) && minimax.pick.as_ref().is_some_and(|pick| pick.fit != Fit::TooLarge));
     // a family of no set keeps the estimate: its files and the reserve
     assert!(least("flux3-klein-base").is_some_and(|least| least > 6 * GIB));
     assert_eq!(least("krea2-raw"), None);
+}
+
+
+#[test]
+fn a_quantization_runs_well_from_the_card_that_holds_it_whole() {
+    let doc = shipped();
+    let nothing = Lengths::default();
+    let runs = Engines(&[], &[]);
+    const MIB: u64 = 1 << 20;
+    let mut seen = 0;
+    for family in doc.families.iter().filter(|family| !family.variants.is_empty()) {
+        let view = super::view::family(&doc, family, 24564 * MIB, &nothing, &runs, None);
+        let mut last = 0;
+        for variant in &view.variants {
+            let Some(gigabytes) = variant.runs_well_on_gb else { continue };
+            // on a card sold as that many gigabytes the quantization stays whole, on the next smaller one it does not
+            let on = |gigabytes: u64| super::view::family(&doc, family, gigabytes * GIB - GIB / 2, &nothing, &runs, None).variants.into_iter().find(|other| other.quant == variant.quant).unwrap().fit;
+            assert_eq!(on(u64::from(gigabytes)), Fit::Fits, "{} {} on {gigabytes} GB", family.id, variant.quant);
+            if let Some(below) = sets::SOLD_GB.iter().rev().find(|sold| **sold < gigabytes) {
+                assert_ne!(on(u64::from(*below)), Fit::Fits, "{} {} on the card sold below", family.id, variant.quant);
+            }
+            assert!(gigabytes >= last, "{} {}: a larger quantization never runs well on a smaller card", family.id, variant.quant);
+            last = gigabytes;
+            seen += 1;
+        }
+    }
+    assert!(seen >= 12, "{seen}");
 }
 
 #[test]
@@ -441,6 +515,22 @@ fn compatibility_has_three_honest_states() {
     assert_eq!(family("flux3-klein"), (State::Works, "works"));
     assert_eq!(family("ideogram4"), (State::InstallsWontRun, "family_not_enabled"));
     assert_eq!(family("krea2-raw"), (State::InstallsWontRun, "no_set"));
+    // a family the catalogue brings with its recipe: one this program cannot read says the program needs an update,
+    // one the engine does not run yet says the engine does
+    let mut brought = doc.family("ideogram4").unwrap().clone();
+    brought.recipe = Some(doc::EngineRecipe { schema: 1, spec: serde_json::json!({}), verified: serde_json::json!({}), min_release: None, needs: Vec::new() });
+    let said = |family: &Family| {
+        let compat = of_family(family, &runs);
+        (compat.state, compat.reason, compat.text)
+    };
+    let (state, reason, text) = said(&brought);
+    assert_eq!((state, reason), (State::InstallsWontRun, "needs_engine_update"));
+    assert!(!text.starts_with("families-") && text.contains(&brought.name), "{text}");
+    brought.recipe.as_mut().unwrap().schema = 2;
+    assert_eq!(said(&brought).1, "needs_program_update");
+    brought.recipe.as_mut().unwrap().schema = 1;
+    brought.recipe.as_mut().unwrap().needs = vec!["control_picture".into()];
+    assert_eq!(said(&brought).1, "needs_program_update");
     let words = of_file(&doc, "a.safetensors", Kind::Lora, None, &runs).text;
     assert!(!words.is_empty() && !words.starts_with("families-"), "{words}");
 }
@@ -458,53 +548,154 @@ fn a_fetched_catalogue_is_taken_when_it_is_newer_and_a_bad_one_changes_nothing()
     let store = Store::open(root.path());
     let first = store.current().doc.clone();
     assert_eq!(store.current().origin, Origin::Shipped);
+    let at = |served: &crate::setup::testserver::Served| vec![served.url.clone()];
 
-    let served = crate::setup::testserver::serve(newer(&first, |doc| doc.files[0].bytes += 1).into_bytes(), false);
+    let served = crate::setup::testserver::serve_signed(newer(&first, |doc| doc.files[0].bytes += 1).into_bytes());
     let agent = crate::setup::direct_agent();
     let fetch = |url: &str| store::get(&agent, url);
-    assert_eq!(store.refresh(&served.url, false, &fetch), Ok(Taken::Newer));
+    assert_eq!(store.refresh(&at(&served), false, &fetch), Ok(Taken::Newer));
     let second = store.current();
     assert_eq!((second.doc.revision, second.origin), (first.revision + 1, Origin::Fetched));
     assert_eq!(second.doc.files[0].replaces, [doc::Earlier { bytes: first.files[0].bytes, sha256: first.files[0].sha256.clone() }], "the earlier pin is kept, though the file's hash is the same here");
-    assert_eq!(store.refresh(&served.url, false, &fetch), Ok(Taken::Same));
+    assert_eq!(store.refresh(&at(&served), false, &fetch), Ok(Taken::Same));
     assert!(store.refreshes().checked_at.is_some() && store.refreshes().refused.is_none());
 
     // a document that is not acceptable: the one in use stays, in memory and on disk
-    let bad = crate::setup::testserver::serve(newer(second.doc, |doc| doc.files[0].url = "https://huggingface.co/a/b/resolve/main/x.gguf".into()).into_bytes(), false);
-    assert_eq!(store.refresh(&bad.url, false, &fetch).unwrap_err().code, "file_unpinned");
+    let bad = crate::setup::testserver::serve_signed(newer(second.doc, |doc| doc.files[0].url = "https://huggingface.co/a/b/resolve/main/x.gguf".into()).into_bytes());
+    assert_eq!(store.refresh(&at(&bad), false, &fetch).unwrap_err().code, "file_unpinned");
     assert_eq!(store.refreshes().refused.unwrap().code, "file_unpinned");
-    let garbage = crate::setup::testserver::serve(b"<html>not found</html>".to_vec(), false);
-    assert_eq!(store.refresh(&garbage.url, false, &fetch).unwrap_err().code, "bad_json");
-    assert_eq!(store.refresh("http://127.0.0.1:9/families.json", false, &fetch).unwrap_err().code, "unreachable");
+    let garbage = crate::setup::testserver::serve_signed(b"<html>not found</html>".to_vec());
+    assert_eq!(store.refresh(&at(&garbage), false, &fetch).unwrap_err().code, "bad_json");
+    assert_eq!(store.refresh(&["http://127.0.0.1:9/families.json".to_string()], false, &fetch).unwrap_err().code, "unreachable");
+    let other = crate::setup::testserver::serve_signed(newer(second.doc, |doc| doc.product = "yue2-studio".into()).into_bytes());
+    assert_eq!(store.refresh(&at(&other), false, &fetch).unwrap_err().code, "other_product");
     assert_eq!(store.current().doc.revision, first.revision + 1);
-    let older = crate::setup::testserver::serve(text(&first).into_bytes(), false);
-    assert_eq!(store.refresh(&older.url, false, &fetch), Ok(Taken::Older));
+    let older = crate::setup::testserver::serve_signed(text(&first).into_bytes());
+    assert_eq!(store.refresh(&at(&older), false, &fetch), Ok(Taken::Older));
 
     // the kept copy is the one in use after a restart, and a kept copy that is not newer than the shipped one is not
     let reopened = Store::open(root.path());
     assert_eq!((reopened.current().doc.revision, reopened.current().origin), (first.revision + 1, Origin::Fetched));
-    std::fs::write(root.path().join("data/catalog/families.json"), text(&first)).unwrap();
+    assert_eq!(reopened.current().doc.files[0].replaces, second.doc.files[0].replaces, "the earlier pins come back from beside the kept copy");
+    let kept = root.path().join("data/components/1/components.json");
+    let kept_signature = root.path().join("data/components/1/components.json.sig");
+    let mut changed = std::fs::read_to_string(&kept).unwrap();
+    changed = changed.replacen("\"bytes\":", "\"bytes\": 1", 1);
+    std::fs::write(&kept, &changed).unwrap();
+    assert_eq!(Store::open(root.path()).current().origin, Origin::Shipped, "a kept copy changed after it was signed is not used");
+    std::fs::write(&kept, text(&first)).unwrap();
+    std::fs::write(&kept_signature, crate::families::test_signature(text(&first).as_bytes())).unwrap();
     assert_eq!(Store::open(root.path()).current().origin, Origin::Shipped);
-    std::fs::write(root.path().join("data/catalog/families.json"), "{").unwrap();
+    std::fs::write(&kept, "{").unwrap();
     assert_eq!(Store::open(root.path()).current().origin, Origin::Shipped);
+}
+
+#[test]
+fn a_catalogue_without_the_program_s_signature_is_never_taken() {
+    let store = Store::shipped();
+    let first = store.current().doc.clone();
+    let agent = crate::setup::direct_agent();
+    let fetch = |url: &str| store::get(&agent, url);
+    let next = newer(&first, |_| {});
+    // no signature beside it: the server answers its own text at the .sig address
+    let unsigned = crate::setup::testserver::serve(next.clone().into_bytes(), false);
+    assert_eq!(store.refresh(std::slice::from_ref(&unsigned.url), false, &fetch).unwrap_err().code, "unsigned");
+    // signed, then changed
+    let signature = crate::families::test_signature(next.as_bytes());
+    let changed = next.replacen("\"bytes\":", "\"bytes\": 1", 1);
+    let tampered = |url: &str| if url.ends_with(".sig") { Ok(signature.clone()) } else { Ok(changed.clone()) };
+    assert_eq!(store.refresh(&["https://host.example/components.json".to_string()], false, &tampered).unwrap_err().code, "signature_mismatch");
+    // another key's signature
+    let other = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let foreign = {
+        use base64::Engine;
+        let signed = minisign::sign(Some(&other.pk), &other.sk, std::io::Cursor::new(next.as_bytes()), None, None).unwrap();
+        base64::engine::general_purpose::STANDARD.encode(signed.into_string())
+    };
+    let foreign_signed = |url: &str| if url.ends_with(".sig") { Ok(foreign.clone()) } else { Ok(next.clone()) };
+    assert_eq!(store.refresh(&["https://host.example/components.json".to_string()], false, &foreign_signed).unwrap_err().code, "signature_mismatch");
+    assert_eq!(store.current().origin, Origin::Shipped);
+    // every site says it has no such document: nothing is published, which is not a fault of the network
+    let missing = |url: &str| Err(format!("{url}: HTTP 404"));
+    let refused = store.refresh(&["https://a.example/components.json".to_string(), "https://b.example/components.json".to_string()], false, &missing).unwrap_err();
+    assert_eq!(refused.code, "not_published");
+    assert!(refused.detail.contains("a.example") && refused.detail.contains("b.example"), "both addresses are named: {}", refused.detail);
+    let partly = |url: &str| if url.contains("a.example") { Err(format!("{url}: HTTP 404")) } else { Err(format!("{url}: connection refused")) };
+    assert_eq!(store.refresh(&["https://a.example/components.json".to_string(), "https://b.example/components.json".to_string()], false, &partly).unwrap_err().code, "unreachable");
+    // the first address that answers decides; one that does not is passed over
+    let served = crate::setup::testserver::serve_signed(next.into_bytes());
+    assert_eq!(store.refresh(&["http://127.0.0.1:9/components.json".to_string(), served.url.clone()], false, &fetch), Ok(Taken::Newer));
+}
+
+#[test]
+fn the_shipped_catalogue_is_signed_with_the_program_s_key() {
+    let text = include_str!("../../../../docs/components/1/components.json");
+    let signed = include_str!("../../../../docs/components/1/components.json.sig");
+    super::signature::check(text.as_bytes(), signed.as_bytes()).expect("the shipped catalogue is signed");
+    assert_eq!(super::signature::check(format!("{text} ").as_bytes(), signed.as_bytes()).unwrap_err().code, "signature_mismatch");
+    assert_eq!(store::signature_address("https://host.example/a/components.json?token=t#x"), "https://host.example/a/components.json.sig?token=t#x");
+}
+
+
+#[test]
+fn each_kind_of_computing_comes_from_the_newest_release_that_has_it_and_a_document_without_a_build_here_is_refused() {
+    let store = Store::shipped();
+    let first = store.current().doc.clone();
+    let here = super::platform();
+    // a newer release built only for CUDA 12 on this platform: Vulkan stays on the earlier release
+    let mut next = first.clone();
+    next.revision += 1;
+    let engine = next.engines.get_mut(art_engine_sdcpp::ENGINE_ID).unwrap();
+    let mut newer = engine.releases[0].clone();
+    newer.version = "c0ffee1".into();
+    newer.builds.retain(|build| build.accelerator == "cuda12");
+    for build in &mut newer.builds {
+        build.platform = here.clone();
+        build.program.url = build.program.url.replace("engine-b0d4b74", "engine-c0ffee1");
+    }
+    for build in &mut engine.releases[0].builds {
+        build.platform = here.clone();
+    }
+    engine.releases.insert(0, newer);
+    let text = serde_json::to_string(&next).unwrap();
+    assert_eq!(store.take(&text, crate::families::test_signature(text.as_bytes()).as_bytes()), Ok(Taken::Newer));
+    let builds: Vec<(&str, &str)> = store.current().builds.iter().map(|build| (build.component, build.version)).collect();
+    assert_eq!(builds, [("sd-engine-cuda12", "c0ffee1"), ("sd-engine-vulkan", "b0d4b74")]);
+    assert!(store.current().accepted.contains(&(art_engine_sdcpp::ENGINE_ID, "c0ffee1")) && store.current().accepted.contains(&(art_engine_sdcpp::ENGINE_ID, "b0d4b74")));
+
+    // a document that leaves this platform no build of the engine is refused, and the one in use stays (where the
+    // shipped catalogue has a build here at all)
+    if !store::shipped_builds_here() {
+        return;
+    }
+    let mut bare = next.clone();
+    bare.revision += 1;
+    for release in &mut bare.engines.get_mut(art_engine_sdcpp::ENGINE_ID).unwrap().releases {
+        for build in &mut release.builds {
+            build.platform = "plan9-mips".into();
+        }
+    }
+    let text = serde_json::to_string(&bare).unwrap();
+    assert_eq!(store.take(&text, crate::families::test_signature(text.as_bytes()).as_bytes()).unwrap_err().code, "engine_missing");
+    assert_eq!(store.current().doc.revision, next.revision);
 }
 
 #[test]
 fn without_the_network_no_request_is_made() {
     let store = Store::shipped();
-    let served = crate::setup::testserver::serve(newer(store.current().doc, |_| {}).into_bytes(), false);
+    let served = crate::setup::testserver::serve_signed(newer(store.current().doc, |_| {}).into_bytes());
     let asked = AtomicUsize::new(0);
     let agent = crate::setup::direct_agent();
     let fetch = |url: &str| {
         asked.fetch_add(1, Ordering::SeqCst);
         store::get(&agent, url)
     };
-    assert_eq!(store.refresh(&served.url, true, &fetch).unwrap_err().code, "offline");
+    assert_eq!(store.refresh(std::slice::from_ref(&served.url), true, &fetch).unwrap_err().code, "offline");
     assert_eq!(asked.load(Ordering::SeqCst), 0);
     assert!(served.heads().is_empty(), "the server saw {:?}", served.heads());
     assert_eq!(store.current().origin, Origin::Shipped);
-    assert_eq!(store.refresh(&served.url, false, &fetch), Ok(Taken::Newer));
-    assert_eq!(served.heads().len(), 1);
+    assert_eq!(store.refresh(std::slice::from_ref(&served.url), false, &fetch), Ok(Taken::Newer));
+    assert_eq!(served.heads().len(), 2, "the document and its signature");
 }
 
 
@@ -523,19 +714,19 @@ fn an_address_with_a_key_is_never_repeated_in_a_refusal() {
     // the server refuses the request: the address is in the refusal, bare
     let refusing = crate::setup::testserver::serve_expiring(b"{}".to_vec(), 0);
     let signed = refusing.url.replace("/file.safetensors", "/signed/families.json");
-    let refused = store.refresh(&keyed(&signed), false, &fetch).unwrap_err();
+    let refused = store.refresh(&[keyed(&signed)], false, &fetch).unwrap_err();
     assert_eq!(refused.code, "unreachable");
     assert!(refused.detail.contains(&signed) && clean(&refused.detail), "{}", refused.detail);
     assert_eq!(refusing.heads().len(), 1, "the request itself went to the address as it was set");
     // nobody listens
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let refused = store.refresh(&keyed(&format!("http://127.0.0.1:{port}/families.json")), false, &fetch).unwrap_err();
+    let refused = store.refresh(&[keyed(&format!("http://127.0.0.1:{port}/families.json"))], false, &fetch).unwrap_err();
     assert!(refused.code == "unreachable" && clean(&refused.detail), "{}", refused.detail);
     // an error text that repeats the address or a part of it
     let echoing = |url: &str| Err(format!("cannot ask {url}: the key t0kenvalue of alice was refused"));
-    let refused = store.refresh(&keyed("http://127.0.0.1:9/families.json"), false, &echoing).unwrap_err();
+    let refused = store.refresh(&[keyed("http://127.0.0.1:9/families.json")], false, &echoing).unwrap_err();
     assert!(clean(&refused.detail) && refused.detail.contains("http://127.0.0.1:9/families.json"), "{}", refused.detail);
-    let refused = store.refresh(&keyed("http://127.0.0.1:9/families.json"), true, &fetch).unwrap_err();
+    let refused = store.refresh(&[keyed("http://127.0.0.1:9/families.json")], true, &fetch).unwrap_err();
     assert_eq!((refused.code, refused.detail.as_str()), ("offline", "http://127.0.0.1:9/families.json"));
     assert!(clean(&serde_json::to_string(&store.refreshes()).unwrap()), "what GET /families answers as refused");
 }
@@ -627,7 +818,7 @@ fn a_data_folder_is_read_by_the_lengths_of_its_files() {
     put("image-vae-wan21", Some(3));
     std::fs::create_dir_all(root.path().join("models/image/krea2-identity-edit-r128.safetensors")).unwrap();
     let disk = Folder::new(root.path());
-    let krea = super::view::family(&doc, doc.family("krea2-turbo").unwrap(), 0, &disk, &Engines(&["krea2-turbo"], &[]));
+    let krea = super::view::family(&doc, doc.family("krea2-turbo").unwrap(), 0, &disk, &Engines(&["krea2-turbo"], &[]), None);
     let seen: Vec<(&str, Presence)> = krea.files.iter().map(|file| (file.id.as_str(), file.presence)).collect();
     assert_eq!(
         seen,

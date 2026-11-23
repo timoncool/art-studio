@@ -39,6 +39,7 @@ pub(crate) fn needs(model: &str, part: PartRole) -> String {
 pub(crate) fn pick(reason: &str) -> String {
     match reason {
         "installed" => t!("families-pick-installed"),
+        "chosen" => t!("families-pick-chosen"),
         "largest_that_fits" => t!("families-pick-largest-that-fits"),
         "largest_with_swap" => t!("families-pick-largest-with-swap"),
         "smallest_with_offload" => t!("families-pick-smallest-with-offload"),
@@ -82,6 +83,8 @@ pub(crate) fn state(reason: &str, name: &str) -> String {
     match reason {
         "works" => t!("families-state-works"),
         "family_not_enabled" => t!("families-state-family-not-enabled", family = name.to_string()),
+        "needs_program_update" => t!("families-state-needs-program-update", family = name.to_string()),
+        "needs_engine_update" => t!("families-state-needs-engine-update", family = name.to_string()),
         "no_set" => t!("families-state-no-set", family = name.to_string()),
         "lora_not_enabled" => t!("families-state-lora-not-enabled", family = name.to_string()),
         "own_files_not_used" => t!("families-state-own-files-not-used"),

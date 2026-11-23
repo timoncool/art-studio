@@ -3,3 +3,5 @@
 *.ico binary
 *.icns binary
 *.jpg binary
+# signed files: the bytes are what the signature covers
+docs/components/** -text

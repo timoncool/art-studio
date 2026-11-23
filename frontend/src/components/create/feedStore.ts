@@ -5,7 +5,8 @@ import {
   activeAfter, extendTo, extensionOf, viewingAfter, marksToFlip, mergedTasks, NO_SELECTION, pendingOf, pick, pruned, repeatRecipe, selectAll, similarRecipe, sizeOfWork, stepsOf, summaryOf, toggle, UNDO_MS, withoutWorks,
   type Density, type Selection,
 } from "./feedLogic";
-import { branchedFrom, LIVE, promptsOf, stepHistory, type HistoryState } from "./promptHistory";
+import { branchedFrom, LIVE, stepHistory, type HistoryState } from "./promptHistory";
+import { historyEntries } from "../projects/historyStore";
 import { fromWorks } from "./taskViews";
 import type { Words } from "./sections";
 
@@ -247,7 +248,7 @@ export const useFeed = create<FeedState>((set, get) => {
     stepPrompt: (dir) => {
       const create = useCreate.getState();
       if (create.mode) return;
-      const step = stepHistory(promptsOf(create.tasks), promptSteps, create.prompt, dir);
+      const step = stepHistory(historyEntries(), promptSteps, create.prompt, dir);
       if (!step) return;
       promptSteps = step.state;
       create.set({ prompt: step.text });

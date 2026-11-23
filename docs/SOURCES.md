@@ -9,8 +9,18 @@ made there can be carried over here and the other way round.
 | Crate | Repository | Revision |
 |---|---|---|
 | `dub-core` (feature `ort`), `dub-llm` (the proxy route of outgoing requests) | `timoncool/dub-studio` | `78d87e77736c34cfe02235591d6b5096cc3114d2` |
-| `vs-providers` | `timoncool/videosos` | `03eabb3d4dbcaa345d81ce196e9c8b7ec7264c8a` |
 | `studio-hub-client` | `timoncool/studio-hub-client` | `365c2b757bfddd45fff67e7264b41f4f961a0032` |
+
+`minisign-verify` 0.3 checks the catalogue's signature, the crate Tauri's updater checks updates with; `minisign`
+0.9 (tests only) signs the tests' catalogues with a key made in the test.
+
+## The catalogue of components: YuE2 Studio
+
+| Here | There | How it differs |
+|---|---|---|
+| `crates/art-server/src/families/signature.rs` | `crates/music-server/src/components.rs` (`verify`, `PUBLIC_KEYS`) of `timoncool/YuE2-Studio`, branch `next-5-0-1`, `801198b6` | Art Studio's updater key; refusals as the catalogue's codes |
+| `crates/art-server/src/families/store.rs` (`refresh`, the kept copy with its `.sig`) | same (`refresh`, `load_downloaded`) | the addresses of Art Studio, the settings' own address, the earlier pins beside the kept copy |
+| `scripts/publish-components.ps1` | `scripts/publish-components.ps1` | the catalogue is edited in place, not assembled from tables; the check is `cargo test families::` |
 
 ## The base: Speech Studio
 

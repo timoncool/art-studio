@@ -4,6 +4,9 @@ export const THEMES: readonly Theme[] = ["system", "dark", "light"];
 
 const KEY = "art-studio:theme";
 
+/** Sent after the theme changed: what is worked out from the theme's colours is worked out again. */
+export const THEME_EVENT = "art:theme";
+
 export function savedTheme(): Theme {
   try {
     const t = localStorage.getItem(KEY);
@@ -20,4 +23,5 @@ export function applyTheme(theme: Theme): void {
 export function setTheme(theme: Theme): void {
   try { localStorage.setItem(KEY, theme); } catch { /* the theme is only remembered where storage works */ }
   applyTheme(theme);
+  window.dispatchEvent(new Event(THEME_EVENT));
 }

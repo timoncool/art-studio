@@ -1,11 +1,15 @@
-import { useEffect, useState } from "react";
+import { lazy, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Loader2 } from "lucide-react";
-import { api, SELECTION_CHANGED, slot } from "./lib/api";
-import { SETTINGS_CHANGED } from "./lib/mcpBridge";
+import { Loader2, RefreshCw } from "lucide-react";
+import { api, SetupError } from "./lib/api";
+import { followTheme } from "./lib/accent";
+import { applyHints, followReturnToTask, useFrame } from "./lib/frame";
 import { useStore } from "./store";
-import { SHORTCUTS } from "./lib/shortcuts";
-import { hubChanged, setTelemetry, showsNow, useHubState, type HubView } from "./lib/studioHub";
+import KeysChip from "./components/shell/KeysChip";
+import StatusChips from "./components/shell/StatusChips";
+import UndoHost from "./components/shell/UndoHost";
+import { useFramePanels } from "./components/shell/framePanels";
+import { hubChanged, showsNow, useHubState, type HubView } from "./lib/studioHub";
 import { HubBars } from "./components/HubBars";
 import HubPopup from "./components/HubPopup";
 import ServerOffline from "./components/ServerOffline";
@@ -14,19 +18,35 @@ import BridgeHost from "./components/BridgeHost";
 import TopBar from "./components/shell/TopBar";
 import Rail from "./components/shell/Rail";
 import CreateScreen from "./components/create/CreateScreen";
+import HomeScreen from "./components/home/HomeScreen";
+import ProjectBars from "./components/projects/ProjectBars";
+import { useProjects } from "./components/projects/projectStore";
 import LaunchWatch from "./components/create/LaunchWatch";
-import LibraryScreen from "./components/library/LibraryScreen";
-import ModelsScreen from "./components/models/ModelsScreen";
+import LazyPart from "./components/LazyPart";
+import QueueMark from "./components/queue/QueueMark";
+import QueueWatch from "./components/queue/QueueWatch";
 import Hotkeys from "./components/shell/Hotkeys";
-import FirstRun from "./components/setup/FirstRun";
+import LaunchGuard from "./components/shell/LaunchGuard";
+import ServiceWatch from "./components/shell/ServiceWatch";
+import ShellNotices from "./components/shell/ShellNotices";
+import GettingStarted from "./components/shell/GettingStarted";
+import FirstRunCommands from "./components/shell/FirstRunCommands";
+import { stageOf } from "./lib/firstRunStage";
+import { bindKeyAction } from "./lib/keyStore";
 import { applyUiScale, scaleForKey, setUiScale, storedUiScale, UI_SCALE_EVENT } from "./lib/uiScale";
 
+const FirstRun = lazy(() => import("./components/setup/FirstRun"));
+const LibraryScreen = lazy(() => import("./components/library/LibraryScreen"));
+const ModelsScreen = lazy(() => import("./components/models/ModelsScreen"));
+const QueueScreen = lazy(() => import("./components/queue/QueueScreen"));
+const HelpPanel = lazy(() => import("./components/shell/HelpPanel"));
+
 export default function App() {
+  const helpOpen = useFrame((s) => s.helpOpen);
   const { t, i18n } = useTranslation();
   const stage = useStore((s) => s.stage);
   const section = useStore((s) => s.section);
   const setStage = useStore((s) => s.setStage);
-  // Anonymous statistics are on by default: the first-run checkbox decides on a first start, an install updated past it keeps the default until the box is cleared in Settings.
   const hub = useHubState(i18n.language);
   // The interface scale kept from the last session, and Ctrl with plus, minus, nought or the wheel to change it.
   useEffect(() => {
@@ -36,55 +56,55 @@ export default function App() {
       if (next === null || next === scale) return;
       scale = setUiScale(next);
     };
-    const onKey = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-      const next = scaleForKey(event.key, scale);
-      if (next === null) return;
-      event.preventDefault();
-      change(next);
-    };
+    const unbind = [
+      bindKeyAction("scale-up", () => change(scaleForKey("+", scale))),
+      bindKeyAction("scale-down", () => change(scaleForKey("-", scale))),
+      bindKeyAction("scale-reset", () => change(scaleForKey("0", scale))),
+    ];
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey || event.deltaY === 0) return;
       event.preventDefault();
       change(scaleForKey(event.deltaY < 0 ? "+" : "-", scale));
     };
     const onScale = (event: Event) => { scale = (event as CustomEvent<number>).detail; };
-    window.addEventListener("keydown", onKey);
     window.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener(UI_SCALE_EVENT, onScale);
     return () => {
-      window.removeEventListener("keydown", onKey);
+      unbind.forEach((off) => off());
       window.removeEventListener("wheel", onWheel);
       window.removeEventListener(UI_SCALE_EVENT, onScale);
     };
   }, []);
+  useFramePanels();
   useEffect(() => {
-    const tel = hub?.telemetry;
-    if (stage === "setup" || !tel || tel.acknowledged || tel.disabledByEnv) return;
-    setTelemetry(tel.enabled, true).catch((e: Error) => console.warn("[hub] the statistics default was not saved:", e.message)).finally(hubChanged);
-  }, [stage, hub?.telemetry.acknowledged]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const [capText, setCapText] = useState("");
-  const [capOffline, setCapOffline] = useState(false);
-  useEffect(() => {
-    if (stage !== "ready") return;
-    const load = () => api.engineSettings().then((s) => {
-      setCapText([slot(s.selection, "local_backend") ?? "auto", slot(s.selection, "run_mode") ?? "local"].join(" · "));
-      setCapOffline(false);
-    }).catch(() => setCapOffline(true));
-    void load();
-    window.addEventListener(SELECTION_CHANGED, load);
-    window.addEventListener(SETTINGS_CHANGED, load);
+    applyHints(useFrame.getState().hints);
+    const stopReturn = followReturnToTask((place) => useStore.getState().setSection(place));
+    const stopTheme = followTheme();
     return () => {
-      window.removeEventListener(SELECTION_CHANGED, load);
-      window.removeEventListener(SETTINGS_CHANGED, load);
+      stopReturn();
+      stopTheme();
     };
-  }, [stage]);
+  }, []);
   // A network error (fetch rejected with TypeError) means no service on the port: the offline screen; an HTTP error means the service answered and leads to the window.
+  const [setupError, setSetupError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     api.setupStatus()
-      .then((s) => setStage(s.ready ? "ready" : "setup"))
-      .catch((e: unknown) => setStage(e instanceof TypeError ? "offline" : "ready"));
-  }, [setStage]);
+      .then((s) => {
+        const unread = s.firstRun.error;
+        setSetupError(unread ? `${unread.detail} (${unread.code})` : null);
+        setStage(unread ? "failed" : stageOf(s));
+      })
+      .catch((e: unknown) => {
+        if (e instanceof TypeError) { setStage("offline"); return; }
+        setSetupError(e instanceof SetupError ? `${e.detail} (${e.code})` : e instanceof Error ? e.message : String(e));
+        setStage("failed");
+      });
+  }, [setStage, attempt]);
+  // the project of the last session opens again; one that does not open leads to Home once, with the reason
+  useEffect(() => {
+    if (stage === "ready") void useProjects.getState().boot();
+  }, [stage]);
   // the hub's sections: the open window names its own, else the section maps to one of the hub's
   const overlay = useStore((s) => s.overlay);
   const statusKeys = useStore((s) => s.statusKeys);
@@ -113,27 +133,55 @@ export default function App() {
       {hub && stage !== "setup" && <HubBars items={hub.items} view={view} />}
       {popup && <HubPopup item={popup} onClose={() => closePopup(popup.id)} />}
       <TopBar />
-      {stage === "boot" && <div className="flex-1 grid place-items-center"><Loader2 size={22} className="animate-spin text-[var(--color-muted)]" /></div>}
-      {stage === "offline" && <ServerOffline />}
-      {stage === "setup" && <FirstRun />}
-      {stage === "ready" && (
-        <div className="flex-1 min-h-0 flex">
-          <Rail />
-          <main data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
-            {section === "create" ? <CreateScreen /> : section === "library" ? <LibraryScreen /> : section === "models" ? <ModelsScreen /> : (
-              <div className="flex-1 grid place-items-center text-center text-[var(--color-muted)]">
-                <div>
-                  <div className="text-base font-semibold text-[var(--color-text)]">{t(`rail.${section}`)}</div>
-                  <div className="mt-1 text-sm">{t("rail.soon")}</div>
+      {stage === "ready" && <ShellNotices />}
+      <div className="flex-1 min-h-0 flex">
+        {stage === "ready" ? (
+          <>
+            <Rail />
+            <main data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
+              <ProjectBars />
+              <GettingStarted />
+              {section === "home" ? <HomeScreen /> : section === "create" ? <CreateScreen /> : section === "library" ? <LazyPart><LibraryScreen /></LazyPart> : section === "models" ? <LazyPart><ModelsScreen /></LazyPart> : section === "queue" ? <LazyPart><QueueScreen /></LazyPart> : (
+                <div className="flex-1 grid place-items-center text-center text-[var(--color-muted)]">
+                  <div>
+                    <div className="text-base font-semibold text-[var(--color-text)]">{t(`rail.${section}`)}</div>
+                    <div className="mt-1 text-sm">{t("rail.soon")}</div>
+                  </div>
+                </div>
+              )}
+            </main>
+          </>
+        ) : (
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+            {stage === "boot" && <div className="flex-1 grid place-items-center"><Loader2 size={22} className="animate-spin text-[var(--color-muted)]" /></div>}
+            {stage === "offline" && <ServerOffline />}
+            {stage === "failed" && (
+              <div className="flex-1 grid place-items-center px-6 py-10">
+                <div role="alert" className="w-full max-w-md text-center space-y-3 break-words">
+                  <p className="text-[14px]">{t("setupStatus.failed", { error: setupError ?? "" })}</p>
+                  <button type="button" onClick={() => { setStage("boot"); setAttempt((n) => n + 1); }} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[var(--color-border)] text-sm hover:border-[var(--color-accent)]">
+                    <RefreshCw size={14} />{t("setupStatus.retry")}
+                  </button>
                 </div>
               </div>
             )}
-          </main>
-        </div>
-      )}
+            {stage === "setup" && (
+              <LazyPart>
+                <FirstRun />
+              </LazyPart>
+            )}
+          </div>
+        )}
+        {helpOpen && (
+          <LazyPart floating onClose={() => useFrame.getState().closeHelp()}>
+            <HelpPanel />
+          </LazyPart>
+        )}
+      </div>
       <footer className="mono h-6 px-4 flex items-center gap-2 text-[10px] text-[var(--color-muted)] border-t border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">
-        <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent)] shrink-0" /><span className="truncate" title={capOffline ? t("status.backendOffline") : capText}>{capOffline ? t("status.backendOffline") : capText}</span>
+        {stage === "ready" && <StatusChips />}
         <span className="flex-1" />
+        {stage === "ready" && <QueueMark />}
         {stage === "ready" && statusKeys && (
           <span className="hidden md:inline whitespace-nowrap">
             {statusKeys.map((hint, at) => (
@@ -142,15 +190,17 @@ export default function App() {
           </span>
         )}
         {stage === "ready" && !statusKeys && (
-          <span className="hidden md:inline whitespace-nowrap">
-            {section === "create" && <><b className="font-normal text-[var(--color-text)]">{SHORTCUTS.create}</b> {t("statusline.create")} · </>}
-            <b className="font-normal text-[var(--color-text)]">{SHORTCUTS.palette}</b> {t("statusline.palette")} · <b className="font-normal text-[var(--color-text)]">{SHORTCUTS.help}</b> {t("statusline.help")}
-          </span>
+          <span className="hidden md:inline whitespace-nowrap"><KeysChip /></span>
         )}
       </footer>
       <BridgeHost />
+      <UndoHost />
+      <LaunchGuard />
+      <ServiceWatch />
       <LaunchWatch />
+      {stage === "ready" && <QueueWatch />}
       <Hotkeys />
+      <FirstRunCommands />
       {stage === "ready" && <ResourceMonitor />}
     </div>
   );

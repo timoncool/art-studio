@@ -28,6 +28,9 @@ pub(crate) struct Recipe {
 pub(crate) struct Slot {
     pub id: String,
     pub required: bool,
+    /// The option of the context the slot's file goes under, for a slot [`Recipe::key_of`] does not know.
+    #[serde(default)]
+    pub option: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -146,13 +149,67 @@ impl Recipe {
     }
 }
 
+
+impl Recipe {
+    /// The option key a slot's file goes under: the recipe's own, else the engine's name for the slot.
+    pub(crate) fn option_of<'a>(&'a self, slot: &str) -> Option<&'a str> {
+        self.slots.iter().find(|declared| declared.id == slot).and_then(|declared| declared.option.as_deref()).or_else(|| Recipe::key_of(slot))
+    }
+}
+
+/// What was seen working for a family through this adapter, on top of making a picture from words. A catalogue's
+/// recipe carries it, and the program's publishing script runs the family through the adapter before it signs.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Verified {
+    #[serde(default)]
+    pub refine: bool,
+    #[serde(default)]
+    pub mask: bool,
+    #[serde(default)]
+    pub lora: bool,
+    /// The size step the model's authors require, where it is coarser than the engine's own alignment.
+    #[serde(default)]
+    pub size_multiple: Option<u32>,
+    /// How many reference pictures a request may carry.
+    #[serde(default)]
+    pub references: u8,
+    #[serde(default)]
+    pub edit_by_words: bool,
+    /// The engine's preset for reading the reference pictures, where the family needs one.
+    #[serde(default)]
+    pub reference_args: Option<String>,
+    #[serde(default)]
+    pub hires: bool,
+    #[serde(default)]
+    pub cache: bool,
+}
+
+/// A family's recipe that comes with the program's catalogue: the engine's recipe JSON as `recipes/*.json` holds
+/// it, and what was verified through this adapter. A family of the catalogue replaces a built-in one of its id.
+#[derive(Clone, Debug)]
+pub struct CatalogueRecipe {
+    pub spec: serde_json::Value,
+    pub verified: Verified,
+}
+
+/// The family a catalogue's recipe describes, or why it cannot be used by this adapter.
+pub(crate) fn known_of(catalogue: &CatalogueRecipe) -> Result<Known, String> {
+    let recipe: Recipe = serde_json::from_value(catalogue.spec.clone()).map_err(|error| format!("the recipe is not read: {error}"))?;
+    if let Some(slot) = recipe.slots.iter().find(|slot| recipe.option_of(&slot.id).is_none()) {
+        return Err(format!("{}: the slot {} has no option of the engine", recipe.id, slot.id));
+    }
+    let family = family_of(&recipe, &catalogue.verified);
+    Ok(Known { recipe, family, reference_args: catalogue.verified.reference_args.clone() })
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct Known {
     pub recipe: Recipe,
     pub family: Family,
-    pub reference_args: Option<&'static str>,
+    pub reference_args: Option<String>,
 }
 
-fn family_of(recipe: &Recipe, checked: &Checked) -> Family {
+fn family_of(recipe: &Recipe, checked: &Verified) -> Family {
     let multiple = checked.size_multiple.or(recipe.size_multiple).unwrap_or(8);
     Family {
         id: recipe.id.clone(),
@@ -187,8 +244,19 @@ fn of(list: &[Checked]) -> Vec<Known> {
     list.iter()
         .map(|checked| {
             let recipe: Recipe = serde_json::from_str(checked.recipe).expect("a recipe of the engine is valid JSON of its schema");
-            let family = family_of(&recipe, checked);
-            Known { recipe, family, reference_args: checked.reference_args }
+            let verified = Verified {
+                refine: checked.refine,
+                mask: checked.mask,
+                lora: checked.lora,
+                size_multiple: checked.size_multiple,
+                references: checked.references,
+                edit_by_words: checked.edit_by_words,
+                reference_args: checked.reference_args.map(str::to_string),
+                hires: checked.hires,
+                cache: checked.cache,
+            };
+            let family = family_of(&recipe, &verified);
+            Known { recipe, family, reference_args: verified.reference_args }
         })
         .collect()
 }

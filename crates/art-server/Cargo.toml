@@ -33,6 +33,7 @@ anyhow = { workspace = true }
 mime_guess = "2"
 percent-encoding = "2.3"
 base64 = "0.23"
+minisign-verify = "0.3"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls", "stream"] }
 ureq = { version = "3.5", features = ["socks-proxy", "platform-verifier"] }
@@ -45,7 +46,6 @@ sysinfo = "0.40"
 rfd = "0.18"
 blake3 = "1"
 sha2 = "0.11"
-vs-providers = { git = "https://github.com/timoncool/videosos", rev = "03eabb3d4dbcaa345d81ce196e9c8b7ec7264c8a" }
 studio-hub-client = { git = "https://github.com/timoncool/studio-hub-client", rev = "365c2b757bfddd45fff67e7264b41f4f961a0032" }
 regex = "1"
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "tracing", "api-31", "cuda"] }
@@ -56,9 +56,14 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 [target.'cfg(not(windows))'.dependencies]
 libc = "0.2"
 
+[features]
+# Puts work_mp_steps, gpu_vram_gb, ram_class and run_place into the hub report: on only when the hub's schema has them.
+hub-new-fields = []
+
 [dev-dependencies]
 dub-llm = { git = "https://github.com/timoncool/dub-studio", rev = "78d87e77736c34cfe02235591d6b5096cc3114d2", features = ["test-support"] }
 art-engine-testkit = { path = "../art-engine-testkit" }
+minisign = "0.9"
 
 [[example]]
 name = "readme-downloads"

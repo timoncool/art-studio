@@ -19,7 +19,7 @@ use serde_json::{json, Map, Value};
 use crate::catalog::{Installed, Kind, Licence};
 
 pub(crate) use previews::{Picture, Pictures};
-pub(crate) use safetensors::{complete as header_complete, Facts, HeaderError, MOST_HEADER};
+pub(crate) use safetensors::{complete as header_complete, header_of as tensor_header, Facts, HeaderError, MOST_HEADER};
 pub(crate) use sidecar::Origin;
 
 /// How many of the header's most frequent tags count as trigger words.

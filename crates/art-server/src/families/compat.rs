@@ -41,6 +41,10 @@ pub(crate) fn of_family(family: &Family, runs: &dyn Runs) -> Compat {
     match () {
         _ if family.variants.is_empty() => said(State::InstallsWontRun, "no_set", &family.name),
         _ if runs.family(&family.id) => said(State::Works, "works", &family.name),
+        // a family the catalogue brings with its recipe: this program cannot read the recipe, or the engine on the
+        // disk is older than the recipe needs
+        _ if family.recipe.as_ref().is_some_and(|recipe| !super::recipe_supported(recipe)) => said(State::InstallsWontRun, "needs_program_update", &family.name),
+        _ if family.recipe.is_some() => said(State::InstallsWontRun, "needs_engine_update", &family.name),
         _ => said(State::InstallsWontRun, "family_not_enabled", &family.name),
     }
 }

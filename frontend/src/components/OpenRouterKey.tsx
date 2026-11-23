@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Eye, EyeOff, Trash2 } from "lucide-react";
 import { api, ApiError, type OpenRouterSettings } from "../lib/api";
+import Hint from "./Hint";
+import { useUnsaved } from "../lib/unsaved";
 
 // The OpenRouter key (settings and first run). The server never returns it: the field is always empty and a saved key shows only as the placeholder. onSaved runs after a save or a removal.
 export default function OpenRouterKey({ onSaved }: { onSaved?: () => void }) {
@@ -15,6 +17,7 @@ export default function OpenRouterKey({ onSaved }: { onSaved?: () => void }) {
     api.openrouterSettings().then(setSettings)
       .catch((e: unknown) => setMsg({ ok: false, text: t("secrets.loadFailed", { detail: e instanceof Error ? e.message : String(e) }) }));
   }, [t]);
+  useUnsaved("openrouter-key", key.trim() !== "");
   const envName = settings?.environment_variable ?? "";
   const fromEnv = settings?.source === "environment";
   const failure = (e: unknown): string => {
@@ -42,7 +45,7 @@ export default function OpenRouterKey({ onSaved }: { onSaved?: () => void }) {
     <div className="px-2.5 py-2 rounded-lg bg-[var(--color-surface-2)] border border-[var(--color-border)]">
       <div className="flex items-center gap-2 mb-1">
         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${settings?.configured ? "bg-[var(--color-accent)]" : "bg-[var(--color-muted)]"}`} />
-        <span className="text-[12px] font-medium">{t("secrets.orTitle")}</span>
+        <span className="text-[12px] font-medium">{t("secrets.orTitle")} <Hint text={t("frame.tips.openrouter")} /></span>
         <span className="mono text-[10px] text-[var(--color-muted)]">{t("secrets.orHint")}</span>
       </div>
       <div className="flex gap-2">

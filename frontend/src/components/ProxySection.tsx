@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Eye, EyeOff, X } from "lucide-react";
 import { api, ApiError, type ProxyKind, type ProxyMode, type ProxyProbe, type ProxySettings } from "../lib/api";
+import Hint from "./Hint";
+import { useUnsaved } from "../lib/unsaved";
 
 const KINDS: { id: ProxyKind; label: string }[] = [
   { id: "http", label: "HTTP" },
@@ -40,9 +42,12 @@ export default function ProxySection() {
   const [busy, setBusy] = useState<"save" | "test" | null>(null);
   const [probe, setProbe] = useState<ProxyProbe | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [kept, setKept] = useState<{ url: string; kind: ProxyKind }>({ url: "", kind: "http" });
   const apply = (s: ProxySettings) => {
     setMode(s.mode); setKind(kindOfUrl(s.url) ?? s.kind); setUrl(s.url); setPasswordSet(s.password_set); setPassword(""); setProblem(s.problem); setLoaded(true);
+    setKept({ url: s.url, kind: kindOfUrl(s.url) ?? s.kind });
   };
+  useUnsaved("proxy", loaded && mode === "custom" && (url !== kept.url || kind !== kept.kind || password.trim() !== ""));
   const detail = (e: unknown) => (e instanceof ApiError ? e.detail || e.code : e instanceof Error ? e.message : String(e));
   useEffect(() => {
     api.proxySettings().then(apply).catch((e: unknown) => setMsg({ ok: false, text: t("secrets.loadFailed", { detail: detail(e) }) }));
@@ -112,7 +117,7 @@ export default function ProxySection() {
       {mode === "custom" && (
         <>
           <div>
-            <div className="text-[11px] text-[var(--color-muted)] mb-0.5">{t("secrets.proxyKind")}</div>
+            <div className="text-[11px] text-[var(--color-muted)] mb-0.5">{t("secrets.proxyKind")} <Hint text={t("frame.tips.proxyKind")} /></div>
             <div className="flex gap-1">
               {KINDS.map((k) => <button key={k.id} disabled={!loaded} onClick={() => pickKind(k.id)} className={tabCls(kind === k.id)}>{k.label}</button>)}
             </div>

@@ -12,6 +12,7 @@ mod layout;
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use art_server::service::{self, Claim};
@@ -98,7 +99,7 @@ fn start_or_reuse_service(repo_root: &std::path::Path) -> Result<u16, String> {
 
 /// Окружение сервера до старта: путь к onnxruntime 1.31.1 (PATH под движок/инструменты добавит
 /// augment_path_for_tools внутри serve_blocking).
-fn setup_server_env(repo_root: &PathBuf) {
+fn setup_server_env(repo_root: &std::path::Path) {
     art_server::apply_gpu_choice(repo_root);
     art_server::set_ort_dylib_env(repo_root);
 }
@@ -110,114 +111,137 @@ fn setup_server_env(repo_root: &PathBuf) {
 /// (msiexec не принимает /D=, а Program Files без повышения прав недоступен) и сборка без типа
 /// бандла получают предложение открыть страницу релиза.
 const RELEASES_URL: &str = "https://github.com/timoncool/art-studio/releases/latest";
-fn spawn_update_check(app: tauri::AppHandle, portable: bool) {
+fn spawn_update_check(app: tauri::AppHandle, portable: bool, repo_root: PathBuf) {
     use tauri::utils::config::BundleType;
-    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-    use tauri_plugin_updater::UpdaterExt;
     let install_in_place =
         !portable && tauri::utils::platform::bundle_type() == Some(BundleType::Nsis);
-    tauri::async_runtime::spawn(async move {
-        // Прокси из настроек: GitHub, откуда обновления, — среди сайтов, ради которых прокси и ставят.
-        let builder = match art_server::net::fixed() {
-            art_server::net::Fixed::System => app.updater_builder(),
-            art_server::net::Fixed::Direct => app.updater_builder().no_proxy(),
-            art_server::net::Fixed::Through(proxy) => app.updater_builder().proxy(proxy),
-        };
-        // Установщик — ребёнок этого процесса, а процесс сидит в своём job с kill-on-close: без
-        // освобождения установщик умер бы вместе со студией, ничего не поставив. Свой хук заменяет
-        // штатный, поэтому cleanup_before_exit вызывается здесь же.
-        let cleanup = app.clone();
-        let mut builder = builder.on_before_exit(move || {
-            cleanup.cleanup_before_exit();
-            art_server::process_group::terminate_group_members();
-            if !art_server::process_group::release_children() {
-                eprintln!("[ERROR] установщик обновления не выведен из job object студии");
-            }
-        });
-        if install_in_place {
-            // Без /D= установщик, запущенный из студии, ставит копию в папку по умолчанию, а не в
-            // текущую; NSIS требует его последним аргументом и без кавычек.
-            builder = builder.installer_arg(format!("/D={}", layout::executable_directory().display()));
+    let found: Arc<Mutex<Option<tauri_plugin_updater::Update>>> = Arc::default();
+    let check = {
+        let (app, found, root) = (app.clone(), found.clone(), repo_root.clone());
+        move || {
+            tauri::async_runtime::spawn(check_once(app.clone(), found.clone(), root.clone(), install_in_place));
         }
-        let updater = match builder.build() {
-            Ok(u) => u,
-            Err(_) => return,
-        };
-        let update = match updater.check().await {
-            Ok(Some(u)) => u,
-            _ => return, // нет апдейта или ошибка сети -> тихо
-        };
-        let ver = update.version.clone();
-        // the window tells its language a moment after it loads; the question waits for it
-        let _ = tauri::async_runtime::spawn_blocking(|| {
-            for _ in 0..100 {
-                if art_server::i18n::reported() {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(200));
-            }
-        })
-        .await;
-        if !install_in_place {
-            let open = app
-                .dialog()
-                .message(art_server::i18n::text("update-open-page", &[("version", ver.clone())]))
-                .title(art_server::i18n::text("update-title", &[]))
-                .kind(MessageDialogKind::Info)
-                .buttons(MessageDialogButtons::OkCancelCustom(
-                    art_server::i18n::text("update-button-open", &[]),
-                    art_server::i18n::text("update-button-later", &[]),
-                ))
-                .blocking_show();
-            if open {
-                // Браузер, запущенный изнутри job студии, закрылся бы вместе с ней.
-                let opened = art_server::process_group::detach_from_group(
-                    &mut art_server::process_group::host_command(if cfg!(windows) {
-                        "explorer"
-                    } else if cfg!(target_os = "macos") {
-                        "open"
-                    } else {
-                        "xdg-open"
-                    }),
-                )
-                .arg(RELEASES_URL)
-                .spawn();
-                if let Err(e) = opened {
-                    app.dialog()
-                        .message(art_server::i18n::text("update-open-failed", &[("url", RELEASES_URL.to_string()), ("error", e.to_string())]))
-                        .title(art_server::i18n::text("update-title", &[]))
-                        .kind(MessageDialogKind::Error)
-                        .blocking_show();
-                }
-            }
-            return;
+    };
+    let install = {
+        let (app, found, root) = (app, found, repo_root);
+        move || {
+            tauri::async_runtime::spawn(install_found(app.clone(), found.clone(), root.clone(), install_in_place));
         }
-        let yes = app
-            .dialog()
-            .message(art_server::i18n::text("update-install-now", &[("version", ver.clone())]))
-            .title(art_server::i18n::text("update-title", &[]))
-            .kind(MessageDialogKind::Info)
-            .buttons(MessageDialogButtons::OkCancelCustom(
-                art_server::i18n::text("update-button-install", &[]),
-                art_server::i18n::text("update-button-later", &[]),
-            ))
-            .blocking_show();
-        if !yes {
-            return;
-        }
-        match update.download_and_install(|_, _| {}, || {}).await {
-            Ok(_) => {
-                app.restart(); // Windows: инсталлятор сам закроет приложение; на прочих ОС перезапустим
-            }
-            Err(e) => {
-                app.dialog()
-                    .message(art_server::i18n::text("update-failed", &[("error", e.to_string())]))
-                    .title(art_server::i18n::text("update-title", &[]))
-                    .kind(MessageDialogKind::Error)
-                    .blocking_show();
-            }
+    };
+    art_server::updates::set_hooks(check.clone(), install);
+    check();
+}
+
+const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Asks GitHub's release feed whether a newer signed version exists and tells the service, whose window shows the
+/// banner. In the mode without the network nothing is asked.
+async fn check_once(app: tauri::AppHandle, found: Arc<Mutex<Option<tauri_plugin_updater::Update>>>, root: PathBuf, install_in_place: bool) {
+    use tauri_plugin_updater::UpdaterExt;
+    if art_server::network_offline(&root) {
+        eprintln!("[OK] проверка обновления пропущена: включён режим без сети");
+        art_server::updates::check_skipped_offline();
+        return;
+    }
+    // Прокси из настроек: GitHub, откуда обновления, — среди сайтов, ради которых прокси и ставят.
+    let builder = match art_server::net::fixed() {
+        art_server::net::Fixed::System => app.updater_builder(),
+        art_server::net::Fixed::Direct => app.updater_builder().no_proxy(),
+        art_server::net::Fixed::Through(proxy) => app.updater_builder().proxy(proxy),
+    };
+    // Установщик — ребёнок этого процесса, а процесс сидит в своём job с kill-on-close: без
+    // освобождения установщик умер бы вместе со студией, ничего не поставив. Свой хук заменяет
+    // штатный, поэтому cleanup_before_exit вызывается здесь же.
+    let cleanup = app.clone();
+    let mut builder = builder.on_before_exit(move || {
+        cleanup.cleanup_before_exit();
+        art_server::process_group::terminate_group_members();
+        if !art_server::process_group::release_children() {
+            eprintln!("[ERROR] установщик обновления не выведен из job object студии");
         }
     });
+    if install_in_place {
+        // Без /D= установщик, запущенный из студии, ставит копию в папку по умолчанию, а не в
+        // текущую; NSIS требует его последним аргументом и без кавычек.
+        builder = builder.installer_arg(format!("/D={}", layout::executable_directory().display()));
+    }
+    // The plugin sets no time limit of its own; it bounds this check only, the update's download is not limited.
+    let updater = match builder.timeout(UPDATE_CHECK_TIMEOUT).build() {
+        Ok(updater) => updater,
+        Err(e) => {
+            eprintln!("[ERROR] проверка обновления не началась: {e}");
+            art_server::updates::report_check_failed(&e.to_string());
+            return;
+        }
+    };
+    match updater.check().await {
+        Ok(Some(update)) => {
+            art_server::updates::offer(&update.version, update.body.clone(), install_in_place);
+            *found.lock().unwrap_or_else(|p| p.into_inner()) = Some(update);
+        }
+        Ok(None) => art_server::updates::none_found(),
+        Err(tauri_plugin_updater::Error::Reqwest(ref e)) if e.is_timeout() => {
+            eprintln!("[ERROR] проверка обновления не ответила за {} с: {e}", UPDATE_CHECK_TIMEOUT.as_secs());
+            art_server::updates::report_check_timed_out(UPDATE_CHECK_TIMEOUT.as_secs());
+        }
+        Err(e) => {
+            eprintln!("[ERROR] проверка обновления не ответила: {e}");
+            art_server::updates::report_check_failed(&e.to_string());
+        }
+    }
+}
+
+/// Installs the found update when the window asks. A copy that cannot update itself in place (portable, MSI)
+/// opens the release page instead.
+async fn install_found(app: tauri::AppHandle, found: Arc<Mutex<Option<tauri_plugin_updater::Update>>>, root: PathBuf, install_in_place: bool) {
+    if art_server::network_offline(&root) {
+        art_server::updates::report_failure("offline", &art_server::i18n::text("network-offline", &[]));
+        return;
+    }
+    let update = found.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let Some(update) = update else {
+        art_server::updates::report_failure("no_update_found", "");
+        return;
+    };
+    if !install_in_place {
+        open_release_page(&app);
+        return;
+    }
+    let mut done = 0u64;
+    let result = update
+        .download_and_install(
+            |chunk, total| {
+                done += chunk as u64;
+                art_server::updates::report_progress(done, total);
+            },
+            || {},
+        )
+        .await;
+    match result {
+        Ok(()) => app.restart(), // Windows: инсталлятор сам закроет приложение; на прочих ОС перезапустим
+        Err(e) => art_server::updates::report_failure("install_failed", &e.to_string()),
+    }
+}
+
+fn open_release_page(app: &tauri::AppHandle) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+    // Браузер, запущенный изнутри job студии, закрылся бы вместе с ней.
+    let opened = art_server::process_group::detach_from_group(&mut art_server::process_group::host_command(if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    }))
+    .arg(RELEASES_URL)
+    .spawn();
+    if let Err(e) = opened {
+        app.dialog()
+            .message(art_server::i18n::text("update-open-failed", &[("url", RELEASES_URL.to_string()), ("error", e.to_string())]))
+            .title(art_server::i18n::text("update-title", &[]))
+            .kind(MessageDialogKind::Error)
+            .blocking_show();
+    }
 }
 
 /// Спрятать ОКНО консоли. Exe — console-subsystem (чтобы дети ffmpeg/llama/roformer наследовали ОДНУ
@@ -247,38 +271,234 @@ fn hide_console_window() {
     }
 }
 
-/// The port of the studio's own service and whether the close question is on screen.
+/// The DOM event the window answers by showing the task that runs: `RETURN_TO_TASK` of `frontend/src/lib/frame.ts`.
+const RETURN_TO_TASK: &str = "art:return-to-task";
+
+/// The port of the studio's own service, whether a close of the window is being decided, and which work the window
+/// is hidden for (`Work::code`, 0 when it is not hidden for work).
 #[derive(Default)]
 struct Shell {
     port: std::sync::atomic::AtomicU16,
     asking: std::sync::atomic::AtomicBool,
+    hidden_for: std::sync::atomic::AtomicU8,
 }
 
-/// Closing the window while tasks run asks first, in the studio's language; with nothing running, or a service that
-/// does not answer, the studio closes.
-fn confirm_close(app: &tauri::AppHandle) {
+/// Whether the queue has work going: a job that runs, or jobs that wait in a queue that is not paused. A paused queue
+/// starts nothing by itself, and a restart keeps it (SCREENS section 11), so it does not hold the window hidden.
+fn work_goes_on(queue: &serde_json::Value) -> Option<bool> {
+    let running = !queue.get("running")?.is_null();
+    let paused = queue.get("paused")?.as_bool()?;
+    let waiting = queue.get("waiting")?.as_u64()?;
+    Some(running || (!paused && waiting > 0))
+}
+
+/// Whether a model download runs, from the answer of `GET /setup/status`: its `active` download with the status
+/// "downloading". A paused, interrupted, failed or finished download is not work, as a paused queue is not.
+fn download_runs(setup: &serde_json::Value) -> Option<bool> {
+    let setup = setup.as_object()?;
+    match setup.get("active") {
+        None | Some(serde_json::Value::Null) => Some(false),
+        Some(active) => Some(active.get("status")?.as_str()? == "downloading"),
+    }
+}
+
+/// The work that keeps a closed window hidden: jobs of the queue, or a model download, which runs on its own thread
+/// of the service and is not a job of the queue.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Work {
+    Queue,
+    Download,
+}
+
+impl Work {
+    fn code(self) -> u8 {
+        match self {
+            Work::Queue => 1,
+            Work::Download => 2,
+        }
+    }
+
+    fn of_code(code: u8) -> Option<Work> {
+        match code {
+            1 => Some(Work::Queue),
+            2 => Some(Work::Download),
+            _ => None,
+        }
+    }
+
+    /// The place of the window that shows this work: the `detail` of the `RETURN_TO_TASK` event.
+    fn place(self) -> &'static str {
+        match self {
+            Work::Queue => "queue",
+            Work::Download => "models",
+        }
+    }
+}
+
+/// The work that goes on from what the queue and the downloads said: Some(None) when neither has work, None when
+/// one of them did not answer and the other has no work, since then nobody can say.
+fn work_from(queue: Option<bool>, download: Option<bool>) -> Option<Option<Work>> {
+    match (queue, download) {
+        (Some(true), _) => Some(Some(Work::Queue)),
+        (_, Some(true)) => Some(Some(Work::Download)),
+        (Some(false), Some(false)) => Some(None),
+        _ => None,
+    }
+}
+
+/// Reads a JSON answer of the studio's own service; None when it does not answer or answers with something else.
+fn get_json(port: u16, path: &str, timeout: Duration) -> Option<serde_json::Value> {
+    use std::io::{Read, Write};
+    use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
+    let addr = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
+    let mut stream = TcpStream::connect_timeout(&addr.into(), timeout).ok()?;
+    stream.set_read_timeout(Some(timeout)).ok()?;
+    stream.set_write_timeout(Some(timeout)).ok()?;
+    let request = format!("GET {path} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nAccept: application/json\r\nx-hub-skip: 1\r\n\r\n");
+    stream.write_all(request.as_bytes()).ok()?;
+    let mut raw = Vec::new();
+    // Windows can report a reset once the service closes the connection, after the whole answer has arrived:
+    // what arrived is parsed, and a cut answer fails the parse below.
+    let _ = stream.read_to_end(&mut raw);
+    let text = String::from_utf8_lossy(&raw);
+    let (head, body) = text.split_once("\r\n\r\n")?;
+    if !head.starts_with("HTTP/1.1 200") && !head.starts_with("HTTP/1.0 200") {
+        return None;
+    }
+    serde_json::from_str(body).ok()
+}
+
+/// Asks the studio's service which work goes on. `/setup/status` walks the models folder, so it gets a longer wait.
+fn work_in_service(port: u16) -> Option<Option<Work>> {
+    let queue = get_json(port, "/queue", Duration::from_secs(2)).and_then(|answer| work_goes_on(&answer));
+    if queue == Some(true) {
+        return work_from(queue, None);
+    }
+    let download = get_json(port, "/setup/status", Duration::from_secs(5)).and_then(|answer| download_runs(&answer));
+    work_from(queue, download)
+}
+
+/// Closing the window while work goes on (jobs of the queue or a model download) hides it instead: the work goes on,
+/// and the second launch brings the window back to it. With no work the studio closes. A service that does not answer
+/// cannot say whether work goes on: the studio closes and says so in the log, since a hidden window would then have
+/// no end to wait for.
+fn close_or_hide(app: &tauri::AppHandle) {
     use std::sync::atomic::Ordering;
-    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
     let shell = app.state::<Shell>();
     if shell.asking.swap(true, Ordering::SeqCst) {
         return;
     }
-    let running = service::jobs_in_progress(shell.port.load(Ordering::SeqCst), Duration::from_secs(2)).unwrap_or(0);
-    let close = running == 0
-        || app
-            .dialog()
-            .message(art_server::i18n::text("quit-running", &[("n", running.to_string())]))
-            .title(art_server::i18n::text("quit-title", &[]))
-            .kind(MessageDialogKind::Warning)
-            .buttons(MessageDialogButtons::OkCancelCustom(
-                art_server::i18n::text("quit-button-close", &[]),
-                art_server::i18n::text("quit-button-stay", &[]),
-            ))
-            .blocking_show();
+    let port = shell.port.load(Ordering::SeqCst);
+    let working = work_in_service(port);
     shell.asking.store(false, Ordering::SeqCst);
-    if close {
-        app.exit(0);
+    match working {
+        Some(None) => app.exit(0),
+        Some(Some(work)) => match app.get_webview_window("main") {
+            Some(win) => match win.hide() {
+                Ok(()) => {
+                    shell.hidden_for.store(work.code(), Ordering::SeqCst);
+                    let app = app.clone();
+                    std::thread::spawn(move || close_when_work_ends(&app, port));
+                }
+                Err(e) => eprintln!("[ERROR] the window of Art Studio could not be hidden, it stays open: {e}"),
+            },
+            None => app.exit(0),
+        },
+        None => {
+            eprintln!("[ERROR] the service did not say whether work goes on (port {port}); the studio closes");
+            app.exit(0);
+        }
     }
+}
+
+fn close_when_work_ends(app: &tauri::AppHandle, port: u16) {
+    let mut silent = 0u32;
+    loop {
+        std::thread::sleep(Duration::from_secs(2));
+        let Some(win) = app.get_webview_window("main") else { return };
+        match win.is_visible() {
+            Ok(true) => return,
+            Ok(false) => {}
+            Err(e) => {
+                eprintln!("[ERROR] whether the window of Art Studio is hidden could not be read: {e}");
+                return;
+            }
+        }
+        // the service may take seconds to answer, and the second launch may show the window meanwhile
+        match work_in_service(port) {
+            Some(None) => {
+                if still_hidden_for_work(app, &win) {
+                    app.exit(0);
+                }
+                return;
+            }
+            Some(Some(work)) => {
+                silent = 0;
+                if let Some(shell) = app.try_state::<Shell>() {
+                    // a hidden window shown meanwhile is the person's: only a still-hidden one is retargeted
+                    let _ = shell.hidden_for.try_update(std::sync::atomic::Ordering::SeqCst, std::sync::atomic::Ordering::SeqCst, |was| (was != 0).then_some(work.code()));
+                }
+            }
+            None => {
+                silent += 1;
+                eprintln!("[ERROR] the service did not answer while the window was hidden (port {port}), {silent} of {SILENT_POLLS_BEFORE_EXIT}");
+                if gives_up(silent) {
+                    if still_hidden_for_work(app, &win) {
+                        eprintln!("[ERROR] the service stays silent; the studio closes");
+                        app.exit(0);
+                    }
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// Whether the window is still hidden for work right now. `bring_window_back` shows the window first and clears
+/// `hidden_for` after, so both are read: either one says the person has the window back.
+fn still_hidden_for_work(app: &tauri::AppHandle, win: &tauri::WebviewWindow) -> bool {
+    let hidden_for = app
+        .try_state::<Shell>()
+        .map_or(0, |shell| shell.hidden_for.load(std::sync::atomic::Ordering::SeqCst));
+    may_end_hidden(win.is_visible().ok(), hidden_for)
+}
+
+/// A hidden studio may end only while its window reads as hidden and is still marked hidden for work; a window whose
+/// visibility cannot be read is left to the person.
+fn may_end_hidden(visible: Option<bool>, hidden_for: u8) -> bool {
+    visible == Some(false) && hidden_for != 0
+}
+
+/// Polls of 2 s in a row without an answer after which a hidden studio ends.
+const SILENT_POLLS_BEFORE_EXIT: u32 = 5;
+
+/// Whether that many silent polls in a row end a hidden studio.
+fn gives_up(silent_in_a_row: u32) -> bool {
+    silent_in_a_row >= SILENT_POLLS_BEFORE_EXIT
+}
+
+/// A second launch (or, on a Mac, opening the app again) shows the window; a window hidden while work went on is
+/// brought to that work (the queue, or the models for a download), any other stays where it was.
+fn bring_window_back(app: &tauri::AppHandle) {
+    let Some(win) = app.get_webview_window("main") else { return };
+    let shown = win.unminimize().and_then(|_| win.show()).and_then(|_| win.set_focus());
+    if let Err(e) = shown {
+        eprintln!("[ERROR] second launch: the window of Art Studio did not come to the front: {e}");
+    }
+    let returning = app
+        .try_state::<Shell>()
+        .and_then(|shell| Work::of_code(shell.hidden_for.swap(0, std::sync::atomic::Ordering::SeqCst)));
+    // the page runs on http://127.0.0.1 without IPC, so the host speaks to it by a DOM event
+    if let Some(work) = returning {
+        if let Err(e) = win.eval(return_script(work)) {
+            eprintln!("[ERROR] second launch: the window did not go to the running task: {e}");
+        }
+    }
+}
+
+/// The script that tells the page which work it is brought back to.
+fn return_script(work: Work) -> String {
+    format!("window.dispatchEvent(new CustomEvent({RETURN_TO_TASK:?}, {{ detail: {:?} }}))", work.place())
 }
 
 pub fn run() {
@@ -290,7 +510,17 @@ pub fn run() {
     #[cfg(windows)]
     hide_console_window();
     art_server::diagnostics::init_logging();
-    let placed = match layout::resolve().and_then(|l| layout::apply_environment(&l).map(|_| l)) {
+    let resolved = match layout::resolve() {
+        Ok(l) => l,
+        Err(e) => layout::fatal(&e),
+    };
+    // before the temporary folder is redirected: the system's own is what a program in an archive stands in
+    match art_server::launch::refusal(&resolved.server_root) {
+        Ok(None) => {}
+        Ok(Some(words)) => layout::fatal(&words),
+        Err(e) => layout::fatal(&e),
+    }
+    let placed = match layout::apply_environment(&resolved).map(|_| resolved) {
         Ok(l) => l,
         Err(e) => layout::fatal(&e),
     };
@@ -309,14 +539,7 @@ pub fn run() {
         // Первым: второй запуск должен уйти до остальной настройки, отдав фокус открытому окну.
         // Сервис поднимается только в .setup(), который Tauri зовёт после setup плагинов: второй
         // запуск выходит здесь, не тронув порт, и сервер живёт в процессе, чьё окно останется.
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(win) = app.get_webview_window("main") {
-                let shown = win.unminimize().and_then(|_| win.show()).and_then(|_| win.set_focus());
-                if let Err(e) = shown {
-                    eprintln!("[ERROR] повторный запуск: окно Art Studio не вышло на передний план: {e}");
-                }
-            }
-        }));
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| bring_window_back(app)));
     }
     builder
         // a plugin's link script answers a click through IPC, which a page on http://127.0.0.1 is not given;
@@ -373,7 +596,7 @@ pub fn run() {
                 let _ = win.set_icon(ic);
             }
             // авто-обновление: проверка на GitHub-релизе в фоне, установка по согласию (см. spawn_update_check)
-            spawn_update_check(app.handle().clone(), layout::is_portable());
+            spawn_update_check(app.handle().clone(), layout::is_portable(), repo_root.clone());
             Ok(())
         })
         .build(context)
@@ -382,8 +605,11 @@ pub fn run() {
             tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } if label == "main" => {
                 api.prevent_close();
                 let app = app.clone();
-                std::thread::spawn(move || confirm_close(&app));
+                std::thread::spawn(move || close_or_hide(&app));
             }
+            // opening the app again on a Mac reaches the running studio as this, not as a second launch
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => bring_window_back(app),
             tauri::RunEvent::Exit => {
                 art_server::flush_hub_on_exit();
                 // the servers and engines the studio started end with it, also where no job object ends them (macOS)
@@ -391,4 +617,68 @@ pub fn run() {
             }
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn work_goes_on_while_a_job_runs_or_jobs_wait_in_a_queue_not_paused() {
+        let queue = |paused: bool, running: Option<&str>, waiting: u64| json!({ "paused": paused, "running": running, "cancelling": false, "waiting": waiting, "removed": 0 });
+        assert_eq!(work_goes_on(&queue(false, None, 0)), Some(false));
+        assert_eq!(work_goes_on(&queue(false, Some("j1"), 0)), Some(true));
+        assert_eq!(work_goes_on(&queue(false, None, 3)), Some(true));
+        assert_eq!(work_goes_on(&queue(true, None, 3)), Some(false));
+        assert_eq!(work_goes_on(&queue(true, Some("j1"), 3)), Some(true));
+        assert_eq!(work_goes_on(&json!({ "error": "boom" })), None);
+    }
+
+    #[test]
+    fn a_hidden_studio_ends_only_after_several_silent_polls_in_a_row() {
+        assert!(!gives_up(1));
+        assert!(!gives_up(SILENT_POLLS_BEFORE_EXIT - 1));
+        assert!(gives_up(SILENT_POLLS_BEFORE_EXIT));
+    }
+
+    #[test]
+    fn a_hidden_studio_ends_only_while_its_window_is_still_hidden_for_work() {
+        assert!(may_end_hidden(Some(false), Work::Queue.code()));
+        assert!(may_end_hidden(Some(false), Work::Download.code()));
+        assert!(!may_end_hidden(Some(true), Work::Queue.code()));
+        assert!(!may_end_hidden(Some(false), 0));
+        assert!(!may_end_hidden(None, Work::Queue.code()));
+    }
+
+    #[test]
+    fn a_model_download_that_runs_is_work_and_any_other_state_is_not() {
+        let setup = |active: serde_json::Value| json!({ "ready": false, "active": active });
+        let job = |status: &str| json!({ "id": "d1", "ids": ["sd"], "status": status });
+        assert_eq!(download_runs(&setup(job("downloading"))), Some(true));
+        for status in ["paused", "interrupted", "failed", "completed"] {
+            assert_eq!(download_runs(&setup(job(status))), Some(false), "{status}");
+        }
+        assert_eq!(download_runs(&setup(serde_json::Value::Null)), Some(false));
+        assert_eq!(download_runs(&json!({ "ready": true })), Some(false));
+        assert_eq!(download_runs(&setup(json!({ "id": "d1" }))), None);
+        assert_eq!(download_runs(&json!("boom")), None);
+    }
+
+    #[test]
+    fn a_download_alone_keeps_the_window_hidden_and_brings_it_back_to_the_models() {
+        assert_eq!(work_from(Some(false), Some(true)), Some(Some(Work::Download)));
+        assert_eq!(work_from(None, Some(true)), Some(Some(Work::Download)));
+        assert_eq!(work_from(Some(true), None), Some(Some(Work::Queue)));
+        assert_eq!(work_from(Some(true), Some(true)), Some(Some(Work::Queue)));
+        assert_eq!(work_from(Some(false), Some(false)), Some(None));
+        assert_eq!(work_from(Some(false), None), None);
+        assert_eq!(work_from(None, Some(false)), None);
+        for work in [Work::Queue, Work::Download] {
+            assert_eq!(Work::of_code(work.code()), Some(work));
+        }
+        assert_eq!(Work::of_code(0), None);
+        assert_eq!(return_script(Work::Download), r#"window.dispatchEvent(new CustomEvent("art:return-to-task", { detail: "models" }))"#);
+        assert_eq!(return_script(Work::Queue), r#"window.dispatchEvent(new CustomEvent("art:return-to-task", { detail: "queue" }))"#);
+    }
 }

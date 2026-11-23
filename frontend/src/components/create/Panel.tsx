@@ -1,8 +1,11 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, Minus, PanelRightClose, Plus } from "lucide-react";
+import { ChevronDown, Minus, PanelRightClose, PanelRightDashed, PictureInPicture2, Plus } from "lucide-react";
 import { art, type ModelCard } from "../../lib/art";
+import { useFloatable } from "../../lib/useFloatable";
 import Hint from "../Hint";
+import PanelHelp from "../shell/PanelHelp";
+import ModelFit from "./ModelFit";
 import ModelPicker from "./ModelPicker";
 import { MAX_COUNT } from "./createLogic";
 import { useCreate } from "./createStore";
@@ -17,6 +20,7 @@ import { isTuned } from "./form/settings";
 import { megapixels } from "./form/size";
 import SizeMenu, { SizeLine } from "./form/SizeMenu";
 import { unavailableKey } from "./modelDownload";
+import type { ModelInstall } from "./useModelInstall";
 import { SECTIONS, useSections, type Section } from "./sections";
 
 const LAYERS = ["references", "style", "lora", "post", "control"] as const;
@@ -50,7 +54,7 @@ function SectionRow({ section, model }: { section: Section; model: ModelCard | u
   );
 }
 
-export default function Panel({ model, open }: { model: ModelCard | undefined; open: boolean }) {
+export default function Panel({ model, open, install }: { model: ModelCard | undefined; open: boolean; install: ModelInstall }) {
   const { t } = useTranslation();
   const models = useCreate((s) => s.models);
   const aspect = useCreate((s) => s.aspect);
@@ -62,6 +66,7 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
   const [sizesOpen, setSizesOpen] = useState(false);
   const [presetsOpen, setPresetsOpen] = useState(false);
   const size = useSize(model);
+  const float = useFloatable("create.settings", { x: window.innerWidth - 380, y: 72 });
   useEffect(() => {
     const stop = followLaunches();
     return () => {
@@ -78,11 +83,15 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
     else setListOpen(false);
   };
   return (
-    <aside className="cr-panel" aria-label={t("create.settings")} aria-hidden={!open} inert={!open} onKeyDown={onEscape}>
+    <aside className={`cr-panel${float.floating ? " cr-float" : ""}`} style={float.floating ? { left: float.pos.x, top: float.pos.y } : undefined} aria-label={t("create.settings")} aria-hidden={!open} inert={!open} onKeyDown={onEscape}>
       <div className="cr-pin">
-        <div className="cr-panel-head">
+        <div className="cr-panel-head" onPointerDown={float.floating ? (event) => { if (!(event.target as Element).closest("button")) float.onDragStart(event); } : undefined}>
           <span className="cr-kick">{t("create.settings")}</span>
           <span className="cr-grow" />
+          <PanelHelp topic="settings" />
+          <button type="button" className="cr-icon" title={t(float.floating ? "frame.panel.dock" : "frame.panel.detach")} aria-label={t(float.floating ? "frame.panel.dock" : "frame.panel.detach")} aria-pressed={float.floating} onClick={float.floating ? float.dock : float.pop}>
+            {float.floating ? <PanelRightDashed size={16} /> : <PictureInPicture2 size={16} />}
+          </button>
           <PresetsButton open={presetsOpen} onToggle={() => setPresetsOpen(!presetsOpen)} />
           <button type="button" className="cr-icon" title={t("create.closeSettings")} aria-label={t("create.closeSettings")} onClick={() => set({ panelOpen: false })}><PanelRightClose size={16} /></button>
         </div>
@@ -103,6 +112,7 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
             </span>
             <ChevronDown size={16} />
           </button>
+          <ModelFit model={model} install={install} />
           {listOpen && <ModelPicker models={models} current={model?.id} onPick={(id) => { set({ modelId: id }); setListOpen(false); }} />}
         </div>
         <div className="cr-size-block">
@@ -118,7 +128,7 @@ export default function Panel({ model, open }: { model: ModelCard | undefined; o
               <div className="cr-stepper mono">
                 <button type="button" aria-label={t("create.fewer")} disabled={count <= 1} onClick={() => set({ count: count - 1 })}><Minus size={15} /></button>
                 <span>{count}</span>
-                <button type="button" aria-label={t("create.more")} disabled={count >= MAX_COUNT} onClick={() => set({ count: Math.min(MAX_COUNT, count + 1) })}><Plus size={15} /></button>
+                <button type="button" aria-label={t("create.oneMore")} disabled={count >= MAX_COUNT} onClick={() => set({ count: Math.min(MAX_COUNT, count + 1) })}><Plus size={15} /></button>
               </div>
             </div>
           </div>

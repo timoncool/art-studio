@@ -111,7 +111,7 @@ async fn the_catalogue_is_answered_with_what_is_on_disk_and_an_install_is_refuse
 
     // without the network nothing is downloaded and nothing is asked
     set_selection(&models_root, "offline", "on").unwrap();
-    let served = testserver::serve(b"{}".to_vec(), false);
+    let served = testserver::serve_signed(b"{}".to_vec());
     set_selection(&models_root, "families_url", &served.url).unwrap();
     let (status, refused) = call(&app, install(json!({ "family": "flux3-klein" }))).await;
     assert_eq!((status, refused["error"].as_str()), (StatusCode::CONFLICT, Some("offline")), "{refused}");
@@ -126,8 +126,12 @@ async fn the_catalogue_is_answered_with_what_is_on_disk_and_an_install_is_refuse
     set_selection(&models_root, "offline", "off").unwrap();
     let (status, refused) = call(&app, local("POST", "/families/refresh", None)).await;
     assert_eq!((status, refused["error"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("schema_version")), "{refused}");
-    assert_eq!(served.heads().len(), 1);
-    let same = testserver::serve(serde_json::to_vec(crate::families::doc()).unwrap(), false);
+    assert_eq!(served.heads().len(), 2, "the document and its signature");
+    let unsigned = testserver::serve(serde_json::to_vec(crate::families::doc()).unwrap(), false);
+    set_selection(&models_root, "families_url", &unsigned.url).unwrap();
+    let (status, refused) = call(&app, local("POST", "/families/refresh", None)).await;
+    assert_eq!((status, refused["error"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("unsigned")), "a document without the program's signature: {refused}");
+    let same = testserver::serve_signed(serde_json::to_vec(crate::families::doc()).unwrap());
     set_selection(&models_root, "families_url", &same.url).unwrap();
     let (status, taken) = call(&app, local("POST", "/families/refresh", None)).await;
     assert_eq!((status, taken["taken"].as_str(), taken["revision"].as_u64()), (StatusCode::OK, Some("same"), Some(crate::families::doc().revision)), "{taken}");
@@ -227,7 +231,7 @@ fn an_install_with_update_reads_a_file_before_it_replaces_it() {
     let runs = super::EngineRuns { families: Vec::new() };
     let ask = |update: bool| {
         let body = json!({ "family": "flux3-klein", "only": ["image-tae-flux2"], "update": update });
-        super::install_now(&doc, root.path(), &models_root, &downloads, &runs, &body, &full_bin).map_err(|failure| match failure {
+        super::install_now(&doc, root.path(), &models_root, &downloads, &runs, 24 << 30, &body, &full_bin).map_err(|failure| match failure {
             super::Failure::Refused(_, code, detail) => (code, detail, None),
             super::Failure::Download(error) => (error.code, error.detail, error.details),
         })
@@ -258,4 +262,37 @@ fn an_install_with_update_reads_a_file_before_it_replaces_it() {
     assert_eq!(*binned.lock().unwrap(), std::slice::from_ref(&place));
     assert!(downloads.active().is_none(), "nothing started");
     assert_eq!(std::fs::read(&place).unwrap(), b"revision1");
+}
+
+
+/// Integrated graphics with the Vulkan build: the catalogue view and the install it starts judge the shared
+/// card by one rule, so "Install" without a quantization downloads the one the view marks as picked.
+#[test]
+fn on_integrated_graphics_an_install_takes_the_quantization_the_catalogue_picks() {
+    use crate::engines::testing::{self, FakeMachine, Heavy};
+    const GIB: u64 = 1 << 30;
+    let root = tempfile::tempdir().unwrap();
+    let models_root = root.path().join("models");
+    let mut card = FakeMachine::card(32 * GIB, 32 * GIB);
+    card.shared = true;
+    card.live = false;
+    let machine = FakeMachine::new(vec![card], 40 * GIB);
+    let rules_root = models_root.clone();
+    let engines = crate::engines::Engines::on_machine(testing::heavy(std::sync::Arc::new(Heavy::new(machine.clone(), GIB))), machine, move || crate::engines::rules::load(&rules_root));
+    let choice = engines.card_for_choice();
+    assert_eq!((choice, engines.card_for_fit()), (32 * GIB, 32 * GIB), "the shared card counts the computer's free memory less 4 GiB");
+
+    let doc = crate::families::doc();
+    let disk = crate::families::Folder::new(root.path());
+    let mut differs = 0;
+    for family in doc.families.iter().filter(|family| family.variants.len() > 1) {
+        let shown = crate::families::in_use(doc, family, choice, &disk, None).unwrap();
+        let files = super::wanted(doc, super::Target::Family(&family.id), None, root.path(), choice, &|_| None).unwrap_or_else(|_| panic!("{}: nothing to install", family.id));
+        for id in shown.chosen.variant.files.values() {
+            assert!(files.iter().any(|file| &file.id == id), "{}: the install leaves out {id} of the picked {}", family.id, shown.chosen.variant.quant);
+        }
+        let without_card = crate::families::pick(doc, family, 0, &disk, None).unwrap();
+        differs += usize::from(without_card.chosen.variant.quant != shown.chosen.variant.quant);
+    }
+    assert!(differs > 0, "a rule that drops the shared card picks another quantization for some model of the catalogue");
 }

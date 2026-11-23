@@ -1,0 +1,131 @@
+import { create } from "zustand";
+import { api, SetupError, type SetupComponent } from "../../lib/api";
+import { art, ArtError, type ModelCard } from "../../lib/art";
+import { familiesApi, type Installed, type Overview } from "../../lib/families";
+import { consentOfFamily, consentOfSet, consentOfUpdate, engineNeed, engineOf, familyOf, isEmpty, type Consent } from "./familiesLogic";
+import { failureView, type FailureView } from "./modelsLogic";
+
+export type Trouble = FailureView;
+
+export function troubleOf(problem: unknown): Trouble {
+  if (problem instanceof ArtError) return { ...failureView(null), code: problem.code, text: problem.message.trim() || null };
+  if (problem instanceof SetupError) return { ...failureView(null), code: problem.code, text: problem.detail.trim() || null };
+  return failureView(problem);
+}
+
+export type Last = { answer: Installed; consent: Consent };
+
+type State = {
+  overview: Overview | null;
+  cards: Pick<ModelCard, "id" | "family" | "components" | "unavailable">[];
+  components: Pick<SetupComponent, "id" | "name" | "size" | "installed">[];
+  phase: "idle" | "loading" | "ready" | "failed";
+  problem: Trouble | null;
+  asking: Consent | null;
+  starting: boolean;
+  quants: Record<string, string>;
+  last: Last | null;
+  installProblem: Trouble | null;
+  failed: Consent | null;
+  refreshing: boolean;
+  load: () => Promise<void>;
+  refresh: () => Promise<void>;
+  ask: (consent: Consent | null) => void;
+  askFamily: (id: string, only?: string[], pick?: boolean) => void;
+  askSet: (id: string) => void;
+  askUpdate: () => void;
+  start: () => Promise<boolean>;
+  chooseQuant: (family: string, quant: string | null) => void;
+  clearInstallProblem: () => void;
+  retryInstall: () => void;
+  clearLast: () => void;
+};
+
+/** The newest request of `load` wins: an older answer arriving late is dropped. */
+let sequence = 0;
+
+export const useFamilies = create<State>((set, get) => ({
+  overview: null,
+  cards: [],
+  components: [],
+  phase: "idle",
+  problem: null,
+  asking: null,
+  starting: false,
+  quants: {},
+  last: null,
+  installProblem: null,
+  failed: null,
+  refreshing: false,
+  load: async () => {
+    const mine = ++sequence;
+    if (get().overview === null) set({ phase: "loading" });
+    try {
+      const [overview, cards, status] = await Promise.all([familiesApi.overview(), art.models(), api.setupStatus()]);
+      if (mine === sequence) set({ overview, cards, components: status.components, phase: "ready", problem: null });
+    } catch (problem) {
+      if (mine === sequence) set((state) => ({ phase: state.overview ? "ready" : "failed", problem: troubleOf(problem) }));
+    }
+  },
+  refresh: async () => {
+    set({ refreshing: true, installProblem: null, failed: null });
+    try {
+      await familiesApi.refresh();
+      await get().load();
+    } catch (problem) {
+      // a refused catalogue is said under the catalogue's header, with what to do for its kind; other failures here
+      await get().load();
+      if (!get().overview?.refused) set({ installProblem: troubleOf(problem), failed: null });
+    } finally {
+      set({ refreshing: false });
+    }
+  },
+  ask: (consent) => set({ asking: consent, installProblem: null, failed: null, last: null }),
+  askFamily: (id, only, pick = false) => {
+    const { overview, quants, cards, components } = get();
+    const family = familyOf(overview, id);
+    if (!overview || !family) return;
+    get().ask(consentOfFamily(overview, family, pick ? null : quants[id] ?? null, only, only ? [] : engineNeed(family, cards, components)));
+  },
+  askSet: (id) => {
+    const { overview, cards, components } = get();
+    const target = overview?.sets.find((one) => one.id === id);
+    if (!overview || !target) return;
+    get().ask(consentOfSet(overview, target, engineOf(overview, { set: id }, cards, components)));
+  },
+  askUpdate: () => {
+    const { overview, last, cards, components } = get();
+    if (!overview || !last) return;
+    const consent = consentOfUpdate(overview, last.consent, engineOf(overview, last.consent.ask, cards, components));
+    if (consent) get().ask(consent);
+  },
+  start: async () => {
+    const consent = get().asking;
+    if (!consent || isEmpty(consent)) return false;
+    set({ starting: true, installProblem: null });
+    try {
+      const answer = await familiesApi.install(consent.ask);
+      set({ last: { answer, consent }, asking: null });
+      await get().load();
+      return true;
+    } catch (problem) {
+      set({ installProblem: troubleOf(problem), failed: consent, asking: null });
+      return false;
+    } finally {
+      set({ starting: false });
+    }
+  },
+  chooseQuant: (family, quant) => set((state) => {
+    const quants = { ...state.quants };
+    if (quant === null) delete quants[family];
+    else quants[family] = quant;
+    return { quants };
+  }),
+  clearInstallProblem: () => set({ installProblem: null, failed: null }),
+  retryInstall: () => {
+    const { failed } = get();
+    if (failed) get().ask(failed);
+    else void get().refresh();
+  },
+  clearLast: () => set({ last: null }),
+}));

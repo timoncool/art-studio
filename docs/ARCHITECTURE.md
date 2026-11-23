@@ -34,7 +34,7 @@ added to the owner's facade.
 | `app` | state, router, HTTP adapters, MCP tools, the hub, diagnostics, the journal, the guard, settings | built |
 | `jobs` | the queue: one worker, order, cooperative cancellation, events, `job.json` of resumable work | built |
 | `setup` | the download manifest, downloads in parts with SHA-256 (manifest components and loose files of the sites alike), install records, neighbours' models, cleanup | built; the manifest is the engine builds and every file of the catalogue of families |
-| `families` | the catalogue of model families as data (`catalog/families.json`): its checks, the copy in use and its refresh from the network, the sets, the parts of a model, what is on disk and missing, the quantization for the card, compatibility in three states | built |
+| `families` | the catalogue of model families and engine builds as data (`docs/components/1/components.json`, signed): its checks, the copy in use and its refresh from the network, the sets, the parts of a model, what is on disk and missing, the quantization for the card, compatibility in three states | built |
 | `platform` | atomic files, processes and their group, libraries, paths, credentials | built |
 | `i18n` | server messages in the six languages (Fluent) | built |
 | `engines` | the engine registry, the owner of the loaded model (`Engines`), the card arbiter, hardware report, presets, the stored selection | built on the test engine; the real engine is stage 2 |
@@ -210,12 +210,16 @@ the fields it acts on (`retry_after_seconds`, `url` of a gated repository).
 
 ## The catalogue of families
 
-`catalog/families.json` is one versioned document: the families (the ids are the engine's recipes), every
-downloadable file once (`id`, the address at a revision, exact size, SHA-256, where it lies under the data
-folder), the quantizations of each model, its slots (required, "one of", fetched by default, the encoder's kind
-and width) with the files that fit each, defaults, licence, access, and the sets the program offers. The build
-embeds it (`families/store.rs`); a newer one is fetched from the address of the setting `families_url` at start
-and every six hours, and by `POST /families/refresh`.
+`docs/components/1/components.json` is one versioned document (decision 89): the families (the ids are the
+engine's recipes), every downloadable file once (`id`, the address at a revision, exact size, SHA-256, where it
+lies under the data folder), the quantizations of each model, its slots (required, "one of", fetched by default,
+the encoder's kind and width) with the files that fit each, defaults, licence, access, the sets the program
+offers, and each engine's releases (`engines.<id>.releases`, newest first: the version, the protocol of the
+adapter, the builds by `platform` and `accelerator`, the runtimes they need). It is signed with the updater key
+(`components.json.sig`, `tauri signer sign`, by `scripts/publish-components.ps1`). The build embeds both
+(`families/store.rs`); a newer one is fetched with its `.sig` from the site (`DEFAULT_URLS`: the site, then the
+repository's main branch) or from the address of the setting `families_url`, at start and every six hours, and by
+`POST /families/refresh`.
 
 ```
 window / agent
@@ -229,13 +233,20 @@ readers
   assets::describe, scan          the family a site states, else of a LoRA's tensors (markers), else of a base (aliases)
 ```
 
-- **A document is trusted only after `doc::parse`.** It decides where files are written, so a file must have an
+- **A document is trusted only with the program's signature and after `doc::parse`.** A signature that is
+  missing, not read, of another key or of other bytes refuses it (`unsigned`, `signature_mismatch`), as does a
+  `product` other than `art-studio` (`other_product`). An engine build or runtime is an archive under
+  `models/engine/<build>/` or `models/<name>-runtime/` with its marker beside it, an `https` address, a size and a
+  SHA-256; a release names a protocol, and one the adapter does not speak is passed over, as is a build for a
+  kind of computing this program does not know.
+- **A model file** decides where weights are written, so it must have an
   `https` address with a commit or a release in its path (a branch is not a revision), a size above zero, a
   SHA-256 of 64 hex digits and a destination `models/<image|lora|vae|upscaler|embedding|aux>/<name>.<gguf|
   safetensors|onnx>` with no step up; ids and destinations are unique; a schema this build does not read is
   refused. A refused document is said in the log with its code (`schema_version`, `file_unpinned`,
-  `bad_destination`, ...) and the one in use stays, in memory and in `data/catalog/families.json`.
-- **A higher `revision` replaces the one in use**, the same one is "same", a lower one is left aside. A kept
+  `bad_destination`, ...) and the one in use stays, in memory and in `data/components/1/components.json` with
+  its `.sig`.
+- **A higher `sequence` replaces the one in use**, the same one is "same", a lower one is left aside. A kept
   document that is not newer than the shipped one is not used: a new build is not shadowed by an old fetch.
 - **A refresh uninstalls nothing.** A model runs on the file at its place whatever the document pins now
   (`models::of_listed` asks whether a file is there); a file whose length is an earlier pin's is `outdated`, one of
@@ -401,7 +412,7 @@ overrides it.
     .assets.json             the hashes of the assets by path, length and time
     .setup-download.json     the download job, and the files of a job that is not manifest components
   data/
-    catalog/families.json    the catalogue of families fetched from the network, when it is newer than the shipped one
+    components/1/            components.json and .sig as fetched, when newer than the shipped one; earlier.json
     works/<yyyy-mm-dd>/      <n>-<slug>.png and <n>-<slug>.json: a work and its sidecar
     library.db               the index; rebuilt from the sidecars when lost
     prompts/wildcards/       <name>.txt, one value per line, folders for names with /

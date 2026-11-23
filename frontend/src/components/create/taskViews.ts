@@ -7,7 +7,7 @@ export function fromWorks(works: WorkSummary[]): TaskView[] {
   const tasks = new Map<string, TaskView>();
   for (const work of works) {
     const id = work.task ?? work.id;
-    const task = tasks.get(id) ?? { id, prompt: work.prompt, model: work.model, operation: work.operation, source: work.parent, units: [] };
+    const task = tasks.get(id) ?? { id, prompt: work.prompt, model: work.model, operation: work.operation, source: work.parent, units: [], project: work.project ?? null };
     task.units.unshift({
       jobId: null, index: 0, seed: work.seed, status: "done", position: null, stage: null, step: 0, steps: 0, pct: 100, frame: 0,
       work: work.id, size: { width: work.width, height: work.height }, error: null, refusal: {},

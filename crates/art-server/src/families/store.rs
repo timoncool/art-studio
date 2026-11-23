@@ -8,13 +8,26 @@ use std::sync::{Mutex, OnceLock, RwLock};
 
 use serde::Serialize;
 
-use super::doc::{self, Doc, Earlier, PartRole, Refused};
+use super::doc::{self, Doc, Earlier, PartRole, Program, Refused, Unpack};
+use super::signature;
+use crate::engines::builds::Build;
 use crate::setup::{Extract, FileSpec, Marker};
 
-const SHIPPED: &str = include_str!("../../../../catalog/families.json");
-/// The document on the repository's main branch.
-pub(crate) const DEFAULT_URL: &str = "https://raw.githubusercontent.com/timoncool/art-studio/main/catalog/families.json";
-const KEPT: &str = "data/catalog/families.json";
+const SHIPPED: &str = include_str!("../../../../docs/components/1/components.json");
+const SHIPPED_SIGNATURE: &str = include_str!("../../../../docs/components/1/components.json.sig");
+/// Where the document is published, tried in order. The `1` is the format: a document older programs cannot read
+/// is published under `2/`, and `1/` keeps being served for them.
+pub(crate) const DEFAULT_URLS: &[&str] = &[
+    "https://timoncool.github.io/art-studio/components/1/components.json",
+    "https://raw.githubusercontent.com/timoncool/art-studio/main/docs/components/1/components.json",
+];
+pub(crate) const DEFAULT_URL: &str = DEFAULT_URLS[0];
+/// The fetched document as it came, with its signature, so it is checked again at every start.
+const KEPT: &str = "data/components/1/components.json";
+const KEPT_SIGNATURE: &str = "data/components/1/components.json.sig";
+/// The earlier pins of the files of the kept document (`carry_earlier`): not signed, they only tell an outdated
+/// copy from a stranger.
+const KEPT_EARLIER: &str = "data/components/1/earlier.json";
 /// No catalogue comes near it; a longer answer is not one.
 const MOST_BYTES: u64 = 8 * 1024 * 1024;
 
@@ -39,10 +52,21 @@ pub(crate) struct Loaded {
     pub(crate) doc: &'static Doc,
     pub(crate) origin: Origin,
     pub(crate) downloads: Vec<Download>,
+    /// The engine builds of this platform from each engine's newest release this program speaks the protocol of,
+    /// and the runtimes they need.
+    pub(crate) programs: Vec<ProgramDownload>,
+    pub(crate) builds: Vec<Build>,
+    /// Every release this program may load, by engine: `(engine, version)`.
+    pub(crate) accepted: Vec<(&'static str, &'static str)>,
 }
 
-// A document is leaked once when it comes into use, which happens at start and when a refresh brings a higher
-// revision: the manifest's records are `&'static` and are read long after the lock on the store is gone.
+/// An engine build or runtime as the download manifest lists it.
+pub(crate) struct ProgramDownload {
+    pub(crate) program: &'static Program,
+    pub(crate) files: &'static [FileSpec],
+    pub(crate) markers: &'static [Marker],
+}
+
 fn load(doc: Doc, origin: Origin) -> &'static Loaded {
     let doc: &'static Doc = Box::leak(Box::new(doc));
     let specs: &'static [FileSpec] = Box::leak(
@@ -55,12 +79,81 @@ fn load(doc: Doc, origin: Origin) -> &'static Loaded {
         .enumerate()
         .map(|(at, file)| Download { id: &file.id, name: &file.name, role: file.role, files: &specs[at..=at], markers: &markers[at..=at] })
         .collect();
-    Box::leak(Box::new(Loaded { doc, origin, downloads }))
+    let (programs, builds, accepted) = engines_of(doc);
+    Box::leak(Box::new(Loaded { doc, origin, downloads, programs, builds, accepted }))
+}
+
+/// The folder an archive is unpacked into.
+fn folder_of(dest: &'static str) -> &'static str {
+    dest.rsplit_once('/').map_or(dest, |(folder, _)| folder)
+}
+
+
+/// Whether `doc` publishes a build of `engine` for `platform` in a release whose protocol this program speaks.
+fn has_build(doc: &Doc, engine: &str, platform: &str) -> bool {
+    let speaks = crate::engines::builds::protocols(engine);
+    doc.engines.get(engine).is_some_and(|published| {
+        published.releases.iter().any(|release| !release.withdrawn && speaks.contains(&release.protocol.as_str()) && release.builds.iter().any(|build| build.platform == platform))
+    })
+}
+
+
+/// Whether the shipped catalogue has an engine build for this platform.
+#[cfg(test)]
+pub(crate) fn shipped_builds_here() -> bool {
+    !shipped().builds.is_empty()
+}
+
+fn program_download(program: &'static Program) -> ProgramDownload {
+    let extract = match program.unpack {
+        Unpack::Flat => Extract::Flat,
+        Unpack::Libs => Extract::Libs,
+    };
+    let files: &'static [FileSpec] = Box::leak(Box::new([FileSpec { url: &program.url, dest_rel: &program.dest, size: program.bytes, sha256: &program.sha256, extract }]));
+    let markers: &'static [Marker] = Box::leak(Box::new([Marker { rel: &program.marker, expect: program.marker_bytes }]));
+    ProgramDownload { program, files, markers }
+}
+
+/// What the document's engines give this program on this platform. A build for a kind of computing this program
+/// does not know is said in the log and passed over.
+fn engines_of(doc: &'static Doc) -> (Vec<ProgramDownload>, Vec<Build>, Vec<(&'static str, &'static str)>) {
+    let here = super::platform();
+    let (mut programs, mut builds, mut accepted) = (Vec::<ProgramDownload>::new(), Vec::new(), Vec::new());
+    for (engine, published) in &doc.engines {
+        let speaks = crate::engines::builds::protocols(engine);
+        let usable: Vec<_> = published.releases.iter().filter(|release| !release.withdrawn && speaks.contains(&release.protocol.as_str())).collect();
+        accepted.extend(usable.iter().map(|release| (engine.as_str(), release.version.as_str())));
+        // each kind of computing of this platform from the newest release that has a build of it: a release made for
+        // one platform or one card does not take the engine away from the others
+        let mut taken: Vec<&str> = Vec::new();
+        for (release, build) in usable.iter().flat_map(|release| release.builds.iter().map(move |build| (*release, build))) {
+            if build.platform != here || taken.contains(&build.accelerator.as_str()) {
+                continue;
+            }
+            taken.push(build.accelerator.as_str());
+            let Some(backend) = crate::engines::builds::backend_of(&build.accelerator) else {
+                tracing::warn!("[ERROR] {} of {engine} {} computes on {}, which this program does not know; it is passed over", build.program.id, release.version, build.accelerator);
+                continue;
+            };
+            let needs: Vec<&'static Program> = build.needs.iter().filter_map(|id| published.runtimes.iter().find(|runtime| runtime.id == *id)).collect();
+            let beside: &'static [&'static str] = Box::leak(needs.iter().map(|runtime| folder_of(&runtime.dest)).collect::<Vec<_>>().into_boxed_slice());
+            builds.push(Build { engine: engine.as_str(), component: build.program.id.as_str(), backend, dir: folder_of(&build.program.dest), beside, version: release.version.as_str() });
+            for program in std::iter::once(&build.program).chain(needs) {
+                if !programs.iter().any(|known| known.program.id == program.id) {
+                    programs.push(program_download(program));
+                }
+            }
+        }
+    }
+    (programs, builds, accepted)
 }
 
 fn shipped() -> &'static Loaded {
     static SHIPPED_DOC: OnceLock<&'static Loaded> = OnceLock::new();
-    SHIPPED_DOC.get_or_init(|| load(doc::parse(SHIPPED).expect("the shipped catalogue passes its own checks"), Origin::Shipped))
+    SHIPPED_DOC.get_or_init(|| {
+        signature::check(SHIPPED.as_bytes(), SHIPPED_SIGNATURE.as_bytes()).expect("the shipped catalogue is signed with the program's key");
+        load(doc::parse(SHIPPED).expect("the shipped catalogue passes its own checks"), Origin::Shipped)
+    })
 }
 
 /// What a refresh did with the document it got.
@@ -105,27 +198,61 @@ fn carry_earlier(next: &mut Doc, current: &Doc) {
     }
 }
 
+
+/// The earlier pins kept beside the kept document, put back on its files.
+fn restore_earlier(doc: &mut Doc, earlier: &std::collections::BTreeMap<String, Vec<Earlier>>) {
+    for file in &mut doc.files {
+        let pin = Earlier { bytes: file.bytes, sha256: file.sha256.clone() };
+        for one in earlier.get(&file.id).into_iter().flatten() {
+            if *one != pin && !file.replaces.contains(one) {
+                file.replaces.push(one.clone());
+            }
+        }
+    }
+}
+
+/// Where the signature of the document at `url` is: the same address with `.sig` added to its path.
+pub(crate) fn signature_address(url: &str) -> String {
+    match url.find(['?', '#']) {
+        Some(at) => format!("{}.sig{}", &url[..at], &url[at..]),
+        None => format!("{url}.sig"),
+    }
+}
+
 impl Store {
     /// The shipped document and nothing kept.
     pub(crate) fn shipped() -> Store {
         Store { kept: None, current: RwLock::new(shipped()), refreshes: Mutex::default() }
     }
 
-    /// The kept document of the data folder when it is acceptable and newer than the shipped one, else the
-    /// shipped one. A kept document that is not acceptable is said in the log and left where it is.
+    /// The kept document of the data folder when its signature holds, it is acceptable and newer than the shipped
+    /// one, else the shipped one. A kept document that is not taken is said in the log and left where it is.
     pub(crate) fn open(root: &Path) -> Store {
         let kept = root.join(KEPT);
         let mut current = shipped();
-        match std::fs::read_to_string(&kept) {
-            Ok(text) => match doc::parse(&text) {
-                Ok(doc) if doc.revision > current.doc.revision => current = load(doc, Origin::Fetched),
-                Ok(_) => {}
-                Err(refused) => tracing::warn!("[ERROR] the kept catalogue {} is not used: {refused}", kept.display()),
-            },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => tracing::warn!("[ERROR] the kept catalogue {}: {error}", kept.display()),
+        let read = || -> Result<Option<Doc>, Refused> {
+            let text = match std::fs::read_to_string(&kept) {
+                Ok(text) => text,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(error) => return Err(Refused { code: "not_kept", detail: format!("{}: {error}", kept.display()) }),
+            };
+            let signed = std::fs::read(root.join(KEPT_SIGNATURE)).map_err(|error| Refused { code: "unsigned", detail: format!("{}: {error}", root.join(KEPT_SIGNATURE).display()) })?;
+            signature::check(text.as_bytes(), &signed)?;
+            let mut doc = doc::parse(&text)?;
+            if let Ok(earlier) = std::fs::read(root.join(KEPT_EARLIER)) {
+                match serde_json::from_slice::<std::collections::BTreeMap<String, Vec<Earlier>>>(&earlier) {
+                    Ok(earlier) => restore_earlier(&mut doc, &earlier),
+                    Err(error) => tracing::warn!("[ERROR] the earlier pins {} are not read, outdated copies are taken as strangers: {error}", root.join(KEPT_EARLIER).display()),
+                }
+            }
+            Ok(Some(doc))
+        };
+        match read() {
+            Ok(Some(doc)) if doc.revision > current.doc.revision => current = load(doc, Origin::Fetched),
+            Ok(_) => {}
+            Err(refused) => tracing::warn!("[ERROR] the kept catalogue {} is not used: {refused}", kept.display()),
         }
-        Store { kept: Some(kept), current: RwLock::new(current), refreshes: Mutex::default() }
+        Store { kept: Some(root.to_path_buf()), current: RwLock::new(current), refreshes: Mutex::default() }
     }
 
     pub(crate) fn current(&self) -> &'static Loaded {
@@ -142,10 +269,16 @@ impl Store {
         refreshes.refused = refused;
     }
 
-    /// Puts a document into use when it passes the checks and its revision is higher than the one in use, and
-    /// keeps it in the data folder for the next start.
-    pub(crate) fn take(&self, text: &str) -> Result<Taken, Refused> {
+    /// Puts a document into use when its signature holds, it passes the checks and its sequence is higher than
+    /// the one in use, and keeps it in the data folder as it came for the next start.
+    pub(crate) fn take(&self, text: &str, signed: &[u8]) -> Result<Taken, Refused> {
+        signature::check(text.as_bytes(), signed)?;
         let mut next = doc::parse(text)?;
+        // an engine this program runs here keeps a build here: a document that drops it would leave nothing to run on
+        let here = super::platform();
+        if let Some(engine) = shipped().builds.iter().map(|build| build.engine).find(|engine| !has_build(&next, engine, &here)) {
+            return Err(Refused { code: "engine_missing", detail: format!("the document has no build of {engine} for {here} this program can load") });
+        }
         let mut current = self.current.write().unwrap_or_else(|poisoned| poisoned.into_inner());
         match next.revision.cmp(&current.doc.revision) {
             std::cmp::Ordering::Less => return Ok(Taken::Older),
@@ -153,33 +286,56 @@ impl Store {
             std::cmp::Ordering::Greater => {}
         }
         carry_earlier(&mut next, current.doc);
-        if let Some(kept) = &self.kept {
-            let body = serde_json::to_vec_pretty(&next).map_err(|error| Refused { code: "not_kept", detail: error.to_string() })?;
-            if let Some(parent) = kept.parent() {
-                std::fs::create_dir_all(parent).map_err(|error| Refused { code: "not_kept", detail: format!("{}: {error}", parent.display()) })?;
+        if let Some(root) = &self.kept {
+            let earlier: std::collections::BTreeMap<&str, &Vec<Earlier>> = next.files.iter().filter(|file| !file.replaces.is_empty()).map(|file| (file.id.as_str(), &file.replaces)).collect();
+            let earlier = serde_json::to_vec_pretty(&earlier).map_err(|error| Refused { code: "not_kept", detail: error.to_string() })?;
+            let folder = root.join(KEPT).parent().map(Path::to_path_buf).unwrap_or_else(|| root.clone());
+            std::fs::create_dir_all(&folder).map_err(|error| Refused { code: "not_kept", detail: format!("{}: {error}", folder.display()) })?;
+            for (name, body) in [(KEPT_EARLIER, earlier.as_slice()), (KEPT_SIGNATURE, signed), (KEPT, text.as_bytes())] {
+                crate::platform::fs::write_atomic(&root.join(name), body).map_err(|error| Refused { code: "not_kept", detail: error })?;
             }
-            crate::platform::fs::write_atomic(kept, &body).map_err(|error| Refused { code: "not_kept", detail: error })?;
         }
         *current = load(next, Origin::Fetched);
         Ok(Taken::Newer)
     }
 
-    /// Asks `url` for the document through `fetch` and takes it. Without the network (`offline`) nothing is
-    /// asked. What is refused is written to the log with its code and the document in use stays. The log and
-    /// the refusal name the address without its login, query and fragment.
-    pub(crate) fn refresh(&self, url: &str, offline: bool, fetch: &dyn Fn(&str) -> Result<String, String>) -> Result<Taken, Refused> {
-        let shown = bare_address(url);
+    /// Asks each of `urls` in turn for the document and its signature (the address with `.sig`) through `fetch`,
+    /// and takes the first that is read. Without the network (`offline`) nothing is asked. What is refused is
+    /// written to the log with its code and the document in use stays. The log and the refusal name the address
+    /// without its login, query and fragment.
+    pub(crate) fn refresh(&self, urls: &[String], offline: bool, fetch: &dyn Fn(&str) -> Result<String, String>) -> Result<Taken, Refused> {
+        let shown = urls.iter().map(|url| bare_address(url)).collect::<Vec<_>>().join(", ");
         if offline {
             return Err(Refused { code: "offline", detail: shown });
         }
-        let outcome = fetch(url).map_err(|error| Refused { code: "unreachable", detail: without_secrets(&error, url) }).and_then(|text| self.take(&text));
+        let mut outcome = Err(Refused { code: "unreachable", detail: shown.clone() });
+        let mut missed = Vec::new();
+        for url in urls {
+            let read = fetch(url).and_then(|text| fetch(&signature_address(url)).map(|signed| (text, signed)));
+            match read {
+                Ok((text, signed)) => {
+                    outcome = self.take(&text, signed.as_bytes());
+                    break;
+                }
+                Err(error) => missed.push(without_secrets(&error, url)),
+            }
+        }
+        if let Err(refused) = &mut outcome {
+            if refused.code == "unreachable" {
+                // every site answered that it has no such document: nothing is published there, the network is fine
+                if !missed.is_empty() && missed.iter().all(|miss| miss.ends_with("HTTP 404")) {
+                    refused.code = "not_published";
+                }
+                refused.detail = missed.join("; ");
+            }
+        }
         match &outcome {
             Ok(taken) => {
-                tracing::info!("[OK] the catalogue of {shown}: {taken:?}, revision {} is in use", self.current().doc.revision);
+                tracing::info!("[OK] the catalogue of {shown}: {taken:?}, sequence {} is in use", self.current().doc.revision);
                 self.note(None);
             }
             Err(refused) => {
-                tracing::warn!("[ERROR] the catalogue of {shown} is refused ({}): {}; revision {} stays", refused.code, refused.detail, self.current().doc.revision);
+                tracing::warn!("[ERROR] the catalogue of {shown} is refused ({}): {}; sequence {} stays", refused.code, refused.detail, self.current().doc.revision);
                 self.note(Some(refused.clone()));
             }
         }

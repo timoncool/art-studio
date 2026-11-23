@@ -1,16 +1,16 @@
 //! The engines the program runs. An adapter crate is named here and nowhere else: a new engine is a new crate
 //! and one more entry of `build`. The order is the order the window shows them in.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use art_engine_api::{BackendId, Engine, ModelSet};
 
-/// Where the downloads put the engine's CUDA 12 build and the CUDA 12 runtime it needs, under the root.
+/// Where the shipped catalogue puts the engine's builds, under the root: what the tests lay out.
+#[cfg(test)]
 pub(crate) const SDCPP_CUDA12_DIR: &str = "models/engine/sd-cuda12";
-pub(crate) const CUDA12_RUNTIME_DIR: &str = "models/cuda12-runtime";
-/// The engine's Vulkan build, for cards without CUDA; taken when the CUDA build is not on the disk.
+#[cfg(test)]
 pub(crate) const SDCPP_VULKAN_DIR: &str = "models/engine/sd-vulkan";
 
 pub(crate) struct Entry {
@@ -26,14 +26,37 @@ fn test_engine_wanted() -> bool {
     cfg!(debug_assertions) || std::env::var("ART_STUDIO_MOCK_ENGINE").is_ok_and(|value| value == "1")
 }
 
-/// `root` is the folder the program keeps its downloads in: an engine's library is looked for under it.
 pub(super) fn build(root: &Path) -> Vec<Entry> {
+    if let Err(e) = super::builds::apply_pending(root, &|component, settings| super::builds::installed_commit(root, component, settings)) {
+        tracing::error!("[ERROR] an engine build was not swapped back, it stays as it is: {e}");
+    }
+    listed(root)
+}
+
+/// The engines of `build` as the folders hold them now, without swapping back a build a rollback waits for: what
+/// a question about the engines asks while they may be running.
+pub(super) fn listed(root: &Path) -> Vec<Entry> {
+    let settings = super::builds::Settings::load(root).unwrap_or_else(|e| {
+        tracing::error!("[ERROR] the engines' settings were not read, the engines stay on their own folders: {e}");
+        super::builds::Settings::default()
+    });
+    let own = settings.folders.get(art_engine_sdcpp::ENGINE_ID).map(|own| (own.backend, PathBuf::from(&own.dir)));
+    let at = root.to_path_buf();
+    // the catalogue in use lists an engine's builds in the order they are tried: the first whose library is on the
+    // disk; a person's own folder comes first
+    let listing = move || -> Vec<art_engine_sdcpp::Runtime> {
+        let published = super::builds::builds()
+            .iter()
+            .filter(|build| build.engine == art_engine_sdcpp::ENGINE_ID)
+            .map(|build| art_engine_sdcpp::Runtime { backend: build.backend, dir: at.join(build.dir), beside: build.beside.iter().map(|folder| at.join(folder)).collect() });
+        own.iter().map(|(backend, dir)| own_runtime(&at, *backend, dir)).chain(published).collect()
+    };
+    let runtimes = listing();
+    let home = root.to_path_buf();
+    let recipes = move || catalogue_recipes(&home);
     let mut all = vec![Entry {
         id: art_engine_sdcpp::ENGINE_ID.to_string(),
-        engine: Arc::new(art_engine_sdcpp::SdcppEngine::new(vec![
-            art_engine_sdcpp::Runtime { backend: BackendId::Cuda12, dir: root.join(SDCPP_CUDA12_DIR), beside: vec![root.join(CUDA12_RUNTIME_DIR)] },
-            art_engine_sdcpp::Runtime { backend: BackendId::Vulkan, dir: root.join(SDCPP_VULKAN_DIR), beside: Vec::new() },
-        ])),
+        engine: Arc::new(art_engine_sdcpp::SdcppEngine::new(runtimes).listing(Arc::new(listing)).recipes(Arc::new(recipes)).accepting(super::compat::is_accepted)),
         own_sets: Vec::new(),
     }];
     if test_engine_wanted() {
@@ -47,6 +70,64 @@ pub(super) fn build(root: &Path) -> Vec<Entry> {
     all
 }
 
+/// Whether a build of an engine of the list computes on a card.
+pub(super) fn any_on_a_card(entries: &[Entry]) -> bool {
+    entries.iter().any(|entry| super::arbiter::computes_on_a_card(&entry.engine.describe()))
+}
+
+fn own_runtime(root: &Path, backend: BackendId, dir: &Path) -> art_engine_sdcpp::Runtime {
+    // a folder of the person's own takes the runtimes the published build of its kind of computing takes
+    let beside = super::builds::builds()
+        .iter()
+        .find(|build| build.engine == art_engine_sdcpp::ENGINE_ID && build.backend == backend)
+        .map(|build| build.beside.iter().map(|folder| root.join(folder)).collect())
+        .unwrap_or_default();
+    art_engine_sdcpp::Runtime { backend, dir: dir.to_path_buf(), beside }
+}
+
+
+/// The families of the catalogue in use the engine runs by their recipe: a recipe this program reads, verified
+/// through the adapter, whose oldest release of the engine is not newer than a build on the disk.
+pub(crate) fn catalogue_recipes(root: &Path) -> Vec<art_engine_sdcpp::CatalogueRecipe> {
+    let doc = crate::families::doc();
+    let releases: Vec<&str> = doc.engines.get(art_engine_sdcpp::ENGINE_ID).map(|engine| engine.releases.iter().map(|release| release.version.as_str()).collect()).unwrap_or_default();
+    let settings = super::builds::Settings::load(root).unwrap_or_default();
+    // releases are listed newest first: a smaller place is a newer release
+    let newest_here = super::builds::builds()
+        .iter()
+        .filter(|build| build.engine == art_engine_sdcpp::ENGINE_ID)
+        .filter_map(|build| super::builds::installed_commit(root, build.component, &settings))
+        .filter_map(|commit| releases.iter().position(|release| commit.starts_with(release) || release.starts_with(commit.as_str())))
+        .min();
+    doc.families
+        .iter()
+        .filter(|family| family.engine == art_engine_sdcpp::ENGINE_ID)
+        .filter_map(|family| {
+            let recipe = family.recipe.as_ref().filter(|recipe| crate::families::recipe_supported(recipe))?;
+            if let Some(oldest) = &recipe.min_release {
+                let needed = releases.iter().position(|release| release == oldest)?;
+                if newest_here.is_none_or(|here| here > needed) {
+                    return None;
+                }
+            }
+            let verified = serde_json::from_value(recipe.verified.clone()).ok()?;
+            Some(art_engine_sdcpp::CatalogueRecipe { spec: recipe.spec.clone(), verified })
+        })
+        .collect()
+}
+
+/// Whether `dir` holds the library of the engine `engine` for `backend`; the reason when it does not.
+pub(crate) fn probe_folder(root: &Path, engine: &str, backend: BackendId, dir: &Path) -> Result<(), art_engine_api::Unavailable> {
+    if engine != art_engine_sdcpp::ENGINE_ID {
+        return Err(art_engine_api::Unavailable { code: "engine_not_registered".into(), detail: engine.to_string() });
+    }
+    let probe = art_engine_sdcpp::SdcppEngine::new(vec![own_runtime(root, backend, dir)]).accepting(super::compat::is_accepted);
+    match probe.describe().backends.into_iter().find_map(|found| found.unavailable) {
+        Some(reason) => Err(reason),
+        None => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -58,6 +139,19 @@ mod tests {
             assert_eq!(entry.engine.describe().id, entry.id);
             assert!(seen.insert(entry.id.clone()), "{} is registered twice", entry.id);
         }
+    }
+
+
+    #[test]
+    fn a_build_computes_on_a_card_once_its_library_is_on_disk() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(!any_on_a_card(&build(root.path())), "no engine library: the test engine computes on nothing that is a card");
+        let vulkan = root.path().join(SDCPP_VULKAN_DIR);
+        std::fs::create_dir_all(&vulkan).unwrap();
+        for name in ["stable-diffusion.dll", "libstable-diffusion.dylib", "libstable-diffusion.so"] {
+            std::fs::write(vulkan.join(name), b"").unwrap();
+        }
+        assert!(any_on_a_card(&build(root.path())), "the Vulkan build counts integrated graphics as a card");
     }
 
     #[test]

@@ -54,13 +54,19 @@ impl Localize for art_engine_api::EngineError {
                 t!("engine-out-of-memory", needed = gigabytes(*needed_bytes), budget = gigabytes(*budget_bytes))
             }
             EngineError::Cancelled => crate::jobs::CANCELLED.to_string(),
-            EngineError::Unavailable { code, detail } => t!("engine-unavailable", detail = format!("{code}: {detail}")),
+            EngineError::Unavailable { code, detail } => match crate::engines::failures::explain_engine(code, detail, crate::engines::failures::Distro::this_system()) {
+                Some(explained) => explained.text,
+                None => t!("engine-unavailable", detail = format!("{code}: {detail}")),
+            },
             EngineError::LoraNotMatching { path, family, .. } => t!("create-lora-not-matching", name = file_name_of(path), family = family.clone()),
             EngineError::LoraNotApplied { path } => t!("create-lora-not-applied", name = file_name_of(path)),
             EngineError::Backend { code, detail } if code == "device_lost" => t!("engine-device-lost", detail = detail.clone()),
             EngineError::Backend { code, detail } if code == "hires_not_applied" => t!("engine-hires-not-applied", detail = detail.clone()),
             EngineError::Backend { code, detail } if code == "upscale_unchanged" => t!("engine-upscale-unchanged", detail = detail.clone()),
-            EngineError::Backend { code, detail } => t!("engine-failed", detail = format!("{code}: {detail}")),
+            EngineError::Backend { code, detail } => match crate::engines::failures::explain_engine(code, detail, crate::engines::failures::Distro::this_system()) {
+                Some(explained) => explained.text,
+                None => t!("engine-failed", detail = format!("{code}: {detail}")),
+            },
         }
     }
 }
@@ -135,6 +141,27 @@ impl Localize for LlmError {
             }
             LlmError::CutShort { model, max_tokens } => t!("llm-cut-short", model = model.clone(), max_tokens = *max_tokens),
             LlmError::PromptCut { read, chars } => t!("llm-prompt-cut", read = *read, chars = *chars),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Localize;
+
+    #[test]
+    fn a_missing_model_file_is_named_with_its_path_and_what_to_do() {
+        let _language = crate::i18n::test_language("en");
+        let missing = art_engine_api::EngineError::MissingFile { path: "models/flux/ae.safetensors".into() };
+        assert_eq!(
+            missing.localize(),
+            "A file of the model is missing: models/flux/ae.safetensors. Download the model or the part this path names again in Models, or put the file back at this path, then try again."
+        );
+        for lang in crate::i18n::LANGUAGES {
+            crate::i18n::set_language(lang).unwrap();
+            let text = missing.localize();
+            let after = text.split_once("models/flux/ae.safetensors").map(|(_, after)| after.trim()).unwrap_or_default();
+            assert!(after.chars().count() > 20, "{lang}: the path is kept and an action follows it: {text}");
         }
     }
 }

@@ -1,4 +1,5 @@
 import { BASE, WINDOW_ID } from "./api";
+import type { TimingStep } from "./runPeak";
 
 /** What a model family can do through its engine: the zero value can do nothing. */
 export type Caps = {
@@ -43,9 +44,49 @@ export type Recipe = {
   source?: { work?: string; input?: string; of?: string; strength?: number }; mask?: PictureRef;
   upscale?: { factor: number }; extend?: Sides;
   references?: PictureRef[]; loras?: LoraRef[]; raw?: Record<string, unknown>;
+  /** Ids of styles that wrap the prompt when the pictures are queued, the first innermost. */
+  styles?: string[];
+  /** `random` writes each picture's text from its seed, `all` takes the ways the prompt can be written in order; the service default is `random`. */
+  variants?: "random" | "all";
+  /** What was typed when it is not the text that ran; a recipe that has it is final and repeated as it is. */
+  template?: string;
 };
 export type Plan = { fit: "fits" | "with_offload" | "does_not_fit"; vram_bytes: number; ram_bytes: number; seconds: number | null; strategy: string };
-export type Planned = { recipe: Recipe; plan: Plan };
+/** One way out of a memory problem (`Exit` of `engines/advice.rs`): `kind` says which field the click applies. */
+export type MemoryExit = {
+  /** Seconds of a picture after the exit, where a run on this computer measured them. */
+  seconds?: number; text: string;
+} & (
+  | { kind: "weights_to_ram" | "weights_from_disk"; setting: { key: string; value: string } }
+  | { kind: "smaller_size"; size: Size }
+  /** `setting` chooses the quantization for the family; it is downloaded first when not `installed`. */
+  | { kind: "smaller_quant"; setting: { key: string; value: string }; quant: { family: string; quant: string; bytes: number; installed: boolean } }
+  | { kind: "tiled_decode"; raw: { key: string; value: unknown } }
+);
+/** What stops a picture for lack of memory: which memory, when, and the ways out. */
+export type MemoryProblem = {
+  code: "model_larger_than_card" | "memory_short" | "work_memory" | "out_of_memory";
+  blocks: boolean; memory: "card" | "ram"; when: "loading" | "drawing" | "decoding";
+  needed_bytes: number; budget_bytes: number; text: string; exits: MemoryExit[];
+};
+/** A known cause from the symptom guide, in the window's language. */
+export type Symptom = { code: string; text: string };
+export type Planned = { recipe: Recipe; plan: Plan; problems: MemoryProblem[]; time_source: "measured" | "measured_other_start" | "engine" | "journal" | "unknown"; time_stale: boolean };
+/** The memory rules of the settings as the service reads them. */
+export type MemoryRules = { mode: "auto" | "ram" | "disk"; reserve_bytes: number; limit_bytes: number | null; idle: number | null; pin: boolean; weights: "quant" | "full" };
+export type MemoryCard = { index: number; name: string; total_bytes: number; free_bytes: number; shared: boolean; live: boolean; counted_total_bytes: number; counted_free_bytes: number };
+export type MemoryMeasure = { engine: string; set: string; backend: string; offload: boolean; calibrated: boolean; driver: string | null; stale: boolean; runs: number; last_at: number | null };
+export type ChosenQuant = { family: string; name: string; quant: string; in_use: boolean };
+export type MemoryStatus = {
+  rules: MemoryRules;
+  limits: { vram_reserve_mb: [number, number]; vram_limit_mb: [number, number]; idle_unload_seconds: [number, number] };
+  cards: MemoryCard[]; ram: { total_bytes: number; free_bytes: number }; budget: { card_bytes: number | null; ram_bytes: number };
+  status: { busy: boolean; loaded: { engine: string; set: string; family: string; vram_bytes: number | null; idle_seconds: number; pinned: boolean; unloads_in_seconds: number | null } | null };
+  driver: string | null; measures: MemoryMeasure[];
+  /** The quantization a person chose per family; `in_use` is false while its files are not on disk. */
+  quants: ChosenQuant[];
+  last_run: { set: string; planned_vram_bytes: number; peak_vram_bytes: number | null; peak_within: boolean | null; planned_seconds: number | null; seconds: number; time_within: boolean | null; symptom: Symptom | null } | null;
+};
 /** A picture an installed file keeps with the prompt and the settings it was made with. */
 export type AssetExample = { n: number; url: string; prompt: string | null; negative: string | null; params: Record<string, unknown>; width: number | null; height: number | null; adult_level: number };
 /** A file of the library the program holds: a model, a LoRA, a decoder, an upscaler. */
@@ -58,10 +99,13 @@ export type Asset = {
   triggers: { word: string; from: string }[]; description: string | null; cover: boolean; examples: AssetExample[]; problems: string[];
 };
 export type Unit = { index: number; job_id: string; seed: number };
-export type Task = { id: string; recipe: Recipe; units: Unit[] };
+/** `history_error`: the prompt history could not keep the prompt; the pictures are made anyway. */
+export type Task = { id: string; recipe: Recipe; units: Unit[]; history_error?: { code: string; detail: string } };
 export type WorkSummary = {
   id: string; created_at: number; width: number; height: number; prompt: string; operation: Operation;
   model: string; seed: number; parent: string | null; task: string | null; favorite: boolean; disliked: boolean;
+  /** The project the work was made in; absent for a work made outside one. */
+  project?: string | null;
 };
 /** A whole work as its sidecar keeps it; the recipe is the prepared one, with every field the model needs filled. */
 export type Work = {
@@ -72,7 +116,7 @@ export type Work = {
 };
 export type Size = { width: number; height: number };
 /** What a refusal carries beside its words: the size a model would take instead, the LoRA (an installed asset's id) a refusal is about. */
-export type Refusal = { code?: string; requested?: Size; alternative?: Size; asset?: string };
+export type Refusal = { code?: string; requested?: Size; alternative?: Size; asset?: string; problems?: MemoryProblem[]; symptoms?: Symptom[] };
 export type ArtJobEvent =
   | { type: "queued"; position: number }
   | { type: "running" }
@@ -85,13 +129,21 @@ export type ArtJobEvent =
 export class ArtError extends Error {
   code: string;
   refusal: Refusal;
-  constructor(code: string, detail: string, refusal: Refusal) {
+  /** The rest of the refusal's body: where in the text it went wrong, the name that is missing. */
+  details: PromptFault;
+  constructor(code: string, detail: string, refusal: Refusal, details: PromptFault = {}) {
     super(detail);
     this.name = "ArtError";
     this.code = code;
     this.refusal = refusal;
+    this.details = details;
   }
 }
+
+/** Where a fault of a prompt is: characters counted from 0 for `position`, from 1 for `line` and `column`; a fault inside a wildcard or a style has none of its own and names it. */
+export type PromptFault = { position?: number; line?: number; column?: number; name?: string; inner?: PromptFault & { error?: string; code?: string } };
+/** What `/prompts/random` answers: ready prompts and prompts that show the syntax, in `language`. */
+export type PromptSamples = { language: string; prompts: string[]; syntax: string[] };
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
@@ -100,29 +152,62 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(BASE + path, { ...init, headers });
   const text = await response.text();
   if (!response.ok) {
-    let body: { error?: string; detail?: string } & Refusal = {};
+    let body: { error?: string; detail?: string } & Refusal & PromptFault = {};
     try { body = JSON.parse(text) as typeof body; } catch { body = { detail: text }; }
-    throw new ArtError(body.error ?? `http_${response.status}`, body.detail ?? text, { code: body.error, requested: body.requested, alternative: body.alternative, asset: body.asset });
+    throw new ArtError(
+      body.error ?? `http_${response.status}`,
+      body.detail ?? text,
+      { code: body.error, requested: body.requested, alternative: body.alternative, asset: body.asset, problems: body.problems, symptoms: body.symptoms },
+      { position: body.position, line: body.line, column: body.column, name: body.name, inner: body.inner },
+    );
   }
   return JSON.parse(text) as T;
 }
 
 const post = <T,>(path: string, body: unknown) => call<T>(path, { method: "POST", body: JSON.stringify(body) });
 
+/** The queue as a whole: the picture in hand, how many wait, how many were taken out and are parked. */
+export type QueueState = { paused: boolean; running: string | null; cancelling: boolean; waiting: number; removed: number };
+/** Where an order puts a task: the front (ahead of everything), one place up or down, or after this many other waiting pictures. */
+export type QueuePlace = "top" | "up" | "down" | number;
+export type QueueUnitStatus = "queued" | "running" | "done" | "error" | "cancelled" | "interrupted" | "removed";
+/** A picture of a task as the service tells it now: `position` counts the picture in hand, `error` is the stable code and `error_text` its words. */
+export type QueueUnit = {
+  index: number; seed: number; job_id: string; status: QueueUnitStatus; work: string | null; error: string | null; error_text?: string;
+  stage?: string | null; pct?: number | null; eta_s?: number | null; position?: number | null; cancelling?: boolean;
+};
+export type QueueTaskStatus = "running" | "queued" | "removed" | "interrupted" | "failed" | "cancelled" | "done" | "broken";
+/** A task of the queue; a `broken` one has no recipe and no pictures, only the code and the words of what is wrong with its record. */
+export type QueueTask = {
+  id: string; status: QueueTaskStatus; count: number; units: QueueUnit[]; created_at?: number; stopping?: boolean; partial?: boolean;
+  counts?: Record<string, number>; eta_s?: number | null; recipe?: Recipe; code?: string; error_text?: string;
+};
 export const art = {
   models: () => call<{ models: ModelCard[] }>("/models").then((answer) => answer.models),
   plan: (recipe: Recipe) => post<Planned>("/tasks/plan", recipe),
+  memory: () => call<MemoryStatus>("/memory"),
+  /** Runs the model at three sizes; its plans are then made from what the runs took. */
+  calibrate: (model: string) => post<{ memory: MemoryStatus }>("/memory/calibrate", { model }).then((answer) => answer.memory),
+  /** Starts the download of one quantization of a family of the catalogue. */
+  installQuant: (family: string, quant: string) => post<unknown>("/families/install", { family, quant }),
   assets: (query: { kind?: Asset["kind"]; family?: string; text?: string } = {}) => {
     const given = Object.entries(query).filter(([, value]) => value).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
     return call<{ assets: Asset[] }>(`/assets${given.length ? `?${given.join("&")}` : ""}`).then((answer) => answer.assets);
   },
+  /** Ready prompts to start from and prompts that show the syntax; the service's language when `lang` is not given. */
+  randomPrompts: (query: { count?: number; lang?: string } = {}) => {
+    const given = Object.entries(query).filter(([, value]) => value != null).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
+    return call<PromptSamples>(`/prompts/random${given.length ? `?${given.join("&")}` : ""}`);
+  },
   assetCoverUrl: (id: string, full = false) => `${BASE}/assets/${encodeURIComponent(id)}/cover${full ? "?size=full" : ""}`,
   assetExampleUrl: (id: string, n: number, full = false) => `${BASE}/assets/${encodeURIComponent(id)}/examples/${n}${full ? "?size=full" : ""}`,
   /** `ahead` asks for the first place in the queue: the service reads it as `first`. */
-  create: (recipe: Recipe, options: { ahead?: boolean } = {}) => post<Task>("/tasks", options.ahead ? { ...recipe, first: true } : recipe),
-  works: (query: { limit?: number; before?: number; task?: string } = {}) => {
+  create: (recipe: Recipe, options: { ahead?: boolean; project?: string | null } = {}) =>
+    post<Task>("/tasks", { ...recipe, ...(options.ahead ? { first: true } : {}), ...(options.project ? { project: options.project } : {}) }),
+  /** `polled`: the window asks by itself to keep a screen current, which the hub counts as no feature. */
+  works: (query: { limit?: number; before?: number; task?: string; project?: string } = {}, polled = false) => {
     const given = Object.entries(query).filter(([, value]) => value != null).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
-    return call<{ works: WorkSummary[]; next: number | null }>(`/works${given.length ? `?${given.join("&")}` : ""}`);
+    return call<{ works: WorkSummary[]; next: number | null }>(`/works${given.length ? `?${given.join("&")}` : ""}`, polled ? { headers: { "x-hub-skip": "1" } } : {});
   },
   work: (id: string) => call<Work>(`/works/${encodeURIComponent(id)}`),
   deleteWork: (id: string, keepalive = false) => call<{ deleted: string }>(`/works/${encodeURIComponent(id)}`, { method: "DELETE", keepalive }),
@@ -130,6 +215,20 @@ export const art = {
   markWork: (id: string, marks: { favorite?: boolean; disliked?: boolean }) =>
     call<{ favorite: boolean; disliked: boolean }>(`/works/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(marks) }),
   cancelJob: (jobId: string) => post<unknown>(`/jobs/${encodeURIComponent(jobId)}/cancel`, {}),
+  queueTasks: () => call<{ tasks: QueueTask[]; queue: QueueState }>("/tasks"),
+  queuePause: () => post<QueueState>("/queue/pause", {}),
+  queueResume: () => post<QueueState>("/queue/resume", {}),
+  queueClearFinished: () => post<{ jobs: number; tasks: number }>("/jobs/clear", {}),
+  queueCancel: () => post<{ waiting_cancelled: number; running_stopping: string[]; queue: QueueState }>("/queue/cancel", {}),
+  queueSave: (path: string) => post<{ path: string; tasks: number }>("/queue/save", { path }),
+  taskStop: (id: string, when: "after_current" | "now") => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/stop`, { when }),
+  taskMove: (id: string, to: QueuePlace) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/move`, { to }),
+  taskRemove: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/remove`, {}),
+  taskRestore: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/restore`, {}),
+  taskRepeat: (id: string) => post<Task>(`/tasks/${encodeURIComponent(id)}/repeat`, {}),
+  taskRetry: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/retry`, {}),
+  taskContinue: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/continue`, {}),
+  taskDiscard: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/discard`, {}),
   /** Keeps a picture (PNG, JPEG or WebP bytes) as an input a recipe can name; the same bytes give the same id. */
   addInput: (picture: Blob) => call<Input>("/inputs", { method: "POST", body: picture, headers: { "Content-Type": picture.type || "application/octet-stream" } }),
   inputUrl: (id: string) => `${BASE}/inputs/${encodeURIComponent(id)}`,
@@ -137,7 +236,52 @@ export const art = {
   thumbUrl: (id: string, width: number) => `${BASE}/works/${encodeURIComponent(id)}/thumb?width=${width}`,
   /** The frame number keeps the address new, so the picture is read again when the frame changes. */
   previewUrl: (jobId: string, frame: number) => `${BASE}/jobs/${encodeURIComponent(jobId)}/preview?frame=${frame}`,
+  wildcards: (query: { text?: string; limit?: number } = {}) => call<WildcardList>(`/prompts/wildcards${queryOf(query)}`),
+  wildcard: (name: string) => call<WildcardFile>(`/prompts/wildcards/one${queryOf({ name })}`),
+  putWildcard: (name: string, values: string[]) => call<WildcardSaved>("/prompts/wildcards/one", { method: "PUT", body: JSON.stringify({ name, values }) }),
+  deleteWildcards: (names: string[]) => post<{ deleted: string[]; missing: string[] }>("/prompts/wildcards/delete", { names }),
+  importWildcards: (path: string, conflict: ImportConflict) => post<WildcardImport>("/prompts/wildcards/import", { path, conflict }),
+  styles: (query: { text?: string; favorites?: boolean } = {}) =>
+    call<{ styles: PromptStyle[] }>(`/prompts/styles${queryOf({ text: query.text, favorites: query.favorites ? "1" : undefined })}`).then((answer) => answer.styles),
+  createStyle: (style: { name: string; prompt?: string; negative?: string; params?: Record<string, unknown>; from_work?: string }) => post<PromptStyle>("/prompts/styles", style),
+  exportStyles: (format: "csv" | "json") => call<{ format: "csv" | "json"; count: number; text: string }>(`/prompts/styles/export${queryOf({ format })}`),
+  importStyles: (path: string) => post<{ created: string[]; skipped: string[]; failed: { name: string; code: string; detail: string }[] }>("/prompts/styles/import", { path }),
+  updateStyle: (id: string, patch: { name?: string; prompt?: string; negative?: string | null; params?: Record<string, unknown>; favorite?: boolean }) =>
+    call<PromptStyle>(`/prompts/styles/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  deleteStyle: (id: string) => call<{ deleted: string }>(`/prompts/styles/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  /** The cover of a style; the note it was made with and the count of previews finished in the window keep the address new when the cover is made again. */
+  styleCoverUrl: (style: Pick<PromptStyle, "id" | "cover">, revision = 0) => `${BASE}/prompts/styles/${encodeURIComponent(style.id)}/cover?rev=${encodeURIComponent(`${style.cover?.model ?? ""}|${style.cover?.subject ?? ""}|${revision}`)}`,
+  previewStyle: (id: string, ask: { model: string; subject?: string; seed?: number }) =>
+    post<{ style: string; task: Task }>(`/prompts/styles/${encodeURIComponent(id)}/preview`, ask),
+  compose: (ask: PromptAsk) => post<Composed>("/prompts/compose", ask),
+  variants: (ask: PromptAsk & { mode?: "all" | "random"; first?: number; count?: number }) => post<VariantList>("/prompts/variants", ask),
 };
+
+function queryOf(query: Record<string, string | number | undefined>): string {
+  const given = Object.entries(query).filter(([, value]) => value !== undefined && value !== "").map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
+  return given.length ? `?${given.join("&")}` : "";
+}
+
+export type WildcardList = { wildcards: { name: string; count: number }[]; total: number };
+export type WildcardFile = { name: string; values: string[] };
+export type WildcardSaved = { name: string; count: number; created: boolean };
+export type ImportConflict = "skip" | "replace" | "keep_both";
+export type WildcardImport = {
+  created: string[]; replaced: string[]; skipped: string[]; renamed: { from: string; to: string }[];
+  failed: { file: string; name: string | null; code: string; detail: string }[]; ignored: string[];
+};
+/** A style as the service lists it: text that wraps a prompt, with the picture it is shown by. */
+export type PromptStyle = {
+  id: string; name: string; prompt: string; negative?: string; params?: Record<string, unknown>;
+  builtin: boolean; favorite: boolean; has_cover: boolean;
+  cover?: { model: string; subject: string };
+  preview_job?: string;
+  preview_error?: { job: string; code: string; detail: string };
+};
+/** What a text is asked of the service with: the typed prompt, its negative part, the styles and the model that will make it. */
+export type PromptAsk = { prompt: string; negative?: string; styles?: string[]; model?: string; seed?: number };
+export type Composed = { seed: number; prompt: string; negative?: string; template?: string; negative_dropped?: string[] };
+export type VariantList = { total: number; capped: boolean; variants: { n: number; prompt: string; negative?: string }[]; negative_dropped?: string[] };
 
 /** Follows a job's events until it ends. Returns the function that stops following. */
 export function followJob(jobId: string, on: (event: ArtJobEvent) => void): () => void {
@@ -149,6 +293,20 @@ export function followJob(jobId: string, on: (event: ArtJobEvent) => void): () =
   };
   return () => source.close();
 }
+
+
+/** What the engines hold: whether a run is going and the model kept in memory, with the card memory the engine says it takes. */
+export type EnginesStatus = { busy: boolean; loaded: { engine: string; set: string; family: string; vram_bytes: number | null; idle_seconds: number } | null };
+
+const POLLED = { headers: { "x-hub-skip": "1" } };
+
+/** What the window's frame reads by itself to keep the status line current. */
+export const frameApi = {
+  engines: () => call<{ loaded: EnginesStatus }>("/engines", POLLED).then((answer) => answer.loaded),
+  queue: () => call<QueueState>("/queue", POLLED),
+  /** Every picture the service still keeps (it keeps the last 500), oldest first. */
+  timings: () => call<{ steps: TimingStep[] }>("/timings?last=500", POLLED).then((answer) => answer.steps),
+};
 
 export const ASPECTS = ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"] as const;
 export type Aspect = (typeof ASPECTS)[number];

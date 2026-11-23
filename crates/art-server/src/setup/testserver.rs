@@ -27,7 +27,20 @@ struct Expiry {
     alive: usize,
 }
 
-fn answer(mut stream: TcpStream, body: &[u8], ranged: bool, heads: &Mutex<Vec<String>>, expiry: Option<Expiry>) -> std::io::Result<()> {
+/// Writes `bytes`, in small pieces with a pause between them when `slow`, so that a test sees a download that is
+/// still coming whatever the speed limit in force.
+fn send_body(stream: &mut TcpStream, bytes: &[u8], slow: bool) -> std::io::Result<()> {
+    if !slow {
+        return stream.write_all(bytes);
+    }
+    for piece in bytes.chunks(65_536) {
+        stream.write_all(piece)?;
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    Ok(())
+}
+
+fn answer(mut stream: TcpStream, body: &[u8], ranged: bool, slow: bool, heads: &Mutex<Vec<String>>, expiry: Option<Expiry>, signature: Option<&[u8]>) -> std::io::Result<()> {
     let mut head = Vec::new();
     let mut byte = [0u8; 1];
     while !head.ends_with(b"\r\n\r\n") {
@@ -51,6 +64,10 @@ fn answer(mut stream: TcpStream, body: &[u8], ranged: bool, heads: &Mutex<Vec<St
         }
         return stream.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
     }
+    let body = match signature {
+        Some(signature) if head.lines().next().is_some_and(|line| line.split(' ').nth(1).is_some_and(|path| path.split(['?', '#']).next().is_some_and(|path| path.ends_with(".sig")))) => signature,
+        _ => body,
+    };
     let span = header(&head, "range: bytes=").filter(|_| ranged).and_then(|span| {
         let (first, last) = span.split_once('-')?;
         Some((first.parse::<usize>().ok()?, last.parse::<usize>().ok()?.min(body.len().saturating_sub(1))))
@@ -59,38 +76,54 @@ fn answer(mut stream: TcpStream, body: &[u8], ranged: bool, heads: &Mutex<Vec<St
         Some((first, last)) => {
             let part = &body[first..=last];
             write!(stream, "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {first}-{last}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len(), part.len())?;
-            stream.write_all(part)
+            send_body(&mut stream, part, slow)
         }
         None => {
             write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len())?;
-            stream.write_all(body)
+            send_body(&mut stream, body, slow)
         }
     }
 }
 
-fn serve_with(body: Vec<u8>, ranged: bool, expiry: Option<Expiry>) -> Served {
+fn serve_with(body: Vec<u8>, ranged: bool, slow: bool, expiry: Option<Expiry>) -> Served {
+    serve_signed_with(body, None, ranged, slow, expiry)
+}
+
+fn serve_signed_with(body: Vec<u8>, signature: Option<Vec<u8>>, ranged: bool, slow: bool, expiry: Option<Expiry>) -> Served {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/file.safetensors", listener.local_addr().unwrap());
     let heads = Arc::new(Mutex::new(Vec::new()));
     let seen = heads.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let (body, seen) = (body.clone(), seen.clone());
+            let (body, signature, seen) = (body.clone(), signature.clone(), seen.clone());
             std::thread::spawn(move || {
-                let _ = answer(stream, &body, ranged, &seen, expiry);
+                let _ = answer(stream, &body, ranged, slow, &seen, expiry, signature.as_deref());
             });
         }
     });
     Served { url, heads }
 }
 
+/// Serves `body`, and at any address ending in `.sig` its signature with the tests' key: a catalogue as it is
+/// published.
+pub(crate) fn serve_signed(body: Vec<u8>) -> Served {
+    let signature = crate::families::test_signature(&body).into_bytes();
+    serve_signed_with(body, Some(signature), false, false, None)
+}
+
 /// Serves `body` on a free loopback port until the test process ends.
 pub(crate) fn serve(body: Vec<u8>, ranged: bool) -> Served {
-    serve_with(body, ranged, None)
+    serve_with(body, ranged, false, None)
+}
+
+/// `serve`, writing the body piece by piece with pauses: a download of it takes a while at any speed.
+pub(crate) fn serve_slowly(body: Vec<u8>, ranged: bool) -> Served {
+    serve_with(body, ranged, true, None)
 }
 
 /// Serves `body` with Range support; an address under `/signed/` answers `alive` requests and then 403, as a
 /// signed link of a model site does when it runs out. Every other address keeps answering.
 pub(crate) fn serve_expiring(body: Vec<u8>, alive: usize) -> Served {
-    serve_with(body, true, Some(Expiry { alive }))
+    serve_with(body, true, false, Some(Expiry { alive }))
 }

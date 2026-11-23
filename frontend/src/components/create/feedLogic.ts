@@ -1,4 +1,6 @@
 import type { Recipe, Size, Work, WorkSummary } from "../../lib/art";
+import { pickKey } from "../../lib/keyStore";
+import type { KeyLike } from "../../lib/shortcuts";
 import type { Lineage, Marks } from "./createLogic";
 import type { TaskView, UnitView } from "./createStore";
 
@@ -99,32 +101,34 @@ export type FeedKey =
   | { do: "all" }
   | { do: "clear" };
 
-/** The keys of the feed that act on the picture of the focused cell, by physical key so any layout works. */
+/** The keys of the feed that act on the picture of the focused cell. */
 export type KeyedItem = "upscale" | "similar" | "edit";
-const ITEM_KEYS: Record<string, KeyedItem> = { KeyU: "upscale", KeyV: "similar", KeyE: "edit" };
 
-type KeyEvent = { key: string; code: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean };
-
-/** What a key does in the feed: the cells are walked with the arrows, marked with Space, opened with Enter. */
-export function feedKey(order: string[], focus: string | null, event: KeyEvent, hasSelection: boolean): FeedKey | null {
+/** What a key does in the feed, by the keys the table holds now: the cells are walked, marked and opened; Shift extends a walk. */
+export function feedKey(order: string[], focus: string | null, event: KeyLike, hasSelection: boolean): FeedKey | null {
   if (order.length === 0) return null;
   const at = focus ? order.indexOf(focus) : -1;
   const current = at >= 0 ? order[at] : order[0];
-  const ctrl = event.ctrlKey || event.metaKey;
-  if (event.altKey) return null;
-  if (!ctrl && !event.shiftKey && event.code in ITEM_KEYS) return { do: "item", item: ITEM_KEYS[event.code], id: current };
-  switch (event.key) {
-    case "ArrowDown": case "ArrowRight": return { do: "focus", id: order[Math.min(order.length - 1, at + 1)], extend: event.shiftKey };
-    case "ArrowUp": case "ArrowLeft": return { do: "focus", id: order[Math.max(0, at - 1)], extend: event.shiftKey };
-    case "Home": return { do: "focus", id: order[0], extend: event.shiftKey };
-    case "End": return { do: "focus", id: order[order.length - 1], extend: event.shiftKey };
-    case " ": return { do: "toggle", id: current };
-    case "Enter": return { do: "open", id: current };
-    case "Delete": return { do: "remove" };
-    case "Escape": return hasSelection ? { do: "clear" } : null;
-    default: return ctrl && event.code === "KeyA" ? { do: "all" } : null;
+  const hit = pickKey(event, FEED_KEYS, FEED_LOOSE);
+  if (hit === null) return null;
+  switch (hit.id) {
+    case "create-upscale": return { do: "item", item: "upscale", id: current };
+    case "create-vary": return { do: "item", item: "similar", id: current };
+    case "feed-to-canvas": return { do: "item", item: "edit", id: current };
+    case "feed-next": return { do: "focus", id: order[Math.min(order.length - 1, at + 1)], extend: hit.extend };
+    case "feed-prev": return { do: "focus", id: order[Math.max(0, at - 1)], extend: hit.extend };
+    case "feed-first": return { do: "focus", id: order[0], extend: hit.extend };
+    case "feed-last": return { do: "focus", id: order[order.length - 1], extend: hit.extend };
+    case "feed-mark": return { do: "toggle", id: current };
+    case "feed-open": return { do: "open", id: current };
+    case "feed-delete": return { do: "remove" };
+    case "feed-clear-selection": return hasSelection ? { do: "clear" } : null;
+    default: return { do: "all" };
   }
 }
+
+const FEED_KEYS: readonly string[] = ["create-upscale", "create-vary", "feed-to-canvas", "feed-next", "feed-prev", "feed-mark", "feed-open", "feed-delete", "feed-first", "feed-last", "feed-clear-selection", "feed-select-all"];
+const FEED_LOOSE: readonly string[] = ["feed-next", "feed-prev", "feed-mark", "feed-open", "feed-delete", "feed-first", "feed-last"];
 
 /** The finished works of the selected cells, in the feed's order. */
 export function worksOf(tasks: TaskView[], cells: string[]): string[] {

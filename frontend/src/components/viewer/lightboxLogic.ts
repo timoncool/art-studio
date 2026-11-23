@@ -1,4 +1,6 @@
 import { art, type WorkSummary } from "../../lib/art";
+import { keysOf } from "../../lib/keyStore";
+import { comboOf, type KeyLike } from "../../lib/shortcuts";
 import type { TaskView, UnitView } from "../create/createStore";
 
 export const MAX_ZOOM = 8;
@@ -13,32 +15,32 @@ const NO_ROOM: Room = { top: 0, right: 0, bottom: 0, left: 0 };
 export const ROOM: Room = { top: 56, right: 24, bottom: 24, left: 24 };
 
 export type KeyAction =
-  | "prev" | "next" | "zoomIn" | "zoomOut" | "fit" | "actual" | "fullscreen" | "panel" | "compare" | "strip" | "upscale"
+  | "prev" | "next" | "zoomIn" | "zoomOut" | "fit" | "actual" | "panel" | "compare" | "strip" | "upscale"
   | "repeatAll" | "repeatNoSeed" | "repeatPrompt" | "repeatSeed" | "repeatSize";
-type KeyFields = { key: string; code: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey?: boolean };
 
-const REPEATS: Record<string, KeyAction> = { KeyA: "repeatAll", KeyR: "repeatNoSeed", KeyP: "repeatPrompt", KeyS: "repeatSeed", KeyD: "repeatSize" };
+const VIEWER_KEYS: readonly (readonly [string, KeyAction])[] = [
+  ["viewer-prev", "prev"], ["viewer-next", "next"], ["viewer-zoom-in", "zoomIn"], ["viewer-zoom-out", "zoomOut"], ["viewer-fit", "fit"],
+  ["viewer-actual", "actual"], ["viewer-panel", "panel"], ["viewer-compare", "compare"], ["viewer-strip", "strip"], ["viewer-upscale", "upscale"],
+  ["viewer-repeat-all", "repeatAll"], ["viewer-repeat-no-seed", "repeatNoSeed"], ["viewer-repeat-prompt", "repeatPrompt"],
+  ["viewer-repeat-seed", "repeatSeed"], ["viewer-repeat-size", "repeatSize"],
+];
+
+// The keys that type "+" and "-" with Shift on a US layout also zoom.
+const SAME_KEY: Record<string, string> = { "=": "+", _: "-" };
+
+function viewerPressed(event: KeyLike, id: string): boolean {
+  const combo = comboOf(event);
+  if (combo === null) return false;
+  const keys = keysOf(id);
+  return keys.includes(combo) || keys.includes(SAME_KEY[combo] ?? "");
+}
 
 /** Whether the key is the one held to show the original. */
-export const isOriginalKey = (event: { key: string; code: string }) => event.key === "\\" || event.code === "Backslash";
+export const isOriginalKey = (event: KeyLike) => viewerPressed(event, "viewer-original");
 
-/** The viewer's action for a key event, or null; Shift matters only for the repeat keys, Ctrl, Meta and Alt always cancel. */
-export function keyAction(event: KeyFields): KeyAction | null {
-  if (event.ctrlKey || event.metaKey || event.altKey) return null;
-  const { key, code } = event;
-  if (event.shiftKey && REPEATS[code]) return REPEATS[code];
-  if (key === "c" || key === "C" || code === "KeyC") return "compare";
-  if (key === "t" || key === "T" || code === "KeyT") return "strip";
-  if (key === "u" || key === "U" || code === "KeyU") return "upscale";
-  if (key === "ArrowLeft" || code === "ArrowLeft") return "prev";
-  if (key === "ArrowRight" || code === "ArrowRight") return "next";
-  if (key === "+" || key === "=" || code === "Equal" || code === "NumpadAdd") return "zoomIn";
-  if (key === "-" || key === "_" || code === "Minus" || code === "NumpadSubtract") return "zoomOut";
-  if (key === "0" || code === "Digit0" || code === "Numpad0") return "fit";
-  if (key === "1" || code === "Digit1" || code === "Numpad1") return "actual";
-  if (key === "f" || key === "F" || code === "KeyF") return "fullscreen";
-  if (key === "i" || key === "I" || code === "KeyI") return "panel";
-  return null;
+/** The viewer's action for a key event by the keys of the viewer area now, or null. */
+export function keyAction(event: KeyLike): KeyAction | null {
+  return VIEWER_KEYS.find(([id]) => viewerPressed(event, id))?.[1] ?? null;
 }
 
 /** What the lightbox shows of a picture; every field but the file and its size may be absent. */

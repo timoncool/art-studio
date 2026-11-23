@@ -33,13 +33,41 @@ export interface HubState {
 
 const CHANGED = "art:hub-changed";
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(`${BASE}${path}`, init);
-  if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
-  return (await r.json()) as T;
+/** A refusal of a hub route: the service's text (what happened, what to do) with its code in brackets. */
+export class HubError extends Error {
+  code: string;
+  detail: string;
+  constructor(code: string, detail: string) {
+    super(`${detail} (${code})`);
+    this.code = code;
+    this.detail = detail;
+  }
 }
 
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(`${BASE}${path}`, init);
+  if (r.ok) return (await r.json()) as T;
+  const text = await r.text();
+  let body: { code?: unknown; error?: unknown; detail?: unknown } | null;
+  try { body = JSON.parse(text) as { code?: unknown; error?: unknown; detail?: unknown }; } catch { body = null; }
+  const code = typeof body?.code === "string" ? body.code : typeof body?.error === "string" ? body.error : `http_${r.status}`;
+  const detail = typeof body?.detail === "string" ? body.detail : body ? "" : text;
+  throw new HubError(code, detail || path);
+}
+
+export const HUB_CHANGED = CHANGED;
 export const hubChanged = (): void => { window.dispatchEvent(new Event(CHANGED)); };
+
+/** The statistics box of the first run: what the person did to it, else what is already recorded (ticked only after an answer). */
+export const statsBoxValue = (telemetry: HubState["telemetry"] | undefined, touched: boolean | null): boolean =>
+  touched ?? (telemetry ? telemetry.acknowledged && telemetry.enabled : false);
+
+/** What leaving the first run records: the box when the person changed it, "off" when nothing was ever answered, nothing otherwise (and nothing until the state is known, nothing while the environment turns statistics off). */
+export const statsToRecord = (telemetry: HubState["telemetry"] | undefined, touched: boolean | null): boolean | null => {
+  if (!telemetry || telemetry.disabledByEnv) return null;
+  if (touched !== null) return touched;
+  return telemetry.acknowledged ? null : false;
+};
 
 export const setTelemetry = (enabled: boolean, acknowledge = false) =>
   call<HubState["telemetry"]>("/v1/hub/telemetry", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled, acknowledge }) });
