@@ -120,6 +120,9 @@ pub(super) async fn task_create(State(state): State<AppState>, Json(mut body): J
         Ok(first) => first,
         Err(fail) => return fail.into_response(),
     };
+    if body.get("kind").and_then(Value::as_str) == Some("region_edit") {
+        return super::region_api::repeat(&state, body, project).await;
+    }
     let recipe = match recipe_of(body) {
         Ok(recipe) => recipe,
         Err(fail) => return fail.into_response(),

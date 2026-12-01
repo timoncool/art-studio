@@ -175,6 +175,8 @@ The chosen model must advertise native masks or edit by words with a reference; 
 models. Unsupported modes, unconfigured ladder LoRAs and invalid selections are refused. `remove` requires
 a point inside the selection and is refused with `region_detector_unavailable` until a detector is wired.
 `extend` takes an already padded source and a supplied mask; it does not add bounds.
+To replay a region work from `work_get`, pass its recipe's `source_work`, `mask_input`, `operation`, `options`,
+`area`, and, when present, `point` and `ladder_lora` to `region_edit`. Leave out review and attempt metadata.
 
 1. `image_models`: choose a model that can run here; its `caps`, `defaults` and `size` say what a recipe may ask.
    A model with `unavailable.code` `not_installed` is not on the disk yet: its `components` are the ids to pass

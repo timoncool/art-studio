@@ -28,6 +28,7 @@ impl Engine for LadderEngine {
     fn describe(&self) -> EngineManifest {
         let mut manifest = self.mock.describe();
         manifest.id = ENGINE.into();
+        manifest.version = if self.mock.loaded().is_some() { "installed-build" } else { "compiled-pin" }.into();
         let family = &mut manifest.families[0];
         family.defaults.width = NATIVE_SIDE;
         family.defaults.height = NATIVE_SIDE;
@@ -84,6 +85,14 @@ impl Engine for LadderEngine {
             assert_eq!((mask.width, mask.height, mask.channels), (picture.width, picture.height, 1));
             assert!(mask.data.contains(&255));
             assert!(request.references.is_empty());
+            if request.prompt == "two contrasting panes" {
+                for (index, (pixel, &covered)) in picture.data.chunks_exact_mut(3).zip(&mask.data).enumerate() {
+                    if covered != 0 {
+                        let shade = if index % (request.width as usize) < request.width as usize / 2 { 125 } else { 210 };
+                        pixel.fill(shade);
+                    }
+                }
+            }
         }
         Ok(Output {
             image: picture, seed: request.seed, timings: Timings { load_ms: 1, steps_ms: 2, decode_ms: 3 },
@@ -135,6 +144,46 @@ fn spec(operation: RegionOperation, softness: u32) -> RegionSpec {
 
 fn progress() -> ProgressFn {
     Arc::new(|_| {})
+}
+
+#[tokio::test]
+async fn an_add_keeps_generated_contrast_on_a_flat_background_and_records_the_loaded_engine() {
+    let root = tempfile::tempdir().unwrap();
+    let (deps, _) = deps(root.path(), true, false);
+    let (_, selection) = scene();
+    let source = Pixels::filled(SIDE, SIDE, 4, 64);
+    let mut spec = spec(RegionOperation::Add, 0);
+    spec.options.prompt = "two contrasting panes".into();
+    assert_eq!(deps.engines.version_named(ENGINE).as_deref(), Some("compiled-pin"));
+    let run = super::run_region(&deps, &source, &selection, &spec, &progress()).unwrap();
+    assert!(run.accepted, "{:?}", run.attempts);
+    let left = run.image.pixel(POINT.0 - 3, POINT.1)[0];
+    let right = run.image.pixel(POINT.0 + 3, POINT.1)[0];
+    assert!(right > left + 40 && left > 64, "generated contrast: {left}, {right}");
+    assert_eq!(run.image.pixel(0, 0), source.pixel(0, 0));
+    assert_eq!(run.origin.engine_version, "installed-build");
+}
+
+#[test]
+fn local_feathering_matches_full_canvas_weights_at_internal_and_canvas_edges() {
+    let size = (256, 248);
+    for (x, y) in [(0, 5), (125, 124)] {
+        let mut data = vec![0; (size.0 * size.1) as usize];
+        for row in y..y + 12 {
+            let start = (row * size.0 + x) as usize;
+            data[start..start + 12].fill(255);
+        }
+        let selection = Mask::new(size.0, size.1, data).unwrap();
+        for (softness, strength) in [(8, 1.0), (16, 0.6)] {
+            let settings = AreaSettings { softness, ..Default::default() };
+            let bounds = area(&selection, &settings).bounds().unwrap();
+            let expected = blend_weights(&selection, &settings, strength);
+            let local = local_weights(&selection, bounds, &settings, strength).unwrap();
+            assert_eq!(local.size, (bounds.2, bounds.3));
+            assert!(local.data.len() < selection.data().len());
+            assert_eq!(local.data, rect_data(&expected.data, size.0, bounds));
+        }
+    }
 }
 
 #[tokio::test]
@@ -261,4 +310,33 @@ async fn runtime_error_does_not_try_the_next_step_or_publish() {
     assert_eq!(done["error_details"]["code"], "engine_failed", "{done}");
     assert_eq!(*engine.calls.lock().unwrap(), [Operation::Fill]);
     assert_eq!(deps.library.list(&Query { limit: 10, with_purposes: true, ..Default::default() }).unwrap().works.len(), 1);
+}
+
+#[tokio::test]
+async fn queued_geometry_error_keeps_requested_and_alternative_dimensions() {
+    let root = tempfile::tempdir().unwrap();
+    let (deps, engine) = deps(root.path(), true, false);
+    let work = deps.library.add(NewWork {
+        image: Pixels::filled(1, SIDE, 4, 64), shared_text: String::new(),
+        recipe: json!({ "model": MODEL }), prompt: "narrow source".into(), operation: "create".into(),
+        origin: Origin {
+            engine: ENGINE.into(), engine_version: "test".into(), model: MODEL.into(), family: "mock".into(),
+            place: "local".into(), seed: 7, settings: Default::default(),
+        },
+        timings: Timings::default(), parent: None, task: None, project: None, purpose: None,
+    }).unwrap();
+    let mut data = vec![0; SIDE as usize];
+    data[128] = 255;
+    let selection = Mask::new(1, SIDE, data).unwrap();
+    let mut spec = spec(RegionOperation::Fill, 0);
+    spec.settings.context = RegionContext::Whole;
+    let job = enqueue_region(&deps, work.id, None, selection, spec).await.unwrap();
+    let done = deps.jobs.wait(&job, 10).await.unwrap();
+    assert_eq!(done["status"], "error", "{done}");
+    assert_eq!(done["error_details"], json!({
+        "code": "geometry_refused",
+        "requested": {"width": 8, "height": NATIVE_SIDE},
+        "alternative": {"width": 64, "height": NATIVE_SIDE},
+    }));
+    assert!(engine.calls.lock().unwrap().is_empty());
 }
