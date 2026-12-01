@@ -22,7 +22,6 @@ mod models;
 mod netpolicy;
 mod platform;
 mod projects;
-#[cfg_attr(not(test), expect(dead_code, reason = "wired by art-region-pipe"))]
 mod region;
 mod prompts;
 mod runs;

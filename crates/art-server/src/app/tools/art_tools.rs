@@ -4,7 +4,7 @@
 use axum::http::Method;
 use serde_json::{json, Map, Value};
 
-use super::{get, given, id_only, ids, nothing, object, post, query, segment, send, text, Tool};
+use super::{body_without, get, given, id_only, ids, nothing, object, pid, post, query, segment, send, text, Tool};
 
 fn recipe_properties() -> Value {
     json!({
@@ -197,6 +197,60 @@ pub(super) fn tools() -> Vec<Tool> {
                 }
                 post("/tasks".into(), body)
             },
+        },
+        Tool {
+            name: "region_edit",
+            description: "Queue a crop, redraw and stitch of a white mask on a library work. Wait on job_id with studio_wait; the result names the new work and reports accepted or to_check, with attempts and measurements. Remove requires a detector; Extend takes an already padded work.",
+            schema: || object(json!({
+                "source_work": { "type": "string", "description": "the library work to edit" },
+                "mask_input": { "type": "string", "description": "input_add id of the white-coverage mask, the size of the source" },
+                "pid": pid(),
+                "operation": { "type": "string", "enum": ["remove", "fill", "add", "replace", "edit", "extend", "refine"] },
+                "options": {
+                    "type": "object", "required": ["model", "strength"], "additionalProperties": false,
+                    "properties": {
+                        "model": { "type": "string" }, "prompt": { "type": "string", "default": "" },
+                        "negative": { "type": "string" },
+                        "strength": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+                        "steps": { "type": "integer", "minimum": 1 }, "seed": { "type": "integer", "minimum": 0 },
+                        "guidance": { "type": "number" }, "sampler": { "type": "string" },
+                        "scheduler": { "type": "string" },
+                        "loras": { "type": "array", "items": {
+                            "type": "object", "required": ["asset"], "additionalProperties": false,
+                            "properties": {
+                                "asset": { "type": "string" },
+                                "weight": { "type": "number", "minimum": -4, "maximum": 4 }
+                            }
+                        }},
+                        "raw": { "type": "object" }
+                    }
+                },
+                "area": {
+                    "type": "object", "additionalProperties": false,
+                    "properties": {
+                        "expansion": { "type": "integer", "minimum": 0, "default": 4 },
+                        "blend": { "type": "integer", "minimum": 0, "default": 25 },
+                        "softness": { "type": "integer", "minimum": 0, "default": 0 },
+                        "context": { "type": "string", "enum": ["auto", "selection_bounds", "whole"], "default": "auto" },
+                        "each_area": { "type": "boolean", "default": false }
+                    }
+                },
+                "point": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 2, "maxItems": 2,
+                    "description": "Remove only: x, y of a pixel inside the selection" },
+                "ladder_lora": { "type": "string", "description": "local asset for an explicitly configured family-specific removal or inpaint step" }
+            }), &["source_work", "mask_input", "operation", "options"]),
+            call: |args| post("/region/edit".into(), body_without(args, &[])),
+        },
+        Tool {
+            name: "region_review_list",
+            description: "List only To check records from region editing. Filter by source work id and paginate with before from next. Use work_get for the latest failed check and all attempts.",
+            schema: || object(json!({
+                "source_work": { "type": "string" }, "before": { "type": "integer" },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
+            }), &[]),
+            call: |args| get(format!("/region/review{}", query(&[
+                ("source_work", given(args, "source_work")), ("before", given(args, "before")), ("limit", given(args, "limit")),
+            ]))),
         },
         Tool {
             name: "job_preview",

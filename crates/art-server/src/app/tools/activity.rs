@@ -49,6 +49,7 @@ pub(super) const JOURNAL: &[(&str, &str, &str)] = &[
     ("task_repeat", "create", "image"),
     ("task_duplicate", "create", "image"),
     ("image_create", "create", "image"),
+    ("region_edit", "create", "image"),
     ("work_delete", "delete", "image"),
     ("work_mark", "update", "image"),
     ("wildcard_put", "update", "wildcard"),

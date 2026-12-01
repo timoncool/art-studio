@@ -14,8 +14,8 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 pub(crate) use preview::Previews;
-pub(crate) use recipe::{new_seed, Recipe};
-use recipe::{prepare, seed_of, LoraNote, Op, Prepared};
+pub(crate) use recipe::{new_seed, prepare_canvas_request, seed_of, LoraRef, Recipe};
+use recipe::{prepare, LoraNote, Op, Prepared};
 pub(crate) use tasks::{
     clear_finished as clear_history, discard as discard_task, duplicate as duplicate_task, list as list_tasks, move_task, remove_task, repeat as repeat_task,
     restore_task, load_queue, save_queue, resume as resume_task, retry as retry_task, stop as stop_task, view_of as task_view, TaskError, Tasks,

@@ -287,6 +287,7 @@ fn works_query(asked: &[(String, String)]) -> Result<(library::Query, bool), Fai
         min_width: size("min_width")?,
         min_height: size("min_height")?,
         parent: id("parent")?,
+        purpose: None,
         with_purposes,
     }, with_facets))
 }

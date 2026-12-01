@@ -160,6 +160,22 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 
 ## Making a picture
 
+Use `region_edit` to redraw a selection on a library work without changing the source or the pixels outside the
+redraw area. Give it a white-coverage mask of the same size from `input_add`, for example:
+
+```json
+{"source_work":"<work id>","mask_input":"<input id>","operation":"fill","options":{"model":"flux3-klein","prompt":"weathered brick","strength":1},"area":{"context":"auto","each_area":false}}
+```
+
+Wait with `studio_wait` on the returned `job_id`. The result identifies the new work and its checks:
+`accepted` is an edit; `to_check` is a review work with the original pixels, not a failed candidate.
+List reviews with `region_review_list` (for example, `{"source_work":"<work id>","limit":20}`) and open one
+with `work_get` to see the latest failed check and all attempts. Pass the page's `next` as `before` to continue.
+The chosen model must advertise native masks or edit by words with a reference; the service never switches
+models. Unsupported modes, unconfigured ladder LoRAs and invalid selections are refused. `remove` requires
+a point inside the selection and is refused with `region_detector_unavailable` until a detector is wired.
+`extend` takes an already padded source and a supplied mask; it does not add bounds.
+
 1. `image_models`: choose a model that can run here; its `caps`, `defaults` and `size` say what a recipe may ask.
    A model with `unavailable.code` `not_installed` is not on the disk yet: its `components` are the ids to pass
    to `models_download` (a job; `studio_wait`), after which it can run. Downloads are large: say the size

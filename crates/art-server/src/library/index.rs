@@ -231,6 +231,7 @@ pub(crate) struct Query {
     pub(crate) min_width: Option<u32>,
     pub(crate) min_height: Option<u32>,
     pub(crate) parent: Option<String>,
+    pub(crate) purpose: Option<String>,
     /// Also the works the program made for its own sake (style previews).
     pub(crate) with_purposes: bool,
 }
@@ -275,7 +276,10 @@ impl Facet {
 fn conditions(query: &Query, except: Option<Facet>, before: Option<i64>) -> Result<(String, Vec<Value>), LibraryError> {
     let mut clauses = Vec::new();
     let mut values = Vec::new();
-    if !query.with_purposes {
+    if let Some(purpose) = &query.purpose {
+        clauses.push("purpose = ?");
+        values.push(purpose.clone().into());
+    } else if !query.with_purposes {
         clauses.push("purpose IS NULL");
     }
     if let Some(text) = query.text.as_deref().filter(|text| !text.trim().is_empty()) {

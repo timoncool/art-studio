@@ -3,19 +3,150 @@
 mod area;
 mod checks;
 mod cut;
+mod pipeline;
 mod stitch;
 #[cfg(test)]
 mod tests;
 
-#[cfg_attr(not(test), expect(unused_imports, reason = "wired by art-region-pipe"))]
 pub(crate) use self::{
     area::{area, blend_weights, extent, grow, AreaSettings, Mask, Weights},
     checks::{removed, seamless, untouched_outside, CheckResult},
     cut::{crop, plan_cut, uncrop, Context, Cut},
     stitch::{match_colour, stitch},
 };
+pub(crate) use pipeline::{
+    enqueue_region, read_selection, run_region, REVIEW_PURPOSE,
+};
 
-use art_engine_api::Pixels;
+
+use crate::{app::Localize, create::CreateError, library::LibraryError};
+
+use art_engine_api::{Pixels, Timings};
+use serde::{ser::SerializeStruct, Deserialize, Serialize, Serializer};
+use serde_json::{Map, Value};
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RegionOperation {
+    Remove,
+    Fill,
+    Add,
+    Replace,
+    Edit,
+    Extend,
+    Refine,
+}
+
+impl RegionOperation {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Remove => "remove",
+            Self::Fill => "fill",
+            Self::Add => "add",
+            Self::Replace => "replace",
+            Self::Edit => "edit",
+            Self::Extend => "extend",
+            Self::Refine => "refine",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RegionContext {
+    #[default]
+    Auto,
+    SelectionBounds,
+    Whole,
+}
+
+impl From<RegionContext> for Context {
+    fn from(context: RegionContext) -> Self {
+        match context {
+            RegionContext::Auto => Self::Auto,
+            RegionContext::SelectionBounds => Self::SelectionBounds,
+            RegionContext::Whole => Self::Whole,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct RegionSettings {
+    pub(crate) expansion: u32,
+    pub(crate) blend: u32,
+    pub(crate) softness: u32,
+    pub(crate) context: RegionContext,
+    pub(crate) each_area: bool,
+}
+
+impl Default for RegionSettings {
+    fn default() -> Self {
+        let AreaSettings { expansion, blend, softness } = AreaSettings::default();
+        Self { expansion, blend, softness, context: RegionContext::default(), each_area: false }
+    }
+}
+
+impl From<&RegionSettings> for AreaSettings {
+    fn from(settings: &RegionSettings) -> Self {
+        Self { expansion: settings.expansion, blend: settings.blend, softness: settings.softness }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RegionOptions {
+    pub(crate) model: String,
+    #[serde(default)]
+    pub(crate) prompt: String,
+    pub(crate) negative: Option<String>,
+    pub(crate) strength: f32,
+    pub(crate) steps: Option<u32>,
+    pub(crate) seed: Option<u64>,
+    pub(crate) guidance: Option<f32>,
+    pub(crate) sampler: Option<String>,
+    pub(crate) scheduler: Option<String>,
+    #[serde(default)]
+    pub(crate) loras: Vec<crate::create::LoraRef>,
+    #[serde(default)]
+    pub(crate) raw: Map<String, Value>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct RegionSpec {
+    pub(crate) operation: RegionOperation,
+    pub(crate) settings: RegionSettings,
+    pub(crate) options: RegionOptions,
+    pub(crate) point: Option<(u32, u32)>,
+    pub(crate) ladder_lora: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct RegionAttempt {
+    pub(crate) step: &'static str,
+    pub(crate) checks: Vec<CheckResult>,
+}
+
+impl Serialize for CheckResult {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut check = serializer.serialize_struct("CheckResult", 4)?;
+        check.serialize_field("name", self.name)?;
+        check.serialize_field("passed", &self.passed)?;
+        check.serialize_field("value", &self.value)?;
+        check.serialize_field("limit", &self.limit)?;
+        check.end()
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct RegionRun {
+    pub(crate) image: Pixels,
+    pub(crate) accepted: bool,
+    pub(crate) attempts: Vec<RegionAttempt>,
+    pub(crate) recipe: Value,
+    pub(crate) origin: crate::library::Origin,
+    pub(crate) timings: Timings,
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct RegionError {
@@ -24,6 +155,14 @@ pub(crate) struct RegionError {
 }
 
 impl RegionError {
+    pub(crate) fn invalid(detail: impl Into<String>) -> Self {
+        Self { code: "region_invalid", detail: detail.into() }
+    }
+
+    pub(crate) fn failed(detail: impl Into<String>) -> Self {
+        Self { code: "region_failed", detail: detail.into() }
+    }
+
     fn empty_selection() -> Self {
         Self { code: "region_empty_selection", detail: "The selection has no covered pixels".into() }
     }
@@ -44,6 +183,32 @@ impl std::fmt::Display for RegionError {
 }
 
 impl std::error::Error for RegionError {}
+
+impl Localize for RegionError {
+    fn localize(&self) -> String {
+        match self.code {
+            "region_unsupported" => t!("region-unsupported", detail = self.detail.clone()),
+            "region_detector_unavailable" => t!("region-detector-unavailable", detail = self.detail.clone()),
+            "region_invalid" | "region_empty_selection" | "region_size_mismatch" | "region_too_small" | "region_bad_channels" => {
+                t!("region-invalid", detail = self.detail.clone())
+            }
+            "region_failed" => t!("region-failed", detail = self.detail.clone()),
+            _ => self.detail.clone(),
+        }
+    }
+}
+
+impl From<CreateError> for RegionError {
+    fn from(error: CreateError) -> Self {
+        Self { code: error.code(), detail: error.localize() }
+    }
+}
+
+impl From<LibraryError> for RegionError {
+    fn from(error: LibraryError) -> Self {
+        CreateError::Library(error).into()
+    }
+}
 
 fn pixel_count((width, height): (u32, u32)) -> Option<usize> {
     if width == 0 || height == 0 {
