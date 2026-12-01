@@ -45,6 +45,87 @@ fn recipe_properties() -> Value {
     })
 }
 
+fn region_options() -> Value {
+    json!({
+        "type": "object", "required": ["model", "strength"], "additionalProperties": false,
+        "properties": {
+            "model": { "type": "string" }, "prompt": { "type": "string", "default": "" },
+            "negative": { "type": "string" },
+            "strength": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+            "steps": { "type": "integer", "minimum": 1 }, "seed": { "type": "integer", "minimum": 0 },
+            "guidance": { "type": "number" }, "sampler": { "type": "string" },
+            "scheduler": { "type": "string" },
+            "loras": { "type": "array", "items": {
+                "type": "object", "required": ["asset"], "additionalProperties": false,
+                "properties": {
+                    "asset": { "type": "string" },
+                    "weight": { "type": "number", "minimum": -4, "maximum": 4 }
+                }
+            }},
+            "raw": { "type": "object" }
+        }
+    })
+}
+
+fn region_area() -> Value {
+    json!({
+        "type": "object", "additionalProperties": false,
+        "properties": {
+            "expansion": { "type": "integer", "minimum": 0, "default": 4 },
+            "blend": { "type": "integer", "minimum": 0, "default": 25 },
+            "softness": { "type": "integer", "minimum": 0, "default": 0 },
+            "context": { "type": "string", "enum": ["auto", "selection_bounds", "whole"], "default": "auto" },
+            "each_area": { "type": "boolean", "default": false }
+        }
+    })
+}
+
+fn text_mask_schema() -> Value {
+    let mut schema = object(json!({
+        "width": { "type": "integer", "minimum": 1, "maximum": 8192 },
+        "height": { "type": "integer", "minimum": 1, "maximum": 8192 },
+        "text": { "type": "string", "description": "text as typed, up to 4096 UTF-8 bytes; line breaks are kept" },
+        "x": { "type": "integer", "minimum": i32::MIN, "maximum": i32::MAX },
+        "y": { "type": "integer", "minimum": i32::MIN, "maximum": i32::MAX },
+        "box_width": { "type": "integer", "minimum": 1, "maximum": 8192 },
+        "font": { "type": "object", "required": ["family"], "additionalProperties": false, "properties": {
+            "family": { "type": "string", "description": "Onest or an installed family" },
+            "file_path": { "type": "string", "description": "select the face only from this local font file, up to 32 MiB" }
+        }},
+        "size": { "type": "number", "minimum": 1, "maximum": 512, "description": "glyph size in pixels" },
+        "weight": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 400 },
+        "italic": { "type": "boolean", "default": false },
+        "align": { "type": "string", "enum": ["left", "center", "right"], "default": "left" },
+        "letter_spacing": { "type": "number", "minimum": -512, "maximum": 512, "default": 0, "description": "additional spacing in pixels" },
+        "line_spacing": { "type": "number", "minimum": 0.25, "maximum": 8, "default": 1.3, "description": "line height as a multiple of glyph size" },
+        "outline_px": { "type": "integer", "minimum": 0, "maximum": 128, "default": 0 },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1, "default": 1 },
+        "wider_px": { "type": "integer", "minimum": 0, "maximum": 128, "default": 0 }
+    }), &["width", "height", "text", "x", "y", "box_width", "font", "size"]);
+    schema["additionalProperties"] = json!(false);
+    schema
+}
+
+fn text_generation_schema(redraw: bool) -> Value {
+    let mut options = region_options();
+    if !redraw {
+        options["properties"]["strength"] = json!({ "type": "number", "minimum": 0, "maximum": 1 });
+    }
+    let mut properties = json!({
+        "source_work": { "type": "string", "description": "the source library work" },
+        "pid": pid(),
+        "text_layer_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$", "description": "stable id of the editable text layer" },
+        "text": text_mask_schema(),
+        "options": options
+    });
+    if redraw {
+        properties["area"] = region_area();
+    }
+    let mut schema = object(properties, &["source_work", "text_layer_id", "text", "options"]);
+    schema["additionalProperties"] = json!(false);
+    schema
+}
+
 /// The recipe a tool's arguments describe, with only what was given.
 fn recipe(args: &Value) -> Result<Value, String> {
     let mut recipe = Map::new();
@@ -206,40 +287,31 @@ pub(super) fn tools() -> Vec<Tool> {
                 "mask_input": { "type": "string", "description": "input_add id of the white-coverage mask, the size of the source" },
                 "pid": pid(),
                 "operation": { "type": "string", "enum": ["remove", "fill", "add", "replace", "edit", "extend", "refine"] },
-                "options": {
-                    "type": "object", "required": ["model", "strength"], "additionalProperties": false,
-                    "properties": {
-                        "model": { "type": "string" }, "prompt": { "type": "string", "default": "" },
-                        "negative": { "type": "string" },
-                        "strength": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
-                        "steps": { "type": "integer", "minimum": 1 }, "seed": { "type": "integer", "minimum": 0 },
-                        "guidance": { "type": "number" }, "sampler": { "type": "string" },
-                        "scheduler": { "type": "string" },
-                        "loras": { "type": "array", "items": {
-                            "type": "object", "required": ["asset"], "additionalProperties": false,
-                            "properties": {
-                                "asset": { "type": "string" },
-                                "weight": { "type": "number", "minimum": -4, "maximum": 4 }
-                            }
-                        }},
-                        "raw": { "type": "object" }
-                    }
-                },
-                "area": {
-                    "type": "object", "additionalProperties": false,
-                    "properties": {
-                        "expansion": { "type": "integer", "minimum": 0, "default": 4 },
-                        "blend": { "type": "integer", "minimum": 0, "default": 25 },
-                        "softness": { "type": "integer", "minimum": 0, "default": 0 },
-                        "context": { "type": "string", "enum": ["auto", "selection_bounds", "whole"], "default": "auto" },
-                        "each_area": { "type": "boolean", "default": false }
-                    }
-                },
+                "options": region_options(),
+                "area": region_area(),
                 "point": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 2, "maxItems": 2,
                     "description": "Remove only: x, y of a pixel inside the selection" },
                 "ladder_lora": { "type": "string", "description": "local asset for an explicitly configured family-specific removal or inpaint step" }
             }), &["source_work", "mask_input", "operation", "options"]),
             call: |args| post("/region/edit".into(), body_without(args, &[])),
+        },
+        Tool {
+            name: "text_mask_render",
+            description: "Shape editable text on the CPU and save a reusable grayscale PNG mask. The canvas may have up to 32 Mi pixels; coordinates are canvas pixels and may be negative. Returns input_id for input_image.",
+            schema: text_mask_schema,
+            call: |args| post("/text/mask".into(), body_without(args, &[])),
+        },
+        Tool {
+            name: "text_refine",
+            description: "Composite a white text guide over a copy of a work, then queue ordinary Refine without a mask. Returns a task id, its units and proposed placement above the editable text layer.",
+            schema: || text_generation_schema(false),
+            call: |args| post("/text/refine".into(), body_without(args, &[])),
+        },
+        Tool {
+            name: "text_redraw",
+            description: "Queue a region Add using the shaped text as the mask. Give a nonempty prompt. Returns a job id and proposed placement; do not hide the text layer if the job fails or reports to_check.",
+            schema: || text_generation_schema(true),
+            call: |args| post("/text/redraw".into(), body_without(args, &[])),
         },
         Tool {
             name: "region_review_list",

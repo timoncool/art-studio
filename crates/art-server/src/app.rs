@@ -25,6 +25,7 @@ mod secrets_api;
 pub mod service;
 mod spa;
 mod studio_settings;
+mod text_mask_api;
 mod timings;
 mod tools;
 mod updates_api;
