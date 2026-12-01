@@ -19,6 +19,7 @@ mod network_api;
 mod projects_api;
 mod prompts_api;
 mod queue_api;
+mod region_api;
 mod revisions;
 mod secrets_api;
 pub mod service;

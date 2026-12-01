@@ -1,7 +1,7 @@
 use super::{files::*, jobs_api::*, setup_api::*, ui_api::*};
 use crate::app::{
     assets_api, catalog_api, create_api, diagnostics, endpoints, engines_api, families_api, first_run_api, grids_api, guard, hub, journal, machine_api, memory_api, network_api, projects_api, prompts_api,
-    queue_api, secrets_api, service, studio_settings, timings, tools, updates_api,
+    queue_api, region_api, secrets_api, service, studio_settings, timings, tools, updates_api,
 };
 use crate::{mcp, AppState};
 use axum::routing::{get, post};
@@ -104,6 +104,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/grids/{id}/picture", get(grids_api::picture).post(grids_api::picture_save))
         .route("/inputs", post(create_api::input_add))
         .route("/inputs/{id}", get(create_api::input_file))
+        .route("/region/edit", post(region_api::edit))
+        .route("/region/review", get(region_api::review))
         .route("/projects", get(projects_api::list).post(projects_api::create))
         .route("/projects/{pid}", get(projects_api::get).put(projects_api::put).patch(projects_api::patch).delete(projects_api::delete))
         .route("/projects/{pid}/open", post(projects_api::open))
