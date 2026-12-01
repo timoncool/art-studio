@@ -1,0 +1,102 @@
+name: CI
+
+# The gate of AGENTS.md on every push and pull request: the service workspace on Windows (the studio's own
+# platform) and on Ubuntu 22.04 (the oldest Linux the packages target), the desktop shell, and the window.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rust-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable-x86_64-pc-windows-msvc
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            desktop/src-tauri -> target
+      - name: Build workspace
+        run: cargo build --workspace --locked
+      - name: Test workspace
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --workspace --locked --no-fail-fast 2>&1 | tee test.log
+      - name: Failed tests
+        if: failure()
+        shell: bash
+        run: |
+          grep -E "^test .* FAILED$|^error(\[|:)" test.log | head -40 | sed 's/^/::error::/'
+          grep -A6 "panicked at" test.log | awk 'BEGIN { RS = "--\n" } { gsub(/\r?\n/, " | "); print "::error::" $0 }' | head -30
+      - name: Clippy workspace
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # The desktop shell embeds frontend/dist at compile time and dist is not in git.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build the window for the desktop shell
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Build desktop shell
+        run: cargo build --manifest-path desktop/src-tauri/Cargo.toml --locked
+      - name: Clippy desktop shell
+        run: cargo clippy --manifest-path desktop/src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+
+  rust-linux:
+    runs-on: ubuntu-22.04
+    env:
+      # rust-toolchain.toml names the Windows toolchain; Linux takes the runner's stable one
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v4
+      - name: System libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends build-essential cmake pkg-config libssl-dev \
+            libasound2-dev libwayland-dev libxkbcommon-dev libgtk-3-dev libdbus-1-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Test workspace
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: Clippy workspace
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  window:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Build
+        run: npm run build
+      - name: Lint
+        run: npm run lint
+      - name: Tests
+        run: npm test
