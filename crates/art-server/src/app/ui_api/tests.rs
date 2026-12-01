@@ -1,6 +1,7 @@
 use super::*;
 
 #[tokio::test]
+#[allow(clippy::await_holding_lock)]
 async fn language_persistence_keeps_validation_and_write_failure_order() {
     let _language = i18n::test_language("en");
     let root = tempfile::tempdir().unwrap();
@@ -22,5 +23,4 @@ async fn language_persistence_keeps_validation_and_write_failure_order() {
     assert_eq!(body.0["code"], "write_failed");
     assert!(body.0["detail"].as_str().unwrap().contains(UI_LANG_FILE));
     assert_eq!(i18n::language().to_string(), "fr");
-    i18n::set_language("en").unwrap();
 }

@@ -231,11 +231,14 @@ impl Net {
 /// several answers gives them in turn and repeats its last one. Every request is recorded.
 #[cfg(test)]
 pub(crate) struct Fake {
-    routes: Mutex<Vec<(String, std::collections::VecDeque<Result<Reply, String>>)>>,
+    routes: Mutex<Vec<FakeRoute>>,
     pub(crate) seen: Mutex<Vec<(String, Option<String>)>>,
     /// The byte range each request asked for, beside `seen`.
     pub(crate) spans: Mutex<Vec<Option<(u64, u64)>>>,
 }
+
+#[cfg(test)]
+type FakeRoute = (String, std::collections::VecDeque<Result<Reply, String>>);
 
 #[cfg(test)]
 impl Fake {

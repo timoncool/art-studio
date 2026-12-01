@@ -175,7 +175,8 @@ fn cropping_and_uncropping_are_relative_to_the_cut_rectangle() {
     let restored = uncrop(&native, &cut).unwrap();
     assert_eq!((native.width, native.height), cut.target);
     assert_eq!((restored.width, restored.height), (3, 2));
-    assert!(restored.data.chunks_exact(4).all(|pixel| pixel == [50, 100, 150, 200]));
+    let (pixels, _) = restored.data.as_chunks::<4>();
+    assert!(pixels.iter().all(|&pixel| pixel == [50, 100, 150, 200]));
 }
 
 #[test]

@@ -12,7 +12,8 @@ pub(super) fn apply(picture: &mut Pixels, sliders: &Sliders) {
     let exposure = (sliders.lightness * 0.5).exp2();
     let contrast = sliders.contrast.exp2();
 
-    for pixel in picture.data.chunks_exact_mut(4) {
+    let (pixels, _) = picture.data.as_chunks_mut::<4>();
+    for pixel in pixels {
         let [mut lightness, mut a, mut b] = linear_to_oklab(rgb(pixel).map(srgb_to_linear));
         b += sliders.temperature * WB_RANGE * lightness;
         a += sliders.tint * WB_RANGE * lightness;

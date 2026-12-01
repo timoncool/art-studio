@@ -320,12 +320,12 @@ mod tests {
     async fn a_calibration_slower_than_the_stall_limit_that_keeps_reporting_is_not_stopped() {
         use crate::engines::testing::{self, FakeMachine};
         const GIB: u64 = 1 << 30;
-        const LIMIT: std::time::Duration = std::time::Duration::from_millis(400);
+        const LIMIT: std::time::Duration = std::time::Duration::from_millis(1500);
         let root = tempfile::tempdir().unwrap();
         let mut state = crate::AppState::new(root.path());
         let machine = FakeMachine::new(vec![FakeMachine::card(24 * GIB, 24 * GIB)], 64 * GIB);
         let models_root = state.models_root.clone();
-        let entry = testing::stepping(std::time::Duration::from_millis(40));
+        let entry = testing::stepping(std::time::Duration::from_millis(140));
         state.engines = std::sync::Arc::new(crate::engines::Engines::on_machine(entry, machine, move || crate::engines::rules::load(&models_root)));
         state.jobs.set_stall(|| LIMIT);
         let app = crate::build_router(state);

@@ -11,7 +11,8 @@ pub(super) fn apply(picture: &mut Pixels, amount: f32) {
     let source = picture.data.as_slice();
     let mut output = picture.data.clone();
     let load = |x, y| rgb(&source[4 * (y * width + x)..]);
-    for (index, pixel) in output.chunks_exact_mut(4).enumerate() {
+    let (pixels, _) = output.as_chunks_mut::<4>();
+    for (index, pixel) in pixels.iter_mut().enumerate() {
         let (x, y) = (index % width, index / width);
         let above = load(x, y.saturating_sub(radius));
         let left = load(x.saturating_sub(radius), y);

@@ -134,7 +134,9 @@ pub(crate) fn apply(picture: &Pixels, look: &Look, mask: Option<&[u8]>) -> Resul
         sharpen::apply(&mut output, sliders.sharpness);
     }
     if let Some(mask) = mask {
-        for ((output, source), &coverage) in output.data.chunks_exact_mut(4).zip(picture.data.chunks_exact(4)).zip(mask) {
+        let (output_pixels, _) = output.data.as_chunks_mut::<4>();
+        let (source_pixels, _) = picture.data.as_chunks::<4>();
+        for ((output, source), &coverage) in output_pixels.iter_mut().zip(source_pixels).zip(mask) {
             match coverage {
                 0 => output.copy_from_slice(source),
                 255 => (),

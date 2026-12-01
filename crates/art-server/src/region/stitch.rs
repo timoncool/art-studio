@@ -44,7 +44,8 @@ pub(crate) fn match_colour(
         }
     });
     let mut matched = patch.clone();
-    for (pixel, &covered) in matched.data.chunks_exact_mut(4).zip(area.data()) {
+    let (pixels, _) = matched.data.as_chunks_mut::<4>();
+    for (pixel, &covered) in pixels.iter_mut().zip(area.data()) {
         if covered != 0 {
             let lab = to_oklab(pixel);
             let adjusted = std::array::from_fn(|channel| {
@@ -63,7 +64,9 @@ pub(crate) fn stitch(source: &Pixels, patch_full_size: &Pixels, weights: &Weight
     require_size((patch_full_size.width, patch_full_size.height), weights.size)?;
 
     let mut result = source.clone();
-    for ((pixel, patch), &weight) in result.data.chunks_exact_mut(4).zip(patch_full_size.data.chunks_exact(4)).zip(&weights.data) {
+    let (result_pixels, _) = result.data.as_chunks_mut::<4>();
+    let (patch_pixels, _) = patch_full_size.data.as_chunks::<4>();
+    for ((pixel, patch), &weight) in result_pixels.iter_mut().zip(patch_pixels).zip(&weights.data) {
         if weight != 0.0 {
             for (original, &replacement) in pixel.iter_mut().zip(patch) {
                 *original = (f32::from(*original) * (1.0 - weight) + f32::from(replacement) * weight).round() as u8;

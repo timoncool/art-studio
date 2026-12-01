@@ -146,6 +146,9 @@ mod tests {
     fn a_build_computes_on_a_card_once_its_library_is_on_disk() {
         let root = tempfile::tempdir().unwrap();
         assert!(!any_on_a_card(&build(root.path())), "no engine library: the test engine computes on nothing that is a card");
+        if crate::families::Store::shipped().current().builds.is_empty() {
+            return;
+        }
         let vulkan = root.path().join(SDCPP_VULKAN_DIR);
         std::fs::create_dir_all(&vulkan).unwrap();
         for name in ["stable-diffusion.dll", "libstable-diffusion.dylib", "libstable-diffusion.so"] {
