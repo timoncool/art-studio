@@ -235,9 +235,12 @@ fn resolved_settings(record: &str) -> Option<Value> {
         match value {
             Value::String(text) => {
                 let has_drive = matches!(text.as_bytes(), [b'A'..=b'Z' | b'a'..=b'z', b':', ..]);
-                if has_drive || text.starts_with(['/', '\\']) {
+                let windows_path = has_drive || text.starts_with('\\');
+                if windows_path || text.starts_with('/') {
                     let path = if has_drive { &text[2..] } else { text.as_str() };
-                    let name = path.rsplit(['/', '\\']).find(|part| !part.is_empty() && *part != ".");
+                    let name = path
+                        .rsplit(|separator| separator == '/' || (windows_path && separator == '\\'))
+                        .find(|part| !part.is_empty() && *part != ".");
                     *text = name.filter(|part| *part != "..").unwrap_or("").to_owned();
                 }
             }
@@ -1012,12 +1015,18 @@ mod tests {
     #[test]
     fn the_engine_s_record_is_kept_without_the_request_s_words_and_without_paths() {
         let record = r#"{"schema":"sdcpp.generation/v1","prompt":"a cat","negative_prompt":"","seed":"7","sample_params":{"sample_method":"euler","sample_steps":8},
-            "loras":[{"path":"D:\\models\\loras\\style.safetensors","multiplier":0.8},{"path":"/home/me/loras/face.safetensors","multiplier":1}],"models":{"vae":"wan_2.1_vae.safetensors","diffusion":"C:model.gguf"}}"#;
+            "loras":[
+                {"path":"D:\\models\\loras\\style.safetensors","multiplier":0.8},
+                {"path":"/home/me/loras/style\\front.safetensors","multiplier":1},
+                {"path":"\\\\server\\models/loras/face.safetensors","multiplier":1}
+            ],
+            "models":{"vae":"wan_2.1_vae.safetensors","diffusion":"C:model.gguf"}}"#;
         let kept = resolved_settings(record).unwrap();
         assert!(kept.get("prompt").is_none() && kept.get("negative_prompt").is_none());
         assert_eq!(kept["sample_params"]["sample_method"], "euler");
         assert_eq!(kept["loras"][0]["path"], "style.safetensors");
-        assert_eq!(kept["loras"][1]["path"], "face.safetensors");
+        assert_eq!(kept["loras"][1]["path"], r"style\front.safetensors");
+        assert_eq!(kept["loras"][2]["path"], "face.safetensors");
         assert_eq!(kept["models"]["vae"], "wan_2.1_vae.safetensors");
         assert_eq!(kept["models"]["diffusion"], "model.gguf");
         assert!(resolved_settings("not json").is_none());

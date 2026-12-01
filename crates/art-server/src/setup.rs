@@ -195,7 +195,7 @@ pub fn manifest() -> Vec<Component> {
     if cfg!(target_os = "macos") {
         all.retain(|c| c.id != "nvidia-driver");
     }
-    all.extend(picture_components());
+    all.extend(picture_components(crate::families::current()));
     #[cfg(test)]
     all.extend(test_components());
     all
@@ -205,7 +205,7 @@ pub fn manifest() -> Vec<Component> {
 /// builds of this platform the catalogue publishes with the runtimes they need. A file another program of the
 /// studios also downloads has the same address, name, size and checksum there (Dungeon Ultimate's `setup.rs`, the
 /// CUDA 12 runtime of the audio.cpp server), so one copy serves both.
-fn picture_components() -> Vec<Component> {
+fn picture_components(catalogue: &crate::families::Loaded) -> Vec<Component> {
     let downloaded = |id: &'static str, name: String, purpose: String, files: &'static [FileSpec], markers: &'static [Marker]| Component {
         id,
         name,
@@ -217,7 +217,6 @@ fn picture_components() -> Vec<Component> {
         markers,
         external_url: None,
     };
-    let catalogue = crate::families::current();
     let mut all: Vec<Component> = catalogue
         .downloads
         .iter()
@@ -2710,21 +2709,68 @@ mod tests {
         println!("[OK] {}", root.display());
     }
 
-    #[test]
-    fn the_engine_builds_are_assets_of_the_pinned_release_and_their_runtime_comes_with_the_program() {
-        let pin = crate::engines::compat::accepted()[0];
-        assert_eq!(art_engine_sdcpp::PINS[0], pin);
-        let wanted = [("sd-engine-vulkan", "vulkan", "sd-vulkan"), ("sd-engine-cuda12", "cuda12", "sd-cuda12")];
-        for (id, build, folder) in wanted.into_iter().filter(|_| cfg!(windows)) {
-            let component = manifest().into_iter().find(|c| c.id == id).unwrap_or_else(|| panic!("{id} is in the manifest of Windows"));
-            let file = &component.files[0];
-            assert_eq!(file.url, format!("https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-{pin}/sd-{pin}-win-{build}-x64.zip"));
-            assert_eq!(file.dest_rel, format!("models/engine/{folder}/_engine.zip"));
-            assert_eq!(component.markers[0].rel, format!("models/engine/{folder}/stable-diffusion.dll"));
-            assert_eq!(component.size, file.size);
+    fn assert_engine_builds_match_releases(catalogue: &crate::families::Loaded, components: &[Component]) {
+        let platform = crate::families::platform();
+        for build in &catalogue.builds {
+            let release = catalogue.doc.engines[build.engine].releases.iter()
+                .find(|release| release.version == build.version)
+                .unwrap_or_else(|| panic!("{} has no release {}", build.engine, build.version));
+            let published = release.builds.iter()
+                .find(|asset| asset.platform == platform
+                    && asset.program.id == build.component
+                    && crate::engines::builds::backend_of(&asset.accelerator) == Some(build.backend))
+                .unwrap_or_else(|| panic!("{} is not in release {} for {platform}", build.component, build.version));
+            let component = components.iter().find(|component| component.id == build.component)
+                .unwrap_or_else(|| panic!("{} is not in the manifest", build.component));
+            let [file] = component.files else { panic!("{} must download one archive", build.component) };
+            assert_eq!(file.url, published.program.url);
+            assert_eq!(file.dest_rel, published.program.dest);
+            assert_eq!(file.sha256, published.program.sha256);
+            assert_eq!(component.markers[0].rel, published.program.marker);
+            assert_eq!(file.size, published.program.bytes);
+            assert_eq!(component.size, published.program.bytes);
         }
+    }
+
+    #[test]
+    fn the_engine_builds_are_assets_of_their_own_releases_and_their_runtime_comes_with_the_program() {
+        assert_engine_builds_match_releases(crate::families::current(), &manifest());
         let release = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/build-release.ps1")).expect("the release script");
         assert!(release.contains("'VCOMP140.DLL'"), "the CUDA build imports VCOMP140.DLL; the release brings it beside the executable");
+    }
+
+    #[test]
+    fn a_newer_engine_release_for_another_platform_does_not_change_this_builds_archive() {
+        use crate::families::{self, Store, Taken};
+
+        let store = Store::shipped();
+        let mut doc = store.current().doc.clone();
+        doc.revision += 1;
+        let engine = art_engine_sdcpp::ENGINE_ID;
+        let releases = &mut doc.engines.get_mut(engine).unwrap().releases;
+        let mut local = releases.iter().find(|release| {
+            !release.withdrawn && release.builds.iter().any(|build| {
+                build.program.id == "sd-engine-vulkan" && build.platform == "windows-x86_64"
+            })
+        }).expect("a published Vulkan archive to use as a fixture").clone();
+        local.version = "c0ffee1".into();
+        local.builds.retain(|build| build.program.id == "sd-engine-vulkan" && build.platform == "windows-x86_64");
+        local.builds[0].platform = families::platform();
+        local.builds[0].program.url = "https://mirror.example/releases/1/vulkan.zip".into();
+        let mut other = local.clone();
+        other.version = "c0ffee2".into();
+        other.builds[0].platform = "plan9-mips".into();
+        other.builds[0].program.url = "https://mirror.example/releases/2/vulkan.zip".into();
+        releases.splice(..0, [other, local]);
+
+        let text = serde_json::to_string(&doc).unwrap();
+        let signature = families::test_signature(text.as_bytes());
+        assert_eq!(store.take(&text, signature.as_bytes()), Ok(Taken::Newer));
+        let catalogue = store.current();
+        assert_eq!(catalogue.accepted.iter().find(|(id, _)| *id == engine), Some(&(engine, "c0ffee2")));
+        let selected = catalogue.builds.iter().find(|build| build.component == "sd-engine-vulkan").unwrap();
+        assert_eq!(selected.version, "c0ffee1");
+        assert_engine_builds_match_releases(catalogue, &picture_components(catalogue));
     }
 
     #[test]
