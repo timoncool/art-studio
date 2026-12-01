@@ -1,0 +1,190 @@
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import ShellNotices from "../src/components/shell/ShellNotices";
+import type { DownloadJob, SetupStatus } from "../src/lib/api";
+import { engineStep, stripText, type OfferQueue } from "../src/lib/engineOffers";
+import i18n from "../src/lib/i18n";
+import { checkProgram, useEngineOffers, useUpdateCheck, type EngineOffer, type UpdatesView } from "../src/lib/shell";
+
+const cuda = { id: "cuda", name: "CUDA 12", bytes: 800_000_000, postponed: false, reason: "" };
+const vulkan = { id: "vulkan", name: "Vulkan", bytes: 400_000_000, postponed: false, reason: "" };
+const offers = [cuda, vulkan];
+const queued: OfferQueue = { queue: [cuda.id, vulkan.id], current: null, refused: {} };
+const started: OfferQueue = { queue: [vulkan.id], current: { id: cuda.id, downloadId: "job-new" }, refused: {} };
+const job = (id: string, component: string, status: DownloadJob["status"]): DownloadJob => ({
+  id, ids: [component], status, phase: "", downloaded: 0, total: 0,
+  speedBps: 0, waitingS: 0, parts: [], startedAt: 0, updatedAt: 0,
+});
+const setup = (active: DownloadJob | null): SetupStatus => ({
+  active, components: [], ready: true, updates: [], downloadPending: 0,
+  driverOk: true, llamaBuild: "", llamaNote: null, modelsDir: "", freeBytes: null,
+  gpu: { nvidia: false, cuda13Ok: false, minDriver: 0, minCompute: "", cards: [] },
+  firstRun: { passed: true, how: null, lowMemory: false, waitsForExit: false },
+});
+
+describe("engine offers", () => {
+  it("claims only one build once a successful setup read is fresh", () => {
+    expect(engineStep(queued, { offers, status: null, fresh: true }).start).toBeNull();
+    expect(engineStep(queued, { offers, status: setup(null), fresh: false }).start).toBeNull();
+    const first = engineStep(queued, { offers, status: setup(null), fresh: true });
+    expect(first).toEqual({ start: cuda.id, state: { ...started, current: { id: cuda.id, downloadId: null } } });
+    expect(engineStep(first.state, { offers, status: setup(null), fresh: true }).start).toBeNull();
+  });
+
+  it("waits through a download and for the settled build to leave the offers", () => {
+    const running = setup(job("job-new", cuda.id, "downloading"));
+    expect(engineStep(started, { offers, status: running, fresh: true }).start).toBeNull();
+    expect(engineStep(started, { offers: [vulkan], status: running, fresh: true }).start).toBeNull();
+    const completed = setup(job("job-new", cuda.id, "completed"));
+    expect(engineStep(started, { offers: null, status: completed, fresh: true }).state).toBe(started);
+    expect(engineStep(started, { offers, status: completed, fresh: true }).start).toBeNull();
+    expect(engineStep(started, { offers: [vulkan], status: completed, fresh: true }).start).toBe(vulkan.id);
+  });
+
+  it("waits for an unrelated download but its terminal snapshots are not busy", () => {
+    expect(engineStep(queued, { offers, status: setup(job("model-job", "model", "downloading")), fresh: true }).start).toBeNull();
+    for (const terminal of ["completed", "paused", "interrupted", "failed"] as const) {
+      expect(engineStep(queued, { offers, status: setup(job("model-job", "model", terminal)), fresh: true }).start).toBe(cuda.id);
+    }
+  });
+
+  it("prunes absent and postponed ids only after a successful read", () => {
+    const status = setup(null);
+    expect(engineStep(queued, { offers: null, status, fresh: true }).state).toBe(queued);
+    expect(engineStep(queued, { offers: [vulkan], status, fresh: false }).state.queue).toEqual([vulkan.id]);
+    expect(engineStep(queued, { offers: [{ ...cuda, postponed: true }, vulkan], status, fresh: true }).start).toBe(vulkan.id);
+  });
+
+  it("ignores a stale job for the same component but records matching stopped jobs", () => {
+    const stale = setup(job("job-old", cuda.id, "failed"));
+    expect(engineStep(started, { offers, status: stale, fresh: true })).toEqual({ start: null, state: started });
+    for (const terminal of ["failed", "paused", "interrupted"] as const) {
+      const active = { ...job("job-new", cuda.id, terminal), error: "Download stopped.", errorCode: terminal };
+      const next = engineStep(started, { offers, status: setup(active), fresh: true });
+      expect(next.start).toBe(vulkan.id);
+      expect(next.state.refused).toEqual({ [cuda.id]: { text: active.error, code: terminal } });
+      expect(stripText(offers)?.key).toBe("shell.update.engines");
+    }
+  });
+
+  it("uses a distinct one-build message and sums the sizes of multiple builds", () => {
+    expect(stripText([])).toBeNull();
+    expect(stripText([cuda])).toEqual({ key: "shell.update.engineOne", names: "CUDA 12", bytes: cuda.bytes });
+    const metal = { ...cuda, name: "Metal", id: "metal", bytes: 3 };
+    expect(stripText([...offers, metal])).toEqual({
+      key: "shell.update.engines", names: "CUDA 12, Vulkan, Metal", bytes: cuda.bytes + vulkan.bytes + metal.bytes,
+    });
+  });
+});
+
+describe("the shell engine strip", () => {
+  const view = (engines: EngineOffer[]): UpdatesView => ({
+    current: "1.0.0", checked: false, check: { round: 0, state: "idle" },
+    program: null, engines, whats_new: null, progress: { state: "idle" },
+  });
+  let unmount: (() => Promise<void>) | undefined;
+
+  async function mount() {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const host = document.createElement("div");
+    const main = document.createElement("main");
+    document.body.append(host, main);
+    const root = createRoot(host);
+    unmount = async () => {
+      await act(async () => root.unmount());
+      host.remove();
+      main.remove();
+    };
+    await act(async () => root.render(createElement(ShellNotices)));
+    return {
+      host, main,
+      button: (key: string) => [...host.querySelectorAll("button")].find((button) => button.textContent === i18n.t(key)),
+    };
+  }
+
+  afterEach(async () => {
+    await unmount?.();
+    unmount = undefined;
+    vi.unstubAllGlobals();
+    useEngineOffers.setState({ queue: [], current: null, refused: {}, waiting: null });
+    useUpdateCheck.setState({ asked: null, checking: false, problem: null });
+  });
+
+  it("keeps a busy refusal at the head without repeating the POST before a fresh setup read", async () => {
+    const posts: string[] = [];
+    let afterBusy: ((response: Response) => void) | undefined;
+    const refresh = new Promise<Response>((resolve) => { afterBusy = resolve; });
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      if (path.endsWith("/setup/status")) return posts.length === 1 ? refresh : Response.json(setup(null));
+      if (path.endsWith("/updates")) return Response.json(view(offers));
+      if (path.endsWith("/diagnostics/crash")) return Response.json({ last: null });
+      if (path.endsWith("/network")) return Response.json({ offline: false });
+      if (path.endsWith("/engines/components/update")) {
+        posts.push(JSON.parse(String(init?.body)).id);
+        return posts.length === 1
+          ? Response.json({ error: "busy", detail: "Already downloading." }, { status: 409 })
+          : Response.json({ error: "engine_busy", detail: "Wait for the picture, then retry." }, { status: 409 });
+      }
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    const { host, button } = await mount();
+    expect(button("shell.update.download")).toBeDefined();
+    await act(async () => button("shell.update.download")?.click());
+    expect(posts).toEqual([cuda.id]);
+    expect(host.textContent).toContain(i18n.t("shell.update.otherDownload"));
+    expect(host.textContent).not.toContain("Already downloading.");
+    expect(useEngineOffers.getState().refused).toEqual({});
+
+    await act(async () => afterBusy?.(Response.json(setup(null))));
+    expect(posts).toEqual([cuda.id, cuda.id, vulkan.id]);
+    expect(host.textContent).toContain("Wait for the picture, then retry.");
+    expect(Object.keys(useEngineOffers.getState().refused)).toEqual([cuda.id, vulkan.id]);
+  });
+
+  it("keeps an offer whose postpone failed and returns focus after the remaining offer is postponed", async () => {
+    const pending = new Set([cuda.id, vulkan.id]);
+    const posts: string[] = [];
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      if (path.endsWith("/setup/status")) return Response.json(setup(null));
+      if (path.endsWith("/updates")) return Response.json(view(offers.filter(({ id }) => pending.has(id))));
+      if (path.endsWith("/diagnostics/crash")) return Response.json({ last: null });
+      if (path.endsWith("/network")) return Response.json({ offline: false });
+      if (path.endsWith("/updates/postpone")) {
+        const { id } = JSON.parse(String(init?.body));
+        posts.push(id);
+        if (id === vulkan.id && posts.length === 2) return Response.json({ error: "io", detail: "Could not save. Retry." }, { status: 500 });
+        pending.delete(id);
+        return Response.json({});
+      }
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    const { host, main, button } = await mount();
+    expect(button("shell.update.later")).toBeDefined();
+    await act(async () => button("shell.update.later")?.click());
+    expect(posts).toEqual([cuda.id, vulkan.id]);
+    expect(host.textContent).toContain("Vulkan");
+    expect(host.textContent).not.toContain("CUDA 12");
+    expect(host.textContent).toContain("Could not save. Retry.");
+
+    await act(async () => button("shell.problem.retry")?.click());
+    expect(posts).toEqual([cuda.id, vulkan.id, vulkan.id]);
+    expect(host.textContent).not.toContain("Vulkan");
+    expect(document.activeElement).toBe(main);
+  });
+
+  it("shows a program check refusal initiated outside the shell and rethrows it to the caller", async () => {
+    vi.stubGlobal("fetch", async (path: string) => {
+      if (path.endsWith("/setup/status")) return Response.json(setup(null));
+      if (path.endsWith("/updates")) return Response.json(view([]));
+      if (path.endsWith("/diagnostics/crash")) return Response.json({ last: null });
+      if (path.endsWith("/network")) return Response.json({ offline: false });
+      if (path.endsWith("/updates/check")) return Response.json({ error: "no_shell" }, { status: 501 });
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    const { host, button } = await mount();
+    await act(async () => { await expect(checkProgram()).rejects.toMatchObject({ code: "no_shell" }); });
+    expect(host.textContent).toContain(i18n.t("shell.update.noShell"));
+    expect(button("shell.update.open")).toBeDefined();
+  });
+});

@@ -1,14 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CircleCheck, Download, Loader2, Sparkles, TriangleAlert, X } from "lucide-react";
-import { api } from "../../lib/api";
-import { checkOutcome, checkUpdates, crashAnswer, installUpdate, networkReport, postponeUpdate, seenNews, shellChanged, startMachineCheck, updateEngine, updatesView, useShell } from "../../lib/shell";
+import { api, type SetupStatus } from "../../lib/api";
+import { checkOutcome, checkProgram, crashAnswer, installUpdate, networkReport, postponeUpdate, seenNews, shellChanged, startMachineCheck, updateEngine, updatesView, useEngineOffers, useShell, useUpdateCheck } from "../../lib/shell";
 import { openNews } from "../../lib/studioHub";
 import { openSettings } from "../../lib/settingsNav";
 import { useCommands } from "../../lib/commands";
 import { errorText, shown, type Shown } from "../../lib/errorText";
 import { Problem } from "./Problem";
 import { fmtBytes } from "../../lib/format";
+import { engineStep, stripText } from "../../lib/engineOffers";
+import { LINKS } from "../../lib/links";
+import { useSetupStatus } from "../../lib/useSetupStatus";
 import { useStore } from "../../store";
 
 const CRASH_SEEN = "art-crash-seen";
@@ -28,10 +31,10 @@ const button = "shrink-0 px-2.5 py-1 rounded-md border border-[var(--color-borde
  * Its commands go to the palette. */
 export default function ShellNotices() {
   const { t } = useTranslation();
-  const [asked, setAsked] = useState<number | null>(null);
+  const { asked, checking, problem: checkProblem, setAsked } = useUpdateCheck();
   const updates = useShell(updatesView, 20000);
-  const outcome = checkOutcome(asked, updates.value);
-  const { reload } = updates;
+  const { value: view, revision, error: updatesError, reload } = updates;
+  const outcome = checking ? "checking" : checkOutcome(asked, view);
   useEffect(() => {
     if (outcome !== "checking") return;
     const timer = window.setInterval(reload, 1500);
@@ -43,6 +46,110 @@ export default function ShellNotices() {
   const [seen, setSeen] = useState<string | null>(crashSeen);
   const tell = useStore((s) => s.pushActivity);
 
+  const engineQueue = useEngineOffers();
+  const { status, error: setupError, reload: reloadSetup, downloading } = useSetupStatus(() => {
+    if (!useEngineOffers.getState().current) reload();
+  });
+  const engines = view ? view.engines.filter((offer) => !offer.postponed) : [];
+  const engineLine = stripText(engines);
+  const watchSetup = engineLine !== null || engineQueue.current !== null;
+  const latestSetup = useRef<SetupStatus | null>(null);
+  const usedSetup = useRef<SetupStatus | null>(null);
+  const settled = useRef<{ downloadId: string; observation: "completed" | "replaced"; revision: number } | null>(null);
+  const postponing = useRef(false);
+  const [laterBusy, setLaterBusy] = useState(false);
+  const [laterRevision, setLaterRevision] = useState<number | null>(null);
+  const [laterProblems, setLaterProblems] = useState<Record<string, Shown>>({});
+  const focusAfterLater = useRef(false);
+  const notices = useRef<HTMLDivElement>(null);
+  const waitingForLater = laterRevision !== null && (updatesError !== null || revision === null || revision < laterRevision);
+
+  useEffect(() => {
+    if (!watchSetup || downloading) return;
+    reloadSetup();
+    const timer = window.setInterval(reloadSetup, 1500);
+    return () => window.clearInterval(timer);
+  }, [watchSetup, downloading, reloadSetup]);
+
+  useEffect(() => {
+    latestSetup.current = status;
+    if (postponing.current || waitingForLater) return;
+    const before = useEngineOffers.getState();
+    const active = status?.active;
+    const fresh = setupError === null && status !== null && usedSetup.current !== status;
+    let offers = view && updatesError === null ? view.engines : null;
+    const downloadId = before.current?.downloadId;
+    if (fresh && downloadId) {
+      const observation = active?.id !== downloadId ? "replaced" : active.status === "completed" ? "completed" : null;
+      if (observation) {
+        // A read started before settlement cannot confirm that the installed build left the offers.
+        if (settled.current?.downloadId !== downloadId || settled.current.observation !== observation) {
+          settled.current = { downloadId, observation, revision: reload() };
+        }
+        if (revision === null || revision < settled.current.revision) offers = null;
+      }
+    }
+
+    const { start, state } = engineStep(before, { offers, status, fresh });
+    if (state.refused !== before.refused && before.current) {
+      const { id } = before.current;
+      const problem = state.refused[id];
+      const name = view?.engines.find((offer) => offer.id === id)?.name ?? id;
+      const detail = problem.text || (active?.status === "paused"
+        ? t("shell.update.enginePaused") : t("shell.update.engineStopped"));
+      state.refused[id] = { ...problem, text: t("shell.update.engineFailed", { name, detail }) };
+      reload();
+    }
+    if (start === null) {
+      if (state !== before) {
+        useEngineOffers.setState({
+          ...state,
+          waiting: before.waiting && state.queue.includes(before.waiting) ? before.waiting : null,
+        });
+      }
+      return;
+    }
+
+    if (!before.claim(start, before, state)) return;
+    usedSetup.current = status;
+    const name = view?.engines.find((offer) => offer.id === start)?.name ?? start;
+    void updateEngine(start).then(({ download }) => {
+      before.started(start, download.id);
+      reloadSetup();
+    }, (error: unknown) => {
+      usedSetup.current = latestSetup.current;
+      const problem = shown(error);
+      if (problem.code === "busy") {
+        before.wait(start);
+      } else {
+        switch (problem.code) {
+          case "held": problem.text = t("shell.update.held", { name }); break;
+          case "engine_incompatible": problem.text = t("shell.update.incompatible", { name }); break;
+          case "unknown_build": problem.text = t("shell.update.unknownBuild", { name }); break;
+          case "offline": problem.text = t("shell.update.offline"); break;
+        }
+        before.refuse(start, problem);
+        reload();
+      }
+      reloadSetup();
+    });
+  }, [engineQueue, view, revision, updatesError, status, setupError, waitingForLater, reload, reloadSetup, t]);
+
+  useEffect(() => {
+    if (laterBusy || waitingForLater || !focusAfterLater.current) return;
+    focusAfterLater.current = false;
+    if (engineLine !== null) return;
+    const next = notices.current?.querySelector<HTMLButtonElement>("[data-after-engines] button:enabled");
+    if (next) {
+      next.focus();
+    } else {
+      const main = document.querySelector("main");
+      if (!main) return;
+      if (!main.hasAttribute("tabindex")) main.tabIndex = -1;
+      main.focus();
+    }
+  }, [laterBusy, waitingForLater, engineLine]);
+
   const act = (what: string, work: () => Promise<unknown>) => {
     setBusy(what);
     setProblem(null);
@@ -52,13 +159,61 @@ export default function ShellNotices() {
   const network = useShell(networkReport);
   const offered = updates.value?.program && (!updates.value.program.postponed || outcome === "found");
   const done = (work: Promise<unknown>) => { work.then(shellChanged, (e: unknown) => tell(errorText(e), "error")); };
-  const check = () => act("check", () => checkUpdates().then((answer) => setAsked(answer.round)));
+  const check = () => { void checkProgram().catch(reload); };
   const later = () => act("later", () => postponeUpdate("program").then(() => setAsked(null)));
+  const active = status?.active?.status === "downloading" ? status.active : null;
+  const activeOffer = active && engines.find((offer) => active.ids.includes(offer.id));
+  const workingOffer = activeOffer || engines.find((offer) => offer.id === engineQueue.current?.id);
+  const part = activeOffer && active?.parts.find((item) => item.id === activeOffer.id);
+  const otherDownload = engineQueue.waiting !== null || (active !== null && !activeOffer);
+  const queuedNames = engineQueue.queue.filter((id) => id !== workingOffer?.id)
+    .map((id) => engines.find((offer) => offer.id === id)?.name).filter((name) => name !== undefined).join(", ");
+  const engineWorking = !!activeOffer || engineQueue.current !== null;
+  const engineActionsBusy = laterBusy || waitingForLater;
+  const downloadDisabled = !engineLine || engineWorking || engineActionsBusy || engineQueue.queue.length > 0;
+  const laterDisabled = !engineLine || engineWorking || engineActionsBusy;
+  const queueEngines = (ids: string[]) => {
+    if (postponing.current || waitingForLater) return;
+    setLaterProblems((previous) => Object.fromEntries(Object.entries(previous).filter(([id]) => !ids.includes(id))));
+    usedSetup.current = status;
+    const { enqueue } = useEngineOffers.getState();
+    enqueue(ids);
+    reloadSetup();
+  };
+  const downloadEngines = () => queueEngines(engines.map((offer) => offer.id));
+  const laterEngines = async (ids: string[]) => {
+    if (postponing.current || laterDisabled || useEngineOffers.getState().current) return;
+    postponing.current = true;
+    setLaterBusy(true);
+    const problems: Record<string, Shown> = {};
+    for (const id of ids) {
+      try {
+        await postponeUpdate(id);
+        useEngineOffers.getState().drop(id);
+        focusAfterLater.current = true;
+      } catch (error) {
+        problems[id] = shown(error);
+      }
+    }
+    setLaterProblems((previous) => {
+      const remaining = { ...previous };
+      for (const id of ids) delete remaining[id];
+      return { ...remaining, ...problems };
+    });
+    postponing.current = false;
+    setLaterRevision(reload());
+    setLaterBusy(false);
+  };
+  const postponeEngines = () => { void laterEngines(engines.map((offer) => offer.id)); };
+  const engineSettings = { label: t("shell.problem.engines"), run: () => openSettings("engines") };
+  const networkSettings = { label: t("shell.problem.network"), run: () => openSettings("network:offline") };
   useCommands("shell", [
-    { id: "updates.check", label: t("shell.cmd.checkUpdates"), group: t("shell.cmd.group"), disabled: busy === "check" || outcome === "checking", run: check },
+    { id: "updates.check", label: t("shell.cmd.checkUpdates"), group: t("shell.cmd.group"), disabled: outcome === "checking", run: check },
     { id: "updates.install", label: t("shell.cmd.install"), group: t("shell.cmd.group"), disabled: !offered, run: () => done(installUpdate()) },
     { id: "updates.later", label: t("shell.cmd.later"), group: t("shell.cmd.group"), disabled: !offered, run: later },
     { id: "engines.open", label: t("shell.cmd.engines"), group: t("shell.cmd.group"), run: () => openSettings("engines") },
+    { id: "engines.download", label: t("shell.cmd.enginesDownload"), group: t("shell.cmd.group"), disabled: downloadDisabled, run: downloadEngines },
+    { id: "engines.later", label: t("shell.cmd.enginesLater"), group: t("shell.cmd.group"), disabled: laterDisabled, run: postponeEngines },
     { id: "machine.check", label: t("shell.cmd.machine"), group: t("shell.cmd.group"), run: () => { done(startMachineCheck()); openSettings("models:machine"); } },
     {
       id: "offline.toggle", label: network.value?.offline ? t("shell.cmd.offlineOff") : t("shell.cmd.offlineOn"), group: t("shell.cmd.group"), disabled: !network.value,
@@ -66,20 +221,20 @@ export default function ShellNotices() {
     },
   ]);
 
-  const view = updates.value;
   const found = crash.value?.last;
   const showCrash = found && seen !== found.crash.when;
   const program = view?.program && (!view.program.postponed || outcome === "found") ? view.program : null;
-  const engines = (view?.engines ?? []).filter((offer) => !offer.postponed);
   const progress = view?.progress;
   const unread = [{ error: updates.error, reload: updates.reload }, { error: crash.error, reload: crash.reload }].filter((read) => read.error !== null);
   const checkLine = outcome === "checking" || outcome === "latest";
-  if (!program && engines.length === 0 && !view?.whats_new && !showCrash && !problem && unread.length === 0 && !checkLine && progress?.state !== "failed" && progress?.state !== "check_failed") return null;
+  const engineProblems = Object.entries(engineQueue.refused).filter(([id]) => !Object.hasOwn(laterProblems, id));
+  const postponeProblems = Object.entries(laterProblems);
+  if (!program && !watchSetup && !view?.whats_new && !showCrash && !problem && !checkProblem && engineProblems.length === 0 && postponeProblems.length === 0 && unread.length === 0 && !checkLine && progress?.state !== "failed" && progress?.state !== "check_failed") return null;
 
   const strip = "flex items-center gap-3 px-4 py-1.5 border-b border-[var(--color-border)] bg-[var(--color-surface)] text-[12px]";
   const notice = "mx-4 my-1 bg-[var(--color-surface)]";
   return (
-    <div role="region" aria-label={t("shell.notices")} className="shrink-0">
+    <div ref={notices} role="region" aria-label={t("shell.notices")} className="shrink-0">
       {outcome === "checking" && (
         <div role="status" className={strip}>
           <Loader2 size={14} className="shrink-0 animate-spin text-[var(--color-muted)]" />
@@ -116,23 +271,73 @@ export default function ShellNotices() {
             ? [{ label: t("shell.problem.network"), run: () => openSettings("network:offline") }]
             : [{ label: t("shell.cmd.checkUpdates"), run: check }]} />
       )}
-      {progress?.state === "check_failed" && outcome !== "checking" && (
+      {progress?.state === "check_failed" && outcome !== "checking" && !checkProblem && (
         <Problem className={notice} problem={{ text: t("shell.update.checkFailed", { detail: progress.detail }), code: progress.state }}
           actions={[{ label: t("shell.cmd.checkUpdates"), run: check }]} />
       )}
-      {engines.map((offer) => (
-        <div key={offer.id} className={strip}>
-          <Download size={14} className="shrink-0 text-[var(--color-muted)]" />
-          <span className="min-w-0 flex-1">
-            <b className="font-semibold">{t("shell.update.engine", { name: offer.name })}</b>
-            <span className="ml-2 text-[var(--color-muted)]">{t("shell.update.engineSize", { size: fmtBytes(offer.bytes) })}</span>
+      {checkProblem && (
+        <Problem className={notice}
+          problem={{
+            ...checkProblem,
+            text: checkProblem.code === "no_shell" ? t("shell.update.noShell")
+              : checkProblem.code === "offline" ? t("shell.update.checkOffline") : checkProblem.text,
+          }}
+          actions={checkProblem.code === "no_shell"
+            ? [{ label: t("shell.update.open"), run: () => window.open(LINKS.releases, "_blank", "noopener,noreferrer") }]
+            : checkProblem.code === "offline" ? [networkSettings] : [{ label: t("shell.problem.retry"), run: check }]} />
+      )}
+      {engineLine && (
+        <div className={`${strip} flex-wrap`}>
+          {engineWorking
+            ? <Loader2 aria-hidden="true" size={14} className="shrink-0 animate-spin text-[var(--color-muted)]" />
+            : <Download aria-hidden="true" size={14} className="shrink-0 text-[var(--color-muted)]" />}
+          <span role="status" className="min-w-48 flex-1">
+            {workingOffer
+              ? part
+                ? t("shell.update.engineDownloading", { name: workingOffer.name, done: fmtBytes(part.done), total: fmtBytes(part.total) })
+                : t("shell.update.enginePreparing", { name: workingOffer.name })
+              : t(engineLine.key, { names: engineLine.names, name: engineLine.names, size: fmtBytes(engineLine.bytes) })}
+            {workingOffer && queuedNames && <span className="text-[var(--color-muted)]">{t("shell.update.engineThen", { names: queuedNames })}</span>}
+            {!engineWorking && otherDownload && engineQueue.queue.length > 0 &&
+              <span className="block text-[var(--color-muted)]">{t("shell.update.otherDownload")}</span>}
           </span>
-          <button type="button" className={button} disabled={busy !== null} onClick={() => act(`engine-${offer.id}`, () => updateEngine(offer.id))}>{t("shell.update.download")}</button>
-          <button type="button" className={button} disabled={busy !== null} onClick={() => act(`later-${offer.id}`, () => postponeUpdate(offer.id))}>{t("shell.update.later")}</button>
+          {!engineWorking && engineQueue.queue.length === 0 &&
+            <button type="button" className={button} disabled={downloadDisabled} onClick={downloadEngines}>
+              {t(otherDownload ? "shell.update.afterOther" : "shell.update.download")}
+            </button>}
+          <span className="flex shrink-0 items-center gap-2">
+            <button type="button" className={button} disabled={laterDisabled} onClick={postponeEngines}>{t("shell.update.later")}</button>
+            {engineWorking && <span className="text-[var(--color-muted)]">{t("shell.update.laterAfter")}</span>}
+          </span>
+          <button type="button" className={button} onClick={engineSettings.run}>{engineSettings.label}</button>
         </div>
+      )}
+      {engineProblems.map(([id, refusal]) => {
+        const close = { label: t("a11y.close"), run: () => useEngineOffers.getState().drop(id) };
+        const retry = { label: t("shell.problem.retry"), run: () => queueEngines([id]) };
+        switch (refusal.code) {
+          case "engine_in_use":
+          case "engine_incompatible":
+          case "unknown_build":
+            return <Problem key={id} role="status" className={notice} problem={refusal} actions={[close]} />;
+          case "held":
+            return <Problem key={id} role="status" className={notice} problem={refusal} actions={[engineSettings, close]} />;
+          case "offline":
+            return <Problem key={id} role="status" className={notice} problem={refusal} actions={[networkSettings, close]} />;
+          default:
+            return <Problem key={id} role={refusal.code === "engine_busy" ? "status" : "alert"} className={notice} problem={refusal} actions={[retry, close]} />;
+        }
+      })}
+      {postponeProblems.map(([id, refusal]) => (
+        <Problem key={id} className={notice} problem={refusal}
+          actions={[{ label: t("shell.problem.retry"), run: () => { void laterEngines([id]); } }]} />
       ))}
+      {watchSetup && setupError !== null && (
+        <Problem className={notice} problem={{ text: t("shell.update.setupUnread", { detail: setupError }), code: null }}
+          actions={[{ label: t("shell.problem.retry"), run: reloadSetup }]} />
+      )}
       {view?.whats_new && (
-        <div className={strip}>
+        <div data-after-engines="" className={strip}>
           <Sparkles size={14} className="shrink-0 text-[var(--color-muted)]" />
           <span className="min-w-0 flex-1">{t("shell.whatsNew.updated", { version: view.whats_new })}</span>
           <button type="button" className={button} onClick={() => { openNews(); act("seen", seenNews); }}>{t("shell.whatsNew.show")}</button>
@@ -140,7 +345,7 @@ export default function ShellNotices() {
         </div>
       )}
       {showCrash && found && (
-        <div role="alert" className={strip}>
+        <div data-after-engines="" role="alert" className={strip}>
           <TriangleAlert size={14} className="shrink-0 text-[var(--color-warn)]" />
           <span className="min-w-0 flex-1 break-words">
             <b className="font-semibold">{t("shell.crash.title")}</b>
