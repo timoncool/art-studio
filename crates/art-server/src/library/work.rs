@@ -32,6 +32,16 @@ pub(crate) struct Work {
     pub(crate) purpose: Option<String>,
 }
 
+impl Work {
+    pub(super) fn negative_prompt(&self) -> Result<Option<&str>, LibraryError> {
+        match self.recipe.get("negative") {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(prompt)) => Ok(Some(prompt)),
+            Some(_) => Err(LibraryError::Index(format!("{}: recipe.negative is not text", self.id))),
+        }
+    }
+}
+
 /// Where and on what a work was computed.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub(crate) struct Origin {

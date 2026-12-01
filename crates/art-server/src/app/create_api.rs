@@ -210,20 +210,100 @@ pub(super) async fn input_file(State(state): State<AppState>, AxPath(id): AxPath
     }
 }
 
-pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Query<HashMap<String, String>>) -> Response {
-    let number = |key: &str| asked.get(key).map(|value| value.parse::<i64>().map_err(|_| Fail::of(refuse(StatusCode::BAD_REQUEST, "bad_request", format!("{key}: a number"))))).transpose();
-    let (limit, before) = match (number("limit"), number("before")) {
-        (Ok(limit), Ok(before)) => (limit.unwrap_or(60).clamp(1, 200) as u32, before),
-        (Err(fail), _) | (_, Err(fail)) => return fail.into_response(),
+fn bad_works_parameter(key: &str, expected: &str) -> Fail {
+    Fail::of(refuse(StatusCode::BAD_REQUEST, "bad_request", format!("{key}: {expected}")))
+}
+
+fn works_query(asked: &[(String, String)]) -> Result<(library::Query, bool), Fail> {
+    let single = |key: &str| {
+        let mut values = asked.iter().filter(|(name, _)| name == key).map(|(_, value)| value.as_str());
+        let value = values.next();
+        if values.next().is_some() {
+            return Err(bad_works_parameter(key, "one value"));
+        }
+        Ok(value)
     };
-    let with_purposes = match asked.get("purpose").map(String::as_str) {
+    let id = |key: &str| match single(key)? {
+        Some(value) if value.trim().is_empty() || value.contains('\0') => Err(bad_works_parameter(key, "a nonempty id")),
+        value => Ok(value.map(str::to_owned)),
+    };
+    let list = |key: &str| {
+        asked.iter().filter(|(name, _)| name == key)
+            .flat_map(|(_, value)| value.split(',').map(str::trim))
+            .map(|value| {
+                if value.is_empty() || value.contains('\0') {
+                    return Err(bad_works_parameter(key, "a list of nonempty values"));
+                }
+                Ok(value.to_owned())
+            })
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let number = |key: &str| {
+        single(key)?.map(|value| value.parse::<i64>().map_err(|_| bad_works_parameter(key, "a number"))).transpose()
+    };
+    let time = |key: &str| match number(key)? {
+        Some(seconds) if seconds < 0 => Err(bad_works_parameter(key, "nonnegative Unix seconds")),
+        seconds => Ok(seconds),
+    };
+    let size = |key: &str| {
+        single(key)?.map(|value| value.parse::<u32>().map_err(|_| bad_works_parameter(key, "a nonnegative pixel count"))).transpose()
+    };
+    let flag = |key: &str| match single(key)? {
+        None => Ok(None),
+        Some("1") => Ok(Some(true)),
+        Some("0") => Ok(Some(false)),
+        Some(_) => Err(bad_works_parameter(key, "1 or 0")),
+    };
+    let with_purposes = match single("purpose")? {
         None => false,
         Some("all") => true,
-        Some(_) => return refuse(StatusCode::BAD_REQUEST, "bad_request", "purpose: all"),
+        Some(_) => return Err(bad_works_parameter("purpose", "all")),
     };
-    let query = library::Query { limit, before, task: asked.get("task").cloned(), project: asked.get("project").cloned(), with_purposes };
+    let with_facets = match single("facets")? {
+        None => false,
+        Some("1") => true,
+        Some(_) => return Err(bad_works_parameter("facets", "1")),
+    };
+    let (since, until) = (time("since")?, time("until")?);
+    if since.zip(until).is_some_and(|(since, until)| since > until) {
+        return Err(bad_works_parameter("until", "at or after since"));
+    }
+    let text = single("q")?;
+    if text.is_some_and(|text| text.contains('\0')) {
+        return Err(bad_works_parameter("q", "text without null characters"));
+    }
+    Ok((library::Query {
+        limit: number("limit")?.unwrap_or(60).clamp(1, 200) as u32,
+        before: number("before")?,
+        task: id("task")?,
+        project: id("project")?,
+        text: text.map(str::to_owned),
+        model: list("model")?,
+        operation: list("operation")?,
+        favorite: flag("favorite")?,
+        disliked: flag("disliked")?,
+        since,
+        until,
+        min_width: size("min_width")?,
+        min_height: size("min_height")?,
+        parent: id("parent")?,
+        with_purposes,
+    }, with_facets))
+}
+
+pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Query<Vec<(String, String)>>) -> Response {
+    let (query, with_facets) = match works_query(&asked) {
+        Ok(query) => query,
+        Err(fail) => return fail.into_response(),
+    };
     let library = state.library.clone();
-    match joined(tokio::task::spawn_blocking(move || library.list(&query)).await) {
+    match joined(tokio::task::spawn_blocking(move || {
+        let mut page = library.list(&query)?;
+        if with_facets {
+            page.facets = Some(library.facets(&query)?);
+        }
+        Ok(page)
+    }).await) {
         Ok(Ok(page)) => Json(page).into_response(),
         Ok(Err(error)) => lost(error),
         Err(response) => response,
@@ -301,5 +381,62 @@ pub(super) async fn work_delete(State(state): State<AppState>, AxPath(id): AxPat
         }
         Ok(Err(error)) => lost(error),
         Err(response) => response,
+    }
+}
+
+#[cfg(test)]
+mod library_tests {
+    use super::*;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn works_route_searches_filters_and_rejects_malformed_parameters() {
+        let root = tempfile::tempdir().unwrap();
+        let state = AppState::new(root.path());
+        let work = state.library.add(library::tests::new_work("cat dog", 1)).unwrap();
+        let mut other = library::tests::new_work("cat dog", 2);
+        other.origin.model = "other".into();
+        state.library.add(other).unwrap();
+        state.library.add(library::tests::new_work("cat OR", 3)).unwrap();
+        let app = crate::build_router(state);
+        let get = |uri: &str| {
+            let request = Request::builder().uri(uri).header(header::HOST, "127.0.0.1:8798").body(Body::empty()).unwrap();
+            let app = app.clone();
+            async move {
+                let response = app.oneshot(request).await.unwrap();
+                let status = response.status();
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                (status, serde_json::from_slice::<Value>(&body).unwrap())
+            }
+        };
+        let (status, answer) = get("/works?q=cat+dog&model=unused&model=mock,another&facets=1").await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let works = answer["works"].as_array().unwrap();
+        assert_eq!(works.len(), 1);
+        assert_eq!(works[0]["id"], work.id);
+        assert_eq!(answer["facets"]["total"], 1);
+        assert_eq!(answer["facets"]["model"], json!([{ "value": "mock", "count": 1 }, { "value": "other", "count": 1 }]));
+        let (status, answer) = get("/works").await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert!(answer.get("facets").is_none());
+        for (uri, key) in [
+            ("/works?since=not-a-date", "since"),
+            ("/works?until=-1", "until"),
+            ("/works?since=4&until=3", "until"),
+            ("/works?min_width=4294967296", "min_width"),
+            ("/works?min_height=-1", "min_height"),
+            ("/works?favorite=true", "favorite"),
+            ("/works?disliked=2", "disliked"),
+            ("/works?parent=", "parent"),
+            ("/works?model=a,,b", "model"),
+            ("/works?operation=", "operation"),
+            ("/works?facets=yes", "facets"),
+            ("/works?q=cat&q=dog", "q"),
+        ] {
+            let (status, answer) = get(uri).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}: {answer}");
+            assert_eq!(answer["error"], "bad_request");
+            assert!(answer["detail"].as_str().unwrap().starts_with(&format!("{key}:")), "{answer}");
+        }
     }
 }
