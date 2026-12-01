@@ -674,6 +674,13 @@ impl Engines {
         self.entry(engine).and_then(Self::backend_of)
     }
 
+
+    /// The version of an engine as it runs now: after a run has loaded its library, the build installed on this
+    /// computer rather than the pin compiled into the program.
+    pub(crate) fn version_named(&self, engine: &str) -> Option<String> {
+        self.entry(engine).map(|entry| entry.engine.describe().version)
+    }
+
     #[cfg(test)]
     pub(crate) fn run(&self, model: &Model, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Output, EngineError> {
         self.run_phased(model, request, cancel, sink, &|| {})

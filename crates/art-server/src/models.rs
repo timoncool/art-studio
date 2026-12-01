@@ -35,7 +35,6 @@ pub(crate) struct Resolved {
     pub(crate) model: Model,
     pub(crate) family: Family,
     pub(crate) place: Place,
-    pub(crate) engine_version: String,
     /// The quantization of the catalogue's files the model runs on; none for a model an engine brings itself.
     pub(crate) quant: Option<String>,
 }
@@ -97,7 +96,7 @@ fn card(id: &str, name: &str, manifest: &EngineManifest, family: &Family, unavai
 }
 
 fn resolved(manifest: &EngineManifest, family: &Family, set: ModelSet, quant: Option<String>) -> Resolved {
-    Resolved { model: Model { engine: manifest.id.clone(), set }, family: family.clone(), place: manifest.place, engine_version: manifest.version.clone(), quant }
+    Resolved { model: Model { engine: manifest.id.clone(), set }, family: family.clone(), place: manifest.place, quant }
 }
 
 fn of_entry(entry: &Entry) -> Vec<(Card, Resolved)> {

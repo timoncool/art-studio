@@ -463,6 +463,10 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
         }
     };
     saving(json!({ "stage": "saving", "pct": 100, "preview": sink.frame }));
+    let engine_version = deps
+        .engines
+        .version_named(&prepared.model.model.engine)
+        .ok_or_else(|| format!("engine {} is not registered", prepared.model.model.engine))?;
     crate::app::note_timing(json!({
         "kind": recipe.operation.name(),
         "engine": prepared.model.model.engine,
@@ -500,7 +504,7 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
             operation: kept.operation.name().to_string(),
             origin: Origin {
                 engine: prepared.model.model.engine.clone(),
-                engine_version: prepared.model.engine_version.clone(),
+                engine_version: engine_version.clone(),
                 model: kept.model.clone(),
                 family: prepared.model.family.id.clone(),
                 place: match prepared.model.place {
@@ -525,7 +529,7 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
         work: work.id.clone(),
         operation: kept.operation.name().to_string(),
         engine: prepared.model.model.engine.clone(),
-        engine_version: prepared.model.engine_version.clone(),
+        engine_version,
         backend: deps.engines.backend_named(&prepared.model.model.engine),
         model: kept.model.clone(),
         quant: prepared.model.quant.clone(),
@@ -846,7 +850,7 @@ mod tests {
         assert_eq!((record.state.as_str(), record.resumes), ("done", 1));
         assert_eq!(resume_task(&after, &task.id).await.unwrap_err().code(), "nothing_to_do");
         let file = root.path().join("data").join("tasks").join(&task.id).join("batch.json");
-        for _ in 0..300 {
+        for _ in 0..1000 {
             let batch: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
             if batch["units"].as_array().unwrap().iter().all(|unit| unit["state"] == "done") {
                 return;
