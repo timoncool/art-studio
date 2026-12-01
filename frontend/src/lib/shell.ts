@@ -1,6 +1,8 @@
 import type { TFunction } from "i18next";
-import { useCallback, useEffect, useState } from "react";
-import { BASE, coded, postCoded, sendCoded } from "./api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { create } from "zustand";
+import { BASE, coded, postCoded, sendCoded, type DownloadJob } from "./api";
+import type { OfferQueue } from "./engineOffers";
 import { shown, type Shown } from "./errorText";
 
 /** A read the window makes by itself to keep a screen current: the hub counts it as no feature. */
@@ -24,6 +26,69 @@ export type UpdateCheck = { round: number; state: "idle" | "checking" | "done" |
 export type UpdatesView = { current: string; checked: boolean; check: UpdateCheck; program: ProgramOffer | null; engines: EngineOffer[]; whats_new: string | null; progress: UpdateProgress };
 export const updatesView = () => polled<UpdatesView>("/updates");
 export const checkUpdates = () => postCoded<{ checking: boolean; round: number }>("/updates/check", {});
+
+export const useUpdateCheck = create<{
+  asked: number | null;
+  checking: boolean;
+  problem: Shown | null;
+  setAsked: (asked: number | null) => void;
+}>((set) => ({
+  asked: null,
+  checking: false,
+  problem: null,
+  setAsked: (asked) => set({ asked }),
+}));
+
+let programCheck: Promise<void> | null = null;
+export async function checkProgram(): Promise<void> {
+  if (programCheck) return programCheck;
+  useUpdateCheck.setState({ checking: true, problem: null });
+  programCheck = checkUpdates().then(
+    ({ round }) => { useUpdateCheck.getState().setAsked(round); shellChanged(); },
+    (error: unknown) => { useUpdateCheck.setState({ asked: null, problem: shown(error) }); throw error; },
+  ).finally(() => {
+    programCheck = null;
+    useUpdateCheck.setState({ checking: false });
+  });
+  return programCheck;
+}
+
+export const useEngineOffers = create<OfferQueue & {
+  waiting: string | null;
+  enqueue: (ids: string[]) => void;
+  claim: (id: string, before: OfferQueue, next: OfferQueue) => boolean;
+  started: (id: string, downloadId: string) => void;
+  wait: (id: string) => void;
+  refuse: (id: string, problem: Shown) => void;
+  drop: (id: string) => void;
+}>((set, get) => ({
+  queue: [],
+  current: null,
+  refused: {},
+  waiting: null,
+  enqueue: (ids) => set((state) => {
+    const refused = { ...state.refused };
+    for (const id of ids) delete refused[id];
+    const queue = [...new Set([...state.queue, ...ids])].filter((id) => id !== state.current?.id);
+    return { queue, refused };
+  }),
+  claim: (id, before, next) => {
+    if (get() !== before || next.current?.id !== id) return false;
+    set({ ...next, waiting: null });
+    return true;
+  },
+  started: (id, downloadId) => set((state) =>
+    state.current?.id === id ? { current: { id, downloadId } } : state),
+  wait: (id) => set((state) =>
+    state.current?.id === id ? { current: null, queue: [id, ...state.queue], waiting: id } : state),
+  refuse: (id, problem) => set((state) =>
+    state.current?.id === id ? { current: null, refused: { ...state.refused, [id]: problem } } : state),
+  drop: (id) => set((state) => {
+    const refused = { ...state.refused };
+    delete refused[id];
+    return { refused, queue: state.queue.filter((queued) => queued !== id), waiting: state.waiting === id ? null : state.waiting };
+  }),
+}));
 
 /** What the window says about a check for updates: `asked` is the round this window asked, `null` when none. A check
  * an agent asked shows as running too; the window's own round or a later one ends in "latest" or "found", never an
@@ -64,7 +129,7 @@ export type EnginesView = {
 };
 export const enginesView = () => polled<EnginesView>("/engines/components");
 export const holdEngine = (id: string, held: boolean) => postCoded<unknown>("/engines/pin", { id, held });
-export const updateEngine = (id: string) => postCoded<unknown>("/engines/components/update", { id });
+export const updateEngine = (id: string) => postCoded<{ download: DownloadJob; kept_previous: boolean }>("/engines/components/update", { id });
 export const rollbackEngine = (id: string) => postCoded<{ restart_needed: boolean }>("/engines/rollback", { id });
 export const setEngineFolder = (engine: string, backend: string | null, folder: string | null) =>
   sendCoded<{ restart_needed: boolean }>("PUT", "/engines/folder", { engine, backend, folder });
@@ -79,27 +144,34 @@ export type Outgoing = { report: unknown; new_fields: boolean; started: boolean 
 export const hubOutgoing = () => polled<Outgoing>("/hub/outgoing");
 
 /** A value read from the service that is read again when the shell's settings change; `error` is its words and code. */
-export function useShell<T>(read: () => Promise<T>, everyMs: number | null = null): { value: T | null; error: Shown | null; reload: () => void } {
-  const [value, setValue] = useState<T | null>(null);
+export function useShell<T>(read: () => Promise<T>, everyMs: number | null = null) {
+  const [answer, setAnswer] = useState<{ value: T; revision: number } | null>(null);
   const [error, setError] = useState<Shown | null>(null);
   const [tick, setTick] = useState(0);
+  const requested = useRef(0);
+  const reload = useCallback(() => {
+    const revision = ++requested.current;
+    setTick(revision);
+    return revision;
+  }, []);
   useEffect(() => {
-    const again = () => setTick((n) => n + 1);
-    window.addEventListener(SHELL_CHANGED, again);
-    const timer = everyMs === null ? null : window.setInterval(again, everyMs);
+    window.addEventListener(SHELL_CHANGED, reload);
+    const timer = everyMs === null ? null : window.setInterval(reload, everyMs);
     return () => {
-      window.removeEventListener(SHELL_CHANGED, again);
+      window.removeEventListener(SHELL_CHANGED, reload);
       if (timer !== null) window.clearInterval(timer);
     };
-  }, [everyMs]);
+  }, [everyMs, reload]);
   useEffect(() => {
     let live = true;
-    read().then((v) => { if (live) { setValue(v); setError(null); } }, (e: unknown) => { if (live) setError(shown(e)); });
+    read().then(
+      (value) => { if (live && requested.current === tick) { setAnswer({ value, revision: tick }); setError(null); } },
+      (e: unknown) => { if (live && requested.current === tick) setError(shown(e)); },
+    );
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tick]);
-  const reload = useCallback(() => setTick((n) => n + 1), []);
-  return { value, error, reload };
+  return { value: answer?.value ?? null, revision: answer?.revision ?? null, error, reload };
 }
 
 
