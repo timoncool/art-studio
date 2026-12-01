@@ -186,10 +186,11 @@ For example:
 ```
 
 Coordinates and letter spacing are in canvas pixels. Line spacing multiplies the glyph size. The optional
-outline and widening add covered pixels while keeping the original antialiasing; opacity scales all coverage.
+outline and widening add covered pixels before clipping to the canvas; opacity scales all coverage.
 The exact family, weight and style must be available in built-in Onest or an installed font. If supplied,
 `font.file_path` is the only font searched. Missing faces or glyphs report `text_mask_font_missing`, invisible text reports `text_mask_empty`, and
 invalid settings report `text_mask_invalid`. The canvas is limited to 8192 pixels per side and 32 Mi pixels.
+If any text tool reports `text_mask_busy`, wait for the other text preparation to finish and retry.
 
 Use `text_refine` to composite a white text guide over a copy of the source and queue ordinary Refine, or
 `text_redraw` to queue region Add with the text as its mask. For example, either tool takes:
@@ -200,6 +201,7 @@ Use `text_refine` to composite a white text guide over a copy of the source and 
 
 Both can take `pid`. Redraw requires a nonempty prompt and also accepts `area`, for example
 `{"expansion":4,"blend":12,"context":"auto"}`. Both require the text canvas to match the source size.
+If Redraw reports `text_redraw_no_coverage`, widen the text or increase the area expansion before retrying.
 Wait on the job in Refine's single `units` entry or Redraw's `job_id`. Both return proposed `placement` above
 the editable text layer; apply it and hide the text only on acceptance, never after a failure or `to_check`.
 Neither tool changes the source or the text layer, and a refusal never switches to the other mode.
