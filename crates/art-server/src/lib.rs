@@ -6,6 +6,8 @@ mod app;
 mod assets;
 mod catalog;
 mod create;
+#[cfg_attr(not(test), expect(dead_code, reason = "wired by art-doc-store"))]
+mod documents;
 mod engines;
 mod families;
 mod first_run;
