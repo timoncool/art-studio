@@ -2,6 +2,8 @@
 //! beside it and a row of the index. Nothing here is overwritten: a new result is a new work.
 
 mod files;
+#[cfg_attr(not(test), expect(dead_code, reason = "wired by art-library-svc"))]
+mod foreign;
 mod index;
 mod inputs;
 mod work;
