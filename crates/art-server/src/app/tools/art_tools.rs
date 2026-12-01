@@ -233,9 +233,50 @@ pub(super) fn tools() -> Vec<Tool> {
         // ---------------------------------------------------------------- the library
         Tool {
             name: "works_list",
-            description: "The works of the library, newest first: id, time, size, prompt, operation, model, seed, the work it was made from, its task. limit is 60 by default (200 at most); next of an answer is the before of the next page; task narrows them to one task. Pictures the program made for its own sake (style previews, `purpose` set) are left out unless purpose is \"all\".",
-            schema: || object(json!({ "limit": { "type": "integer", "minimum": 1, "maximum": 200 }, "before": { "type": "integer" }, "task": { "type": "string" }, "purpose": { "type": "string", "enum": ["all"] } }), &[]),
-            call: |args| get(format!("/works{}", query(&[("limit", given(args, "limit")), ("before", given(args, "before")), ("task", given(args, "task")), ("purpose", given(args, "purpose"))]))),
+            description: "Search or filter library works, newest first. Pass next as before for another page. With facets, each value is counted without its own filter, and total keeps all filters. Counts ignore pagination.",
+            schema: || object(json!({
+                "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "page size, 60 by default" },
+                "before": { "type": "integer", "description": "next cursor from the previous page" },
+                "task": { "type": "string", "description": "works of this task id" },
+                "project": { "type": "string", "description": "works in this project id" },
+                "purpose": { "type": "string", "enum": ["all"], "description": "also include pictures made for previews" },
+                "q": { "type": "string", "description": "all words must occur in the prompt or negative prompt; the last word can be a prefix" },
+                "model": { "type": ["string", "array"], "items": { "type": "string" }, "minItems": 1, "description": "any of these model ids; an array or a comma-separated string" },
+                "operation": { "type": ["string", "array"], "items": { "type": "string" }, "minItems": 1, "description": "any of these operations; an array or a comma-separated string" },
+                "favorite": { "type": "boolean", "description": "true for favorites, false for works not marked favorite" },
+                "disliked": { "type": "boolean", "description": "true for dislikes, false for works not marked disliked" },
+                "since": { "type": "integer", "minimum": 0, "description": "created at or after these Unix seconds" },
+                "until": { "type": "integer", "minimum": 0, "description": "created at or before these Unix seconds" },
+                "min_width": { "type": "integer", "minimum": 0, "description": "minimum image width in pixels" },
+                "min_height": { "type": "integer", "minimum": 0, "description": "minimum image height in pixels" },
+                "parent": { "type": "string", "description": "only direct children of this work id" },
+                "facets": { "type": "boolean", "description": "include the total and counts by model, operation, project, favorite and disliked" },
+            }), &[]),
+            call: |args| {
+                let mut pairs: Vec<_> = ["limit", "before", "task", "project", "purpose", "q", "favorite", "disliked", "since", "until", "min_width", "min_height", "parent"]
+                    .into_iter()
+                    .map(|name| (name, given(args, name)))
+                    .collect();
+                for name in ["model", "operation"] {
+                    match args.get(name) {
+                        None => {}
+                        Some(Value::String(value)) => pairs.push((name, Some(value.clone()))),
+                        Some(Value::Array(values)) if !values.is_empty() => {
+                            for value in values {
+                                let value = value.as_str().ok_or_else(|| format!("{name}: expected text values"))?;
+                                pairs.push((name, Some(value.to_owned())));
+                            }
+                        }
+                        Some(_) => return Err(format!("{name}: expected text or a nonempty array of text")),
+                    }
+                }
+                match args.get("facets").map(Value::as_bool) {
+                    None | Some(Some(false)) => {}
+                    Some(Some(true)) => pairs.push(("facets", Some("1".into()))),
+                    Some(None) => return Err("facets: expected true or false".into()),
+                }
+                get(format!("/works{}", query(&pairs)))
+            },
         },
         Tool {
             name: "work_get",
@@ -500,4 +541,24 @@ pub(super) fn tools() -> Vec<Tool> {
             call: |args| send(Method::DELETE, format!("/catalog/keys/{}", segment(&text(args, "provider")?)), json!({})),
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn works_list_advertises_and_forwards_search_filters() {
+        let tool = tools().into_iter().find(|tool| tool.name == "works_list").unwrap();
+        let schema = (tool.schema)();
+        for name in ["limit", "before", "task", "project", "purpose", "q", "model", "operation", "favorite", "disliked", "since", "until", "min_width", "min_height", "parent", "facets"] {
+            assert!(schema["properties"][name]["description"].is_string(), "{name}");
+        }
+        let call = (tool.call)(&json!({
+            "q": "cat dog", "model": ["mock", "other"], "operation": "edit,refine", "parent": "a",
+            "favorite": false, "disliked": true, "facets": true,
+        }))
+        .unwrap();
+        assert_eq!(call.path, "/works?q=cat%20dog&favorite=0&disliked=1&parent=a&model=mock&model=other&operation=edit%2Crefine&facets=1");
+    }
 }

@@ -15,7 +15,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 pub(crate) use files::read_pixels;
-pub(crate) use index::Query;
+pub(crate) use index::{Facets, Query};
 pub(crate) use inputs::Input;
 pub(crate) use work::{LibraryError, NewWork, Origin, Parent, Summary, Work};
 
@@ -41,6 +41,8 @@ pub(crate) struct Page {
     pub(crate) works: Vec<Summary>,
     /// The cursor of the next page; absent on the last one.
     pub(crate) next: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) facets: Option<Facets>,
 }
 
 fn io(path: &Path, error: impl std::fmt::Display) -> LibraryError {
@@ -89,6 +91,7 @@ impl Library {
             project: new.project,
             purpose: new.purpose,
         };
+        work.negative_prompt()?;
         files::write_work(&self.works(), &work, &new.image, &new.shared_text)?;
         index::upsert(conn, &work)?;
         Ok(work)
@@ -114,6 +117,7 @@ impl Library {
         work.file = self.next_file(&work.prompt)?;
         work.width = image.width;
         work.height = image.height;
+        work.negative_prompt()?;
         files::write_work(&self.works(), &work, &image, &shared_text)?;
         index::upsert(conn, &work)?;
         Ok(work)
@@ -166,7 +170,12 @@ impl Library {
     pub(crate) fn list(&self, query: &Query) -> Result<Page, LibraryError> {
         let guard = self.index()?;
         let (works, next) = index::list(guard.as_ref().expect("opened above"), query)?;
-        Ok(Page { works, next })
+        Ok(Page { works, next, facets: None })
+    }
+
+    pub(crate) fn facets(&self, query: &Query) -> Result<Facets, LibraryError> {
+        let guard = self.index()?;
+        index::facets(guard.as_ref().expect("opened above"), query)
     }
 
     /// The pixels of a work, as an engine takes a source picture.
@@ -415,5 +424,88 @@ pub(crate) mod tests {
         let page = library.list(&Query { limit: 9, ..Default::default() }).unwrap();
         assert_eq!((page.works[0].id.as_str(), page.works[0].favorite, page.works[0].disliked), ("w1", true, false));
         assert!(data.join(format!("{}.schema-1.bak", index::FILE)).is_file(), "the older database is kept beside the migrated one");
+    }
+
+    #[test]
+    fn a_schema_three_index_is_backed_up_and_both_prompts_are_backfilled() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("legacy");
+        let source = Library::new(root.path().join("source"));
+        let mut new = new_work("cat", 1);
+        new.recipe["negative"] = json!("kitten");
+        let cat = source.add(new).unwrap();
+        let dog = source.add(new_work("dog", 2)).unwrap();
+        for work in [&cat, &dog] {
+            let sidecar = files::sidecar_of(&data.join("works").join(&work.file));
+            std::fs::create_dir_all(sidecar.parent().unwrap()).unwrap();
+            std::fs::copy(files::sidecar_of(&source.image(&work.id).unwrap()), &sidecar).unwrap();
+        }
+
+        let old = Connection::open(data.join(index::FILE)).unwrap();
+        assert_eq!(old.query_row("PRAGMA journal_mode=WAL", [], |row| row.get::<_, String>(0)).unwrap(), "wal");
+        old.execute_batch(
+            "CREATE TABLE works (
+                n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL,
+                file TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, prompt TEXT NOT NULL, operation TEXT NOT NULL,
+                model TEXT NOT NULL, seed INTEGER NOT NULL, parent TEXT, task TEXT, project TEXT, favorite INTEGER NOT NULL DEFAULT 0,
+                disliked INTEGER NOT NULL DEFAULT 0, purpose TEXT);
+             CREATE INDEX works_task ON works(task);
+             CREATE INDEX works_project ON works(project);
+             PRAGMA user_version = 3;",
+        )
+        .unwrap();
+        for (work, favorite) in [(&cat, true), (&dog, false)] {
+            old.execute(
+                "INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed, favorite)
+                 VALUES (?1, 1, ?2, 16, 8, ?3, 'create', 'mock', ?4, ?5)",
+                rusqlite::params![work.id, work.file, work.prompt, work.origin.seed as i64, favorite],
+            )
+            .unwrap();
+        }
+
+        let library = Library::new(data.clone());
+        let all = library.list(&Query { limit: 9, ..Default::default() }).unwrap();
+        assert_eq!(all.works.iter().map(|work| work.id.as_str()).collect::<Vec<_>>(), [&dog.id, &cat.id]);
+        for (text, id) in [("dog", &dog.id), ("cat kit", &cat.id)] {
+            let page = library.list(&Query { limit: 9, text: Some(text.into()), ..Default::default() }).unwrap();
+            assert_eq!(page.works.iter().map(|work| &work.id).collect::<Vec<_>>(), [id]);
+        }
+        assert!(all.works[1].favorite);
+        let backup = Connection::open_with_flags(data.join(format!("{}.schema-3.bak", index::FILE)), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        assert_eq!(backup.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 3);
+        assert_eq!(backup.query_row("SELECT COUNT(*) FROM works", [], |row| row.get::<_, i64>(0)).unwrap(), 2);
+        assert_eq!(old.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 4);
+    }
+
+    #[test]
+    fn updating_marking_and_removing_a_work_keep_its_search_terms_in_sync() {
+        let root = tempfile::tempdir().unwrap();
+        let library = Library::new(root.path().join("data"));
+        let mut new = new_work("cat", 1);
+        new.recipe["negative"] = json!("kitten");
+        let mut work = library.add(new).unwrap();
+        let query = |text: &str| Query { limit: 9, text: Some(text.into()), ..Default::default() };
+        assert_eq!(library.list(&query("cat kit")).unwrap().works.len(), 1);
+
+        work.prompt = "dog".into();
+        work.recipe["negative"] = json!("rabbit");
+        {
+            let guard = library.index().unwrap();
+            index::upsert(guard.as_ref().unwrap(), &work).unwrap();
+        }
+        assert!(library.list(&query("cat")).unwrap().works.is_empty());
+        assert!(library.list(&query("kit")).unwrap().works.is_empty());
+        library.mark(&work.id, Some(true), None).unwrap();
+        let page = library.list(&query("dog rab")).unwrap();
+        assert_eq!(page.works.len(), 1);
+        assert!(page.works[0].favorite);
+        {
+            let guard = library.index().unwrap();
+            let conn = guard.as_ref().unwrap();
+            index::remove(conn, &work.id).unwrap();
+            let indexed: i64 = conn.query_row("SELECT COUNT(*) FROM works_text WHERE works_text MATCH 'rabbit'", [], |row| row.get(0)).unwrap();
+            assert_eq!(indexed, 0);
+        }
+        assert!(library.list(&query("dog rab")).unwrap().works.is_empty());
     }
 }
