@@ -120,7 +120,11 @@ pub(crate) fn render(spec: &TextMaskSpec) -> Result<Mask, TextMaskError> {
     buffer.set_text(&spec.text, &attrs, Shaping::Advanced, Some(align));
     buffer.shape_until_scroll(&mut system, false);
 
-    let mut pixels = vec![0u8; spec.width as usize * spec.height as usize];
+    // Ink up to the combined growth radius outside the canvas can still reach it.
+    let margin = spec.outline_px + spec.wider_px;
+    let plane_width = spec.width + 2 * margin;
+    let plane_height = spec.height + 2 * margin;
+    let mut pixels = vec![0u8; plane_width as usize * plane_height as usize];
     let mut cache = SwashCache::new();
     for run in buffer.layout_runs() {
         let line = buffer.lines[run.line_i].text();
@@ -142,15 +146,15 @@ pub(crate) fn render(spec: &TextMaskSpec) -> Result<Mask, TextMaskError> {
                 SwashContent::Color => 3,
                 SwashContent::SubpixelMask => return Err(TextMaskError::Failed("glyph coverage")),
             };
-            let left = i64::from(spec.x) + i64::from(physical.x) + i64::from(image.placement.left);
-            let top = i64::from(spec.y) + i64::from(physical.y) - i64::from(image.placement.top);
+            let left = i64::from(spec.x) + i64::from(margin) + i64::from(physical.x) + i64::from(image.placement.left);
+            let top = i64::from(spec.y) + i64::from(margin) + i64::from(physical.y) - i64::from(image.placement.top);
             let width = i64::from(image.placement.width);
             let height = i64::from(image.placement.height);
-            for y in top.max(0)..(top + height).min(i64::from(spec.height)) {
-                for x in left.max(0)..(left + width).min(i64::from(spec.width)) {
+            for y in top.max(0)..(top + height).min(i64::from(plane_height)) {
+                for x in left.max(0)..(left + width).min(i64::from(plane_width)) {
                     let src = ((y - top) * width + (x - left)) as usize;
                     let coverage = u32::from(image.data[src * (alpha + 1) + alpha]);
-                    let dst = &mut pixels[y as usize * spec.width as usize + x as usize];
+                    let dst = &mut pixels[y as usize * plane_width as usize + x as usize];
                     *dst += ((u32::from(255 - *dst) * coverage + 127) / 255) as u8;
                 }
             }
@@ -161,17 +165,26 @@ pub(crate) fn render(spec: &TextMaskSpec) -> Result<Mask, TextMaskError> {
     }
 
     for radius in [spec.outline_px, spec.wider_px].into_iter().filter(|&radius| radius > 0) {
-        let mask = Mask::new(spec.width, spec.height, pixels).map_err(|_| TextMaskError::Failed("mask dimensions"))?;
+        let mask = Mask::new(plane_width, plane_height, pixels).map_err(|_| TextMaskError::Failed("mask dimensions"))?;
         let grown = grow(&mask, radius);
         pixels = mask.data().iter().zip(grown.data()).map(|(&ink, &added)| if ink == 0 { added } else { ink }).collect();
+    }
+    if margin > 0 {
+        let width = spec.width as usize;
+        let margin = margin as usize;
+        for row in 0..spec.height as usize {
+            let start = (row + margin) * plane_width as usize + margin;
+            pixels.copy_within(start..start + width, row * width);
+        }
+        pixels.truncate(width * spec.height as usize);
     }
     if spec.opacity < 1.0 {
         for coverage in &mut pixels {
             *coverage = (f32::from(*coverage) * spec.opacity).round() as u8;
         }
-        if !pixels.iter().any(|&coverage| coverage != 0) {
-            return Err(TextMaskError::Empty);
-        }
+    }
+    if !pixels.iter().any(|&coverage| coverage != 0) {
+        return Err(TextMaskError::Empty);
     }
     Mask::new(spec.width, spec.height, pixels).map_err(|_| TextMaskError::Failed("mask dimensions"))
 }

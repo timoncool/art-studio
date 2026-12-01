@@ -60,6 +60,44 @@ fn outline_and_widening_add_support_without_changing_glyph_coverage() {
 }
 
 #[test]
+fn growth_can_reach_into_the_canvas_from_every_edge() {
+    let mut text = spec();
+    text["x"] = json!(32);
+    text["y"] = json!(16);
+    let original = raster(text.clone()).unwrap();
+    let ink: Vec<_> = original.data().iter().enumerate().filter_map(|(i, &coverage)| {
+        (coverage != 0).then_some((i as i32 % 128, i as i32 / 128))
+    }).collect();
+    let left = ink.iter().map(|point| point.0).min().unwrap();
+    let right = ink.iter().map(|point| point.0).max().unwrap();
+    let top = ink.iter().map(|point| point.1).min().unwrap();
+    let bottom = ink.iter().map(|point| point.1).max().unwrap();
+    for (axis, offset, edge) in [
+        ("x", 32 - right - 2, 0),
+        ("x", 32 - left + 129, 127),
+        ("y", 16 - bottom - 2, 0),
+        ("y", 16 - top + 97, 95),
+    ] {
+        let mut outside = text.clone();
+        outside[axis] = json!(offset);
+        assert_eq!(raster(outside.clone()).unwrap_err().code(), "text_mask_empty");
+        for (outline, wider) in [(2, 0), (0, 2), (1, 1)] {
+            outside["outline_px"] = json!(outline);
+            outside["wider_px"] = json!(wider);
+            let grown = raster(outside.clone()).unwrap();
+            assert_eq!(grown.size(), original.size());
+            assert!(grown.data().contains(&255));
+            for (index, &coverage) in grown.data().iter().enumerate().filter(|&(_, &coverage)| coverage != 0) {
+                assert_eq!(if axis == "x" { index % 128 } else { index / 128 }, edge);
+                assert_eq!(coverage, 255);
+            }
+        }
+        outside["wider_px"] = json!(0);
+        assert_eq!(raster(outside).unwrap_err().code(), "text_mask_empty");
+    }
+}
+
+#[test]
 fn a_supplied_file_isolated_from_installed_fonts_honors_its_actual_faces() {
     let folder = tempfile::tempdir().unwrap();
     let font = folder.path().join("Onest.ttf");

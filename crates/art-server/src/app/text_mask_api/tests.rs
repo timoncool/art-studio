@@ -74,8 +74,9 @@ async fn http_and_mcp_queue_text_without_editing_the_source_or_project() {
     let original_project = std::fs::read(&project_file).unwrap();
     let mut work = library::tests::new_work("source", 7);
     let mut original = Pixels::filled(128, 128, 4, 64);
-    for pixel in original.data.chunks_exact_mut(4) {
-        pixel.copy_from_slice(&[32, 64, 96, 255]);
+    for (index, pixel) in original.data.chunks_exact_mut(4).enumerate() {
+        let alpha = if index % 2 == 0 { 0 } else { 255 };
+        pixel.copy_from_slice(&[32, 64, 96, alpha]);
     }
     work.image = original.clone();
     let source = state.library.add(work).unwrap().id;
@@ -87,6 +88,17 @@ async fn http_and_mcp_queue_text_without_editing_the_source_or_project() {
         "options": { "model": "mock", "prompt": "painted lettering", "steps": 2, "strength": 0, "seed": 123 }
     });
     let placement = json!({"insert": "above", "layer_id": "title-layer_1", "hide_on_accept": true});
+    {
+        let _active = TEXT_PREPARATION.try_acquire().unwrap();
+        for (route, payload) in [
+            ("/text/mask", text.clone()),
+            ("/text/refine", body.clone()),
+            ("/text/redraw", body.clone()),
+        ] {
+            let answer = post(&router, route, payload, StatusCode::SERVICE_UNAVAILABLE).await;
+            assert_eq!(answer["error"], "text_mask_busy");
+        }
+    }
     for route in ["/text/refine", "/text/redraw"] {
         let mut wrong = body.clone();
         wrong["text"]["font"]["family"] = json!("Not Onest");
@@ -111,6 +123,32 @@ async fn http_and_mcp_queue_text_without_editing_the_source_or_project() {
     invalid_guidance["options"]["guidance"] = json!(1e50);
     let error = post(&router, "/text/refine", invalid_guidance, StatusCode::BAD_REQUEST).await;
     assert_eq!(error["error"], "text_mask_invalid");
+
+    for (field, value, status, code) in [
+        ("model", json!("missing-model"), StatusCode::NOT_FOUND, "unknown_model"),
+        ("prompt", json!("__missing_wildcard__"), StatusCode::BAD_REQUEST, "wildcard_unknown"),
+    ] {
+        let mut wrong = body.clone();
+        wrong["options"][field] = value;
+        let error = post(&router, "/text/refine", wrong, status).await;
+        assert_eq!(error["error"], code);
+    }
+    let mut odd = library::tests::new_work("odd dimensions", 7);
+    odd.image = Pixels::filled(129, 128, 3, 64);
+    let mut geometry = body.clone();
+    geometry["source_work"] = json!(state.library.add(odd).unwrap().id);
+    geometry["text"]["width"] = json!(129);
+    let error = post(&router, "/text/refine", geometry, StatusCode::BAD_REQUEST).await;
+    assert_eq!(error["error"], "geometry_refused");
+
+    let mut thin = body.clone();
+    thin["text"]["text"] = json!("I");
+    thin["text"]["size"] = json!(6);
+    thin["options"]["strength"] = json!(0.5);
+    thin["area"] = json!({"expansion": 0, "blend": 0, "softness": 0, "context": "whole"});
+    let error = post(&router, "/text/redraw", thin, StatusCode::BAD_REQUEST).await;
+    assert_eq!(error["error"], "text_redraw_no_coverage");
+    assert_eq!(std::fs::read_dir(root.path().join("data/inputs")).unwrap().count(), 1);
     assert!(state.jobs.list(None).await.is_empty());
 
     let refine = post(&router, "/text/refine", body.clone(), StatusCode::ACCEPTED).await;
@@ -131,7 +169,11 @@ async fn http_and_mcp_queue_text_without_editing_the_source_or_project() {
     assert!(refined.recipe.get("mask").is_none());
     let guide_id = refined.recipe["source"]["input"].as_str().unwrap();
     assert_ne!(guide_id, mask_id);
-    let guide = library::read_pixels(&state.library.input(guide_id).unwrap(), 3).unwrap();
+    let guide_path = state.library.input(guide_id).unwrap();
+    assert_eq!(image::open(&guide_path).unwrap().color(), image::ColorType::Rgb8);
+    let guide = library::read_pixels(&guide_path, 3).unwrap();
+    assert!(mask.iter().step_by(2).any(|coverage| (1..255).contains(coverage)),
+        "the guide test must include partially covered, fully transparent source pixels");
     for (rgb, &coverage) in guide.data.chunks_exact(3).zip(&mask) {
         for (&channel, source) in rgb.iter().zip([32u32, 64, 96]) {
             let expected = source + (255 - source) * u32::from(coverage) / 255;
