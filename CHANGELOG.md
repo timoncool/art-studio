@@ -8,3 +8,4 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 ### Added
 
 - **Checked region edits:** Redraw a selection without changing pixels outside the redraw area. Edits that fail quality checks are saved separately for review with the original pixels and the check measurements.
+- **Editable text as a mask or guide:** Render a reusable text mask, refine a picture with a text guide, or redraw the shaped text region while keeping the source picture and text layer intact.

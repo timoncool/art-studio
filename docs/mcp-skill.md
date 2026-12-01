@@ -178,6 +178,32 @@ a point inside the selection and is refused with `region_detector_unavailable` u
 To replay a region work from `work_get`, pass its recipe's `source_work`, `mask_input`, `operation`, `options`,
 `area`, and, when present, `point` and `ladder_lora` to `region_edit`. Leave out review and attempt metadata.
 
+Use `text_mask_render` to make a reusable grayscale PNG; inspect the returned `input_id` with `input_image`.
+For example:
+
+```json
+{"width":512,"height":512,"text":"Привет\nстудия","x":-8,"y":24,"box_width":256,"font":{"family":"Onest"},"size":48,"align":"center","wider_px":2}
+```
+
+Coordinates and letter spacing are in canvas pixels. Line spacing multiplies the glyph size. The optional
+outline and widening add covered pixels while keeping the original antialiasing; opacity scales all coverage.
+The exact family, weight and style must be available in built-in Onest or an installed font. If supplied,
+`font.file_path` is the only font searched. Missing faces or glyphs report `text_mask_font_missing`, invisible text reports `text_mask_empty`, and
+invalid settings report `text_mask_invalid`. The canvas is limited to 8192 pixels per side and 32 Mi pixels.
+
+Use `text_refine` to composite a white text guide over a copy of the source and queue ordinary Refine, or
+`text_redraw` to queue region Add with the text as its mask. For example, either tool takes:
+
+```json
+{"source_work":"<work id>","text_layer_id":"title-layer","text":{"width":512,"height":512,"text":"Title","x":24,"y":24,"box_width":464,"font":{"family":"Onest"},"size":48},"options":{"model":"flux3-klein","prompt":"raised brass letters","strength":0.6}}
+```
+
+Both can take `pid`. Redraw requires a nonempty prompt and also accepts `area`, for example
+`{"expansion":4,"blend":12,"context":"auto"}`. Both require the text canvas to match the source size.
+Wait on the job in Refine's single `units` entry or Redraw's `job_id`. Both return proposed `placement` above
+the editable text layer; apply it and hide the text only on acceptance, never after a failure or `to_check`.
+Neither tool changes the source or the text layer, and a refusal never switches to the other mode.
+
 1. `image_models`: choose a model that can run here; its `caps`, `defaults` and `size` say what a recipe may ask.
    A model with `unavailable.code` `not_installed` is not on the disk yet: its `components` are the ids to pass
    to `models_download` (a job; `studio_wait`), after which it can run. Downloads are large: say the size
