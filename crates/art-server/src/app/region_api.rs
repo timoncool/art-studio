@@ -5,7 +5,7 @@ use axum::{
     Json,
 };
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::{create_api, http::refuse, Localize};
 use crate::{
@@ -49,21 +49,66 @@ pub(super) async fn edit(State(state): State<AppState>, asked: Result<Json<Edit>
     let Ok(Json(asked)) = asked else {
         return failed(&RegionError::invalid("JSON: source_work, mask_input, operation, options"));
     };
-    let Edit { source_work, mask_input, pid, operation, options, area, point, ladder_lora } = asked;
-    if pid.as_deref().is_some_and(|id| id.trim().is_empty() || id.contains('\0')) {
-        return failed(&RegionError::invalid("pid"));
-    }
-    let library = state.library.clone();
-    let selection = match tokio::task::spawn_blocking(super::carry(move || region::read_selection(&library, &mask_input))).await {
-        Ok(Ok(mask)) => mask,
-        Ok(Err(error)) => return failed(&error),
-        Err(_) => return failed(&RegionError::failed("mask_input")),
-    };
-    let spec = RegionSpec { operation, settings: area, options, point, ladder_lora };
-    match region::enqueue_region(&create_api::deps(&state), source_work, pid, selection, spec).await {
+    match queue(&state, asked, None).await {
         Ok(job_id) => (StatusCode::ACCEPTED, Json(json!({ "job_id": job_id }))).into_response(),
-        Err(error) => failed(&error),
+        Err(response) => response,
     }
+}
+
+pub(super) async fn repeat(state: &AppState, mut recipe: Value, project: Option<String>) -> Response {
+    let fields = recipe.as_object_mut().expect("a region recipe is identified by its kind field");
+    for key in ["kind", "model", "prompt", "negative", "source", "attempts", "review"] {
+        fields.remove(key);
+    }
+    if fields.remove("count").is_some_and(|count| count.as_u64() != Some(1)) {
+        return failed(&RegionError::invalid("count: 1"));
+    }
+    let seed = fields.remove("seed");
+    let Ok(mut asked) = serde_json::from_value::<Edit>(recipe) else {
+        return failed(&RegionError::invalid("JSON: source_work, mask_input, operation, options"));
+    };
+    if let Some(seed) = seed {
+        let Some(seed) = seed.as_u64() else {
+            return failed(&RegionError::invalid("seed"));
+        };
+        asked.options.seed = Some(seed);
+    }
+    let seed = asked.options.seed.map_or_else(crate::create::new_seed, |seed| crate::create::seed_of(seed, 0));
+    asked.options.seed = Some(seed);
+    if project.is_some() {
+        asked.pid = project;
+    }
+    let recipe = json!({
+        "kind": "region_edit", "source_work": asked.source_work, "mask_input": asked.mask_input,
+        "source": { "work": asked.source_work, "strength": asked.options.strength },
+        "operation": asked.operation, "options": asked.options, "area": asked.area, "point": asked.point, "ladder_lora": asked.ladder_lora,
+        "model": asked.options.model, "prompt": asked.options.prompt, "negative": asked.options.negative,
+    });
+    let task = uuid::Uuid::new_v4().simple().to_string();
+    match queue(state, asked, Some(task.clone())).await {
+        Ok(job_id) => Json(json!({ "id": task, "recipe": recipe, "units": [{ "index": 0, "job_id": job_id, "seed": seed }] })).into_response(),
+        Err(response) => response,
+    }
+}
+
+async fn queue(state: &AppState, asked: Edit, feed_task: Option<String>) -> Result<String, Response> {
+    let Edit { source_work, mask_input, pid, operation, options, area, point, ladder_lora } = asked;
+    let library = state.library.clone();
+    let projects = state.projects.clone();
+    let requested_project = pid.clone();
+    let selection = tokio::task::spawn_blocking(super::carry(move || {
+        if let Some(pid) = &requested_project {
+            projects.check(pid).map_err(|error| super::projects_api::failed(&error))?;
+        }
+        region::read_selection(&library, mask_input).map_err(|error| failed(&error))
+    })).await.map_err(|_| failed(&RegionError::failed("mask_input")))??;
+    let spec = RegionSpec { operation, settings: area, options, point, ladder_lora };
+    let deps = create_api::deps(state);
+    let job = match feed_task {
+        Some(task) => region::enqueue_region_for_feed(&deps, source_work, pid, selection, spec, task).await,
+        None => region::enqueue_region(&deps, source_work, pid, selection, spec).await,
+    };
+    job.map_err(|error| failed(&error))
 }
 
 pub(super) async fn review(State(state): State<AppState>, asked: Result<Query<Review>, QueryRejection>) -> Response {

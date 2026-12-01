@@ -55,12 +55,23 @@ fn file_size(path: &Path) -> Result<(u32, u32), RegionError> {
     Ok(size)
 }
 
-pub(crate) fn read_selection(library: &Library, input: &str) -> Result<Mask, RegionError> {
-    let path = library.input(input)?;
+pub(crate) struct QueuedMask {
+    mask: Mask,
+    input: Option<String>,
+}
+
+impl From<Mask> for QueuedMask {
+    fn from(mask: Mask) -> Self {
+        Self { mask, input: None }
+    }
+}
+
+pub(crate) fn read_selection(library: &Library, input: String) -> Result<QueuedMask, RegionError> {
+    let path = library.input(&input)?;
     let size = file_size(&path)?;
     let mask = library::read_pixels(&path, 1)?;
     require_size((mask.width, mask.height), size)?;
-    Mask::new(mask.width, mask.height, mask.data)
+    Ok(QueuedMask { mask: Mask::new(mask.width, mask.height, mask.data)?, input: Some(input) })
 }
 
 fn supported(
@@ -101,7 +112,7 @@ fn supported(
     // A generic LoRA capability does not identify an operation-specific removal or inpaint setup.
     if ladder.is_empty() || spec.ladder_lora.is_some() {
         let feature = if spec.ladder_lora.is_some() { "ladder_lora" } else { "mask / edit_by_words + references" };
-        return Err(RegionError { code: "region_unsupported", detail: format!("{}: {feature}", family.id) });
+        return Err(RegionError::new("region_unsupported", format!("{}: {feature}", family.id)));
     }
     if spec.operation == RegionOperation::Refine {
         if let Some(max) = caps.max_refine_strength.filter(|max| options.strength > *max) {
@@ -113,7 +124,7 @@ fn supported(
         }
     }
     if spec.operation == RegionOperation::Remove && !has_detector {
-        return Err(RegionError { code: "region_detector_unavailable", detail: spec.operation.name().into() });
+        return Err(RegionError::new("region_detector_unavailable", spec.operation.name()));
     }
     Ok((model, ladder))
 }
@@ -158,16 +169,50 @@ fn selections(selection: &Mask, each_area: bool) -> Result<Vec<Mask>, RegionErro
 
 struct PatchArea {
     selection: Mask,
+    picked: Mask,
     redraw: Mask,
+    bounds: Rect,
     cut: Cut,
+    weights: Weights,
 }
 
-fn plan_areas(source: &Pixels, selection: &Mask, spec: &RegionSpec, model: &Resolved) -> Result<Vec<PatchArea>, RegionError> {
+type Rect = (u32, u32, u32, u32);
+
+fn rect_data<T: Copy>(data: &[T], stride: u32, (x, y, width, height): Rect) -> Vec<T> {
+    let (stride, x, width) = (stride as usize, x as usize, width as usize);
+    (y..y + height).flat_map(|row| {
+        let offset = row as usize * stride + x;
+        data[offset..offset + width].iter().copied()
+    }).collect()
+}
+
+fn cropped_mask(mask: &Mask, rect: Rect) -> Result<Mask, RegionError> {
+    Mask::new(rect.2, rect.3, rect_data(mask.data(), mask.size().0, rect))
+}
+
+fn local_weights(selection: &Mask, bounds: Rect, settings: &AreaSettings, strength: f32) -> Result<Weights, RegionError> {
+    let (canvas_width, canvas_height) = selection.size();
+    let (x, y, width, height) = bounds;
+    let halo = settings.softness * 3;
+    let left = x.saturating_sub(halo);
+    let top = y.saturating_sub(halo);
+    let right = (x + width + halo).min(canvas_width);
+    let bottom = (y + height + halo).min(canvas_height);
+    // The halo keeps the blur's edge normalization tied to the actual canvas, not the redraw bounds.
+    let padded = cropped_mask(selection, (left, top, right - left, bottom - top))?;
+    let weights = blend_weights(&padded, settings, strength);
+    Ok(Weights { size: (width, height), data: rect_data(&weights.data, weights.size.0, (x - left, y - top, width, height)) })
+}
+
+fn plan_areas(
+    source: &Pixels, selection: &Mask, spec: &RegionSpec, model: &Resolved, check_cancel: &impl Fn() -> Result<(), RegionError>,
+) -> Result<Vec<PatchArea>, RegionError> {
     let settings = AreaSettings::from(&spec.settings);
     let defaults = &model.family.defaults;
     let native_side = defaults.width.max(defaults.height);
     bounded((defaults.width, defaults.height))?;
     selections(selection, spec.settings.each_area)?.into_iter().map(|selection| {
+        check_cancel()?;
         let redraw = area(&selection, &settings);
         if !redraw.data().iter().zip(selection.data()).any(|(&inside, &picked)| inside != 0 && picked == 0) {
             return Err(RegionError::too_small("area: redraw ring"));
@@ -182,7 +227,11 @@ fn plan_areas(source: &Pixels, selection: &Mask, spec: &RegionSpec, model: &Reso
                 alternative: art_engine_api::Geometry { width, height },
             }).into());
         }
-        Ok(PatchArea { selection, redraw, cut })
+        let bounds = redraw.bounds().ok_or_else(RegionError::empty_selection)?;
+        let picked = cropped_mask(&selection, bounds)?;
+        let redraw = cropped_mask(&redraw, bounds)?;
+        let weights = local_weights(&selection, bounds, &settings, spec.options.strength)?;
+        Ok(PatchArea { selection, picked, redraw, bounds, cut, weights })
     }).collect()
 }
 
@@ -249,7 +298,12 @@ fn region_request(source: &Pixels, patch: &PatchArea, spec: &RegionSpec, model: 
     Ok(request)
 }
 
-fn onto_canvas(source: &Pixels, mut generated: Pixels, cut: &Cut) -> Result<Pixels, RegionError> {
+fn pixels_in_rect(image: &Pixels, (x, y, width, height): Rect) -> Pixels {
+    let data = rect_data(&image.data, image.width * 4, (x * 4, y, width * 4, height));
+    Pixels { width, height, channels: 4, data }
+}
+
+fn redraw_pixels(mut generated: Pixels, cut: &Cut, bounds: Rect) -> Result<Pixels, RegionError> {
     require_size((generated.width, generated.height), cut.target)
         .map_err(|error| RegionError::failed(error.detail))?;
     if generated.channels == 3 {
@@ -260,25 +314,56 @@ fn onto_canvas(source: &Pixels, mut generated: Pixels, cut: &Cut) -> Result<Pixe
         generated.channels = 4;
     }
     let fragment = uncrop(&generated, cut).map_err(|error| RegionError::failed(error.detail))?;
-    let mut full = source.clone();
-    let (x, y, width, height) = cut.rect;
-    let row_bytes = width as usize * 4;
-    for (row, pixels) in (y..y + height).zip(fragment.data.chunks_exact(row_bytes)) {
-        let offset = (row * source.width + x) as usize * 4;
-        full.data[offset..offset + row_bytes].copy_from_slice(pixels);
-    }
-    Ok(full)
+    let (x, y, width, height) = bounds;
+    Ok(pixels_in_rect(&fragment, (x - cut.rect.0, y - cut.rect.1, width, height)))
 }
 
-fn merge_patch(merged: &mut Pixels, stitched: &Pixels, selection: &Mask, weights: &Weights, best: &mut [f32]) {
-    for ((((target, pixel), used), &weight), &picked) in merged.data.chunks_exact_mut(4).zip(stitched.data.chunks_exact(4))
-        .zip(best).zip(&weights.data).zip(selection.data())
-    {
-        // A component owns its selection even when another component's feather overlaps it.
-        let priority = if picked != 0 { 2.0 + weight } else { weight };
-        if priority > *used {
-            target.copy_from_slice(pixel);
-            *used = priority;
+fn match_patch_colour(source: &Pixels, mut generated: Pixels, redraw: &Mask, picked: &Mask) -> Result<Pixels, RegionError> {
+    let mut background = None;
+    let mut sums = [0_u64; 3];
+    let mut count = 0;
+    for (index, (&covered, &selected)) in redraw.data().iter().zip(picked.data()).enumerate() {
+        if covered == 0 || selected != 0 {
+            continue;
+        }
+        let at = index * 4;
+        let rgb = &source.data[at..at + 3];
+        if *background.get_or_insert(rgb) != rgb {
+            return match_colour(source, &generated, redraw, picked);
+        }
+        for (sum, &channel) in sums.iter_mut().zip(&generated.data[at..at + 3]) {
+            *sum += u64::from(channel);
+        }
+        count += 1;
+    }
+    // A flat source ring only supplies a mean; zero contrast gain would erase the generated subject.
+    let background = background.ok_or_else(|| RegionError::too_small("area: redraw ring"))?;
+    let shifts: [f64; 3] = std::array::from_fn(|channel| f64::from(background[channel]) - sums[channel] as f64 / f64::from(count));
+    for (pixel, &covered) in generated.data.chunks_exact_mut(4).zip(redraw.data()) {
+        if covered != 0 {
+            for (channel, shift) in pixel.iter_mut().zip(shifts) {
+                *channel = (f64::from(*channel) + shift).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    Ok(generated)
+}
+
+fn merge_patch(merged: &mut Pixels, stitched: &Pixels, patch: &PatchArea, best: &mut [f32]) {
+    let (x, y, width, height) = patch.bounds;
+    let width = width as usize;
+    for row in 0..height as usize {
+        let start = (y as usize + row) * merged.width as usize + x as usize;
+        for column in 0..width {
+            let index = row * width + column;
+            let target = start + column;
+            // A component owns its selection even when another component's feather overlaps it.
+            let weight = patch.weights.data[index];
+            let priority = if patch.picked.data()[index] != 0 { 2.0 + weight } else { weight };
+            if priority > best[target] {
+                merged.data[target * 4..target * 4 + 4].copy_from_slice(&stitched.data[index * 4..index * 4 + 4]);
+                best[target] = priority;
+            }
         }
     }
 }
@@ -323,17 +408,12 @@ fn run_with_detector(
     require_rgba(source)?;
     progress(json!({ "stage": "preparing" }));
     let (model, ladder) = supported(deps, selection, (source.width, source.height), spec, detector.is_some())?;
-    let patches = plan_areas(source, selection, spec, &model)?;
+    let patches = plan_areas(source, selection, spec, &model, &check_cancel)?;
     let settings = AreaSettings::from(&spec.settings);
     let entire_area = area(selection, &settings);
-    let version = deps.engines.version_named(&model.model.engine).ok_or_else(|| RegionError::failed(&model.model.engine))?;
     let loras: Vec<_> = spec.options.loras.iter().map(|lora| (lora.asset.clone(), lora.weight)).collect();
     let seed = spec.options.seed.map_or_else(create::new_seed, |seed| create::seed_of(seed, 0));
-    let mut origin = Origin {
-        engine: model.model.engine.clone(), engine_version: version, model: spec.options.model.clone(),
-        family: model.family.id.clone(), place: match model.place { Place::Local => "local", Place::Cloud => "cloud" }.into(),
-        seed, settings: Default::default(),
-    };
+    let mut engine_result = None;
     let mut timings = Timings::default();
     let mut attempts = Vec::new();
     let mut accepted_image = None;
@@ -355,17 +435,17 @@ fn run_with_detector(
                 progress(json!({ "stage": "starting_engine", "region_step": step.name() }));
             }).map_err(CreateError::from)?;
             check_cancel()?;
-            origin.seed = output.seed;
-            origin.settings = output.settings;
+            let version = deps.engines.version_named(&model.model.engine).ok_or_else(|| RegionError::failed(&model.model.engine))?;
+            engine_result = Some((version, output.seed, output.settings));
             timings.load_ms += output.timings.load_ms;
             timings.steps_ms += output.timings.steps_ms;
             timings.decode_ms += output.timings.decode_ms;
 
-            let full = onto_canvas(source, output.image, &patch.cut)?;
-            let matched = match_colour(source, &full, &patch.redraw, &patch.selection)?;
-            let weights = blend_weights(&patch.selection, &settings, spec.options.strength);
-            let stitched = stitch(source, &matched, &weights)?;
-            merge_patch(&mut merged, &stitched, &patch.selection, &weights, &mut best);
+            let original = pixels_in_rect(source, patch.bounds);
+            let generated = redraw_pixels(output.image, &patch.cut, patch.bounds)?;
+            let matched = match_patch_colour(&original, generated, &patch.redraw, &patch.picked)?;
+            let stitched = stitch(&original, &matched, &patch.weights)?;
+            merge_patch(&mut merged, &stitched, patch, &mut best);
             sink.pass += 1;
         }
         let mut checks = Vec::new();
@@ -403,6 +483,7 @@ fn run_with_detector(
     options.seed = Some(seed);
     options.steps = Some(options.steps.unwrap_or(model.family.defaults.steps));
     let mut recipe = json!({
+        "kind": "region_edit",
         "model": options.model, "prompt": options.prompt, "negative": options.negative,
         "operation": spec.operation, "options": options, "area": spec.settings, "point": spec.point,
         "ladder_lora": spec.ladder_lora, "attempts": attempts,
@@ -414,35 +495,62 @@ fn run_with_detector(
         progress(json!({ "stage": "saving", "pct": 100, "msg": t!("region-to-check", detail = detail) }));
         recipe["review"] = json!({ "step": last.step, "check": check.name, "value": check.value, "limit": check.limit });
     }
+    let (engine_version, seed, settings) = engine_result.ok_or_else(|| RegionError::failed("engine result"))?;
+    let origin = Origin {
+        engine: model.model.engine, engine_version, model: spec.options.model.clone(), family: model.family.id,
+        place: match model.place { Place::Local => "local", Place::Cloud => "cloud" }.into(), seed, settings,
+    };
     Ok(RegionRun { image: accepted_image.unwrap_or_else(|| source.clone()), accepted, attempts, recipe, origin, timings })
 }
 
 pub(crate) async fn enqueue_region(
-    deps: &Deps, source_work: String, pid: Option<String>, selection: Mask, spec: RegionSpec,
+    deps: &Deps, source_work: String, pid: Option<String>, selection: impl Into<QueuedMask>, spec: RegionSpec,
 ) -> Result<String, RegionError> {
+    enqueue(deps, source_work, pid, selection.into(), spec, None).await
+}
+
+pub(crate) async fn enqueue_region_for_feed(
+    deps: &Deps, source_work: String, pid: Option<String>, selection: QueuedMask, spec: RegionSpec, task: String,
+) -> Result<String, RegionError> {
+    enqueue(deps, source_work, pid, selection, spec, Some(task)).await
+}
+
+async fn enqueue(
+    deps: &Deps, source_work: String, pid: Option<String>, selection: QueuedMask, spec: RegionSpec, feed_task: Option<String>,
+) -> Result<String, RegionError> {
+    let QueuedMask { mask: selection, input } = selection;
     let preflight = deps.clone();
     let work_id = source_work.clone();
-    let (path, size, selection, spec) = tokio::task::spawn_blocking(crate::app::carry(move || {
+    let (path, size, selection, spec, input) = tokio::task::spawn_blocking(crate::app::carry(move || {
         let path = preflight.library.image(&work_id)?;
         let size = file_size(&path)?;
         supported(&preflight, &selection, size, &spec, false)?;
-        Ok::<_, RegionError>((path, size, selection, spec))
+        let input = if let Some(input) = input {
+            input
+        } else {
+            let mut png = std::io::Cursor::new(Vec::new());
+            image::write_buffer_with_format(&mut png, selection.data(), size.0, size.1, image::ColorType::L8, image::ImageFormat::Png)
+                .map_err(|error| LibraryError::Image(error.to_string()))?;
+            preflight.library.add_input(png.get_ref())?.id
+        };
+        Ok::<_, RegionError>((path, size, selection, spec, input))
     })).await.map_err(|_| RegionError::failed("source_work"))??;
-    let meta = JobMeta::new(JobKind::Edit, pid.as_deref()).with_info(json!({ "source_work": source_work }));
+    let meta = JobMeta::new(JobKind::Edit, pid.as_deref()).ahead().with_info(json!({ "source_work": source_work }));
     let deps = deps.clone();
     let queue = deps.jobs.clone();
     let work = move |progress: ProgressFn| {
         let pixels = library::read_pixels(&path, 4)?;
         require_size((pixels.width, pixels.height), size)?;
-        let run = super::run_region(&deps, &pixels, &selection, &spec, &progress)?;
-        publish(&deps.library, source_work, pid, spec.operation, spec.options.prompt, run, &progress)
+        let mut run = super::run_region(&deps, &pixels, &selection, &spec, &progress)?;
+        run.recipe["mask_input"] = json!(input);
+        publish(&deps.library, source_work, pid, spec, run, feed_task, &progress)
     };
     queue.enqueue(meta, Box::new(crate::app::carry_job(move |progress| {
         work(progress).map_err(|error: RegionError| {
             if error.code == EngineError::Cancelled.code() {
                 jobs::CANCELLED.to_owned()
             } else {
-                jobs::fail_details(json!({ "code": error.code }));
+                jobs::fail_details(error.details());
                 error.localize()
             }
         })
@@ -450,8 +558,8 @@ pub(crate) async fn enqueue_region(
 }
 
 fn publish(
-    library: &Library, source_work: String, project: Option<String>, operation: RegionOperation, prompt: String,
-    mut run: RegionRun, progress: &ProgressFn,
+    library: &Library, source_work: String, project: Option<String>, spec: RegionSpec,
+    mut run: RegionRun, feed_task: Option<String>, progress: &ProgressFn,
 ) -> Result<Value, RegionError> {
     if run.accepted {
         progress(json!({ "stage": "saving", "pct": 100 }));
@@ -460,13 +568,21 @@ fn publish(
         return Err(CreateError::from(EngineError::Cancelled).into());
     }
     run.recipe["source_work"] = json!(source_work);
+    let prompt = spec.options.prompt;
     let work = library.add(NewWork {
-        image: run.image, shared_text: prompt.clone(), recipe: run.recipe, prompt, operation: operation.name().into(),
+        image: run.image, shared_text: prompt.clone(), recipe: run.recipe, prompt, operation: spec.operation.name().into(),
         origin: run.origin, timings: run.timings, parent: Some(Parent { work: source_work, relation: "region_edit".into() }),
-        task: None, project, purpose: (!run.accepted).then(|| REVIEW_PURPOSE.into()),
+        task: feed_task, project, purpose: (!run.accepted).then(|| REVIEW_PURPOSE.into()),
     })?;
     let status = if run.accepted { "accepted" } else { "to_check" };
-    Ok(json!({ "work": work.id, "work_id": work.id, "status": status, "attempts": run.attempts }))
+    crate::app::publish(json!({ "changed": "works", "work": work.id, "task": work.task, "purpose": work.purpose }));
+    let mut result = json!({ "work": work.id, "work_id": work.id, "status": status, "attempts": run.attempts });
+    if work.task.is_some() {
+        result["seed"] = json!(work.origin.seed);
+        result["width"] = json!(work.width);
+        result["height"] = json!(work.height);
+    }
+    Ok(result)
 }
 
 #[cfg(test)]

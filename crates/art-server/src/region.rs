@@ -14,10 +14,7 @@ pub(crate) use self::{
     cut::{crop, plan_cut, uncrop, Context, Cut},
     stitch::{match_colour, stitch},
 };
-pub(crate) use pipeline::{
-    enqueue_region, read_selection, run_region, REVIEW_PURPOSE,
-};
-
+pub(crate) use pipeline::{enqueue_region, enqueue_region_for_feed, read_selection, run_region, REVIEW_PURPOSE};
 
 use crate::{app::Localize, create::CreateError, library::LibraryError};
 
@@ -152,27 +149,36 @@ pub(crate) struct RegionRun {
 pub(crate) struct RegionError {
     pub(crate) code: &'static str,
     pub(crate) detail: String,
+    details: Option<Value>,
 }
 
 impl RegionError {
+    fn new(code: &'static str, detail: impl Into<String>) -> Self {
+        Self { code, detail: detail.into(), details: None }
+    }
+
+    fn details(&self) -> Value {
+        self.details.clone().unwrap_or_else(|| serde_json::json!({ "code": self.code }))
+    }
+
     pub(crate) fn invalid(detail: impl Into<String>) -> Self {
-        Self { code: "region_invalid", detail: detail.into() }
+        Self::new("region_invalid", detail)
     }
 
     pub(crate) fn failed(detail: impl Into<String>) -> Self {
-        Self { code: "region_failed", detail: detail.into() }
+        Self::new("region_failed", detail)
     }
 
     fn empty_selection() -> Self {
-        Self { code: "region_empty_selection", detail: "The selection has no covered pixels".into() }
+        Self::new("region_empty_selection", "The selection has no covered pixels")
     }
 
     fn size_mismatch(detail: String) -> Self {
-        Self { code: "region_size_mismatch", detail }
+        Self::new("region_size_mismatch", detail)
     }
 
     fn too_small(detail: impl Into<String>) -> Self {
-        Self { code: "region_too_small", detail: detail.into() }
+        Self::new("region_too_small", detail)
     }
 }
 
@@ -200,7 +206,7 @@ impl Localize for RegionError {
 
 impl From<CreateError> for RegionError {
     fn from(error: CreateError) -> Self {
-        Self { code: error.code(), detail: error.localize() }
+        Self { code: error.code(), detail: error.localize(), details: Some(error.details()) }
     }
 }
 
@@ -226,10 +232,7 @@ fn require_size(actual: (u32, u32), expected: (u32, u32)) -> Result<(), RegionEr
 
 fn require_rgba(pixels: &Pixels) -> Result<(), RegionError> {
     if pixels.channels != 4 {
-        return Err(RegionError {
-            code: "region_bad_channels",
-            detail: format!("Expected four RGBA channels, got {}", pixels.channels),
-        });
+        return Err(RegionError::new("region_bad_channels", format!("Expected four RGBA channels, got {}", pixels.channels)));
     }
     let byte_count = pixel_count((pixels.width, pixels.height)).and_then(|count| count.checked_mul(4));
     if byte_count != Some(pixels.data.len()) {

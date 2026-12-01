@@ -72,9 +72,11 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     plain.data[3] = 21;
     let source = picture(&state, &plain);
     let selection = mask(&state, |x, y| (60..68).contains(&x) && (60..68).contains(&y));
+    let project = state.projects.create(Some("Test project")).unwrap().id;
+    let missing = crate::platform::ids::new_id();
     let body = json!({
         "source_work": source, "mask_input": selection, "operation": "fill",
-        "options": {"model":"mock", "strength":1, "steps":1, "seed":7}, "pid":"test-project"
+        "options": {"model":"mock", "strength":1, "steps":1, "seed":7}, "pid": project
     });
     for (field, value, code) in [
         ("operation", json!("not_a_mode"), "region_invalid"),
@@ -87,6 +89,12 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
         assert!(status.is_client_error());
         assert_eq!(error["error"], code, "{error}");
     }
+    let mut orphaned = body.clone();
+    orphaned["pid"] = json!(missing);
+    let (status, error) = request(&router, Method::POST, "/region/edit", Some(orphaned)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
+    assert_eq!(error["error"], "project_not_found");
+
     let mut remove = body.clone();
     remove["operation"] = json!("remove");
     remove["point"] = json!([64, 64]);
@@ -95,9 +103,19 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     assert_eq!(error["error"], "region_detector_unavailable");
     assert!(state.jobs.list(None).await.is_empty());
 
+    use crate::jobs::{JobKind, JobMeta};
+    state.jobs.set_paused(true).await;
+    let batch = state.jobs.enqueue(JobMeta::new(JobKind::Image, None), Box::new(|_| Ok(json!({})))).await.unwrap();
+    let ahead = state.jobs.enqueue(JobMeta::new(JobKind::Edit, None).ahead(), Box::new(|_| Ok(json!({})))).await.unwrap();
+    let mut events = crate::app::subscribe_events();
     let (status, queued) = request(&router, Method::POST, "/region/edit", Some(body)).await;
     assert_eq!(status, StatusCode::ACCEPTED, "{queued}");
-    let completed = state.jobs.wait(queued["job_id"].as_str().unwrap(), 15).await.unwrap();
+    let job = queued["job_id"].as_str().unwrap();
+    assert_eq!(state.jobs.snapshot(&ahead).await.unwrap()["position"], 0);
+    assert_eq!(state.jobs.snapshot(job).await.unwrap()["position"], 1);
+    assert_eq!(state.jobs.snapshot(&batch).await.unwrap()["position"], 2);
+    state.jobs.set_paused(false).await;
+    let completed = state.jobs.wait(job, 15).await.unwrap();
     assert_eq!(completed["status"], "done", "{completed}");
     assert_eq!(completed["kind"], "edit", "{completed}");
     assert_eq!(completed["info"]["source_work"], source);
@@ -107,9 +125,37 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     assert_eq!(result["attempts"][0]["step"], "native_mask");
     let saved = state.library.get(result["work"].as_str().unwrap()).unwrap().work;
     assert_eq!(saved.parent.unwrap().relation, "region_edit");
-    assert_eq!(saved.project.as_deref(), Some("test-project"));
+    assert_eq!(saved.project.as_deref(), Some(project.as_str()));
+    assert_eq!(saved.recipe["mask_input"], selection);
+    let notice = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let event: Value = serde_json::from_str(&events.recv().await.unwrap()).unwrap();
+            if event["changed"] == "works" {
+                break event;
+            }
+        }
+    }).await.unwrap();
+    assert_eq!(notice["work"], saved.id);
+    let (_, refreshed) = request(&router, Method::GET, "/works", None).await;
+    assert!(refreshed["works"].as_array().unwrap().iter().any(|work| work["id"] == saved.id));
     assert_eq!(rgba(&state, &source), plain);
     assert_eq!(rgba(&state, &saved.id).pixel(0, 0), &[64, 64, 64, 21]);
+
+    let mut repeat = saved.recipe.clone();
+    repeat["seed"] = json!(saved.origin.seed);
+    repeat["count"] = json!(1);
+    repeat["project"] = json!(project);
+    let (status, repeat) = request(&router, Method::POST, "/tasks", Some(repeat)).await;
+    assert_eq!(status, StatusCode::OK, "{repeat}");
+    let repeated = state.jobs.wait(repeat["units"][0]["job_id"].as_str().unwrap(), 15).await.unwrap();
+    assert_eq!(repeated["result"]["status"], "accepted", "{repeated}");
+    assert_eq!(repeated["result"]["seed"], saved.origin.seed);
+    assert_eq!(repeated["result"]["width"], SIDE);
+    assert_eq!(repeated["result"]["height"], SIDE);
+    let repeated_id = repeated["result"]["work"].as_str().unwrap();
+    assert_ne!(repeated_id, saved.id);
+    assert_eq!(state.library.get(repeated_id).unwrap().work.task.as_deref(), repeat["id"].as_str());
+    assert_eq!(rgba(&state, repeated_id), rgba(&state, &saved.id));
 
     let mut edge = Pixels::filled(SIDE, SIDE, 4, 255);
     for row in edge.data.chunks_exact_mut(SIDE as usize * 4) {
@@ -130,6 +176,7 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     let id = completed["result"]["work"].as_str().unwrap();
     assert_eq!(rgba(&state, id), edge);
     let review = state.library.get(id).unwrap().work;
+    assert_eq!(review.recipe["mask_input"], edge_mask);
     assert_eq!(review.recipe["review"]["check"], "seamless");
     assert_eq!(review.recipe["review"]["step"], "native_mask");
     assert_eq!(review.recipe["attempts"], completed["result"]["attempts"]);
@@ -141,5 +188,5 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     assert_eq!(status, StatusCode::OK);
     assert_eq!(empty["works"], json!([]));
     let (_, ordinary) = request(&router, Method::GET, "/works", None).await;
-    assert_eq!(ordinary["works"].as_array().unwrap().len(), 3);
+    assert_eq!(ordinary["works"].as_array().unwrap().len(), 4);
 }
