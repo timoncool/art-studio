@@ -105,6 +105,7 @@ dependencies = [
  "ort",
  "percent-encoding",
  "png",
+ "quick-xml",
  "regex",
  "reqwest",
  "rfd",
