@@ -21,6 +21,8 @@ mod projects;
 mod prompts;
 mod runs;
 mod setup;
+#[cfg_attr(not(test), expect(dead_code, reason = "wired by art-upscale-svc"))]
+mod upscale;
 #[cfg(test)]
 mod test_env;
 pub mod updates;
