@@ -101,7 +101,11 @@ fn a_model_that_works_here_on_disk_is_all_the_models_the_run_waits_for() {
     assert_eq!(own.family, "flux3-klein");
     assert_eq!(chosen.family(), "flux3-klein");
     let gate = gate_for(doc, 24 * GIB, &Every, &disk, "local", false);
-    assert!(!gate.is_empty() && gate.iter().all(|id| engine_builds("sdcpp").contains(&id.as_str())), "only the engine build is owed: {gate:?}");
+    if families::Store::shipped().current().builds.is_empty() {
+        assert!(gate.is_empty(), "without a shipped engine build, nothing is owed: {gate:?}");
+    } else {
+        assert!(!gate.is_empty() && gate.iter().all(|id| engine_builds("sdcpp").contains(&id.as_str())), "only the engine build is owed: {gate:?}");
+    }
     assert_eq!(install_target(doc, 24 * GIB, &Every, &disk, false), Some(json!({ "family": "flux3-klein" })));
     let empty = tempfile::tempdir().unwrap();
     let none = gate_for(doc, 24 * GIB, &Every, &Folder::new(empty.path()), "local", false);

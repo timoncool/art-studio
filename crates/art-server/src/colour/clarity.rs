@@ -45,7 +45,8 @@ pub(super) fn apply(picture: &mut Pixels, amount: f32) {
     let vertical = blur(&horizontal, low_width, low_height, &weights, sums, false);
 
     let gain = amount * 2.0;
-    for (index, pixel) in picture.data.chunks_exact_mut(4).enumerate() {
+    let (pixels, _) = picture.data.as_chunks_mut::<4>();
+    for (index, pixel) in pixels.iter_mut().enumerate() {
         let x = (index % width) as f32;
         let y = (index / width) as f32;
         let [narrow, wide] = sample_plane(&vertical, low_width, low_height, x, y);

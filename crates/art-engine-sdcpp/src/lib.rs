@@ -29,9 +29,9 @@ use serde_json::{json, Map, Value};
 
 pub const ENGINE_ID: &str = "sdcpp";
 
-/// The revisions of the engine's source this adapter is written against: the fork's merge of upstream and
-/// that upstream revision. A library of another revision is refused, since option keys may have changed.
-pub const PINS: &[&str] = &["b0d4b74", "532d2c1"];
+/// The revisions of the engine's source this adapter is written against, latest first.
+/// A library of another revision is refused, since option keys may have changed.
+pub const PINS: &[&str] = &["4da3dd9", "b0d4b74", "532d2c1"];
 
 /// How this adapter talks to the library: the options and calls of the opaque C API (`docs/guides/c_api.md` of
 /// the fork) as of `PINS`. A release of the engine in the program's catalogue names its protocol; one this adapter
@@ -234,11 +234,11 @@ fn resolved_settings(record: &str) -> Option<Value> {
     fn file_names(value: &mut Value) {
         match value {
             Value::String(text) => {
-                let rooted = text.starts_with('/') || text.starts_with('\\') || text.as_bytes().get(1) == Some(&b':');
-                if rooted {
-                    if let Some(name) = Path::new(text.as_str()).file_name() {
-                        *text = name.to_string_lossy().into_owned();
-                    }
+                let has_drive = matches!(text.as_bytes(), [b'A'..=b'Z' | b'a'..=b'z', b':', ..]);
+                if has_drive || text.starts_with(['/', '\\']) {
+                    let path = if has_drive { &text[2..] } else { text.as_str() };
+                    let name = path.rsplit(['/', '\\']).find(|part| !part.is_empty() && *part != ".");
+                    *text = name.filter(|part| *part != "..").unwrap_or("").to_owned();
                 }
             }
             Value::Array(items) => items.iter_mut().for_each(file_names),
@@ -1012,13 +1012,14 @@ mod tests {
     #[test]
     fn the_engine_s_record_is_kept_without_the_request_s_words_and_without_paths() {
         let record = r#"{"schema":"sdcpp.generation/v1","prompt":"a cat","negative_prompt":"","seed":"7","sample_params":{"sample_method":"euler","sample_steps":8},
-            "loras":[{"path":"D:\\models\\loras\\style.safetensors","multiplier":0.8},{"path":"/home/me/loras/face.safetensors","multiplier":1}],"models":{"vae":"wan_2.1_vae.safetensors"}}"#;
+            "loras":[{"path":"D:\\models\\loras\\style.safetensors","multiplier":0.8},{"path":"/home/me/loras/face.safetensors","multiplier":1}],"models":{"vae":"wan_2.1_vae.safetensors","diffusion":"C:model.gguf"}}"#;
         let kept = resolved_settings(record).unwrap();
         assert!(kept.get("prompt").is_none() && kept.get("negative_prompt").is_none());
         assert_eq!(kept["sample_params"]["sample_method"], "euler");
         assert_eq!(kept["loras"][0]["path"], "style.safetensors");
         assert_eq!(kept["loras"][1]["path"], "face.safetensors");
         assert_eq!(kept["models"]["vae"], "wan_2.1_vae.safetensors");
+        assert_eq!(kept["models"]["diffusion"], "model.gguf");
         assert!(resolved_settings("not json").is_none());
     }
 

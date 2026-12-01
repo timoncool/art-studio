@@ -2712,7 +2712,8 @@ mod tests {
 
     #[test]
     fn the_engine_builds_are_assets_of_the_pinned_release_and_their_runtime_comes_with_the_program() {
-        let pin = art_engine_sdcpp::PINS[0];
+        let pin = crate::engines::compat::accepted()[0];
+        assert_eq!(art_engine_sdcpp::PINS[0], pin);
         let wanted = [("sd-engine-vulkan", "vulkan", "sd-vulkan"), ("sd-engine-cuda12", "cuda12", "sd-cuda12")];
         for (id, build, folder) in wanted.into_iter().filter(|_| cfg!(windows)) {
             let component = manifest().into_iter().find(|c| c.id == id).unwrap_or_else(|| panic!("{id} is in the manifest of Windows"));

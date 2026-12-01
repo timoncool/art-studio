@@ -235,7 +235,9 @@ async fn every_shipped_style_works_on_a_model_without_a_negative_prompt_in_compo
 }
 
 #[tokio::test]
+#[allow(clippy::await_holding_lock)]
 async fn a_preview_that_ends_badly_leaves_its_job_code_and_detail_on_the_style_and_an_older_job_does_not_wipe_a_newer_one() {
+    let _language = crate::i18n::test_language("en");
     let root = tempfile::tempdir().unwrap();
     let app = app(root.path());
     let slow = json!({ "model": "mock", "width": 64, "height": 64, "steps": 400 });

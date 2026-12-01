@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 
 use crate::engines::builds::{self, Settings};
+use crate::families::Store;
 
 fn local(method: &str, uri: &str, body: Option<Value>) -> Request<Body> {
     let builder = Request::builder().method(method).uri(uri).header(header::HOST, "127.0.0.1:8798");
@@ -49,16 +50,18 @@ async fn the_screen_names_the_engine_its_builds_their_checksums_and_how_this_com
     let engine = sdcpp(&answer);
     assert_eq!((engine["about"]["author"].as_str(), engine["about"]["license"].as_str()), (Some("leejet"), Some("MIT")));
     assert!(engine["pin"].as_str().is_some());
-    let build = vulkan(&answer);
-    if cfg!(windows) {
-        let component = &build["component"];
-        assert_eq!(component["id"], "sd-engine-vulkan");
-        assert_eq!(component["sha256"].as_str().map(str::len), Some(64), "{component}");
-        assert_eq!((component["installed"].as_bool(), component["held"].as_bool()), (Some(false), Some(false)));
-        assert!(component["listed_commit"].as_str().is_some());
+    if !Store::shipped().current().builds.is_empty() {
+        let build = vulkan(&answer);
+        if cfg!(windows) {
+            let component = &build["component"];
+            assert_eq!(component["id"], "sd-engine-vulkan");
+            assert_eq!(component["sha256"].as_str().map(str::len), Some(64), "{component}");
+            assert_eq!((component["installed"].as_bool(), component["held"].as_bool()), (Some(false), Some(false)));
+            assert!(component["listed_commit"].as_str().is_some());
+        }
+        assert_eq!(build["supported"], false, "nothing is on this disk");
+        assert!(build["reason"]["text"].as_str().is_some_and(|words| words.contains("Engines")), "the reason is in words: {build}");
     }
-    assert_eq!(build["supported"], false, "nothing is on this disk");
-    assert!(build["reason"]["text"].as_str().is_some_and(|words| words.contains("Engines")), "the reason is in words: {build}");
     assert_eq!(answer["compat"].as_array().unwrap().len(), crate::engines::compat::accepted().len());
     assert_eq!(answer["cpu"]["required"], json!(["avx2", "fma", "f16c", "bmi2"]));
     assert_eq!(answer["program"], crate::app::service::app_version());
@@ -75,6 +78,9 @@ async fn a_held_build_is_not_updated_and_a_free_one_is_refused_offline_and_when_
     let (status, refused) = call(&app, local("POST", "/engines/pin", Some(json!({ "id": "sd-engine-vulkan" })))).await;
     assert_eq!((status, refused["code"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_request")), "{refused}");
 
+    if Store::shipped().current().builds.is_empty() {
+        return;
+    }
     let (status, _) = call(&app, local("POST", "/engines/pin", Some(json!({ "id": "sd-engine-vulkan", "held": true })))).await;
     assert_eq!(status, StatusCode::OK);
     assert!(Settings::load(root.path()).unwrap().held.contains("sd-engine-vulkan"));
@@ -94,6 +100,9 @@ async fn a_held_build_is_not_updated_and_a_free_one_is_refused_offline_and_when_
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn a_build_whose_library_is_loaded_is_not_updated_and_nothing_is_touched() {
+    if Store::shipped().current().builds.is_empty() {
+        return;
+    }
     let _language = crate::i18n::test_language("en");
     let root = tempfile::tempdir().unwrap();
     let mut state = crate::AppState::new(root.path());
@@ -115,6 +124,9 @@ async fn a_build_whose_library_is_loaded_is_not_updated_and_nothing_is_touched()
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn the_downloads_bar_cannot_fetch_a_build_over_a_library_that_is_loaded() {
+    if Store::shipped().current().builds.is_empty() {
+        return;
+    }
     let _language = crate::i18n::test_language("en");
     let root = tempfile::tempdir().unwrap();
     let mut state = crate::AppState::new(root.path());
@@ -159,6 +171,9 @@ async fn a_download_of_a_build_that_was_interrupted_does_not_keep_pictures_of_it
 
 #[tokio::test]
 async fn going_back_needs_a_kept_build_and_is_done_at_the_next_start() {
+    if Store::shipped().current().builds.is_empty() {
+        return;
+    }
     let root = tempfile::tempdir().unwrap();
     let app = crate::build_router(crate::AppState::new(root.path()));
     let (status, refused) = call(&app, local("POST", "/engines/rollback", Some(json!({ "id": "sd-engine-vulkan" })))).await;

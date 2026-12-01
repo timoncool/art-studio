@@ -547,7 +547,9 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
     async fn a_read_names_the_revision_of_its_body_and_a_project_is_copied_packed_and_unpacked_over_http() {
+        let _language = crate::i18n::test_language("en");
         let root = tempfile::tempdir().unwrap();
         let state = state_in(root.path());
         let router = studio(&state);

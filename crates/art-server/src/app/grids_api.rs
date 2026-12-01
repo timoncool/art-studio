@@ -102,10 +102,10 @@ pub(super) async fn delete(State(state): State<AppState>, AxPath(id): AxPath<Str
     answered(grids::remove(&deps(&state), &state.repo_root, &id).await)
 }
 
-fn page_of(query: &std::collections::HashMap<String, String>) -> Result<usize, Response> {
+fn page_of(query: &std::collections::HashMap<String, String>) -> Result<usize, Fail> {
     match query.get("page") {
         None => Ok(0),
-        Some(page) => page.parse().map_err(|_| refuse(StatusCode::BAD_REQUEST, "bad_request", "page: a number from 0")),
+        Some(page) => page.parse().map_err(|_| Fail::of(refuse(StatusCode::BAD_REQUEST, "bad_request", "page: a number from 0"))),
     }
 }
 
@@ -113,7 +113,7 @@ fn page_of(query: &std::collections::HashMap<String, String>) -> Result<usize, R
 pub(super) async fn picture(State(state): State<AppState>, AxPath(id): AxPath<String>, Query(query): Query<std::collections::HashMap<String, String>>) -> Response {
     let page = match page_of(&query) {
         Ok(page) => page,
-        Err(response) => return response,
+        Err(fail) => return fail.into_response(),
     };
     match grids::picture(&deps(&state), &state.repo_root, &id, page).await {
         Ok(bytes) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),

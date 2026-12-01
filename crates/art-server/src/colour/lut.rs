@@ -18,7 +18,8 @@ impl Lut {
         let max = self.domain_max.map(f64::from);
         let scale: [f64; 3] = std::array::from_fn(|channel| end as f64 / (max[channel] - min[channel]));
 
-        for pixel in picture.data.chunks_exact_mut(4) {
+        let (pixels, _) = picture.data.as_chunks_mut::<4>();
+        for pixel in pixels {
             let input = [pixel[0], pixel[1], pixel[2]].map(|channel| f64::from(channel) / 255.0);
             let position: [f64; 3] = std::array::from_fn(|channel| ((input[channel] - min[channel]) * scale[channel]).clamp(0.0, end as f64));
             let [red, green, blue] = position.map(|value| value as usize);

@@ -61,10 +61,11 @@ pub(crate) fn untouched_outside(source: &Pixels, result: &Pixels, area: &Mask) -
     require_size((source.width, source.height), area.size())?;
     require_size((result.width, result.height), area.size())?;
 
-    let changed = source
-        .data
-        .chunks_exact(4)
-        .zip(result.data.chunks_exact(4))
+    let (source_pixels, _) = source.data.as_chunks::<4>();
+    let (result_pixels, _) = result.data.as_chunks::<4>();
+    let changed = source_pixels
+        .iter()
+        .zip(result_pixels)
         .zip(area.data())
         .filter(|&((before, after), &covered)| covered == 0 && before != after)
         .count();

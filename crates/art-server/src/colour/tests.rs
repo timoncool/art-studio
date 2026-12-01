@@ -90,7 +90,8 @@ fn sliders_change_the_picture_independently() {
 fn grade_preserves_neutrals_and_wraps_hue() {
     let source = varied();
     let grey = adjust(&source, Sliders { saturation: -1.0, ..Sliders::default() });
-    for pixel in grey.data.chunks_exact(4) {
+    let (pixels, _) = grey.data.as_chunks::<4>();
+    for pixel in pixels {
         let rgb = &pixel[..3];
         assert!(rgb.iter().max().unwrap() - rgb.iter().min().unwrap() <= 1);
     }

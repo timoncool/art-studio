@@ -30,8 +30,11 @@ fn archive_folder(name: &str) -> bool {
 }
 
 fn under(path: &Path, base: &Path) -> bool {
-    let depth = base.components().filter(|c| matches!(c, Component::Normal(_))).count();
-    depth >= 1 && path.starts_with(base)
+    let has_folder = base.components().enumerate().any(|(index, component)| {
+        let Component::Normal(name) = component else { return false };
+        index != 0 || !matches!(name.as_encoded_bytes(), [b'A'..=b'Z' | b'a'..=b'z', b':'])
+    });
+    has_folder && path.starts_with(base)
 }
 
 /// Where `exe` stands. `temp_dirs` are the system's temporary folders; the check reads only the path, so it

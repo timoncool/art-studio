@@ -100,7 +100,7 @@ fn the_engine_builds_ask_for_their_own_ggml() {
 
 #[test]
 fn the_table_names_every_accepted_revision_and_marks_the_installed_one() {
-    let table = table("1.0.0", Some("b0d4b74"));
+    let table = table("1.0.0", Some(accepted()[0]));
     assert_eq!(table.len(), accepted().len());
     assert_eq!(table[0].role, "shipped");
     assert!(table[0].installed && !table[1].installed);

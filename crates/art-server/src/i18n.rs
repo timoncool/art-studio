@@ -25,14 +25,27 @@ static CURRENT: RwLock<Option<LanguageIdentifier>> = RwLock::new(None);
 /// Tests run in parallel and the language is global: a test that sets the language or compares a message
 /// with one language holds this for its whole body.
 #[cfg(test)]
-pub(crate) static TEST_LANGUAGE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static TEST_LANGUAGE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Holds [`TEST_LANGUAGE_LOCK`] and sets `code` as the language for the rest of the test.
 #[cfg(test)]
-pub(crate) fn test_language(code: &str) -> std::sync::MutexGuard<'static, ()> {
+pub(crate) struct TestLanguage {
+    previous: Option<LanguageIdentifier>,
+    _guard: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(test)]
+impl Drop for TestLanguage {
+    fn drop(&mut self) {
+        *CURRENT.write().expect("the language lock is not poisoned") = self.previous.take();
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn test_language(code: &str) -> TestLanguage {
     let guard = TEST_LANGUAGE_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let previous = CURRENT.read().expect("the language lock is not poisoned").clone();
     set_language(code).expect("an interface language");
-    guard
+    TestLanguage { previous, _guard: guard }
 }
 
 /// The language the window shows now; English until it reports one.
