@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { stageOf } from "../src/lib/firstRunStage";
+import { setSizes } from "../src/lib/families";
 import { downloadPlan, howInstalled } from "../src/lib/firstRunPlan";
 import { statsBoxValue, statsToRecord } from "../src/lib/studioHub";
 import type { FirstRunReport } from "../src/lib/api";
@@ -122,5 +123,35 @@ describe("the first run records the statistics answer and the strip shows its er
     const strip = source("components/shell/GettingStarted.tsx");
     expect(strip).toMatch(/setUnread\(e\.message\);\s*timer = window\.setTimeout\(look/);
     expect(strip).toContain("{unreadBanner}");
+  });
+});
+
+describe("first-run set sizes", () => {
+  it.each([
+    [100, false, 100],
+    [35, false, 35],
+    [0, true, 0],
+  ] as const)("keeps the total separate from %i missing bytes", (missing_bytes, complete, missing) => {
+    expect(setSizes({ total_bytes: 100, missing_bytes, complete, unrecognised_text: null })).toEqual({ total: 100, missing, blockedText: null });
+  });
+
+  it("keeps the known download size from an older server without inventing the total", () => {
+    expect(setSizes({ missing_bytes: 35, complete: false })).toEqual({ total: null, missing: 35 });
+    expect(setSizes({ missing_bytes: 0, complete: true })).toEqual({ total: null, missing: null });
+    expect(setSizes({ total_bytes: 100, missing_bytes: 0, complete: true })).toEqual({ total: 100, missing: null });
+  });
+
+  it("suppresses zero download for a blocked set but keeps bytes for other missing files", () => {
+    const unrecognised_text = "Move or rename models/unknown.gguf to download the catalogue's file.";
+    expect(setSizes({ total_bytes: 100, missing_bytes: 0, complete: true, unrecognised_text })).toEqual({ total: 100, missing: null, blockedText: unrecognised_text });
+    expect(setSizes({ total_bytes: 100, missing_bytes: 35, complete: false, unrecognised_text })).toEqual({ total: 100, missing: 35, blockedText: unrecognised_text });
+  });
+
+  it("does not present an incomplete or unknown listing as zero download", () => {
+    expect(setSizes({ total_bytes: null, missing_bytes: 0, complete: true, unrecognised_text: null })).toEqual({ total: null, missing: null, blockedText: null });
+    expect(setSizes({ total_bytes: null, missing_bytes: 35, complete: false })).toEqual({ total: null, missing: null });
+    expect(setSizes({ missing_bytes: 0, complete: false })).toEqual({ total: null, missing: null });
+    expect(setSizes({ total_bytes: 100, missing_bytes: NaN, complete: false })).toEqual({ total: 100, missing: null });
+    expect(setSizes({ total_bytes: 100, missing_bytes: 101, complete: false })).toEqual({ total: 100, missing: null });
   });
 });
