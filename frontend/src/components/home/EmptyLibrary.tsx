@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, Download, TriangleAlert } from "lucide-react";
+import { CatalogFailure } from "../../lib/catalog";
 import { codedText } from "../../lib/errorText";
+import { familiesApi, type Overview } from "../../lib/families";
 import { fmtBytes } from "../../lib/format";
-import { projectsApi, type FamiliesOverview } from "../../lib/projectsApi";
+import { projectsApi } from "../../lib/projectsApi";
 import { useSetupStatus } from "../../lib/useSetupStatus";
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
 import { useAssets } from "../models/assetsStore";
+import { engineBytes, engineOf, recommendedSet } from "../models/familiesLogic";
 import { failedDownloads } from "../models/modelsLogic";
 
 
@@ -19,20 +22,23 @@ import { failedDownloads } from "../models/modelsLogic";
 export default function EmptyLibrary({ reason }: { reason: string | null }) {
   const { t } = useTranslation();
   const setSection = useStore((s) => s.setSection);
-  const [families, setFamilies] = useState<FamiliesOverview | null>(null);
+  const models = useCreate((s) => s.models);
+  const [families, setFamilies] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const read = useCallback(() => {
-    projectsApi.families().then((overview) => { setFamilies(overview); setError(null); }, (problem: unknown) => setError(codedText(problem)));
+    familiesApi.overview().then((overview) => { setFamilies(overview); setError(null); }, (problem: unknown) => {
+      setError(problem instanceof CatalogFailure ? `${problem.message} (${problem.code})` : codedText(problem));
+    });
   }, []);
   const { status, error: statusError, reload } = useSetupStatus(() => {
     read();
     void useCreate.getState().load();
   });
   useEffect(read, [read]);
-  const recommended = families?.sets.find((one) => one.id === families.recommended_set) ?? null;
-  // a set whose files are all on the disk has nothing to install: why no model runs is the service's own word
-  const set = recommended && !recommended.complete ? recommended : null;
+  const recommended = families && recommendedSet(families);
+  const engines = families && recommended && status ? engineOf(families, { set: recommended.id }, models, status.components) : [];
+  const set = status && statusError === null && recommended && (!recommended.complete || engines.length > 0) ? recommended : null;
   const onDisk = !!recommended?.complete;
   const job = status ? status.active : null;
   const aside = useAssets((s) => s.aside);
@@ -54,7 +60,7 @@ export default function EmptyLibrary({ reason }: { reason: string | null }) {
       setAsking(false);
     }
   };
-  const size = set ? fmtBytes(set.missing_bytes) : "";
+  const size = set ? fmtBytes(set.missing_bytes + engineBytes(engines)) : "";
   return (
     <section className="hm-library" aria-label={t("home.library.title")}>
       <Box size={22} aria-hidden="true" />
