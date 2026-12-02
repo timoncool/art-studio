@@ -1,6 +1,7 @@
 import type { Problem, Section } from "../../sections";
 import type { Fault } from "../../prompt/faults";
 import { usePromptUi } from "../../prompt/promptUi";
+import { avoidState } from "../../prompt/avoid";
 import { MOST_PICTURES, countingFor, launchPlanOf, useVariants } from "../../prompt/variantsStore";
 import Body from "./Body";
 import { missingOf, namesOf } from "./logic";
@@ -50,10 +51,13 @@ function problems(): Problem[] {
 export const section: Section = {
   id: "style",
   order: 20,
-  contribute: (recipe, _model, typed) => {
-    const { chosen } = useStyle.getState();
+  contribute: (recipe, model, typed) => {
+    const { chosen, list } = useStyle.getState();
     const plan = launchPlanOf(useVariants.getState(), typed ?? recipe.prompt ?? "");
-    const styled = chosen.length === 0 ? recipe : { ...recipe, styles: chosen };
+    let styled = chosen.length === 0 ? recipe : { ...recipe, styles: chosen };
+    if (recipe.negative && !avoidState(model, recipe.guidance, chosen, list).usable) {
+      styled = { ...styled, negative: undefined };
+    }
     return plan ? { ...styled, variants: plan.ways, count: plan.pictures } : styled;
   },
   summary: () => {

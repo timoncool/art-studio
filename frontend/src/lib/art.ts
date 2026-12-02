@@ -291,7 +291,7 @@ export type PromptStyle = {
   preview_error?: { job: string; code: string; detail: string };
 };
 /** What a text is asked of the service with: the typed prompt, its negative part, the styles and the model that will make it. */
-export type PromptAsk = { prompt: string; negative?: string; styles?: string[]; model?: string; seed?: number };
+export type PromptAsk = { prompt: string; negative?: string; styles?: string[]; model?: string; guidance?: number; seed?: number };
 export type Composed = { seed: number; prompt: string; negative?: string; template?: string; negative_dropped?: string[] };
 export type VariantList = { total: number; capped: boolean; variants: { n: number; prompt: string; negative?: string }[]; negative_dropped?: string[] };
 
