@@ -13,6 +13,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **Studio status:** The status bar shows the number of gallery works and the open project's save state. Select the gallery count to open the Library.
 - **Library gallery preferences:** Choose a thumbnail size and switch between square crops and original proportions. The Library remembers your choices.
 - **Source work:** Open a result's original picture from the viewer details.
+- **Model-specific settings:** Create shows the controls declared by the selected model and identifies required references and masks before launch.
 - **Region editing on the canvas:** Select an area, choose a contextual edit and review the generated variants before accepting one as a new layer.
 
 - **Vision tools for offline editing:** Select objects by clicks, a box or text, create background masks, and reuse a project's relative depth map. Available in debug builds with the CPU fixture enabled; live vision models are not yet available.

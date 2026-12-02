@@ -57,7 +57,27 @@ export function typedOf(settings: Settings, field: FieldId): unknown {
 export function valueOf(settings: Settings, model: ModelCard, kept: Kept | undefined, field: FieldId): unknown {
   const typed = typedOf(settings, field);
   if (field === "guidance" && typed === PENDING_STYLE_GUIDANCE) return undefined;
+  if (rawKey(field) !== null) {
+    return (typed === undefined ? defaultOf(model, kept, field) : typed) ?? modelDefault(model, field);
+  }
   return typed === undefined ? defaultOf(model, kept, field) : typed;
+}
+
+export function paramAvailability(param: ParamSpec, model: ModelCard, settings: Settings, kept: Kept | undefined, path: string[] = []): "hidden" | "disabled" | "active" | "invalid" {
+  if (path.includes(param.key)) return "invalid";
+  const conditions = [param.visible_if, param.enabled_if];
+  const matches = conditions.map((condition) => {
+    if (!condition) return true;
+    const controller = model.params.find((other) => other.key === condition.key);
+    if (!controller) return null;
+    const state = paramAvailability(controller, model, settings, kept, [...path, param.key]);
+    if (state === "invalid") return null;
+    const value = valueOf(settings, model, kept, `raw.${controller.key}`) ?? null;
+    return state === "active" && value === condition.equals;
+  });
+  if (matches.includes(null)) return "invalid";
+  if (!matches[0]) return "hidden";
+  return matches[1] ? "active" : "disabled";
 }
 
 /**
@@ -100,8 +120,11 @@ export function settingsPart(settings: Settings, model: ModelCard, kept: Kept | 
   const part: Pick<Recipe, "steps" | "guidance" | "sampler" | "scheduler" | "raw"> = {};
   const raw: Record<string, unknown> = {};
   for (const field of fieldsOf(model)) {
+    const param = paramOf(model, field);
+    if (param && paramAvailability(param, model, settings, kept) !== "active") continue;
     const value = valueOf(settings, model, kept, field);
-    if (value == null || same(value, modelDefault(model, field))) continue;
+    const defaultValue = modelDefault(model, field);
+    if (value == null || (param ? value === defaultValue : same(value, defaultValue))) continue;
     const key = rawKey(field);
     if (key !== null) raw[key] = value;
     else if (field === "steps") part.steps = Math.max(1, Math.round(value as number));
