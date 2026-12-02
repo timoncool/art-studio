@@ -9,10 +9,10 @@ import { comboOf, typingIn } from "../../lib/shortcuts";
 import { useStore, type Section } from "../../store";
 import { useNow } from "../create/useLaunch";
 import type { TFunction } from "i18next";
-import { remaining } from "../create/launch";
-import { actionsOf, countsOf, runningLine, rowsOf, waitingLeft, type Action, type Live, type QueueProblem, type QueueRow } from "./queueLogic";
+import { loadingSpeed, remaining } from "../create/launch";
+import { actionsOf, countsOf, runningLine, rowsOf, secondsLeft, waitingLeft, type Action, type QueueProblem, type QueueRow } from "./queueLogic";
 import { runAction } from "./queueActions";
-import { useQueue } from "./queueStore";
+import { useQueue, type LiveProgress } from "./queueStore";
 import "./queue.css";
 
 const ICONS = {
@@ -52,14 +52,21 @@ function StopMenu({ id, label }: { id: string; label: string }) {
   );
 }
 
-function Detail({ row, live, now, left }: { row: QueueRow; live: Live | null; now: number; left: number | null }) {
-  const { t } = useTranslation();
+function Detail({ row, live, now, left, activeLeft }: { row: QueueRow; live: LiveProgress | null; now: number; left: number | null; activeLeft: number | null }) {
+  const { t, i18n } = useTranslation();
   const batch = row.count > 1;
   const counts = batch ? [t("queue.batch", { made: row.made, total: row.count }), row.failed > 0 ? t("queue.batchFailed", { failed: row.failed }) : null].filter(Boolean).join(" · ") : null;
   if (row.state === "running") {
     if (row.stopping === "now") return <>{t("queue.stopping")}</>;
-    const words = runningLine(row, live, now).map((part) => t(part.key, part.values ?? {})).join(" · ");
-    return <>{[row.stopping === "after_current" ? t("queue.stoppingAfter") : null, words, counts].filter(Boolean).join(" · ")}</>;
+    const parts = runningLine(row, live, now);
+    const estimate = activeLeft === null ? null : remaining(Math.ceil(activeLeft), true);
+    if (estimate) parts.pop();
+    const rate = live?.jobId === row.current?.job_id && live?.stage === "loading" ? loadingSpeed(live.loadingBps, i18n.language) : null;
+    const words = parts.map((part) => t(part.key, part.values ?? {}));
+    return <>
+      {[row.stopping === "after_current" ? t("queue.stoppingAfter") : null, ...words, rate, counts].filter(Boolean).join(" · ")}
+      {estimate && <> · <span role="timer">{t(estimate.key, estimate.values ?? {})}</span></>}
+    </>;
   }
   if (row.state === "waiting") {
     const time = left === null ? null : remaining(left);
@@ -100,14 +107,15 @@ function Units({ row }: { row: QueueRow }) {
 }
 
 type RowProps = {
-  row: QueueRow; waiting: number; live: Live | null; now: number; left: number | null; selected: boolean; onSelect: () => void;
+  row: QueueRow; waiting: number; live: LiveProgress | null; now: number; left: number | null; selected: boolean; onSelect: () => void;
   drag: { from: string | null; start: (id: string) => void; drop: (id: string) => void; end: () => void };
 };
 
 function Row({ row, waiting, live, now, left, selected, onSelect, drag }: RowProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const Icon = ICONS[row.state];
+  const activeLeft = row.state === "running" && row.stopping !== "now" ? secondsLeft(row, live, now) : null;
+  const Icon = activeLeft === null ? ICONS[row.state] : Clock;
   const actions = actionsOf(row, waiting);
   const movable = row.state === "waiting";
   const over = (event: DragEvent) => { if (drag.from && drag.from !== row.id && movable) event.preventDefault(); };
@@ -118,13 +126,13 @@ function Row({ row, waiting, live, now, left, selected, onSelect, drag }: RowPro
       onDragOver={over} onDrop={(event) => { event.preventDefault(); drag.drop(row.id); }} onDragEnd={drag.end}
       onClick={onSelect}
     >
-      <span className="qu-ico" aria-hidden="true">{movable ? <GripVertical size={16} /> : <Icon size={16} className={row.state === "running" ? "animate-spin" : undefined} />}</span>
+      <span className="qu-ico" aria-hidden="true">{movable ? <GripVertical size={16} /> : <Icon size={16} className={Icon === Loader2 ? "animate-spin" : undefined} />}</span>
       <span className="qu-main">
         <span className="qu-title" title={row.prompt}>
           <b>{t(`queue.operation.${row.operation as Operation}`)}</b>{row.prompt && <span className="qu-prompt">{row.prompt}</span>}
           {!row.prompt && <span className="qu-prompt">{row.model}</span>}
         </span>
-        <span className="qu-line mono"><Detail row={row} live={live} now={now} left={left} /></span>
+        <span className="qu-line mono"><Detail row={row} live={live} now={now} left={left} activeLeft={activeLeft} /></span>
         <Problem row={row} />
         {open && <Units row={row} />}
       </span>

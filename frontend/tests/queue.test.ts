@@ -4,7 +4,7 @@ import { useStore } from "../src/store";
 import {
   actionsOf, activeCount, countsOf, endedBetween, livingUndo, movable, paceWorks, phaseKey, placeFor, ranLong, rowsOf, runningLine, secondsLeft, startsOf, statusesOf, stopAllLosses, UNDO_MS, waitingLeft,
 } from "../src/components/queue/queueLogic";
-import { useQueue } from "../src/components/queue/queueStore";
+import { stopFollowing, useQueue } from "../src/components/queue/queueStore";
 import { useCreate } from "../src/components/create/createStore";
 
 const model = {
@@ -284,6 +284,45 @@ describe("the orders of the window", () => {
     await useQueue.getState().load();
   };
 
+  it("shows measured loading speed only during loading and replaces the spinner with a known countdown", async () => {
+    const { createElement, act } = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const { default: QueueView } = await import("../src/components/queue/QueueView");
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const sources: Source[] = [];
+    class Source {
+      onmessage?: (event: MessageEvent) => void;
+      constructor() { sources.push(this); }
+      close() {}
+    }
+    vi.stubGlobal("EventSource", Source);
+    await given([task("active", "running", [unit(0, "running", { job_id: "measured-job", stage: "loading" })])]);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const line = () => host.querySelector(".qu-line")?.textContent;
+    const send = (event: object) => act(() => sources[0].onmessage!(new MessageEvent("message", { data: JSON.stringify(event) })));
+    try {
+      act(() => root.render(createElement(QueueView)));
+      expect(line()).not.toContain("MB/s");
+      expect(host.querySelector('[role="timer"]')).toBeNull();
+      send({ type: "progress", stage: "loading", asset_read_bytes: 2_000_000, asset_read_bps: 2_000_000 });
+      expect(line()).toContain("2 MB/s");
+      send({ type: "progress", stage: "sampling", step: 2, steps: 20, eta_s: 12 });
+      expect(line()).not.toContain("MB/s");
+      expect(host.querySelector('[role="timer"]')?.textContent).toBe("~12 s left");
+      expect(host.querySelector(".qu-ico .animate-spin")).toBeNull();
+      send({ type: "progress", stage: "sampling", step: 3, steps: 20, eta_s: 3_780 });
+      expect(host.querySelector('[role="timer"]')?.textContent).toBe("~1 h 3 min left");
+      send({ type: "error", error: "Engine process exited", details: { code: "engine_process_exited" } });
+      expect(host.querySelector('[role="timer"]')).toBeNull();
+    } finally {
+      act(() => root.unmount());
+      stopFollowing();
+      host.remove();
+    }
+  });
+
   it("sends an arrow or a drop as a number of pictures", async () => {
     await given([waiting("a", [0, 1]), waiting("b", [2]), waiting("c", [3])]);
     await useQueue.getState().move("c", 1);
@@ -429,6 +468,36 @@ describe("the orders of the window", () => {
     it("is none after the person's own stop", async () => {
       await ending("long4", "cancelled", long("long4"));
       expect(shown).toHaveLength(0);
+    });
+
+    it("does not announce an earlier engine failure when the person stops the rest of the batch", async () => {
+      const created_at = startedAgo(90);
+      const failed = unit(0, "error", { error: "engine_process_exited" });
+      await given([task("partial-stop", "running", [failed, unit(1, "running")], { created_at })]);
+      await given([task("partial-stop", "failed", [failed, unit(1, "cancelled")], { created_at })]);
+      expect(shown).toHaveLength(0);
+      expect(rowsOf(useQueue.getState().tasks)[0].problem?.code).toBe("engine_process_exited");
+    });
+
+    it("announces a new failure of the picture that finishes after a stop request", async () => {
+      const created_at = startedAgo(90);
+      const running = unit(0, "running");
+      await given([task("stop-after", "running", [running, unit(1, "queued")], { created_at })]);
+      await given([task("stop-after", "running", [running, unit(1, "cancelled")], { created_at })]);
+      expect(shown).toHaveLength(0);
+      await given([task("stop-after", "failed", [unit(0, "error", { error: "engine_process_exited" }), unit(1, "cancelled")], { created_at })]);
+      expect(shown).toHaveLength(1);
+      expect(shown[0].options?.tag).toBe("stop-after");
+    });
+
+    it("announces a failed batch that finishes normally after a previous per-picture cancellation", async () => {
+      const created_at = startedAgo(90);
+      const cancelled = unit(0, "cancelled");
+      const failed = unit(1, "error", { error: "engine_process_exited" });
+      await given([task("cancelled-picture", "running", [cancelled, failed, unit(2, "running")], { created_at })]);
+      await given([task("cancelled-picture", "failed", [cancelled, failed, unit(2, "done")], { created_at })]);
+      expect(shown).toHaveLength(1);
+      expect(shown[0].options?.tag).toBe("cancelled-picture");
     });
   });
 

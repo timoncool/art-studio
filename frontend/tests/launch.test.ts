@@ -333,6 +333,68 @@ describe("progressLine", () => {
   });
 });
 
+it("puts measured seconds in the Stage ring and the still-pressable launch button, not a plan", async () => {
+  const { createElement, act } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { default: Stage } = await import("../src/components/create/Stage");
+  const { MainButton } = await import("../src/components/create/LaunchButton");
+  const { useQueue } = await import("../src/components/queue/queueStore");
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.useFakeTimers();
+  vi.setSystemTime(1_000);
+  const original = useCreate.getState();
+  const live = useQueue.getState().live;
+  const go = vi.fn();
+  const launch = { label: "Queue", name: "Queue", stops: [], problems: [], listOpen: false, closeList: vi.fn(), go };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const show = (made: TaskView, active: UnitView) => act(() => {
+    useCreate.setState({ tasks: [made], activeTask: made.id, activeUnit: active.index, submitting: false });
+    root.render(createElement("div", null, createElement(Stage, { task: made, unit: active }), createElement(MainButton, { launch })));
+  });
+  const timers = () => [...host.querySelectorAll('[role="timer"]')];
+  try {
+    const loading = unit({ stage: "loading", jobId: "measured-job" });
+    show(task([loading], { planned: 30 }), loading);
+    expect(timers()).toHaveLength(0);
+    expect(host.querySelector(".cr-glab")?.textContent).not.toContain("MB/s");
+    act(() => useQueue.setState({ live: { jobId: "measured-job", stage: "loading", step: 0, steps: 0, eta: null, etaAt: 1_000, stageAt: 1_000, loadingBps: 2_000_000 } }));
+    expect(host.querySelector(".cr-glab")?.textContent).toContain("2 MB/s");
+    const sampling = applied(loading, { type: "progress", stage: "sampling", step: 2, steps: 20, eta_s: 3 }, Date.now());
+    show(task([sampling]), sampling);
+    expect(host.querySelector(".cr-glab")?.textContent).not.toContain("MB/s");
+    expect(timers()).toHaveLength(2);
+    expect(timers()[0].getAttribute("aria-label")).toBe("~3 s left");
+    expect(timers()[1].textContent).toBe("~3 s left");
+    act(() => { host.querySelector<HTMLButtonElement>(".cr-main")!.click(); });
+    expect(go).toHaveBeenCalledWith({ ahead: false });
+    act(() => { vi.advanceTimersByTime(2_000); });
+    expect(timers()[1].textContent).toBe("~1 s left");
+    act(() => { vi.advanceTimersByTime(1_000); });
+    expect(timers()).toHaveLength(0);
+    const longRun = applied(sampling, { type: "progress", stage: "sampling", step: 3, steps: 20, eta_s: 3_780 }, Date.now());
+    show(task([longRun]), longRun);
+    expect(timers().map((timer) => timer.textContent)).toEqual(["~1 h 3 min left", "~1 h 3 min left"]);
+    const shorter = applied(longRun, { type: "progress", stage: "sampling", step: 4, steps: 20, eta_s: 120 }, Date.now());
+    show(task([shorter]), shorter);
+    expect(timers().map((timer) => timer.textContent)).toEqual(["~2 min left", "~2 min left"]);
+    const failed = applied(sampling, { type: "error", error: "Engine process exited", details: { code: "engine_process_exited" } });
+    const previous = unit({ index: 1, status: "done", work: "previous" });
+    show(task([failed, previous]), failed);
+    expect(host.querySelector('img.cr-held[src*="previous"]')).not.toBeNull();
+    expect(host.querySelector(".cr-failure")?.textContent).toBe("Engine process exited");
+    expect(host.querySelector(".cr-failure")?.closest(".bg-surface")).not.toBeNull();
+    expect(timers()).toHaveLength(0);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    useCreate.setState(original, true);
+    useQueue.setState({ live });
+    vi.useRealTimers();
+  }
+});
+
 describe("headerStatus", () => {
   it("is nothing while nothing is made", () => {
     expect(headerStatus([task([unit({ status: "done" })])], 0)).toBeNull();

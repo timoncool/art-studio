@@ -1,7 +1,8 @@
 import type { CSSProperties, DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Brush, Download, Eraser, Heart, Image as ImageIcon, ImagePlus, MousePointerClick, SquareDashed, TriangleAlert, Type } from "lucide-react";
-import { art, type Refusal } from "../../lib/art";
+import { art, type Refusal, type Size } from "../../lib/art";
+import { useQueue } from "../queue/queueStore";
 import Grain from "./Grain";
 import { exitTime, exitWords, whereWords } from "./memoryExits";
 import { againOf, runMemoryExit, type Again } from "./useMemoryExit";
@@ -9,7 +10,7 @@ import ExtendFrame from "./ExtendFrame";
 import { replacementOf, useCreate, type TaskView, type UnitView } from "./createStore";
 import { contextOf, dragWork } from "./feedDrag";
 import { referencesReady, useFeed } from "./feedStore";
-import { progressLine, startOnStage } from "./launch";
+import { countdown, loadingSpeed, progressLine, remaining, startOnStage } from "./launch";
 import { useNow } from "./useLaunch";
 
 const working = (unit: UnitView | null) => unit?.status === "queued" || unit?.status === "running";
@@ -86,7 +87,7 @@ export function MemoryWays({ refusal, again }: { refusal: Refusal; again: Again 
   );
 }
 
-function Hero({ task, unit }: { task: TaskView | null; unit: UnitView | null }) {
+function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView | null; previous: { work: string; size: Size } | null }) {
   const { t, i18n } = useTranslation();
   const set = useCreate((s) => s.set);
   const enqueue = useCreate((s) => s.enqueue);
@@ -103,7 +104,13 @@ function Hero({ task, unit }: { task: TaskView | null; unit: UnitView | null }) 
   const finished = unit?.status === "done" ? unit.work : null;
   const decimal = (value: number) => value.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const runningTask = replacement ?? task;
-  const line = runningTask && activity && busy ? progressLine(runningTask, activity, now, decimal).map((words) => t(words.key, words.values ?? {})).join(" · ") : "";
+  const loadingBps = useQueue((s) => s.live?.jobId === activity?.jobId ? s.live?.loadingBps : undefined);
+  const phase = runningTask && activity && busy ? progressLine(runningTask, activity, now, decimal, false).map((words) => t(words.key, words.values ?? {})) : [];
+  const rate = activity?.stage === "loading" ? loadingSpeed(loadingBps, i18n.language) : null;
+  const line = [...phase, rate].filter(Boolean).join(" · ");
+  const left = activity?.status === "running" ? countdown(activity.eta, activity.etaAt, now) : null;
+  const estimate = left === null ? null : remaining(left, true);
+  const time = estimate ? t(estimate.key, estimate.values ?? {}) : null;
   const over = (event: DragEvent<HTMLDivElement>) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); };
   const drop = (event: DragEvent<HTMLDivElement>) => {
     if (event.dataTransfer.files.length === 0) return;
@@ -140,19 +147,30 @@ function Hero({ task, unit }: { task: TaskView | null; unit: UnitView | null }) 
       )}
       {finished && unit && mode === "extend" && <ExtendFrame source={unit.size} src={art.fileUrl(finished)} />}
       {activity && busy && (
-        <div className="cr-glab" style={{ pointerEvents: "none" }}>
+        <div className={left === null ? "cr-glab" : "cr-glab flex items-center gap-3"} style={{ pointerEvents: "none" }}>
           <span>{line}</span>
-          <div className="cr-bar"><i style={{ width: `${activity.pct}%` }} /></div>
+          {left === null ? <div className="cr-bar"><i style={{ width: `${activity.pct}%` }} /></div> : (
+            <div className="ml-auto shrink-0 rounded-full p-0.5" style={{ background: `conic-gradient(var(--color-accent-fill) ${activity.pct}%, var(--color-border) 0)` }}>
+              <span className="mono flex h-14 min-w-14 items-center justify-center rounded-full bg-surface px-2" role="timer" aria-label={time ?? undefined}>
+                {estimate?.key === "create.launch.leftSeconds" ? left.toLocaleString(i18n.language, { style: "unit", unit: "second", unitDisplay: "narrow" }) : time}
+              </span>
+            </div>
+          )}
         </div>
       )}
+      {previous && <img className="cr-picture cr-held" src={art.fileUrl(previous.work)} alt="" />}
       {activity && (activity.status === "error" || activity.status === "cancelled") && (
         <div className={finished ? "cr-glab" : "cr-empty"} style={finished ? { background: "var(--color-surface)", borderRadius: 10, padding: 12, maxHeight: "calc(100% - 32px)", overflow: "auto" } : undefined}>
-          {!finished && <TriangleAlert size={36} strokeWidth={1.5} />}
-          <div className="cr-failure" role="status">{activity.status === "cancelled" ? t("create.cancelled") : activity.error}</div>
-          {alternative && again && (
-            <button type="button" className="cr-chip" onClick={() => void enqueue({ ...again.recipe, width: alternative.width, height: alternative.height }, alternative)}>{t("create.useSize", { width: alternative.width, height: alternative.height })}</button>
-          )}
-          {activity.status === "error" && <MemoryWays refusal={activity.refusal} again={again} />}
+          <div className={previous ? "max-h-full max-w-full overflow-auto rounded-lg bg-surface p-4" : "contents"}>
+            <div className={previous ? "flex flex-col items-center gap-4" : "contents"}>
+              {!finished && <TriangleAlert size={36} strokeWidth={1.5} />}
+              <div className="cr-failure" role="status">{activity.status === "cancelled" ? t("create.cancelled") : activity.error}</div>
+              {alternative && again && (
+                <button type="button" className="cr-chip" onClick={() => void enqueue({ ...again.recipe, width: alternative.width, height: alternative.height }, alternative)}>{t("create.useSize", { width: alternative.width, height: alternative.height })}</button>
+              )}
+              {activity.status === "error" && <MemoryWays refusal={activity.refusal} again={again} />}
+            </div>
+          </div>
         </div>
       )}
     </div>
@@ -205,14 +223,18 @@ function Thumbs({ task, active }: { task: TaskView; active: number }) {
 
 export default function Stage({ task, unit }: { task: TaskView | null; unit: UnitView | null }) {
   const start = startOnStage(useCreate((s) => (s.mode === "refine" ? s.start : null)), unit);
-  const size = start?.size ?? unit?.size;
+  const last = unit?.status === "error" || unit?.status === "cancelled"
+    ? task?.units.filter((picture) => picture.status === "done" && picture.work).at(-1)
+    : null;
+  const previous = last?.work ? { work: last.work, size: last.size } : null;
+  const size = start?.size ?? previous?.size ?? unit?.size;
   const ratio = size && size.width > 0 && size.height > 0 ? size.width / size.height : 1;
   const thumbs = !!task && task.units.length > 1;
   const room = { "--cr-ratio": ratio, "--cr-thumbs": thumbs ? "108px" : "0px" } as CSSProperties;
   return (
     <div className="cr-stage" style={room}>
       <Tools />
-      <Hero task={task} unit={unit} />
+      <Hero task={task} unit={unit} previous={previous} />
       {thumbs && task && <Thumbs task={task} active={unit?.index ?? 0} />}
     </div>
   );

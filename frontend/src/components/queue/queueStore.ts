@@ -18,6 +18,8 @@ export type Confirm = { kind: "discard"; id: string } | { kind: "stopAll" } | { 
 
 const FORM_FAILS = { model: "queue.noModel", source: "queue.noSource", mode: "queue.noMode", operation: "queue.noForm" } as const;
 
+export type LiveProgress = Live & { loadingBps?: number };
+
 type State = {
   tasks: QueueTask[];
   queue: QueueState | null;
@@ -25,7 +27,7 @@ type State = {
   /** Why the queue could not be read or an order did not go through, shown on the screen until the next success. */
   problem: QueueProblem | null;
   asked: Record<string, "now" | "after_current">;
-  live: Live | null;
+  live: LiveProgress | null;
   undo: Undo[];
   /** The pictures made since midnight; null while they are not counted or could not be. */
   today: number | null;
@@ -93,7 +95,8 @@ function follow(tasks: QueueTask[], set: (patch: Partial<State>) => void): void 
   if (followed && followed.job === running?.job_id) return;
   followed?.stop();
   followed = null;
-  if (!running) return set({ live: null });
+  set({ live: null });
+  if (!running) return;
   const job = running.job_id;
   const stop = followJob(job, (event) => {
     if (event.type === "progress") {
@@ -101,8 +104,17 @@ function follow(tasks: QueueTask[], set: (patch: Partial<State>) => void): void 
         const before = state.live?.jobId === job ? state.live : null;
         const stage = event.stage ?? before?.stage ?? null;
         const now = Date.now();
-        return { live: { jobId: job, stage, step: event.step ?? before?.step ?? 0, steps: event.steps ?? before?.steps ?? 0, eta: event.eta_s ?? null, etaAt: now, stageAt: stage === before?.stage ? before.stageAt : now } };
+        const rate = "asset_read_bps" in event ? event.asset_read_bps : undefined;
+        return { live: {
+          jobId: job, stage, step: event.step ?? before?.step ?? 0, steps: event.steps ?? before?.steps ?? 0,
+          eta: event.eta_s ?? null, etaAt: now, stageAt: stage === before?.stage ? before.stageAt : now,
+          loadingBps: stage === "loading" && typeof rate === "number" ? rate : undefined,
+        } };
       });
+    } else if (event.type === "done" || event.type === "error" || event.type === "cancelled") {
+      useQueue.setState((state) => state.live?.jobId === job
+        ? { live: { ...state.live, eta: null, loadingBps: undefined } }
+        : state);
     }
   });
   followed = { job, stop };
@@ -140,11 +152,17 @@ function measure(tasks: QueueTask[]): void {
 const noticeBody = (task: QueueTask): string =>
   task.recipe?.prompt || (task.recipe ? `${i18n.t(`queue.operation.${task.recipe.operation ?? "create"}`)} · ${task.recipe.model}` : "");
 
-function announce(tasks: QueueTask[]): void {
+function announce(tasks: QueueTask[], previous: QueueTask[]): void {
   const now = Date.now();
   const ended = endedBetween(seen, tasks).filter(({ id }) => {
     const task = tasks.find((one) => one.id === id);
-    return task !== undefined && ranLong(starts, task, now);
+    if (!task || !ranLong(starts, task, now)) return false;
+    if (!task.units.some((unit) => unit.status === "cancelled")) return true;
+    const before = previous.find((one) => one.id === id);
+    if (!before) return true;
+    const changed = task.units.filter((unit) => !before.units.some((old) => old.job_id === unit.job_id && old.status === unit.status));
+    return !changed.some((unit) => unit.status === "cancelled")
+      || changed.some((unit) => unit.status === "done" || unit.status === "error");
   });
   starts = startsOf(starts, seen, tasks, now);
   seen = statusesOf(tasks);
@@ -204,7 +222,7 @@ export const useQueue = create<State>((set, get) => {
         const { tasks, queue } = await art.queueTasks();
         if (mine !== ask) return;
         const wasFailed = readFailed;
-        const firstLook = !get().loaded;
+        const { tasks: previous, loaded } = get();
         readFailed = false;
         const settled = new Set(tasks.filter((task) => task.status !== "running" && task.status !== "queued").map((task) => task.id));
         set((state) => ({
@@ -214,10 +232,10 @@ export const useQueue = create<State>((set, get) => {
           undo: livingUndo(state.undo, Date.now()),
         }));
         follow(tasks, set);
-        announce(tasks);
+        announce(tasks, previous);
         measure(tasks);
         const made = tasks.reduce((sum, task) => sum + task.units.filter((unit) => unit.status === "done").length, 0);
-        if (!firstLook && made === madeSeen) return;
+        if (loaded && made === madeSeen) return;
         madeSeen = made;
         const today = ++todayAsk;
         madeToday().then((count) => { if (today === todayAsk) set({ today: count }); }, (problem: unknown) => {
