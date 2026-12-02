@@ -1340,6 +1340,13 @@
     "delete": "Mover para a lixeira"
   },
   "viewer": {
+    "parent": {
+      "title": "Obra original",
+      "open": "Abrir a obra original",
+      "regionEdit": "edição de região",
+      "variation": "variação",
+      "unknown": "Relação desconhecida"
+    },
     "title": "Visualizador de imagens",
     "open": "Abrir a imagem em tamanho maior",
     "previous": "Imagem anterior",

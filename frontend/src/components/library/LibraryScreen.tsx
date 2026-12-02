@@ -154,7 +154,11 @@ export default function LibraryScreen() {
   const selectWork = (id: string) => {
     setLibrary((library) => library.viewing ? { ...library, viewing: { ...library.viewing, id } } : library);
   };
-  const close = useCallback(() => setLibrary((library) => ({ ...library, viewing: null })), []);
+  const close = useCallback(() => {
+    openRequest.current += 1;
+    setAskFault(null);
+    setLibrary((library) => ({ ...library, viewing: null }));
+  }, []);
   const gone = (id: string) => {
     pageRequest.current?.add(id);
     setLibrary(({ works, next, viewing }) => {
@@ -184,6 +188,10 @@ export default function LibraryScreen() {
   const empty = works.length === 0;
   const loadingMore = loadState.phase === "loading" && loadState.before !== undefined;
   const failedMore = loadState.phase === "failed" && loadState.before !== undefined;
+  const readFeedback = askFault && <div className="lb-feedback">
+    <p className="lb-problem" role="alert">{t("library.readFailed")} <span className="mono">[{askFault.fault.code}]</span></p>
+    <button type="button" className="lb-act" onClick={() => readWork(askFault.id)}>{t("models.error.retry")}</button>
+  </div>;
 
   return (
     <div className="lb-screen" ref={screen} tabIndex={-1}>
@@ -222,10 +230,7 @@ export default function LibraryScreen() {
           );
         })}
       </div>}
-      {askFault && <div className="lb-feedback">
-        <p className="lb-problem" role="alert">{t("library.readFailed")} <span className="mono">[{askFault.fault.code}]</span></p>
-        <button type="button" className="lb-act" onClick={() => readWork(askFault.id)}>{t("models.error.retry")}</button>
-      </div>}
+      {!viewing && readFeedback}
       {empty && loadState.phase === "ready" && !askFault && (
         <div className="lb-empty">
           <Images size={44} strokeWidth={1.5} aria-hidden="true" />
@@ -259,6 +264,7 @@ export default function LibraryScreen() {
           currentId={viewing.id}
           onChange={selectWork}
           onClose={close}
+          feedback={readFeedback}
           steps={{ repeat: async (work, part) => { const reason = await repeatSettings(work, part); if (reason === null) { close(); setSection("create"); } return reason; } }}
           actions={(item) => {
             const work = viewing.works.find((one) => one.id === item.id);

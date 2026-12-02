@@ -4,6 +4,7 @@ import { Check, Copy, RefreshCw } from "lucide-react";
 import { art } from "../../lib/art";
 import { factRows, type FactKey, type LightboxItem } from "./lightboxLogic";
 import type { WorkState } from "./useWork";
+import WorkParent from "./WorkParent";
 import { appliedRows, pngText, reasonOf, ViewerError, type AppliedKey } from "./viewerLogic";
 
 const FACT_LABELS = {
@@ -139,6 +140,7 @@ export default function Details({ item, info, variant, actions }: DetailsProps) 
   const prompt = info.work?.recipe.prompt ?? item.prompt;
   const named = (row: { key: AppliedKey; value: string }) => ({ key: row.key, value: row.value, mono: MONO.includes(row.key), name: t(APPLIED_LABELS[row.key]) });
   const extra = actions?.(item);
+  const parent = !item.remote && info.work?.id === item.id ? info.work.parent : undefined;
   return (
     <aside className="lx-panel" aria-label={t("viewer.parameters")}>
       {variant && variant.total > 1 && <p className="lx-note">{t("viewer.variant", { n: variant.n, total: variant.total })}</p>}
@@ -167,6 +169,7 @@ export default function Details({ item, info, variant, actions }: DetailsProps) 
       )}
       {info.work && <Facts label={t("viewer.applied.identity")} rows={applied.filter((row) => IDENTITY.includes(row.key)).map(named)} />}
       {info.work && <Facts label={t("viewer.applied.title")} rows={applied.filter((row) => !IDENTITY.includes(row.key)).map(named)} />}
+      {parent && parent.work !== item.id && <WorkParent parent={parent} />}
       {info.work && <FileSettings key={item.id} id={item.id} />}
       {extra && <div className="lx-actions">{extra}</div>}
     </aside>

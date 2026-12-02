@@ -1326,6 +1326,13 @@
     "delete": "Move to the trash"
   },
   "viewer": {
+    "parent": {
+      "title": "Source work",
+      "open": "Open source work",
+      "regionEdit": "regional edit",
+      "variation": "variation",
+      "unknown": "Unknown relationship"
+    },
     "title": "Picture viewer",
     "open": "Open the picture larger",
     "previous": "Previous picture",
