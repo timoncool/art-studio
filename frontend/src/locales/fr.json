@@ -1163,8 +1163,8 @@
       "group": {
         "rating": "Évaluation",
         "model": "Modèle",
-        "operation": "Action",
-        "when": "Date",
+        "operation": "Type d’action",
+        "when": "Période",
         "project": "Projet"
       },
       "rating": {
