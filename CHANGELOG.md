@@ -16,6 +16,9 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Fixed
 
+- **Create results:** The current image and its actions remain available while the next task runs. A finished result replaces it once saved.
+- **Resource monitor:** View hardware readings during first run and from Settings. The setup status line also shows the device and loaded model.
+
 - **Keyboard shortcuts:** Reset one action or all shortcuts and undo the reset. The Create settings panel shows the current Help shortcut.
 - **Model status:** The model list and Create show the selected model's fit and explain missing components or compatibility restrictions.
 

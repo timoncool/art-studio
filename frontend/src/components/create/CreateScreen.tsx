@@ -113,7 +113,7 @@ export default function CreateScreen() {
         {gridShown ? <GridStage id={gridShown} /> : (
           <>
             <Stage task={task} unit={unit} />
-            {task && unit ? <Actions task={task} unit={unit} /> : <div className="cr-under" />}
+            <Actions task={task} unit={unit} />
           </>
         )}
         <InstallTrouble />

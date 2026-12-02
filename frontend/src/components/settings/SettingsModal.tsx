@@ -123,7 +123,7 @@ export default function SettingsModal({ target, request, panes, onClose: closeNo
             {section === "about" && <AboutSection />}
           </div>
 
-          <div className="flex justify-end border-t border-[var(--color-border)] px-5 py-3">
+          <div data-resource-monitor-slot className="flex justify-end border-t border-[var(--color-border)] px-5 py-3">
             <button type="button" onClick={onClose}
               className="px-5 py-1.5 rounded-lg bg-[var(--color-accent-fill)] text-[var(--color-on-accent)] text-[13px] font-semibold hover:brightness-105 transition">
               {t("prefs.done")}

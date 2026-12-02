@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
 import { Move, PictureInPicture2, Minimize2 } from "lucide-react";
@@ -8,6 +8,8 @@ import { nextPeak, wantsTimings, type RunPeak } from "../lib/runPeak";
 import { useFloatable, dockSlot } from "../lib/useFloatable";
 import { useFrame } from "../lib/frame";
 import { COMPACT_BELOW, headerLevel, placeOf } from "../lib/headerLevels";
+import { useEscapeLayer } from "../lib/escape";
+import { useStore } from "../store";
 import PanelHelp from "./shell/PanelHelp";
 
 const gb = (n: number) => n / 1024 ** 3;
@@ -19,9 +21,9 @@ function heat(pct: number): string {
 }
 
 /// A glowing indicator dot coloured by load; shared by the chip and the header of the float panel.
-function Dot({ pct }: { pct: number }) {
-  const c = heat(pct);
-  return <span className="w-1.5 h-1.5 rounded-full" style={{ background: c, boxShadow: `0 0 8px ${c}` }} />;
+function Dot({ pct }: { pct: number | null }) {
+  const color = pct === null ? "var(--color-muted)" : heat(pct);
+  return <span aria-hidden="true" className="w-1.5 h-1.5 shrink-0 rounded-full" style={{ background: color, boxShadow: pct === null ? undefined : `0 0 8px ${color}` }} />;
 }
 
 function Bar({ label, pct, right }: { label: string; pct: number; right: string }) {
@@ -41,21 +43,58 @@ function Bar({ label, pct, right }: { label: string; pct: number; right: string 
   );
 }
 
+const MODAL = '[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]';
+
+function useMonitorSlots() {
+  const settingsOpen = useStore((s) => s.overlay === "settings");
+  const [slots, setSlots] = useState<{ dock: HTMLElement | null; actions: HTMLElement | null }>({ dock: null, actions: null });
+
+  useLayoutEffect(() => {
+    const slot = dockSlot();
+    const header = slot?.closest("header");
+    let mounted = true;
+    const update = () => {
+      if (!mounted) return;
+      const dialog = settingsOpen && header ? Array.from(header.querySelectorAll<HTMLElement>(MODAL)).at(-1) : undefined;
+      const actions = dialog?.querySelector<HTMLElement>("[data-resource-monitor-slot]") ?? null;
+      setSlots((previous) => previous.dock === slot && previous.actions === actions ? previous : { dock: slot, actions });
+    };
+    queueMicrotask(update);
+    const observer = new MutationObserver(update);
+    if (settingsOpen && header) observer.observe(header, { childList: true, subtree: true });
+    return () => { mounted = false; observer.disconnect(); };
+  }, [settingsOpen]);
+
+  return slots;
+}
+
 export default function ResourceMonitor() {
   const { t } = useTranslation();
   const unitGb = t("units.gb");
   const fmtGb = (n: number) => `${gb(n).toFixed(1)} ${unitGb}`;
   const [hw, setHw] = useState<HwSnapshot | null>(null);
-  const [ok, setOk] = useState(true);
+  const [offline, setOffline] = useState(false);
   const [peak, setPeak] = useState<RunPeak>(null);
-  const [, force] = useState(0);
+  const { dock, actions } = useMonitorSlots();
+  const [openedIn, setOpenedIn] = useState<HTMLElement | null>(null);
+  const modalOpen = actions !== null && openedIn === actions;
+  const panelId = useId();
+  const chipButton = useRef<HTMLButtonElement>(null);
+  const dockButton = useRef<HTMLButtonElement>(null);
+  const moveFocus = useRef(false);
   const fl = useFloatable("monitor", { x: window.innerWidth - 268, y: 64 });
-  const timer = useRef<number | null>(null);
   const peakFailing = useRef(false);
   const peakNow = useRef<RunPeak>(null);
+  const snapshotFailing = useRef(false);
   const words = useFrame((s) => placeOf(headerLevel(s.width ?? COMPACT_BELOW), "monitor") === "words");
 
-  useEffect(() => { const frame = requestAnimationFrame(() => force((n) => n + 1)); return () => cancelAnimationFrame(frame); }, []); // wait for #dock-slot
+  useEscapeLayer(() => setOpenedIn(null), modalOpen, false);
+  useLayoutEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    (fl.floating ? dockButton.current : chipButton.current)?.focus({ preventScroll: true });
+  }, [fl.floating]);
+
   useEffect(() => {
     let alive = true;
     let reading = false;
@@ -65,9 +104,21 @@ export default function ResourceMonitor() {
       try { await readOnce(); } finally { reading = false; }
     };
     const readOnce = async () => {
-      let s: HwSnapshot;
-      try { s = await api.hwSnapshot(); if (alive) { setHw(s); setOk(true); } }
-      catch { if (alive) setOk(false); return; }
+      try {
+        const snapshot = await api.hwSnapshot();
+        if (!alive) return;
+        setHw(snapshot);
+        setOffline(false);
+        snapshotFailing.current = false;
+      } catch (problem) {
+        if (!alive) return;
+        const disconnected = problem instanceof TypeError;
+        setHw(null);
+        setOffline(disconnected);
+        if (!disconnected && !snapshotFailing.current) console.error("[ERROR] the resource monitor could not read the hardware snapshot:", problem);
+        snapshotFailing.current = !disconnected;
+        return;
+      }
       let read = "whether a run goes on";
       try {
         const engines = await frameApi.engines();
@@ -82,73 +133,94 @@ export default function ResourceMonitor() {
         peakFailing.current = true;
       }
     };
-    poll();
-    timer.current = window.setInterval(poll, 1000);
-    return () => { alive = false; if (timer.current) window.clearInterval(timer.current); };
+    queueMicrotask(() => { if (alive) void poll(); });
+    const timer = window.setInterval(poll, 1000);
+    return () => { alive = false; window.clearInterval(timer); };
   }, []);
 
-  if (!ok || !hw || (!hw.gpuName && hw.totalRam === 0)) return null;
+  const gpu = hw?.gpuName ? hw : null;
+  const ramPct = hw?.totalRam ? (hw.usedRam / hw.totalRam) * 100 : null;
+  const vramPct = gpu?.totalVram ? (gpu.usedVram / gpu.totalVram) * 100 : null;
+  const powerPct = gpu?.powerLimit ? (gpu.powerDraw / gpu.powerLimit) * 100 : null;
+  const pctText = (pct: number) => `${Math.round(pct)}%`;
+  const gpuText = gpu ? pctText(gpu.gpuUtilization) : null;
+  const ramText = ramPct === null ? null : `RAM ${pctText(ramPct)}`;
+  const memoryText = gpu?.totalVram ? `${fmtGb(gpu.usedVram)} / ${fmtGb(gpu.totalVram)}` : null;
+  const readings = [gpuText && `GPU ${gpuText}`, memoryText && `VRAM ${memoryText}`, ramText].filter(Boolean).join(" · ");
+  const unavailable = t(offline ? "frame.chip.offline" : "runs.source.none");
+  const status = `${t("monitor.title")}: ${readings || unavailable}`;
+  const lead = gpu?.gpuUtilization ?? ramPct;
 
-  const vramPct = hw.totalVram ? (hw.usedVram / hw.totalVram) * 100 : 0;
-  const ramPct = hw.totalRam ? (hw.usedRam / hw.totalRam) * 100 : 0;
-  const powerPct = hw.powerLimit ? (hw.powerDraw / hw.powerLimit) * 100 : 0;
-  const hasGpu = !!hw.gpuName;
-  const lead = hasGpu ? hw.gpuUtilization : ramPct;
-
-  // the compact chip in the header (docked mode)
-  if (!fl.floating) {
-    const slot = dockSlot();
-    if (!slot) return null;
-    return createPortal(
-      <button onClick={fl.pop} title={t("monitor.popOut")} aria-label={t("monitor.popOut")}
-        className="inline-flex shrink-0 whitespace-nowrap items-center gap-2 px-2.5 h-8 rounded-md bg-[var(--color-surface-2)] border border-[var(--color-border)] hover:border-[var(--color-accent)] transition-colors">
-        <Dot pct={lead} />
-        {hasGpu && <span className="mono text-[11px] tabular-nums">{Math.round(hw.gpuUtilization)}%</span>}
-        {words && <span className="mono text-[10px] text-[var(--color-muted)] tabular-nums">{hasGpu ? `${fmtGb(hw.usedVram)}/${fmtGb(hw.totalVram)}` : `RAM ${Math.round(ramPct)}%`}</span>}
-        <PictureInPicture2 size={13} className="text-[var(--color-muted)]" />
-      </button>,
-      slot,
-    );
-  }
-
-  // the detached drag panel
-  return (
-    <div className="fixed z-50 select-none w-[248px]" style={{ left: fl.pos.x, top: fl.pos.y }}>
-      <div className="rounded-xl glass-panel overflow-hidden">
+  const panel = (
+    <section id={panelId} aria-label={status} className="rounded-xl glass-panel overflow-hidden">
+      {!actions && (
         <div onPointerDown={(event) => { if (!(event.target as Element).closest("button")) fl.onDragStart(event); }}
           className={`flex items-center gap-2 px-3 py-2 ${fl.dragging ? "cursor-grabbing" : "cursor-grab"} border-b border-[var(--color-border)]`}>
           <Move size={12} className="text-[var(--color-muted)]" />
           <Dot pct={lead} />
-          <span className="text-[12px] font-semibold truncate flex-1">{hasGpu ? hw.gpuName.replace(/NVIDIA GeForce /i, "") : t("monitor.title")}</span>
-          {hasGpu && <span className="mono text-[11px] text-[var(--color-muted)]">{Math.round(hw.temperature)}°</span>}
+          <span className="text-[12px] font-semibold truncate flex-1">{gpu ? gpu.gpuName.replace(/NVIDIA GeForce /i, "") : t("monitor.title")}</span>
+          {gpu && <span className="mono text-[11px] text-[var(--color-muted)]">{Math.round(gpu.temperature)}°</span>}
           <PanelHelp topic="memory" />
-          <button onClick={fl.dock} title={t("float.dock")} className="text-[var(--color-muted)] hover:text-[var(--color-text)]"><Minimize2 size={13} /></button>
+          <button ref={dockButton} type="button" onClick={() => { moveFocus.current = true; fl.dock(); }} title={t("float.dock")} aria-label={t("float.dock")}
+            className="text-[var(--color-muted)] hover:text-[var(--color-text)]"><Minimize2 size={13} /></button>
         </div>
-        <div className="px-3 pb-3 pt-2 space-y-2.5">
-          {hasGpu && (
-            <>
-              <Bar label="GPU" pct={hw.gpuUtilization} right={`${Math.round(hw.gpuUtilization)}%`} />
-              <Bar label="VRAM" pct={vramPct} right={`${fmtGb(hw.usedVram)} / ${fmtGb(hw.totalVram)}`} />
-              {peak && peak.bytes != null && (
-                <div className="flex items-center justify-between text-[10px] text-[var(--color-muted)]" data-run-peak={peak.running ? "running" : "last"} title={t("monitor.peakTip")}>
-                  <span>{t(peak.running ? "monitor.peakNow" : "monitor.peakLast")}</span><span className="mono tabular-nums">{fmtGb(peak.bytes)}</span>
-                </div>
-              )}
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[var(--color-muted)]">{t("monitor.power")}</span>
-                <span className="mono tabular-nums">{Math.round(hw.powerDraw)} / {Math.round(hw.powerLimit)} {t("units.watt")}</span>
+      )}
+      <div className="px-3 pb-3 pt-2 space-y-2.5 max-h-[min(48vh,18rem)] overflow-y-auto">
+        {lead === null && <p className="text-[11px] text-[var(--color-muted)]">{unavailable}</p>}
+        {gpu && (
+          <>
+            <Bar label="GPU" pct={gpu.gpuUtilization} right={pctText(gpu.gpuUtilization)} />
+            <Bar label="VRAM" pct={vramPct ?? 0} right={memoryText ?? "—"} />
+            {peak && peak.bytes != null && (
+              <div className="flex items-center justify-between text-[10px] text-[var(--color-muted)]" data-run-peak={peak.running ? "running" : "last"} title={t("monitor.peakTip")}>
+                <span>{t(peak.running ? "monitor.peakNow" : "monitor.peakLast")}</span><span className="mono tabular-nums">{fmtGb(peak.bytes)}</span>
               </div>
-              <div className="h-1 rounded-full bg-[var(--color-surface-2)] overflow-hidden">
-                <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${Math.min(100, powerPct)}%`, background: heat(powerPct) }} />
-              </div>
-            </>
-          )}
-          <Bar label="RAM" pct={ramPct} right={`${fmtGb(hw.usedRam)} / ${fmtGb(hw.totalRam)}`} />
-          <div className="flex items-center justify-between text-[10px] text-[var(--color-muted)]">
-            <span>{t("monitor.process")}</span><span className="mono tabular-nums">{fmtGb(hw.processRam)}</span>
-          </div>
+            )}
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-[var(--color-muted)]">{t("monitor.power")}</span>
+              <span className="mono tabular-nums">{powerPct === null ? "—" : `${Math.round(gpu.powerDraw)} / ${Math.round(gpu.powerLimit)} ${t("units.watt")}`}</span>
+            </div>
+            <div className="h-1 rounded-full bg-[var(--color-surface-2)] overflow-hidden">
+              <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${Math.min(100, powerPct ?? 0)}%`, background: heat(powerPct ?? 0) }} />
+            </div>
+          </>
+        )}
+        <Bar label="RAM" pct={ramPct ?? 0} right={hw?.totalRam ? `${fmtGb(hw.usedRam)} / ${fmtGb(hw.totalRam)}` : "—"} />
+        <div className="flex items-center justify-between text-[10px] text-[var(--color-muted)]">
+          <span>{t("monitor.process")}</span><span className="mono tabular-nums">{hw?.processRam ? fmtGb(hw.processRam) : "—"}</span>
         </div>
       </div>
-    </div>
+    </section>
+  );
+
+  if (fl.floating && !actions) {
+    return (
+      <div data-resource-monitor className="fixed z-50 select-none w-[min(248px,calc(100%_-_8px))]"
+        style={{ left: `clamp(4px, ${fl.pos.x}px, calc(100% - 252px))`, top: `clamp(4px, ${fl.pos.y}px, calc(100% - 48px))` }}>
+        {panel}
+      </div>
+    );
+  }
+
+  const slot = actions ?? dock;
+  if (!slot) return null;
+  const toggle = () => {
+    if (actions) setOpenedIn(modalOpen ? null : actions);
+    else { moveFocus.current = true; fl.pop(); }
+  };
+  return createPortal(
+    <div data-resource-monitor className={actions ? "relative shrink-0 ml-2" : "shrink-0"}>
+      <button ref={chipButton} type="button" onClick={toggle}
+        title={actions ? status : `${status} · ${t("monitor.popOut")}`} aria-label={status}
+        aria-expanded={actions ? modalOpen : undefined} aria-controls={modalOpen ? panelId : undefined}
+        className="inline-flex h-8 w-8 sm:w-auto justify-center whitespace-nowrap items-center gap-1 sm:gap-2 px-1 sm:px-2.5 rounded-md bg-[var(--color-surface-2)] border border-[var(--color-border)] hover:border-[var(--color-accent)] focus-visible:outline-2 focus-visible:outline-[var(--color-accent)] transition-colors">
+        <Dot pct={lead} />
+        <span aria-hidden="true" className="hidden sm:inline mono text-[11px] tabular-nums">{gpuText ?? ramText ?? "—"}</span>
+        {!actions && words && memoryText && <span aria-hidden="true" className="hidden sm:inline mono text-[10px] text-[var(--color-muted)] tabular-nums">{memoryText}</span>}
+        <PictureInPicture2 aria-hidden="true" size={13} className="shrink-0 text-[var(--color-muted)]" />
+      </button>
+      {modalOpen && <div className="absolute bottom-full right-0 z-10 mb-2 w-[min(248px,70vw)]">{panel}</div>}
+    </div>,
+    slot,
   );
 }

@@ -51,7 +51,7 @@ export default function ConfirmDialog({ title, message, extra, confirmLabel, dan
         </div>
         {extra && <div className="mt-3">{extra}</div>}
         {error && <p role="alert" className="mt-3 mono text-[11px] text-[var(--color-warn)] break-words">{error}</p>}
-        <div className="mt-5 flex justify-end gap-2">
+        <div data-resource-monitor-slot className="mt-5 flex justify-end gap-2">
           <button type="button" onClick={onCancel} disabled={busy}
             className="px-3.5 py-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] text-[13px] text-[var(--color-text)] hover:border-[#3a414c] disabled:opacity-40 transition-colors">
             {t("common.cancel")}

@@ -6,8 +6,9 @@ import Grain from "./Grain";
 import { exitTime, exitWords, whereWords } from "./memoryExits";
 import { againOf, runMemoryExit, type Again } from "./useMemoryExit";
 import ExtendFrame from "./ExtendFrame";
-import { useCreate, type TaskView, type UnitView } from "./createStore";
+import { replacementOf, useCreate, type TaskView, type UnitView } from "./createStore";
 import { contextOf, dragWork } from "./feedDrag";
+import { referencesReady, useFeed } from "./feedStore";
 import { progressLine, startOnStage } from "./launch";
 import { useNow } from "./useLaunch";
 
@@ -93,15 +94,16 @@ function Hero({ task, unit }: { task: TaskView | null; unit: UnitView | null }) 
   const mode = useCreate((s) => s.mode);
   const factor = useCreate((s) => s.factor);
   const start = startOnStage(useCreate((s) => (s.mode === "refine" ? s.start : null)), unit);
-  const held = useCreate((s) => s.held);
-  const busy = working(unit);
+  const replacement = useCreate((s) => replacementOf(s, unit));
+  const activity = replacement?.units[0] ?? unit;
+  const busy = working(activity);
   const now = useNow(busy);
-  const alternative = unit?.refusal.alternative;
-  const again = unit?.status === "error" ? againOf(task, unit) : null;
+  const alternative = activity?.refusal.alternative;
+  const again = activity?.status === "error" ? againOf(replacement ?? task, activity) : null;
   const finished = unit?.status === "done" ? unit.work : null;
   const decimal = (value: number) => value.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const line = task && unit && busy ? progressLine(task, unit, now, decimal).map((words) => t(words.key, words.values ?? {})).join(" · ") : "";
-  const before = unit && busy && unit.frame === 0 && held && held.task === task?.id ? held.work : null;
+  const runningTask = replacement ?? task;
+  const line = runningTask && activity && busy ? progressLine(runningTask, activity, now, decimal).map((words) => t(words.key, words.values ?? {})).join(" · ") : "";
   const over = (event: DragEvent<HTMLDivElement>) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); };
   const drop = (event: DragEvent<HTMLDivElement>) => {
     if (event.dataTransfer.files.length === 0) return;
@@ -120,15 +122,10 @@ function Hero({ task, unit }: { task: TaskView | null; unit: UnitView | null }) 
   return (
     <div className="cr-hero" onDragOver={over} onDrop={drop}>
       {!unit && <Empty />}
-      {unit && busy && (
+      {activity && busy && !finished && (
         <>
-          {before && <img className="cr-picture cr-held" src={art.fileUrl(before)} alt="" />}
-          <Grain density={unit.frame > 0 || before ? 0.5 : 1} />
-          {unit.frame > 0 && unit.jobId && <img key={unit.jobId} className="cr-frame" src={art.previewUrl(unit.jobId, unit.frame)} alt="" />}
-          <div className="cr-glab">
-            <span>{line}</span>
-            <div className="cr-bar"><i style={{ width: `${unit.pct}%` }} /></div>
-          </div>
+          <Grain density={activity.frame > 0 ? 0.5 : 1} />
+          {activity.frame > 0 && activity.jobId && <img key={activity.jobId} className="cr-frame" src={art.previewUrl(activity.jobId, activity.frame)} alt="" />}
         </>
       )}
       {finished && (
@@ -142,14 +139,20 @@ function Hero({ task, unit }: { task: TaskView | null; unit: UnitView | null }) 
         </div>
       )}
       {finished && unit && mode === "extend" && <ExtendFrame source={unit.size} src={art.fileUrl(finished)} />}
-      {unit && (unit.status === "error" || unit.status === "cancelled") && (
-        <div className="cr-empty">
-          <TriangleAlert size={36} strokeWidth={1.5} />
-          <div className="cr-failure">{unit.status === "cancelled" ? t("create.cancelled") : unit.error}</div>
+      {activity && busy && (
+        <div className="cr-glab" style={{ pointerEvents: "none" }}>
+          <span>{line}</span>
+          <div className="cr-bar"><i style={{ width: `${activity.pct}%` }} /></div>
+        </div>
+      )}
+      {activity && (activity.status === "error" || activity.status === "cancelled") && (
+        <div className={finished ? "cr-glab" : "cr-empty"} style={finished ? { background: "var(--color-surface)", borderRadius: 10, padding: 12, maxHeight: "calc(100% - 32px)", overflow: "auto" } : undefined}>
+          {!finished && <TriangleAlert size={36} strokeWidth={1.5} />}
+          <div className="cr-failure" role="status">{activity.status === "cancelled" ? t("create.cancelled") : activity.error}</div>
           {alternative && again && (
             <button type="button" className="cr-chip" onClick={() => void enqueue({ ...again.recipe, width: alternative.width, height: alternative.height }, alternative)}>{t("create.useSize", { width: alternative.width, height: alternative.height })}</button>
           )}
-          {unit.status === "error" && <MemoryWays refusal={unit.refusal} again={again} />}
+          {activity.status === "error" && <MemoryWays refusal={activity.refusal} again={again} />}
         </div>
       )}
     </div>
@@ -161,6 +164,7 @@ function Thumbs({ task, active }: { task: TaskView; active: number }) {
   const select = useCreate((s) => s.select);
   const marks = useCreate((s) => s.marks);
   const mark = useCreate((s) => s.mark);
+  const takeAsReference = useFeed((s) => s.takeAsReference);
   return (
     <div className="cr-thumbs">
       {task.units.map((unit, at) => {
@@ -188,7 +192,7 @@ function Thumbs({ task, active }: { task: TaskView; active: number }) {
               <div className="cr-cell-acts">
                 <button type="button" className="cr-cell-act" aria-pressed={liked} title={t("create.like")} aria-label={t("create.like")} onClick={() => void mark(unit.work as string, "favorite")}><Heart size={13} /></button>
                 <a className="cr-cell-act" href={art.fileUrl(unit.work)} download={`${unit.work}.png`} title={t("create.cell.download")} aria-label={t("create.cell.download")}><Download size={13} /></a>
-                <button type="button" className="cr-cell-act" aria-disabled="true" title={t("viewer.steps.referenceSoon")} aria-label={t("create.cell.toReference")}><ImageIcon size={13} /></button>
+                <button type="button" className="cr-cell-act" aria-disabled={!referencesReady} disabled={!referencesReady} title={t(referencesReady ? "create.cell.toReference" : "create.feed.referencesMissing")} aria-label={t("create.cell.toReference")} onClick={() => { if (unit.work) takeAsReference([unit.work]); }}><ImageIcon size={13} /></button>
               </div>
             )}
             {failed && reason && <p className="cr-cell-error" role="alert">{reason}</p>}
@@ -201,10 +205,7 @@ function Thumbs({ task, active }: { task: TaskView; active: number }) {
 
 export default function Stage({ task, unit }: { task: TaskView | null; unit: UnitView | null }) {
   const start = startOnStage(useCreate((s) => (s.mode === "refine" ? s.start : null)), unit);
-  const held = useCreate((s) => s.held);
-  // the stage keeps the shape of the picture it still shows: a start picture, or the one held until the new task's first frame
-  const holding = unit && working(unit) && unit.frame === 0 && held && held.task === task?.id ? held.size : null;
-  const size = start?.size ?? holding ?? unit?.size;
+  const size = start?.size ?? unit?.size;
   const ratio = size && size.width > 0 && size.height > 0 ? size.width / size.height : 1;
   const thumbs = !!task && task.units.length > 1;
   const room = { "--cr-ratio": ratio, "--cr-thumbs": thumbs ? "108px" : "0px" } as CSSProperties;

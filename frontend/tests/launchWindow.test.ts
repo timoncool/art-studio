@@ -1,14 +1,18 @@
-import { act, createElement, type ReactElement } from "react";
+import { act, createElement, Fragment, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
 import Stage from "../src/components/create/Stage";
+import Actions from "../src/components/create/Actions";
+import Strip from "../src/components/create/Strip";
+import { shownOf } from "../src/components/create/taskViews";
+import { useReferences } from "../src/components/create/sections/references/store";
 import { MainButton } from "../src/components/create/LaunchButton";
 import { StrengthField } from "../src/components/create/LaunchParts";
 import LaunchWatch from "../src/components/create/LaunchWatch";
 import { useLaunch, useLaunchKeys, useNow, type Launch } from "../src/components/create/useLaunch";
 import { useStore } from "../src/store";
-import type { ModelCard } from "../src/lib/art";
+import { art, type ArtJobEvent, type ModelCard, type Work } from "../src/lib/art";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -242,6 +246,122 @@ describe("the stage while a refinement of a picture file is set up", () => {
     stage(null);
     expect(host.querySelector('img.cr-picture[src*="in1"]')).not.toBeNull();
     expect(Number(ratio())).toBeCloseTo(640 / 480);
+  });
+});
+
+describe("the stage and the action row while a new result is being made", () => {
+  const recipe = { model: "m", prompt: "replacement", count: 2 };
+  const saved: UnitView = {
+    jobId: null, index: 0, seed: 1, status: "done", position: null, stage: null, step: 0, steps: 0, pct: 100, frame: 0,
+    work: "original", size: { width: 768, height: 512 }, error: null, refusal: {},
+  };
+  const original: TaskView = { id: "a", model: "m", prompt: "original", operation: "create", units: [saved, { ...saved, index: 1, work: "neighbor" }] };
+  const answer = (id: string) => ({
+    id, recipe,
+    units: [{ job_id: `${id}-0`, index: 0, seed: 1 }, { job_id: `${id}-1`, index: 1, seed: 2 }],
+  });
+  const streams = new Map<string, Events>();
+  class Events {
+    onmessage: ((event: MessageEvent<string>) => void) | null = null;
+    constructor(url: string) {
+      streams.set(url.split("/").at(-2)!, this);
+    }
+    close() {}
+  }
+  const send = (job: string, event: ArtJobEvent) => act(() => streams.get(job)?.onmessage?.(new MessageEvent("message", { data: JSON.stringify(event) })));
+  const picture = () => host.querySelector(".cr-picture-open img")?.getAttribute("src");
+  const button = (selector: string) => host.querySelector<HTMLButtonElement>(selector)!;
+  const actions = ".cr-actions";
+  let priorCreate: ReturnType<typeof useCreate.getState>;
+
+  function Session() {
+    const tasks = useCreate((s) => s.tasks);
+    const activeTask = useCreate((s) => s.activeTask);
+    const activeUnit = useCreate((s) => s.activeUnit);
+    const { task, unit } = shownOf({ tasks, activeTask, activeUnit });
+    return createElement(Fragment, null,
+      createElement(Strip, { tasks, active: activeTask }),
+      createElement(Stage, { task, unit }),
+      createElement(Actions, { task, unit }),
+    );
+  }
+
+  beforeEach(() => {
+    priorCreate = useCreate.getState();
+    streams.clear();
+    vi.stubGlobal("EventSource", Events);
+    useCreate.setState({
+      tasks: [original], activeTask: "a", activeUnit: 0, held: null, mode: null, viewing: null, viewingCompare: false,
+      marks: {}, lineage: { original: { parent: null, operation: "create" }, fresh: { parent: null, operation: "create" } },
+    });
+  });
+  afterEach(() => {
+    act(() => useCreate.setState(priorCreate));
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("reserves the result and lineage rows in the empty stage with no interactive placeholders", () => {
+    useCreate.setState({ tasks: [], activeTask: null });
+    show(createElement(Session));
+    expect(host.querySelector(".cr-under .cr-steps[aria-hidden='true']")).not.toBeNull();
+    expect(host.querySelector(`${actions} [inert]`)).not.toBeNull();
+    expect(host.querySelectorAll(`${actions} button:not(:disabled)`)).toHaveLength(0);
+  });
+
+  it("sends the chosen batch cell to references without moving the current result", async () => {
+    const model = {
+      id: "m", caps: { references: 2 }, defaults: { width: 768, height: 512 },
+      size: { min_side: 256, max_side: 1024, multiple: 8, max_pixels: 1048576 },
+    } as ModelCard;
+    const prior = useReferences.getState();
+    useReferences.setState({ slots: [] });
+    useCreate.setState({ modelId: "m", models: [model] });
+    const read = vi.spyOn(art, "work").mockResolvedValue({ id: "neighbor", width: 768, height: 512 } as Work);
+    show(createElement(Session));
+    try {
+      await act(async () => { button(".cr-thumbs .cr-cell:nth-child(2) .cr-cell-acts button:last-child").click(); });
+      expect(read).toHaveBeenCalledExactlyOnceWith("neighbor");
+      expect(useReferences.getState().slots.map((slot) => slot.source)).toEqual([{ work: "neighbor" }]);
+      expect(picture()).toBe(art.fileUrl("original"));
+    } finally {
+      act(() => useReferences.setState(prior));
+    }
+  });
+
+  it("keeps the old picture and its live actions while Stop and Retry apply to the new task", async () => {
+    const create = vi.spyOn(art, "create").mockResolvedValueOnce(answer("b")).mockResolvedValueOnce(answer("retry"));
+    const cancel = vi.spyOn(art, "cancelJob").mockResolvedValue({});
+    const mark = vi.spyOn(art, "markWork").mockResolvedValue({ favorite: true, disliked: false } as Work);
+    show(createElement(Session));
+    const favorite = button(`${actions} .cr-like`);
+    await act(async () => { await useCreate.getState().enqueue(recipe); });
+    expect(picture()).toBe(art.fileUrl("original"));
+    expect(button(`${actions} .cr-like`)).toBe(favorite);
+    send("b-0", { type: "progress", pct: 25, preview: 1 });
+    expect(host.querySelector(".cr-frame")).toBeNull();
+    expect(host.querySelector<HTMLElement>(".cr-bar i")?.style.width).toBe("25%");
+    await act(async () => { favorite.click(); });
+    expect(mark).toHaveBeenCalledExactlyOnceWith("original", { favorite: true });
+    act(() => { button(".cr-picture-open").click(); });
+    expect(useCreate.getState().viewing).toBe("original");
+    act(() => { useCreate.getState().set({ viewing: null }); });
+    await act(async () => { button(`${actions} > .cr-act`).click(); });
+    expect(cancel).toHaveBeenCalledExactlyOnceWith("b-0");
+    send("b-0", { type: "cancelled" });
+    send("b-1", { type: "error", error: "failed" });
+    expect(picture()).toBe(art.fileUrl("original"));
+    expect(button(`${actions} .cr-like`)).toBe(favorite);
+    expect(favorite.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => { button(".cr-retry").click(); });
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(picture()).toBe(art.fileUrl("original"));
+    send("retry-0", { type: "done", result: { work: "fresh", seed: 2, width: 512, height: 512 } });
+    expect(picture()).toBe(art.fileUrl("fresh"));
+    expect(favorite.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => { favorite.click(); });
+    expect(mark).toHaveBeenLastCalledWith("fresh", { favorite: true });
+    expect(useCreate.getState().tasks.find((task) => task.id === "a")?.units).toEqual(original.units);
   });
 });
 

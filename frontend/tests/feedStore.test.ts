@@ -1,12 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { art, ArtError, nextWorkMarkGeneration, type Work } from "../src/lib/art";
+import { art, ArtError, followJob, nextWorkMarkGeneration, type ArtJobEvent, type Work } from "../src/lib/art";
 import { useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
 import { summaryOf, UNDO_MS } from "../src/components/create/feedLogic";
 import { useFeed } from "../src/components/create/feedStore";
+import { shownOf } from "../src/components/create/taskViews";
 
 vi.mock("../src/lib/art", async (original) => {
   const actual = await original<typeof import("../src/lib/art")>();
-  return { ...actual, art: { ...actual.art, deleteWork: vi.fn(), work: vi.fn(), markWork: vi.fn() } };
+  return {
+    ...actual,
+    art: { ...actual.art, create: vi.fn(), cancelJob: vi.fn(), deleteWork: vi.fn(), work: vi.fn(), markWork: vi.fn() },
+    followJob: vi.fn(),
+  };
 });
 
 const unit = (work: string, index: number): UnitView => ({
@@ -28,8 +33,71 @@ beforeEach(() => {
   markWorkMock.mockReset();
   deleteWork.mockReset();
   deleteWork.mockResolvedValue({ deleted: "x" });
-  useCreate.setState({ tasks: tasks(), activeTask: "t2", activeUnit: 0, lineage: {}, marks: {}, viewing: null });
+  useCreate.setState({ tasks: tasks(), activeTask: "t2", activeUnit: 0, held: null, mode: null, lineage: {}, marks: {}, viewing: null });
   useFeed.setState({ hidden: [], sent: [], notice: null, gone: [] });
+});
+
+describe("a new task while a saved work is on screen", () => {
+  const recipe = { model: "m", prompt: "replacement", count: 2 };
+  const answer = (id: string) => ({
+    id, recipe,
+    units: [{ job_id: `${id}-0`, index: 0, seed: 1 }, { job_id: `${id}-1`, index: 1, seed: 2 }],
+  });
+  const jobs = new Map<string, (event: ArtJobEvent) => void>();
+  const send = (id: string, event: ArtJobEvent) => jobs.get(id)!(event);
+  const shows = () => shownOf(useCreate.getState()).unit?.work;
+  const done = (work: string): ArtJobEvent => ({ type: "done", result: { work, seed: 1, width: 512, height: 512 } });
+
+  beforeEach(() => {
+    jobs.clear();
+    vi.mocked(art.create).mockReset();
+    vi.mocked(art.cancelJob).mockReset();
+    vi.mocked(followJob).mockImplementation((id, on) => { jobs.set(id, on); return () => jobs.delete(id); });
+  });
+
+  it("keeps a saved result through a preview, a cell cancellation, and a failed batch, then follows a successful retry", async () => {
+    vi.mocked(art.create).mockResolvedValueOnce(answer("b")).mockResolvedValueOnce(answer("retry"));
+    const create = useCreate.getState();
+    expect(await create.enqueue(recipe)).toBe(true);
+    expect(shows()).toBe("w3");
+    send("b-0", { type: "progress", preview: 1 });
+    expect(shows()).toBe("w3");
+    await create.stop("b", 0);
+    expect(art.cancelJob).toHaveBeenCalledExactlyOnceWith("b-0");
+    send("b-0", { type: "cancelled" });
+    expect(useCreate.getState().tasks[0].units.map((cell) => cell.status)).toEqual(["cancelled", "queued"]);
+    send("b-1", { type: "error", error: "out of memory" });
+    expect(shows()).toBe("w3");
+    expect(await create.enqueue(recipe)).toBe(true);
+    send("retry-1", done("fresh"));
+    expect(shows()).toBe("fresh");
+    expect(useCreate.getState().activeUnit).toBe(1);
+    expect(worksLeft()).toEqual([null, "fresh", null, null, "w1", "w2", "w3"]);
+  });
+
+  it("adds the task without moving the screen when the queue answers after a new selection", async () => {
+    let release!: (value: ReturnType<typeof answer>) => void;
+    vi.mocked(art.create).mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+    const create = useCreate.getState();
+    const queued = create.enqueue(recipe);
+    create.select("t1", 1);
+    create.select("t2");
+    release(answer("late"));
+    expect(await queued).toBe(true);
+    send("late-0", done("background"));
+    expect(shows()).toBe("w3");
+    expect(worksLeft()).toContain("background");
+  });
+
+  it("does not move the screen when a replacement finishes after the person picks another saved cell", async () => {
+    vi.mocked(art.create).mockResolvedValueOnce(answer("b"));
+    const create = useCreate.getState();
+    await create.enqueue(recipe);
+    create.select("t1", 1);
+    send("b-0", done("background"));
+    expect(shows()).toBe("w2");
+    expect(worksLeft()).toContain("background");
+  });
 });
 afterEach(async () => {
   await useFeed.getState().flush();

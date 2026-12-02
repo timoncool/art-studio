@@ -124,7 +124,7 @@ type State = {
   strength: number;
   /** A picture file handed in as the start of a refinement; null starts from the picture on screen. */
   start: { input: string; size: Size } | null;
-  /** The picture that was on screen when a task was queued: it stays there until the task's first frame. */
+  /** The work that stays on screen until the named task saves a result. */
   held: { task: string; work: string; size: Size } | null;
   /** What an action left as it was, in the window's words. */
   notice: Words | null;
@@ -172,6 +172,12 @@ type State = {
   enqueue: (recipe: Recipe, expected?: Size) => Promise<boolean>;
 };
 
+export function replacementOf(state: Pick<State, "tasks" | "held" | "mode">, unit: UnitView | null): TaskView | null {
+  const { held, mode } = state;
+  if (!held || mode || unit?.status !== "done" || unit.work !== held.work) return null;
+  return state.tasks.find((task) => task.id === held.task) ?? null;
+}
+
 const TASKS_OPEN_KEY = "art-studio:create-tasks-open";
 const savedTasksOpen = (): boolean => {
   try { return localStorage.getItem(TASKS_OPEN_KEY) === "1"; } catch { return false; }
@@ -209,6 +215,8 @@ export function formRecipe(state: Pick<State, "prompt" | "negative" | "count" | 
   };
   return contributed(base, model);
 }
+
+let selectionRevision = 0;
 
 export const useCreate = create<State>((set, get) => {
   const markWrites = new Map<string, MarkWrite>();
@@ -260,16 +268,22 @@ export const useCreate = create<State>((set, get) => {
     }
     return changed.length ? { ...current, ...Object.fromEntries(changed) } : current;
   };
-  const patchUnit = (taskId: string, jobId: string, change: (unit: UnitView) => UnitView) =>
-    set((state) => ({
-      tasks: state.tasks.map((task) => (task.id === taskId ? { ...task, units: task.units.map((unit) => (unit.jobId === jobId ? change(unit) : unit)) } : task)),
-    }));
+  const patchUnit = (taskId: string, jobId: string, index: number, event: Parameters<typeof applied>[1]) =>
+    set((state) => {
+      const tasks = state.tasks.map((task) => (task.id === taskId ? { ...task, units: task.units.map((unit) => (unit.jobId === jobId ? applied(unit, event) : unit)) } : task));
+      if (event.type !== "done" || state.held?.task !== taskId) return { tasks };
+      const replacement = replacementOf(state, shownOf(state).unit);
+      if (!replacement || state.viewing || useGrids.getState().shown || (replacement.project ?? null) !== currentProjectId()) {
+        return { tasks, held: null };
+      }
+      return { tasks, activeTask: taskId, activeUnit: index, held: null };
+    });
   const follow = (task: TaskView) => {
     for (const unit of task.units) {
       const jobId = unit.jobId;
       if (!jobId) continue;
       followJob(jobId, (event) => {
-        patchUnit(task.id, jobId, (before) => applied(before, event));
+        patchUnit(task.id, jobId, unit.index, event);
         if (event.type === "done") {
           const work = event.result.work;
           set((state) => ({ lineage: { ...state.lineage, [work]: { parent: task.source ?? null, operation: task.operation } }, marks: { ...state.marks, [work]: NO_MARKS } }));
@@ -282,16 +296,22 @@ export const useCreate = create<State>((set, get) => {
     // read before the first wait: the pictures go to the project the press was made in
     const project = currentProjectId();
     const { unit: shown } = shownOf(get());
+    const revision = selectionRevision;
+    const showingGrid = useGrids.getState().shown !== null;
     set({ submitting: true, submitError: null, submitRefusal: {}, notice: null });
     try {
       const made = typeof recipe === "function" ? await recipe() : recipe;
       const answer = await art.create(made, { ahead: options.ahead, project });
       usePromptHistory.getState().recorded(answer.history_error);
       const view: TaskView = { ...fromTask(answer, expected), planned: options.planned ?? null, project };
-      const held = shown?.status === "done" && shown.work ? { task: view.id, work: shown.work, size: shown.size } : null;
-      set((state) => ({ tasks: [view, ...state.tasks], activeTask: view.id, activeUnit: 0, submitting: false, held }));
-      // a new task is shown at once, not hidden under a grid that was open
-      useGrids.getState().close();
+      const followOnStage = revision === selectionRevision && project === currentProjectId();
+      const held = !showingGrid && shown?.status === "done" && shown.work ? { task: view.id, work: shown.work, size: shown.size } : null;
+      set((state) => {
+        const queued = { tasks: [view, ...state.tasks], submitting: false };
+        if (!followOnStage) return queued;
+        return held ? { ...queued, held } : { ...queued, activeTask: view.id, activeUnit: 0, held: null };
+      });
+      if (followOnStage) useGrids.getState().close();
       follow(view);
       return true;
     } catch (problem) {
@@ -534,8 +554,9 @@ export const useCreate = create<State>((set, get) => {
       }
     },
     select: (task, unit = 0) => {
+      selectionRevision++;
       useGrids.getState().close();
-      set({ activeTask: task, activeUnit: unit, mode: null, modePrompt: "", start: null });
+      set({ activeTask: task, activeUnit: unit, mode: null, modePrompt: "", start: null, held: null });
     },
     recall: async (id) => {
       const task = get().tasks.find((one) => one.id === id);
@@ -595,4 +616,11 @@ export const useCreate = create<State>((set, get) => {
     },
     enqueue: queue,
   };
+});
+
+useCreate.subscribe((state, before) => {
+  if (state.activeTask !== before.activeTask || state.activeUnit !== before.activeUnit || state.viewing !== before.viewing) selectionRevision++;
+});
+useGrids.subscribe((state, before) => {
+  if (state.shown !== before.shown) selectionRevision++;
 });

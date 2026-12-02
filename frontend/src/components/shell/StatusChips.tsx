@@ -57,7 +57,7 @@ async function readDevice(): Promise<Setup | undefined> {
 
 /** The left part of the status line: where pictures are counted, the model held in memory, and a chip for each thing
  * that is not quiet (a lost connection, a waiting or paused queue, unseen errors). */
-export default function StatusChips() {
+export default function StatusChips({ ready = true }: { ready?: boolean }) {
   const { t } = useTranslation();
   const [read, setRead] = useState<Read>({ online: true, engines: null, queue: null });
   const [setup, setSetup] = useState<Setup | null>(null);
@@ -77,13 +77,14 @@ export default function StatusChips() {
   }, []);
   // The settings are read when they change, not on the clock: the hub counts a read of them as a use of the program.
   const loadDevice = useCallback(() => readDevice().then((next) => { if (next !== undefined) setSetup(next); }), []);
+  useEffect(() => { if (read.online) void loadDevice(); }, [read.online, loadDevice]);
   useEffect(() => {
     void load();
-    void loadDevice();
     const tick = window.setInterval(() => void load(), POLL_MS);
     const again = () => void loadDevice();
     window.addEventListener(SELECTION_CHANGED, again);
     return () => {
+      asked.current += 1;
       window.clearInterval(tick);
       window.removeEventListener(SELECTION_CHANGED, again);
     };
@@ -98,12 +99,12 @@ export default function StatusChips() {
     device: setup?.device ?? null,
     runMode: setup?.runMode ?? null,
     loaded: held ? { name: card?.name ?? held.set, vramBytes: held.vram_bytes } : null,
-    queue: read.queue,
-    unseenErrors,
+    queue: ready ? read.queue : null,
+    unseenErrors: ready ? unseenErrors : 0,
   });
   const act = (action: ChipAction) => {
     if (action === "journal") useFrame.getState().askJournal();
-    else if (action === "retry") { void load(); void loadDevice(); }
+    else if (action === "retry") void load();
     else useStore.getState().setSection(action);
   };
   const words = (chip: Chip) => {
@@ -123,7 +124,7 @@ export default function StatusChips() {
         );
         const look = `inline-flex min-w-0 items-center gap-1.5 ${TEXT[chip.tone]}`;
         return chip.action
-          ? <button key={chip.id} type="button" data-chip={chip.id} title={title} onClick={() => act(chip.action!)} className={`${look} shrink-0 rounded hover:text-[var(--color-text)]`}>{body}</button>
+          ? <button key={chip.id} type="button" data-chip={chip.id} title={title} onClick={() => act(chip.action!)} className={`${look} ${chip.id === "connection" ? "" : "shrink-0"} rounded hover:text-[var(--color-text)]`}>{body}</button>
           : <span key={chip.id} data-chip={chip.id} title={title} className={`${look} ${chip.id === "model" ? "" : "shrink-0"}`}>{body}</span>;
       })}
     </div>
