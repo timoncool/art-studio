@@ -12,9 +12,9 @@ import { assetOf, downloadsSum, fileJobId, oldFiles, shownJob, wantsKey } from "
 import { MINE, useModels } from "./modelsStore";
 
 /** A removal that leaves a part of a file on the disk, while it is being confirmed. */
-type Dropping = { title: string; label: string; size: number; run: () => void };
+type Dropping = { title: string; label: string; message: string; run: () => void };
 
-const PHASES = { waiting: "downloads.phaseWaiting", verify: "downloads.phaseVerify", download: "downloads.phaseDownload", extract: "downloads.phaseExtract", "": "downloads.phaseStarting" } as const;
+const PHASES = { waiting: "downloads.phaseWaiting", verify: "downloads.phaseVerify", download: "downloads.phaseDownload", extract: "downloads.phaseExtract", metadata: "downloads.phaseMetadata", "": "downloads.phaseStarting" } as const;
 
 /**
  * Every download at the bottom of the screen: the one that runs or is stopped, the files that wait for it, the ones that need a person
@@ -30,26 +30,32 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
   const aside = useAssets((s) => s.aside);
   const placed = useAssets((s) => s.placed);
   const driveProblem = useAssets((s) => s.driveProblem);
+  const cancelling = useAssets((s) => s.cancelling);
+  const observed = useAssets((s) => s.job);
+  const cancelProblem = useAssets((s) => s.cancelProblem);
   const sources = useModels((s) => s.sources);
   const [dropping, setDropping] = useState<Dropping | null>(null);
-  const job = shownJob(install.status?.active, aside);
+  const job = shownJob(observed, aside);
   const free = install.status ? install.status.freeBytes : null;
   const sum = downloadsSum(job, waiting, free);
   const unread = install.statusError ?? driveProblem;
   const refused = waiting.filter((one) => one.problem).length;
-  if (sum.count === 0 && refused === 0 && finished.length === 0 && !install.error && !unread) return null;
+  const actionProblem = cancelProblem ?? install.error;
+  if (sum.count === 0 && refused === 0 && finished.length === 0 && !actionProblem && !unread) return null;
 
   const running = job?.status === "downloading";
   const place = job ? placed[job.ids[0]] : undefined;
-  const drop = (one: DownloadJob) => {
-    if (one.status === "downloading") install.pause();
-    useAssets.getState().setAside(one.id);
+  const cancellingDownload = (one: DownloadJob | null, batch: boolean) => {
+    void useAssets.getState().cancelDownloads(one, batch).then(install.reload);
   };
   /** Runs a removal at once, or after a confirmation when it leaves `size` bytes of an unfinished file on the disk. */
-  const removing = (title: string, label: string, size: number, run: () => void) => (size > 0 ? setDropping({ title, label, size, run }) : run());
+  const removing = (title: string, label: string, size: number, run: () => void) => (size > 0 ? setDropping({ title, label, message: t("models.bar.dropPart", { size: fmtBytes(size) }), run }) : run());
   const dropTitle = (name: string) => t("models.bar.dropTitle", { name });
-  const parts = waiting.reduce((sum, one) => sum + one.part, 0);
-  const clear = () => waiting.forEach((one) => useAssets.getState().drop(one.ask));
+  const batchCount = waiting.length - refused + (job ? 1 : 0);
+  const cancelBatch = () => {
+    const label = t("models.bar.cancelQueue", { count: batchCount });
+    setDropping({ title: label, label, message: t("models.bar.cancelQueueConfirm"), run: () => cancellingDownload(job, true) });
+  };
   const toMine = (asset: string) => {
     useModels.getState().setTab(MINE);
     useAssets.getState().open(asset);
@@ -70,11 +76,11 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
           <button type="button" className="md-btn" onClick={() => { install.reload(); void useAssets.getState().drive(); }}><RotateCw size={14} />{t("models.error.retry")}</button>
         </div>
       )}
-      {install.error && (
+      {actionProblem && (
         <div className="md-bar-alert" role="alert">
           <TriangleAlert size={14} />
-          <span className="md-bar-alert-text"><b>{t("models.alert.refused")}</b><small>{install.error}</small></span>
-          <button type="button" className="md-icon" {...named(t("a11y.close"))} onClick={install.clearError}><X size={16} /></button>
+          <span className="md-bar-alert-text"><b>{t("models.alert.refused")}</b><small>{actionProblem}</small></span>
+          <button type="button" className="md-icon" {...named(t("a11y.close"))} onClick={() => { useAssets.setState({ cancelProblem: null }); install.clearError(); }}><X size={16} /></button>
         </div>
       )}
       <div className="md-bar-sum" aria-live="polite">
@@ -90,7 +96,7 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
         )}
         {refused > 0 && <button type="button" className="md-btn" onClick={() => useAssets.getState().retryFailed()}><RotateCw size={14} />{t("models.alert.retryFailed", { count: refused })}</button>}
         {finished.length > 0 && <button type="button" className="md-btn" onClick={() => useAssets.getState().clearFinished()}>{t("models.done.clear", { count: finished.length })}</button>}
-        {waiting.length > 1 && <button type="button" className="md-btn" onClick={() => removing(t("models.bar.clear", { count: waiting.length }), t("models.bar.clear", { count: waiting.length }), parts, clear)}>{t("models.bar.clear", { count: waiting.length })}</button>}
+        {batchCount > 1 && <button type="button" className="md-btn" disabled={cancelling} onClick={cancelBatch}>{t("models.bar.cancelQueue", { count: batchCount })}</button>}
       </div>
       <ul className="md-bar-rows">
         {job && (
@@ -108,11 +114,11 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
               {job.total > 0 && <span className="cr-dl-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}><i style={{ width: `${pct}%` }} /></span>}
             </span>
             {running
-              ? <button type="button" className="md-btn" onClick={install.pause}><Pause size={14} />{t("downloads.pause")}</button>
-              : <button type="button" className="md-btn" onClick={() => { void install.start(job.ids); }}>
+              ? <button type="button" className="md-btn" disabled={cancelling} onClick={install.pause}><Pause size={14} />{t("downloads.pause")}</button>
+              : <button type="button" className="md-btn" disabled={cancelling} onClick={() => { void install.start(job.ids); }}>
                   {job.status === "failed" ? <RotateCw size={14} /> : <Play size={14} />}{job.status === "failed" ? t("models.error.retry") : t("downloads.resume")}
                 </button>}
-            <button type="button" className="md-icon" {...named(t("models.bar.drop"))} onClick={() => removing(dropTitle(job.label ?? t("models.bar.program")), t("models.bar.drop"), job.downloaded, () => drop(job))}><X size={16} /></button>
+            <button type="button" className="md-icon" {...named(t("models.bar.drop"))} disabled={cancelling} onClick={() => removing(dropTitle(job.label ?? t("models.bar.program")), t("models.bar.drop"), job.downloaded, () => cancellingDownload(job, false))}><X size={16} /></button>
           </li>
         )}
         {waiting.map((one) => {
@@ -170,7 +176,7 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
         })}
       </ul>
       {dropping && (
-        <ConfirmDialog danger title={dropping.title} message={t("models.bar.dropPart", { size: fmtBytes(dropping.size) })}
+        <ConfirmDialog danger title={dropping.title} message={dropping.message}
           confirmLabel={dropping.label} onConfirm={() => { dropping.run(); setDropping(null); }} onCancel={() => setDropping(null)} />
       )}
     </section>

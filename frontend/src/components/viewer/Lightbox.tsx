@@ -2,7 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutE
 import { createPortal } from "react-dom";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
-import { ChevronLeft, ChevronRight, Columns2, Download, Expand, Film, Maximize, Maximize2, Minimize, PanelRight, Repeat2, Sparkles, SquareDashedMousePointer, Image as ImageIcon, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronLeft, ChevronRight, Columns2, Download, Expand, Film, Maximize, Maximize2, Minimize, PanelRight, Pause, Play, Repeat2, Sparkles, SquareDashedMousePointer, Image as ImageIcon, X, ZoomIn, ZoomOut } from "lucide-react";
 import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef } from "react-zoom-pan-pinch";
 import { art, type Work } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
@@ -12,6 +12,7 @@ import { typingIn } from "../../lib/shortcuts";
 import { openCanvasWork, useCanvasAvailability } from "../canvas/canvasStore";
 import Compare, { type CompareOption } from "./Compare";
 import Details from "./Details";
+import { nextSlideId, SLIDE_INTERVAL_MS } from "./slideshow";
 import { useWork } from "./useWork";
 import {
   centerOn, clampPan, fileOf, fitScale, isOriginalKey, keyAction, MAX_ZOOM, neighbours, nextZoom, ROOM, toggleTarget, wheelZoom, zoomAround,
@@ -20,6 +21,7 @@ import {
 import type { RecallPart } from "../create/createLogic";
 import type { CompareMode } from "./viewerLogic";
 import "./lightbox.css";
+import "./slideshow.css";
 
 type PictureApi = { zoomIn: () => void; zoomOut: () => void; fit: () => void; actual: () => void };
 type PictureScale = { value: number; zoomed: boolean };
@@ -280,6 +282,8 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   const root = useRef<HTMLDivElement>(null);
   const picture = useRef<PictureApi>(null);
   const parametersButton = useRef<HTMLButtonElement>(null);
+  const compareButton = useRef<HTMLButtonElement>(null);
+  const slideshowButton = useRef<HTMLButtonElement>(null);
   const [narrow, setNarrow] = useState(() => window.matchMedia(DETAILS_OVERLAY).matches);
   const [widePanel, setWidePanel] = useState(true);
   const [narrowPanel, setNarrowPanel] = useState(false);
@@ -293,10 +297,37 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   const [holding, setHolding] = useState(false);
   const [say, setSay] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
+  const [playingFrom, setPlayingFrom] = useState<string | null>(null);
   const menuBox = useRef<HTMLDivElement>(null);
   const { prev, next } = neighbours(index, items.length);
   const info = useWork(currentId, !!item?.remote);
   const parentId = info.work?.parent?.work ?? null;
+  const slides = items.filter((one) => !one.remote);
+  const showSlideshow = local && !compare && slides.length > 1;
+  const slideAfter = showSlideshow && !menu ? nextSlideId(slides, currentId) : null;
+  const playing = playingFrom === currentId && slideAfter !== null;
+  if (playingFrom !== null && !playing) setPlayingFrom(null);
+
+  const advanceSlideshow = useEffectEvent((id: string) => {
+    if (document.hidden) {
+      setPlayingFrom(null);
+      return;
+    }
+    setPlayingFrom(id);
+    onChange(id);
+  });
+  useLayoutEffect(() => {
+    if (!playing || slideAfter === null) return;
+    const pauseWhenHidden = () => {
+      if (document.hidden) setPlayingFrom(null);
+    };
+    const timer = window.setTimeout(() => advanceSlideshow(slideAfter), SLIDE_INTERVAL_MS);
+    document.addEventListener("visibilitychange", pauseWhenHidden);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", pauseWhenHidden);
+    };
+  }, [currentId, playing, slideAfter]);
 
   const options: CompareOption[] = [
     ...(parentId && parentId !== currentId ? [{ id: parentId, label: t("viewer.compare.parent") }] : []),
@@ -315,6 +346,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
     done.catch((error: unknown) => console.warn("[lightbox] fullscreen:", error));
   }, []);
   useEscapeLayer(() => {
+    setPlayingFrom(null);
     if (document.fullscreenElement === root.current) toggleFull();
     else if (compare) setCompare(false);
     else onClose();
@@ -394,8 +426,12 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
     };
   }, []);
 
+  const selectFrame = (id: string) => {
+    setPlayingFrom(null);
+    onChange(id);
+  };
   const go = (to: number | null) => {
-    if (to !== null) onChange(items[to].id);
+    if (to !== null) selectFrame(items[to].id);
   };
   const repeatWhy = t(info.error === null ? "viewer.steps.repeatWait" : "viewer.steps.repeatFailed");
   const repeat = async (part: RecallPart) => {
@@ -438,7 +474,10 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
         case "fit": picture.current?.fit(); break;
         case "actual": picture.current?.actual(); break;
         case "panel": setPanel(!panel); break;
-        case "compare": openCompare(); break;
+        case "compare":
+          if (!compare && document.activeElement === slideshowButton.current) compareButton.current?.focus();
+          openCompare();
+          break;
         case "strip": setStrip((shown) => !shown); break;
         case "upscale": upscale(); break;
         case "canvas": editCanvas(); break;
@@ -471,6 +510,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   if (!item) return null;
   const scaleAction = scale.zoomed ? "viewer-fit" : "viewer-actual";
   const scaleLabel = t(`keys.action.${scaleAction}`);
+  const slideshowLabel = t(playing ? "viewer.slideshow.pause" : "viewer.slideshow.start");
   const refuse = (reason: string) => (event: { preventDefault: () => void }) => { event.preventDefault(); setSay(reason); };
   return createPortal(
     <div ref={root} className={`lx-overlay${panel ? " with-panel" : ""}`} role="dialog" aria-modal="true" aria-label={item.prompt || t("viewer.title")} tabIndex={-1}>
@@ -512,8 +552,16 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
             <button type="button" className="lx-btn" title={withKey(t("viewer.zoomOut"), "viewer-zoom-out")} aria-label={t("viewer.zoomOut")} onClick={() => picture.current?.zoomOut()}><ZoomOut size={18} /></button>
             <button type="button" className="lx-btn lx-pct" title={withKey(scaleLabel, scaleAction)} aria-label={scaleLabel} onClick={() => scale.zoomed ? picture.current?.fit() : picture.current?.actual()}>{`${Math.round(scale.value * 100)}%`}</button>
             <button type="button" className="lx-btn" title={withKey(t("viewer.zoomIn"), "viewer-zoom-in")} aria-label={t("viewer.zoomIn")} onClick={() => picture.current?.zoomIn()}><ZoomIn size={18} /></button>
-            <button type="button" className="lx-btn" title={withKey(t("viewer.compare.toggle"), "viewer-compare")} aria-label={t("viewer.compare.toggle")} aria-pressed={compare} onClick={() => openCompare()}><Columns2 size={18} /></button>
+            <button ref={compareButton} type="button" className="lx-btn" title={withKey(t("viewer.compare.toggle"), "viewer-compare")} aria-label={t("viewer.compare.toggle")} aria-pressed={compare} onClick={() => openCompare()}><Columns2 size={18} /></button>
             <button type="button" className="lx-btn" title={withKey(t("viewer.strip.toggle"), "viewer-strip")} aria-label={t("viewer.strip.toggle")} aria-pressed={strip} onClick={() => setStrip((shown) => !shown)}><Film size={18} /></button>
+            {showSlideshow && (
+              <button ref={slideshowButton} type="button" className="lx-btn lx-slideshow" title={slideshowLabel} aria-label={slideshowLabel}
+                aria-disabled={slideAfter === null}
+                onClick={() => {
+                  if (slideAfter !== null && !document.hidden) setPlayingFrom(playing ? null : currentId);
+                }}
+              >{playing ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}</button>
+            )}
             <button ref={parametersButton} type="button" className="lx-btn" title={withKey(t("viewer.parameters"), "viewer-panel")} aria-label={t("viewer.parameters")} aria-pressed={panel} onClick={() => setPanel(!panel)}><PanelRight size={18} /></button>
             <button type="button" className="lx-btn" title={withKey(full ? t("viewer.exitFullscreen") : t("viewer.fullscreen"), "fullscreen")} aria-label={full ? t("viewer.exitFullscreen") : t("viewer.fullscreen")} aria-pressed={full} onClick={toggleFull}>{full ? <Minimize size={18} /> : <Maximize size={18} />}</button>
             <button type="button" className="lx-btn" title={t("a11y.close")} aria-label={t("a11y.close")} onClick={onClose}><X size={18} /></button>
@@ -521,7 +569,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
           {prev !== null && <button type="button" className="lx-nav lx-prev" title={withKey(t("viewer.previous"), "viewer-prev")} aria-label={t("viewer.previous")} onClick={() => go(prev)}><ChevronLeft size={26} /></button>}
           {next !== null && <button type="button" className="lx-nav lx-next" title={withKey(t("viewer.next"), "viewer-next")} aria-label={t("viewer.next")} onClick={() => go(next)}><ChevronRight size={26} /></button>}
         </div>
-        {strip && items.length > 1 && <Filmstrip items={items} current={item.id} onPick={onChange} />}
+        {strip && items.length > 1 && <Filmstrip items={items} current={item.id} onPick={selectFrame} />}
       </div>
       {panel && <Details key={item.id} item={item} info={info} variant={variant} actions={actions} />}
     </div>,

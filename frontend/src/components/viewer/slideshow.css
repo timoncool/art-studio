@@ -1,0 +1,6 @@
+.lx-slideshow[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+
+@container (max-width: 365px) {
+  .lx-toolbar:has(.lx-slideshow) .lx-btn { min-width: 24px; }
+  .lx-toolbar:has(.lx-slideshow) .lx-pct { flex-basis: 42px; }
+}
