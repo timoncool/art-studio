@@ -2,6 +2,9 @@ import type { ModelCard, ParamSpec, PromptStyle, Recipe } from "../../../lib/art
 import { styleGuidance } from "../sections/style/logic";
 import { MEGAPIXEL, ownPixels, type Budget } from "./size";
 
+/** A recalled recipe leaves guidance to the chosen styles or model, not the personal default. */
+export const PENDING_STYLE_GUIDANCE = "style-pending";
+
 /** The settings of the form as typed: an empty text and an absent `raw` key follow the default. */
 export type Settings = { steps: string; guidance: string; sampler: string; scheduler: string; raw: Record<string, unknown> };
 export const NO_SETTINGS: Settings = { steps: "", guidance: "", sampler: "", scheduler: "", raw: {} };
@@ -42,6 +45,7 @@ export function defaultOf(model: ModelCard, kept: Kept | undefined, field: Field
 export function typedOf(settings: Settings, field: FieldId): unknown {
   const key = rawKey(field);
   if (key !== null) return key in settings.raw ? settings.raw[key] : undefined;
+  if (field === "guidance" && settings.guidance === PENDING_STYLE_GUIDANCE) return PENDING_STYLE_GUIDANCE;
   const text = settings[field as "steps" | "guidance" | "sampler" | "scheduler"].trim();
   if (text === "") return undefined;
   if (field === "sampler" || field === "scheduler") return text;
@@ -52,6 +56,7 @@ export function typedOf(settings: Settings, field: FieldId): unknown {
 /** The value a field has now. */
 export function valueOf(settings: Settings, model: ModelCard, kept: Kept | undefined, field: FieldId): unknown {
   const typed = typedOf(settings, field);
+  if (field === "guidance" && typed === PENDING_STYLE_GUIDANCE) return undefined;
   return typed === undefined ? defaultOf(model, kept, field) : typed;
 }
 
@@ -70,6 +75,7 @@ export function typedNumber(text: string, min: number | null, max: number | null
 /** True while a field is typed and differs from what it would follow. */
 export function isChanged(settings: Settings, model: ModelCard, kept: Kept | undefined, field: FieldId): boolean {
   const typed = typedOf(settings, field);
+  if (field === "guidance" && typed === PENDING_STYLE_GUIDANCE) return false;
   return typed !== undefined && !same(typed, defaultOf(model, kept, field));
 }
 
@@ -108,7 +114,7 @@ export function settingsPart(settings: Settings, model: ModelCard, kept: Kept | 
 }
 
 /** The settings a past recipe was made with, as the form types them: what equals the default is left to follow it. */
-export function settingsFrom(recipe: Recipe, model: ModelCard, kept: Kept | undefined, styles: PromptStyle[] = []): Settings {
+export function settingsFrom(recipe: Recipe, model: ModelCard, kept: Kept | undefined, styles?: PromptStyle[]): Settings {
   let settings = NO_SETTINGS;
   const given: Partial<Record<FieldId, unknown>> = { steps: recipe.steps, guidance: recipe.guidance, sampler: recipe.sampler, scheduler: recipe.scheduler };
   for (const [key, value] of Object.entries(recipe.raw ?? {})) given[`raw.${key}`] = value;
@@ -116,7 +122,10 @@ export function settingsFrom(recipe: Recipe, model: ModelCard, kept: Kept | unde
     if (field === "guidance" && recipe.styles?.length) {
       // An explicit value wins over a style, even when it equals the model default.
       if (recipe.guidance != null) settings = withField(settings, field, recipe.guidance);
-      else if (kept?.guidance != null) settings = withField(settings, field, styleGuidance(recipe.styles, styles) ?? model.defaults.guidance);
+      else if (kept?.guidance != null) {
+        const value = styles === undefined ? PENDING_STYLE_GUIDANCE : styleGuidance(recipe.styles, styles) ?? model.defaults.guidance;
+        settings = withField(settings, field, value);
+      }
       continue;
     }
     // a recipe that does not name a field was made with the model's own value, whatever the person's default is now

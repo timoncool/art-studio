@@ -1,6 +1,6 @@
 import { art, type Size } from "../../lib/art";
 import { useCreate } from "./createStore";
-import { useKept } from "./form/kept";
+import { restoreStyleGuidanceWhenReady, useKept } from "./form/kept";
 import { exactRecipe, repeatedSettings, withNewSeeds, type Variation } from "./launch";
 import { recallSections } from "./sections";
 import { useStyle } from "./sections/style/store";
@@ -32,7 +32,11 @@ export async function repeatSettings(work: string): Promise<void> {
   try {
     const whole = await art.work(work);
     const form = useCreate.getState();
-    const { patch, missingModel } = repeatedSettings(whole, form.models, { kept: useKept.getState().defaults, styles: useStyle.getState().list });
+    const kept = useKept.getState().defaults;
+    const { phase, list } = useStyle.getState();
+    const { patch, missingModel } = repeatedSettings(whole, form.models, { kept, styles: phase === "ready" ? list : undefined });
+    const model = form.models.find((card) => card.id === patch.modelId);
+    if (model) restoreStyleGuidanceWhenReady(whole.recipe, model, patch.guidance);
     // the canvas stays as it is, whatever the picture's model takes
     form.moveTo({
       ...patch, exactSize: form.exactSize, budget: form.budget, mode: null, modePrompt: "", start: null, submitError: null,
