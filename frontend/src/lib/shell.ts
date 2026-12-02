@@ -29,23 +29,34 @@ export const checkUpdates = () => postCoded<{ checking: boolean; round: number }
 
 export const useUpdateCheck = create<{
   asked: number | null;
+  round: number;
   checking: boolean;
   problem: Shown | null;
   setAsked: (asked: number | null) => void;
+  observeRound: (round: number) => void;
 }>((set) => ({
   asked: null,
+  round: 0,
   checking: false,
   problem: null,
   setAsked: (asked) => set({ asked }),
+  observeRound: (round) => set((state) => state.round === round ? state : {
+    round,
+    problem: round > state.round ? null : state.problem,
+  }),
 }));
 
 let programCheck: Promise<void> | null = null;
 export async function checkProgram(): Promise<void> {
   if (programCheck) return programCheck;
+  const { round: previousRound } = useUpdateCheck.getState();
   useUpdateCheck.setState({ checking: true, problem: null });
   programCheck = checkUpdates().then(
     ({ round }) => { useUpdateCheck.getState().setAsked(round); shellChanged(); },
-    (error: unknown) => { useUpdateCheck.setState({ asked: null, problem: shown(error) }); throw error; },
+    (error: unknown) => {
+      useUpdateCheck.setState(({ round }) => ({ asked: null, problem: round > previousRound ? null : shown(error) }));
+      throw error;
+    },
   ).finally(() => {
     programCheck = null;
     useUpdateCheck.setState({ checking: false });
@@ -144,33 +155,48 @@ export type Outgoing = { report: unknown; new_fields: boolean; started: boolean 
 export const hubOutgoing = () => polled<Outgoing>("/hub/outgoing");
 
 /** A value read from the service that is read again when the shell's settings change; `error` is its words and code. */
-export function useShell<T>(read: () => Promise<T>, everyMs: number | null = null) {
+export function useShell<T>(read: () => Promise<T>, everyMs: number | null = null, enabled = true) {
   const [answer, setAnswer] = useState<{ value: T; revision: number } | null>(null);
   const [error, setError] = useState<Shown | null>(null);
   const [tick, setTick] = useState(0);
   const requested = useRef(0);
+  const finished = useRef<number | null>(null);
   const reload = useCallback(() => {
     const revision = ++requested.current;
     setTick(revision);
     return revision;
   }, []);
   useEffect(() => {
+    if (!enabled) return;
     window.addEventListener(SHELL_CHANGED, reload);
-    const timer = everyMs === null ? null : window.setInterval(reload, everyMs);
+    const timer = everyMs === null ? null : window.setInterval(() => {
+      if (finished.current === requested.current) reload();
+    }, everyMs);
     return () => {
       window.removeEventListener(SHELL_CHANGED, reload);
       if (timer !== null) window.clearInterval(timer);
     };
-  }, [everyMs, reload]);
+  }, [enabled, everyMs, reload]);
   useEffect(() => {
+    if (!enabled) return;
     let live = true;
+    const current = () => live && requested.current === tick;
     read().then(
-      (value) => { if (live && requested.current === tick) { setAnswer({ value, revision: tick }); setError(null); } },
-      (e: unknown) => { if (live && requested.current === tick) setError(shown(e)); },
+      (value) => {
+        if (!current()) return;
+        finished.current = tick;
+        setAnswer({ value, revision: tick });
+        setError(null);
+      },
+      (e: unknown) => {
+        if (!current()) return;
+        finished.current = tick;
+        setError(shown(e));
+      },
     );
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tick]);
+  }, [enabled, tick]);
   return { value: answer?.value ?? null, revision: answer?.revision ?? null, error, reload };
 }
 

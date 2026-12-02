@@ -37,6 +37,7 @@
       "enginePreparing": "正在准备下载 {{name}}…",
       "enginePaused": "下载已暂停。",
       "engineStopped": "下载已中断。",
+      "engineUnconfirmed": "无法确认 {{name}} 是否已安装。请重新下载。",
       "setupUnread": "无法读取下载状态。请重试。{{detail}}",
       "download": "下载"
     },
