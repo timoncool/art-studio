@@ -1,7 +1,7 @@
 use std::{
     collections::{HashMap, VecDeque},
     fs,
-    io::{Cursor, Read},
+    io::{Cursor, ErrorKind, Read},
     path::{Path, PathBuf},
     sync::{Arc, Condvar, Mutex, Weak},
 };
@@ -102,7 +102,8 @@ impl DepthCache {
     ) -> Result<(Vec<u8>, bool), VisionError> {
         let project = fs::canonicalize(project).map_err(|_| VisionError::failed("depth cache project directory"))?;
         let directory = project.join("vision");
-        let path = directory.join(format!("depth-v1-{}.png", key.to_hex()));
+        let filename = format!("depth-v1-{}.png", key.to_hex());
+        let path = directory.join(&filename);
         let gate = {
             let mut active = self.0.lock().map_err(|_| VisionError::failed("depth cache lock"))?;
             active.retain(|_, gate| gate.strong_count() > 0);
@@ -115,26 +116,61 @@ impl DepthCache {
             }
         };
         let _guard = gate.lock().map_err(|_| VisionError::failed("depth cache lock"))?;
-        match fs::File::open(&path) {
-            Ok(file) => {
+        if let Some(directory) = checked_cache_node(&directory, true, "depth cache directory")? {
+            if let Some(path) = checked_cache_node(&directory.join(&filename), false, "depth cache entry")? {
+                let file = fs::File::open(&path).map_err(|_| VisionError::failed("depth cache read"))?;
                 let mut bytes = Vec::new();
                 file.take((MAX_DEPTH_BYTES + 1) as u64).read_to_end(&mut bytes)
                     .map_err(|_| VisionError::failed("depth cache read"))?;
                 validate_depth_png(&bytes, size)?;
                 return Ok((bytes, true));
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => return Err(VisionError::failed("depth cache read")),
         }
+
         let bytes = render()?;
-        match fs::create_dir(&directory) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && directory.is_dir() => {}
-            Err(_) => return Err(VisionError::failed("depth cache directory")),
+        // Rendering can outlast the checked location; revalidate before creating or staging anything.
+        if checked_cache_node(&project, true, "depth cache project directory")?.as_deref() != Some(project.as_path()) {
+            return Err(VisionError::failed("depth cache project directory"));
         }
+        let directory = match checked_cache_node(&directory, true, "depth cache directory")? {
+            Some(directory) => directory,
+            None => {
+                match fs::create_dir(&directory) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+                    Err(_) => return Err(VisionError::failed("depth cache directory")),
+                }
+                checked_cache_node(&directory, true, "depth cache directory")?
+                    .ok_or_else(|| VisionError::failed("depth cache directory"))?
+            }
+        };
+        let path = directory.join(filename);
+        checked_cache_node(&path, false, "depth cache entry")?;
         crate::platform::fs::write_atomic(&path, &bytes).map_err(|_| VisionError::failed("depth cache write"))?;
         Ok((bytes, false))
     }
+}
+
+fn checked_cache_node(path: &Path, directory: bool, stage: &'static str) -> Result<Option<PathBuf>, VisionError> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(VisionError::failed(stage)),
+    };
+    let expected_kind = if directory { metadata.is_dir() } else { metadata.is_file() };
+    // On Windows, is_symlink covers name-surrogate tags, not cloud placeholders.
+    if !expected_kind || metadata.file_type().is_symlink() {
+        return Err(VisionError::failed(stage));
+    }
+    let resolved = fs::canonicalize(path).map_err(|_| VisionError::failed(stage))?;
+    let same_name = match (path.file_name(), resolved.file_name()) {
+        (Some(requested), Some(actual)) if cfg!(windows) => requested.eq_ignore_ascii_case(actual),
+        (requested, actual) => requested == actual,
+    };
+    if resolved.parent() != path.parent() || !same_name {
+        return Err(VisionError::failed(stage));
+    }
+    Ok(Some(resolved))
 }
 
 fn validate_depth_png(bytes: &[u8], size: (u32, u32)) -> Result<(), VisionError> {
