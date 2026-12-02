@@ -2154,6 +2154,7 @@
   "journal": {
     "line": "{{verb}}: {{kind}}{{target}}",
     "verb": {
+      "open": "Opened",
       "create": "Created",
       "update": "Changed",
       "delete": "Deleted",

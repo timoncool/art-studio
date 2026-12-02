@@ -2137,6 +2137,7 @@
   "journal": {
     "line": "{{verb}}：{{kind}}{{target}}",
     "verb": {
+      "open": "打开",
       "create": "创建",
       "update": "修改",
       "delete": "删除",

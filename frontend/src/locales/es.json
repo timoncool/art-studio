@@ -2171,6 +2171,7 @@
   "journal": {
     "line": "{{verb}}: {{kind}}{{target}}",
     "verb": {
+      "open": "Apertura",
       "create": "Creación",
       "update": "Cambio",
       "delete": "Eliminación",
