@@ -100,7 +100,7 @@ describe("the table by area, whole", () => {
     canvas: [..."VHSMLWBEGUTIJKOYCAFP", "Shift+C", "Shift+R", "X", "D", "[", "]", "Space", "\\", "Z", "Q", "Ctrl+T", "Ctrl+J", "Ctrl+G", "Ctrl+E", "Ctrl+A", "Ctrl+D", "Ctrl+Shift+I",
       "Shift+N", "Shift+B", "Ctrl+V", "Ctrl+0", "Ctrl+Alt+0", "Ctrl+I", "Ctrl+Enter", "Ctrl+Alt+Enter", "Enter", "Tab", "Escape", "Ctrl+Tab", "Ctrl+Shift+Tab"],
     pose: ["1", "2", "3", "Ctrl+Shift+F", "Enter", "Escape"],
-    library: ["F", "1", "2", "3", "4", "5", "0", "N", "X", "B"],
+    library: ["F", "/", "Delete", "1", "2", "3", "4", "5", "0", "N", "X", "B"],
     models: ["/", ...arrows, "Space", "Enter", "Ctrl+Enter", "Delete"],
     scenarios: ["ArrowUp", "ArrowDown", "Alt+ArrowUp", "Alt+ArrowDown", "Shift+Enter", "Ctrl+Enter", "Delete"],
     training: ["Ctrl+Enter", "Shift+X", "Ctrl+S"],
@@ -173,6 +173,8 @@ describe("names", () => {
 describe("areas", () => {
   it("lends the feed's keys to the library but not the creating", () => {
     expect(areasOf(ACTIONS.find((def) => def.id === "feed-pin")!)).toEqual(["feed", "library"]);
+    expect(areasOf(ACTIONS.find((def) => def.id === "feed-search")!)).toEqual(["feed"]);
+    expect(areasOf(ACTIONS.find((def) => def.id === "feed-delete")!)).toEqual(["feed"]);
     expect(areasOf(ACTIONS.find((def) => def.id === "create-go")!)).toEqual(["feed"]);
     expect(actionsIn("library").map((def) => def.id)).toContain("feed-to-canvas");
     expect(actionsIn("library").map((def) => def.id)).not.toContain("create-first");

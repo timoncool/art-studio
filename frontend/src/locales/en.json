@@ -1361,6 +1361,7 @@
     }
   },
   "library": {
+    "pick": "Select: {{title}}",
     "gallery": {
       "settings": "Gallery settings",
       "size": "Thumbnail size",
@@ -2037,6 +2038,8 @@
       "pose-save": "Save",
       "pose-cancel": "Cancel",
       "library-favourite": "Favourite",
+      "library-search": "Focus work search",
+      "library-delete": "Move works to the trash",
       "library-rate-1": "Rate 1",
       "library-rate-2": "Rate 2",
       "library-rate-3": "Rate 3",

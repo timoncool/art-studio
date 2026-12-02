@@ -1375,6 +1375,7 @@
     }
   },
   "library": {
+    "pick": "Selecionar: {{title}}",
     "gallery": {
       "settings": "Configurações da galeria",
       "size": "Tamanho das miniaturas",
@@ -2054,6 +2055,8 @@
       "pose-save": "Salvar",
       "pose-cancel": "Cancelar",
       "library-favourite": "Favorito",
+      "library-search": "Ir à busca de trabalhos",
+      "library-delete": "Mover trabalhos para o lixo",
       "library-rate-1": "Avaliar com 1",
       "library-rate-2": "Avaliar com 2",
       "library-rate-3": "Avaliar com 3",

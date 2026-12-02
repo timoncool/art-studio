@@ -227,4 +227,39 @@ describe("viewing work through gallery updates", () => {
     });
     expect(deleteWork).toHaveBeenCalledExactlyOnceWith("a", true);
   });
+
+  it("selects the loaded tiles and undoes their batch move to the trash", async () => {
+    const a = work("a", 2);
+    const b = work("b", 1);
+    vi.spyOn(art, "works").mockResolvedValue(searchPage([a, b]));
+    const deleteWork = vi.spyOn(art, "deleteWork");
+    await mount();
+    await act(async () => {
+      tile("a")!.focus();
+      tile("a")!.dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true }));
+    });
+    expect(host.textContent).toContain("Selected: 2 pictures");
+    expect(viewing()).toBeUndefined();
+    await click(action("Move to the trash"));
+    expect(gallery()).toEqual([]);
+    await click(action("Undo"));
+    expect(gallery()).toEqual(["a", "b"]);
+    expect(deleteWork).not.toHaveBeenCalled();
+  });
+
+  it("only applies Delete to a tile or a selection in the gallery", async () => {
+    const a = work("a", 2);
+    const b = work("b", 1);
+    vi.spyOn(art, "works").mockResolvedValue(searchPage([a, b]));
+    await mount();
+    const field = host.querySelector('[role="searchbox"]')!;
+    const triggerDelete = (target: Element) => act(async () => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", code: "Delete", bubbles: true, cancelable: true }));
+    });
+    await triggerDelete(field);
+    expect(gallery()).toEqual(["a", "b"]);
+    await triggerDelete(tile("a")!);
+    expect(gallery()).toEqual(["b"]);
+    await click(action("Undo"));
+  });
 });

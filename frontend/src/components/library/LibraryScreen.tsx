@@ -1,12 +1,13 @@
-import { type CSSProperties, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { Images, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
 import { art, type WorkSummary } from "../../lib/art";
 import { useChanged, WORKS_CHANGED } from "../../lib/mcpBridge";
+import { heard, useKeyAction } from "../../lib/keyStore";
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
 import { useProjects } from "../projects/projectStore";
-import { summaryOf } from "../create/feedLogic";
+import { NO_SELECTION, pruned, summaryOf, type Selection } from "../create/feedLogic";
 import { typedOf } from "../create/createLogic";
 import { recallSections } from "../create/sections";
 import FaultNote from "../create/prompt/FaultNote";
@@ -20,6 +21,7 @@ import { isFiltered } from "../create/search/worksQuery";
 import { useLibraryNav } from "./libraryNav";
 import { subscribeLibraryTrash, useLibrarySearch, useLibraryTrash } from "./librarySearch";
 import LibraryTrashNotice from "./LibraryTrashNotice";
+import LibraryGrid from "./LibraryGrid";
 import { GALLERY_SIZES, galleryThumbWidth, storedGalleryPreferences, storeGalleryPreferences, type GalleryPreferences } from "./galleryPreferences";
 import { askPromptFocus } from "../create/promptFocus";
 import Lightbox from "../viewer/Lightbox";
@@ -90,12 +92,15 @@ export default function LibraryScreen() {
   const { t, i18n } = useTranslation();
   const [preferences, setPreferences] = useState(storedGalleryPreferences);
   const number = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
-  const dimensionPrefix = useId();
   const thumbWidth = galleryThumbWidth(preferences.size, window.devicePixelRatio);
   const works = useLibrarySearch((state) => state.found);
   const hidden = useLibraryTrash((state) => state.hidden);
   const hiddenIds = useMemo(() => new Set(hidden), [hidden]);
   const visibleWorks = useMemo(() => works.filter(({ id }) => !hiddenIds.has(id)), [works, hiddenIds]);
+  const order = useMemo(() => visibleWorks.map(({ id }) => id), [visibleWorks]);
+  const [selection, setSelection] = useState<Selection>(NO_SELECTION);
+  const visibleSelection = pruned(selection, order);
+  if (visibleSelection !== selection) setSelection(visibleSelection);
   const phase = useLibrarySearch((state) => state.phase);
   const filtered = useLibrarySearch((state) => isFiltered(state.state));
   const project = useProjects((state) => state.current);
@@ -121,6 +126,9 @@ export default function LibraryScreen() {
   const [askFault, setAskFault] = useState<{ id: string; fault: Fault } | null>(null);
   const openRequest = useRef(0);
   const request = useLibraryNav((s) => s.request);
+  useKeyAction("library-search", viewing ? null : () => {
+    if (!filterDialog.current?.open) input.current?.focus();
+  });
   if (viewing?.awaitsFirstPage && phase === "ready") {
     const extra = viewing.works.filter((one) => !works.some((work) => work.id === one.id));
     setViewing({ id: viewing.id, works: [...extra, ...works] });
@@ -224,6 +232,11 @@ export default function LibraryScreen() {
     setPreferences(changed);
     storeGalleryPreferences(changed);
   };
+  const removeSelected = (ids: string[]) => {
+    input.current?.focus();
+    setSelection(NO_SELECTION);
+    useLibraryTrash.getState().remove(ids);
+  };
   const empty = visibleWorks.length === 0;
   const blankLibrary = works.length === 0 && phase === "ready" && !filtered;
   const groups = <SearchFilterGroups store={useLibrarySearch} projectName={projectName} mode="sidebar"
@@ -234,7 +247,17 @@ export default function LibraryScreen() {
   </div>;
 
   return (
-    <div className="lb-screen" ref={screen} tabIndex={-1}>
+    <div className="lb-screen" ref={screen} tabIndex={-1} onKeyDown={(event) => {
+      if (viewing || filterDialog.current?.open || event.defaultPrevented || event.nativeEvent.isComposing) return;
+      const cell = event.target instanceof Element ? event.target.closest(".lb-cell") : null;
+      if (!grid.current?.contains(cell) || !heard(event, "library-delete")) return;
+      const id = cell?.querySelector<HTMLButtonElement>(".lb-tile[data-work-id]")?.dataset.workId;
+      const ids = visibleSelection.cells.length ? visibleSelection.cells : (id ? [id] : []);
+      if (!ids.length) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) removeSelected(ids);
+    }}>
       <div className="lb-search-toolbar">
         <SearchField store={useLibrarySearch} inputRef={input}
           onDown={empty ? undefined : () => grid.current?.querySelector<HTMLButtonElement>(".lb-tile")?.focus()} />
@@ -280,19 +303,11 @@ export default function LibraryScreen() {
           {!blankLibrary && <SearchFeedback store={useLibrarySearch} projectName={projectName} modelName={modelName}
             hiddenCount={works.length - visibleWorks.length} />}
           {!viewing && <LibraryTrashNotice store={useLibraryTrash} beforeAction={() => input.current?.focus()} />}
-          {!empty && <div className="lb-grid" ref={grid} data-aspect={preferences.aspect} style={{ "--lb-tile-size": `${preferences.size}px` } as CSSProperties}>
-            {visibleWorks.map((work) => {
-              const dimensionId = `${dimensionPrefix}-${encodeURIComponent(work.id)}`;
-              return (
-                <button key={work.id} type="button" className="lb-tile" data-work-id={work.id} title={work.prompt}
-                  aria-label={work.prompt || t("library.title")} aria-describedby={dimensionId}
-                  onClick={(event) => openWork(work.id, event.currentTarget)}>
-                  <img src={art.thumbUrl(work.id, thumbWidth)} width={work.width} height={work.height} alt="" loading="lazy" />
-                  <span id={dimensionId} className="lb-tile-size">{`${number.format(work.width)} × ${number.format(work.height)}`}</span>
-                </button>
-              );
-            })}
-          </div>}
+          {!empty && <LibraryGrid works={visibleWorks} gridRef={grid} size={preferences.size} aspect={preferences.aspect}
+            thumbWidth={thumbWidth} selection={visibleSelection} onSelection={setSelection} onOpen={openWork}
+            titleOf={(work) => work.prompt || searchOperationLabel(t, work.operation)}
+            pickLabel={(title) => t("library.pick", { title })} locale={i18n.language}
+            onFirstUp={() => input.current?.focus()} />}
           {!viewing && readFeedback}
           {blankLibrary && !askFault && (
             <div className="lb-empty">
@@ -302,6 +317,18 @@ export default function LibraryScreen() {
             </div>
           )}
           <SearchMore store={useLibrarySearch} onAdded={(id) => setAdded({ id })} />
+          {visibleSelection.cells.length > 0 && <div className="cr-batch lb-batch">
+            <b role="status">{t("create.feed.selected", { count: visibleSelection.cells.length })}</b>
+            <button type="button" className="cr-chip cr-small bad" onClick={() => removeSelected(visibleSelection.cells)}>
+              <Trash2 size={14} aria-hidden="true" />{t("library.delete")}
+            </button>
+            <button type="button" className="cr-chip cr-small" onClick={() => {
+              grid.current?.querySelector<HTMLButtonElement>('.lb-tile[tabindex="0"]')?.focus();
+              setSelection(NO_SELECTION);
+            }}>
+              <X size={14} aria-hidden="true" />{t("create.feed.clear")}
+            </button>
+          </div>}
         </div>
       </div>
       <dialog id={wide ? undefined : filterId} ref={filterDialog} className="lb-filter-dialog"

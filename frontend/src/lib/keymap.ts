@@ -145,6 +145,8 @@ export const ACTIONS: readonly ActionDef[] = [
   a("pose", "pose-cancel", ["Escape"]),
 
   a("library", "library-favourite", ["F"]),
+  a("library", "library-search", ["/"], true),
+  a("library", "library-delete", ["Delete"], true),
   a("library", "library-rate-1", ["1"]),
   a("library", "library-rate-2", ["2"]),
   a("library", "library-rate-3", ["3"]),
@@ -188,7 +190,7 @@ export const ACTIONS: readonly ActionDef[] = [
 ];
 
 /** What the library takes over from the feed: all of it but the creating ("everything of the feed row except creating"). */
-const LIBRARY_SKIPS: ReadonlySet<string> = new Set(["create-go", "create-first", "create-elsewhere"]);
+const LIBRARY_SKIPS: ReadonlySet<string> = new Set(["create-go", "create-first", "create-elsewhere", "feed-search", "feed-delete"]);
 const BY_ID = new Map(ACTIONS.map((def) => [def.id, def]));
 
 export const actionOf = (id: string): ActionDef | undefined => BY_ID.get(id);
