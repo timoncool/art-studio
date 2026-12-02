@@ -83,11 +83,11 @@ fn open_with_runtime(path: &Path, runtime: Option<&Path>) -> Result<Session, Vis
     require_file(runtime.ok_or_else(VisionError::unavailable)?)?;
     // Dynamic ORT initialization can panic before the builder can return an error.
     let builder = std::panic::catch_unwind(|| {
-        let environment = ort::init().build()?;
-        Session::builder(&environment)
+        let environment = dub_core::runtime::ort_env()
+            .map_err(|_| VisionError::failed("ONNX Runtime initialization"))?;
+        Session::builder(&environment).map_err(|_| VisionError::failed("ONNX session builder"))
     })
-        .map_err(|_| VisionError::failed("ONNX Runtime initialization"))?
-        .map_err(|_| VisionError::failed("ONNX session builder"))?;
+    .map_err(|_| VisionError::failed("ONNX Runtime initialization"))??;
     builder
         .with_no_environment_execution_providers()
         .map_err(|_| VisionError::failed("ONNX CPU session options"))?

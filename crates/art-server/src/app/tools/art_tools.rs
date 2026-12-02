@@ -133,6 +133,15 @@ fn vision_schema(mut properties: Value, required: &[&str]) -> Value {
     schema
 }
 
+fn vision_text_field() -> Value {
+    json!({
+        "type": "string",
+        "minLength": 1,
+        "maxLength": crate::vision::MAX_TEXT_BYTES,
+        "description": format!("Nonblank text, at most {} UTF-8 bytes.", crate::vision::MAX_TEXT_BYTES)
+    })
+}
+
 /// The recipe a tool's arguments describe, with only what was given.
 fn recipe(args: &Value) -> Result<Value, String> {
     let mut recipe = Map::new();
@@ -332,7 +341,7 @@ pub(super) fn tools() -> Vec<Tool> {
             name: "vision_text",
             description: "Find instances named by the text in a library work. Returns a mask and bounds per instance and their union; no matches yields empty masks and a null union.",
             schema: || vision_schema(json!({
-                "text": { "type": "string", "minLength": 1, "maxLength": crate::vision::MAX_TEXT_BYTES }
+                "text": vision_text_field()
             }), &["source_work", "text"]),
             call: |args| post("/vision/text".into(), args.clone()),
         },
@@ -341,7 +350,7 @@ pub(super) fn tools() -> Vec<Tool> {
             description: "Return a white mask where the background may be edited. Fast and precise invert foreground; text selects the named background objects. Give text only in text mode.",
             schema: || vision_schema(json!({
                 "mode": { "type": "string", "enum": ["fast", "precise", "text"] },
-                "text": { "type": "string", "minLength": 1, "maxLength": crate::vision::MAX_TEXT_BYTES }
+                "text": vision_text_field()
             }), &["source_work", "mode"]),
             call: |args| post("/vision/background".into(), args.clone()),
         },

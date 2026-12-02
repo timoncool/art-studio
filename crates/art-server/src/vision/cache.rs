@@ -100,6 +100,7 @@ impl DepthCache {
     pub(super) fn get(
         &self, project: &Path, key: Key, size: (u32, u32), render: impl FnOnce() -> Result<Vec<u8>, VisionError>,
     ) -> Result<(Vec<u8>, bool), VisionError> {
+        let project = fs::canonicalize(project).map_err(|_| VisionError::failed("depth cache project directory"))?;
         let directory = project.join("vision");
         let path = directory.join(format!("depth-v1-{}.png", key.to_hex()));
         let gate = {
@@ -151,4 +152,27 @@ fn validate_depth_png(bytes: &[u8], size: (u32, u32)) -> Result<(), VisionError>
     let mut decoded = vec![0; reader.output_buffer_size().ok_or_else(corrupt)?];
     reader.next_frame(&mut decoded).map_err(|_| corrupt())?;
     reader.finish().map_err(|_| corrupt())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn depth_cache_uses_the_resolved_project_path_for_its_active_lock() {
+        let root = tempfile::tempdir().unwrap();
+        let subdir = root.path().join("subdir");
+        fs::create_dir(&subdir).unwrap();
+        let alias = subdir.join("..");
+        let resolved = fs::canonicalize(root.path()).unwrap().join("vision");
+        let cache = DepthCache::default();
+        let key = blake3::hash(b"source and model");
+        let result = cache.get(&alias, key, (1, 1), || {
+            let active = cache.0.lock().unwrap();
+            let expected = resolved.join(format!("depth-v1-{}.png", key.to_hex()));
+            assert!(active.contains_key(&expected));
+            Err(VisionError::failed("test render"))
+        });
+        assert_eq!(result.unwrap_err().code, "vision_failed");
+    }
 }

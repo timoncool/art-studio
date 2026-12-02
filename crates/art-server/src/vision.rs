@@ -188,7 +188,7 @@ pub(crate) struct VisionError {
 }
 
 impl VisionError {
-    pub(crate) fn invalid(detail: &'static str) -> Self {
+    pub(crate) fn invalid(detail: impl Into<Cow<'static, str>>) -> Self {
         Self { code: "vision_invalid", detail: detail.into() }
     }
 

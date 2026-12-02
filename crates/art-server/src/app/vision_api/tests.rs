@@ -39,6 +39,7 @@ async fn assembled_router_serves_fixture_and_mcp_without_a_listener() {
     let state = AppState::new(root.path());
     let source = state.library.add(new_work("vision fixture", 255)).unwrap().id;
     let admission = state.vision.admission.clone();
+    let workspace = state.workspace.clone();
     let router = build_router(state);
     let (status, body) = request(&router, Method::GET, "/vision/status", Value::Null).await;
     assert_eq!(status, StatusCode::OK);
@@ -71,6 +72,39 @@ async fn assembled_router_serves_fixture_and_mcp_without_a_listener() {
         assert_eq!(status, expected, "{body}");
         assert_eq!(body["error"], code, "{body}");
     }
+    let (status, bad_label) = request(&router, Method::POST, "/vision/select", json!({
+        "source_work":source, "points":[{"x":0,"y":0,"label":"invalid"}]
+    })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(bad_label["error"], "vision_invalid");
+    assert!(bad_label["detail"].as_str().unwrap().contains("points[0].label"), "{bad_label}");
+
+    let (status, oversized) = request(&router, Method::POST, "/vision/text", json!({
+        "source_work":source, "text":"x".repeat(super::MAX_BODY_KIB * 1024)
+    })).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(oversized["error"], "vision_invalid");
+    assert!(oversized["detail"].as_str().unwrap().contains(&super::MAX_BODY_KIB.to_string()), "{oversized}");
+
+    for (pid, contents, code) in [
+        ("Missing", None, "project_file_missing"),
+        ("Malformed", Some("{"), "project_bad_json"),
+        ("Future", Some(r#"{"version":9999}"#), "project_unknown_version"),
+    ] {
+        let project_dir = workspace.join(pid);
+        let project_file = project_dir.join("project.json");
+        std::fs::create_dir(&project_dir).unwrap();
+        if let Some(contents) = contents {
+            std::fs::write(&project_file, contents).unwrap();
+        }
+        let (status, expected) = request(&router, Method::GET, &format!("/projects/{pid}"), Value::Null).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        let (status, depth) = request(&router, Method::POST, "/vision/depth", json!({"source_work":source,"pid":pid})).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{depth}");
+        assert_eq!(depth["error"], code);
+        let expected_detail = expected["detail"].as_str().unwrap().replace(project_file.to_str().unwrap(), "project.json");
+        assert_eq!(depth["detail"], expected_detail);
+    }
     let held = admission.try_acquire_many(admission.available_permits() as u32).unwrap();
     let (status, busy) = request(&router, Method::POST, "/vision/text", json!({"source_work":source,"text":"cat"})).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
@@ -85,6 +119,10 @@ async fn assembled_router_serves_fixture_and_mcp_without_a_listener() {
     for (name, read_only) in [("vision_status", true), ("vision_select", false), ("vision_text", false), ("vision_background", false), ("vision_depth", false)] {
         let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
         assert_eq!(tool["annotations"]["readOnlyHint"], read_only);
+        if matches!(name, "vision_text" | "vision_background") {
+            let description = tool["inputSchema"]["properties"]["text"]["description"].as_str().unwrap();
+            assert!(description.contains(&format!("{} UTF-8 bytes", crate::vision::MAX_TEXT_BYTES)));
+        }
     }
     let (status, called) = request(&router, Method::POST, "/mcp", json!({
         "jsonrpc":"2.0","id":2,"method":"tools/call",
