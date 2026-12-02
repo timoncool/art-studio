@@ -96,16 +96,15 @@ export default function StatusChips({ ready = true }: { ready?: boolean }) {
   useChanged(SETTINGS_CHANGED, () => void loadDevice());
 
   const galleryAsked = useRef(0);
-  const loadGallery = useCallback(async () => {
+  const loadGallery = useCallback(() => {
     const mine = ++galleryAsked.current;
-    try {
-      const page = await art.works({ limit: 1, facets: true }, true);
+    return art.works({ limit: 1, facets: true }, true).then((page) => {
       if (mine === galleryAsked.current) setGallery(page.facets?.total);
-    } catch (problem) {
+    }, (problem: unknown) => {
       if (mine !== galleryAsked.current) return;
       setGallery(undefined);
       if (!(problem instanceof TypeError)) console.error("[ERROR] the gallery count could not be read:", problem);
-    }
+    });
   }, []);
   const galleryReady = ready && read.online;
   useEffect(() => {
