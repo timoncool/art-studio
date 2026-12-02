@@ -36,7 +36,8 @@ fn registered_masks_threshold_at_half_and_check_geometry_and_scores() {
     assert_eq!(instance.bounds, BoxPrompt { x: 1, y: 0, width: 2, height: 1 });
     assert_eq!(mask(&library, &instance.input_id).into_raw(), vec![0, 255, 255]);
     let inverse = store_masks(&library, (3, 1), vec![scores(vec![0.0, 1.0])], true).unwrap();
-    assert_eq!(mask(&library, &inverse.masks[0].input_id).into_raw(), vec![255, 255, 0]);
+    assert_eq!(inverse.masks[0].bounds, BoxPrompt { x: 0, y: 0, width: 1, height: 1 });
+    assert_eq!(mask(&library, &inverse.masks[0].input_id).into_raw(), vec![255, 0, 0]);
     let invalid = [
         vec![0.5], vec![0.0, f32::NAN], vec![0.0, 1.001],
     ];

@@ -50,8 +50,10 @@ fn optional<'de, D: Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> 
     T::deserialize(deserializer).map(Some)
 }
 
+const MAX_BODY_KIB: usize = 16;
+
 pub(super) fn body_limit() -> DefaultBodyLimit {
-    DefaultBodyLimit::max(16 * 1024)
+    DefaultBodyLimit::max(MAX_BODY_KIB * 1024)
 }
 
 fn failed(error: VisionError) -> Response {
@@ -69,8 +71,12 @@ async fn run<Request: Send + 'static, Answer: Serialize + Send + 'static>(
     body: Result<Json<Request>, JsonRejection>,
     work: impl FnOnce(AppState, Request) -> Result<Answer, Response> + Send + 'static,
 ) -> Response {
-    let Ok(Json(request)) = body else {
-        return failed(VisionError::invalid("JSON"));
+    let request = match body {
+        Ok(Json(request)) => request,
+        Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            return refuse(error.status(), "vision_invalid", t!("vision-body-too-large", limit = MAX_BODY_KIB.to_string()));
+        }
+        Err(error) => return failed(VisionError::invalid(error.body_text())),
     };
     let Ok(permit) = state.vision.admission.clone().try_acquire_owned() else {
         return failed(VisionError::busy());
@@ -110,9 +116,11 @@ pub(super) async fn background(State(state): State<AppState>, body: Result<Json<
 
 pub(super) async fn depth(State(state): State<AppState>, body: Result<Json<Depth>, JsonRejection>) -> Response {
     run(state, body, |state, request| {
-        state.projects.check(&request.pid).map_err(|error| match error {
-            ProjectError::NotFound(_) => projects_api::failed(&error),
-            _ => failed(VisionError::failed("project")),
+        state.projects.check(&request.pid).map_err(|mut error| {
+            if let ProjectError::Broken { why, .. } = &mut error {
+                why.path = "project.json".into();
+            }
+            projects_api::failed(&error)
         })?;
         state.vision.depth(&state.library, &request.source_work, &state.workspace.join(request.pid)).map_err(failed)
     }).await

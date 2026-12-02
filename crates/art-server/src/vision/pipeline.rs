@@ -161,8 +161,8 @@ pub(super) fn store_masks(library: &Library, size: (u32, u32), scores: Vec<MaskS
         let mut right = 0;
         let mut bottom = 0;
         for (index, value) in registered(&grid, size).enumerate() {
-            let score = if invert { 1.0 - value } else { value };
-            if score < 0.5 {
+            let covered = value >= 0.5;
+            if covered == invert {
                 mask.push(0);
                 continue;
             }
