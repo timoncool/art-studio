@@ -178,8 +178,8 @@ export default function App() {
           </LazyPart>
         )}
       </div>
-      <footer className="mono h-6 px-4 flex items-center gap-2 text-[10px] text-[var(--color-muted)] border-t border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">
-        {stage === "ready" && <StatusChips />}
+      <footer className="mono h-6 shrink-0 px-4 flex items-center gap-2 text-[10px] text-[var(--color-muted)] border-t border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">
+        <StatusChips ready={ready} />
         <span className="flex-1" />
         {stage === "ready" && <QueueMark />}
         {stage === "ready" && statusKeys && (
@@ -201,7 +201,7 @@ export default function App() {
       {stage === "ready" && <QueueWatch />}
       <Hotkeys />
       <FirstRunCommands />
-      {stage === "ready" && <ResourceMonitor />}
+      <ResourceMonitor />
     </div>
   );
 }

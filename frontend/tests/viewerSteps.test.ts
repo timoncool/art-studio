@@ -133,10 +133,11 @@ describe("a run that fails as a whole", () => {
     }), { status: 200 })));
     await useCreate.getState().submit();
     await vi.waitFor(() => expect(useCreate.getState().tasks[0].units.every((one) => one.status === "error")).toBe(true));
-    const { tasks, activeTask } = useCreate.getState();
+    const { tasks, activeTask, held } = useCreate.getState();
     expect(tasks.map((one) => one.id)).toEqual(["n", "a"]);
     expect(tasks[0].units.map((one) => one.error)).toEqual(["failed first", "failed second"]);
     expect(tasks[1].units[0]).toMatchObject({ status: "done", work: "w-a" });
-    expect(activeTask).toBe("n");
+    expect(activeTask).toBe("a");
+    expect(held).toMatchObject({ task: "n", work: "w-a" });
   });
 });

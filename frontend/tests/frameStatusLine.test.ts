@@ -1,12 +1,19 @@
-import { createElement, act } from "react";
+import { createElement, act, StrictMode, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { createInstance } from "i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../src/locales/en.json";
+import type { HwSnapshot } from "../src/lib/api";
 
-type Answers = { selection: Record<string, string>; loaded: unknown; queue: unknown; down: boolean; broken: boolean };
-const answers: Answers = { selection: { local_backend: "gpu" }, loaded: null, queue: { paused: false, running: null, cancelling: false, waiting: 0, removed: 0 }, down: false, broken: false };
+const GIB = 1024 ** 3;
+const snapshot: HwSnapshot = {
+  gpuName: "Test card", totalVram: 12 * GIB, usedVram: 3 * GIB, freeVram: 9 * GIB,
+  gpuUtilization: 42, temperature: 50, powerDraw: 65, powerLimit: 100,
+  processRam: GIB, totalRam: 32 * GIB, usedRam: 8 * GIB, message: "",
+};
+type Answers = { selection: Record<string, string>; loaded: unknown; queue: unknown; down: boolean; broken: boolean; hardware: HwSnapshot };
+const answers: Answers = { selection: { local_backend: "gpu" }, loaded: null, queue: { paused: false, running: null, cancelling: false, waiting: 0, removed: 0 }, down: false, broken: false, hardware: snapshot };
 const asked: string[] = [];
 
 vi.stubGlobal("fetch", async (input: string) => {
@@ -18,10 +25,12 @@ vi.stubGlobal("fetch", async (input: string) => {
   if (path === "/engine/settings") return json({ selection: answers.selection, choices: { local_backend: [], run_mode: [] }, version: "0" });
   if (path === "/engines") return json({ engines: [], loaded: { busy: false, loaded: answers.loaded } });
   if (path === "/queue") return json(answers.queue);
+  if (path === "/hw/snapshot") return json(answers.hardware);
   return new Promise<Response>(() => {});
 });
 
 const { default: StatusChips } = await import("../src/components/shell/StatusChips");
+const { default: ResourceMonitor } = await import("../src/components/ResourceMonitor");
 const { useFrame } = await import("../src/lib/frame");
 const { useStore } = await import("../src/store");
 
@@ -30,26 +39,29 @@ const { useStore } = await import("../src/store");
 let root: Root | undefined;
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 
-async function mount() {
+async function mount(part: ReactNode = createElement(StatusChips), useClock = false) {
   const i18n = createInstance();
   await i18n.init({ resources: { en: { t: en } }, lng: "en", defaultNS: "t", interpolation: { escapeValue: false } });
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root!.render(createElement(I18nextProvider, { i18n }, createElement(StatusChips))));
-  await settle();
+  if (useClock) vi.useFakeTimers();
+  await act(async () => root!.render(createElement(I18nextProvider, { i18n }, part)));
+  if (!useClock) await settle();
 }
 
 const chips = () => Array.from(document.querySelectorAll("[data-chip]")).map((chip) => `${chip.getAttribute("data-chip")}: ${chip.textContent}`);
 
 beforeEach(() => {
-  Object.assign(answers, { selection: { local_backend: "gpu" }, loaded: null, queue: { paused: false, running: null, cancelling: false, waiting: 0, removed: 0 }, down: false, broken: false });
+  Object.assign(answers, { selection: { local_backend: "gpu" }, loaded: null, queue: { paused: false, running: null, cancelling: false, waiting: 0, removed: 0 }, down: false, broken: false, hardware: snapshot });
   asked.length = 0;
-  useStore.setState({ activities: [], section: "create" });
+  localStorage.removeItem("fl:monitor:on");
+  useStore.setState({ activities: [], section: "create", overlay: null });
 });
 afterEach(() => {
   act(() => root?.unmount());
   document.body.innerHTML = "";
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -81,6 +93,13 @@ describe("the status line from the service's answers", () => {
     answers.queue = { paused: false, running: "j1", cancelling: false, waiting: 3, removed: 0 };
     await mount();
     expect(chips()).toEqual(["device: GPU (CUDA)", "model: flux3-klein-q4 · 6.5 GB", "queue: queue 3"]);
+  });
+
+  it("keeps the setup line focused on the device and model", async () => {
+    answers.loaded = { engine: "sdcpp", set: "flux3-klein-q4", family: "flux3", vram_bytes: 6.5 * GIB, idle_seconds: 4 };
+    answers.queue = { paused: true, waiting: 3 };
+    await mount(createElement(StatusChips, { ready: false }));
+    expect(chips()).toEqual(["device: GPU (CUDA)", "model: flux3-klein-q4 · 6.5 GB"]);
   });
 
   it("leads from the queue chip to the queue", async () => {
@@ -121,5 +140,69 @@ describe("the status line from the service's answers", () => {
     await settle();
     expect(chips()).toEqual(["device: GPU (CUDA)"]);
     expect(logged).toHaveBeenCalled();
+  });
+});
+
+describe("the resource monitor", () => {
+  const monitor = () => document.querySelector<HTMLButtonElement>("[data-resource-monitor] > button")!;
+  const samples = () => asked.filter((path) => path === "/hw/snapshot").length;
+  const tick = (ms = 1000) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const mountMonitor = () => mount(createElement(StrictMode, null,
+    createElement("header", null, createElement("div", { id: "dock-slot" }), createElement(ResourceMonitor))), true);
+
+  it("moves one focusable chip into settings and its nested dialog without restarting the sampler", async () => {
+    await mountMonitor();
+    const header = document.querySelector("header")!;
+    expect(monitor().closest("#dock-slot")).not.toBeNull();
+    expect(samples()).toBe(1);
+    const settings = document.createElement("div");
+    settings.innerHTML = '<div role="dialog" aria-modal="true"><div><div data-resource-monitor-slot><button>Done</button></div></div></div>';
+    await act(async () => {
+      header.append(settings);
+      useStore.setState({ overlay: "settings" });
+    });
+    expect(settings.contains(monitor())).toBe(true);
+    const profile = document.createElement("div");
+    profile.innerHTML = '<div role="alertdialog" aria-modal="true"><div data-resource-monitor-slot><button>Cancel</button></div></div>';
+    await act(async () => { settings.append(profile); });
+    expect(profile.contains(monitor())).toBe(true);
+    expect(document.querySelectorAll("[data-resource-monitor]")).toHaveLength(1);
+    monitor().focus();
+    await act(async () => { monitor().click(); });
+    expect(monitor().getAttribute("aria-expanded")).toBe("true");
+    expect(profile.querySelector("section")?.textContent).toContain("3.0 GB / 12.0 GB");
+    expect(profile.contains(document.activeElement)).toBe(true);
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    expect(monitor().getAttribute("aria-expanded")).toBe("false");
+    expect(samples()).toBe(1);
+    await tick();
+    expect(samples()).toBe(2);
+    await act(async () => { profile.remove(); });
+    expect(settings.contains(monitor())).toBe(true);
+    await act(async () => {
+      settings.remove();
+      useStore.setState({ overlay: null });
+    });
+    expect(monitor().closest("#dock-slot")).not.toBeNull();
+    expect(samples()).toBe(2);
+  });
+
+  it("keeps its button when readings are lost and displays them again after reconnecting", async () => {
+    await mountMonitor();
+    const button = monitor();
+    expect(button.getAttribute("aria-label")).toContain("GPU 42%");
+    answers.down = true;
+    await tick();
+    expect(monitor()).toBe(button);
+    expect(button.getAttribute("aria-label")).toBe("Resources: the studio's service does not answer");
+    expect(button.textContent).not.toContain("42%");
+    answers.down = false;
+    answers.hardware = { ...snapshot, gpuName: "", totalRam: 0, usedRam: 0 };
+    await tick();
+    expect(button.getAttribute("aria-label")).toBe("Resources: unknown");
+    answers.hardware = { ...snapshot, gpuName: "" };
+    await tick();
+    expect(button.getAttribute("aria-label")).toBe("Resources: RAM 25%");
+    expect(samples()).toBe(4);
   });
 });

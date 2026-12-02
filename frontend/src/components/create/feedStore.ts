@@ -10,7 +10,7 @@ import { historyEntries } from "../projects/historyStore";
 import { fromWorks } from "./taskViews";
 import type { Words } from "./sections";
 
-const referenceModules = import.meta.glob<{ addReference?: (work: string) => void }>("./sections/references/index.ts", { eager: true });
+const referenceModules = import.meta.glob<{ addReference?: (work: string) => Promise<void> }>("./sections/references/actions.ts", { eager: true });
 const addReference = Object.values(referenceModules)[0]?.addReference;
 /** Whether the references section is part of the form: only then can a picture be taken as a reference. */
 export const referencesReady = addReference !== undefined;
@@ -164,7 +164,7 @@ export const useFeed = create<FeedState>((set, get) => {
       const everyGone = [...get().hidden, ...works];
       const viewing = viewingAfter(create.tasks, create.viewing, everyGone);
       if (viewing !== create.viewing) useCreate.setState({ viewing });
-      if (next.moved) useCreate.setState({ activeTask: next.task, activeUnit: next.unit, mode: null, modePrompt: "" });
+      if (next.moved) useCreate.setState({ activeTask: next.task, activeUnit: next.unit, mode: null, modePrompt: "", held: null });
       set((state) => ({ hidden: [...new Set([...state.hidden, ...works])], notice: null }));
       timer = window.setTimeout(() => { void commit(false); }, UNDO_MS);
     },
@@ -184,7 +184,7 @@ export const useFeed = create<FeedState>((set, get) => {
     },
     takeAsReference: (works) => {
       if (!addReference) return set({ notice: { words: { key: "create.feed.referencesMissing" }, detail: null } });
-      for (const work of works) addReference(work);
+      for (const work of works) void addReference(work);
     },
     saveWorks: async (works) => {
       for (const work of works) {
@@ -211,9 +211,10 @@ export const useFeed = create<FeedState>((set, get) => {
     repeatStep: (work) => queueFrom(work, repeatRecipe),
     similar: (work) => queueFrom(work, similarRecipe),
     showWork: async (work) => {
+      if (get().hidden.includes(work)) return null;
       const mine = ++selectAsk;
       const task = await taskOf(work);
-      if (!task || mine !== selectAsk) return null;
+      if (!task || mine !== selectAsk || get().hidden.includes(work)) return null;
       useCreate.getState().select(task.id, task.units.find((one) => one.work === work)?.index ?? 0);
       return task;
     },
