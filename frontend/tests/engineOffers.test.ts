@@ -3,9 +3,10 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ShellNotices from "../src/components/shell/ShellNotices";
 import type { DownloadJob, SetupStatus } from "../src/lib/api";
-import { engineStep, stripText, type OfferQueue } from "../src/lib/engineOffers";
+import { engineStep, fmtEngineBytes, stripText, type OfferQueue } from "../src/lib/engineOffers";
 import i18n from "../src/lib/i18n";
-import { checkProgram, useEngineOffers, useUpdateCheck, type EngineOffer, type UpdatesView } from "../src/lib/shell";
+import { checkProgram, SHELL_CHANGED, shellChanged, useEngineOffers, useUpdateCheck, type EngineOffer, type UpdatesView } from "../src/lib/shell";
+import { useStore } from "../src/store";
 
 const cuda = { id: "cuda", name: "CUDA 12", bytes: 800_000_000, postponed: false, reason: "" };
 const vulkan = { id: "vulkan", name: "Vulkan", bytes: 400_000_000, postponed: false, reason: "" };
@@ -22,6 +23,12 @@ const setup = (active: DownloadJob | null): SetupStatus => ({
   gpu: { nvidia: false, cuda13Ok: false, minDriver: 0, minCompute: "", cards: [] },
   firstRun: { passed: true, how: null, lowMemory: false, waitsForExit: false },
 });
+
+function deferredResponse() {
+  let resolve!: (response: Response) => void;
+  const promise = new Promise<Response>((accept) => { resolve = accept; });
+  return { promise, resolve };
+}
 
 describe("engine offers", () => {
   it("claims only one build once a successful setup read is fresh", () => {
@@ -58,7 +65,7 @@ describe("engine offers", () => {
 
   it("ignores a stale job for the same component but records matching stopped jobs", () => {
     const stale = setup(job("job-old", cuda.id, "failed"));
-    expect(engineStep(started, { offers, status: stale, fresh: true })).toEqual({ start: null, state: started });
+    expect(engineStep(started, { offers, status: stale, fresh: false })).toEqual({ start: null, state: started });
     for (const terminal of ["failed", "paused", "interrupted"] as const) {
       const active = { ...job("job-new", cuda.id, terminal), error: "Download stopped.", errorCode: terminal };
       const next = engineStep(started, { offers, status: setup(active), fresh: true });
@@ -68,6 +75,18 @@ describe("engine offers", () => {
     }
   });
 
+  it("releases a missing or replaced job only after a fresh offer read and reports an unconfirmed build", () => {
+    const replacement = setup(job("model-job", "model", "downloading"));
+    expect(engineStep(started, { offers: null, status: replacement, fresh: true }).state).toBe(started);
+    const result = engineStep(started, { offers, status: replacement, fresh: true });
+    expect(result.start).toBeNull();
+    expect(result.state.current).toBeNull();
+    expect(result.state.refused[cuda.id].code).toBe("download_unconfirmed");
+    const missing = setup(null);
+    expect(engineStep(started, { offers, status: missing, fresh: true }).start).toBe(vulkan.id);
+    expect(engineStep(started, { offers: [vulkan], status: missing, fresh: true }).state.refused).toEqual({});
+  });
+
   it("uses a distinct one-build message and sums the sizes of multiple builds", () => {
     expect(stripText([])).toBeNull();
     expect(stripText([cuda])).toEqual({ key: "shell.update.engineOne", names: "CUDA 12", bytes: cuda.bytes });
@@ -75,6 +94,14 @@ describe("engine offers", () => {
     expect(stripText([...offers, metal])).toEqual({
       key: "shell.update.engines", names: "CUDA 12, Vulkan, Metal", bytes: cuda.bytes + vulkan.bytes + metal.bytes,
     });
+  });
+
+  it("keeps byte units and precision with the interface language's decimal separator", () => {
+    const french = i18n.getFixedT("fr");
+    const russian = i18n.getFixedT("ru");
+    expect(fmtEngineBytes(1.2e9, "fr", french)).toBe(`1,2 ${french("units.gb")}`);
+    expect(fmtEngineBytes(1e9, "ru", russian)).toBe(`1,0 ${russian("units.gb")}`);
+    expect(fmtEngineBytes(1.6e6, "ru", russian)).toBe(`2 ${russian("units.mb")}`);
   });
 });
 
@@ -107,8 +134,89 @@ describe("the shell engine strip", () => {
     await unmount?.();
     unmount = undefined;
     vi.unstubAllGlobals();
+    vi.useRealTimers();
     useEngineOffers.setState({ queue: [], current: null, refused: {}, waiting: null });
-    useUpdateCheck.setState({ asked: null, checking: false, problem: null });
+    useUpdateCheck.setState({ asked: null, round: 0, checking: false, problem: null });
+  });
+
+  it("waits for a post-settlement offer read and honors an external deferral without changing job progress", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const previousProgress = useStore.getState().progress;
+    useStore.getState().setProgress("sampling", "Image job", 37);
+    const imageProgress = useStore.getState().progress;
+    const posts: string[] = [];
+    let active: DownloadJob | null = job("model-job", "model", "downloading");
+    let requestedOffers = false;
+    const reply = deferredResponse();
+    try {
+      vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+        if (path.endsWith("/setup/status")) return Response.json(setup(active));
+        if (path.endsWith("/updates")) {
+          if (active) return Response.json(view(offers));
+          requestedOffers = true;
+          return reply.promise;
+        }
+        if (path.endsWith("/diagnostics/crash")) return Response.json({ last: null });
+        if (path.endsWith("/network")) return Response.json({ offline: false });
+        if (path.endsWith("/engines/components/update")) {
+          const { id } = JSON.parse(String(init?.body));
+          posts.push(id);
+          active = job("engine-job", id, "downloading");
+          return Response.json({ download: active, kept_previous: true });
+        }
+        throw new Error(`Unexpected request: ${path}`);
+      });
+      const { button } = await mount();
+      expect(useStore.getState().progress).toBe(imageProgress);
+      expect(button("shell.update.afterOther")).toBeDefined();
+      await act(async () => button("shell.update.afterOther")?.click());
+      expect(posts).toEqual([]);
+      active = null;
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(requestedOffers).toBe(true);
+      expect(posts).toEqual([]);
+      expect(useStore.getState().progress).toBe(imageProgress);
+
+      await act(async () => reply.resolve(Response.json(view([{ ...cuda, postponed: true }, vulkan]))));
+      expect(posts).toEqual([vulkan.id]);
+    } finally {
+      useStore.setState({ progress: previousProgress });
+    }
+  });
+
+  it("reports the replaced download as unconfirmed and broadcasts start and settlement", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let active: DownloadJob | null = null;
+    const posts: string[] = [];
+    const changed = vi.fn();
+    window.addEventListener(SHELL_CHANGED, changed);
+    try {
+      vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+        if (path.endsWith("/setup/status")) return Response.json(setup(active));
+        if (path.endsWith("/updates")) return Response.json(view(offers));
+        if (path.endsWith("/diagnostics/crash")) return Response.json({ last: null });
+        if (path.endsWith("/network")) return Response.json({ offline: false });
+        if (path.endsWith("/engines/components/update")) {
+          const { id } = JSON.parse(String(init?.body));
+          posts.push(id);
+          const download = job(`job-${id}`, id, "downloading");
+          active = id === cuda.id ? job("model-job", "model", "downloading") : download;
+          return Response.json({ download, kept_previous: true });
+        }
+        throw new Error(`Unexpected request: ${path}`);
+      });
+      const { host, button } = await mount();
+      await act(async () => button("shell.update.download")?.click());
+      expect(posts).toEqual([cuda.id]);
+      expect(changed).toHaveBeenCalledTimes(2);
+      expect(host.textContent).toContain(i18n.t("shell.update.engineUnconfirmed", { name: cuda.name }));
+      active = null;
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(posts).toEqual([cuda.id, vulkan.id]);
+      expect(changed).toHaveBeenCalledTimes(3);
+    } finally {
+      window.removeEventListener(SHELL_CHANGED, changed);
+    }
   });
 
   it("keeps a busy refusal at the head without repeating the POST before a fresh setup read", async () => {
@@ -142,9 +250,10 @@ describe("the shell engine strip", () => {
     expect(Object.keys(useEngineOffers.getState().refused)).toEqual([cuda.id, vulkan.id]);
   });
 
-  it("keeps an offer whose postpone failed and returns focus after the remaining offer is postponed", async () => {
+  it.each([false, true])("keeps a failed postpone and restores focus only if it stayed on the action (moved: %s)", async (moveFocus) => {
     const pending = new Set([cuda.id, vulkan.id]);
     const posts: string[] = [];
+    const retryReply = deferredResponse();
     vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
       if (path.endsWith("/setup/status")) return Response.json(setup(null));
       if (path.endsWith("/updates")) return Response.json(view(offers.filter(({ id }) => pending.has(id))));
@@ -155,7 +264,7 @@ describe("the shell engine strip", () => {
         posts.push(id);
         if (id === vulkan.id && posts.length === 2) return Response.json({ error: "io", detail: "Could not save. Retry." }, { status: 500 });
         pending.delete(id);
-        return Response.json({});
+        return posts.length === 3 ? retryReply.promise : Response.json({});
       }
       throw new Error(`Unexpected request: ${path}`);
     });
@@ -167,10 +276,39 @@ describe("the shell engine strip", () => {
     expect(host.textContent).not.toContain("CUDA 12");
     expect(host.textContent).toContain("Could not save. Retry.");
 
-    await act(async () => button("shell.problem.retry")?.click());
+    const retry = button("shell.problem.retry");
+    expect(retry).toBeDefined();
+    const elsewhere = main.appendChild(document.createElement("button"));
+    await act(async () => {
+      retry?.focus();
+      retry?.click();
+      if (moveFocus) elsewhere.focus();
+    });
+    await act(async () => retryReply.resolve(Response.json({})));
     expect(posts).toEqual([cuda.id, vulkan.id, vulkan.id]);
     expect(host.textContent).not.toContain("Vulkan");
-    expect(document.activeElement).toBe(main);
+    expect(document.activeElement).toBe(moveFocus ? elsewhere : main);
+  });
+
+  it("lets the user dismiss a postpone error for a build removed from the offers elsewhere", async () => {
+    let available = true;
+    vi.stubGlobal("fetch", async (path: string) => {
+      if (path.endsWith("/setup/status")) return Response.json(setup(null));
+      if (path.endsWith("/updates")) return Response.json(view(available ? [cuda] : []));
+      if (path.endsWith("/diagnostics/crash")) return Response.json({ last: null });
+      if (path.endsWith("/network")) return Response.json({ offline: false });
+      if (path.endsWith("/updates/postpone")) {
+        available = false;
+        return Response.json({ error: "no_update", detail: "Build is no longer offered." }, { status: 404 });
+      }
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    const { host, button } = await mount();
+    await act(async () => button("shell.update.later")?.click());
+    expect(host.textContent).toContain("Build is no longer offered.");
+    expect(button("shell.problem.retry")).toBeUndefined();
+    await act(async () => button("a11y.close")?.click());
+    expect(host.textContent).not.toContain("Build is no longer offered.");
   });
 
   it("shows a program check refusal initiated outside the shell and rethrows it to the caller", async () => {
@@ -186,5 +324,24 @@ describe("the shell engine strip", () => {
     await act(async () => { await expect(checkProgram()).rejects.toMatchObject({ code: "no_shell" }); });
     expect(host.textContent).toContain(i18n.t("shell.update.noShell"));
     expect(button("shell.update.open")).toBeDefined();
+  });
+
+  it("replaces a local refusal with the failure from a newer external check", async () => {
+    let answer = { ...view([]), check: { round: 2, state: "done" as const } } as UpdatesView;
+    vi.stubGlobal("fetch", async (path: string) => {
+      if (path.endsWith("/updates")) return Response.json(answer);
+      if (path.endsWith("/diagnostics/crash")) return Response.json({ last: null });
+      if (path.endsWith("/network")) return Response.json({ offline: false });
+      if (path.endsWith("/updates/check")) return Response.json({ error: "offline" }, { status: 409 });
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    const { host, button } = await mount();
+    await act(async () => { await expect(checkProgram()).rejects.toMatchObject({ code: "offline" }); });
+    expect(host.textContent).toContain(i18n.t("shell.update.checkOffline"));
+    answer = { ...answer, check: { round: 3, state: "failed" }, progress: { state: "check_failed", detail: "Could not reach the release server." } };
+    await act(async () => shellChanged());
+    expect(host.textContent).not.toContain(i18n.t("shell.update.checkOffline"));
+    expect(host.textContent).toContain("Could not reach the release server.");
+    expect(button("shell.cmd.checkUpdates")).toBeDefined();
   });
 });

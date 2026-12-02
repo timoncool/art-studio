@@ -37,6 +37,7 @@
       "enginePreparing": "Preparando la descarga de {{name}}…",
       "enginePaused": "La descarga está en pausa.",
       "engineStopped": "La descarga se ha interrumpido.",
+      "engineUnconfirmed": "No se pudo confirmar la instalación de la versión {{name}}. Intenta descargarla de nuevo.",
       "setupUnread": "No se pudo consultar el estado de la descarga. Inténtalo de nuevo. {{detail}}",
       "download": "Descargar"
     },

@@ -37,6 +37,7 @@
       "enginePreparing": "Preparing to download {{name}}…",
       "enginePaused": "The download was paused.",
       "engineStopped": "The download stopped.",
+      "engineUnconfirmed": "Could not confirm that the {{name}} build was installed. Try the download again.",
       "setupUnread": "Could not read the download status. Try again. {{detail}}",
       "download": "Download"
     },
