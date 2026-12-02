@@ -1539,6 +1539,33 @@
     "cancel": "Cancelar",
     "streamLost": "Se perdió la conexión con el flujo de eventos"
   },
+  "canvas": {
+    "tool": {
+      "label": "Herramientas del lienzo",
+      "move": "Mover y transformar",
+      "hand": "Mano",
+      "rect": "Marco rectangular",
+      "lasso": "Lazo",
+      "brush": "Pincel",
+      "eraser": "Borrador",
+      "eyedropper": "Cuentagotas",
+      "sampleTransparent": "Este píxel es transparente. Elige un píxel visible.",
+      "sampleUnavailable": "No se pudo tomar el color aquí. Prueba con un píxel visible del lienzo.",
+      "selectionFailed": "No se pudo crear la selección. Intenta seleccionar de nuevo."
+    },
+    "brush": {
+      "size": "Tamaño (px)",
+      "hardness": "Dureza",
+      "opacity": "Opacidad",
+      "foreground": "Color de primer plano",
+      "background": "Color de fondo",
+      "swap": "Intercambiar colores",
+      "reset": "Restablecer colores",
+      "locked": "«{{name}}» está bloqueada. Desbloquéala o elige otra capa.",
+      "unsupported": "No se puede pintar en «{{name}}». Elige una capa de imagen visible.",
+      "chooseLayer": "Elige una capa de imagen para usar el borrador."
+    }
+  },
   "hotkeys": {
     "title": "Atajos de teclado",
     "fsWindow": "Ventana a pantalla completa",

@@ -1539,6 +1539,33 @@
     "cancel": "Annuler",
     "streamLost": "Connexion au flux d'événements perdue"
   },
+  "canvas": {
+    "tool": {
+      "label": "Outils du canevas",
+      "move": "Déplacer et transformer",
+      "hand": "Main",
+      "rect": "Rectangle de sélection",
+      "lasso": "Lasso de sélection",
+      "brush": "Pinceau",
+      "eraser": "Gomme",
+      "eyedropper": "Pipette",
+      "sampleTransparent": "Ce pixel est transparent. Choisissez un pixel visible.",
+      "sampleUnavailable": "Impossible de prélever une couleur ici. Essayez sur un pixel visible du canevas.",
+      "selectionFailed": "Impossible de créer la sélection. Réessayez de sélectionner une zone."
+    },
+    "brush": {
+      "size": "Taille (px)",
+      "hardness": "Dureté",
+      "opacity": "Opacité",
+      "foreground": "Couleur de premier plan",
+      "background": "Couleur d’arrière-plan",
+      "swap": "Permuter les couleurs",
+      "reset": "Réinitialiser les couleurs",
+      "locked": "« {{name}} » est verrouillé. Déverrouillez ce calque ou choisissez-en un autre.",
+      "unsupported": "Impossible de peindre sur « {{name}} ». Choisissez un calque d’image visible.",
+      "chooseLayer": "Choisissez un calque d’image pour utiliser la gomme."
+    }
+  },
   "hotkeys": {
     "title": "Raccourcis clavier",
     "fsWindow": "Fenêtre en plein écran",

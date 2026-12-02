@@ -1524,6 +1524,33 @@
     "cancel": "Cancel",
     "streamLost": "Event stream connection lost"
   },
+  "canvas": {
+    "tool": {
+      "label": "Canvas tools",
+      "move": "Move and transform",
+      "hand": "Hand",
+      "rect": "Rectangular marquee",
+      "lasso": "Lasso",
+      "brush": "Brush",
+      "eraser": "Eraser",
+      "eyedropper": "Eyedropper",
+      "sampleTransparent": "This pixel is transparent. Choose a visible pixel.",
+      "sampleUnavailable": "No color could be sampled here. Try a visible pixel on the canvas.",
+      "selectionFailed": "The selection could not be created. Try selecting again."
+    },
+    "brush": {
+      "size": "Size (px)",
+      "hardness": "Hardness",
+      "opacity": "Opacity",
+      "foreground": "Foreground color",
+      "background": "Background color",
+      "swap": "Swap colors",
+      "reset": "Reset colors",
+      "locked": "“{{name}}” is locked. Unlock it or choose another layer.",
+      "unsupported": "“{{name}}” can’t be painted on. Choose a visible image layer.",
+      "chooseLayer": "Choose an image layer to use the eraser."
+    }
+  },
   "hotkeys": {
     "title": "Keyboard shortcuts",
     "fsWindow": "Fullscreen window",
