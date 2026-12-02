@@ -11,6 +11,7 @@ import { askPromptFocus } from "../create/promptFocus";
 import type { ModelInstall } from "../create/useModelInstall";
 import Cover from "./Cover";
 import { coverWork, type Family } from "./modelsLogic";
+import { StatusIcon } from "./StatusLine";
 
 const COVER_WIDTH = 512;
 const workCover = (work: string): Media => ({ url: art.thumbUrl(work, COVER_WIDTH), width: null, height: null, kind: "image", preview_url: null, adult_level: 0 });
@@ -42,8 +43,10 @@ export default function SetTiles({ sets, families, install }: { sets: ModelCard[
         <span className="md-cap">
           <b>{card.name}</b>
           <small>{card.engine_name}</small>
-          {view && <small className={view.failed ? "bad" : ""} title={view.cause}>{view.line}</small>}
-          {!view && card.unavailable && <small className="bad" title={card.unavailable.detail}>{t(unavailableKey(card.unavailable.code))}</small>}
+          {view && <small className="md-status-text">{view.failed && <StatusIcon tone="bad" />}{view.line}</small>}
+          {!view && card.unavailable && <small className="md-status-text"><StatusIcon tone="bad" />{t(unavailableKey(card.unavailable.code))}</small>}
+          {view?.cause && <span className="md-quiet md-set-cause">{view.cause}</span>}
+          {!view && card.unavailable?.detail && <span className="md-quiet md-set-cause">{card.unavailable.detail}</span>}
           {view?.running && <InstallBar pct={view.pct} />}
           <span className="md-set-acts">
             {view && <InstallButton install={install} view={view} />}

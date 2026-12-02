@@ -8,7 +8,9 @@ import en from "../src/locales/en.json";
 vi.mock("../src/lib/api", () => ({ api: {} }));
 
 const { default: KeysSection } = await import("../src/components/settings/KeysSection");
-const { keysOf, resetAllKeys } = await import("../src/lib/keyStore");
+const { default: UndoHost } = await import("../src/components/shell/UndoHost");
+const { currentOverrides, keysOf, resetAllKeys, retryKeys, setKeys } = await import("../src/lib/keyStore");
+const { useUndo } = await import("../src/lib/undo");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -23,11 +25,12 @@ beforeEach(async () => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root!.render(createElement(I18nextProvider, { i18n }, createElement(KeysSection))));
+  await act(async () => root!.render(createElement(I18nextProvider, { i18n }, createElement(KeysSection), createElement(UndoHost))));
 });
 
 afterEach(() => {
   act(() => root?.unmount());
+  for (const item of useUndo.getState().items) useUndo.getState().dismiss(item.id);
   host?.remove();
   document.body.innerHTML = "";
   resetAllKeys();
@@ -38,6 +41,10 @@ const click = (el: Element | null) => act(async () => { el?.dispatchEvent(new Mo
 const record = (key: string, code: string, init: KeyboardEventInit = {}) =>
   act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key, code, bubbles: true, cancelable: true, ...init })); });
 const addButton = (id: string) => row(id).querySelector<HTMLButtonElement>('button[aria-label^="Add a key"]');
+const resetButton = (id: string) => row(id).querySelector('button[aria-label^="Back to the default"]');
+const buttonWithText = (label: string, parent: ParentNode = document) =>
+  Array.from(parent.querySelectorAll("button")).find((button) => button.textContent === label) ?? null;
+const undoButton = () => buttonWithText(en.frame.undo.undo, document.querySelector("[data-undo-notice]")!);
 
 describe("the key editor", () => {
   it("lists every area and finds an action by its name or by its key", async () => {
@@ -110,17 +117,87 @@ describe("the key editor", () => {
     expect(row("models-mark").querySelector('[role="alert"]')?.textContent).toContain("Choose several files");
   });
 
-  it("resets one action and then all of them", async () => {
+  it("resets a customized action and restores its old keys through the Undo notice", async () => {
     await click(addButton("palette"));
     await record("p", "KeyP", { ctrlKey: true, shiftKey: true });
-    await click(row("palette").querySelector('button[aria-label^="Back to the default"]'));
+    await click(resetButton("palette"));
     expect(keysOf("palette")).toEqual(["Ctrl+K"]);
-    await click(addButton("help"));
-    await record("F2", "F2");
-    expect(keysOf("help")).toEqual(["F1", "F2"]);
-    await click(Array.from(document.querySelectorAll("button")).find((b) => b.textContent === "Reset all keys") ?? null);
-    await click(Array.from(document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button')).find((b) => b.textContent === "Reset all keys") ?? null);
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    await act(async () => setKeys("help", ["F2"]));
+    await click(undoButton());
+    expect(keysOf("palette")).toEqual(["Ctrl+K", "Ctrl+Shift+P"]);
+    expect(keysOf("help")).toEqual(["F2"]);
+    expect(JSON.parse(localStorage.getItem("art-studio:keys")!)).toEqual(currentOverrides());
+  });
+
+  it("keeps an explicit binding edit made after a single reset", async () => {
+    await act(async () => setKeys("palette", []));
+    await click(resetButton("palette"));
+    await act(async () => setKeys("palette", ["Ctrl+Shift+P"]));
+    await click(undoButton());
+    expect(keysOf("palette")).toEqual(["Ctrl+Shift+P"]);
+  });
+
+  it("restores a single action to an explicitly unassigned state", async () => {
+    await click(row("help").querySelector('button[aria-label^="Remove F1"]'));
+    await click(resetButton("help"));
     expect(keysOf("help")).toEqual(["F1"]);
+    await click(undoButton());
+    expect(currentOverrides()).toEqual({ help: [] });
+    expect(row("help").textContent).toContain(en.keys.noKey);
+  });
+
+  it("blocks a single reset if its default is in use elsewhere in the same area", async () => {
+    await act(async () => {
+      setKeys("palette", []);
+      setKeys("help", ["Ctrl+K"]);
+    });
+    await click(resetButton("palette"));
+    expect(keysOf("palette")).toEqual([]);
+    expect(row("palette").querySelector('[role="alert"]')?.textContent).toContain("The default Ctrl+K is now taken");
+    expect(document.querySelector("[data-undo-notice]")).toBeNull();
+  });
+
+  it("resets all bindings immediately and restores an exact snapshot across areas, including empty overrides", async () => {
+    const before = { "create-go": ["J", "Ctrl+Enter"], "prompt-create": ["Ctrl+Shift+Enter"], "feed-mark": [], "help": ["F1"] };
+    await act(async () => {
+      localStorage.setItem("art-studio:keys", JSON.stringify(before));
+      retryKeys();
+    });
+    await click(buttonWithText(en.keys.resetAll));
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(currentOverrides()).toEqual({});
+    expect(keysOf("feed-mark")).toEqual(["Space"]);
+    expect(localStorage.getItem("art-studio:keys")).toBeNull();
+    await click(undoButton());
+    expect(currentOverrides()).toEqual(before);
+    expect(localStorage.getItem("art-studio:keys")).toBe(JSON.stringify(before));
+    expect(row("feed-mark").textContent).toContain(en.keys.noKey);
+  });
+
+  it("restores the remaining bindings across areas while keeping later edits after Reset all", async () => {
+    await act(async () => {
+      setKeys("help", ["F2"]);
+      setKeys("feed-mark", []);
+    });
+    await click(buttonWithText(en.keys.resetAll));
+    await act(async () => {
+      setKeys("help", ["F3"]);
+      setKeys("prompt-create", ["Alt+Enter"]);
+    });
+    await click(undoButton());
+    expect(currentOverrides()).toEqual({ help: ["F3"], "feed-mark": [], "prompt-create": ["Alt+Enter"] });
+  });
+
+  it("avoids restoring a conflict against a key assigned since the reset", async () => {
+    await act(async () => setKeys("help", ["F2"]));
+    await click(resetButton("help"));
+    await click(addButton("palette"));
+    await record("F2", "F2");
+    await click(undoButton());
+    expect(keysOf("help")).toEqual(["F1"]);
+    expect(keysOf("palette")).toEqual(["Ctrl+K", "F2"]);
+    expect(row("help").querySelector('[role="alert"]')?.textContent).toContain("F2 is taken by");
   });
 
   it("offers to reset the filter when nothing is found (section 15)", async () => {

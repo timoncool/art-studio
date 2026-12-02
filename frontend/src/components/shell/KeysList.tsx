@@ -5,8 +5,8 @@ import { named } from "../../lib/a11y";
 import { useEscapeLayer } from "../../lib/escape";
 import { actionName } from "../../lib/keyNames";
 import { openSettings } from "../../lib/settingsNav";
-import { ACTIONS, AREAS, keysIn, showKey } from "../../lib/keymap";
-import { useKeymap } from "../../lib/keyStore";
+import { ACTIONS, AREAS, showKey } from "../../lib/keymap";
+import { keyLabels, useKeymap } from "../../lib/keyStore";
 
 /** The `?` list: every action of the studio with its keys now, by area, found by name or by key. */
 export default function KeysList({ onClose }: { onClose: () => void }) {
@@ -18,7 +18,7 @@ export default function KeysList({ onClose }: { onClose: () => void }) {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return AREAS.map((area) => ({
       area,
-      rows: ACTIONS.filter((def) => def.area === area).map((def) => ({ def, name: actionName(t, def.id), keys: keysIn(def, overrides).map(showKey) }))
+      rows: ACTIONS.filter((def) => def.area === area).map((def) => ({ def, name: actionName(t, def.id), keys: keyLabels(def.id, overrides) }))
         .filter((row) => words.every((word) => `${row.name} ${row.keys.join(" ")}`.toLowerCase().includes(word))),
     })).filter((group) => group.rows.length > 0);
   }, [overrides, query, t]);
@@ -47,7 +47,7 @@ export default function KeysList({ onClose }: { onClose: () => void }) {
             <section key={area} aria-label={t(`keys.area.${area}`)} className="mb-2">
               <h3 className="px-3 pt-2 pb-1 text-[11px] uppercase tracking-wide text-[var(--color-muted)]">{t(`keys.area.${area}`)}</h3>
               {rows.map(({ def, name, keys }) => (
-                <div key={def.id} className="flex items-center justify-between gap-3 px-3 py-1.5 rounded-lg hover:bg-[var(--color-surface-2)] transition-colors">
+                <div key={def.id} data-action={def.id} className="flex items-center justify-between gap-3 px-3 py-1.5 rounded-lg hover:bg-[var(--color-surface-2)] transition-colors">
                   <span className="text-[13px] text-[var(--color-text)]">{name}{!def.live && <span className="ml-2 text-[10px] text-[var(--color-muted)]">{t("keys.later")}</span>}</span>
                   <span className="flex flex-wrap justify-end gap-1 shrink-0">
                     {keys.length === 0 && <span className="text-[11px] text-[var(--color-muted)]">{t("keys.noKey")}</span>}

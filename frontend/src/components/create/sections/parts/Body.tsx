@@ -2,9 +2,10 @@ import { useTranslation } from "react-i18next";
 import { Download } from "lucide-react";
 import type { ModelCard } from "../../../../lib/art";
 import { fmtBytes } from "../../../../lib/format";
-import { engineBytes, engineNeed, familyOf, leastGb, slotChoices, wantedOf } from "../../../models/familiesLogic";
+import { engineBytes, engineNeed, familyOf, fitOf, leastGb, slotChoices, wantedOf } from "../../../models/familiesLogic";
 import { useFamilies } from "../../../models/familiesStore";
-import { CatalogueState, CompatPlate, FitBadge, PartsList } from "../../../models/FamilyBits";
+import { CatalogueState, PartsList } from "../../../models/FamilyBits";
+import StatusLine from "../../../models/StatusLine";
 
 export default function Body({ model }: { model: ModelCard | undefined }) {
   const { t } = useTranslation();
@@ -17,17 +18,14 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
   if (!family) return phase === "ready" ? <p className="cr-note">{t("create.parts.unlisted", { name: model.name })}</p> : <CatalogueState />;
   const wanted = wantedOf(family, null);
   const gb = leastGb(family.memory_min_bytes);
-  const fit = wanted.variant?.fit ?? family.pick?.fit ?? null;
   const choices = slotChoices(family);
   return (
     <div className="fm-fit">
       <CatalogueState />
       <div className="fm-fit-line">
-        <CompatPlate state={family.compat.state} text={family.compat.text} />
-        {fit && <FitBadge fit={fit} title={family.pick?.text} />}
+        <StatusLine view={fitOf(family, wanted.variant)} />
         {gb !== null && <span className="cr-muted">{t("models.families.memory", { gb })}</span>}
       </div>
-      {family.pick && <p className="cr-note">{family.pick.text}</p>}
       <PartsList files={wanted.files} />
       {choices.map((choice) => (
         <p key={choice.slot} className="cr-note">{choice.taken

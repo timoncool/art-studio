@@ -3,8 +3,8 @@ import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronUp, Copy, Crop, ImagePlus, AtSign, Ratio, X } from "lucide-react";
 import type { ModelCard } from "../../../../lib/art";
 import { addFiles, carriesPicture, copyTag, cropToForm, insertTag, takeDrop, takeSizeFrom } from "./actions";
-import { addVerdict, cropFrame, dragged, limitOf, nudged, whole, type Detail, type Meaning, type Rect, type Slot } from "./logic";
-import { move, remove, setCrop, setDetail, setMeaning, setPad, toggle, urlOf, useReferences } from "./store";
+import { addVerdict, cropFrame, dragged, formatReferenceSize, limitOf, nudged, renderPlan, whole, type Detail, type Meaning, type Rect, type Slot } from "./logic";
+import { move, remove, setCrop, setDetail, setLayout, setMeaning, toggle, urlOf, useReferences } from "./store";
 
 const MEANINGS: Meaning[] = ["none", "composition", "object"];
 const DETAILS: Detail[] = ["normal", "full"];
@@ -82,22 +82,28 @@ function CropEditor({ slot, n }: { slot: Slot; n: number }) {
   );
 }
 
-function Card({ slot, at, last }: { slot: Slot; at: number; last: boolean }) {
-  const { t } = useTranslation();
+function Card({ slot, at, last, detail }: { slot: Slot; at: number; last: boolean; detail: Detail }) {
+  const { t, i18n } = useTranslation();
   const [cropping, setCropping] = useState(false);
   const n = at + 1;
+  const padded = slot.pad !== null || slot.layout !== undefined;
+  const plan = padded && slot.sent.state === "ready" ? renderPlan(slot, detail) : null;
+  const preview = plan?.kind === "render" && slot.sent.state === "ready" ? slot.sent.ref : null;
+  const size = plan?.kind === "render" ? plan.out : slot;
   const framed = slot.crop ? cropFrame(slot.crop, slot.width, slot.height) : null;
   return (
     <li className={`cr-ref${slot.enabled ? "" : " off"}`}>
       <div className="cr-ref-main">
         <span className="cr-ref-thumb">
-          {framed ? <img className="cropped" src={urlOf(slot.source)} alt="" draggable={false} style={framed} /> : <img src={urlOf(slot.source)} alt="" draggable={false} />}
+          {preview
+            ? <img src={urlOf(preview)} className="object-contain!" alt="" draggable={false} />
+            : <img src={urlOf(slot.source)} className={framed ? "cropped" : undefined} style={framed ?? undefined} alt="" draggable={false} />}
           <b className="mono">{n}</b>
         </span>
         <div className="cr-ref-info">
           <div className="cr-ref-head">
             <b>{t("create.refs.slot", { n })}</b>
-            <span className="cr-muted mono">{slot.width > 0 ? `${slot.width} × ${slot.height}` : ""}</span>
+            <span className="cr-muted mono">{size.width > 0 ? formatReferenceSize(size, i18n.language) : ""}</span>
             <span className="cr-grow" />
             <button type="button" className={`cr-tg-btn`} role="switch" aria-checked={slot.enabled} aria-label={t(slot.enabled ? "create.refs.off" : "create.refs.on", { n })} onClick={() => toggle(slot.id)}>
               <span className={`cr-tg${slot.enabled ? " on" : ""}`} aria-hidden="true" />
@@ -125,10 +131,10 @@ function Card({ slot, at, last }: { slot: Slot; at: number; last: boolean }) {
       {cropping && <CropEditor slot={slot} n={n} />}
       {slot.autoOff && !slot.enabled && <p className="cr-muted cr-ref-line">{t("create.refs.autoOff")}</p>}
       {slot.sent.state === "pending" && <p className="cr-muted cr-ref-line">{t("create.refs.preparing")}</p>}
-      {slot.pad !== null && (
+      {padded && (
         <p className="cr-muted cr-ref-line">
           {t("create.refs.margins")}{" "}
-          <button type="button" className="cr-link" onClick={() => setPad(slot.id, null)}>{t("create.refs.marginsOff")}</button>
+          <button type="button" className="cr-link" onClick={() => setLayout(slot.id, undefined)}>{t("create.refs.marginsOff")}</button>
         </p>
       )}
     </li>
@@ -181,7 +187,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
       <p className="cr-muted">{model && limitOf(model.caps) > 0 ? t("create.refs.limit.line", { on, limit: limitOf(model.caps) }) : t(why ? why.key : "create.refs.limit.nomodel", { ...(why && why.values) })}</p>
       {slots.length === 0 && <p className="cr-muted">{t("create.refs.empty")}</p>}
       <ol className="cr-ref-list">
-        {slots.map((slot, at) => <Card key={slot.id} slot={slot} at={at} last={at === slots.length - 1} />)}
+        {slots.map((slot, at) => <Card key={slot.id} slot={slot} at={at} last={at === slots.length - 1} detail={detail} />)}
       </ol>
     </div>
   );

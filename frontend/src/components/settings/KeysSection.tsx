@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { OctagonAlert, Plus, RotateCcw, Search, TriangleAlert, X } from "lucide-react";
-import { ACTIONS, AREAS, conflictsOf, keysIn, plainEverywhere, showKey, typedInField, type ActionDef } from "../../lib/keymap";
-import { resetAllKeys, resetKeys, retryKeys, setKeys, setRecording, useKeymap } from "../../lib/keyStore";
+import { ACTIONS, AREAS, conflictsOf, keysIn, plainEverywhere, showKey, typedInField, type ActionDef, type Overrides } from "../../lib/keymap";
+import { currentOverrides, resetAllKeys, resetKeys, restoreKeyOverrides, retryKeys, setKeys, setRecording, useKeymap } from "../../lib/keyStore";
 import { comboOf } from "../../lib/shortcuts";
 import { useEscapeLayer } from "../../lib/escape";
 import { actionName } from "../../lib/keyNames";
-import ConfirmDialog from "../ConfirmDialog";
+import { offerUndo } from "../../lib/undo";
 
 const MAX_KEYS = 4;
 
@@ -19,7 +19,6 @@ export default function KeysSection() {
   const [query, setQuery] = useState("");
   const [recording, setRecordingId] = useState<string | null>(null);
   const [note, setNote] = useState<Note | null>(null);
-  const [confirmAll, setConfirmAll] = useState(false);
 
   const nameOf = (def: ActionDef) => actionName(t, def.id);
   const stop = () => setRecordingId(null);
@@ -70,9 +69,30 @@ export default function KeysSection() {
 
   const listOf = (defs: readonly ActionDef[]) => defs.map((other) => `${nameOf(other)} (${t(`keys.area.${other.area}`)})`).join(", ");
 
+  const undoReset = (before: Overrides, ids: readonly string[]) => {
+    const current = currentOverrides();
+    const toRestore = ids.filter((id) => current[id] === undefined);
+    if (toRestore.length === 0) return;
+    const restored = { ...Object.fromEntries(toRestore.map((id) => [id, before[id]])), ...current };
+    for (const id of toRestore) {
+      for (const combo of before[id]) {
+        const past = conflictsOf(id, combo, before);
+        const conflicts = conflictsOf(id, combo, restored).red.filter((other) => !past.red.includes(other));
+        if (conflicts.length > 0) {
+          setNote({ id, text: t("keys.refused", { key: showKey(combo), list: listOf(conflicts) }), tone: "bad" });
+          return;
+        }
+      }
+    }
+    restoreKeyOverrides(restored);
+    setNote(null);
+  };
+
   const resetOne = (def: ActionDef) => {
+    const before = currentOverrides();
+    if (before[def.id] === undefined) return;
     for (const combo of def.keys) {
-      const { red } = conflictsOf(def.id, combo, overrides);
+      const { red } = conflictsOf(def.id, combo, before);
       if (red.length > 0) {
         setNote({ id: def.id, text: t("keys.resetRefused", { key: showKey(combo), list: listOf(red) }), tone: "bad" });
         return;
@@ -80,6 +100,19 @@ export default function KeysSection() {
     }
     setNote(null);
     resetKeys(def.id);
+    offerUndo({
+      words: { key: "keys.resetOneDone", values: { name: nameOf(def) } },
+      undo: () => undoReset(before, [def.id]),
+    });
+  };
+
+  const resetAll = () => {
+    const before = currentOverrides();
+    const ids = Object.keys(before);
+    if (ids.length === 0) return;
+    setNote(null);
+    resetAllKeys();
+    offerUndo({ words: { key: "keys.resetAllDone" }, undo: () => undoReset(before, ids) });
   };
 
   const remove = (def: ActionDef, combo: string) => {
@@ -88,7 +121,7 @@ export default function KeysSection() {
   };
 
   return (
-    <div className="space-y-3 max-w-2xl">
+    <div className="@container space-y-3 max-w-2xl">
       {problem && (
         <p role="alert" className="flex items-start gap-2 rounded-lg border border-[var(--color-warn)] px-3 py-2 text-[12px]">
           <TriangleAlert size={14} className="mt-0.5 shrink-0 text-[var(--color-warn)]" />
@@ -98,14 +131,14 @@ export default function KeysSection() {
           </button>
         </p>
       )}
-      <div className="flex items-center gap-2">
-        <div className="flex flex-1 items-center gap-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5">
-          <Search size={14} className="text-[var(--color-muted)]" />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("keys.search")} aria-label={t("keys.search")} className="flex-1 bg-transparent text-[13px] focus:outline-none" />
+      <div className="flex flex-col gap-2 @sm:flex-row @sm:items-center">
+        <div className="flex min-w-0 items-center gap-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 @sm:flex-1">
+          <Search size={14} className="shrink-0 text-[var(--color-muted)]" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("keys.search")} aria-label={t("keys.search")} className="min-w-0 flex-1 bg-transparent text-[13px] focus:outline-none" />
         </div>
-        <button type="button" onClick={() => setConfirmAll(true)} disabled={Object.keys(overrides).length === 0}
-          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-border)] px-3 py-1.5 text-[12px] disabled:opacity-40 hover:bg-[var(--color-surface-2)]">
-          <RotateCcw size={13} />{t("keys.resetAll")}
+        <button type="button" onClick={resetAll} disabled={Object.keys(overrides).length === 0}
+          className="inline-flex max-w-full shrink-0 items-center gap-1.5 self-start rounded-md border border-[var(--color-border)] px-3 py-1.5 text-start text-[12px] disabled:opacity-40 hover:bg-[var(--color-surface-2)] @sm:self-auto">
+          <RotateCcw size={13} className="shrink-0" />{t("keys.resetAll")}
         </button>
       </div>
       <p className="text-[11px] text-[var(--color-muted)]">{t("keys.legend")}</p>
@@ -164,10 +197,6 @@ export default function KeysSection() {
           </ul>
         </section>
       ))}
-      {confirmAll && (
-        <ConfirmDialog title={t("keys.resetAll")} message={t("keys.resetAllAsk")} confirmLabel={t("keys.resetAll")} danger
-          onConfirm={() => { resetAllKeys(); setNote(null); setConfirmAll(false); }} onCancel={() => setConfirmAll(false)} />
-      )}
     </div>
   );
 }

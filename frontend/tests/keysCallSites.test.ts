@@ -5,8 +5,10 @@ import { createInstance } from "i18next";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import en from "../src/locales/en.json";
 import type { ModelCard } from "../src/lib/art";
+import type { ModelInstall } from "../src/components/create/useModelInstall";
 
 vi.mock("../src/lib/api", () => ({ api: {} }));
+vi.mock("../src/components/create/ModelFit", () => ({ default: () => null }));
 vi.stubGlobal("fetch", () => new Promise(() => {}));
 
 const { start } = await import("../src/components/create/sections/lora/watch");
@@ -14,7 +16,11 @@ const { useLora } = await import("../src/components/create/sections/lora/store")
 const { useCreate } = await import("../src/components/create/createStore");
 const { useFeed } = await import("../src/components/create/feedStore");
 const { default: FeedCommands } = await import("../src/components/create/FeedCommands");
+const { default: Panel } = await import("../src/components/create/Panel");
+const { default: KeysList } = await import("../src/components/shell/KeysList");
+const { useFrame } = await import("../src/lib/frame");
 const { resetAllKeys, setKeys } = await import("../src/lib/keyStore");
+const { OPEN_HELP_EVENT } = await import("../src/lib/settingsNav");
 const { useStore } = await import("../src/store");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -30,6 +36,13 @@ let prompt: HTMLTextAreaElement;
 let opened: Mock<(quick: boolean) => void>;
 let stepped: Mock<(dir: "older" | "newer") => void>;
 let root: Root | undefined;
+let host: HTMLDivElement;
+let i18n: ReturnType<typeof createInstance>;
+
+const install: ModelInstall = {
+  status: null, downloading: false, asking: null, error: null, statusError: null,
+  clearError: vi.fn(), reload: vi.fn(), ask: vi.fn(), start: vi.fn(), pause: vi.fn(), view: vi.fn(),
+};
 
 const key = (init: KeyboardEventInit) => {
   const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
@@ -51,9 +64,9 @@ beforeEach(async () => {
   prompt = document.createElement("textarea");
   box.append(prompt);
   document.body.append(box);
-  const i18n = createInstance();
+  i18n = createInstance();
   await i18n.init({ resources: { en: { t: en } }, lng: "en", defaultNS: "t", interpolation: { escapeValue: false } });
-  const host = document.createElement("div");
+  host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(async () => root!.render(createElement(I18nextProvider, { i18n }, createElement(FeedCommands, { tasks: [], unit: null }))));
@@ -61,8 +74,66 @@ beforeEach(async () => {
 
 afterEach(() => {
   act(() => root?.unmount());
+  host.remove();
+  useFrame.getState().closeHelp();
   resetAllKeys();
   document.querySelectorAll(".cr-composer").forEach((node) => node.remove());
+});
+
+describe("the Create settings panel and key list", () => {
+  it("reflects the focused help control's live remap and leaves unassigned controls without a shortcut", async () => {
+    const { default: Hotkeys } = await import("../src/components/shell/Hotkeys");
+    const generalHelp = vi.fn();
+    window.addEventListener(OPEN_HELP_EVENT, generalHelp, { once: true });
+    await act(async () => root!.render(createElement(I18nextProvider, { i18n },
+      createElement(Hotkeys), createElement(Panel, { model: undefined, open: true, install }))));
+    const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    const help = button(en.frame.hints.panel);
+    const pressHelp = (target: HTMLButtonElement, key: string) => {
+      const event = new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true });
+      target.focus();
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(help.title).toBe(`${en.frame.hints.panel} (F1)`);
+    expect(button(en.frame.panel.detach).title).toBe(en.frame.panel.detach);
+    expect(button(en.create.closeSettings).title).toBe(en.create.closeSettings);
+    await act(async () => setKeys("help", ["F4"]));
+    expect(help.title).toBe(`${en.frame.hints.panel} (F4)`);
+    await act(async () => {
+      expect(pressHelp(help, "F1")).toBe(false);
+      expect(pressHelp(help, "F4")).toBe(true);
+      expect(generalHelp).not.toHaveBeenCalled();
+      expect(pressHelp(button(en.frame.panel.detach), "F4")).toBe(true);
+    });
+    expect(useFrame.getState()).toMatchObject({ helpOpen: true, helpTopic: "settings" });
+    expect(generalHelp).toHaveBeenCalledOnce();
+    await act(async () => setKeys("help", []));
+    expect(help.title).toBe(en.frame.hints.panel);
+    expect(pressHelp(help, "F4")).toBe(false);
+  });
+
+  it("shows live bindings under their own areas and retains Escape for closing the list", async () => {
+    const close = vi.fn();
+    await act(async () => root!.render(createElement(I18nextProvider, { i18n }, createElement(KeysList, { onClose: close }))));
+    const row = (id: string) => host.querySelector(`[data-action="${id}"]`)!;
+    const keyOf = (id: string) => row(id).querySelector("kbd")?.textContent;
+    expect(keyOf("create-go")).toBe("Ctrl+Enter");
+    expect(keyOf("prompt-create")).toBe("Ctrl+Enter");
+    await act(async () => {
+      setKeys("create-go", ["J"]);
+      setKeys("prompt-create", []);
+      setKeys("feed-clear-selection", []);
+    });
+    expect(row("create-go").closest("section")?.getAttribute("aria-label")).toBe(en.keys.area.feed);
+    expect(keyOf("create-go")).toBe("J");
+    expect(row("prompt-create").closest("section")?.getAttribute("aria-label")).toBe(en.keys.area.prompt);
+    expect(keyOf("prompt-create")).toBeUndefined();
+    expect(row("prompt-create").textContent).toContain(en.keys.noKey);
+    expect(Array.from(host.querySelectorAll("kbd")).at(-1)?.textContent).toBe("Esc");
+    await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })));
+    expect(close).toHaveBeenCalledOnce();
+  });
 });
 
 describe("Quick LoRA in the prompt field (the real handler)", () => {

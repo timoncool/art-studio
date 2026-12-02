@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Loader2, Trash2, X } from "lucide-react";
+import { Check, Loader2, Trash2, X } from "lucide-react";
 import { named } from "../../lib/a11y";
 import type { SourceInfo } from "../../lib/catalog";
 import { catalog } from "../../lib/catalogClient";
 import { useEscapeLayer } from "../../lib/escape";
 import { failureView } from "./modelsLogic";
 import { useModels } from "./modelsStore";
+import { StatusIcon } from "./StatusLine";
 
 const REASONS = { download: "models.keys.for.download", gated: "models.keys.for.gated", private: "models.keys.for.private" } as const;
 const reasonKey = (word: string) => (Object.hasOwn(REASONS, word) ? REASONS[word as keyof typeof REASONS] : "models.keys.for.other");
@@ -61,7 +62,7 @@ export default function KeySheet({ source }: { source: SourceInfo }) {
             </div>
           </>
         )}
-        {note && <p role={note.ok ? "status" : "alert"} className={`md-key-note${note.ok ? "" : " bad"}`}>{note.text}</p>}
+        {note && <p role={note.ok ? "status" : "alert"} className="md-key-note md-status-text">{note.ok ? <Check size={14} aria-hidden="true" /> : <StatusIcon tone="bad" />}{note.text}</p>}
       </form>
     </div>
   );

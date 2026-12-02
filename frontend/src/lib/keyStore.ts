@@ -97,13 +97,16 @@ export const MODELS_ARROWS = { up: "models-up", down: "models-down", left: "mode
 
 /** The first key of an action as it is printed, or an empty text when it has none. */
 export function keyLabel(id: string): string {
-  const first = keysOf(id)[0];
-  return first ? showKey(first) : "";
+  return keyLabels(id)[0] ?? "";
+}
+
+export function keyLabels(id: string, overrides: Overrides = snapshot.overrides): string[] {
+  return keysIn(mustAction(id), overrides).map(showKey);
 }
 
 /** A name with its key for a tooltip: "Settings (Ctrl+,)". */
-export function withKey(label: string, id: string): string {
-  const key = keyLabel(id);
+export function withKey(label: string, id: string, overrides: Overrides = snapshot.overrides): string {
+  const key = keyLabels(id, overrides)[0];
   return key ? `${label} (${key})` : label;
 }
 
@@ -124,6 +127,11 @@ export function resetKeys(id: string): void {
 
 export function resetAllKeys(): void {
   commit({});
+}
+
+/** Restores overrides without normalizing explicit empty or default-valued bindings. */
+export function restoreKeyOverrides(overrides: Overrides): void {
+  commit(overrides);
 }
 
 /** A key press is being recorded in the key editor: the window's shortcuts stand down. */

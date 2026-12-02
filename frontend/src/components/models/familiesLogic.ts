@@ -1,7 +1,7 @@
 import type { ParseKeys } from "i18next";
 import type { SetupComponent } from "../../lib/api";
 import type { ModelCard } from "../../lib/art";
-import type { CompatState, FamilyView, Fit, InstallAsk, Overview, PartFile, SetView, Variant } from "../../lib/families";
+import type { Compat, CompatState, FamilyView, Fit, InstallAsk, Overview, PartFile, SetView, Variant } from "../../lib/families";
 import { isNotInstalled } from "../create/modelDownload";
 
 const GIB = 1024 ** 3;
@@ -35,6 +35,109 @@ export function leastGb(bytes: number | null): number | null {
 export type Count = { done: number; total: number; complete: boolean };
 export function countOf(one: Pick<FamilyView | SetView, "files_on_disk" | "files_total" | "complete">): Count {
   return { done: one.files_on_disk, total: one.files_total, complete: one.complete };
+}
+
+export type StatusView =
+  | { kind: "family"; family: FamilyView; wanted: Wanted }
+  | { kind: "set"; set: SetView }
+  | { kind: "fit"; fit: Fit | null; fitText: string | null; compat: Compat | null };
+
+type StatusPart =
+  | { kind: "quant"; value: string }
+  | { kind: "size"; bytes: number }
+  | { kind: "files"; done: number; total: number }
+  | { kind: "label"; key: ParseKeys; starred?: boolean };
+
+export type StatusLineView = {
+  exception: null | { tone: "warn" | "bad"; short: ParseKeys; full: { text: string } | { key: ParseKeys } };
+  parts: StatusPart[];
+};
+
+const SHORT_FIT = {
+  fits: "models.fitShort.fits", fits_with_swap: "models.fitShort.swap", fits_with_offload: "models.fitShort.offload",
+  no_card: "models.fitShort.noCard", does_not_fit: "models.fitShort.no",
+} as const;
+
+function fitException(fit: Fit, fitText: string | null, tone: "warn" | "bad"): StatusLineView["exception"] {
+  return { tone, short: SHORT_FIT[fit], full: fitText ? { text: fitText } : { key: fitMark(fit).key } };
+}
+
+function exceptionOf(fit: Fit | null, fitText: string | null, compat: Compat | null): StatusLineView["exception"] {
+  if (fit === "does_not_fit") return fitException(fit, fitText, "bad");
+  if (compat?.state === "not_supported") return { tone: "bad", short: "models.compatShort.notSupported", full: { text: compat.text } };
+  if (compat?.state === "installs_wont_run") return { tone: "warn", short: "models.compatShort.wontRun", full: { text: compat.text } };
+  if (fit === "fits_with_offload" || fit === "no_card") return fitException(fit, fitText, "warn");
+  return null;
+}
+
+export function fitOf(family: FamilyView, variant: Variant | null): { kind: "fit"; fit: Fit | null; fitText: string | null; compat: Compat } {
+  const { pick, compat } = family;
+  const fit = variant?.fit ?? pick?.fit ?? null;
+  const fitText = pick && (!variant || (pick.quant === variant.quant && pick.fit === fit)) ? pick.text : null;
+  return { kind: "fit", fit, fitText, compat };
+}
+
+export function statusOf(view: StatusView): StatusLineView {
+  const parts: StatusPart[] = [];
+  const { fit, fitText, compat } = view.kind === "family" ? fitOf(view.family, view.wanted.variant)
+    : view.kind === "set" ? { fit: view.set.fit, fitText: null, compat: view.set.compat } : view;
+  const exception = exceptionOf(fit, fitText, compat);
+  const count = view.kind === "set" ? countOf(view.set) : view.kind === "family" && view.wanted.exact ? countOf(view.family) : null;
+  if (view.kind === "family") {
+    if (view.family.files_total === 0) return { exception, parts: [{ kind: "label", key: "models.families.noFilesShort" }] };
+    const variant = view.wanted.variant;
+    if (variant) parts.push({ kind: "quant", value: variant.quant }, { kind: "size", bytes: variant.bytes });
+  }
+  if (view.kind === "set" && view.set.recommended) parts.push({ kind: "label", key: "models.families.recommended", starred: true });
+  if (fit === "fits" || fit === "fits_with_swap") parts.push({ kind: "label", key: SHORT_FIT[fit] });
+  if (count) {
+    if (count.total === 0) parts.push({ kind: "label", key: "models.families.noFilesShort" });
+    else if (count.complete) parts.push({ kind: "label", key: "models.families.installed" });
+    else parts.push({ kind: "files", done: count.done, total: count.total });
+  }
+  return { exception, parts };
+}
+
+export type Refreshed = "newer" | "same" | "older" | null;
+
+type CatalogueLine = {
+  lead: { key: ParseKeys; args?: { date: string } };
+  tail: { key: ParseKeys; args?: { when: string } } | null;
+  warn: "newer" | "notKept" | null;
+};
+
+export function catalogueLine(overview: Overview, refreshed: Refreshed, now: Date, lang: string): CatalogueLine {
+  const { updated, origin, checked_at, refused, offline } = overview;
+  const dateOptions = (year: number): Intl.DateTimeFormatOptions => ({
+    day: "numeric", month: "short", year: year === now.getFullYear() ? undefined : "numeric",
+  });
+  let lead: CatalogueLine["lead"] = { key: origin === "shipped" ? "models.families.shipped" : "models.families.undated" };
+  if (updated !== null) {
+    const date = new Date(`${updated}T00:00:00Z`);
+    const formatted = new Intl.DateTimeFormat(lang, { ...dateOptions(date.getUTCFullYear()), timeZone: "UTC" }).format(date);
+    lead = { key: "models.families.dated", args: { date: formatted } };
+  }
+  const code = refused?.code;
+  const warn = code === "schema_version" ? "newer" : code === "not_kept" ? "notKept" : null;
+  if (offline) return { lead, tail: { key: "models.families.offlineTail" }, warn };
+  if (checked_at === null || warn) return { lead, tail: null, warn };
+
+  const checked = new Date(checked_at * 1000);
+  const today = checked.toDateString() === now.toDateString();
+  const when = new Intl.DateTimeFormat(lang, today ? { timeStyle: "short" } : dateOptions(checked.getFullYear())).format(checked);
+  let key: ParseKeys;
+  switch (code) {
+    case undefined:
+      key = refreshed === "newer" ? "models.families.checkedNew" : "models.families.checkedNothing";
+      break;
+    case "not_published": key = "models.families.checkedNothing"; break;
+    case "unreachable": key = "models.families.failedNet"; break;
+    case "unsigned":
+    case "signature_mismatch":
+    case "other_product": key = "models.families.failedForeign"; break;
+    default: key = "models.families.failedBroken";
+  }
+  return { lead, tail: { key, args: { when } }, warn };
 }
 
 /** An earlier revision is on disk, so it is not missing. */
