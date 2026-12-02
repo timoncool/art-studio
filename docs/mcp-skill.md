@@ -419,3 +419,21 @@ to overwrite an existing file. Project duplication and project archives preserve
 
 Read before acting: `ui_read_page` lists every visible control with a ref; pass the ref to `ui_click`, `ui_type`
 or `ui_select`. `ui_screenshot` shows what the person sees. A control an agent uses is highlighted for them.
+
+### Stage 6 pose backend
+
+- `pose_presets_list` returns a `presets` array inside the MCP result object. `GET /pose/presets` returns the array directly.
+- `pose_preset_get` - `GET /pose/presets/{id}`.
+- `pose_import` - `POST /pose/import`.
+- `pose_export` - `POST /pose/export`.
+- `pose_render` - `POST /pose/render`.
+
+OpenPose is 2D and does not preserve depth. For imports, pass the source `--keypoint_scale` as
+`keypoint_scale`: 0 (default), 1, and 2 are pixel coordinates in the frame specified by `width` and `height`.
+Use 3 for [0,1] and 4 for [-1,1]. Omit the field for VRM. OpenPose export always uses pixels and requires at
+least one visible COCO-18 body joint per person.
+VRM interchange uses a single-person humanoid rig and omits the mesh, confidence scores, ear locations, and hand tips.
+Both canvas axes use the same pixel scale, with two metres spanning the shorter side.
+Without a mapped neck, the pose uses the highest available mapped chest or spine bone for its torso connections.
+VRM export requires visible finger bones to form an unbroken chain from the wrist.
+If rendering returns `pose_busy`, retry shortly.

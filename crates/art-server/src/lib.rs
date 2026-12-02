@@ -21,6 +21,7 @@ mod mcp;
 mod models;
 mod netpolicy;
 mod platform;
+mod pose;
 mod projects;
 mod region;
 mod prompts;

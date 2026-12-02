@@ -22,6 +22,7 @@ mod project_tools;
 mod prompt_tools;
 mod queue_tools;
 mod grid_tools;
+mod pose_tools;
 mod routing;
 mod shell_tools;
 mod studio_tools;
@@ -32,6 +33,7 @@ use activity::*;
 pub(crate) use activity::{name_agent, seen, status};
 use catalog::*;
 pub(crate) use catalog::{annotations, resource};
+pub(crate) use pose_tools::{validate_mcp_scene, PoseValidation};
 use routing::*;
 use summaries::*;
 
@@ -300,21 +302,37 @@ async fn read_stream(name: &str, call: Call, seconds: u64) -> Result<Value, Stri
 }
 
 /// Several tools in one call, run as `tools/call` runs each. Its future is boxed: it runs tools, and a tool runs it.
-fn batch(args: &Value, caller: Caller) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, String>> + Send + '_>> {
+fn batch<'a>(
+    args: &'a Value,
+    caller: Caller,
+    validation: &'a PoseValidation,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, String>> + Send + 'a>> {
     Box::pin(async move {
         let calls = args
             .get("calls")
             .and_then(Value::as_array)
             .ok_or("'calls' must be a list of {name, arguments}")?;
         let keep_going = args.get("keep_going").and_then(Value::as_bool).unwrap_or(false);
+        let pose_errors = match validation {
+            PoseValidation::Batch(errors) => errors.as_slice(),
+            _ => &[],
+        };
         let mut done = Vec::new();
-        for call in calls {
+        for (index, call) in calls.iter().enumerate() {
             let name = call.get("name").and_then(Value::as_str).unwrap_or_default();
             let arguments = call.get("arguments").cloned().unwrap_or_else(|| json!({}));
             let answer = match tools().iter().find(|tool| tool.name == name) {
                 None => Err(format!("Unknown tool: {name}; tools/list names them all.")),
                 Some(tool) if tool.name == "studio_batch" => Err("studio_batch does not run inside itself.".into()),
-                Some(tool) => run_tool(tool, &arguments, caller).await,
+                Some(tool) => {
+                    let validation = pose_errors
+                        .get(index)
+                        .copied()
+                        .flatten()
+                        .map(PoseValidation::Scene)
+                        .unwrap_or_default();
+                    run_tool(tool, &arguments, caller, &validation).await
+                }
             };
             let failed = answer.is_err();
             done.push(match answer {
@@ -342,10 +360,19 @@ fn chrono_stamp() -> u128 {
 }
 
 /// Runs a tool as `tools/call` runs one, for an agent and for the Assistant panel alike, and journals its change.
-async fn run_tool(tool: &'static Tool, args: &Value, caller: Caller) -> Result<Answer, String> {
+async fn run_tool(
+    tool: &'static Tool,
+    args: &Value,
+    caller: Caller,
+    validation: &PoseValidation,
+) -> Result<Answer, String> {
     let name = tool.name;
     if !caller.allows(name) {
         return Err(format!("Unknown tool: {name}"));
+    }
+    if let PoseValidation::Scene(error) = validation {
+        let response = super::pose_api::failure(*error).into_response();
+        return Err(reply_text(&reply_of(response).await?));
     }
     let target = if JOURNAL.iter().any(|(tool, _, _)| *tool == name) {
         journal_subject(name, args)
@@ -371,7 +398,7 @@ async fn run_tool(tool: &'static Tool, args: &Value, caller: Caller) -> Result<A
         call if call.path == "composite:windows" => Answer::Json(window::watch(args).await),
         call if call.path == "composite:window_focus" => Answer::Json(window::focus(args)?),
         call if call.path == "composite:window_drop" => Answer::Json(window::drop_command(args)?),
-        call if call.path == "composite:batch" => Answer::Json(batch(args, caller).await?),
+        call if call.path == "composite:batch" => Answer::Json(batch(args, caller, validation).await?),
         call if call.path == "composite:guide" => {
             let topic = text(args, "topic")?;
             Answer::Text(guides::guide(&topic).ok_or_else(|| {
@@ -418,6 +445,7 @@ async fn run_tool(tool: &'static Tool, args: &Value, caller: Caller) -> Result<A
             } else {
                 let text = reply_text(&reply);
                 match serde_json::from_str::<Value>(&text) {
+                    Ok(value) if name == "pose_presets_list" => Answer::Json(json!({ "presets": value })),
                     Ok(value) => {
                         journal_call(name, &target, Some(&value));
                         Answer::Json(shape(name, args, redact(value)))
@@ -435,6 +463,10 @@ async fn run_tool(tool: &'static Tool, args: &Value, caller: Caller) -> Result<A
 #[cfg(test)]
 mod tests;
 
-pub(crate) async fn run_for_agent(tool: &'static Tool, args: &Value) -> Result<Answer, String> {
-    run_tool(tool, args, Caller::Agent).await
+pub(crate) async fn run_for_agent(
+    tool: &'static Tool,
+    args: &Value,
+    validation: &PoseValidation,
+) -> Result<Answer, String> {
+    run_tool(tool, args, Caller::Agent, validation).await
 }

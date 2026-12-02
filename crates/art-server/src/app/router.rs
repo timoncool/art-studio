@@ -1,4 +1,4 @@
-use super::{files::*, jobs_api::*, setup_api::*, ui_api::*};
+use super::{files::*, jobs_api::*, pose_api, setup_api::*, ui_api::*};
 use super::documents_api;
 use crate::app::{
     assets_api, catalog_api, control_api, create_api, diagnostics, endpoints, engines_api, families_api, first_run_api, grids_api, guard, hub, journal, machine_api, memory_api, network_api, projects_api, prompts_api,
@@ -175,6 +175,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/prompts/compose", post(prompts_api::prompt_compose))
         .route("/prompts/variants", post(prompts_api::prompt_variants))
         .route("/prompts/random", get(prompts_api::prompt_random))
+        .route("/pose/presets", get(pose_api::presets))
+        .route("/pose/presets/{id}", get(pose_api::preset))
+        .route("/pose/import", post(pose_api::import))
+        .route("/pose/export", post(pose_api::export))
+        .route("/pose/render", post(pose_api::render))
         .fallback(spa_fallback)
         .layer(axum::extract::DefaultBodyLimit::disable())
         .layer(axum::middleware::from_fn(tools::track))

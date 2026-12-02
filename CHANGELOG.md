@@ -11,6 +11,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **Effective prompt length:** See the character count of a composed sample with the active styles and LoRA triggers. The prompt panel shows when the encoder's token budget is unavailable.
 - **Project canvases:** Open a library image in a layered editor, return to earlier revisions and import or export layered OpenRaster files. The library image stays intact.
 - **Brightness and contrast:** Preview an adjustment and save it on a separate layer. The original layer stays intact.
+- **Pose tools:** List and render pose presets as PNG through the service and MCP. Import and export OpenPose or VRM pose data.
 - **Studio status:** The status bar shows the number of gallery works and the open project's save state. Select the gallery count to open the Library.
 - **Library gallery preferences:** Choose a thumbnail size and switch between square crops and original proportions. The Library remembers your choices.
 - **Source work:** Open a result's original picture from the viewer details.

@@ -1,12 +1,16 @@
 //! MCP protocol adapter over the application's shared tools.
 
+use std::collections::BTreeMap;
+
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
+use serde_json::value::RawValue;
 use serde_json::{json, Value};
 
 use crate::app::agent::{
-    annotations, app_version, cut, guides, name_agent, resource, run_for_agent, seen, tools, Answer, LIMIT, SKILL, SKILL_URI,
+    annotations, app_version, cut, guides, name_agent, resource, run_for_agent, seen, tools, validate_mcp_scene, Answer,
+    PoseValidation, LIMIT, SKILL, SKILL_URI,
 };
 
 const STUDIO: &str = "Art Studio";
@@ -163,9 +167,42 @@ fn tool_title(name: &str) -> String {
         .unwrap_or_default()
 }
 
+type RawObject<'a> = BTreeMap<String, &'a RawValue>;
+
+fn raw_name(object: &RawObject<'_>, field: &str) -> Option<String> {
+    serde_json::from_str(object.get(field)?.get()).ok()
+}
+
+fn validate_pose_calls(body: &[u8]) -> Option<PoseValidation> {
+    let message: RawObject<'_> = serde_json::from_slice(body).ok()?;
+    if raw_name(&message, "method")?.as_str() != "tools/call" {
+        return None;
+    }
+    let params: RawObject<'_> = serde_json::from_str(message.get("params")?.get()).ok()?;
+    let name = raw_name(&params, "name")?;
+    let arguments = params.get("arguments").copied();
+    if name != "studio_batch" {
+        return validate_mcp_scene(&name, arguments).map(PoseValidation::Scene);
+    }
+
+    let batch: RawObject<'_> = serde_json::from_str(arguments?.get()).ok()?;
+    let calls: Vec<&RawValue> = serde_json::from_str(batch.get("calls")?.get()).ok()?;
+    let errors = calls
+        .into_iter()
+        .map(|call| {
+            let call: RawObject<'_> = serde_json::from_str(call.get()).ok()?;
+            let name = raw_name(&call, "name")?;
+            validate_mcp_scene(&name, call.get("arguments").copied())
+        })
+        .collect();
+    Some(PoseValidation::Batch(errors))
+}
+
 pub async fn handle(headers: HeaderMap, body: axum::body::Bytes) -> Response {
     // origin_guard (на всём роутере) уже сверил Host и источник; второй проверки здесь нет, чтобы локальный
     // агент со своим Origin и телом application/json доходил до MCP.
+    // Value would discard duplicate joint names before the pose routes see the arguments.
+    let pose_validation = validate_pose_calls(&body).unwrap_or_default();
     let Ok(message) = serde_json::from_slice::<Value>(&body) else {
         return rpc_failure(StatusCode::BAD_REQUEST, Value::Null, -32700, "Parse error".into(), None);
     };
@@ -276,7 +313,7 @@ pub async fn handle(headers: HeaderMap, body: axum::body::Bytes) -> Response {
             let Some(tool) = tools().iter().find(|tool| tool.name == name) else {
                 return rpc_error(id, -32602, format!("Unknown tool: {name}; tools/list names them all."));
             };
-            let answer = run_for_agent(tool, &args).await;
+            let answer = run_for_agent(tool, &args, &pose_validation).await;
             match answer {
                 Ok(Answer::Json(value)) => tool_json(id, value),
                 Ok(Answer::Text(text)) => tool_result(id, text, None, false),
