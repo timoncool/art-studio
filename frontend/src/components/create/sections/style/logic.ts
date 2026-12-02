@@ -30,8 +30,9 @@ export type CoverState = "none" | "rendering" | "ready" | "other_model" | "faile
 export function coverState(style: PromptStyle, modelId: string | undefined): CoverState {
   if (style.preview_job) return "rendering";
   if (style.preview_error && !style.has_cover) return "failed";
-  if (!style.has_cover) return "none";
-  return modelId !== undefined && style.cover !== undefined && style.cover.model !== modelId ? "other_model" : "ready";
+  const coverModel = style.cover?.model;
+  if (!style.has_cover || !modelId || !coverModel?.trim()) return "none";
+  return coverModel === modelId ? "ready" : "other_model";
 }
 
 /** The styles a "render previews" press makes pictures for: those with none, or with one of another model, that are not being made. */

@@ -1,7 +1,8 @@
 import { createElement, createRef, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { art, ArtError, type PromptStyle } from "../src/lib/art";
+import { art, ArtError, type ModelCard, type PromptStyle } from "../src/lib/art";
+import { useCreate } from "../src/components/create/createStore";
 import Picker from "../src/components/create/sections/style/Picker";
 import { useStyle } from "../src/components/create/sections/style/store";
 import { useVariants } from "../src/components/create/prompt/variantsStore";
@@ -43,6 +44,70 @@ describe("the style picker", () => {
     expect(buttons()).toHaveLength(2);
     act(() => useStyle.setState({ queuing: true }));
     expect(buttons().every((one) => one.disabled)).toBe(true);
+  });
+
+  it("keeps the picked style through a model switch and only loads the active model's confirmed picture", () => {
+    const { models, modelId } = useCreate.getState();
+    const first = { id: "m1", name: "Model one" } as ModelCard;
+    const second = { id: "m2", name: "Model two" } as ModelCard;
+    const ink = style("ink", { has_cover: true, cover: { model: first.id, subject: "a lighthouse" } });
+    const card = () => document.querySelector<HTMLButtonElement>(".st-pick")!;
+    const image = () => card().querySelector("img");
+    const state = () => card().querySelector(".st-state")?.textContent;
+
+    try {
+      act(() => {
+        useCreate.setState({ models: [first, second], modelId: first.id });
+        useStyle.setState({ list: [ink] });
+      });
+      expect(image()?.getAttribute("src")).toBe(art.styleCoverUrl(ink, useStyle.getState().covers.ink));
+      card().focus();
+      expect(document.activeElement).toBe(card());
+      act(() => card().click());
+
+      act(() => useCreate.setState({ modelId: second.id }));
+      expect(image()).toBeNull();
+      expect(state()).toBe("Picture made with another model");
+      expect(card().getAttribute("aria-pressed")).toBe("true");
+      expect(document.activeElement).toBe(card());
+
+      act(() => useStyle.setState({ list: [{ ...ink, preview_job: "preview-m2" }] }));
+      expect(image()).toBeNull();
+      expect(state()).toBe("Picture is being made");
+
+      const ready = { ...ink, cover: { model: second.id, subject: "a lighthouse" } };
+      act(() => useStyle.setState({ list: [ready] }));
+      expect(image()?.getAttribute("src")).toBe(art.styleCoverUrl(ready, useStyle.getState().covers.ink));
+      expect(card().getAttribute("aria-pressed")).toBe("true");
+
+      act(() => useCreate.setState({ modelId: null }));
+      expect(image()).toBeNull();
+      expect(state()).toBe("No picture yet");
+    } finally {
+      act(() => useCreate.setState({ models, modelId }));
+    }
+  });
+
+  it("keeps a legacy picture out of the picker while allowing a preview for the selected model", async () => {
+    const { models, modelId } = useCreate.getState();
+    const model = { id: "m1", name: "Model one" } as ModelCard;
+    const ink = style("ink", { has_cover: true });
+    const render = vi.spyOn(useStyle.getState(), "render").mockResolvedValue(undefined);
+    try {
+      act(() => {
+        useCreate.setState({ models: [model], modelId: model.id });
+        useStyle.setState({ list: [ink] });
+      });
+      expect(document.querySelector(".st-cover img")).toBeNull();
+      expect(document.querySelector(".st-state")?.textContent).toBe("No picture yet");
+      const make = [...document.querySelectorAll<HTMLButtonElement>(".st-acts button")]
+        .find((button) => button.textContent === "Make pictures (1)")!;
+      expect(make.disabled).toBe(false);
+      await act(async () => { make.click(); });
+      expect(render).toHaveBeenCalledWith(model.id);
+    } finally {
+      act(() => useCreate.setState({ models, modelId }));
+    }
   });
 
   it("says no style is liked yet and gives the filters back by a button", () => {
