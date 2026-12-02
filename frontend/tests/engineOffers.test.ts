@@ -5,7 +5,7 @@ import ShellNotices from "../src/components/shell/ShellNotices";
 import type { DownloadJob, SetupStatus } from "../src/lib/api";
 import { engineStep, fmtEngineBytes, stripText, type OfferQueue } from "../src/lib/engineOffers";
 import i18n from "../src/lib/i18n";
-import { checkProgram, SHELL_CHANGED, shellChanged, useEngineOffers, useUpdateCheck, type EngineOffer, type UpdatesView } from "../src/lib/shell";
+import { checkProgram, postponeUpdate, SHELL_CHANGED, shellChanged, useEngineOffers, useUpdateCheck, type EngineOffer, type UpdatesView } from "../src/lib/shell";
 import { useStore } from "../src/store";
 
 const cuda = { id: "cuda", name: "CUDA 12", bytes: 800_000_000, postponed: false, reason: "" };
@@ -78,7 +78,7 @@ describe("engine offers", () => {
       const active = { ...job("job-new", cuda.id, terminal), error: "Download stopped.", errorCode: terminal };
       const next = engineStep(started, { offers, status: setup(active), fresh: true });
       expect(next.start).toBe(vulkan.id);
-      expect(next.state.refused).toEqual({ [cuda.id]: { text: active.error, code: terminal } });
+      expect(next.state.refused).toEqual({ [cuda.id]: { text: active.error, code: terminal, downloadStatus: terminal } });
       expect(stripText(offers)?.key).toBe("shell.update.engines");
     }
   });
@@ -145,6 +145,112 @@ describe("the shell engine strip", () => {
     vi.useRealTimers();
     useEngineOffers.setState({ queue: [], current: null, refused: {}, waiting: null });
     useUpdateCheck.setState({ asked: null, round: null, checking: false, problem: null });
+  });
+
+  it("serializes program and engine postponements even when the first write fails", async () => {
+    const reply = deferredResponse();
+    const ids: string[] = [];
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      if (!path.endsWith("/updates/postpone")) throw new Error(`Unexpected request: ${path}`);
+      ids.push(JSON.parse(String(init?.body)).id);
+      return ids.length === 1 ? reply.promise : Response.json({ postponed: { [cuda.id]: 1 } });
+    });
+    const program = postponeUpdate("program");
+    const engine = postponeUpdate(cuda.id);
+    expect(ids).toEqual(["program"]);
+    reply.resolve(Response.json({ error: "io", detail: "Could not save." }, { status: 500 }));
+    await expect(program).rejects.toMatchObject({ code: "io" });
+    await expect(engine).resolves.toEqual({ postponed: { [cuda.id]: 1 } });
+    expect(ids).toEqual(["program", cuda.id]);
+  });
+
+  it("does not scan setup every second for an unaccepted offer", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const readSetup = vi.fn(() => Response.json(setup(null)));
+    vi.stubGlobal("fetch", async (path: string) => {
+      if (path.endsWith("/setup/status")) return readSetup();
+      if (path.endsWith("/updates")) return Response.json(view(offers));
+      if (path.endsWith("/diagnostics/crash")) return Response.json({ last: null });
+      if (path.endsWith("/network")) return Response.json({ offline: false });
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    await mount();
+    expect(readSetup).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(readSetup).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(7000); });
+    expect(readSetup).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets a slow offer refresh finish during a program check", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const answer = { ...view([cuda]), check: { round: 2, state: "checking" } };
+    const refresh = deferredResponse();
+    const posts: string[] = [];
+    let reads = 0;
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      if (path.endsWith("/setup/status")) return Response.json(setup(null));
+      if (path.endsWith("/updates")) return ++reads === 1 ? Response.json(answer) : refresh.promise;
+      if (path.endsWith("/diagnostics/crash")) return Response.json({ last: null });
+      if (path.endsWith("/network")) return Response.json({ offline: false });
+      if (path.endsWith("/engines/components/update")) {
+        posts.push(JSON.parse(String(init?.body)).id);
+        return Response.json({ error: "offline", detail: "Offline." }, { status: 409 });
+      }
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    const { button } = await mount();
+    await act(async () => button("shell.update.download")?.click());
+    expect(reads).toBe(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(reads).toBe(2);
+    expect(posts).toEqual([]);
+    await act(async () => refresh.resolve(Response.json(answer)));
+    expect(posts).toEqual([cuda.id]);
+  });
+
+  it("reports a confirmed download failure without waiting for offers and translates it when the language changes", async () => {
+    let active: DownloadJob | null = null;
+    let readable = true;
+    const posts: string[] = [];
+    const previousLanguage = i18n.language;
+    const detail = "Could not unpack the build.";
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      if (path.endsWith("/setup/status")) return Response.json(setup(active));
+      if (path.endsWith("/updates")) return readable
+        ? Response.json(view(offers))
+        : Response.json({ error: "io", detail: "Could not read offers." }, { status: 500 });
+      if (path.endsWith("/diagnostics/crash")) return Response.json({ last: null });
+      if (path.endsWith("/network")) return Response.json({ offline: false });
+      if (path.endsWith("/settings/ui-lang")) return Response.json({});
+      if (path.endsWith("/engines/components/update")) {
+        const { id } = JSON.parse(String(init?.body));
+        posts.push(id);
+        const download = job(`job-${id}`, id, "downloading");
+        active = id === cuda.id ? { ...download, status: "failed", errorCode: "unpack", error: detail } : download;
+        readable = id !== cuda.id;
+        return Response.json({ download, kept_previous: true });
+      }
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    const { host, button } = await mount();
+    await act(async () => button("shell.update.download")?.click());
+    expect(posts).toEqual([cuda.id]);
+    expect(host.textContent).toContain("Could not read offers.");
+    const args = { name: cuda.name, detail };
+    const initial = i18n.t("shell.update.engineFailed", args);
+    expect(host.textContent).toContain(initial);
+    expect(host.textContent).not.toContain(i18n.t("shell.update.enginePreparing", { name: cuda.name }));
+    try {
+      await act(async () => { await i18n.changeLanguage(previousLanguage === "ru" ? "en" : "ru"); });
+      expect(host.textContent).toContain(i18n.t("shell.update.engineFailed", args));
+      expect(host.textContent).not.toContain(initial);
+    } finally {
+      await act(async () => { await i18n.changeLanguage(previousLanguage); });
+    }
+    readable = true;
+    await act(async () => shellChanged());
+    expect(posts).toEqual([cuda.id, vulkan.id]);
   });
 
   it("waits for a post-settlement offer read and honors an external deferral without changing job progress", async () => {

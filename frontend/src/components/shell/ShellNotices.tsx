@@ -32,7 +32,7 @@ export default function ShellNotices() {
   const { t, i18n } = useTranslation();
   const { asked, checking, problem: checkProblem, setAsked, observeRound } = useUpdateCheck();
   const updates = useShell(updatesView, 20000);
-  const { value: view, revision, error: updatesError, reload } = updates;
+  const { value: view, revision, error: updatesError, reload, poll: pollUpdates } = updates;
   const outcome = checking ? "checking" : checkOutcome(asked, view);
   const round = view?.check.round;
   useEffect(() => {
@@ -40,9 +40,9 @@ export default function ShellNotices() {
   }, [round, observeRound]);
   useEffect(() => {
     if (outcome !== "checking") return;
-    const timer = window.setInterval(reload, 1500);
+    const timer = window.setInterval(pollUpdates, 1500);
     return () => window.clearInterval(timer);
-  }, [outcome, reload]);
+  }, [outcome, pollUpdates]);
   const crash = useShell(crashAnswer);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<{ shown: Shown; again: () => void } | null>(null);
@@ -52,8 +52,15 @@ export default function ShellNotices() {
   const engineQueue = useEngineOffers();
   const engines = view ? view.engines.filter((offer) => !offer.postponed) : [];
   const engineLine = stripText(engines);
-  const watchSetup = engineLine !== null || engineQueue.current !== null || engineQueue.queue.length > 0;
-  const { value: status, revision: setupRevision, error: setupError, reload: reloadSetup } = useShell(setupStatusView, 1000, watchSetup);
+  const enginePending = engineQueue.current !== null || engineQueue.queue.length > 0;
+  const watchSetup = engineLine !== null || enginePending;
+  const { value: status, revision: setupRevision, error: setupError, reload: reloadSetup, poll: pollSetup } = useShell(setupStatusView, null, watchSetup);
+  const setupPollMs = enginePending || status?.active?.status === "downloading" ? 1000 : 10000;
+  useEffect(() => {
+    if (!watchSetup) return;
+    const timer = window.setInterval(pollSetup, setupPollMs);
+    return () => window.clearInterval(timer);
+  }, [watchSetup, pollSetup, setupPollMs]);
   const setupAfter = useRef(0);
   const revalidation = useRef<{ settling: string | null; idle: boolean; revision: number } | null>(null);
   const postponing = useRef(false);
@@ -70,7 +77,7 @@ export default function ShellNotices() {
     const before = useEngineOffers.getState();
     const active = status?.active;
     const fresh = setupError === null && setupRevision !== null && setupRevision >= setupAfter.current;
-    const offers = view && updatesError === null ? view.engines : null;
+    let offers = view && updatesError === null ? view.engines : null;
     const downloadId = before.current?.downloadId;
     if (fresh) {
       const settling = downloadId && (active?.id !== downloadId || active.status !== "downloading") ? downloadId : null;
@@ -78,12 +85,12 @@ export default function ShellNotices() {
       if (settling || (idle && !before.current && before.queue.length > 0)) {
         let validation = revalidation.current;
         // A read started before the download stopped cannot confirm installation or an external deferral.
-        if (!validation || validation.settling !== settling || (!validation.idle && idle)) {
+        if (!validation || (settling !== null && validation.settling !== settling) || (!validation.idle && idle)) {
           if (settling && validation?.settling !== settling) shellChanged();
           validation = { settling, idle, revision: reload() };
           revalidation.current = validation;
         }
-        if (!offers || revision === null || revision < validation.revision) return;
+        if (revision === null || revision < validation.revision) offers = null;
       } else {
         revalidation.current = null;
       }
@@ -92,15 +99,8 @@ export default function ShellNotices() {
     const { start, state } = engineStep(before, { offers, status, fresh });
     if (state.refused !== before.refused && before.current) {
       const { id } = before.current;
-      const problem = state.refused[id];
       const name = view?.engines.find((offer) => offer.id === id)?.name ?? id;
-      if (problem.code === "download_unconfirmed") {
-        state.refused[id] = { ...problem, text: t("shell.update.engineUnconfirmed", { name }) };
-      } else {
-        const detail = problem.text || (active?.status === "paused"
-          ? t("shell.update.enginePaused") : t("shell.update.engineStopped"));
-        state.refused[id] = { ...problem, text: t("shell.update.engineFailed", { name, detail }) };
-      }
+      state.refused[id] = { ...state.refused[id], name };
     }
     if (start === null) {
       if (state !== before) {
@@ -125,16 +125,10 @@ export default function ShellNotices() {
       if (problem.code === "busy") {
         before.wait(start);
       } else {
-        switch (problem.code) {
-          case "held": problem.text = t("shell.update.held", { name }); break;
-          case "engine_incompatible": problem.text = t("shell.update.incompatible", { name }); break;
-          case "unknown_build": problem.text = t("shell.update.unknownBuild", { name }); break;
-          case "offline": problem.text = t("shell.update.offline"); break;
-        }
-        before.refuse(start, problem);
+        before.refuse(start, { ...problem, name });
       }
     });
-  }, [engineQueue, view, revision, updatesError, status, setupRevision, setupError, waitingForLater, reload, reloadSetup, t]);
+  }, [engineQueue, view, revision, updatesError, status, setupRevision, setupError, waitingForLater, reload, reloadSetup]);
 
   useEffect(() => {
     const origin = focusAfterLater.current;
@@ -323,19 +317,49 @@ export default function ShellNotices() {
       {engineProblems.map(([id, refusal]) => {
         const close = { label: t("a11y.close"), run: () => useEngineOffers.getState().drop(id) };
         const retry = { label: t("shell.problem.retry"), run: () => queueEngines([id]) };
-        switch (refusal.code) {
-          case "engine_in_use":
-          case "engine_incompatible":
-          case "unknown_build":
-            return <Problem key={id} role="status" className={notice} problem={refusal} actions={[close]} />;
-          case "held":
-            return <Problem key={id} role="status" className={notice} problem={refusal} actions={[engineSettings, close]} />;
-          case "offline":
-            return <Problem key={id} role="status" className={notice} problem={refusal} actions={[networkSettings, close]} />;
-          default:
-            return <Problem key={id} role={refusal.code === "engine_busy" ? "status" : "alert"} className={notice} problem={refusal}
-              actions={engines.some((offer) => offer.id === id) ? [retry, close] : [close]} />;
+        let actions = engines.some((offer) => offer.id === id) ? [retry, close] : [close];
+        let role: "alert" | "status" = "alert";
+        const name = refusal.name ?? id;
+        let text = refusal.text;
+        if (refusal.downloadStatus) {
+          const detail = text || (refusal.downloadStatus === "paused"
+            ? t("shell.update.enginePaused") : t("shell.update.engineStopped"));
+          text = t("shell.update.engineFailed", { name, detail });
+        } else {
+          switch (refusal.code) {
+            case "download_unconfirmed":
+              text = t("shell.update.engineUnconfirmed", { name });
+              break;
+            case "engine_busy":
+              role = "status";
+              break;
+            case "engine_in_use":
+              role = "status";
+              actions = [close];
+              break;
+            case "engine_incompatible":
+              text = t("shell.update.incompatible", { name });
+              role = "status";
+              actions = [close];
+              break;
+            case "unknown_build":
+              text = t("shell.update.unknownBuild", { name });
+              role = "status";
+              actions = [close];
+              break;
+            case "held":
+              text = t("shell.update.held", { name });
+              role = "status";
+              actions = [engineSettings, close];
+              break;
+            case "offline":
+              text = t("shell.update.offline");
+              role = "status";
+              actions = [networkSettings, close];
+              break;
+          }
         }
+        return <Problem key={id} role={role} className={notice} problem={{ text, code: refusal.code }} actions={actions} />;
       })}
       {postponeProblems.map(([id, refusal]) => {
         const close = { label: t("a11y.close"), run: () => setLaterProblems((previous) =>

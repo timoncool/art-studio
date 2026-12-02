@@ -2,7 +2,7 @@ import type { TFunction } from "i18next";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { ApiError, BASE, coded, postCoded, sendCoded, type DownloadJob, type SetupStatus } from "./api";
-import type { OfferQueue } from "./engineOffers";
+import type { EngineRefusal, OfferQueue } from "./engineOffers";
 import { shown, type Shown } from "./errorText";
 
 /** A read the window makes by itself to keep a screen current: the hub counts it as no feature. */
@@ -82,7 +82,7 @@ export const useEngineOffers = create<OfferQueue & {
   claim: (id: string, before: OfferQueue, next: OfferQueue) => boolean;
   started: (id: string, downloadId: string) => void;
   wait: (id: string) => void;
-  refuse: (id: string, problem: Shown) => void;
+  refuse: (id: string, problem: EngineRefusal) => void;
   drop: (id: string) => void;
 }>((set, get) => ({
   queue: [],
@@ -126,8 +126,22 @@ export function checkOutcome(asked: number | null, view: UpdatesView | null): "c
   return null;
 }
 export const installUpdate = () => postCoded<{ installing: boolean }>("/updates/install", {});
-export const postponeUpdate = (id: string) => postCoded<unknown>("/updates/postpone", { id });
-export const seenNews = () => postCoded<unknown>("/updates/seen", {});
+
+// Both routes read and replace the same update record.
+let latestUpdateWrite: Promise<unknown> | null = null;
+function writeUpdate(path: string, body: object): Promise<unknown> {
+  const send = () => postCoded<unknown>(path, body);
+  const request = latestUpdateWrite ? latestUpdateWrite.then(send, send) : send();
+  latestUpdateWrite = request;
+  const finished = () => {
+    if (latestUpdateWrite === request) latestUpdateWrite = null;
+  };
+  void request.then(finished, finished);
+  return request;
+}
+
+export const postponeUpdate = (id: string) => writeUpdate("/updates/postpone", { id });
+export const seenNews = () => writeUpdate("/updates/seen", {});
 
 export type Crash = { kind: "crash" | "panic"; when: string; code: string | null; module: string | null; detail: string };
 export type CrashAnswer = {
@@ -178,19 +192,21 @@ export function useShell<T>(read: () => Promise<T>, everyMs: number | null = nul
     setTick(revision);
     return revision;
   }, []);
+  const poll = useCallback(() => {
+    if (finished.current === requested.current) reload();
+  }, [reload]);
   useEffect(() => {
     if (!enabled) return;
     window.addEventListener(SHELL_CHANGED, reload);
-    const timer = everyMs === null ? null : window.setInterval(() => {
-      if (finished.current === requested.current) reload();
-    }, everyMs);
+    const timer = everyMs === null ? null : window.setInterval(poll, everyMs);
     return () => {
       window.removeEventListener(SHELL_CHANGED, reload);
       if (timer !== null) window.clearInterval(timer);
     };
-  }, [enabled, everyMs, reload]);
+  }, [enabled, everyMs, poll, reload]);
   useEffect(() => {
     if (!enabled) return;
+    finished.current = null;
     let live = true;
     const current = () => live && requested.current === tick;
     read().then(
@@ -209,7 +225,7 @@ export function useShell<T>(read: () => Promise<T>, everyMs: number | null = nul
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, tick]);
-  return { value: answer?.value ?? null, revision: answer?.revision ?? null, error, reload };
+  return { value: answer?.value ?? null, revision: answer?.revision ?? null, error, reload, poll };
 }
 
 
