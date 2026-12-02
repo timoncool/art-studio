@@ -31,6 +31,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **Generation progress:** See available time estimates in the viewer, launch control and queue. A failed or cancelled next result leaves the previous picture available.
 - **Interrupted downloads:** Open Network settings from a download stopped by offline mode and resume the same download.
 - **Model download queue:** Stop active and queued downloads as a group. Models keeps completed entries and shows when it is saving model information.
+- **Style previews:** The picker shows a picture when its model matches the model selected in Create.
 - **Image sizing:** The size menu starts with published Krea 2 Turbo and FLUX.3 Klein presets. Whole-image edits without an explicit size keep source proportions within about 4 MP and the model limits.
 
 - **Library viewer:** Keep the open image during refresh. After deletion, move to the next available image. When the window narrows, the image stays centered and the details panel folds away.

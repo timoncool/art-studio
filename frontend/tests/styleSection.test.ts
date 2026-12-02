@@ -56,6 +56,16 @@ describe("the picture of a style", () => {
     expect(coverState(style("a", { has_cover: true, cover: { model: "m2", subject: "s" } }), "m1")).toBe("other_model");
     expect(coverState(style("a", { preview_error: { job: "j", code: "x", detail: "d" } }), "m1")).toBe("failed");
   });
+  it("needs both a selected model and provenance before treating an existing cover as ready", () => {
+    const legacy = style("legacy", { has_cover: true });
+    const known = style("known", { has_cover: true, cover: { model: "m1", subject: "s" } });
+    const blank = style("blank", { has_cover: true, cover: { model: "", subject: "s" } });
+    expect(coverState(legacy, "m1")).toBe("none");
+    expect(coverState(blank, "m1")).toBe("none");
+    expect(coverState(known, undefined)).toBe("none");
+    expect(toRender([legacy, known, blank], "m1").map((one) => one.id)).toEqual(["legacy", "blank"]);
+  });
+
   it("is made again for the styles that have none or one of another model, not for those being made", () => {
     const styles = [style("a"), style("b", { preview_job: "j" }), style("c", { has_cover: true, cover: { model: "m1", subject: "s" } }), style("d", { has_cover: true, cover: { model: "m2", subject: "s" } })];
     expect(toRender(styles, "m1").map((one) => one.id)).toEqual(["a", "d"]);
