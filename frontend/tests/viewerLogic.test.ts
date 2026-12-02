@@ -1,4 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
+import { describe, expect, it, vi } from "vitest";
+import Lightbox from "../src/components/viewer/Lightbox";
+import en from "../src/locales/en.json";
 import { appliedRows, differenceOf, dividerAt, moveDivider, pngText, sameShape, ViewerError } from "../src/components/viewer/viewerLogic";
 import { isOriginalKey, keyAction } from "../src/components/viewer/lightboxLogic";
 import type { Work } from "../src/lib/art";
@@ -149,5 +155,118 @@ describe("pngText", () => {
     const read = pngText(png(chunk("iTXt", [...text("Other"), 0, 1, 0, 0, 0, 9]), itxt("parameters", "a lake")));
     expect(read.compressed).toEqual(["Other"]);
     expect(read.text.parameters).toBe("a lake");
+  });
+});
+
+describe("the viewer when its area resizes", () => {
+  it("recentres a 64px picture at the same fitted scale and retains an explicit zoom", async () => {
+    let resizeArea: (() => void) | undefined;
+    let width = 1100;
+    let height = 700;
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("ResizeObserver", class {
+      private readonly callback: () => void;
+      constructor(callback: () => void) {
+        this.callback = callback;
+      }
+      observe(target: Element) {
+        if (target.classList.contains("lx-area")) resizeArea = this.callback;
+      }
+      unobserve() {}
+      disconnect() {}
+    });
+    const clientWidth = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+    const clientHeight = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => height);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      const i18n = createInstance();
+      await i18n.init({ resources: { en: { translation: en } }, lng: "en" });
+      const item = { id: "a", prompt: "Amber", width: 64, height: 64, remote: { file: "/a.png", thumb: "/a-thumb.png" } };
+      await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(Lightbox, {
+        items: [item], currentId: item.id, onChange: () => {}, onClose: () => {},
+      }))));
+      const transform = () => document.querySelector<HTMLElement>(".lx-area .react-transform-component")?.style.transform;
+      await act(async () => resizeArea!());
+      expect(transform()).toBe("translate(518px, 334px) scale(1)");
+      width = 375;
+      height = 650;
+      await act(async () => resizeArea!());
+      expect(transform()).toBe("translate(155.5px, 309px) scale(1)");
+      const scaleButton = document.querySelector<HTMLButtonElement>(".lx-pct")!;
+      const zoomIn = document.querySelector<HTMLButtonElement>('.lx-toolbar button[aria-label="Zoom in"]')!;
+      await act(async () => zoomIn.click());
+      expect(scaleButton.textContent).toBe("120%");
+      expect(scaleButton.getAttribute("aria-label")).toBe("Fit to the window");
+      width = 320;
+      await act(async () => resizeArea!());
+      expect(scaleButton.textContent).toBe("120%");
+      expect(transform()).toContain("translate(121.6px,");
+      await act(async () => {
+        scaleButton.click();
+        await vi.waitFor(() => expect(transform()).toBe("translate(128px, 309px) scale(1)"));
+      });
+      expect(scaleButton.getAttribute("aria-label")).toBe("Actual size (100 %)");
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      clientWidth.mockRestore();
+      clientHeight.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("closes default Details at the overlay breakpoint and leaves focus on Parameters", async () => {
+    const originalWidth = window.innerWidth;
+    window.innerWidth = 1440;
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      const i18n = createInstance();
+      await i18n.init({ resources: { en: { translation: en } }, lng: "en" });
+      const item = { id: "a", prompt: "Amber", width: 64, height: 64, remote: { file: "/a.png", thumb: "/a-thumb.png" } };
+      await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(Lightbox, {
+        items: [item], currentId: item.id, onChange: () => {}, onClose: () => {},
+      }))));
+      const trigger = document.querySelector<HTMLButtonElement>('.lx-toolbar button[aria-label="Parameters"]')!;
+      const panel = () => document.querySelector(".lx-panel");
+      const resize = (width: number) => act(async () => {
+        window.innerWidth = width;
+        window.dispatchEvent(new Event("resize"));
+      });
+      const focusInPanel = () => panel()!.querySelector<HTMLButtonElement>("button")!.focus();
+      expect(panel()).not.toBeNull();
+      await resize(1100);
+      expect(panel()).not.toBeNull();
+      focusInPanel();
+      await resize(1099);
+      expect(panel()).toBeNull();
+      expect(trigger.getAttribute("aria-pressed")).toBe("false");
+      expect(document.activeElement).toBe(trigger);
+
+      await act(async () => trigger.click());
+      expect(panel()).not.toBeNull();
+      await resize(375);
+      expect(panel()).not.toBeNull();
+      focusInPanel();
+      await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "i", code: "KeyI", bubbles: true, cancelable: true })));
+      expect(panel()).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+
+      await resize(1440);
+      expect(panel()).not.toBeNull();
+      await act(async () => trigger.click());
+      await resize(375);
+      await resize(1440);
+      expect(panel()).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      window.innerWidth = originalWidth;
+      vi.unstubAllGlobals();
+    }
   });
 });
