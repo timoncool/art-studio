@@ -8,7 +8,7 @@ import { HELP_TOPICS } from "../../lib/helpTopics";
 import { pageZoom, UI_SCALE_EVENT } from "../../lib/uiScale";
 import LayoutMenu from "./LayoutMenu";
 import { OPEN_HELP_EVENT, OPEN_SETTINGS_EVENT, SECTION_LABEL, SETTINGS_SECTIONS, openKeys } from "../../lib/settingsNav";
-import { keyLabel, runHandler, useKeymap, withKey } from "../../lib/keyStore";
+import { isPaletteOpen, keyLabel, runHandler, useKeymap, withKey } from "../../lib/keyStore";
 import { JOURNAL_CHANGED, bridgeError, takeArgs, textArg, useBridgeCommand, useChanged } from "../../lib/mcpBridge";
 import { errorText } from "../../lib/errorText";
 import { useCommands, type Command } from "../../lib/commands";
@@ -224,7 +224,10 @@ export default function TopBar() {
       <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
         <div id="dock-slot" className="flex items-center gap-2 shrink-0" />
         {ready && (
-          <button type="button" onClick={() => runHandler("palette")} title={withKey(t("palette.title"), "palette")} aria-label={t("palette.title")}
+          <button type="button" onClick={(event) => {
+            if (!isPaletteOpen()) event.currentTarget.focus({ preventScroll: true });
+            runHandler("palette");
+          }} title={withKey(t("palette.title"), "palette")} aria-label={t("palette.title")}
             className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-border)] px-2 py-1 text-[11px] text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors">
             <Search size={13} /><kbd className="mono">{keyLabel("palette")}</kbd>
           </button>

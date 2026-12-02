@@ -13,5 +13,6 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Fixed
 
+- **Command palette:** Closing it restores keyboard focus to its opener or keeps the focus set by the selected command.
 - **Desktop updates** refresh the interface from the installed package even when files have the same size and older timestamps.
 - **Negative prompts at CFG 1:** The Create form explains why the engine ignores the negative prompt and keeps the text for when guidance changes.

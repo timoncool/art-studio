@@ -13,9 +13,20 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   const all = useAllCommands();
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
+  const dialog = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   useEscapeLayer(onClose);
-  useEffect(() => { input.current?.focus(); }, []);
+  useEffect(() => {
+    const opener = document.activeElement;
+    const surface = dialog.current;
+    input.current?.focus();
+    return () => {
+      if (!(opener instanceof HTMLElement) || opener === document.body || !opener.isConnected) return;
+      const focused = document.activeElement;
+      // A command can already have moved focus into the underlying page.
+      if (focused === document.body || surface?.contains(focused)) opener.focus({ preventScroll: true });
+    };
+  }, []);
   const { overrides } = useKeymap();
   const keysOfCommand = useCallback((c: Command) => {
     const def = c.action !== undefined ? mustAction(c.action) : actionOf(c.id);
@@ -49,7 +60,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   });
   const view = (
     <div className="fixed inset-0 z-[80] flex items-start justify-center bg-black/40 px-4 pt-[12vh]" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={t("palette.title")} onClick={(e) => e.stopPropagation()}
+      <div ref={dialog} role="dialog" aria-modal="true" aria-label={t("palette.title")} onClick={(e) => e.stopPropagation()}
         className="w-[min(94vw,560px)] rounded-xl glass-panel anim-pop overflow-hidden">
         <div className="flex items-center gap-2 px-3 py-2.5 border-b border-[var(--color-border)]">
           <Search size={15} className="text-[var(--color-muted)]" />
