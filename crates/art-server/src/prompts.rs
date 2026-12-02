@@ -37,9 +37,9 @@ pub(crate) struct Ask<'a> {
     pub(crate) prompt: &'a str,
     pub(crate) negative: Option<&'a str>,
     pub(crate) styles: &'a [String],
-    /// The model takes a negative prompt. When it does not, the negative parts of the styles are left out and
-    /// the answer names the styles that lost one; a negative the person typed is still the model's to refuse.
-    pub(crate) takes_negative: bool,
+    /// With no model, a standalone prompt keeps the full text of its styles.
+    pub(crate) family: Option<&'a art_engine_api::Family>,
+    pub(crate) guidance: Option<f32>,
 }
 
 /// The text one picture is made from.
@@ -122,7 +122,13 @@ impl Prompts {
         let negative = ask.negative.filter(|negative| !negative.trim().is_empty()).map(|negative| parse(negative, false)).transpose()?;
         let mut chosen = self.styles.resolve(ask.styles)?;
         let mut dropped = Vec::new();
-        if !ask.takes_negative {
+        // A recipe override wins, then the last style that sets CFG, then the model default.
+        // Use the same resolved styles for their settings and text.
+        let drop_style_negative = ask.family.is_some_and(|family| {
+            let style_guidance = || chosen.iter().rev().find_map(|style| style.params.get("guidance")?.as_f64().map(|value| value as f32));
+            !family.caps.negative_prompt || ask.guidance.or_else(style_guidance).or(family.defaults.guidance) == Some(1.0)
+        });
+        if drop_style_negative {
             for style in &mut chosen {
                 if style.negative.take().is_some_and(|text| !text.trim().is_empty()) {
                     dropped.push(style.id.clone());
@@ -209,7 +215,7 @@ mod tests {
     }
 
     fn ask<'a>(prompt: &'a str, styles: &'a [String]) -> Ask<'a> {
-        Ask { prompt, negative: None, styles, takes_negative: true }
+        Ask { prompt, negative: None, styles, family: None, guidance: None }
     }
 
     fn style(prompts: &Prompts, name: &str, prompt: &str, negative: Option<&str>) -> String {
@@ -266,14 +272,14 @@ mod tests {
         let sharp = style(&prompts, "Sharp", "{prompt}, sharp focus", None);
         let tail = style(&prompts, "Tail", "masterpiece", Some("{prompt}, blur"));
         let both = [ink.clone(), sharp.clone()];
-        let asked = Ask { prompt: "a {cat|cat} # c", negative: Some("bad hands"), styles: &both, takes_negative: true };
+        let asked = Ask { prompt: "a {cat|cat} # c", negative: Some("bad hands"), styles: &both, family: None, guidance: None };
         let made = prompts.launches(&asked, &[3]).unwrap().remove(0);
         assert_eq!(made.prompt, "ink drawing of a cat, sharp focus");
         assert_eq!(made.negative.as_deref(), Some("bad hands, color"), "a style negative without a slot follows the typed one");
         assert_eq!(made.template.as_deref(), Some("a {cat|cat}"));
 
         let all = [ink, sharp, tail];
-        let asked = Ask { prompt: "a cat", negative: Some("bad hands"), styles: &all, takes_negative: true };
+        let asked = Ask { prompt: "a cat", negative: Some("bad hands"), styles: &all, family: None, guidance: None };
         let made = prompts.launches(&asked, &[3]).unwrap().remove(0);
         assert_eq!(made.prompt, "ink drawing of a cat, sharp focus, masterpiece");
         assert_eq!(made.negative.as_deref(), Some("bad hands, color, blur"));
