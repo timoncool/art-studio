@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Images, Loader2, Sparkles, Trash2 } from "lucide-react";
 import { art, type WorkSummary } from "../../lib/art";
@@ -11,6 +11,7 @@ import { recallSections } from "../create/sections";
 import FaultNote from "../create/prompt/FaultNote";
 import { faultOf, type Fault } from "../create/prompt/faults";
 import { useLibraryNav } from "./libraryNav";
+import { GALLERY_SIZES, galleryThumbWidth, storedGalleryPreferences, storeGalleryPreferences, type GalleryPreferences } from "./galleryPreferences";
 import { askPromptFocus } from "../create/promptFocus";
 import Lightbox from "../viewer/Lightbox";
 import { itemOfWork } from "../viewer/lightboxLogic";
@@ -82,7 +83,11 @@ function LibraryActions({ work, onGone }: { work: WorkSummary; onGone: (id: stri
 }
 
 export default function LibraryScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const [preferences, setPreferences] = useState(storedGalleryPreferences);
+  const number = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
+  const dimensionPrefix = useId();
+  const thumbWidth = galleryThumbWidth(preferences.size, window.devicePixelRatio);
   const [{ works, next, viewing }, setLibrary] = useState<Library>({ works: [], next: null, viewing: null });
   const [loadState, setLoadState] = useState<LoadState>({ phase: "loading" });
   const pageRequest = useRef<Set<string> | null>(null);
@@ -169,20 +174,53 @@ export default function LibraryScreen() {
     if (viewing || !opener.current) return;
     const button = opener.current;
     opener.current = null;
-    if (!button.isConnected) (screen.current?.querySelector<HTMLButtonElement>(".lb-tile") ?? screen.current)?.focus();
+    const target = button.isConnected ? button : screen.current?.querySelector<HTMLButtonElement>(".lb-tile") ?? screen.current;
+    target?.focus();
   }, [viewing]);
+  const changePreferences = (changed: GalleryPreferences) => {
+    setPreferences(changed);
+    storeGalleryPreferences(changed);
+  };
   const empty = works.length === 0;
   const loadingMore = loadState.phase === "loading" && loadState.before !== undefined;
   const failedMore = loadState.phase === "failed" && loadState.before !== undefined;
 
   return (
     <div className="lb-screen" ref={screen} tabIndex={-1}>
-      {!empty && <div className="lb-grid">
-        {works.map((work) => (
-          <button key={work.id} type="button" className="lb-tile" title={work.prompt} aria-label={work.prompt || t("library.title")} onClick={(event) => openWork(work.id, event.currentTarget)}>
-            <img src={art.thumbUrl(work.id, 384)} alt="" loading="lazy" />
-          </button>
-        ))}
+      <details className="lb-gallery-settings">
+        <summary>{t("library.gallery.settings")}</summary>
+        <div className="lb-gallery-fields">
+          <label>
+            {t("library.gallery.size")}
+            <select value={preferences.size} onChange={(event) => {
+              const size = GALLERY_SIZES.find((option) => option === Number(event.currentTarget.value));
+              if (size !== undefined) changePreferences({ ...preferences, size });
+            }}>
+              {GALLERY_SIZES.map((size) => <option key={size} value={size}>{number.format(size)}</option>)}
+            </select>
+          </label>
+          <label>
+            {t("library.gallery.aspect")}
+            <select value={preferences.aspect} onChange={(event) => {
+              const aspect = event.currentTarget.value;
+              if (aspect === "square" || aspect === "natural") changePreferences({ ...preferences, aspect });
+            }}>
+              <option value="square">{t("library.gallery.square")}</option>
+              <option value="natural">{t("library.gallery.natural")}</option>
+            </select>
+          </label>
+        </div>
+      </details>
+      {!empty && <div className="lb-grid" data-aspect={preferences.aspect} style={{ "--lb-tile-size": `${preferences.size}px` } as CSSProperties}>
+        {works.map((work) => {
+          const dimensionId = `${dimensionPrefix}-${encodeURIComponent(work.id)}`;
+          return (
+            <button key={work.id} type="button" className="lb-tile" title={work.prompt} aria-label={work.prompt || t("library.title")} aria-describedby={dimensionId} onClick={(event) => openWork(work.id, event.currentTarget)}>
+              <img src={art.thumbUrl(work.id, thumbWidth)} width={work.width} height={work.height} alt="" loading="lazy" />
+              <span id={dimensionId} className="lb-tile-size">{`${number.format(work.width)} × ${number.format(work.height)}`}</span>
+            </button>
+          );
+        })}
       </div>}
       {askFault && <div className="lb-feedback">
         <p className="lb-problem" role="alert">{t("library.readFailed")} <span className="mono">[{askFault.fault.code}]</span></p>
@@ -207,7 +245,10 @@ export default function LibraryScreen() {
         type="button"
         className="lb-act lb-more"
         aria-disabled={loadState.phase === "loading" || (loadState.phase === "failed" && !failedMore)}
-        onClick={() => { if (loadState.phase === "ready" || failedMore) load(next); }}
+        onClick={() => {
+          if (loadState.phase === "ready") load(next);
+          else if (failedMore) load(loadState.before);
+        }}
       >
         {loadingMore ? <span className="lb-inline" role="status"><Loader2 size={16} className="lb-spinner" aria-hidden="true" />{t("models.loadingMore")}</span>
           : t(failedMore ? "models.error.retry" : "library.more")}

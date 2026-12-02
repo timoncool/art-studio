@@ -1,8 +1,15 @@
 .lb-screen { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: clamp(12px, 2.2vw, 32px); scroll-padding: 12px; display: flex; flex-direction: column; gap: clamp(12px, 1.7vw, 24px); }
-.lb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(112px, 16vw, 200px)), 1fr)); gap: clamp(8px, 1vw, 12px); }
-.lb-tile { display: block; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: var(--color-surface-2); outline: 2px solid transparent; outline-offset: 2px; transition: transform 200ms var(--ease-out), outline-color 200ms; }
+.lb-gallery-settings { align-self: start; max-width: 100%; color: var(--color-text); font-size: 13.5px; }
+.lb-gallery-settings summary { min-height: 32px; padding-block: 6px; cursor: pointer; }
+.lb-gallery-fields { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-block: 6px; }
+.lb-gallery-fields label { display: grid; min-width: 0; gap: 4px; color: var(--color-muted); }
+.lb-gallery-fields select { max-width: 100%; min-height: 36px; padding: 4px 8px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); color: var(--color-text); }
+.lb-grid { display: grid; grid-template-columns: repeat(auto-fill, min(100%, var(--lb-tile-size))); align-items: start; gap: clamp(8px, 1vw, 12px); }
+.lb-tile { display: block; border-radius: 12px; overflow: hidden; background: var(--color-surface-2); outline: 2px solid transparent; outline-offset: 2px; transition: transform 200ms var(--ease-out), outline-color 200ms; }
 .lb-tile:hover { transform: translateY(-2px); outline-color: var(--color-accent); }
-.lb-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lb-tile img { display: block; width: 100%; height: auto; object-fit: contain; }
+.lb-grid[data-aspect="square"] .lb-tile img { aspect-ratio: 1; object-fit: cover; }
+.lb-tile-size { display: block; padding: 4px; color: var(--color-muted); font-size: 11px; overflow-wrap: anywhere; }
 .lb-more { align-self: center; }
 
 .lb-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; color: var(--color-muted); padding: clamp(12px, 3vw, 32px); }
