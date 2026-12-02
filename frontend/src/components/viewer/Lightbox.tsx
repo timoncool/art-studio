@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type Ref, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -20,16 +20,17 @@ import type { RecallPart } from "../create/createLogic";
 import type { CompareMode } from "./viewerLogic";
 import "./lightbox.css";
 
-type PictureApi = { zoomIn: () => void; zoomOut: () => void; fit: () => void; actual: () => void; toggle: () => void };
+type PictureApi = { zoomIn: () => void; zoomOut: () => void; fit: () => void; actual: () => void };
+type PictureScale = { value: number; zoomed: boolean };
 type Box = { w: number; h: number };
 
 const thumbOf = (item: LightboxItem) => item.remote?.thumb ?? art.thumbUrl(item.id, 192);
 
-const WIDE_WINDOW = 1100;
+const DETAILS_OVERLAY = "(max-width: 1099px)";
 const LINE_PIXELS = 33;
 const PAGE_PIXELS = 800;
 
-function Picture({ item, setScale, ref }: { item: LightboxItem; setScale: (scale: number) => void; ref: Ref<PictureApi> }) {
+function Picture({ item, setScale, ref }: { item: LightboxItem; setScale: Dispatch<SetStateAction<PictureScale>>; ref: Ref<PictureApi> }) {
   const { t } = useTranslation();
   const area = useRef<HTMLDivElement>(null);
   const zoom = useRef<ReactZoomPanPinchContentRef>(null);
@@ -51,7 +52,11 @@ function Picture({ item, setScale, ref }: { item: LightboxItem; setScale: (scale
   useLayoutEffect(() => {
     const el = area.current;
     if (!el) return;
-    const observer = new ResizeObserver(() => setRoom({ w: el.clientWidth, h: el.clientHeight }));
+    const observer = new ResizeObserver(() => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      setRoom((previous) => previous?.w === w && previous.h === h ? previous : { w, h });
+    });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -99,7 +104,7 @@ function Picture({ item, setScale, ref }: { item: LightboxItem; setScale: (scale
     if (toggleTarget(v.scale, v.f) === "fit") toFit(150);
     else toActual(cx, cy);
   };
-  useImperativeHandle(ref, () => ({ zoomIn: () => step(1), zoomOut: () => step(-1), fit: () => toFit(150), actual: () => toActual(), toggle: () => toggle() }));
+  useImperativeHandle(ref, () => ({ zoomIn: () => step(1), zoomOut: () => step(-1), fit: () => toFit(150), actual: () => toActual() }));
 
   useEffect(() => {
     const el = area.current;
@@ -116,15 +121,26 @@ function Picture({ item, setScale, ref }: { item: LightboxItem; setScale: (scale
     return () => el.removeEventListener("wheel", onWheel);
   });
 
-  const refit = useEffectEvent((previous: number) => {
+  const align = useEffectEvent((previousFit: number) => {
     const v = view();
-    if (v && (v.scale <= previous * 1.001 || v.scale < fit)) toFit(0);
+    if (!v) return;
+    const scale = v.scale <= previousFit * 1.001 ? v.f : Math.max(v.scale, v.f);
+    const x = clampPan(v.positionX, v.d.w * scale, v.r.w, ROOM.left, ROOM.right);
+    const y = clampPan(v.positionY, v.d.h * scale, v.r.h, ROOM.top, ROOM.bottom);
+    if (scale !== v.scale || x !== v.positionX || y !== v.positionY) {
+      void v.api.setTransform(x, y, scale, 0);
+    } else {
+      onTransform(scale, v.f);
+    }
   });
-  useEffect(() => {
-    const previous = lastFit.current;
+  const roomWidth = room?.w;
+  const roomHeight = room?.h;
+  const imageWidth = dims?.w;
+  const imageHeight = dims?.h;
+  useLayoutEffect(() => {
+    align(lastFit.current);
     lastFit.current = fit;
-    if (previous !== fit) refit(previous);
-  }, [fit]);
+  }, [fit, roomWidth, roomHeight, imageWidth, imageHeight]);
 
   const arrived = useCallback((img: HTMLImageElement) => {
     setLoaded(true);
@@ -134,10 +150,12 @@ function Picture({ item, setScale, ref }: { item: LightboxItem; setScale: (scale
     if (img && img.complete && img.naturalWidth > 0) arrived(img);
   }, [arrived]);
 
-  const onTransform = (scale: number) => {
-    setScale(Math.round(scale * 1000) / 1000);
-    setZoomed(scale > fit * 1.001);
-  };
+  function onTransform(scale: number, fittedScale: number) {
+    const aboveFit = scale > fittedScale * 1.001;
+    const value = Math.round(scale * 1000) / 1000;
+    setScale((previous) => previous.value === value && previous.zoomed === aboveFit ? previous : { value, zoomed: aboveFit });
+    setZoomed(aboveFit);
+  }
 
   return (
     <div
@@ -163,8 +181,9 @@ function Picture({ item, setScale, ref }: { item: LightboxItem; setScale: (scale
           panning={{ disabled: !zoomed, velocityDisabled: true }}
           velocityAnimation={{ disabled: true }}
           zoomAnimation={{ size: 0 }}
-          onInit={(api) => onTransform(api.state.scale)}
-          onTransform={(_api, state) => onTransform(state.scale)}
+          autoAlignment={{ animationTime: 0 }}
+          onInit={(api) => onTransform(api.state.scale, fit)}
+          onTransform={(_api, state) => onTransform(state.scale, live.current.fit)}
         >
           <TransformComponent wrapperStyle={{ width: "100%", height: "100%" }} contentStyle={{ width: dims.w, height: dims.h, position: "relative" }}>
             {!loaded && <img className="lx-thumb" src={thumbOf(item)} referrerPolicy="no-referrer" alt="" draggable={false} />}
@@ -256,9 +275,13 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   const missing = item === undefined;
   const root = useRef<HTMLDivElement>(null);
   const picture = useRef<PictureApi>(null);
-  const [panel, setPanel] = useState(() => window.innerWidth >= WIDE_WINDOW);
+  const parametersButton = useRef<HTMLButtonElement>(null);
+  const [narrow, setNarrow] = useState(() => window.matchMedia(DETAILS_OVERLAY).matches);
+  const [widePanel, setWidePanel] = useState(true);
+  const [narrowPanel, setNarrowPanel] = useState(false);
+  const panel = narrow ? narrowPanel : widePanel;
   const [full, setFull] = useState(false);
-  const [scale, setScale] = useState(1);
+  const [scale, setScale] = useState<PictureScale>({ value: 1, zoomed: false });
   const [compare, setCompare] = useState(startCompare);
   const [mode, setMode] = useState<CompareMode>("curtain");
   const [chosen, setChosen] = useState<string | null>(null);
@@ -303,6 +326,32 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
     return () => {
       if (before instanceof HTMLElement) before.focus();
     };
+  }, []);
+
+  function restorePanelFocus() {
+    if (root.current?.querySelector(".lx-panel")?.contains(document.activeElement)) {
+      parametersButton.current?.focus({ preventScroll: true });
+    }
+  }
+
+  function setPanel(shown: boolean) {
+    if (!shown) restorePanelFocus();
+    if (narrow) setNarrowPanel(shown);
+    else setWidePanel(shown);
+  }
+
+  const onPanelLayout = useEffectEvent((matches: boolean) => {
+    if (matches || !widePanel) restorePanelFocus();
+    setNarrowPanel(false);
+    setNarrow(matches);
+  });
+
+  useEffect(() => {
+    const query = window.matchMedia(DETAILS_OVERLAY);
+    const sync = () => onPanelLayout(query.matches);
+    query.addEventListener("change", sync);
+    sync();
+    return () => query.removeEventListener("change", sync);
   }, []);
 
   useEffect(() => {
@@ -377,7 +426,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
         case "zoomOut": picture.current?.zoomOut(); break;
         case "fit": picture.current?.fit(); break;
         case "actual": picture.current?.actual(); break;
-        case "panel": setPanel((shown) => !shown); break;
+        case "panel": setPanel(!panel); break;
         case "compare": openCompare(); break;
         case "strip": setStrip((shown) => !shown); break;
         case "upscale": upscale(); break;
@@ -399,7 +448,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
     { id: "viewer.compare", action: "viewer-compare", label: t("viewer.compare.toggle"), group: t("viewer.title"), run: () => openCompare() },
     ...(["curtain", "flicker", "difference"] as const).map((one) => ({ id: `viewer.compare.${one}`, label: t(`viewer.compare.${one}`), group: t("viewer.title"), run: () => openCompare(one) })),
     { id: "viewer.strip", action: "viewer-strip", label: t("viewer.strip.toggle"), group: t("viewer.title"), run: () => setStrip((shown) => !shown) },
-    { id: "viewer.panel", action: "viewer-panel", label: t("viewer.parameters"), group: t("viewer.title"), run: () => setPanel((shown) => !shown) },
+    { id: "viewer.panel", action: "viewer-panel", label: t("viewer.parameters"), group: t("viewer.title"), run: () => setPanel(!panel) },
     { id: "viewer.strip.show", action: "viewer-strip", label: t("keys.showPanel", { name: t("viewer.strip.toggle") }), group: t("viewer.title"), run: () => setStrip(true) },
     { id: "viewer.panel.show", action: "viewer-panel", label: t("keys.showPanel", { name: t("viewer.parameters") }), group: t("viewer.title"), run: () => setPanel(true) },
     { id: "viewer.upscale", action: "viewer-upscale", label: t("create.upscale"), group: t("viewer.title"), run: upscale, disabled: !steps?.upscale || !!upscaleWhy },
@@ -407,6 +456,8 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   ]);
 
   if (!item) return null;
+  const scaleAction = scale.zoomed ? "viewer-fit" : "viewer-actual";
+  const scaleLabel = t(`keys.action.${scaleAction}`);
   const refuse = (reason: string) => (event: { preventDefault: () => void }) => { event.preventDefault(); setSay(reason); };
   return createPortal(
     <div ref={root} className={`lx-overlay${panel ? " with-panel" : ""}`} role="dialog" aria-modal="true" aria-label={item.prompt || t("viewer.title")} tabIndex={-1}>
@@ -421,12 +472,12 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
           )}
           {steps && !item.remote && (
             <div className="lx-steps" role="toolbar" aria-label={t("viewer.steps.title")}>
-              <button type="button" className="lx-step" aria-disabled={!steps.upscale || !!upscaleWhy} title={upscaleWhy ? t(upscaleWhy) : steps.upscale ? withKey(t("create.upscale"), "viewer-upscale") : t("viewer.steps.openInCreate")} onClick={upscale}><Maximize2 size={16} /><span>{t("create.upscale")}</span></button>
-              <button type="button" className="lx-step" aria-disabled="true" title={t("viewer.steps.stage5")} onClick={refuse(t("viewer.steps.stage5"))}><SquareDashedMousePointer size={16} /><span>{t("viewer.steps.editCanvas")}</span></button>
-              <button type="button" className="lx-step" aria-disabled="true" title={t("viewer.steps.referenceSoon")} onClick={refuse(t("viewer.steps.referenceSoon"))}><ImageIcon size={16} /><span>{t("viewer.steps.asReference")}</span></button>
-              <button type="button" className="lx-step" aria-disabled="true" title={t("viewer.steps.stage6")} onClick={refuse(t("viewer.steps.stage6"))}><Expand size={16} /><span>{t("viewer.steps.asControl")}</span></button>
+              <button type="button" className="lx-step" aria-label={t("create.upscale")} aria-disabled={!steps.upscale || !!upscaleWhy} title={upscaleWhy ? t(upscaleWhy) : steps.upscale ? withKey(t("create.upscale"), "viewer-upscale") : t("viewer.steps.openInCreate")} onClick={upscale}><Maximize2 size={16} /><span>{t("create.upscale")}</span></button>
+              <button type="button" className="lx-step" aria-label={t("viewer.steps.editCanvas")} aria-disabled="true" title={t("viewer.steps.stage5")} onClick={refuse(t("viewer.steps.stage5"))}><SquareDashedMousePointer size={16} /><span>{t("viewer.steps.editCanvas")}</span></button>
+              <button type="button" className="lx-step" aria-label={t("viewer.steps.asReference")} aria-disabled="true" title={t("viewer.steps.referenceSoon")} onClick={refuse(t("viewer.steps.referenceSoon"))}><ImageIcon size={16} /><span>{t("viewer.steps.asReference")}</span></button>
+              <button type="button" className="lx-step" aria-label={t("viewer.steps.asControl")} aria-disabled="true" title={t("viewer.steps.stage6")} onClick={refuse(t("viewer.steps.stage6"))}><Expand size={16} /><span>{t("viewer.steps.asControl")}</span></button>
               <div className="lx-menu-wrap" ref={menuBox}>
-                <button type="button" className="lx-step" aria-haspopup="menu" aria-expanded={menu} aria-disabled={!canRepeat} title={canRepeat ? undefined : repeatWhy} onClick={canRepeat ? () => setMenu((open) => !open) : refuse(repeatWhy)}><Repeat2 size={16} /><span>{t("viewer.steps.repeat")}</span></button>
+                <button type="button" className="lx-step" aria-label={t("viewer.steps.repeat")} aria-haspopup="menu" aria-expanded={menu} aria-disabled={!canRepeat} title={canRepeat ? t("viewer.steps.repeat") : repeatWhy} onClick={canRepeat ? () => setMenu((open) => !open) : refuse(repeatWhy)}><Repeat2 size={16} /><span>{t("viewer.steps.repeat")}</span></button>
                 {menu && (
                   <div className="lx-menu" role="menu">
                     {REPEATS.map((one) => (
@@ -441,11 +492,11 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
           <div className="lx-toolbar">
             {!item.remote && <a className="lx-btn" href={art.fileUrl(item.id)} download={`${item.id}.png`} title={t("viewer.download")} aria-label={t("viewer.download")}><Download size={18} /></a>}
             <button type="button" className="lx-btn" title={withKey(t("viewer.zoomOut"), "viewer-zoom-out")} aria-label={t("viewer.zoomOut")} onClick={() => picture.current?.zoomOut()}><ZoomOut size={18} /></button>
-            <button type="button" className="lx-btn lx-pct" title={t("viewer.toggleZoom")} aria-label={t("viewer.toggleZoom")} onClick={() => picture.current?.toggle()}>{`${Math.round(scale * 100)}%`}</button>
+            <button type="button" className="lx-btn lx-pct" title={withKey(scaleLabel, scaleAction)} aria-label={scaleLabel} onClick={() => scale.zoomed ? picture.current?.fit() : picture.current?.actual()}>{`${Math.round(scale.value * 100)}%`}</button>
             <button type="button" className="lx-btn" title={withKey(t("viewer.zoomIn"), "viewer-zoom-in")} aria-label={t("viewer.zoomIn")} onClick={() => picture.current?.zoomIn()}><ZoomIn size={18} /></button>
             <button type="button" className="lx-btn" title={withKey(t("viewer.compare.toggle"), "viewer-compare")} aria-label={t("viewer.compare.toggle")} aria-pressed={compare} onClick={() => openCompare()}><Columns2 size={18} /></button>
             <button type="button" className="lx-btn" title={withKey(t("viewer.strip.toggle"), "viewer-strip")} aria-label={t("viewer.strip.toggle")} aria-pressed={strip} onClick={() => setStrip((shown) => !shown)}><Film size={18} /></button>
-            <button type="button" className="lx-btn" title={withKey(t("viewer.parameters"), "viewer-panel")} aria-label={t("viewer.parameters")} aria-pressed={panel} onClick={() => setPanel((shown) => !shown)}><PanelRight size={18} /></button>
+            <button ref={parametersButton} type="button" className="lx-btn" title={withKey(t("viewer.parameters"), "viewer-panel")} aria-label={t("viewer.parameters")} aria-pressed={panel} onClick={() => setPanel(!panel)}><PanelRight size={18} /></button>
             <button type="button" className="lx-btn" title={withKey(full ? t("viewer.exitFullscreen") : t("viewer.fullscreen"), "fullscreen")} aria-label={full ? t("viewer.exitFullscreen") : t("viewer.fullscreen")} aria-pressed={full} onClick={toggleFull}>{full ? <Minimize size={18} /> : <Maximize size={18} />}</button>
             <button type="button" className="lx-btn" title={t("a11y.close")} aria-label={t("a11y.close")} onClick={onClose}><X size={18} /></button>
           </div>

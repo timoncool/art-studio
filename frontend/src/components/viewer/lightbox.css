@@ -4,7 +4,7 @@
 .lx-overlay :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 
 .lx-column { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.lx-stage { flex: 1; min-height: 0; position: relative; }
+.lx-stage { flex: 1; min-height: 0; position: relative; container-type: inline-size; }
 
 .lx-area { position: absolute; inset: 0; overflow: hidden; animation: lx-scale 160ms var(--ease-out) both; touch-action: none; }
 .lx-area.zoomed { cursor: grab; }
@@ -58,8 +58,10 @@
 }
 
 .lx-film.apart { margin-left: 12px; }
-.lx-steps { position: absolute; top: 12px; left: 12px; z-index: 3; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 12px; background: rgba(0, 0, 0, 0.55); max-width: calc(100% - 360px); flex-wrap: wrap; }
+.lx-steps { position: absolute; top: 12px; left: 12px; z-index: 3; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 12px; background: rgba(0, 0, 0, 0.55); max-width: calc(100% - 400px); flex-wrap: wrap; }
 .lx-step { height: 36px; padding: 0 10px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: rgba(255, 255, 255, 0.85); background: transparent; transition: background 120ms var(--ease-out), color 120ms var(--ease-out); }
+.lx-step > svg { flex: none; }
+.lx-step > span { white-space: nowrap; }
 .lx-step:hover { background: rgba(255, 255, 255, 0.14); color: rgba(255, 255, 255, 1); }
 .lx-step[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 .lx-menu-wrap { position: relative; }
@@ -68,6 +70,19 @@
 .lx-menu button span { flex: 1; }
 .lx-menu button:hover { background: var(--color-surface-2); }
 .lx-menu kbd { font-family: var(--font-mono); font-size: 11px; color: var(--color-muted); }
+@container (max-width: 950px) {
+  .lx-steps { max-width: none; flex-wrap: nowrap; }
+  .lx-step { width: 36px; padding: 0; justify-content: center; }
+  .lx-step > span { display: none; }
+}
+@container (max-width: 620px) {
+  .lx-area:has(~ .lx-steps) { top: 50px; }
+  .lx-steps { top: 62px; }
+  .lx-steps .lx-menu-wrap { position: static; }
+  .lx-toolbar { max-width: calc(100% - 24px); }
+  .lx-toolbar .lx-btn { flex: 0 1 36px; min-width: 28px; }
+  .lx-toolbar .lx-pct { flex: 0 0 48px; padding: 0 4px; }
+}
 .lx-say { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 6; margin: 0; padding: 8px 14px; border-radius: 8px; background: rgba(0, 0, 0, 0.7); font-size: 13px; }
 
 .lx-cmp { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; padding: 56px 24px 72px; background: rgba(0, 0, 0, 0.94); }

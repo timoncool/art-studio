@@ -21,7 +21,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **Interrupted downloads:** Open Network settings from a download stopped by offline mode and resume the same download.
 - **Image sizing:** The size menu starts with published Krea 2 Turbo and FLUX.3 Klein presets. Whole-image edits without an explicit size keep source proportions within about 4 MP and the model limits.
 
-- **Library viewer:** Keep the open image during refresh. After deletion, move to the next available image.
+- **Library viewer:** Keep the open image during refresh. After deletion, move to the next available image. When the window narrows, the image stays centered and the details panel folds away.
 - **Fullscreen through MCP:** The desktop shortcut and MCP control the same window. MCP reports the fullscreen state after the switch.
 
 - **Narrow workspace:** The header keeps core commands reachable and moves secondary actions into More. The Create form wraps its controls and keeps the prompt and launch button usable.
