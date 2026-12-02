@@ -26,6 +26,29 @@ pub struct Layout {
     /// TEMP/TMP переводятся в `<state_root>/temp`. Только для установленной и портативной раскладок:
     /// dev-запуск и явный ART_STUDIO_ROOT системный TEMP не трогают.
     pub redirect_temp: bool,
+    bundled_source: Option<PathBuf>,
+}
+
+impl Layout {
+    fn installed(data: PathBuf, bundled_source: Option<PathBuf>) -> Self {
+        Self {
+            server_root: data.clone(),
+            state_root: data,
+            redirect_temp: true,
+            bundled_source,
+        }
+    }
+
+    pub fn has_bundled_resources_to_stage(&self) -> bool {
+        self.bundled_source.is_some()
+    }
+
+    pub fn stage_bundled_resources(&self) -> Result<(), String> {
+        if let Some(source) = &self.bundled_source {
+            stage_bundled_resources(source, &self.server_root)?;
+        }
+        Ok(())
+    }
 }
 
 pub fn executable_directory() -> PathBuf {
@@ -83,17 +106,16 @@ pub fn choose_data_directory(
 }
 
 fn same_contents(src: &Path, dst: &Path) -> io::Result<bool> {
-    let dest = match fs::File::open(dst) {
-        Ok(file) => file,
+    let dest_meta = match fs::metadata(dst) {
+        Ok(meta) => meta,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(error),
     };
-    let source = fs::File::open(src)?;
-    if source.metadata()?.len() != dest.metadata()?.len() {
+    if fs::metadata(src)?.len() != dest_meta.len() {
         return Ok(false);
     }
-    let mut source = BufReader::new(source);
-    let mut dest = BufReader::new(dest);
+    let mut source = BufReader::new(fs::File::open(src)?);
+    let mut dest = BufReader::new(fs::File::open(dst)?);
     loop {
         let left = source.fill_buf()?;
         let right = dest.fill_buf()?;
@@ -109,6 +131,29 @@ fn same_contents(src: &Path, dst: &Path) -> io::Result<bool> {
     }
 }
 
+#[cfg(windows)]
+fn extended_windows_path(path: &Path) -> io::Result<PathBuf> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::path::{Component, Prefix};
+
+    // Unlike canonicalize, absolute normalizes the spelling without opening the path or its ancestors.
+    let absolute = std::path::absolute(path)?;
+    let (prefix, skip) = match absolute.components().next() {
+        Some(Component::Prefix(component)) => match component.kind() {
+            Prefix::Disk(_) => (r"\\?\", 0),
+            Prefix::UNC(..) => (r"\\?\UNC\", 2),
+            _ => return Ok(absolute),
+        },
+        _ => return Ok(absolute),
+    };
+    let wide: Vec<u16> = prefix
+        .encode_utf16()
+        .chain(absolute.as_os_str().encode_wide().skip(skip))
+        .collect();
+    Ok(OsString::from_wide(&wide).into())
+}
+
 /// Packaged files may have reproducible timestamps that predate the user's last upgrade.
 fn copy_tree_if_changed(src: &Path, dst: &Path) -> Result<(), String> {
     fs::create_dir_all(dst).map_err(|e| format!("{}: {e}", dst.display()))?;
@@ -122,7 +167,9 @@ fn copy_tree_if_changed(src: &Path, dst: &Path) -> Result<(), String> {
             copy_tree_if_changed(&from, &to)?;
             continue;
         }
-        if !same_contents(&from, &to).map_err(|e| format!("{} <-> {}: {e}", from.display(), to.display()))? {
+        if !same_contents(&from, &to)
+            .map_err(|e| format!("{} <-> {}: {e}", from.display(), to.display()))?
+        {
             let staged = tempfile::NamedTempFile::new_in(dst)
                 .map_err(|e| format!("{}: {e}", dst.display()))?
                 .into_temp_path();
@@ -135,7 +182,11 @@ fn copy_tree_if_changed(src: &Path, dst: &Path) -> Result<(), String> {
 }
 
 /// Переносит поставляемые ресурсы из каталога установки в каталог данных (запасной путь).
-pub fn stage_bundled_resources(executable_dir: &Path, data_dir: &Path) -> Result<(), String> {
+fn stage_bundled_resources(executable_dir: &Path, data_dir: &Path) -> Result<(), String> {
+    // tempfile's Windows persist passes both paths to Win32 as supplied.
+    #[cfg(windows)]
+    let data_dir = &extended_windows_path(data_dir)
+        .map_err(|e| format!("{}: {e}", data_dir.display()))?;
     for rel in BUNDLED_RESOURCES {
         let src = executable_dir.join(rel);
         if !src.is_dir() {
@@ -189,20 +240,15 @@ pub fn resolve() -> Result<Layout, String> {
             server_root: PathBuf::from(root),
             state_root: exe_dir,
             redirect_temp: false,
+            bundled_source: None,
         });
     }
 
     if installed_layout(&exe_dir) {
         let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
         let data = choose_data_directory(&exe_dir, is_portable(), local.as_deref())?;
-        if data != exe_dir {
-            stage_bundled_resources(&exe_dir, &data)?;
-        }
-        return Ok(Layout {
-            server_root: data.clone(),
-            state_root: data,
-            redirect_temp: true,
-        });
+        let bundled_source = (data != exe_dir).then_some(exe_dir);
+        return Ok(Layout::installed(data, bundled_source));
     }
 
     if let Some(resources) = package_resources(&exe_dir) {
@@ -210,12 +256,7 @@ pub fn resolve() -> Result<Layout, String> {
         if !directory_is_writable(&data) {
             return Err(format!("Cannot write to {}\n\nНельзя писать в {}", data.display(), data.display()));
         }
-        stage_bundled_resources(&resources, &data)?;
-        return Ok(Layout {
-            server_root: data.clone(),
-            state_root: data,
-            redirect_temp: true,
-        });
+        return Ok(Layout::installed(data, Some(resources)));
     }
 
     // Dev: exe в …/desktop/src-tauri/target/<profile>/. Поднимаемся до каталога с crates/.
@@ -226,6 +267,7 @@ pub fn resolve() -> Result<Layout, String> {
                 server_root: d.to_path_buf(),
                 state_root: exe_dir,
                 redirect_temp: false,
+                bundled_source: None,
             });
         }
         match d.parent() {
@@ -237,6 +279,7 @@ pub fn resolve() -> Result<Layout, String> {
         server_root: exe_dir.clone(),
         state_root: exe_dir,
         redirect_temp: false,
+        bundled_source: None,
     })
 }
 
@@ -365,5 +408,203 @@ mod tests {
         assert_eq!(fs::read(data.join("models/engine/VCRUNTIME140.dll")).unwrap(), b"second");
         assert_eq!(fs::read(data.join("models/engine/engine.dll")).unwrap(), b"downloaded");
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn only_the_service_owner_publishes_bundled_resources_before_bootstrap() {
+        use art_server::service::{claim_port, Claim, Running};
+        use std::time::Duration;
+
+        let base = tempfile::tempdir().unwrap();
+        let data = base.path().join("data");
+        let current = base.path().join("current");
+        let older = base.path().join("older");
+        let frontend = "frontend/dist";
+        let index = data.join(frontend).join("index.html");
+        for (root, contents) in [(&data, b"prev"), (&current, b"next"), (&older, b"old!")] {
+            fs::create_dir_all(root.join(frontend)).unwrap();
+            fs::write(root.join(frontend).join("index.html"), contents).unwrap();
+        }
+        let unchanged = data.join(frontend).join("unchanged.js");
+        fs::write(current.join(frontend).join("unchanged.js"), b"same").unwrap();
+        fs::write(&unchanged, b"same").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&unchanged)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1_000_000_000))
+            .unwrap();
+        let unchanged_mtime = fs::metadata(&unchanged).unwrap().modified().unwrap();
+
+        let owner = Layout::installed(data.clone(), Some(current));
+        assert_eq!(fs::read(&index).unwrap(), b"prev");
+        let Claim::Bound(listener) = claim_port(0, Duration::ZERO).unwrap() else {
+            panic!("fixture could not claim an ephemeral port");
+        };
+        let port = listener.local_addr().unwrap().port();
+        let mut owner_listener = None;
+        crate::with_service_claim(&owner, port, Claim::Bound(listener), |listener| {
+            assert_eq!(fs::read(&index).unwrap(), b"next");
+            owner_listener = Some(listener);
+            Ok(())
+        })
+        .unwrap();
+        assert!(owner_listener.is_some());
+        assert_eq!(fs::metadata(&unchanged).unwrap().modified().unwrap(), unchanged_mtime);
+
+        let secondary = Layout::installed(data.clone(), Some(older));
+        let existing = Claim::AlreadyRunning(Running {
+            version: "fixture".into(),
+            service_executable: "fixture".into(),
+            repo_root: data.display().to_string(),
+            port: Some(port),
+        });
+        crate::with_service_claim(&secondary, port, existing, |_| {
+            panic!("secondary started a service");
+        })
+        .unwrap();
+        assert_eq!(fs::read(index).unwrap(), b"next");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_staging_paths_are_extended_without_opening_the_share() {
+        let unc = Path::new(r"\\nonexistent.invalid\share\restricted\..\data");
+        let extended_unc = Path::new(r"\\?\UNC\nonexistent.invalid\share\data");
+        assert_eq!(extended_windows_path(unc).unwrap().as_os_str(), extended_unc.as_os_str());
+        assert_eq!(extended_windows_path(extended_unc).unwrap().as_os_str(), extended_unc.as_os_str());
+
+        let disk = Path::new(r"C:\not-created\..\data");
+        assert_eq!(extended_windows_path(disk).unwrap().as_os_str(), r"\\?\C:\data");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn bundled_resources_persist_at_windows_long_paths() {
+        use std::os::windows::ffi::OsStrExt;
+        use std::path::{Component, Prefix};
+
+        let base = tempfile::tempdir().unwrap();
+        let exe = base.path().join("exe");
+        let data = base.path().join("data");
+        let nested = Path::new("frontend/dist").join("a".repeat(130)).join("b".repeat(130));
+        let source = exe.join(&nested).join("index.html");
+        let destination = data.join(&nested).join("index.html");
+        assert!(destination.as_os_str().encode_wide().count() > 260);
+        fs::create_dir_all(source.parent().unwrap()).unwrap();
+        fs::write(&source, b"before").unwrap();
+        stage_bundled_resources(&exe, &data).unwrap();
+        assert_eq!(fs::read(&destination).unwrap(), b"before");
+
+        let canonical_data = fs::canonicalize(&data).unwrap();
+        assert!(matches!(
+            canonical_data.components().next(),
+            Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::VerbatimDisk(_) | Prefix::VerbatimUNC(..))
+        ));
+        fs::write(&source, b"update").unwrap();
+        stage_bundled_resources(&exe, &canonical_data).unwrap();
+        assert_eq!(fs::read(&destination).unwrap(), b"update");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn staging_replaces_a_write_only_file_of_different_length() {
+        use std::ffi::c_void;
+        use std::io::Write;
+        use std::os::windows::ffi::OsStrExt;
+        use std::os::windows::io::{FromRawHandle, RawHandle};
+
+        #[repr(C)]
+        struct SecurityAttributes {
+            length: u32,
+            descriptor: *mut c_void,
+            inherit_handle: i32,
+        }
+
+        #[link(name = "advapi32")]
+        extern "system" {
+            fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                string_descriptor: *const u16,
+                revision: u32,
+                descriptor: *mut *mut c_void,
+                descriptor_size: *mut u32,
+            ) -> i32;
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn CreateFileW(
+                path: *const u16,
+                access: u32,
+                share_mode: u32,
+                security: *const SecurityAttributes,
+                disposition: u32,
+                flags: u32,
+                template: RawHandle,
+            ) -> RawHandle;
+            fn LocalFree(memory: *mut c_void) -> *mut c_void;
+        }
+
+        let base = tempfile::tempdir().unwrap();
+        let exe = base.path().join("exe");
+        let data = base.path().join("data");
+        let relative = "frontend/dist/index.html";
+        let source = exe.join(relative);
+        let destination = data.join(relative);
+        for path in [&source, &destination] {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+        }
+        fs::write(&source, b"updated").unwrap();
+
+        // Deny FILE_READ_DATA while allowing writes, attribute queries, and deletion.
+        let acl: Vec<u16> = "D:(D;;0x00000001;;;WD)(A;;0x00130196;;;WD)"
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        let path: Vec<u16> = extended_windows_path(&destination)
+            .unwrap()
+            .as_os_str()
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        let mut descriptor = std::ptr::null_mut();
+        let converted = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                acl.as_ptr(),
+                1,
+                &mut descriptor,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_ne!(converted, 0, "{}", io::Error::last_os_error());
+        let security = SecurityAttributes {
+            length: std::mem::size_of::<SecurityAttributes>() as u32,
+            descriptor,
+            inherit_handle: 0,
+        };
+        const GENERIC_WRITE: u32 = 0x4000_0000;
+        const CREATE_NEW: u32 = 1;
+        const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
+        let handle = unsafe {
+            CreateFileW(
+                path.as_ptr(),
+                GENERIC_WRITE,
+                0,
+                &security,
+                CREATE_NEW,
+                FILE_ATTRIBUTE_NORMAL,
+                std::ptr::null_mut(),
+            )
+        };
+        let error = io::Error::last_os_error();
+        unsafe { LocalFree(descriptor) };
+        assert_ne!(handle as isize, -1, "{error}");
+        let mut stale = unsafe { fs::File::from_raw_handle(handle) };
+        stale.write_all(b"old").unwrap();
+        drop(stale);
+        assert_eq!(fs::File::open(&destination).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::metadata(&destination).unwrap().len(), 3);
+
+        stage_bundled_resources(&exe, &data).unwrap();
+        assert_eq!(fs::read(destination).unwrap(), b"updated");
     }
 }
