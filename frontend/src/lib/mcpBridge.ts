@@ -15,6 +15,14 @@ import { BASE, WINDOW_ID } from "./api";
 export type BridgeArgs = Record<string, unknown>;
 type Handler = (args: BridgeArgs) => unknown;
 
+export class BridgeKeydown extends KeyboardEvent {
+  fullscreen?: Promise<boolean>;
+
+  constructor(init: KeyboardEventInit) {
+    super("keydown", init);
+  }
+}
+
 const handlers = new Map<string, Handler>();
 
 /** Answers a command while the calling component is mounted. */
@@ -458,8 +466,10 @@ const builtIn: Record<string, Handler> = {
       metaKey: held.includes("meta") || held.includes("cmd") || held.includes("win"),
     };
     if (init.key.toLowerCase() === "space") init.key = " ";
-    target.dispatchEvent(new KeyboardEvent("keydown", init));
+    const keydown = new BridgeKeydown(init);
+    target.dispatchEvent(keydown);
     target.dispatchEvent(new KeyboardEvent("keyup", init));
+    if (keydown.fullscreen) return { fullscreen: await keydown.fullscreen };
     await settle();
     return { text: `Pressed ${combo}.` };
   },

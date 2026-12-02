@@ -1574,6 +1574,8 @@
   "hotkeys": {
     "title": "Keyboard shortcuts",
     "fsWindow": "Fullscreen window",
+    "fsGesture": "Fullscreen requires a user gesture in this browser. Use the fullscreen shortcut directly.",
+    "fsUnavailable": "This browser cannot enter fullscreen. Check its fullscreen permissions.",
     "esc": "Close / exit fullscreen"
   },
   "lazy": {

@@ -1589,6 +1589,8 @@
   "hotkeys": {
     "title": "Atalhos de teclado",
     "fsWindow": "Janela em tela cheia",
+    "fsGesture": "Este navegador exige uma ação sua. Use o atalho de tela cheia na janela.",
+    "fsUnavailable": "O navegador não consegue abrir em tela cheia. Verifique as permissões.",
     "esc": "Fechar / sair da tela cheia"
   },
   "lazy": {

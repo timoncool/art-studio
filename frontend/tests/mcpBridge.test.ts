@@ -1,8 +1,14 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import Hotkeys from "../src/components/shell/Hotkeys";
 import { WINDOW_ID } from "../src/lib/api";
 import {
   ASSETS_CHANGED, FAMILIES_CHANGED, HISTORY_CHANGED, JOBS_CHANGED, JOURNAL_CHANGED, PROJECT_CHANGED, PROJECTS_CHANGED, PROMPTS_CHANGED, QUEUE_CHANGED, SETTINGS_CHANGED, WORKS_CHANGED,
   maskSecret, readPage, showChosenOptions, startBridge, takeArgs } from "../src/lib/mcpBridge";
+import en from "../src/locales/en.json";
 
 /** The stream the studio opens to the page, driven by the test. */
 class FakeStream {
@@ -167,6 +173,79 @@ describe("the page's side of the bridge", () => {
       const everyone = Object.keys(ALL).filter((name) => name !== "JOBS_CHANGED").sort();
       expect(await heard({ changed: "everything", missed: 3 })).toEqual(everyone);
       expect(await heard({ changed: "zzz" })).toEqual(everyone);
+    });
+  });
+});
+
+describe("fullscreen through the window bridge", () => {
+  let host: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const i18n = createInstance();
+    await i18n.init({ resources: { en: { t: en } }, lng: "en", defaultNS: "t" });
+    host = document.createElement("div");
+    document.body.replaceChildren(host);
+    root = createRoot(host);
+    await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(Hotkeys))));
+    await FakeStream.last!.send({ window: 7 });
+    posted.length = 0;
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+    Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+  });
+
+  it("toggles the current desktop window once per tool call and shares it with the keyboard", async () => {
+    let fullscreen = false;
+    const invoke = vi.fn(async (command: string, args?: { value: boolean }) => {
+      if (command === "plugin:window|is_fullscreen") return fullscreen;
+      if (command === "plugin:window|set_fullscreen" && args) {
+        fullscreen = args.value;
+        return;
+      }
+      throw new Error(`Unexpected desktop call: ${command}`);
+    });
+    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: { invoke } });
+
+    const stream = FakeStream.last!;
+    await stream.send({ id: "enter", window: 7, command: "press_key", args: { key: "F10" } });
+    expect(posted.at(-1)!.body).toEqual({ id: "enter", result: { fullscreen: true } });
+    await stream.send({ id: "exit", window: 7, command: "press_key", args: { key: "F10" } });
+    expect(posted.at(-1)!.body).toEqual({ id: "exit", result: { fullscreen: false } });
+    expect(invoke.mock.calls).toEqual([
+      ["plugin:window|is_fullscreen"],
+      ["plugin:window|set_fullscreen", { value: true }],
+      ["plugin:window|is_fullscreen"],
+      ["plugin:window|is_fullscreen"],
+      ["plugin:window|set_fullscreen", { value: false }],
+      ["plugin:window|is_fullscreen"],
+    ]);
+
+    const key = new KeyboardEvent("keydown", { key: "F10", code: "F10", cancelable: true });
+    await act(async () => { window.dispatchEvent(key); });
+    expect(key.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(fullscreen).toBe(true));
+    expect(invoke.mock.calls.filter(([command]) => command === "plugin:window|set_fullscreen")).toHaveLength(3);
+
+    invoke.mockResolvedValueOnce(true).mockResolvedValueOnce(undefined).mockResolvedValueOnce(true);
+    await stream.send({ id: "unchanged", window: 7, command: "press_key", args: { key: "F10" } });
+    expect(posted.at(-1)!.body).toEqual({ id: "unchanged", result: { fullscreen: true } });
+    expect(invoke.mock.calls.slice(-3)).toEqual([
+      ["plugin:window|is_fullscreen"],
+      ["plugin:window|set_fullscreen", { value: false }],
+      ["plugin:window|is_fullscreen"],
+    ]);
+  });
+
+  it("reports the browser's gesture requirement instead of claiming the key worked", async () => {
+    await FakeStream.last!.send({ id: "browser", window: 7, command: "press_key", args: { key: "F10" } });
+    expect(posted.at(-1)!.body).toEqual({
+      id: "browser",
+      error: expect.stringContaining("requires a user gesture"),
     });
   });
 });

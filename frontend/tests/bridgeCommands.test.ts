@@ -63,5 +63,10 @@ describe("the window's MCP tools and the page", () => {
   it("ui_navigate takes the section it opens", () => {
     expect(schemaFields(WINDOW_TOOLS, "ui_navigate")).toEqual(["view"]);
   });
+
+  it("fullscreen keeps the existing ui_press_key command and its key argument", () => {
+    expect(windowTools).toContainEqual({ name: "ui_press_key", command: "press_key" });
+    expect(schemaFields(WINDOW_TOOLS, "ui_press_key")).toEqual(["key"]);
+  });
 });
 

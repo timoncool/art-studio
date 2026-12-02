@@ -1,6 +1,64 @@
-import { describe, expect, it } from "vitest";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import LibraryScreen from "../src/components/library/LibraryScreen";
 import { showInLibrary, useLibraryNav } from "../src/components/library/libraryNav";
+import type { LightboxProps } from "../src/components/viewer/Lightbox";
+import { art, type IndexedWork, type WorksPage } from "../src/lib/art";
+import { WORKS_CHANGED } from "../src/lib/mcpBridge";
+import en from "../src/locales/en.json";
 import { useStore } from "../src/store";
+
+vi.mock("../src/components/viewer/Lightbox", () => ({
+  default: ({ actions, currentId, items, onClose }: LightboxProps) => {
+    const item = items.find((one) => one.id === currentId);
+    return item ? createElement("div", { "data-viewing": currentId, "data-items": items.map((one) => one.id).join(",") },
+      actions?.(item), createElement("button", { type: "button", onClick: onClose }, "Close")) : null;
+  },
+}));
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | undefined;
+let host: HTMLDivElement;
+
+function work(id: string, n: number): IndexedWork {
+  return { id, n, prompt: id, width: 512, height: 512, seed: n, model: "test", operation: "create",
+    created_at: n, parent: null, task: null, favorite: false, disliked: false };
+}
+
+function pendingPage() {
+  let resolve!: (value: WorksPage) => void;
+  const promise = new Promise<WorksPage>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+async function mount() {
+  const i18n = createInstance();
+  await i18n.init({ resources: { en: { translation: en } }, lng: "en", interpolation: { escapeValue: false } });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => root!.render(createElement(I18nextProvider, { i18n }, createElement(LibraryScreen))));
+}
+
+const viewing = () => host.querySelector("[data-viewing]")?.getAttribute("data-viewing");
+const gallery = () => Array.from(host.querySelectorAll(".lb-tile"), (button) => button.getAttribute("aria-label"));
+const click = (button: HTMLButtonElement | undefined | null) => act(async () => {
+  expect(button).toBeTruthy();
+  button!.click();
+});
+const tile = (id: string) => host.querySelector<HTMLButtonElement>(`.lb-tile[aria-label="${id}"]`);
+const action = (name: string) => Array.from(host.querySelectorAll("button")).find((button) => button.textContent === name);
+
+afterEach(() => {
+  act(() => root?.unmount());
+  root = undefined;
+  host?.remove();
+  vi.restoreAllMocks();
+});
 
 describe("showing a work in the Library", () => {
   it("asks for the work, switches to the Library, and hands the work over once", () => {
@@ -11,5 +69,112 @@ describe("showing a work in the Library", () => {
     expect(useLibraryNav.getState().take()).toBe("w1");
     expect(useLibraryNav.getState().take()).toBeNull();
     expect(useLibraryNav.getState().request).toBeNull();
+  });
+});
+
+describe("viewing work through gallery updates", () => {
+  it("keeps a picture from a later page open and loaded tiles available during a failed refresh", async () => {
+    const a = work("a", 2);
+    const b = work("b", 1);
+    vi.spyOn(art, "works")
+      .mockResolvedValueOnce({ works: [a], next: 2 })
+      .mockResolvedValueOnce({ works: [b], next: null })
+      .mockRejectedValueOnce(new Error("list failure"))
+      .mockResolvedValueOnce({ works: [a], next: 2 });
+    await mount();
+    await click(action("Show more"));
+    await click(tile("b"));
+
+    await act(async () => window.dispatchEvent(new CustomEvent(WORKS_CHANGED, { detail: { changed: "works" } })));
+    expect(viewing()).toBe("b");
+    expect(gallery()).toEqual(["a", "b"]);
+    expect(host.querySelector('[role="alert"]')).toBeTruthy();
+
+    await click(action("Try again"));
+    expect(viewing()).toBe("b");
+    expect(gallery()).toEqual(["a"]);
+    await click(action("Close"));
+    expect(document.activeElement).toBe(tile("a"));
+  });
+
+  it("adds available neighbours when a directly opened work arrives before the first page", async () => {
+    const a = work("a", 2);
+    const b = work("b", 1);
+    const page = pendingPage();
+    vi.spyOn(art, "works").mockReturnValueOnce(page.promise);
+    vi.spyOn(art, "work").mockResolvedValueOnce({
+      ...b, file: "b.png", recipe: { model: b.model },
+      origin: { engine: "test", engine_version: "", model: b.model, family: "", place: "", seed: b.seed, settings: {} },
+      timings: { load_ms: 0, steps_ms: 0, decode_ms: 0 }, parent: undefined, task: undefined, project: undefined,
+    });
+    showInLibrary("b");
+    await mount();
+    expect(viewing()).toBe("b");
+    await act(async () => page.resolve({ works: [a, b], next: null }));
+    expect(host.querySelector("[data-viewing]")?.getAttribute("data-items")).toBe("a,b");
+  });
+
+  it("retries the same cursor after failing to load more", async () => {
+    const a = work("a", 2);
+    const b = work("b", 1);
+    const list = vi.spyOn(art, "works")
+      .mockResolvedValueOnce({ works: [a], next: 2 })
+      .mockRejectedValueOnce(new Error("page failure"))
+      .mockResolvedValueOnce({ works: [b], next: null });
+    await mount();
+    const more = action("Show more");
+    more?.focus();
+    await click(more);
+    expect(gallery()).toEqual(["a"]);
+    expect(action("Try again")).toBe(more);
+    expect(document.activeElement).toBe(more);
+    await click(more);
+    expect(list).toHaveBeenLastCalledWith({ limit: 60, before: 2 });
+    expect(gallery()).toEqual(["a", "b"]);
+  });
+
+  it("lets work open during a refresh and keeps a deleted tile out of the older response", async () => {
+    const a = work("a", 2);
+    const b = work("b", 1);
+    const refresh = pendingPage();
+    vi.spyOn(art, "works")
+      .mockResolvedValueOnce({ works: [a, b], next: null })
+      .mockReturnValueOnce(refresh.promise);
+    vi.spyOn(art, "deleteWork").mockResolvedValueOnce({ deleted: "a" });
+    await mount();
+    await act(async () => window.dispatchEvent(new CustomEvent(WORKS_CHANGED, { detail: { changed: "works" } })));
+    await click(tile("a"));
+    expect(viewing()).toBe("a");
+    await click(action("Move to the trash"));
+    expect(viewing()).toBe("b");
+    await act(async () => refresh.resolve({ works: [a, b], next: null }));
+    expect(viewing()).toBe("b");
+    expect(gallery()).toEqual(["b"]);
+  });
+
+  it("moves on only after a confirmed deletion and chooses next, then previous at the end", async () => {
+    const a = work("a", 3);
+    const b = work("b", 2);
+    const c = work("c", 1);
+    vi.spyOn(art, "works").mockResolvedValue({ works: [a, b, c], next: null });
+    vi.spyOn(art, "deleteWork")
+      .mockRejectedValueOnce(new Error("delete failure"))
+      .mockResolvedValueOnce({ deleted: "b" })
+      .mockResolvedValueOnce({ deleted: "c" })
+      .mockResolvedValueOnce({ deleted: "a" });
+    await mount();
+    await click(tile("b"));
+    await click(action("Move to the trash"));
+    expect(viewing()).toBe("b");
+    expect(gallery()).toEqual(["a", "b", "c"]);
+    await click(action("Move to the trash"));
+    expect(viewing()).toBe("c");
+    expect(gallery()).toEqual(["a", "c"]);
+    await click(action("Move to the trash"));
+    expect(viewing()).toBe("a");
+    await click(action("Move to the trash"));
+    expect(viewing()).toBeUndefined();
+    expect(gallery()).toEqual([]);
+    expect(host.textContent).toContain("The library is empty");
   });
 });

@@ -16,6 +16,9 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Fixed
 
+- **Library viewer:** Keep the open image during refresh. After deletion, move to the next available image.
+- **Fullscreen through MCP:** The desktop shortcut and MCP control the same window. MCP reports the fullscreen state after the switch.
+
 - **Narrow workspace:** The header keeps core commands reachable and moves secondary actions into More. The Create form wraps its controls and keeps the prompt and launch button usable.
 
 - **Create results:** The current image and its actions remain available while the next task runs. A finished result replaces it once saved.
