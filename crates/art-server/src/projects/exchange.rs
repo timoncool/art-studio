@@ -4,23 +4,28 @@
 //! marks) and the pictures as `works/<number>.png`, numbered by their row. Entry names are never read as paths.
 //! Every picture comes in under a new id, so a copy or a second import never meets the rows of the first.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::canvas::{canvas_media, canvas_work_ids, check_canvas_index, CANVAS_BYTES_MAX, CANVAS_INDEX_MAX, CANVAS_MEDIA_MAX};
 use super::error::ProjectError;
 use super::model::{Board, Project, Shown, HISTORY_KEPT, NAME_MAX, VERSION};
 use super::store::{clean_name, now, Projects, SETTINGS_MAX_BYTES};
+use crate::documents::{self, CanvasHistory, MAX_PNG_BYTES};
 use crate::library::{Library, LibraryError, Parent, Query, Work};
 
 const FORMAT: &str = "art-studio-project";
 const ARCHIVE_VERSION: u32 = 1;
+const CANVAS_ARCHIVE_VERSION: u32 = 2;
 const MANIFEST: &str = "manifest.json";
 const MANIFEST_MAX_BYTES: u64 = 32 << 20;
 const PICTURE_MAX_BYTES: u64 = 256 << 20;
 const WORKS_MAX: usize = 100_000;
+const CANVAS_VERSION: u32 = 1;
+const CANVAS_ARCHIVE_MANIFEST_MAX: u64 = MANIFEST_MAX_BYTES + CANVAS_INDEX_MAX + 4096;
 /// What an export into a folder is called: the project's id and this.
 const FILE_SUFFIX: &str = ".art-project.zip";
 
@@ -31,6 +36,16 @@ struct Manifest {
     exported_at: u64,
     project: Project,
     works: Vec<Packed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    canvas: Option<CanvasManifest>,
+    #[serde(default)]
+    missing: usize,
+}
+
+#[derive(Serialize, Deserialize)]
+struct CanvasManifest {
+    version: u32,
+    documents: BTreeMap<String, CanvasHistory>,
 }
 
 /// One picture of the file: its sidecar as the library keeps it, and what the person marked. The picture is the
@@ -98,9 +113,9 @@ fn gather(library: &Library, pid: &str, source: &Project) -> Result<(Vec<Carried
     }
     ids.reverse();
     let stamped: HashSet<String> = ids.iter().cloned().collect();
-    for id in source.boards.iter().flat_map(|board| board.works.iter()) {
-        if !stamped.contains(id) && !ids.contains(id) {
-            ids.push(id.clone());
+    for id in source.boards.iter().flat_map(|board| board.works.iter().map(String::as_str)).chain(canvas_work_ids(source)) {
+        if !stamped.contains(id) && !ids.iter().any(|candidate| candidate == id) {
+            ids.push(id.to_owned());
         }
     }
     let mut missing = 0;
@@ -180,19 +195,67 @@ fn export_file(target: &Path, pid: &str) -> Result<PathBuf, ProjectError> {
     Ok(file)
 }
 
-fn pack(library: &Library, manifest: &Manifest, carried: &[Carried], part: &Path) -> Result<(), ProjectError> {
-    let file = std::fs::File::create(part).map_err(|error| io(part, error))?;
+fn canvas_entry(hash: &str) -> String {
+    format!("canvas/{hash}.png")
+}
+
+fn canvas_assets(source: &Project) -> Result<BTreeMap<&str, Option<(u32, u32)>>, ProjectError> {
+    check_canvas_index(source).map_err(|_| ProjectError::ArchiveInvalid("canvas index size".into()))?;
+    let media = canvas_media(source).map_err(|_| ProjectError::ArchiveInvalid("canvas documents".into()))?;
+    if media.len() > CANVAS_MEDIA_MAX {
+        return Err(ProjectError::ArchiveInvalid("canvas media count".into()));
+    }
+    for step in source.canvas.values().flat_map(CanvasHistory::retained) {
+        step.document.reject_credentials().map_err(|_| ProjectError::ArchiveInvalid("canvas metadata credentials".into()))?;
+    }
+    Ok(media)
+}
+
+fn check_canvas_asset(hash: &str, png: &[u8], size: Option<(u32, u32)>, budget: &mut u64) -> Result<(), ProjectError> {
+    let invalid = || ProjectError::ArchiveInvalid(canvas_entry(hash));
+    *budget = budget.checked_sub(png.len() as u64).ok_or_else(invalid)?;
+    if documents::digest(png) != hash {
+        return Err(invalid());
+    }
+    let dimensions = documents::png_dimensions(png).map_err(|_| invalid())?;
+    if size.is_some_and(|expected| expected != dimensions) {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+fn pack(
+    library: &Library,
+    manifest: &Manifest,
+    carried: &[Carried],
+    source: &Project,
+    project_dir: &Path,
+    file: &mut std::fs::File,
+    target: &Path,
+) -> Result<(), ProjectError> {
     let mut zip = zip::ZipWriter::new(file);
-    let failed = |error: zip::result::ZipError| io(part, error);
+    let failed = |error: zip::result::ZipError| io(target, error);
     let packed = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     zip.start_file(MANIFEST, packed).map_err(failed)?;
-    zip.write_all(&serde_json::to_vec_pretty(manifest).map_err(|error| ProjectError::Io(error.to_string()))?).map_err(|error| io(part, error))?;
+    let manifest_bytes = serde_json::to_vec(manifest).map_err(|error| ProjectError::Io(error.to_string()))?;
+    let limit = if manifest.canvas.is_some() { CANVAS_ARCHIVE_MANIFEST_MAX } else { MANIFEST_MAX_BYTES };
+    if manifest_bytes.len() as u64 > limit {
+        return Err(ProjectError::ArchiveInvalid(MANIFEST.into()));
+    }
+    zip.write_all(&manifest_bytes).map_err(|error| io(target, error))?;
     for (row, item) in carried.iter().enumerate() {
         let path = library.image(&item.work.id).map_err(works)?;
         let bytes = std::fs::read(&path).map_err(|error| io(&path, error))?;
         zip.start_file(entry_of(row), stored).map_err(failed)?;
-        zip.write_all(&bytes).map_err(|error| io(part, error))?;
+        zip.write_all(&bytes).map_err(|error| io(target, error))?;
+    }
+    let mut budget = CANVAS_BYTES_MAX;
+    for (hash, dimensions) in canvas_assets(source)? {
+        let bytes = documents::read_media(project_dir, hash).map_err(|_| ProjectError::ArchiveInvalid(canvas_entry(hash)))?;
+        check_canvas_asset(hash, &bytes, dimensions, &mut budget)?;
+        zip.start_file(canvas_entry(hash), stored).map_err(failed)?;
+        zip.write_all(&bytes).map_err(|error| io(target, error))?;
     }
     zip.finish().map_err(failed)?;
     Ok(())
@@ -200,10 +263,14 @@ fn pack(library: &Library, manifest: &Manifest, carried: &[Carried], part: &Path
 
 fn read_entry<R: Read + std::io::Seek>(archive: &mut zip::ZipArchive<R>, name: &str, cap: u64) -> Result<Vec<u8>, ProjectError> {
     let entry = archive.by_name(name).map_err(|_| ProjectError::ArchiveInvalid(format!("{name} is missing")))?;
+    let size = entry.size();
+    if size > cap || !entry.is_file() {
+        return Err(ProjectError::ArchiveInvalid(name.to_owned()));
+    }
     let mut bytes = Vec::new();
-    entry.take(cap + 1).read_to_end(&mut bytes).map_err(|error| ProjectError::ArchiveInvalid(format!("{name}: {error}")))?;
-    if bytes.len() as u64 > cap {
-        return Err(ProjectError::ArchiveInvalid(format!("{name} is larger than {cap} bytes")));
+    entry.take(size + 1).read_to_end(&mut bytes).map_err(|error| ProjectError::ArchiveInvalid(format!("{name}: {error}")))?;
+    if bytes.len() as u64 != size {
+        return Err(ProjectError::ArchiveInvalid(name.to_owned()));
     }
     Ok(bytes)
 }
@@ -213,7 +280,8 @@ fn checked(manifest: &Manifest) -> Result<(), ProjectError> {
     if manifest.format != FORMAT {
         return invalid("it is not a project file of this program");
     }
-    if manifest.version != ARCHIVE_VERSION || manifest.project.version != VERSION {
+    let expected = if manifest.canvas.is_some() { CANVAS_ARCHIVE_VERSION } else { ARCHIVE_VERSION };
+    if manifest.version != expected || manifest.project.version != VERSION {
         return invalid(&format!("format version {} / {} is not one this program reads", manifest.version, manifest.project.version));
     }
     if manifest.works.len() > WORKS_MAX {
@@ -236,34 +304,43 @@ impl Projects {
         library: &Library,
         name: String,
         source: &Project,
+        canvas_source: &Path,
         carried: Vec<Carried>,
         picture: impl FnMut(usize) -> Result<Vec<u8>, ProjectError>,
     ) -> Result<Brought, ProjectError> {
-        let pid = self.fresh_pid();
-        let map = bring_in(library, carried, &pid, picture)?;
-        let made: Vec<String> = map.values().cloned().collect();
-        let mut project = Project::fresh(name, now());
-        project.settings = source.settings.clone();
-        project.prompt_history = source.prompt_history.clone();
-        project.boards = source
-            .boards
-            .iter()
-            .map(|board| Board {
+        let mut made = Vec::new();
+        let settled = self.create_locked(Some(&name), |dir, project| {
+            let mut budget = CANVAS_BYTES_MAX;
+            for (hash, dimensions) in canvas_assets(source)? {
+                let bytes = documents::read_media(canvas_source, hash).map_err(|_| ProjectError::ArchiveInvalid(canvas_entry(hash)))?;
+                check_canvas_asset(hash, &bytes, dimensions, &mut budget)?;
+                documents::store_media(dir, hash, &bytes).map_err(|_| ProjectError::Io(canvas_entry(hash)))?;
+            }
+            let pid = dir.file_name().and_then(|name| name.to_str()).expect("the project id is ASCII");
+            let map = bring_in(library, carried, pid, picture)?;
+            made.extend(map.values().cloned());
+            project.settings = source.settings.clone();
+            project.prompt_history = source.prompt_history.clone();
+            project.boards = source.boards.iter().map(|board| Board {
                 id: crate::platform::ids::new_id(),
                 name: board.name.clone(),
                 works: board.works.iter().filter_map(|work| map.get(work).cloned()).collect(),
-            })
-            .collect();
-        let dir = self.dir.join(&pid);
-        let saved = std::fs::create_dir_all(&dir).map_err(|error| io(&dir, error)).and_then(|()| self.write_revised(&pid, &mut project));
-        if let Err(error) = saved {
-            retract(library, &made);
-            if let Err(cleanup) = std::fs::remove_dir_all(&dir) {
-                tracing::error!("[ERROR] {}: {cleanup}", dir.display());
+            }).collect();
+            project.canvas = source.canvas.clone();
+            for history in project.canvas.values_mut() {
+                history.head_revision = 0;
+                history.source_work = history.source_work.as_ref().and_then(|id| map.get(id).cloned());
+                for step in history.retained_mut() {
+                    step.document.work_ids = step.document.work_ids.iter().filter_map(|id| map.get(id).cloned()).collect();
+                }
             }
-            return Err(error);
+            Ok(())
+        });
+        if settled.is_err() {
+            retract(library, &made);
         }
-        Ok(Brought { project: Shown::of(&pid, project), works: made.len(), missing: 0 })
+        let (project, ()) = settled?;
+        Ok(Brought { project, works: made.len(), missing: 0 })
     }
 
     /// A copy of a project with its pictures: the settings, history and boards, and every picture as a new work of
@@ -277,7 +354,7 @@ impl Projects {
         };
         let (carried, missing) = gather(library, pid, &source)?;
         let by_slot: Vec<PathBuf> = carried.iter().map(|item| library.image(&item.work.id).map_err(works)).collect::<Result<_, _>>()?;
-        let brought = self.settle(library, name, &source, carried, |slot| std::fs::read(&by_slot[slot]).map_err(|error| io(&by_slot[slot], error)))?;
+        let brought = self.settle(library, name, &source, &self.dir_of(pid)?, carried, |slot| std::fs::read(&by_slot[slot]).map_err(|error| io(&by_slot[slot], error)))?;
         Ok(Brought { missing, ..brought })
     }
 
@@ -289,25 +366,29 @@ impl Projects {
         let file = export_file(target, pid)?;
         let (carried, missing) = gather(library, pid, &source)?;
         let mut shown = source.clone();
+        shown.version = VERSION;
         shown.revision = 0;
         shown.author = String::new();
+        let canvas = (!shown.canvas.is_empty()).then(|| CanvasManifest { version: CANVAS_VERSION, documents: std::mem::take(&mut shown.canvas) });
         let manifest = Manifest {
             format: FORMAT.to_string(),
-            version: ARCHIVE_VERSION,
+            version: if canvas.is_some() { CANVAS_ARCHIVE_VERSION } else { ARCHIVE_VERSION },
             exported_at: now(),
             project: shown,
             works: carried.iter().map(|item| Packed { work: item.work.clone(), favorite: item.favorite, disliked: item.disliked }).collect(),
+            canvas,
+            missing,
         };
-        let part = PathBuf::from(format!("{}.part", file.display()));
-        let done = pack(library, &manifest, &carried, &part).and_then(|()| std::fs::rename(&part, &file).map_err(|error| io(&file, error)));
-        if let Err(error) = done {
-            if let Err(cleanup) = std::fs::remove_file(&part) {
-                if cleanup.kind() != std::io::ErrorKind::NotFound {
-                    tracing::error!("[ERROR] {}: {cleanup}", part.display());
-                }
+        let mut part = tempfile::NamedTempFile::new_in(file.parent().expect("export requires a parent")).map_err(|error| io(&file, error))?;
+        pack(library, &manifest, &carried, &source, &self.dir_of(pid)?, part.as_file_mut(), &file)?;
+        part.as_file().sync_all().map_err(|error| io(&file, error))?;
+        part.into_temp_path().persist_noclobber(&file).map_err(|error| {
+            if error.error.kind() == std::io::ErrorKind::AlreadyExists {
+                ProjectError::ExportExists(file.display().to_string())
+            } else {
+                io(&file, error.error)
             }
-            return Err(error);
-        }
+        })?;
         Ok(Exported { path: file.display().to_string(), works: carried.len(), missing })
     }
 
@@ -320,9 +401,36 @@ impl Projects {
         let unreadable = |error: String| ProjectError::ArchiveUnreadable { path: source.display().to_string(), error };
         let file = std::fs::File::open(source).map_err(|error| unreadable(error.to_string()))?;
         let mut archive = zip::ZipArchive::new(file).map_err(|error| unreadable(error.to_string()))?;
-        let manifest: Manifest = serde_json::from_slice(&read_entry(&mut archive, MANIFEST, MANIFEST_MAX_BYTES)?)
+        let manifest_bytes = read_entry(&mut archive, MANIFEST, CANVAS_ARCHIVE_MANIFEST_MAX)?;
+        let mut manifest: Manifest = serde_json::from_slice(&manifest_bytes)
             .map_err(|error| ProjectError::ArchiveInvalid(format!("{MANIFEST}: {error}")))?;
         checked(&manifest)?;
+        if manifest.version == ARCHIVE_VERSION && manifest_bytes.len() as u64 > MANIFEST_MAX_BYTES {
+            return Err(ProjectError::ArchiveInvalid(MANIFEST.into()));
+        }
+        if !manifest.project.canvas.is_empty() {
+            return Err(ProjectError::ArchiveInvalid("unversioned canvas".into()));
+        }
+        if let Some(canvas) = manifest.canvas {
+            if canvas.version != CANVAS_VERSION {
+                return Err(ProjectError::ArchiveInvalid("canvas version".into()));
+            }
+            manifest.project.canvas = canvas.documents;
+        }
+        let staged = tempfile::tempdir().map_err(|error| io(source, error))?;
+        let mut budget = CANVAS_BYTES_MAX;
+        let mut sizes = BTreeMap::new();
+        for (hash, dimensions) in canvas_assets(&manifest.project)? {
+            let bytes = read_entry(&mut archive, &canvas_entry(hash), MAX_PNG_BYTES.min(budget))?;
+            check_canvas_asset(hash, &bytes, dimensions, &mut budget)?;
+            documents::store_media(staged.path(), hash, &bytes).map_err(|_| ProjectError::Io(canvas_entry(hash)))?;
+            sizes.insert(hash, bytes.len() as u64);
+        }
+        for step in manifest.project.canvas.values().flat_map(CanvasHistory::retained) {
+            step.document.check_media_budget(|hash| {
+                sizes.get(hash).copied().ok_or_else(|| documents::DocumentError::Missing(hash.into()))
+            }).map_err(|_| ProjectError::ArchiveInvalid(format!("canvas snapshot {}: media size", step.info.id)))?;
+        }
         for row in 0..manifest.works.len() {
             if archive.index_for_name(&entry_of(row)).is_none() {
                 return Err(ProjectError::ArchiveInvalid(format!("{} is missing", entry_of(row))));
@@ -333,12 +441,17 @@ impl Projects {
             "" => self.default_name()?,
             name => clean_name(name).map_err(|_| ProjectError::ArchiveInvalid("the name of the project is too long".into()))?,
         };
+        let archived_ids: HashSet<_> = manifest.works.iter().map(|packed| packed.work.id.as_str()).collect();
+        let unavailable = manifest.project.boards.iter().flat_map(|board| board.works.iter().map(String::as_str))
+            .chain(canvas_work_ids(&manifest.project)).filter(|id| !archived_ids.contains(id)).collect::<HashSet<_>>().len();
+        let missing = manifest.missing.max(unavailable);
         let carried = manifest
             .works
             .into_iter()
             .enumerate()
             .map(|(slot, packed)| Carried { slot, work: packed.work, favorite: packed.favorite, disliked: packed.disliked })
             .collect();
-        self.settle(library, name, &manifest.project, carried, |slot| read_entry(&mut archive, &entry_of(slot), PICTURE_MAX_BYTES))
+        let brought = self.settle(library, name, &manifest.project, staged.path(), carried, |slot| read_entry(&mut archive, &entry_of(slot), PICTURE_MAX_BYTES))?;
+        Ok(Brought { missing, ..brought })
     }
 }

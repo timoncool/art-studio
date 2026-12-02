@@ -1,0 +1,584 @@
+use super::*;
+use crate::documents::{self, CompositeOp, Ora, OraLayer, OraNode};
+use crate::library::tests::new_work;
+use crate::projects::Projects;
+use axum::body::{to_bytes, Body};
+use axum::http::{HeaderMap, Method};
+use axum::routing::{get as read, post};
+use axum::Router;
+use serde_json::Value;
+use tower::ServiceExt;
+
+fn routes(state: AppState) -> Router {
+    Router::new()
+        .route("/documents", post(open))
+        .route("/projects/{pid}/documents/{id}", read(get).put(save))
+        .route("/projects/{pid}/documents/{id}/checkout", post(checkout))
+        .route("/projects/{pid}/documents/{id}/media/{hash}", read(media))
+        .route("/projects/{pid}/documents/{id}/export", post(export))
+        .route("/projects/{pid}", read(projects_api::get).patch(projects_api::patch))
+        .layer(axum::middleware::from_fn(super::super::tools::track))
+        .with_state(state)
+}
+
+async fn call(
+    router: &Router, method: Method, path: &str, actor: &str, revision: Option<u64>, json: Value,
+) -> (StatusCode, HeaderMap, Value) {
+    let mut request = Request::builder()
+        .method(method).uri(path).header(header::HOST, "127.0.0.1:8798")
+        .header("x-art-window", actor).header(header::CONTENT_TYPE, "application/json");
+    if let Some(revision) = revision {
+        request = request.header(REV, revision);
+    }
+    let response = router.clone().oneshot(request.body(Body::from(json.to_string())).unwrap()).await.unwrap();
+    let (parts, body) = response.into_parts();
+    let bytes = to_bytes(body, 1 << 20).await.unwrap();
+    let json = serde_json::from_slice(&bytes).unwrap_or_else(|_| panic!("{path}: {:?}", String::from_utf8_lossy(&bytes)));
+    (parts.status, parts.headers, json)
+}
+
+fn png(width: u32, height: u32, value: u8) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut bytes, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.write_header().unwrap().write_image_data(&vec![value; (width * height * 4) as usize]).unwrap();
+    }
+    bytes
+}
+
+fn layered() -> Ora {
+    let layer = |name: &str, shade, op| OraLayer {
+        name: name.into(), x: -3, y: 4, opacity: 0.375, visible: false, op, png: png(2, 1, shade),
+    };
+    let group = documents::masked(
+        "group",
+        OraNode::Layer(layer("opaque blend", 20, CompositeOp::Other("vendor:a".into()))),
+        layer("mask", 90, CompositeOp::SrcOver),
+    );
+    Ora {
+        width: 3, height: 2, resolution: Some((300, 301)),
+        stack: vec![OraNode::Stack(group), OraNode::Layer(layer("bottom", 240, CompositeOp::Multiply))],
+        merged_png: png(3, 2, 170),
+    }
+}
+
+async fn open_fixture(router: &Router) -> (String, Value) {
+    let body = json!({"ora_base64": STANDARD.encode(documents::write(&layered()).unwrap())});
+    let (status, headers, value) = call(router, Method::POST, "/documents", "a", None, body).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(headers[REV], "1");
+    (format!("/projects/{}/documents/{}", value["pid"].as_str().unwrap(), value["id"].as_str().unwrap()), value)
+}
+
+#[tokio::test]
+async fn loose_work_read_has_no_project_and_first_edits_share_one_project() {
+    let root = tempfile::tempdir().unwrap();
+    let state = AppState::new(root.path());
+    let work = state.library.add(new_work("loose", 70)).unwrap();
+    assert!(state.library.get(&work.id).unwrap().work.project.is_none());
+    assert!(!root.path().join("data/projects").exists() || std::fs::read_dir(root.path().join("data/projects")).unwrap().count() == 0);
+    let router = routes(state.clone());
+    let body = json!({"work_id": work.id});
+    let (a, b) = tokio::join!(
+        call(&router, Method::POST, "/documents", "a", None, body.clone()),
+        call(&router, Method::POST, "/documents", "b", None, body.clone()),
+    );
+    assert_eq!(a.0, StatusCode::OK, "{:?}", a.2);
+    assert_eq!(a.2, b.2);
+    assert_eq!(std::fs::read_dir(root.path().join("data/projects")).unwrap().count(), 1);
+    assert!(state.library.get(&work.id).unwrap().work.project.is_none());
+    let uses = state.projects.canvas_work_uses(&work.id).unwrap();
+    assert_eq!(uses.len(), 1);
+    assert_eq!(uses[0].document, a.2["id"].as_str().unwrap());
+    let parent = state.projects.create(Some("Existing")).unwrap();
+    let mut made_in_project = new_work("stamped", 71);
+    made_in_project.project = Some(parent.id.clone());
+    let stamped = state.library.add(made_in_project).unwrap();
+    let args = json!({"work_id": stamped.id});
+    let (status, _, outdated) = call(&router, Method::POST, "/documents", "a", Some(0), args.clone()).await;
+    assert_eq!((status, outdated["error"].as_str()), (StatusCode::CONFLICT, Some("project_changed")));
+    assert!(state.projects.get(&parent.id).unwrap().project.canvas.is_empty());
+    let (status, _, opened) = call(&router, Method::POST, "/documents", "a", Some(1), args).await;
+    assert_eq!(status, StatusCode::OK, "{opened}");
+    assert_eq!(opened["pid"], parent.id);
+}
+
+#[tokio::test]
+async fn layered_ora_reopens_exactly_and_export_never_overwrites() {
+    let root = tempfile::tempdir().unwrap();
+    let state = AppState::new(root.path());
+    let router = routes(state.clone());
+    let (status, _, invalid) = call(&router, Method::POST, "/documents", "a", None, json!({"ora_base64": STANDARD.encode(b"not ora")})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(invalid["error"], "ora_not_ora");
+    assert!(!root.path().join("data/projects").exists() || std::fs::read_dir(root.path().join("data/projects")).unwrap().count() == 0);
+    let (path, opened) = open_fixture(&router).await;
+    let pid = opened["pid"].as_str().unwrap();
+    let id = opened["id"].as_str().unwrap();
+    let project_file = root.path().join("data/projects").join(pid).join("project.json");
+    let on_disk: Value = serde_json::from_slice(&std::fs::read(project_file).unwrap()).unwrap();
+    assert_eq!(on_disk["version"], 2);
+    assert!(on_disk["canvas"][id]["steps"].is_array());
+    let (status, _, shown) = call(&router, Method::GET, &format!("/projects/{pid}"), "a", None, Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{shown}");
+    assert_eq!(shown["canvas"][id], opened["head"]);
+    assert!(shown["settings"].is_object());
+    let (_, _, view) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
+    assert_eq!(view["document"]["stack"][0]["children"][0]["op"], "svg:dst-in");
+    assert_eq!(view["document"]["stack"][0]["children"][1]["op"], "vendor:a");
+    let mut document = view["document"].clone();
+    document["edit_metadata"] = json!({"text":[{"value":"title"}],"recipe":{"seed":9},"opaque_latent":{"descriptor":"not-generated"}});
+    let (status, _, save) = call(&router, Method::PUT, &path, "a", Some(1), json!({
+        "base_step": opened["head"], "document": document, "reason":"edit",
+    })).await;
+    assert_eq!(status, StatusCode::OK, "{save}");
+    drop(router);
+    drop(state);
+    let reopened = routes(AppState::new(root.path()));
+    let (status, headers, view) = call(&reopened, Method::GET, &path, "a", None, Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(headers[REV], "2");
+    assert_eq!(view["document"], document);
+    let target = root.path().join("preserved.ora");
+    let export_path = format!("{path}/export");
+    let args = json!({"path":target});
+    assert_eq!(call(&reopened, Method::POST, &export_path, "a", None, args.clone()).await.0, StatusCode::OK);
+    let contents = std::fs::read(&target).unwrap();
+    assert_eq!(documents::read(&contents).unwrap(), layered());
+    assert_eq!(call(&reopened, Method::POST, &export_path, "a", None, args).await.0, StatusCode::CONFLICT);
+    assert_eq!(std::fs::read(target).unwrap(), contents);
+}
+
+#[tokio::test]
+async fn branch_and_clear_discard_recovery_survive_reopen_and_pruning() {
+    let root = tempfile::tempdir().unwrap();
+    let state = AppState::new(root.path());
+    let router = routes(state);
+    let (path, opened) = open_fixture(&router).await;
+    let (_, _, initial) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
+    let mut document = initial["document"].clone();
+    let first = opened["head"].clone();
+    let store = |base: Value, document: Value, reason: &'static str| call(
+        &router, Method::PUT, &path, "a", None, json!({"base_step":base,"document":document,"reason":reason}),
+    );
+    let (_, _, old) = store(first.clone(), document.clone(), "edit").await;
+    let checkout = format!("{path}/checkout");
+    assert_eq!(call(&router, Method::POST, &checkout, "a", None, json!({"step":first})).await.0, StatusCode::OK);
+    document["stack"] = json!([]);
+    let (status, _, branch) = store(first.clone(), document.clone(), "clear").await;
+    assert_eq!(status, StatusCode::OK, "{branch}");
+    let (_, _, fork) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
+    let steps = fork["steps"].as_array().unwrap();
+    assert_eq!(steps[1]["id"], old["head"]);
+    assert_eq!(steps[1]["parent"], first);
+    assert_eq!(steps[2]["parent"], first);
+    let recovery = fork["points"][0]["id"].clone();
+    drop(router);
+    let router = routes(AppState::new(root.path()));
+    let (_, _, view) = call(&router, Method::GET, &format!("{path}?step={}", recovery.as_str().unwrap()), "a", None, Value::Null).await;
+    assert_eq!(view["document"], initial["document"]);
+    let mut head = branch["head"].clone();
+    for index in 0..68 {
+        document["edit_metadata"] = json!({"index":index});
+        let reason = if index < 6 { "discard" } else { "edit" };
+        let (status, _, save) = call(&router, Method::PUT, &path, "a", None, json!({
+            "base_step":head, "document":document, "reason":reason,
+        })).await;
+        assert_eq!(status, StatusCode::OK, "{save}");
+        head = save["head"].clone();
+    }
+    let (_, _, view) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
+    assert_eq!(view["head"], head);
+    assert_eq!(view["steps"].as_array().unwrap().len(), 64);
+    assert!(view["steps"][0]["parent"].is_null());
+    assert_eq!(view["points"].as_array().unwrap().len(), 5);
+    assert_eq!(view["points"][0]["name"], "discard");
+    assert_eq!(view["points"][0]["parent"], Value::Null);
+    let point = view["points"][0]["id"].clone();
+    assert_eq!(call(&router, Method::POST, &checkout, "a", None, json!({"step":point})).await.0, StatusCode::OK);
+    let (_, _, restored) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
+    assert_eq!(restored["active"], point);
+    assert_eq!(restored["steps"].as_array().unwrap().len(), 64);
+}
+
+#[tokio::test]
+async fn autosave_replaces_a_waiter_and_only_acknowledges_durable_state() {
+    let root = tempfile::tempdir().unwrap();
+    let state = AppState::new(root.path());
+    let router = routes(state.clone());
+    let (path, opened) = open_fixture(&router).await;
+    let (_, _, before) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
+    let mut document = before["document"].clone();
+    document["edit_metadata"] = json!({"sequence":1});
+    let old_args = json!({"base_step":opened["head"],"document":document,"reason":"edit","autosave":true});
+    let old = tokio::spawn({
+        let (router, path) = (router.clone(), path.clone());
+        async move { call(&router, Method::PUT, &path, "a", Some(1), old_args).await }
+    });
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while state.autosaves.0.lock().unwrap().keys.values().all(|slot| slot.latest_valid == 0) {
+            tokio::task::yield_now().await;
+        }
+    }).await.unwrap();
+    document["edit_metadata"] = json!({"sequence":2});
+    let (status, headers, saved) = call(&router, Method::PUT, &path, "a", Some(1), json!({
+        "base_step":opened["head"],"document":document,"reason":"edit","autosave":true,
+    })).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(headers[REV], "2");
+    let (status, _, error) = old.await.unwrap();
+    assert_eq!((status, error["error"].as_str()), (StatusCode::CONFLICT, Some("document_superseded")));
+    assert!(state.autosaves.0.lock().unwrap().keys.is_empty());
+    let reopened = routes(AppState::new(root.path()));
+    let (_, _, view) = call(&reopened, Method::GET, &path, "a", None, Value::Null).await;
+    assert_eq!(view["head"], saved["head"]);
+    assert_eq!(view["document"], document);
+}
+
+#[tokio::test]
+async fn header_and_head_preconditions_are_independent() {
+    let root = tempfile::tempdir().unwrap();
+    let router = routes(AppState::new(root.path()));
+    let (path, opened) = open_fixture(&router).await;
+    let (_, _, initial) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
+    let before = json!({"base_step":opened["head"],"document":initial["document"],"reason":"edit"});
+    let (status, _, changed) = call(&router, Method::PUT, &path, "a", Some(1), before.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    let (status, _, stale) = call(&router, Method::PUT, &path, "a", Some(1), before.clone()).await;
+    assert_eq!((status, stale["error"].as_str()), (StatusCode::CONFLICT, Some("document_stale")));
+    let (status, _, missing) = call(&router, Method::PUT, &path, "a", Some(2), json!({
+        "base_step":"future", "document":initial["document"], "reason":"edit",
+    })).await;
+    assert_eq!((status, missing["error"].as_str()), (StatusCode::NOT_FOUND, Some("document_not_found")));
+    let mut latest = before;
+    latest["base_step"] = changed["head"].clone();
+    let (status, _, cross_actor) = call(&router, Method::PUT, &path, "b", Some(1), latest.clone()).await;
+    assert_eq!((status, cross_actor["error"].as_str()), (StatusCode::CONFLICT, Some("project_changed")));
+    assert_eq!(cross_actor["revision"], 2);
+    assert_eq!(call(&router, Method::PUT, &path, "a", Some(1), latest).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn checkout_invalidates_an_autosave_even_when_selecting_the_same_step() {
+    let root = tempfile::tempdir().unwrap();
+    let state = AppState::new(root.path());
+    let router = routes(state.clone());
+    let (path, opened) = open_fixture(&router).await;
+    let (_, _, before) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
+    let args = json!({"base_step":opened["head"],"document":before["document"],"reason":"edit","autosave":true});
+    let pending = tokio::spawn({
+        let (router, path) = (router.clone(), path.clone());
+        async move { call(&router, Method::PUT, &path, "a", Some(1), args).await }
+    });
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while state.autosaves.0.lock().unwrap().keys.values().all(|slot| slot.latest_valid == 0) {
+            tokio::task::yield_now().await;
+        }
+    }).await.unwrap();
+    let (status, _, checked_out) = call(
+        &router, Method::POST, &format!("{path}/checkout"), "a", Some(1), json!({"step":opened["head"]}),
+    ).await;
+    assert_eq!(status, StatusCode::OK, "{checked_out}");
+    let (status, _, error) = pending.await.unwrap();
+    assert_eq!((status, error["error"].as_str()), (StatusCode::CONFLICT, Some("document_stale")));
+    let (_, _, after) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
+    assert_eq!(after["revision"], 2);
+    assert_eq!(after["head"], opened["head"]);
+    assert_eq!(after["steps"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn invalid_missing_corrupt_or_unreachable_media_is_not_published() {
+    let root = tempfile::tempdir().unwrap();
+    let state = AppState::new(root.path());
+    let router = routes(state.clone());
+    let (path, opened) = open_fixture(&router).await;
+    let (_, _, initial) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
+    let reference = initial["document"]["merged"]["hash"].as_str().unwrap();
+    let media_route = |hash: &str| format!("{path}/media/{hash}");
+    let new_png = png(3, 2, 153);
+    let input = state.library.add_input(&new_png).unwrap();
+    let hash = documents::digest(&new_png);
+    for (media, status, code) in [
+        (json!({"hash":"../outside"}), StatusCode::BAD_REQUEST, "document_invalid"),
+        (json!({"hash":hash}), StatusCode::NOT_FOUND, "document_not_found"),
+    ] {
+        let mut doc = initial["document"].clone();
+        doc["merged"] = media;
+        let (actual, _, error) = call(&router, Method::PUT, &path, "a", Some(1), json!({
+            "base_step":opened["head"],"document":doc,"reason":"edit",
+        })).await;
+        assert_eq!((actual, error["error"].as_str()), (status, Some(code)));
+    }
+    let (_, _, stable) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
+    assert_eq!(stable["head"], opened["head"]);
+    let mut doc = initial["document"].clone();
+    doc["merged"] = json!({"input_id":input.id});
+    let body = json!({"base_step":opened["head"],"document":doc,"reason":"edit"});
+    let (status, _, failure) = call(&router, Method::PUT, &path, "b", Some(0), body.clone()).await;
+    assert_eq!((status, failure["error"].as_str()), (StatusCode::CONFLICT, Some("project_changed")));
+    let (status, _, failure) = call(&router, Method::GET, &media_route(&hash), "a", None, Value::Null).await;
+    assert_eq!((status, failure["error"].as_str()), (StatusCode::NOT_FOUND, Some("document_not_found")));
+    let (status, _, failure) = call(&router, Method::GET, &media_route("%2e%2e%2foutside"), "a", None, Value::Null).await;
+    assert_eq!((status, failure["error"].as_str()), (StatusCode::BAD_REQUEST, Some("document_invalid")));
+    let (status, _, saved) = call(&router, Method::PUT, &path, "a", Some(1), body).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let response = router.clone().oneshot(Request::builder().uri(media_route(&hash)).body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(&to_bytes(response.into_body(), 1024).await.unwrap()[..], new_png.as_slice());
+    let dir = root.path().join("data/projects").join(opened["pid"].as_str().unwrap()).join("canvas/media");
+    std::fs::write(dir.join(format!("{reference}.png")), b"broken").unwrap();
+    let (status, _, error) = call(&router, Method::GET, &media_route(reference), "a", None, Value::Null).await;
+    assert_eq!((status, error["error"].as_str()), (StatusCode::INTERNAL_SERVER_ERROR, Some("document_storage")));
+    std::fs::remove_file(dir.join(format!("{hash}.png"))).unwrap();
+    assert_eq!(call(&router, Method::GET, &path, "a", None, Value::Null).await.0, StatusCode::INTERNAL_SERVER_ERROR);
+}
+
+#[tokio::test]
+async fn deeply_nested_metadata_is_refused_without_publishing() {
+    let root = tempfile::tempdir().unwrap();
+    let router = routes(AppState::new(root.path()));
+    let (path, opened) = open_fixture(&router).await;
+    let (_, _, before) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
+    let mut document = before["document"].clone();
+    let mut nested = Value::Null;
+    for _ in 0..122 {
+        nested = Value::Array(vec![nested]);
+    }
+    document["edit_metadata"] = json!({"nested":nested});
+    let (status, _, reply) = call(&router, Method::PUT, &path, "a", Some(1), json!({
+        "base_step": opened["head"], "reason": "clear", "document": document,
+    })).await;
+    assert_eq!((status, reply["error"].as_str()), (StatusCode::PAYLOAD_TOO_LARGE, Some("document_limit")));
+    let (status, _, after) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(after, before);
+}
+
+#[tokio::test]
+async fn queued_save_waits_for_a_newer_slow_preparation() {
+    let saves = Autosaves::default();
+    let key = ("project".to_owned(), "canvas".to_owned(), "actor".to_owned());
+    let mut old = saves.reserve(key.clone()).unwrap();
+    old.deadline = Instant::now();
+    let mut new = saves.reserve(key).unwrap();
+    new.deadline = Instant::now();
+    let mut waiting = std::pin::pin!(old.debounce(1));
+    assert!(futures_util::poll!(&mut waiting).is_pending());
+    assert!(new.debounce(1).await.is_ok());
+    drop(new);
+    assert!(matches!(waiting.await, Err(DocumentError::Superseded)));
+}
+
+#[tokio::test]
+async fn stale_project_revision_does_not_replace_a_queued_save() {
+    let root = tempfile::tempdir().unwrap();
+    let state = AppState::new(root.path());
+    let router = routes(state.clone());
+    let (path, opened) = open_fixture(&router).await;
+    let (_, _, before) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
+    let project_path = format!("/projects/{}", opened["pid"].as_str().unwrap());
+    assert_eq!(call(&router, Method::PATCH, &project_path, "b", None, json!({"name":"Updated"})).await.0, StatusCode::OK);
+    let args = json!({"base_step":opened["head"], "document":before["document"], "reason":"edit", "autosave":true});
+    let pending = tokio::spawn({
+        let (router, path, args) = (router.clone(), path.clone(), args.clone());
+        async move { call(&router, Method::PUT, &path, "a", Some(2), args).await }
+    });
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while state.autosaves.0.lock().unwrap().keys.values().all(|slot| slot.latest_valid == 0) {
+            tokio::task::yield_now().await;
+        }
+    }).await.unwrap();
+    let (status, _, error) = call(&router, Method::PUT, &path, "a", Some(1), args).await;
+    assert_eq!((status, error["error"].as_str()), (StatusCode::CONFLICT, Some("project_changed")));
+    let (status, _, reply) = pending.await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{reply}");
+    assert_eq!(reply["revision"], 3);
+}
+
+#[test]
+fn project_exchange_copies_canvas_only_works_and_imports_a_pre_canvas_archive() {
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path().join("data");
+    let projects = Projects::new(&data);
+    let library = crate::library::Library::new(data.clone());
+    let work = library.add(new_work("not on any board", 71)).unwrap();
+    let opened = projects.canvas_open_work(&library, None, &work.id).unwrap();
+    let mut document = projects.canvas_get(&opened.pid, &opened.id, None).unwrap().document;
+    document.work_ids.insert("missingwork".into());
+    let prepared = projects.canvas_prepare(&library, &opened.pid, &opened.id, opened.head, SaveReason::Edit, document).unwrap();
+    let opened = projects.canvas_commit(&opened.pid, &opened.id, prepared).unwrap();
+    let source = documents::read(&projects.canvas_ora(&opened.pid, &opened.id, None).unwrap()).unwrap();
+    let duplicate = projects.duplicate(&library, &opened.pid, None).unwrap();
+    let archive = root.path().join("canvas.zip");
+    let exported = projects.export(&library, &opened.pid, &archive).unwrap();
+    assert_eq!((exported.works, exported.missing), (1, 1));
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&archive).unwrap()).unwrap();
+    let manifest: Value = serde_json::from_reader(zip.by_name("manifest.json").unwrap()).unwrap();
+    assert_eq!(manifest["version"], 2);
+    assert_eq!(manifest["canvas"]["version"], 1);
+    drop(zip);
+    assert_eq!(projects.export(&library, &opened.pid, &archive).unwrap_err().code(), "project_export_exists");
+    let imported = projects.import(&library, &archive).unwrap();
+    for copy in [duplicate, imported] {
+        assert_eq!((copy.works, copy.missing), (1, 1));
+        let view = projects.canvas_get(&copy.project.id, &opened.id, None).unwrap();
+        assert_eq!(view.version.head, opened.head);
+        let ids = &view.document.work_ids;
+        assert_eq!(ids.len(), 1);
+        assert!(!ids.contains(&work.id));
+        assert_eq!(library.get(ids.first().unwrap()).unwrap().work.project.as_deref(), Some(copy.project.id.as_str()));
+        assert_eq!(documents::read(&projects.canvas_ora(&copy.project.id, &opened.id, None).unwrap()).unwrap(), source);
+    }
+    let legacy = root.path().join("legacy.zip");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&legacy).unwrap());
+    zip.start_file("manifest.json", zip::write::SimpleFileOptions::default()).unwrap();
+    zip.write_all(br#"{"format":"art-studio-project","version":1,"exported_at":1,"project":{"version":1,"name":"Legacy","created_at":1,"opened_at":1,"changed_at":1},"works":[]}"#).unwrap();
+    zip.finish().unwrap();
+    let imported = projects.import(&library, &legacy).unwrap();
+    assert!(imported.project.project.canvas.is_empty());
+    assert_eq!(imported.project.project.version, 1);
+    let reopened = Projects::new(&data);
+    let uses = reopened.canvas_work_uses(&work.id).unwrap();
+    assert_eq!(uses.len(), 2);
+    assert!(uses.windows(2).all(|pair| pair[0] < pair[1]));
+}
+
+#[test]
+fn import_rejects_a_snapshot_over_budget_even_with_only_one_distinct_png() {
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path().join("data");
+    let projects = Projects::new(&data);
+    let library = crate::library::Library::new(data.clone());
+    let bytes = documents::write(&layered()).unwrap();
+    let opened = projects.canvas_open_ora(None, &bytes).unwrap();
+    let mut project = projects.get(&opened.pid).unwrap().project;
+    let mut canvas = std::mem::take(&mut project.canvas);
+    project.version = 1;
+
+    let mut png = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut png, 3, 2);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.add_text_chunk("Comment".into(), "q".repeat(64 << 10)).unwrap();
+        encoder.write_header().unwrap().write_image_data(&[255; 24]).unwrap();
+    }
+    let hash = documents::digest(&png);
+    let step = &mut canvas.get_mut(&opened.id).unwrap().steps[0];
+    step.info.preview = hash.clone();
+    step.document.merged = hash.clone();
+    let layer = json!({
+        "kind":"layer", "name":"fixture", "x":0, "y":0, "opacity":1, "visible":true,
+        "op":"svg:src-over", "png":hash,
+    });
+    step.document.stack = serde_json::from_value(json!(vec![layer; 1024])).unwrap();
+    let manifest = json!({
+        "format":"art-studio-project", "version":2, "exported_at":0, "project":project, "works":[],
+        "canvas":{"version":1,"documents":canvas},
+    });
+    let file = root.path().join("large-snapshot.zip");
+    let mut archive = zip::ZipWriter::new(std::fs::File::create(&file).unwrap());
+    archive.start_file("manifest.json", zip::write::SimpleFileOptions::default()).unwrap();
+    archive.write_all(&serde_json::to_vec(&manifest).unwrap()).unwrap();
+    archive.start_file(format!("canvas/{hash}.png"), zip::write::SimpleFileOptions::default()).unwrap();
+    archive.write_all(&png).unwrap();
+    archive.finish().unwrap();
+    let error = projects.import(&library, &file).unwrap_err();
+    assert!(matches!(error, ProjectError::ArchiveInvalid(detail) if detail.ends_with(": media size")));
+    assert_eq!(std::fs::read_dir(data.join("projects")).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn route_and_real_mcp_tool_share_the_canvas_and_media() {
+    const CHILD: &str = "ART_TEST_DOCUMENTS_MCP_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "app::documents_api::tests::route_and_real_mcp_tool_share_the_canvas_and_media", "--nocapture"])
+            .env(CHILD, "1").output().unwrap();
+        assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let router = crate::build_router(AppState::new(root.path()));
+    let (path, opened) = open_fixture(&router).await;
+    let (status, _, direct) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    let api = &router;
+    let mcp = |name, args| async move {
+        let (status, _, answer) = call(api, Method::POST, "/mcp", "a", None, json!({
+            "jsonrpc":"2.0", "id":7, "method":"tools/call", "params":{"name":name,"arguments":args}
+        })).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(answer["result"]["isError"], false, "{answer}");
+        answer["result"].clone()
+    };
+    let args = json!({"pid":opened["pid"],"id":opened["id"]});
+    let result = mcp("document_get", args.clone()).await;
+    assert_eq!(result["structuredContent"]["document"], direct["document"]);
+    let mut args = args;
+    args["hash"] = direct["document"]["merged"]["hash"].clone();
+    let result = mcp("document_media", args).await;
+    assert_eq!(result["content"][0]["type"], "image");
+    assert_eq!(STANDARD.decode(result["content"][0]["data"].as_str().unwrap()).unwrap(), layered().merged_png);
+
+    let mut ora = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (name, bytes) in [
+        ("mimetype", b"image/openraster".to_vec()),
+        ("stack.xml", br#"<image w="3" h="2"><stack/></image>"#.to_vec()),
+        ("mergedimage.png", layered().merged_png),
+        ("padding", vec![0; 2 << 20]),
+    ] {
+        ora.start_file(name, options).unwrap();
+        ora.write_all(&bytes).unwrap();
+    }
+    let encoded = STANDARD.encode(ora.finish().unwrap().into_inner());
+    assert!(encoded.len() > 2 << 20);
+    let imported = mcp("document_open", json!({"ora_base64": encoded})).await;
+    assert!(imported["structuredContent"]["id"].is_string());
+
+    let mut document = direct["document"].clone();
+    document["edit_metadata"] = json!({"notes": "界".repeat(21_000)});
+    let credentials = json!([{"or_key":"fixture-only-key","proxy_url":"http://agent:fixture-only-password@proxy.example:80"}]);
+    let mut rejected = document.clone();
+    rejected["edit_metadata"]["recipe"] = credentials.clone();
+    let (status, _, reply) = call(&router, Method::PUT, &path, "a", None, json!({
+        "base_step": opened["head"], "document": rejected, "reason":"edit",
+    })).await;
+    assert_eq!((status, reply["error"].as_str()), (StatusCode::BAD_REQUEST, Some("document_invalid")));
+    assert!(!reply.to_string().contains("fixture-only"));
+
+    let saved = mcp("document_save", json!({
+        "pid": opened["pid"], "id": opened["id"], "base_step": opened["head"], "document": document, "reason":"edit"
+    })).await;
+    let args = json!({"pid": opened["pid"], "id": opened["id"], "step": saved["structuredContent"]["head"]});
+    let pid = opened["pid"].as_str().unwrap();
+    let id = opened["id"].as_str().unwrap();
+    let project_file = root.path().join("data/projects").join(pid).join("project.json");
+    let mut old_project: Value = serde_json::from_slice(&std::fs::read(&project_file).unwrap()).unwrap();
+    old_project["canvas"][id]["steps"][1]["document"]["edit_metadata"]["recipe"] = credentials;
+    std::fs::write(&project_file, serde_json::to_vec(&old_project).unwrap()).unwrap();
+    document["edit_metadata"]["recipe"] = json!([{"or_key_set":true,"proxy_url":"http://agent@proxy.example:80"}]);
+    let first = mcp("document_get", args.clone()).await;
+    let first = &first["structuredContent"];
+    assert_eq!(first["part"], 0);
+    let count = first["parts"].as_u64().unwrap();
+    assert!(count > 1);
+    let merged = document["merged"]["hash"].as_str().unwrap();
+    let blob = project_file.parent().unwrap().join("canvas/media").join(format!("{merged}.png"));
+    std::fs::rename(&blob, root.path().join("missing.png")).unwrap();
+    let mut whole = first["chunk"].as_str().unwrap().to_owned();
+    for part in 1..count {
+        let mut args = args.clone();
+        args["part"] = json!(part);
+        let page = mcp("document_get", args).await;
+        let page = &page["structuredContent"];
+        assert_eq!(page["part"], part);
+        assert_eq!(page["digest"], first["digest"]);
+        whole.push_str(page["chunk"].as_str().unwrap());
+    }
+    assert_eq!(documents::digest(whole.as_bytes()), first["digest"].as_str().unwrap());
+    assert!(!whole.contains("fixture-only"));
+    assert_eq!(serde_json::from_str::<Value>(&whole).unwrap()["document"], document);
+}

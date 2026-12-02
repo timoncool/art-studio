@@ -8,7 +8,6 @@ mod catalog;
 #[cfg_attr(not(test), expect(dead_code, reason = "wired by art-colour-api"))]
 mod colour;
 mod create;
-#[cfg_attr(not(test), expect(dead_code, reason = "wired by art-doc-store"))]
 mod documents;
 mod engines;
 mod families;

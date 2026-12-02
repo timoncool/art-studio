@@ -4,12 +4,22 @@
 //! of all prompts, outside any project, is `<data>/prompt-history.json`.
 
 mod bin;
+mod canvas;
 mod error;
 mod exchange;
 mod history;
 mod listing;
 mod model;
 mod store;
+
+pub(crate) use canvas::CanvasVersion;
+
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct CanvasWorkUse {
+    pub(crate) pid: String,
+    pub(crate) document: String,
+    pub(crate) step: String,
+}
 
 #[cfg(test)]
 pub(crate) use bin::FolderBin;

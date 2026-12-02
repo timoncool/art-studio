@@ -34,6 +34,7 @@ pub struct AppState {
     pub(crate) assets: std::sync::Arc<crate::assets::Assets>,
     /// The projects and the history of prompts.
     pub(crate) projects: std::sync::Arc<crate::projects::Projects>,
+    pub(super) autosaves: super::documents_api::Autosaves,
     /// The wildcards and the styles: `<root>/data/prompts`.
     pub(crate) prompts: std::sync::Arc<crate::prompts::Prompts>,
 }
@@ -114,6 +115,7 @@ impl AppState {
         wire_engines(&engines, &downloads, &repo_root);
         AppState {
             projects,
+            autosaves: super::documents_api::Autosaves::default(),
             engines,
             library,
             vision: std::sync::Arc::new(crate::vision::Vision::new(None)),

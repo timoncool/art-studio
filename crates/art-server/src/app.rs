@@ -2,6 +2,7 @@ mod assets_api;
 mod catalog_api;
 mod context;
 mod create_api;
+mod documents_api;
 pub mod diagnostics;
 mod endpoints;
 mod engines_api;
@@ -58,6 +59,18 @@ mod http;
 
 pub(crate) use context::{carry, carry_job};
 pub(crate) use revisions::{last_author, revision, save_with_revision, seed as seed_revision, PROJECT_CHANGED};
+
+pub(crate) fn check_project_revision(dir: &std::path::Path) -> Result<(), String> {
+    if context::save_origin().expected.is_none() {
+        return Ok(());
+    }
+    const CHECKED: &str = "revision check without a write";
+    match save_with_revision(dir, |_, _| Err(CHECKED.into())) {
+        Err(error) if error == CHECKED => Ok(()),
+        Err(error) => Err(error),
+        Ok(()) => unreachable!("the check never publishes a revision"),
+    }
+}
 
 pub(crate) use events::publish;
 #[cfg(test)]

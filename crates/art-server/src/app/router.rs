@@ -1,4 +1,5 @@
 use super::{files::*, jobs_api::*, setup_api::*, ui_api::*};
+use super::documents_api;
 use crate::app::{
     assets_api, catalog_api, create_api, diagnostics, endpoints, engines_api, families_api, first_run_api, grids_api, guard, hub, journal, machine_api, memory_api, network_api, projects_api, prompts_api,
     queue_api, region_api, secrets_api, service, studio_settings, text_mask_api, timings, tools, updates_api, vision_api,
@@ -115,6 +116,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/text/refine", post(text_mask_api::refine))
         .route("/text/redraw", post(text_mask_api::redraw))
         .route("/projects", get(projects_api::list).post(projects_api::create))
+        .route("/documents", post(documents_api::open))
+        .route("/projects/{pid}/documents/{id}", get(documents_api::get).put(documents_api::save))
+        .route("/projects/{pid}/documents/{id}/checkout", post(documents_api::checkout))
+        .route("/projects/{pid}/documents/{id}/media/{hash}", get(documents_api::media))
+        .route("/projects/{pid}/documents/{id}/export", post(documents_api::export))
         .route("/projects/{pid}", get(projects_api::get).put(projects_api::put).patch(projects_api::patch).delete(projects_api::delete))
         .route("/projects/{pid}/open", post(projects_api::open))
         .route("/projects/{pid}/restore", post(projects_api::restore))
@@ -175,7 +181,7 @@ pub fn build_router(state: AppState) -> Router {
     // counted before the MCP tools take the router, so an agent's calls count as the features they use
     let api = hub::track(api);
     tools::install(api.clone());
-    api.route("/mcp", post(mcp::handle))
+    api.route("/mcp", post(mcp::handle).layer(axum::extract::DefaultBodyLimit::max(documents_api::MCP_BODY_LIMIT)))
         .route("/mcp/status", get(tools::status))
         .route("/mcp/window", get(tools::window_events))
         .route(
