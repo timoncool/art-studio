@@ -8,7 +8,7 @@ import { formFrom, useKept } from "./form/kept";
 import type { SeedMode } from "./form/seed";
 import { NO_SETTINGS, settingsPart, type Settings } from "./form/settings";
 import { sizeNow, type Budget } from "./form/size";
-import { avoidState } from "./prompt/avoid";
+import { guidanceOverride } from "./prompt/avoid";
 import { stripComments } from "./prompt/syntax";
 import { NO_MARKS, modelCan, recalled, recalledOfRecipe, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallFailure, type RecallPart } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, marksOf, shownOf } from "./taskViews";
@@ -193,8 +193,11 @@ function recipeOf(state: State, size?: { width: number; height: number }): Recip
 /** The recipe of the form as it stands, with whatever prompt it has: what a launch sends and what a preset keeps. */
 export function formRecipe(state: Pick<State, "prompt" | "negative" | "count" | "seed" | "aspect" | "budget" | "exactSize" | "steps" | "guidance" | "sampler" | "scheduler" | "raw">, model: ModelCard, size?: { width: number; height: number }): Recipe {
   const { width, height } = size ?? sizeNow(model, state);
-  const settings = settingsPart(state, model, useKept.getState().defaults[model.id]);
-  const negative = avoidState(model, settings.guidance ?? model.defaults.guidance).usable ? state.negative.trim() || undefined : undefined;
+  const kept = useKept.getState().defaults[model.id];
+  const settings = settingsPart(state, model, kept);
+  const guidance = guidanceOverride(model, state.guidance, kept);
+  if (guidance !== undefined) settings.guidance = guidance;
+  const negative = model.caps.negative_prompt ? state.negative.trim() || undefined : undefined;
   const base: Recipe = {
     model: model.id, prompt: stripComments(state.prompt).trim(), negative, width, height, count: state.count, seed: whole(state.seed),
     ...settings,

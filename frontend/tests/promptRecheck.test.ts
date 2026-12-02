@@ -5,6 +5,7 @@ import { art, ArtError, type ModelCard } from "../src/lib/art";
 import { useCreate } from "../src/components/create/createStore";
 import { useKept } from "../src/components/create/form/kept";
 import AvoidRow from "../src/components/create/prompt/AvoidRow";
+import EyePanel from "../src/components/create/prompt/EyePanel";
 import { PROMPTS_CHANGED, startBridge } from "../src/lib/mcpBridge";
 import { problemsOf } from "../src/components/create/sections";
 import { usePromptTools } from "../src/components/create/prompt/usePromptTools";
@@ -51,9 +52,13 @@ describe("a refusal of the prompt after the lists or styles it names change", ()
     const originalGuidance = useCreate.getState().guidance;
     useCreate.setState({ negative: "blur", guidance: "" });
     vi.mocked(art.variants).mockResolvedValue({ total: 1, capped: false, variants: [] });
+    vi.spyOn(art, "compose").mockResolvedValue({ seed: 7, prompt: "a sea" });
+    const anchor = createRef<HTMLButtonElement>();
+    const onClose = () => {};
     function Prompt() {
-      const { avoid } = usePromptTools(model, false, "a sea");
-      return createElement(AvoidRow, { state: avoid });
+      const { avoid, guidance } = usePromptTools(model, false, "a sea");
+      return createElement("div", null, createElement(AvoidRow, { state: avoid }),
+        createElement(EyePanel, { anchor, onClose, model, guidance, avoidUsable: avoid.usable }));
     }
     try {
       await act(async () => { root.render(createElement(Prompt)); });
@@ -62,9 +67,13 @@ describe("a refusal of the prompt after the lists or styles it names change", ()
       await act(async () => { useKept.getState().keepDefault(model, "guidance", 1); });
       expect(host.querySelector("button")?.disabled).toBe(true);
       expect(useVariants.getState().asked?.negative).toBeUndefined();
+      expect(art.compose).toHaveBeenLastCalledWith(expect.objectContaining({ guidance: 1 }));
+      expect(vi.mocked(art.compose).mock.lastCall?.[0]).not.toHaveProperty("negative");
       await act(async () => { useCreate.getState().setForm({ guidance: "4" }); });
       expect(host.querySelector("button")?.disabled).toBe(false);
       expect(useVariants.getState().asked?.negative).toBe("blur");
+      expect(useVariants.getState().asked?.guidance).toBe(4);
+      expect(art.compose).toHaveBeenLastCalledWith(expect.objectContaining({ guidance: 4, negative: "blur" }));
     } finally {
       await act(async () => { root.unmount(); });
       useKept.getState().followDefault(model, "guidance");

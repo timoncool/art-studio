@@ -62,9 +62,9 @@ const refusalOf = async (ask: PromptAsk): Promise<Fault | null> => {
 export async function locate(asked: PromptAsk, fault: Fault): Promise<Fault> {
   const styles = asked.styles ?? [];
   if (!asked.negative && styles.length === 0) return fault;
-  const alone = await refusalOf({ prompt: asked.prompt, model: asked.model });
+  const alone = await refusalOf({ prompt: asked.prompt, model: asked.model, guidance: asked.guidance });
   if (alone) return alone;
-  if (asked.negative && (styles.length === 0 || !(await refusalOf({ prompt: asked.prompt, styles, model: asked.model })))) return inField(fault, "negative");
+  if (asked.negative && (styles.length === 0 || !(await refusalOf({ prompt: asked.prompt, styles, model: asked.model, guidance: asked.guidance })))) return inField(fault, "negative");
   return inField(fault, "style");
 }
 

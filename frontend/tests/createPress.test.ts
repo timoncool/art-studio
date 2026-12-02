@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelCard, Recipe } from "../src/lib/art";
 import { useCreate, type TaskView } from "../src/components/create/createStore";
 import { useKept } from "../src/components/create/form/kept";
+import { useStyle } from "../src/components/create/sections/style/store";
 
 const card = (id: string, negative: boolean): ModelCard => ({
   id, name: id, engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
@@ -63,6 +64,34 @@ describe("press sends the prompt without its comments", () => {
       expect(useCreate.getState().negative).toBe("blur");
     } finally {
       useKept.getState().followDefault(model, "guidance");
+    }
+  });
+
+  it("uses the last style guidance unless a typed value explicitly selects even the model default", async () => {
+    const model = card("guided", true);
+    model.defaults.guidance = 4;
+    const base = { prompt: "{prompt}", negative: "noise", builtin: false, favorite: false, has_cover: false };
+    const styles = [
+      { ...base, id: "paint", name: "Paint", params: { guidance: 5 } },
+      { ...base, id: "ink", name: "Ink", params: { guidance: 1 } },
+    ];
+    const { list, chosen } = useStyle.getState();
+    useCreate.setState({ models: [model], modelId: model.id, prompt: "a sea", negative: "blur" });
+    try {
+      useStyle.setState({ list: styles, chosen: ["paint", "ink"] });
+      await useCreate.getState().press();
+      expect(sent[0].negative).toBeUndefined();
+      expect(sent[0].guidance).toBeUndefined();
+      expect(sent[0].styles).toEqual(["paint", "ink"]);
+      useCreate.getState().setForm({ guidance: "4" });
+      await useCreate.getState().press();
+      expect(sent[1]).toMatchObject({ guidance: 4, negative: "blur" });
+      useCreate.getState().setForm({ guidance: "" });
+      useStyle.setState({ chosen: ["ink", "paint"] });
+      await useCreate.getState().press();
+      expect(sent[2].negative).toBe("blur");
+    } finally {
+      useStyle.setState({ list, chosen });
     }
   });
 

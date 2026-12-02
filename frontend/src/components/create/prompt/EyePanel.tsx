@@ -20,7 +20,7 @@ function Words({ text, ranges }: { text: string; ranges: [number, number][] }) {
 }
 
 /** The text as it will run: the prompt expanded for a seed with the styles around it, the words the styles added marked. */
-export default function EyePanel({ anchor, model, avoidUsable, onClose }: { anchor: RefObject<HTMLElement | null>; model: ModelCard | undefined; avoidUsable: boolean; onClose: () => void }) {
+export default function EyePanel({ anchor, model, avoidUsable, guidance, onClose }: { anchor: RefObject<HTMLElement | null>; model: ModelCard | undefined; avoidUsable: boolean; guidance: number | undefined; onClose: () => void }) {
   const { t } = useTranslation();
   const prompt = useCreate((s) => s.prompt);
   const negative = useCreate((s) => s.negative);
@@ -30,15 +30,16 @@ export default function EyePanel({ anchor, model, avoidUsable, onClose }: { anch
   const [round, setRound] = useState(0);
   const [result, setResult] = useState<{ key: string; shown: Composed | null; fault: Fault | null } | null>(null);
   useAway(anchor, ".pf-eye", onClose);
-  const asked = { prompt, negative: avoidUsable && negative.trim() ? negative : undefined, styles: chosen, model: model?.id, seed };
-  const key = JSON.stringify(asked);
+  const asked = { prompt, negative: avoidUsable && negative.trim() ? negative : undefined, styles: chosen, model: model?.id, guidance, seed };
+  const request = JSON.stringify(asked);
+  const key = JSON.stringify([request, avoidUsable]);
   useEffect(() => {
     let alive = true;
-    const ask = JSON.parse(key) as typeof asked;
+    const ask = JSON.parse(request) as typeof asked;
     const refused = async (problem: unknown): Promise<Fault> => {
       const fault = faultOf(problem);
       if (!refusesText(fault)) return fault;
-      return locate({ prompt: ask.prompt, negative: ask.negative, styles: ask.styles, model: ask.model }, fault).catch(faultOf);
+      return locate(ask, fault).catch(faultOf);
     };
     art.compose(ask)
       .then((made) => { if (alive) setResult({ key, shown: made, fault: null }); }, async (problem: unknown) => {
@@ -46,7 +47,7 @@ export default function EyePanel({ anchor, model, avoidUsable, onClose }: { anch
         if (alive) setResult({ key, shown: null, fault });
       });
     return () => { alive = false; };
-  }, [key, round]);
+  }, [key, request, round]);
   const retry = () => {
     setResult(null);
     setRound(round + 1);

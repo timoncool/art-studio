@@ -56,7 +56,7 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
   const guideButton = useRef<HTMLButtonElement>(null);
   const historyButton = useRef<HTMLButtonElement>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const { wildcards, avoid } = usePromptTools(model, mode, value);
+  const { wildcards, avoid, guidance } = usePromptTools(model, mode, value);
   const stylesOpen = useStyle((s) => s.picker);
   const chosenCount = useStyle((s) => s.chosen.length);
   const queuing = useStyle((s) => s.queuing);
@@ -212,7 +212,7 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
       {historyOpen && <HistoryPanel anchor={historyButton} onClose={() => setHistoryOpen(false)} onUse={replaceAll} />}
       {stylesOpen && <LazyPart floating onClose={closeStyles}><Picker anchor={stylesButton} onClose={closeStyles} /></LazyPart>}
       {variantsOpen && <LazyPart floating onClose={closeVariants}><VariantsPanel anchor={variantsButton} onClose={closeVariants} onUse={replaceAll} /></LazyPart>}
-      {eyeOpen && <LazyPart floating onClose={closeEye}><EyePanel anchor={eyeButton} model={model} avoidUsable={avoid.usable} onClose={closeEye} /></LazyPart>}
+      {eyeOpen && <LazyPart floating onClose={closeEye}><EyePanel anchor={eyeButton} model={model} avoidUsable={avoid.usable} guidance={guidance} onClose={closeEye} /></LazyPart>}
       {wildcardsOpen && <LazyPart floating onClose={closeWildcards}><WildcardsPanel anchor={wildcardsButton} onClose={closeWildcards} /></LazyPart>}
     </>
   );
