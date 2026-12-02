@@ -1138,6 +1138,11 @@
       "cancel": "cancel",
       "drag": "the frame's edges drag with the mouse"
     },
+    "search": {
+      "field": "Search prompt text",
+      "placeholder": "Words from the prompt",
+      "clear": "Clear words"
+    },
     "feed": {
       "madeFrom": "Made from another picture",
       "pick": "Select: {{title}}",

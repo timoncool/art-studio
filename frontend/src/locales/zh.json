@@ -1131,6 +1131,11 @@
       "cancel": "取消",
       "drag": "可用鼠标拖动边框边缘"
     },
+    "search": {
+      "field": "搜索提示词文本",
+      "placeholder": "提示词中的文字",
+      "clear": "清除文字"
+    },
     "feed": {
       "madeFrom": "由另一张图片生成",
       "pick": "选择：{{title}}",

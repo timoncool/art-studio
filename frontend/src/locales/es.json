@@ -1145,6 +1145,11 @@
       "cancel": "cancelar",
       "drag": "los bordes del marco se arrastran con el ratón"
     },
+    "search": {
+      "field": "Buscar en el texto de las instrucciones",
+      "placeholder": "Palabras de las instrucciones",
+      "clear": "Borrar palabras"
+    },
     "feed": {
       "madeFrom": "Hecha a partir de otra imagen",
       "pick": "Seleccionar: {{title}}",
