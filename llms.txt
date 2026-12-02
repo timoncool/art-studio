@@ -1,0 +1,21 @@
+# Art Studio
+
+> Art Studio is a desktop application for creating and editing images and organizing the results in projects and a library. The running application exposes a local MCP server for inspecting installed capabilities, planning image jobs, and retrieving results.
+
+## Connect
+
+- Start Art Studio and connect over Streamable HTTP to `http://127.0.0.1:8798/mcp`. If Art Studio was started with `ART_STUDIO_PORT`, use that port in the client URL.
+- For Claude Code, run `claude mcp add --transport http art-studio http://127.0.0.1:8798/mcp`.
+- For clients that use an `mcpServers` map, use `{"mcpServers":{"art-studio":{"type":"streamable-http","url":"http://127.0.0.1:8798/mcp"}}}`.
+
+## Start a session
+
+1. Call `studio_status` to see what is running, what is queued, and which required components are installed.
+2. Read the `studio://skill` resource or request the `studio` prompt for tool arguments and recipes. Use `tools/list` to discover the tools exposed by the running build.
+3. Look up IDs with `models_status` or `jobs_list`. Use `image_plan` to check a recipe before queuing it with `image_create`. Use `studio_wait` with the returned job ID, then find results in `works_list`.
+
+## Documentation
+
+- [MCP guide](https://github.com/timoncool/art-studio/blob/main/docs/mcp-skill.md) covers the tool catalog, ground rules, and workflows.
+- [README](https://github.com/timoncool/art-studio/blob/main/README.md) describes the application, setup, and client configuration.
+- [Architecture](https://github.com/timoncool/art-studio/blob/main/docs/ARCHITECTURE.md) describes the service, data layout, and MCP integration.
