@@ -1,6 +1,6 @@
 use super::recipe::{recheck, Prepared, Recipe, Ways};
 use super::CreateError;
-use crate::prompts::{Ask, Launch, PromptError, Prompts};
+use crate::prompts::{cfg_ignores_negative, Ask, Launch, PromptError, Prompts};
 
 /// The settings of a recipe's styles fill what the recipe leaves out; what the recipe says is never changed.
 pub(super) fn with_style_params(mut asked: Recipe, prompts: &Prompts) -> Result<Recipe, CreateError> {
@@ -22,13 +22,15 @@ pub(super) fn with_style_params(mut asked: Recipe, prompts: &Prompts) -> Result<
 }
 
 /// The text of each picture, one per seed. Every text is written, and every refusal is raised, before the first
-/// picture is queued. A recipe that carries its `template` is a kept one: its text is final and stays as it is.
+/// picture is queued. A recipe with a `template` keeps its resolved text, subject to the model's guidance.
 pub(super) fn texts(prepared: &Prepared, prompts: &Prompts, seeds: &[u64]) -> Result<Vec<Launch>, CreateError> {
     let recipe = &prepared.recipe;
+    let family = &prepared.model.family;
     let written: Vec<Launch> = if recipe.template.is_some() {
-        vec![Launch { prompt: recipe.prompt.clone(), negative: recipe.negative.clone(), template: recipe.template.clone(), negative_dropped: Vec::new() }; seeds.len()]
+        let negative = recipe.negative.clone().filter(|_| !cfg_ignores_negative(family, recipe.guidance));
+        vec![Launch { prompt: recipe.prompt.clone(), negative, template: recipe.template.clone(), negative_dropped: Vec::new() }; seeds.len()]
     } else {
-        let ask = Ask { prompt: &recipe.prompt, negative: recipe.negative.as_deref(), styles: &recipe.styles, family: Some(&prepared.model.family), guidance: recipe.guidance };
+        let ask = Ask { prompt: &recipe.prompt, negative: recipe.negative.as_deref(), styles: &recipe.styles, family: Some(family), guidance: recipe.guidance };
         match recipe.variants {
             Ways::Random => prompts.launches(&ask, seeds)?,
             Ways::All => prompts.launches_all(&ask, seeds.len() as u32)?,

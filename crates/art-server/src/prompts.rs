@@ -42,6 +42,11 @@ pub(crate) struct Ask<'a> {
     pub(crate) guidance: Option<f32>,
 }
 
+/// At CFG 1, supported negative prompts are ignored. Unsupported ones still reach validation.
+pub(crate) fn cfg_ignores_negative(family: &art_engine_api::Family, guidance: Option<f32>) -> bool {
+    family.caps.negative_prompt && guidance.or(family.defaults.guidance) == Some(1.0)
+}
+
 /// The text one picture is made from.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub(crate) struct Launch {
@@ -52,7 +57,7 @@ pub(crate) struct Launch {
     /// one is final: it is never expanded or put in styles again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) template: Option<String>,
-    /// Ids of the styles whose negative part was left out because the model takes no negative prompt.
+    /// Ids of the styles whose negative part the model cannot use.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) negative_dropped: Vec<String>,
 }
@@ -119,16 +124,20 @@ impl Prompts {
     /// Everything the text names exists and reads: the whole prompt, every branch of it, every style.
     fn plan(&self, ask: &Ask, env: &Env) -> Result<Plan, PromptError> {
         let typed = parse(ask.prompt, false)?;
-        let negative = ask.negative.filter(|negative| !negative.trim().is_empty()).map(|negative| parse(negative, false)).transpose()?;
         let mut chosen = self.styles.resolve(ask.styles)?;
         let mut dropped = Vec::new();
         // A recipe override wins, then the last style that sets CFG, then the model default.
-        // Use the same resolved styles for their settings and text.
-        let drop_style_negative = ask.family.is_some_and(|family| {
-            let style_guidance = || chosen.iter().rev().find_map(|style| style.params.get("guidance")?.as_f64().map(|value| value as f32));
-            !family.caps.negative_prompt || ask.guidance.or_else(style_guidance).or(family.defaults.guidance) == Some(1.0)
+        let cfg_ignores = ask.family.is_some_and(|family| {
+            let guidance = ask.guidance.or_else(|| {
+                chosen.iter().rev().find_map(|style| style.params.get("guidance")?.as_f64().map(|value| value as f32))
+            });
+            cfg_ignores_negative(family, guidance)
         });
-        if drop_style_negative {
+        let negative = ask.negative
+            .filter(|negative| !cfg_ignores && !negative.trim().is_empty())
+            .map(|negative| parse(negative, false))
+            .transpose()?;
+        if cfg_ignores || ask.family.is_some_and(|family| !family.caps.negative_prompt) {
             for style in &mut chosen {
                 if style.negative.take().is_some_and(|text| !text.trim().is_empty()) {
                     dropped.push(style.id.clone());
