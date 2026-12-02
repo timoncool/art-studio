@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-use super::arbiter::{self, CardNow};
+use super::arbiter::{self, CardNow, Machine};
 use super::rules::Rules;
 
 /// A model the program holds on a card now.
@@ -24,27 +24,27 @@ pub(crate) struct Placement {
     pub(crate) reason: &'static str,
 }
 
-fn room(card: &CardNow, held: u64, rules: &Rules) -> u64 {
-    arbiter::budget_of(Some(card), u64::MAX, held, rules).vram_bytes.unwrap_or(0)
-}
-
 /// Where the model `set` and its helpers of `helpers_bytes` go. A card with memory of its own goes before one
 /// that shares the computer's; among equals the one with the most room. None without a card.
-pub(crate) fn place<'a>(cards: &'a [CardNow], held: &[Holding], set: &str, helpers_bytes: u64, rules: &Rules) -> Option<Placement> {
-    let ours = |card: &CardNow| held.iter().filter(|holding| holding.card == card.index).map(|holding| holding.bytes).sum::<u64>();
-    let by_room = |candidates: &[&'a CardNow]| -> Option<&'a CardNow> {
-        candidates.iter().copied().max_by_key(|card| (!card.shared, room(card, ours(card), rules), std::cmp::Reverse(card.index)))
+pub(crate) fn place(machine: &Machine, held: &[Holding], set: &str, helpers_bytes: u64, rules: &Rules) -> Option<Placement> {
+    let cards = &machine.cards;
+    let room = |card: &CardNow| {
+        let freeable = held.iter().filter(|holding| holding.card == card.index).map(|holding| holding.bytes).sum();
+        arbiter::budget_of(Some(card), machine.free_ram, freeable, rules).vram_bytes.expect("a card has a VRAM budget")
+    };
+    let by_room = |candidates: &[&CardNow]| {
+        candidates.iter().copied().max_by_key(|card| (!card.shared, room(card), std::cmp::Reverse(card.index))).map(|card| card.index)
     };
     let all: Vec<&CardNow> = cards.iter().collect();
     let holder = held.iter().find(|holding| holding.set == set).and_then(|holding| cards.iter().find(|card| card.index == holding.card));
     let (model, reason) = match holder {
-        Some(card) => (card, "holds_model"),
-        None if cards.len() == 1 => (&cards[0], "only_card"),
+        Some(card) => (card.index, "holds_model"),
+        None if cards.len() == 1 => (cards[0].index, "only_card"),
         None => (by_room(&all)?, "most_room"),
     };
-    let others: Vec<&CardNow> = cards.iter().filter(|card| card.index != model.index).filter(|card| room(card, ours(card), rules) >= helpers_bytes).collect();
+    let others: Vec<&CardNow> = cards.iter().filter(|card| card.index != model).filter(|card| room(card) >= helpers_bytes).collect();
     let helpers = by_room(&others).unwrap_or(model);
-    Some(Placement { model_card: model.index, helpers_card: helpers.index, reason })
+    Some(Placement { model_card: model, helpers_card: helpers, reason })
 }
 
 #[cfg(test)]
@@ -58,7 +58,8 @@ mod tests {
     }
 
     fn placed(cards: &[CardNow], held: &[Holding], set: &str) -> (u32, u32, &'static str) {
-        let placement = place(cards, held, set, 4 * GIB, &Rules::default()).unwrap();
+        let machine = Machine { cards: cards.to_vec(), total_ram: 64 * GIB, free_ram: 32 * GIB };
+        let placement = place(&machine, held, set, 4 * GIB, &Rules::default()).unwrap();
         (placement.model_card, placement.helpers_card, placement.reason)
     }
 
@@ -98,7 +99,19 @@ mod tests {
     }
 
     #[test]
+    fn helpers_fit_on_integrated_graphics_only_after_the_ram_reserve() {
+        let shared = CardNow { shared: true, ..card(0, 16, 16) };
+        let mut machine = Machine { cards: vec![shared, card(1, 8, 7)], total_ram: 32 * GIB, free_ram: 7 * GIB };
+        let rules = Rules::default();
+        let short = place(&machine, &[], "krea", 4 * GIB, &rules).unwrap();
+        assert_eq!((short.model_card, short.helpers_card), (1, 1));
+        machine.free_ram = 8 * GIB;
+        let fits = place(&machine, &[], "krea", 4 * GIB, &rules).unwrap();
+        assert_eq!((fits.model_card, fits.helpers_card), (1, 0));
+    }
+
+    #[test]
     fn no_card_is_no_placement() {
-        assert_eq!(place(&[], &[], "krea", 0, &Rules::default()), None);
+        assert_eq!(place(&Machine::default(), &[], "krea", 0, &Rules::default()), None);
     }
 }
