@@ -1566,7 +1566,8 @@
       "eyedropper": "Пипетка",
       "sampleTransparent": "Этот пиксель прозрачный. Выберите видимый пиксель.",
       "sampleUnavailable": "Не удалось взять цвет в этой точке. Попробуйте выбрать видимый пиксель на холсте.",
-      "selectionFailed": "Не удалось создать выделение. Выделите область заново."
+      "selectionFailed": "Не удалось создать выделение. Выделите область заново.",
+      "selectionSizeMismatch": "Размер маски выделения — {{actualWidth, number}} × {{actualHeight, number}}, а размер холста — {{expectedWidth, number}} × {{expectedHeight, number}}. Снимите выделение и выделите область заново."
     },
     "brush": {
       "size": "Размер, px",

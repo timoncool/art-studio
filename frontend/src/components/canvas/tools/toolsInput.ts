@@ -2,6 +2,20 @@ export type Point = { x: number; y: number };
 type Bounds = Point & { width: number; height: number };
 export type CanvasSelection = { mask: Blob; bounds: Bounds; areas: number };
 
+type ImageSize = { width: number; height: number };
+
+export class SelectionMaskSizeError extends Error {
+  readonly code = "canvas_mask_size_mismatch";
+  readonly actual: ImageSize;
+  readonly expected: ImageSize;
+
+  constructor(actual: ImageSize, expected: ImageSize) {
+    super(`canvas_mask_size_mismatch: ${actual.width} × ${actual.height}, expected ${expected.width} × ${expected.height}`);
+    this.actual = actual;
+    this.expected = expected;
+  }
+}
+
 export type BrushSettings = {
   size: number;
   hardness: number;
@@ -70,24 +84,43 @@ export async function rectSelection(from: Point, to: Point, width: number, heigh
 
 export async function lassoSelection(points: readonly Point[], width: number, height: number): Promise<CanvasSelection | null> {
   if (points.length < 3 || !points.every(finitePoint)) return null;
+  type ScanEdge = { start: Point; end: Point; pastLastRow: number };
+  const starts = new Map<number, ScanEdge[]>();
   let firstRow = height;
   let pastLastRow = 0;
-  const edges = points.flatMap((start, index) => {
-    const end = points[(index + 1) % points.length];
-    if (start.y === end.y) return [];
-    firstRow = Math.min(firstRow, edge(Math.min(start.y, end.y), height));
-    pastLastRow = Math.max(pastLastRow, edge(Math.max(start.y, end.y), height));
-    return start.y < end.y ? [{ start, end }] : [{ start: end, end: start }];
-  });
+  for (const [index, point] of points.entries()) {
+    const next = points[(index + 1) % points.length];
+    const [start, end] = point.y < next.y ? [point, next] : [next, point];
+    const first = edge(start.y, height);
+    const pastLast = edge(end.y, height);
+    if (first >= pastLast) continue;
+    const segment = { start, end, pastLastRow: pastLast };
+    const bucket = starts.get(first);
+    if (bucket) bucket.push(segment);
+    else starts.set(first, [segment]);
+    firstRow = Math.min(firstRow, first);
+    pastLastRow = Math.max(pastLastRow, pastLast);
+  }
   if (firstRow >= pastLastRow) return null;
   const context = blackMask(width, height);
   context.fillStyle = "white";
+  const active: ScanEdge[] = [];
+  const crossings: number[] = [];
   for (let y = firstRow; y < pastLastRow; y++) {
+    const bucket = starts.get(y);
+    if (bucket) for (const segment of bucket) active.push(segment);
     const center = y + 0.5;
-    const crossings = edges.flatMap(({ start, end }) => {
-      if (center < start.y || center >= end.y) return [];
-      return [start.x + (center - start.y) / (end.y - start.y) * (end.x - start.x)];
-    }).sort((left, right) => left - right);
+    let count = 0;
+    for (const segment of active) {
+      if (y >= segment.pastLastRow) continue;
+      const { start, end } = segment;
+      active[count] = segment;
+      crossings[count] = start.x + (center - start.y) / (end.y - start.y) * (end.x - start.x);
+      count++;
+    }
+    active.length = count;
+    crossings.length = count;
+    crossings.sort((left, right) => left - right);
     for (let index = 0; index + 1 < crossings.length; index += 2) {
       const left = edge(crossings[index], width);
       const right = edge(crossings[index + 1], width);
@@ -102,7 +135,7 @@ export async function selectionMask(blob: Blob, width: number, height: number, i
   let context: CanvasRenderingContext2D;
   try {
     if (bitmap.width !== width || bitmap.height !== height) {
-      throw new Error(`canvas_mask_size_mismatch: ${bitmap.width} × ${bitmap.height}, expected ${width} × ${height}`);
+      throw new SelectionMaskSizeError({ width: bitmap.width, height: bitmap.height }, { width, height });
     }
     context = blackMask(width, height);
     context.drawImage(bitmap, 0, 0);

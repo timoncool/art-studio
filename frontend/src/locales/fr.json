@@ -1551,7 +1551,8 @@
       "eyedropper": "Pipette",
       "sampleTransparent": "Ce pixel est transparent. Choisissez un pixel visible.",
       "sampleUnavailable": "Impossible de prélever une couleur ici. Essayez sur un pixel visible du canevas.",
-      "selectionFailed": "Impossible de créer la sélection. Réessayez de sélectionner une zone."
+      "selectionFailed": "Impossible de créer la sélection. Réessayez de sélectionner une zone.",
+      "selectionSizeMismatch": "Le masque de sélection mesure {{actualWidth, number}} × {{actualHeight, number}}, mais le canevas mesure {{expectedWidth, number}} × {{expectedHeight, number}}. Désélectionnez la zone, puis sélectionnez-la à nouveau."
     },
     "brush": {
       "size": "Taille (px)",
