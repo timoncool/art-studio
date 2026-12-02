@@ -1,6 +1,7 @@
 mod assets_api;
 mod catalog_api;
 mod context;
+mod control_api;
 mod create_api;
 mod documents_api;
 pub mod diagnostics;

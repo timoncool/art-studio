@@ -210,6 +210,7 @@ pub(super) fn tools() -> &'static [Tool] {
         ];
         all.extend(window::tools());
         all.extend(art_tools::tools());
+        all.extend(control_tools::tools());
         all.extend(first_run_tools::tools());
         all.extend(project_tools::tools());
         all.extend(queue_tools::tools());
@@ -283,6 +284,7 @@ pub(crate) fn annotations(name: &str) -> Value {
     // reads whose names the rules above miss
     const READ_NAMES: &[&str] = &[
         "image_plan",
+        "control_plan",
         "grid_plan",
         "grid_image",
         "input_image",

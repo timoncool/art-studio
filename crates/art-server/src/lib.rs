@@ -7,6 +7,7 @@ mod assets;
 mod catalog;
 #[cfg_attr(not(test), expect(dead_code, reason = "wired by art-colour-api"))]
 mod colour;
+mod control;
 mod create;
 mod documents;
 mod engines;
