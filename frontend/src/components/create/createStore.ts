@@ -145,7 +145,7 @@ type State = {
   startFrom: (file: Blob) => Promise<void>;
   /** Takes an example's recipe from the Models screen: the prompt and the settings it carries replace the screen's. */
   fill: (example: { modelId: string | null; prompt: string; negative: string; size: Size | null; steps: number | null; seed: number | null }) => void;
-  askPlan: () => Promise<void>;
+  askPlan: (options?: { keepRefusal?: boolean }) => Promise<void>;
   submit: (size?: { width: number; height: number }) => Promise<void>;
   /** The main button: the mode's action, else a task from the prompt; false when there was nothing to start. */
   press: (options?: { ahead?: boolean }) => Promise<boolean>;
@@ -413,7 +413,7 @@ export const useCreate = create<State>((set, get) => {
         mode: null, modePrompt: "",
       });
     },
-    askPlan: async () => {
+    askPlan: async (options = {}) => {
       const recipe = recipeOf(get());
       const mine = ++planAsk;
       if (!recipe) return set({ plan: { state: "idle" } });
@@ -422,7 +422,7 @@ export const useCreate = create<State>((set, get) => {
         const made = axesOf(grid.drafts, fieldsNow(modelOf(get())), promptNow());
         void grid.askPlan(baseOf(recipe), "axes" in made ? made.axes : null);
       }
-      set({ plan: { state: "asking" } });
+      if (!options.keepRefusal || get().plan.state !== "refused") set({ plan: { state: "asking" } });
       try {
         const { plan, recipe: filled, problems, time_source: source } = await art.plan(recipe);
         if (mine !== planAsk) return;
@@ -430,7 +430,7 @@ export const useCreate = create<State>((set, get) => {
         set({ plan: { state: "ok", fit: plan.fit, seconds, otherStart: source === "measured_other_start", width: filled.width ?? 0, height: filled.height ?? 0, problems } });
       } catch (problem) {
         if (mine !== planAsk) return;
-        const refusal = problem instanceof ArtError ? problem.refusal : {};
+        const refusal = problem instanceof ArtError ? { code: problem.code, ...problem.refusal } : {};
         set({ plan: { state: "refused", text: message(problem), refusal } });
       }
     },

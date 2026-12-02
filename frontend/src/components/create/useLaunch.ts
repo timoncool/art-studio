@@ -84,6 +84,7 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
     {
       openPanel: () => set({ panelOpen: true }), openModels: () => openSettings("models"), focusPrompt, pickStart: pickStartFile,
       useSize: (size) => atSize(size),
+      retryPlan: () => { void useCreate.getState().askPlan({ keepRefusal: true }); },
       exit: (exit) => void runMemoryExit(exit), word: (words) => t(words.key, words.values ?? {}),
     },
   );

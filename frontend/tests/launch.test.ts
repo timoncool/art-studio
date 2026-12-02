@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ModelCard, Recipe, Work } from "../src/lib/art";
+import { art, ArtError, type ModelCard, type Planned, type Recipe, type Work } from "../src/lib/art";
 import { mainLabel } from "../src/components/create/createLogic";
 import { useCreate, type PlanLine, type TaskView, type UnitView } from "../src/components/create/createStore";
 import {
@@ -71,6 +71,43 @@ describe("launchProblems", () => {
     refused[0].fix?.run();
     expect(calls).toEqual(["size 1024x768"]);
     expect(launchProblems(form({ plan: { state: "refused", text: "no", refusal: {} } }), fixes)[0].fix).toBeUndefined();
+  });
+  it("lets a missing-file refusal retry the same form without offering to launch it", () => {
+    const retryPlan = vi.fn();
+    const state = form({ plan: { state: "refused", text: "Missing model file", refusal: { code: "missing_file" } } });
+    const [problem] = launchProblems(state, { ...fixes, retryPlan });
+    expect(blocking([problem])).toEqual([problem]);
+    expect(problem.fix?.words.key).toBe("create.prompt.retry");
+    problem.fix?.run();
+    expect(retryPlan).toHaveBeenCalledOnce();
+    expect(state.prompt).toBe("a lake");
+  });
+  it("keeps the restored-file plan blocked until the same prompt is accepted by the service", async () => {
+    const before = useCreate.getState();
+    let finish!: (value: Planned) => void;
+    const restored = new Promise<Planned>((resolve) => { finish = resolve; });
+    const ask = vi.spyOn(art, "plan")
+      .mockRejectedValueOnce(new ArtError("missing_file", "Restore the missing file", {}))
+      .mockReturnValueOnce(restored);
+    try {
+      useCreate.setState({ loaded: true, models: [m1], modelId: m1.id, prompt: "a lake", mode: null });
+      await useCreate.getState().askPlan();
+      expect(useCreate.getState().plan).toMatchObject({ state: "refused", refusal: { code: "missing_file" } });
+      const retry = useCreate.getState().askPlan({ keepRefusal: true });
+      expect(useCreate.getState().plan.state).toBe("refused");
+      expect(ask.mock.calls[1][0]).toEqual(ask.mock.calls[0][0]);
+      finish({
+        recipe: { model: m1.id, prompt: "a lake", width: 1024, height: 1024 },
+        plan: { fit: "fits", vram_bytes: 0, ram_bytes: 0, seconds: null, strategy: "fixture" },
+        problems: [], time_source: "unknown", time_stale: false,
+      });
+      await retry;
+      expect(useCreate.getState().plan.state).toBe("ok");
+      expect(useCreate.getState().prompt).toBe("a lake");
+    } finally {
+      ask.mockRestore();
+      useCreate.setState(before);
+    }
   });
   it("counts a model that cannot run once, though the plan refuses it too, and words a broken engine as what it is", () => {
     const refusal: PlanLine = { state: "refused", text: "the model is not installed", refusal: {} };
