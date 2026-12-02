@@ -5,7 +5,8 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LibraryScreen from "../src/components/library/LibraryScreen";
 import { showInLibrary, useLibraryNav } from "../src/components/library/libraryNav";
-import { useLibrarySearch } from "../src/components/library/librarySearch";
+import { useLibrarySearch, useLibraryTrash } from "../src/components/library/librarySearch";
+import { UNDO_MS } from "../src/components/create/feedLogic";
 import type { LightboxProps } from "../src/components/viewer/Lightbox";
 import { art, type IndexedWork, type WorksPage } from "../src/lib/art";
 import { WORKS_CHANGED } from "../src/lib/mcpBridge";
@@ -13,10 +14,10 @@ import en from "../src/locales/en.json";
 import { useStore } from "../src/store";
 
 vi.mock("../src/components/viewer/Lightbox", () => ({
-  default: ({ actions, currentId, items, onClose }: LightboxProps) => {
+  default: ({ actions, currentId, feedback, items, onClose }: LightboxProps) => {
     const item = items.find((one) => one.id === currentId);
     return item ? createElement("div", { "data-viewing": currentId, "data-items": items.map((one) => one.id).join(",") },
-      actions?.(item), createElement("button", { type: "button", onClick: onClose }, "Close")) : null;
+      feedback, actions?.(item), createElement("button", { type: "button", onClick: onClose }, "Close")) : null;
   },
 }));
 
@@ -60,6 +61,7 @@ const action = (name: string) => Array.from(host.querySelectorAll("button")).fin
 
 beforeEach(() => {
   useLibrarySearch.setState(useLibrarySearch.getInitialState());
+  useLibraryTrash.setState(useLibraryTrash.getInitialState());
   vi.useFakeTimers();
 });
 
@@ -154,7 +156,7 @@ describe("viewing work through gallery updates", () => {
     vi.spyOn(art, "works")
       .mockResolvedValueOnce(searchPage([a, b]))
       .mockReturnValueOnce(refresh.promise);
-    vi.spyOn(art, "deleteWork").mockResolvedValueOnce({ deleted: "a" });
+    const deleteWork = vi.spyOn(art, "deleteWork").mockResolvedValueOnce({ deleted: "a" });
     await mount();
     await act(async () => {
       window.dispatchEvent(new CustomEvent(WORKS_CHANGED, { detail: { changed: "works" } }));
@@ -164,34 +166,65 @@ describe("viewing work through gallery updates", () => {
     expect(viewing()).toBe("a");
     await click(action("Move to the trash"));
     expect(viewing()).toBe("b");
+    expect(deleteWork).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(UNDO_MS); });
+    expect(deleteWork).toHaveBeenCalledExactlyOnceWith("a", false);
     await act(async () => refresh.resolve(searchPage([a, b])));
     expect(viewing()).toBe("b");
     expect(gallery()).toEqual(["b"]);
+    expect(host.textContent).toContain("Found 1");
   });
 
-  it("moves on only after a confirmed deletion and chooses next, then previous at the end", async () => {
+  it("restores only refused work and retries it without interrupting the next picture", async () => {
     const a = work("a", 3);
     const b = work("b", 2);
     const c = work("c", 1);
-    vi.spyOn(art, "works").mockResolvedValue(searchPage([a, b, c]));
-    vi.spyOn(art, "deleteWork")
+    vi.spyOn(art, "works").mockResolvedValueOnce(searchPage([a, b, c])).mockResolvedValue(searchPage([a, c]));
+    const deleteWork = vi.spyOn(art, "deleteWork")
       .mockRejectedValueOnce(new Error("delete failure"))
-      .mockResolvedValueOnce({ deleted: "b" })
-      .mockResolvedValueOnce({ deleted: "c" })
-      .mockResolvedValueOnce({ deleted: "a" });
+      .mockResolvedValueOnce({ deleted: "b" });
     await mount();
     await click(tile("b"));
     await click(action("Move to the trash"));
-    expect(viewing()).toBe("b");
-    expect(gallery()).toEqual(["a", "b", "c"]);
-    await click(action("Move to the trash"));
     expect(viewing()).toBe("c");
     expect(gallery()).toEqual(["a", "c"]);
-    await click(action("Move to the trash"));
-    expect(viewing()).toBe("a");
+    await act(async () => { await vi.advanceTimersByTimeAsync(UNDO_MS); });
+    expect(gallery()).toEqual(["a", "b", "c"]);
+    await click(action("Try again"));
+    expect(deleteWork.mock.calls).toEqual([["b", false], ["b", false]]);
+    expect(viewing()).toBe("c");
+    expect(gallery()).toEqual(["a", "c"]);
+  });
+
+  it("returns the sole tile when undo is pressed after the viewer closed", async () => {
+    const a = work("a", 1);
+    vi.spyOn(art, "works").mockResolvedValue(searchPage([a]));
+    const deleteWork = vi.spyOn(art, "deleteWork");
+    await mount();
+    await click(tile("a"));
     await click(action("Move to the trash"));
     expect(viewing()).toBeUndefined();
     expect(gallery()).toEqual([]);
-    expect(host.textContent).toContain("The library is empty");
+    expect(host.textContent).not.toContain("The library is empty");
+    await click(action("Undo"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(UNDO_MS); });
+    expect(deleteWork).not.toHaveBeenCalled();
+    expect(gallery()).toEqual(["a"]);
+    expect(viewing()).toBeUndefined();
+  });
+
+  it("flushes a pending deletion with keepalive only once on pagehide", async () => {
+    const a = work("a", 1);
+    vi.spyOn(art, "works").mockResolvedValueOnce(searchPage([a])).mockResolvedValue(searchPage([]));
+    const deleteWork = vi.spyOn(art, "deleteWork").mockResolvedValue({ deleted: "a" });
+    await mount();
+    await click(tile("a"));
+    await click(action("Move to the trash"));
+    expect(deleteWork).not.toHaveBeenCalled();
+    await act(async () => {
+      window.dispatchEvent(new Event("pagehide"));
+      await vi.advanceTimersByTimeAsync(UNDO_MS);
+    });
+    expect(deleteWork).toHaveBeenCalledExactlyOnceWith("a", true);
   });
 });

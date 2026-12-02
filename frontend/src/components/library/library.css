@@ -52,10 +52,7 @@
 .lb-act:enabled:not([aria-disabled="true"]):hover { background: var(--color-surface-2); }
 .lb-act:enabled:not([aria-disabled="true"]):active { transform: scale(0.97); }
 .lb-screen :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-.lb-spinner { animation: lb-spin 900ms linear infinite; }
-@keyframes lb-spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) {
   .lb-tile, .lb-act { transition: none; }
   .lb-tile:hover, .lb-act:enabled:not([aria-disabled="true"]):active { transform: none; }
-  .lb-spinner { animation: none; }
 }

@@ -343,11 +343,13 @@ export function createWorksSearch({ alwaysOpen, onPage }: { alwaysOpen: boolean;
       forget: (ids) => {
         if (!ids.length) return;
         const gone = new Set(ids);
-        const { found, viewing, phase } = get();
+        const { found, viewing, phase, facets } = get();
         invalidateRequest();
         const kept = found.filter(({ id }) => !gone.has(id));
         const remaining = viewing !== null && gone.has(viewing) ? viewingAfter(viewing, found, kept) : viewing;
-        set({ found: kept, viewing: remaining, phase: phase === "more" ? "ready" : phase });
+        const awaitingKnownRange = phase === "more" || (phase === "loading" && facets !== null);
+        set({ found: kept, viewing: remaining, phase: awaitingKnownRange ? "ready" : phase,
+          facets: facets ? { ...facets, total: Math.max(0, facets.total - (found.length - kept.length)) } : null });
         reread();
       },
       view: (viewing) => set({ viewing }),
