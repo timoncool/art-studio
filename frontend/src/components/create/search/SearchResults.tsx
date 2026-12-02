@@ -1,0 +1,104 @@
+import { useEffect, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { searchChipLabel } from "./searchLabels";
+import type { WorksSearch } from "./searchStore";
+import { chipsOf, isFiltered } from "./worksQuery";
+
+function SearchPending() {
+  const { t } = useTranslation();
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setVisible(true), 300);
+    return () => clearTimeout(timer);
+  }, []);
+  return visible && <p role="status" className="cr-note inline-flex items-center gap-2">
+    <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden="true" />
+    {t("create.search.searching")}
+  </p>;
+}
+
+export function SearchFeedback({ store, projectName, modelName }: {
+  store: WorksSearch; projectName: string | null; modelName: (id: string) => string;
+}) {
+  const { t, i18n } = useTranslation();
+  const state = store((current) => current.state);
+  const phase = store((current) => current.phase);
+  const error = store((current) => current.error);
+  const total = store((current) => current.facets?.total);
+  const order = store((current) => current.chipOrder);
+  const { resetFilters, setFilters, search } = store.getState();
+
+  if (phase === "loading") return <SearchPending />;
+  if (error && error.kind !== "moreFailed") {
+    const badQuery = error.kind === "badQuery";
+    return <div className="cr-note warn">
+      <p role="alert">{t(`create.search.${error.kind}`)}{error.code && <small className="mono"> ({error.code})</small>}</p>
+      <button className="cr-chip cr-small" type="button" onClick={badQuery ? resetFilters : () => void search()}>
+        {t(badQuery ? "create.search.reset" : "create.search.retry")}
+      </button>
+    </div>;
+  }
+  if (total === undefined) return null;
+  if (total > 0) {
+    const formatted = new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language).format(total);
+    return <p role="status" className="cr-note">
+      {t("create.search.found", { count: total, formatted })}
+      {state.scope === "project" && projectName && t("create.search.inProject", { name: projectName })}
+    </p>;
+  }
+  if (!isFiltered(state)) return null;
+  const chips = chipsOf(state);
+  const newest = chips.find(({ id }) => id === order.at(-1));
+  const words = state.words.trim();
+  return <div className="grid gap-1">
+    <p role="status" className="cr-note">{words ? t("create.search.none", { words }) : t("create.search.noneFiltered")}</p>
+    {chips.length > 0 && <div className="flex flex-wrap gap-1">
+      {newest && <button className="cr-chip cr-small" type="button" onClick={() => setFilters(newest.remove)}>
+        {t("create.search.drop", { name: searchChipLabel(t, newest, modelName) })}
+      </button>}
+      <button className="cr-chip cr-small gh" type="button" onClick={resetFilters}>{t("create.search.reset")}</button>
+    </div>}
+  </div>;
+}
+
+export function SearchMore({ store, onAdded }: { store: WorksSearch; onAdded?: (firstId: string) => void }) {
+  const { t } = useTranslation();
+  const phase = store((current) => current.phase);
+  const next = store((current) => current.next);
+  const failed = store((current) => current.error?.kind === "moreFailed" ? current.error : null);
+  const hasResults = store((current) => current.found.length > 0);
+  const pending = useRef(false);
+  const loading = phase === "more";
+
+  const loadMore = async () => {
+    if (pending.current || loading) return;
+    const { found, state, projectId, more } = store.getState();
+    const existing = new Set(found.map(({ id }) => id));
+    pending.current = true;
+    try {
+      await more();
+      const after = store.getState();
+      if (after.phase !== "ready" || after.state !== state || after.projectId !== projectId) return;
+      const first = after.found.find(({ id }) => !existing.has(id));
+      if (first) onAdded?.(first.id);
+    } finally {
+      pending.current = false;
+    }
+  };
+
+  if (phase === "loading" || phase === "failed" && !failed) return null;
+  if (next === null && !failed && !loading) {
+    return phase === "ready" && hasResults ? <p role="status" className="cr-note">{t("create.search.end")}</p> : null;
+  }
+  return <div className="grid justify-items-start gap-1">
+    {failed && <p className="cr-note warn" role="alert">{t("create.search.moreFailed")}
+      {failed.code && <small className="mono"> ({failed.code})</small>}
+    </p>}
+    <button type="button" className="cr-chip cr-small" aria-disabled={loading} onClick={() => void loadMore()}>
+      {loading ? <span role="status" className="inline-flex items-center gap-2">
+        <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden="true" />{t("create.search.loadingMore")}
+      </span> : t(failed ? "create.search.retry" : "create.search.showMore")}
+    </button>
+  </div>;
+}

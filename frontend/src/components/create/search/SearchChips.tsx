@@ -1,23 +1,8 @@
-import type { TFunction } from "i18next";
 import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { searchOperationLabel } from "./searchLabels";
+import { searchChipLabel } from "./searchLabels";
 import type { WorksSearch } from "./searchStore";
-import { chipsOf, type SearchChip } from "./worksQuery";
-
-function chipLabel(t: TFunction, chip: SearchChip, modelName: (id: string) => string): string {
-  const { kind, value } = chip;
-  switch (kind) {
-    case "model": return modelName(value);
-    case "operation": return searchOperationLabel(t, value);
-    case "rating": return value === "liked" ? t("create.search.chip.liked") : t("create.search.chip.disliked");
-    case "when": {
-      if (value === "today") return t("create.search.chip.today");
-      return value === "week" ? t("create.search.chip.week") : t("create.search.chip.month");
-    }
-    case "project": return t("create.search.chip.allWorks");
-  }
-}
+import { chipsOf } from "./worksQuery";
 
 type SearchChipsProps = {
   store: WorksSearch;
@@ -36,7 +21,7 @@ export function SearchChips({ store, modelName, onCleared }: SearchChipsProps) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5" role="group" aria-label={t("create.search.chips")}>
       {chips.map((chip) => {
-        const label = chipLabel(t, chip, modelName);
+        const label = searchChipLabel(t, chip, modelName);
         return (
           <button
             key={chip.id}
