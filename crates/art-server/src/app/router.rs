@@ -1,7 +1,7 @@
 use super::{files::*, jobs_api::*, setup_api::*, ui_api::*};
 use super::documents_api;
 use crate::app::{
-    assets_api, catalog_api, create_api, diagnostics, endpoints, engines_api, families_api, first_run_api, grids_api, guard, hub, journal, machine_api, memory_api, network_api, projects_api, prompts_api,
+    assets_api, catalog_api, control_api, create_api, diagnostics, endpoints, engines_api, families_api, first_run_api, grids_api, guard, hub, journal, machine_api, memory_api, network_api, projects_api, prompts_api,
     queue_api, region_api, secrets_api, service, studio_settings, text_mask_api, timings, tools, updates_api, vision_api,
 };
 use crate::{mcp, AppState};
@@ -105,6 +105,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/grids/{id}/picture", get(grids_api::picture).post(grids_api::picture_save))
         .route("/inputs", post(create_api::input_add))
         .route("/inputs/{id}", get(create_api::input_file))
+        .route("/control/maps", post(control_api::map_create).layer(axum::extract::DefaultBodyLimit::max(control_api::JSON_LIMIT)))
+        .route("/control/plan", post(control_api::plan).layer(axum::extract::DefaultBodyLimit::max(control_api::JSON_LIMIT)))
+        .route("/control/submit", post(control_api::submit).layer(axum::extract::DefaultBodyLimit::max(control_api::JSON_LIMIT)))
         .route("/region/edit", post(region_api::edit))
         .route("/region/review", get(region_api::review))
         .route("/vision/status", get(vision_api::status))

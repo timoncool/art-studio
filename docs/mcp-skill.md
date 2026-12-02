@@ -188,6 +188,18 @@ acquire its budget through `engines::host` and the arbiter and have its performa
 
 ## Making a picture
 
+Use `control_map_create` with `kind` and exactly one of `source.work` or `source.input`. It saves a PNG
+input: inspect its ID with `input_image`. Color maps are computed locally; pose, face, depth, soft edges and
+Canny require their preprocessors, and lines are drawn from Canny. Missing preprocessors report
+`control_unavailable`; no other map is substituted.
+
+Use `control_plan` with `kind`, `map_input` and an existing single-picture edit recipe with a source. The
+model must support editing with words and have a free image reference slot (Qwen Image 2.1 Turbo or FLUX.3
+Klein, when supported by their resolved capabilities). The map is appended after the user references.
+Call `control_edit_create` with the original request to queue the edit, then poll it like any other task.
+This is reference guidance, not native ControlNet: omit `strength`, `start` and `end` at the top level, and
+omit `mode` or set it to `reference`.
+
 Use `region_edit` to redraw a selection on a library work without changing the source or the pixels outside the
 redraw area. Give it a white-coverage mask of the same size from `input_add`, for example:
 

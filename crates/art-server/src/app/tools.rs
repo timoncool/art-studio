@@ -15,6 +15,7 @@ use tower::ServiceExt;
 mod activity;
 mod art_tools;
 mod catalog;
+mod control_tools;
 mod first_run_tools;
 pub(crate) mod guides;
 mod project_tools;
