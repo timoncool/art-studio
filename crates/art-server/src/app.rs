@@ -66,8 +66,10 @@ pub(crate) use localize::Localize;
 
 pub(crate) use timings::note as note_timing;
 
+#[cfg(all(test, windows))]
+pub(crate) use engine_setup::download_components;
 #[cfg(test)]
-pub(crate) use engine_setup::{download_components, remove_components, setup_status};
+pub(crate) use engine_setup::{remove_components, setup_status};
 
 pub(crate) mod agent {
     pub(crate) use super::tools::{
