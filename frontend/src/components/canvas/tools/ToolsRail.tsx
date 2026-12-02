@@ -1,0 +1,350 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ArrowLeftRight, Brush, Eraser, Hand, Lasso, Move, Pipette, RotateCcw, SquareDashed } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { Tip } from "../../Hint";
+import { resolveKey } from "../../../lib/keymap";
+import { currentOverrides, hasHandler, isPaletteOpen, isRecording, useKeyAction, useKeymap, withKey } from "../../../lib/keyStore";
+import { modalOpen } from "../../../lib/modal";
+import { comboOf, typingIn } from "../../../lib/shortcuts";
+import { brushRange, brushValue, lassoSelection, rectSelection, sampleTransparency, selectionMask, type BrushSettings, type CanvasSelection, type Point } from "./toolsInput";
+import "./tools.css";
+
+type CanvasHost = {
+  doc: {
+    pid: string;
+    id: string;
+    width: number;
+    height: number;
+    layers: ReadonlyArray<{ id: string; name: string; kind: string; visible: boolean; locked: boolean }>;
+  };
+  viewport: HTMLElement;
+  selection: CanvasSelection | null;
+  tool: string;
+  settings: BrushSettings;
+  activeLayerId: string | null;
+  temporaryPan: boolean;
+  setTool(id: string): void;
+  setBrush(patch: Partial<BrushSettings>): void;
+  setTemporaryPan(on: boolean): void;
+  setSelection(value: CanvasSelection | null): void;
+  fit(): void;
+  actual(): void;
+  toDocument(clientX: number, clientY: number): Point;
+  toViewport(point: Point): Point;
+  sample(point: Point): Promise<string>;
+};
+
+type CanvasAddonProps = { host: CanvasHost; slots: { rail: HTMLElement; options: HTMLElement; viewport: HTMLElement } };
+
+const GROUPS = [
+  [{ id: "move", action: "tool-move", Icon: Move }, { id: "hand", action: "tool-hand", Icon: Hand }],
+  [{ id: "rect", action: "tool-marquee", Icon: SquareDashed }, { id: "lasso", action: "tool-lasso", Icon: Lasso }],
+  [{ id: "brush", action: "tool-brush", Icon: Brush }, { id: "eraser", action: "tool-eraser", Icon: Eraser }, { id: "eyedropper", action: "tool-eyedropper", Icon: Pipette }],
+] as const;
+
+type ManualTool = (typeof GROUPS)[number][number];
+type GestureTool = "rect" | "lasso" | "eyedropper";
+type Preview = { tool: "rect" | "lasso"; points: readonly Point[] };
+const STATUS = {
+  sampleTransparent: "canvas.tool.sampleTransparent",
+  sampleUnavailable: "canvas.tool.sampleUnavailable",
+  selectionFailed: "canvas.tool.selectionFailed",
+} as const;
+type Status = (typeof STATUS)[keyof typeof STATUS];
+type BrushField = keyof typeof brushRange;
+const BRUSH_FIELDS: readonly BrushField[] = ["size", "hardness", "opacity"];
+const COLORS = ["foreground", "background"] as const;
+
+function ToolButton({ tool: { id, action, Icon }, host }: { tool: ManualTool; host: CanvasHost }) {
+  const { t } = useTranslation();
+  const select = () => host.setTool(id);
+  useKeyAction(action, select);
+  const name = t(`canvas.tool.${id}`);
+  return (
+    <Tip text={withKey(name, action)}>
+      <button type="button" aria-label={name} aria-pressed={host.tool === id} onClick={select}>
+        <Icon size={17} aria-hidden />
+      </button>
+    </Tip>
+  );
+}
+
+export default function ToolsRail(props: CanvasAddonProps) {
+  const { pid, id } = props.host.doc;
+  return <DocumentTools key={JSON.stringify([pid, id])} {...props} />;
+}
+
+function DocumentTools({ host, slots }: CanvasAddonProps) {
+  const { t } = useTranslation();
+  useKeymap();
+  const latest = useRef(host);
+  const versions = useRef({ selection: 0, sample: 0 });
+  const cancelGesture = useRef<(() => void) | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [status, setStatus] = useState<Status | null>(null);
+  const { width, height } = host.doc;
+  const { tool, temporaryPan, viewport } = host;
+  const { rail, options } = slots;
+  useLayoutEffect(() => { latest.current = host; });
+
+  function updateBrush(field: BrushField, value: number) {
+    const clamped = brushValue(field, value);
+    if (clamped !== null) latest.current.setBrush({ [field]: clamped });
+  }
+
+  function swapColors() {
+    versions.current.sample++;
+    setStatus(null);
+    const { settings, setBrush } = latest.current;
+    setBrush({ foreground: settings.background, background: settings.foreground });
+  }
+
+  function resetColors() {
+    versions.current.sample++;
+    setStatus(null);
+    latest.current.setBrush({ foreground: "#000000", background: "#ffffff" });
+  }
+
+  async function selectCoverage(invert: boolean) {
+    cancelGesture.current?.();
+    const request = ++versions.current.selection;
+    const { selection, doc } = latest.current;
+    const matches = () => request === versions.current.selection && latest.current.selection?.mask === selection?.mask;
+    setStatus(null);
+    try {
+      const result = invert && selection
+        ? await selectionMask(selection.mask, doc.width, doc.height, true)
+        : await rectSelection({ x: 0, y: 0 }, { x: doc.width, y: doc.height }, doc.width, doc.height);
+      if (matches()) latest.current.setSelection(result);
+    } catch {
+      if (matches()) setStatus(STATUS.selectionFailed);
+    }
+  }
+
+  useKeyAction("canvas-brush-smaller", () => updateBrush("size", latest.current.settings.size - 1));
+  useKeyAction("canvas-brush-larger", () => updateBrush("size", latest.current.settings.size + 1));
+  useKeyAction("canvas-swap-colors", swapColors);
+  useKeyAction("canvas-reset-colors", resetColors);
+  useKeyAction("canvas-fit", () => latest.current.fit());
+  useKeyAction("canvas-actual", () => latest.current.actual());
+  useKeyAction("canvas-select-all", () => { void selectCoverage(false); });
+  useKeyAction("canvas-select-invert", () => { void selectCoverage(true); });
+  useKeyAction("canvas-select-none", () => {
+    cancelGesture.current?.();
+    versions.current.selection++;
+    setStatus(null);
+    latest.current.setSelection(null);
+  });
+
+  useLayoutEffect(() => {
+    let releasePan: (() => void) | null = null;
+    const canvasFocus = (focus: EventTarget | null) => {
+      if (!(focus instanceof Element) || typingIn(focus) || focus instanceof HTMLSelectElement) return false;
+      const area = focus.closest('[data-key-area]');
+      return area?.getAttribute("data-key-area") === "canvas" && [viewport, rail, options].some((slot) => area.contains(slot) || slot.contains(focus));
+    };
+    const stop = () => {
+      releasePan?.();
+      releasePan = null;
+    };
+    const down = (event: KeyboardEvent) => {
+      if (event.code !== "Space" && event.key !== " ") return;
+      if (event.defaultPrevented || event.isComposing || isRecording() || isPaletteOpen() || modalOpen() || document.querySelector(".lx-overlay")) return;
+      if (!canvasFocus(document.activeElement)) return;
+      const combo = comboOf(event);
+      const action = combo && resolveKey(combo, { area: "canvas", typing: false }, currentOverrides(), (id) => id === "canvas-pan" || hasHandler(id));
+      if (!releasePan && (!action || action.id !== "canvas-pan")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat || releasePan) return;
+      const current = latest.current;
+      cancelGesture.current?.();
+      versions.current.sample++;
+      releasePan = () => current.setTemporaryPan(false);
+      current.setTemporaryPan(true);
+    };
+    const up = (event: KeyboardEvent) => {
+      if (event.code === "Space" || event.key === " ") stop();
+    };
+    const focusout = (event: FocusEvent) => { if (!canvasFocus(event.relatedTarget)) stop(); };
+    window.addEventListener("keydown", down, true);
+    window.addEventListener("keyup", up, true);
+    window.addEventListener("blur", stop);
+    document.addEventListener("focusout", focusout);
+    return () => {
+      stop();
+      window.removeEventListener("keydown", down, true);
+      window.removeEventListener("keyup", up, true);
+      window.removeEventListener("blur", stop);
+      document.removeEventListener("focusout", focusout);
+    };
+  }, [viewport, rail, options]);
+
+  useLayoutEffect(() => {
+    const requests = versions.current;
+    let active: { pointerId: number; tool: GestureTool; points: Point[]; selection: CanvasSelection | null } | null = null;
+    const clear = () => {
+      if (!active) return;
+      const { pointerId } = active;
+      active = null;
+      if (viewport.hasPointerCapture(pointerId)) viewport.releasePointerCapture(pointerId);
+      setPreview(null);
+    };
+    cancelGesture.current = clear;
+
+    const down = (event: PointerEvent) => {
+      if (tool !== "rect" && tool !== "lasso" && tool !== "eyedropper") return;
+      if (active || temporaryPan || event.defaultPrevented || event.button !== 0 || !event.isPrimary) return;
+      if (event.target instanceof Element && event.target.closest("button,input,select,textarea,a,[contenteditable],[role=button],[data-canvas-tools-ui]")) return;
+      if (document.activeElement !== viewport) viewport.focus({ preventScroll: true });
+      event.preventDefault();
+      const current = latest.current;
+      const point = current.toDocument(event.clientX, event.clientY);
+      viewport.setPointerCapture(event.pointerId);
+      active = { pointerId: event.pointerId, tool, points: [point], selection: current.selection };
+      setStatus(null);
+      if (tool === "eyedropper") requests.sample++;
+      else {
+        requests.selection++;
+        setPreview({ tool, points: [point] });
+      }
+    };
+    const move = (event: PointerEvent) => {
+      if (!active || active.pointerId !== event.pointerId || active.tool === "eyedropper") return;
+      const point = latest.current.toDocument(event.clientX, event.clientY);
+      if (active.tool === "rect") active.points[1] = point;
+      else active.points.push(point);
+      setPreview({ tool: active.tool, points: [...active.points] });
+    };
+
+    async function finish(event: PointerEvent) {
+      if (!active || active.pointerId !== event.pointerId) return;
+      const gesture = active;
+      clear();
+      const current = latest.current;
+      const point = current.toDocument(event.clientX, event.clientY);
+      if (gesture.tool === "eyedropper") {
+        const request = ++requests.sample;
+        const matches = () => request === requests.sample && latest.current.settings.foreground === current.settings.foreground;
+        try {
+          if (!(point.x >= 0 && point.x < width && point.y >= 0 && point.y < height)) {
+            setStatus(STATUS.sampleUnavailable);
+            return;
+          }
+          const color = await current.sample(point);
+          if (!matches()) return;
+          if (sampleTransparency(color)) setStatus(STATUS.sampleTransparent);
+          else latest.current.setBrush({ foreground: color });
+        } catch {
+          if (matches()) setStatus(STATUS.sampleUnavailable);
+        }
+        return;
+      }
+
+      const request = ++requests.selection;
+      const matches = () => request === requests.selection && latest.current.selection?.mask === gesture.selection?.mask;
+      try {
+        const result = gesture.tool === "rect"
+          ? await rectSelection(gesture.points[0], point, width, height)
+          : await lassoSelection([...gesture.points, point], width, height);
+        if (matches() && result) latest.current.setSelection(result);
+      } catch {
+        if (matches()) setStatus(STATUS.selectionFailed);
+      }
+    }
+
+    const up = (event: PointerEvent) => { void finish(event); };
+    const cancel = (event: PointerEvent) => { if (active?.pointerId === event.pointerId) clear(); };
+    viewport.addEventListener("pointerdown", down);
+    viewport.addEventListener("pointermove", move);
+    viewport.addEventListener("pointerup", up);
+    viewport.addEventListener("pointercancel", cancel);
+    viewport.addEventListener("lostpointercapture", cancel);
+    return () => {
+      clear();
+      cancelGesture.current = null;
+      requests.sample++;
+      requests.selection++;
+      viewport.removeEventListener("pointerdown", down);
+      viewport.removeEventListener("pointermove", move);
+      viewport.removeEventListener("pointerup", up);
+      viewport.removeEventListener("pointercancel", cancel);
+      viewport.removeEventListener("lostpointercapture", cancel);
+    };
+  }, [viewport, tool, temporaryPan, width, height]);
+
+  const paint = tool === "brush" || tool === "eraser";
+  const activeLayer = host.doc.layers.find(({ id }) => id === host.activeLayerId);
+  let message = "";
+  if (paint && activeLayer) {
+    const { name, kind, locked, visible } = activeLayer;
+    if (locked) message = t("canvas.brush.locked", { name });
+    else if (!visible || !["raster", "edit", "stroke"].includes(kind)) message = t("canvas.brush.unsupported", { name });
+  } else if (tool === "eraser") message = t("canvas.brush.chooseLayer");
+  if (status && (status === STATUS.selectionFailed || tool === "eyedropper")) message = t(status);
+
+  return (
+    <>
+      {createPortal(
+        <div className="canvas-manual-rail" data-key-area="canvas" role="group" aria-label={t("canvas.tool.label")}>
+          {GROUPS.map((group) => (
+            <div className="canvas-manual-group" key={group[0].id}>
+              {group.map((entry) => <ToolButton key={entry.id} host={host} tool={entry} />)}
+            </div>
+          ))}
+        </div>, rail)}
+      {createPortal(
+        <div className="canvas-manual-options" data-canvas-tools-ui data-key-area="canvas">
+          {paint && BRUSH_FIELDS.map((field) => {
+            const name = t(`canvas.brush.${field}`);
+            return (
+              <div className="canvas-manual-number" key={field} role="group" aria-label={name}>
+                <span>{name}</span>
+                <input type="range" aria-label={name} {...brushRange[field]} value={host.settings[field]} onChange={(event) => updateBrush(field, event.currentTarget.valueAsNumber)} />
+                <input type="number" aria-label={name} {...brushRange[field]} value={host.settings[field]}
+                  onChange={(event) => updateBrush(field, event.currentTarget.valueAsNumber)}
+                  onKeyDown={(event) => { if (comboOf(event) === "Ctrl+A") event.stopPropagation(); }} />
+              </div>
+            );
+          })}
+          {(tool === "brush" || tool === "eyedropper") && (
+            <div className="canvas-manual-colors">
+              {COLORS.map((field) => {
+                const name = t(`canvas.brush.${field}`);
+                return <Tip text={name} key={field}>
+                  <label className="canvas-manual-swatch" style={{ backgroundColor: host.settings[field] }}>
+                    <input type="color" aria-label={name} value={host.settings[field]} onChange={(event) => {
+                      versions.current.sample++;
+                      setStatus(null);
+                      latest.current.setBrush({ [field]: event.currentTarget.value });
+                    }} />
+                  </label>
+                </Tip>;
+              })}
+              <Tip text={withKey(t("canvas.brush.swap"), "canvas-swap-colors")}>
+                <button type="button" aria-label={t("canvas.brush.swap")} onClick={swapColors}><ArrowLeftRight size={15} aria-hidden /></button>
+              </Tip>
+              <Tip text={withKey(t("canvas.brush.reset"), "canvas-reset-colors")}>
+                <button type="button" aria-label={t("canvas.brush.reset")} onClick={resetColors}><RotateCcw size={15} aria-hidden /></button>
+              </Tip>
+            </div>
+          )}
+          <span className="canvas-manual-status" role="status">{message}</span>
+        </div>, options)}
+      {preview && preview.tool === tool && !temporaryPan && createPortal(
+        <SelectionPreview preview={preview} toViewport={host.toViewport} />, slots.viewport)}
+    </>
+  );
+}
+
+function SelectionPreview({ preview, toViewport }: { preview: Preview; toViewport(point: Point): Point }) {
+  const points = preview.points.map((point) => toViewport(point));
+  const [from, to = from] = points;
+  return (
+    <svg className="canvas-manual-preview" aria-hidden="true">
+      {preview.tool === "rect" ? <rect x={Math.min(from.x, to.x)} y={Math.min(from.y, to.y)} width={Math.abs(from.x - to.x)} height={Math.abs(from.y - to.y)} />
+        : <polygon points={points.map(({ x, y }) => `${x},${y}`).join(" ")} />}
+    </svg>
+  );
+}

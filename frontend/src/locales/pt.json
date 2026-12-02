@@ -1539,6 +1539,33 @@
     "cancel": "Cancelar",
     "streamLost": "Conexão com o fluxo de eventos perdida"
   },
+  "canvas": {
+    "tool": {
+      "label": "Ferramentas da tela",
+      "move": "Mover e transformar",
+      "hand": "Mão",
+      "rect": "Marquise retangular",
+      "lasso": "Laço",
+      "brush": "Pincel",
+      "eraser": "Borracha",
+      "eyedropper": "Conta-gotas",
+      "sampleTransparent": "Este pixel é transparente. Escolha um pixel visível.",
+      "sampleUnavailable": "Não foi possível captar a cor neste ponto. Tente um pixel visível na tela.",
+      "selectionFailed": "Não foi possível criar a seleção. Tente selecionar de novo."
+    },
+    "brush": {
+      "size": "Tamanho (px)",
+      "hardness": "Dureza",
+      "opacity": "Opacidade",
+      "foreground": "Cor de primeiro plano",
+      "background": "Cor de fundo",
+      "swap": "Trocar cores",
+      "reset": "Redefinir cores",
+      "locked": "“{{name}}” está bloqueada. Desbloqueie essa camada ou escolha outra.",
+      "unsupported": "Não é possível pintar em “{{name}}”. Escolha uma camada de imagem visível.",
+      "chooseLayer": "Escolha uma camada de imagem para usar a borracha."
+    }
+  },
   "hotkeys": {
     "title": "Atalhos de teclado",
     "fsWindow": "Janela em tela cheia",

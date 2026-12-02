@@ -1509,6 +1509,33 @@
     "cancel": "取消",
     "streamLost": "事件流连接已断开"
   },
+  "canvas": {
+    "tool": {
+      "label": "画布工具",
+      "move": "移动与变换",
+      "hand": "抓手",
+      "rect": "矩形选框",
+      "lasso": "套索",
+      "brush": "画笔",
+      "eraser": "橡皮擦",
+      "eyedropper": "吸管",
+      "sampleTransparent": "此像素是透明的。请选择可见的像素。",
+      "sampleUnavailable": "无法在此处取色。请尝试选择画布上可见的像素。",
+      "selectionFailed": "无法创建选区。请重新选择。"
+    },
+    "brush": {
+      "size": "大小（像素）",
+      "hardness": "硬度",
+      "opacity": "不透明度",
+      "foreground": "前景色",
+      "background": "背景色",
+      "swap": "交换颜色",
+      "reset": "重置颜色",
+      "locked": "“{{name}}”已锁定。请解锁该图层或选择其他图层。",
+      "unsupported": "无法在“{{name}}”上绘制。请选择可见的图像图层。",
+      "chooseLayer": "请选择图像图层以使用橡皮擦。"
+    }
+  },
   "hotkeys": {
     "title": "键盘快捷键",
     "fsWindow": "窗口全屏",
