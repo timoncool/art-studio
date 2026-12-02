@@ -1,4 +1,4 @@
-import { act, createElement, Fragment, type ComponentProps } from "react";
+import { act, createElement, Fragment, useLayoutEffect, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
@@ -32,7 +32,9 @@ beforeEach(() => {
           for (let col = x; col < x + width; col++) pixels.data.set([value, value, value, alpha], (row * pixels.width + col) * 4);
         }
       },
-      getImageData: () => ({ ...pixels, data: pixels.data.slice() }),
+      getImageData: (_x: number, y: number, width: number, height: number) => ({
+        width, height, data: pixels.data.slice(y * width * 4, (y + height) * width * 4),
+      }),
       putImageData: (image: Pixels) => { pixels.data.set(image.data); },
       drawImage: (image: Pixels) => { pixels.data.set(image.data); },
     } as unknown as CanvasRenderingContext2D;
@@ -87,6 +89,15 @@ describe("document masks", () => {
     expect(await lassoSelection(path.slice(0, 2), 5, 3)).toBeNull();
     expect(await lassoSelection([{ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 3, y: 3 }], 5, 3)).toBeNull();
     expect(await lassoSelection(path.map(({ x, y }) => ({ x: x + 8, y })), 5, 3)).toBeNull();
+    expect(await lassoSelection([...path, ...path], 5, 3)).toBeNull();
+  });
+
+  it("keeps a short lasso clipped at the bottom of a tall document", async () => {
+    const selection = await lassoSelection([{ x: 0, y: 8191 }, { x: 2, y: 8191 }, { x: 2, y: 8193 }, { x: 0, y: 8193 }], 3, 8192);
+    expect(selection).toMatchObject({ bounds: { x: 0, y: 8191, width: 2, height: 1 }, areas: 1 });
+    const rows = coverage(selection!.mask);
+    expect(rows).toHaveLength(8192);
+    expect(rows.slice(-2)).toEqual([[0, 0, 0], [255, 255, 0]]);
   });
 
   it("inverts coverage without filling holes, measures connected areas and validates decoded dimensions", async () => {
@@ -127,11 +138,15 @@ async function mount(tool: string) {
   });
   const reactRoot = createRoot(container);
   root = reactRoot;
-  const draw = () => reactRoot.render(createElement(I18nextProvider, { i18n },
-    createElement(Fragment, null, createElement(Hotkeys), createElement(ToolsRail, { host, slots }))));
+  let renderHost!: (next: Host) => void;
+  function Harness() {
+    const [renderedHost, setRenderedHost] = useState(host);
+    useLayoutEffect(() => { renderHost = setRenderedHost; }, [setRenderedHost]);
+    return createElement(ToolsRail, { host: renderedHost, slots });
+  }
   const change = (patch: Partial<Host>) => {
     host = { ...host, ...patch };
-    draw();
+    renderHost(host);
   };
   const setters = {
     tool: vi.fn((tool: string) => change({ tool })),
@@ -150,7 +165,8 @@ async function mount(tool: string) {
     toViewport: ({ x, y }) => ({ x: x * 2 + 20, y: y * 2 + 40 }),
     sample,
   };
-  await act(async () => draw());
+  await act(async () => reactRoot.render(createElement(I18nextProvider, { i18n },
+    createElement(Fragment, null, createElement(Hotkeys), createElement(Harness)))));
   return { rail, options, viewport, outside, sample, setters, change, host: () => host };
 }
 
@@ -206,6 +222,9 @@ describe("manual tools with a focused mock canvas host", () => {
         pointer(viewport, "pointerdown", 22, 42);
         pointer(viewport, "pointermove", 26, 42);
         pointer(viewport, "pointermove", 26, 46);
+      });
+      expect(viewport.querySelector("polygon")?.getAttribute("fill-rule")).toBe("evenodd");
+      await act(async () => {
         pointer(viewport, cancel, 26, 46);
         pointer(viewport, "pointerup", 22, 46);
       });
@@ -219,6 +238,34 @@ describe("manual tools with a focused mock canvas host", () => {
     expect(host().selection).toBeNull();
     await act(async () => { key(viewport, "KeyD", "d", { ctrlKey: true }); });
     expect(setters.selection).toHaveBeenLastCalledWith(null);
+  });
+
+  it.each(["brush", "pan", "tab"])("handles a switch to %s during selection encoding", async (destination) => {
+    const { viewport, setters, host, change } = await mount("rect");
+    const encode = vi.mocked(HTMLCanvasElement.prototype.toBlob).getMockImplementation()!;
+    let finishEncoding!: () => void;
+    vi.mocked(HTMLCanvasElement.prototype.toBlob).mockImplementationOnce(function (this: HTMLCanvasElement, callback, type, quality) {
+      finishEncoding = () => encode.call(this, callback, type, quality);
+    });
+    await act(async () => {
+      pointer(viewport, "pointerdown", 22, 42);
+      pointer(viewport, "pointerup", 26, 46);
+    });
+    expect(setters.selection).not.toHaveBeenCalled();
+    await act(async () => {
+      if (destination === "brush") key(viewport, "KeyB", "b");
+      else if (destination === "pan") key(viewport, "Space", " ");
+      else change({ doc: { ...host().doc, id: "another tab" } });
+    });
+    await act(async () => finishEncoding());
+    if (destination === "tab") expect(setters.selection).not.toHaveBeenCalled();
+    else expect(host().selection?.bounds).toEqual({ x: 1, y: 1, width: 2, height: 2 });
+    if (destination === "pan") {
+      expect(host().temporaryPan).toBe(true);
+      await act(async () => root?.unmount());
+      root = undefined;
+      expect(setters.pan.mock.calls).toEqual([[true], [false]]);
+    }
   });
 
   it("discards superseded and cross-tab eyedropper results and reports transparent or failed samples", async () => {
@@ -290,5 +337,31 @@ describe("manual tools with a focused mock canvas host", () => {
     expect(setters.pan.mock.calls).toEqual([[true], [false], [true], [false], [true]]);
     await act(async () => change({ doc: { ...host().doc, id: "another tab" } }));
     expect(setters.pan).toHaveBeenLastCalledWith(false);
+  });
+
+  it("leaves Space activation to focused buttons and releases remapped pan by physical key", async () => {
+    const { rail, options, viewport, host, setters } = await mount("brush");
+    for (const [dock, label] of [[rail, "Brush"], [options, "Swap colors"], [options, "Reset colors"]] as const) {
+      const button = dock.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+      await act(async () => { button.focus(); });
+      expect(key(button, "Space", " ")).toBe(true);
+      expect(key(button, "Space", " ", {}, "keyup")).toBe(true);
+    }
+    expect(setters.pan).not.toHaveBeenCalled();
+
+    await act(async () => {
+      setKeys("canvas-pan", ["Ctrl+Shift+F8"]);
+      viewport.focus();
+    });
+    expect(key(viewport, "Space", " ")).toBe(true);
+    await act(async () => { key(viewport, "F8", "F8", { ctrlKey: true, shiftKey: true }); });
+    expect(host().temporaryPan).toBe(true);
+    await act(async () => {
+      key(viewport, "F8", "F8", { repeat: true });
+      key(viewport, "Space", " ", {}, "keyup");
+    });
+    expect(host().temporaryPan).toBe(true);
+    await act(async () => { key(viewport, "F8", "F8", {}, "keyup"); });
+    expect(setters.pan.mock.calls).toEqual([[true], [false]]);
   });
 });

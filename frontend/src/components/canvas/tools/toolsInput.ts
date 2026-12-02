@@ -70,15 +70,19 @@ export async function rectSelection(from: Point, to: Point, width: number, heigh
 
 export async function lassoSelection(points: readonly Point[], width: number, height: number): Promise<CanvasSelection | null> {
   if (points.length < 3 || !points.every(finitePoint)) return null;
+  let firstRow = height;
+  let pastLastRow = 0;
   const edges = points.flatMap((start, index) => {
     const end = points[(index + 1) % points.length];
     if (start.y === end.y) return [];
+    firstRow = Math.min(firstRow, edge(Math.min(start.y, end.y), height));
+    pastLastRow = Math.max(pastLastRow, edge(Math.max(start.y, end.y), height));
     return start.y < end.y ? [{ start, end }] : [{ start: end, end: start }];
   });
-  if (!edges.length) return null;
+  if (firstRow >= pastLastRow) return null;
   const context = blackMask(width, height);
   context.fillStyle = "white";
-  for (let y = 0; y < height; y++) {
+  for (let y = firstRow; y < pastLastRow; y++) {
     const center = y + 0.5;
     const crossings = edges.flatMap(({ start, end }) => {
       if (center < start.y || center >= end.y) return [];
@@ -90,7 +94,7 @@ export async function lassoSelection(points: readonly Point[], width: number, he
       if (left < right) context.fillRect(left, y, right - left, 1);
     }
   }
-  return measureMask(context, false);
+  return measureMask(context, false, firstRow, pastLastRow);
 }
 
 export async function selectionMask(blob: Blob, width: number, height: number, invert = false): Promise<CanvasSelection | null> {
@@ -118,24 +122,24 @@ function rootOf(span: Span): Span {
   return span;
 }
 
-function measureMask(context: CanvasRenderingContext2D, invert: boolean): Promise<CanvasSelection> | null {
-  const { width, height } = context.canvas;
-  const pixels = context.getImageData(0, 0, width, height);
+function measureMask(context: CanvasRenderingContext2D, invert: boolean, firstRow = 0, pastLastRow = context.canvas.height): Promise<CanvasSelection> | null {
+  const { width } = context.canvas;
+  const pixels = context.getImageData(0, firstRow, width, pastLastRow - firstRow);
   const { data } = pixels;
   let left = width;
-  let top = height;
+  let top = pastLastRow;
   let right = 0;
   let bottom = 0;
   let areas = 0;
   let previous: Span[] = [];
-  for (let y = 0; y < height; y++) {
+  for (let y = firstRow; y < pastLastRow; y++) {
     const row: Span[] = [];
     let start = -1;
     let above = 0;
     for (let x = 0; x <= width; x++) {
       let coverage = 0;
       if (x < width) {
-        const offset = (y * width + x) * 4;
+        const offset = ((y - firstRow) * width + x) * 4;
         coverage = invert ? 255 - data[offset] : data[offset];
         if (invert) data[offset] = data[offset + 1] = data[offset + 2] = coverage;
       }
@@ -164,7 +168,7 @@ function measureMask(context: CanvasRenderingContext2D, invert: boolean): Promis
     previous = row;
   }
   if (areas === 0) return null;
-  if (invert) context.putImageData(pixels, 0, 0);
+  if (invert) context.putImageData(pixels, 0, firstRow);
   return encode(context, { x: left, y: top, width: right - left, height: bottom - top }, areas);
 }
 
