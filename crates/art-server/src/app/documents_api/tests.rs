@@ -501,6 +501,22 @@ async fn route_and_real_mcp_tool_share_the_canvas_and_media() {
     }
     let root = tempfile::tempdir().unwrap();
     let router = crate::build_router(AppState::new(root.path()));
+    let probe = || async {
+        let (status, _, payload) = call(&router, Method::GET, "/mcp/status", "a", None, Value::Null).await;
+        assert_eq!(status, StatusCode::OK);
+        payload
+    };
+    let first_probe = probe().await;
+    assert_eq!(first_probe["agent_connected"], false);
+    assert_eq!(first_probe["agent_last_call"], Value::Null);
+    assert_eq!(first_probe["agent_calls"], 0);
+    let mut names = first_probe["document_tools"].as_array().unwrap().iter()
+        .map(|name| name.as_str().unwrap()).collect::<Vec<_>>();
+    names.sort_unstable();
+    assert_eq!(names, [
+        "document_checkout", "document_export", "document_get",
+        "document_media", "document_open", "document_save",
+    ]);
     let (path, opened) = open_fixture(&router).await;
     let (status, _, direct) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
     assert_eq!(status, StatusCode::OK);
@@ -516,6 +532,14 @@ async fn route_and_real_mcp_tool_share_the_canvas_and_media() {
     let args = json!({"pid":opened["pid"],"id":opened["id"]});
     let result = mcp("document_get", args.clone()).await;
     assert_eq!(result["structuredContent"]["document"], direct["document"]);
+    let after_mcp = probe().await;
+    assert_eq!(after_mcp["agent_connected"], true);
+    assert_eq!(after_mcp["agent_last_call"], "document_get");
+    assert_eq!(after_mcp["agent_calls"], 1);
+    let next_probe = probe().await;
+    for key in ["agent_connected", "agent_last_call", "agent_calls"] {
+        assert_eq!(next_probe[key], after_mcp[key]);
+    }
     let mut args = args;
     args["hash"] = direct["document"]["merged"]["hash"].clone();
     let result = mcp("document_media", args).await;
