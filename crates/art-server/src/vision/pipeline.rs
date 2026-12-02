@@ -99,8 +99,19 @@ impl Source {
         if pixel_count(width, height).is_none() {
             return Err(VisionError::invalid("source_work (4096 × 4096 max)"));
         }
-        let image = DynamicImage::from_decoder(decoder).map_err(|_| VisionError::failed("source_work"))?.into_rgb8();
-        let data = image.into_raw();
+        let image = DynamicImage::from_decoder(decoder).map_err(|_| VisionError::failed("source_work"))?;
+        let data = if image.color().has_alpha() {
+            let rgba = image.into_rgba8();
+            let mut rgb = Vec::with_capacity(rgba.len() / 4 * 3);
+            for pixel in rgba.pixels() {
+                let [red, green, blue, alpha] = pixel.0;
+                let alpha = u16::from(alpha);
+                rgb.extend([red, green, blue].map(|channel| ((u16::from(channel) * alpha + 127) / 255) as u8));
+            }
+            rgb
+        } else {
+            image.into_rgb8().into_raw()
+        };
         let hash = blake3::Hasher::new()
             .update(&width.to_le_bytes()).update(&height.to_le_bytes()).update(&data).finalize();
         Ok(Self { pixels: Pixels { width, height, channels: 3, data }, hash })
@@ -126,10 +137,17 @@ pub(super) fn validate_geometry((width, height): (u32, u32), points: &[Point], a
 }
 
 fn validate_text(text: &str) -> Result<&str, VisionError> {
-    if text.len() > MAX_TEXT_BYTES || text.trim().is_empty() || text.contains('\0') {
-        return Err(VisionError::invalid("text"));
+    if text.len() > MAX_TEXT_BYTES {
+        return Err(VisionError::invalid(t!("vision-text-too-long", limit = MAX_TEXT_BYTES.to_string())));
     }
-    Ok(text.trim())
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(VisionError::invalid(t!("vision-text-blank")));
+    }
+    if text.contains('\0') {
+        return Err(VisionError::invalid(t!("vision-text-nul")));
+    }
+    Ok(text)
 }
 
 fn validate_grid(width: u32, height: u32, values: &[f32]) -> Result<(), VisionError> {
