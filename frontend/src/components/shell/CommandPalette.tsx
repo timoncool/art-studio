@@ -15,16 +15,20 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   const [at, setAt] = useState(0);
   const dialog = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const executed = useRef(false);
   useEscapeLayer(onClose);
   useEffect(() => {
-    const opener = document.activeElement;
+    const previous = document.activeElement;
+    opener.current = previous instanceof HTMLElement && previous !== document.body ? previous : null;
     const surface = dialog.current;
     input.current?.focus();
     return () => {
-      if (!(opener instanceof HTMLElement) || opener === document.body || !opener.isConnected) return;
+      if (!opener.current?.isConnected) return;
       const focused = document.activeElement;
-      // A command can already have moved focus into the underlying page.
-      if (focused === document.body || surface?.contains(focused)) opener.focus({ preventScroll: true });
+      if (executed.current && focused &&
+          focused !== document.body && !surface?.contains(focused)) return;
+      opener.current.focus({ preventScroll: true });
     };
   }, []);
   const { overrides } = useKeymap();
@@ -36,6 +40,10 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   const run = (k: number) => {
     const c = shown[k];
     if (!c) return;
+    executed.current = true;
+    // Commands start from the opener rather than inheriting focus that escaped the palette.
+    if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+    else input.current?.focus({ preventScroll: true });
     onClose();
     c.run();
   };
@@ -60,7 +68,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   });
   const view = (
     <div className="fixed inset-0 z-[80] flex items-start justify-center bg-black/40 px-4 pt-[12vh]" onClick={onClose}>
-      <div ref={dialog} role="dialog" aria-modal="true" aria-label={t("palette.title")} onClick={(e) => e.stopPropagation()}
+      <div ref={dialog} data-command-palette role="dialog" aria-modal="true" aria-label={t("palette.title")} onClick={(e) => e.stopPropagation()}
         className="w-[min(94vw,560px)] rounded-xl glass-panel anim-pop overflow-hidden">
         <div className="flex items-center gap-2 px-3 py-2.5 border-b border-[var(--color-border)]">
           <Search size={15} className="text-[var(--color-muted)]" />
