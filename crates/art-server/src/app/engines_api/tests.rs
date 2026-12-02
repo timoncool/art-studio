@@ -75,25 +75,29 @@ async fn a_held_build_is_not_updated_and_a_free_one_is_refused_offline_and_when_
     let app = crate::build_router(state);
     let (status, refused) = call(&app, local("POST", "/engines/pin", Some(json!({ "id": "no-such-build", "held": true })))).await;
     assert_eq!((status, refused["code"].as_str()), (StatusCode::NOT_FOUND, Some("unknown_build")), "{refused}");
-    let (status, refused) = call(&app, local("POST", "/engines/pin", Some(json!({ "id": "sd-engine-vulkan" })))).await;
+    let Some(build) = builds::builds().first() else {
+        return;
+    };
+    let id = build.component;
+    let (status, refused) = call(&app, local("POST", "/engines/pin", Some(json!({ "id": id })))).await;
     assert_eq!((status, refused["code"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_request")), "{refused}");
 
-    if Store::shipped().current().builds.is_empty() {
-        return;
-    }
-    let (status, _) = call(&app, local("POST", "/engines/pin", Some(json!({ "id": "sd-engine-vulkan", "held": true })))).await;
+    let (status, _) = call(&app, local("POST", "/engines/pin", Some(json!({ "id": id, "held": true })))).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(Settings::load(root.path()).unwrap().held.contains("sd-engine-vulkan"));
+    assert!(Settings::load(root.path()).unwrap().held.contains(id));
     let (_, answer) = call(&app, local("GET", "/engines/components", None)).await;
-    if cfg!(windows) {
-        assert_eq!(vulkan(&answer)["component"]["held"], true);
-    }
-    let (status, refused) = call(&app, local("POST", "/engines/components/update", Some(json!({ "id": "sd-engine-vulkan" })))).await;
+    let component = answer["engines"].as_array().unwrap().iter()
+        .flat_map(|engine| engine["backends"].as_array().unwrap())
+        .map(|backend| &backend["component"])
+        .find(|component| component["id"] == id)
+        .expect("the selected build is listed");
+    assert_eq!(component["held"], true);
+    let (status, refused) = call(&app, local("POST", "/engines/components/update", Some(json!({ "id": id })))).await;
     assert_eq!((status, refused["code"].as_str()), (StatusCode::CONFLICT, Some("held")), "{refused}");
 
-    call(&app, local("POST", "/engines/pin", Some(json!({ "id": "sd-engine-vulkan", "held": false })))).await;
+    call(&app, local("POST", "/engines/pin", Some(json!({ "id": id, "held": false })))).await;
     crate::engines::selection::set_selection(&models_root, "offline", "on").unwrap();
-    let (status, refused) = call(&app, local("POST", "/engines/components/update", Some(json!({ "id": "sd-engine-vulkan" })))).await;
+    let (status, refused) = call(&app, local("POST", "/engines/components/update", Some(json!({ "id": id })))).await;
     assert_eq!((status, refused["code"].as_str()), (StatusCode::CONFLICT, Some("offline")), "{refused}");
 }
 
