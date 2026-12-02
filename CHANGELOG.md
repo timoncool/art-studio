@@ -20,6 +20,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 ### Fixed
 
 - **Missing model files:** After restoring a missing file, retry the generation check with the same prompt.
+- **Canvas fit:** The document fits in the visible workspace with the inspector open, and the toolbar displays the current zoom.
 - **Interrupted downloads:** Open Network settings from a download stopped by offline mode and resume the same download.
 - **Image sizing:** The size menu starts with published Krea 2 Turbo and FLUX.3 Klein presets. Whole-image edits without an explicit size keep source proportions within about 4 MP and the model limits.
 
