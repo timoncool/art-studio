@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CircleCheck, Download, Loader2, Sparkles, TriangleAlert, X } from "lucide-react";
 import { api } from "../../lib/api";
-import { checkOutcome, checkProgram, crashAnswer, installUpdate, networkReport, postponeUpdate, seenNews, shellChanged, startMachineCheck, updateEngine, updatesView, useEngineOffers, useShell, useUpdateCheck } from "../../lib/shell";
+import { checkOutcome, checkProgram, crashAnswer, installUpdate, networkReport, postponeUpdate, seenNews, setupStatusView, shellChanged, startMachineCheck, updateEngine, updatesView, useEngineOffers, useShell, useUpdateCheck } from "../../lib/shell";
 import { openNews } from "../../lib/studioHub";
 import { openSettings } from "../../lib/settingsNav";
 import { useCommands } from "../../lib/commands";
@@ -53,7 +53,7 @@ export default function ShellNotices() {
   const engines = view ? view.engines.filter((offer) => !offer.postponed) : [];
   const engineLine = stripText(engines);
   const watchSetup = engineLine !== null || engineQueue.current !== null || engineQueue.queue.length > 0;
-  const { value: status, revision: setupRevision, error: setupError, reload: reloadSetup } = useShell(api.setupStatus, 1000, watchSetup);
+  const { value: status, revision: setupRevision, error: setupError, reload: reloadSetup } = useShell(setupStatusView, 1000, watchSetup);
   const setupAfter = useRef(0);
   const revalidation = useRef<{ settling: string | null; idle: boolean; revision: number } | null>(null);
   const postponing = useRef(false);
@@ -61,6 +61,7 @@ export default function ShellNotices() {
   const [laterRevision, setLaterRevision] = useState<number | null>(null);
   const [laterProblems, setLaterProblems] = useState<Record<string, Shown>>({});
   const focusAfterLater = useRef<Element | null>(null);
+  const engineStrip = useRef<HTMLDivElement>(null);
   const notices = useRef<HTMLDivElement>(null);
   const waitingForLater = laterRevision !== null && (updatesError !== null || revision === null || revision < laterRevision);
 
@@ -139,9 +140,13 @@ export default function ShellNotices() {
     const origin = focusAfterLater.current;
     if (laterBusy || waitingForLater || !origin) return;
     focusAfterLater.current = null;
-    if (engineLine !== null) return;
-    if (document.activeElement !== origin && document.activeElement !== document.body) return;
-    const next = notices.current?.querySelector<HTMLButtonElement>("[data-after-engines] button:enabled");
+    const focused = document.activeElement;
+    if (focused !== document.body && focused !== origin) return;
+    const enabledButton = "button:not([disabled])";
+    if (focused === origin && origin.isConnected && origin.matches(enabledButton)) return;
+    const next = engineLine
+      ? engineStrip.current?.querySelector<HTMLButtonElement>(enabledButton)
+      : notices.current?.querySelector<HTMLButtonElement>(`[data-after-engines] ${enabledButton}`);
     if (next) {
       next.focus();
     } else {
@@ -290,7 +295,7 @@ export default function ShellNotices() {
             : checkProblem.code === "offline" ? [networkSettings] : [{ label: t("shell.problem.retry"), run: check }]} />
       )}
       {engineLine && (
-        <div className={`${strip} flex-wrap`}>
+        <div ref={engineStrip} className={`${strip} flex-wrap`}>
           {engineWorking
             ? <Loader2 aria-hidden="true" size={14} className="shrink-0 animate-spin text-[var(--color-muted)]" />
             : <Download aria-hidden="true" size={14} className="shrink-0 text-[var(--color-muted)]" />}
@@ -328,7 +333,8 @@ export default function ShellNotices() {
           case "offline":
             return <Problem key={id} role="status" className={notice} problem={refusal} actions={[networkSettings, close]} />;
           default:
-            return <Problem key={id} role={refusal.code === "engine_busy" ? "status" : "alert"} className={notice} problem={refusal} actions={[retry, close]} />;
+            return <Problem key={id} role={refusal.code === "engine_busy" ? "status" : "alert"} className={notice} problem={refusal}
+              actions={engines.some((offer) => offer.id === id) ? [retry, close] : [close]} />;
         }
       })}
       {postponeProblems.map(([id, refusal]) => {

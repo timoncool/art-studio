@@ -30,11 +30,10 @@ export function engineStep(
       };
       current = null;
     } else if (matching?.status !== "downloading" && offers !== null) {
-      const offer = offers.find((offer) => offer.id === id);
-      if (!matching && offer && !offer.postponed) {
+      if (offers.some((offer) => offer.id === id && !offer.postponed)) {
         refused = { ...refused, [id]: { text: "", code: "download_unconfirmed" } };
       }
-      if (!matching || !offer) current = null;
+      current = null;
     }
   }
 
