@@ -12,11 +12,11 @@ export default function UndoHost() {
   useCommands("undo", [{ id: "frame.undo", label: t("frame.undo.command"), group: t("palette.groups.window"), run: () => { takeBackLast(); }, disabled: items.length === 0 }]);
   if (items.length === 0) return null;
   return (
-    <div role="region" aria-label={t("frame.undo.label")} className="fixed bottom-10 left-1/2 z-[85] flex -translate-x-1/2 flex-col items-center gap-2">
+    <div role="region" aria-label={t("frame.undo.label")} className="pointer-events-none fixed inset-x-4 bottom-10 z-[85] flex flex-col items-center gap-2">
       {items.map((item) => (
         <div key={item.id} role="status" data-undo-notice={item.id}
           onMouseEnter={() => hold(item.id)} onMouseLeave={() => release(item.id)} onFocus={() => hold(item.id)} onBlur={() => release(item.id)}
-          className="anim-pop flex max-w-[min(calc(100vw-2rem),560px)] items-center gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-overlay)] py-1.5 pl-3.5 pr-1.5 text-[13px] text-[var(--color-text)] shadow-xl">
+          className="anim-pop pointer-events-auto flex max-w-[min(100%,560px)] items-center gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-overlay)] py-1.5 pl-3.5 pr-1.5 text-[13px] text-[var(--color-text)] shadow-xl">
           <span className="min-w-0 break-words">{t(item.words.key, item.words.values ?? {})}</span>
           <button type="button" onClick={() => takeBack(item.id)}
             className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] px-2.5 py-1 text-[12px] font-semibold text-[var(--color-accent)] transition-colors hover:border-[var(--color-accent)]">

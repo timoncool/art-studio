@@ -3,7 +3,7 @@ import { art, type ModelCard, type PictureRef, type Size } from "../../../../lib
 import { useCreate } from "../../createStore";
 import type { SwitchChange, SwitchLine, Words } from "../../sections";
 import { bitmapOf, rendered } from "./image";
-import { codeOf, cutCount, followLimit, limitOf, moved, orderMap, renderPlan, renumbered, unworded, type Detail, type Meaning, type Rect, type Slot } from "./logic";
+import { codeOf, cutCount, followLimit, limitOf, moved, orderMap, renderPlan, renumbered, unworded, type Detail, type Layout, type Meaning, type Rect, type Slot } from "./logic";
 
 type State = {
   slots: Slot[];
@@ -191,8 +191,8 @@ export function setCrop(id: string, crop: Rect | null): void {
   void prepare(id);
 }
 
-export function setPad(id: string, pad: number | null): void {
-  patch(id, { pad, offer: false });
+export function setLayout(id: string, layout: Layout | undefined): void {
+  patch(id, { layout, pad: null, offer: false });
   void prepare(id);
 }
 

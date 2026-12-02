@@ -4,9 +4,10 @@ import type { ModelCard } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
 import { fmtBytes } from "../../lib/format";
 import { ASSETS_CHANGED, useChanged } from "../../lib/mcpBridge";
-import { cardLacks, familyOf, leastGb, wantedOf } from "../models/familiesLogic";
+import { cardLacks, familyOf, fitOf, leastGb, wantedOf } from "../models/familiesLogic";
 import { useFamilies } from "../models/familiesStore";
-import { CatalogueState, FitBadge } from "../models/FamilyBits";
+import { CatalogueState } from "../models/FamilyBits";
+import StatusLine, { StatusIcon } from "../models/StatusLine";
 import { useCreate } from "./createStore";
 import { InstallBar } from "./ModelInstall";
 import type { ModelInstall } from "./useModelInstall";
@@ -38,25 +39,27 @@ export default function ModelFit({ model, install }: { model: ModelCard | undefi
     },
   ]);
   const gb = family ? leastGb(family.memory_min_bytes) : null;
-  const fit = wanted?.variant?.fit ?? family?.pick?.fit ?? null;
   const view = model ? install.view(model) : null;
   return (
     <>
       {local && !family && <CatalogueState />}
-      {model && family && fit && (
-        <small className="fm-fit-line">
-          <FitBadge fit={fit} title={family.pick?.text} />
+      {family && wanted && (
+        <div className="fm-fit-line">
+          <StatusLine view={fitOf(family, wanted.variant)} />
           {gb !== null && <span>{t("models.families.memory", { gb })}</span>}
-        </small>
+        </div>
       )}
-      {lacks !== null && <small className="fm-fit-line"><span className="bad">{t("models.families.lacks", { names: lacks })}</span></small>}
+      {lacks !== null && <small className="fm-fit-line"><span className="md-status-text"><StatusIcon tone="bad" />{t("models.families.lacks", { names: lacks })}</span></small>}
       {lacks === null && model && wanted && lacking && <small className="fm-fit-line"><span>{t("models.families.filesOf", { done: wanted.done, count: wanted.total })}</span></small>}
       {view && (view.running || view.paused || view.failed) && (
-        <small className="fm-fit-line" title={view.cause}>
-          {view.running && <InstallBar pct={view.pct} />}
-          <span className={view.failed ? "bad" : undefined}>{view.line}</span>
-          {view.running && <span className="mono">{fmtBytes(view.need.bytes)}</span>}
-        </small>
+        <div>
+          <small className="fm-fit-line">
+            {view.running && <InstallBar pct={view.pct} />}
+            <span className="md-status-text">{view.failed && <StatusIcon tone="bad" />}{view.line}</span>
+            {view.running && <span className="mono">{fmtBytes(view.need.bytes)}</span>}
+          </small>
+          {view.cause && <p className="md-quiet fm-reason">{view.cause}</p>}
+        </div>
       )}
     </>
   );

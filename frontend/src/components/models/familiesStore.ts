@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { api, SetupError, type SetupComponent } from "../../lib/api";
 import { art, ArtError, type ModelCard } from "../../lib/art";
 import { familiesApi, type Installed, type Overview } from "../../lib/families";
-import { consentOfFamily, consentOfSet, consentOfUpdate, engineNeed, engineOf, familyOf, isEmpty, type Consent } from "./familiesLogic";
+import { consentOfFamily, consentOfSet, consentOfUpdate, engineNeed, engineOf, familyOf, isEmpty, type Consent, type Refreshed } from "./familiesLogic";
 import { failureView, type FailureView } from "./modelsLogic";
 
 export type Trouble = FailureView;
@@ -28,6 +28,8 @@ type State = {
   installProblem: Trouble | null;
   failed: Consent | null;
   refreshing: boolean;
+  catalogueBeforeRefresh: Overview | null;
+  refreshed: Refreshed;
   load: () => Promise<void>;
   refresh: () => Promise<void>;
   ask: (consent: Consent | null) => void;
@@ -57,28 +59,39 @@ export const useFamilies = create<State>((set, get) => ({
   installProblem: null,
   failed: null,
   refreshing: false,
+  catalogueBeforeRefresh: null,
+  refreshed: null,
   load: async () => {
     const mine = ++sequence;
     if (get().overview === null) set({ phase: "loading" });
     try {
       const [overview, cards, status] = await Promise.all([familiesApi.overview(), art.models(), api.setupStatus()]);
-      if (mine === sequence) set({ overview, cards, components: status.components, phase: "ready", problem: null });
+      if (mine === sequence) set((state) => ({
+        overview, cards, components: status.components, phase: "ready", problem: null,
+        refreshed: !state.refreshing && overview.checked_at !== state.overview?.checked_at ? null : state.refreshed,
+      }));
     } catch (problem) {
       if (mine === sequence) set((state) => ({ phase: state.overview ? "ready" : "failed", problem: troubleOf(problem) }));
     }
   },
   refresh: async () => {
-    set({ refreshing: true, installProblem: null, failed: null });
+    const { refreshing, overview: before } = get();
+    if (refreshing) return;
+    set({ refreshing: true, catalogueBeforeRefresh: before, installProblem: null, failed: null });
+    let refreshed: Refreshed = null;
+    let failure: Trouble | null = null;
     try {
-      await familiesApi.refresh();
-      await get().load();
+      const { taken } = await familiesApi.refresh();
+      if (taken !== "newer" && taken !== "same" && taken !== "older") throw new SetupError("invalid_refresh_result", "");
+      refreshed = taken;
     } catch (problem) {
-      // a refused catalogue is said under the catalogue's header, with what to do for its kind; other failures here
-      await get().load();
-      if (!get().overview?.refused) set({ installProblem: troubleOf(problem), failed: null });
-    } finally {
-      set({ refreshing: false });
+      failure = troubleOf(problem);
     }
+    await get().load();
+    const { overview, problem } = get();
+    const code = failure?.code;
+    const inCatalogue = !problem && code && (code === overview?.refused?.code || (code === "offline" && overview?.offline));
+    set({ refreshing: false, catalogueBeforeRefresh: null, refreshed: problem ? null : refreshed, installProblem: inCatalogue ? null : failure });
   },
   ask: (consent) => set({ asking: consent, installProblem: null, failed: null, last: null }),
   askFamily: (id, only, pick = false) => {

@@ -68,9 +68,9 @@ describe("the Create side speaks of the quantization the program runs", () => {
   it("ignores the quantization last clicked on the Models screen", async () => {
     await act(async () => { root.render(createElement(Fragment, null, createElement(Probe), createElement(ModelFit, { model, install }), createElement(Body, { model }))); });
 
-    const badges = [...host.querySelectorAll(".fm-badge")].map((one) => one.textContent);
-    expect(badges).toContain(en.models.fit.fits);
-    expect(badges).not.toContain(en.models.fit.no);
+    const summaries = [...host.querySelectorAll(".fm-fit-line .fm-status-line")].map((line) => line.textContent);
+    expect(summaries).toEqual([en.models.fitShort.fits, en.models.fitShort.fits]);
+    expect(host.textContent).not.toContain(en.models.fitShort.no);
     expect(section.summary(model)).toEqual({ key: "create.parts.summaryMissing", values: { done: 1, count: 2 } });
     expect(host.textContent).not.toContain(en.models.families.partsPending);
 
@@ -111,7 +111,7 @@ describe("an incomplete set names the missing file on the Create side", () => {
     const unfit = { ...family, variants: [], pick: null };
     useFamilies.setState({ overview: { ...overview, families: [unfit] } as Overview });
     await act(async () => { root.render(createElement(ModelFit, { model: grey, install })); });
-    expect(host.querySelector(".fm-badge")).toBeNull();
+    expect(host.querySelector(".fm-status-line")).toBeNull();
     expect(host.textContent).toContain(lacksText);
   });
 
@@ -122,22 +122,27 @@ describe("an incomplete set names the missing file on the Create side", () => {
     expect(cardLacks({ ...grey, unavailable: { code: "engine_library_failed", detail: "x" } } as ModelCard)).toBeNull();
   });
 
-  it("keeps a missing optional part and an extra out of the red line under a model that runs", async () => {
+  it("keeps a missing optional part and an extra out of the blocking reason under a model that runs", async () => {
     useFamilies.setState({ overview: { ...overview, families: [runnable] } as Overview });
     await act(async () => { root.render(createElement(ModelFit, { model, install })); });
-    expect(host.querySelector(".fm-fit-line .bad")).toBeNull();
+    expect(host.querySelector(".fm-fit-line .md-status-text .tone-bad")).toBeNull();
     expect(host.textContent).not.toContain(tae.name);
     expect(host.textContent).not.toContain(projector.name);
     expect(host.textContent).toContain("2 of 4 files on disk");
     expect(cardLacks(model)).toBeNull();
   });
 
-  it("names only the engine library when that is what the service says stops the model", async () => {
+  it.each(["missing", "installed"] as const)("names only the unavailable engine library when optional parts are %s", async (presence) => {
     const library = "C:/Art/engines/sdcpp/stable-diffusion.dll";
     const noLibrary = { ...model, unavailable: { code: "not_installed", detail: library } } as unknown as ModelCard;
-    useFamilies.setState({ overview: { ...overview, families: [runnable] } as Overview });
+    const value = presence === "missing" ? runnable : {
+      ...runnable, files: [q4File, onDiskVae, { ...tae, presence }, { ...projector, presence }],
+      files_on_disk: 4, complete: true, missing: [], missing_bytes: 0,
+    };
+    useFamilies.setState({ overview: { ...overview, families: [value] } as Overview });
     await act(async () => { root.render(createElement(ModelFit, { model: noLibrary, install })); });
-    expect(host.querySelector(".fm-fit-line .bad")?.textContent).toBe(en.models.families.lacks.replace("{{names}}", library));
+    const reason = host.querySelector(".fm-fit-line .md-status-text:has(svg.tone-bad)");
+    expect(reason?.textContent).toBe(en.models.families.lacks.replace("{{names}}", library));
     expect(host.textContent).not.toContain(projector.name);
     expect(host.textContent).not.toContain(tae.name);
     expect(cardLacks(noLibrary)).toBe(library);
@@ -165,6 +170,19 @@ describe("the Create side reads the sets again after the service comes back", ()
 });
 
 describe("an install that failed", () => {
+  it("puts the download's own cause under the failure text on Create", async () => {
+    const failure = {
+      need: { ids: [vae.id], bytes: vae.bytes }, job: null, running: false, paused: false, failed: true, pct: 0,
+      line: "The download stopped.", cause: "The downloaded file failed verification.",
+    };
+    const stopped = { ...install, view: () => failure };
+    await act(async () => { root.render(createElement(ModelFit, { model, install: stopped })); });
+    const summary = host.querySelector(".fm-fit-line .md-status-text:has(svg.tone-bad)");
+    expect(summary?.textContent).toBe(failure.line);
+    expect(summary?.closest(".fm-fit-line")?.nextElementSibling?.textContent).toBe(failure.cause);
+    expect(host.querySelector("[title]")).toBeNull();
+  });
+
   it("says the service refused when it answered with a code and no words, and asks the same question again", async () => {
     const consent: Consent = { ask: { family: "fam" }, name: "Fam", files: [vae.name], bytes: 300, free: 100_000, fits: true, exact: true };
     await act(async () => { root.render(createElement(InstallTrouble)); });

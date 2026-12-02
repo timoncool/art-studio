@@ -4,8 +4,9 @@ import { ImagePlus, X } from "lucide-react";
 import type { ModelCard } from "../../../../lib/art";
 import { useCommands } from "../../../../lib/commands";
 import { useCreate } from "../../createStore";
-import { addFiles, carriesPicture, copyTag, cropToForm, fitToForm, recallWork, takeDrop, WORK_TYPE } from "./actions";
-import { addVerdict, limitOf, mentionAt, offered, pasteIsPicture, problemList, withMention, type Mention } from "./logic";
+import { useSize } from "../../form/hooks";
+import { addFiles, carriesPicture, copyTag, cropToForm, layOutToForm, recallWork, takeDrop, WORK_TYPE } from "./actions";
+import { addVerdict, formatReferenceSize, layoutSize, limitOf, mentionAt, offered, pasteIsPicture, problemList, withMention, type Mention } from "./logic";
 import { applyFix, clear, cutTo, dismissNotice, dismissOffer, undoRemoval, urlOf, useReferences } from "./store";
 
 const PICK = "art:pick-reference";
@@ -50,8 +51,10 @@ type Clip = { files: File[] };
  * pasting pictures, the `@` suggestion, the cut after a model switch and the palette commands.
  */
 export default function ReferencesHost({ box, model }: { box: RefObject<HTMLTextAreaElement | null>; model: ModelCard | undefined }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const slots = useReferences((s) => s.slots);
+  const detail = useReferences((s) => s.detail);
+  const target = useSize(model);
   const [over, setOver] = useState<"work" | "file" | null>(null);
   const [clip, setClip] = useState<Clip | null>(null);
   const [mention, setMention] = useState<Mention | null>(null);
@@ -225,12 +228,17 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
           )}
         </p>
       ))}
-      {slots.map((slot, at) => slot.offer && slot.sent.state !== "failed" && (
+      {target && slots.map((slot, at) => slot.offer && slot.sent.state !== "failed" && (
         <div key={slot.id} className="cr-ref-offer">
           <b>{t("create.refs.slot", { n: at + 1 })}</b>
           <span>{t("create.refs.offer.text")}</span>
           <button type="button" className="cr-chip cr-small" onClick={() => cropToForm(slot)}>{t("create.refs.offer.crop")}</button>
-          <button type="button" className="cr-chip cr-small" onClick={() => fitToForm(slot)}>{t("create.refs.offer.fit")}</button>
+          {(["fit", "extend"] as const).map((kind) => (
+            <button key={kind} type="button" className="cr-chip cr-small" onClick={() => layOutToForm(slot, kind)}>
+              {t(kind === "fit" ? "create.refs.offer.fit" : "create.refs.offer.extend")}{" "}
+              <span className="cr-muted mono">{formatReferenceSize(layoutSize(slot, { kind, target }, detail), i18n.language)}</span>
+            </button>
+          ))}
           <button type="button" className="cr-chip cr-small" onClick={() => dismissOffer(slot.id)}>{t("create.refs.offer.keep")}</button>
         </div>
       ))}

@@ -1,7 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { art } from "../src/lib/art";
-import "../src/components/create/createStore";
-import { recallRefs, prepare, setCrop, useReferences } from "../src/components/create/sections/references/store";
+import { act, createElement, createRef } from "react";
+import { createRoot } from "react-dom/client";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
+import { art, type ModelCard } from "../src/lib/art";
+import { useCreate } from "../src/components/create/createStore";
+import { addReference } from "../src/components/create/sections/references/actions";
+import Body from "../src/components/create/sections/references/Body";
+import Host from "../src/components/create/sections/references/Host";
+import { sizeNow } from "../src/components/create/form/size";
+import { SECTIONS } from "../src/components/create/sections";
+import en from "../src/locales/en.json";
+import { recallRefs, prepare, followModel, move, setCrop, useReferences } from "../src/components/create/sections/references/store";
 import { bitmapOf, rendered } from "../src/components/create/sections/references/image";
 import { PictureError, type Slot } from "../src/components/create/sections/references/logic";
 
@@ -67,5 +77,118 @@ describe("prepare", () => {
     const now = useReferences.getState().slots[0];
     expect([now.width, now.height]).toEqual([800, 600]);
     expect(now.sent).toEqual({ state: "ready", ref: { work: "w" } });
+  });
+});
+
+
+const model: ModelCard = {
+  id: "qwen", name: "Qwen", engine: "mock", engine_name: "Mock", family: "qwen-image-21", place: "local", unavailable: null, components: [],
+  caps: { create: true, refine: false, mask: "none", edit_by_words: true, references: 2, lora: false, negative_prompt: false, preview: false, cancel: true, upscale: false },
+  defaults: { width: 1024, height: 1024, steps: 20, guidance: null, sampler: null, scheduler: null },
+  size: { min_side: 64, max_side: 2048, multiple: 8, max_pixels: 4 * 1024 * 1024 },
+  params: [],
+};
+
+describe("sending a work to the references", () => {
+  beforeEach(() => {
+    useCreate.setState({ models: [model], modelId: model.id, exactSize: { width: 600, height: 1000 }, budget: null, aspect: "3:5", prompt: "" });
+  });
+
+  it("bypasses conversion when both dimensions match the current size", async () => {
+    vi.spyOn(art, "work").mockResolvedValue({ width: 600, height: 1000 } as Awaited<ReturnType<typeof art.work>>);
+    const upload = vi.spyOn(art, "addInput");
+    await addReference("same");
+    expect(useCreate.getState().exactSize).toEqual({ width: 600, height: 1000 });
+    expect(useReferences.getState().slots[0]).toMatchObject({ offer: false, sent: { state: "ready", ref: { work: "same" } } });
+    expect(bitmapOf).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it("switches to the matching model preset even when the form had an exact size", async () => {
+    vi.spyOn(art, "work").mockResolvedValue({ width: 1024, height: 1024 } as Awaited<ReturnType<typeof art.work>>);
+    await addReference("preset");
+    const form = useCreate.getState();
+    expect(form.exactSize).toBeNull();
+    expect(sizeNow(model, form)).toEqual({ width: 1024, height: 1024 });
+    expect(useReferences.getState().slots[0]).toMatchObject({ offer: false, sent: { state: "ready", ref: { work: "preset" } } });
+  });
+
+  it.each([
+    { detail: "full", label: "Fit", fit: "Fit 600 × 1,000", extend: "Extend canvas 1,002 × 1,670", size: [600, 1000], scaled: [600, 471 * 600 / 1001] },
+    { detail: "full", label: "Extend canvas", fit: "Fit 600 × 1,000", extend: "Extend canvas 1,002 × 1,670", size: [1002, 1670], scaled: [1001, 471] },
+    { detail: "normal", label: "Extend canvas", fit: "Fit 600 × 1,000", extend: "Extend canvas 792 × 1,320", size: [792, 1320], scaled: [1001 * 792 / 1002, 471 * 792 / 1002] },
+  ] as const)("draws $label with $detail detail and centers an odd-sized landscape source on a portrait canvas", async ({ detail, label, fit, extend, size, scaled }) => {
+    vi.spyOn(art, "work").mockResolvedValue({ width: 1001, height: 471 } as Awaited<ReturnType<typeof art.work>>);
+    vi.mocked(bitmapOf).mockResolvedValue(bitmap(1001, 471));
+    const input = new Blob(["reference"]);
+    const upload = vi.spyOn(art, "addInput").mockResolvedValue({ id: "padded", width: size[0], height: size[1] });
+    const pen = { fillStyle: "", fillRect: vi.fn(), drawImage: vi.fn() };
+    const real = await vi.importActual<typeof import("../src/components/create/sections/references/image")>("../src/components/create/sections/references/image");
+    vi.mocked(rendered).mockImplementation(real.rendered);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(pen as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(function (this: HTMLCanvasElement, done) {
+      expect([this.width, this.height]).toEqual(size);
+      done(input);
+    });
+    useReferences.setState({ detail });
+    await addReference("orientation");
+    expect(useReferences.getState().slots[0].offer).toBe(true);
+    const i18n = createInstance();
+    await i18n.init({ resources: { en: { translation: en } }, lng: "en", fallbackLng: false });
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const actEnvironment = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const prior = actEnvironment.IS_REACT_ACT_ENVIRONMENT;
+    actEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
+    try {
+      const box = createRef<HTMLTextAreaElement>();
+      await act(async () => root.render(createElement(I18nextProvider, { i18n },
+        createElement("div", null, createElement(Host, { box, model }), createElement(Body, { model })),
+      )));
+      const buttons = [...container.querySelectorAll(".cr-ref-offer button")];
+      expect(buttons.map((button) => button.textContent)).toEqual(["Crop to the form", fit, extend, "Keep as it is"]);
+      const choice = buttons.find((button) => button.textContent?.startsWith(label + " "));
+      if (!(choice instanceof HTMLButtonElement)) throw new Error("reference layout action missing");
+      await act(async () => choice.click());
+      expect(container.querySelector(".cr-ref-offer")).toBeNull();
+      expect(container.querySelector(".cr-ref-thumb img")?.getAttribute("src")).toBe(art.inputUrl("padded"));
+      expect(container.querySelector(".cr-ref-head .mono")?.textContent).toBe(size.map((side) => side.toLocaleString("en")).join(" × "));
+    } finally {
+      act(() => root.unmount());
+      actEnvironment.IS_REACT_ACT_ENVIRONMENT = prior;
+    }
+    expect(pen.fillRect).toHaveBeenCalledExactlyOnceWith(0, 0, ...size);
+    expect(pen.drawImage).toHaveBeenCalledTimes(1);
+    const [, x, y, width, height, left, top, drawnWidth, drawnHeight] = pen.drawImage.mock.calls[0];
+    expect([x, y, width, height]).toEqual([0, 0, 1001, 471]);
+    expect(left).toBeCloseTo((size[0] - scaled[0]) / 2);
+    expect(top).toBeCloseTo((size[1] - scaled[1]) / 2);
+    expect(drawnWidth).toBeCloseTo(scaled[0]);
+    expect(drawnHeight).toBeCloseTo(scaled[1]);
+    expect(upload).toHaveBeenCalledExactlyOnceWith(input);
+    expect(useReferences.getState().slots[0].sent).toEqual({ state: "ready", ref: { input: "padded" } });
+  });
+
+  it("preserves meaning and order across family switches without sending any fields for disabled slots", () => {
+    const section = SECTIONS.find((part) => part.id === "references")!;
+    const supported = { ...model, id: "minimax", family: "minimax-h3-image" };
+    const unsupported = { ...model, id: "plain", family: "plain", caps: { ...model.caps, references: 0 } };
+    useReferences.setState({ slots: [
+      slot({ id: "a", meaning: "composition", sent: { state: "ready", ref: { work: "a" } } }),
+      slot({ id: "b", meaning: "object", sent: { state: "ready", ref: { work: "b" } } }),
+      slot({ id: "manual", enabled: false, meaning: "composition", sent: { state: "ready", ref: { work: "manual" } } }),
+    ] });
+    move("b", -1);
+    const unavailable = { model: unsupported.id, prompt: "a landscape" };
+    expect(followModel(unsupported)?.lines).toEqual([{ key: "create.refs.switchOffNone", values: { count: 2, limit: 0 } }]);
+    expect(section.contribute(unavailable, unsupported)).toBe(unavailable);
+    expect(useReferences.getState().slots.map(({ id, enabled, autoOff, meaning }) => [id, enabled, autoOff, meaning])).toEqual([
+      ["b", false, true, "object"], ["a", false, true, "composition"], ["manual", false, undefined, "composition"],
+    ]);
+    followModel(supported);
+    expect(section.contribute({ model: supported.id, prompt: "@1 and @2" }, supported)).toEqual({
+      model: supported.id, prompt: "the object from <Picture 1> and the composition of <Picture 2>", references: [{ work: "b" }, { work: "a" }],
+    });
+    expect(useReferences.getState().slots[2].enabled).toBe(false);
   });
 });

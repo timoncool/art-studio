@@ -3,19 +3,15 @@ import { useTranslation } from "react-i18next";
 import { Check, ChevronDown, ChevronRight, Download, ExternalLink, RefreshCw, SlidersHorizontal, Star } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { fmtBytes } from "../../lib/format";
-import type { FamilyView, Overview, SetView } from "../../lib/families";
+import type { FamilyView, Overview, SetView, Variant } from "../../lib/families";
+import { checkProgram, shellChanged, useUpdateCheck } from "../../lib/shell";
 import { applySettings } from "./applySettings";
-import { chosenVariant, countOf, criteriaOf, engineBytes, engineNeed, engineOf, formatText, leastGb, membersOf, quantMark, recommendedIn, slotChoices, usableCard, wantedOf } from "./familiesLogic";
+import { catalogueLine, chosenVariant, criteriaOf, engineBytes, engineNeed, engineOf, fitOf, formatText, leastGb, membersOf, quantMark, slotChoices, statusOf, usableCard, wantedOf, type StatusView } from "./familiesLogic";
 import { useFamilies } from "./familiesStore";
-import { CompatPlate, FitBadge, PartsList } from "./FamilyBits";
+import { PartsList } from "./FamilyBits";
 import Failure from "./Failure";
+import StatusLine, { StatusIcon, StatusReason } from "./StatusLine";
 import "./families.css";
-
-function Count({ count }: { count: { done: number; total: number; complete: boolean } }) {
-  const { t } = useTranslation();
-  if (count.total === 0) return <small className="md-quiet">{t("models.families.noFiles")}</small>;
-  return <small className={`fm-count${count.complete ? " done" : ""}`}>{count.complete ? <><Check size={12} />{t("models.families.whole")}</> : t("models.families.filesOf", { done: count.done, count: count.total })}</small>;
-}
 
 function stepQuant(event: KeyboardEvent<HTMLDivElement>, family: FamilyView) {
   const forward = event.key === "ArrowRight" || event.key === "ArrowDown";
@@ -31,10 +27,8 @@ function stepQuant(event: KeyboardEvent<HTMLDivElement>, family: FamilyView) {
   buttons[names.indexOf(to)]?.focus();
 }
 
-function Quants({ overview, family }: { overview: Overview; family: FamilyView }) {
+function Quants({ overview, family, taken }: { overview: Overview; family: FamilyView; taken: Variant | null }) {
   const { t } = useTranslation();
-  const chosen = useFamilies((s) => s.quants[family.id] ?? null);
-  const taken = chosenVariant(family, chosen);
   return (
     <section className="fm-section" aria-label={t("models.families.quant")}>
       <span className="md-kick">{t("models.families.quant")}</span>
@@ -42,35 +36,37 @@ function Quants({ overview, family }: { overview: Overview; family: FamilyView }
         {family.variants.map((variant) => {
           const mark = quantMark(variant);
           const on = taken?.quant === variant.quant;
+          const { exception } = statusOf({ ...fitOf(family, variant), compat: null });
           return (
             <button key={variant.quant} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} className={`md-pick${on ? " on" : ""}`}
-              title={formatText(overview, variant.format)} onClick={() => useFamilies.getState().chooseQuant(family.id, variant.quant)}>
+              onClick={() => useFamilies.getState().chooseQuant(family.id, variant.quant)}>
               <b>{variant.quant}</b> <span className="mono">{fmtBytes(variant.bytes)}</span>
-              <FitBadge fit={variant.fit} />
+              {exception && <StatusIcon tone={exception.tone} />}
               {mark && <span className="fm-qmark">{t(mark === "picked" ? "models.families.quantPicked" : "models.families.quantInstalled")}</span>}
             </button>
           );
         })}
       </div>
       {taken && <p className="md-quiet">{formatText(overview, taken.format)}</p>}
-      {family.pick && <p className="md-quiet">{family.pick.text}</p>}
     </section>
   );
 }
 
-function Detail({ overview, family }: { overview: Overview; family: FamilyView }) {
+function Detail({ overview, status }: { overview: Overview; status: Extract<StatusView, { kind: "family" }> }) {
   const { t } = useTranslation();
-  const chosen = useFamilies((s) => s.quants[family.id] ?? null);
+  const { family, wanted } = status;
   const cards = useFamilies((s) => s.cards);
-  const wanted = wantedOf(family, chosen);
-  const criteria = criteriaOf(family, chosen);
+  const criteria = criteriaOf(family, wanted.variant?.quant ?? null);
+  const quantException = statusOf({ ...fitOf(family, wanted.variant), compat: null }).exception;
+  const compatException = statusOf({ kind: "fit", fit: null, fitText: null, compat: family.compat }).exception;
   const gb = leastGb(family.memory_min_bytes);
   const choices = slotChoices(family);
   const usable = usableCard(family, cards);
   return (
     <div className="fm-detail">
       {gb !== null && <p className="fm-memory">{t("models.families.memory", { gb })}</p>}
-      {family.variants.length > 0 && <Quants overview={overview} family={family} />}
+      {family.variants.length > 0 && <Quants overview={overview} family={family} taken={wanted.variant} />}
+      <StatusReason exception={quantException} />
       <section className="fm-section">
         <span className="md-kick">{t("models.families.parts")}</span>
         <PartsList files={wanted.files} />
@@ -100,11 +96,12 @@ function Detail({ overview, family }: { overview: Overview; family: FamilyView }
         </ul>
       </section>
       <p className="md-quiet">{overview.lora_any_format}</p>
-      <p className="md-quiet">{family.compat.text}</p>
+      <StatusReason exception={compatException} />
       <div className="fm-row">
-        <button type="button" className="md-btn" disabled={!usable} title={usable ? t("models.families.applyHint", { name: family.name }) : t("models.families.applyNone")} onClick={() => applySettings(family)}>
+        <button type="button" className="md-btn" disabled={!usable} onClick={() => applySettings(family)}>
           <SlidersHorizontal size={14} />{t("models.families.apply")}
         </button>
+        {!usable && <p className="md-quiet">{t("models.families.applyFirst", { name: family.name })}</p>}
       </div>
     </div>
   );
@@ -116,19 +113,16 @@ function FamilyCard({ overview, family }: { overview: Overview; family: FamilyVi
   const chosen = useFamilies((s) => s.quants[family.id] ?? null);
   const engine = useFamilies((s) => engineBytes(engineNeed(family, s.cards, s.components)));
   const wanted = wantedOf(family, chosen);
-  const fit = wanted.variant?.fit ?? family.pick?.fit ?? null;
+  const status = { kind: "family", family, wanted } as const;
   const missing = wanted.missing.length;
   const lacks = wanted.missing.map((file) => file.name).join(", ");
   return (
-    <article className={`fm-card${wanted.complete ? "" : " incomplete"}`} aria-label={family.name} data-family={family.id}>
+    <article className="fm-card" aria-label={family.name} data-family={family.id}>
       <header className="fm-head">
         <button type="button" className="fm-open" aria-expanded={open} {...named(t("models.families.details", { name: family.name }))} onClick={() => setOpen(!open)}>
           {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}<b>{family.name}</b>
         </button>
-        {recommendedIn(overview, family) && <span className="fm-reco" title={t("models.families.recommendedHint")}><Star size={12} />{t("models.families.recommended")}</span>}
-        <CompatPlate state={family.compat.state} text={family.compat.text} />
-        {fit && <FitBadge fit={fit} title={family.pick?.text} />}
-        {wanted.exact && <Count count={wanted} />}
+        <StatusLine view={status} showReason={!open} />
         <span className="md-grow" />
         {missing > 0 && (
           <button type="button" className="md-btn main" onClick={() => useFamilies.getState().askFamily(family.id)}>
@@ -136,8 +130,8 @@ function FamilyCard({ overview, family }: { overview: Overview; family: FamilyVi
           </button>
         )}
       </header>
-      {missing > 0 && <p className="fm-lacks">{t("models.families.lacks", { names: lacks })}</p>}
-      {open && <Detail overview={overview} family={family} />}
+      {missing > 0 && <p className="md-quiet fm-lacks">{t("models.families.lacks", { names: lacks })}</p>}
+      {open && <Detail overview={overview} status={status} />}
     </article>
   );
 }
@@ -149,10 +143,7 @@ function SetHead({ overview, set }: { overview: Overview; set: SetView }) {
     <div className="fm-sethead">
       <div className="fm-row">
         <b>{set.name}</b>
-        {set.recommended && <span className="fm-reco" title={t("models.families.recommendedHint")}><Star size={12} />{t("models.families.recommended")}</span>}
-        <CompatPlate state={set.compat.state} text={set.compat.text} />
-        {set.fit && <FitBadge fit={set.fit} />}
-        <Count count={countOf(set)} />
+        <StatusLine view={{ kind: "set", set }} />
         <span className="md-grow" />
         {!set.complete && set.missing.length > 0 && (
           <button type="button" className="md-btn main" onClick={() => useFamilies.getState().askSet(set.id)}>
@@ -165,23 +156,15 @@ function SetHead({ overview, set }: { overview: Overview; set: SetView }) {
   );
 }
 
-type RefusalKey = "models.families.refusedNet" | "models.families.refusedForeign" | "models.families.refusedNewer" | "models.families.refusedNotKept" | "models.families.refusedKept";
-
-/** What a refused catalogue says by its kind: the address and status of the refusal go to the service's log, not here. */
-function refusalText(code: string): RefusalKey {
-  if (code === "unreachable") return "models.families.refusedNet";
-  if (code === "unsigned" || code === "signature_mismatch" || code === "other_product") return "models.families.refusedForeign";
-  if (code === "schema_version") return "models.families.refusedNewer";
-  if (code === "not_kept") return "models.families.refusedNotKept";
-  return "models.families.refusedKept";
-}
-
 export default function FamilyBlock({ recommendedOnly = false }: { recommendedOnly?: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const overview = useFamilies((s) => s.overview);
   const phase = useFamilies((s) => s.phase);
   const problem = useFamilies((s) => s.problem);
   const refreshing = useFamilies((s) => s.refreshing);
+  const catalogueBeforeRefresh = useFamilies((s) => s.catalogueBeforeRefresh);
+  const refreshed = useFamilies((s) => s.refreshed);
+  const checkingProgram = useUpdateCheck((s) => s.checking);
   const [picked, setPicked] = useState<string | null>(null);
   useEffect(() => { void useFamilies.getState().load(); }, []);
   const failure = problem ? <Failure row view={problem} onRetry={() => { void useFamilies.getState().load(); }} /> : null;
@@ -191,28 +174,40 @@ export default function FamilyBlock({ recommendedOnly = false }: { recommendedOn
   const reco = overview.sets.find((one) => one.id === overview.recommended_set) ?? null;
   if (recommendedOnly && !reco) return <p className="md-quiet">{t("models.families.noRecommended")}</p>;
   const set = (recommendedOnly ? reco : overview.sets.find((one) => one.id === picked) ?? reco ?? overview.sets[0]) ?? overview.sets[0];
+  const { lead, tail, warn } = catalogueLine(catalogueBeforeRefresh ?? overview, refreshed, new Date(), i18n.language);
   return (
     <section className="fm-block" aria-label={t("models.families.title")}>
       {failure}
-      <div className="fm-row">
-        <span className="md-kick">{t(recommendedOnly ? "models.recommended" : "models.families.title")}</span>
-        <span className="md-quiet fm-space">{overview.free_bytes === null ? t("models.families.spaceUnknown", { used: fmtBytes(overview.on_disk_bytes) }) : t("models.families.space", { used: fmtBytes(overview.on_disk_bytes), free: fmtBytes(overview.free_bytes) })}</span>
-        <span className="md-grow" />
-        <button type="button" className="md-btn" disabled={refreshing || overview.offline} title={overview.offline ? t("models.families.offline") : t("models.families.refreshHint")} onClick={() => { void useFamilies.getState().refresh(); }}>
-          <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} />{t("models.families.refresh")}
+      <div className="fm-catalogue-head">
+        <div className="fm-row fm-catalogue-heading">
+          <span className="md-kick">{t(recommendedOnly ? "models.recommended" : "models.families.title")}</span>
+          <span className="md-quiet fm-space">{overview.free_bytes === null ? t("models.families.spaceUnknown", { used: fmtBytes(overview.on_disk_bytes) }) : t("models.families.space", { used: fmtBytes(overview.on_disk_bytes), free: fmtBytes(overview.free_bytes) })}</span>
+        </div>
+        <p className="md-quiet fm-catalogue-line" role="status">
+          {t(lead.key, { ...lead.args })}{tail && <> · {t(tail.key, { ...tail.args })}</>}
+        </p>
+        <button type="button" className="md-btn" disabled={refreshing || overview.offline} onClick={() => { void useFamilies.getState().refresh(); }}>
+          <RefreshCw size={14} aria-hidden="true" className={refreshing ? "animate-spin" : ""} />{t("models.families.refresh")}
         </button>
       </div>
-      {overview.refused && overview.refused.code === "not_published" && <p className="md-note md-quiet" role="status">{t("models.families.notPublished")}</p>}
-      {overview.refused && overview.refused.code !== "not_published" && (
-        <p className="md-note bad" role="alert">
-          {t(refusalText(overview.refused.code))} <span className="mono">({overview.refused.code})</span>
-        </p>
+      {warn && (
+        <div className="fm-row">
+          <p className="md-quiet md-status-text" role="status">
+            <StatusIcon tone="warn" />{t(warn === "newer" ? "models.families.refusedNewer" : "models.families.refusedNotKept")}
+          </p>
+          {warn === "newer" && (
+            <button type="button" className="md-btn" disabled={checkingProgram} onClick={() => { void checkProgram().catch(shellChanged); }}>
+              {t("models.families.checkProgram")}
+            </button>
+          )}
+        </div>
       )}
       {!recommendedOnly && (
         <div className="md-bases" role="group" aria-label={t("models.families.sets")}>
           {overview.sets.map((one) => (
-            <button key={one.id} type="button" className={`md-pick${one.id === set.id ? " on" : ""}`} aria-pressed={one.id === set.id} onClick={() => setPicked(one.id)}>
-              {one.complete && <Check size={12} {...named(t("models.families.whole"))} />}{one.name}
+            <button key={one.id} type="button" className={`md-pick fm-set-pick${one.id === set.id ? " on" : ""}`} aria-pressed={one.id === set.id} onClick={() => setPicked(one.id)}>
+              {one.complete && <Check size={12} role="img" aria-label={t("models.families.whole")} />}
+              {one.recommended && <Star size={14} className="fm-star" role="img" aria-label={t("models.families.recommended")} />}{one.name}
             </button>
           ))}
         </div>

@@ -1,11 +1,12 @@
 import { art, sizeFor } from "../../../../lib/art";
 import { recalled } from "../../createLogic";
 import { useCreate } from "../../createStore";
-import { sizeNow } from "../../form/size";
+import { useKept } from "../../form/kept";
+import { canonicalSizes, choiceOf, sizeNow } from "../../form/size";
 import { recallSections } from "../../sections";
 import { fromWorks } from "../../taskViews";
-import { addVerdict, aspectOfShape, codeOf, cropToShape, nearestAspect, sameShape, shapeOf, type Slot } from "./logic";
-import { addFile, addWork, dismissOffer, noticeNotKept, setCrop, setPad, setNotice, useReferences } from "./store";
+import { addVerdict, aspectOfShape, codeOf, cropToShape, nearestAspect, sameShape, shapeOf, type Layout, type Slot } from "./logic";
+import { addFile, addWork, dismissOffer, noticeNotKept, setCrop, setLayout, setNotice, useReferences } from "./store";
 
 /** The data type a work of the feed or the library carries while it is dragged. */
 export const WORK_TYPE = "application/x-art-work";
@@ -71,10 +72,7 @@ export async function recallWork(work: string): Promise<void> {
   }
 }
 
-/**
- * Sends a work of the library into the references. The size of the form follows when a size of the model has the
- * picture's own; when the shape only differs, the card offers to crop it to the form or to set it on margins.
- */
+/** Sends a work into the references and offers a conversion when the form has no matching shape. */
 export function addReference(work: string): Promise<void> {
   return inTurn(async () => {
     if (refused()) return;
@@ -87,13 +85,24 @@ export function addReference(work: string): Promise<void> {
     }
     const { form, model } = formModel();
     if (!model) return;
+    const target = sizeNow(model, form);
+    if (slot.width === target.width && slot.height === target.height) {
+      dismissOffer(slot.id);
+      return;
+    }
+    const canonical = canonicalSizes(model).find(({ size }) => size.width === slot.width && size.height === slot.height);
+    const preset = canonical ? { aspect: canonical.aspect, budget: null } : choiceOf(model, slot, useKept.getState().aspects);
+    if (preset) {
+      form.setForm({ ...preset, exactSize: null });
+      dismissOffer(slot.id);
+      return;
+    }
     const own = aspectOfShape(slot.width / slot.height, (aspect) => sizeFor(model, aspect));
     if (own) {
       form.set({ aspect: own });
       dismissOffer(slot.id);
       return;
     }
-    const target = sizeNow(model, form);
     if (sameShape(slot.width / slot.height, target.width / target.height)) dismissOffer(slot.id);
   });
 }
@@ -148,8 +157,8 @@ export function cropToForm(slot: Slot): void {
   if (shape !== null) setCrop(slot.id, cropToShape(slot.width, slot.height, shape));
 }
 
-/** Sets the reference on a canvas of the form's shape; the margins are plain, nothing is drawn in them. */
-export function fitToForm(slot: Slot): void {
-  const shape = formShape();
-  if (shape !== null) setPad(slot.id, shape);
+/** Fits to the form's pixels or extends the canvas to its proportions, with empty margins. */
+export function layOutToForm(slot: Slot, kind: Layout["kind"]): void {
+  const { form, model } = formModel();
+  if (model) setLayout(slot.id, { kind, target: sizeNow(model, form) });
 }

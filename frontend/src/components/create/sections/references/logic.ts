@@ -1,5 +1,6 @@
 import type { ParseKeys } from "i18next";
 import { ArtError, ASPECTS, type Aspect, type ModelCard, type PictureRef, type Size } from "../../../../lib/art";
+import { ratioOf, reduced } from "../../form/size";
 import type { Words } from "../../sections";
 
 /** A failure of the window's own picture work, with a stable code the person is told in words. */
@@ -19,6 +20,7 @@ export function codeOf(problem: unknown, other: string): string {
 
 export type Meaning = "none" | "composition" | "object";
 export type Detail = "normal" | "full";
+export type Layout = { kind: "fit" | "extend"; target: Size };
 /** A part of a picture in fractions of its sides. */
 export type Rect = { x: number; y: number; w: number; h: number };
 
@@ -40,6 +42,7 @@ export type Slot = {
   crop: Rect | null;
   /** Width over height of the canvas the picture is set on with margins; null leaves the picture as it is. */
   pad: number | null;
+  layout?: Layout;
   /** The shape of the picture differs from the form's size and the person has not chosen yet. */
   offer: boolean;
   sent: Sent;
@@ -74,7 +77,8 @@ export function croppedSize(slot: Pick<Slot, "width" | "height" | "crop">): Size
 }
 
 /** The shape the model will see: the cropped picture, or the canvas with margins when there is one. */
-export function shapeOf(slot: Pick<Slot, "width" | "height" | "crop" | "pad">): number {
+export function shapeOf(slot: PictureGeometry): number {
+  if (slot.layout) return slot.layout.target.width / slot.layout.target.height;
   if (slot.pad) return slot.pad;
   const size = croppedSize(slot);
   return size.width / size.height;
@@ -115,11 +119,45 @@ export type Render =
   | { kind: "asis" }
   | { kind: "render"; from: { x: number; y: number; width: number; height: number }; canvas: Size; out: Size };
 
+type PictureGeometry = Pick<Slot, "width" | "height" | "crop" | "pad" | "layout">;
+
+export function formatReferenceSize({ width, height }: Size, language: string): string {
+  const format = new Intl.NumberFormat(language);
+  return format.format(width) + " × " + format.format(height);
+}
+
+function layoutPlan(from: Extract<Render, { kind: "render" }>["from"], layout: Layout, detail: Detail): Render {
+  const { kind, target } = layout;
+  const [w, h] = ratioOf(reduced(target))!;
+  const units = Math.ceil(Math.max(from.width / w, from.height / h));
+  const native = kind === "fit" ? target : { width: units * w, height: units * h };
+  let out = native;
+  if (detail === "normal" && native.width * native.height > REDUCE_PIXELS) {
+    const limit = Math.floor(Math.sqrt(REDUCE_PIXELS / (w * h)));
+    if (limit > 0) {
+      out = { width: limit * w, height: limit * h };
+    } else {
+      const scale = Math.sqrt(REDUCE_PIXELS / (native.width * native.height));
+      out = { width: Math.max(1, Math.floor(native.width * scale)), height: Math.max(1, Math.floor(native.height * scale)) };
+    }
+  }
+  const fit = Math.min(out.width / from.width, out.height / from.height);
+  const scale = kind === "fit" ? fit : Math.min(fit, out.width / native.width, out.height / native.height);
+  // The renderer uses source-pixel units for its canvas before scaling it to the integer output.
+  const canvas = { width: Math.max(from.width, out.width / scale), height: Math.max(from.height, out.height / scale) };
+  return { kind: "render", from, canvas, out };
+}
+
+export function layoutSize(slot: PictureGeometry, layout: Layout, detail: Detail): Size {
+  const plan = renderPlan({ ...slot, layout }, detail);
+  return plan.kind === "render" ? plan.out : { width: slot.width, height: slot.height };
+}
+
 /**
  * What has to be done to a picture before the model gets it. A work that is not cropped, not set on a canvas
  * and not above the size limit goes as it is; anything else is drawn again and handed over as an input.
  */
-export function renderPlan(slot: Pick<Slot, "width" | "height" | "crop" | "pad">, detail: Detail): Render {
+export function renderPlan(slot: PictureGeometry, detail: Detail): Render {
   const crop = slot.crop ?? whole();
   const from = {
     x: Math.round(slot.width * crop.x),
@@ -127,6 +165,7 @@ export function renderPlan(slot: Pick<Slot, "width" | "height" | "crop" | "pad">
     width: Math.max(1, Math.min(slot.width, Math.round(slot.width * crop.w))),
     height: Math.max(1, Math.min(slot.height, Math.round(slot.height * crop.h))),
   };
+  if (slot.layout) return layoutPlan(from, slot.layout, detail);
   let canvas: Size = { width: from.width, height: from.height };
   if (slot.pad) {
     canvas = from.width / from.height < slot.pad
