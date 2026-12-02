@@ -128,16 +128,19 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
       <ReferencesHost box={box} model={model} />
       {submitError && <div className="cr-failure">{submitError}</div>}
       <ProblemList launch={launch} />
-      <div className="cr-row">
-        <ReferenceButton />
-        <button type="button" className="cr-chip gh" disabled title={t("create.soon")}><WandSparkles size={16} />{t("create.improve")}</button>
-        <button type="button" className="cr-icon" disabled title={t("create.soon")} aria-label={t("create.dictation")}><Mic size={16} /></button>
+      <div className="cr-row cr-launch-row">
+        <div className="cr-prompt-actions">
+          <ReferenceButton />
+          <button type="button" className="cr-chip gh" disabled title={t("create.soon")}><WandSparkles size={16} />{t("create.improve")}</button>
+          <button type="button" className="cr-icon" disabled title={t("create.soon")} aria-label={t("create.dictation")}><Mic size={16} /></button>
+        </div>
         <div className={`cr-sum${panelOpen || mode ? " off" : ""}`} inert={panelOpen || !!mode}>
           <button type="button" className="cr-chip" title={t("create.openSettings")} aria-expanded={panelOpen} onClick={() => set({ panelOpen: true })}>
-            <Box size={16} />{model?.name ?? t("create.noModel")}<span className="cr-muted mono">· {exactSize ? `${exactSize.width}×${exactSize.height}` : aspect} · ×{count}</span>
+            <Box size={16} aria-hidden="true" />
+            <span>{model?.name ?? t("create.noModel")}</span>
+            <span className="cr-muted mono">· {exactSize ? `${exactSize.width}×${exactSize.height}` : aspect} · ×{count}</span>
           </button>
         </div>
-        <span className="cr-grow" />
         <MainButton launch={launch} />
       </div>
       <RouteLine model={model} busy={busy} />

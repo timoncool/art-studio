@@ -1,9 +1,11 @@
-import { lazy, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, ChevronDown, HelpCircle, Keyboard, Loader2, MoreVertical, ScrollText, Search, Settings, type LucideIcon } from "lucide-react";
+import { Bot, ChevronDown, HelpCircle, Keyboard, Loader2, MoreVertical, ScrollText, Search, Settings, Sparkles, type LucideIcon } from "lucide-react";
 import { SWATCHES, pickSwatch, setAccent } from "../../lib/accent";
 import { useFrame } from "../../lib/frame";
-import { COMPACT_BELOW, headerLevel, inMenu, placeOf } from "../../lib/headerLevels";
+import { COMPACT_BELOW, headerLevel, inMenu, placeOf, type HeaderItem } from "../../lib/headerLevels";
+import { useEscapeLayer } from "../../lib/escape";
+import { openNews } from "../../lib/studioHub";
 import { HELP_TOPICS } from "../../lib/helpTopics";
 import { pageZoom, UI_SCALE_EVENT } from "../../lib/uiScale";
 import LayoutMenu from "./LayoutMenu";
@@ -58,7 +60,7 @@ function FocusedSettings({ target, request, opener, onClose }: SettingsRequest &
 }
 
 // The status line in the header: the app's current action, expanding on click into the full journal.
-function StatusBar() {
+function StatusBar({ narrow }: { narrow: boolean }) {
   const { t } = useTranslation();
   const activities = useStore((s) => s.activities);
   const loadJournal = useStore((s) => s.loadJournal);
@@ -115,22 +117,22 @@ function StatusBar() {
   const text = busy ? busyText : (recent && last ? words(last) : t(firstRun ? "status.setupNeeded" : "status.idle"));
   const fmt = (ms: number) => new Date(ms).toLocaleTimeString();
   return (
-    <div className="relative flex-1 min-w-0 flex justify-center px-3">
+    <div className={`flex flex-1 justify-center ${narrow ? "min-w-12" : "relative min-w-10 px-1 md:px-3"}`}>
       <span className="sr-only" role="status" aria-live="polite">{live && !working ? live.said : text}</span>
       <button onClick={() => { setOpen((o) => !o); look(); }} title={t("status.log")} aria-label={`${t("status.log")}: ${text}`} aria-expanded={open}
-        className="inline-flex items-center gap-2 max-w-full px-3 py-1 rounded-md text-[12px] text-[var(--color-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-2)] transition-colors">
+        className="inline-flex min-h-6 min-w-6 items-center justify-center gap-2 max-w-full px-2 py-1 rounded-md text-[12px] text-[var(--color-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-2)] transition-colors">
         {busy
           ? (counted
             ? <span role="timer" className="mono tabnum text-[11px] text-[var(--color-accent)] shrink-0">{counted}</span>
             : <Loader2 size={13} className="animate-spin text-[var(--color-accent)] shrink-0" />)
           : <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${errored ? "bg-[var(--color-warn)]" : "bg-[var(--color-accent)]"}`} />}
-        <span className="truncate hidden sm:inline">{text}</span>
+        {!narrow && <span className="min-w-0 truncate">{text}</span>}
         {activities.length > 0 && <ChevronDown size={13} className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />}
       </button>
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div role="log" aria-label={t("status.log")} className="fixed inset-x-2 top-14 sm:absolute sm:inset-x-auto sm:top-full sm:mt-1 sm:left-1/2 sm:-translate-x-1/2 z-50 sm:w-[min(560px,92vw)] max-h-[60vh] overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl p-1.5">
+          <div role="log" aria-label={t("status.log")} className={`absolute top-full mt-1 z-50 max-h-[60vh] overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl p-1.5 ${narrow ? "inset-x-2" : "left-1/2 -translate-x-1/2 w-[min(560px,92vw)]"}`}>
             <div className="flex items-center justify-between px-2 py-1 mb-1 border-b border-[var(--color-border)]">
               <span className="text-[11px] uppercase tracking-wide text-[var(--color-muted)] inline-flex items-center gap-1.5"><ScrollText size={13} />{t("status.log")}</span>
               {activities.length > 0 && <button onClick={() => { useStore.getState().clearJournal().catch((problem: unknown) => useStore.setState((s) => ({ activities: [...s.activities, { t: Date.now(), text: errorText(problem), kind: "error" }] }))); }} className="text-[11px] text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors">{t("status.clear")}</button>}
@@ -160,32 +162,68 @@ function settingsRequest(target: string) {
     : { target, request: 1, opener };
 }
 
-/** The header's actions on a narrow screen, in one menu: the bar keeps the logo, the mode and the status. */
-function MoreMenu({ onHelp, onSettings }: { onHelp: () => void; onSettings: () => void }) {
+function MoreMenu({ items, onHelp, onSettings }: { items: HeaderItem[]; onHelp: () => void; onSettings: () => void }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+  };
+  useEscapeLayer(close, open, false);
   useEffect(() => {
-    if (!open) return;
-    const close = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
+    if (open) menu.current?.querySelector("button")?.focus({ preventScroll: true });
   }, [open]);
-  const item = (Icon: LucideIcon, label: string, act: () => void) => (
-    <button role="menuitem" onClick={() => { setOpen(false); act(); }}
-      className="flex w-full items-center gap-3 px-3 py-3 rounded-md text-[14px] text-[var(--color-text)] hover:bg-[var(--color-surface-2)]">
-      <Icon size={16} className="text-[var(--color-muted)]" />{label}
-    </button>
-  );
+  const actions: Partial<Record<HeaderItem, { icon: LucideIcon; label: string; run: () => void }>> = {
+    news: { icon: Sparkles, label: t("news.title"), run: openNews },
+    shortcuts: { icon: Keyboard, label: t("hotkeys.title"), run: openKeys },
+    help: { icon: HelpCircle, label: t("frame.help.title"), run: onHelp },
+    settings: { icon: Settings, label: t("prefs.title"), run: onSettings },
+  };
   return (
-    <div className="relative shrink-0">
-      <button onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label={t("nav.more")} title={t("nav.more")}
+    <div className="relative shrink-0" onBlur={(event) => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    }}>
+      <button ref={trigger} type="button" onClick={() => setOpen((o) => !o)}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown") return;
+          event.preventDefault();
+          setOpen(true);
+        }}
+        aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} aria-label={t("nav.more")} title={t("nav.more")}
         className="grid place-items-center w-9 h-9 rounded-lg text-[var(--color-text)] hover:bg-[var(--color-surface-2)]"><MoreVertical size={18} /></button>
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div role="menu" aria-label={t("nav.more")} className="absolute right-0 top-full mt-1 z-50 w-64 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl p-1.5">
-            {item(HelpCircle, t("frame.help.title"), onHelp)}
-            {item(Settings, t("prefs.title"), onSettings)}
+          <div ref={menu} id={menuId} role="menu" aria-label={t("nav.more")}
+            onKeyDown={(event) => {
+              const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
+              const index = buttons.indexOf(event.target as HTMLButtonElement);
+              let next: number;
+              switch (event.key) {
+                case "ArrowDown": next = (index + 1) % buttons.length; break;
+                case "ArrowUp": next = (index - 1 + buttons.length) % buttons.length; break;
+                case "Home": next = 0; break;
+                case "End": next = buttons.length - 1; break;
+                default: return;
+              }
+              event.preventDefault();
+              buttons[next]?.focus({ preventScroll: true });
+            }}
+            className="absolute right-0 top-full mt-1 z-50 w-64 max-w-[calc(100vw-1rem)] rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl p-1.5">
+            {items.map((item) => {
+              const action = actions[item];
+              if (!action) return null;
+              const Icon = action.icon;
+              return (
+                <button key={item} type="button" role="menuitem" onClick={() => { close(); action.run(); }}
+                  className="flex w-full items-center gap-3 px-3 py-3 rounded-md text-left text-[14px] text-[var(--color-text)] hover:bg-[var(--color-surface-2)]">
+                  <Icon size={16} className="shrink-0 text-[var(--color-muted)]" />{action.label}
+                </button>
+              );
+            })}
           </div>
         </>
       )}
@@ -231,6 +269,9 @@ export default function TopBar() {
     };
   }, []);
   const level = headerLevel(width ?? COMPACT_BELOW);
+  const narrow = level === "narrow";
+  const wrapping = narrow || level === "tight";
+  const more = inMenu(level);
   useBridgeCommand("open_settings", (args) => {
     takeArgs("ui_open_settings", args, ["section"]);
     const section = textArg("ui_open_settings", args, "section") ?? "models";
@@ -250,31 +291,36 @@ export default function TopBar() {
     ...SETTINGS_SECTIONS.map((section): Command => ({ id: section === "models" ? "settings" : `settings-${section}`, label: `${t("prefs.title")}: ${t(SECTION_LABEL[section][0])}`, group, run: () => openSettingsAt(section) })),
   ]);
   return (
-    <header ref={bar} data-header-level={level} className="flex items-center gap-2 px-3 md:gap-3 md:px-5 h-14 border-b border-[var(--color-border)] bg-[var(--color-surface)]">
+    <header ref={bar} data-header-level={level}
+      className={`relative flex shrink-0 items-center gap-2 px-3 md:gap-3 md:px-5 border-b border-[var(--color-border)] bg-[var(--color-surface)] ${wrapping ? "min-h-14 flex-wrap py-1" : "h-14"}`}>
       <span className="flex items-center gap-2 font-bold tracking-tight shrink-0">
         <img src="/favicon.png" alt={t("app.name")} width={40} height={40} />
-        {level !== "tight" && <span aria-hidden="true">Studio</span>}
+        {!wrapping && <span aria-hidden="true">Studio</span>}
         {placeOf(level, "version") && <span className="mono font-normal text-[11px] text-[var(--color-muted)] tracking-normal" title={t("app.name") + " v" + __APP_VERSION__}>v{__APP_VERSION__}</span>}
       </span>
-      {ready && <ProjectChip />}
-      {ready && <LayoutMenu words={placeOf(level, "layouts") === "words"} />}
-      <StatusBar />
+      {ready && <div className="min-w-0 max-w-full [&_.pj-chip]:min-w-0 [&_.pj-chip>svg]:shrink-0"><ProjectChip /></div>}
+      {ready && <div className={narrow ? "[&>div]:static [&_[role=menu]]:inset-x-2 [&_[role=menu]]:w-auto [&_[role=menu]]:max-w-72" : undefined}>
+        <LayoutMenu words={placeOf(level, "layouts") === "words"} />
+      </div>}
+      <StatusBar narrow={narrow} />
       {ready && <DownloadsMark />}
       {ready && <MemoryPin />}
-      <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
+      <div className={`flex items-center gap-1.5 md:gap-2 shrink-0 ${narrow ? "ml-auto" : ""}`}>
         <div id="dock-slot" className="flex items-center gap-2 shrink-0" />
         {ready && (
           <button type="button" onClick={(event) => {
             if (!isPaletteOpen()) event.currentTarget.focus({ preventScroll: true });
             runHandler("palette");
           }} title={withKey(t("palette.title"), "palette")} aria-label={t("palette.title")}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-border)] px-2 py-1 text-[11px] text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors">
-            <Search size={13} /><kbd className="mono">{keyLabel("palette")}</kbd>
+            className="inline-flex min-h-8 min-w-8 items-center justify-center gap-1.5 rounded-md border border-[var(--color-border)] px-2 py-1 text-[11px] text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors">
+            <Search size={13} />{!wrapping && <kbd className="mono">{keyLabel("palette")}</kbd>}
           </button>
         )}
-        <WhatsNew />
-        <button onClick={openKeys} title={withKey(t("hotkeys.title"), "shortcuts")} aria-label={t("hotkeys.title")}
-          className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><Keyboard size={18} /></button>
+        <div className={placeOf(level, "news") === "menu" ? "contents [&>button]:hidden" : "contents"}><WhatsNew /></div>
+        {placeOf(level, "shortcuts") === "icon" && (
+          <button onClick={openKeys} title={withKey(t("hotkeys.title"), "shortcuts")} aria-label={t("hotkeys.title")}
+            className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><Keyboard size={18} /></button>
+        )}
         {placeOf(level, "help") === "icon" && (
           <button onClick={showHelp} title={withKey(t("frame.help.title"), "help")} aria-label={t("frame.help.title")}
             className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><HelpCircle size={18} /></button>
@@ -283,8 +329,8 @@ export default function TopBar() {
           <button onClick={() => openSettingsAt("models")} title={withKey(t("prefs.title"), "settings")} aria-label={t("prefs.title")}
             className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><Settings size={18} /></button>
         )}
+        {more.length > 0 && <MoreMenu items={more} onHelp={showHelp} onSettings={() => openSettingsAt("models")} />}
       </div>
-      {inMenu(level).length > 0 && <MoreMenu onHelp={showHelp} onSettings={() => openSettingsAt("models")} />}
       {settings !== null && (
         <LazyPart floating onClose={() => setSettings(null)}>
           <FocusedSettings {...settings} onClose={() => setSettings(null)} />

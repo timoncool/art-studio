@@ -16,6 +16,8 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Fixed
 
+- **Narrow workspace:** The header keeps core commands reachable and moves secondary actions into More. The Create form wraps its controls and keeps the prompt and launch button usable.
+
 - **Create results:** The current image and its actions remain available while the next task runs. A finished result replaces it once saved.
 - **Resource monitor:** View hardware readings during first run and from Settings. The setup status line also shows the device and loaded model.
 
