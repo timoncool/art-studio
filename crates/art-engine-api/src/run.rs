@@ -38,6 +38,17 @@ pub trait Engine: Send + Sync {
 
     /// Makes one picture. Progress never goes back; a cancelled run ends with [`EngineError::Cancelled`].
     fn run(&self, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Output, EngineError>;
+
+    /// Identifies the loaded build that produced this output. Override when the manifest version is only a display label.
+    fn run_build(&self, _output: &Output) -> Option<String> {
+        let version = self.describe().version;
+        (!version.trim().is_empty()).then_some(version)
+    }
+
+    /// Recovers the revision from a historical row without consulting the installed engine.
+    fn recorded_build<'a>(&self, version: Option<&'a str>, _settings: Option<&'a Map<String, Value>>) -> Option<&'a str> {
+        version.filter(|version| !version.trim().is_empty())
+    }
 }
 
 /// The files of one model as the engine loads them.

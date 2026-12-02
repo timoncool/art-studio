@@ -1,17 +1,23 @@
-import { getCoded } from "./api";
+import { BASE, WINDOW_ID, coded, type JournalLine } from "./api";
+
+type TimingField = "load_ms" | "steps_ms" | "decode_ms";
 
 /** One line of the run journal: a picture the engines made, with what it took and what the engine applied. */
 export type RunLine = {
   at: number; task: string | null; work: string; operation: string; engine: string; backend: string | null;
+  engine_version?: string | null;
+  build_id?: string | null;
   model: string; quant: string | null; family: string; width: number; height: number; steps: number; seed: number;
   references: number; tuned: boolean; load_ms: number; steps_ms: number; decode_ms: number;
+  missing_timings?: TimingField[];
   peak_vram_bytes: number | null; peak_source: string | null; plan_vram_bytes: number | null; plan_seconds: number | null;
-  settings: Record<string, unknown>;
+  settings: Record<string, unknown> | null;
 };
 
 /** The medians of one model on one quantization, engine build and size. */
 export type RunSummary = {
   model: string; quant: string | null; backend: string; width: number; height: number; runs: number;
+  engine_version?: string | null; median_steps_ms?: number | null;
   median_step_ms: number | null; median_load_ms: number | null; median_decode_ms: number | null; median_peak_vram_bytes: number | null;
 };
 
@@ -19,17 +25,51 @@ export type RunJournal = { runs: RunLine[]; summary: RunSummary[]; unreadable_li
 
 export const LAST_RUNS = 20;
 
-export const loadRuns = (last = LAST_RUNS): Promise<RunJournal> => getCoded<RunJournal>(`/runs?last=${last}`);
-
-/** Milliseconds as seconds with one decimal; a time nobody measured is a dash. */
-export function seconds(ms: number | null): string {
-  return ms === null ? "–" : `${(ms / 1000).toFixed(ms < 10_000 ? 2 : 1)}`;
+export function loadRuns(last = LAST_RUNS, model?: string, background = false): Promise<RunJournal> {
+  const query = new URLSearchParams({ last: String(last) });
+  if (model) query.set("model", model);
+  const headers = new Headers({ "x-art-window": WINDOW_ID });
+  if (background) headers.set("x-hub-skip", "1");
+  return fetch(`${BASE}/runs?${query}`, { headers }).then(coded<RunJournal>);
 }
 
-/** The latest runs first, as the person wants to read them. */
-export const newestFirst = (runs: RunLine[]): RunLine[] => [...runs].sort((a, b) => b.at - a.at);
+export function measuredTiming(run: RunLine, field: TimingField): number | null {
+  return run.missing_timings?.includes(field) ? null : run[field];
+}
 
-/** The settings the engine applied, as short `key: value` pairs; the engine's own record of its context stays in the details. */
-export function appliedSettings(settings: Record<string, unknown>): { key: string; value: string }[] {
-  return Object.entries(settings).map(([key, value]) => ({ key, value: typeof value === "object" && value !== null ? JSON.stringify(value) : String(value) }));
+export function seconds(ms: number | null | undefined, { locale, unit, missing }: { locale: string; unit: string; missing: string }): string {
+  if (ms == null) return missing;
+  const digits = ms === 0 ? 0 : ms < 1 ? 4 : ms < 10 ? 3 : ms < 10_000 ? 2 : 1;
+  const formatted = (ms / 1000).toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return `${formatted} ${unit}`;
+}
+
+/** Journal append order breaks ties for pictures finished in the same second. */
+export const newestFirst = (runs: RunLine[]): RunLine[] => [...runs].reverse().sort((a, b) => b.at - a.at);
+
+export function appliedSettings(settings: RunLine["settings"], locale?: string): { key: string; value: string }[] {
+  if (settings === null) return [];
+  return Object.entries(settings).map(([key, value]) => ({
+    key, value: typeof value === "number" ? value.toLocaleString(locale, { maximumSignificantDigits: 21 })
+      : typeof value === "object" && value !== null ? JSON.stringify(value) : String(value),
+  }));
+}
+
+export type ActivitySource = JournalLine["source"] | "any";
+export type ActivityLevel = JournalLine["tone"] | "any";
+export type ActivityLine = JournalLine | (Omit<JournalLine, "source" | "tone"> & { source: "agent"; tone?: string });
+
+export function activityLevel(line: ActivityLine): JournalLine["tone"] {
+  switch (line.tone) {
+    case "work":
+    case "done":
+    case "error":
+      return line.tone;
+    default:
+      return "agent";
+  }
+}
+
+export function filterActivity(lines: ActivityLine[], source: ActivitySource, level: ActivityLevel): ActivityLine[] {
+  return lines.filter((line) => (source === "any" || line.source === source) && (level === "any" || activityLevel(line) === level));
 }

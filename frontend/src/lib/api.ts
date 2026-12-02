@@ -172,9 +172,21 @@ export const postCoded = <T>(path: string, body: unknown): Promise<T> =>
 
 /** A line of the journal: an agent's change (verb, kind, target) or a message the window showed (text). */
 export type JournalLine = { id: number; at: number; source: "agent" | "studio"; tone: "work" | "done" | "error" | "agent"; verb: string; kind: string; target: string; text: string };
+const localJournalWrites = new EventTarget();
+
+export function subscribeToLocalJournalWrites(onWrite: () => void): () => void {
+  localJournalWrites.addEventListener("write", onWrite);
+  return () => localJournalWrites.removeEventListener("write", onWrite);
+}
+
 export const journalApi = {
-  read: () => getCoded<JournalLine[]>("/journal"),
-  write: (tone: JournalLine["tone"], text: string) => postCoded<JournalLine>("/journal", { source: "studio", tone, text }),
+  read: (background = false) => fetch(`${BASE}/journal`, { headers: background ? POLLED : undefined }).then(coded<JournalLine[]>),
+  write: async (tone: JournalLine["tone"], text: string) => {
+    const line = await postCoded<JournalLine>("/journal", { source: "studio", tone, text });
+    // The change bridge ignores broadcasts from this window.
+    localJournalWrites.dispatchEvent(new Event("write"));
+    return line;
+  },
   clear: async (): Promise<void> => {
     const r = await fetch(`${BASE}/journal`, { method: "DELETE" });
     if (!r.ok) throw new ApiError(`http_${r.status}`, await r.text());

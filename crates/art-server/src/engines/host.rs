@@ -335,9 +335,14 @@ impl Engines {
     /// The engines of this build, in the order of the registry.
     pub(crate) fn new(root: &Path) -> Self {
         let models_root = crate::app::models_root(root);
+        let entries = registry::build(root);
+        let runs = Runs::open(root, |id, version, settings| {
+            entries.iter().find(|entry| entry.id == id)
+                .and_then(|entry| entry.engine.recorded_build(Some(version), settings))
+        });
         Engines {
             root: root.to_path_buf(),
-            entries: registry::build(root),
+            entries,
             run: Mutex::new(()),
             held: Mutex::new(None),
             probe: Arc::new(arbiter::DrawingFirst { inner: Arc::new(Drivers), card: arbiter::drawing_card_of(std::env::var("CUDA_VISIBLE_DEVICES").ok().as_deref()) }),
@@ -347,7 +352,7 @@ impl Engines {
             helpers: Mutex::new(Vec::new()),
             last_check: Mutex::new(None),
             updating: std::sync::OnceLock::new(),
-            runs: std::sync::Arc::new(Runs::open(root)),
+            runs: Arc::new(runs),
         }
     }
 
@@ -673,10 +678,7 @@ impl Engines {
     pub(crate) fn backend_named(&self, engine: &str) -> Option<String> {
         self.entry(engine).and_then(Self::backend_of)
     }
-
-
-    /// The version of an engine as it runs now: after a run has loaded its library, the build installed on this
-    /// computer rather than the pin compiled into the program.
+    #[cfg(test)]
     pub(crate) fn version_named(&self, engine: &str) -> Option<String> {
         self.entry(engine).map(|entry| entry.engine.describe().version)
     }
@@ -719,6 +721,19 @@ impl Engines {
 
     /// `run`, telling `started` once the card is this run's and before anything is loaded.
     pub(crate) fn run_phased(&self, model: &Model, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink, started: &dyn Fn()) -> Result<Output, EngineError> {
+        self.run_phased_inner(model, request, cancel, sink, started).map(|(output, _)| output)
+    }
+
+    pub(crate) fn run_phased_with_build(&self, model: &Model, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink, started: &dyn Fn()) -> Result<(Output, String), EngineError> {
+        let (output, build) = self.run_phased_inner(model, request, cancel, sink, started)?;
+        let build = build.filter(|build| !build.trim().is_empty()).ok_or_else(|| EngineError::Backend {
+            code: "engine_version_missing".into(),
+            detail: format!("{} completed a run without identifying its loaded build", model.engine),
+        })?;
+        Ok((output, build))
+    }
+
+    fn run_phased_inner(&self, model: &Model, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink, started: &dyn Fn()) -> Result<(Output, Option<String>), EngineError> {
         let request = &*super::benchmark::with_decisions(&self.root, request);
         let _run = self.run.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if cancel.requested().is_some() {
@@ -790,7 +805,9 @@ impl Engines {
         if let Some(held) = self.held().as_mut() {
             held.last_used = Instant::now();
         }
-        output
+        let output = output?;
+        let build = entry.engine.run_build(&output);
+        Ok((output, build))
     }
 
     /// Keeps what a finished run took and compares it with its plan.
@@ -1628,7 +1645,7 @@ pub(crate) mod tests {
         let mut with_lora = plain.clone();
         with_lora.loras.push(art_engine_api::Lora { path: "style.safetensors".into(), weight: 1.0 });
         assert!(Engines::tuned(entry, &with_lora), "a LoRA slows every step");
-        let timed = crate::runs::Run { family: plain.family.clone(), backend: engines.backend_named(&model.engine), width: 64, height: 64, steps_ms: 400, decode_ms: 100, steps: 2, ..Default::default() };
+        let timed = crate::runs::Run { family: plain.family.clone(), backend: engines.backend_named(&model.engine), width: 64, height: 64, steps_ms: Some(400), decode_ms: Some(100), steps: 2, ..Default::default() };
         engines.runs().record(timed).unwrap();
         assert!(engines.journal_seconds(entry, &plain).is_some(), "a plain request is timed from the runs");
         assert_eq!(engines.journal_seconds(entry, &odd), None, "a tuned one is not");
@@ -1640,7 +1657,7 @@ pub(crate) mod tests {
         let request = megapixel(&bench.model);
         assert_eq!(bench.engines.plan(&bench.model, &request).unwrap().time_source, "unknown");
         let backend = bench.engines.backend_named(HEAVY);
-        let made = crate::runs::Run { family: request.family.clone(), backend, width: 1024, height: 1024, steps: 4, steps_ms: 4000, decode_ms: 500, ..Default::default() };
+        let made = crate::runs::Run { family: request.family.clone(), backend, width: 1024, height: 1024, steps: 4, steps_ms: Some(4000), decode_ms: Some(500), ..Default::default() };
         bench.engines.runs().record(made).unwrap();
         let advised = bench.engines.plan(&bench.model, &request).unwrap();
         assert_eq!(advised.time_source, "journal");
@@ -1681,9 +1698,9 @@ pub(crate) mod tests {
                     width: 768,
                     height: 768,
                     steps: 8,
-                    steps_ms: output.timings.steps_ms,
-                    decode_ms: output.timings.decode_ms,
-                    load_ms: output.timings.load_ms,
+                    steps_ms: Some(output.timings.steps_ms),
+                    decode_ms: Some(output.timings.decode_ms),
+                    load_ms: Some(output.timings.load_ms),
                     peak_vram_bytes: output.peak_vram_bytes,
                     ..Default::default()
                 })

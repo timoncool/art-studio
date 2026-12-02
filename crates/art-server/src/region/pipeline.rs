@@ -435,11 +435,10 @@ fn run_with_detector(
             }
             progress(json!({ "stage": "waiting_card", "region_step": step.name() }));
             deps.engines.plan(&model.model, &request).map_err(CreateError::from)?;
-            let output = deps.engines.run_phased(&model.model, &request, &cancel, &mut sink, &|| {
+            let (output, version) = deps.engines.run_phased_with_build(&model.model, &request, &cancel, &mut sink, &|| {
                 progress(json!({ "stage": "starting_engine", "region_step": step.name() }));
             }).map_err(CreateError::from)?;
             check_cancel()?;
-            let version = deps.engines.version_named(&model.model.engine).ok_or_else(|| RegionError::failed(&model.model.engine))?;
             engine_result = Some((version, output.seed, output.settings));
             timings.load_ms += output.timings.load_ms;
             timings.steps_ms += output.timings.steps_ms;
