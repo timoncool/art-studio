@@ -7,7 +7,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{create_api, http::refuse, Localize};
+use super::{create_api, fail::Fail, http::refuse, Localize};
 use crate::{
     library,
     region::{self, RegionError, RegionOperation, RegionOptions, RegionSettings, RegionSpec, REVIEW_PURPOSE},
@@ -51,7 +51,7 @@ pub(super) async fn edit(State(state): State<AppState>, asked: Result<Json<Edit>
     };
     match queue(&state, asked, None).await {
         Ok(job_id) => (StatusCode::ACCEPTED, Json(json!({ "job_id": job_id }))).into_response(),
-        Err(response) => response,
+        Err(error) => error.into_response(),
     }
 }
 
@@ -87,28 +87,28 @@ pub(super) async fn repeat(state: &AppState, mut recipe: Value, project: Option<
     let task = uuid::Uuid::new_v4().simple().to_string();
     match queue(state, asked, Some(task.clone())).await {
         Ok(job_id) => Json(json!({ "id": task, "recipe": recipe, "units": [{ "index": 0, "job_id": job_id, "seed": seed }] })).into_response(),
-        Err(response) => response,
+        Err(error) => error.into_response(),
     }
 }
 
-async fn queue(state: &AppState, asked: Edit, feed_task: Option<String>) -> Result<String, Response> {
+async fn queue(state: &AppState, asked: Edit, feed_task: Option<String>) -> Result<String, Fail> {
     let Edit { source_work, mask_input, pid, operation, options, area, point, ladder_lora } = asked;
     let library = state.library.clone();
     let projects = state.projects.clone();
     let requested_project = pid.clone();
     let selection = tokio::task::spawn_blocking(super::carry(move || {
         if let Some(pid) = &requested_project {
-            projects.check(pid).map_err(|error| super::projects_api::failed(&error))?;
+            projects.check(pid).map_err(|error| Fail::of(super::projects_api::failed(&error)))?;
         }
-        region::read_selection(&library, mask_input).map_err(|error| failed(&error))
-    })).await.map_err(|_| failed(&RegionError::failed("mask_input")))??;
+        region::read_selection(&library, mask_input).map_err(|error| Fail::of(failed(&error)))
+    })).await.map_err(|_| Fail::of(failed(&RegionError::failed("mask_input"))))??;
     let spec = RegionSpec { operation, settings: area, options, point, ladder_lora };
     let deps = create_api::deps(state);
     let job = match feed_task {
         Some(task) => region::enqueue_region_for_feed(&deps, source_work, pid, selection, spec, task).await,
         None => region::enqueue_region(&deps, source_work, pid, selection, spec).await,
     };
-    job.map_err(|error| failed(&error))
+    job.map_err(|error| Fail::of(failed(&error)))
 }
 
 pub(super) async fn review(State(state): State<AppState>, asked: Result<Query<Review>, QueryRejection>) -> Response {
