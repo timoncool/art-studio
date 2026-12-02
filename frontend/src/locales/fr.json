@@ -1375,6 +1375,7 @@
     }
   },
   "library": {
+    "pick": "Sélectionner : {{title}}",
     "gallery": {
       "settings": "Paramètres de la galerie",
       "size": "Taille des miniatures",
@@ -2054,6 +2055,8 @@
       "pose-save": "Enregistrer",
       "pose-cancel": "Annuler",
       "library-favourite": "Favori",
+      "library-search": "Accéder à la recherche d’œuvres",
+      "library-delete": "Mettre les œuvres à la corbeille",
       "library-rate-1": "Noter 1",
       "library-rate-2": "Noter 2",
       "library-rate-3": "Noter 3",

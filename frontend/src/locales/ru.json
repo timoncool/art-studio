@@ -1389,6 +1389,7 @@
     }
   },
   "library": {
+    "pick": "Выбрать: {{title}}",
     "gallery": {
       "settings": "Настройки галереи",
       "size": "Размер миниатюр",
@@ -2071,6 +2072,8 @@
       "pose-save": "Сохранить",
       "pose-cancel": "Отмена",
       "library-favourite": "В избранное",
+      "library-search": "Фокус на поиск работ",
+      "library-delete": "Перенести работы в корзину",
       "library-rate-1": "Оценка 1",
       "library-rate-2": "Оценка 2",
       "library-rate-3": "Оценка 3",

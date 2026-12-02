@@ -1347,6 +1347,7 @@
     }
   },
   "library": {
+    "pick": "选择：{{title}}",
     "gallery": {
       "settings": "图库设置",
       "size": "缩略图大小",
@@ -2020,6 +2021,8 @@
       "pose-save": "保存",
       "pose-cancel": "取消",
       "library-favourite": "收藏",
+      "library-search": "聚焦作品搜索",
+      "library-delete": "将作品移到废纸篓",
       "library-rate-1": "评 1 星",
       "library-rate-2": "评 2 星",
       "library-rate-3": "评 3 星",

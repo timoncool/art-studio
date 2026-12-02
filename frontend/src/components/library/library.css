@@ -36,6 +36,19 @@
 .lb-gallery-fields label { display: grid; min-width: 0; gap: 4px; color: var(--color-muted); }
 .lb-gallery-fields select { max-width: 100%; min-height: 36px; padding: 4px 8px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); color: var(--color-text); }
 .lb-grid { display: grid; grid-template-columns: repeat(auto-fill, min(100%, var(--lb-tile-size))); align-items: start; gap: clamp(8px, 1vw, 12px); }
+.lb-cell { min-width: 0; position: relative; }
+.lb-cell .lb-tile { width: 100%; }
+.lb-cell[data-selected="true"] .lb-tile { outline-color: var(--color-accent); }
+.lb-pick {
+  position: absolute; inset-block-start: 0; inset-inline-start: 0; width: 44px; height: 44px; border-radius: 10px;
+  display: grid; place-items: center; background: color-mix(in srgb, var(--color-surface) 84%, transparent);
+  cursor: pointer; opacity: 0;
+}
+.lb-pick input { width: 16px; height: 16px; accent-color: var(--color-accent); cursor: pointer; }
+.lb-cell:hover .lb-pick, .lb-cell:focus-within .lb-pick, .lb-grid[data-has-selection="true"] .lb-pick { opacity: 1; }
+@media (hover: none) { .lb-pick { opacity: 1; } }
+.lb-batch { position: sticky; bottom: 0; align-self: start; max-width: 100%; z-index: 1; flex-wrap: wrap; }
+.lb-batch .cr-chip { min-height: 44px; }
 .lb-tile { display: block; border-radius: 12px; overflow: hidden; background: var(--color-surface-2); outline: 2px solid transparent; outline-offset: 2px; transition: transform 200ms var(--ease-out), outline-color 200ms; }
 .lb-tile:hover { transform: translateY(-2px); outline-color: var(--color-accent); }
 .lb-tile img { display: block; width: 100%; height: auto; object-fit: contain; }
