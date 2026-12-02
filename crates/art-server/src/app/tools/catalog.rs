@@ -218,6 +218,7 @@ pub(super) fn tools() -> &'static [Tool] {
         all.extend(prompt_tools::tools());
         all.extend(studio_tools::tools());
         all.extend(shell_tools::tools());
+        all.extend(pose_tools::tools());
         all.extend(guides::tools());
         all
     })
@@ -312,6 +313,9 @@ pub(crate) fn annotations(name: &str) -> Value {
         "prompt_history",
         "style_image",
         "styles_export",
+        "pose_import",
+        "pose_export",
+        "pose_render",
         "prompt_compose",
         "prompt_variants",
         "prompt_random",
