@@ -1,4 +1,4 @@
-import type { ModelCard, Recipe } from "../../../lib/art";
+import type { ModelCard, Recipe, Size } from "../../../lib/art";
 import { MAX_COUNT } from "../createLogic";
 import { formRecipe, useCreate } from "../createStore";
 import { stripComments } from "../prompt/syntax";
@@ -88,6 +88,12 @@ export function chooseAspect(aspect: string): void {
 
 export function chooseBudget(budget: Budget): void {
   useCreate.getState().setForm({ budget, exactSize: null });
+}
+
+/** Picks a published preset at its exact dimensions. */
+export function chooseFamilySize(aspect: string, size: Size): void {
+  const model = modelNow();
+  if (model && accepts(model.size, size)) useCreate.getState().setForm({ aspect, budget: null, exactSize: size });
 }
 
 export function swapSides(): void {

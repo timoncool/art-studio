@@ -1,10 +1,21 @@
-import { createElement, createRef, useState, act } from "react";
+import { createElement, createRef, Fragment, useState, act } from "react";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import PromptField from "../src/components/create/prompt/PromptField";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import PromptField, { PromptBudget } from "../src/components/create/prompt/PromptField";
+import { art, type Composed, type ModelCard, type PromptAsk } from "../src/lib/art";
+import { useLora } from "../src/components/create/sections/lora/store";
+import { type Entry } from "../src/components/create/sections/lora/logic";
+import { useStyle } from "../src/components/create/sections/style/store";
+import en from "../src/locales/en.json";
 import { editText } from "../src/components/create/prompt/edit";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const i18n = createInstance();
+beforeAll(async () => {
+  await i18n.init({ lng: "en", resources: { en: { translation: en } } });
+});
 
 describe("PromptField as a combobox", () => {
   let host: HTMLDivElement;
@@ -16,12 +27,14 @@ describe("PromptField as a combobox", () => {
     return createElement(PromptField, { boxRef: box, value, onChange: setValue, placeholder: "Prompt", wildcards: ["colors", "coffee"] });
   };
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(new Response("[]")));
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
-    act(() => root.render(createElement(Harness)));
+    await act(async () => {
+      root.render(createElement(I18nextProvider, { i18n }, createElement(Harness)));
+    });
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -50,7 +63,7 @@ describe("PromptField as a combobox", () => {
     const list = document.getElementById(box.current!.getAttribute("aria-controls")!)!;
     expect(list.getAttribute("role")).toBe("listbox");
     const options = [...list.querySelectorAll("[role=option]")];
-    expect(options.map((option) => option.textContent)).toEqual(["__colors__list", "__coffee__list"].map((text) => text.replace("list", "create.prompt.kindWildcard")));
+    expect(options.map((option) => option.textContent)).toEqual(["__colors__", "__coffee__"].map((text) => text + en.create.prompt.kindWildcard));
     expect(box.current!.getAttribute("aria-activedescendant")).toBe(options[0].id);
     expect(options[0].getAttribute("aria-selected")).toBe("true");
   });
@@ -99,5 +112,101 @@ describe("PromptField as a combobox", () => {
     press("Escape");
     expect(box.current!.getAttribute("aria-expanded")).toBe("false");
     expect(box.current!.hasAttribute("aria-activedescendant")).toBe(false);
+  });
+});
+
+describe("the effective prompt length", () => {
+  let host: HTMLDivElement;
+  let root: Root;
+  const box = createRef<HTMLTextAreaElement>();
+  const model: ModelCard = {
+    id: "mock", name: "Mock", engine: "mock", engine_name: "Mock", family: "mock", place: "local", unavailable: null, components: [],
+    caps: { create: true, refine: false, mask: "none", edit_by_words: false, references: 0, lora: true, negative_prompt: false, preview: false, cancel: true, upscale: false },
+    defaults: { width: 1024, height: 1024, steps: 20, guidance: null, sampler: null, scheduler: null },
+    size: { min_side: 256, max_side: 2048, multiple: 16, max_pixels: 1024 * 1024 }, params: [],
+  };
+  const entry: Entry = { asset: "enabled", name: "Enabled", family: "mock", base: null, enabled: true, autoOff: false, weight: 0.75, triggers: ["iris"] };
+  const draft = "kite 🧑‍🎨 # private note";
+
+  const render = (chosen = model) => act(() => {
+    root.render(createElement(I18nextProvider, { i18n }, createElement(Fragment, null,
+      createElement(PromptField, { boxRef: box, value: draft, onChange: () => undefined, placeholder: "Prompt" }),
+      createElement(PromptBudget, { model: chosen, value: draft }),
+    )));
+  });
+  const waitForSample = () => act(async () => { await vi.advanceTimersByTimeAsync(350); });
+  const status = () => host.querySelector("[role=status]")?.textContent;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    useLora.setState({ entries: [] });
+    useStyle.setState({ chosen: [] });
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    host.remove();
+  });
+
+  it("counts composed characters with styles and enabled LoRA triggers, leaving the draft intact", async () => {
+    const requests: { ask: PromptAsk; automatic: string | null }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (!url.endsWith("/prompts/compose")) return Response.json([]);
+      const ask = JSON.parse(init.body as string) as PromptAsk;
+      requests.push({ ask, automatic: new Headers(init.headers).get("x-hub-skip") });
+      return Response.json({ seed: ask.seed, prompt: ask.styles?.length ? "ink " + ask.prompt : ask.prompt });
+    });
+
+    render();
+    await waitForSample();
+    expect(status()).toContain("6 characters");
+
+    act(() => {
+      useStyle.setState({ chosen: ["ink"] });
+      useLora.setState({ entries: [entry, { ...entry, asset: "disabled", enabled: false, triggers: ["excluded"] }] });
+    });
+    expect(status()).toContain("Measuring the prompt sample");
+    await waitForSample();
+
+    expect(requests).toEqual([
+      { ask: { model: "mock", prompt: "kite 🧑‍🎨", seed: 0 }, automatic: "1" },
+      { ask: { model: "mock", prompt: "kite 🧑‍🎨, iris", styles: ["ink"], seed: 0 }, automatic: "1" },
+    ]);
+    expect(status()).toContain("16 characters");
+    expect(status()).toContain("Encoder token budget unavailable");
+    expect(status()).not.toMatch(/16\s*tokens|truncated/i);
+    expect(box.current?.value).toBe(draft);
+
+    await art.compose(requests[1].ask);
+    expect(requests[2].automatic).toBeNull();
+  });
+
+  it("clears an old sample immediately and ignores its late reply after switching models", async () => {
+    vi.stubGlobal("fetch", async () => Response.json([]));
+    let oldReply!: (answer: Composed) => void;
+    const compose = vi.spyOn(art, "compose")
+      .mockImplementationOnce(() => new Promise((resolve) => { oldReply = resolve; }))
+      .mockResolvedValueOnce({ seed: 0, prompt: "new" })
+      .mockRejectedValueOnce(new Error("service unavailable"));
+
+    render();
+    await waitForSample();
+    render({ ...model, id: "second" });
+    await waitForSample();
+    expect(compose.mock.calls.map(([ask]) => ask.model)).toEqual(["mock", "second"]);
+    expect(status()).toContain("3 characters");
+    await act(async () => { oldReply({ seed: 0, prompt: "a much older reply" }); });
+    expect(status()).toContain("3 characters");
+
+    render({ ...model, id: "third" });
+    expect(status()).not.toContain("3 characters");
+    await waitForSample();
+    expect(status()).toContain("Prompt sample length unavailable");
+    expect(status()).toContain("Encoder token budget unavailable");
   });
 });

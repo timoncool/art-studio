@@ -80,7 +80,13 @@ describe("a refusal of the prompt after the lists or styles it names change", ()
   });
 
   it("updates Avoid and the variant preview together when the model's saved guidance changes", async () => {
-    const model = { id: "guided", caps: { negative_prompt: true }, defaults: { guidance: 4 } } as ModelCard;
+    const model = {
+      id: "guided", name: "Guided", family: "f", engine: "mock", engine_name: "Mock",
+      place: "local", unavailable: null, components: [], params: [],
+      caps: { create: true, refine: false, mask: "none", edit_by_words: false, references: 0, lora: false, negative_prompt: true, preview: false, cancel: true, upscale: false },
+      defaults: { width: 1024, height: 1024, steps: 20, guidance: 4, sampler: null, scheduler: null },
+      size: { min_side: 256, max_side: 2048, multiple: 16, max_pixels: 1024 * 1024 },
+    } satisfies ModelCard;
     const host = document.createElement("div");
     const root = createRoot(host);
     const originalNegative = useCreate.getState().negative;
@@ -91,9 +97,9 @@ describe("a refusal of the prompt after the lists or styles it names change", ()
     const anchor = createRef<HTMLButtonElement>();
     const onClose = () => {};
     function Prompt() {
-      const { avoid, guidance } = usePromptTools(model, false, "a sea");
+      const { avoid } = usePromptTools(model, false, "a sea");
       return createElement("div", null, createElement(AvoidRow, { state: avoid }),
-        createElement(EyePanel, { anchor, onClose, model, guidance, avoidUsable: avoid.usable }));
+        createElement(EyePanel, { anchor, onClose, model }));
     }
     try {
       await act(async () => { root.render(createElement(Prompt)); });

@@ -10,6 +10,7 @@ export function useDownloadErrorText() {
     size_mismatch: t("downloads.errSize"),
     rate_limited: t("downloads.errRateLimited"),
     network: t("downloads.errNetwork"),
+    offline: t("downloads.errOffline"),
     http_status: t("downloads.errHttp"),
     io: t("downloads.errIo"),
     extract: t("downloads.errExtract"),

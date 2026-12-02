@@ -1,7 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Dices } from "lucide-react";
-import { art, type Composed, type ModelCard } from "../../../lib/art";
+import { art, type Composed, type ModelCard, type PromptAsk } from "../../../lib/art";
 import { PROMPTS_CHANGED, useChanged } from "../../../lib/mcpBridge";
 import { useStyle } from "../sections/style/store";
 import { useCreate } from "../createStore";
@@ -11,6 +11,7 @@ import { locate } from "./variantsStore";
 import { syntaxFix } from "../sections/style";
 import Popover from "./Popover";
 import { useAway } from "./useAway";
+import { useEffectivePromptRequest } from "./usePromptTools";
 
 function Words({ text, ranges }: { text: string; ranges: [number, number][] }) {
   return (
@@ -21,10 +22,9 @@ function Words({ text, ranges }: { text: string; ranges: [number, number][] }) {
 }
 
 /** The text as it will run: the prompt expanded for a seed with the styles around it, the words the styles added marked. */
-export default function EyePanel({ anchor, model, avoidUsable, guidance, onClose }: { anchor: RefObject<HTMLElement | null>; model: ModelCard | undefined; avoidUsable: boolean; guidance: number | undefined; onClose: () => void }) {
+export default function EyePanel({ anchor, model, onClose }: { anchor: RefObject<HTMLElement | null>; model: ModelCard | undefined; onClose: () => void }) {
   const { t } = useTranslation();
   const prompt = useCreate((s) => s.prompt);
-  const negative = useCreate((s) => s.negative);
   const chosen = useStyle((s) => s.chosen);
   const list = useStyle((s) => s.list);
   const [seed, setSeed] = useState<number | undefined>(undefined);
@@ -34,15 +34,25 @@ export default function EyePanel({ anchor, model, avoidUsable, guidance, onClose
   useChanged(PROMPTS_CHANGED, (notice) => {
     if (!notice.preview) setRound((previous) => previous + 1);
   });
-  const asked = { prompt, negative: avoidUsable && negative.trim() ? negative : undefined, styles: chosen, model: model?.id, guidance, seed };
-  const request = JSON.stringify(asked);
-  const key = JSON.stringify([request, avoidUsable, round]);
+  const request = useEffectivePromptRequest(model, prompt, seed);
+  const key = JSON.stringify([request, prompt, round]);
   useEffect(() => {
     let alive = true;
-    const ask = JSON.parse(request) as typeof asked;
+    const ask = JSON.parse(request) as PromptAsk;
     const refused = async (problem: unknown): Promise<Fault> => {
       const fault = faultOf(problem);
       if (!refusesText(fault)) return fault;
+      if (ask.prompt !== prompt && fault.position !== null) {
+        // Composition uses the generation text. A position in the editor must come from the draft.
+        const draft = { ...ask, prompt };
+        try {
+          await art.compose(draft, { automatic: true });
+        } catch (problem) {
+          const original = faultOf(problem);
+          return refusesText(original) ? locate(draft, original).catch(faultOf) : original;
+        }
+        return locate(ask, { ...fault, position: null }).catch(faultOf);
+      }
       return locate(ask, fault).catch(faultOf);
     };
     art.compose(ask)
@@ -51,7 +61,7 @@ export default function EyePanel({ anchor, model, avoidUsable, guidance, onClose
         if (alive) setResult({ key, shown: null, fault });
       });
     return () => { alive = false; };
-  }, [key, request]);
+  }, [key, request, prompt]);
   const retry = () => {
     setResult(null);
     setRound(round + 1);

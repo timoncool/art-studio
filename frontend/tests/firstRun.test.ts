@@ -1,13 +1,54 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
+import { describe, expect, it, vi } from "vitest";
+import DownloadProgress from "../src/components/DownloadProgress";
+import { OPEN_SETTINGS_EVENT } from "../src/lib/settingsNav";
+import en from "../src/locales/en.json";
 import { stageOf } from "../src/lib/firstRunStage";
 import { setSizes } from "../src/lib/families";
 import { downloadPlan, howInstalled } from "../src/lib/firstRunPlan";
 import { statsBoxValue, statsToRecord } from "../src/lib/studioHub";
-import type { FirstRunReport } from "../src/lib/api";
+import type { DownloadJob, FirstRunReport } from "../src/lib/api";
 
 const source = (file: string) => readFileSync(join(import.meta.dirname, "..", "src", file), "utf8");
+
+it("opens Network settings and can resume the same download after going offline", async () => {
+  const i18n = createInstance();
+  await i18n.init({ lng: "en", resources: { en: { translation: en } } });
+  const job: DownloadJob = {
+    id: "job", ids: ["model"], status: "failed", phase: "download", errorCode: "offline",
+    error: "raw server diagnostic", downloaded: 10, total: 20, speedBps: 0, waitingS: 0,
+    parts: [], startedAt: 1, updatedAt: 2,
+  };
+  const onResume = vi.fn();
+  const onSettings = vi.fn((event: Event) => (event as CustomEvent<string>).detail);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  window.addEventListener(OPEN_SETTINGS_EVENT, onSettings);
+  try {
+    await act(async () => root.render(createElement(I18nextProvider, { i18n },
+      createElement(DownloadProgress, { job, onResume, onPause: vi.fn() }))));
+    const button = (label: string) => Array.from(host.querySelectorAll("button"))
+      .find((element) => element.textContent === label);
+    expect(host.textContent).toContain(en.downloads.errOffline);
+    expect(host.textContent).not.toContain(job.error);
+    button(en.downloads.openNetworkSettings)?.click();
+    expect(onSettings).toHaveReturnedWith("network");
+    button(en.downloads.resume)?.click();
+    expect(onResume).toHaveBeenCalledWith(job.ids);
+  } finally {
+    window.removeEventListener(OPEN_SETTINGS_EVENT, onSettings);
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
 
 describe("the first run is shown until pictures can be made or the person left it", () => {
   it("shows it on a clean folder", () => {

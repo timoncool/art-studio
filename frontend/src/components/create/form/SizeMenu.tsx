@@ -4,10 +4,10 @@ import { ArrowLeftRight, Check, Lock, LockOpen, Plus, X } from "lucide-react";
 import type { ModelCard, Size } from "../../../lib/art";
 import Hint from "../../Hint";
 import { useCreate } from "../createStore";
-import { chooseAspect, chooseBudget, fixSize, resetSize, swapSides, toggleSizeLock, type SizeReset } from "./actions";
+import { chooseAspect, chooseBudget, chooseFamilySize, fixSize, resetSize, swapSides, toggleSizeLock, type SizeReset } from "./actions";
 import { useSize } from "./hooks";
 import { useKept } from "./kept";
-import { accepts, budgetsFor, canonicalSizes, MAX_OWN_ASPECTS, megapixels, nearest, reduced, size2k, sizeNow, typedSide, type OwnAspectProblem } from "./size";
+import { accepts, budgetsFor, canonicalSizes, familySizePresets, MAX_OWN_ASPECTS, megapixels, nearest, reduced, size2k, sizeNow, typedSide, type OwnAspectProblem } from "./size";
 
 const ASPECT_NAMES = { "1:1": "square", "4:3": "classic", "3:4": "classicTall", "3:2": "photo", "2:3": "photoTall", "16:9": "wide", "9:16": "tall" } as const;
 const RESETS: SizeReset[] = ["optimal", "model", "square"];
@@ -114,8 +114,23 @@ export default function SizeMenu({ model }: { model: ModelCard }) {
   const removeAspect = useKept((s) => s.removeAspect);
   const size = sizeNow(model, { aspect, budget, exactSize });
   const native2k = size2k(model.size, aspect);
+  const presets = familySizePresets(model);
   return (
     <div className="cr-size-menu">
+      {presets.length > 0 && <div>
+        <div className="cr-label">{t("create.form.recommendedSize")}</div>
+        <div className="cr-aspect-grid">
+          {presets.map((one) => {
+            const selected = one.size.width === size.width && one.size.height === size.height;
+            return (
+              <button key={`${one.size.width}-${one.size.height}`} type="button" className={selected ? "on" : ""} aria-pressed={selected}
+                onClick={() => chooseFamilySize(one.aspect, one.size)}>
+                <b className="mono">{one.aspect}</b><small>{one.size.width} × {one.size.height}</small>
+              </button>
+            );
+          })}
+        </div>
+      </div>}
       <div>
         <div className="cr-label">{t("create.form.aspects")} <Hint text={t("create.form.hint.aspects")} /></div>
         <div className="cr-aspect-grid">

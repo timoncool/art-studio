@@ -131,7 +131,37 @@ export function typedSide(rule: SizeRule, before: Size, side: keyof Size, value:
   return side === "width" ? { width: value, height: follow } : { width: follow, height: value };
 }
 
-/** The sizes the model is made for, first in the size menu: its own size, then its number of pixels in each usual proportion. */
+type SizePreset = { aspect: string; size: Size };
+
+const FAMILY_PRESETS = new Map<string, ReadonlyArray<readonly [string, number, number]>>([
+  // The resolution presets in https://huggingface.co/spaces/krea/Krea-2/blob/main/app.py
+  ["krea2-turbo", [
+    ["1:1", 1024, 1024],
+    ["2:3", 832, 1216],
+    ["3:2", 1216, 832],
+    ["1:1", 2048, 2048],
+  ]],
+  // The default 1K presets on the published 16px grid in
+  // https://huggingface.co/spaces/black-forest-labs/flux-3-image-klein/blob/6a57b461ceb48c3ca94f66526bc9cac364793024/app.py
+  ["flux3-klein", [
+    ["1:1", 1024, 1024],
+    ["4:3", 1184, 880],
+    ["3:4", 880, 1184],
+    ["3:2", 1248, 832],
+    ["2:3", 832, 1248],
+    ["16:9", 1360, 768],
+    ["9:16", 768, 1360],
+  ]],
+]);
+
+/** Published presets of the shipped families, in source order. Skip sizes a model's current rule refuses. */
+export function familySizePresets(model: ModelCard): SizePreset[] {
+  const declared = FAMILY_PRESETS.get(model.family) ?? [];
+  return declared.map(([aspect, width, height]) => ({ aspect, size: { width, height } }))
+    .filter(({ size }) => accepts(model.size, size));
+}
+
+/** The model's default size followed by computed suggestions at its default pixel budget. */
 export function canonicalSizes(model: ModelCard): { aspect: string; size: Size }[] {
   const own = { width: model.defaults.width, height: model.defaults.height };
   const first = reduced(own);

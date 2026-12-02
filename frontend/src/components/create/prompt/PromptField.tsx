@@ -1,14 +1,64 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { art, type ModelCard, type PromptAsk } from "../../../lib/art";
+import { PROMPTS_CHANGED, useChanged } from "../../../lib/mcpBridge";
 import { accept, suggest, wordAt, type Suggestion, type Tag } from "./autocomplete";
 import { errorRange, slices, type Fault } from "./faults";
 import { editText, isShownEdit } from "./edit";
 import { usePromptUi } from "./promptUi";
 import { loadTags } from "./tagDictionary";
+import { useEffectivePromptRequest } from "./usePromptTools";
 import Popover from "./Popover";
 import "./prompt.css";
 
 const NO_NAMES: string[] = [];
+const SAMPLE_DELAY_MS = 350;
+const graphemes = new Intl.Segmenter();
+
+export function PromptBudget({ model, value }: { model: ModelCard; value: string }) {
+  const { t, i18n } = useTranslation();
+  const request = useEffectivePromptRequest(model, value);
+  const ask = useMemo(() => JSON.parse(request) as PromptAsk, [request]);
+  const [revision, setRevision] = useState(0);
+  const [result, setResult] = useState<{ ask: PromptAsk; revision: number; count: number | null } | null>(null);
+  const hasSample = Boolean(ask.prompt || ask.styles?.length);
+  useChanged(PROMPTS_CHANGED, (notice) => {
+    if (!notice.preview) setRevision((previous) => previous + 1);
+  });
+
+  useEffect(() => {
+    if (!hasSample) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      art.compose(ask, { automatic: true }).then(
+        (sample) => {
+          if (!active) return;
+          const count = typeof sample?.prompt === "string" ? Array.from(graphemes.segment(sample.prompt)).length : null;
+          setResult({ ask, revision, count });
+        },
+        () => {
+          if (active) setResult({ ask, revision, count: null });
+        },
+      );
+    }, SAMPLE_DELAY_MS);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [ask, hasSample, revision]);
+
+  if (!hasSample) return null;
+  const count = result?.ask === ask && result.revision === revision ? result.count : undefined;
+  const length = count === undefined ? t("prompts.budget.loading") : count === null ? t("prompts.budget.unavailable")
+    : t("prompts.budget.characters", { count, length: count.toLocaleString(i18n.language) });
+  return (
+    <div className="pf-why" role="status">
+      <span>{length}</span>
+      <span aria-hidden="true"> · </span>
+      <span title={t("prompts.budget.encoderDetail")}>{t("prompts.budget.encoder")}</span>
+    </div>
+  );
+}
 
 function Highlighted({ text, range }: { text: string; range: [number, number] | null }) {
   const parts = useMemo(() => slices(text, range), [text, range]);

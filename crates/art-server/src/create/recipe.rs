@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use art_engine_api::{validate, EngineError, Family, Lora, Mask, Operation, Pixels, Reference, Request, Source, Upscale};
+use art_engine_api::{validate, EngineError, Family, Lora, Mask, Operation, Pixels, Reference, Request, SizeRule, Source, Upscale};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -18,6 +18,7 @@ pub(crate) const MAX_COUNT: u32 = 64;
 /// Seeds stay whole numbers a window's script holds exactly.
 const SEED_SPACE: u64 = 1 << 53;
 const DEFAULT_STRENGTH: f32 = 0.6;
+const SOURCE_PIXEL_CAP: u64 = 2048 * 2048;
 const DEFAULT_LORA_WEIGHT: f32 = 0.75;
 const LORA_WEIGHTS: std::ops::RangeInclusive<f32> = -4.0..=4.0;
 
@@ -254,6 +255,16 @@ fn size_of(path: &std::path::Path) -> Result<(u32, u32), CreateError> {
     image::image_dimensions(path).map_err(|error| CreateError::Library(crate::library::LibraryError::Image(format!("{}: {error}", path.display()))))
 }
 
+/// Fit both sides together before snapping to the engine's grid.
+fn source_default_size(rule: &SizeRule, width: u32, height: u32) -> (u32, u32) {
+    let max_pixels = if rule.max_pixels == 0 { SOURCE_PIXEL_CAP } else { rule.max_pixels.min(SOURCE_PIXEL_CAP) };
+    let pixels = (u64::from(width) * u64::from(height)).max(1);
+    let scale = (max_pixels as f64 / pixels as f64).sqrt()
+        .min(rule.max_side as f64 / width.max(height).max(1) as f64)
+        .min(1.0);
+    SizeRule { max_pixels, ..rule.clone() }.nearest((f64::from(width) * scale).round() as u32, (f64::from(height) * scale).round() as u32)
+}
+
 /// The request as the engine will get it, with one-pixel stand-ins for the pictures: enough to check every
 /// field against the family without reading a file.
 fn shape(recipe: &Recipe, family: &Family) -> Request {
@@ -378,7 +389,15 @@ fn prepare_for(mut recipe: Recipe, model: Resolved, library: &Library, assets: &
         (_, Some(_), _) => return Err(bad("extend", "only the extend operation takes it")),
         (_, None, _) => {}
     }
-    let (default_width, default_height) = source_size.unwrap_or((family.defaults.width, family.defaults.height));
+    let (default_width, default_height) = match source_size {
+        Some((width, height)) if recipe.width.is_none() && recipe.height.is_none()
+            && matches!(recipe.operation, Op::Refine | Op::Edit) =>
+        {
+            source_default_size(&family.size, width, height)
+        }
+        Some(size) => size,
+        None => (family.defaults.width, family.defaults.height),
+    };
     recipe.width.get_or_insert(default_width);
     recipe.height.get_or_insert(default_height);
     recipe.steps.get_or_insert(family.defaults.steps);
@@ -388,6 +407,12 @@ fn prepare_for(mut recipe: Recipe, model: Resolved, library: &Library, assets: &
     recipe.seed = Some(recipe.seed.map_or_else(new_seed, |seed| seed % SEED_SPACE));
     let mut request = shape(&recipe, family);
     let lora_notes = prepare_settings(&mut request, family, assets, &mut recipe.loras)?;
+    if let (Op::Fill, Some(source_size)) = (recipe.operation, source_size) {
+        // The engine copies unmasked pixels back from the original coordinate grid.
+        if (request.width, request.height) != source_size {
+            return Err(bad("size", "a masked fill must keep the dimensions of the source picture"));
+        }
+    }
     recipe.guidance = request.guidance;
     recipe.sampler = request.sampler;
     recipe.scheduler = request.scheduler;
@@ -430,6 +455,16 @@ fn extended(source: &Pixels, sides: Sides) -> (Pixels, Pixels) {
     )
 }
 
+/// A whole-image refinement requires the source to match the requested canvas.
+fn refine_pixels(image: Pixels, (width, height): (u32, u32)) -> Pixels {
+    if (image.width, image.height) == (width, height) {
+        return image;
+    }
+    let picture = image::RgbImage::from_raw(image.width, image.height, image.data).expect("valid source pixels");
+    let data = image::imageops::resize(&picture, width, height, image::imageops::FilterType::Triangle).into_raw();
+    Pixels { width, height, channels: 3, data }
+}
+
 /// The request of a prepared recipe with its pictures read from the library.
 pub(crate) fn request(prepared: &Prepared, library: &Library) -> Result<Request, CreateError> {
     let recipe = &prepared.recipe;
@@ -438,8 +473,10 @@ pub(crate) fn request(prepared: &Prepared, library: &Library) -> Result<Request,
         return Err(CreateError::LoraNotInstalled(asked.asset.clone()));
     }
     let mut request = planned(prepared);
+    let target = (request.width, request.height);
     if let (Some(source), Some(asked)) = (request.source.as_mut(), &recipe.source) {
-        source.image = read_pixels(&file_of(library, "source", asked.work.as_deref(), asked.input.as_deref())?, 3)?;
+        let image = read_pixels(&file_of(library, "source", asked.work.as_deref(), asked.input.as_deref())?, 3)?;
+        source.image = if recipe.operation == Op::Refine { refine_pixels(image, target) } else { image };
     }
     if let (Some(mask), Some(asked)) = (request.mask.as_mut(), &recipe.mask) {
         mask.image = read_pixels(&file_of(library, "mask", asked.work.as_deref(), asked.input.as_deref())?, 1)?;
@@ -464,6 +501,63 @@ impl From<EngineError> for CreateError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_implicit_edit_size_is_bounded_and_an_explicit_size_is_checked_as_asked() {
+        use serde_json::json;
+        let root = tempfile::tempdir().unwrap();
+        let (library, engines, assets) = (Library::new(root.path().join("data")), Engines::bare(), Assets::new(root.path()));
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        let mut pixels = image::GrayImage::new(4096, 2304);
+        pixels.put_pixel(0, 0, image::Luma([71]));
+        image::DynamicImage::ImageLuma8(pixels)
+            .write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+        let source = library.add_input(bytes.get_ref()).unwrap();
+        let mut asked = json!({"model": "mock", "operation": "refine", "prompt": "a kite", "source": {"input": source.id}});
+        let read = |asked: &Value| serde_json::from_value::<Recipe>(asked.clone()).unwrap();
+
+        let prepared = prepare(read(&asked), &library, &engines, &assets).unwrap();
+        let plan = planned(&prepared);
+        assert_eq!((plan.width, plan.height), (2728, 1536));
+        let delivered = request(&prepared, &library).unwrap().source.unwrap().image;
+        assert_eq!((delivered.width, delivered.height), (plan.width, plan.height));
+        let rule = &prepared.model.family.size;
+        assert!(rule.accepts(plan.width, plan.height));
+        assert!(u64::from(plan.width) * u64::from(plan.height) <= SOURCE_PIXEL_CAP);
+        assert_eq!(source_default_size(rule, 1024, 768), (1024, 768));
+        assert_eq!(source_default_size(rule, 12_000, 3_000), (4096, 1024));
+        assert_eq!(source_default_size(&SizeRule { max_pixels: 1024 * 1024, ..rule.clone() }, 4096, 4096), (1024, 1024));
+
+        asked["width"] = json!(3200);
+        asked["height"] = json!(1800);
+        let explicit = planned(&prepare(read(&asked), &library, &engines, &assets).unwrap());
+        assert_eq!((explicit.width, explicit.height), (3200, 1800));
+
+        for invalid in [0, 3199, 4097] {
+            asked["width"] = json!(invalid);
+            assert!(matches!(
+                prepare(read(&asked), &library, &engines, &assets),
+                Err(CreateError::Engine(EngineError::GeometryRefused { requested, .. })) if requested.width == invalid
+            ));
+        }
+
+        let mut fill = json!({"model": "mock", "operation": "fill", "source": {"input": source.id}, "mask": {"input": source.id}});
+        let prepared = prepare(read(&fill), &library, &engines, &assets).unwrap();
+        let delivered = request(&prepared, &library).unwrap();
+        let (image, mask) = (delivered.source.unwrap().image, delivered.mask.unwrap().image);
+        assert_eq!((delivered.width, delivered.height), (4096, 2304));
+        assert_eq!((image.width, image.height, image.channels, image.pixel(0, 0)), (4096, 2304, 3, &[71, 71, 71][..]));
+        assert_eq!((mask.width, mask.height, mask.channels, mask.pixel(0, 0)), (4096, 2304, 1, &[71][..]));
+
+        fill["width"] = json!(4096);
+        fill["height"] = json!(2304);
+        assert!(prepare(read(&fill), &library, &engines, &assets).is_ok());
+        fill["width"] = json!(2048);
+        assert!(matches!(
+            prepare(read(&fill), &library, &engines, &assets),
+            Err(CreateError::Engine(EngineError::BadRequest { field, .. })) if field == "size"
+        ));
+    }
 
     #[test]
     fn an_extension_keeps_the_source_where_it_was_and_masks_only_the_new_edges() {

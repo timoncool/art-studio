@@ -190,6 +190,15 @@
       "dropped": "Este modelo não usa prompt negativo, por isso a parte negativa de {{names}} foi omitida.",
       "marked": "As palavras marcadas vêm dos estilos. O seu texto no campo não muda."
     },
+    "budget": {
+      "loading": "Calculando o comprimento do exemplo de prompt…",
+      "unavailable": "Comprimento do exemplo de prompt indisponível",
+      "characters_one": "Exemplo de prompt · {{length}} caractere",
+      "characters_other": "Exemplo de prompt · {{length}} caracteres",
+      "characters_many": "Exemplo de prompt · {{length}} caracteres",
+      "encoder": "Orçamento de tokens do codificador indisponível",
+      "encoderDetail": "O motor não informa a contagem de tokens, os limites dos blocos nem onde o prompt é cortado."
+    },
     "cmd": {
       "styles": "Escolher estilos",
       "stylesClear": "Tirar todos os estilos",
@@ -1844,6 +1853,8 @@
     "errHash": "A soma de verificação não confere: o arquivo danificado foi excluído; tente novamente para baixá-lo de novo",
     "errSize": "O tamanho do arquivo difere do fixado: a fonte mudou",
     "errRateLimited": "O servidor recusou pedidos por 20 minutos; tente mais tarde",
+    "errOffline": "O download parou no modo offline.",
+    "openNetworkSettings": "Abrir configurações de rede",
     "errNetwork": "Erro de rede: verifique a conexão ou o proxy",
     "errHttp": "O servidor retornou um erro",
     "errIo": "Erro de leitura ou gravação no disco",
