@@ -180,7 +180,7 @@ pub(crate) fn agent_present() -> bool {
         .is_some_and(|(at, _)| at.elapsed() < AGENT_PRESENT)
 }
 
-/// Whether an agent is connected, for the settings page.
+/// Reports agent presence and registered document tools without recording an agent call.
 pub async fn status() -> Json<Value> {
     let last = agent().last_call.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
     Json(json!({
@@ -190,6 +190,10 @@ pub async fn status() -> Json<Value> {
         "agent_calls": agent().calls.load(Ordering::Relaxed),
         "agent_name": agent().name.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone(),
         "window_open": window::windows_open() > 0,
+        "document_tools": super::tools().iter()
+            .map(|tool| tool.name)
+            .filter(|name| name.starts_with("document_"))
+            .collect::<Vec<_>>(),
     }))
 }
 

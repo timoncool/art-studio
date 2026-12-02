@@ -65,14 +65,17 @@ export const canOpenCanvas = (tools: ReadonlySet<string> | null) =>
 
 export const documentApi = {
   async discover(): Promise<ReadonlySet<string>> {
-    const rpc = await send<{ result?: { tools?: { name: string }[] }; error?: { message: string } }>(
-      "POST", "/mcp", { jsonrpc: "2.0", id: "canvas-tools", method: "tools/list", params: {} },
-    );
-    const tools = rpc?.result?.tools;
-    if (rpc?.error || !Array.isArray(tools) || !tools.every((tool) => typeof tool?.name === "string")) {
-      throw canvasError("canvas_bad_response", rpc?.error?.message ?? "tools/list");
+    const path = "/mcp/status";
+    const status = await send<{ document_tools?: unknown }>("GET", path);
+    if (!status || typeof status !== "object" || Array.isArray(status)) {
+      throw canvasError("canvas_bad_response", path);
     }
-    return new Set(tools.map((tool) => tool.name));
+    const tools = status.document_tools;
+    if (tools === undefined) return new Set();
+    if (!Array.isArray(tools) || !tools.every((tool) => typeof tool === "string")) {
+      throw canvasError("canvas_bad_response", path);
+    }
+    return new Set(tools);
   },
   async open(input: OpenDocument) {
     const body = "workId" in input ? { pid: input.pid, work_id: input.workId } : { pid: input.pid, ora_base64: input.oraBase64 };

@@ -617,19 +617,45 @@ describe("canvas entrypoints and feature discovery", () => {
     expect(form.get("x-project-rev")).toBe("1");
   });
 
-  it("uses MCP, refuses SPA responses and routes disabled service requests nowhere", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response("<html/>", { headers: { "Content-Type": "text/html" } }))
-      .mockResolvedValueOnce(json({ result: { tools: [{ name: "document_open" }] } }));
+  it("discovers registered tools with a read-only status request and can retry after a network failure", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValueOnce(new TypeError("offline"))
+      .mockResolvedValueOnce(json({ document_tools: [...documentTools] }));
     vi.stubGlobal("fetch", fetch);
-    await expect(documentApi.discover()).rejects.toMatchObject({ code: "canvas_bad_response" });
+    await expect(documentApi.discover()).rejects.toThrow("offline");
+    await expect(documentApi.discover()).resolves.toEqual(new Set(documentTools));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    for (const [url, request] of fetch.mock.calls) {
+      expect(String(url)).toMatch(/\/mcp\/status$/);
+      expect(request?.method).toBe("GET");
+      expect(request?.body).toBeUndefined();
+      expect(new Headers(request?.headers).has("x-art-window")).toBe(true);
+    }
+  });
+
+  it.each([
+    ["older status", { agent_connected: false, agent_last_call: null, agent_seconds_ago: null, agent_calls: 0 }, []],
+    ["partial registration", { document_tools: ["document_open"] }, ["document_open"]],
+  ])("gates open with %s", async (_label, status, tools) => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => json(status));
+    vi.stubGlobal("fetch", fetch);
     const store = createCanvasStore();
     await store.getState().openWork("local", null);
+    expect(store.getState().tools).toEqual(new Set(tools));
     expect(store.getState().openProblem).toMatchObject({ code: "canvas_service_unavailable" });
-    expect(fetch).toHaveBeenCalledTimes(2);
-    const [url, request] = fetch.mock.calls[1];
-    expect(String(url)).toMatch(/\/mcp$/);
-    expect(JSON.parse(String(request?.body))).toMatchObject({ jsonrpc: "2.0", method: "tools/list", params: {} });
-    expect(new Headers(request?.headers).has("x-art-window")).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(String(fetch.mock.calls[0][0])).toMatch(/\/mcp\/status$/);
+  });
+
+  it.each([
+    ["SPA response", () => new Response("<html/>", { headers: { "Content-Type": "text/html" } })],
+    ["invalid JSON", () => new Response("{", { headers: { "Content-Type": "application/json" } })],
+    ["null status", () => json(null)],
+    ["array status", () => json([])],
+    ["wrong tool list type", () => json({ document_tools: null })],
+    ["wrong tool name type", () => json({ document_tools: ["document_open", 1] })],
+  ])("refuses %s during discovery", async (_label, response) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response()));
+    await expect(documentApi.discover()).rejects.toMatchObject({ code: "canvas_bad_response" });
   });
 
   it("uses only work or ORA opens and the documented project, media and export paths", async () => {
