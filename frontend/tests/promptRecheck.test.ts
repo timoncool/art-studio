@@ -1,7 +1,10 @@
 import { createElement, createRef, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { art, ArtError } from "../src/lib/art";
+import { art, ArtError, type ModelCard } from "../src/lib/art";
+import { useCreate } from "../src/components/create/createStore";
+import { useKept } from "../src/components/create/form/kept";
+import AvoidRow from "../src/components/create/prompt/AvoidRow";
 import { PROMPTS_CHANGED, startBridge } from "../src/lib/mcpBridge";
 import { problemsOf } from "../src/components/create/sections";
 import { usePromptTools } from "../src/components/create/prompt/usePromptTools";
@@ -40,6 +43,35 @@ afterEach(() => {
 });
 
 describe("a refusal of the prompt after the lists or styles it names change", () => {
+  it("updates Avoid and the variant preview together when the model's saved guidance changes", async () => {
+    const model = { id: "guided", caps: { negative_prompt: true }, defaults: { guidance: 4 } } as ModelCard;
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    const originalNegative = useCreate.getState().negative;
+    const originalGuidance = useCreate.getState().guidance;
+    useCreate.setState({ negative: "blur", guidance: "" });
+    vi.mocked(art.variants).mockResolvedValue({ total: 1, capped: false, variants: [] });
+    function Prompt() {
+      const { avoid } = usePromptTools(model, false, "a sea");
+      return createElement(AvoidRow, { state: avoid });
+    }
+    try {
+      await act(async () => { root.render(createElement(Prompt)); });
+      expect(host.querySelector("button")?.disabled).toBe(false);
+      expect(useVariants.getState().asked?.negative).toBe("blur");
+      await act(async () => { useKept.getState().keepDefault(model, "guidance", 1); });
+      expect(host.querySelector("button")?.disabled).toBe(true);
+      expect(useVariants.getState().asked?.negative).toBeUndefined();
+      await act(async () => { useCreate.getState().setForm({ guidance: "4" }); });
+      expect(host.querySelector("button")?.disabled).toBe(false);
+      expect(useVariants.getState().asked?.negative).toBe("blur");
+    } finally {
+      await act(async () => { root.unmount(); });
+      useKept.getState().followDefault(model, "guidance");
+      useCreate.setState({ negative: originalNegative, guidance: originalGuidance });
+    }
+  });
+
   it("is asked again when the list it names is made in the lists editor, and stops blocking the launch", async () => {
     await refused();
     vi.spyOn(art, "wildcard").mockRejectedValue(new ArtError("wildcard_not_found", "No list animal.", {}));

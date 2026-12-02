@@ -193,10 +193,11 @@ function recipeOf(state: State, size?: { width: number; height: number }): Recip
 /** The recipe of the form as it stands, with whatever prompt it has: what a launch sends and what a preset keeps. */
 export function formRecipe(state: Pick<State, "prompt" | "negative" | "count" | "seed" | "aspect" | "budget" | "exactSize" | "steps" | "guidance" | "sampler" | "scheduler" | "raw">, model: ModelCard, size?: { width: number; height: number }): Recipe {
   const { width, height } = size ?? sizeNow(model, state);
-  const negative = avoidState(model).usable && state.negative.trim() ? state.negative.trim() : undefined;
+  const settings = settingsPart(state, model, useKept.getState().defaults[model.id]);
+  const negative = avoidState(model, settings.guidance ?? model.defaults.guidance).usable ? state.negative.trim() || undefined : undefined;
   const base: Recipe = {
     model: model.id, prompt: stripComments(state.prompt).trim(), negative, width, height, count: state.count, seed: whole(state.seed),
-    ...settingsPart(state, model, useKept.getState().defaults[model.id]),
+    ...settings,
   };
   return contributed(base, model);
 }
