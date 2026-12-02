@@ -13,6 +13,8 @@
 }
 @media (max-width: 540px) {
   .lb-search-toolbar { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .lb-screen .lb-filters summary, .lb-screen .lb-gallery-settings summary { min-height: 44px; }
+  .lb-filter-groups label, .lb-filter-groups button { min-height: 44px; }
 }
 .lb-gallery-settings { align-self: start; max-width: 100%; color: var(--color-text); font-size: 13.5px; }
 .lb-gallery-settings summary { min-height: 32px; padding-block: 6px; cursor: pointer; }
