@@ -103,11 +103,29 @@ export type Unit = { index: number; job_id: string; seed: number };
 /** `history_error`: the prompt history could not keep the prompt; the pictures are made anyway. */
 export type Task = { id: string; recipe: Recipe; units: Unit[]; history_error?: { code: string; detail: string } };
 export type WorkSummary = {
-  id: string; created_at: number; width: number; height: number; prompt: string; operation: Operation;
+  id: string; created_at: number; width: number; height: number; prompt: string; operation: string;
   model: string; seed: number; parent: string | null; task: string | null; favorite: boolean; disliked: boolean;
   /** The project the work was made in; absent for a work made outside one. */
   project?: string | null;
 };
+export type WorksQuery = {
+  limit?: number; before?: number; task?: string; project?: string; q?: string; model?: string[];
+  operation?: string[]; favorite?: boolean; disliked?: boolean; since?: number; until?: number; facets?: true;
+};
+export type WorkFacet<T> = { value: T; count: number };
+export type WorksFacets = {
+  total: number;
+  model: WorkFacet<string>[];
+  operation: WorkFacet<string>[];
+  project: WorkFacet<string | null>[];
+  favorite: WorkFacet<boolean>[];
+  disliked: WorkFacet<boolean>[];
+};
+export type IndexedWork = WorkSummary & { n: number };
+export type WorksPage = { works: IndexedWork[]; next: number | null; facets?: WorksFacets };
+
+let workMarkGeneration = 0;
+export const nextWorkMarkGeneration = () => ++workMarkGeneration;
 /** A whole work as its sidecar keeps it; the recipe is the prepared one, with every field the model needs filled. */
 export type Work = {
   id: string; created_at: number; file: string; width: number; height: number; recipe: Recipe; prompt: string; operation: string;
@@ -132,12 +150,14 @@ export class ArtError extends Error {
   refusal: Refusal;
   /** The rest of the refusal's body: where in the text it went wrong, the name that is missing. */
   details: PromptFault;
-  constructor(code: string, detail: string, refusal: Refusal, details: PromptFault = {}) {
+  status?: number;
+  constructor(code: string, detail: string, refusal: Refusal, details: PromptFault = {}, status?: number) {
     super(detail);
     this.name = "ArtError";
     this.code = code;
     this.refusal = refusal;
     this.details = details;
+    this.status = status;
   }
 }
 
@@ -160,6 +180,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
       body.detail ?? text,
       { code: body.error, requested: body.requested, alternative: body.alternative, asset: body.asset, problems: body.problems, symptoms: body.symptoms, cell: body.cell },
       { position: body.position, line: body.line, column: body.column, name: body.name, inner: body.inner },
+      response.status,
     );
   }
   return JSON.parse(text) as T;
@@ -206,11 +227,20 @@ export const art = {
   create: (recipe: Recipe, options: { ahead?: boolean; project?: string | null } = {}) =>
     post<Task>("/tasks", { ...recipe, ...(options.ahead ? { first: true } : {}), ...(options.project ? { project: options.project } : {}) }),
   /** `polled`: the window asks by itself to keep a screen current, which the hub counts as no feature. */
-  works: (query: { limit?: number; before?: number; task?: string; project?: string } = {}, polled = false) => {
-    const given = Object.entries(query).filter(([, value]) => value != null).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
-    return call<{ works: WorkSummary[]; next: number | null }>(`/works${given.length ? `?${given.join("&")}` : ""}`, polled ? { headers: { "x-hub-skip": "1" } } : {});
+  works: (query: WorksQuery = {}, polled = false): Promise<WorksPage> => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value == null) continue;
+      if (Array.isArray(value)) {
+        if (value.length) params.set(key, value.join(","));
+      } else {
+        params.set(key, String(typeof value === "boolean" ? Number(value) : value));
+      }
+    }
+    const encoded = params.toString();
+    return call<WorksPage>(encoded ? `/works?${encoded}` : "/works", polled ? POLLED : {});
   },
-  work: (id: string) => call<Work>(`/works/${encodeURIComponent(id)}`),
+  work: (id: string, polled = false) => call<Work>(`/works/${encodeURIComponent(id)}`, polled ? POLLED : {}),
   deleteWork: (id: string, keepalive = false) => call<{ deleted: string }>(`/works/${encodeURIComponent(id)}`, { method: "DELETE", keepalive }),
   /** A like takes a dislike away and the other way round; the answer carries both marks as they now are. */
   markWork: (id: string, marks: { favorite?: boolean; disliked?: boolean }) =>

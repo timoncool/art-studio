@@ -84,6 +84,7 @@ pub(crate) struct NewWork {
 /// A work as a list shows it: the index row, with what the person marked.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub(crate) struct Summary {
+    pub(crate) n: i64,
     pub(crate) id: String,
     pub(crate) created_at: u64,
     pub(crate) width: u32,
