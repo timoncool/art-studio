@@ -29,6 +29,12 @@ pub(crate) struct Key {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct PhasePeaks {
+    pub(crate) pre_decode_peak_bytes: Option<u64>,
+    pub(crate) decode_peak_bytes: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Sample {
     pub(crate) pixels: u64,
     pub(crate) steps: u32,
@@ -36,6 +42,8 @@ pub(crate) struct Sample {
     pub(crate) decode_ms: u64,
     pub(crate) load_ms: u64,
     pub(crate) peak_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) phase_peaks: Option<PhasePeaks>,
     /// The card's memory the plan of this run named; the peak above it is what a plan does not see.
     #[serde(default)]
     pub(crate) planned_bytes: Option<u64>,
@@ -60,6 +68,18 @@ pub(crate) struct Entry {
     #[serde(default)]
     pub(crate) calibrated: bool,
     pub(crate) samples: Vec<Sample>,
+    /// Decode samples publish a new curve only after every run of the calibration measured a peak.
+    #[serde(default)]
+    decode_peaks_applied: bool,
+    /// Older peak observations kept apart so an incomplete memory update can still replace the timings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    retained_peaks: Option<RetainedPeaks>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct RetainedPeaks {
+    driver: Option<String>,
+    samples: Vec<Sample>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -124,17 +144,48 @@ fn at_size(points: &[(u64, f64)], pixels: u64) -> Option<f64> {
 }
 
 impl Entry {
+    fn calibrated_peaks(&self) -> impl Iterator<Item = (&Sample, u64)> {
+        let (samples, retained) = match &self.retained_peaks {
+            Some(kept) => (kept.samples.as_slice(), true),
+            None if self.decode_peaks_applied => (self.samples.as_slice(), false),
+            None => (&[][..], false),
+        };
+        samples.iter().filter_map(move |sample| {
+            let peak = match sample.phase_peaks {
+                Some(phase) => phase.decode_peak_bytes,
+                None if retained => sample.peak_bytes,
+                None => None,
+            };
+            Some((sample, peak?))
+        })
+    }
+
+    fn ordinary_peaks(&self) -> impl Iterator<Item = (&Sample, u64)> {
+        self.samples.iter().filter(|sample| sample.phase_peaks.is_none()).filter_map(|sample| Some((sample, sample.peak_bytes?)))
+    }
+
     /// The peak of the card's memory to plan with at `pixels`: the measured one and 5 %.
     pub(crate) fn peak_bytes(&self, pixels: u64) -> Option<u64> {
-        let points: Vec<(u64, f64)> = self.samples.iter().filter_map(|sample| Some((sample.pixels, sample.peak_bytes? as f64))).collect();
-        at_size(&points, pixels).map(|peak| (peak * (1.0 + PEAK_MARGIN)) as u64)
+        let decode = self.calibrated_peaks().map(|(sample, peak)| (sample.pixels, peak as f64)).collect::<Vec<_>>();
+        let ordinary = self.ordinary_peaks().map(|(sample, peak)| (sample.pixels, peak as f64)).collect::<Vec<_>>();
+        [&decode, &ordinary].into_iter()
+            .filter_map(|points| at_size(points, pixels))
+            .map(|peak| (peak * (1.0 + PEAK_MARGIN)) as u64)
+            .max()
     }
 
     /// How far the measured peaks went over their plans, with 5 %: a run whose weights are fitted to the card's
     /// budget peaks at the budget and this, whatever the budget was. None when no run went over.
     pub(crate) fn overrun_bytes(&self) -> Option<u64> {
-        let over = self.samples.iter().filter_map(|sample| Some(sample.peak_bytes?.saturating_sub(sample.planned_bytes?))).max().filter(|over| *over > 0)?;
+        let over = self.calibrated_peaks().chain(self.ordinary_peaks())
+            .filter_map(|(sample, peak)| Some(peak.saturating_sub(sample.planned_bytes?)))
+            .max()
+            .filter(|over| *over > 0)?;
         Some((over as f64 * (1.0 + PEAK_MARGIN)) as u64)
+    }
+
+    pub(crate) fn stale(&self, driver: Option<&str>) -> bool {
+        self.driver.as_deref() != driver || self.retained_peaks.as_ref().is_some_and(|kept| kept.driver.as_deref() != driver)
     }
 
     /// The seconds of a picture of `pixels` in `steps` steps once the model is loaded.
@@ -234,26 +285,63 @@ impl Calibration {
         let at = match document.entries.iter().position(|entry| &entry.key == key) {
             Some(at) => at,
             None => {
-                document.entries.push(Entry { key: key.clone(), driver: driver.map(str::to_string), calibrated: false, samples: Vec::new() });
+                document.entries.push(Entry { key: key.clone(), driver: driver.map(str::to_string), calibrated: false, samples: Vec::new(), decode_peaks_applied: false, retained_peaks: None });
                 document.entries.len() - 1
             }
         };
         let entry = &mut document.entries[at];
         if entry.driver.as_deref() != driver {
             entry.samples.clear();
+            entry.decode_peaks_applied = false;
+            entry.retained_peaks = None;
             entry.calibrated = false;
             entry.driver = driver.map(str::to_string);
         }
         entry.samples.push(sample);
-        let of_size = entry.samples.iter().filter(|kept| kept.pixels == sample.pixels).count();
+        let ordinary_at_size = |kept: &&Sample| kept.pixels == sample.pixels && kept.phase_peaks.is_none();
+        let of_size = entry.samples.iter().filter(ordinary_at_size).count();
         if of_size > KEPT_PER_SIZE {
-            let oldest = entry.samples.iter().position(|kept| kept.pixels == sample.pixels).expect("counted above");
+            let oldest = entry.samples.iter().position(|kept| ordinary_at_size(&kept)).expect("an ordinary run was added above");
             entry.samples.remove(oldest);
         }
         self.save(&document);
     }
 
-    /// The measures of a model are those of a whole calibration: its three sizes were run.
+    pub(crate) fn replace_calibrated(&self, keys: &[Key; 2], driver: Option<&str>, runs: &[(bool, Sample)]) -> bool {
+        let mut document = self.document();
+        let peaks_measured = runs.iter().all(|(_, sample)| sample.phase_peaks.and_then(|phase| phase.decode_peak_bytes).is_some());
+        for key in keys {
+            let mut samples: Vec<_> = runs.iter().filter(|(offloaded, _)| *offloaded == key.offload).map(|(_, sample)| *sample).collect();
+            if samples.is_empty() {
+                continue;
+            }
+            let previous = document.entries.iter().position(|entry| &entry.key == key).map(|at| document.entries.remove(at));
+            let mut retained_peaks = None;
+            if let Some(mut previous) = previous {
+                if !peaks_measured && previous.calibrated {
+                    retained_peaks = previous.retained_peaks.take().or_else(|| {
+                        let samples: Vec<Sample> = if previous.samples.iter().all(|sample| sample.phase_peaks.is_none()) {
+                            previous.ordinary_peaks().map(|(sample, _)| *sample).collect()
+                        } else {
+                            previous.calibrated_peaks().map(|(sample, _)| *sample).collect()
+                        };
+                        (!samples.is_empty()).then_some(RetainedPeaks { driver: previous.driver.clone(), samples })
+                    });
+                }
+                if previous.driver.as_deref() == driver {
+                    samples.extend(previous.samples.into_iter().filter(|sample| sample.phase_peaks.is_none()));
+                }
+            }
+            document.entries.push(Entry {
+                key: key.clone(), driver: driver.map(str::to_string), calibrated: true, samples,
+                decode_peaks_applied: peaks_measured, retained_peaks,
+            });
+        }
+        self.save(&document);
+        peaks_measured
+    }
+
+    #[cfg(test)]
     pub(crate) fn mark_calibrated(&self, key: &Key) {
         let mut document = self.document();
         if let Some(entry) = document.entries.iter_mut().find(|entry| &entry.key == key) {
@@ -262,18 +350,10 @@ impl Calibration {
         }
     }
 
-    /// Forgets the measures of a model, before it is calibrated anew.
+    #[cfg(test)]
     pub(crate) fn forget(&self, key: &Key) {
         let mut document = self.document();
         document.entries.retain(|entry| &entry.key != key);
-        self.save(&document);
-    }
-
-    /// Puts back the measures of a model as `kept` held them, after a calibration that did not finish.
-    pub(crate) fn restore(&self, key: &Key, kept: Option<Entry>) {
-        let mut document = self.document();
-        document.entries.retain(|entry| &entry.key != key);
-        document.entries.extend(kept);
         self.save(&document);
     }
 }
@@ -289,7 +369,7 @@ mod tests {
     }
 
     fn sample(side: u64, step_ms: f64, peak_mib: u64) -> Sample {
-        Sample { pixels: side * side, steps: 4, step_ms, decode_ms: side, load_ms: 3000, peak_bytes: Some(peak_mib * MIB), planned_bytes: None, cold: false, warm_step_ms: None, at: 1 }
+        Sample { pixels: side * side, steps: 4, step_ms, decode_ms: side, load_ms: 3000, peak_bytes: Some(peak_mib * MIB), phase_peaks: None, planned_bytes: None, cold: false, warm_step_ms: None, at: 1 }
     }
 
     fn rounded(timed: Option<Timed>) -> Option<(f32, bool)> {
@@ -298,7 +378,7 @@ mod tests {
 
     #[test]
     fn a_plan_takes_its_time_from_runs_that_start_as_it_will() {
-        let entry = |samples: Vec<Sample>| Entry { key: key(), driver: None, calibrated: false, samples };
+        let entry = |samples: Vec<Sample>| Entry { key: key(), driver: None, calibrated: false, samples, decode_peaks_applied: false, retained_peaks: None };
         let cold = Sample { cold: true, ..sample(768, 1400.0, 2600) };
         assert_eq!(rounded(entry(vec![cold]).seconds(768 * 768, 4, false)), Some((6.0, false)), "4 cold steps of 1.4 s and 0.8 s decoding, from a run that started otherwise");
         let both = entry(vec![cold, sample(768, 400.0, 2600)]);
@@ -309,7 +389,7 @@ mod tests {
 
     #[test]
     fn the_steps_after_the_first_of_a_cold_run_plan_a_warm_picture() {
-        let entry = |samples: Vec<Sample>| Entry { key: key(), driver: None, calibrated: false, samples };
+        let entry = |samples: Vec<Sample>| Entry { key: key(), driver: None, calibrated: false, samples, decode_peaks_applied: false, retained_peaks: None };
         let cold = Sample { cold: true, warm_step_ms: Some(400.0), ..sample(768, 1400.0, 2600) };
         assert_eq!(rounded(entry(vec![cold]).seconds(768 * 768, 4, false)), Some((2.0, true)), "4 warm steps of 0.4 s and 0.8 s decoding");
         assert_eq!(rounded(entry(vec![cold]).seconds(768 * 768, 4, true)), Some((6.0, true)), "the next cold picture keeps the cold time");
@@ -317,7 +397,7 @@ mod tests {
 
     #[test]
     fn runs_that_cannot_answer_the_size_give_way_to_every_run() {
-        let entry = |samples: Vec<Sample>| Entry { key: key(), driver: None, calibrated: false, samples };
+        let entry = |samples: Vec<Sample>| Entry { key: key(), driver: None, calibrated: false, samples, decode_peaks_applied: false, retained_peaks: None };
         // a calibration of a model that was not loaded: the first size loads it, the others run warm
         let calibrated = entry(vec![Sample { cold: true, ..sample(512, 900.0, 2000) }, sample(768, 300.0, 2600), sample(1024, 500.0, 3400)]);
         assert_eq!(rounded(calibrated.seconds(1024 * 1024, 4, true)), Some((3.0, false)), "a cold plan at 1024² takes the warm 1024² run: 4 steps of 0.5 s and 1 s decoding");
@@ -347,6 +427,54 @@ mod tests {
         store.record(&key(), None, sample(1024, 400.0, 8200));
         let entry = store.entry(&key()).unwrap();
         assert_eq!(entry.peak_bytes(1024 * 1024), Some((8200.0 * MIB as f64 * 1.05) as u64), "the highest of the runs at this size");
+    }
+
+    #[test]
+    fn partial_decode_readings_survive_reopening_without_changing_the_plan() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("calibration.json");
+        let store = Calibration::open(&file);
+        let keys = [key(), Key { offload: true, ..key() }];
+        let runs = [(512, Some(6000 * MIB)), (768, Some(7250 * MIB)), (1024, None)].map(|(side, decode_peak_bytes)| {
+            (false, Sample {
+                phase_peaks: Some(PhasePeaks { pre_decode_peak_bytes: Some(12000 * MIB), decode_peak_bytes }),
+                ..sample(side, 200.0, 12000)
+            })
+        });
+        assert!(!store.replace_calibrated(&keys, None, &runs));
+
+        let entry = Calibration::open(&file).entry(&keys[0]).unwrap();
+        assert_eq!(entry.samples, runs.map(|(_, sample)| sample));
+        assert!(entry.seconds(1024 * 1024, 4, false).is_some());
+        for side in [512, 640, 768, 1024] {
+            assert_eq!(entry.peak_bytes(side * side), None, "partial peaks must not change the plan at {side}");
+        }
+    }
+
+    #[test]
+    fn offload_calibration_keeps_learning_overruns_when_decode_cannot_be_measured() {
+        let store = Calibration::in_memory();
+        let keys = [key(), Key { offload: true, ..key() }];
+        let offload = &keys[1];
+        let ordinary = Sample { planned_bytes: Some(8000 * MIB), ..sample(512, 100.0, 8500) };
+        store.record(offload, None, ordinary);
+        let unmeasured = Sample {
+            phase_peaks: Some(PhasePeaks { pre_decode_peak_bytes: Some(14000 * MIB), decode_peak_bytes: None }),
+            peak_bytes: Some(14000 * MIB),
+            ..ordinary
+        };
+        assert!(!store.replace_calibrated(&keys, None, &[(true, unmeasured)]));
+        let first = store.entry(offload).unwrap();
+        assert_eq!(first.peak_bytes(512 * 512), Some(8925 * MIB), "the ordinary run still counts, not the calibration's loading peak");
+        assert_eq!(first.overrun_bytes(), Some(525 * MIB));
+
+        let higher = Sample { peak_bytes: Some(8800 * MIB), ..ordinary };
+        store.record(offload, None, higher);
+        let retry = Sample { decode_ms: ordinary.decode_ms + 3000, ..unmeasured };
+        assert!(!store.replace_calibrated(&keys, None, &[(true, retry)]));
+        let refreshed = store.entry(offload).unwrap();
+        assert_eq!(refreshed.overrun_bytes(), Some(840 * MIB));
+        assert!(refreshed.seconds(512 * 512, 4, false).unwrap().seconds > first.seconds(512 * 512, 4, false).unwrap().seconds);
     }
 
     #[test]
@@ -404,6 +532,9 @@ mod tests {
         Calibration::open(&file).record(&key(), Some("581.29"), sample(512, 100.0, 6000));
         let again = Calibration::open(&file);
         assert_eq!(again.entries().len(), 1);
+        let entry = again.entry(&key()).unwrap();
+        assert_eq!(entry.samples[0].phase_peaks, None);
+        assert_eq!(entry.peak_bytes(512 * 512), Some(6300 * MIB));
         again.forget(&key());
         assert!(Calibration::open(&file).entries().is_empty());
         std::fs::write(&file, "not json").unwrap();
