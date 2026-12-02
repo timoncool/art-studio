@@ -1,9 +1,10 @@
 import { create } from "zustand";
 import type { ModelCard, Recipe, Size } from "../../../lib/art";
+import { useCreate } from "../createStore";
 import { touchSections, type Words } from "../sections";
 import { useStyle } from "../sections/style/store";
 import type { SeedMode } from "./seed";
-import { dropDefault, isTuned, keepDefault, settingsFrom, type FieldId, type Kept, type Settings } from "./settings";
+import { dropDefault, isTuned, keepDefault, PENDING_STYLE_GUIDANCE, settingsFrom, type FieldId, type Kept, type Settings } from "./settings";
 import { choiceOf, reduced, withOwnAspect, type Budget, type OwnAspect, type OwnAspectProblem } from "./size";
 
 /** A named state of the form: its recipe, with the prompt only when the person asked to keep it. */
@@ -77,7 +78,8 @@ export const useKept = create<KeptState>((set, get) => {
     say: (notice) => set({ notice }),
     keepTyped: (modelId, typed) => {
       const all = { ...get().typed };
-      if (isTyped(typed)) all[modelId] = typed;
+      const settings = typed.guidance === PENDING_STYLE_GUIDANCE ? { ...typed, guidance: "" } : typed;
+      if (isTyped(settings)) all[modelId] = settings;
       else delete all[modelId];
       set({ typed: all });
     },
@@ -113,16 +115,71 @@ export const useKept = create<KeptState>((set, get) => {
       const undo = get().undo;
       clearTimeout(undoTimer);
       set({ undo: null });
-      undo?.run();
+      if (!undo) return;
+      undo.run();
+      const form = useCreate.getState();
+      if (form.guidance === PENDING_STYLE_GUIDANCE && !cancelStyleRecall) form.setForm({ guidance: "" });
     },
   };
 });
 
 export type FormOfRecipe = Settings & { aspect?: string; budget: Budget; exactSize: Size | null };
 
+let cancelStyleRecall: (() => void) | undefined;
+
+export function restoreStyleGuidanceWhenReady(recipe: Recipe, model: ModelCard, guidance: string | undefined): void {
+  const chosen = recipe.styles;
+  if (guidance !== PENDING_STYLE_GUIDANCE || !chosen?.length) return;
+  cancelStyleRecall?.();
+
+  let stopForm: (() => void) | undefined;
+  const resolve = () => {
+    const catalogue = useStyle.getState();
+    const form = useCreate.getState();
+    if (catalogue.chosen !== chosen || catalogue.phase !== "ready" || form.guidance !== PENDING_STYLE_GUIDANCE) return;
+    const { guidance } = settingsFrom(recipe, model, useKept.getState().defaults[model.id], catalogue.list);
+    form.setForm({ guidance });
+  };
+  const stop = () => {
+    stopForm?.();
+    stopStyles();
+    cancelStyleRecall = undefined;
+  };
+  const clear = () => {
+    stop();
+    const form = useCreate.getState();
+    if (form.guidance === PENDING_STYLE_GUIDANCE) form.setForm({ guidance: "" });
+  };
+  const stopStyles = useStyle.subscribe((state) => {
+    if (state.chosen !== chosen) {
+      if (stopForm) clear();
+      return;
+    }
+    if (!stopForm) {
+      // Section recall installs the recipe's array after the form has been written.
+      const { modelId, guidance } = useCreate.getState();
+      if (modelId !== model.id || guidance !== PENDING_STYLE_GUIDANCE) {
+        stop();
+        return;
+      }
+      // A reset leaves the recall dormant so Undo can restore guidance against the same style selection.
+      stopForm = useCreate.subscribe((form) => {
+        if (form.modelId !== model.id) clear();
+        else resolve();
+      });
+      if (state.phase === "idle") void state.load();
+    }
+    resolve();
+  });
+  cancelStyleRecall = stop;
+}
+
 /** The form's own settings a past recipe was made with: its size as a proportion with a budget where one gives it, else exact. */
 export function formFrom(recipe: Recipe, model: ModelCard, kept: Pick<KeptState, "defaults" | "aspects">): FormOfRecipe {
-  const settings = settingsFrom(recipe, model, kept.defaults[model.id], useStyle.getState().list);
+  const { phase, list } = useStyle.getState();
+  const defaults = kept.defaults[model.id];
+  const settings = settingsFrom(recipe, model, defaults, phase === "ready" ? list : undefined);
+  restoreStyleGuidanceWhenReady(recipe, model, settings.guidance);
   if (recipe.width == null || recipe.height == null) return { ...settings, budget: null, exactSize: null };
   const size = { width: recipe.width, height: recipe.height };
   const choice = choiceOf(model, size, kept.aspects);

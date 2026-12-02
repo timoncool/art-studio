@@ -3,7 +3,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { art, ArtError, type ModelCard } from "../src/lib/art";
 import { useCreate } from "../src/components/create/createStore";
-import { useKept } from "../src/components/create/form/kept";
+import { applyPreset, snapshot } from "../src/components/create/form/actions";
+import { presetOf, useKept } from "../src/components/create/form/kept";
+import { PENDING_STYLE_GUIDANCE } from "../src/components/create/form/settings";
 import AvoidRow from "../src/components/create/prompt/AvoidRow";
 import EyePanel from "../src/components/create/prompt/EyePanel";
 import { PROMPTS_CHANGED, startBridge } from "../src/lib/mcpBridge";
@@ -44,6 +46,39 @@ afterEach(() => {
 });
 
 describe("a refusal of the prompt after the lists or styles it names change", () => {
+  it("keeps a catalogue failure visible and restores preset guidance after a successful retry", async () => {
+    const model: ModelCard = {
+      id: "styled", name: "Styled", engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
+      caps: { create: true, refine: false, mask: "none", edit_by_words: false, references: 0, lora: false, negative_prompt: true, preview: false, cancel: true, upscale: false },
+      defaults: { width: 1024, height: 1024, steps: 20, guidance: 4, sampler: null, scheduler: null },
+      size: { min_side: 256, max_side: 2048, multiple: 16, max_pixels: 1024 * 1024 }, params: [],
+    };
+    const previous = useCreate.getState();
+    useCreate.setState({ models: [model], modelId: null });
+    useKept.getState().keepDefault(model, "guidance", 6);
+    useStyle.setState({ phase: "idle" });
+    vi.mocked(art.styles).mockRejectedValueOnce(new ArtError("offline", "Styles are unavailable.", {}));
+    try {
+      const preset = presetOf("ink", "In ink", { model: model.id, styles: ["ink"] }, false, "random");
+      expect(applyPreset(preset)).toBe(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(useStyle.getState()).toMatchObject({ phase: "error", error: { code: "offline" }, chosen: ["ink"] });
+      expect(useCreate.getState().guidance).toBe(PENDING_STYLE_GUIDANCE);
+      expect(snapshot()?.recipe).toMatchObject({ styles: ["ink"] });
+      expect(snapshot()?.recipe.guidance).toBeUndefined();
+
+      vi.mocked(art.styles).mockResolvedValueOnce([
+        { id: "ink", name: "Ink", prompt: "{prompt}", negative: "", builtin: false, favorite: false, has_cover: false, params: { guidance: 1 } },
+      ]);
+      await useStyle.getState().load();
+      expect(useStyle.getState()).toMatchObject({ phase: "ready", error: null });
+      expect(useCreate.getState().guidance).toBe("1");
+    } finally {
+      useKept.getState().followDefault(model, "guidance");
+      useCreate.setState(previous, true);
+    }
+  });
+
   it("updates Avoid and the variant preview together when the model's saved guidance changes", async () => {
     const model = { id: "guided", caps: { negative_prompt: true }, defaults: { guidance: 4 } } as ModelCard;
     const host = document.createElement("div");

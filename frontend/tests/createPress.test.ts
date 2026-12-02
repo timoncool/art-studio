@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ModelCard, Recipe } from "../src/lib/art";
+import { art, type ModelCard, type PromptStyle, type Recipe } from "../src/lib/art";
 import { useCreate, type TaskView } from "../src/components/create/createStore";
-import { useKept } from "../src/components/create/form/kept";
+import { presetOf, useKept } from "../src/components/create/form/kept";
+import { PENDING_STYLE_GUIDANCE } from "../src/components/create/form/settings";
+import { repeatSettings } from "../src/components/create/launchActions";
+import { problemsOf } from "../src/components/create/sections";
 import { useStyle } from "../src/components/create/sections/style/store";
-import { applyRecipe, snapshot } from "../src/components/create/form/actions";
+import { applyPreset, applyRecipe, resetSettings, savePreset, setField, snapshot } from "../src/components/create/form/actions";
 
 const card = (id: string, negative: boolean): ModelCard => ({
   id, name: id, engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
@@ -76,10 +79,10 @@ describe("press sends the prompt without its comments", () => {
       { ...base, id: "paint", name: "Paint", params: { guidance: 5 } },
       { ...base, id: "ink", name: "Ink", params: { guidance: 1 } },
     ];
-    const { list, chosen } = useStyle.getState();
+    const { list, chosen, phase } = useStyle.getState();
     useCreate.setState({ models: [model], modelId: model.id, prompt: "a sea", negative: "blur" });
     try {
-      useStyle.setState({ list: styles, chosen: ["paint", "ink"] });
+      useStyle.setState({ list: styles, chosen: ["paint", "ink"], phase: "ready" });
       await useCreate.getState().press();
       expect(sent[0].negative).toBeUndefined();
       expect(sent[0].guidance).toBeUndefined();
@@ -107,8 +110,162 @@ describe("press sends the prompt without its comments", () => {
       expect(sent[5].negative).toBeUndefined();
     } finally {
       useKept.getState().followDefault(model, "guidance");
-      useStyle.setState({ list, chosen });
+      useStyle.setState({ list, chosen, phase });
     }
+  });
+
+  describe("saved style guidance", () => {
+    const model = card("preset-model", true);
+    model.defaults.guidance = 4;
+    const other = card("other", true);
+    other.defaults.guidance = 5;
+    const ink: PromptStyle = { id: "ink", name: "Ink", prompt: "{prompt}", negative: "noise", builtin: false, favorite: false, has_cover: false, params: { guidance: 1 } };
+    const preset = presetOf("ink-preset", "In ink", { model: model.id, prompt: "a sea", negative: "blur", styles: [ink.id] }, true, "random");
+
+    let finish: (list: PromptStyle[]) => void;
+    let loaded: Promise<void>;
+    let previous: ReturnType<typeof useStyle.getState>;
+
+    beforeEach(() => {
+      previous = useStyle.getState();
+      useStyle.setState({ chosen: [], list: [], phase: "idle", error: null });
+      useCreate.setState({ models: [model, other], modelId: model.id });
+      useKept.getState().keepDefault(model, "guidance", 6);
+      vi.spyOn(art, "styles").mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+      loaded = useStyle.getState().load();
+    });
+
+    afterEach(async () => {
+      finish([ink]);
+      await loaded;
+      useStyle.setState(previous, true);
+      useKept.getState().followDefault(model, "guidance");
+      useKept.getState().followDefault(other, "guidance");
+      useKept.setState({ presets: [], undo: null, notice: null });
+      vi.restoreAllMocks();
+    });
+
+    it("restores the style value when it arrives without replacing other form edits", async () => {
+      expect(applyPreset(preset)).toBe(true);
+      expect(useCreate.getState()).toMatchObject({ guidance: PENDING_STYLE_GUIDANCE, prompt: "a sea" });
+      expect(useKept.getState().undo?.words).toMatchObject({ key: "create.form.presetApplied", values: { name: preset.name } });
+      useCreate.getState().set({ prompt: "a harbour" });
+      setField("steps", 24);
+      finish([ink]);
+      await loaded;
+      expect(await useCreate.getState().press()).toBe(true);
+      expect(sent[0]).toMatchObject({ guidance: 1, prompt: "a harbour", steps: 24, styles: [ink.id] });
+      expect(sent[0].negative).toBeUndefined();
+    });
+
+    it("lets the service resolve guidance on a launch and keeps it implicit in a save while loading", async () => {
+      expect(applyPreset(preset)).toBe(true);
+      expect(await useCreate.getState().press()).toBe(true);
+      expect(sent[0]).toMatchObject({ styles: [ink.id] });
+      expect(sent[0].guidance).toBeUndefined();
+      expect(savePreset("Saved while loading", true)).toBeNull();
+      expect(useKept.getState().presets[0].recipe).toMatchObject({ styles: [ink.id] });
+      expect(useKept.getState().presets[0].recipe.guidance).toBeUndefined();
+
+      finish([{ ...ink, params: {} }]);
+      await loaded;
+      expect(await useCreate.getState().press()).toBe(true);
+      expect(sent[1]).toMatchObject({ guidance: 4, styles: [ink.id] });
+    });
+
+    it("honors Reset while style guidance is pending", async () => {
+      expect(applyPreset(preset)).toBe(true);
+      resetSettings();
+      finish([ink]);
+      await loaded;
+      expect(useCreate.getState().guidance).toBe("");
+      expect(snapshot()?.recipe.guidance).toBe(6);
+    });
+
+    it.each([false, true])("restores pending guidance on Undo (catalogue already ready: %s)", async (ready) => {
+      expect(applyPreset(preset)).toBe(true);
+      resetSettings();
+      expect(useCreate.getState().guidance).toBe("");
+      if (ready) {
+        finish([ink]);
+        await loaded;
+        expect(useCreate.getState().guidance).toBe("");
+      }
+
+      useKept.getState().takeBack();
+      if (!ready) {
+        expect(useCreate.getState().guidance).toBe(PENDING_STYLE_GUIDANCE);
+        finish([ink]);
+        await loaded;
+      }
+      expect(useCreate.getState().guidance).toBe("1");
+    });
+
+    it("keeps a styled Repeat Settings pending when it replaces another model's pending preset", async () => {
+      expect(applyPreset(preset)).toBe(true);
+      useKept.getState().keepDefault(other, "guidance", 7);
+      const recipe: Recipe = { model: other.id, prompt: "a bay", styles: ["paint"] };
+      vi.spyOn(art, "work").mockResolvedValue({
+        id: "w1", created_at: 0, file: "w1.png", width: 1024, height: 1024, recipe, prompt: "a bay", operation: "create",
+        origin: { engine: "mock", engine_version: "1", model: other.id, family: other.family, place: other.place, seed: 17, settings: {} },
+        timings: { load_ms: 0, steps_ms: 0, decode_ms: 0 }, favorite: false, disliked: false,
+      });
+
+      await repeatSettings("w1");
+      expect(useCreate.getState()).toMatchObject({ modelId: other.id, guidance: PENDING_STYLE_GUIDANCE, prompt: "a bay" });
+      expect(useStyle.getState().chosen).toEqual(["paint"]);
+      finish([ink, { ...ink, id: "paint", name: "Paint", params: { guidance: 3 } }]);
+      await loaded;
+      expect(snapshot()?.recipe).toMatchObject({ model: other.id, guidance: 3, styles: ["paint"] });
+    });
+
+    it("honors the blank typed guidance applied after restoring a project's recipe", async () => {
+      expect(applyRecipe(preset.recipe, preset.seedMode, null)).toBe(true);
+      useCreate.getState().setForm({ guidance: "", steps: "25", sampler: "", scheduler: "", raw: {}, aspect: "1:1", budget: null, exactSize: null });
+      finish([ink]);
+      await loaded;
+      expect(useCreate.getState()).toMatchObject({ guidance: "", steps: "25" });
+      expect(snapshot()?.recipe.guidance).toBe(6);
+    });
+
+    it("does not replace guidance typed after a preset is applied", async () => {
+      expect(applyPreset(preset)).toBe(true);
+      useCreate.getState().setForm({ guidance: "9" });
+      finish([ink]);
+      await loaded;
+      expect(useCreate.getState().guidance).toBe("9");
+    });
+
+    it("keeps a newer preset's explicit guidance even for the same style", async () => {
+      expect(applyPreset(preset)).toBe(true);
+      const newer = presetOf("newer", "Explicit", { ...preset.recipe, guidance: 4 }, true, "random");
+      expect(applyPreset(newer)).toBe(true);
+      expect(useCreate.getState().guidance).toBe("4");
+      finish([ink]);
+      await loaded;
+      expect(useCreate.getState().guidance).toBe("4");
+      expect(useKept.getState().undo?.words.values?.name).toBe(newer.name);
+    });
+
+    it("does not restore pending guidance after a model change", async () => {
+      expect(applyPreset(preset)).toBe(true);
+      useCreate.getState().moveTo({ modelId: "other" }, true);
+      useCreate.getState().moveTo({ modelId: model.id }, true);
+      finish([ink]);
+      await loaded;
+      expect(useCreate.getState().guidance).toBe("");
+    });
+
+    it("keeps the missing-style problem after a ready catalogue confirms the style is absent", async () => {
+      expect(applyPreset(preset)).toBe(true);
+      expect(useCreate.getState().guidance).toBe(PENDING_STYLE_GUIDANCE);
+      expect(problemsOf(model).some((problem) => problem.id === "style.ink.missing")).toBe(false);
+      finish([]);
+      await loaded;
+      expect(useCreate.getState().guidance).toBe("4");
+      expect(useStyle.getState().chosen).toEqual([ink.id]);
+      expect(problemsOf(model)).toContainEqual(expect.objectContaining({ id: "style.ink.missing", blocks: true }));
+    });
   });
 
   it("falls back to the task's prompt when the extension prompt is only a comment", async () => {
