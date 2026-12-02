@@ -259,6 +259,7 @@ export type LightboxProps = {
   steps?: ViewerSteps;
   /** Opens with the comparison on. */
   startCompare?: boolean;
+  feedback?: ReactNode;
 };
 
 const REPEATS: { part: RecallPart; action: KeyAction; id: string; label: ParseKeys }[] = [
@@ -269,7 +270,7 @@ const REPEATS: { part: RecallPart; action: KeyAction; id: string; label: ParseKe
   { part: "size", action: "repeatSize", id: "viewer-repeat-size", label: "viewer.steps.repeatSize" },
 ];
 
-export default function Lightbox({ items, currentId, onChange, onClose, actions, steps, startCompare = false }: LightboxProps) {
+export default function Lightbox({ items, currentId, onChange, onClose, actions, steps, startCompare = false, feedback }: LightboxProps) {
   const { t } = useTranslation();
   const index = items.findIndex((one) => one.id === currentId);
   const item = index >= 0 ? items[index] : undefined;
@@ -474,6 +475,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   return createPortal(
     <div ref={root} className={`lx-overlay${panel ? " with-panel" : ""}`} role="dialog" aria-modal="true" aria-label={item.prompt || t("viewer.title")} tabIndex={-1}>
       <div className="lx-column">
+        {feedback}
         <div className="lx-stage">
           <Picture key={item.id} item={item} setScale={setScale} ref={picture} />
           {compare && <Compare base={item} other={other} options={options} onOther={setChosen} mode={mode} onMode={setMode} onClose={() => setCompare(false)} />}

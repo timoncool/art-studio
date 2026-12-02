@@ -1340,6 +1340,13 @@
     "delete": "Mettre à la corbeille"
   },
   "viewer": {
+    "parent": {
+      "title": "Œuvre source",
+      "open": "Ouvrir l’œuvre source",
+      "regionEdit": "retouche de zone",
+      "variation": "variante",
+      "unknown": "Lien inconnu"
+    },
     "title": "Visionneuse d'images",
     "open": "Ouvrir l'image en grand",
     "previous": "Image précédente",
