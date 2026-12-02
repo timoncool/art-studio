@@ -448,7 +448,7 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
     progress(json!({ "stage": "waiting_card" }));
     let mut sink = UnitSink { progress, slot, frame: 0, stage: None };
     let planned = deps.engines.plan(&prepared.model.model, &request).map_err(|error| failed(engine_error(prepared, error)))?.plan;
-    let output = match deps.engines.run_phased(&prepared.model.model, &request, &cancel, &mut sink, &|| starting(json!({ "stage": "starting_engine" }))) {
+    let (output, engine_version) = match deps.engines.run_phased_with_build(&prepared.model.model, &request, &cancel, &mut sink, &|| starting(json!({ "stage": "starting_engine" }))) {
         Ok(output) => output,
         Err(EngineError::Cancelled) => return Err(jobs::CANCELLED.to_string()),
         Err(error) => {
@@ -463,10 +463,6 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
         }
     };
     saving(json!({ "stage": "saving", "pct": 100, "preview": sink.frame }));
-    let engine_version = deps
-        .engines
-        .version_named(&prepared.model.model.engine)
-        .ok_or_else(|| format!("engine {} is not registered", prepared.model.model.engine))?;
     crate::app::note_timing(json!({
         "kind": recipe.operation.name(),
         "engine": prepared.model.model.engine,
@@ -529,7 +525,8 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
         work: work.id.clone(),
         operation: kept.operation.name().to_string(),
         engine: prepared.model.model.engine.clone(),
-        engine_version,
+        engine_version: engine_version.clone(),
+        build_id: Some(engine_version),
         backend: deps.engines.backend_named(&prepared.model.model.engine),
         model: kept.model.clone(),
         quant: prepared.model.quant.clone(),
@@ -540,9 +537,9 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
         seed: output.seed,
         references: crate::runs::reference_count(&request),
         tuned: deps.engines.tuned_on(&prepared.model.model.engine, &request),
-        load_ms: output.timings.load_ms,
-        steps_ms: output.timings.steps_ms,
-        decode_ms: output.timings.decode_ms,
+        load_ms: Some(output.timings.load_ms),
+        steps_ms: Some(output.timings.steps_ms),
+        decode_ms: Some(output.timings.decode_ms),
         peak_vram_bytes: output.peak_vram_bytes,
         peak_source: output.peak_source.map(str::to_string),
         plan_vram_bytes: Some(planned.vram_bytes),
@@ -561,6 +558,10 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use art_engine_api::{Engine, EngineManifest, Loaded, MemoryBudget, ModelFile, ModelSet, Output, Plan, Request};
+    use art_engine_mock::MockEngine;
+    use std::{path::Path, time::Duration};
+    use crate::engines::Entry;
     use crate::library::Query;
 
     fn deps(root: &std::path::Path) -> Deps {
@@ -585,6 +586,64 @@ mod tests {
             ended.push(deps.jobs.wait(&unit.job_id, 30).await.expect("the job is known"));
         }
         ended
+    }
+
+    struct InstalledMock(MockEngine);
+
+    impl Engine for InstalledMock {
+        fn describe(&self) -> EngineManifest {
+            let mut manifest = self.0.describe();
+            manifest.pin = Some("compiled-pin".into());
+            manifest.version = if self.0.loaded().is_some() { "" } else { "compiled-pin" }.into();
+            manifest
+        }
+
+        fn probe(&self, path: &Path) -> Result<ModelFile, EngineError> {
+            self.0.probe(path)
+        }
+
+        fn plan(&self, set: &ModelSet, request: &Request, budget: &MemoryBudget) -> Result<Plan, EngineError> {
+            self.0.plan(set, request, budget)
+        }
+
+        fn load(&self, set: &ModelSet, budget: &MemoryBudget) -> Result<(), EngineError> {
+            self.0.load(set, budget)
+        }
+
+        fn unload(&self) {
+            self.0.unload();
+        }
+
+        fn loaded(&self) -> Option<Loaded> {
+            self.0.loaded()
+        }
+
+        fn run(&self, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Output, EngineError> {
+            self.0.run(request, cancel, sink)
+        }
+
+        fn run_build(&self, _output: &Output) -> Option<String> {
+            self.0.loaded().map(|_| "loaded-revision".into())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_picture_and_its_run_record_the_loaded_revision_without_a_display_version() {
+        let root = tempfile::tempdir().unwrap();
+        let mut deps = deps(root.path());
+        let engine = InstalledMock(MockEngine::new(Duration::ZERO));
+        assert_eq!(engine.describe().version, "compiled-pin");
+        deps.engines = Arc::new(Engines::bare().with_replaced(Entry {
+            id: engine.describe().id, engine: Arc::new(engine), own_sets: vec![MockEngine::set()],
+        }));
+        let task = submit(&deps, recipe(json!({ "model": "mock", "prompt": "a red kite", "width": 64, "height": 64, "steps": 2 }))).await.unwrap();
+        let works = made_works(&deps, &task).await;
+        assert_eq!(works[0].origin.engine_version, "loaded-revision");
+        let journal = deps.engines.runs().read(Some("mock"), 1);
+        assert_eq!(journal["runs"][0]["work"], works[0].id);
+        assert_eq!(journal["runs"][0]["engine_version"], "loaded-revision");
+        assert_eq!(journal["runs"][0]["build_id"], "loaded-revision");
+        assert_eq!(journal["summary"][0]["engine_version"], "loaded-revision");
     }
 
     #[tokio::test]

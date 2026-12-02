@@ -698,6 +698,14 @@ impl Engine for SdcppEngine {
         locked(&self.loaded).clone()
     }
 
+    fn run_build(&self, output: &Output) -> Option<String> {
+        self.recorded_build(None, Some(&output.settings)).map(str::to_owned)
+    }
+
+    fn recorded_build<'a>(&self, _version: Option<&'a str>, settings: Option<&'a Map<String, Value>>) -> Option<&'a str> {
+        settings?.get("engine_commit").and_then(Value::as_str).filter(|commit| !commit.trim().is_empty())
+    }
+
     fn run(&self, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Output, EngineError> {
         let known = self.known(&request.family)?;
         validate(&known.family, request)?;
@@ -931,6 +939,17 @@ mod tests {
 
     fn engine_nowhere() -> SdcppEngine {
         SdcppEngine::new(vec![Runtime { backend: BackendId::Cuda12, dir: PathBuf::from("no-such-folder"), beside: Vec::new() }])
+    }
+
+    #[test]
+    fn recorded_build_is_the_saved_commit_even_without_an_installed_library() {
+        let engine = engine_nowhere();
+        let settings = |commit| Map::from_iter([("engine_commit".into(), json!(commit))]);
+        let version = Some("display-version");
+        assert_eq!(engine.recorded_build(version, Some(&settings("revision-a"))), Some("revision-a"));
+        assert_eq!(engine.recorded_build(version, Some(&settings(" "))), None);
+        assert_eq!(engine.recorded_build(version, Some(&Map::new())), None);
+        assert_eq!(engine.recorded_build(version, None), None);
     }
 
 

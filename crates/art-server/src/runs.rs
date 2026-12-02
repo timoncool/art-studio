@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 /// How many of the latest runs are kept in memory and answered; the file keeps all.
 const KEPT: usize = 2000;
@@ -26,6 +26,7 @@ pub(crate) struct Run {
     pub(crate) operation: String,
     pub(crate) engine: String,
     pub(crate) engine_version: String,
+    pub(crate) build_id: Option<String>,
     /// The engine build the run was made on (`cuda12`, `vulkan`).
     pub(crate) backend: Option<String>,
     pub(crate) model: String,
@@ -40,9 +41,9 @@ pub(crate) struct Run {
     /// The request carried settings of the model's own that differ from their defaults (a second pass, a step
     /// cache): the run is not a measure of the plain request.
     pub(crate) tuned: bool,
-    pub(crate) load_ms: u64,
-    pub(crate) steps_ms: u64,
-    pub(crate) decode_ms: u64,
+    pub(crate) load_ms: Option<u64>,
+    pub(crate) steps_ms: Option<u64>,
+    pub(crate) decode_ms: Option<u64>,
     /// The most memory of the card the run took, and how it was seen: `process` (the engine's own process, by
     /// the driver) or `card` (the card's memory in use above what other programs held).
     pub(crate) peak_vram_bytes: Option<u64>,
@@ -55,9 +56,10 @@ pub(crate) struct Run {
 }
 
 impl Run {
-    /// Milliseconds of one step; none for a run that took no step.
+    /// Milliseconds of one step; none without a recorded steps time and a step count.
     fn step_ms(&self) -> Option<f64> {
-        (self.steps > 0).then(|| self.steps_ms as f64 / self.steps as f64)
+        let steps_ms = self.steps_ms?;
+        (self.steps > 0).then(|| steps_ms as f64 / self.steps as f64)
     }
 
     fn measured_as(&self, family: &str, backend: &str, width: u32, height: u32, references: u32) -> bool {
@@ -66,7 +68,7 @@ impl Run {
             && (self.width, self.height) == (width, height)
             && self.references == references
             && !self.tuned
-            && self.steps_ms > 0
+            && self.steps_ms.is_some_and(|ms| ms > 0)
     }
 }
 
@@ -96,14 +98,20 @@ fn median(mut values: Vec<f64>) -> Option<f64> {
 
 impl Runs {
     /// The journal of the studio's root.
-    pub(crate) fn open(root: &Path) -> Self {
+    pub(crate) fn open(root: &Path, recorded_build: impl for<'a> Fn(&str, &'a str, Option<&'a Map<String, Value>>) -> Option<&'a str>) -> Self {
         let path = root.join("runs.jsonl");
         let (mut lines, mut unreadable, mut read_error) = (Vec::new(), 0, None);
         match std::fs::read_to_string(&path) {
             Ok(text) => {
                 for (n, row) in text.lines().enumerate().filter(|(_, row)| !row.trim().is_empty()) {
                     match serde_json::from_str::<Run>(row) {
-                        Ok(run) => lines.push(run),
+                        Ok(mut run) => {
+                            if run.build_id.is_none() {
+                                run.build_id = recorded_build(&run.engine, &run.engine_version, run.settings.as_object())
+                                    .map(str::to_owned);
+                            }
+                            lines.push(run);
+                        }
                         Err(error) => {
                             unreadable += 1;
                             tracing::error!("[ERROR] {}:{}: {error}", path.display(), n + 1);
@@ -154,9 +162,13 @@ impl Runs {
     /// was measured.
     pub(crate) fn seconds(&self, family: &str, backend: &str, width: u32, height: u32, references: u32, steps: u32) -> Option<f32> {
         let lines = self.held();
-        let same: Vec<&Run> = lines.iter().rev().filter(|run| run.measured_as(family, backend, width, height, references)).take(MEASURED_FROM).collect();
-        let step_ms = median(same.iter().filter_map(|run| run.step_ms()).collect())?;
-        let decode_ms = median(same.iter().map(|run| run.decode_ms as f64).collect())?;
+        let (step_samples, decode_samples) = lines.iter().rev()
+            .filter(|run| run.measured_as(family, backend, width, height, references))
+            .filter_map(|run| Some((run.step_ms()?, run.decode_ms? as f64)))
+            .take(MEASURED_FROM)
+            .unzip();
+        let step_ms = median(step_samples)?;
+        let decode_ms = median(decode_samples)?;
         Some(((step_ms * steps as f64 + decode_ms) / 1000.0) as f32)
     }
 
@@ -165,29 +177,49 @@ impl Runs {
         let lines = self.held();
         let picked: Vec<&Run> = lines.iter().filter(|run| model.is_none_or(|model| run.model == model)).collect();
         let from = picked.len().saturating_sub(last);
-        let mut groups: BTreeMap<(String, String, String, u32, u32), Vec<&Run>> = BTreeMap::new();
+        let mut groups: BTreeMap<_, Vec<&Run>> = BTreeMap::new();
         for run in &picked {
-            groups.entry((run.model.clone(), run.quant.clone().unwrap_or_default(), run.backend.clone().unwrap_or_default(), run.width, run.height)).or_default().push(run);
+            groups.entry((
+                run.model.as_str(), run.quant.as_deref().unwrap_or_default(), run.backend.as_deref().unwrap_or_default(),
+                run.build_id.as_deref(), run.width, run.height,
+            )).or_default().push(run);
         }
         let summary: Vec<Value> = groups
             .into_iter()
-            .map(|((model, quant, backend, width, height), runs)| {
+            .map(|((model, quant, backend, engine_version, width, height), runs)| {
                 let medians = |value: &dyn Fn(&Run) -> Option<f64>| median(runs.iter().filter_map(|run| value(run)).collect());
                 json!({
                     "model": model,
                     "quant": (!quant.is_empty()).then_some(quant),
                     "backend": backend,
+                    "engine_version": engine_version,
                     "width": width,
                     "height": height,
                     "runs": runs.len(),
                     "median_step_ms": medians(&|run| run.step_ms()),
-                    "median_load_ms": medians(&|run| Some(run.load_ms as f64)),
-                    "median_decode_ms": medians(&|run| Some(run.decode_ms as f64)),
+                    "median_steps_ms": medians(&|run| run.steps_ms.map(|ms| ms as f64)),
+                    "median_load_ms": medians(&|run| run.load_ms.map(|ms| ms as f64)),
+                    "median_decode_ms": medians(&|run| run.decode_ms.map(|ms| ms as f64)),
                     "median_peak_vram_bytes": medians(&|run| run.peak_vram_bytes.map(|bytes| bytes as f64)),
                 })
             })
             .collect();
-        json!({ "runs": picked[from..], "summary": summary, "unreadable_lines": self.unreadable, "read_error": self.read_error })
+        let rows: Vec<_> = picked[from..].iter().map(|run| {
+            let mut row = json!(run);
+            let mut missing_timings = Vec::new();
+            for field in ["load_ms", "steps_ms", "decode_ms"] {
+                if row[field].is_null() {
+                    // Older clients expect numeric timing fields even for rows written without timings.
+                    row[field] = json!(0);
+                    missing_timings.push(field);
+                }
+            }
+            if !missing_timings.is_empty() {
+                row["missing_timings"] = json!(missing_timings);
+            }
+            row
+        }).collect();
+        json!({ "runs": rows, "summary": summary, "unreadable_lines": self.unreadable, "read_error": self.read_error })
     }
 }
 
@@ -203,8 +235,8 @@ mod tests {
             width: 768,
             height: 768,
             steps,
-            steps_ms,
-            decode_ms: 300,
+            steps_ms: Some(steps_ms),
+            decode_ms: Some(300),
             ..Default::default()
         }
     }
@@ -241,9 +273,20 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_runs_do_not_displace_complete_eta_samples() {
+        let runs = Runs::memory();
+        runs.record(Run { decode_ms: Some(0), ..run(1000, 10) }).unwrap();
+        for _ in 0..MEASURED_FROM {
+            runs.record(Run { decode_ms: None, ..run(9000, 10) }).unwrap();
+            runs.record(run(9000, 0)).unwrap();
+        }
+        assert_eq!(runs.seconds("f", "cuda12", 768, 768, 0, 10), Some(1.0));
+    }
+
+    #[test]
     fn the_journal_survives_a_restart_and_reads_by_model_with_its_medians() {
         let root = tempfile::tempdir().unwrap();
-        let runs = Runs::open(root.path());
+        let runs = Runs::open(root.path(), |_, _, _| None);
         for ms in [1000, 2000, 3000] {
             runs.record(run(ms, 10)).unwrap();
         }
@@ -252,14 +295,68 @@ mod tests {
         runs.record(other).unwrap();
         std::fs::OpenOptions::new().append(true).open(root.path().join("runs.jsonl")).unwrap().write_all(b"not json\n").unwrap();
 
-        let again = Runs::open(root.path());
+        let again = Runs::open(root.path(), |_, _, _| None);
         let answer = again.read(Some("m"), 2);
         assert_eq!(answer["runs"].as_array().unwrap().len(), 2, "the last two of the model");
+        assert_eq!(answer["runs"][0]["steps_ms"], 2000);
+        assert_eq!(answer["runs"][1]["steps_ms"], 3000);
         assert_eq!(answer["summary"].as_array().unwrap().len(), 1);
         assert_eq!(answer["summary"][0]["median_step_ms"], 200.0);
+        assert_eq!(answer["summary"][0]["median_steps_ms"], 2000.0);
         assert_eq!(answer["summary"][0]["runs"], 3);
         assert_eq!(answer["unreadable_lines"], 1);
+        assert_eq!(answer["read_error"], Value::Null);
         assert_eq!(again.read(None, 100)["runs"].as_array().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn installed_builds_on_the_same_backend_stay_separate_from_each_other_and_older_runs() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("runs.jsonl"), concat!(
+            r#"{"engine":"test-adapter","engine_version":"shared-display-version","model":"m","backend":"cuda12","width":768,"height":768,"steps":10,"plan_seconds":9}"#, "\n",
+        )).unwrap();
+        let runs = Runs::open(root.path(), |_, _, _| None);
+        for (version, ms) in [("build-a", 1000), ("build-b", 6000)] {
+            let mut measured = run(ms, 10);
+            measured.engine_version = version.into();
+            measured.build_id = Some(version.into());
+            runs.record(measured).unwrap();
+        }
+        for (commit, ms) in [("build-a", 3000), ("build-b", 8000)] {
+            let mut measured = run(ms, 10);
+            measured.engine = "test-adapter".into();
+            measured.engine_version = "shared-display-version".into();
+            measured.settings = json!({ "revision": commit });
+            runs.record(measured).unwrap();
+        }
+
+        let journal_path = root.path().join("runs.jsonl");
+        let written = std::fs::read(&journal_path).unwrap();
+        let reopened = Runs::open(root.path(), |engine, _, settings| {
+            assert_eq!(engine, "test-adapter");
+            settings?.get("revision").and_then(Value::as_str)
+        });
+        let answer = reopened.read(Some("m"), 10);
+        assert_eq!(answer["runs"][0]["engine_version"], "shared-display-version");
+        assert_eq!(answer["runs"][0]["build_id"], Value::Null);
+        assert_eq!(answer["runs"][0]["settings"], Value::Null);
+        assert_eq!(answer["runs"][3]["engine_version"], "shared-display-version");
+        assert_eq!(answer["runs"][4]["engine_version"], "shared-display-version");
+        let summary = answer["summary"].as_array().unwrap();
+        assert_eq!(summary.len(), 3);
+        assert_eq!(summary[0]["engine_version"], Value::Null);
+        for key in ["median_step_ms", "median_steps_ms", "median_load_ms", "median_decode_ms", "median_peak_vram_bytes"] {
+            assert_eq!(summary[0][key], Value::Null, "{key}");
+        }
+        assert_eq!(summary[1]["engine_version"], "build-a");
+        assert_eq!(answer["runs"][1]["build_id"], summary[1]["engine_version"]);
+        assert_eq!(answer["runs"][3]["build_id"], summary[1]["engine_version"]);
+        assert_eq!(summary[1]["median_steps_ms"], 2000.0);
+        assert_eq!(summary[2]["engine_version"], "build-b");
+        assert_eq!(answer["runs"][2]["build_id"], summary[2]["engine_version"]);
+        assert_eq!(answer["runs"][4]["build_id"], summary[2]["engine_version"]);
+        assert_eq!(summary[2]["median_steps_ms"], 7000.0);
+        assert_eq!(std::fs::read(journal_path).unwrap(), written);
     }
 
     #[test]
@@ -271,14 +368,51 @@ mod tests {
     }
 
     #[test]
+    fn missing_timings_do_not_erase_measured_zeros_before_or_after_restart() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("runs.jsonl"), concat!(
+            r#"{"model":"m","backend":"cuda12","width":768,"height":768,"steps":1}"#, "\n",
+            r#"{"model":"m","backend":"cuda12","width":768,"height":768,"steps":1,"load_ms":0,"steps_ms":0,"decode_ms":0}"#, "\n",
+        )).unwrap();
+        let runs = Runs::open(root.path(), |_, _, _| None);
+        runs.record(Run { load_ms: Some(2), decode_ms: Some(2), ..run(2, 1) }).unwrap();
+        runs.record(Run { model: "zero".into(), load_ms: Some(0), decode_ms: Some(0), ..run(0, 1) }).unwrap();
+
+        let reopened = Runs::open(root.path(), |_, _, _| None);
+        for journal in [&runs, &reopened] {
+            let answer = journal.read(None, 10);
+            let rows = answer["runs"].as_array().unwrap();
+            assert_eq!(rows[0]["missing_timings"], json!(["load_ms", "steps_ms", "decode_ms"]));
+            for field in ["load_ms", "steps_ms", "decode_ms"] {
+                assert_eq!(rows[0][field], 0, "legacy API field {field}");
+                assert_eq!(rows[1][field], 0, "historical measurement {field}");
+                assert_eq!(rows[2][field], 2, "new measurement {field}");
+                assert_eq!(rows[3][field], 0, "new zero measurement {field}");
+            }
+            for row in &rows[1..] {
+                assert!(row.get("missing_timings").is_none());
+            }
+            let summary = answer["summary"].as_array().unwrap();
+            assert_eq!(summary[0]["model"], "m");
+            assert_eq!(summary[1]["model"], "zero");
+            for field in ["median_load_ms", "median_steps_ms", "median_step_ms", "median_decode_ms"] {
+                assert_eq!(summary[0][field], 1.0, "{field}");
+                assert_eq!(summary[1][field], 0.0, "{field}");
+            }
+        }
+    }
+
+    #[test]
     fn a_missing_journal_is_empty_and_one_that_cannot_be_read_is_reported() {
         let root = tempfile::tempdir().unwrap();
-        let fresh = Runs::open(root.path()).read(None, 10);
+        let fresh = Runs::open(root.path(), |_, _, _| None).read(None, 10);
         assert_eq!(fresh["read_error"], Value::Null);
         assert_eq!(fresh["unreadable_lines"], 0);
+        assert_eq!(fresh["runs"], json!([]));
+        assert_eq!(fresh["summary"], json!([]));
 
         std::fs::write(root.path().join("runs.jsonl"), [0xff, 0xfe, 0xfd, b'\n']).unwrap();
-        let broken = Runs::open(root.path()).read(None, 10);
+        let broken = Runs::open(root.path(), |_, _, _| None).read(None, 10);
         let why = broken["read_error"].as_str().expect("the read error is in the answer");
         assert!(why.contains("runs.jsonl"), "{why}");
     }
