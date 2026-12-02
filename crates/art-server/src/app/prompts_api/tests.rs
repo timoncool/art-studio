@@ -191,7 +191,7 @@ async fn work_of_job(app: &axum::Router, job: &str) -> String {
 }
 
 #[tokio::test]
-async fn compose_variants_and_task_use_the_same_effective_guidance_for_style_negatives() {
+async fn compose_variants_and_task_use_the_same_effective_guidance_for_negatives() {
     let root = tempfile::tempdir().unwrap();
     let app = app(root.path());
     let mut style_ids = Vec::new();
@@ -209,13 +209,19 @@ async fn compose_variants_and_task_use_the_same_effective_guidance_for_style_neg
         (vec![single, double], None, false),
         (vec![single], Some(2.0), false),
         (vec![double], Some(1.0), true),
+        (vec![], Some(1.0), true),
+        (vec![], Some(2.0), false),
     ] {
-        let body = json!({ "model": "mock", "prompt": "bird", "styles": styles, "guidance": override_cfg, "seed": 1 });
-        let expected = if dropped { json!(styles) } else { Value::Null };
+        let body = json!({ "model": "mock", "prompt": "bird", "negative": "motion blur", "styles": styles, "guidance": override_cfg, "seed": 1 });
+        let expected = if dropped && !styles.is_empty() { json!(styles) } else { Value::Null };
         let (status, composed) = call(&app, local("POST", "/prompts/compose", Some(body.clone()))).await;
         assert_eq!(status, StatusCode::OK, "{composed}");
         assert_eq!(composed["negative_dropped"], expected);
-        assert_eq!(composed["negative"].is_null(), dropped);
+        if dropped {
+            assert!(composed["negative"].is_null(), "{composed}");
+        } else {
+            assert!(composed["negative"].as_str().unwrap().contains("motion blur"), "{composed}");
+        }
         for mode in ["all", "random"] {
             let mut query = body.clone();
             query["mode"] = json!(mode);
@@ -236,6 +242,41 @@ async fn compose_variants_and_task_use_the_same_effective_guidance_for_style_neg
         assert_eq!(status, StatusCode::OK, "{kept}");
         assert_eq!(kept["recipe"]["negative"], composed["negative"]);
     }
+}
+
+#[tokio::test]
+async fn replaying_a_resolved_recipe_omits_its_negative_at_cfg_one_without_changing_the_source() {
+    let root = tempfile::tempdir().unwrap();
+    let app = app(root.path());
+    let recipe = json!({
+        "model": "mock", "prompt": "a red bird", "template": "a {red|blue} bird",
+        "negative": "motion blur", "guidance": 2, "seed": 1, "width": 64, "height": 64, "steps": 1
+    });
+    let (status, task) = call(&app, local("POST", "/tasks", Some(recipe.clone()))).await;
+    assert_eq!(status, StatusCode::OK, "{task}");
+    let source = work_of_job(&app, task["units"][0]["job_id"].as_str().unwrap()).await;
+    let source_url = format!("/works/{source}");
+    let (status, original) = call(&app, local("GET", &source_url, None)).await;
+    assert_eq!(status, StatusCode::OK, "{original}");
+    assert_eq!(original["recipe"]["negative"], recipe["negative"]);
+    assert_eq!(original["recipe"]["template"], recipe["template"]);
+
+    let mut replay = original["recipe"].clone();
+    replay["guidance"] = json!(1.0);
+    let (status, task) = call(&app, local("POST", "/tasks", Some(replay))).await;
+    assert_eq!(status, StatusCode::OK, "{task}");
+    let result = work_of_job(&app, task["units"][0]["job_id"].as_str().unwrap()).await;
+    assert_ne!(result, source);
+    let (status, repeated) = call(&app, local("GET", &format!("/works/{result}"), None)).await;
+    assert_eq!(status, StatusCode::OK, "{repeated}");
+    assert_eq!(repeated["recipe"]["guidance"], json!(1.0));
+    assert!(repeated["recipe"]["negative"].is_null(), "{repeated}");
+    assert_eq!(repeated["recipe"]["prompt"], recipe["prompt"]);
+    assert_eq!(repeated["recipe"]["template"], recipe["template"]);
+
+    let (status, source_after) = call(&app, local("GET", &source_url, None)).await;
+    assert_eq!(status, StatusCode::OK, "{source_after}");
+    assert_eq!(source_after["recipe"], original["recipe"]);
 }
 
 #[tokio::test]
@@ -263,8 +304,10 @@ async fn every_shipped_style_works_on_a_model_without_a_negative_prompt_in_compo
     assert_eq!(status, StatusCode::OK, "{task}");
     assert_eq!(task["negative_dropped"], json!(["builtin-anime"]));
     work_of_job(&app, task["units"][0]["job_id"].as_str().unwrap()).await;
-    let (status, refused) = call(&app, local("POST", "/tasks", Some(json!({ "model": plain, "prompt": "a kite", "negative": "blur" })))).await;
-    assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some("unsupported")), "a typed negative is still refused");
+    for guidance in [1, 2] {
+        let (status, refused) = call(&app, local("POST", "/tasks", Some(json!({ "model": plain, "prompt": "a kite", "negative": "blur", "guidance": guidance })))).await;
+        assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some("unsupported")), "a typed negative is still refused at CFG {guidance}");
+    }
 
     let (status, started) = call(&app, local("POST", "/prompts/styles/builtin-anime/preview", Some(json!({ "model": plain, "width": 64, "height": 64, "steps": 2, "seed": 4 })))).await;
     assert_eq!(status, StatusCode::OK, "{started}");
