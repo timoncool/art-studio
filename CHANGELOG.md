@@ -16,6 +16,8 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Fixed
 
+- **Missing model files:** After restoring a missing file, retry the generation check with the same prompt.
+
 - **Library viewer:** Keep the open image during refresh. After deletion, move to the next available image.
 - **Fullscreen through MCP:** The desktop shortcut and MCP control the same window. MCP reports the fullscreen state after the switch.
 

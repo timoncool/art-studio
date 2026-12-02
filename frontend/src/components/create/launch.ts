@@ -21,6 +21,7 @@ export type Fixes = {
   focusPrompt: () => void;
   useSize: (size: Size) => void;
   pickStart: () => void;
+  retryPlan?: () => void;
   /** Applies a way out of a memory problem; with `word` (words into text) the plan's memory problems are listed with their exits. */
   exit?: (exit: MemoryExit) => void;
   word?: (words: Words) => string;
@@ -107,8 +108,11 @@ export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
     const said = plan.state === "refused" && !!plan.refusal.asset && state.sections.some((problem) => problem.blocks && problem.id.includes(`.${plan.refusal.asset}.`));
     if (plan.state === "refused" && !said) {
       const size = plan.refusal.alternative;
-      add("refused", { key: "create.launch.problem.refused", values: { text: plan.text } },
-        size ? { words: { key: "create.launch.fix.useSize", values: { width: size.width, height: size.height } }, run: () => fixes.useSize(size) } : undefined);
+      const retry = plan.refusal.code === "missing_file" ? fixes.retryPlan : undefined;
+      const fix = size
+        ? { words: { key: "create.launch.fix.useSize", values: { width: size.width, height: size.height } } satisfies Words, run: () => fixes.useSize(size) }
+        : retry ? { words: { key: "create.prompt.retry" } satisfies Words, run: retry } : undefined;
+      add("refused", { key: "create.launch.problem.refused", values: { text: plan.text } }, fix);
     }
     const memory = plan.state === "ok" ? plan.problems : [];
     const { exit, word } = fixes;
