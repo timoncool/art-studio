@@ -307,6 +307,7 @@
 @media (max-width: 1440px) {
   .cv-editor { grid-template-columns: minmax(0, 1fr); }
   .cv-panel-toggle { display: inline-flex; }
+  .cv-options { position: relative; z-index: 4; background: var(--color-surface); }
   .cv-inspector {
     display: none;
     position: absolute;

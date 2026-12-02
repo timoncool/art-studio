@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { canvasError, documentApi } from "./canvasApi";
 import {
   centeredView, compositeOps, coversBounds, drawBrush, drawing, inBounds, isAttachedFilter, maskCoverage, renderDocument, toDocument,
-  toViewport, zoomAt, type CanvasView,
+  toViewport, visibleStageWidth, zoomAt, type CanvasView,
 } from "./canvasPixels";
 import { useCanvas, type CanvasTab } from "./canvasStore";
 import type { BrushSettings, Point } from "./canvasTypes";
@@ -25,7 +25,9 @@ function cssPoint(viewport: HTMLElement, x: number, y: number): Point {
   return { x: (x - rect.left) * viewport.clientWidth / rect.width, y: (y - rect.top) * viewport.clientHeight / rect.height };
 }
 
-export default function CanvasSurface({ tab, viewport, ref }: { tab: CanvasTab; viewport: HTMLElement; ref: Ref<SurfaceApi> }) {
+export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }: {
+  tab: CanvasTab; viewport: HTMLElement; inspector?: Element | null; onZoom?: (scale: number) => void; ref: Ref<SurfaceApi>;
+}) {
   const { t } = useTranslation();
   const pixels = useRef<HTMLCanvasElement>(null);
   const outline = useRef<HTMLCanvasElement>(null);
@@ -97,7 +99,13 @@ export default function CanvasSurface({ tab, viewport, ref }: { tab: CanvasTab; 
 
   function center(actual: boolean) {
     fitted.current = !actual;
-    view.current = centeredView(latest.current.doc.width, latest.current.doc.height, viewport.clientWidth, viewport.clientHeight, actual);
+    const width = inspector
+      ? visibleStageWidth(viewport.getBoundingClientRect(), viewport.clientWidth, inspector.getBoundingClientRect())
+      : viewport.clientWidth;
+    const height = viewport.clientHeight;
+    if (!width || !height) return;
+    view.current = centeredView(latest.current.doc.width, latest.current.doc.height, width, height, actual);
+    onZoom?.(view.current.scale);
     schedule();
   }
   const resized = useEffectEvent(() => { if (fitted.current) center(false); else schedule(); });
@@ -109,6 +117,7 @@ export default function CanvasSurface({ tab, viewport, ref }: { tab: CanvasTab; 
     const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1;
     view.current = zoomAt(view.current, at, Math.exp(-event.deltaY * scale * 0.002));
     fitted.current = false;
+    onZoom?.(view.current.scale);
     schedule();
   });
 
@@ -139,6 +148,7 @@ export default function CanvasSurface({ tab, viewport, ref }: { tab: CanvasTab; 
     const images = cache.current;
     const observer = new ResizeObserver(() => resized());
     observer.observe(viewport);
+    if (inspector) observer.observe(inspector);
     const onResize = () => resized();
     window.addEventListener("resize", onResize);
     resized();
@@ -157,7 +167,7 @@ export default function CanvasSurface({ tab, viewport, ref }: { tab: CanvasTab; 
         useCanvas.getState().changeView(key, { painting: false });
       }
     };
-  }, [viewport, key]);
+  }, [viewport, inspector, key]);
   useEffect(() => { resized(); }, [tab.doc.width, tab.doc.height]);
   useEffect(() => { refresh(); }, [tab.doc.frame, tab.pendingStroke]);
 

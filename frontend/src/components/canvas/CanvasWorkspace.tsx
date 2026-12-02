@@ -78,6 +78,7 @@ function CanvasEditor({ tab, tools, panelId, surface }: {
   const { t, i18n } = useTranslation();
   const [slots, setSlots] = useState<Partial<Slots>>({});
   const [panel, setPanel] = useState(false);
+  const [zoom, setZoom] = useState(1);
   const busyAddons = useRef(new Set<string>());
   const { key, incarnation } = tab;
   const slotRef = useCallback((element: HTMLElement | null) => {
@@ -146,6 +147,10 @@ function CanvasEditor({ tab, tools, panelId, surface }: {
   }, [key, incarnation, surface]);
 
   const { rail, options, viewport, properties, results, finishing } = slots;
+  const inspector = properties?.closest(".cv-inspector");
+  const zoomLabel = new Intl.NumberFormat(i18n.language, {
+    style: "percent", maximumFractionDigits: zoom < 0.01 ? 3 : 1,
+  }).format(zoom);
   const complete = rail && options && viewport && properties && results && finishing
     ? { rail, options, viewport, properties, results, finishing } : null;
   return (
@@ -156,7 +161,7 @@ function CanvasEditor({ tab, tools, panelId, surface }: {
           <button type="button" className="cr-chip cr-small" {...named(withKey(t("keys.action.canvas-fit"), "canvas-fit"))}
             onClick={() => surface.current?.fit()}><Scan size={14} /></button>
           <button type="button" className="cr-chip cr-small" title={withKey(t("keys.action.canvas-actual"), "canvas-actual")} onClick={() => surface.current?.actual()}>
-            {new Intl.NumberFormat(i18n.language, { style: "percent" }).format(1)}
+            {zoomLabel}
           </button>
           <div ref={slotRef} data-canvas-slot="finishing" />
           <button type="button" className="cr-chip cr-small cv-panel-toggle" {...named(t("canvas.inspector"))} aria-expanded={panel}
@@ -168,7 +173,7 @@ function CanvasEditor({ tab, tools, panelId, surface }: {
             onPointerDown={(event) => {
               if (event.target === event.currentTarget || event.target instanceof HTMLCanvasElement) event.currentTarget.focus({ preventScroll: true });
             }}>
-            {viewport && <CanvasSurface tab={tab} viewport={viewport} ref={surface} />}
+            {viewport && inspector && <CanvasSurface tab={tab} viewport={viewport} inspector={inspector} onZoom={setZoom} ref={surface} />}
           </div>
         </div>
         <div className="cv-results" ref={slotRef} data-canvas-slot="results" />

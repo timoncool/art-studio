@@ -15,6 +15,18 @@ export const coversBounds = (raster: CanvasBounds, bounds: CanvasBounds): boolea
   raster.x <= bounds.x && raster.y <= bounds.y
   && raster.x + raster.width >= bounds.x + bounds.width && raster.y + raster.height >= bounds.y + bounds.height;
 
+type StageRect = Pick<DOMRectReadOnly, "top" | "right" | "bottom" | "left" | "width">;
+type InspectorRect = Omit<StageRect, "width">;
+
+export function visibleStageWidth(stage: StageRect, clientWidth: number, inspector: InspectorRect): number {
+  if (stage.width <= 0 || inspector.top >= stage.bottom || inspector.bottom <= stage.top
+    || inspector.bottom <= inspector.top || inspector.right <= inspector.left
+    || inspector.right <= stage.left || inspector.left >= stage.right) {
+    return clientWidth;
+  }
+  return Math.max(0, inspector.left - stage.left) * clientWidth / stage.width;
+}
+
 export function centeredView(width: number, height: number, areaWidth: number, areaHeight: number, actual = false): CanvasView {
   const scale = actual ? 1 : Math.min(1, Math.max(1, areaWidth - 48) / width, Math.max(1, areaHeight - 48) / height);
   return { scale, x: (areaWidth - width * scale) / 2, y: (areaHeight - height * scale) / 2 };
