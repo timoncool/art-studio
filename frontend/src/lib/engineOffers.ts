@@ -1,12 +1,17 @@
 import type { TFunction } from "i18next";
-import type { SetupStatus } from "./api";
+import type { DownloadStatus, SetupStatus } from "./api";
 import type { Shown } from "./errorText";
 import type { EngineOffer } from "./shell";
 
 export type OfferQueue = {
   queue: string[];
   current: { id: string; downloadId: string | null } | null;
-  refused: Record<string, Shown>;
+  refused: Record<string, EngineRefusal>;
+};
+
+export type EngineRefusal = Shown & {
+  name?: string;
+  downloadStatus?: Exclude<DownloadStatus, "downloading" | "completed">;
 };
 
 export function engineStep(
@@ -26,7 +31,7 @@ export function engineStep(
     if (matching && matching.status !== "downloading" && matching.status !== "completed") {
       refused = {
         ...refused,
-        [id]: { text: matching.error ?? "", code: matching.errorCode ?? matching.status },
+        [id]: { text: matching.error ?? "", code: matching.errorCode ?? matching.status, downloadStatus: matching.status },
       };
       current = null;
     } else if (matching?.status !== "downloading" && offers !== null) {
