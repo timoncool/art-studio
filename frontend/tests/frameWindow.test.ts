@@ -9,6 +9,7 @@ import en from "../src/locales/en.json";
 
 vi.stubGlobal("fetch", () => new Promise(() => {}));
 vi.stubGlobal("__APP_VERSION__", "0.0.0");
+vi.mock("../src/components/WhatsNew", () => ({ default: () => null }));
 
 const { default: UndoHost } = await import("../src/components/shell/UndoHost");
 const { default: LayoutMenu } = await import("../src/components/shell/LayoutMenu");
@@ -18,11 +19,13 @@ const { default: PanelHelp } = await import("../src/components/shell/PanelHelp")
 const { default: AccentPicker } = await import("../src/components/settings/AccentPicker");
 const { putSwatchTokens, token } = await import("./themeTokens");
 const { default: Rail } = await import("../src/components/shell/Rail");
+const { default: TopBar } = await import("../src/components/shell/TopBar");
 const { default: Hint } = await import("../src/components/Hint");
 const { useUndo } = await import("../src/lib/undo");
 const { BUILT_IN_ID, registerPanel, useLayouts } = await import("../src/lib/layouts");
 const { useFrame, applyHints } = await import("../src/lib/frame");
 const { NVIDIA_DRIVER_FLOOR } = await import("../src/lib/helpTopics");
+const { onOpenNews } = await import("../src/lib/studioHub");
 const { useStore } = await import("../src/store");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -80,6 +83,55 @@ describe("the notice with Undo in the window", () => {
     await click(named("Close the notice"));
     expect(commit).toHaveBeenCalledTimes(1);
     expect(undo).not.toHaveBeenCalled();
+  });
+});
+
+describe("the narrow header overflow", () => {
+  it("keeps the command palette and dock available, and reaches secondary commands by keyboard or click", async () => {
+    const stage = useStore.getState().stage;
+    const bounds = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 375, 56));
+    const news = vi.fn();
+    const stopNews = onOpenNews(news);
+    const press = async (target: EventTarget, key: string) => act(async () => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    });
+    try {
+      useStore.getState().setStage("ready");
+      await mount(TopBar);
+      const trigger = named("More");
+      expect(document.querySelector("header")?.dataset.headerLevel).toBe("narrow");
+      expect(named("Commands")).not.toBeNull();
+      expect(document.querySelector("header #dock-slot")).not.toBeNull();
+      expect(trigger).not.toBeNull();
+
+      (trigger as HTMLElement).focus();
+      await press(trigger!, "ArrowDown");
+      const items = Array.from(document.querySelectorAll('[role="menuitem"]'));
+      expect(items.map((item) => item.textContent)).toEqual(["What's new", "Keyboard shortcuts", "Help", "Settings"]);
+      expect(document.activeElement).toBe(items[0]);
+      await press(items[0], "End");
+      expect(document.activeElement).toBe(items[3]);
+      await press(items[3], "Escape");
+      expect(document.activeElement).toBe(trigger);
+      expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+
+      await click(trigger);
+      await act(async () => { (named("Commands") as HTMLElement).focus(); });
+      expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+
+      await click(trigger);
+      await click(byText('[role="menuitem"]', "Help"));
+      expect(useFrame.getState().helpOpen).toBe(true);
+      expect(document.activeElement).toBe(trigger);
+
+      await click(trigger);
+      await click(byText('[role="menuitem"]', "What's new"));
+      expect(news).toHaveBeenCalledOnce();
+    } finally {
+      bounds.mockRestore();
+      stopNews();
+      await act(async () => useStore.getState().setStage(stage));
+    }
   });
 });
 
