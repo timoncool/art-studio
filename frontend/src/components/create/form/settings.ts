@@ -1,4 +1,5 @@
-import type { ModelCard, ParamSpec, Recipe } from "../../../lib/art";
+import type { ModelCard, ParamSpec, PromptStyle, Recipe } from "../../../lib/art";
+import { styleGuidance } from "../sections/style/logic";
 import { MEGAPIXEL, ownPixels, type Budget } from "./size";
 
 /** The settings of the form as typed: an empty text and an absent `raw` key follow the default. */
@@ -107,11 +108,17 @@ export function settingsPart(settings: Settings, model: ModelCard, kept: Kept | 
 }
 
 /** The settings a past recipe was made with, as the form types them: what equals the default is left to follow it. */
-export function settingsFrom(recipe: Recipe, model: ModelCard, kept: Kept | undefined): Settings {
+export function settingsFrom(recipe: Recipe, model: ModelCard, kept: Kept | undefined, styles: PromptStyle[] = []): Settings {
   let settings = NO_SETTINGS;
   const given: Partial<Record<FieldId, unknown>> = { steps: recipe.steps, guidance: recipe.guidance, sampler: recipe.sampler, scheduler: recipe.scheduler };
   for (const [key, value] of Object.entries(recipe.raw ?? {})) given[`raw.${key}`] = value;
   for (const field of fieldsOf(model)) {
+    if (field === "guidance" && recipe.styles?.length) {
+      // An explicit value wins over a style, even when it equals the model default.
+      if (recipe.guidance != null) settings = withField(settings, field, recipe.guidance);
+      else if (kept?.guidance != null) settings = withField(settings, field, styleGuidance(recipe.styles, styles) ?? model.defaults.guidance);
+      continue;
+    }
     // a recipe that does not name a field was made with the model's own value, whatever the person's default is now
     const value = given[field] ?? modelDefault(model, field);
     if (value != null && !same(value, defaultOf(model, kept, field))) settings = withField(settings, field, value);

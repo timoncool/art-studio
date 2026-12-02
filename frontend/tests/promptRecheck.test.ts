@@ -74,6 +74,15 @@ describe("a refusal of the prompt after the lists or styles it names change", ()
       expect(useVariants.getState().asked?.negative).toBe("blur");
       expect(useVariants.getState().asked?.guidance).toBe(4);
       expect(art.compose).toHaveBeenLastCalledWith(expect.objectContaining({ guidance: 4, negative: "blur" }));
+      const previous = vi.mocked(art.compose).mock.calls.length;
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent(PROMPTS_CHANGED, { detail: { changed: "wildcards", name: "animal" } }));
+      });
+      expect(art.compose).toHaveBeenCalledTimes(previous + 1);
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent(PROMPTS_CHANGED, { detail: { changed: "styles", style: "ink", preview: "done" } }));
+      });
+      expect(art.compose).toHaveBeenCalledTimes(previous + 1);
     } finally {
       await act(async () => { root.unmount(); });
       useKept.getState().followDefault(model, "guidance");

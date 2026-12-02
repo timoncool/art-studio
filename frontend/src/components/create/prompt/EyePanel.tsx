@@ -2,6 +2,7 @@ import { useEffect, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Dices } from "lucide-react";
 import { art, type Composed, type ModelCard } from "../../../lib/art";
+import { PROMPTS_CHANGED, useChanged } from "../../../lib/mcpBridge";
 import { useStyle } from "../sections/style/store";
 import { useCreate } from "../createStore";
 import FaultNote from "./FaultNote";
@@ -30,9 +31,12 @@ export default function EyePanel({ anchor, model, avoidUsable, guidance, onClose
   const [round, setRound] = useState(0);
   const [result, setResult] = useState<{ key: string; shown: Composed | null; fault: Fault | null } | null>(null);
   useAway(anchor, ".pf-eye", onClose);
+  useChanged(PROMPTS_CHANGED, (notice) => {
+    if (!notice.preview) setRound((previous) => previous + 1);
+  });
   const asked = { prompt, negative: avoidUsable && negative.trim() ? negative : undefined, styles: chosen, model: model?.id, guidance, seed };
   const request = JSON.stringify(asked);
-  const key = JSON.stringify([request, avoidUsable]);
+  const key = JSON.stringify([request, avoidUsable, round]);
   useEffect(() => {
     let alive = true;
     const ask = JSON.parse(request) as typeof asked;
@@ -47,7 +51,7 @@ export default function EyePanel({ anchor, model, avoidUsable, guidance, onClose
         if (alive) setResult({ key, shown: null, fault });
       });
     return () => { alive = false; };
-  }, [key, request, round]);
+  }, [key, request]);
   const retry = () => {
     setResult(null);
     setRound(round + 1);

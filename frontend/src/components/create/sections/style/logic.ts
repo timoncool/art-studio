@@ -1,5 +1,14 @@
 import type { PromptStyle } from "../../../../lib/art";
 
+/** Later styles supply the guidance when the recipe leaves it out. */
+export function styleGuidance(chosen: string[], styles: PromptStyle[]): number | undefined {
+  for (let i = chosen.length - 1; i >= 0; i--) {
+    const guidance = styles.find((style) => style.id === chosen[i])?.params?.guidance;
+    if (typeof guidance === "number") return guidance;
+  }
+  return undefined;
+}
+
 /** Adds the id at the end of the chosen ones, or takes it out when it is there. */
 export function toggled(chosen: string[], id: string): string[] {
   return chosen.includes(id) ? chosen.filter((one) => one !== id) : [...chosen, id];

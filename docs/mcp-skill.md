@@ -264,6 +264,10 @@ as `template`; a recipe with a `template` is final and is repeated as it is.
   `prompt_compose` / `prompt_variants` (with `model`) answer `negative_dropped`, the ids of the styles that lost
   one; a negative the person typed is still refused (`unsupported`). A preview that ends without a cover leaves
   `preview_error` (`job`, `code`, `detail`) on the style until the next preview starts.
+- To preview a generation with a particular CFG, pass the same `model`, `styles` and optional numeric
+  `guidance` to `prompt_compose` and `prompt_variants` as to `image_create`. Explicit guidance takes
+  precedence over the last selected style that sets it, followed by the model default. At CFG 1 the
+  service leaves style negatives out and lists their style IDs in `negative_dropped`.
 - Wildcards are kept as `<data>/prompts/wildcards/<name>.txt`; `wildcards_import` takes txt, yaml and json files and
   folders (`conflict`: `skip`, `replace`, `keep_both`).
 

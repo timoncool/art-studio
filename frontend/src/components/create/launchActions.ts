@@ -3,6 +3,7 @@ import { useCreate } from "./createStore";
 import { useKept } from "./form/kept";
 import { exactRecipe, repeatedSettings, withNewSeeds, type Variation } from "./launch";
 import { recallSections } from "./sections";
+import { useStyle } from "./sections/style/store";
 import { shownOf } from "./taskViews";
 
 const told = (problem: unknown) => useCreate.setState({ submitError: problem instanceof Error ? problem.message : String(problem) });
@@ -31,7 +32,7 @@ export async function repeatSettings(work: string): Promise<void> {
   try {
     const whole = await art.work(work);
     const form = useCreate.getState();
-    const { patch, missingModel } = repeatedSettings(whole, form.models, { kept: useKept.getState().defaults });
+    const { patch, missingModel } = repeatedSettings(whole, form.models, { kept: useKept.getState().defaults, styles: useStyle.getState().list });
     // the canvas stays as it is, whatever the picture's model takes
     form.moveTo({
       ...patch, exactSize: form.exactSize, budget: form.budget, mode: null, modePrompt: "", start: null, submitError: null,

@@ -1,5 +1,5 @@
 import type { ParseKeys } from "i18next";
-import type { MemoryExit, ModelCard, Operation, Recipe, Sides, Size, Work } from "../../lib/art";
+import type { MemoryExit, ModelCard, Operation, PromptStyle, Recipe, Sides, Size, Work } from "../../lib/art";
 import { typedOf, type Mode } from "./createLogic";
 import type { PlanLine, TaskView, UnitView } from "./createStore";
 import { settingsFrom, type Kept, type Settings } from "./form/settings";
@@ -340,11 +340,11 @@ export type Repeated = {
   missingModel: string | null;
 };
 
-export function repeatedSettings(work: Pick<Work, "recipe" | "origin" | "prompt">, models: ModelCard[], form: { kept?: Record<string, Kept> } = {}): Repeated {
+export function repeatedSettings(work: Pick<Work, "recipe" | "origin" | "prompt">, models: ModelCard[], form: { kept?: Record<string, Kept>; styles?: PromptStyle[] } = {}): Repeated {
   const card = models.find((one) => one.id === work.recipe.model);
   const usable = card && !card.unavailable ? card : null;
   // the numbers of a model that cannot run are not put on another model: the form keeps its own
-  const settings = usable ? settingsFrom(work.recipe, usable, form.kept?.[usable.id]) : {};
+  const settings = usable ? settingsFrom(work.recipe, usable, form.kept?.[usable.id], form.styles) : {};
   return {
     patch: {
       prompt: typedOf(work.recipe, work.prompt), negative: work.recipe.negative ?? "", ...settings, seed: String(work.origin.seed),
