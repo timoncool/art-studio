@@ -220,6 +220,44 @@ describe("works search state", () => {
     }
   });
 
+  it("reports the exact malformed field without publishing partial search results", async () => {
+    const onPage = vi.fn();
+    const store = createWorksSearch({ alwaysOpen: true, onPage });
+    const original = work("validated", 3);
+    const counts = facets(2);
+    fetchMock.mockResolvedValueOnce(page([original], 3, counts));
+    await store.getState().search();
+
+    const valid = { works: [original], next: null, facets: counts };
+    const invalid: [unknown, string][] = [
+      [null, "page"],
+      [{ ...valid, works: null }, "works"],
+      [{ ...valid, works: [null] }, "works.0"],
+      [{ ...valid, works: [{ ...original, favorite: "true" }] }, "works.0.favorite"],
+      [{ ...valid, facets: {} }, "facets.total"],
+      [{ ...valid, facets: { ...counts, disliked: null } }, "facets.disliked"],
+      [{ ...valid, facets: { ...counts, favorite: [{ value: "true", count: 1 }] } }, "facets.favorite.0.value"],
+      [{ ...valid, facets: { ...counts, project: [{ value: null, count: -1 }] } }, "facets.project.0.count"],
+    ];
+    for (const [body, field] of invalid) {
+      fetchMock.mockResolvedValueOnce(json(body));
+      store.getState().reread();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(store.getState()).toMatchObject({
+        found: [original], next: 3, facets: counts, phase: "failed",
+        error: { kind: "indexFailed", code: "works_invalid_page", detail: field },
+      });
+    }
+
+    fetchMock.mockResolvedValueOnce(json({ works: null, next: null }));
+    await store.getState().more();
+    expect(store.getState()).toMatchObject({
+      found: [original], next: 3, facets: counts, phase: "failed",
+      error: { kind: "moreFailed", code: "works_invalid_page", detail: "works" },
+    });
+    expect(onPage).toHaveBeenCalledTimes(1);
+  });
+
   it("clears the previous project's results and viewer even when the new search fails", async () => {
     const store = createWorksSearch({ alwaysOpen: true });
     const original = { ...work("original"), project: "a" };
@@ -622,6 +660,53 @@ it.each(["load", "search"] as const)("rejects an older %s mark snapshot even whe
       [original.id]: { favorite: false, disliked: false },
       [unrelated.id]: { favorite: false, disliked: false },
     });
+  } finally {
+    useCreate.setState(previous);
+  }
+});
+
+it("learns refresh head and tail marks with the generation of each page request", async () => {
+  const previous = useCreate.getState();
+  const { knowMarks, load, mark } = previous;
+  const onPage = vi.fn(knowMarks);
+  const store = createWorksSearch({ alwaysOpen: true, onPage });
+  const head = work("refresh-head", 4);
+  const tail = work("refresh-tail", 3);
+  const older = work("refresh-older", 2);
+  const newest = work("refresh-newest", 5);
+  const liked = { favorite: true, disliked: false };
+  useCreate.setState({ marks: {} });
+  try {
+    fetchMock.mockResolvedValueOnce(page([head, tail], 3, facets(3)));
+    await store.getState().search();
+    onPage.mockClear();
+
+    const finishHead = pendingPage();
+    store.getState().reread();
+    await vi.advanceTimersByTimeAsync(500);
+    fetchMock.mockResolvedValueOnce(json({ models: [] }))
+      .mockResolvedValueOnce(page([{ ...head, ...liked }, tail]));
+    await load();
+
+    const finishTail = pendingPage();
+    finishHead(page([newest, head], 4, facets(4)));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(request(4).url.searchParams.get("before")).toBe("4");
+    expect(onPage).not.toHaveBeenCalled();
+    expect(useCreate.getState().marks[tail.id]).toEqual({ favorite: false, disliked: false });
+
+    const likedTail = { ...tail, ...liked };
+    finishTail(page([likedTail, older]));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.getState()).toMatchObject({ found: [newest, head, likedTail], next: 3, phase: "ready" });
+    expect(onPage).toHaveBeenNthCalledWith(1, [newest, head], expect.any(Number));
+    expect(onPage).toHaveBeenNthCalledWith(2, [likedTail], expect.any(Number));
+    expect(useCreate.getState().marks).toMatchObject({ [head.id]: liked, [tail.id]: liked });
+    expect(useCreate.getState().marks[older.id]).toBeUndefined();
+
+    fetchMock.mockResolvedValueOnce(json({ favorite: false, disliked: false }));
+    await mark(tail.id, "favorite");
+    expect(fetchMock.mock.calls[5][1].body).toBe('{"favorite":false}');
   } finally {
     useCreate.setState(previous);
   }
