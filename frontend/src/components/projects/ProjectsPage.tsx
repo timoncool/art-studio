@@ -4,6 +4,8 @@ import { ArrowLeft, Copy, Download, FolderInput, FolderPlus, LayoutGrid, List, P
 import { named } from "../../lib/a11y";
 import type { ProjectSort, ProjectSummary } from "../../lib/projectsApi";
 import { useStore } from "../../store";
+import { documentApi } from "../canvas/canvasApi";
+import { openProjectCanvas, useCanvasAvailability } from "../canvas/canvasStore";
 import { useCreate } from "../create/createStore";
 import { dayOf, useCover } from "./cover";
 import CoverPicture from "./CoverPicture";
@@ -35,7 +37,7 @@ function RenameField({ project }: { project: ProjectSummary }) {
   );
 }
 
-function Card({ project, view }: { project: ProjectSummary; view: View }) {
+function Card({ project, view, canvasAvailable }: { project: ProjectSummary; view: View; canvasAvailable: boolean }) {
   const { t, i18n } = useTranslation();
   const store = useProjects.getState();
   const current = useProjects((s) => s.current?.id === project.id);
@@ -43,8 +45,19 @@ function Card({ project, view }: { project: ProjectSummary; view: View }) {
   const tasks = useCreate((s) => s.tasks);
   const setSection = useStore((s) => s.setSection);
   const cover = useCover(project.id, !project.broken, project.running);
+  const [documents, setDocuments] = useState<string[] | null>(null);
+  const [listing, setListing] = useState(false);
+  const [documentError, setDocumentError] = useState<string | null>(null);
   const busy = project.running > 0;
   const open = () => void store.open(project.id).then((opened) => { if (opened) setSection("create"); });
+  const toggleDocuments = async () => {
+    if (documents !== null) { setDocuments(null); return; }
+    setListing(true);
+    setDocumentError(null);
+    try { setDocuments(await documentApi.projectDocuments(project.id)); }
+    catch (error) { setDocumentError(error instanceof Error ? error.message : String(error)); }
+    finally { setListing(false); }
+  };
   if (project.broken) {
     return (
       <li className={`pj-card ${view} broken`}>
@@ -74,8 +87,19 @@ function Card({ project, view }: { project: ProjectSummary; view: View }) {
             onClick={() => void store.openBoards(project.id)}>
             {t("projects.boards.count", { count: project.boards })}
           </button>
+          {canvasAvailable && <button type="button" className="pj-link" aria-expanded={documents !== null} disabled={listing}
+            onClick={() => void toggleDocuments()}>{t("canvas.projectDocuments")}</button>}
           {current && <span className="pj-now">{t("projects.switcher.current")}</span>}
         </div>
+        {canvasAvailable && listing && <p role="status">{t("canvas.opening")}</p>}
+        {canvasAvailable && documentError && <p role="alert">{t("canvas.projectLoadFailed", { detail: documentError })}</p>}
+        {canvasAvailable && documents !== null && (documents.length === 0
+          ? <p>{t("canvas.noDocuments")}</p>
+          : <ul aria-label={t("canvas.projectDocuments")}>{documents.map((id) => (
+            <li key={id}><button type="button" className="pj-link" onClick={() => {
+              void store.open(project.id).then((opened) => { if (opened) openProjectCanvas(project.id, id); });
+            }}>{id}</button></li>
+          ))}</ul>)}
       </div>
       <div className="pj-card-acts">
         <button type="button" className="pj-x" aria-pressed={project.pinned} {...named(t(project.pinned ? "projects.unpin" : "projects.pin"))} onClick={() => void store.pin(project.id, !project.pinned)}>
@@ -93,6 +117,7 @@ function Card({ project, view }: { project: ProjectSummary; view: View }) {
 /** Every project: search by name, sort, grid or list, the groups pinned, today, this week and earlier; a new one, and one brought from a file. */
 export default function ProjectsPage() {
   const { t } = useTranslation();
+  const canvasAvailable = useCanvasAvailability();
   const projects = useProjects((s) => s.projects);
   const total = useProjects((s) => s.total);
   const listed = useProjects((s) => s.listed);
@@ -161,7 +186,7 @@ export default function ProjectsPage() {
         {grouped(projects).map(({ group, items }) => (
           <section key={group} aria-label={t(`projects.groups.${group}`)}>
             <h2 className="cr-kick">{t(`projects.groups.${group}`)}</h2>
-            <ul className={`pj-cards ${view}`}>{items.map((project) => <Card key={project.id} project={project} view={view} />)}</ul>
+            <ul className={`pj-cards ${view}`}>{items.map((project) => <Card key={project.id} project={project} view={view} canvasAvailable={canvasAvailable} />)}</ul>
           </section>
         ))}
       </div>

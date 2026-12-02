@@ -7,6 +7,9 @@ import GridStage from "./grid/GridStage";
 import { useGrid } from "./sections/grid/store";
 import FieldMenu from "./sections/grid/FieldMenu";
 import { useStore } from "../../store";
+import CanvasWorkspace from "../canvas/CanvasWorkspace";
+import { canOpenCanvas } from "../canvas/canvasApi";
+import { openCanvasWork, useCanvas } from "../canvas/canvasStore";
 import Lightbox from "../viewer/Lightbox";
 import { itemsOfTask } from "../viewer/lightboxLogic";
 import { CREATE_STEPS } from "../viewer/repeat";
@@ -17,7 +20,7 @@ import { LaunchWorkActions } from "./LaunchParts";
 import { useLaunchKeys } from "./useLaunch";
 import { useReplanOnSettings } from "./useReplan";
 import { shownOf } from "./taskViews";
-import { withoutWorks } from "./feedLogic";
+import { withoutWorks, WORK_DRAG } from "./feedLogic";
 import { useFeed } from "./feedStore";
 import BatchBar from "./BatchBar";
 import FeedCommands from "./FeedCommands";
@@ -76,6 +79,8 @@ export default function CreateScreen() {
   const viewingCompare = useCreate((s) => s.viewingCompare);
   const set = useCreate((s) => s.set);
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
+  const showCanvas = useCanvas((s) => s.active !== null || s.opening);
+  const canDropWork = useCanvas((s) => canOpenCanvas(s.tools));
   const install = useModelInstall(modelsInstalled);
   useModeKeys();
   useLaunchKeys();
@@ -83,6 +88,18 @@ export default function CreateScreen() {
   useEffect(() => () => { void useFeed.getState().flush(); }, []);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { void useGrids.getState().load(); }, []);
+  useEffect(() => {
+    const showPreview = useCanvas.getState().deactivate;
+    const stopTasks = useCreate.subscribe((next, previous) => {
+      // The first load can fill the default task while a canvas is opening.
+      if (next.activeTask && next.loaded === previous.loaded
+        && (next.activeTask !== previous.activeTask || next.activeUnit !== previous.activeUnit)) showPreview();
+    });
+    const stopGrids = useGrids.subscribe((next, previous) => {
+      if (next.shown !== previous.shown) showPreview();
+    });
+    return () => { stopTasks(); stopGrids(); };
+  }, []);
   useChanged(GRIDS_CHANGED, () => void useGrids.getState().load());
   const madeElsewhere = (notice: ChangeNotice) => {
     // the cells of a grid being queued are no tasks of the strip: the grid shows them once it is made
@@ -105,17 +122,27 @@ export default function CreateScreen() {
   return (
     <div className={`cr-screen ${state}`}>
       <Strip tasks={tasks} active={gridShown ? null : activeTask} grids={grids} />
-      <section className="cr-center">
+      <section className="cr-center" onDragOver={(event) => {
+        if (canDropWork && !event.defaultPrevented && event.dataTransfer.types.includes(WORK_DRAG)) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+        }
+      }} onDrop={(event) => {
+        if (!canDropWork || event.defaultPrevented) return;
+        const work = event.dataTransfer.getData(WORK_DRAG);
+        if (work) { event.preventDefault(); openCanvasWork(work); }
+      }}>
         <button type="button" className="cr-chip cr-edge" aria-expanded={panelOpen} inert={panelOpen} onClick={() => set({ panelOpen: true })}><SlidersHorizontal size={16} />{t("create.settings")}</button>
         <LayoutTabs />
         {loadError && <div className="cr-failure">{loadError}</div>}
         <BatchBar tasks={tasks} />
-        {gridShown ? <GridStage id={gridShown} /> : (
+        <CanvasWorkspace />
+        {!showCanvas && (gridShown ? <GridStage id={gridShown} /> : (
           <>
             <Stage task={task} unit={unit} />
             <Actions task={task} unit={unit} />
           </>
-        )}
+        ))}
         <InstallTrouble />
         <Composer model={model} task={task} busy={busy} busyPct={running ? running.pct : null} />
       </section>

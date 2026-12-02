@@ -9,6 +9,7 @@ import { useCommands } from "../../lib/commands";
 import { useEscapeLayer } from "../../lib/escape";
 import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
 import { typingIn } from "../../lib/shortcuts";
+import { openCanvasWork, useCanvasAvailability } from "../canvas/canvasStore";
 import Compare, { type CompareOption } from "./Compare";
 import Details from "./Details";
 import { useWork } from "./useWork";
@@ -272,6 +273,8 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   const { t } = useTranslation();
   const index = items.findIndex((one) => one.id === currentId);
   const item = index >= 0 ? items[index] : undefined;
+  const local = !!item?.id && !item.remote;
+  const canEdit = useCanvasAvailability(local);
   const missing = item === undefined;
   const root = useRef<HTMLDivElement>(null);
   const picture = useRef<PictureApi>(null);
@@ -402,6 +405,12 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
     setSay(t(reason ?? "viewer.steps.repeated"));
   };
   const upscaleWhy = item && steps?.upscaleWhy ? steps.upscaleWhy(item) : null;
+  const editCanvas = () => {
+    if (!item || !local) return;
+    if (!canEdit) { setSay(t("canvas.unavailable")); return; }
+    openCanvasWork(item.id);
+    onClose();
+  };
   const upscale = () => {
     if (!item) return;
     if (!steps?.upscale) return setSay(t("viewer.steps.openInCreate"));
@@ -418,6 +427,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
       if (event.defaultPrevented || typingIn(event.target) || event.target instanceof HTMLSelectElement) return;
       const action = keyAction(event);
       if (!action) return;
+      if (action === "canvas" && (event.repeat || !local)) return;
       event.preventDefault();
       switch (action) {
         case "prev": go(prev); break;
@@ -430,6 +440,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
         case "compare": openCompare(); break;
         case "strip": setStrip((shown) => !shown); break;
         case "upscale": upscale(); break;
+        case "canvas": editCanvas(); break;
         default: {
           const found = REPEATS.find((one) => one.action === action);
           if (found && steps?.repeat) void repeat(found.part);
@@ -452,6 +463,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
     { id: "viewer.strip.show", action: "viewer-strip", label: t("keys.showPanel", { name: t("viewer.strip.toggle") }), group: t("viewer.title"), run: () => setStrip(true) },
     { id: "viewer.panel.show", action: "viewer-panel", label: t("keys.showPanel", { name: t("viewer.parameters") }), group: t("viewer.title"), run: () => setPanel(true) },
     { id: "viewer.upscale", action: "viewer-upscale", label: t("create.upscale"), group: t("viewer.title"), run: upscale, disabled: !steps?.upscale || !!upscaleWhy },
+    { id: "viewer.canvas", action: "viewer-to-canvas", label: t("viewer.steps.editCanvas"), group: t("viewer.title"), run: editCanvas, disabled: !canEdit },
     ...REPEATS.map((one) => ({ id: `viewer.${one.action}`, action: one.id, label: t(one.label), group: t("viewer.title"), run: () => void repeat(one.part), disabled: !canRepeat })),
   ]);
 
@@ -470,22 +482,26 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
               {parentId ? <img src={art.fileUrl(parentId)} alt={t("viewer.original")} draggable={false} onError={() => setSay(t("viewer.originalFailed"))} /> : <p className="lx-cmp-empty">{t("viewer.noOriginal")}</p>}
             </div>
           )}
-          {steps && !item.remote && (
+          {local && (
             <div className="lx-steps" role="toolbar" aria-label={t("viewer.steps.title")}>
-              <button type="button" className="lx-step" aria-label={t("create.upscale")} aria-disabled={!steps.upscale || !!upscaleWhy} title={upscaleWhy ? t(upscaleWhy) : steps.upscale ? withKey(t("create.upscale"), "viewer-upscale") : t("viewer.steps.openInCreate")} onClick={upscale}><Maximize2 size={16} /><span>{t("create.upscale")}</span></button>
-              <button type="button" className="lx-step" aria-label={t("viewer.steps.editCanvas")} aria-disabled="true" title={t("viewer.steps.stage5")} onClick={refuse(t("viewer.steps.stage5"))}><SquareDashedMousePointer size={16} /><span>{t("viewer.steps.editCanvas")}</span></button>
-              <button type="button" className="lx-step" aria-label={t("viewer.steps.asReference")} aria-disabled="true" title={t("viewer.steps.referenceSoon")} onClick={refuse(t("viewer.steps.referenceSoon"))}><ImageIcon size={16} /><span>{t("viewer.steps.asReference")}</span></button>
-              <button type="button" className="lx-step" aria-label={t("viewer.steps.asControl")} aria-disabled="true" title={t("viewer.steps.stage6")} onClick={refuse(t("viewer.steps.stage6"))}><Expand size={16} /><span>{t("viewer.steps.asControl")}</span></button>
-              <div className="lx-menu-wrap" ref={menuBox}>
-                <button type="button" className="lx-step" aria-label={t("viewer.steps.repeat")} aria-haspopup="menu" aria-expanded={menu} aria-disabled={!canRepeat} title={canRepeat ? t("viewer.steps.repeat") : repeatWhy} onClick={canRepeat ? () => setMenu((open) => !open) : refuse(repeatWhy)}><Repeat2 size={16} /><span>{t("viewer.steps.repeat")}</span></button>
-                {menu && (
-                  <div className="lx-menu" role="menu">
-                    {REPEATS.map((one) => (
-                      <button key={one.part} type="button" role="menuitem" onClick={() => void repeat(one.part)}><Sparkles size={14} /><span>{t(one.label)}</span><kbd>{keyLabel(one.id)}</kbd></button>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <button type="button" className="lx-step" aria-label={t("viewer.steps.editCanvas")} aria-disabled={!canEdit}
+                title={canEdit ? withKey(t("viewer.steps.editCanvas"), "viewer-to-canvas") : t("canvas.unavailable")}
+                onClick={editCanvas}><SquareDashedMousePointer size={16} /><span>{t("viewer.steps.editCanvas")}</span></button>
+              {steps && <>
+                <button type="button" className="lx-step" aria-label={t("create.upscale")} aria-disabled={!steps.upscale || !!upscaleWhy} title={upscaleWhy ? t(upscaleWhy) : steps.upscale ? withKey(t("create.upscale"), "viewer-upscale") : t("viewer.steps.openInCreate")} onClick={upscale}><Maximize2 size={16} /><span>{t("create.upscale")}</span></button>
+                <button type="button" className="lx-step" aria-label={t("viewer.steps.asReference")} aria-disabled="true" title={t("viewer.steps.referenceSoon")} onClick={refuse(t("viewer.steps.referenceSoon"))}><ImageIcon size={16} /><span>{t("viewer.steps.asReference")}</span></button>
+                <button type="button" className="lx-step" aria-label={t("viewer.steps.asControl")} aria-disabled="true" title={t("viewer.steps.stage6")} onClick={refuse(t("viewer.steps.stage6"))}><Expand size={16} /><span>{t("viewer.steps.asControl")}</span></button>
+                <div className="lx-menu-wrap" ref={menuBox}>
+                  <button type="button" className="lx-step" aria-label={t("viewer.steps.repeat")} aria-haspopup="menu" aria-expanded={menu} aria-disabled={!canRepeat} title={canRepeat ? t("viewer.steps.repeat") : repeatWhy} onClick={canRepeat ? () => setMenu((open) => !open) : refuse(repeatWhy)}><Repeat2 size={16} /><span>{t("viewer.steps.repeat")}</span></button>
+                  {menu && (
+                    <div className="lx-menu" role="menu">
+                      {REPEATS.map((one) => (
+                        <button key={one.part} type="button" role="menuitem" onClick={() => void repeat(one.part)}><Sparkles size={14} /><span>{t(one.label)}</span><kbd>{keyLabel(one.id)}</kbd></button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>}
             </div>
           )}
           {say && <p className="lx-say" role="status">{say}</p>}
