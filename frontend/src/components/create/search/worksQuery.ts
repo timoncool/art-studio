@@ -1,0 +1,91 @@
+import type { WorkFacet, WorksFacets, WorksQuery } from "../../../lib/art";
+
+export type SearchState = {
+  words: string;
+  rating: "any" | "liked" | "disliked";
+  models: string[];
+  operations: string[];
+  when: "all" | "today" | "week" | "month";
+  scope: "project" | "all";
+};
+
+export const DEFAULTS: SearchState = { words: "", rating: "any", models: [], operations: [], when: "all", scope: "project" };
+export const WORKS_PAGE_SIZE = 60;
+
+export type SearchFilters = Omit<SearchState, "words">;
+export type SearchChip = {
+  id: string;
+  kind: "rating" | "model" | "operation" | "when" | "project";
+  value: string;
+  remove: Partial<SearchFilters>;
+};
+
+export function chipsOf({ rating, models, operations, when, scope }: SearchState): SearchChip[] {
+  const chips: SearchChip[] = [];
+  if (rating !== DEFAULTS.rating) chips.push({ id: `rating:${rating}`, kind: "rating", value: rating, remove: { rating: DEFAULTS.rating } });
+  for (const value of models) {
+    chips.push({ id: `model:${value}`, kind: "model", value, remove: { models: models.filter((model) => model !== value) } });
+  }
+  for (const value of operations) {
+    chips.push({ id: `operation:${value}`, kind: "operation", value, remove: { operations: operations.filter((operation) => operation !== value) } });
+  }
+  if (when !== DEFAULTS.when) chips.push({ id: `when:${when}`, kind: "when", value: when, remove: { when: DEFAULTS.when } });
+  if (scope !== DEFAULTS.scope) chips.push({ id: `project:${scope}`, kind: "project", value: scope, remove: { scope: DEFAULTS.scope } });
+  return chips;
+}
+
+export const filterCount = (state: SearchState): number => chipsOf(state).length;
+export const isFiltered = (state: SearchState): boolean => state.words.trim() !== "" || filterCount(state) > 0;
+
+const DAYS_AGO = { today: 0, week: 6, month: 29 };
+
+export function worksQuery(
+  state: SearchState,
+  projectId: string | null,
+  { now = new Date(), limit = WORKS_PAGE_SIZE, before, facets }: { now?: Date; limit?: number; before?: number; facets?: true } = {},
+): WorksQuery {
+  const query: WorksQuery = { limit };
+  const words = state.words.trim();
+  if (words) query.q = words;
+  if (state.scope === "project" && projectId !== null) query.project = projectId;
+  if (state.models.length) query.model = state.models;
+  if (state.operations.length) query.operation = state.operations;
+  if (state.rating === "liked") query.favorite = true;
+  if (state.rating === "disliked") query.disliked = true;
+  if (state.when !== "all") {
+    const midnight = new Date(now);
+    midnight.setDate(midnight.getDate() - DAYS_AGO[state.when]);
+    midnight.setHours(0, 0, 0, 0);
+    query.since = midnight.getTime() / 1000;
+  }
+  if (before !== undefined) query.before = before;
+  if (facets) query.facets = facets;
+  return query;
+}
+
+export function queueOperationKey(operation: string) {
+  switch (operation) {
+    case "create": case "refine": case "fill": case "edit": case "upscale": case "extend":
+      return `queue.operation.${operation}` as const;
+    case "add": return "lora.picker.add";
+    case "remove": return "queue.action.remove";
+    case "replace": return "grid.replaceWith";
+    case "grid": return "grid.view.badge";
+    default: return "create.feed.group.other";
+  }
+}
+
+export function facetValues(list: WorkFacet<string>[], selected: string[]): WorkFacet<string>[] {
+  const values = new Map(list.map((facet) => [facet.value, facet]));
+  for (const value of selected) if (!values.has(value)) values.set(value, { value, count: 0 });
+  return [...values.values()].sort((a, b) => b.count - a.count);
+}
+
+export function ratingCounts(rating: SearchState["rating"], facets: WorksFacets | null): { any: number | null; liked: number | null; disliked: number | null } {
+  if (!facets) return { any: null, liked: null, disliked: null };
+  return {
+    any: rating === "any" ? facets.total : null,
+    liked: rating !== "disliked" ? (facets.favorite.find(({ value }) => value)?.count ?? 0) : null,
+    disliked: rating !== "liked" ? (facets.disliked.find(({ value }) => value)?.count ?? 0) : null,
+  };
+}

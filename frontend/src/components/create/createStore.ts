@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { art, ArtError, followJob, type MemoryProblem, type ModelCard, type Recipe, type Refusal, type Sides, type Size, type Work } from "../../lib/art";
+import { art, ArtError, followJob, nextWorkMarkGeneration, type MemoryProblem, type ModelCard, type Recipe, type Refusal, type Sides, type Size, type Work, type WorkSummary } from "../../lib/art";
 import { sizeAccepted } from "../models/modelsLogic";
 import { contributed, recallSections, switchSections, touchSections, type Words } from "./sections";
 import { budgetFor, settingsLines, settingsOf, useSwitchNotice } from "./modelSwitch";
@@ -11,7 +11,7 @@ import { sizeNow, type Budget } from "./form/size";
 import { guidanceOverride } from "./prompt/avoid";
 import { stripComments } from "./prompt/syntax";
 import { NO_MARKS, modelCan, recalled, recalledOfRecipe, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallFailure, type RecallPart } from "./createLogic";
-import { applied, fromTask, fromWorks, lineageOf, marksOf, shownOf } from "./taskViews";
+import { applied, fromTask, fromWorks, lineageOf, shownOf } from "./taskViews";
 import { currentProjectId } from "../projects/current";
 import { usePromptHistory } from "../projects/historyStore";
 import { useGrid } from "./sections/grid/store";
@@ -60,6 +60,8 @@ export type PlanLine =
   | { state: "refused"; text: string; refusal: Refusal };
 
 type FormField = "aspect" | "exactSize" | "budget" | "sizeLock" | "steps" | "guidance" | "sampler" | "scheduler" | "raw" | "seed" | "seedMode" | "loop";
+type WorkMarks = Pick<WorkSummary, "id" | "favorite" | "disliked">;
+type MarkWrite = { pending: number; settled: number; overlap: boolean; reconciling: number | null };
 
 type State = {
   models: ModelCard[];
@@ -150,6 +152,7 @@ type State = {
   setMode: (mode: Mode) => void;
   setExtendAspect: (aspect: ExtendAspect) => void;
   toggleTasks: () => void;
+  knowMarks: (works: WorkMarks[], readGeneration?: number) => void;
   mark: (work: string, kind: keyof Marks) => Promise<void>;
   select: (task: string, unit?: number) => void;
   /** Gives the form the prompt and the settings a past task was made with; the seed stays the person's. */
@@ -206,6 +209,50 @@ export function formRecipe(state: Pick<State, "prompt" | "negative" | "count" | 
 }
 
 export const useCreate = create<State>((set, get) => {
+  const markWrites = new Map<string, MarkWrite>();
+  const latestMarkReads = new Map<string, number>();
+
+  const reconcileMarks = async (id: string, write: MarkWrite) => {
+    if (write.pending || !write.overlap) return;
+    write.overlap = false;
+    const settled = write.settled;
+    if (write.reconciling === settled || (latestMarkReads.get(id) ?? 0) > settled) return;
+    write.reconciling = settled;
+    const reading = nextWorkMarkGeneration();
+    const isCurrent = () => !write.pending && write.settled === settled && (latestMarkReads.get(id) ?? 0) < reading;
+    try {
+      const { favorite, disliked } = await art.work(id, true);
+      if (!isCurrent()) return;
+      latestMarkReads.set(id, reading);
+      set((state) => ({ marks: { ...state.marks, [id]: { favorite, disliked } } }));
+    } catch (problem) {
+      if (isCurrent()) set({ submitError: message(problem) });
+    } finally {
+      if (write.reconciling === settled) write.reconciling = null;
+    }
+  };
+
+  const marksFrom = (current: State["marks"], works: WorkMarks[], readGeneration?: number) => {
+    const changed: [string, Marks][] = [];
+    for (const { id, favorite, disliked } of works) {
+      const before = current[id];
+      if (readGeneration === undefined) {
+        if (before) continue;
+      } else {
+        if (readGeneration <= (latestMarkReads.get(id) ?? 0)) continue;
+        const write = markWrites.get(id);
+        if (write && (write.pending > 0 || readGeneration <= write.settled)) {
+          write.overlap = true;
+          void reconcileMarks(id, write);
+          continue;
+        }
+        latestMarkReads.set(id, readGeneration);
+      }
+      if (before?.favorite === favorite && before?.disliked === disliked) continue;
+      changed.push([id, { favorite, disliked }]);
+    }
+    return changed.length ? { ...current, ...Object.fromEntries(changed) } : current;
+  };
   const patchUnit = (taskId: string, jobId: string, change: (unit: UnitView) => UnitView) =>
     set((state) => ({
       tasks: state.tasks.map((task) => (task.id === taskId ? { ...task, units: task.units.map((unit) => (unit.jobId === jobId ? change(unit) : unit)) } : task)),
@@ -304,6 +351,7 @@ export const useCreate = create<State>((set, get) => {
       }
     },
     load: async () => {
+      const readGeneration = nextWorkMarkGeneration();
       try {
         const [models, page] = await Promise.all([art.models(), art.works({ limit: 120, project: currentProjectId() ?? undefined })]);
         const usable = models.find((card) => !card.unavailable) ?? models[0];
@@ -315,7 +363,7 @@ export const useCreate = create<State>((set, get) => {
           return {
             models, loaded: true, loadError: null, modelId: state.modelId ?? usable?.id ?? null, tasks: state.tasks.length ? tasks : kept,
             activeTask: state.activeTask ?? kept[0]?.id ?? null,
-            marks: { ...state.marks, ...marksOf(page.works) }, lineage: { ...state.lineage, ...lineageOf(page.works) },
+            marks: marksFrom(state.marks, page.works, readGeneration), lineage: { ...state.lineage, ...lineageOf(page.works) },
           };
         });
       } catch (problem) {
@@ -454,16 +502,28 @@ export const useCreate = create<State>((set, get) => {
       set({ tasksOpen });
       try { localStorage.setItem(TASKS_OPEN_KEY, tasksOpen ? "1" : "0"); } catch (problem) { console.warn("[create] the task strip state was not kept:", problem); }
     },
+    knowMarks: (works, readGeneration) => set((state) => {
+      const marks = marksFrom(state.marks, works, readGeneration);
+      return marks === state.marks ? state : { marks };
+    }),
     mark: async (work, kind) => {
       const before = get().marks[work] ?? NO_MARKS;
       const on = !before[kind];
       const guess: Marks = kind === "favorite" ? { favorite: on, disliked: on ? false : before.disliked } : { favorite: on ? false : before.favorite, disliked: on };
+      const write = markWrites.get(work) ?? { pending: 0, settled: 0, overlap: false, reconciling: null };
+      markWrites.set(work, write);
+      write.pending += 1;
+      write.overlap ||= write.reconciling === write.settled;
       set((state) => ({ marks: { ...state.marks, [work]: guess } }));
       try {
         const shown = await art.markWork(work, { [kind]: on });
         set((state) => ({ marks: { ...state.marks, [work]: { favorite: shown.favorite, disliked: shown.disliked } } }));
       } catch (problem) {
         set((state) => ({ marks: { ...state.marks, [work]: before }, submitError: message(problem) }));
+      } finally {
+        write.settled = nextWorkMarkGeneration();
+        write.pending -= 1;
+        await reconcileMarks(work, write);
       }
     },
     select: (task, unit = 0) => {

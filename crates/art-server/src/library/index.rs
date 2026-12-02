@@ -363,38 +363,64 @@ pub(super) fn list(conn: &Connection, query: &Query) -> Result<(Vec<Summary>, Op
         .map_err(failed)?;
     let rows = statement
         .query_map(params_from_iter(values), |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                Summary {
-                    id: row.get(1)?,
-                    created_at: row.get::<_, i64>(2)? as u64,
-                    width: row.get(3)?,
-                    height: row.get(4)?,
-                    prompt: row.get(5)?,
-                    operation: row.get(6)?,
-                    model: row.get(7)?,
-                    seed: row.get::<_, i64>(8)? as u64,
-                    parent: row.get(9)?,
-                    task: row.get(10)?,
-                    project: row.get(11)?,
-                    favorite: row.get(12)?,
-                    disliked: row.get(13)?,
-                    purpose: row.get(14)?,
-                },
-            ))
+            Ok(Summary {
+                n: row.get(0)?,
+                id: row.get(1)?,
+                created_at: row.get::<_, i64>(2)? as u64,
+                width: row.get(3)?,
+                height: row.get(4)?,
+                prompt: row.get(5)?,
+                operation: row.get(6)?,
+                model: row.get(7)?,
+                seed: row.get::<_, i64>(8)? as u64,
+                parent: row.get(9)?,
+                task: row.get(10)?,
+                project: row.get(11)?,
+                favorite: row.get(12)?,
+                disliked: row.get(13)?,
+                purpose: row.get(14)?,
+            })
         })
         .map_err(failed)?;
     let mut found = rows.collect::<Result<Vec<_>, _>>().map_err(failed)?;
     let more = found.len() > query.limit as usize;
     found.truncate(query.limit as usize);
-    let next = if more { found.last().map(|(n, _)| *n) } else { None };
-    Ok((found.into_iter().map(|(_, summary)| summary).collect(), next))
+    let next = if more { found.last().map(|summary| summary.n) } else { None };
+    Ok((found, next))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn indexed_page_cursors_serialize_and_survive_boundary_deletion() {
+        let root = tempfile::tempdir().unwrap();
+        let conn = open(root.path(), &root.path().join("works")).unwrap();
+        conn.execute_batch(
+            "INSERT INTO works (n, id, created_at, file, width, height, prompt, operation, model, seed)
+             VALUES (3, 'a', 500, 'a.png', 640, 480, 'cat', 'edit', 'alpha', 1),
+                    (8, 'b', 300, 'b.png', 640, 480, 'cat', 'edit', 'alpha', 2),
+                    (12, 'c', 100, 'c.png', 640, 480, 'cat', 'edit', 'alpha', 3),
+                    (19, 'd', 100, 'd.png', 640, 480, 'cat', 'edit', 'alpha', 4);",
+        ).unwrap();
+        let mut query = Query { limit: 2, ..Default::default() };
+        let cursors = |rows: &[Summary]| rows.iter().map(|row| row.n).collect::<Vec<_>>();
+        let (head, next) = list(&conn, &query).unwrap();
+        assert_eq!(cursors(&head), [19, 12]);
+        assert_eq!(serde_json::to_value(&head).unwrap()[1]["n"], json!(12));
+        assert_eq!(next, Some(12));
+
+        remove(&conn, "c").unwrap();
+        let (refreshed, refreshed_next) = list(&conn, &query).unwrap();
+        assert_eq!(cursors(&refreshed), [19, 8]);
+        assert_eq!(refreshed_next, Some(8));
+        query.before = next;
+        let (tail, next) = list(&conn, &query).unwrap();
+        assert_eq!(cursors(&tail), [8, 3]);
+        assert_eq!(next, None);
+    }
 
     #[test]
     fn library_search_filters_and_pages() {
