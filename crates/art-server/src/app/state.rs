@@ -23,6 +23,7 @@ pub struct AppState {
     pub(crate) engines: std::sync::Arc<crate::engines::Engines>,
     /// The works: `<root>/data/works`, their index and thumbnails.
     pub(crate) library: std::sync::Arc<crate::library::Library>,
+    pub(crate) vision: std::sync::Arc<crate::vision::Vision>,
     /// The latest preview frame of every unit that runs.
     pub(crate) previews: crate::create::Previews,
     /// The tasks of the queue and what became of their pictures: `<root>/data/tasks`.
@@ -115,6 +116,7 @@ impl AppState {
             projects,
             engines,
             library,
+            vision: std::sync::Arc::new(crate::vision::Vision::new(None)),
             previews: crate::create::Previews::default(),
             tasks,
             catalog,

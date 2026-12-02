@@ -286,6 +286,7 @@ pub(crate) fn annotations(name: &str) -> Value {
         "grid_plan",
         "grid_image",
         "input_image",
+        "vision_status",
         "work_image",
         "job_preview",
         "studio_wait",

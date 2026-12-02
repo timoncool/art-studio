@@ -1,0 +1,268 @@
+use std::sync::{atomic::{AtomicUsize, Ordering::Relaxed}, Barrier};
+
+use crate::library::{tests::new_work, Library};
+
+use super::{fixture::FixtureBackend, pipeline::{depth_png, store_masks, validate_geometry}, *};
+
+fn sample(library: &Library, variant: u8) -> String {
+    let mut work = new_work("components", 0);
+    for (x, color) in [(1, [255, 0, 0]), (4, [0, 255, 0]), (8, [0, 0, variant])] {
+        for row in work.image.data.chunks_exact_mut(16 * 3).skip(2).take(2) {
+            for pixel in row.chunks_exact_mut(3).skip(x).take(2) {
+                pixel.copy_from_slice(&color);
+            }
+        }
+    }
+    library.add(work).unwrap().id
+}
+
+fn point(x: u32, label: PointLabel) -> Point {
+    Point { x, y: 2, label }
+}
+
+fn mask(library: &Library, input: &str) -> image::GrayImage {
+    let mask = image::open(library.input(input).unwrap()).unwrap();
+    assert_eq!(mask.color(), image::ColorType::L8);
+    mask.into_luma8()
+}
+
+#[test]
+fn registered_masks_threshold_at_half_and_check_geometry_and_scores() {
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::new(root.path().join("data"));
+    let scores = |values| MaskScores(Grid { width: 2, height: 1, values });
+    let selection = store_masks(&library, (3, 1), vec![scores(vec![0.0, 1.0])], false).unwrap();
+    let instance = &selection.masks[0];
+    assert_eq!(instance.bounds, BoxPrompt { x: 1, y: 0, width: 2, height: 1 });
+    assert_eq!(mask(&library, &instance.input_id).into_raw(), vec![0, 255, 255]);
+    let inverse = store_masks(&library, (3, 1), vec![scores(vec![0.0, 1.0])], true).unwrap();
+    assert_eq!(mask(&library, &inverse.masks[0].input_id).into_raw(), vec![255, 255, 0]);
+    let invalid = [
+        vec![0.5], vec![0.0, f32::NAN], vec![0.0, 1.001],
+    ];
+    for values in invalid {
+        assert_eq!(store_masks(&library, (3, 1), vec![scores(values)], false).unwrap_err().code, "vision_failed");
+    }
+    assert!(validate_geometry((3, 1), &[], Some(BoxPrompt { x: 2, y: 0, width: 1, height: 1 })).is_ok());
+    assert!(validate_geometry((3, 1), &[], Some(BoxPrompt { x: 2, y: 0, width: u32::MAX, height: 1 })).is_err());
+    assert!(validate_geometry((3, 3), &[point(3, PointLabel::Positive)], None).is_err());
+}
+
+#[test]
+fn selectors_keep_instance_order_exclude_negatives_and_do_not_invent_matches() {
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::new(root.path().join("data"));
+    let source = sample(&library, 64);
+    let vision = Vision::configured(None, true);
+    use PointLabel::{Negative, Positive};
+    let selection = vision.select(&library, &source, &[point(8, Positive), point(1, Positive), point(4, Negative)], None).unwrap();
+    assert_eq!(selection.masks.iter().map(|instance| instance.bounds.x).collect::<Vec<_>>(), [8, 1]);
+    let union = mask(&library, selection.union_input_id.as_ref().unwrap());
+    assert_eq!([8, 1, 4].map(|x| union.get_pixel(x, 2).0[0]), [255, 255, 0]);
+    assert_eq!(vision.select(&library, &source, &[point(1, Negative)], None).unwrap_err().code, "vision_invalid");
+    let area = BoxPrompt { x: 3, y: 2, width: 5, height: 2 };
+    let boxed = vision.select(&library, &source, &[], Some(area)).unwrap();
+    assert_eq!(boxed.masks[0].bounds, BoxPrompt { x: 4, y: 2, width: 2, height: 2 });
+    assert_eq!(boxed.masks.len(), 1, "the point at the box's exclusive edge is not selected");
+    let excluded = vision.select(&library, &source, &[point(4, Negative)], Some(area)).unwrap();
+    assert!(excluded.masks.is_empty());
+    assert!(excluded.union_input_id.is_none());
+    assert_eq!(vision.text(&library, &source, "cat").unwrap().masks.len(), 3);
+    let empty = vision.text(&library, &source, "dog").unwrap();
+    assert!(empty.masks.is_empty() && empty.union_input_id.is_none());
+
+    let fast = vision.background(&library, &source, BackgroundMode::Fast, None).unwrap();
+    let precise = vision.background(&library, &source, BackgroundMode::Precise, None).unwrap();
+    let read = |selection: pipeline::Selection| mask(&library, &selection.union_input_id.unwrap());
+    let fast = read(fast);
+    assert_eq!([0, 1, 8].map(|x| fast.get_pixel(x, 2).0[0]), [255, 0, 255]);
+    let precise = read(precise);
+    assert_eq!([0, 1, 8].map(|x| precise.get_pixel(x, 2).0[0]), [255, 0, 0]);
+    let text = vision.background(&library, &source, BackgroundMode::Text, Some("cat")).unwrap();
+    assert_eq!(text.masks.len(), 3);
+    let text_union = read(text);
+    assert_eq!([0, 1, 8].map(|x| text_union.get_pixel(x, 2).0[0]), [0, 255, 255]);
+    assert_eq!(vision.background(&library, &source, BackgroundMode::Fast, Some("cat")).unwrap_err().code, "vision_invalid");
+    assert_eq!(vision.background(&library, &source, BackgroundMode::Text, None).unwrap_err().code, "vision_invalid");
+}
+
+struct CountedFixture {
+    encodes: Arc<AtomicUsize>,
+    revision: &'static str,
+}
+
+impl VisionBackend for CountedFixture {
+    fn identity(&self) -> &str {
+        self.revision
+    }
+    fn encode(&self, pixels: &Pixels) -> Result<Embedding, VisionError> {
+        self.encodes.fetch_add(1, Relaxed);
+        FixtureBackend.encode(pixels)
+    }
+    fn select(&self, embedding: &Embedding, points: &[Point], area: Option<BoxPrompt>) -> Result<Vec<MaskScores>, VisionError> {
+        FixtureBackend.select(embedding, points, area)
+    }
+    fn text(&self, embedding: &Embedding, text: &str) -> Result<Vec<MaskScores>, VisionError> {
+        FixtureBackend.text(embedding, text)
+    }
+    fn foreground(&self, pixels: &Pixels, mode: BackgroundMode) -> Result<MaskScores, VisionError> {
+        FixtureBackend.foreground(pixels, mode)
+    }
+    fn depth(&self, pixels: &Pixels) -> Result<DepthScores, VisionError> {
+        FixtureBackend.depth(pixels)
+    }
+}
+
+#[test]
+fn requests_reuse_encodings_for_identical_pixels_and_evict_the_least_recent() {
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::new(root.path().join("data"));
+    let encodes = Arc::new(AtomicUsize::new(0));
+    let vision = Vision::with_backend(
+        Some(Box::new(CountedFixture { encodes: encodes.clone(), revision: "fixture:one:cpu" })),
+        EngineMode::Fixture, Capabilities { points: true, ..Capabilities::default() },
+    );
+    let inputs: Vec<_> = (1..=9).map(|variant| sample(&library, variant)).collect();
+    let request = |source: &str, x| vision.select(&library, source, &[point(x, PointLabel::Positive)], None).unwrap();
+    request(&inputs[0], 1);
+    request(&sample(&library, 1), 4);
+    assert_eq!(encodes.load(Relaxed), 1);
+    for source in &inputs[1..8] {
+        request(source, 4);
+    }
+    request(&inputs[0], 1);
+    request(&inputs[8], 4);
+    request(&inputs[0], 4);
+    assert_eq!(encodes.load(Relaxed), 9);
+    request(&inputs[1], 1);
+    assert_eq!(encodes.load(Relaxed), 10);
+}
+
+#[test]
+fn encoding_is_single_flight_per_key_and_bounded_by_bytes() {
+    let cache = Encodings::default();
+    let key = blake3::hash(b"shared");
+    let other = blake3::hash(b"other");
+    let entry = || Embedding { source_size: (1, 1), width: 1, height: 1, values: Box::new([1.0]) };
+    let start = Barrier::new(3);
+    let calls = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        let fetch = || {
+            start.wait();
+            cache.get(key, || {
+                calls.fetch_add(1, Relaxed);
+                assert!(cache.get(other, || Ok(entry())).is_ok(), "unrelated keys may run during encoding");
+                Ok(entry())
+            }).unwrap()
+        };
+        let first = scope.spawn(fetch);
+        let second = scope.spawn(fetch);
+        start.wait();
+        assert!(Arc::ptr_eq(&first.join().unwrap(), &second.join().unwrap()));
+    });
+    assert_eq!(calls.load(Relaxed), 1);
+    let large = || Embedding {
+        source_size: (MAX_SIDE, MAX_SIDE), width: MAX_SIDE, height: MAX_SIDE, values: vec![0.0; MAX_PIXELS].into_boxed_slice(),
+    };
+    let failure = blake3::hash(b"failure");
+    assert_eq!(cache.get(failure, || Err(VisionError::failed("injected"))).err().unwrap().code, "vision_failed");
+    assert!(cache.get(failure, || Ok(entry())).is_ok());
+    cache.get(blake3::hash(b"full"), || Ok(large())).unwrap();
+    cache.get(key, || {
+        calls.fetch_add(1, Relaxed);
+        Ok(entry())
+    }).unwrap();
+    assert_eq!(calls.load(Relaxed), 2, "64 MiB evicts all earlier entries");
+}
+
+#[test]
+fn depth_is_relative_and_cached_by_project_source_and_model_revision() {
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::new(root.path().join("data"));
+    let project = root.path().join("a");
+    let other = root.path().join("b");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::create_dir(&other).unwrap();
+    let source = sample(&library, 1);
+    let configure = |revision| Vision::with_backend(
+        Some(Box::new(CountedFixture { encodes: Arc::default(), revision })), EngineMode::Fixture,
+        Capabilities { depth: true, ..Capabilities::default() },
+    );
+    let vision = configure("fixture:one:cpu");
+    let initial = vision.depth(&library, &source, &project).unwrap();
+    let cache_file = std::fs::read_dir(project.join("vision")).unwrap().next().unwrap().unwrap().path();
+    assert!(!initial.cached);
+    let decoded = image::open(library.input(&initial.input_id).unwrap()).unwrap();
+    assert_eq!(decoded.color(), image::ColorType::L16);
+    let decoded = decoded.into_luma16();
+    assert_eq!(decoded.get_pixel(0, 0).0, [0]);
+    assert_eq!(decoded.get_pixel(15, 7).0, [65535]);
+    for current in [&vision, &configure("fixture:one:cpu")] {
+        let hit = current.depth(&library, &source, &project).unwrap();
+        assert!(hit.cached);
+        assert_eq!(hit.input_id, initial.input_id);
+    }
+    assert!(!vision.depth(&library, &source, &other).unwrap().cached);
+    assert!(!vision.depth(&library, &sample(&library, 2), &project).unwrap().cached);
+    assert!(!configure("fixture:two:cpu").depth(&library, &source, &project).unwrap().cached);
+    std::fs::write(&cache_file, b"not a PNG").unwrap();
+    assert_eq!(vision.depth(&library, &source, &project).unwrap_err().code, "vision_failed");
+    assert_eq!(std::fs::read(cache_file).unwrap(), b"not a PNG");
+    for values in [vec![0.0, 0.0], vec![f32::INFINITY, 1.0]] {
+        let scores = DepthScores { grid: Grid { width: 2, height: 1, values }, near_is_high: false };
+        assert_eq!(depth_png(scores, (2, 1)).unwrap_err().code, "vision_failed");
+    }
+}
+
+#[test]
+fn no_live_graphs_does_not_implicitly_enable_the_fixture() {
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::new(root.path().join("data"));
+    let source = sample(&library, 64);
+    let unavailable = Vision::configured(None, false);
+    let empty_live_config = Vision::configured(Some(VettedGraphs {
+        graphs: Vec::new(),
+        capabilities: Capabilities { text: true, ..Capabilities::default() },
+        adapter: |_| panic!("an empty graph set cannot bind an adapter"),
+    }), true);
+    for vision in [&unavailable, &empty_live_config] {
+        assert_eq!(vision.status().backend, EngineMode::Unavailable);
+        assert!(!vision.status().capabilities.text);
+        assert_eq!(vision.text(&library, &source, "cat").unwrap_err().code, "vision_unavailable");
+    }
+    assert_eq!(Vision::configured(None, true).status().backend, EngineMode::Fixture);
+
+    struct DriverProbe(Box<RunGraph>);
+    impl VisionBackend for DriverProbe {
+        fn identity(&self) -> &str {
+            "test:missing-graph:cpu"
+        }
+        fn encode(&self, pixels: &Pixels) -> Result<Embedding, VisionError> {
+            let (shape, values) = (self.0)("encoder", vec![
+                TensorInput { name: "input", shape: vec![1], values: vec![0.0] },
+            ], "output")?;
+            assert_eq!(shape, [1]);
+            Ok(Embedding { source_size: (pixels.width, pixels.height), width: 1, height: 1, values: values.into_boxed_slice() })
+        }
+        fn select(&self, _: &Embedding, _: &[Point], _: Option<BoxPrompt>) -> Result<Vec<MaskScores>, VisionError> {
+            unreachable!("points are not wired")
+        }
+        fn text(&self, _: &Embedding, _: &str) -> Result<Vec<MaskScores>, VisionError> {
+            unreachable!("the encoder graph is missing")
+        }
+        fn foreground(&self, _: &Pixels, _: BackgroundMode) -> Result<MaskScores, VisionError> {
+            unreachable!("background is not wired")
+        }
+        fn depth(&self, _: &Pixels) -> Result<DepthScores, VisionError> {
+            unreachable!("depth is not wired")
+        }
+    }
+    let live = Vision::configured(Some(VettedGraphs {
+        graphs: vec![Graph { role: "encoder", revision: "test", path: root.path().join("missing.onnx") }],
+        capabilities: Capabilities { text: true, ..Capabilities::default() },
+        adapter: |run| Box::new(DriverProbe(run)),
+    }), true);
+    assert_eq!(live.status().backend, EngineMode::Onnx);
+    assert!(live.status().capabilities.text);
+    assert_eq!(live.text(&library, &source, "cat").unwrap_err().code, "vision_unavailable");
+}

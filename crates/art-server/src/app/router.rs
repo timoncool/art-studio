@@ -1,7 +1,7 @@
 use super::{files::*, jobs_api::*, setup_api::*, ui_api::*};
 use crate::app::{
     assets_api, catalog_api, create_api, diagnostics, endpoints, engines_api, families_api, first_run_api, grids_api, guard, hub, journal, machine_api, memory_api, network_api, projects_api, prompts_api,
-    queue_api, region_api, secrets_api, service, studio_settings, text_mask_api, timings, tools, updates_api,
+    queue_api, region_api, secrets_api, service, studio_settings, text_mask_api, timings, tools, updates_api, vision_api,
 };
 use crate::{mcp, AppState};
 use axum::routing::{get, post};
@@ -106,6 +106,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/inputs/{id}", get(create_api::input_file))
         .route("/region/edit", post(region_api::edit))
         .route("/region/review", get(region_api::review))
+        .route("/vision/status", get(vision_api::status))
+        .route("/vision/select", post(vision_api::select).layer(vision_api::body_limit()))
+        .route("/vision/text", post(vision_api::text).layer(vision_api::body_limit()))
+        .route("/vision/background", post(vision_api::background).layer(vision_api::body_limit()))
+        .route("/vision/depth", post(vision_api::depth).layer(vision_api::body_limit()))
         .route("/text/mask", post(text_mask_api::render))
         .route("/text/refine", post(text_mask_api::refine))
         .route("/text/redraw", post(text_mask_api::redraw))
