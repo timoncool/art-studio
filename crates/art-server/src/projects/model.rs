@@ -1,8 +1,13 @@
-use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+use serde::{ser::SerializeMap, Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value};
+
+use crate::documents::CanvasHistory;
 
 /// The format of `project.json`; a file of another version is listed as broken, never read half.
 pub(super) const VERSION: u32 = 1;
+pub(super) const CANVAS_PROJECT_VERSION: u32 = 2;
 /// How many prompts a history keeps.
 pub(crate) const HISTORY_KEPT: usize = 100;
 pub(crate) const NAME_MAX: usize = 120;
@@ -42,6 +47,8 @@ pub(crate) struct Project {
     pub(crate) prompt_history: Vec<HistoryItem>,
     #[serde(default)]
     pub(crate) boards: Vec<Board>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) canvas: BTreeMap<String, CanvasHistory>,
     #[serde(default)]
     pub(crate) revision: u64,
     /// Who saved last: `window:<tab>`, `agent` or `api`.
@@ -61,6 +68,7 @@ impl Project {
             settings: Map::new(),
             prompt_history: Vec::new(),
             boards: Vec::new(),
+            canvas: BTreeMap::new(),
             revision: 0,
             author: String::new(),
         }
@@ -107,8 +115,28 @@ pub(crate) struct BrokenShown {
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub(crate) struct Shown {
     pub(crate) id: String,
-    #[serde(flatten)]
+    #[serde(flatten, serialize_with = "show_project")]
     pub(crate) project: Project,
+}
+
+fn show_project<S: Serializer>(project: &Project, serializer: S) -> Result<S::Ok, S::Error> {
+    let mut out = serializer.serialize_map(None)?;
+    out.serialize_entry("version", &project.version)?;
+    out.serialize_entry("name", &project.name)?;
+    out.serialize_entry("created_at", &project.created_at)?;
+    out.serialize_entry("opened_at", &project.opened_at)?;
+    out.serialize_entry("changed_at", &project.changed_at)?;
+    out.serialize_entry("pinned", &project.pinned)?;
+    out.serialize_entry("settings", &project.settings)?;
+    out.serialize_entry("prompt_history", &project.prompt_history)?;
+    out.serialize_entry("boards", &project.boards)?;
+    out.serialize_entry("revision", &project.revision)?;
+    out.serialize_entry("author", &project.author)?;
+    if !project.canvas.is_empty() {
+        let heads: BTreeMap<_, _> = project.canvas.iter().map(|(id, canvas)| (id, &canvas.head)).collect();
+        out.serialize_entry("canvas", &heads)?;
+    }
+    out.end()
 }
 
 impl Shown {

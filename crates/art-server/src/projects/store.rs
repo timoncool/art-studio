@@ -9,7 +9,7 @@ use super::bin::{Bin, SystemBin};
 use super::error::ProjectError;
 use super::history::{self, Global};
 use super::listing::{arrange, Entry, ListQuery};
-use super::model::{Board, Broken, HistoryItem, Project, Shown, Summary, NAME_MAX, VERSION};
+use super::model::{Board, Broken, HistoryItem, Project, Shown, Summary, CANVAS_PROJECT_VERSION, NAME_MAX, VERSION};
 
 /// The most the settings of one project may weigh once written.
 pub(super) const SETTINGS_MAX_BYTES: usize = 1 << 20;
@@ -39,7 +39,7 @@ pub(crate) struct BoardEdit {
 pub(crate) struct Projects {
     pub(super) dir: PathBuf,
     history: PathBuf,
-    bin: Box<dyn Bin>,
+    pub(super) bin: Box<dyn Bin>,
     lock: Mutex<()>,
 }
 
@@ -57,13 +57,16 @@ fn read_project(dir: &Path) -> Result<Project, Broken> {
     })?;
     let value: Value = serde_json::from_str(&text).map_err(|error| broken("project_bad_json", error.to_string()))?;
     match value.get("version").and_then(Value::as_u64) {
-        Some(version) if version == u64::from(VERSION) => {}
+        Some(version) if version == u64::from(VERSION) || version == u64::from(CANVAS_PROJECT_VERSION) => {}
         _ => return Err(broken("project_unknown_version", value.get("version").map_or_else(|| "none".to_string(), Value::to_string))),
     }
     serde_json::from_value(value).map_err(|error| broken("project_bad_json", error.to_string()))
 }
 
-fn write_plain(dir: &Path, project: &Project) -> Result<(), String> {
+fn write_plain(dir: &Path, project: &mut Project) -> Result<(), String> {
+    if !project.canvas.is_empty() {
+        project.version = CANVAS_PROJECT_VERSION;
+    }
     let bytes = serde_json::to_vec_pretty(project).map_err(|error| error.to_string())?;
     crate::platform::fs::write_atomic(&dir.join("project.json"), &bytes)
 }
@@ -102,7 +105,7 @@ impl Projects {
         self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn dir_of(&self, pid: &str) -> Result<PathBuf, ProjectError> {
+    pub(super) fn dir_of(&self, pid: &str) -> Result<PathBuf, ProjectError> {
         if !crate::platform::workspace::is_pid(pid) {
             return Err(ProjectError::NotFound(pid.to_string()));
         }
@@ -119,7 +122,7 @@ impl Projects {
         Ok(project)
     }
 
-    fn scan(&self) -> Result<Vec<Entry>, ProjectError> {
+    pub(super) fn scan(&self) -> Result<Vec<Entry>, ProjectError> {
         let read = match std::fs::read_dir(&self.dir) {
             Ok(read) => read,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -193,11 +196,22 @@ impl Projects {
         self.get(pid).map(|_| ())
     }
 
+    pub(super) fn check_write_revision(&self, pid: &str) -> Result<(), ProjectError> {
+        crate::app::check_project_revision(&self.dir_of(pid)?).map_err(|error| saved_over(pid, error))
+    }
+
     pub(super) fn write_revised(&self, pid: &str, project: &mut Project) -> Result<(), ProjectError> {
+        self.write_revised_with_head(pid, project, None)
+    }
+
+    pub(super) fn write_revised_with_head(&self, pid: &str, project: &mut Project, document: Option<&str>) -> Result<(), ProjectError> {
         let dir = self.dir_of(pid)?;
         crate::app::save_with_revision(&dir, |revision, author| {
             project.revision = revision;
             project.author = author.to_string();
+            if let Some(id) = document {
+                project.canvas.get_mut(id).expect("the edited canvas is in its project").head_revision = revision;
+            }
             write_plain(&dir, project)
         })
         .map_err(|error| saved_over(pid, error))
@@ -228,21 +242,37 @@ impl Projects {
     /// A new project; an empty name takes the next numbered default name.
     pub(crate) fn create(&self, name: Option<&str>) -> Result<Shown, ProjectError> {
         let _guard = self.guard();
+        self.create_locked(name, |_, _| Ok(())).map(|(shown, ())| shown)
+    }
+
+    pub(super) fn create_locked<T, E: From<ProjectError>>(
+        &self,
+        name: Option<&str>,
+        stage: impl FnOnce(&Path, &mut Project) -> Result<T, E>,
+    ) -> Result<(Shown, T), E> {
         let name = match name.map(str::trim).filter(|name| !name.is_empty()) {
             Some(name) => clean_name(name)?,
             None => self.default_name()?,
         };
         let pid = self.fresh_pid();
         let dir = self.dir.join(&pid);
-        std::fs::create_dir_all(&dir).map_err(|error| ProjectError::Io(format!("{}: {error}", dir.display())))?;
+        std::fs::create_dir_all(&self.dir)
+            .and_then(|()| std::fs::create_dir(&dir))
+            .map_err(|error| ProjectError::Io(format!("{}: {error}", dir.display())))?;
         let mut project = Project::fresh(name, now());
-        if let Err(error) = self.write_revised(&pid, &mut project) {
-            if let Err(cleanup) = std::fs::remove_dir(&dir) {
-                tracing::error!("[ERROR] {}: {cleanup}", dir.display());
+        let staged = stage(&dir, &mut project).and_then(|value| {
+            self.write_revised(&pid, &mut project)?;
+            Ok(value)
+        });
+        match staged {
+            Ok(value) => Ok((Shown::of(&pid, project), value)),
+            Err(error) => {
+                if let Err(cleanup) = std::fs::remove_dir_all(&dir) {
+                    tracing::error!("[ERROR] {}: {cleanup}", dir.display());
+                }
+                Err(error)
             }
-            return Err(error);
         }
-        Ok(Shown::of(&pid, project))
     }
 
     /// Stamps the time a project was opened. It is not an edit: the revision stays, so a window that has the project
@@ -251,7 +281,7 @@ impl Projects {
         let _guard = self.guard();
         let mut project = self.load(pid)?;
         project.opened_at = now();
-        write_plain(&self.dir_of(pid)?, &project).map_err(ProjectError::Io)?;
+        write_plain(&self.dir_of(pid)?, &mut project).map_err(ProjectError::Io)?;
         Ok(Shown::of(pid, project))
     }
 
@@ -398,7 +428,7 @@ impl Projects {
     fn record_in(&self, pid: &str, prompt: &str) -> Result<(), ProjectError> {
         let mut project = self.load(pid)?;
         history::push(&mut project.prompt_history, prompt, now());
-        write_plain(&self.dir_of(pid)?, &project).map_err(ProjectError::Io)
+        write_plain(&self.dir_of(pid)?, &mut project).map_err(ProjectError::Io)
     }
 
     /// Puts a prompt into the global history and into the project's. Neither is an edit: the project's revision

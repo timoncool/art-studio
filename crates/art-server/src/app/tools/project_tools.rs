@@ -13,6 +13,41 @@ fn project_path(args: &Value) -> Result<String, String> {
     Ok(format!("/projects/{}", segment(&text(args, "pid")?)))
 }
 
+fn document_path(args: &Value) -> Result<String, String> {
+    Ok(format!("{}/documents/{}", project_path(args)?, segment(&text(args, "id")?)))
+}
+
+fn canvas_schema() -> Value {
+    let media = json!({ "oneOf": [
+        object(json!({ "hash": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }), &["hash"]),
+        object(json!({ "input_id": { "type": "string", "pattern": "^[a-f0-9]{32}$" } }), &["input_id"]),
+    ] });
+    let mut canvas = object(json!({
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "resolution": { "type": ["array", "null"], "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0 } },
+        "merged": media.clone(),
+        "stack": { "type": "array", "items": { "$ref": "#/properties/document/$defs/node" } },
+        "work_ids": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "edit_metadata": { "type": "object" },
+    }), &["width", "height", "merged", "stack"]);
+    canvas["$defs"] = json!({ "node": { "oneOf": [
+        object(json!({
+            "kind": { "enum": ["layer"] }, "name": { "type": "string" },
+            "x": { "type": "integer" }, "y": { "type": "integer" },
+            "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+            "visible": { "type": "boolean" }, "op": { "type": "string" }, "png": media,
+        }), &["kind", "name", "x", "y", "opacity", "visible", "op", "png"]),
+        object(json!({
+            "kind": { "enum": ["stack"] }, "name": { "type": "string" },
+            "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+            "visible": { "type": "boolean" }, "op": { "type": "string" }, "isolated": { "type": "boolean" },
+            "children": { "type": "array", "items": { "$ref": "#/properties/document/$defs/node" } },
+        }), &["kind", "name", "opacity", "visible", "op", "isolated", "children"]),
+    ] } });
+    canvas
+}
+
 pub(super) fn tools() -> Vec<Tool> {
     vec![
         Tool {
@@ -135,6 +170,58 @@ pub(super) fn tools() -> Vec<Tool> {
             description: "Delete a board of a project; its works stay in the library. Answers the project.",
             schema: || object(json!({ "pid": pid(), "board_id": board_id() }), &["pid", "board_id"]),
             call: |args| send(Method::DELETE, format!("{}/boards/{}", project_path(args)?, segment(&text(args, "board_id")?)), json!({})),
+        },
+        Tool {
+            name: "document_open",
+            description: "Open a library work in a canvas, or import an OpenRaster file. Pass exactly one of work_id and ora_base64. pid is optional; a loose work gets a project and opening it again reuses its document.",
+            schema: || {
+                let mut schema = object(json!({ "pid": pid(), "work_id": { "type": "string" }, "ora_base64": { "type": "string" } }), &[]);
+                schema["oneOf"] = json!([{ "required": ["work_id"] }, { "required": ["ora_base64"] }]);
+                schema
+            },
+            call: |args| post("/documents".into(), body_without(args, &[])),
+        },
+        Tool {
+            name: "document_get",
+            description: "Read a canvas descriptor and its retained steps and recovery points. Optional step selects a snapshot without changing the head. For large replies, request each zero-based part, concatenate chunks with the same digest in order, then parse the JSON.",
+            schema: || object(json!({
+                "pid": pid(), "id": { "type": "string" }, "step": { "type": "string" },
+                "part": { "type": "integer", "minimum": 0, "default": 0 },
+            }), &["pid", "id"]),
+            call: |args| get(format!("{}{}", document_path(args)?, query(&[
+                ("step", given(args, "step")), ("part", given(args, "part").or_else(|| Some("0".into()))),
+            ]))),
+        },
+        Tool {
+            name: "document_save",
+            description: "Save a complete canvas snapshot based on its current head. Clear and discard save a recovery point. Autosave waits for the durable save or reports that a newer snapshot superseded it.",
+            schema: || object(json!({
+                "pid": pid(), "id": { "type": "string" }, "base_step": { "type": "string" },
+                "document": canvas_schema(), "reason": { "type": "string", "enum": ["edit", "clear", "discard"] },
+                "autosave": { "type": "boolean", "default": false },
+            }), &["pid", "id", "base_step", "document", "reason"]),
+            call: |args| send(Method::PUT, document_path(args)?, body_without(args, &["pid", "id"])),
+        },
+        Tool {
+            name: "document_checkout",
+            description: "Move the canvas head to an existing step or recovery point. Optionally set prune_history=true to explicitly discard all other steps and recovery points for this canvas and free history space.",
+            schema: || object(json!({
+                "pid": pid(), "id": { "type": "string" }, "step": { "type": "string" },
+                "prune_history": { "type": "boolean", "default": false },
+            }), &["pid", "id", "step"]),
+            call: |args| post(format!("{}/checkout", document_path(args)?), body_without(args, &["pid", "id"])),
+        },
+        Tool {
+            name: "document_media",
+            description: "Read a PNG by hash only if the canvas still references it.",
+            schema: || object(json!({ "pid": pid(), "id": { "type": "string" }, "hash": { "type": "string" } }), &["pid", "id", "hash"]),
+            call: |args| get(format!("{}/media/{}", document_path(args)?, segment(&text(args, "hash")?))),
+        },
+        Tool {
+            name: "document_export",
+            description: "Export the head or a retained step as OpenRaster. path must be an absolute .ora file path that does not exist.",
+            schema: || object(json!({ "pid": pid(), "id": { "type": "string" }, "path": { "type": "string" }, "step": { "type": "string" } }), &["pid", "id", "path"]),
+            call: |args| post(format!("{}/export", document_path(args)?), body_without(args, &["pid", "id"])),
         },
         Tool {
             name: "prompt_history",

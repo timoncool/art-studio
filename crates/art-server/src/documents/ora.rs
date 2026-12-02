@@ -16,7 +16,12 @@ const THUMBNAIL: &str = "Thumbnails/thumbnail.png";
 const MAX_DIMENSION: u32 = 32768;
 const MAX_ENTRY_BYTES: u64 = 512 << 20;
 // Walking and dropping the in-memory tree both recurse through nested groups.
-const MAX_STACK_DEPTH: usize = 256;
+pub(super) const MAX_STACK_DEPTH: usize = 32;
+pub(super) const MAX_NODES: usize = 1024;
+pub(crate) const MAX_ARCHIVE_BYTES: usize = 64 << 20;
+pub(super) const MAX_IMAGE_BYTES: u64 = 128 << 20;
+pub(super) const MAX_DOCUMENT_MEDIA: u64 = 56 << 20;
+pub(super) const MAX_STACK_BYTES: u64 = 4 << 20;
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct Ora {
@@ -103,14 +108,14 @@ impl CompositeOp {
         ("svg:dst-atop", Self::DstAtop),
     ];
 
-    fn from_xml(value: String) -> Self {
+    pub(super) fn from_xml(value: String) -> Self {
         match Self::SVG.iter().find(|(name, _)| *name == value) {
             Some((_, op)) => op.clone(),
             None => Self::Other(value),
         }
     }
 
-    fn as_xml(&self) -> &str {
+    pub(super) fn as_xml(&self) -> &str {
         if let Self::Other(value) = self {
             return value;
         }
@@ -148,6 +153,7 @@ impl fmt::Display for OraError {
 
 impl std::error::Error for OraError {}
 
+#[cfg(test)]
 pub(crate) fn masked(name: &str, content: OraNode, mut mask: OraLayer) -> OraStack {
     mask.op = CompositeOp::DstIn;
     OraStack {
@@ -195,12 +201,15 @@ fn xml_error(error: impl fmt::Display) -> OraError {
     OraError::Broken(format!("{STACK_XML}: {error}"))
 }
 
-fn thumbnail(merged_png: &[u8]) -> Result<Vec<u8>, OraError> {
+pub(super) fn thumbnail(merged_png: &[u8]) -> Result<Vec<u8>, OraError> {
     let mut header = png::Decoder::new(Cursor::new(merged_png));
     let info = header
         .read_header_info()
         .map_err(|error| OraError::Broken(format!("{MERGED_IMAGE}: {error}")))?;
     check_dimensions(u64::from(info.width), u64::from(info.height))?;
+    if u64::from(info.width) * u64::from(info.height) * 4 > MAX_IMAGE_BYTES {
+        return Err(OraError::TooLarge(MERGED_IMAGE.into()));
+    }
     if info.bit_depth != png::BitDepth::Eight {
         return Err(OraError::Broken(format!("{MERGED_IMAGE} must be an 8-bit PNG")));
     }
@@ -243,11 +252,15 @@ fn write_entry(
         .map_err(|error| OraError::Broken(format!("{name}: {error}")))
 }
 
+pub(super) fn valid_xml_text(value: &str) -> bool {
+    value.chars().all(|character| {
+        matches!(character, '\t' | '\n' | '\r' | '\u{20}'..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..='\u{10ffff}')
+    })
+}
+
 fn text_attribute(element: &mut BytesStart<'_>, key: &str, value: &str) -> Result<(), OraError> {
-    if let Some(character) = value.chars().find(|character| {
-        !matches!(character, '\t' | '\n' | '\r' | '\u{20}'..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..='\u{10ffff}')
-    }) {
-        return Err(xml_error(format!("invalid XML character {character:?} in {key}")));
+    if !valid_xml_text(value) {
+        return Err(xml_error(format!("invalid XML character in {key}")));
     }
     let escaped = quick_xml::escape::escape(value);
     // Literal tabs and line breaks in attributes are normalized to spaces by XML readers.
@@ -333,13 +346,21 @@ pub(crate) fn write(document: &Ora) -> Result<Vec<u8>, OraError> {
     xml.write_event(Event::End(BytesEnd::new("image"))).map_err(xml_error)?;
 
     let deflated = CompressionMethod::Deflated;
-    write_entry(&mut archive, STACK_XML, &xml.into_inner(), deflated)?;
+    let stack = xml.into_inner();
+    if stack.len() as u64 > MAX_STACK_BYTES {
+        return Err(OraError::TooLarge(STACK_XML.into()));
+    }
+    write_entry(&mut archive, STACK_XML, &stack, deflated)?;
     write_entry(&mut archive, MERGED_IMAGE, &document.merged_png, deflated)?;
     write_entry(&mut archive, THUMBNAIL, &thumbnail_png, deflated)?;
-    archive
+    let bytes = archive
         .finish()
         .map(Cursor::into_inner)
-        .map_err(|error| OraError::Broken(format!("ZIP: {error}")))
+        .map_err(|error| OraError::Broken(format!("ZIP: {error}")))?;
+    if bytes.len() > MAX_ARCHIVE_BYTES {
+        return Err(OraError::TooLarge("ZIP".into()));
+    }
+    Ok(bytes)
 }
 
 fn check_mimetype(archive: &mut OraZipReader<'_>) -> Result<(), OraError> {
@@ -365,25 +386,23 @@ fn check_mimetype(archive: &mut OraZipReader<'_>) -> Result<(), OraError> {
     Ok(())
 }
 
-fn read_entry(archive: &mut OraZipReader<'_>, name: &str) -> Result<Vec<u8>, OraError> {
+fn read_entry(archive: &mut OraZipReader<'_>, name: &str, budget: &mut u64) -> Result<Vec<u8>, OraError> {
     let mut entry = archive
         .by_name(name)
         .map_err(|error| OraError::Broken(format!("{name}: {error}")))?;
     let size = entry.size();
     check_entry_size(name, size)?;
+    *budget = budget.checked_sub(size).ok_or_else(|| OraError::TooLarge(name.into()))?;
     if !entry.is_file() {
         return Err(OraError::Broken(format!("{name} is not a file")));
     }
     let mut bytes = Vec::new();
     (&mut entry)
-        .take(MAX_ENTRY_BYTES)
+        .take(size)
         .read_to_end(&mut bytes)
         .map_err(|error| OraError::Broken(format!("{name}: {error}")))?;
-    if bytes.len() as u64 == MAX_ENTRY_BYTES {
-        let extra = entry.read(&mut [0]).map_err(|error| OraError::Broken(format!("{name}: {error}")))?;
-        check_entry_size(name, MAX_ENTRY_BYTES + extra as u64)?;
-    }
-    if bytes.len() as u64 != size {
+    let extra = entry.read(&mut [0]).map_err(|error| OraError::Broken(format!("{name}: {error}")))?;
+    if bytes.len() as u64 != size || extra != 0 {
         return Err(OraError::Broken(format!("{name} does not match its ZIP size")));
     }
     Ok(bytes)
@@ -469,7 +488,7 @@ fn end_element(event: Event<'_>, name: &str) -> Result<(), OraError> {
     }
 }
 
-fn read_layer(archive: &mut OraZipReader<'_>, mut attrs: Attributes<'_>) -> Result<OraLayer, OraError> {
+fn read_layer(archive: &mut OraZipReader<'_>, mut attrs: Attributes<'_>, budget: &mut u64) -> Result<OraLayer, OraError> {
     let src = attrs.required("src")?;
     if !src.strip_prefix("data/").is_some_and(|path| {
         path.ends_with(".png")
@@ -485,7 +504,7 @@ fn read_layer(archive: &mut OraZipReader<'_>, mut attrs: Attributes<'_>) -> Resu
         opacity: attrs.opacity()?,
         visible: attrs.visible()?,
         op: attrs.op(),
-        png: read_entry(archive, &src)?,
+        png: read_entry(archive, &src, budget)?,
     })
 }
 
@@ -493,18 +512,21 @@ fn read_children(
     reader: &mut StackReader<'_>,
     archive: &mut OraZipReader<'_>,
     depth: usize,
+    remaining_nodes: &mut usize,
+    budget: &mut u64,
 ) -> Result<Vec<OraNode>, OraError> {
     check_stack_depth(depth)?;
     let mut children = Vec::new();
     loop {
         match next_markup(reader)? {
             Event::Start(element) => {
+                *remaining_nodes = remaining_nodes.checked_sub(1).ok_or_else(|| OraError::TooLarge(STACK_XML.into()))?;
                 let name = element.name();
                 let child = match name.as_ref() {
                     b"layer" => {
                         let attrs = Attributes::read(&element, reader)?;
                         end_element(next_markup(reader)?, "layer")?;
-                        OraNode::Layer(read_layer(archive, attrs)?)
+                        OraNode::Layer(read_layer(archive, attrs, budget)?)
                     }
                     b"stack" => {
                         let mut attrs = Attributes::read(&element, reader)?;
@@ -514,7 +536,7 @@ fn read_children(
                             visible: attrs.visible()?,
                             op: attrs.op(),
                             isolated: attrs.isolated()?,
-                            children: read_children(reader, archive, depth + 1)?,
+                            children: read_children(reader, archive, depth + 1, remaining_nodes, budget)?,
                         })
                     }
                     _ => return Err(xml_error(format!(
@@ -531,6 +553,9 @@ fn read_children(
 }
 
 pub(crate) fn read(bytes: &[u8]) -> Result<Ora, OraError> {
+    if bytes.len() > MAX_ARCHIVE_BYTES {
+        return Err(OraError::TooLarge("ZIP".into()));
+    }
     let mut archive = ZipArchive::new(Cursor::new(bytes))
         .map_err(|error| OraError::NotOra(format!("ZIP: {error}")))?;
     check_mimetype(&mut archive)?;
@@ -542,7 +567,10 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Ora, OraError> {
         }
     }
 
-    let stack_xml = read_entry(&mut archive, STACK_XML)?;
+    let mut xml_budget = MAX_STACK_BYTES;
+    let stack_xml = read_entry(&mut archive, STACK_XML, &mut xml_budget)?;
+    let mut budget = MAX_DOCUMENT_MEDIA;
+    let mut remaining_nodes = MAX_NODES;
     let mut reader = Reader::from_str(str::from_utf8(&stack_xml).map_err(xml_error)?);
     reader.config_mut().expand_empty_elements = true;
     let mut first = next_markup(&mut reader)?;
@@ -561,7 +589,7 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Ora, OraError> {
     };
     let root = start_element(next_markup(&mut reader)?, "stack")?;
     Attributes::read(&root, &reader)?;
-    let stack = read_children(&mut reader, &mut archive, 0)?;
+    let stack = read_children(&mut reader, &mut archive, 0, &mut remaining_nodes, &mut budget)?;
     end_element(next_markup(&mut reader)?, "image")?;
     if !matches!(next_markup(&mut reader)?, Event::Eof) {
         return Err(xml_error("unexpected content after </image>"));
@@ -571,6 +599,6 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Ora, OraError> {
         height: height as u32,
         resolution,
         stack,
-        merged_png: read_entry(&mut archive, MERGED_IMAGE)?,
+        merged_png: read_entry(&mut archive, MERGED_IMAGE, &mut budget)?,
     })
 }
