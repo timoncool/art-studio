@@ -277,6 +277,7 @@ async fn check_once(app: tauri::AppHandle, found: Arc<Mutex<Option<tauri_plugin_
     // штатный, поэтому cleanup_before_exit вызывается здесь же.
     let cleanup = app.clone();
     let mut builder = builder.on_before_exit(move || {
+        art_server::AppState::commit_update_install();
         cleanup.cleanup_before_exit();
         art_server::process_group::terminate_group_members();
         if !art_server::process_group::release_children() {
@@ -331,18 +332,19 @@ async fn install_found(app: tauri::AppHandle, found: Arc<Mutex<Option<tauri_plug
         return;
     }
     let mut done = 0u64;
-    let result = update
-        .download_and_install(
+    let installed = art_server::AppState::download_and_install_update(
+        &root,
+        update.download_and_install(
             |chunk, total| {
                 done += chunk as u64;
                 art_server::updates::report_progress(done, total);
             },
             || {},
-        )
-        .await;
-    match result {
-        Ok(()) => app.restart(), // Windows: инсталлятор сам закроет приложение; на прочих ОС перезапустим
-        Err(e) => art_server::updates::report_failure("install_failed", &e.to_string()),
+        ),
+    )
+    .await;
+    if installed {
+        app.restart(); // Windows: инсталлятор сам закроет приложение; на прочих ОС перезапустим
     }
 }
 

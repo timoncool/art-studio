@@ -6,11 +6,45 @@ mod missing;
 mod pace;
 mod resolver;
 
-use std::path::Path;
+use std::cell::Cell;
+use std::fmt::Display;
+use std::future::{poll_fn, Future};
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
+use std::task::Poll;
+
+use tokio::sync::watch;
 
 pub(crate) use missing::report;
 pub(crate) use pace::{apply_limit, reserve};
-pub(crate) use resolver::{follow, following, Offline};
+pub(crate) use resolver::{following, Offline};
+
+static WENT_OFFLINE: LazyLock<watch::Sender<()>> = LazyLock::new(|| watch::channel(()).0);
+
+struct UpdateCancellation {
+    models_root: PathBuf,
+    went_offline: watch::Receiver<()>,
+}
+
+impl UpdateCancellation {
+    fn cancelled(&self) -> bool {
+        offline(&self.models_root) || self.went_offline.has_changed().expect("static offline sender")
+    }
+}
+
+struct InstallCancelled;
+
+thread_local! {
+    static INSTALL_CANCELLATION: Cell<Option<Arc<UpdateCancellation>>> = const { Cell::new(None) };
+}
+
+pub(crate) fn follow(models_root: &Path) {
+    WENT_OFFLINE.send_if_modified(|_| {
+        resolver::follow(models_root);
+        following()
+    });
+}
 
 /// The mode the clients follow and the limit of the downloads are the process's: a test that sets them holds this.
 #[cfg(test)]
@@ -41,6 +75,68 @@ pub(crate) fn ensure_online(models_root: &Path) -> Result<(), DlError> {
         return Err(DlError::new("offline", t!("network-offline")));
     }
     Ok(())
+}
+
+impl crate::AppState {
+    /// Vetoes the Windows updater launch if the session went offline while the installer was being prepared.
+    /// Must run inside a poll of the operation passed to `download_and_install_update`.
+    pub fn commit_update_install() {
+        let cancellation = INSTALL_CANCELLATION.with(|pending| pending.take().expect("installer launch outside the update attempt"));
+        if cancellation.cancelled() {
+            // The plugin's pre-exit hook cannot return an error. Unwind only to the enclosing install call.
+            resume_unwind(Box::new(InstallCancelled));
+        }
+    }
+
+    /// Runs the desktop updater, dropping a pending operation if the session goes offline.
+    /// Returns true only if the installer accepted the downloaded package.
+    pub async fn download_and_install_update<E: Display>(
+        repo_root: &Path,
+        update: impl Future<Output = Result<(), E>>,
+    ) -> bool {
+        let mut went_offline = WENT_OFFLINE.subscribe();
+        let cancellation = Arc::new(UpdateCancellation {
+            models_root: crate::app::models_root(repo_root),
+            went_offline: went_offline.clone(),
+        });
+        let run_update = async {
+            let mut update = std::pin::pin!(update);
+            poll_fn(|cx| {
+                // The installer hook runs on the polling thread, which can change after any Pending.
+                let result = INSTALL_CANCELLATION.with(|pending| {
+                    assert!(pending.replace(Some(Arc::clone(&cancellation))).is_none());
+                    let result = catch_unwind(AssertUnwindSafe(|| update.as_mut().poll(cx)));
+                    pending.set(None);
+                    result
+                });
+                match result {
+                    Ok(poll) => poll.map(Some),
+                    Err(reason) if reason.is::<InstallCancelled>() => Poll::Ready(None),
+                    Err(reason) => resume_unwind(reason),
+                }
+            }).await
+        };
+        let result = tokio::select! {
+            biased;
+            _ = async {
+                if !cancellation.cancelled() {
+                    went_offline.changed().await.expect("static offline sender");
+                }
+            } => None,
+            result = run_update => result,
+        };
+        match result {
+            Some(Ok(())) => true,
+            Some(Err(error)) if !cancellation.cancelled() => {
+                crate::updates::report_failure("install_failed", &error.to_string());
+                false
+            }
+            _ => {
+                crate::updates::report_failure("offline", &t!("network-offline"));
+                false
+            }
+        }
+    }
 }
 
 #[cfg(test)]
