@@ -9,7 +9,7 @@ import { useCommands } from "../../lib/commands";
 import { errorText, shown, type Shown } from "../../lib/errorText";
 import { Problem } from "./Problem";
 import { fmtBytes } from "../../lib/format";
-import { engineStep, fmtEngineBytes, stripText } from "../../lib/engineOffers";
+import { engineStep, fmtEngineBytes, hasResumableCatalogueDownload, stripText } from "../../lib/engineOffers";
 import { LINKS } from "../../lib/links";
 import { useStore } from "../../store";
 
@@ -35,9 +35,10 @@ export default function ShellNotices() {
   const { value: view, revision, error: updatesError, reload, poll: pollUpdates } = updates;
   const outcome = checking ? "checking" : checkOutcome(asked, view);
   const round = view?.check.round;
+  const updateRead = view?.read;
   useEffect(() => {
-    if (round !== undefined) observeRound(round);
-  }, [round, observeRound]);
+    if (round !== undefined && updateRead !== undefined) observeRound(round, updateRead);
+  }, [round, updateRead, observeRound]);
   useEffect(() => {
     if (outcome !== "checking") return;
     const timer = window.setInterval(pollUpdates, 1500);
@@ -62,7 +63,7 @@ export default function ShellNotices() {
     return () => window.clearInterval(timer);
   }, [watchSetup, pollSetup, setupPollMs]);
   const setupAfter = useRef(0);
-  const revalidation = useRef<{ settling: string | null; idle: boolean; revision: number } | null>(null);
+  const revalidation = useRef<{ settling: string | null; idle: boolean; revision: number; setupAfter: number | null } | null>(null);
   const postponing = useRef(false);
   const [laterBusy, setLaterBusy] = useState(false);
   const [laterRevision, setLaterRevision] = useState<number | null>(null);
@@ -71,25 +72,31 @@ export default function ShellNotices() {
   const engineStrip = useRef<HTMLDivElement>(null);
   const notices = useRef<HTMLDivElement>(null);
   const waitingForLater = laterRevision !== null && (updatesError !== null || revision === null || revision < laterRevision);
+  if (laterRevision !== null && !waitingForLater) setLaterRevision(null);
 
   useEffect(() => {
-    if (postponing.current || waitingForLater) return;
+    if (postponing.current) return;
     const before = useEngineOffers.getState();
     const active = status?.active;
-    const fresh = setupError === null && setupRevision !== null && setupRevision >= setupAfter.current;
-    let offers = view && updatesError === null ? view.engines : null;
+    let fresh = setupError === null && setupRevision !== null && setupRevision >= setupAfter.current;
+    let offers = view && updatesError === null && !waitingForLater ? view.engines : null;
     const downloadId = before.current?.downloadId;
-    if (fresh) {
+    if (fresh && setupRevision !== null) {
       const settling = downloadId && (active?.id !== downloadId || active.status !== "downloading") ? downloadId : null;
-      const idle = active?.status !== "downloading";
+      const idle = active?.status !== "downloading" && !hasResumableCatalogueDownload(active);
       if (settling || (idle && !before.current && before.queue.length > 0)) {
         let validation = revalidation.current;
         // A read started before the download stopped cannot confirm installation or an external deferral.
         if (!validation || (settling !== null && validation.settling !== settling) || (!validation.idle && idle)) {
-          if (settling && validation?.settling !== settling) shellChanged();
-          validation = { settling, idle, revision: reload() };
+          let installationRead = validation?.setupAfter ?? null;
+          if (settling && validation?.settling !== settling) {
+            shellChanged();
+            installationRead = active?.id !== settling || active.status === "completed" ? reloadSetup() : null;
+          }
+          validation = { settling, idle, revision: reload(), setupAfter: installationRead };
           revalidation.current = validation;
         }
+        if (validation.setupAfter !== null && setupRevision < validation.setupAfter) fresh = false;
         if (revision === null || revision < validation.revision) offers = null;
       } else {
         revalidation.current = null;
@@ -98,8 +105,7 @@ export default function ShellNotices() {
 
     const { start, state } = engineStep(before, { offers, status, fresh });
     if (state.refused !== before.refused && before.current) {
-      const { id } = before.current;
-      const name = view?.engines.find((offer) => offer.id === id)?.name ?? id;
+      const { id, name } = before.current;
       state.refused[id] = { ...state.refused[id], name };
     }
     if (start === null) {
@@ -112,9 +118,9 @@ export default function ShellNotices() {
       return;
     }
 
-    if (!before.claim(start, before, state)) return;
-    revalidation.current = null;
     const name = view?.engines.find((offer) => offer.id === start)?.name ?? start;
+    if (!before.claim(start, name, before, state)) return;
+    revalidation.current = null;
     void updateEngine(start).then(({ download }) => {
       shellChanged();
       setupAfter.current = reloadSetup();
@@ -166,7 +172,8 @@ export default function ShellNotices() {
   const activeOffer = active && engines.find((offer) => active.ids.includes(offer.id));
   const workingOffer = activeOffer || engines.find((offer) => offer.id === engineQueue.current?.id);
   const part = activeOffer && active?.parts.find((item) => item.id === activeOffer.id);
-  const otherDownload = engineQueue.waiting !== null || (active !== null && !activeOffer);
+  const catalogueWaiting = hasResumableCatalogueDownload(status?.active);
+  const otherDownload = catalogueWaiting || engineQueue.waiting !== null || (active !== null && !activeOffer);
   const queuedNames = engineQueue.queue.filter((id) => id !== workingOffer?.id)
     .map((id) => engines.find((offer) => offer.id === id)?.name).filter((name) => name !== undefined).join(", ");
   const engineWorking = !!activeOffer || engineQueue.current !== null;
@@ -187,6 +194,7 @@ export default function ShellNotices() {
     postponing.current = true;
     focusAfterLater.current = origin;
     setLaterBusy(true);
+    useEngineOffers.getState().cancelQueued(ids);
     const problems: Record<string, Shown> = {};
     for (const id of ids) {
       try {
@@ -301,7 +309,7 @@ export default function ShellNotices() {
               : t(engineLine.key, { names: engineLine.names, name: engineLine.names, size: engineBytes(engineLine.bytes) })}
             {workingOffer && queuedNames && <span className="text-[var(--color-muted)]">{t("shell.update.engineThen", { names: queuedNames })}</span>}
             {!engineWorking && otherDownload && engineQueue.queue.length > 0 &&
-              <span className="block text-[var(--color-muted)]">{t("shell.update.otherDownload")}</span>}
+              <span className="block text-[var(--color-muted)]">{t(catalogueWaiting ? "shell.update.otherDownloadPending" : "shell.update.otherDownload")}</span>}
           </span>
           {!engineWorking && engineQueue.queue.length === 0 &&
             <button type="button" className={button} disabled={downloadDisabled} onClick={downloadEngines}>
@@ -317,7 +325,8 @@ export default function ShellNotices() {
       {engineProblems.map(([id, refusal]) => {
         const close = { label: t("a11y.close"), run: () => useEngineOffers.getState().drop(id) };
         const retry = { label: t("shell.problem.retry"), run: () => queueEngines([id]) };
-        let actions = engines.some((offer) => offer.id === id) ? [retry, close] : [close];
+        const canRetry = engines.some((offer) => offer.id === id);
+        let actions = canRetry ? [retry, close] : [close];
         let role: "alert" | "status" = "alert";
         const name = refusal.name ?? id;
         let text = refusal.text;
@@ -329,6 +338,7 @@ export default function ShellNotices() {
           switch (refusal.code) {
             case "download_unconfirmed":
               text = t("shell.update.engineUnconfirmed", { name });
+              if (!canRetry) actions = [engineSettings, close];
               break;
             case "engine_busy":
               role = "status";

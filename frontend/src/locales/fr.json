@@ -26,6 +26,7 @@
       "engineThen": " · puis {{names}}",
       "laterAfter": "après le téléchargement",
       "otherDownload": "Un autre téléchargement est en cours. Celui du moteur démarrera à la fin.",
+      "otherDownloadPending": "Terminez ou supprimez le téléchargement en attente dans Modèles avant de télécharger le moteur.",
       "afterOther": "Télécharger après le téléchargement en cours",
       "held": "La version {{name}} est épinglée dans « Moteurs ». Désépinglez-la pour la mettre à jour.",
       "incompatible": "La version {{name}} n’est pas compatible avec cette version de l’application. Mettez l’application à jour.",
@@ -37,7 +38,7 @@
       "enginePreparing": "Préparation du téléchargement de {{name}}…",
       "enginePaused": "Le téléchargement est en pause.",
       "engineStopped": "Le téléchargement a été interrompu.",
-      "engineUnconfirmed": "Impossible de confirmer l’installation de la version {{name}}. Relancez le téléchargement.",
+      "engineUnconfirmed": "Impossible de confirmer l’installation de la version {{name}}.",
       "setupUnread": "Impossible de lire l’état du téléchargement. Réessayez. {{detail}}",
       "download": "Télécharger"
     },

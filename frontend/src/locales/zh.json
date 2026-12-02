@@ -26,6 +26,7 @@
       "engineThen": " · 接下来下载 {{names}}",
       "laterAfter": "下载完成后",
       "otherDownload": "有其他下载正在进行。完成后将开始下载引擎版本。",
+      "otherDownloadPending": "请在「模型」中完成或移除未完成的下载，再下载引擎版本。",
       "afterOther": "当前下载完成后再下载",
       "held": "{{name}} 已在「引擎」中锁定。要更新，请先解除锁定。",
       "incompatible": "{{name}} 与当前程序版本不兼容。请更新程序。",
@@ -37,7 +38,7 @@
       "enginePreparing": "正在准备下载 {{name}}…",
       "enginePaused": "下载已暂停。",
       "engineStopped": "下载已中断。",
-      "engineUnconfirmed": "无法确认 {{name}} 是否已安装。请重新下载。",
+      "engineUnconfirmed": "无法确认 {{name}} 是否已安装。",
       "setupUnread": "无法读取下载状态。请重试。{{detail}}",
       "download": "下载"
     },

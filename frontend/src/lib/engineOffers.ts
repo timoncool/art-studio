@@ -1,11 +1,11 @@
 import type { TFunction } from "i18next";
-import type { DownloadStatus, SetupStatus } from "./api";
+import type { DownloadJob, DownloadStatus, SetupStatus } from "./api";
 import type { Shown } from "./errorText";
 import type { EngineOffer } from "./shell";
 
 export type OfferQueue = {
   queue: string[];
-  current: { id: string; downloadId: string | null } | null;
+  current: { id: string; downloadId: string | null; name?: string } | null;
   refused: Record<string, EngineRefusal>;
 };
 
@@ -13,6 +13,10 @@ export type EngineRefusal = Shown & {
   name?: string;
   downloadStatus?: Exclude<DownloadStatus, "downloading" | "completed">;
 };
+
+export function hasResumableCatalogueDownload(active: DownloadJob | null | undefined): boolean {
+  return active?.label != null && active.status !== "downloading" && active.status !== "completed";
+}
 
 export function engineStep(
   state: OfferQueue,
@@ -34,8 +38,8 @@ export function engineStep(
         [id]: { text: matching.error ?? "", code: matching.errorCode ?? matching.status, downloadStatus: matching.status },
       };
       current = null;
-    } else if (matching?.status !== "downloading" && offers !== null) {
-      if (offers.some((offer) => offer.id === id && !offer.postponed)) {
+    } else if (matching?.status !== "downloading") {
+      if (!status.components.some((component) => component.id === id && component.installed)) {
         refused = { ...refused, [id]: { text: "", code: "download_unconfirmed" } };
       }
       current = null;
@@ -43,7 +47,8 @@ export function engineStep(
   }
 
   let start: string | null = null;
-  if (!current && offers !== null && fresh && status && active?.status !== "downloading" && queue.length > 0) {
+  if (!current && offers !== null && fresh && status &&
+    active?.status !== "downloading" && !hasResumableCatalogueDownload(active) && queue.length > 0) {
     [start, ...queue] = queue;
     current = { id: start, downloadId: null };
   }

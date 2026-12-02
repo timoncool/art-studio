@@ -26,6 +26,7 @@
       "engineThen": " · depois, {{names}}",
       "laterAfter": "após o download",
       "otherDownload": "Há outro download em andamento. O download do motor começará quando ele terminar.",
+      "otherDownloadPending": "Conclua ou remova o download pendente em Modelos para iniciar o download do motor.",
       "afterOther": "Baixar após o download atual",
       "held": "A versão {{name}} está fixada em «Motores». Desafixe-a para atualizar.",
       "incompatible": "A versão {{name}} não é compatível com esta versão do programa. Atualize o programa.",
@@ -37,7 +38,7 @@
       "enginePreparing": "Preparando o download de {{name}}…",
       "enginePaused": "O download foi pausado.",
       "engineStopped": "O download foi interrompido.",
-      "engineUnconfirmed": "Não foi possível confirmar a instalação da versão {{name}}. Tente baixar novamente.",
+      "engineUnconfirmed": "Não foi possível confirmar a instalação da versão {{name}}.",
       "setupUnread": "Não foi possível consultar o estado do download. Tente novamente. {{detail}}",
       "download": "Baixar"
     },

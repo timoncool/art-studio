@@ -26,6 +26,7 @@
       "engineThen": " · then {{names}}",
       "laterAfter": "after the download",
       "otherDownload": "Another download is running. The engine download will start when it finishes.",
+      "otherDownloadPending": "Finish or remove the pending download in Models before the engine download can start.",
       "afterOther": "Download after the current download",
       "held": "The {{name}} build is pinned in Engines. Unpin it to update.",
       "incompatible": "The {{name}} build is not compatible with this version of the app. Update the app.",
@@ -37,7 +38,7 @@
       "enginePreparing": "Preparing to download {{name}}…",
       "enginePaused": "The download was paused.",
       "engineStopped": "The download stopped.",
-      "engineUnconfirmed": "Could not confirm that the {{name}} build was installed. Try the download again.",
+      "engineUnconfirmed": "Could not confirm that the {{name}} build was installed.",
       "setupUnread": "Could not read the download status. Try again. {{detail}}",
       "download": "Download"
     },
