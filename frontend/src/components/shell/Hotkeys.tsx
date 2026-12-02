@@ -1,4 +1,5 @@
 import { lazy, useEffect, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { openHelp, openSettings, OPEN_KEYS_EVENT } from "../../lib/settingsNav";
 import { useCommands } from "../../lib/commands";
@@ -14,6 +15,7 @@ import CommandPalette from "./CommandPalette";
 import { useProjects } from "../projects/projectStore";
 import { SLOTS, applyLayoutSlot } from "../../lib/layouts";
 import { useUndo } from "../../lib/undo";
+import { BridgeKeydown } from "../../lib/mcpBridge";
 const KeysList = lazy(() => import("./KeysList"));
 
 // A select takes the keys of a list as a field does.
@@ -21,10 +23,38 @@ function typing(e: KeyboardEvent): boolean {
   return typingIn(e.target) || e.target instanceof HTMLSelectElement;
 }
 
-// Fullscreen through the browser Fullscreen API: the window loads from http://127.0.0.1, so Tauri IPC is not needed here.
-function toggleFullscreen() {
-  if (document.fullscreenElement) document.exitFullscreen().catch((e: unknown) => console.warn("[hotkeys] fullscreen exit:", e));
-  else document.documentElement.requestFullscreen().catch((e: unknown) => console.warn("[hotkeys] fullscreen:", e));
+type DesktopWindow = Window & {
+  __TAURI_INTERNALS__?: { invoke<T>(command: string, args?: { value: boolean }): Promise<T> };
+};
+
+let desktopFullscreenChange: Promise<boolean> | undefined;
+
+async function toggleFullscreen(t: TFunction, fromBridge = false): Promise<boolean> {
+  const desktop = (window as DesktopWindow).__TAURI_INTERNALS__;
+  if (desktop) {
+    const change = async () => {
+      const fullscreen = await desktop.invoke<boolean>("plugin:window|is_fullscreen");
+      await desktop.invoke<void>("plugin:window|set_fullscreen", { value: !fullscreen });
+      return desktop.invoke<boolean>("plugin:window|is_fullscreen");
+    };
+    // Keyboard and MCP presses may overlap; each toggle must read after the previous one sets the state.
+    desktopFullscreenChange = desktopFullscreenChange ? desktopFullscreenChange.then(change, change) : change();
+    return desktopFullscreenChange;
+  }
+
+  if (document.fullscreenElement) {
+    await document.exitFullscreen();
+  } else {
+    const activation = navigator.userActivation;
+    if (activation ? !activation.isActive : fromBridge) {
+      throw new Error(t("hotkeys.fsGesture"));
+    }
+    if (document.fullscreenEnabled === false || typeof document.documentElement.requestFullscreen !== "function") {
+      throw new Error(t("hotkeys.fsUnavailable"));
+    }
+    await document.documentElement.requestFullscreen();
+  }
+  return Boolean(document.fullscreenElement);
 }
 
 const SECTION_KEYS: Section[] = ["home", "create", "library", "models", "training", "scenarios", "plugins"];
@@ -71,17 +101,20 @@ export default function Hotkeys() {
   const setSection = useStore((s) => s.setSection);
   const ready = useStore((s) => s.stage === "ready");
   const group = t("palette.groups.window");
+  const runFullscreen = () => {
+    void toggleFullscreen(t).catch((problem: unknown) => console.warn("[hotkeys] fullscreen:", problem));
+  };
   useTrackFocusArea();
   useKeyAction("palette", () => setPalette(true));
   useKeyAction("settings", () => openSettings("models"));
   useKeyAction("help", openHelp);
-  useKeyAction("fullscreen", toggleFullscreen);
+  useKeyAction("fullscreen", runFullscreen);
   useKeyAction("shortcuts", () => setShown(true));
   useKeyAction("projects", openSwitcher);
   useKeyAction("undo", () => { useUndo.getState().takeBackLast(); });
   const inCreate = useStore((s) => s.section === "create");
   useCommands("hotkeys", [
-    { id: "fullscreen", label: t("hotkeys.fsWindow"), group, run: toggleFullscreen },
+    { id: "fullscreen", label: t("hotkeys.fsWindow"), group, run: runFullscreen },
     { id: "shortcuts", label: t("hotkeys.title"), group, run: () => setShown(true) },
     { id: "run-journal", label: t("runs.open"), group, run: () => openSettings("quality:runs") },
     ...SECTION_KEYS.map((name) => ({ id: `section-${name}`, label: t("keys.openSection", { name: t(`rail.${name}`) }), group, run: () => setSection(name) })),
@@ -112,11 +145,15 @@ export default function Hotkeys() {
       if (!OVER_MODAL.has(def.id) && modalOpen()) return;
       e.preventDefault();
       if (e.repeat && !REPEATING.has(def.id)) return;
+      if (def.id === "fullscreen" && e instanceof BridgeKeydown) {
+        e.fullscreen = toggleFullscreen(t, true);
+        return;
+      }
       runHandler(def.id);
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
-  }, []);
+  }, [t]);
   return (
     <>
       {ready && SECTION_KEYS.map((name) => <SectionKey key={name} section={name} />)}

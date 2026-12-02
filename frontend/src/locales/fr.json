@@ -1589,6 +1589,8 @@
   "hotkeys": {
     "title": "Raccourcis clavier",
     "fsWindow": "Fenêtre en plein écran",
+    "fsGesture": "Ce navigateur exige une action de votre part. Utilisez le raccourci plein écran dans la fenêtre.",
+    "fsUnavailable": "Le navigateur ne peut pas passer en plein écran. Vérifiez ses autorisations.",
     "esc": "Fermer / quitter le plein écran"
   },
   "lazy": {

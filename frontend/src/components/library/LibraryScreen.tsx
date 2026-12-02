@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Images, Sparkles, Trash2 } from "lucide-react";
+import { Images, Loader2, Sparkles, Trash2 } from "lucide-react";
 import { art, type WorkSummary } from "../../lib/art";
 import { useChanged, WORKS_CHANGED } from "../../lib/mcpBridge";
 import { useStore } from "../../store";
@@ -22,10 +22,18 @@ const PAGE = 60;
 // Only the latest "use its prompt" press of any row may fill the form.
 let recalls = 0;
 
+type Viewing = { id: string; works: WorkSummary[]; awaitsFirstPage?: boolean };
+type Library = { works: WorkSummary[]; next: number | null; viewing: Viewing | null };
+type LoadState =
+  | { phase: "loading"; before?: number }
+  | { phase: "ready" }
+  | { phase: "failed"; before?: number; fault: Fault };
+
 function LibraryActions({ work, onGone }: { work: WorkSummary; onGone: (id: string) => void }) {
   const { t } = useTranslation();
   const setSection = useStore((s) => s.setSection);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removeFault, setRemoveFault] = useState<Fault | null>(null);
   const [recallFault, setRecallFault] = useState<Fault | null>(null);
   const again = () => {
     const mine = (recalls += 1);
@@ -52,87 +60,167 @@ function LibraryActions({ work, onGone }: { work: WorkSummary; onGone: (id: stri
     });
   };
   const remove = () => {
-    art.deleteWork(work.id).then(() => onGone(work.id)).catch((error: Error) => setProblem(error.message));
+    if (removing) return;
+    setRemoving(true);
+    setRemoveFault(null);
+    art.deleteWork(work.id).then(() => onGone(work.id), (error: unknown) => {
+      setRemoveFault(faultOf(error));
+      setRemoving(false);
+    });
   };
   return (
     <>
-      {problem && <p className="lb-problem">{problem}</p>}
+      {removeFault && <p className="lb-problem" role="alert">{t("create.feed.deleteFailed", { count: 1 })} <span className="mono">[{removeFault.code}]</span></p>}
       {recallFault && <FaultNote fault={recallFault} what={t("library.recallFailed", { detail: recallFault.detail })} why={t("prompts.fix.other")} action={{ label: t("create.prompt.retry"), run: again }} />}
       {work.prompt && <button type="button" className="lb-act" onClick={again}><Sparkles size={16} />{t("library.again")}</button>}
-      <button type="button" className="lb-act" onClick={remove}><Trash2 size={16} />{t("library.delete")}</button>
+      <button type="button" className="lb-act" disabled={removing} onClick={remove}>
+        {removing ? <Loader2 size={16} className="lb-spinner" /> : <Trash2 size={16} />}
+        {t(removing ? "models.loading" : "library.delete")}
+      </button>
     </>
   );
 }
 
 export default function LibraryScreen() {
   const { t } = useTranslation();
-  const [works, setWorks] = useState<WorkSummary[]>([]);
-  const [next, setNext] = useState<number | null>(null);
-  const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
-  const [problem, setProblem] = useState("");
-  const [open, setOpen] = useState<string | null>(null);
+  const [{ works, next, viewing }, setLibrary] = useState<Library>({ works: [], next: null, viewing: null });
+  const [loadState, setLoadState] = useState<LoadState>({ phase: "loading" });
+  const pageRequest = useRef<Set<string> | null>(null);
+  const screen = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
   const setSection = useStore((s) => s.setSection);
-  const [asked, setAsked] = useState<WorkSummary | null>(null);
-  const [askProblem, setAskProblem] = useState("");
+  const [askFault, setAskFault] = useState<{ id: string; fault: Fault } | null>(null);
+  const openRequest = useRef(0);
   const request = useLibraryNav((s) => s.request);
-  const shown = useMemo(() => (asked && !works.some((work) => work.id === asked.id) ? [asked, ...works] : works), [asked, works]);
-  const items = useMemo(() => shown.map(itemOfWork), [shown]);
+  const viewingWorks = viewing?.works;
+  const items = useMemo(() => viewingWorks ? viewingWorks.map(itemOfWork) : [], [viewingWorks]);
+  const readWork = useCallback((id: string) => {
+    const read = ++openRequest.current;
+    art.work(id).then((found) => {
+      if (read !== openRequest.current) return;
+      setAskFault(null);
+      setLibrary((library) => {
+        const works = library.works.some((work) => work.id === id) ? library.works : [summaryOf(found), ...library.works];
+        return { ...library, viewing: { id, works, awaitsFirstPage: library.works.length === 0 } };
+      });
+    }, (error: unknown) => {
+      if (read === openRequest.current) setAskFault({ id, fault: faultOf(error) });
+    });
+  }, []);
   useEffect(() => {
     if (!request) return;
     const id = useLibraryNav.getState().take();
-    if (!id) return;
-    art.work(id)
-      .then((read) => { setAskProblem(""); setAsked(summaryOf(read)); setOpen(id); })
-      .catch((error: Error) => setAskProblem(`${t("library.readFailed")} ${error.message}`));
-  }, [request, t]);
-  const first = useCallback(() => {
-    art.works({ limit: PAGE })
-      .then((page) => { setWorks(page.works); setNext(page.next); setState("ready"); })
-      .catch((error: Error) => { setProblem(error.message); setState("failed"); });
+    if (id) readWork(id);
+  }, [request, readWork]);
+  const readPage = useCallback((before?: number) => {
+    const removedDuringRead = new Set<string>();
+    pageRequest.current = removedDuringRead;
+    art.works({ limit: PAGE, before }).then((page) => {
+      if (pageRequest.current !== removedDuringRead) return;
+      pageRequest.current = null;
+      const found = page.works.filter((work) => !removedDuringRead.has(work.id));
+      setLibrary((library) => {
+        const works = before === undefined ? found : [...library.works, ...found];
+        const pending = library.viewing;
+        const viewing = pending?.awaitsFirstPage ? {
+          id: pending.id,
+          works: [...pending.works.filter((one) => !works.some((work) => work.id === one.id)), ...works],
+        } : pending;
+        return { works, next: page.next, viewing };
+      });
+      setLoadState({ phase: "ready" });
+    }, (error: unknown) => {
+      if (pageRequest.current !== removedDuringRead) return;
+      pageRequest.current = null;
+      setLoadState({ phase: "failed", before, fault: faultOf(error) });
+    });
   }, []);
-  useEffect(first, [first]);
-  useChanged(WORKS_CHANGED, first);
-  const more = () => {
-    if (next == null) return;
-    art.works({ limit: PAGE, before: next })
-      .then((page) => { setWorks((shown) => [...shown, ...page.works]); setNext(page.next); })
-      .catch((error: Error) => { setProblem(error.message); setState("failed"); });
+  useEffect(() => { readPage(); }, [readPage]);
+  const load = (before?: number) => {
+    setLoadState({ phase: "loading", before });
+    readPage(before);
   };
+  const openWork = (id: string, button: HTMLButtonElement) => {
+    openRequest.current += 1;
+    opener.current = button;
+    setAskFault(null);
+    setLibrary((library) => ({ ...library, viewing: { id, works: library.works } }));
+  };
+  const selectWork = (id: string) => {
+    setLibrary((library) => library.viewing ? { ...library, viewing: { ...library.viewing, id } } : library);
+  };
+  const close = useCallback(() => setLibrary((library) => ({ ...library, viewing: null })), []);
   const gone = (id: string) => {
-    setWorks((kept) => kept.filter((work) => work.id !== id));
-    setAsked((one) => (one?.id === id ? null : one));
-    setOpen(null);
+    pageRequest.current?.add(id);
+    setLibrary(({ works, next, viewing }) => {
+      const kept = works.filter((work) => work.id !== id);
+      if (!viewing) return { works: kept, next, viewing };
+      const index = viewing.works.findIndex((work) => work.id === id);
+      const remaining = viewing.works.filter((work) => work.id !== id);
+      const selected = viewing.id === id ? (remaining[index] ?? remaining[index - 1])?.id : viewing.id;
+      return { works: kept, next, viewing: selected === undefined ? null : { ...viewing, id: selected, works: remaining } };
+    });
   };
-  if (state === "failed") return <div className="lb-empty"><p className="lb-problem">{problem}</p></div>;
-  if (state === "ready" && works.length === 0) {
-    return (
-      <div className="lb-empty">
-        <Images size={44} strokeWidth={1.5} />
-        <div className="lb-empty-title">{t("library.empty.title")}</div>
-        <div>{t("library.empty.hint")}</div>
-      </div>
-    );
-  }
+  useChanged(WORKS_CHANGED, (notice) => {
+    if (notice?.deleted && notice.work) gone(notice.work);
+    load();
+  });
+  useEffect(() => {
+    if (viewing || !opener.current) return;
+    const button = opener.current;
+    opener.current = null;
+    if (!button.isConnected) (screen.current?.querySelector<HTMLButtonElement>(".lb-tile") ?? screen.current)?.focus();
+  }, [viewing]);
+  const empty = works.length === 0;
+  const loadingMore = loadState.phase === "loading" && loadState.before !== undefined;
+  const failedMore = loadState.phase === "failed" && loadState.before !== undefined;
+
   return (
-    <div className="lb-screen">
-      {askProblem && <p className="lb-problem" role="alert">{askProblem}</p>}
-      <div className="lb-grid">
+    <div className="lb-screen" ref={screen} tabIndex={-1}>
+      {!empty && <div className="lb-grid">
         {works.map((work) => (
-          <button key={work.id} type="button" className="lb-tile" title={work.prompt} aria-label={work.prompt || t("library.title")} onClick={() => setOpen(work.id)}>
+          <button key={work.id} type="button" className="lb-tile" title={work.prompt} aria-label={work.prompt || t("library.title")} onClick={(event) => openWork(work.id, event.currentTarget)}>
             <img src={art.thumbUrl(work.id, 384)} alt="" loading="lazy" />
           </button>
         ))}
-      </div>
-      {next != null && <button type="button" className="lb-act lb-more" onClick={more}>{t("library.more")}</button>}
-      {open && (
+      </div>}
+      {askFault && <div className="lb-feedback">
+        <p className="lb-problem" role="alert">{t("library.readFailed")} <span className="mono">[{askFault.fault.code}]</span></p>
+        <button type="button" className="lb-act" onClick={() => readWork(askFault.id)}>{t("models.error.retry")}</button>
+      </div>}
+      {empty && loadState.phase === "ready" && !askFault && (
+        <div className="lb-empty">
+          <Images size={44} strokeWidth={1.5} aria-hidden="true" />
+          <h2 className="lb-empty-title">{t("library.empty.title")}</h2>
+          <p>{t("library.empty.hint")}</p>
+        </div>
+      )}
+      {loadState.phase === "failed" && <div className={empty ? "lb-empty" : "lb-feedback"}>
+        <p className="lb-problem" role="alert">{t("projects.problemBar", { detail: loadState.fault.code })}</p>
+        {!failedMore && <button type="button" className="lb-act" onClick={() => load()}>{t("models.error.retry")}</button>}
+      </div>}
+      {loadState.phase === "loading" && !loadingMore && <p className={empty ? "lb-empty" : "lb-feedback"} role="status">
+        <Loader2 size={16} className="lb-spinner" aria-hidden="true" />
+        {t("models.loading")}
+      </p>}
+      {next != null && <button
+        type="button"
+        className="lb-act lb-more"
+        aria-disabled={loadState.phase === "loading" || (loadState.phase === "failed" && !failedMore)}
+        onClick={() => { if (loadState.phase === "ready" || failedMore) load(next); }}
+      >
+        {loadingMore ? <span className="lb-inline" role="status"><Loader2 size={16} className="lb-spinner" aria-hidden="true" />{t("models.loadingMore")}</span>
+          : t(failedMore ? "models.error.retry" : "library.more")}
+      </button>}
+      {viewing && (
         <Lightbox
           items={items}
-          currentId={open}
-          onChange={setOpen}
-          onClose={() => setOpen(null)}
-          steps={{ repeat: async (work, part) => { const reason = await repeatSettings(work, part); if (reason === null) { setOpen(null); setSection("create"); } return reason; } }}
+          currentId={viewing.id}
+          onChange={selectWork}
+          onClose={close}
+          steps={{ repeat: async (work, part) => { const reason = await repeatSettings(work, part); if (reason === null) { close(); setSection("create"); } return reason; } }}
           actions={(item) => {
-            const work = shown.find((one) => one.id === item.id);
+            const work = viewing.works.find((one) => one.id === item.id);
             return work ? <LibraryActions key={work.id} work={work} onGone={gone} /> : null;
           }}
         />

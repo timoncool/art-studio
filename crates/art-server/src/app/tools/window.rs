@@ -347,7 +347,7 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "ui_press_key",
-            description: "Press a key in the window, modifiers joined by +, as Ctrl+K or Escape.",
+            description: "Press a key in the window, modifiers joined by +, as Ctrl+K or Escape. The fullscreen shortcut (F10 by default) returns the window's fullscreen state; entering fullscreen in a browser requires a user gesture.",
             schema: || id_only("key", "the key"),
             call: |args| window("press_key", args, 15),
         },

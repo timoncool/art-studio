@@ -613,7 +613,6 @@ fn bring_window_back(app: &tauri::AppHandle) {
     let returning = app
         .try_state::<Shell>()
         .and_then(|shell| Work::of_code(shell.hidden_for.swap(0, std::sync::atomic::Ordering::SeqCst)));
-    // the page runs on http://127.0.0.1 without IPC, so the host speaks to it by a DOM event
     if let Some(work) = returning {
         if let Err(e) = win.eval(return_script(work)) {
             eprintln!("[ERROR] second launch: the window did not go to the running task: {e}");
@@ -666,7 +665,7 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| bring_window_back(app)));
     }
     builder
-        // a plugin's link script answers a click through IPC, which a page on http://127.0.0.1 is not given;
+        // a plugin's link script answers a click through opener IPC, which the service page cannot use;
         // left to the webview, a click reaches on_new_window
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .plugin(tauri_plugin_dialog::init())
@@ -685,6 +684,14 @@ pub fn run() {
             app.manage(Shell::default());
             app.state::<Shell>().port.store(port, std::sync::atomic::Ordering::SeqCst);
             let url = format!("http://127.0.0.1:{port}/");
+            app.add_capability(
+                tauri::ipc::CapabilityBuilder::new("studio-fullscreen")
+                    .window("main")
+                    .local(false)
+                    .remote(url.clone())
+                    .permission("core:window:allow-is-fullscreen")
+                    .permission("core:window:allow-set-fullscreen"),
+            )?;
             // Иконка бандла для GUI-окна: без явной установки окно оставалось пустым в ALT+TAB/панели задач
             // (иконка висела на консольном окне). Ставим её на само GUI-окно.
             let icon = app.default_window_icon().cloned();
