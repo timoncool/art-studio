@@ -7,7 +7,7 @@ import { resolveKey } from "../../../lib/keymap";
 import { currentOverrides, hasHandler, isPaletteOpen, isRecording, useKeyAction, useKeymap, withKey } from "../../../lib/keyStore";
 import { modalOpen } from "../../../lib/modal";
 import { comboOf, typingIn } from "../../../lib/shortcuts";
-import { brushRange, brushValue, lassoSelection, rectSelection, sampleTransparency, selectionMask, type BrushSettings, type CanvasSelection, type Point } from "./toolsInput";
+import { brushRange, brushValue, lassoSelection, rectSelection, sampleTransparency, selectionMask, SelectionMaskSizeError, type BrushSettings, type CanvasSelection, type Point } from "./toolsInput";
 import "./tools.css";
 
 type CanvasHost = {
@@ -49,13 +49,17 @@ type Preview = { tool: "rect" | "lasso"; points: readonly Point[] };
 const STATUS = {
   sampleTransparent: "canvas.tool.sampleTransparent",
   sampleUnavailable: "canvas.tool.sampleUnavailable",
-  selectionFailed: "canvas.tool.selectionFailed",
 } as const;
-type Status = (typeof STATUS)[keyof typeof STATUS];
+type Status = (typeof STATUS)[keyof typeof STATUS] | { selectionError: unknown };
 type BrushField = keyof typeof brushRange;
 const BRUSH_FIELDS: readonly BrushField[] = ["size", "hardness", "opacity"];
 const COLORS = ["foreground", "background"] as const;
 const CONTROLS = "button,input,select,textarea,a,[contenteditable],[role=button],[data-canvas-tools-ui]";
+
+function selectionFailure(error: unknown): Status {
+  console.error(error);
+  return { selectionError: error };
+}
 
 function ToolButton({ tool: { id, action, Icon }, host }: { tool: ManualTool; host: CanvasHost }) {
   const { t } = useTranslation();
@@ -122,8 +126,8 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
         ? await selectionMask(selection.mask, doc.width, doc.height, true)
         : await rectSelection({ x: 0, y: 0 }, { x: doc.width, y: doc.height }, doc.width, doc.height);
       if (matches()) latest.current.setSelection(result);
-    } catch {
-      if (matches()) setStatus(STATUS.selectionFailed);
+    } catch (error) {
+      if (matches()) setStatus(selectionFailure(error));
     }
   }
 
@@ -255,8 +259,8 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
           ? await rectSelection(gesture.points[0], point, width, height)
           : await lassoSelection([...gesture.points, point], width, height);
         if (matches() && result) latest.current.setSelection(result);
-      } catch {
-        if (matches()) setStatus(STATUS.selectionFailed);
+      } catch (error) {
+        if (matches()) setStatus(selectionFailure(error));
       }
     }
 
@@ -287,7 +291,16 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
     if (locked) message = t("canvas.brush.locked", { name });
     else if (!visible || !["raster", "edit", "stroke"].includes(kind)) message = t("canvas.brush.unsupported", { name });
   } else if (tool === "eraser") message = t("canvas.brush.chooseLayer");
-  if (status && (status === STATUS.selectionFailed || tool === "eyedropper")) message = t(status);
+  if (status && typeof status !== "string") {
+    const { selectionError } = status;
+    if (selectionError instanceof SelectionMaskSizeError) {
+      const { actual, expected } = selectionError;
+      message = t("canvas.tool.selectionSizeMismatch", {
+        actualWidth: actual.width, actualHeight: actual.height,
+        expectedWidth: expected.width, expectedHeight: expected.height,
+      });
+    } else message = t("canvas.tool.selectionFailed");
+  } else if (status && tool === "eyedropper") message = t(status);
 
   return (
     <>

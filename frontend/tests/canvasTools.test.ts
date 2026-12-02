@@ -100,6 +100,18 @@ describe("document masks", () => {
     expect(rows.slice(-2)).toEqual([[0, 0, 0], [255, 255, 0]]);
   });
 
+  it("starts and expires lasso edges at pixel-center boundaries", async () => {
+    const path = [
+      { x: 0, y: -1 }, { x: 2, y: -1 }, { x: 2, y: 0.5 }, { x: 4, y: 0.5 },
+      { x: 4, y: 2.5 }, { x: 1, y: 2.5 }, { x: 1, y: 5 }, { x: 0, y: 5 },
+    ];
+    const selection = await lassoSelection(path, 5, 4);
+    expect(selection).toMatchObject({ bounds: { x: 0, y: 0, width: 4, height: 4 }, areas: 1 });
+    expect(coverage(selection!.mask)).toEqual([
+      [255, 255, 255, 255, 0], [255, 255, 255, 255, 0], [255, 0, 0, 0, 0], [255, 0, 0, 0, 0],
+    ]);
+  });
+
   it("inverts coverage without filling holes, measures connected areas and validates decoded dimensions", async () => {
     const source = [0, 255, 0, 255, 32, 255, 0, 255, 0];
     const data = Uint8ClampedArray.from(source.flatMap((pixel) => [pixel, pixel, pixel, 255]));
@@ -238,6 +250,28 @@ describe("manual tools with a focused mock canvas host", () => {
     expect(host().selection).toBeNull();
     await act(async () => { key(viewport, "KeyD", "d", { ctrlKey: true }); });
     expect(setters.selection).toHaveBeenLastCalledWith(null);
+  });
+
+  it("reports the mismatched mask dimensions and keeps encoding failures distinct", async () => {
+    const { viewport, options, setters, change } = await mount("rect");
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const wrongSize = await rectSelection({ x: 0, y: 0 }, { x: 2, y: 3 }, 2, 3);
+    await act(async () => {
+      change({ selection: wrongSize });
+      viewport.focus();
+    });
+    await act(async () => { key(viewport, "KeyI", "I", { ctrlKey: true, shiftKey: true }); });
+    const status = options.querySelector('[role="status"]');
+    expect(status?.textContent).toContain("The selection mask is 2 × 3, but the canvas is 6 × 4. Clear the selection and select the area again.");
+    expect(error).toHaveBeenLastCalledWith(expect.objectContaining({
+      code: "canvas_mask_size_mismatch", actual: { width: 2, height: 3 }, expected: { width: 6, height: 4 },
+    }));
+
+    vi.mocked(HTMLCanvasElement.prototype.toBlob).mockImplementationOnce((callback) => callback(null));
+    await act(async () => { key(viewport, "KeyA", "a", { ctrlKey: true }); });
+    expect(status?.textContent).toBe("The selection could not be created. Try selecting again.");
+    expect(error).toHaveBeenLastCalledWith(expect.objectContaining({ message: "canvas_mask_encode_failed" }));
+    expect(setters.selection).not.toHaveBeenCalled();
   });
 
   it.each(["brush", "pan", "tab"])("handles a switch to %s during selection encoding", async (destination) => {
