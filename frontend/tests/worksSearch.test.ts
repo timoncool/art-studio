@@ -179,9 +179,11 @@ describe("works search state", () => {
   });
 
   it("invalidates requests in the typing gap and again on project changes", async () => {
-    const store = createWorksSearch({ alwaysOpen: true });
+    const onPage = vi.fn();
+    const store = createWorksSearch({ alwaysOpen: true, onPage });
     fetchMock.mockResolvedValueOnce(page([work("baseline", 2)], 2, facets(2)));
     await store.getState().search();
+    onPage.mockClear();
     const stale = pendingPage();
     const oldPage = store.getState().more();
     store.getState().setWords("  forest  ");
@@ -201,11 +203,13 @@ describe("works search state", () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(Object.fromEntries(request(3).url.searchParams)).toEqual({ limit: "60", q: "forest", project: "new", facets: "1" });
     expect(store.getState()).toMatchObject({ found: [work("new project", 5)], next: 5, facets: facets(3) });
+    expect(onPage).toHaveBeenCalledExactlyOnceWith([work("new project", 5)], expect.any(Number));
   });
 
   it("reports missing facets, coded HTTP failures and rejected fetches distinctly", async () => {
-    const store = createWorksSearch({ alwaysOpen: true });
-    fetchMock.mockResolvedValueOnce(page([]))
+    const onPage = vi.fn();
+    const store = createWorksSearch({ alwaysOpen: true, onPage });
+    fetchMock.mockResolvedValueOnce(page([{ ...work("missing-facets"), favorite: true }]))
       .mockResolvedValueOnce(json({ error: "bad_request", detail: "model: a list of nonempty values" }, 400))
       .mockResolvedValueOnce(json({ error: "library_index", detail: "index error" }, 500))
       .mockRejectedValueOnce(new TypeError("Failed to fetch"));
@@ -218,6 +222,7 @@ describe("works search state", () => {
       await store.getState().search();
       expect(store.getState()).toMatchObject({ phase: "failed", error: expected, facets: null });
     }
+    expect(onPage).not.toHaveBeenCalled();
   });
 
   it("reports the exact malformed field without publishing partial search results", async () => {
@@ -633,6 +638,38 @@ describe("works search state", () => {
     store.getState().reread();
     await vi.advanceTimersByTimeAsync(500);
     expect(store.getState().found).toEqual([updated]);
+  });
+
+  it("overlays a mark write on the pending refresh head but not on a newer tail request", async () => {
+    const onPage = vi.fn();
+    const store = createWorksSearch({ alwaysOpen: true, onPage });
+    const head = work("patch-head", 4);
+    const tail = work("patch-tail", 3);
+    const newest = work("patch-newest", 5);
+    const local = { favorite: true, disliked: false };
+    const patchedHead = { ...head, ...local };
+    const remoteTail = { ...tail, disliked: true };
+    fetchMock.mockResolvedValueOnce(page([head, tail], 3, facets(3)));
+    await store.getState().search();
+    onPage.mockClear();
+
+    const finishHead = pendingPage();
+    store.getState().reread();
+    await vi.advanceTimersByTimeAsync(500);
+    store.getState().patchMarks(head.id, local);
+    store.getState().patchMarks(tail.id, local);
+    expect(store.getState().found).toEqual([patchedHead, { ...tail, ...local }]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    fetchMock.mockResolvedValueOnce(page([remoteTail], 3));
+    finishHead(page([newest, head], 4, facets(4)));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(request(2).url.searchParams.get("before")).toBe("4");
+    expect(store.getState()).toMatchObject({ found: [newest, patchedHead, remoteTail], next: 3, phase: "ready" });
+    expect(onPage).toHaveBeenCalledTimes(2);
+    expect(onPage).toHaveBeenNthCalledWith(1, [newest, patchedHead], expect.any(Number));
+    expect(onPage).toHaveBeenNthCalledWith(2, [remoteTail], expect.any(Number));
   });
 });
 

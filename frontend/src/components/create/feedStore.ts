@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { art, ArtError, type Recipe, type Work } from "../../lib/art";
+import { art, ArtError, nextWorkMarkGeneration, type Recipe, type Work } from "../../lib/art";
 import { useCreate, type TaskView } from "./createStore";
 import {
   activeAfter, extendTo, extensionOf, viewingAfter, marksToFlip, mergedTasks, NO_SELECTION, pendingOf, pick, pruned, repeatRecipe, selectAll, similarRecipe, sizeOfWork, stepsOf, summaryOf, toggle, UNDO_MS, withoutWorks,
@@ -95,12 +95,13 @@ export const useFeed = create<FeedState>((set, get) => {
     const find = () => useCreate.getState().tasks.find((task) => task.units.some((unit) => unit.work === work));
     const known = find();
     if (known) return known;
+    const readGeneration = nextWorkMarkGeneration();
     const read = await fetchWork(work);
     if (!read) return null;
+    useCreate.getState().knowMarks([read], readGeneration);
     useCreate.setState((state) => ({
       tasks: mergedTasks(state.tasks, fromWorks([summaryOf(read)])),
       lineage: { ...state.lineage, [read.id]: { parent: read.parent?.work ?? null, operation: read.operation } },
-      marks: { ...state.marks, [read.id]: { favorite: read.favorite, disliked: read.disliked } },
     }));
     return find() ?? null;
   };

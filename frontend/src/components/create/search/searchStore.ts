@@ -35,6 +35,7 @@ const emptyResults = (): Pick<SearchStore, "found" | "facets" | "next" | "error"
   ({ found: [], facets: null, next: null, error: null, phase: "idle", viewing: null });
 type ReadKind = "search" | "more" | "refresh";
 type WorkMarks = Pick<WorkSummary, "favorite" | "disliked">;
+type MarkPatch = { marks: WorkMarks; generation: number };
 
 function searchError(problem: unknown, kind: ReadKind): SearchError {
   if (problem instanceof ArtError) {
@@ -140,7 +141,7 @@ export function createWorksSearch({ alwaysOpen, onPage }: { alwaysOpen: boolean;
     let refreshDue = false;
     let requestId = 0;
     let queryVersion = 0;
-    let active: { kind: ReadKind; done: Promise<boolean>; marks: Map<string, WorkMarks> } | null = null;
+    let active: { kind: ReadKind; done: Promise<boolean>; marks: Map<string, MarkPatch> } | null = null;
     let query: WorksQuery | null = null;
     let hasRange = false;
 
@@ -167,7 +168,7 @@ export function createWorksSearch({ alwaysOpen, onPage }: { alwaysOpen: boolean;
 
     const read = (kind: ReadKind, base: WorksQuery): Promise<boolean> => {
       const mine = ++requestId;
-      const marks = new Map<string, WorkMarks>();
+      const marks = new Map<string, MarkPatch>();
       const current = get();
       const polled = kind === "refresh";
       const loaded = polled && hasRange ? current.found.length : 0;
@@ -186,14 +187,15 @@ export function createWorksSearch({ alwaysOpen, onPage }: { alwaysOpen: boolean;
           return { error: { kind: "indexFailed", code: "works_missing_facets", detail: null } } as const;
         }
         const works = [...first.works];
-        const batches = [{ end: works.length, generation: first.generation }];
+        const batches = [{ start: 0, end: works.length, generation: first.generation }];
         let next = first.next;
         while (mine === requestId && next !== null) {
           if (revalidate ? boundary !== null && next <= boundary : works.length >= loaded) break;
           const remaining = loaded - works.length;
           const page = await readPage({ ...base, limit: remaining > 0 ? Math.min(MAX_PAGE_SIZE, remaining) : WORKS_PAGE_SIZE, before: next }, polled);
+          const start = works.length;
           works.push(...page.works);
-          batches.push({ end: works.length, generation: page.generation });
+          batches.push({ start, end: works.length, generation: page.generation });
           next = page.next;
         }
         if (boundary !== null) {
@@ -208,10 +210,12 @@ export function createWorksSearch({ alwaysOpen, onPage }: { alwaysOpen: boolean;
         if (mine !== requestId) return false;
         if (page.error) return fail(page.error);
         const { found, facets, viewing } = get();
-        const receivedWorks = page.works.map((work) => {
-          const patched = marks.get(work.id);
-          return patched ? { ...work, ...patched } : work;
-        });
+        const receivedWorks = page.batches.flatMap(({ start, end, generation }) =>
+          page.works.slice(start, end).map((work) => {
+            const patch = marks.get(work.id);
+            return patch && generation < patch.generation ? { ...work, ...patch.marks } : work;
+          }),
+        );
         const works = uniqueWorks(kind === "more" ? found : [], receivedWorks);
         if (kind !== "more") query = base;
         hasRange = true;
@@ -219,12 +223,10 @@ export function createWorksSearch({ alwaysOpen, onPage }: { alwaysOpen: boolean;
           found: works, next: page.next, facets: page.facets ?? facets, phase: "ready", error: null,
           viewing: kind === "more" ? viewing : viewingAfter(viewing, found, works),
         });
-        let start = 0;
-        for (const { end, generation } of page.batches) {
+        for (const { start, end, generation } of page.batches) {
           if (mine !== requestId) break;
           onPage?.(receivedWorks.slice(start, end), generation);
-          start = end;
-          if (start >= receivedWorks.length) break;
+          if (end >= receivedWorks.length) break;
         }
         return true;
       }, (problem: unknown) => {
@@ -331,7 +333,7 @@ export function createWorksSearch({ alwaysOpen, onPage }: { alwaysOpen: boolean;
         }
       },
       patchMarks: (id, marks) => {
-        active?.marks.set(id, marks);
+        active?.marks.set(id, { marks, generation: nextWorkMarkGeneration() });
         set((state) => {
           if (!state.found.some((work) => work.id === id)) return state;
           return { found: state.found.map((work) => work.id === id ? { ...work, ...marks } : work) };
