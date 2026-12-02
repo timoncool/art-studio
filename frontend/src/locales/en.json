@@ -106,7 +106,7 @@
     },
     "help": {
       "rollbackTitle": "Going back to an earlier version",
-      "rollbackBody": "Before an update changes the library index, the studio copies it beside itself as library.db.schema-N.bak (in the data folder, in its data subfolder) and never deletes the copy. To go back: close the studio, install the earlier version, delete library.db and the library.db-wal and library.db-shm files beside it, and rename the copy to library.db. The pictures and their records are not touched by an update."
+      "rollbackBody": "Before changing the library index, the studio saves a backup beside library.db, in the data subfolder of the studio’s data folder. The first backup for schema N is named library.db.schema-N.bak; later backups for that schema are numbered, for example library.db.schema-N-2.bak. The studio keeps them all. To go back, close the studio completely and install the earlier version without launching it. In the data subfolder, choose the backup made before the update you want to undo. Move library.db and any library.db-wal and library.db-shm files out of that subfolder. Copy the chosen backup to library.db, leaving the original backup in place, then start the earlier version. Updates do not change the pictures or their records."
     },
     "hub": {
       "engineFields": "Besides these, the report carries the seconds the engine took for each kind of work, the model set a picture ran on (the file names of its parts, never paths) and the language of the window.",

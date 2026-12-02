@@ -1,18 +1,38 @@
 //! The index of the library: one row per work, rebuilt from the sidecars when lost. What a person marked lives
 //! only here and a rescan never rewrites it.
 
-use std::path::Path;
+use std::fs::{self, File};
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusqlite::types::{FromSql, Value};
-use rusqlite::{params, params_from_iter, Connection, OptionalExtension, TransactionBehavior};
-use serde::Serialize;
+use rusqlite::{ffi, params, params_from_iter, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
+use serde::{Deserialize, Serialize};
 
 use super::files;
 use super::work::{LibraryError, Summary, Work};
 
 const SCHEMA: i32 = 4;
 pub(super) const FILE: &str = "library.db";
+const PENDING_BACKUP: &str = "library.db.backup-pending";
+
+#[derive(Deserialize, Serialize)]
+struct PendingBackup {
+    schema: i32,
+    number: u64,
+}
+
+impl PendingBackup {
+    fn path(&self, data: &Path) -> PathBuf {
+        let Self { schema, number } = self;
+        if *number == 1 {
+            data.join(format!("{FILE}.schema-{schema}.bak"))
+        } else {
+            data.join(format!("{FILE}.schema-{schema}-{number}.bak"))
+        }
+    }
+}
 
 fn failed(error: rusqlite::Error) -> LibraryError {
     LibraryError::Index(error.to_string())
@@ -22,16 +42,122 @@ fn version(conn: &Connection) -> Result<i32, LibraryError> {
     conn.pragma_query_value(None, "user_version", |row| row.get(0)).map_err(failed)
 }
 
-fn connect(path: &Path) -> Result<Connection, LibraryError> {
-    let conn = Connection::open(path).map_err(failed)?;
-    conn.busy_timeout(Duration::from_secs(5)).map_err(failed)?;
-    conn.pragma_update(None, "journal_mode", "WAL").map_err(failed)?;
-    Ok(conn)
+fn backup_hash(path: &Path) -> Result<blake3::Hash, LibraryError> {
+    let file = File::open(path).map_err(|error| super::io(path, error))?;
+    let mut hasher = blake3::Hasher::new();
+    hasher.update_reader(file).map_err(|error| super::io(path, error))?;
+    Ok(hasher.finalize())
 }
 
-fn migrate(conn: &Connection, works: &Path) -> Result<(), LibraryError> {
-    let conn = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate).map_err(failed)?;
-    let from = version(&conn)?;
+#[cfg(windows)]
+fn persist_backup(mut snapshot: tempfile::TempPath, path: &Path) -> Result<(), tempfile::PathPersistError> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        MoveFileExW, SetFileAttributesW, FILE_ATTRIBUTE_NORMAL, MOVEFILE_WRITE_THROUGH,
+    };
+
+    let source: Vec<u16> = snapshot.as_os_str().encode_wide().chain([0]).collect();
+    let destination: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // The paths are canonicalized and both NUL-terminated buffers outlive the calls.
+    let moved = unsafe {
+        SetFileAttributesW(source.as_ptr(), FILE_ATTRIBUTE_NORMAL) != 0
+            && MoveFileExW(source.as_ptr(), destination.as_ptr(), MOVEFILE_WRITE_THROUGH) != 0
+    };
+    if !moved {
+        return Err(tempfile::PathPersistError { error: std::io::Error::last_os_error(), path: snapshot });
+    }
+    snapshot.disable_cleanup(true);
+    Ok(())
+}
+
+fn backup(data: &Path, source: &Path, schema: i32) -> Result<(), LibraryError> {
+    #[cfg(windows)]
+    let backup_directory = data.canonicalize().map_err(|error| super::io(data, error))?;
+    #[cfg(not(windows))]
+    let backup_directory = data;
+    let pending_path = backup_directory.join(PENDING_BACKUP);
+    let pending: Option<PendingBackup> = match fs::read(&pending_path) {
+        Ok(bytes) => Some(serde_json::from_slice(&bytes).map_err(|error| super::io(&pending_path, error))?),
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => return Err(super::io(&pending_path, error)),
+    };
+    let snapshot = tempfile::NamedTempFile::new_in(&backup_directory).map_err(|error| super::io(data, error))?;
+
+    // The migration transaction holds the write lock; the backup must read committed pages, including WAL data.
+    let reader = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(failed)?;
+    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE;
+    #[cfg(windows)]
+    let destination = Connection::open_with_flags_and_vfs(snapshot.path(), flags, "win32-longpath");
+    #[cfg(not(windows))]
+    let destination = Connection::open_with_flags(snapshot.path(), flags);
+    let destination = destination.map_err(|error| super::io(snapshot.path(), error))?;
+    let (step, finish) = unsafe {
+        // Both connections stay alive and the destination is never accessed until the backup handle is finished.
+        let handle = destination.handle();
+        let copy = ffi::sqlite3_backup_init(handle, c"main".as_ptr(), reader.handle(), c"main".as_ptr());
+        if copy.is_null() {
+            return Err(super::io(snapshot.path(), ffi::Error::new(ffi::sqlite3_extended_errcode(handle))));
+        }
+        let step = ffi::sqlite3_backup_step(copy, -1);
+        let finish = ffi::sqlite3_backup_finish(copy);
+        (step, finish)
+    };
+    if step != ffi::SQLITE_DONE {
+        return Err(super::io(snapshot.path(), ffi::Error::new(step)));
+    }
+    if finish != ffi::SQLITE_OK {
+        return Err(super::io(snapshot.path(), ffi::Error::new(finish)));
+    }
+    let copied_schema = version(&destination).map_err(|error| super::io(snapshot.path(), error))?;
+    if copied_schema != schema {
+        return Err(super::io(snapshot.path(), format!("expected schema {schema}, copied {copied_schema}")));
+    }
+    let mode: String = destination
+        .query_row("PRAGMA journal_mode=DELETE", [], |row| row.get(0))
+        .map_err(|error| super::io(snapshot.path(), error))?;
+    if mode != "delete" {
+        return Err(super::io(snapshot.path(), format!("backup retained journal mode {mode}")));
+    }
+    destination.close().map_err(|(_, error)| super::io(snapshot.path(), error))?;
+    let reuse = match pending {
+        Some(pending) if pending.schema == schema => {
+            let path = pending.path(backup_directory.as_ref());
+            backup_hash(&path)? == backup_hash(snapshot.path())?
+        }
+        _ => false,
+    };
+    if !reuse {
+        snapshot.as_file().sync_all().map_err(|error| super::io(snapshot.path(), error))?;
+        let mut snapshot = snapshot.into_temp_path();
+        let mut pending = PendingBackup { schema, number: 1 };
+        loop {
+            let path = pending.path(data);
+            let destination = pending.path(backup_directory.as_ref());
+            #[cfg(windows)]
+            let persisted = persist_backup(snapshot, &destination);
+            #[cfg(not(windows))]
+            let persisted = snapshot.persist_noclobber(destination);
+            match persisted {
+                Ok(()) => break,
+                Err(error)
+                    if error.error.kind() == ErrorKind::AlreadyExists
+                        && path.symlink_metadata().map_err(|error| super::io(&path, error))?.is_file() =>
+                {
+                    snapshot = error.path;
+                    pending.number += 1;
+                }
+                Err(error) => return Err(super::io(&path, error.error)),
+            }
+        }
+        let bytes = serde_json::to_vec(&pending).map_err(|error| super::io(&pending_path, error))?;
+        crate::platform::fs::write_atomic(&pending_path, &bytes).map_err(LibraryError::Io)?;
+    }
+    #[cfg(unix)]
+    File::open(data).and_then(|directory| directory.sync_all()).map_err(|error| super::io(data, error))?;
+    Ok(())
+}
+
+fn migrate(conn: &Connection, works: &Path, from: i32) -> Result<(), LibraryError> {
     if from < 1 {
         conn.execute_batch(
             "CREATE TABLE works (
@@ -62,10 +188,10 @@ fn migrate(conn: &Connection, works: &Path) -> Result<(), LibraryError> {
         conn.execute_batch("ALTER TABLE works ADD COLUMN purpose TEXT;").map_err(failed)?;
     }
     if from < 4 {
-        add_text_index(&conn, works)?;
+        add_text_index(conn, works)?;
         conn.pragma_update(None, "user_version", SCHEMA).map_err(failed)?;
     }
-    conn.commit().map_err(failed)
+    Ok(())
 }
 
 /// The contentless index stores only search terms: the original text lives in the works row and recipe.
@@ -109,24 +235,30 @@ pub(super) fn open(data: &Path, works: &Path) -> Result<Connection, LibraryError
     std::fs::create_dir_all(data).map_err(|error| LibraryError::Io(format!("{}: {error}", data.display())))?;
     let path = data.join(FILE);
     let existed = path.is_file();
-    let mut conn = connect(&path)?;
-    let found = version(&conn)?;
+    let mut conn = Connection::open(&path).map_err(failed)?;
+    conn.busy_timeout(Duration::from_secs(5)).map_err(failed)?;
+    let mut found = version(&conn)?;
+    if found < SCHEMA {
+        let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(failed)?;
+        found = version(&transaction)?;
+        if found < SCHEMA {
+            if found > 0 {
+                backup(data, &path, found)?;
+            }
+            migrate(&transaction, works, found)?;
+        }
+        transaction.commit().map_err(failed)?;
+    }
     if found > SCHEMA {
         return Err(LibraryError::Index(format!("{}: written by a newer version of the program (schema {found})", path.display())));
     }
-    if found < SCHEMA {
-        if existed && found > 0 {
-            let busy: i32 = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0)).map_err(failed)?;
-            if busy != 0 {
-                return Err(LibraryError::Index(format!("{}: could not checkpoint the database for the schema backup", path.display())));
-            }
-            drop(conn);
-            let copy = data.join(format!("{FILE}.schema-{found}.bak"));
-            std::fs::copy(&path, &copy).map_err(|error| LibraryError::Io(format!("{}: {error}", copy.display())))?;
-            conn = connect(&path)?;
+    let pending_path = data.join(PENDING_BACKUP);
+    if let Err(error) = fs::remove_file(&pending_path) {
+        if error.kind() != ErrorKind::NotFound {
+            return Err(super::io(&pending_path, error));
         }
-        migrate(&conn, works)?;
     }
+    conn.pragma_update(None, "journal_mode", "WAL").map_err(failed)?;
     if !existed {
         let rebuilt = rescan(&conn, works)?;
         if rebuilt > 0 {
@@ -393,6 +525,142 @@ pub(super) fn list(conn: &Connection, query: &Query) -> Result<(Vec<Summary>, Op
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn schema_one(path: &Path) {
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE works (n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL,
+                file TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, prompt TEXT NOT NULL, operation TEXT NOT NULL,
+                model TEXT NOT NULL, seed INTEGER NOT NULL, parent TEXT, task TEXT, project TEXT, favorite INTEGER NOT NULL DEFAULT 0);
+             INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed)
+                VALUES ('first', 1, 'day/0001-kite.png', 8, 8, 'kite', 'create', 'mock', 5);
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+    }
+
+    fn assert_schema_one(path: &Path, sentinel: &str) {
+        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        assert_eq!(version(&conn).unwrap(), 1);
+        assert_eq!(conn.query_row("SELECT id FROM works", [], |row| row.get::<_, String>(0)).unwrap(), sentinel);
+    }
+
+    #[test]
+    fn repeated_migrations_keep_each_snapshot_of_the_same_schema() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join(FILE);
+        let works = root.path().join("works");
+        let first = root.path().join(format!("{FILE}.schema-1.bak"));
+        let second = root.path().join(format!("{FILE}.schema-1-2.bak"));
+
+        schema_one(&path);
+        assert_eq!(version(&open(root.path(), &works).unwrap()).unwrap(), SCHEMA);
+        assert_schema_one(&first, "first");
+
+        std::fs::copy(&first, &path).unwrap();
+        let restored = Connection::open(&path).unwrap();
+        restored.pragma_update(None, "journal_mode", "WAL").unwrap();
+        restored.execute("UPDATE works SET id = 'second'", []).unwrap();
+        assert!(root.path().join(format!("{FILE}-wal")).metadata().unwrap().len() > 32);
+        assert_eq!(version(&open(root.path(), &works).unwrap()).unwrap(), SCHEMA);
+        assert_schema_one(&first, "first");
+        assert_schema_one(&second, "second");
+        let snapshot = Connection::open_with_flags(&second, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let mode: String = snapshot.pragma_query_value(None, "journal_mode", |row| row.get(0)).unwrap();
+        assert_eq!(mode, "delete");
+    }
+
+    #[test]
+    fn failed_migration_retries_reuse_only_the_matching_pending_backup() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path();
+        let source = data.join(FILE);
+        let works = data.join("works");
+        let recipe = works.join("day/0001-kite.json");
+        fs::create_dir_all(recipe.parent().unwrap()).unwrap();
+        fs::write(&recipe, "{").unwrap();
+        schema_one(&source);
+        let first = data.join(format!("{FILE}.schema-1.bak"));
+        let second = data.join(format!("{FILE}.schema-1-2.bak"));
+        let third = data.join(format!("{FILE}.schema-1-3.bak"));
+
+        for _ in 0..2 {
+            assert!(open(data, &works).unwrap_err().detail().contains(&recipe.display().to_string()));
+            assert_schema_one(&source, "first");
+            assert_schema_one(&first, "first");
+            assert!(!second.exists());
+        }
+
+        let old = Connection::open(&source).unwrap();
+        old.pragma_update(None, "journal_mode", "WAL").unwrap();
+        old.execute("UPDATE works SET id = 'second'", []).unwrap();
+        for _ in 0..2 {
+            assert!(open(data, &works).unwrap_err().detail().contains(&recipe.display().to_string()));
+            assert_schema_one(&first, "first");
+            assert_schema_one(&second, "second");
+            assert!(!third.exists());
+        }
+        fs::remove_file(&recipe).unwrap();
+        assert_eq!(version(&open(data, &works).unwrap()).unwrap(), SCHEMA);
+        assert!(!third.exists());
+        drop(old);
+
+        fs::copy(&second, &source).unwrap();
+        assert_eq!(version(&open(data, &works).unwrap()).unwrap(), SCHEMA);
+        assert_schema_one(&second, "second");
+        assert_schema_one(&third, "second");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_backup_name_beyond_max_path_can_be_published() {
+        use std::os::windows::ffi::OsStrExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let root_len = root.path().as_os_str().encode_wide().count();
+        let data = root.path().join("d".repeat(239 - root_len));
+        let source = data.join(FILE);
+        let backup = data.join(format!("{FILE}.schema-1.bak"));
+        assert!(source.as_os_str().encode_wide().count() < 260);
+        assert!(backup.as_os_str().encode_wide().count() > 260);
+        std::fs::create_dir(&data).unwrap();
+        schema_one(&source);
+
+        assert_eq!(version(&open(&data, &data.join("works")).unwrap()).unwrap(), SCHEMA);
+        let restored = root.path().join(FILE);
+        std::fs::copy(&backup, &restored).unwrap();
+        assert_schema_one(&restored, "first");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_non_utf8_data_directory_can_be_backed_up_and_migrated() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join(OsStr::from_bytes(b"data-\xff"));
+        std::fs::create_dir(&data).unwrap();
+        schema_one(&data.join(FILE));
+
+        assert_eq!(version(&open(&data, &data.join("works")).unwrap()).unwrap(), SCHEMA);
+        assert_schema_one(&data.join(format!("{FILE}.schema-1.bak")), "first");
+    }
+
+    #[test]
+    fn a_refused_backup_destination_leaves_the_old_index_untouched() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join(FILE);
+        let refused = root.path().join(format!("{FILE}.schema-1.bak"));
+        schema_one(&path);
+        let before = std::fs::read(&path).unwrap();
+        std::fs::create_dir(&refused).unwrap();
+
+        let result = open(root.path(), &root.path().join("works"));
+        assert!(matches!(result, Err(LibraryError::Io(message)) if message.contains(&refused.display().to_string())));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_schema_one(&path, "first");
+    }
 
     #[test]
     fn indexed_page_cursors_serialize_and_survive_boundary_deletion() {
