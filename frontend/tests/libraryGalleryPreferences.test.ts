@@ -5,7 +5,8 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LibraryScreen from "../src/components/library/LibraryScreen";
 import { galleryThumbWidth } from "../src/components/library/galleryPreferences";
-import { art, type IndexedWork } from "../src/lib/art";
+import { useLibrarySearch } from "../src/components/library/librarySearch";
+import { art, type IndexedWork, type WorksPage } from "../src/lib/art";
 import en from "../src/locales/en.json";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -22,11 +23,16 @@ function work(id: string, n: number, width: number, height: number): IndexedWork
 const portrait = work("portrait", 2, 600, 1200);
 const panorama = work("panorama", 1, 1600, 400);
 
+function searchPage(works: IndexedWork[], next: number | null = null): WorksPage {
+  return { works, next, facets: { total: works.length, model: [], operation: [], project: [], favorite: [], disliked: [] } };
+}
+
 describe("Library gallery preferences", () => {
   let host: HTMLDivElement;
   let root: Root | undefined;
 
   beforeEach(() => {
+    useLibrarySearch.setState(useLibrarySearch.getInitialState());
     localStorage.clear();
     vi.stubGlobal("devicePixelRatio", 2);
     host = document.createElement("div");
@@ -72,7 +78,7 @@ describe("Library gallery preferences", () => {
   }
 
   it("changes the existing tiles, keeps source dimensions and focus, and restores the selection on reentry", async () => {
-    const list = vi.spyOn(art, "works").mockResolvedValue({ works: [portrait, panorama], next: null });
+    const list = vi.spyOn(art, "works").mockResolvedValue(searchPage([portrait, panorama]));
     await mount();
 
     const [first, second] = tiles();
@@ -93,7 +99,7 @@ describe("Library gallery preferences", () => {
     expect(grid().dataset.aspect).toBe("natural");
     expect(grid().style.getPropertyValue("--lb-tile-size")).toBe("256px");
     expect(images.map((image) => image.src)).toEqual([art.thumbUrl("portrait", 768), art.thumbUrl("panorama", 768)]);
-    expect(list.mock.calls).toEqual([[{ limit: 60, before: undefined }]]);
+    expect(list.mock.calls).toEqual([[{ limit: 60, facets: true }, false]]);
 
     act(() => root?.unmount());
     await mount();
@@ -101,7 +107,7 @@ describe("Library gallery preferences", () => {
   });
 
   it("keeps the work open through a view change and returns focus to its tile on Escape", async () => {
-    const list = vi.spyOn(art, "works").mockResolvedValue({ works: [portrait, panorama], next: null });
+    const list = vi.spyOn(art, "works").mockResolvedValue(searchPage([portrait, panorama]));
     vi.spyOn(art, "work").mockResolvedValue({
       ...panorama, file: "panorama.png", recipe: { model: panorama.model },
       origin: { engine: "test", engine_version: "", model: panorama.model, family: "", place: "", seed: 1, settings: {} },
@@ -128,7 +134,7 @@ describe("Library gallery preferences", () => {
     async (bad) => {
       localStorage.setItem(STORAGE_KEY, bad);
       const report = vi.spyOn(console, "error").mockImplementation(() => {});
-      vi.spyOn(art, "works").mockResolvedValue({ works: [portrait], next: null });
+      vi.spyOn(art, "works").mockResolvedValue(searchPage([portrait]));
       await mount();
       expect([sizeSelect().value, aspectSelect().value]).toEqual(["192", "square"]);
       expect(report).toHaveBeenCalled();
@@ -141,7 +147,7 @@ describe("Library gallery preferences", () => {
       getItem() { throw new Error("reading disabled"); },
       setItem() { throw new Error("writing disabled"); },
     });
-    vi.spyOn(art, "works").mockResolvedValue({ works: [portrait], next: null });
+    vi.spyOn(art, "works").mockResolvedValue(searchPage([portrait]));
     await mount();
     expect([sizeSelect().value, aspectSelect().value]).toEqual(["192", "square"]);
     await setOption(sizeSelect(), "512");
@@ -151,19 +157,20 @@ describe("Library gallery preferences", () => {
 
   it("replays the failed cursor after a preferences change", async () => {
     const list = vi.spyOn(art, "works")
-      .mockResolvedValueOnce({ works: [portrait], next: 2 })
+      .mockResolvedValueOnce(searchPage([portrait], 2))
       .mockRejectedValueOnce(new Error("page failed"))
       .mockResolvedValueOnce({ works: [panorama], next: null });
     await mount();
-    const more = host.querySelector<HTMLButtonElement>(".lb-more")!;
+    const action = (text: string) => Array.from(host.querySelectorAll("button")).find((button) => button.textContent === text);
+    const more = action(en.create.search.showMore)!;
     await act(async () => more.click());
     expect(host.querySelector('[role="alert"]')).toBeTruthy();
-    expect(host.querySelector(".lb-more")).toBe(more);
+    expect(action(en.create.search.retry)).toBe(more);
 
     await setOption(sizeSelect(), "96");
     await act(async () => more.click());
     expect(list.mock.calls).toEqual([
-      [{ limit: 60, before: undefined }], [{ limit: 60, before: 2 }], [{ limit: 60, before: 2 }],
+      [{ limit: 60, facets: true }, false], [{ limit: 60, before: 2 }, false], [{ limit: 60, before: 2 }, false],
     ]);
     expect(tiles().map((tile) => tile.getAttribute("aria-label"))).toEqual(["portrait", "panorama"]);
   });

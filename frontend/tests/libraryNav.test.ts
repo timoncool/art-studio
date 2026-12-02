@@ -2,9 +2,10 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LibraryScreen from "../src/components/library/LibraryScreen";
 import { showInLibrary, useLibraryNav } from "../src/components/library/libraryNav";
+import { useLibrarySearch } from "../src/components/library/librarySearch";
 import type { LightboxProps } from "../src/components/viewer/Lightbox";
 import { art, type IndexedWork, type WorksPage } from "../src/lib/art";
 import { WORKS_CHANGED } from "../src/lib/mcpBridge";
@@ -27,6 +28,10 @@ let host: HTMLDivElement;
 function work(id: string, n: number): IndexedWork {
   return { id, n, prompt: id, width: 512, height: 512, seed: n, model: "test", operation: "create",
     created_at: n, parent: null, task: null, favorite: false, disliked: false };
+}
+
+function searchPage(works: IndexedWork[], next: number | null = null): WorksPage {
+  return { works, next, facets: { total: works.length, model: [], operation: [], project: [], favorite: [], disliked: [] } };
 }
 
 function pendingPage() {
@@ -53,10 +58,16 @@ const click = (button: HTMLButtonElement | undefined | null) => act(async () => 
 const tile = (id: string) => host.querySelector<HTMLButtonElement>(`.lb-tile[aria-label="${id}"]`);
 const action = (name: string) => Array.from(host.querySelectorAll("button")).find((button) => button.textContent === name);
 
+beforeEach(() => {
+  useLibrarySearch.setState(useLibrarySearch.getInitialState());
+  vi.useFakeTimers();
+});
+
 afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
   host?.remove();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -77,20 +88,23 @@ describe("viewing work through gallery updates", () => {
     const a = work("a", 2);
     const b = work("b", 1);
     vi.spyOn(art, "works")
-      .mockResolvedValueOnce({ works: [a], next: 2 })
+      .mockResolvedValueOnce(searchPage([a], 2))
       .mockResolvedValueOnce({ works: [b], next: null })
       .mockRejectedValueOnce(new Error("list failure"))
-      .mockResolvedValueOnce({ works: [a], next: 2 });
+      .mockResolvedValueOnce(searchPage([a], 2));
     await mount();
-    await click(action("Show more"));
+    await click(action(en.create.search.showMore));
     await click(tile("b"));
 
-    await act(async () => window.dispatchEvent(new CustomEvent(WORKS_CHANGED, { detail: { changed: "works" } })));
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent(WORKS_CHANGED, { detail: { changed: "works" } }));
+      await vi.advanceTimersByTimeAsync(500);
+    });
     expect(viewing()).toBe("b");
     expect(gallery()).toEqual(["a", "b"]);
     expect(host.querySelector('[role="alert"]')).toBeTruthy();
 
-    await click(action("Try again"));
+    await click(action(en.create.search.retry));
     expect(viewing()).toBe("b");
     expect(gallery()).toEqual(["a"]);
     await click(action("Close"));
@@ -110,7 +124,7 @@ describe("viewing work through gallery updates", () => {
     showInLibrary("b");
     await mount();
     expect(viewing()).toBe("b");
-    await act(async () => page.resolve({ works: [a, b], next: null }));
+    await act(async () => page.resolve(searchPage([a, b])));
     expect(host.querySelector("[data-viewing]")?.getAttribute("data-items")).toBe("a,b");
   });
 
@@ -118,18 +132,18 @@ describe("viewing work through gallery updates", () => {
     const a = work("a", 2);
     const b = work("b", 1);
     const list = vi.spyOn(art, "works")
-      .mockResolvedValueOnce({ works: [a], next: 2 })
+      .mockResolvedValueOnce(searchPage([a], 2))
       .mockRejectedValueOnce(new Error("page failure"))
       .mockResolvedValueOnce({ works: [b], next: null });
     await mount();
-    const more = action("Show more");
+    const more = action(en.create.search.showMore);
     more?.focus();
     await click(more);
     expect(gallery()).toEqual(["a"]);
-    expect(action("Try again")).toBe(more);
+    expect(action(en.create.search.retry)).toBe(more);
     expect(document.activeElement).toBe(more);
     await click(more);
-    expect(list).toHaveBeenLastCalledWith({ limit: 60, before: 2 });
+    expect(list).toHaveBeenLastCalledWith({ limit: 60, before: 2 }, false);
     expect(gallery()).toEqual(["a", "b"]);
   });
 
@@ -138,16 +152,19 @@ describe("viewing work through gallery updates", () => {
     const b = work("b", 1);
     const refresh = pendingPage();
     vi.spyOn(art, "works")
-      .mockResolvedValueOnce({ works: [a, b], next: null })
+      .mockResolvedValueOnce(searchPage([a, b]))
       .mockReturnValueOnce(refresh.promise);
     vi.spyOn(art, "deleteWork").mockResolvedValueOnce({ deleted: "a" });
     await mount();
-    await act(async () => window.dispatchEvent(new CustomEvent(WORKS_CHANGED, { detail: { changed: "works" } })));
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent(WORKS_CHANGED, { detail: { changed: "works" } }));
+      await vi.advanceTimersByTimeAsync(500);
+    });
     await click(tile("a"));
     expect(viewing()).toBe("a");
     await click(action("Move to the trash"));
     expect(viewing()).toBe("b");
-    await act(async () => refresh.resolve({ works: [a, b], next: null }));
+    await act(async () => refresh.resolve(searchPage([a, b])));
     expect(viewing()).toBe("b");
     expect(gallery()).toEqual(["b"]);
   });
@@ -156,7 +173,7 @@ describe("viewing work through gallery updates", () => {
     const a = work("a", 3);
     const b = work("b", 2);
     const c = work("c", 1);
-    vi.spyOn(art, "works").mockResolvedValue({ works: [a, b, c], next: null });
+    vi.spyOn(art, "works").mockResolvedValue(searchPage([a, b, c]));
     vi.spyOn(art, "deleteWork")
       .mockRejectedValueOnce(new Error("delete failure"))
       .mockResolvedValueOnce({ deleted: "b" })

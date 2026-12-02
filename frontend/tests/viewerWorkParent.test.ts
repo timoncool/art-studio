@@ -2,8 +2,9 @@ import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LibraryScreen from "../src/components/library/LibraryScreen";
+import { useLibrarySearch } from "../src/components/library/librarySearch";
 import Details from "../src/components/viewer/Details";
 import type { LightboxProps } from "../src/components/viewer/Lightbox";
 import { itemOfWork } from "../src/components/viewer/lightboxLogic";
@@ -69,6 +70,10 @@ async function click(target?: HTMLButtonElement | null) {
   await act(async () => target!.click());
 }
 
+const facets = { total: 1, model: [], operation: [], project: [], favorite: [], disliked: [] };
+
+beforeEach(() => useLibrarySearch.setState(useLibrarySearch.getInitialState()));
+
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = undefined;
@@ -78,7 +83,7 @@ afterEach(async () => {
 
 describe("source work in the Details panel", () => {
   it("opens the exact source outside the gallery page and returns focus to the opening tile", async () => {
-    vi.spyOn(art, "works").mockResolvedValue({ works: [indexed(childId, 1)], next: 1 });
+    vi.spyOn(art, "works").mockResolvedValue({ works: [indexed(childId, 1)], next: 1, facets });
     const read = vi.spyOn(art, "work").mockImplementation(async (id) => id === childId ? whole(id, parent) : whole(id));
     const gallery = createElement(LibraryScreen);
     const render = await mount();
@@ -118,7 +123,7 @@ describe("source work in the Details panel", () => {
   });
 
   it("routes a removed source to the Library's existing read error", async () => {
-    vi.spyOn(art, "works").mockResolvedValue({ works: [indexed(childId, 1)], next: null });
+    vi.spyOn(art, "works").mockResolvedValue({ works: [indexed(childId, 1)], next: null, facets });
     vi.spyOn(art, "work").mockResolvedValueOnce(whole(childId, parent)).mockRejectedValueOnce(new Error("removed"));
     const gallery = createElement(LibraryScreen);
     const render = await mount();
