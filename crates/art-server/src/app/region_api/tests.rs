@@ -158,8 +158,10 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     assert_eq!(rgba(&state, repeated_id), rgba(&state, &saved.id));
 
     let mut edge = Pixels::filled(SIDE, SIDE, 4, 255);
-    for row in edge.data.chunks_exact_mut(SIDE as usize * 4) {
-        for pixel in row.chunks_exact_mut(4).take(65) {
+    let (rows, _) = edge.data.as_chunks_mut::<{ SIDE as usize * 4 }>();
+    for row in rows {
+        let (pixels, _) = row.as_chunks_mut::<4>();
+        for pixel in pixels.iter_mut().take(65) {
             pixel[..3].fill(0);
         }
     }
