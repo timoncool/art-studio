@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readdir, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+
+const script = fileURLToPath(new URL('./verify-release-assets.mjs', import.meta.url));
+const version = '1.0.0';
+const installer = 'Art.Studio_1.0.0_x64-setup.exe';
+const portable = 'Art-Studio-1.0.0-portable-windows-x64.zip';
+const dmg = 'Art Studio_1.0.0_aarch64.dmg';
+const appimage = 'Art Studio_1.0.0_amd64.AppImage';
+const plugin = 'Animation-macOS-ARM.tar.gz';
+const inventoryName = 'components.json';
+const sumsName = 'SHA256SUMS.txt';
+const components = {
+  'art-trainer-cpu/windows-x86_64': 'art-trainer-cpu-1.0.0-windows-x86_64.zip',
+  'art-trainer-cuda/windows-x86_64': 'art-trainer-cuda-1.0.0-windows-x86_64.zip',
+  'art-trainer-cpu/linux-x86_64': 'art-trainer-cpu-1.0.0-linux-x86_64.tar.gz',
+  'art-trainer-cuda/linux-x86_64': 'art-trainer-cuda-1.0.0-linux-x86_64.tar.gz',
+  'art-trainer-cpu/macos-aarch64': 'art-trainer-cpu-1.0.0-macos-aarch64.tar.gz',
+  'art-trainer-mlx/macos-aarch64': 'art-trainer-mlx-1.0.0-macos-aarch64.tar.gz',
+  'art-plugin-animation/windows-x86_64': 'art-plugin-animation-1.0.0-windows-x86_64.zip',
+  'art-plugin-animation/linux-x86_64': 'art-plugin-animation-1.0.0-linux-x86_64.tar.gz',
+  'art-plugin-animation/macos-aarch64': plugin,
+};
+const names = [
+  installer,
+  installer + '.sig',
+  portable,
+  'Art Studio_1.0.0_amd64.deb',
+  appimage,
+  dmg,
+  ...Object.values(components),
+  'latest.json',
+];
+
+function run(directory, mode) {
+  const result = spawnSync(process.execPath,
+    [script, mode, '--staging', directory, '--version', version, '--component-inventory', join(directory, inventoryName)],
+    { encoding: 'utf8' });
+  if (result.error) throw result.error;
+  return result;
+}
+
+function verifySuccess(result) {
+  assert.equal(result.status, 0, result.stderr);
+}
+
+async function fixture(t) {
+  const directory = await mkdtemp(join(tmpdir(), 'art-release-assets-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const path = (name) => join(directory, name);
+  const updates = {
+    version,
+    platforms: Object.fromEntries(['windows-x86_64', 'windows-x86_64-nsis'].map((platform) => [
+      platform,
+      {
+        url: 'https://github.com/timoncool/art-studio/releases/download/v1.0.0/' + installer,
+        signature: 'fixture-signature',
+      },
+    ])),
+  };
+  async function writeUpdater() {
+    await writeFile(path('latest.json'), JSON.stringify(updates));
+  }
+  await Promise.all(names.filter((name) => name !== 'latest.json').map((name) =>
+    writeFile(path(name), name.endsWith('.sig') ? 'fixture-signature\r\n' : 'synthetic: ' + name)));
+  await writeUpdater();
+  const inventory = { ...components };
+  const writeInventory = () => writeFile(path(inventoryName), JSON.stringify(inventory));
+  await writeInventory();
+  return { directory, path, updates, writeUpdater, inventory, writeInventory };
+}
+
+async function line(path, name) {
+  return createHash('sha256').update(await readFile(path(name))).digest('hex') + ' *' + name + '\n';
+}
+
+test('writes complete sorted binary-mode checksums and checks without changing staging', async (t) => {
+  const { directory, path } = await fixture(t);
+  await writeFile(path('build.log'), 'unrelated file');
+  const missing = run(directory, '--check');
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /SHA256SUMS.txt: missing/);
+  await assert.rejects(stat(path(sumsName)), { code: 'ENOENT' });
+
+  verifySuccess(run(directory, '--write-checksums'));
+  const expected = (await Promise.all([...names].sort().map((name) => line(path, name)))).join('');
+  assert.equal(await readFile(path(sumsName), 'utf8'), expected);
+  const entries = await readdir(directory);
+  const before = await Promise.all(entries.map(async (name) => [await readFile(path(name)), (await stat(path(name))).mtimeMs]));
+  verifySuccess(run(directory, '--check'));
+  verifySuccess(run(directory, '--write-checksums'));
+  assert.deepEqual(await readdir(directory), entries);
+  assert.deepEqual(await Promise.all(entries.map(async (name) => [await readFile(path(name)), (await stat(path(name))).mtimeMs])), before);
+});
+
+test('accepts real Docker export names and expands a matching Windows builder checksum file', async (t) => {
+  const { directory, path } = await fixture(t);
+  const exports = [
+    ['Art Studio_1.0.0_amd64.deb', 'Art-Studio-1.0.0-linux-amd64-experimental.deb'],
+    [appimage, 'Art-Studio-1.0.0-linux-x86_64-experimental.AppImage'],
+  ];
+  for (const [raw, exported] of exports) {
+    await writeFile(path(exported), await readFile(path(raw)));
+    await unlink(path(raw));
+  }
+
+  const legacy = await line(path, installer) + await line(path, portable);
+  await writeFile(path(sumsName), legacy.replace(/^./, (character) => character === '0' ? '1' : '0'));
+  const corruptLegacy = await readFile(path(sumsName));
+  const invalid = run(directory, '--write-checksums');
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /differs from the computed checksums/);
+  assert.deepEqual(await readFile(path(sumsName)), corruptLegacy);
+
+  await writeFile(path(sumsName), legacy);
+  assert.equal(run(directory, '--check').status, 1);
+  assert.equal(await readFile(path(sumsName), 'utf8'), legacy);
+  verifySuccess(run(directory, '--write-checksums'));
+  verifySuccess(run(directory, '--check'));
+  const computed = await readFile(path(sumsName), 'utf8');
+  for (const [, exported] of exports) assert.ok(computed.includes(' *' + exported + '\n'));
+});
+
+const invalidCases = [
+  ['corrupt package', async ({ path }) => writeFile(path(appimage), 'changed bytes'), /computed checksums/],
+  ['missing Apple Silicon DMG', async ({ path }) => unlink(path(dmg)), /Apple Silicon DMG/],
+  ['second AppImage', async ({ path }) => writeFile(path('Art-Studio-1.0.0-linux-x86_64-experimental.AppImage'), 'duplicate'), /AppImage: expected exactly one file, found 2/],
+  ['missing component platform', async ({ path }) => unlink(path(plugin)), /art-plugin-animation\/macos-aarch64: expected exactly one/],
+  ['reused component archive', async ({ inventory, writeInventory }) => {
+    inventory['art-trainer-mlx/macos-aarch64'] = plugin;
+    await writeInventory();
+  }, /each slot must point to a different file/],
+  ['missing inventory slot', async ({ inventory, writeInventory }) => {
+    delete inventory['art-trainer-mlx/macos-aarch64'];
+    await writeInventory();
+  }, /archive filename for art-trainer-mlx\/macos-aarch64/],
+  ['unknown inventory slot', async ({ inventory, writeInventory }) => {
+    inventory['art-trainer-mlx/windows-x86_64'] = plugin;
+    await writeInventory();
+  }, /documented component\/platform slots/],
+  ['wrong updater installer', async ({ updates, writeUpdater }) => {
+    updates.platforms['windows-x86_64-nsis'].url += '.other';
+    await writeUpdater();
+  }, /windows-x86_64-nsis URL must name/],
+  ['wrong updater version', async ({ updates, writeUpdater }) => {
+    updates.version = '1.0.1';
+    await writeUpdater();
+  }, /expected version 1.0.0/],
+  ['wrong updater release tag', async ({ updates, writeUpdater }) => {
+    const entry = updates.platforms['windows-x86_64'];
+    entry.url = entry.url.replace('/v1.0.0/', '/v1.0.1/');
+    await writeUpdater();
+  }, /URL must name .* in release v1.0.0/],
+  ['wrong updater repository', async ({ updates, writeUpdater }) => {
+    const entry = updates.platforms['windows-x86_64-nsis'];
+    entry.url = entry.url.replace('/timoncool/art-studio/', '/owner/other-studio/');
+    await writeUpdater();
+  }, /in release v1.0.0 of timoncool\/art-studio/],
+  ['wrong updater host', async ({ updates, writeUpdater }) => {
+    const entry = updates.platforms['windows-x86_64'];
+    entry.url = entry.url.replace('github.com', 'example.org');
+    await writeUpdater();
+  }, /in release v1.0.0 of timoncool\/art-studio/],
+  ['wrong detached signature', async ({ path }) => writeFile(path(installer + '.sig'), 'different signature'), /signature differs/],
+];
+
+for (const [description, modify, diagnostic] of invalidCases) {
+  test(description + ' fails in either mode and preserves the existing checksum file', async (t) => {
+    const staged = await fixture(t);
+    const { directory, path } = staged;
+    verifySuccess(run(directory, '--write-checksums'));
+    const previous = await readFile(path(sumsName));
+    await modify(staged);
+    for (const mode of ['--check', '--write-checksums']) {
+      const result = run(directory, mode);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, diagnostic);
+      assert.deepEqual(await readFile(path(sumsName)), previous);
+    }
+  });
+}
