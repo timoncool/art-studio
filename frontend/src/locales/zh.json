@@ -1660,6 +1660,10 @@
     "streamLost": "事件流连接已断开"
   },
   "canvas": {
+    "windowCloseStroke": "请完成当前笔画，然后再次关闭窗口。",
+    "windowClosePending": "画布操作仍在进行。请等待操作完成后再次关闭窗口。",
+    "windowCloseSave": "无法确认画布修改已保存。请解决保存问题后再次关闭窗口。",
+    "windowCloseTimeout": "无法验证画布是否已保存。请等待保存完成后再次关闭窗口。",
     "reloadSaved": "重新加载已保存的文档",
     "reloadConfirm": "放弃未保存的画布更改并重新加载已保存的文档吗？",
     "discardClose": "关闭而不保存",

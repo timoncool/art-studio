@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-canvas-close-reply"
+description = "Allow the studio webview to answer a pending native canvas close check."
+commands.allow = ["canvas_close_reply"]

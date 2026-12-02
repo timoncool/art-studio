@@ -31,6 +31,9 @@ import ServiceWatch from "./components/shell/ServiceWatch";
 import ShellNotices from "./components/shell/ShellNotices";
 import GettingStarted from "./components/shell/GettingStarted";
 import FirstRunCommands from "./components/shell/FirstRunCommands";
+import { Problem } from "./components/shell/Problem";
+import { listenForCanvasClose, liveCanvasStroke, type CanvasCloseBlock } from "./components/canvas/canvasCloseGuard";
+import { useCanvas } from "./components/canvas/canvasStore";
 import { stageOf } from "./lib/firstRunStage";
 import { bindKeyAction } from "./lib/keyStore";
 import { applyUiScale, scaleForKey, setUiScale, storedUiScale, UI_SCALE_EVENT } from "./lib/uiScale";
@@ -41,6 +44,13 @@ const ModelsScreen = lazy(() => import("./components/models/ModelsScreen"));
 const QueueScreen = lazy(() => import("./components/queue/QueueScreen"));
 const HelpPanel = lazy(() => import("./components/shell/HelpPanel"));
 
+const closeMessage = {
+  stroke: "canvas.windowCloseStroke",
+  pending: "canvas.windowClosePending",
+  save: "canvas.windowCloseSave",
+  timeout: "canvas.windowCloseTimeout",
+} as const;
+
 export default function App() {
   const helpOpen = useFrame((s) => s.helpOpen);
   const { t, i18n } = useTranslation();
@@ -48,6 +58,16 @@ export default function App() {
   const section = useStore((s) => s.section);
   const setStage = useStore((s) => s.setStage);
   const hub = useHubState(i18n.language);
+  const [closeBlock, setCloseBlock] = useState<CanvasCloseBlock | null>(null);
+  useEffect(() => listenForCanvasClose(useCanvas.getState, (block) => {
+    setCloseBlock(block);
+    if (!block?.key || useStore.getState().stage !== "ready") return;
+    const canvas = useCanvas.getState();
+    if (canvas.opening || !canvas.tabs[block.key] || Object.values(canvas.tabs).some(liveCanvasStroke)) return;
+    useProjects.getState().set({ page: false });
+    useStore.getState().setSection("create");
+    canvas.focus(block.key);
+  }), []);
   // The interface scale kept from the last session, and Ctrl with plus, minus, nought or the wheel to change it.
   useEffect(() => {
     let scale = storedUiScale();
@@ -202,6 +222,9 @@ export default function App() {
       <Hotkeys />
       <FirstRunCommands />
       <ResourceMonitor />
+      {closeBlock && <Problem className="fixed inset-x-4 bottom-10 z-[85] mx-auto max-w-lg bg-[var(--color-overlay)] shadow-xl"
+        problem={{ text: t(closeMessage[closeBlock.reason]), code: closeBlock.code ?? null }}
+        actions={[{ label: t("a11y.close"), run: () => setCloseBlock(null) }]} />}
     </div>
   );
 }
