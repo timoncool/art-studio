@@ -418,6 +418,8 @@ struct Written {
     #[serde(default)]
     model: Option<String>,
     #[serde(default)]
+    guidance: Option<f32>,
+    #[serde(default)]
     seed: Option<u64>,
     #[serde(default)]
     mode: Option<String>,
@@ -431,12 +433,17 @@ fn new_seed() -> u64 {
     (uuid::Uuid::new_v4().as_u128() as u64) % (1 << 53)
 }
 
-/// Whether the model asked for takes a negative prompt; a text written for no model is written as for one that does.
-fn takes_negative(state: &AppState, model: Option<&str>) -> Result<bool, Fail> {
-    let Some(model) = model else { return Ok(true) };
-    crate::models::resolve(&state.engines, model)
-        .map(|resolved| resolved.family.caps.negative_prompt)
-        .ok_or_else(|| Fail::of(super::create_api::refused(&create::CreateError::UnknownModel(model.to_string()))))
+impl Written {
+    fn family(&self, state: &AppState) -> Result<Option<art_engine_api::Family>, Fail> {
+        let Some(model) = &self.model else { return Ok(None) };
+        crate::models::resolve(&state.engines, model)
+            .map(|resolved| Some(resolved.family))
+            .ok_or_else(|| Fail::of(super::create_api::refused(&create::CreateError::UnknownModel(model.clone()))))
+    }
+
+    fn ask<'a>(&'a self, family: Option<&'a art_engine_api::Family>) -> Ask<'a> {
+        Ask { prompt: &self.prompt, negative: self.negative.as_deref(), styles: &self.styles, family, guidance: self.guidance }
+    }
 }
 
 /// The final text of a prompt for a seed, with its styles put around it and nothing queued: what the "eye" shows.
@@ -446,14 +453,13 @@ pub(super) async fn prompt_compose(State(state): State<AppState>, Json(body): Js
         Err(fail) => return fail.into_response(),
     };
     let seed = asked.seed.unwrap_or_else(new_seed);
-    let takes_negative = match takes_negative(&state, asked.model.as_deref()) {
-        Ok(takes) => takes,
+    let family = match asked.family(&state) {
+        Ok(family) => family,
         Err(fail) => return fail.into_response(),
     };
     let prompts = state.prompts.clone();
     answered(move || {
-        let ask = Ask { prompt: &asked.prompt, negative: asked.negative.as_deref(), styles: &asked.styles, takes_negative };
-        let launch = prompts.launches(&ask, &[seed])?.remove(0);
+        let launch = prompts.launches(&asked.ask(family.as_ref()), &[seed])?.remove(0);
         let mut answer = json!({ "seed": seed, "prompt": launch.prompt, "negative": launch.negative, "template": launch.template });
         if !launch.negative_dropped.is_empty() {
             answer["negative_dropped"] = json!(launch.negative_dropped);
@@ -475,13 +481,13 @@ pub(super) async fn prompt_variants(State(state): State<AppState>, Json(body): J
         Some("random") => true,
         Some(_) => return refuse(StatusCode::BAD_REQUEST, "bad_request", "mode: all or random"),
     };
-    let takes_negative = match takes_negative(&state, asked.model.as_deref()) {
-        Ok(takes) => takes,
+    let family = match asked.family(&state) {
+        Ok(family) => family,
         Err(fail) => return fail.into_response(),
     };
     let prompts = state.prompts.clone();
     answered(move || {
-        let ask = Ask { prompt: &asked.prompt, negative: asked.negative.as_deref(), styles: &asked.styles, takes_negative };
+        let ask = asked.ask(family.as_ref());
         if random {
             prompts.variants_random(&ask, asked.count.unwrap_or(8).min(VARIANTS_LISTED), asked.seed.unwrap_or_else(new_seed))
         } else {

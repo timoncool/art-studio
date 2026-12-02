@@ -1334,7 +1334,7 @@ mod tests {
         let asked = recipe(json!({ "model": "mock", "prompt": "a __animal__ in a {red|green|blue} hat # a note", "width": 64, "height": 64, "steps": 2, "seed": 7, "count": 4 }));
         let task = submit(&deps, asked).await.unwrap();
         let works = made_works(&deps, &task).await;
-        let expected = deps.prompts.launches(&crate::prompts::Ask { prompt: "a __animal__ in a {red|green|blue} hat # a note", negative: None, styles: &[], takes_negative: true }, &[7, 8, 9, 10]).unwrap();
+        let expected = deps.prompts.launches(&crate::prompts::Ask { prompt: "a __animal__ in a {red|green|blue} hat # a note", negative: None, styles: &[], family: None, guidance: None }, &[7, 8, 9, 10]).unwrap();
         assert_eq!(works.len(), 4);
         for (work, launch) in works.iter().zip(&expected) {
             assert_eq!(work.prompt, launch.prompt);

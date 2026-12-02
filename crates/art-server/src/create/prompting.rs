@@ -28,7 +28,7 @@ pub(super) fn texts(prepared: &Prepared, prompts: &Prompts, seeds: &[u64]) -> Re
     let written: Vec<Launch> = if recipe.template.is_some() {
         vec![Launch { prompt: recipe.prompt.clone(), negative: recipe.negative.clone(), template: recipe.template.clone(), negative_dropped: Vec::new() }; seeds.len()]
     } else {
-        let ask = Ask { prompt: &recipe.prompt, negative: recipe.negative.as_deref(), styles: &recipe.styles, takes_negative: prepared.model.family.caps.negative_prompt };
+        let ask = Ask { prompt: &recipe.prompt, negative: recipe.negative.as_deref(), styles: &recipe.styles, family: Some(&prepared.model.family), guidance: recipe.guidance };
         match recipe.variants {
             Ways::Random => prompts.launches(&ask, seeds)?,
             Ways::All => prompts.launches_all(&ask, seeds.len() as u32)?,

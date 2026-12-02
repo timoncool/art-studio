@@ -191,6 +191,54 @@ async fn work_of_job(app: &axum::Router, job: &str) -> String {
 }
 
 #[tokio::test]
+async fn compose_variants_and_task_use_the_same_effective_guidance_for_style_negatives() {
+    let root = tempfile::tempdir().unwrap();
+    let app = app(root.path());
+    let mut style_ids = Vec::new();
+    for (name, cfg) in [("Single", 1.0), ("Double", 2.0)] {
+        let (status, style) = call(&app, local("POST", "/prompts/styles", Some(json!({
+            "name": name, "prompt": "{prompt}", "negative": name, "params": { "guidance": cfg }
+        })))).await;
+        assert_eq!(status, StatusCode::OK, "{style}");
+        style_ids.push(style["id"].as_str().unwrap().to_owned());
+    }
+    let single = &style_ids[0];
+    let double = &style_ids[1];
+    for (styles, override_cfg, dropped) in [
+        (vec![double, single], None, true),
+        (vec![single, double], None, false),
+        (vec![single], Some(2.0), false),
+        (vec![double], Some(1.0), true),
+    ] {
+        let body = json!({ "model": "mock", "prompt": "bird", "styles": styles, "guidance": override_cfg, "seed": 1 });
+        let expected = if dropped { json!(styles) } else { Value::Null };
+        let (status, composed) = call(&app, local("POST", "/prompts/compose", Some(body.clone()))).await;
+        assert_eq!(status, StatusCode::OK, "{composed}");
+        assert_eq!(composed["negative_dropped"], expected);
+        assert_eq!(composed["negative"].is_null(), dropped);
+        for mode in ["all", "random"] {
+            let mut query = body.clone();
+            query["mode"] = json!(mode);
+            let (status, variants) = call(&app, local("POST", "/prompts/variants", Some(query))).await;
+            assert_eq!(status, StatusCode::OK, "{variants}");
+            assert_eq!(variants["negative_dropped"], expected);
+            assert_eq!(variants["variants"][0]["negative"], composed["negative"]);
+        }
+        let mut task_body = body;
+        task_body["width"] = json!(64);
+        task_body["height"] = json!(64);
+        task_body["steps"] = json!(1);
+        let (status, task) = call(&app, local("POST", "/tasks", Some(task_body))).await;
+        assert_eq!(status, StatusCode::OK, "{task}");
+        assert_eq!(task["negative_dropped"], expected);
+        let work = work_of_job(&app, task["units"][0]["job_id"].as_str().unwrap()).await;
+        let (status, kept) = call(&app, local("GET", &format!("/works/{work}"), None)).await;
+        assert_eq!(status, StatusCode::OK, "{kept}");
+        assert_eq!(kept["recipe"]["negative"], composed["negative"]);
+    }
+}
+
+#[tokio::test]
 async fn every_shipped_style_works_on_a_model_without_a_negative_prompt_in_compose_task_and_preview() {
     let root = tempfile::tempdir().unwrap();
     let app = app_without_negative(root.path());

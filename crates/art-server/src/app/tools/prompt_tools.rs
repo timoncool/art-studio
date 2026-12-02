@@ -11,6 +11,7 @@ fn written_properties() -> Value {
         "negative": { "type": "string", "description": "the negative prompt as typed" },
         "styles": { "type": "array", "items": { "type": "string" }, "description": "ids of styles (styles_list) put around the prompt, the first innermost" },
         "model": { "type": "string", "description": "the model the text is written for; one that takes no negative prompt leaves out the negative parts of the styles and the answer names those styles in negative_dropped. Without it the text is written as for a model that takes a negative prompt" },
+        "guidance": { "type": "number", "description": "CFG override for the model. At 1, the style’s negative text is left out. If absent, style settings and then the model default apply." },
         "seed": { "type": "integer", "minimum": 0, "description": "the seed whose text is asked for; a new one when absent, answered back" },
     })
 }
