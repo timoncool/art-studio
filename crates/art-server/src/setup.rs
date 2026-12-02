@@ -2445,6 +2445,7 @@ mod tests {
         remove_retired(root.path(), &models);
     }
     use super::*;
+    #[cfg(windows)]
     use super::installed::status_with_system_dir;
     use crate::app::setup_status;
     use crate::app::remove_components;
@@ -2823,6 +2824,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     fn comp(id: &str) -> Component {
         manifest().into_iter().find(|c| c.id == id).unwrap_or_else(|| panic!("нет компонента {id}"))
     }
