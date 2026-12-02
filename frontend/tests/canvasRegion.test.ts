@@ -1,0 +1,399 @@
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../src/lib/api";
+import { art, type ModelCard, type Size } from "../src/lib/art";
+import {
+  outcome, regionApi, vision, type Host, type RegionRun, type Run, type VisionPort,
+} from "../src/components/canvas/region/regionApi";
+import RegionTools from "../src/components/canvas/region/RegionTools";
+import {
+  band, boxBetween, DEFAULT_AREA, defaultOperation, deferDiscard, DISCARD_MS, exactInsertion, frameBounds,
+  initialState, insertResult, moveFrameEdge, prepareRun, registeredMask, smartPrompt, stageJob, useRegion, visionRequests,
+  type Staged,
+} from "../src/components/canvas/region/regionState";
+
+const size = { width: 3, height: 2 };
+const raster = (data: number[], geometry = size) => new Blob([JSON.stringify({
+  ...geometry, pixels: data.flatMap((gray) => [gray, gray, gray, 255]),
+})], { type: "image/png" });
+const full = raster([9, 9, 9, 9, 9, 9]);
+const mask = raster([0, 255, 0, 0, 255, 0]);
+const bounds = { x: 1, y: 0, width: 1, height: 2 };
+const options = { model: "m", prompt: "blue", strength: 0.7 };
+const sourceLayer: Host["doc"]["layers"][number] = {
+  id: "base", name: "base", kind: "raster", x: 0, y: 0, opacity: 1, visible: true, locked: false, meta: {},
+};
+
+function host(overrides: Partial<Host> = {}): Host {
+  const element = document.createElement("div");
+  return {
+    doc: { ...size, pid: "project", id: "tab", name: "picture", sourceWork: "source", frame: null, layers: [sourceLayer] },
+    viewport: element, selection: { mask, bounds, areas: 1 }, tool: "rect", activeLayerId: "base", temporaryPan: false,
+    layerPixels: vi.fn(async () => full), toDocument: vi.fn(), toViewport: vi.fn(), setTool: vi.fn(),
+    setSelection: vi.fn(), addLayer: vi.fn(async () => "added"), undoLastEdit: vi.fn(), setBusy: vi.fn(), setFrame: vi.fn(),
+    ...overrides,
+  };
+}
+
+function drawing() {
+  type Raster = Size & { pixels: number[] };
+  const drawn = new WeakMap<HTMLCanvasElement, Raster>();
+  vi.stubGlobal("createImageBitmap", vi.fn(async (blob: Blob) => ({
+    ...JSON.parse(await blob.text()) as Raster, close: vi.fn(),
+  })));
+  const empty = (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) });
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
+    return {
+      canvas: this,
+      createImageData: empty,
+      drawImage: (image: Raster) => { drawn.set(this, image); },
+      getImageData: (_x: number, _y: number, width: number, height: number) => {
+        const img = empty(width, height);
+        const image = drawn.get(this);
+        if (!image) throw new Error("A raster must be drawn before reading pixels");
+        img.data.set(image.pixels);
+        return img;
+      },
+      putImageData: ({ width, height, data }: ImageData) => { drawn.set(this, { width, height, pixels: Array.from(data) }); },
+    } as unknown as CanvasRenderingContext2D;
+  });
+  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(function (this: HTMLCanvasElement, callback) {
+    const image = drawn.get(this);
+    if (!image) throw new Error("A raster must be drawn before encoding");
+    callback(new Blob([JSON.stringify(image)], { type: "image/png" }));
+  });
+}
+
+function serve(files: Record<string, Blob> = { source: full }) {
+  const calls = vi.fn(async (url: string, init: RequestInit = {}) => {
+    const path = new URL(url, "http://localhost").pathname;
+    if (path.endsWith("/file")) {
+      const image = files[path.split("/")[2]];
+      if (!image) throw new Error(path);
+      return new Response(image);
+    }
+    if (path === "/inputs" && init.method === "POST") {
+      const image = JSON.parse(await (init.body as Blob).text()) as Size;
+      return Response.json({ id: "mask-id", width: image.width, height: image.height });
+    }
+    if (path === "/region/edit") return Response.json({ job_id: "job" }, { status: 202 });
+    if (path === "/tasks") return Response.json({ id: "task", units: [{ index: 0, job_id: "extend-job", seed: 9 }] });
+    if (path === "/works/result") {
+      const image = JSON.parse(await files.result.text()) as Size;
+      return Response.json({ ...image, id: "result", parent: { work: "source" } });
+    }
+    throw new Error(path);
+  });
+  vi.stubGlobal("fetch", calls);
+  return calls;
+}
+
+const pendingRun: RegionRun = {
+  kind: "region", pid: "project", source_work: "source", mask, operation: "edit", size, bounds, options, area: DEFAULT_AREA,
+};
+const staged: Staged = { id: "result", source: "source", status: "accepted", run: pendingRun, size, bounds, review: null };
+const ticket = { jobs: ["job"], task: null };
+const signal = () => new AbortController().signal;
+
+class Stream {
+  static active: Stream;
+  static CLOSED = 2;
+  readyState = 1;
+  onmessage?: (event: { data: string }) => void;
+  readonly url: string;
+  constructor(url: string) { this.url = url; Stream.active = this; }
+  close() { this.readyState = Stream.CLOSED; }
+  send(value: unknown) { this.onmessage?.({ data: JSON.stringify(value) }); }
+}
+
+beforeEach(() => { useRegion.setState({ documents: {} }); });
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("canvas region request", () => {
+  it("uses the service band formula, with independent per-document settings and defaults", () => {
+    expect(DEFAULT_AREA).toEqual({ expansion: 4, blend: 25, softness: 0, context: "auto", each_area: false });
+    expect(band(DEFAULT_AREA)).toBe(29);
+    const changed = { ...DEFAULT_AREA, expansion: 7, blend: 15, softness: 10, context: "whole" as const };
+    expect(band(changed)).toBe(45);
+    const { patch } = useRegion.getState();
+    patch("one", { draft: { ...initialState.draft, area: changed } });
+    patch("two", { draft: initialState.draft });
+    patch("one", { draft: { ...initialState.draft, area: { ...DEFAULT_AREA } } });
+    expect(useRegion.getState().documents.one.draft.area).toEqual(useRegion.getState().documents.two.draft.area);
+  });
+
+  it("uploads an opaque grayscale selection and sends the exact edit body", async () => {
+    drawing();
+    const fetch = serve();
+    const run = await prepareRun(host(), "edit", options, { ...DEFAULT_AREA, context: "selection_bounds", each_area: true }, null, false, signal());
+    expect(run).toMatchObject({ kind: "region", bounds, area: { each_area: false } });
+    expect(await regionApi.launch(run, signal())).toEqual(ticket);
+    const [, input] = fetch.mock.calls.find(([url]) => url.endsWith("/inputs"))!;
+    expect(new Headers(input!.headers).get("Content-Type")).toBe("image/png");
+    expect(await (input!.body as Blob).text()).toBe(await mask.text());
+    const [, edit] = fetch.mock.calls.find(([url]) => url.endsWith("/region/edit"))!;
+    expect(JSON.parse(edit!.body as string)).toEqual({
+      source_work: "source", mask_input: "mask-id", pid: "project", operation: "edit", options,
+      area: { ...DEFAULT_AREA, context: "selection_bounds" },
+    });
+  });
+
+  it("distinguishes a deliberate whole-image edit, an empty mask and a changed source", async () => {
+    drawing();
+    serve();
+    expect(defaultOperation("object", "", false)).toBe("remove");
+    expect(defaultOperation("empty", "blue", false)).toBe("fill");
+    expect(defaultOperation("area", "blue", false)).toBe("edit");
+    expect(defaultOperation("whole", "blue", false)).toBe("edit");
+    const noSelection = host({ selection: null });
+    await expect(prepareRun(noSelection, "edit", options, DEFAULT_AREA, null, false, signal())).rejects.toMatchObject({ code: "region_empty_selection" });
+    const run = await prepareRun(noSelection, "edit", options, { ...DEFAULT_AREA, context: "whole" }, null, true, signal());
+    expect(run.bounds).toEqual({ x: 0, y: 0, ...size });
+    expect(run.kind === "region" && await run.mask.text()).toBe(await raster([255, 255, 255, 255, 255, 255]).text());
+    const empty = host({ selection: { mask: raster([0, 0, 0, 0, 0, 0]), bounds, areas: 0 } });
+    await expect(prepareRun(empty, "edit", options, DEFAULT_AREA, null, true, signal())).rejects.toMatchObject({ code: "region_empty_selection" });
+    const changed = host({ layerPixels: vi.fn(async () => mask) });
+    await expect(prepareRun(changed, "edit", options, DEFAULT_AREA, null, false, signal())).rejects.toMatchObject({ code: "source_changed" });
+  });
+
+  it("snaps the full outpaint dimension, not the dragged margin", () => {
+    const source = { width: 1000, height: 640 };
+    const grid = { min_side: 256, max_side: 2048, multiple: 64, max_pixels: 840_000 };
+    const margins = { left: 0, right: 8, top: 0, bottom: 0 };
+    const nudged = moveFrameEdge(source, margins, "left", grid, { nudge: 1 });
+    expect(nudged).toEqual({ ...margins, left: 16 });
+    expect(moveFrameEdge(source, margins, "left", grid, { drag: 25 })).toEqual(nudged);
+    expect(frameBounds(source, nudged).width).toBe(1024);
+    const larger = moveFrameEdge(source, nudged, "left", grid, { nudge: 1 });
+    expect(frameBounds(source, larger).width).toBe(1088);
+    expect(moveFrameEdge(source, larger, "left", grid, { nudge: -1 })).toEqual(nudged);
+    const capped = moveFrameEdge(source, nudged, "left", grid, { drag: 2000 });
+    expect(frameBounds(source, capped).width).toBe(1280);
+  });
+
+  it("uses the true extend recipe, the source as parent, and a single resize insertion", async () => {
+    drawing();
+    const fetch = serve({ source: full, result: raster(Array<number>(24).fill(255), { width: 6, height: 4 }) });
+    const base = host();
+    const extend = { left: 2, right: 1, top: 0, bottom: 2 };
+    const frame = frameBounds(size, extend);
+    const run = await prepareRun(base, "extend", options, DEFAULT_AREA, frame, false, signal());
+    expect(await regionApi.launch(run, signal())).toEqual({ jobs: ["extend-job"], task: "task" });
+    const [, request] = fetch.mock.calls.find(([url]) => url.endsWith("/tasks"))!;
+    expect(JSON.parse(request!.body as string)).toEqual({
+      model: "m", operation: "extend", prompt: "blue", extend, source: { work: "source" }, project: "project",
+    });
+    expect(fetch.mock.calls.some(([url]) => url.endsWith("/inputs"))).toBe(false);
+    await expect(insertResult(base, { ...staged, run }, "Outpaint", true, signal(), () => base)).resolves.toBe("added");
+    expect(base.addLayer).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ visible: false, workId: "result", x: 0, y: 0, meta: expect.objectContaining({ sourceWork: "source" }) }),
+      { above: "base", resize: { width: 6, height: 4, offsetX: 2, offsetY: 0 } },
+    );
+    expect(base.setFrame).not.toHaveBeenCalled();
+  });
+});
+
+describe("Smart Select", () => {
+  it("defers Smart Select on builds that serve the SPA without a Vision route", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(new Response("<!doctype html>", {
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    })).mockResolvedValueOnce(new Response(null, { status: 404 }));
+    const status = { backend: "fixture", points: true, text: true, background: false, depth: false };
+    fetch.mockResolvedValueOnce(Response.json(status)).mockResolvedValueOnce(Response.json({ points: true }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(vision.status(signal())).rejects.toMatchObject({ code: "vision_not_registered" });
+    await expect(vision.status(signal())).rejects.toMatchObject({ code: "vision_not_registered" });
+    await expect(vision.status(signal())).resolves.toEqual(status);
+    await expect(vision.status(signal())).rejects.toMatchObject({ code: "result_invalid" });
+  });
+
+  it("requires a deliberate whole-image choice after a miss and leaves result buttons in the Tab order", async () => {
+    drawing();
+    const fetch = serve();
+    const model: ModelCard = {
+      id: "m", name: "Model", engine: "mock", engine_name: "Mock", family: "m", place: "local",
+      unavailable: null, components: [], params: [],
+      caps: {
+        create: true, refine: true, mask: "native", edit_by_words: false, references: 0,
+        lora: false, negative_prompt: false, preview: false, cancel: true, upscale: false,
+      },
+      defaults: { ...size, steps: 4, guidance: null, sampler: null, scheduler: null },
+      size: { min_side: 1, max_side: 8, multiple: 1, max_pixels: 64 },
+    };
+    vi.spyOn(art, "models").mockResolvedValue([model]);
+    vi.spyOn(vision, "status").mockResolvedValue({ backend: "fixture", points: true, text: true, background: false, depth: false });
+    const text = vi.spyOn(vision, "text").mockResolvedValue({ ...size, masks: [], union_input_id: null });
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const base = host({ selection: null, tool: "smart", toViewport: (point) => point });
+    const key = JSON.stringify([base.doc.pid, base.doc.id, base.doc.sourceWork]);
+    useRegion.getState().patch(key, { draft: { ...initialState.draft, model: model.id, words: "blue" } });
+    const mount = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(mount.appendChild(document.createElement("div")));
+    base.viewport.setAttribute("data-key-area", "canvas");
+    base.viewport.tabIndex = 0;
+    mount.appendChild(base.viewport);
+    const slots = {
+      viewport: base.viewport.appendChild(document.createElement("div")),
+      rail: mount.appendChild(document.createElement("div")),
+      options: mount.appendChild(document.createElement("div")),
+      properties: mount.appendChild(document.createElement("div")),
+      results: mount.appendChild(document.createElement("div")),
+    };
+    try {
+      await act(async () => { root.render(createElement(RegionTools, { host: base, slots })); });
+      const words = slots.options.querySelector("input")!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(words, "boat");
+        words.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        slots.options.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
+      expect(text).toHaveBeenCalledWith({ source_work: "source", text: "boat" }, expect.any(AbortSignal));
+      expect(base.setSelection).not.toHaveBeenCalled();
+      expect(slots.viewport.querySelector<HTMLButtonElement>(".region-primary")?.disabled).toBe(true);
+      const run = new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true });
+      await act(async () => { slots.viewport.querySelector(".region-words")!.dispatchEvent(run); });
+      expect(fetch.mock.calls.some(([url]) => url.endsWith("/inputs") || url.endsWith("/region/edit"))).toBe(false);
+      const whole = slots.viewport.querySelector<HTMLButtonElement>(".region-reason + button")!;
+      await act(async () => { whole.click(); });
+      expect(slots.viewport.querySelector<HTMLButtonElement>(".region-primary")?.disabled).toBe(false);
+
+      const withSelection = { ...base, tool: "rect", selection: { mask, bounds, areas: 1 } };
+      await act(async () => { root.render(createElement(RegionTools, { host: withSelection, slots })); });
+      const tab = () => new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+      const results = slots.results.querySelector("button")!;
+      results.focus();
+      expect(results.dispatchEvent(tab())).toBe(true);
+      expect(document.activeElement).toBe(results);
+      base.viewport.focus();
+      expect(base.viewport.dispatchEvent(tab())).toBe(false);
+      expect(document.activeElement).toBe(slots.viewport.querySelector(".region-words"));
+    } finally {
+      await act(async () => { root.unmount(); });
+      mount.remove();
+    }
+  });
+
+  it("replaces clicks, accumulates positive and negative points, and sends a dragged box as its own ask", () => {
+    const first = smartPrompt("source", null, { x: 0, y: 1 }, false, false);
+    const added = smartPrompt("source", first, { x: 1, y: 1 }, true, false);
+    const excluded = smartPrompt("source", added, { x: 0, y: 1 }, false, true);
+    expect(excluded.points).toEqual([{ x: 1, y: 1, label: "positive" }, { x: 0, y: 1, label: "negative" }]);
+    expect(smartPrompt("source", excluded, { x: 2, y: 0 }, false, false).points).toEqual([{ x: 2, y: 0, label: "positive" }]);
+    const box = boxBetween({ x: 2, y: 1 }, { x: 1, y: 0 });
+    expect(smartPrompt("source", excluded, box, false, false, box)).toEqual({ source_work: "source", box: { x: 1, y: 0, width: 2, height: 2 } });
+    expect(() => smartPrompt("other", first, { x: 0, y: 0 }, false, true)).toThrow(ApiError);
+  });
+
+  it("ignores stale point results and failures and does not fetch a mask for a null union", async () => {
+    drawing();
+    const result = { ...size, masks: [{ input_id: "instance", bounds }], union_input_id: "union" };
+    const port: VisionPort = {
+      status: vi.fn(), text: vi.fn(), depth: vi.fn(), input: vi.fn(async () => mask), select: vi.fn(),
+    };
+    let finish!: (value: typeof result) => void;
+    vi.mocked(port.select).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce({ ...size, masks: [], union_input_id: null });
+    const requests = visionRequests();
+    const show = vi.fn(), error = vi.fn();
+    const select = async (signal: AbortSignal) => registeredMask(port, await port.select({ source_work: "source" }, signal), size, signal);
+    const stale = requests.run(select, show, error);
+    await requests.run(select, show, error);
+    finish(result);
+    await stale;
+    expect(show).toHaveBeenCalledExactlyOnceWith(null);
+    expect(error).not.toHaveBeenCalled();
+    expect(port.input).not.toHaveBeenCalled();
+    expect(await registeredMask(port, result, size, signal())).toEqual({ selection: { mask, bounds, areas: 1 }, instances: 1, boxes: [bounds] });
+    await expect(registeredMask(port, { ...result, width: 4 }, size, signal())).rejects.toMatchObject({ code: "region_size_mismatch" });
+  });
+});
+
+describe("staged region work", () => {
+  const attempts = [{ step: "native_mask", checks: [{ name: "seamless", passed: false, value: 0.6, limit: 0.4 }] }];
+  const answer = (status: "accepted" | "to_check") => ({ work: "result", work_id: "result", status, attempts });
+  const watch = (run: Run, nextSignal = signal(), key = "one") => {
+    const pending = { run, ticket, remaining: ticket.jobs };
+    useRegion.getState().patch(key, { waiting: pending });
+    return stageJob(key, pending, nextSignal);
+  };
+
+  it("keeps real SSE progress and stages rejected results separately without duplicates", async () => {
+    vi.stubGlobal("EventSource", Stream);
+    const watching = watch(pendingRun);
+    expect(Stream.active.url).toMatch(/\/jobs\/job\/events$/);
+    const progress = { type: "progress", stage: "sampling", step: 4, steps: 8, eta_s: 3, region_step: "native_mask" };
+    Stream.active.send(progress);
+    expect(useRegion.getState().documents.one.progress).toEqual(progress);
+    Stream.active.send({ type: "done", result: answer("to_check") });
+    await watching;
+    const duplicate = watch(pendingRun);
+    Stream.active.send({ type: "done", result: answer("to_check") });
+    await duplicate;
+    expect(useRegion.getState().documents.one.staged).toEqual([
+      { ...staged, status: "to_check", review: { step: "native_mask", check: "seamless", value: 0.6, limit: 0.4 } },
+    ]);
+    expect(outcome(answer("accepted"), pendingRun)).toMatchObject({ work: "result", status: "accepted" });
+    expect(() => outcome({ ...answer("accepted"), work: "source", work_id: "source" }, pendingRun)).toThrow(ApiError);
+  });
+
+  it("never inserts a review record that holds the original instead of an edited candidate", async () => {
+    const base = host();
+    const fetch = serve();
+    await expect(insertResult(base, { ...staged, status: "to_check" }, "Rejected", false, signal(), () => base))
+      .rejects.toMatchObject({ code: "review_no_candidate" });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(base.addLayer).not.toHaveBeenCalled();
+  });
+
+  it("closes a tab's subscription and distinguishes cancellation from failure", async () => {
+    vi.stubGlobal("EventSource", Stream);
+    const controller = new AbortController();
+    const oldTab = watch(pendingRun, controller.signal);
+    const oldStream = Stream.active;
+    controller.abort();
+    expect(oldStream.readyState).toBe(Stream.CLOSED);
+    oldStream.send({ type: "done", result: answer("accepted") });
+    await oldTab;
+    expect(useRegion.getState().documents.one.staged).toEqual([]);
+    const activeTab = watch(pendingRun, signal(), "two");
+    Stream.active.send({ type: "cancelled" });
+    await activeTab;
+    expect(useRegion.getState().documents.two).toMatchObject({ staged: [], cancelled: true, error: null, waiting: null });
+  });
+
+  it("recognizes only the exact insertion, including an insertion hidden from the canvas", () => {
+    const { doc } = host();
+    const added = { ...sourceLayer, id: "added", kind: "region" as const, visible: false, meta: { regionWork: "result" } };
+    const after = { ...doc, layers: [sourceLayer, added] };
+    expect(exactInsertion(doc, after, added.id, staged)).toBe(true);
+    expect(exactInsertion(doc, { ...after, layers: [{ ...sourceLayer, x: 1 }, added] }, added.id, staged)).toBe(false);
+    expect(exactInsertion(doc, { ...after, layers: [...after.layers, { ...added, id: "extra" }] }, added.id, staged)).toBe(false);
+    expect(exactInsertion(doc, { ...after, name: "other tab change" }, added.id, staged)).toBe(false);
+  });
+
+  it("defers trashing, supports undo, and reports trash failures without committing the discard", async () => {
+    vi.useFakeTimers();
+    const deletion = vi.spyOn(art, "deleteWork").mockRejectedValue(new Error("trash offline"));
+    const done = vi.fn(), failed = vi.fn();
+    const undo = deferDiscard("result", "source", done, failed);
+    await vi.advanceTimersByTimeAsync(DISCARD_MS - 1);
+    expect(deletion).not.toHaveBeenCalled();
+    expect(undo()).toBe(true);
+    await vi.advanceTimersByTimeAsync(DISCARD_MS);
+    expect(deletion).not.toHaveBeenCalled();
+    const expired = deferDiscard("result", "source", done, failed);
+    await vi.advanceTimersByTimeAsync(DISCARD_MS);
+    expect(expired()).toBe(false);
+    expect(deletion).toHaveBeenCalledExactlyOnceWith("result");
+    expect(done).not.toHaveBeenCalled();
+    expect(failed).toHaveBeenCalledExactlyOnceWith(new Error("trash offline"));
+    expect(() => deferDiscard("source", "source", done, failed)).toThrow(ApiError);
+  });
+});

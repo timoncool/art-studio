@@ -1,0 +1,732 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
+import { Crop, Scan } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { ApiError, SELECTION_CHANGED } from "../../../lib/api";
+import { art, type ModelCard } from "../../../lib/art";
+import { isPaletteOpen, isRecording, pressed, useKeymap, withKey } from "../../../lib/keyStore";
+import { typingIn } from "../../../lib/shortcuts";
+import { useCreate } from "../../create/createStore";
+import { showInLibrary } from "../../library/libraryNav";
+import { useChanged, SETTINGS_CHANGED } from "../../../lib/mcpBridge";
+import MaskRegionPanel from "./MaskRegionPanel";
+import RegionBar from "./RegionBar";
+import ResultStrip from "./ResultStrip";
+import {
+  coverage, depthPixels, maskPng, operations, pixels, regionApi, regionError, requireSize, vision,
+  type AddonProps, type Bounds, type Host, type Point, type Run, type Selection, type VisionAsk, type VisionPort, type VisionStatus,
+} from "./regionApi";
+import {
+  band, boxBetween, defaultOperation, deferDiscard, exactInsertion, frameBounds, frameSides, fullBounds,
+  initialState, insertResult, MAX_BAND, MAX_FRAME_SIDE, moveFrameEdge, operationReason, outline, prepareRun, registeredMask,
+  sides, smartPrompt, stageJob, summarizeMask, useRegion, verifySource, visionRequests,
+  type Draft, type Staged,
+} from "./regionState";
+import "./region.css";
+
+function Projected({ host, bounds, children, className, label }: {
+  host: Host; bounds: Bounds; children?: ReactNode; className: string; label: string;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    let animation = 0;
+    const tick = () => {
+      const start = host.toViewport(bounds);
+      const end = host.toViewport({ x: bounds.x + bounds.width, y: bounds.y + bounds.height });
+      element.style.transform = `translate(${start.x}px, ${start.y}px)`;
+      element.style.width = `${end.x - start.x}px`;
+      element.style.height = `${end.y - start.y}px`;
+      animation = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(animation);
+  }, [host, bounds]);
+  return <div ref={box} className={`region-projected ${className}`} role={children ? "group" : "img"} aria-label={label}>{children}</div>;
+}
+
+function MaskOutline({ host, selection, preview }: { host: Host; selection: Selection; preview: boolean }) {
+  const { t } = useTranslation();
+  const [image, setImage] = useState<{ selection: Selection; url: string } | null>(null);
+  const [fault, setFault] = useState<{ selection: Selection; error: unknown } | null>(null);
+  const { width, height } = host.doc;
+  useEffect(() => {
+    let cancelled = false;
+    let url: string | null = null;
+    void outline({ width, height }, selection).then((blob) => {
+      if (cancelled) return;
+      url = URL.createObjectURL(blob);
+      setImage({ selection, url });
+    }, (error: unknown) => { if (!cancelled) setFault({ selection, error }); });
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [width, height, selection]);
+  return <>
+    {fault?.selection === selection && <div className="region-outline-error" role="alert">{regionError(fault.error)}</div>}
+    <Projected host={host} bounds={fullBounds(host.doc)} className={preview ? "region-ghost" : "region-selection"}
+      label={t(preview ? "canvasRegion.hoverOutline" : "canvasRegion.selectionOutline")}>
+      {image?.selection === selection && <div className="region-ants" aria-hidden style={{ maskImage: `url("${image.url}")` }} />}
+    </Projected>
+  </>;
+}
+
+type SmartMatch = Awaited<ReturnType<typeof registeredMask>>;
+
+function SmartSelect({ live, host, status, port, opted, setObject, requireSelection, report }: {
+  live: RefObject<Host>; host: Host; status: VisionStatus; port: VisionPort; opted: AddonProps["slots"];
+  setObject: (mask: Blob) => void; requireSelection: () => void; report: (error: unknown) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const doc = host.doc;
+  const source = doc.sourceWork;
+  const viewport = host.viewport;
+  const [match, setMatch] = useState<SmartMatch>(null);
+  const [ghost, setGhost] = useState<SmartMatch>(null);
+  const [box, setBox] = useState<Bounds | null>(null);
+  const [words, setWords] = useState("");
+  const [none, setNone] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const [verified, setVerified] = useState<Host["doc"] | null>(null);
+  const [low, setLow] = useState(0);
+  const [high, setHigh] = useState(65535);
+  const prompts = useRef<VisionAsk | null>(null);
+  const owned = useRef<Selection | null>(null);
+  const working = useRef(false);
+  const reporter = useRef(report);
+  const [commit] = useState(visionRequests);
+  const [hover] = useState(visionRequests);
+  const usable = verified === doc;
+  const validDepth = Number.isInteger(low) && Number.isInteger(high) && low >= 0 && high <= 65535 && low <= high;
+  useLayoutEffect(() => { reporter.current = report; }, [report]);
+  const selectionMask = host.selection?.mask;
+  useLayoutEffect(() => {
+    if (selectionMask !== owned.current?.mask) {
+      prompts.current = null;
+      hover.cancel();
+      commit.cancel();
+      working.current = false;
+    }
+  }, [selectionMask, hover, commit]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void verifySource(live.current, controller.signal).then(() => {
+      if (!controller.signal.aborted) { setVerified(doc); setChecking(false); }
+    }, (error: unknown) => {
+      if (!controller.signal.aborted) { reporter.current(error); setChecking(false); }
+    });
+    return () => {
+      controller.abort();
+      hover.cancel();
+      commit.cancel();
+      working.current = false;
+    };
+  }, [commit, hover, live, doc]);
+
+  const apply = (answer: SmartMatch) => {
+    working.current = false;
+    setNone(!answer);
+    if (!answer) {
+      prompts.current = null;
+      return;
+    }
+    setMatch(answer);
+    const { selection } = answer;
+    owned.current = selection;
+    setObject(selection.mask);
+    live.current.setSelection(selection);
+  };
+  const failed = (error: unknown) => {
+    working.current = false;
+    reporter.current(error);
+  };
+  const run = (request: (signal: AbortSignal) => Promise<SmartMatch>) => {
+    requireSelection();
+    hover.cancel();
+    setGhost(null);
+    setNone(false);
+    reporter.current(null);
+    working.current = true;
+    void commit.run(request, apply, failed);
+  };
+  const actions = useRef({ run });
+  useLayoutEffect(() => { actions.current = { run }; });
+
+  useEffect(() => {
+    if (!source || !usable) return;
+    let gesture: { id: number; at: Point; client: Point; shift: boolean; alt: boolean } | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const point = (event: PointerEvent): Point => {
+      const at = live.current.toDocument(event.clientX, event.clientY);
+      return { x: Math.floor(at.x), y: Math.floor(at.y) };
+    };
+    const inside = ({ x, y }: Point) => x >= 0 && y >= 0 && x < doc.width && y < doc.height;
+    const limit = ({ x, y }: Point) => ({ x: Math.max(0, Math.min(doc.width - 1, x)), y: Math.max(0, Math.min(doc.height - 1, y)) });
+    const skip = (event: PointerEvent) => live.current.temporaryPan ||
+      (event.target instanceof Element && event.target.closest("[data-region-ui]") !== null);
+    const clearHover = () => {
+      if (timer !== null) clearTimeout(timer);
+      hover.cancel();
+      setGhost(null);
+    };
+    const dragBounds = (event: PointerEvent) => !gesture ||
+      Math.hypot(event.clientX - gesture.client.x, event.clientY - gesture.client.y) < 4
+      ? undefined : boxBetween(gesture.at, limit(point(event)));
+    const down = (event: PointerEvent) => {
+      if (skip(event) || event.button !== 0 || gesture || !inside(point(event))) return;
+      clearHover();
+      viewport.setPointerCapture(event.pointerId);
+      gesture = { id: event.pointerId, at: point(event), client: { x: event.clientX, y: event.clientY }, shift: event.shiftKey, alt: event.altKey };
+      event.preventDefault();
+    };
+    const move = (event: PointerEvent) => {
+      if (gesture?.id === event.pointerId) { setBox(dragBounds(event) ?? null); return; }
+      clearHover();
+      const at = point(event);
+      if (gesture || skip(event) || working.current || event.buttons !== 0 || !inside(at)) return;
+      timer = setTimeout(() => {
+        const ask = smartPrompt(source, null, at, false, false);
+        const pick = async (signal: AbortSignal) => registeredMask(port, await port.select(ask, signal), doc, signal);
+        void hover.run(pick, setGhost, reporter.current);
+      }, 140);
+    };
+    const up = (event: PointerEvent) => {
+      if (!gesture || gesture.id !== event.pointerId) return;
+      const { at, shift, alt } = gesture;
+      const bounds = dragBounds(event);
+      gesture = null;
+      setBox(null);
+      try {
+        if (live.current.selection?.mask !== owned.current?.mask) prompts.current = null;
+        const ask = smartPrompt(source, prompts.current, at, shift, alt, bounds);
+        prompts.current = ask;
+        actions.current.run(async (signal) => registeredMask(port, await port.select(ask, signal), doc, signal));
+      } catch (error) {
+        reporter.current(error);
+      }
+    };
+    const cancel = () => { gesture = null; setBox(null); };
+    viewport.addEventListener("pointerdown", down);
+    viewport.addEventListener("pointermove", move);
+    viewport.addEventListener("pointerup", up);
+    viewport.addEventListener("pointercancel", cancel);
+    viewport.addEventListener("lostpointercapture", cancel);
+    viewport.addEventListener("pointerleave", clearHover);
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+      viewport.removeEventListener("pointerdown", down);
+      viewport.removeEventListener("pointermove", move);
+      viewport.removeEventListener("pointerup", up);
+      viewport.removeEventListener("pointercancel", cancel);
+      viewport.removeEventListener("lostpointercapture", cancel);
+      viewport.removeEventListener("pointerleave", clearHover);
+      if (gesture && viewport.hasPointerCapture(gesture.id)) viewport.releasePointerCapture(gesture.id);
+    };
+  }, [doc, hover, live, port, source, usable, viewport]);
+
+  const selected = host.selection?.mask === match?.selection.mask ? match : null;
+  const count = new Intl.NumberFormat(i18n.resolvedLanguage);
+  return <>
+    {createPortal(<div className="region-options" data-key-area="canvas" data-region-ui>
+      <span>{t("canvasRegion.smartHint")}</span>
+      {checking && <span role="status">{t("canvasRegion.checkingSource")}</span>}
+      {status.text && <form onSubmit={(event) => {
+        event.preventDefault();
+        if (!usable || !source || !words.trim()) return;
+        prompts.current = null;
+        run(async (signal) => registeredMask(port, await port.text({ source_work: source, text: words.trim() }, signal), doc, signal));
+      }}>
+        <input value={words} aria-label={t("canvasRegion.findWords")} placeholder={t("canvasRegion.findWords")}
+          onChange={(event) => setWords(event.currentTarget.value)} />
+        <button type="submit" disabled={!usable || !words.trim()}>{t("canvasRegion.find")}</button>
+      </form>}
+      {status.depth && <form onSubmit={(event) => {
+        event.preventDefault();
+        if (!source || !usable || !validDepth) return;
+        prompts.current = null;
+        run(async (signal) => {
+          const answer = await port.depth({ source_work: source, pid: doc.pid }, signal);
+          requireSize(answer, doc);
+          const values = await depthPixels(await port.input(answer.input_id, signal), doc);
+          const mask = Uint8Array.from(values, (value) => value >= low && value <= high ? 255 : 0);
+          const summary = summarizeMask(mask, doc);
+          if (!summary) return null;
+          return { selection: { ...summary, mask: await maskPng(doc, mask) }, instances: 0, boxes: [] };
+        });
+      }}>
+        <label>{t("canvasRegion.depthNear")}<input type="number" min={0} max={65535} value={low} onChange={(event) => setLow(event.currentTarget.valueAsNumber)} /></label>
+        <label>{t("canvasRegion.depthFar")}<input type="number" min={0} max={65535} value={high} onChange={(event) => setHigh(event.currentTarget.valueAsNumber)} /></label>
+        <button type="submit" disabled={!usable || !validDepth}>{t("canvasRegion.depthSelect")}</button>
+      </form>}
+      {none && <span role="status">{t("canvasRegion.noInstances")}</span>}
+      {!!selected?.instances && <span role="status">{t("canvasRegion.instances", { count: selected.instances, number: count.format(selected.instances) })}</span>}
+    </div>, opted.options)}
+    {createPortal(<>
+      {usable && ghost && <MaskOutline host={host} selection={ghost.selection} preview />}
+      {selected?.boxes.map((item, i) => selected.boxes.length > 1 &&
+        <Projected key={i} host={host} bounds={item} className="region-instance"
+          label={t("canvasRegion.instance", { index: count.format(i + 1) })} />)}
+      {usable && box && <Projected host={host} bounds={box} className="region-result-outline" label={t("canvasRegion.box")} />}
+    </>, opted.viewport)}
+  </>;
+}
+
+function FrameControls({ host, slots, model }: { host: Host; slots: AddonProps["slots"]; model: ModelCard | undefined }) {
+  const { t, i18n } = useTranslation();
+  const { doc } = host;
+  const frame = doc.frame ?? fullBounds(doc);
+  const extend = frameSides(doc, frame);
+  const drag = useRef<{ id: number; start: Point; margins: typeof extend } | null>(null);
+  const setSide = (side: (typeof sides)[number], raw: number) => {
+    const max = Math.min(model?.size.max_side ?? MAX_FRAME_SIDE, MAX_FRAME_SIDE);
+    const total = side === "left" || side === "right" ? frame.width : frame.height;
+    const limit = max - (total - extend[side]);
+    if (!Number.isInteger(raw) || raw < 0 || raw > Math.max(0, limit)) return;
+    host.setFrame(frameBounds(doc, { ...extend, [side]: raw }));
+  };
+  return <>
+    {createPortal(<div className="region-options" data-key-area="canvas" data-region-ui>
+      {sides.map((side) => <label key={side}>
+        {t(`create.side.${side}`)}
+        <input type="number" min={0} max={MAX_FRAME_SIDE} value={extend[side] || 0}
+          onChange={(event) => setSide(side, event.currentTarget.valueAsNumber)} />
+      </label>)}
+      <span>{new Intl.NumberFormat(i18n.resolvedLanguage).format(frame.width)} × {new Intl.NumberFormat(i18n.resolvedLanguage).format(frame.height)}</span>
+      <button type="button" onClick={() => host.setFrame(null)}>{t("canvasRegion.reset")}</button>
+    </div>, slots.options)}
+    {createPortal(<Projected host={host} bounds={frame} className="region-frame" label={t("canvasRegion.frame")}>
+      {sides.map((side) => <button key={side} type="button" data-region-ui data-key-area="canvas"
+        className={`region-frame-handle ${side}`} aria-label={t(`create.side.${side}`)}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = { id: event.pointerId, start: host.toDocument(event.clientX, event.clientY), margins: extend };
+        }}
+        onPointerMove={(event) => {
+          if (drag.current?.id !== event.pointerId) return;
+          const point = host.toDocument(event.clientX, event.clientY);
+          const { start, margins } = drag.current;
+          const delta = side === "left" ? start.x - point.x : side === "right" ? point.x - start.x : side === "top" ? start.y - point.y : point.y - start.y;
+          if (delta !== 0) host.setFrame(frameBounds(doc, moveFrameEdge(doc, margins, side, model?.size, { drag: delta })));
+        }}
+        onLostPointerCapture={() => { drag.current = null; }}
+        onKeyDown={(event) => {
+          const outward = { left: "ArrowLeft", right: "ArrowRight", top: "ArrowUp", bottom: "ArrowDown" };
+          const inward = { left: "ArrowRight", right: "ArrowLeft", top: "ArrowDown", bottom: "ArrowUp" };
+          if (event.key !== outward[side] && event.key !== inward[side]) return;
+          event.preventDefault();
+          const nudge = event.key === outward[side] ? 1 : -1;
+          host.setFrame(frameBounds(doc, moveFrameEdge(doc, extend, side, model?.size, { nudge })));
+        }} />)}
+    </Projected>, slots.viewport)}
+  </>;
+}
+
+export default function RegionTools({ host, slots }: AddonProps) {
+  const key = JSON.stringify([host.doc.pid, host.doc.id, host.doc.sourceWork]);
+  return <DocumentRegion key={key} docKey={key} host={host} slots={slots} />;
+}
+
+type Insertion = {
+  before: Host["doc"]; item: Staged; id: string | null; observed: Host["doc"] | null; superseded: boolean;
+};
+
+function DocumentRegion({ host, slots, docKey }: AddonProps & { docKey: string }) {
+  const { t } = useTranslation();
+  useKeymap();
+  const createModel = useCreate((state) => state.modelId);
+  const state = useRegion((store) => store.documents[docKey] ?? initialState);
+  const patch = useRegion((store) => store.patch);
+  const read = () => useRegion.getState().documents[docKey] ?? initialState;
+  const report = (error: unknown) => patch(docKey, { error });
+  const [models, setModels] = useState<ModelCard[]>([]);
+  const [visionStatus, setVisionStatus] = useState<VisionStatus | null>(null);
+  const [visionError, setVisionError] = useState<unknown>(null);
+  const [objectMask, setObjectMask] = useState<Blob | null>(null);
+  const [emptyMask, setEmptyMask] = useState<Blob | null>(null);
+  const [review, setReview] = useState(false);
+  const [index, setIndex] = useState(0);
+  const [cursor, setCursor] = useState<number | null>(null);
+  const [reviewReady, setReviewReady] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [acting, setActing] = useState(false);
+  const [undo, setUndo] = useState<{ doc: Host["doc"]; id: string } | null>(null);
+  const insertion = useRef<Insertion | null>(null);
+  const live = useRef(host);
+  const prompt = useRef<HTMLInputElement>(null);
+  const lifetime = useRef<AbortController | null>(null);
+  const preparing = useRef<AbortController | null>(null);
+  const action = useRef<AbortController | null>(null);
+  const focusBar = useRef(false);
+  const draft = state.draft;
+  const { doc, selection } = host;
+  const model = models.find((card) => card.id === (draft.model || createModel));
+  const source = doc.sourceWork;
+  const frame = host.tool === "frame" ? doc.frame : null;
+  const outside = frame !== null && Object.values(frameSides(doc, frame)).some((side) => side !== 0);
+  const blank = doc.layers.every((layer) => !layer.visible || layer.opacity === 0);
+  const kind = blank || (selection && emptyMask === selection.mask) ? "empty" :
+    !selection ? "whole" : selection.mask === objectMask ? "object" : "area";
+  const operation = outside ? "extend" : draft.operation ?? defaultOperation(kind, draft.words, false);
+  const needsSelection = !outside && !selection && state.requireSelection;
+  const reason = !source ? "sourceMissing" : needsSelection ? "needSelection" :
+    !outside && band(draft.area) > MAX_BAND ? "areaLimit" : operationReason(operation, model, draft.words, outside, frame);
+  const busy = state.preparing || state.waiting !== null || acting;
+  const smart = !!source && visionStatus?.points === true;
+  const change = (next: Partial<Draft>) => patch(docKey, { draft: { ...read().draft, ...next } });
+
+  useLayoutEffect(() => {
+    live.current = host;
+    const pending = insertion.current;
+    if (!pending || host.doc === pending.before) return;
+    if (!pending.observed) pending.observed = host.doc;
+    else if (pending.observed !== host.doc) pending.superseded = true;
+    if (!pending.id) return;
+    if (!pending.superseded && exactInsertion(pending.before, host.doc, pending.id, pending.item)) {
+      const id = pending.id;
+      queueMicrotask(() => {
+        if (!lifetime.current?.signal.aborted && live.current.doc === host.doc) setUndo({ doc: host.doc, id });
+      });
+    }
+    insertion.current = null;
+  }, [host]);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => {
+      controller.abort();
+      preparing.current?.abort();
+      action.current?.abort();
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (focusBar.current && !draft.collapsed) { prompt.current?.focus(); focusBar.current = false; }
+  }, [draft.collapsed]);
+  useLayoutEffect(() => {
+    host.setBusy(busy);
+    return () => host.setBusy(false);
+  // The busy owner is this keyed document, not the lifetime of each Host view.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy]);
+
+  const refresh = useRef<(() => void) | null>(null);
+  useChanged(SETTINGS_CHANGED, () => refresh.current?.());
+  useEffect(() => {
+    let generation = 0;
+    const load = () => {
+      const mine = ++generation;
+      void art.models().then((cards) => {
+        if (mine === generation) setModels(cards);
+      }, (error: unknown) => {
+        if (mine === generation) patch(docKey, { error });
+      });
+    };
+    refresh.current = load;
+    load();
+    window.addEventListener(SELECTION_CHANGED, load);
+    return () => {
+      generation++;
+      window.removeEventListener(SELECTION_CHANGED, load);
+      refresh.current = null;
+    };
+  }, [docKey, patch]);
+  useEffect(() => {
+    if (!source) return;
+    const controller = new AbortController();
+    void vision.status(controller.signal).then((status) => {
+      if (!controller.signal.aborted) setVisionStatus(status);
+    }, (error: unknown) => {
+      if (!controller.signal.aborted) setVisionError(error);
+    });
+    return () => controller.abort();
+  }, [source]);
+  useEffect(() => {
+    const visible = doc.layers.filter((layer) => layer.visible && layer.opacity > 0);
+    if (!selection || visible.length !== 1 || visible[0].x !== 0 || visible[0].y !== 0) return;
+    let closed = false;
+    void Promise.all([live.current.layerPixels(visible[0].id).then((blob) => pixels(blob, doc)), pixels(selection.mask, doc)]).then(([layer, mask]) => {
+      if (!closed && !coverage(mask).some((value, i) => value > 0 && layer.data[4 * i + 3] > 0)) setEmptyMask(selection.mask);
+    }, (error: unknown) => {
+      if (!closed) patch(docKey, { error });
+    });
+    return () => { closed = true; };
+  }, [doc, docKey, patch, selection]);
+  const ticket = state.waiting?.ticket;
+  useEffect(() => {
+    const pending = useRegion.getState().documents[docKey]?.waiting;
+    if (!ticket || pending?.ticket !== ticket) return;
+    const controller = new AbortController();
+    void stageJob(docKey, pending, controller.signal);
+    return () => controller.abort();
+  }, [docKey, ticket]);
+
+  const loadReview = async (before: number | null) => {
+    const signal = lifetime.current?.signal;
+    if (!source || checking || !signal) return;
+    setChecking(true);
+    try {
+      const page = await regionApi.review(source, before, signal);
+      await Promise.all(page.works.map(async (summary) => {
+        if (summary.parent !== source || summary.id === source) throw new ApiError("result_invalid", "");
+        if (read().staged.some((candidate) => candidate.id === summary.id)) return;
+        const work = await regionApi.work(summary.id);
+        signal.throwIfAborted();
+        if (!work.recipe.review || work.parent?.work !== source) throw new ApiError("result_invalid", "");
+        const size = { width: work.width, height: work.height };
+        useRegion.getState().stage(docKey, { id: work.id, source, status: "to_check", size, bounds: fullBounds(size), run: null, review: work.recipe.review });
+      }));
+      signal.throwIfAborted();
+      setCursor(page.next);
+      setReviewReady(true);
+    } catch (error) {
+      if (!signal.aborted) report(error);
+    } finally {
+      if (!signal.aborted) setChecking(false);
+    }
+  };
+
+  const switchReview = (selected: boolean) => {
+    setReview(selected);
+    setIndex(0);
+    if (selected && !reviewReady) void loadReview(null);
+  };
+  const accepted = new Set(doc.layers.map((layer) => layer.meta.regionWork));
+  const items = state.staged.filter((item) => !accepted.has(item.id));
+  const reviewItems = items.filter((item) => item.status === "to_check");
+  const group = review ? reviewItems : items.filter((item) => item.status === "accepted");
+  const currentIndex = Math.min(index, Math.max(0, group.length - 1));
+  const item = group[currentIndex] ?? null;
+  const discardUndo = item ? state.discarding[item.id] : undefined;
+  const available = item && !discardUndo ? item : null;
+  const selectedForAccept = available?.status === "accepted" ? available : null;
+  const undoNow = undo?.doc === doc ? undo : null;
+
+  const launch = async (getRun: (signal: AbortSignal) => Promise<Run>) => {
+    const current = read();
+    if (current.preparing || current.waiting || action.current) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    preparing.current = controller;
+    patch(docKey, { preparing: true, error: null, cancelled: false, last: null });
+    try {
+      const run = await getRun(signal);
+      signal.throwIfAborted();
+      patch(docKey, { last: run });
+      const ticket = await regionApi.launch(run, signal);
+      patch(docKey, { waiting: { run, ticket, remaining: ticket.jobs }, cancelled: false });
+      if (signal.aborted && !lifetime.current?.signal.aborted) {
+        patch(docKey, { stopping: true });
+        await Promise.all(ticket.jobs.map(art.cancelJob));
+      }
+    } catch (error) {
+      if (!signal.aborted || read().stopping) patch(docKey, { error, stopping: false });
+    } finally {
+      if (preparing.current === controller) preparing.current = null;
+      patch(docKey, { preparing: false });
+    }
+  };
+  const run = () => {
+    if (reason || !model) return;
+    const strength = operation === "refine" ? Math.min(draft.strength, model.caps.max_refine_strength ?? 1) : draft.strength;
+    void launch(async (signal) => {
+      const run = await prepareRun(host, operation, { model: model.id, prompt: draft.words, strength },
+        draft.area, outside ? frame : null, !read().requireSelection, signal);
+      if (live.current.doc !== doc) throw new ApiError("source_changed", "");
+      return run;
+    });
+  };
+  const retry = (run: Run | null, staged?: Staged) => {
+    void launch(async (signal) => {
+      const source = await verifySource(host, signal);
+      if (run && run.source_work === source && (run.kind === "extend" || !staged)) {
+        requireSize(doc, run.size);
+        if (live.current.doc !== doc) throw new ApiError("source_changed", "");
+        return run;
+      }
+      if (!staged || staged.source !== source) throw new ApiError("result_invalid", "");
+      const work = await regionApi.work(staged.id);
+      const { options, mask_input, area, point } = work.recipe;
+      const operation = operations.find((value) => value === work.operation);
+      if (work.parent?.work !== source || !options || !mask_input || !area || !operation) throw new ApiError("result_invalid", "");
+      requireSize(work, doc);
+      const mask = await vision.input(mask_input, signal);
+      const summary = summarizeMask(coverage(await pixels(mask, doc)), doc);
+      if (!summary) throw new ApiError("region_empty_selection", "");
+      if (live.current.doc !== doc) throw new ApiError("source_changed", "");
+      return { kind: "region", source_work: source, pid: doc.pid, size: staged.size, bounds: summary.bounds,
+        mask: mask.slice(0, mask.size, "image/png"), options, operation, area, point: point ?? undefined };
+    });
+  };
+  const stop = () => {
+    const { stopping, waiting } = read();
+    if (stopping) return;
+    if (!waiting) {
+      preparing.current?.abort();
+      patch(docKey, { cancelled: true });
+      return;
+    }
+    patch(docKey, { stopping: true });
+    void Promise.all(waiting.remaining.map(art.cancelJob)).catch((error: unknown) => patch(docKey, { stopping: false, error }));
+  };
+  const perform = async (update: (signal: AbortSignal) => Promise<void>) => {
+    if (action.current || read().waiting || read().preparing) return;
+    const controller = new AbortController();
+    action.current = controller;
+    setActing(true);
+    report(null);
+    try {
+      await update(controller.signal);
+    } catch (error) {
+      if (!controller.signal.aborted) report(error);
+    } finally {
+      action.current = null;
+      if (!controller.signal.aborted) setActing(false);
+    }
+  };
+  const accept = (hidden: boolean) => {
+    if (!selectedForAccept || insertion.current || read().discarding[selectedForAccept.id]) return;
+    void perform(async (signal) => {
+      const pending: Insertion = { before: doc, item: selectedForAccept, id: null, observed: null, superseded: false };
+      insertion.current = pending;
+      try {
+        const id = await insertResult(host, selectedForAccept, t("canvasRegion.layerName"), hidden, signal, () => live.current);
+        signal.throwIfAborted();
+        const after = live.current.doc;
+        if (after === doc) pending.id = id;
+        else {
+          if (!pending.superseded && pending.observed === after && exactInsertion(doc, after, id, selectedForAccept)) setUndo({ doc: after, id });
+          insertion.current = null;
+        }
+      } catch (error) {
+        insertion.current = null;
+        throw error;
+      }
+    });
+  };
+  const undoAccept = () => {
+    if (!undoNow) return;
+    void perform(async () => {
+      if (live.current.doc !== undoNow.doc || !undoNow.doc.layers.some((layer) => layer.id === undoNow.id)) throw new ApiError("history_changed", "");
+      await live.current.undoLastEdit();
+      setUndo(null);
+    });
+  };
+  const discard = () => {
+    if (!available) return;
+    const { id, source } = available;
+    void perform(async (signal) => {
+      const work = await regionApi.work(id);
+      signal.throwIfAborted();
+      if (work.id !== id || work.parent?.work !== source || id === source) throw new ApiError("result_invalid", "");
+      const release = () => {
+        const discarding = { ...read().discarding };
+        delete discarding[id];
+        patch(docKey, { discarding });
+      };
+      const restore = deferDiscard(id, source, () => {
+        release();
+        patch(docKey, { staged: read().staged.filter((candidate) => candidate.id !== id) });
+      }, (error) => { release(); report(error); });
+      patch(docKey, { discarding: { ...read().discarding, [id]: () => {
+        if (!restore()) return false;
+        release();
+        return true;
+      } } });
+    });
+  };
+
+  const maskLayer = doc.layers.find((layer) => layer.id === host.activeLayerId && layer.kind === "mask");
+  const useMaskLayer = () => {
+    if (!maskLayer) return;
+    void perform(async (signal) => {
+      if (maskLayer.x || maskLayer.y) throw new ApiError("region_size_mismatch", "");
+      const mask = await host.layerPixels(maskLayer.id);
+      const summary = summarizeMask(coverage(await pixels(mask, doc)), doc);
+      signal.throwIfAborted();
+      if (!summary) throw new ApiError("region_empty_selection", "");
+      if (live.current.doc !== doc) throw new ApiError("source_changed", "");
+      live.current.setSelection({ mask, ...summary });
+    });
+  };
+
+  const keys = useRef<(event: KeyboardEvent) => void>(() => undefined);
+  useLayoutEffect(() => {
+    keys.current = (event) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing || isRecording() || isPaletteOpen()) return;
+      const target = event.target;
+      if (!(target instanceof Element) || target.closest("[data-key-area]")?.getAttribute("data-key-area") !== "canvas") return;
+      const typing = typingIn(target) || target instanceof HTMLSelectElement;
+      if (selection && pressed(event, "canvas-deselect") && (!typing || target === prompt.current)) {
+        host.setSelection(null);
+        setObjectMask(null);
+        patch(docKey, { requireSelection: false });
+      } else if (pressed(event, "canvas-run") && (!typing || target === prompt.current)) {
+        run();
+      } else if (pressed(event, "canvas-accept") && (target === prompt.current || !target.closest("button,input,select,textarea,[contenteditable]"))) {
+        if (selectedForAccept && !review) accept(false);
+        else if (!review || !item) run();
+        else return;
+      } else if (target === host.viewport && pressed(event, "canvas-bar-focus")) {
+        if (draft.collapsed) { focusBar.current = true; change({ collapsed: false }); }
+        else prompt.current?.focus();
+      } else if (!typing && smart && pressed(event, "tool-select-object")) {
+        host.setTool("smart");
+      } else if (!typing && pressed(event, "tool-frame")) {
+        host.setTool("frame");
+      } else return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+  });
+  useEffect(() => {
+    const handle = (event: KeyboardEvent) => keys.current(event);
+    window.addEventListener("keydown", handle, true);
+    return () => window.removeEventListener("keydown", handle, true);
+  }, []);
+
+  const shown = state.waiting?.run.bounds ?? item?.bounds;
+  return <>
+    {createPortal(<div className="region-rail" data-key-area="canvas">
+      {smart && <button type="button" className="region-icon" aria-label={t("canvasRegion.smart")}
+        title={withKey(t("canvasRegion.smart"), "tool-select-object")} aria-pressed={host.tool === "smart"}
+        onClick={() => host.setTool("smart")}><Scan size={18} aria-hidden /></button>}
+      <button type="button" className="region-icon" aria-label={t("canvasRegion.frame")}
+        title={withKey(t("canvasRegion.frame"), "tool-frame")} aria-pressed={host.tool === "frame"}
+        onClick={() => host.setTool("frame")}><Crop size={18} aria-hidden /></button>
+    </div>, slots.rail)}
+    {smart && host.tool === "smart" && <SmartSelect live={live} host={host} status={visionStatus} port={vision} opted={slots}
+      setObject={(mask) => { setObjectMask(mask); patch(docKey, { requireSelection: false }); }}
+      requireSelection={() => patch(docKey, { requireSelection: true })} report={report} />}
+    {host.tool === "frame" && <FrameControls host={host} slots={slots} model={model} />}
+    {createPortal(<>
+      {(selection || maskLayer) && <MaskRegionPanel area={draft.area} areas={selection?.areas ?? 0}
+        change={(area) => change({ area })} useLayer={maskLayer && !selection ? useMaskLayer : null} />}
+      {visionError != null && <p className="region-quiet" role="status">{t("canvasRegion.visionUnavailable", { detail: regionError(visionError) })}</p>}
+    </>, slots.properties)}
+    {createPortal(<>
+      {selection && <MaskOutline host={host} selection={selection} preview={false} />}
+      {shown && <Projected host={host} bounds={shown} className={state.waiting ? "region-result-outline region-working" : "region-result-outline"}
+        label={t("canvasRegion.resultBounds")} />}
+      <RegionBar host={host} anchor={outside ? frame : selection?.bounds ?? null} draft={draft} change={change}
+        operation={operation} reason={reason} models={models} model={model} outside={outside} run={run} busy={busy} prompt={prompt}
+        chooseWhole={needsSelection ? () => patch(docKey, { requireSelection: false }) : null} />
+    </>, slots.viewport)}
+    {createPortal(<ResultStrip
+      review={review} setReview={switchReview} reviewCount={reviewItems.length} count={group.length} index={currentIndex} item={item}
+      navigate={setIndex} busy={busy} preparing={state.preparing} waiting={!!state.waiting} stopping={state.stopping}
+      progress={state.progress} cancelled={state.cancelled} error={state.error} checking={checking}
+      readMore={review && cursor !== null ? () => { void loadReview(cursor); } : null} stop={stop}
+      move={state.waiting?.ticket.task && state.progress?.type === "queued" ? () => {
+        const id = read().waiting?.ticket.task;
+        if (id) void art.taskMove(id, "top").catch(report);
+      } : null}
+      accept={selectedForAccept ? accept : null} discard={available ? discard : null}
+      undoDiscard={discardUndo ? () => { discardUndo(); } : null} undoAccept={undoNow ? undoAccept : null}
+      toLibrary={item && !review && !discardUndo ? () => showInLibrary(item.id) : null}
+      retry={available ? () => retry(available.run, available) : null}
+      retryLast={state.last ? () => retry(state.last) : null}
+    />, slots.results)}
+  </>;
+}
