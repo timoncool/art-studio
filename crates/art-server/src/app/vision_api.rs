@@ -1,0 +1,122 @@
+use axum::{
+    extract::{rejection::JsonRejection, DefaultBodyLimit, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    Json,
+};
+use serde::{Deserialize, Deserializer, Serialize};
+
+use super::{carry, http::refuse, projects_api, Localize};
+use crate::{
+    projects::ProjectError,
+    vision::{BackgroundMode, BoxPrompt, Point, VisionError},
+    AppState,
+};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Select {
+    source_work: String,
+    #[serde(default)]
+    points: Vec<Point>,
+    #[serde(rename = "box", default, deserialize_with = "optional")]
+    area: Option<BoxPrompt>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Text {
+    source_work: String,
+    text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Background {
+    source_work: String,
+    mode: BackgroundMode,
+    #[serde(default, deserialize_with = "optional")]
+    text: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Depth {
+    source_work: String,
+    pid: String,
+}
+
+fn optional<'de, D: Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
+}
+
+pub(super) fn body_limit() -> DefaultBodyLimit {
+    DefaultBodyLimit::max(16 * 1024)
+}
+
+fn failed(error: VisionError) -> Response {
+    let status = match error.code {
+        "vision_invalid" => StatusCode::BAD_REQUEST,
+        "work_not_found" => StatusCode::NOT_FOUND,
+        "vision_unavailable" | "vision_busy" => StatusCode::SERVICE_UNAVAILABLE,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    refuse(status, error.code, error.localize())
+}
+
+async fn run<Request: Send + 'static, Answer: Serialize + Send + 'static>(
+    state: AppState,
+    body: Result<Json<Request>, JsonRejection>,
+    work: impl FnOnce(AppState, Request) -> Result<Answer, Response> + Send + 'static,
+) -> Response {
+    let Ok(Json(request)) = body else {
+        return failed(VisionError::invalid("JSON"));
+    };
+    let Ok(permit) = state.vision.admission.clone().try_acquire_owned() else {
+        return failed(VisionError::busy());
+    };
+    let work = tokio::task::spawn_blocking(carry(move || {
+        let _permit = permit;
+        work(state, request)
+    }));
+    match work.await {
+        Ok(Ok(answer)) => Json(answer).into_response(),
+        Ok(Err(response)) => response,
+        Err(_) => failed(VisionError::failed("vision worker")),
+    }
+}
+
+pub(super) async fn status(State(state): State<AppState>) -> Response {
+    Json(state.vision.status()).into_response()
+}
+
+pub(super) async fn select(State(state): State<AppState>, body: Result<Json<Select>, JsonRejection>) -> Response {
+    run(state, body, |state, request| {
+        state.vision.select(&state.library, &request.source_work, &request.points, request.area).map_err(failed)
+    }).await
+}
+
+pub(super) async fn text(State(state): State<AppState>, body: Result<Json<Text>, JsonRejection>) -> Response {
+    run(state, body, |state, request| {
+        state.vision.text(&state.library, &request.source_work, &request.text).map_err(failed)
+    }).await
+}
+
+pub(super) async fn background(State(state): State<AppState>, body: Result<Json<Background>, JsonRejection>) -> Response {
+    run(state, body, |state, request| {
+        state.vision.background(&state.library, &request.source_work, request.mode, request.text.as_deref()).map_err(failed)
+    }).await
+}
+
+pub(super) async fn depth(State(state): State<AppState>, body: Result<Json<Depth>, JsonRejection>) -> Response {
+    run(state, body, |state, request| {
+        state.projects.check(&request.pid).map_err(|error| match error {
+            ProjectError::NotFound(_) => projects_api::failed(&error),
+            _ => failed(VisionError::failed("project")),
+        })?;
+        state.vision.depth(&state.library, &request.source_work, &state.workspace.join(request.pid)).map_err(failed)
+    }).await
+}
+
+#[cfg(test)]
+mod tests;

@@ -126,6 +126,13 @@ fn text_generation_schema(redraw: bool) -> Value {
     schema
 }
 
+fn vision_schema(mut properties: Value, required: &[&str]) -> Value {
+    properties["source_work"] = json!({ "type": "string", "description": "the source library work id" });
+    let mut schema = object(properties, required);
+    schema["additionalProperties"] = json!(false);
+    schema
+}
+
 /// The recipe a tool's arguments describe, with only what was given.
 fn recipe(args: &Value) -> Result<Value, String> {
     let mut recipe = Map::new();
@@ -294,6 +301,55 @@ pub(super) fn tools() -> Vec<Tool> {
                 "ladder_lora": { "type": "string", "description": "local asset for an explicitly configured family-specific removal or inpaint step" }
             }), &["source_work", "mask_input", "operation", "options"]),
             call: |args| post("/region/edit".into(), body_without(args, &[])),
+        },
+        Tool {
+            name: "vision_status",
+            description: "Read the wired vision backend and its points, text, background and depth capabilities without loading a model.",
+            schema: nothing,
+            call: |_| get("/vision/status".into()),
+        },
+        Tool {
+            name: "vision_select",
+            description: "Select objects by one or more positive points or a half-open box. Negative points exclude objects; positive points add them in order. Coordinates are source pixels. Returns per-instance mask inputs, bounds and a union input.",
+            schema: || vision_schema(json!({
+                "points": { "type": "array", "maxItems": crate::vision::MAX_POINTS, "items": {
+                    "type": "object", "additionalProperties": false, "required": ["x", "y", "label"],
+                    "properties": {
+                        "x": { "type": "integer", "minimum": 0 }, "y": { "type": "integer", "minimum": 0 },
+                        "label": { "type": "string", "enum": ["positive", "negative"] }
+                    }
+                }},
+                "box": { "type": "object", "additionalProperties": false, "required": ["x", "y", "width", "height"],
+                    "properties": {
+                        "x": { "type": "integer", "minimum": 0 }, "y": { "type": "integer", "minimum": 0 },
+                        "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 }
+                    }
+                }
+            }), &["source_work"]),
+            call: |args| post("/vision/select".into(), args.clone()),
+        },
+        Tool {
+            name: "vision_text",
+            description: "Find instances named by the text in a library work. Returns a mask and bounds per instance and their union; no matches yields empty masks and a null union.",
+            schema: || vision_schema(json!({
+                "text": { "type": "string", "minLength": 1, "maxLength": crate::vision::MAX_TEXT_BYTES }
+            }), &["source_work", "text"]),
+            call: |args| post("/vision/text".into(), args.clone()),
+        },
+        Tool {
+            name: "vision_background",
+            description: "Return a white mask where the background may be edited. Fast and precise invert foreground; text selects the named background objects. Give text only in text mode.",
+            schema: || vision_schema(json!({
+                "mode": { "type": "string", "enum": ["fast", "precise", "text"] },
+                "text": { "type": "string", "minLength": 1, "maxLength": crate::vision::MAX_TEXT_BYTES }
+            }), &["source_work", "mode"]),
+            call: |args| post("/vision/background".into(), args.clone()),
+        },
+        Tool {
+            name: "vision_depth",
+            description: "Store or reuse a project's relative 16-bit depth map for a library work. Returns input_id, dimensions and whether it was cached. Brighter is nearer, not a camera distance.",
+            schema: || vision_schema(json!({ "pid": pid() }), &["source_work", "pid"]),
+            call: |args| post("/vision/depth".into(), args.clone()),
         },
         Tool {
             name: "text_mask_render",

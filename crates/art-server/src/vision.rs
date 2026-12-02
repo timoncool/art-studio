@@ -1,0 +1,232 @@
+//! Offline vision and the reusable resources belonging to one app state.
+
+mod cache;
+#[cfg(any(test, debug_assertions))]
+mod fixture;
+mod pipeline;
+mod session;
+#[cfg(test)]
+mod tests;
+
+use std::{borrow::Cow, path::PathBuf, sync::Arc};
+
+use art_engine_api::Pixels;
+use serde::{Deserialize, Serialize};
+use tokio::sync::Semaphore;
+
+use crate::{app::Localize, library::LibraryError};
+
+use self::cache::{DepthCache, Encodings};
+
+pub(crate) struct Graph {
+    pub(crate) role: &'static str,
+    pub(crate) revision: &'static str,
+    pub(crate) path: PathBuf,
+}
+
+pub(crate) struct TensorInput {
+    pub(crate) name: &'static str,
+    pub(crate) shape: Vec<usize>,
+    pub(crate) values: Vec<f32>,
+}
+
+pub(crate) type TensorOutput = (Vec<usize>, Vec<f32>);
+pub(crate) type RunGraph = dyn Fn(&str, Vec<TensorInput>, &str) -> Result<TensorOutput, VisionError> + Send + Sync;
+
+pub(crate) struct VettedGraphs {
+    pub(crate) capabilities: Capabilities,
+    pub(crate) graphs: Vec<Graph>,
+    pub(crate) adapter: fn(Box<RunGraph>) -> Box<dyn VisionBackend>,
+}
+
+pub(crate) struct Vision {
+    backend: Option<Box<dyn VisionBackend>>,
+    status: Status,
+    encodings: Encodings,
+    depth_cache: DepthCache,
+    pub(crate) admission: Arc<Semaphore>,
+}
+
+impl Vision {
+    pub(crate) fn new(approved: Option<VettedGraphs>) -> Self {
+        Self::configured(
+            approved,
+            cfg!(any(test, debug_assertions)) && std::env::var_os("ART_STUDIO_MOCK_ENGINE").is_some_and(|value| value == "1"),
+        )
+    }
+
+    fn configured(approved: Option<VettedGraphs>, mock: bool) -> Self {
+        let live = approved.is_some();
+        if let Some(approved) = approved.filter(|approved| !approved.graphs.is_empty()) {
+            let capabilities = approved.capabilities;
+            return Self::with_backend(Some(approved.bind()), EngineMode::Onnx, capabilities);
+        }
+        #[cfg(any(test, debug_assertions))]
+        if !live && mock {
+            return Self::with_backend(Some(Box::new(fixture::FixtureBackend)), EngineMode::Fixture, Capabilities {
+                points: true, text: true, background: true, depth: true,
+            });
+        }
+        let _ = (live, mock);
+        Self::with_backend(None, EngineMode::Unavailable, Capabilities::default())
+    }
+
+    fn with_backend(backend: Option<Box<dyn VisionBackend>>, mode: EngineMode, capabilities: Capabilities) -> Self {
+        Self {
+            backend,
+            status: Status { backend: mode, capabilities },
+            encodings: Encodings::default(),
+            depth_cache: DepthCache::default(),
+            admission: Arc::new(Semaphore::new(2)),
+        }
+    }
+
+    pub(crate) fn status(&self) -> &Status {
+        &self.status
+    }
+
+    fn backend(&self, supported: bool) -> Result<&dyn VisionBackend, VisionError> {
+        self.backend.as_deref().filter(|_| supported).ok_or_else(VisionError::unavailable)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum EngineMode {
+    Fixture,
+    Onnx,
+    Unavailable,
+}
+
+#[derive(Clone, Copy, Default, Serialize)]
+pub(crate) struct Capabilities {
+    pub(crate) points: bool,
+    pub(crate) text: bool,
+    pub(crate) background: bool,
+    pub(crate) depth: bool,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Status {
+    backend: EngineMode,
+    #[serde(flatten)]
+    capabilities: Capabilities,
+}
+
+pub(crate) trait VisionBackend: Send + Sync {
+    fn identity(&self) -> &str;
+    fn encode(&self, pixels: &Pixels) -> Result<Embedding, VisionError>;
+    fn select(&self, embedding: &Embedding, points: &[Point], area: Option<BoxPrompt>) -> Result<Vec<MaskScores>, VisionError>;
+    fn text(&self, embedding: &Embedding, text: &str) -> Result<Vec<MaskScores>, VisionError>;
+    fn foreground(&self, pixels: &Pixels, mode: BackgroundMode) -> Result<MaskScores, VisionError>;
+    fn depth(&self, pixels: &Pixels) -> Result<DepthScores, VisionError>;
+}
+
+pub(crate) struct Grid {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) values: Vec<f32>,
+}
+
+pub(crate) struct Embedding {
+    pub(crate) source_size: (u32, u32),
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) values: Box<[f32]>,
+}
+
+// Score grids span the unpadded source extent, even when their resolution differs.
+pub(crate) struct MaskScores(pub(crate) Grid);
+
+pub(crate) struct DepthScores {
+    pub(crate) grid: Grid,
+    pub(crate) near_is_high: bool,
+}
+
+pub(crate) const MAX_POINTS: usize = 32;
+pub(crate) const MAX_TEXT_BYTES: usize = 512;
+const MAX_SIDE: u32 = 4096;
+const MAX_PIXELS: usize = 16_777_216;
+const MAX_MASKS: usize = 32;
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Point {
+    pub(crate) x: u32,
+    pub(crate) y: u32,
+    pub(crate) label: PointLabel,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PointLabel {
+    Positive,
+    Negative,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BoxPrompt {
+    pub(crate) x: u32,
+    pub(crate) y: u32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum BackgroundMode {
+    Fast,
+    Precise,
+    Text,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct VisionError {
+    pub(crate) code: &'static str,
+    detail: Cow<'static, str>,
+}
+
+impl VisionError {
+    pub(crate) fn invalid(detail: &'static str) -> Self {
+        Self { code: "vision_invalid", detail: detail.into() }
+    }
+
+    pub(crate) fn failed(detail: &'static str) -> Self {
+        Self { code: "vision_failed", detail: detail.into() }
+    }
+
+    pub(crate) fn busy() -> Self {
+        Self { code: "vision_busy", detail: "admission".into() }
+    }
+
+    pub(crate) fn unavailable() -> Self {
+        Self { code: "vision_unavailable", detail: "backend".into() }
+    }
+}
+
+impl Localize for VisionError {
+    fn localize(&self) -> String {
+        match self.code {
+            "vision_invalid" => t!("vision-invalid", detail = self.detail.to_string()),
+            "vision_unavailable" => t!("vision-unavailable"),
+            "vision_busy" => t!("vision-busy"),
+            "work_not_found" => LibraryError::NotFound(self.detail.to_string()).localize(),
+            _ => t!("vision-failed", detail = self.detail.to_string()),
+        }
+    }
+}
+
+impl From<LibraryError> for VisionError {
+    fn from(error: LibraryError) -> Self {
+        match error {
+            LibraryError::NotFound(id) => Self { code: "work_not_found", detail: id.into() },
+            _ => Self::failed("library image"),
+        }
+    }
+}
+
+fn pixel_count(width: u32, height: u32) -> Option<usize> {
+    let count = (width as usize).checked_mul(height as usize)?;
+    (width > 0 && height > 0 && width <= MAX_SIDE && height <= MAX_SIDE && count <= MAX_PIXELS).then_some(count)
+}

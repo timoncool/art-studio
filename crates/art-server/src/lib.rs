@@ -32,6 +32,7 @@ mod upscale;
 #[cfg(test)]
 mod test_env;
 pub mod updates;
+mod vision;
 
 /// Whether the mode without the network is on for the data folder `repo_root`: the shell asks it before it asks the
 /// updater's address.

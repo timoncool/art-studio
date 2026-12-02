@@ -158,6 +158,33 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   `ui_select`, `ui_press_key`, `ui_scroll`, `ui_navigate`, `ui_open_settings`, `ui_open_help`, `ui_notify`,
   `ui_console`. They need the window open; every other tool works without it.
 
+## Selecting objects and estimating depth
+
+- `vision_status` (`GET /vision/status`): reports `backend` (`unavailable`, `fixture`, or `onnx`) and the
+  wired `points`, `text`, `background` (fast/precise) and `depth` capabilities without opening a session.
+- `vision_select` (`POST /vision/select`): give `source_work` and `points` (up to 32 `{x,y,label}` points
+  with `positive` or `negative` labels) and/or `box` (`{x,y,width,height}`). A box is half-open, and at least
+  one positive point or a box is required. Coordinates are original source pixels; positive points add instances
+  in order and negative points exclude them.
+- `vision_text` (`POST /vision/text`): give `source_work` and nonblank `text` (up to 512 UTF-8 bytes).
+- `vision_background` (`POST /vision/background`): give `source_work` and `mode` (`fast`, `precise`, or
+  `text`). Fast and precise invert the foreground; text selects the named objects as background and requires
+  `text`, which is otherwise refused.
+- `vision_depth` (`POST /vision/depth`): give `source_work` and an existing project `pid`. Returns
+  `{input_id,width,height,cached}`. The deduplicated grayscale 16-bit PNG is relative depth (brighter is nearer),
+  not a camera-distance measurement. The project cache is keyed by source pixels and backend revision.
+
+Sources must be library work IDs, at most 4096 pixels on either side. Selection and background calls return
+`{width,height,masks:[{input_id,bounds:{x,y,width,height}}],union_input_id}`. The count is the length of
+`masks`; each input is an 8-bit PNG, white where selected. With no matches, `masks` is empty and
+`union_input_id` is null. Use `input_image` to read the result or the union as a region edit's `mask_input`.
+
+No live graphs are registered in this build. Debug builds with `ART_STUDIO_MOCK_ENGINE=1` use a synthetic CPU
+fixture; the production default reports `unavailable`. Live ONNX integration needs approved graph assets and
+model-specific tensor mappings for SAM 2.1/EdgeTAM clicks, the complete SAM 3 text stack, BiRefNet, and Depth
+Anything, with static download manifest entries pinned by revision, exact size and SHA-256. A CUDA adapter must
+acquire its budget through `engines::host` and the arbiter and have its performance measured separately.
+
 ## Making a picture
 
 Use `region_edit` to redraw a selection on a library work without changing the source or the pixels outside the
