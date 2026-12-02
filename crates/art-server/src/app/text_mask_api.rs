@@ -44,17 +44,17 @@ pub(super) struct Redraw {
 static TEXT_PREPARATION: Semaphore = Semaphore::const_new(1);
 
 async fn prepare<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, Response> + Send + 'static,
-) -> Result<(SemaphorePermit<'static>, T), Response> {
+    work: impl FnOnce() -> Result<T, Box<Response>> + Send + 'static,
+) -> Result<(SemaphorePermit<'static>, T), Box<Response>> {
     let permit = TEXT_PREPARATION.try_acquire().map_err(|_| {
-        refuse(StatusCode::SERVICE_UNAVAILABLE, "text_mask_busy", t!("text-mask-busy"))
+        Box::new(refuse(StatusCode::SERVICE_UNAVAILABLE, "text_mask_busy", t!("text-mask-busy")))
     })?;
     tokio::task::spawn_blocking(carry(move || {
         let prepared = work()?;
         Ok((permit, prepared))
     }))
     .await
-    .map_err(|_| failed(TextMaskError::Failed("text preparation")))?
+    .map_err(|_| Box::new(failed(TextMaskError::Failed("text preparation"))))?
 }
 
 fn failed(error: TextMaskError) -> Response {
@@ -66,12 +66,12 @@ fn failed(error: TextMaskError) -> Response {
     refuse(status, error.code(), error.localize())
 }
 
-#[allow(clippy::result_large_err, reason = "Handlers return a localized response directly")]
-fn store(library: &Library, data: &[u8], size: (u32, u32), color: image::ColorType) -> Result<Input, Response> {
+fn store(library: &Library, data: &[u8], size: (u32, u32), color: image::ColorType) -> Result<Input, Box<Response>> {
     let mut png = Cursor::new(Vec::new());
     image::write_buffer_with_format(&mut png, data, size.0, size.1, color, image::ImageFormat::Png)
-        .map_err(|_| failed(TextMaskError::Failed("PNG")))?;
-    library.add_input(png.get_ref()).map_err(|error| create_api::refused(&CreateError::Library(error)))
+        .map_err(|_| Box::new(failed(TextMaskError::Failed("PNG"))))?;
+    library.add_input(png.get_ref())
+        .map_err(|error| Box::new(create_api::refused(&CreateError::Library(error))))
 }
 
 pub(super) async fn render(State(state): State<AppState>, asked: Result<Json<TextMaskSpec>, JsonRejection>) -> Response {
@@ -79,29 +79,30 @@ pub(super) async fn render(State(state): State<AppState>, asked: Result<Json<Tex
         return failed(TextMaskError::Invalid("JSON: width, height, text, x, y, box_width, font, size"));
     };
     match prepare(move || {
-        let mask = text_mask::render(&spec).map_err(failed)?;
+        let mask = text_mask::render(&spec).map_err(|error| Box::new(failed(error)))?;
         store(&state.library, mask.data(), mask.size(), image::ColorType::L8)
     }).await {
         Ok((_permit, input)) => Json(json!({ "input_id": input.id, "width": input.width, "height": input.height })).into_response(),
-        Err(response) => response,
+        Err(response) => *response,
     }
 }
 
-#[allow(clippy::result_large_err, reason = "Handlers return a localized response directly")]
 fn source_picture(
     state: &AppState, work: &str, pid: Option<&str>, layer: &str, text: &TextMaskSpec,
-) -> Result<PathBuf, Response> {
+) -> Result<PathBuf, Box<Response>> {
     if layer.is_empty() || layer.len() > 128 || !layer.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte)) {
-        return Err(failed(TextMaskError::Invalid("text_layer_id")));
+        return Err(Box::new(failed(TextMaskError::Invalid("text_layer_id"))));
     }
     if let Some(pid) = pid {
-        state.projects.check(pid).map_err(|error| projects_api::failed(&error))?;
+        state.projects.check(pid).map_err(|error| Box::new(projects_api::failed(&error)))?;
     }
-    let path = state.library.image(work).map_err(|error| create_api::refused(&CreateError::Library(error)))?;
-    let size = image::image_dimensions(&path)
-        .map_err(|error| create_api::refused(&CreateError::Library(library::LibraryError::Image(error.to_string()))))?;
+    let path = state.library.image(work)
+        .map_err(|error| Box::new(create_api::refused(&CreateError::Library(error))))?;
+    let size = image::image_dimensions(&path).map_err(|error| {
+        Box::new(create_api::refused(&CreateError::Library(library::LibraryError::Image(error.to_string()))))
+    })?;
     if size != (text.width, text.height) {
-        return Err(failed(TextMaskError::Invalid("(text.width, text.height) ≠ source_work")));
+        return Err(Box::new(failed(TextMaskError::Invalid("(text.width, text.height) ≠ source_work"))));
     }
     Ok(path)
 }
@@ -138,14 +139,16 @@ pub(super) async fn refine(State(state): State<AppState>, asked: Result<Json<Ref
         let path = source_picture(&disk, &work, project.as_deref(), &layer, &text)?;
         // The source work and guide have the same geometry; preflight without creating an input.
         let mut recipe = create::plan(recipe, &disk.library, &disk.engines, &disk.assets, &disk.prompts)
-            .map_err(|error| create_api::refused(&error))?.recipe;
+            .map_err(|error| Box::new(create_api::refused(&error)))?.recipe;
         let source = recipe.source.as_mut().expect("Refine was planned with a source");
-        let mask = text_mask::render(&text).map_err(failed)?;
-        let mut picture = library::read_pixels(&path, 3).map_err(|error| create_api::refused(&CreateError::Library(error)))?;
+        let mask = text_mask::render(&text).map_err(|error| Box::new(failed(error)))?;
+        let mut picture = library::read_pixels(&path, 3)
+            .map_err(|error| Box::new(create_api::refused(&CreateError::Library(error))))?;
         if (picture.width, picture.height) != mask.size() {
-            return Err(failed(TextMaskError::Invalid("(text.width, text.height) ≠ source_work")));
+            return Err(Box::new(failed(TextMaskError::Invalid("(text.width, text.height) ≠ source_work"))));
         }
-        for (rgb, &coverage) in picture.data.chunks_exact_mut(3).zip(mask.data()) {
+        let (pixels, _) = picture.data.as_chunks_mut::<3>();
+        for (rgb, &coverage) in pixels.iter_mut().zip(mask.data()) {
             let coverage = u32::from(coverage);
             for channel in rgb {
                 *channel += ((u32::from(255 - *channel) * coverage + 127) / 255) as u8;
@@ -157,7 +160,7 @@ pub(super) async fn refine(State(state): State<AppState>, asked: Result<Json<Ref
         Ok(recipe)
     }).await {
         Ok(prepared) => prepared,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     match create::submit_in(&create_api::deps(&state), recipe, pid, false).await {
         Ok(task) => (StatusCode::ACCEPTED, Json(json!({ "task": task.id, "units": task.units, "placement": placement(text_layer_id) }))).into_response(),
@@ -190,14 +193,14 @@ pub(super) async fn redraw(State(state): State<AppState>, asked: Result<Json<Red
     let spec = RegionSpec { operation: RegionOperation::Add, settings: area, options, point: None, ladder_lora: None };
     let (_permit, (mask, spec)) = match prepare(move || {
         source_picture(&disk, &work, project.as_deref(), &layer, &text)?;
-        let mask = text_mask::render(&text).map_err(failed)?;
+        let mask = text_mask::render(&text).map_err(|error| Box::new(failed(error)))?;
         if !has_redraw_weight(&mask, &spec.settings, spec.options.strength) {
-            return Err(refuse(StatusCode::BAD_REQUEST, "text_redraw_no_coverage", t!("text-redraw-no-coverage")));
+            return Err(Box::new(refuse(StatusCode::BAD_REQUEST, "text_redraw_no_coverage", t!("text-redraw-no-coverage"))));
         }
         Ok((mask, spec))
     }).await {
         Ok(prepared) => prepared,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     match region::enqueue_region(&create_api::deps(&state), source_work, pid, mask, spec).await {
         Ok(job_id) => (StatusCode::ACCEPTED, Json(json!({ "job_id": job_id, "placement": placement(text_layer_id) }))).into_response(),
