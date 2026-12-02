@@ -1,16 +1,24 @@
-import { type CSSProperties, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Images, Loader2, Sparkles, Trash2 } from "lucide-react";
 import { art, type WorkSummary } from "../../lib/art";
 import { useChanged, WORKS_CHANGED } from "../../lib/mcpBridge";
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
+import { useProjects } from "../projects/projectStore";
 import { summaryOf } from "../create/feedLogic";
 import { typedOf } from "../create/createLogic";
 import { recallSections } from "../create/sections";
 import FaultNote from "../create/prompt/FaultNote";
 import { faultOf, type Fault } from "../create/prompt/faults";
+import { SearchField } from "../create/search/SearchBar";
+import { SearchChips } from "../create/search/SearchChips";
+import { SearchFilterGroups } from "../create/search/FiltersMenu";
+import { SearchFeedback, SearchMore } from "../create/search/SearchResults";
+import { searchOperationLabel } from "../create/search/searchLabels";
+import { isFiltered } from "../create/search/worksQuery";
 import { useLibraryNav } from "./libraryNav";
+import { useLibrarySearch } from "./librarySearch";
 import { GALLERY_SIZES, galleryThumbWidth, storedGalleryPreferences, storeGalleryPreferences, type GalleryPreferences } from "./galleryPreferences";
 import { askPromptFocus } from "../create/promptFocus";
 import Lightbox from "../viewer/Lightbox";
@@ -18,17 +26,10 @@ import { itemOfWork } from "../viewer/lightboxLogic";
 import { repeatSettings } from "../viewer/repeat";
 import "./library.css";
 
-const PAGE = 60;
-
 // Only the latest "use its prompt" press of any row may fill the form.
 let recalls = 0;
 
 type Viewing = { id: string; works: WorkSummary[]; awaitsFirstPage?: boolean };
-type Library = { works: WorkSummary[]; next: number | null; viewing: Viewing | null };
-type LoadState =
-  | { phase: "loading"; before?: number }
-  | { phase: "ready" }
-  | { phase: "failed"; before?: number; fault: Fault };
 
 function LibraryActions({ work, onGone }: { work: WorkSummary; onGone: (id: string) => void }) {
   const { t } = useTranslation();
@@ -88,26 +89,47 @@ export default function LibraryScreen() {
   const number = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
   const dimensionPrefix = useId();
   const thumbWidth = galleryThumbWidth(preferences.size, window.devicePixelRatio);
-  const [{ works, next, viewing }, setLibrary] = useState<Library>({ works: [], next: null, viewing: null });
-  const [loadState, setLoadState] = useState<LoadState>({ phase: "loading" });
-  const pageRequest = useRef<Set<string> | null>(null);
+  const works = useLibrarySearch((state) => state.found);
+  const phase = useLibrarySearch((state) => state.phase);
+  const filtered = useLibrarySearch((state) => isFiltered(state.state));
+  const project = useProjects((state) => state.current);
+  const projectId = project?.id ?? null;
+  const projectName = project?.name ?? null;
+  const models = useCreate((state) => state.models);
+  const modelName = (id: string) => models.find((model) => model.id === id)?.name ?? id;
+  const [viewing, setViewing] = useState<Viewing | null>(null);
+  const [added, setAdded] = useState<{ id: string } | null>(null);
   const screen = useRef<HTMLDivElement>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const initialized = useRef(false);
+  const [filtersOpen, setFiltersOpen] = useState(() => window.matchMedia("(min-width: 1280px)").matches);
   const opener = useRef<HTMLButtonElement | null>(null);
   const setSection = useStore((s) => s.setSection);
   const [askFault, setAskFault] = useState<{ id: string; fault: Fault } | null>(null);
   const openRequest = useRef(0);
   const request = useLibraryNav((s) => s.request);
+  if (viewing?.awaitsFirstPage && phase === "ready") {
+    const extra = viewing.works.filter((one) => !works.some((work) => work.id === one.id));
+    setViewing({ id: viewing.id, works: [...extra, ...works] });
+  }
   const viewingWorks = viewing?.works;
   const items = useMemo(() => viewingWorks ? viewingWorks.map(itemOfWork) : [], [viewingWorks]);
+  useLayoutEffect(() => {
+    const search = useLibrarySearch.getState();
+    const projectStartsSearch = search.projectId !== projectId && search.state.scope === "project";
+    search.setProject(projectId);
+    if (!initialized.current && !projectStartsSearch) void search.search();
+    initialized.current = true;
+  }, [projectId]);
   const readWork = useCallback((id: string) => {
     const read = ++openRequest.current;
     art.work(id).then((found) => {
       if (read !== openRequest.current) return;
       setAskFault(null);
-      setLibrary((library) => {
-        const works = library.works.some((work) => work.id === id) ? library.works : [summaryOf(found), ...library.works];
-        return { ...library, viewing: { id, works, awaitsFirstPage: library.works.length === 0 } };
-      });
+      const gallery = useLibrarySearch.getState().found;
+      const works = gallery.some((work) => work.id === id) ? gallery : [summaryOf(found), ...gallery];
+      setViewing({ id, works, awaitsFirstPage: gallery.length === 0 });
     }, (error: unknown) => {
       if (read === openRequest.current) setAskFault({ id, fault: faultOf(error) });
     });
@@ -117,62 +139,34 @@ export default function LibraryScreen() {
     const id = useLibraryNav.getState().take();
     if (id) readWork(id);
   }, [request, readWork]);
-  const readPage = useCallback((before?: number) => {
-    const removedDuringRead = new Set<string>();
-    pageRequest.current = removedDuringRead;
-    art.works({ limit: PAGE, before }).then((page) => {
-      if (pageRequest.current !== removedDuringRead) return;
-      pageRequest.current = null;
-      const found = page.works.filter((work) => !removedDuringRead.has(work.id));
-      setLibrary((library) => {
-        const works = before === undefined ? found : [...library.works, ...found];
-        const pending = library.viewing;
-        const viewing = pending?.awaitsFirstPage ? {
-          id: pending.id,
-          works: [...pending.works.filter((one) => !works.some((work) => work.id === one.id)), ...works],
-        } : pending;
-        return { works, next: page.next, viewing };
-      });
-      setLoadState({ phase: "ready" });
-    }, (error: unknown) => {
-      if (pageRequest.current !== removedDuringRead) return;
-      pageRequest.current = null;
-      setLoadState({ phase: "failed", before, fault: faultOf(error) });
-    });
-  }, []);
-  useEffect(() => { readPage(); }, [readPage]);
-  const load = (before?: number) => {
-    setLoadState({ phase: "loading", before });
-    readPage(before);
-  };
   const openWork = (id: string, button: HTMLButtonElement) => {
     openRequest.current += 1;
     opener.current = button;
     setAskFault(null);
-    setLibrary((library) => ({ ...library, viewing: { id, works: library.works } }));
+    setViewing({ id, works });
   };
   const selectWork = (id: string) => {
-    setLibrary((library) => library.viewing ? { ...library, viewing: { ...library.viewing, id } } : library);
+    setViewing((current) => current ? { ...current, id } : current);
   };
   const close = useCallback(() => {
     openRequest.current += 1;
     setAskFault(null);
-    setLibrary((library) => ({ ...library, viewing: null }));
+    setViewing(null);
   }, []);
   const gone = (id: string) => {
-    pageRequest.current?.add(id);
-    setLibrary(({ works, next, viewing }) => {
-      const kept = works.filter((work) => work.id !== id);
-      if (!viewing) return { works: kept, next, viewing };
-      const index = viewing.works.findIndex((work) => work.id === id);
-      const remaining = viewing.works.filter((work) => work.id !== id);
-      const selected = viewing.id === id ? (remaining[index] ?? remaining[index - 1])?.id : viewing.id;
-      return { works: kept, next, viewing: selected === undefined ? null : { ...viewing, id: selected, works: remaining } };
+    useLibrarySearch.getState().forget([id]);
+    setViewing((current) => {
+      if (!current) return current;
+      const index = current.works.findIndex((work) => work.id === id);
+      if (index < 0) return current;
+      const remaining = current.works.filter((work) => work.id !== id);
+      const selected = current.id === id ? (remaining[index] ?? remaining[index - 1])?.id : current.id;
+      return selected === undefined ? null : { ...current, id: selected, works: remaining };
     });
   };
   useChanged(WORKS_CHANGED, (notice) => {
     if (notice?.deleted && notice.work) gone(notice.work);
-    load();
+    else useLibrarySearch.getState().reread();
   });
   useEffect(() => {
     if (viewing || !opener.current) return;
@@ -181,13 +175,18 @@ export default function LibraryScreen() {
     const target = button.isConnected ? button : screen.current?.querySelector<HTMLButtonElement>(".lb-tile") ?? screen.current;
     target?.focus();
   }, [viewing]);
+  useLayoutEffect(() => {
+    if (!added || !grid.current) return;
+    const tile = Array.from(grid.current.querySelectorAll<HTMLButtonElement>("[data-work-id]"))
+      .find((button) => button.dataset.workId === added.id);
+    tile?.focus();
+  }, [added]);
   const changePreferences = (changed: GalleryPreferences) => {
     setPreferences(changed);
     storeGalleryPreferences(changed);
   };
   const empty = works.length === 0;
-  const loadingMore = loadState.phase === "loading" && loadState.before !== undefined;
-  const failedMore = loadState.phase === "failed" && loadState.before !== undefined;
+  const blankLibrary = empty && phase === "ready" && !filtered;
   const readFeedback = askFault && <div className="lb-feedback">
     <p className="lb-problem" role="alert">{t("library.readFailed")} <span className="mono">[{askFault.fault.code}]</span></p>
     <button type="button" className="lb-act" onClick={() => readWork(askFault.id)}>{t("models.error.retry")}</button>
@@ -195,69 +194,69 @@ export default function LibraryScreen() {
 
   return (
     <div className="lb-screen" ref={screen} tabIndex={-1}>
-      <details className="lb-gallery-settings">
-        <summary>{t("library.gallery.settings")}</summary>
-        <div className="lb-gallery-fields">
-          <label>
-            {t("library.gallery.size")}
-            <select value={preferences.size} onChange={(event) => {
-              const size = GALLERY_SIZES.find((option) => option === Number(event.currentTarget.value));
-              if (size !== undefined) changePreferences({ ...preferences, size });
-            }}>
-              {GALLERY_SIZES.map((size) => <option key={size} value={size}>{number.format(size)}</option>)}
-            </select>
-          </label>
-          <label>
-            {t("library.gallery.aspect")}
-            <select value={preferences.aspect} onChange={(event) => {
-              const aspect = event.currentTarget.value;
-              if (aspect === "square" || aspect === "natural") changePreferences({ ...preferences, aspect });
-            }}>
-              <option value="square">{t("library.gallery.square")}</option>
-              <option value="natural">{t("library.gallery.natural")}</option>
-            </select>
-          </label>
+      <div className="lb-search-toolbar">
+        <SearchField store={useLibrarySearch} inputRef={input}
+          onDown={empty ? undefined : () => grid.current?.querySelector<HTMLButtonElement>(".lb-tile")?.focus()} />
+        <details className="lb-gallery-settings">
+          <summary>{t("library.gallery.settings")}</summary>
+          <div className="lb-gallery-fields">
+            <label>
+              {t("library.gallery.size")}
+              <select value={preferences.size} onChange={(event) => {
+                const size = GALLERY_SIZES.find((option) => option === Number(event.currentTarget.value));
+                if (size !== undefined) changePreferences({ ...preferences, size });
+              }}>
+                {GALLERY_SIZES.map((size) => <option key={size} value={size}>{number.format(size)}</option>)}
+              </select>
+            </label>
+            <label>
+              {t("library.gallery.aspect")}
+              <select value={preferences.aspect} onChange={(event) => {
+                const aspect = event.currentTarget.value;
+                if (aspect === "square" || aspect === "natural") changePreferences({ ...preferences, aspect });
+              }}>
+                <option value="square">{t("library.gallery.square")}</option>
+                <option value="natural">{t("library.gallery.natural")}</option>
+              </select>
+            </label>
+          </div>
+        </details>
+      </div>
+      <SearchChips store={useLibrarySearch} modelName={modelName} onCleared={() => input.current?.focus()} />
+      <div className="lb-search-layout">
+        <details className="lb-filters" open={filtersOpen} onToggle={(event) => setFiltersOpen(event.currentTarget.open)}>
+          <summary>{t("create.search.filters")}</summary>
+          <div className="lb-filter-groups">
+            <SearchFilterGroups store={useLibrarySearch} projectName={projectName} mode="sidebar"
+              modelName={modelName} operationName={(id) => searchOperationLabel(t, id)} />
+          </div>
+        </details>
+        <div className="lb-search-results">
+          {!blankLibrary && <SearchFeedback store={useLibrarySearch} projectName={projectName} modelName={modelName} />}
+          {!empty && <div className="lb-grid" ref={grid} data-aspect={preferences.aspect} style={{ "--lb-tile-size": `${preferences.size}px` } as CSSProperties}>
+            {works.map((work) => {
+              const dimensionId = `${dimensionPrefix}-${encodeURIComponent(work.id)}`;
+              return (
+                <button key={work.id} type="button" className="lb-tile" data-work-id={work.id} title={work.prompt}
+                  aria-label={work.prompt || t("library.title")} aria-describedby={dimensionId}
+                  onClick={(event) => openWork(work.id, event.currentTarget)}>
+                  <img src={art.thumbUrl(work.id, thumbWidth)} width={work.width} height={work.height} alt="" loading="lazy" />
+                  <span id={dimensionId} className="lb-tile-size">{`${number.format(work.width)} × ${number.format(work.height)}`}</span>
+                </button>
+              );
+            })}
+          </div>}
+          {!viewing && readFeedback}
+          {blankLibrary && !askFault && (
+            <div className="lb-empty">
+              <Images size={44} strokeWidth={1.5} aria-hidden="true" />
+              <h2 className="lb-empty-title">{t("library.empty.title")}</h2>
+              <p>{t("library.empty.hint")}</p>
+            </div>
+          )}
+          <SearchMore store={useLibrarySearch} onAdded={(id) => setAdded({ id })} />
         </div>
-      </details>
-      {!empty && <div className="lb-grid" data-aspect={preferences.aspect} style={{ "--lb-tile-size": `${preferences.size}px` } as CSSProperties}>
-        {works.map((work) => {
-          const dimensionId = `${dimensionPrefix}-${encodeURIComponent(work.id)}`;
-          return (
-            <button key={work.id} type="button" className="lb-tile" title={work.prompt} aria-label={work.prompt || t("library.title")} aria-describedby={dimensionId} onClick={(event) => openWork(work.id, event.currentTarget)}>
-              <img src={art.thumbUrl(work.id, thumbWidth)} width={work.width} height={work.height} alt="" loading="lazy" />
-              <span id={dimensionId} className="lb-tile-size">{`${number.format(work.width)} × ${number.format(work.height)}`}</span>
-            </button>
-          );
-        })}
-      </div>}
-      {!viewing && readFeedback}
-      {empty && loadState.phase === "ready" && !askFault && (
-        <div className="lb-empty">
-          <Images size={44} strokeWidth={1.5} aria-hidden="true" />
-          <h2 className="lb-empty-title">{t("library.empty.title")}</h2>
-          <p>{t("library.empty.hint")}</p>
-        </div>
-      )}
-      {loadState.phase === "failed" && <div className={empty ? "lb-empty" : "lb-feedback"}>
-        <p className="lb-problem" role="alert">{t("projects.problemBar", { detail: loadState.fault.code })}</p>
-        {!failedMore && <button type="button" className="lb-act" onClick={() => load()}>{t("models.error.retry")}</button>}
-      </div>}
-      {loadState.phase === "loading" && !loadingMore && <p className={empty ? "lb-empty" : "lb-feedback"} role="status">
-        <Loader2 size={16} className="lb-spinner" aria-hidden="true" />
-        {t("models.loading")}
-      </p>}
-      {next != null && <button
-        type="button"
-        className="lb-act lb-more"
-        aria-disabled={loadState.phase === "loading" || (loadState.phase === "failed" && !failedMore)}
-        onClick={() => {
-          if (loadState.phase === "ready") load(next);
-          else if (failedMore) load(loadState.before);
-        }}
-      >
-        {loadingMore ? <span className="lb-inline" role="status"><Loader2 size={16} className="lb-spinner" aria-hidden="true" />{t("models.loadingMore")}</span>
-          : t(failedMore ? "models.error.retry" : "library.more")}
-      </button>}
+      </div>
       {viewing && (
         <Lightbox
           items={items}
