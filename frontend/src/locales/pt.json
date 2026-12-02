@@ -1712,6 +1712,20 @@
     "streamLost": "Conexão com o fluxo de eventos perdida"
   },
   "canvas": {
+    "adjustment": {
+      "add": "Adicionar ajuste",
+      "edit": "Editar ajuste",
+      "title": "Brilho e contraste",
+      "brightness": "Brilho",
+      "contrast": "Contraste",
+      "preview": "Prévia da camada",
+      "apply": "Aplicar",
+      "chooseRaster": "Selecione uma camada raster para adicionar um ajuste.",
+      "locked": "Desbloqueie a camada e seu ajuste para fazer alterações.",
+      "hidden": "Mostre a camada raster para fazer alterações.",
+      "conflict": "Esta camada já tem outro ajuste ativo.",
+      "failed": "Não foi possível preparar ou aplicar o ajuste."
+    },
     "windowCloseStroke": "Termine a pincelada e feche a janela novamente.",
     "windowClosePending": "Ainda há uma operação em andamento na tela. Aguarde a conclusão e feche a janela novamente.",
     "windowCloseSave": "Não foi possível confirmar que as alterações foram salvas. Resolva o problema e feche a janela novamente.",
