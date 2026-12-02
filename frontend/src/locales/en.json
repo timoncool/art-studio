@@ -1302,6 +1302,13 @@
     }
   },
   "library": {
+    "gallery": {
+      "settings": "Gallery settings",
+      "size": "Thumbnail size",
+      "aspect": "Thumbnail shape",
+      "square": "Square",
+      "natural": "Original proportions"
+    },
     "title": "A work of the library",
     "readFailed": "This picture could not be opened in the library. Check that the studio service is running and try again.",
     "recallFailed": "The prompt of this picture could not be read ({{detail}}).",

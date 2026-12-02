@@ -1316,6 +1316,13 @@
     }
   },
   "library": {
+    "gallery": {
+      "settings": "Paramètres de la galerie",
+      "size": "Taille des miniatures",
+      "aspect": "Forme des miniatures",
+      "square": "Carrée",
+      "natural": "Proportions d’origine"
+    },
     "title": "Œuvre de la bibliothèque",
     "readFailed": "Cette image n'a pas pu être ouverte dans la bibliothèque. Vérifiez que le service du studio fonctionne, puis réessayez.",
     "recallFailed": "Le prompt de cette image n'a pas pu être lu ({{detail}}).",

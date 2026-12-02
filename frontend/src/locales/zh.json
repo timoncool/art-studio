@@ -1288,6 +1288,13 @@
     }
   },
   "library": {
+    "gallery": {
+      "settings": "图库设置",
+      "size": "缩略图大小",
+      "aspect": "缩略图形状",
+      "square": "正方形",
+      "natural": "原始比例"
+    },
     "title": "作品库中的作品",
     "readFailed": "无法在作品库中打开这张图片。请确认工作室服务正在运行，然后重试。",
     "recallFailed": "无法读取这张图片的提示词（{{detail}}）。",
