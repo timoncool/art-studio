@@ -13,9 +13,9 @@ let host: HTMLDivElement;
 let root: Root;
 
 function work(n: number): WorkSummary {
-  return { n, id: String(n), created_at: n, width: 64, height: 64, prompt: "forest",
+  return { id: String(n), created_at: n, width: 64, height: 64, prompt: "forest",
     operation: "create", model: "model", seed: n, parent: null, task: null, project: null,
-    purpose: null, favorite: false, disliked: false };
+    favorite: false, disliked: false };
 }
 
 async function mount() {
