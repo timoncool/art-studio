@@ -1,0 +1,363 @@
+import { create } from "zustand";
+import { ApiError, JobCancelledError } from "../../../lib/api";
+import { art, type ModelCard, type Sides, type Size, type SizeRule } from "../../../lib/art";
+import {
+  coverage, maskPng, outcome, pixels, png, regionApi, requireSize, surface,
+  type Area, type Bounds, type ExtendRun, type Host, type Operation, type Point, type Progress,
+  type RegionRun, type Review, type Run, type Selection, type Ticket, type VisionAsk, type VisionPoint,
+  type VisionPort, type VisionResult,
+} from "./regionApi";
+
+export const DEFAULT_AREA: Readonly<Area> = { expansion: 4, blend: 25, softness: 0, context: "auto", each_area: false };
+export const MAX_BAND = 256;
+export const MAX_FRAME_SIDE = 8192;
+export const MAX_FRAME_PIXELS = 16 * 1024 * 1024;
+export const band = (area: Area) => area.expansion + Math.max(area.blend, 3 * area.softness + 8);
+export const fullBounds = (size: Size): Bounds => ({ x: 0, y: 0, width: size.width, height: size.height });
+const sameSize = (a: Size, b: Size) => a.width === b.width && a.height === b.height;
+
+export function defaultOperation(kind: "whole" | "object" | "area" | "empty", words: string, outside: boolean): Operation {
+  if (outside) return "extend";
+  if (kind === "empty") return "fill";
+  if (kind === "whole" || words.trim()) return "edit";
+  return kind === "object" ? "remove" : "fill";
+}
+
+export const sides = ["left", "right", "top", "bottom"] as const;
+export function frameSides(size: Size, frame: Bounds): Sides {
+  return { left: 0 - frame.x, top: 0 - frame.y, right: frame.x + frame.width - size.width, bottom: frame.y + frame.height - size.height };
+}
+
+export function frameBounds(size: Size, extend: Sides): Bounds {
+  return {
+    x: 0 - extend.left, y: 0 - extend.top,
+    width: size.width + extend.left + extend.right, height: size.height + extend.top + extend.bottom,
+  };
+}
+
+export function moveFrameEdge(
+  size: Size, margins: Sides, side: keyof Sides, grid: SizeRule | undefined,
+  motion: { drag: number } | { nudge: 1 | -1 },
+): Sides {
+  const horizontal = side === "left" || side === "right";
+  const frame = frameBounds(size, margins);
+  const total = horizontal ? frame.width : frame.height;
+  const fixed = total - margins[side];
+  const cross = horizontal ? frame.height : frame.width;
+  const step = Math.max(1, grid?.multiple ?? 1);
+  const min = Math.ceil(Math.max(fixed, grid?.min_side ?? 1) / step);
+  const max = Math.floor(Math.min(MAX_FRAME_SIDE, grid?.max_side ?? MAX_FRAME_SIDE,
+    Math.min(MAX_FRAME_PIXELS, grid?.max_pixels ?? MAX_FRAME_PIXELS) / cross) / step);
+  if (min > max) return margins;
+  const position = total / step;
+  const next = "drag" in motion ? Math.round((total + motion.drag) / step) :
+    motion.nudge > 0 ? Math.floor(position) + 1 : Math.ceil(position) - 1;
+  return { ...margins, [side]: Math.min(max, Math.max(min, next)) * step - fixed };
+}
+
+export function frameFits(frame: Bounds, model: ModelCard): boolean {
+  const { width, height } = frame;
+  const { min_side, max_side, max_pixels, multiple } = model.size;
+  return width >= min_side && height >= min_side && width <= Math.min(max_side, MAX_FRAME_SIDE) &&
+    height <= Math.min(max_side, MAX_FRAME_SIDE) && width * height <= Math.min(max_pixels, MAX_FRAME_PIXELS) &&
+    width % multiple === 0 && height % multiple === 0;
+}
+
+export function resizeFor(size: Size, frame: Bounds): ExtendRun["resize"] {
+  const extend = frameSides(size, frame);
+  const values = Object.values(extend);
+  if (!values.every((value) => Number.isInteger(value) && value >= 0) || !values.some((value) => value > 0) ||
+      frame.width > MAX_FRAME_SIDE || frame.height > MAX_FRAME_SIDE || frame.width * frame.height > MAX_FRAME_PIXELS) {
+    throw new ApiError("frame_invalid", "");
+  }
+  return { width: frame.width, height: frame.height, offsetX: extend.left, offsetY: extend.top };
+}
+
+export type Reason = "chooseModel" | "modelUnavailable" | "unsupported" | "frameInvalid" | "noRemoval" | "needPrompt" | "sourceMissing" | "areaLimit" | "needSelection";
+export function operationReason(operation: Operation, model: ModelCard | undefined, prompt: string, outside: boolean, frame: Bounds | null): Reason | null {
+  if (!model) return "chooseModel";
+  if (model.unavailable) return "modelUnavailable";
+  const native = model.caps.mask === "native";
+  if (outside) {
+    if (!native || operation !== "extend") return "unsupported";
+    return frame && frameFits(frame, model) ? null : "frameInvalid";
+  }
+  if (operation === "remove") return "noRemoval";
+  if (!(native || (model.caps.edit_by_words && model.caps.references >= 1))) return "unsupported";
+  if (["add", "replace", "edit"].includes(operation) && !prompt.trim()) return "needPrompt";
+  return null;
+}
+
+export function summarizeMask(mask: Uint8Array, size: Size): { bounds: Bounds; areas: number } | null {
+  const { width, height } = size;
+  const seen = new Uint8Array(mask.length);
+  const queue = new Uint32Array(mask.length);
+  let left = width, top = height, right = -1, bottom = -1, areas = 0;
+  for (let i = 0; i < mask.length; i++) {
+    if (!mask[i] || seen[i]) continue;
+    areas++;
+    let tail = 1;
+    queue[0] = i;
+    seen[i] = 1;
+    const visit = (next: number) => {
+      if (mask[next] && !seen[next]) {
+        seen[next] = 1;
+        queue[tail++] = next;
+      }
+    };
+    for (let head = 0; head < tail; head++) {
+      const index = queue[head], x = index % width, y = Math.floor(index / width);
+      left = Math.min(left, x); right = Math.max(right, x);
+      top = Math.min(top, y); bottom = Math.max(bottom, y);
+      if (x > 0) visit(index - 1);
+      if (x + 1 < width) visit(index + 1);
+      if (y > 0) visit(index - width);
+      if (y + 1 < height) visit(index + width);
+    }
+  }
+  return areas ? { bounds: { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }, areas } : null;
+}
+
+export function boxBetween(a: Point, b: Point): Bounds {
+  const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+  return { x, y, width: Math.abs(a.x - b.x) + 1, height: Math.abs(a.y - b.y) + 1 };
+}
+
+export function smartPrompt(source_work: string, previous: VisionAsk | null, point: Point, shift: boolean, alt: boolean, box?: Bounds): VisionAsk {
+  if (box) return { source_work, box };
+  const label: VisionPoint["label"] = alt ? "negative" : "positive";
+  const next = { ...point, label };
+  if ((shift || alt) && previous?.source_work === source_work) {
+    const points = previous.points ? previous.points.filter((p) => p.x !== point.x || p.y !== point.y).concat(next) : [next];
+    if (!previous.box && !points.some((item) => item.label === "positive")) throw new ApiError("need_positive", "");
+    return { source_work, box: previous.box, points };
+  }
+  if (alt) throw new ApiError("need_positive", "");
+  return { source_work, points: [next] };
+}
+
+export function visionRequests() {
+  let active: AbortController | null = null;
+  return {
+    cancel() { active?.abort(); active = null; },
+    async run<T>(ask: (signal: AbortSignal) => Promise<T>, show: (result: T) => void, fail: (error: unknown) => void) {
+      active?.abort();
+      const controller = new AbortController();
+      const { signal } = controller;
+      active = controller;
+      try {
+        const answer = await ask(signal);
+        if (!signal.aborted) show(answer);
+      } catch (error) {
+        if (!signal.aborted) fail(error);
+      } finally {
+        if (active === controller) active = null;
+      }
+    },
+  };
+}
+
+export async function registeredMask(port: VisionPort, answer: VisionResult, size: Size, signal: AbortSignal) {
+  signal.throwIfAborted();
+  requireSize(answer, size);
+  if (answer.union_input_id === null) return null;
+  if (!answer.masks.length) throw new ApiError("result_invalid", "");
+  const mask = await port.input(answer.union_input_id, signal);
+  const pixelsOfMask = coverage(await pixels(mask, size));
+  signal.throwIfAborted();
+  const summary = summarizeMask(pixelsOfMask, size);
+  if (!summary) throw new ApiError("region_empty_selection", "");
+  const boxes = answer.masks.map((item) => item.bounds);
+  const x = Math.min(...boxes.map((box) => box.x)), y = Math.min(...boxes.map((box) => box.y));
+  const width = Math.max(...boxes.map((box) => box.x + box.width)) - x;
+  const height = Math.max(...boxes.map((box) => box.y + box.height)) - y;
+  if (boxes.some((box) => !Object.values(box).every(Number.isInteger) || box.x < 0 || box.y < 0 ||
+      box.width <= 0 || box.height <= 0 || box.x + box.width > size.width || box.y + box.height > size.height)) {
+    throw new ApiError("result_invalid", "");
+  }
+  return { selection: { mask, bounds: { x, y, width, height }, areas: summary.areas }, instances: boxes.length, boxes };
+}
+
+export async function outline(size: Size, selection: Selection): Promise<Blob> {
+  const mask = coverage(await pixels(selection.mask, size));
+  const ctx = surface(size);
+  const edge = ctx.createImageData(size.width, size.height);
+  for (let i = 0; i < mask.length; i++) {
+    if (!mask[i]) continue;
+    const x = i % size.width;
+    if (x === 0 || x === size.width - 1 || !mask[i - 1] || !mask[i + 1] || !mask[i - size.width] || !mask[i + size.width]) {
+      edge.data[4 * i + 3] = 255;
+    }
+  }
+  ctx.putImageData(edge, 0, 0);
+  return png(ctx);
+}
+
+export async function verifySource(host: Host, signal: AbortSignal): Promise<string> {
+  const { doc } = host;
+  if (!doc.sourceWork) throw new ApiError("source_missing", "");
+  const visible = doc.layers.filter((layer) => layer.visible && layer.opacity > 0);
+  const base = visible[0];
+  if (visible.length !== 1 || base.kind !== "raster" || base.x !== 0 || base.y !== 0 || base.opacity !== 1 ||
+      (base.meta.blend !== undefined && base.meta.blend !== "normal") || typeof base.meta.parentId === "string") {
+    throw new ApiError("source_changed", "");
+  }
+  const [library, layer] = await Promise.all([
+    regionApi.file(doc.sourceWork, signal), host.layerPixels(base.id),
+  ]);
+  const [source, local] = await Promise.all([pixels(library, doc), pixels(layer, doc)]);
+  signal.throwIfAborted();
+  if (!source.data.every((value, i) => local.data[i] === value)) throw new ApiError("source_changed", "");
+  return doc.sourceWork;
+}
+
+export async function prepareRun(
+  host: Host, operation: Operation, options: RegionRun["options"], area: Area,
+  frame: Bounds | null, useWholeImage: boolean, signal: AbortSignal,
+): Promise<Run> {
+  const { doc, selection } = host;
+  if (!frame && !selection && !useWholeImage) throw new ApiError("region_empty_selection", "");
+  const source_work = await verifySource(host, signal);
+  const size = { width: doc.width, height: doc.height };
+  if (frame) {
+    const resize = resizeFor(size, frame);
+    return {
+      kind: "extend", source_work, pid: doc.pid, size, bounds: frame, resize,
+      recipe: { model: options.model, operation: "extend", prompt: options.prompt, source: { work: source_work }, extend: frameSides(size, frame) },
+    };
+  }
+  if (band(area) > MAX_BAND || size.width > MAX_FRAME_SIDE || size.height > MAX_FRAME_SIDE || size.width * size.height > MAX_FRAME_PIXELS) {
+    throw new ApiError("area_limits", "");
+  }
+  const mask = selection ? coverage(await pixels(selection.mask, size)) : new Uint8Array(size.width * size.height).fill(255);
+  const summary = summarizeMask(mask, size);
+  if (!summary) throw new ApiError("region_empty_selection", "");
+  const each_area = area.each_area && summary.areas >= 2;
+  if (each_area && summary.areas > 8) throw new ApiError("area_limits", "");
+  const point = operation === "remove" ? mask.findIndex((pixel) => pixel > 0) : -1;
+  return {
+    kind: "region", source_work, pid: doc.pid, operation, options, area: { ...area, each_area }, size,
+    bounds: selection?.bounds ?? fullBounds(size), mask: await maskPng(size, mask),
+    ...(point >= 0 ? { point: [point % size.width, Math.floor(point / size.width)] } : {}),
+  };
+}
+
+export type Draft = {
+  area: Area; words: string; operation: Operation | null; model: string; strength: number;
+  collapsed: boolean; offset: Point;
+};
+export type Staged = {
+  id: string; source: string; status: "accepted" | "to_check"; bounds: Bounds;
+  size: Size; run: Run | null; review: Review | null;
+};
+type Pending = { run: Run; ticket: Ticket; remaining: string[] };
+type DocState = {
+  draft: Draft; staged: Staged[]; waiting: Pending | null; progress: Progress | null; preparing: boolean;
+  error: unknown; last: Run | null; cancelled: boolean; stopping: boolean;
+  discarding: Record<string, () => boolean>; requireSelection: boolean;
+};
+export const initialState: DocState = {
+  draft: { area: DEFAULT_AREA, words: "", operation: null, model: "", strength: 0.65, collapsed: false, offset: { x: 0, y: 0 } },
+  staged: [], waiting: null, progress: null, preparing: false, error: null, last: null, cancelled: false,
+  stopping: false, discarding: {}, requireSelection: false,
+};
+export const useRegion = create<{
+  documents: Record<string, DocState>;
+  patch: (key: string, patch: Partial<DocState>) => void;
+  stage: (key: string, item: Staged) => void;
+}>((set) => ({
+  documents: {},
+  patch: (key, patch) => set((state) => ({
+    documents: { ...state.documents, [key]: { ...(state.documents[key] ?? initialState), ...patch } },
+  })),
+  stage: (key, item) => set((state) => {
+    const doc = state.documents[key] ?? initialState;
+    if (doc.staged.some(({ id }) => id === item.id)) return state;
+    return { documents: { ...state.documents, [key]: { ...doc, staged: [...doc.staged, item] } } };
+  }),
+}));
+
+export async function stageJob(key: string, pending: Pending, signal: AbortSignal): Promise<void> {
+  const { patch, stage } = useRegion.getState();
+  let remaining = pending.remaining;
+  let failureCode: string | undefined;
+  try {
+    for (const job of pending.remaining) {
+      const value = await regionApi.watch(job, (progress) => {
+        if (progress.type === "error") failureCode = progress.details?.code;
+        if (!signal.aborted) patch(key, { progress });
+      }, signal);
+      signal.throwIfAborted();
+      const result = outcome(value, pending.run);
+      const review = result.attempts.at(-1);
+      const failed = review?.checks.find((check) => !check.passed);
+      stage(key, {
+        id: result.work, source: pending.run.source_work, status: result.status, size: pending.run.size,
+        bounds: pending.run.bounds, run: pending.run,
+        review: review && failed ? { step: review.step, check: failed.name, value: failed.value, limit: failed.limit } : null,
+      });
+      remaining = remaining.slice(1);
+      patch(key, { waiting: remaining.length ? { ...pending, remaining } : null, progress: null, stopping: false });
+    }
+  } catch (error) {
+    if (signal.aborted) return;
+    const cancelled = error instanceof JobCancelledError;
+    patch(key, {
+      waiting: null, progress: null, stopping: false, cancelled,
+      error: cancelled ? null : failureCode && error instanceof Error ? new ApiError(failureCode, error.message) : error,
+    });
+  }
+}
+
+export async function insertResult(host: Host, staged: Staged, name: string, hidden: boolean, signal: AbortSignal, current: () => Host): Promise<string> {
+  if (staged.status !== "accepted") throw new ApiError("review_no_candidate", "");
+  // A staged full-size image must never cover edits made after its immutable input was chosen.
+  if (staged.source !== host.doc.sourceWork || !sameSize(host.doc, staged.size)) throw new ApiError("source_changed", "");
+  if (host.doc.layers.some((layer) => layer.meta.regionWork === staged.id)) throw new ApiError("result_invalid", "");
+  const source = await verifySource(host, signal);
+  const work = await regionApi.work(staged.id);
+  if (work.id !== staged.id || work.parent?.work !== source || work.id === source) throw new ApiError("result_invalid", "");
+  const resize = staged.run?.kind === "extend" ? staged.run.resize : undefined;
+  requireSize(work, resize ?? staged.size);
+  const blob = await regionApi.file(staged.id, signal);
+  await pixels(blob, resize ?? staged.size);
+  signal.throwIfAborted();
+  if (current().doc !== host.doc) throw new ApiError("source_changed", "");
+  const top = host.doc.layers.at(-1)?.id;
+  return host.addLayer({
+    name, kind: "region", png: blob.slice(0, blob.size, "image/png"), x: 0, y: 0,
+    workId: staged.id, visible: !hidden,
+    meta: { sourceWork: source, regionWork: staged.id, bounds: staged.bounds, status: staged.status },
+  }, { above: top, resize });
+}
+
+export const DISCARD_MS = 8000;
+export function deferDiscard(id: string, source: string, done: () => void, failed: (error: unknown) => void) {
+  if (id === source) throw new ApiError("result_invalid", "");
+  let waiting = true;
+  const timer = setTimeout(() => {
+    waiting = false;
+    void art.deleteWork(id).then(done, failed);
+  }, DISCARD_MS);
+  return () => {
+    if (!waiting) return false;
+    waiting = false;
+    clearTimeout(timer);
+    return true;
+  };
+}
+
+export function exactInsertion(before: Host["doc"], after: Host["doc"], id: string, item: Staged): boolean {
+  const resize = item.run?.kind === "extend" ? item.run.resize : undefined;
+  const layer = after.layers.find((layer) => layer.id === id);
+  if (before.id !== after.id || before.pid !== after.pid || before.name !== after.name || before.sourceWork !== after.sourceWork ||
+      !sameSize(after, resize ?? before) || (!resize && JSON.stringify(before.frame) !== JSON.stringify(after.frame)) ||
+      after.layers.length !== before.layers.length + 1 ||
+      layer?.meta.regionWork !== item.id) return false;
+  const unchanged = after.layers.filter((layer) => layer.id !== id);
+  return before.layers.every((layer, i) => unchanged[i].id === layer.id &&
+    unchanged[i].x === layer.x + (resize?.offsetX ?? 0) && unchanged[i].y === layer.y + (resize?.offsetY ?? 0) &&
+    unchanged[i].visible === layer.visible && unchanged[i].opacity === layer.opacity &&
+    unchanged[i].locked === layer.locked && unchanged[i].name === layer.name && unchanged[i].kind === layer.kind &&
+    JSON.stringify(unchanged[i].meta) === JSON.stringify(layer.meta));
+}
