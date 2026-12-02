@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -92,6 +94,10 @@ pub struct Capabilities {
     pub edit_by_words: bool,
     /// How many reference pictures a request may carry.
     pub references: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_reference: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_mask: Option<String>,
     pub control: Vec<ControlKind>,
     pub lora: bool,
     pub negative_prompt: bool,
@@ -181,7 +187,8 @@ impl SizeRule {
 
 /// One setting of a family beyond the normalised ones: the window draws a control for it, the request carries
 /// its value in `raw` under `key`.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(from = "ParamWire", into = "ParamWire")]
 pub struct ParamSpec {
     pub key: String,
     pub kind: ParamKind,
@@ -192,7 +199,20 @@ pub struct ParamSpec {
     pub choices: Vec<String>,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+impl PartialEq for ParamSpec {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+            && self.kind == other.kind
+            && self.options() == other.options()
+            && self.min == other.min
+            && self.max == other.max
+            && self.step == other.step
+            && self.default == other.default
+            && self.choices == other.choices
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ParamKind {
     Int,
@@ -200,6 +220,118 @@ pub enum ParamKind {
     Bool,
     Choice,
     Text,
+    MultiSelect,
+    Color,
+    Palette,
+    Rectangle,
+    Area,
+    #[serde(skip)]
+    Configured(Box<(ParamKind, ParamOptions)>),
+}
+
+impl ParamKind {
+    fn base(&self) -> &Self {
+        match self {
+            Self::Configured(configured) => configured.0.base(),
+            kind => kind,
+        }
+    }
+}
+
+impl PartialEq for ParamKind {
+    fn eq(&self, other: &Self) -> bool {
+        std::mem::discriminant(self.base()) == std::mem::discriminant(other.base())
+    }
+}
+
+impl Eq for ParamKind {}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ParamOptions {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub label: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub hint: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visible_if: Option<ParamPredicate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled_if: Option<ParamPredicate>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub required: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ParamPredicate {
+    pub key: String,
+    pub equals: PredicateValue,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(untagged)]
+pub enum PredicateValue {
+    Bool(bool),
+    Number(serde_json::Number),
+    Text(String),
+    Null,
+}
+
+impl PredicateValue {
+    pub(crate) fn matches(&self, value: &Value) -> bool {
+        match self {
+            Self::Bool(expected) => value.as_bool() == Some(*expected),
+            Self::Number(expected) => value.is_number() && value.as_f64() == expected.as_f64(),
+            Self::Text(expected) => value.as_str() == Some(expected.as_str()),
+            Self::Null => value.is_null(),
+        }
+    }
+}
+
+impl ParamSpec {
+    pub fn kind(&self) -> &ParamKind {
+        self.kind.base()
+    }
+
+    pub fn options(&self) -> Option<&ParamOptions> {
+        match &self.kind {
+            ParamKind::Configured(configured) => Some(&configured.1),
+            _ => None,
+        }
+    }
+}
+
+// Keep Rust's existing struct literals valid and put the optional metadata beside the kind on the wire.
+#[derive(Clone, Serialize, Deserialize)]
+struct ParamWire {
+    key: String,
+    kind: ParamKind,
+    min: Option<f64>,
+    max: Option<f64>,
+    step: Option<f64>,
+    #[serde(default)]
+    default: Value,
+    #[serde(default)]
+    choices: Vec<String>,
+    #[serde(flatten)]
+    options: ParamOptions,
+}
+
+impl From<ParamWire> for ParamSpec {
+    fn from(wire: ParamWire) -> Self {
+        let ParamWire { key, kind, min, max, step, default, choices, options } = wire;
+        let kind = if options == ParamOptions::default() { kind } else { ParamKind::Configured(Box::new((kind, options))) };
+        Self { key, kind, min, max, step, default, choices }
+    }
+}
+
+impl From<ParamSpec> for ParamWire {
+    fn from(spec: ParamSpec) -> Self {
+        let ParamSpec { key, kind, min, max, step, default, choices } = spec;
+        let (kind, options) = match kind {
+            ParamKind::Configured(configured) => *configured,
+            kind => (kind, ParamOptions::default()),
+        };
+        Self { key, kind, min, max, step, default, choices, options }
+    }
 }
 
 #[cfg(test)]

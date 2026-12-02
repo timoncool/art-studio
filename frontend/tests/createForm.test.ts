@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ModelCard } from "../src/lib/art";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import "../src/lib/i18n";
+import type { ModelCard, ParamSpec } from "../src/lib/art";
 import { formRecipe, useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
+import { AdvancedRow } from "../src/components/create/form/Rows";
 import {
   applyPreset, chooseAspect, chooseFamilySize, chooseQuality, chooseSeedMode, fixSize, followAllDefault, followDefault, followLaunches, makeAllDefault, makeDefault, resetSettings, resetSize,
   lockShownSeed, savePreset, setField, setLoop, stepCount, swapSides, takeSeed, toggleSizeLock,
@@ -27,6 +31,67 @@ const card = (id: string, change: Partial<ModelCard> = {}): ModelCard => ({
 const model = card("m");
 const small = card("small", { size: { min_side: 256, max_side: 1536, multiple: 64, max_pixels: 1024 * 1024 } });
 const plain = card("plain", { defaults: { width: 1024, height: 1024, steps: 8, guidance: null, sampler: null, scheduler: null }, params: [] });
+
+describe("the manifest-driven Advanced form", () => {
+  const rect = { x: 0, y: 0, w: 1, h: 1 };
+  const specs: ParamSpec[] = [
+    { ...model.params[0], key: "advanced", kind: "bool", default: false },
+    { ...model.params[0], key: "effects", kind: "multi_select", choices: ["soft", "bright"], default: ["soft"], visible_if: { key: "advanced", equals: true } },
+    { ...model.params[0], key: "ink", kind: "color", default: "#123456", enabled_if: { key: "advanced", equals: true } },
+    { ...model.params[0], key: "palette", kind: "palette", default: [{ color: "#abcdef", weight: 0.5 }] },
+    { ...model.params[0], key: "frame", kind: "rectangle", default: rect },
+    { ...model.params[0], key: "areas", kind: "area", default: [rect] },
+  ];
+  const fixture = card("typed", { params: specs });
+
+  it("draws typed controls, ignores a hidden draft in the renderer, and updates when the controller changes", () => {
+    const previous = useCreate.getState();
+    const reactGlobals = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const previousAct = reactGlobals.IS_REACT_ACT_ENVIRONMENT;
+    reactGlobals.IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    document.body.append(host);
+    try {
+      useCreate.setState({ models: [fixture], modelId: fixture.id, raw: { effects: ["bright"] } });
+      act(() => root.render(createElement(AdvancedRow, { model: fixture })));
+      act(() => host.querySelector<HTMLButtonElement>(".cr-layer")!.click());
+      expect(host.querySelector('select[aria-label="effects"]')).toBeNull();
+      expect(host.querySelector('fieldset[disabled] input[aria-label="ink"]')).not.toBeNull();
+      expect(formRecipe(useCreate.getState(), fixture).raw).toBeUndefined();
+      expect(host.querySelectorAll('input[type="color"]')).toHaveLength(2);
+      expect(host.querySelectorAll('input[type="number"]')).toHaveLength(9);
+      act(() => host.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
+      expect(host.querySelector('fieldset[disabled]')).toBeNull();
+      const multi = host.querySelector<HTMLSelectElement>('select[aria-label="effects"]')!;
+      expect(multi.multiple).toBe(true);
+      expect(Array.from(multi.selectedOptions, (option) => option.value)).toEqual(["bright"]);
+      expect(formRecipe(useCreate.getState(), fixture).raw).toEqual({ advanced: true, effects: ["bright"] });
+      act(() => host.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
+      expect(useCreate.getState().raw.effects).toEqual(["bright"]);
+      expect(formRecipe(useCreate.getState(), fixture).raw).toBeUndefined();
+      act(() => host.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
+      expect(formRecipe(useCreate.getState(), fixture).raw).toEqual({ advanced: true, effects: ["bright"] });
+
+      act(() => useCreate.setState({ raw: { advanced: true, palette: "legacy text", areas: [null] } }));
+      const errors = [...host.querySelectorAll('[role="alert"]')];
+      expect(errors.map((error) => error.closest(".cr-field")?.querySelector(".cr-label")?.textContent)).toEqual(["palette", "areas"]);
+      for (const error of errors) {
+        act(() => error.parentElement!.querySelector<HTMLButtonElement>("button.cr-chip")!.click());
+      }
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+      expect(formRecipe(useCreate.getState(), fixture).raw).toEqual({ advanced: true });
+
+      act(() => root.render(createElement(AdvancedRow, { model: plain })));
+      expect(host.childElementCount).toBe(0);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      useCreate.setState(previous);
+      reactGlobals.IS_REACT_ACT_ENVIRONMENT = previousAct;
+    }
+  });
+});
 
 describe("size", () => {
   it("reads a proportion and refuses what is not one", () => {

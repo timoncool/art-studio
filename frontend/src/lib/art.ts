@@ -7,6 +7,8 @@ export type Caps = {
   create: boolean; refine: boolean; mask: "none" | "native"; edit_by_words: boolean; references: number;
   /** The strongest a refine may be, from 0 to 1; null or absent lets it go to 1. The service refuses a refine above it. */
   max_refine_strength?: number | null;
+  required_reference?: string;
+  required_mask?: string;
   lora: boolean; negative_prompt: boolean; preview: boolean; cancel: boolean; upscale: boolean;
 };
 export type SizeRule = { min_side: number; max_side: number; multiple: number; max_pixels: number };
@@ -25,9 +27,16 @@ export type ModelCard = {
 };
 /** One setting a family describes as data (`ParamSpec` of the engine contract): the form draws a control for it. */
 export type ParamSpec = {
-  key: string; kind: "int" | "float" | "bool" | "choice" | "text";
+  key: string;
+  kind: "int" | "float" | "bool" | "choice" | "text" | "multi_select" | "color" | "palette" | "rectangle" | "area";
   min: number | null; max: number | null; step: number | null; default: unknown; choices: string[];
+  label?: Record<string, string>;
+  hint?: Record<string, string>;
+  visible_if?: ParamPredicate;
+  enabled_if?: ParamPredicate;
+  required?: boolean;
 };
+type ParamPredicate = { key: string; equals: boolean | number | string | null };
 export type Operation = "create" | "refine" | "fill" | "edit" | "upscale" | "extend";
 /** Pixels added on each side of the source by an extension. */
 export type Sides = { left: number; right: number; top: number; bottom: number };

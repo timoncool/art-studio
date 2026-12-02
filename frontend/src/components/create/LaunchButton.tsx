@@ -5,7 +5,7 @@ import type { ModelCard } from "../../lib/art";
 import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
 import { useCreate } from "./createStore";
 import { useSize } from "./form/hooks";
-import { buttonMenu, countdown, ownsRecipe, remaining, routeOf, span, type MenuEntry } from "./launch";
+import { buttonMenu, countdown, ownsRecipe, remaining, requiredAction, routeOf, span, type MenuEntry } from "./launch";
 import { fourVariants, openVariations, refineShown, shownWork } from "./launchActions";
 import { launchPlanOf, useVariants } from "./prompt/variantsStore";
 import { shownOf } from "./taskViews";
@@ -42,7 +42,7 @@ export function ProblemList({ launch }: { launch: Launch }) {
       <ul>
         {launch.problems.map((problem) => (
           <li key={problem.id} className={problem.blocks ? "" : "note"}>
-            <span>{t(problem.words.key, problem.words.values ?? {})}</span>
+            <span>{problem.id === "needs-mask" && `${t("queue.operation.fill")}: `}{t(problem.words.key, problem.words.values ?? {})}</span>
             <span className="cr-fixes">
               {problem.fix && (
                 <button type="button" className="cr-chip cr-small" onClick={problem.fix.run}>{t(problem.fix.words.key, problem.fix.words.values ?? {})}</button>
@@ -144,7 +144,17 @@ export function MainButton({ launch }: { launch: Launch }) {
   const left = countdown(running?.eta, running?.etaAt, now);
   const words = left === null ? null : remaining(left, true);
   const time = words ? t(words.key, words.values ?? {}) : null;
-  const [shown, swapping] = useSwap(launch.label);
+  const required = requiredAction(launch.stops);
+  let label = launch.label;
+  if (required) {
+    const { id, words } = required;
+    const reason = words.key === "create.parts.problem" ? words.values?.text : t(words.key, words.values ?? {});
+    label = t("create.launch.problems", {
+      label: id === "needs-mask" ? `${t("queue.operation.fill")}: ${reason}` : reason,
+      count: launch.stops.length,
+    });
+  }
+  const [shown, swapping] = useSwap(label);
   const off = launch.stops.length > 0;
   return (
     <span className="cr-split">

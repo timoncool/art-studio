@@ -7,6 +7,15 @@ import { memoryProblem } from "./memoryExits";
 import { isNotInstalled, unavailableKey } from "./modelDownload";
 import type { Problem, Words } from "./sections";
 
+type LaunchInputs = Pick<Recipe, "references">;
+
+let formInputs: { read: (model: ModelCard) => LaunchInputs; openReferences: () => void } | undefined;
+
+// The Create window supplies section state without the launch rules importing the eager section registry.
+export function connectLaunchInputs(source: NonNullable<typeof formInputs>): void {
+  formInputs = source;
+}
+
 export const VARIATIONS = ["slight", "strong", "alike"] as const;
 export type Variation = (typeof VARIATIONS)[number];
 /** How far a variation moves from the picture: the share of the picture a refinement redraws. */
@@ -55,6 +64,8 @@ export type LaunchState = {
   sides: Sides;
   /** A refinement has the picture it starts from. */
   hasStart: boolean;
+  /** The reference inputs of a recipe when these are already available to the caller. */
+  inputs?: LaunchInputs;
   /** A refinement of a picture file has no words: nothing typed and no prompt in the form. */
   noWords?: boolean;
   /** The model the picture on screen was made by: "more like this" runs on it, not on the form's. */
@@ -67,6 +78,19 @@ export type LaunchState = {
 export const ownsRecipe = (mode: Mode, variation: Variation): boolean => mode === "vary" && variation === "alike";
 
 const reworks = (state: LaunchState) => state.mode === "refine" || (state.mode === "vary" && state.variation !== "alike");
+
+export const isModelInput = (problem: Problem): boolean =>
+  problem.id === "needs-mask" || problem.id === "needs-reference" || problem.id === "needs-picture";
+
+export function fillMaskRequirement(model: ModelCard | undefined): Words | undefined {
+  if (!model || model.unavailable || model.caps.mask !== "native") return;
+  if (model.caps.required_mask) return { key: "models.needs", values: { list: model.caps.required_mask } };
+}
+
+export function requiredAction(stops: Problem[]): Problem | undefined {
+  return stops.find((problem) => problem.id === "needs-mask" || problem.id === "needs-reference" || problem.id.startsWith("parts."))
+    ?? stops.find(isModelInput);
+}
 
 /** Everything that stops or spoils the launch as the form stands: the form's own problems first, then its sections'. */
 export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
@@ -91,11 +115,29 @@ export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
   } else if (model.unavailable) {
     add("model-unavailable", { key: unavailableKey(model.unavailable.code) }, anotherModel);
   } else {
+    const { caps } = model;
     const name = model.name;
-    if (reworks(state) && !model.caps.refine) add("cannot-refine", { key: "create.launch.problem.cantRefine", values: { name } }, anotherModel);
-    if (mode === "upscale" && !model.caps.upscale) add("cannot-upscale", { key: "create.launch.problem.cantUpscale", values: { name } }, anotherModel);
-    if (mode === "extend" && model.caps.mask === "none") add("cannot-extend", { key: "create.launch.problem.cantExtend", values: { name } }, anotherModel);
-    if (!mode && !model.caps.create) add("needs-picture", { key: "create.launch.problem.needsPicture", values: { name } }, { words: { key: "create.launch.fix.pickStart" }, run: fixes.pickStart });
+    if (reworks(state) && !caps.refine) add("cannot-refine", { key: "create.launch.problem.cantRefine", values: { name } }, anotherModel);
+    if (mode === "upscale" && !caps.upscale) add("cannot-upscale", { key: "create.launch.problem.cantUpscale", values: { name } }, anotherModel);
+    if (mode === "extend") {
+      if (caps.mask === "none") add("cannot-extend", { key: "create.launch.problem.cantExtend", values: { name } }, anotherModel);
+      else if (caps.required_reference) add("needs-reference", { key: "models.needs", values: { list: caps.required_reference } }, anotherModel);
+    }
+    if (!mode && !caps.create) {
+      const mask = caps.refine ? undefined : fillMaskRequirement(model);
+      if (mask) add("needs-mask", mask);
+      else add("needs-picture", { key: "create.launch.problem.needsPicture", values: { name } }, { words: { key: "create.launch.fix.pickStart" }, run: fixes.pickStart });
+    }
+    if (mode !== "upscale" && mode !== "extend" && caps.required_reference) {
+      const inputSource = formInputs;
+      const inputs = state.inputs ?? inputSource?.read(model);
+      if (!inputs?.references?.length) {
+        add("needs-reference", { key: "models.needs", values: { list: caps.required_reference } }, {
+          words: { key: "create.layer.references" },
+          run: () => { fixes.openPanel(); inputSource?.openReferences(); },
+        });
+      }
+    }
   }
   if (mode === "refine" && !state.hasStart) add("no-start", { key: "create.launch.problem.noStart" }, { words: { key: "create.launch.fix.pickStart" }, run: fixes.pickStart });
   if (mode === "refine" && state.noWords) add("empty-prompt", { key: "create.launch.problem.emptyPrompt" }, { words: { key: "create.launch.fix.writePrompt" }, run: fixes.focusPrompt });

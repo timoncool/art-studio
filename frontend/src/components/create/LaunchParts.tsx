@@ -4,9 +4,15 @@ import { Copy, Dices, ImageUp, ListRestart, Shuffle, SlidersHorizontal } from "l
 import { art, type ModelCard } from "../../lib/art";
 import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
 import { useCreate } from "./createStore";
-import { keptStrength, REFINE, refineMax, typedStrength, VARIATIONS } from "./launch";
+import { connectLaunchInputs, fillMaskRequirement, isModelInput, keptStrength, REFINE, refineMax, typedStrength, VARIATIONS, wordsStops } from "./launch";
 import { fourVariants, openVariations, pickStartFile, refineShown, repeatExactly, repeatSettings } from "./launchActions";
+import { contributed, openSection, useSections } from "./sections";
 import { shownOf } from "./taskViews";
+
+connectLaunchInputs({
+  read: (model) => contributed({ model: model.id }, model),
+  openReferences: () => openSection("references"),
+});
 
 /** The strength of a refinement: a slider and a number field. The field keeps what is typed as a draft, so "40" can be typed through "4". */
 export function StrengthField() {
@@ -115,6 +121,11 @@ export function LaunchWorkActions({ work, onPick }: { work: string; onPick: () =
 /** What the model asks for before a launch, under its name: a model that cannot make a picture from words alone needs one to start from. */
 export function ModelNeeds({ model }: { model: ModelCard | undefined }) {
   const { t } = useTranslation();
-  if (!model || model.unavailable || model.caps.create) return null;
-  return <small>{t("create.launch.needsPicture")}</small>;
+  useSections((s) => s.revision);
+  const lines = wordsStops({ model, prompt: "", plan: { state: "idle" }, sections: [] })
+    .filter((problem) => isModelInput(problem) && problem.id !== "needs-mask")
+    .map(({ id, words }) => id === "needs-picture" ? t("create.launch.needsPicture") : t(words.key, words.values ?? {}));
+  const mask = fillMaskRequirement(model);
+  if (mask) lines.push(`${t("queue.operation.fill")}: ${t(mask.key, mask.values ?? {})}`);
+  return lines.length > 0 ? <small>{lines.join(" · ")}</small> : null;
 }

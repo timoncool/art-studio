@@ -1,7 +1,7 @@
 use crate::error::{EngineError, Geometry};
 use crate::manifest::{Family, MaskSupport, ParamKind, ParamSpec};
 use crate::request::{Operation, Request};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// The floor every engine stands on: a request that asks for what the family cannot do is refused with the
 /// reason, never run with the field ignored.
@@ -61,12 +61,13 @@ pub fn validate(family: &Family, request: &Request) -> Result<(), EngineError> {
             return Err(EngineError::OutOfRange { field: "source.strength".into(), min: Some(0.0), max: Some(max) });
         }
     }
-    for (key, value) in raw {
-        let param = family.params.iter().find(|param| &param.key == key).ok_or_else(|| bad(key, "not a setting of this model"))?;
-        param_value(param, value)?;
+    let uses_generation_settings = *operation != Operation::Upscale;
+    if let Some(name) = caps.required_reference.as_deref().filter(|_| uses_generation_settings && references.is_empty()) {
+        return Err(bad("references", name));
     }
+    validate_raw(family, raw, uses_generation_settings)?;
     match (operation, mask) {
-        (Operation::Fill, None) => return Err(bad("mask", "fill needs a mask")),
+        (Operation::Fill, None) => return Err(bad("mask", caps.required_mask.as_deref().unwrap_or("fill needs a mask"))),
         (Operation::Fill, Some(mask)) => {
             let source = source.as_ref().expect("checked above");
             if mask.image.channels != 1 || mask.image.width != source.image.width || mask.image.height != source.image.height {
@@ -116,17 +117,70 @@ pub fn validate(family: &Family, request: &Request) -> Result<(), EngineError> {
     Ok(())
 }
 
+fn validate_raw(family: &Family, raw: &Map<String, Value>, uses_generation_settings: bool) -> Result<(), EngineError> {
+    for key in raw.keys() {
+        if !family.params.iter().any(|param| &param.key == key) {
+            return Err(EngineError::BadRequest { field: key.clone(), detail: "not a setting of this model".into() });
+        }
+    }
+    for param in &family.params {
+        let bad = |detail: &str| EngineError::BadRequest { field: param.key.clone(), detail: detail.into() };
+        let value = raw.get(&param.key);
+        if !uses_generation_settings && value.is_none() {
+            continue;
+        }
+        if !param_available(family, raw, param, &mut Vec::new())? {
+            if value.is_some() {
+                return Err(bad("not available with the current settings"));
+            }
+            continue;
+        }
+        let effective = value.filter(|value| !value.is_null()).unwrap_or(&param.default);
+        if uses_generation_settings && param.options().is_some_and(|options| options.required)
+            && (effective.is_null() || effective.as_str().is_some_and(|text| text.trim().is_empty()) || effective.as_array().is_some_and(Vec::is_empty))
+        {
+            return Err(bad("a value is required"));
+        }
+        param_value(param, effective)?;
+    }
+    Ok(())
+}
+
+fn param_available<'a>(family: &'a Family, raw: &Map<String, Value>, param: &'a ParamSpec, path: &mut Vec<&'a str>) -> Result<bool, EngineError> {
+    let Some(options) = param.options() else { return Ok(true) };
+    let bad = |detail: &str| EngineError::BadRequest { field: param.key.clone(), detail: detail.into() };
+    if path.contains(&param.key.as_str()) {
+        return Err(bad("cyclic setting dependency"));
+    }
+    path.push(&param.key);
+    let mut available = true;
+    for condition in [&options.visible_if, &options.enabled_if].into_iter().flatten() {
+        let controller = family.params.iter().find(|other| other.key == condition.key).ok_or_else(|| bad("unknown setting dependency"))?;
+        let value = raw.get(&controller.key).filter(|value| !value.is_null()).unwrap_or(&controller.default);
+        available &= param_available(family, raw, controller, path)? && condition.equals.matches(value);
+    }
+    path.pop();
+    Ok(available)
+}
+
 /// A value of a family's own setting against what the setting says it takes: its kind, its choices and its range.
 /// A null is the setting left at its default.
 fn param_value(param: &ParamSpec, value: &Value) -> Result<(), EngineError> {
     let bad = |detail: String| EngineError::BadRequest { field: param.key.clone(), detail };
-    match (param.kind, value) {
+    let kind = param.kind();
+    if param.min.is_some_and(|min| !min.is_finite()) || param.max.is_some_and(|max| !max.is_finite())
+        || matches!((param.min, param.max), (Some(min), Some(max)) if min > max)
+        || param.step.is_some_and(|step| !step.is_finite() || step <= 0.0)
+    {
+        return Err(bad("invalid setting bounds".into()));
+    }
+    match (kind, value) {
         (_, Value::Null) | (ParamKind::Bool, Value::Bool(_)) | (ParamKind::Text, Value::String(_)) => Ok(()),
         (ParamKind::Choice, Value::String(choice)) if param.choices.contains(choice) => Ok(()),
         (ParamKind::Choice, _) => Err(bad(format!("one of {}", param.choices.join(", ")))),
         (ParamKind::Int | ParamKind::Float, Value::Number(number)) => {
-            let number = number.as_f64().ok_or_else(|| bad("a number".into()))?;
-            if param.kind == ParamKind::Int && number.fract() != 0.0 {
+            let number = number.as_f64().filter(|number| number.is_finite()).ok_or_else(|| bad("a finite number".into()))?;
+            if *kind == ParamKind::Int && number.fract() != 0.0 {
                 return Err(bad("a whole number".into()));
             }
             if param.min.is_some_and(|min| number < min) || param.max.is_some_and(|max| number > max) {
@@ -138,7 +192,46 @@ fn param_value(param: &ParamSpec, value: &Value) -> Result<(), EngineError> {
         (ParamKind::Float, _) => Err(bad("a number".into())),
         (ParamKind::Bool, _) => Err(bad("true or false".into())),
         (ParamKind::Text, _) => Err(bad("a text".into())),
+        (ParamKind::MultiSelect, _) => {
+            let invalid = || bad(format!("distinct choices from {}", param.choices.join(", ")));
+            let choices = value.as_array().ok_or_else(&invalid)?;
+            let mut seen = std::collections::HashSet::new();
+            for choice in choices {
+                let choice = choice.as_str().ok_or_else(&invalid)?;
+                if !param.choices.iter().any(|allowed| allowed == choice) || !seen.insert(choice) {
+                    return Err(invalid());
+                }
+            }
+            Ok(())
+        }
+        (ParamKind::Color, _) if is_color(value) => Ok(()),
+        (ParamKind::Color, _) => Err(bad("a #RRGGBB color".into())),
+        (ParamKind::Palette, Value::Array(entries)) if entries.iter().all(|entry| {
+            entry.as_object().is_some_and(|fields| {
+                fields.len() == 2 && fields.get("color").is_some_and(is_color) && fields.get("weight").and_then(unit).is_some()
+            })
+        }) => Ok(()),
+        (ParamKind::Palette, _) => Err(bad("colors with weights from 0 to 1".into())),
+        (ParamKind::Rectangle, _) if is_rectangle(value) => Ok(()),
+        (ParamKind::Rectangle, _) => Err(bad("a rectangle inside the frame".into())),
+        (ParamKind::Area, Value::Array(rectangles)) if rectangles.iter().all(is_rectangle) => Ok(()),
+        (ParamKind::Area, _) => Err(bad("rectangles inside the frame".into())),
+        (ParamKind::Configured(_), _) => Err(bad("invalid setting kind".into())),
     }
+}
+
+fn is_color(value: &Value) -> bool {
+    value.as_str().and_then(|text| text.strip_prefix('#')).is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|digit| digit.is_ascii_hexdigit()))
+}
+
+fn unit(value: &Value) -> Option<f64> {
+    value.as_f64().filter(|number| (0.0..=1.0).contains(number))
+}
+
+fn is_rectangle(value: &Value) -> bool {
+    let Some(fields) = value.as_object().filter(|fields| fields.len() == 4) else { return false };
+    let [Some(x), Some(y), Some(w), Some(h)] = ["x", "y", "w", "h"].map(|key| fields.get(key).and_then(unit)) else { return false };
+    w > 0.0 && h > 0.0 && x + w <= 1.0 && y + h <= 1.0
 }
 
 #[cfg(test)]
@@ -274,5 +367,133 @@ mod tests {
         for (key, value) in [("steps", serde_json::json!(4.5)), ("steps", serde_json::json!("4")), ("mode", serde_json::json!("auto")), ("sharp", serde_json::json!(1)), ("other", serde_json::json!(1))] {
             assert!(matches!(with(key, value.clone()), Err(EngineError::BadRequest { field, .. }) if field == key), "{key}: {value}");
         }
+    }
+
+    #[test]
+    fn typed_manifest_values_and_dependencies_are_checked_on_a_request() {
+        use serde_json::json;
+
+        let mut model = family(Capabilities { create: true, ..Default::default() });
+        let specs = json!([
+            {"key":"on","kind":"bool","default":false},
+            {"key":"modes","kind":"multi_select","choices":["a","b"],"visible_if":{"key":"on","equals":true}},
+            {"key":"ink","kind":"color","enabled_if":{"key":"on","equals":true}},
+            {"key":"palette","kind":"palette"},
+            {"key":"frame","kind":"rectangle"},
+            {"key":"areas","kind":"area"}
+        ]);
+        model.params = serde_json::from_value(specs).unwrap();
+        let serialized = serde_json::to_value(&model.params).unwrap();
+        assert_eq!(serialized[1]["visible_if"], json!({"key":"on","equals":true}));
+        assert_eq!(serialized[0]["default"], false);
+        assert!(serialized[0].get("visible_if").is_none());
+        assert!(serde_json::from_value::<ParamSpec>(json!({"key":"x","kind":"unsupported"})).is_err());
+        assert!(validate(&model, &create()).is_ok());
+
+        let mut request = create();
+        request.raw.insert("modes".into(), json!(["a", "b"]));
+        assert!(matches!(validate(&model, &request), Err(EngineError::BadRequest { field, .. }) if field == "modes"));
+        request.raw.extend([
+            ("on".into(), json!(true)),
+            ("ink".into(), json!("#123456")),
+            ("palette".into(), json!([{"color":"#ABCDEF","weight":0.7}])),
+            ("frame".into(), json!({"x":0.1,"y":0.5,"w":0.8,"h":0.5})),
+            ("areas".into(), json!([{"x":0,"y":0,"w":1,"h":1}])),
+        ]);
+        assert!(validate(&model, &request).is_ok());
+        for (key, invalid) in [
+            ("modes", json!(["a", "unknown"])),
+            ("modes", json!(["a", "a"])),
+            ("ink", json!("red")),
+            ("palette", json!([{"color":"#ABCDEF","weight":1.01}])),
+            ("frame", json!({"x":0.1,"y":0.5,"w":1,"h":0.5})),
+            ("areas", json!([{"x":0,"y":0,"w":0,"h":1}])),
+        ] {
+            let mut invalid_request = request.clone();
+            invalid_request.raw.insert(key.into(), invalid);
+            assert!(matches!(validate(&model, &invalid_request), Err(EngineError::BadRequest { field, .. }) if field == key), "{key}");
+        }
+    }
+
+    #[test]
+    fn unknown_raw_keys_and_invalid_manifest_dependencies_are_refused() {
+        use serde_json::json;
+
+        let mut model = family(Capabilities { create: true, ..Default::default() });
+        let mut request = create();
+        request.raw.insert("unknown".into(), json!(true));
+        assert!(matches!(validate(&model, &request), Err(EngineError::BadRequest { field, .. }) if field == "unknown"));
+
+        model.params = serde_json::from_value(json!([
+            {"key":"first","kind":"bool","enabled_if":{"key":"second","equals":true}},
+            {"key":"second","kind":"bool","visible_if":{"key":"first","equals":false}}
+        ])).unwrap();
+        assert!(matches!(validate(&model, &create()), Err(EngineError::BadRequest { detail, .. })
+            if detail == "cyclic setting dependency"));
+
+        model.params.pop();
+        assert!(matches!(validate(&model, &create()), Err(EngineError::BadRequest { field, detail })
+            if field == "first" && detail == "unknown setting dependency"));
+    }
+
+    #[test]
+    fn the_model_names_its_required_inputs() {
+        let model = family(Capabilities {
+            create: true,
+            refine: true,
+            edit_by_words: true,
+            references: 1,
+            mask: MaskSupport::Native,
+            required_reference: Some("Composition reference".into()),
+            required_mask: Some("Subject mask".into()),
+            ..Default::default()
+        });
+        let mut request = create();
+        assert!(matches!(validate(&model, &request), Err(EngineError::BadRequest { field, detail }) if field == "references" && detail == "Composition reference"));
+        request.references.push(crate::request::Reference { image: Pixels::filled(512, 512, 3, 0), weight: 1.0 });
+        assert!(validate(&model, &request).is_ok());
+        request.source = Some(Source { image: Pixels::filled(512, 512, 3, 0), strength: 1.0 });
+        for operation in [Operation::Refine, Operation::Edit] {
+            request.operation = operation;
+            assert!(validate(&model, &request).is_ok());
+        }
+        request.operation = Operation::Fill;
+        assert!(matches!(validate(&model, &request), Err(EngineError::BadRequest { field, detail }) if field == "mask" && detail == "Subject mask"));
+        request.mask = Some(Mask { image: Pixels::filled(512, 512, 1, 255) });
+        assert!(validate(&model, &request).is_ok());
+    }
+
+    #[test]
+    fn upscale_does_not_require_generation_parameters_but_checks_supplied_values() {
+        use serde_json::json;
+
+        let mut model = family(Capabilities { create: true, upscale: true, ..Default::default() });
+        model.params = serde_json::from_value(json!([
+            {"key":"subject","kind":"text","required":true},
+            {"key":"quality","kind":"choice","choices":["fast","fine"],"default":"fast"}
+        ])).unwrap();
+        let mut request = create();
+        assert!(matches!(validate(&model, &request), Err(EngineError::BadRequest { field, .. }) if field == "subject"));
+        request.operation = Operation::Upscale;
+        request.source = Some(Source { image: Pixels::filled(512, 512, 3, 0), strength: 1.0 });
+        request.upscale = Some(crate::request::Upscale { factor: 2, model: None });
+        assert!(validate(&model, &request).is_ok());
+        request.raw.insert("quality".into(), json!("unknown"));
+        assert!(matches!(validate(&model, &request), Err(EngineError::BadRequest { field, .. }) if field == "quality"));
+        request.raw.insert("quality".into(), json!("fine"));
+        assert!(validate(&model, &request).is_ok());
+    }
+
+    #[test]
+    fn descriptive_metadata_does_not_change_a_boolean_kind() {
+        use serde_json::json;
+
+        let plain = json!({"key":"flash_attention","kind":"bool","default":true});
+        let mut described = plain.clone();
+        described["label"] = json!({"en":"Flash attention"});
+        let plain = serde_json::from_value::<ParamSpec>(plain).unwrap();
+        let described = serde_json::from_value::<ParamSpec>(described).unwrap();
+        assert_eq!(described.kind, ParamKind::Bool);
+        assert_ne!(described, plain);
     }
 }

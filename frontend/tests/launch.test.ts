@@ -1,13 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import "../src/lib/i18n";
 import { art, ArtError, type ModelCard, type Planned, type Recipe, type Work } from "../src/lib/art";
+import Composer from "../src/components/create/Composer";
 import { mainLabel } from "../src/components/create/createLogic";
 import { useCreate, type PlanLine, type TaskView, type UnitView } from "../src/components/create/createStore";
 import {
   blocking, buttonMenu, clock, exactRecipe, headerStatus, heldStrength, keptStrength, refineMax, launchProblems, leftOf, outcomeOf, paceAfter, progressLine, refineRecipe,
-  remaining, repeatedSettings, routeOf, span, stageKey, startOnStage, typedStrength, withNewSeeds, wordsStops, type Fixes, type LaunchState,
+  remaining, repeatedSettings, requiredAction, routeOf, span, stageKey, startOnStage, typedStrength, withNewSeeds, wordsStops, type Fixes, type LaunchState,
 } from "../src/components/create/launch";
 import { fourVariants, repeatExactly } from "../src/components/create/launchActions";
+import { ModelNeeds } from "../src/components/create/LaunchParts";
 import type { Problem } from "../src/components/create/sections";
+import { useReferences } from "../src/components/create/sections/references/store";
 import { applied } from "../src/components/create/taskViews";
 
 const card = (id: string, change: Partial<ModelCard> = {}, caps: Partial<ModelCard["caps"]> = {}): ModelCard => ({
@@ -18,6 +24,8 @@ const card = (id: string, change: Partial<ModelCard> = {}, caps: Partial<ModelCa
   ...change,
 });
 const m1 = card("m1");
+const withInputs = { ...m1, caps: { ...m1.caps, references: 1, required_reference: "Composition reference", required_mask: "Subject mask" } };
+const maskOnly = { ...m1, caps: { ...m1.caps, create: false, refine: false, required_mask: "Subject mask" } };
 const square = { width: 1024, height: 1024 };
 const none = { left: 0, right: 0, top: 0, bottom: 0 };
 const fits: PlanLine = { state: "ok", fit: "fits", seconds: 24, otherStart: false, width: 1024, height: 1024, problems: [] };
@@ -163,6 +171,93 @@ describe("launchProblems", () => {
     const sections: Problem[] = [{ id: "lora-family", words: { key: "create.off" }, blocks: true }];
     expect(launchProblems(form({ mode: "upscale", sections }), fixes)).toEqual([]);
   });
+
+  it("names the required reference without demanding a mask for Create or Refine", () => {
+    const missing = launchProblems(form({ model: withInputs, inputs: {} }), fixes);
+    expect(ids(missing)).toEqual(["needs-reference"]);
+    expect(requiredAction(missing)?.words.values).toEqual({ list: "Composition reference" });
+    const references = [{ input: "input-1" }];
+    expect(launchProblems(form({ model: withInputs, inputs: { references } }), fixes)).toEqual([]);
+    expect(launchProblems(form({ model: withInputs, mode: "refine", inputs: { references } }), fixes)).toEqual([]);
+    const maskRequired = launchProblems(form({ model: maskOnly }), fixes);
+    expect(ids(maskRequired)).toEqual(["needs-mask"]);
+    expect(requiredAction(maskRequired)?.words.values).toEqual({ list: "Subject mask" });
+    expect(maskRequired[0].fix).toBeUndefined();
+  });
+
+  it("does not offer an unusable reference picker for Extend", () => {
+    const extend = form({ model: withInputs, mode: "extend", sides: { ...none, left: 64 } });
+    const missing = launchProblems(extend, fixes);
+    expect(ids(missing)).toEqual(["needs-reference"]);
+    expect(requiredAction(missing)?.words.values).toEqual({ list: "Composition reference" });
+    expect(missing[0].fix?.words.key).toBe("create.launch.fix.anotherModel");
+    missing[0].fix?.run();
+    expect(calls).toEqual(["panel"]);
+    expect(ids(launchProblems({ ...extend, inputs: { references: [{ input: "input-1" }] } }, fixes))).toEqual(["needs-reference"]);
+    expect(launchProblems({ ...extend, model: maskOnly }, fixes)).toEqual([]);
+  });
+});
+
+it("names missing inputs under the model and on the button, and Ctrl+Enter cannot launch", async () => {
+  const previous = useCreate.getState();
+  const references = useReferences.getState();
+  const reactGlobals = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const previousAct = reactGlobals.IS_REACT_ACT_ENVIRONMENT;
+  reactGlobals.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  host.dataset.keyArea = "feed";
+  document.body.append(host);
+  const root = createRoot(host);
+  const press = vi.fn(async () => true);
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input);
+    if (url.endsWith("/prompts/styles")) return Response.json({ styles: [] });
+    if (url.endsWith("/prompts/wildcards")) return Response.json({ wildcards: [], total: 0 });
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  try {
+    useReferences.setState({ slots: [] });
+    useCreate.setState({ models: [withInputs], modelId: withInputs.id, prompt: "a lake", mode: null, plan: fits, submitting: false, press });
+    await act(async () => {
+      root.render(createElement("div", null,
+        createElement(ModelNeeds, { model: withInputs }),
+        createElement(Composer, { model: withInputs, task: null, busy: false, busyPct: null }),
+      ));
+    });
+    expect(host.querySelector("small")?.textContent).toContain("Composition reference");
+    expect(host.querySelector("small")?.textContent).toContain("Subject mask");
+    expect(host.querySelector(".cr-main")?.textContent).toContain("Composition reference");
+    act(() => host.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true })));
+    expect(press).not.toHaveBeenCalled();
+    expect(host.querySelector(".cr-problems")?.textContent).toContain("Composition reference");
+    expect(host.querySelector(".cr-problems")?.textContent).not.toContain("Subject mask");
+    const ref = { input: "my-picture" };
+    act(() => useReferences.setState({
+      slots: [{ id: "my-picture", source: ref, width: 1024, height: 1024, enabled: true, meaning: "none",
+        crop: null, pad: null, offer: false, sent: { state: "ready", ref } }],
+    }));
+    expect(host.querySelector("small")?.textContent).not.toContain("Composition reference");
+    expect(host.querySelector("small")?.textContent).toContain("Subject mask");
+    act(() => host.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true })));
+    expect(press).toHaveBeenCalledOnce();
+    press.mockClear();
+    await act(async () => {
+      useReferences.setState({ slots: [] });
+      useCreate.setState({ models: [maskOnly] });
+      root.render(createElement(Composer, { model: maskOnly, task: null, busy: false, busyPct: null }));
+    });
+    expect(host.querySelector(".cr-main")?.textContent).toContain("Subject mask");
+    act(() => host.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true })));
+    expect(press).not.toHaveBeenCalled();
+    expect(host.querySelector(".cr-problems")?.textContent).toContain("Subject mask");
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    useCreate.setState(previous);
+    useReferences.setState(references);
+    fetch.mockRestore();
+    reactGlobals.IS_REACT_ACT_ENVIRONMENT = previousAct;
+  }
 });
 
 describe("the menu beside the main button", () => {
