@@ -1145,6 +1145,11 @@
       "cancel": "cancelar",
       "drag": "as bordas da moldura se arrastam com o mouse"
     },
+    "search": {
+      "field": "Pesquisar no texto do prompt",
+      "placeholder": "Palavras do prompt",
+      "clear": "Limpar palavras"
+    },
     "feed": {
       "madeFrom": "Feita a partir de outra imagem",
       "pick": "Selecionar: {{title}}",
