@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { art, ArtError, type Work } from "../src/lib/art";
+import { art, ArtError, nextWorkMarkGeneration, type Work } from "../src/lib/art";
 import { useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
-import { UNDO_MS } from "../src/components/create/feedLogic";
+import { summaryOf, UNDO_MS } from "../src/components/create/feedLogic";
 import { useFeed } from "../src/components/create/feedStore";
 
 vi.mock("../src/lib/art", async (original) => {
   const actual = await original<typeof import("../src/lib/art")>();
-  return { ...actual, art: { ...actual.art, deleteWork: vi.fn(), work: vi.fn() } };
+  return { ...actual, art: { ...actual.art, deleteWork: vi.fn(), work: vi.fn(), markWork: vi.fn() } };
 });
 
 const unit = (work: string, index: number): UnitView => ({
@@ -20,10 +20,12 @@ const tasks = (): TaskView[] => [
 const worksLeft = () => useCreate.getState().tasks.flatMap((task) => task.units.map((one) => one.work));
 const deleteWork = vi.mocked(art.deleteWork);
 const readWorkMock = vi.mocked(art.work);
+const markWorkMock = vi.mocked(art.markWork);
 
 beforeEach(() => {
   vi.useFakeTimers();
   readWorkMock.mockReset();
+  markWorkMock.mockReset();
   deleteWork.mockReset();
   deleteWork.mockResolvedValue({ deleted: "x" });
   useCreate.setState({ tasks: tasks(), activeTask: "t2", activeUnit: 0, lineage: {}, marks: {}, viewing: null });
@@ -134,6 +136,52 @@ describe("a read that comes back after the person moved on", () => {
     expect(await asked).toBeNull();
     expect(useCreate.getState().activeTask).toBe("t1");
     expect(useCreate.getState().activeUnit).toBe(1);
+  });
+});
+
+describe("opening a work the feed has not loaded", () => {
+  it("keeps the newer mark and uses it for the next toggle after an old reconciliation", async () => {
+    const original: Work = {
+      id: "lazy-mark", task: "lazy-task", operation: "create", created_at: 1, width: 512, height: 512,
+      prompt: "picture", file: "picture.png", recipe: { model: "mock" }, favorite: false, disliked: false,
+      origin: { engine: "mock", engine_version: "1", model: "mock", family: "mock", place: "cpu", seed: 1, settings: {} },
+      timings: { load_ms: 0, steps_ms: 0, decode_ms: 0 },
+    };
+    const local = { favorite: true, disliked: false };
+    const newer = { favorite: false, disliked: true };
+    const { knowMarks, mark } = useCreate.getState();
+    const olderPage = nextWorkMarkGeneration();
+    markWorkMock.mockResolvedValueOnce(local);
+    await mark(original.id, "favorite");
+
+    let finishReconciliation!: (work: Work) => void;
+    readWorkMock.mockImplementationOnce(() => new Promise((resolve) => { finishReconciliation = resolve; }));
+    knowMarks([summaryOf(original)], olderPage);
+    expect(readWorkMock).toHaveBeenCalledExactlyOnceWith(original.id, true);
+    expect(worksLeft()).not.toContain(original.id);
+
+    readWorkMock.mockResolvedValueOnce({ ...original, ...newer });
+    expect(await useFeed.getState().showWork(original.id)).toMatchObject({ id: original.task });
+    expect(readWorkMock).toHaveBeenNthCalledWith(2, original.id);
+    expect(useCreate.getState().marks[original.id]).toEqual(newer);
+
+    finishReconciliation({ ...original, ...local });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useCreate.getState().marks[original.id]).toEqual(newer);
+
+    markWorkMock.mockResolvedValueOnce({ favorite: false, disliked: false });
+    await mark(original.id, "disliked");
+    expect(markWorkMock).toHaveBeenNthCalledWith(2, original.id, { disliked: false });
+  });
+
+  it("reports a missing work without adding it or learning its marks", async () => {
+    const missing = "missing-work";
+    readWorkMock.mockRejectedValueOnce(new ArtError("work_not_found", "work is missing", {}));
+
+    expect(await useFeed.getState().showWork(missing)).toBeNull();
+    expect(useFeed.getState().notice).toEqual({ words: { key: "create.feed.readFailed" }, detail: "work is missing" });
+    expect(worksLeft()).not.toContain(missing);
+    expect(useCreate.getState().marks[missing]).toBeUndefined();
   });
 });
 
