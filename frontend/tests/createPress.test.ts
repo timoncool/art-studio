@@ -3,6 +3,7 @@ import type { ModelCard, Recipe } from "../src/lib/art";
 import { useCreate, type TaskView } from "../src/components/create/createStore";
 import { useKept } from "../src/components/create/form/kept";
 import { useStyle } from "../src/components/create/sections/style/store";
+import { applyRecipe, snapshot } from "../src/components/create/form/actions";
 
 const card = (id: string, negative: boolean): ModelCard => ({
   id, name: id, engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
@@ -83,14 +84,29 @@ describe("press sends the prompt without its comments", () => {
       expect(sent[0].negative).toBeUndefined();
       expect(sent[0].guidance).toBeUndefined();
       expect(sent[0].styles).toEqual(["paint", "ink"]);
+      const implicit = snapshot()!;
       useCreate.getState().setForm({ guidance: "4" });
       await useCreate.getState().press();
       expect(sent[1]).toMatchObject({ guidance: 4, negative: "blur" });
+      const explicit = snapshot()!;
       useCreate.getState().setForm({ guidance: "" });
       useStyle.setState({ chosen: ["ink", "paint"] });
       await useCreate.getState().press();
       expect(sent[2].negative).toBe("blur");
+      expect(applyRecipe(explicit.recipe, explicit.seedMode, explicit)).toBe(true);
+      await useCreate.getState().press();
+      expect(sent[3]).toMatchObject({ guidance: 4, negative: "blur" });
+      expect(applyRecipe(implicit.recipe, implicit.seedMode, implicit)).toBe(true);
+      await useCreate.getState().press();
+      expect(sent[4].guidance).toBeUndefined();
+      expect(sent[4].negative).toBeUndefined();
+      useKept.getState().keepDefault(model, "guidance", 6);
+      expect(applyRecipe(implicit.recipe, implicit.seedMode, implicit)).toBe(true);
+      await useCreate.getState().press();
+      expect(sent[5].guidance).toBe(1);
+      expect(sent[5].negative).toBeUndefined();
     } finally {
+      useKept.getState().followDefault(model, "guidance");
       useStyle.setState({ list, chosen });
     }
   });

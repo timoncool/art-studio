@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { ModelCard, Recipe, Size } from "../../../lib/art";
 import { touchSections, type Words } from "../sections";
+import { useStyle } from "../sections/style/store";
 import type { SeedMode } from "./seed";
 import { dropDefault, isTuned, keepDefault, settingsFrom, type FieldId, type Kept, type Settings } from "./settings";
 import { choiceOf, reduced, withOwnAspect, type Budget, type OwnAspect, type OwnAspectProblem } from "./size";
@@ -121,7 +122,7 @@ export type FormOfRecipe = Settings & { aspect?: string; budget: Budget; exactSi
 
 /** The form's own settings a past recipe was made with: its size as a proportion with a budget where one gives it, else exact. */
 export function formFrom(recipe: Recipe, model: ModelCard, kept: Pick<KeptState, "defaults" | "aspects">): FormOfRecipe {
-  const settings = settingsFrom(recipe, model, kept.defaults[model.id]);
+  const settings = settingsFrom(recipe, model, kept.defaults[model.id], useStyle.getState().list);
   if (recipe.width == null || recipe.height == null) return { ...settings, budget: null, exactSize: null };
   const size = { width: recipe.width, height: recipe.height };
   const choice = choiceOf(model, size, kept.aspects);
