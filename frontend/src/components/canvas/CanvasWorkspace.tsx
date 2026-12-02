@@ -1,0 +1,320 @@
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type RefObject } from "react";
+import { useTranslation } from "react-i18next";
+import { Download, FolderOpen, Loader2, PanelRight, Scan, X } from "lucide-react";
+import { named } from "../../lib/a11y";
+import { isPaletteOpen, isRecording, pressed, withKey } from "../../lib/keyStore";
+import { typingIn } from "../../lib/shortcuts";
+import { currentProjectId } from "../projects/current";
+import CanvasLayers from "./CanvasLayers";
+import CanvasSurface, { type SurfaceApi } from "./CanvasSurface";
+import { canvasError } from "./canvasApi";
+import { isCanvasConflict, useCanvas, useCanvasAvailability, type CanvasTab } from "./canvasStore";
+import type { CanvasAddonProps, CanvasHost } from "./canvasTypes";
+import "./canvas.css";
+
+const addons = Object.entries(import.meta.glob<ComponentType<CanvasAddonProps>>(
+  ["./tools/ToolsRail.tsx", "./region/RegionTools.tsx", "./adjust/AdjustTools.tsx", "../upscale/CanvasDetail.tsx"],
+  { eager: true, import: "default" },
+));
+
+type Slots = CanvasAddonProps["slots"];
+type Problem = NonNullable<CanvasTab["problem"]>;
+function CanvasProblem({ problem }: { problem: Problem }) {
+  const { t } = useTranslation();
+  switch (problem.code) {
+    case "canvas_service_unavailable": return t("canvas.unavailable");
+    case "canvas_eraser_layer": return t("canvas.eraserLayer");
+    case "canvas_unsupported_blend": return t("canvas.unsupportedBlend", { op: problem.detail });
+    case "canvas_stale_action": return t("canvas.stale");
+    case "document_superseded": case "project_changed": case "canvas_unconfirmed_save": return t("canvas.conflict", { code: problem.code });
+    default: return t("canvas.error", { detail: problem.detail, code: problem.code });
+  }
+}
+
+function Addon({ Component, base, slots, tab, setBusy }: {
+  Component: ComponentType<CanvasAddonProps>;
+  base: Omit<CanvasHost, "addLayer" | "patchLayer" | "undoLastEdit" | "setBusy">;
+  slots: Slots; tab: CanvasTab; setBusy(active: boolean): void;
+}) {
+  const receipt = useRef<number | null>(null);
+  const live = useRef(false);
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  const { key, incarnation } = tab;
+  const methods = useMemo(() => {
+    const check = () => {
+      const store = useCanvas.getState();
+      if (!live.current || store.active !== key || store.tabs[key]?.incarnation !== incarnation) throw canvasError("canvas_stale_action");
+      return store;
+    };
+    return {
+      addLayer: (async (draft, placement) => {
+        const store = check();
+        if (!await store.flush(key)) throw canvasError("canvas_unsaved");
+        const result = check().addLayer(key, draft, placement);
+        receipt.current = result.generation;
+        return result.id;
+      }) satisfies CanvasHost["addLayer"],
+      patchLayer: (async (id, patch) => {
+        const store = check();
+        if (!await store.flush(key)) throw canvasError("canvas_unsaved");
+        receipt.current = check().patchLayer(key, id, patch);
+      }) satisfies CanvasHost["patchLayer"],
+      undoLastEdit: async () => {
+        if (receipt.current === null) throw canvasError("canvas_stale_action");
+        await check().undoEdit(key, receipt.current);
+      },
+    };
+  }, [key, incarnation]);
+  useEffect(() => () => setBusy(false), [setBusy]);
+  return <Component host={{ ...base, ...methods, setBusy }} slots={slots} />;
+}
+
+function CanvasEditor({ tab, tools, panelId, surface }: {
+  tab: CanvasTab; tools: ReadonlySet<string>; panelId: string; surface: RefObject<SurfaceApi | null>;
+}) {
+  const { t, i18n } = useTranslation();
+  const [slots, setSlots] = useState<Partial<Slots>>({});
+  const [panel, setPanel] = useState(false);
+  const busyAddons = useRef(new Set<string>());
+  const { key, incarnation } = tab;
+  const slotRef = useCallback((element: HTMLElement | null) => {
+    if (!element) return;
+    const name = element.dataset.canvasSlot as keyof Slots;
+    setSlots((previous) => previous[name] === element ? previous : { ...previous, [name]: element });
+  }, []);
+  const busy = useMemo(() => new Map(addons.map(([path]) => [path, (active: boolean) => {
+    const use = useCanvas.getState();
+    if (use.tabs[key]?.incarnation !== incarnation) return;
+    if (active) {
+      if (use.active !== key) return;
+      busyAddons.current.add(path);
+    } else busyAddons.current.delete(path);
+    use.changeView(key, { busy: busyAddons.current.size > 0 });
+  }])), [key, incarnation]);
+  const methods = useMemo(() => {
+    const current = (allowInactive = false) => {
+      const state = useCanvas.getState();
+      if (state.tabs[key]?.incarnation !== incarnation || (!allowInactive && state.active !== key)) throw canvasError("canvas_stale_action");
+      return state;
+    };
+    const getSurface = () => {
+      current();
+      if (!surface.current) throw canvasError("canvas_missing_pixels");
+      return surface.current;
+    };
+    return {
+      layerPixels: (id: string) => current().layerPixels(key, id),
+      setLayerPreview: (id, png) => {
+        const state = useCanvas.getState();
+        if (png === null && state.tabs[key]?.incarnation !== incarnation) return;
+        current(png === null).preview(key, id, png);
+      },
+      setTool: (tool) => current().changeView(key, { tool }),
+      setBrush: (patch) => {
+        const state = current();
+        const settings = { ...state.tabs[key].settings, ...patch };
+        if (!Number.isFinite(settings.size) || settings.size <= 0 || settings.size > 32768
+          || ![settings.hardness, settings.opacity].every((value) => Number.isFinite(value) && value >= 0 && value <= 1)
+          || !CSS.supports("color", settings.foreground) || !CSS.supports("color", settings.background)) throw canvasError("canvas_invalid_brush");
+        state.changeView(key, { settings });
+      },
+      setTemporaryPan: (on) => {
+        const state = useCanvas.getState();
+        if (!on && state.tabs[key]?.incarnation !== incarnation) return;
+        current(!on).changeView(key, { temporaryPan: on });
+      },
+      setSelection: (selection) => {
+        const state = useCanvas.getState();
+        if (selection === null && state.tabs[key]?.incarnation !== incarnation) return;
+        current(selection === null).changeView(key, { selection });
+      },
+      setFrame: (frame) => {
+        const state = useCanvas.getState();
+        if (frame === null && state.tabs[key]?.incarnation !== incarnation) return;
+        current(frame === null).frame(key, frame);
+      },
+      fit: () => getSurface().fit(),
+      actual: () => getSurface().actual(),
+      toDocument: (x, y) => getSurface().toDocument(x, y),
+      toViewport: (point) => getSurface().toViewport(point),
+      sample: (point) => getSurface().sample(point),
+    } satisfies Omit<CanvasHost, "doc" | "viewport" | "selection" | "tool" | "settings" | "activeLayerId" | "temporaryPan" | "tools"
+      | "addLayer" | "patchLayer" | "undoLastEdit" | "setBusy">;
+  }, [key, incarnation, surface]);
+
+  const { rail, options, viewport, properties, results, finishing } = slots;
+  const complete = rail && options && viewport && properties && results && finishing
+    ? { rail, options, viewport, properties, results, finishing } : null;
+  return (
+    <div id={panelId} className="cv-editor" role="tabpanel" aria-label={tab.doc.name} data-inspector={panel}>
+      <div className="cv-view">
+        <div className="cv-options">
+          <div className="cv-addon-options" ref={slotRef} data-canvas-slot="options" />
+          <button type="button" className="cr-chip cr-small" {...named(withKey(t("keys.action.canvas-fit"), "canvas-fit"))}
+            onClick={() => surface.current?.fit()}><Scan size={14} /></button>
+          <button type="button" className="cr-chip cr-small" title={withKey(t("keys.action.canvas-actual"), "canvas-actual")} onClick={() => surface.current?.actual()}>
+            {new Intl.NumberFormat(i18n.language, { style: "percent" }).format(1)}
+          </button>
+          <div ref={slotRef} data-canvas-slot="finishing" />
+          <button type="button" className="cr-chip cr-small cv-panel-toggle" {...named(t("canvas.inspector"))} aria-expanded={panel}
+            onClick={() => setPanel(!panel)}><PanelRight size={14} /></button>
+        </div>
+        <div className="cv-stage">
+          <div className="cv-rail" ref={slotRef} data-canvas-slot="rail" />
+          <div className="cv-viewport" ref={slotRef} data-canvas-slot="viewport" tabIndex={0} aria-label={t("canvas.title")}
+            onPointerDown={(event) => {
+              if (event.target === event.currentTarget || event.target instanceof HTMLCanvasElement) event.currentTarget.focus({ preventScroll: true });
+            }}>
+            {viewport && <CanvasSurface tab={tab} viewport={viewport} ref={surface} />}
+          </div>
+        </div>
+        <div className="cv-results" ref={slotRef} data-canvas-slot="results" />
+      </div>
+      <CanvasLayers tab={tab} properties={slotRef} />
+      {complete && addons.map(([path, Component]) => (
+        <Addon key={path} Component={Component} tab={tab} slots={complete} setBusy={busy.get(path)!} base={{
+          ...methods, doc: tab.doc, viewport: complete.viewport, selection: tab.selection,
+          tool: tab.tool, settings: tab.settings, activeLayerId: tab.activeLayerId, temporaryPan: tab.temporaryPan, tools,
+        }} />
+      ))}
+    </div>
+  );
+}
+
+export default function CanvasWorkspace() {
+  const { t } = useTranslation();
+  const state = useCanvas();
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const surface = useRef<SurfaceApi>(null);
+  const tab = state.active ? state.tabs[state.active] : null;
+  const [exportFor, setExportFor] = useState<string | null>(null);
+  const [path, setPath] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [confirmation, setConfirmation] = useState<{ incarnation: string; action: "reload" | "discard" } | null>(null);
+  const ready = useCanvasAvailability();
+  const pickTab = (key: string) => {
+    setConfirmation(null);
+    state.focus(key);
+    const button = document.getElementById(`${id}-tab-${state.order.indexOf(key)}`);
+    button?.focus({ preventScroll: true });
+    button?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+  const keys = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.defaultPrevented || event.repeat || typingIn(event.target) || event.target instanceof HTMLSelectElement || isPaletteOpen() || isRecording()) return;
+    if (!tab) return;
+    const fit = pressed(event, "canvas-fit");
+    if (fit || pressed(event, "canvas-actual")) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (fit) surface.current?.fit(); else surface.current?.actual();
+      return;
+    }
+    const forward = pressed(event, "canvas-tab-next");
+    if (!forward && !pressed(event, "canvas-tab-prev")) return;
+    if (state.order.length < 2) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const index = state.order.indexOf(tab.key);
+    pickTab(state.order[(index + (forward ? 1 : -1) + state.order.length) % state.order.length]);
+  };
+  const showExport = tab && tab.key === exportFor;
+  const confirming = confirmation && tab?.incarnation === confirmation.incarnation ? confirmation.action : null;
+  const tabOccupied = tab && (tab.saving || tab.transitioning || tab.painting || tab.busy);
+  const saveProblem = tab?.strokeProblem ?? tab?.problem;
+  const exportBlocked = !!tab && (tab.painting || tab.transitioning || !!tab.pendingStroke);
+  const discoveryFailure = !state.tools && !state.openProblem ? state.discoveryProblem : null;
+  if (!ready && !state.order.length && !state.opening && !state.openProblem && !discoveryFailure) return null;
+  return (
+    <section className={tab || state.opening ? "cv-workspace" : "cv-entry"} data-key-area="canvas" aria-label={t("canvas.title")} onKeyDown={keys}>
+      <div className="cv-tabs-bar">
+        {state.order.length > 0 && <button type="button" className="cr-chip cr-small" aria-pressed={!tab && !state.opening}
+          onClick={() => { setConfirmation(null); state.deactivate(); }}>{t("canvas.returnToPreview")}</button>}
+        {state.order.length > 0 && <div className="cv-tabs" role="tablist" aria-label={t("canvas.tabs.label")}>
+          {state.order.map((key, index) => {
+            const item = state.tabs[key];
+            return (
+              <div key={key} className="cv-tab-item" data-current={key === state.active} role="presentation">
+                <button type="button" role="tab" id={`${id}-tab-${index}`} aria-controls={key === state.active ? `${id}-panel` : undefined}
+                  aria-selected={key === state.active} className="cv-tab" onClick={() => pickTab(key)}>
+                  <span>{item.doc.name}</span>
+                  {(item.busy || item.saving) && <Loader2 size={13} className="cv-spinner" role="img" aria-label={t("canvas.working")} />}
+                  {(item.generation !== item.saved || item.pendingStroke) && <span className="cv-dirty" role="img" aria-label={t("canvas.unsaved")} />}
+                </button>
+                <button type="button" className="cv-icon" disabled={item.busy || item.painting || item.transitioning}
+                  {...named(t("canvas.tabs.close", { name: item.doc.name }))} onClick={() => {
+                    void state.close(key).then(() => {
+                      const live = useCanvas.getState();
+                      const blocked = live.tabs[key];
+                      if (!live.opening && live.active === state.active && (blocked?.problem || blocked?.strokeProblem)) pickTab(key);
+                    });
+                  }}><X size={13} /></button>
+              </div>
+            );
+          })}
+        </div>}
+        {ready && <>
+          <input hidden ref={input} type="file" accept=".ora,image/openraster" onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (file) void state.openOra(file, currentProjectId(), file.name);
+          }} />
+          <button type="button" className="cr-chip cr-small" onClick={() => input.current?.click()}>
+            <FolderOpen size={14} />{t("canvas.tabs.openOra")}
+          </button>
+        </>}
+        {tab && state.tools?.has("document_export") && <button type="button" className="cr-chip cr-small" aria-expanded={!!showExport} disabled={exportBlocked}
+          onClick={() => { setPath(""); setExportFor(showExport ? null : tab.key); }}><Download size={14} />{t("canvas.exportOra")}</button>}
+      </div>
+      {state.opening && <p className="cv-status" role="status">{t("canvas.opening")}</p>}
+      {discoveryFailure && <div className="cv-status" role="alert"><CanvasProblem problem={discoveryFailure} />
+        <button type="button" className="cr-chip cr-small" disabled={state.discovering} onClick={() => {
+          void state.discover().catch(() => useCanvas.getState().discoveryProblem);
+        }}>{t("projects.save.retry")}</button></div>}
+      {state.openProblem && <div className="cv-status" role="alert"><CanvasProblem problem={state.openProblem} />
+        <button type="button" className="cr-chip cr-small" onClick={() => {
+          void state.discover().then(() => state.retryOpen(), () => state.retryOpen());
+        }}>{t("projects.save.retry")}</button></div>}
+      {showExport && <form className="cv-export" onSubmit={(event) => {
+        event.preventDefault();
+        if (exportBlocked || exporting || !path.trim()) return;
+        setExporting(true);
+        void state.exportOra(tab.key, path.trim()).then(() => { setExportFor(null); state.clearNotice(tab.key); })
+          .catch((error: unknown) => state.report(tab.key, error)).finally(() => setExporting(false));
+      }}>
+        <label>{t("canvas.exportPath")}<input className="cr-input" value={path} onChange={(event) => setPath(event.target.value)} /></label>
+        <button type="submit" className="cr-chip cr-small" disabled={!path.trim() || exporting || exportBlocked}>{t("canvas.exportOra")}</button>
+      </form>}
+      {tab && <>
+        {saveProblem && <div className="cv-status" role="alert">
+          {(tab.generation !== tab.saved || tab.pendingStroke) && <strong>{t("canvas.unsaved")}</strong>}
+          <CanvasProblem problem={saveProblem} />
+          {!confirming && <>
+            {!tab.strokeProblem && isCanvasConflict(tab) ? <button type="button" className="cr-chip cr-small" disabled={!!tabOccupied}
+              onClick={() => setConfirmation({ incarnation: tab.incarnation, action: "reload" })}>{t("canvas.reloadSaved")}</button>
+              : <button type="button" className="cr-chip cr-small" disabled={!!tabOccupied} onClick={() => void state.flush(tab.key, true)}>{t("projects.save.retry")}</button>}
+            <button type="button" className="cr-chip cr-small" disabled={!!tabOccupied}
+              onClick={() => setConfirmation({ incarnation: tab.incarnation, action: "discard" })}>{t("canvas.discardClose")}</button>
+          </>}
+        </div>}
+        {saveProblem && confirming && <div className="cv-status" role="group" aria-label={t(confirming === "reload" ? "canvas.reloadConfirm" : "canvas.discardConfirm")}>
+          <span>{t(confirming === "reload" ? "canvas.reloadConfirm" : "canvas.discardConfirm")}</span>
+          <button type="button" className="cr-chip cr-small" disabled={!!tabOccupied} onClick={() => {
+            setConfirmation(null);
+            const finish = confirming === "reload" ? state.reloadConflict(tab.key) : state.close(tab.key, true);
+            void finish.catch((error: unknown) => state.report(tab.key, error));
+          }}>{t(confirming === "reload" ? "canvas.reloadSaved" : "canvas.discardClose")}</button>
+          <button type="button" className="cv-icon" {...named(t("canvas.dismiss"))} onClick={() => setConfirmation(null)}><X size={13} /></button>
+        </div>}
+        {tab.notice && <div className="cv-status" role="alert">
+          <CanvasProblem problem={tab.notice} />
+          <button type="button" className="cv-icon" {...named(t("canvas.dismiss"))} onClick={() => state.clearNotice(tab.key)}><X size={13} /></button>
+        </div>}
+        {state.tools && <CanvasEditor key={tab.incarnation} tab={tab} tools={state.tools} surface={surface} panelId={`${id}-panel`} />}
+      </>}
+    </section>
+  );
+}

@@ -98,7 +98,7 @@ describe("the table by area, whole", () => {
     prompt: ["Ctrl+Enter", "Alt+ArrowUp", "Alt+ArrowDown", "Alt+L", "@", "Ctrl+Shift+M", "Ctrl+V"],
     viewer: ["Escape", "ArrowLeft", "ArrowRight", "1", "F", "+", "-", "C", "\\", "T", "I", "S", "E", "U", "V", "Ctrl+I", "Shift+A", "Shift+R", "Shift+P", "Shift+S", "Shift+D"],
     canvas: [..."VHSMLWBEGUTIJKOYCAFP", "Shift+C", "Shift+R", "X", "D", "[", "]", "Space", "\\", "Z", "Q", "Ctrl+T", "Ctrl+J", "Ctrl+G", "Ctrl+E", "Ctrl+A", "Ctrl+D", "Ctrl+Shift+I",
-      "Shift+N", "Shift+B", "Ctrl+V", "Ctrl+0", "Ctrl+Alt+0", "Ctrl+I", "Ctrl+Enter", "Ctrl+Alt+Enter", "Enter", "Tab", "Escape"],
+      "Shift+N", "Shift+B", "Ctrl+V", "Ctrl+0", "Ctrl+Alt+0", "Ctrl+I", "Ctrl+Enter", "Ctrl+Alt+Enter", "Enter", "Tab", "Escape", "Ctrl+Tab", "Ctrl+Shift+Tab"],
     pose: ["1", "2", "3", "Ctrl+Shift+F", "Enter", "Escape"],
     library: ["F", "1", "2", "3", "4", "5", "0", "N", "X", "B"],
     models: ["/", ...arrows, "Space", "Enter", "Ctrl+Enter", "Delete"],

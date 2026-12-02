@@ -1,4 +1,5 @@
 import { showInLibrary } from "../library/libraryNav";
+import { canvasOpenAvailable, openCanvasWork } from "../canvas/canvasStore";
 import { useCreate } from "./createStore";
 import { menuFor, type MenuItemId } from "./feedLogic";
 import { referencesReady, useFeed } from "./feedStore";
@@ -12,6 +13,7 @@ export function menuFacts(work: string) {
   return {
     canUpscale: !!model?.caps.upscale, canExtend: !!model && model.caps.mask !== "none", referencesReady, fromWords: task?.operation === "create",
     sizeKnown: !!unit && unit.size.width > 0 && unit.size.height > 0,
+    canEdit: !!work && canvasOpenAvailable(),
   };
 }
 
@@ -48,7 +50,8 @@ export function runMenuItem(item: MenuItemId, work: string): void {
       if (unit) useCreate.setState({ exactSize: { width: unit.size.width, height: unit.size.height } });
       break;
     }
-    case "edit": case "newProject": case "control": case "template": case "compare": break;
+    case "edit": openCanvasWork(work); break;
+    case "newProject": case "control": case "template": case "compare": break;
   }
 }
 
@@ -56,7 +59,7 @@ export function runMenuItem(item: MenuItemId, work: string): void {
 export function runKeyItem(item: MenuItemId, work: string): void {
   const entry = menuOf(work).flatMap((group) => group.items).find((one) => one.id === item);
   if (entry && !entry.enabled && entry.reason) {
-    useFeed.setState({ notice: { words: { key: entry.reason as "create.soon" }, detail: null } });
+    useFeed.setState({ notice: { words: { key: entry.reason as "create.soon" | "canvas.unavailable" }, detail: null } });
     return;
   }
   runMenuItem(item, work);

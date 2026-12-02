@@ -16,13 +16,13 @@ export const ROOM: Room = { top: 56, right: 24, bottom: 24, left: 24 };
 
 export type KeyAction =
   | "prev" | "next" | "zoomIn" | "zoomOut" | "fit" | "actual" | "panel" | "compare" | "strip" | "upscale"
-  | "repeatAll" | "repeatNoSeed" | "repeatPrompt" | "repeatSeed" | "repeatSize";
+  | "repeatAll" | "repeatNoSeed" | "repeatPrompt" | "repeatSeed" | "repeatSize" | "canvas";
 
 const VIEWER_KEYS: readonly (readonly [string, KeyAction])[] = [
   ["viewer-prev", "prev"], ["viewer-next", "next"], ["viewer-zoom-in", "zoomIn"], ["viewer-zoom-out", "zoomOut"], ["viewer-fit", "fit"],
   ["viewer-actual", "actual"], ["viewer-panel", "panel"], ["viewer-compare", "compare"], ["viewer-strip", "strip"], ["viewer-upscale", "upscale"],
   ["viewer-repeat-all", "repeatAll"], ["viewer-repeat-no-seed", "repeatNoSeed"], ["viewer-repeat-prompt", "repeatPrompt"],
-  ["viewer-repeat-seed", "repeatSeed"], ["viewer-repeat-size", "repeatSize"],
+  ["viewer-repeat-seed", "repeatSeed"], ["viewer-repeat-size", "repeatSize"], ["viewer-to-canvas", "canvas"],
 ];
 
 // The keys that type "+" and "-" with Shift on a US layout also zoom.

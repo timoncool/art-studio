@@ -170,13 +170,14 @@ export type MenuItem = { id: MenuItemId } & Availability;
 export type MenuGroup = { id: MenuGroupId; items: MenuItem[] };
 
 /** The menu of a picture in groups. What cannot be done stays in its place, dimmed with the reason. */
-export function menuFor(facts: { canUpscale: boolean; canExtend: boolean; referencesReady: boolean; fromWords: boolean; sizeKnown: boolean }): MenuGroup[] {
+export function menuFor(facts: { canUpscale: boolean; canExtend: boolean; referencesReady: boolean; fromWords: boolean; sizeKnown: boolean; canEdit?: boolean }): MenuGroup[] {
   const item = (id: MenuItemId, reason: string | null = null): MenuItem => ({ id, enabled: reason === null, reason });
   return [
     {
       id: "continue",
       items: [
-        item("edit", "create.feed.stage5"), item("newProject", "create.feed.stage5"),
+        item("edit", facts.canEdit === undefined ? "create.feed.stage5" : facts.canEdit ? null : "canvas.unavailable"),
+        item("newProject", "create.feed.stage5"),
         item("upscale", facts.canUpscale ? null : "create.modelCant"), item("extend", facts.canExtend ? null : "create.modelCant"),
       ],
     },

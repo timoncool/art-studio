@@ -1,0 +1,156 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { ArrowDown, ArrowUp, Eye, EyeOff, Lock, Redo2, Undo2, Unlock } from "lucide-react";
+import { named } from "../../lib/a11y";
+import { documentApi } from "./canvasApi";
+import { compositeOps, isAttachedFilter } from "./canvasPixels";
+import { useCanvas, type CanvasTab } from "./canvasStore";
+import type { HistoryStep } from "./canvasTypes";
+
+const LAYER_DRAG = "application/x-art-canvas-layer";
+const REASONS = ["open", "import", "edit", "clear", "discard", "recovery"] as const;
+
+export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; properties: (element: HTMLElement | null) => void }) {
+  const { t, i18n } = useTranslation();
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const store = useCanvas.getState();
+  const editingLocked = tab.transitioning || !!tab.pendingStroke;
+  const active = tab.layers.find((one) => one.id === tab.activeLayerId);
+  const siblings = active?.siblings;
+  const position = active && siblings ? siblings.indexOf(active.id) : -1;
+  const run = (edit: () => void) => {
+    try { edit(); store.clearNotice(tab.key); }
+    catch (error) { store.report(tab.key, error); }
+  };
+  const move = (id: string, to: string) => run(() => store.moveLayer(tab.key, id, to));
+  const patch = (id: string, change: Parameters<typeof store.patchLayer>[2]) => run(() => store.patchLayer(tab.key, id, change));
+  const choose = (step: string) => void store.checkout(tab.key, step).catch((error: unknown) => store.report(tab.key, error));
+  const parent = tab.history.steps.find((step) => step.id === tab.head)?.parent;
+  const children = tab.history.steps.filter((step) => step.parent === tab.head);
+  const chronological = (steps: HistoryStep[]) => [...steps].sort((a, b) => b.timestamp - a.timestamp);
+  const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: "short", timeStyle: "medium" });
+  const historyItem = (step: HistoryStep) => {
+    const reason = REASONS.find((one) => one === step.reason);
+    return (
+      <li key={step.id}>
+        <button type="button" className="cv-step" aria-current={tab.head === step.id ? "step" : undefined} disabled={editingLocked}
+          onClick={() => choose(step.id)}>
+          {step.thumbnail && <img key={step.thumbnail.hash} src={documentApi.mediaUrl(tab.doc.pid, tab.doc.id, step.thumbnail.hash)}
+            alt="" loading="lazy" onError={() => {
+              const live = useCanvas.getState();
+              if (live.active === tab.key && live.tabs[tab.key]?.incarnation === tab.incarnation) store.report(tab.key, new Error(t("canvas.thumbnailFailed")));
+            }} />}
+          <span>{t("canvas.historyStep", { reason: reason ? t(`canvas.reason.${reason}`) : step.reason,
+            date: date.format(new Date(step.timestamp * 1000)) })}</span>
+        </button>
+      </li>
+    );
+  };
+  let hiddenDepth: number | null = null;
+  const rows: CanvasTab["layers"] = [];
+  for (const layer of tab.layers) {
+    if (hiddenDepth !== null && layer.depth > hiddenDepth) continue;
+    hiddenDepth = collapsed.has(layer.id) ? layer.depth : null;
+    rows.push(layer);
+  }
+  return (
+    <aside className="cv-inspector" aria-label={t("canvas.inspector")}>
+      <section className="cv-pane" aria-label={t("canvas.layers")}>
+        <div className="cv-pane-heading">
+          <h2>{t("canvas.layers")}</h2>
+          <button type="button" className="cr-chip cr-small" {...named(t("canvas.up"))}
+            disabled={!active || !siblings || active.locked || active.inheritedLock || position < 1 || editingLocked}
+            onClick={() => { if (active && siblings) move(active.id, siblings[position - 1]); }}><ArrowUp size={14} /></button>
+          <button type="button" className="cr-chip cr-small" {...named(t("canvas.down"))}
+            disabled={!active || !siblings || active.locked || active.inheritedLock || position >= siblings.length - 1 || editingLocked}
+            onClick={() => { if (active && siblings) move(active.id, siblings[position + 1]); }}><ArrowDown size={14} /></button>
+        </div>
+        <ul className="cv-layer-list">
+          {rows.map((layer) => (
+            <li key={layer.id} className="cv-layer" data-current={tab.activeLayerId === layer.id}
+              style={{ paddingInlineStart: `${layer.depth * 12}px` }}
+              draggable={!layer.locked && !layer.inheritedLock && !editingLocked}
+              onDragStart={(event) => {
+                event.dataTransfer.setData(LAYER_DRAG, layer.id);
+                event.dataTransfer.effectAllowed = "move";
+              }}
+              onDragOver={(event) => {
+                if (event.dataTransfer.types.includes(LAYER_DRAG)) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }
+              }}
+              onDrop={(event) => {
+                const source = event.dataTransfer.getData(LAYER_DRAG);
+                if (source) { event.preventDefault(); move(source, layer.id); }
+              }}>
+              <button type="button" className="cv-icon" {...named(t(layer.visible ? "canvas.hide" : "canvas.show", { name: layer.name }))}
+                disabled={layer.inheritedLock || editingLocked} onClick={() => patch(layer.id, { visible: !layer.visible })}>
+                {layer.visible ? <Eye size={14} /> : <EyeOff size={14} />}
+              </button>
+              <button type="button" className="cv-icon" {...named(t(layer.locked ? "canvas.unlock" : "canvas.lock", { name: layer.name }))}
+                disabled={layer.inheritedLock || editingLocked} onClick={() => patch(layer.id, { locked: !layer.locked })}>
+                {layer.locked ? <Lock size={14} /> : <Unlock size={14} />}
+              </button>
+              <button type="button" className="cv-layer-name" aria-pressed={tab.activeLayerId === layer.id}
+                onClick={() => store.changeView(tab.key, { activeLayerId: layer.id })}>
+                {layer.kind === "filter" && <span aria-hidden="true">↳ </span>}
+                {layer.name || t(`canvas.kind.${layer.kind}`)}
+              </button>
+              {layer.kind === "group" && <button type="button" className="cv-icon" aria-expanded={!collapsed.has(layer.id)}
+                {...named(t(collapsed.has(layer.id) ? "canvas.expandGroup" : "canvas.collapseGroup", { name: layer.name }))}
+                onClick={() => setCollapsed((previous) => {
+                  const next = new Set(previous);
+                  if (next.has(layer.id)) next.delete(layer.id); else next.add(layer.id);
+                  return next;
+                })}><span aria-hidden="true">{collapsed.has(layer.id) ? "▸" : "▾"}</span></button>}
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section className="cv-pane" aria-label={t("canvas.properties")}>
+        <div className="cv-pane-heading"><h2>{t("canvas.properties")}</h2></div>
+        {active && (
+          <div className="cv-property-fields" key={active.id}>
+            <label>{t("canvas.name")}
+              <input key={active.name} className="cr-input" defaultValue={active.name} disabled={active.locked || active.inheritedLock || editingLocked}
+                onBlur={(event) => {
+                  const name = event.currentTarget.value.trim();
+                  if (name && name !== active.name) patch(active.id, { name });
+                  else event.currentTarget.value = active.name;
+                }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+            </label>
+            {isAttachedFilter(active) ? <small>{t("canvas.filterCompositing")}</small> : <>
+              <label>{t("canvas.opacity")}
+                <input key={active.opacity} className="cr-input" type="number" min={0} max={100} step={1} defaultValue={Math.round(100 * active.opacity)}
+                  disabled={active.locked || active.inheritedLock || editingLocked} onBlur={(event) => {
+                    const field = event.currentTarget;
+                    const value = field.valueAsNumber;
+                    if (field.validity.valid && Number.isFinite(value) && value !== Math.round(active.opacity * 100)) patch(active.id, { opacity: value / 100 });
+                    else field.value = String(Math.round(active.opacity * 100));
+                  }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+              </label>
+              <label>{t("canvas.blend")}
+                <select className="cr-input" value={active.node.op} disabled={active.locked || active.inheritedLock || editingLocked}
+                  onChange={(event) => patch(active.id, { op: event.target.value })}>
+                  {!compositeOps.has(active.node.op) && <option value={active.node.op}>{active.node.op}</option>}
+                  {[...compositeOps].map(([op, name]) => <option key={op} value={op}>{t(`canvas.blends.${name}`)}</option>)}
+                </select>
+              </label>
+            </>}
+          </div>
+        )}
+        <div ref={properties} data-canvas-slot="properties" />
+      </section>
+      <section className="cv-pane" aria-label={t("canvas.history")}>
+        <div className="cv-pane-heading">
+          <h2>{t("canvas.history")}</h2>
+          <button type="button" className="cr-chip cr-small" {...named(t("canvas.undo"))} disabled={!parent || editingLocked || tab.generation !== tab.saved}
+            onClick={() => { if (parent) choose(parent); }}><Undo2 size={14} /></button>
+          <button type="button" className="cr-chip cr-small" {...named(t("canvas.redo"))} disabled={children.length !== 1 || editingLocked || tab.generation !== tab.saved}
+            onClick={() => choose(children[0].id)}><Redo2 size={14} /></button>
+        </div>
+        {children.length > 1 && <div className="cv-history-subset"><b>{t("canvas.branches")}</b><ul>{chronological(children).map(historyItem)}</ul></div>}
+        {tab.history.points.length > 0 && <div className="cv-history-subset"><b>{t("canvas.recovery")}</b><ul>{chronological(tab.history.points).map(historyItem)}</ul></div>}
+        <ul>{chronological(tab.history.steps).map(historyItem)}</ul>
+      </section>
+    </aside>
+  );
+}
