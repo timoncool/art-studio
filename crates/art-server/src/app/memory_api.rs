@@ -256,7 +256,12 @@ mod tests {
         assert_eq!(before["time_source"], "engine");
         let (status, answer) = call(&app, "POST", "/memory/calibrate", Some(json!({ "model": "mock" }))).await;
         assert_eq!(status, 200, "{answer}");
+        assert_eq!(answer["calibrated"]["applied"], false, "{answer}");
         assert_eq!(answer["calibrated"]["runs"].as_array().map(Vec::len), Some(3));
+        for run in answer["calibrated"]["runs"].as_array().unwrap() {
+            assert_eq!(run["phase_peaks"].get("pre_decode_peak_bytes"), Some(&Value::Null));
+            assert_eq!(run["phase_peaks"].get("decode_peak_bytes"), Some(&Value::Null));
+        }
         let job = answer["job_id"].as_str().expect("the calibration ran as a job of the queue").to_string();
         let (status, queued) = call(&app, "GET", &format!("/jobs/{job}"), None).await;
         assert_eq!((status, queued["kind"].as_str(), queued["status"].as_str()), (200, Some("calibrate"), Some("done")), "{queued}");

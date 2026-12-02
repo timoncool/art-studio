@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Gauge, Layers, Loader2, MemoryStick, Pin, RotateCcw, Ruler, Scale, Shrink, Timer, TriangleAlert } from "lucide-react";
-import { api } from "../../lib/api";
+import { api, postCoded } from "../../lib/api";
 import { art, type MemoryStatus, type ModelCard } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
 import { failureOf, type Failure } from "../shell/memoryPinLogic";
@@ -53,6 +53,7 @@ export default function MemorySection() {
   const [models, setModels] = useState<ModelCard[]>([]);
   const [model, setModel] = useState("");
   const [calibrating, setCalibrating] = useState(false);
+  const [unmeasuredModel, setUnmeasuredModel] = useState<string | null>(null);
   const [reserve, setReserve] = useState<number | null>(null);
   const ids = { mode: useId(), reserve: useId(), limit: useId(), idle: useId(), weights: useId(), model: useId() };
 
@@ -65,7 +66,16 @@ export default function MemorySection() {
   const calibrate = async () => {
     if (!chosen || calibrating) return;
     setCalibrating(true);
-    try { setMemory(await art.calibrate(chosen)); setError(null); } catch (problem) { setError(refusedBy(problem, { kind: "calibrate" })); } finally { setCalibrating(false); }
+    try {
+      const answer = await postCoded<{ memory: MemoryStatus; calibrated: { applied: boolean } }>("/memory/calibrate", { model: chosen });
+      setMemory(answer.memory);
+      setUnmeasuredModel(answer.calibrated.applied ? null : chosen);
+      setError(null);
+    } catch (problem) {
+      setError(refusedBy(problem, { kind: "calibrate" }));
+    } finally {
+      setCalibrating(false);
+    }
   };
   const again = (retry: Retry) => {
     if (retry.kind === "read") void load();
@@ -173,6 +183,9 @@ export default function MemorySection() {
             <span className={title}>{t("prefs.memory.calibration")}</span>
             <span className={hint}>{t("prefs.memory.calibrationHint")}</span>
             <span className={hint}>{t("prefs.memory.measured", { count: memory.measures.filter((measure) => measure.calibrated).length })}</span>
+            <span role="status" className="block text-[11px] text-[var(--color-warn)] first-letter:uppercase">
+              {unmeasuredModel === chosen && t("runs.noPeak")}
+            </span>
           </label>
           <select id={ids.model} className={`${SELECT} max-w-[10rem]`} value={chosen} disabled={calibrating || models.length === 0} onChange={(event) => setModel(event.target.value)}>
             {models.map((card) => <option key={card.id} value={card.id}>{card.name}</option>)}

@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use super::advice::{self, Asked, Problem, Symptom};
 use super::arbiter::{self, Drivers, Machine, Probe};
-use super::calibration::{self, Calibration, Key, Sample};
+use super::calibration::{self, Calibration, Key, PhasePeaks, Sample};
 use super::layout;
 use super::rules::{self, Mode, Rules};
 use super::{registry, Entry};
@@ -34,57 +34,136 @@ struct Held {
 
 struct PeakWatch {
     stop: Arc<std::sync::atomic::AtomicBool>,
-    /// The card's memory in use, by every program.
-    peak: Arc<std::sync::atomic::AtomicU64>,
-    /// What the driver counts this process holding; stays at `NOT_SEEN` where it does not say.
-    process: Arc<std::sync::atomic::AtomicU64>,
+    readings: Arc<Mutex<PeakReadings>>,
     probe: Arc<dyn Probe>,
-    thread: std::thread::JoinHandle<()>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+#[derive(Default)]
+struct PeakReading {
+    card: Option<u64>,
+    process: Option<u64>,
+}
+
+impl PeakReading {
+    fn record(&mut self, card: Option<u64>, process: Option<u64>) {
+        self.card = self.card.max(card);
+        self.process = self.process.max(process);
+    }
+
+    fn ours(&self, others: u64) -> Option<u64> {
+        self.process.or_else(|| self.card.map(|used| used.saturating_sub(others)))
+    }
+}
+
+enum PeakPhase {
+    BeforeDecode,
+    Decode { first_poll: Instant, fraction: f32 },
+}
+
+#[derive(Default)]
+struct PeakReadings {
+    whole: PeakReading,
+    before_decode: PeakReading,
+    decode: PeakReading,
+    phase: Option<PeakPhase>,
+}
+
+impl PeakReadings {
+    fn sample(&mut self, probe: &dyn Probe, decoder_progress: bool) {
+        let now = Instant::now();
+        let card = arbiter::card_used(&probe.now(true));
+        let process = probe.process_held();
+        self.whole.record(card, process);
+        match self.phase {
+            Some(PeakPhase::BeforeDecode) => self.before_decode.record(card, process),
+            Some(PeakPhase::Decode { first_poll, .. }) if decoder_progress || now >= first_poll => self.decode.record(card, process),
+            _ => {}
+        }
+    }
 }
 
 impl PeakWatch {
     const EVERY: Duration = Duration::from_millis(250);
-    const NOT_SEEN: u64 = u64::MAX;
+    const CALIBRATION_EVERY: Duration = Duration::from_millis(100);
 
-    /// None where the driver does not report the card's memory: nothing then measures a peak.
-    fn start(probe: Arc<dyn Probe>) -> Option<Self> {
-        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    fn start(probe: Arc<dyn Probe>, track_phases: bool) -> Option<Self> {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let card = arbiter::card_used(&probe.now(true))?;
+        let mut initial = PeakReadings::default();
+        initial.whole.record(Some(card), None);
+        if track_phases {
+            initial.phase = Some(PeakPhase::BeforeDecode);
+            initial.before_decode.record(Some(card), probe.process_held());
+        }
         let stop = Arc::new(AtomicBool::new(false));
-        let peak = Arc::new(AtomicU64::new(arbiter::card_used(&probe.now(true))?));
-        let process = Arc::new(AtomicU64::new(Self::NOT_SEEN));
-        let (stopped, seen, mine, sampled) = (stop.clone(), peak.clone(), process.clone(), probe.clone());
+        let readings = Arc::new(Mutex::new(initial));
+        let (stopped, sampled, probe_for_thread) = (stop.clone(), readings.clone(), probe.clone());
+        let every = if track_phases { Self::CALIBRATION_EVERY } else { Self::EVERY };
         let thread = std::thread::spawn(move || {
             while !stopped.load(Ordering::Relaxed) {
-                Self::sample(sampled.as_ref(), &seen, &mine);
-                std::thread::sleep(Self::EVERY);
+                sampled.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).sample(probe_for_thread.as_ref(), false);
+                std::thread::park_timeout(every);
             }
         });
-        Some(PeakWatch { stop, peak, process, probe, thread })
+        Some(PeakWatch { stop, readings, probe, thread: Some(thread) })
     }
 
-    fn sample(probe: &dyn Probe, card: &std::sync::atomic::AtomicU64, process: &std::sync::atomic::AtomicU64) {
-        use std::sync::atomic::Ordering;
-        if let Some(used) = arbiter::card_used(&probe.now(true)) {
-            card.fetch_max(used, Ordering::Relaxed);
+    fn sample_now(&self) {
+        self.readings.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).sample(self.probe.as_ref(), false);
+    }
+
+    fn decoding(&self, progress: f32) {
+        let mut readings = self.readings.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        match &mut readings.phase {
+            Some(PeakPhase::BeforeDecode) => {
+                // The entry callback can precede decoder allocations; start a fresh polling interval.
+                readings.phase = Some(PeakPhase::Decode { first_poll: Instant::now() + Self::CALIBRATION_EVERY, fraction: progress });
+                if let Some(thread) = &self.thread {
+                    thread.thread().unpark();
+                }
+            }
+            Some(PeakPhase::Decode { fraction, .. }) if progress > *fraction => {
+                *fraction = progress;
+                readings.sample(self.probe.as_ref(), true);
+            }
+            _ => {}
         }
-        if let Some(held) = probe.process_held() {
-            let before = process.load(Ordering::Relaxed);
-            process.store(if before == Self::NOT_SEEN { held } else { before.max(held) }, Ordering::Relaxed);
+    }
+
+    fn end_decode(&self) {
+        self.readings.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).phase = None;
+    }
+
+    fn stop_sampling(&mut self) {
+        if let Some(thread) = self.thread.take() {
+            self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            thread.thread().unpark();
+            let _ = thread.join();
         }
     }
 
     /// The peak of the run and how it was seen: the driver's count of this process where it gives one, else the
     /// card's memory in use above what other programs held (`others`).
-    fn finish(self, others: u64) -> Peak {
-        use std::sync::atomic::Ordering;
-        self.stop.store(true, Ordering::Relaxed);
-        let _ = self.thread.join();
-        Self::sample(self.probe.as_ref(), &self.peak, &self.process);
-        let card = self.peak.load(Ordering::Relaxed);
-        match self.process.load(Ordering::Relaxed) {
-            Self::NOT_SEEN => Peak { ours: card.saturating_sub(others), source: "card", card },
-            held => Peak { ours: held, source: "process", card },
-        }
+    fn finish(mut self, others: u64) -> (Peak, PhasePeaks) {
+        self.end_decode();
+        self.stop_sampling();
+        let mut readings = self.readings.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        readings.sample(self.probe.as_ref(), false);
+        let card = readings.whole.card.expect("the watch starts with a card reading");
+        let ours = readings.whole.ours(others).expect("the watch starts with a card reading");
+        let source = if readings.whole.process.is_some() { "process" } else { "card" };
+        let phases = PhasePeaks {
+            pre_decode_peak_bytes: readings.before_decode.ours(others),
+            decode_peak_bytes: readings.decode.ours(others),
+        };
+        (Peak { ours, source, card }, phases)
+    }
+}
+
+impl Drop for PeakWatch {
+    fn drop(&mut self) {
+        self.stop_sampling();
     }
 }
 
@@ -225,6 +304,8 @@ pub(crate) struct Calibrated {
     pub(crate) set: String,
     pub(crate) runs: Vec<Sample>,
     pub(crate) driver: Option<String>,
+    /// Whether decode peaks were measured for all runs. Finished runs refresh timings either way.
+    pub(crate) applied: bool,
 }
 
 /// The card's memory an engine that computes on the card takes above the budget it fits its weights to (its
@@ -254,6 +335,7 @@ struct Ran {
     free_at_peak: Option<u64>,
     cold: bool,
     warm_step_ms: Option<f64>,
+    phase_peaks: Option<PhasePeaks>,
 }
 
 /// Passes a run's progress on and times its steps from the end of the first to the end of the last: the
@@ -261,13 +343,14 @@ struct Ran {
 struct StepClock<'a> {
     sink: &'a mut dyn Sink,
     probe: &'a dyn Probe,
+    phase_watch: Option<&'a PeakWatch>,
     first: Option<(u32, f64)>,
     last: Option<(u32, f64)>,
 }
 
 impl<'a> StepClock<'a> {
-    fn new(sink: &'a mut dyn Sink, probe: &'a dyn Probe) -> Self {
-        StepClock { sink, probe, first: None, last: None }
+    fn new(sink: &'a mut dyn Sink, probe: &'a dyn Probe, phase_watch: Option<&'a PeakWatch>) -> Self {
+        StepClock { sink, probe, phase_watch, first: None, last: None }
     }
 
     fn warm_step_ms(&self) -> Option<f64> {
@@ -278,6 +361,10 @@ impl<'a> StepClock<'a> {
 
 impl Sink for StepClock<'_> {
     fn progress(&mut self, progress: Progress) {
+        let decoding = progress.stage == Stage::Decoding && progress.fraction < 1.0;
+        if let Some(watch) = self.phase_watch.filter(|_| progress.stage >= Stage::Decoding && !decoding) {
+            watch.end_decode();
+        }
         if progress.stage == Stage::Sampling && progress.step >= 1 {
             let now = self.probe.clock_ms();
             self.first.get_or_insert((progress.step, now));
@@ -286,6 +373,9 @@ impl Sink for StepClock<'_> {
             }
         }
         self.sink.progress(progress);
+        if let Some(watch) = self.phase_watch.filter(|_| decoding) {
+            watch.decoding(progress.fraction);
+        }
     }
 
     fn preview(&mut self, image: &art_engine_api::Pixels) {
@@ -528,11 +618,11 @@ impl Engines {
         Key { engine: model.engine.clone(), set: model.set.id.clone(), files_bytes: files_bytes(&model.set), backend: backend_of(&checked.manifest), offload }
     }
 
-    fn advise(&self, checked: &Checked<'_>, model: &Model, request: &Request, rules: &Rules, machine: &Machine, budget: MemoryBudget) -> Result<Advised, EngineError> {
+    fn advise(&self, checked: &Checked<'_>, model: &Model, request: &Request, rules: &Rules, machine: &Machine, budget: MemoryBudget, calibrating: bool) -> Result<Advised, EngineError> {
         let mut plan = checked.entry.engine.plan(&model.set, request, &budget)?;
         let pixels = request.width as u64 * request.height as u64;
         let driver = (self.driver)();
-        let measured = self.calibration.entry(&Self::key(checked, model, plan.fit != Fit::Fits));
+        let measured = if calibrating { None } else { self.calibration.entry(&Self::key(checked, model, plan.fit != Fit::Fits)) };
         let cold = checked.entry.engine.loaded().map(|loaded| loaded.set) != Some(model.set.id.clone());
         let mut time_source = if plan.seconds.is_some() { "engine" } else { "unknown" };
         let mut time_stale = false;
@@ -569,7 +659,11 @@ impl Engines {
                 time_source = "journal";
             }
         }
-        let offload_seconds =self.calibration.entry(&Self::key(checked, model, true)).and_then(|entry| entry.seconds(pixels, request.steps, cold)).map(|timed| timed.seconds);
+        let offload_seconds = if calibrating {
+            None
+        } else {
+            self.calibration.entry(&Self::key(checked, model, true)).and_then(|entry| entry.seconds(pixels, request.steps, cold)).map(|timed| timed.seconds)
+        };
         let planned = |width: u32, height: u32, budget: &MemoryBudget| {
             let mut other = request.clone();
             (other.width, other.height) = (width, height);
@@ -632,7 +726,7 @@ impl Engines {
         let checked = self.checked(model, request)?;
         let (rules, machine) = (self.rules(), self.machine(&checked));
         let budget = self.budget(&machine, &rules, self.freeable(&machine));
-        self.advise(&checked, model, request, &rules, &machine, budget)
+        self.advise(&checked, model, request, &rules, &machine, budget, false)
     }
 
     /// The seconds the request should take from what earlier pictures took here (the journal of runs); `None`
@@ -734,8 +828,13 @@ impl Engines {
     }
 
     fn run_phased_inner(&self, model: &Model, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink, started: &dyn Fn()) -> Result<(Output, Option<String>), EngineError> {
-        let request = &*super::benchmark::with_decisions(&self.root, request);
         let _run = self.run.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.run_now(model, request, cancel, sink, started, None)
+    }
+
+    fn run_now(&self, model: &Model, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink, started: &dyn Fn(), calibration: Option<&mut Vec<(bool, Sample)>>) -> Result<(Output, Option<String>), EngineError> {
+        let request = &*super::benchmark::with_decisions(&self.root, request);
+        let calibrating = calibration.is_some();
         if cancel.requested().is_some() {
             return Err(EngineError::Cancelled);
         }
@@ -746,7 +845,7 @@ impl Engines {
         let on_card = arbiter::computes_on_a_card(&checked.manifest);
         let mut machine = self.probe.now(on_card);
         let mut budget = self.budget(&machine, &rules, self.freeable(&machine));
-        let mut advised = self.advise(&checked, model, request, &rules, &machine, budget)?;
+        let mut advised = self.advise(&checked, model, request, &rules, &machine, budget, calibrating)?;
         if let Some(problem) = advised.problems.iter().find(|problem| problem.blocks) {
             return Err(EngineError::OutOfMemory { needed_bytes: problem.needed_bytes, budget_bytes: problem.budget_bytes });
         }
@@ -760,6 +859,7 @@ impl Engines {
         let has_card = budget.vram_bytes.is_some();
         let mut others = self.held().as_ref().and_then(|held| held.others);
         let loaded_now = entry.engine.loaded().map(|loaded| loaded.set) != Some(model.set.id.clone());
+        let mut watch = None;
         if loaded_now {
             sink.progress(Progress { stage: Stage::Loading, step: 0, steps: 0, fraction: 0.0 });
             freed += entry.engine.loaded().and_then(|loaded| loaded.vram_bytes).unwrap_or(0);
@@ -776,31 +876,50 @@ impl Engines {
                 // the budget is counted from what the card really answers once the unloaded memory is back
                 machine = self.wait_free(on_card, before.saturating_add(freed));
                 budget = self.budget(&machine, &rules, self.freeable(&machine));
-                advised = self.advise(&checked, model, request, &rules, &machine, budget)?;
+                advised = self.advise(&checked, model, request, &rules, &machine, budget, calibrating)?;
                 if let Some(problem) = advised.problems.iter().find(|problem| problem.blocks) {
                     return Err(EngineError::OutOfMemory { needed_bytes: problem.needed_bytes, budget_bytes: problem.budget_bytes });
                 }
             }
             others = arbiter::card_used(&machine).filter(|_| has_card);
+            if calibrating && has_card {
+                watch = PeakWatch::start(self.probe.clone(), true);
+            }
             entry.engine.load(&model.set, &budget)?;
+            if let Some(watch) = &watch {
+                watch.sample_now();
+            }
         }
         *self.held() = Some(Held { engine: model.engine.clone(), last_used: Instant::now(), others });
         // a stop asked for while the model was loading: the steps do not start
         if cancel.requested().is_some() {
             return Err(EngineError::Cancelled);
         }
-        let watch = has_card.then(|| PeakWatch::start(self.probe.clone())).flatten();
-        let mut clock = StepClock::new(sink, self.probe.as_ref());
+        if has_card && !(calibrating && loaded_now) {
+            watch = PeakWatch::start(self.probe.clone(), calibrating);
+        }
+        let phase_watch = watch.as_ref().filter(|_| calibrating);
+        let mut clock = StepClock::new(sink, self.probe.as_ref(), phase_watch);
         let mut output = entry.engine.run(request, cancel, &mut clock);
         let warm_step_ms = clock.warm_step_ms().filter(|_| loaded_now);
-        let peak = watch.map(|watch| watch.finish(others.unwrap_or(0)));
+        let (peak, phases) = watch.map(|watch| watch.finish(others.unwrap_or(0))).unzip();
         if let Ok(output) = output.as_mut() {
             if let (None, Some(peak)) = (output.peak_vram_bytes, peak.as_ref()) {
                 output.peak_vram_bytes = Some(peak.ours);
                 output.peak_source = Some(peak.source);
             }
             let free_at_peak = peak.and_then(|peak| machine.cards.first().map(|card| card.total.saturating_sub(peak.card)));
-            self.measured(&checked, model, request, &advised, output, Ran { free_at_peak, cold: loaded_now, warm_step_ms });
+            let phase_peaks = calibrating.then(|| phases.unwrap_or(PhasePeaks { pre_decode_peak_bytes: None, decode_peak_bytes: None }));
+            let ran = Ran { free_at_peak, cold: loaded_now, warm_step_ms, phase_peaks };
+            let sample = self.measured(model, request, &advised, output, ran);
+            if let Some(sample) = sample.filter(|_| request.operation == Operation::Create) {
+                let offload = advised.plan.fit != Fit::Fits;
+                if let Some(calibration) = calibration {
+                    calibration.push((offload, Sample { peak_bytes: output.peak_vram_bytes, ..sample }));
+                } else {
+                    self.calibration.record(&Self::key(&checked, model, offload), (self.driver)().as_deref(), sample);
+                }
+            }
         }
         if let Some(held) = self.held().as_mut() {
             held.last_used = Instant::now();
@@ -810,12 +929,12 @@ impl Engines {
         Ok((output, build))
     }
 
-    /// Keeps what a finished run took and compares it with its plan.
-    fn measured(&self, checked: &Checked<'_>, model: &Model, request: &Request, advised: &Advised, output: &Output, ran: Ran) {
-        let Ran { free_at_peak, cold, warm_step_ms } = ran;
+    /// Measures what a finished run took and compares it with its plan.
+    fn measured(&self, model: &Model, request: &Request, advised: &Advised, output: &Output, ran: Ran) -> Option<Sample> {
+        let Ran { free_at_peak, cold, warm_step_ms, phase_peaks } = ran;
         // a picture that is only enlarged draws no steps: it says nothing about the model's time
         if request.operation == Operation::Upscale || request.steps == 0 {
-            return;
+            return None;
         }
         let plan = &advised.plan;
         let seconds = (output.timings.steps_ms + output.timings.decode_ms) as f32 / 1000.0;
@@ -846,31 +965,30 @@ impl Engines {
             time_within,
             symptom,
         });
-        let sample = Sample {
+        Some(Sample {
             pixels: output.image.width as u64 * output.image.height as u64,
             steps: request.steps,
             step_ms: output.timings.steps_ms as f64 / request.steps as f64,
             decode_ms: output.timings.decode_ms,
             load_ms: output.timings.load_ms,
             peak_bytes: peak,
+            phase_peaks,
             planned_bytes: Some(plan.vram_bytes - advised.peak_overrun_bytes.unwrap_or(0)),
             cold,
             warm_step_ms,
             at: unix_now(),
-        };
-        // only a plain creation is a measure of the model: a refinement draws a part of the steps
-        if request.operation == Operation::Create {
-            self.calibration.record(&Self::key(checked, model, plan.fit != Fit::Fits), (self.driver)().as_deref(), sample);
-        }
+        })
     }
 
     /// Runs the model at three sizes and keeps what each took: the plans of this model are then made from
     /// these measures. The pictures are dropped; `report` hears where each run is, so a queue that stops a
     /// silent job sees it working. `Err(Busy)` inside the result when a run is going.
     pub(crate) fn calibrate(&self, model: &Model, family: &str, cancel: &CancelFlag, report: &(dyn Fn(Measuring) + Sync)) -> Result<Result<Calibrated, EngineError>, Busy> {
-        if matches!(self.run.try_lock(), Err(std::sync::TryLockError::WouldBlock)) {
-            return Err(Busy);
-        }
+        let _run = match self.run.try_lock() {
+            Ok(run) => run,
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return Err(Busy),
+        };
         Ok(self.calibrate_now(model, family, cancel, report))
     }
 
@@ -888,10 +1006,6 @@ impl Engines {
         let request_of = |(width, height): (u32, u32)| Request::new(family, Operation::Create, "a lighthouse on a cliff at dusk", width, height, steps, 1);
         let checked = self.checked(model, &request_of(sizes[0]))?;
         let keys = [Self::key(&checked, model, false), Self::key(&checked, model, true)];
-        let kept: Vec<Option<calibration::Entry>> = keys.iter().map(|key| self.calibration.entry(key)).collect();
-        for key in &keys {
-            self.calibration.forget(key);
-        }
         let mut runs = Vec::new();
         let count = sizes.len();
         for (run, size) in sizes.into_iter().enumerate() {
@@ -899,33 +1013,15 @@ impl Engines {
             let at = Measuring { run, runs: count, width: size.0, height: size.1, doing: Doing::Waiting };
             report(at);
             let mut sink = Reporting { report, at };
-            let output = match self.run_phased(model, &request, cancel, &mut sink, &|| report(Measuring { doing: Doing::Starting, ..at })) {
-                Ok(output) => output,
-                Err(error) => {
-                    for (key, entry) in keys.iter().zip(kept) {
-                        self.calibration.restore(key, entry);
-                    }
-                    return Err(error);
-                }
-            };
-            runs.push(Sample {
-                pixels: output.image.width as u64 * output.image.height as u64,
-                steps,
-                step_ms: output.timings.steps_ms as f64 / steps as f64,
-                decode_ms: output.timings.decode_ms,
-                load_ms: output.timings.load_ms,
-                peak_bytes: output.peak_vram_bytes,
-                planned_bytes: None,
-                cold: false,
-                warm_step_ms: None,
-                at: unix_now(),
-            });
+            self.run_now(model, &request, cancel, &mut sink, &|| report(Measuring { doing: Doing::Starting, ..at }), Some(&mut runs))?;
+        }
+        if cancel.requested().is_some() {
+            return Err(EngineError::Cancelled);
         }
         let driver = (self.driver)();
-        for offload in [false, true] {
-            self.calibration.mark_calibrated(&Self::key(&checked, model, offload));
-        }
-        Ok(Calibrated { set: model.set.id.clone(), runs, driver })
+        let applied = self.calibration.replace_calibrated(&keys, driver.as_deref(), &runs);
+        let runs = runs.into_iter().map(|(_, sample)| sample).collect();
+        Ok(Calibrated { set: model.set.id.clone(), runs, driver, applied })
     }
 
     /// What a failure of a run means for the memory: the problem with its ways out when the memory ran out,
@@ -958,7 +1054,7 @@ impl Engines {
         let (rules, machine) = (self.rules(), self.machine(&checked));
         let budget = self.budget(&machine, &rules, self.freeable(&machine));
         // a launch the rules stopped carries the plan's own problems; a run the engine ended carries what is tried next
-        let before = match self.advise(&checked, model, request, &rules, &machine, budget) {
+        let before = match self.advise(&checked, model, request, &rules, &machine, budget, false) {
             Ok(advised) => advised.problems,
             Err(error) => {
                 plan_error(&mut details, error);
@@ -1025,7 +1121,7 @@ impl Engines {
             .map(|entry| {
                 json!({
                     "engine": entry.key.engine, "set": entry.key.set, "files_bytes": entry.key.files_bytes, "backend": entry.key.backend, "offload": entry.key.offload,
-                    "calibrated": entry.calibrated, "driver": entry.driver, "stale": entry.driver != driver,
+                    "calibrated": entry.calibrated, "driver": entry.driver, "stale": entry.stale(driver.as_deref()),
                     "runs": entry.samples.len(), "sizes": entry.samples.iter().map(|sample| sample.pixels).collect::<std::collections::BTreeSet<_>>(),
                     "last_at": entry.samples.iter().map(|sample| sample.at).max(),
                 })
@@ -1093,7 +1189,7 @@ impl Engines {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use art_engine_api::{Operation, Pixels};
+    use art_engine_api::{Engine, Loaded, ModelFile, Operation, Pixels};
 
     pub(crate) struct Quiet;
 
@@ -1295,6 +1391,11 @@ pub(crate) mod tests {
         assert!(peak <= second.plan.vram_bytes, "the plan names the peak: {peak} against {}", second.plan.vram_bytes);
         let third = bench.engines.plan(&bench.model, &request).unwrap();
         assert_eq!(third.plan.vram_bytes, second.plan.vram_bytes, "the overrun is kept against the engine's plan, not added twice");
+
+        let calibrated = bench.engines.calibrate(&bench.model, &bench.model.set.family, &CancelFlag::new(), &|_| {}).unwrap().unwrap();
+        assert!(!calibrated.applied, "the mock only reports decode completion");
+        let after_calibration = bench.engines.plan(&bench.model, &request).unwrap();
+        assert_eq!((after_calibration.peak_overrun_bytes, after_calibration.peak_overrun_source), (Some(over), Some("measured")));
     }
 
     #[test]
@@ -1500,6 +1601,186 @@ pub(crate) mod tests {
         let advised = bench.engines.plan(&bench.model, &megapixel(&bench.model)).unwrap();
         assert!(advised.plan.seconds.is_some(), "the cold 512² run alone cannot answer 1024²: every run does");
         assert_eq!(advised.time_source, "measured_other_start");
+    }
+
+    struct PhaseEngine {
+        heavy: Heavy,
+        machine: Arc<FakeMachine>,
+        loading: std::sync::atomic::AtomicBool,
+        report_decode: std::sync::atomic::AtomicBool,
+        decode_ms: std::sync::atomic::AtomicU64,
+    }
+
+    impl Engine for PhaseEngine {
+        fn describe(&self) -> EngineManifest {
+            self.heavy.describe()
+        }
+
+        fn probe(&self, path: &Path) -> Result<ModelFile, EngineError> {
+            self.heavy.probe(path)
+        }
+
+        fn plan(&self, set: &ModelSet, request: &Request, budget: &MemoryBudget) -> Result<Plan, EngineError> {
+            self.heavy.plan(set, request, budget)
+        }
+
+        fn load(&self, set: &ModelSet, budget: &MemoryBudget) -> Result<(), EngineError> {
+            self.heavy.load(set, budget)?;
+            self.machine.take(10 * GIB);
+            self.loading.store(true, std::sync::atomic::Ordering::Relaxed);
+            Ok(())
+        }
+
+        fn unload(&self) {
+            if self.loading.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                self.machine.give(10 * GIB);
+            }
+            self.heavy.unload();
+        }
+
+        fn loaded(&self) -> Option<Loaded> {
+            self.heavy.loaded()
+        }
+
+        fn run(&self, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Output, EngineError> {
+            if self.loading.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                self.machine.give(10 * GIB);
+            }
+            let mut sink = PhaseSink {
+                sink,
+                machine: &self.machine,
+                decode_bytes: self.report_decode.load(std::sync::atomic::Ordering::Relaxed).then(|| request.width as u64 * (GIB / 256)),
+            };
+            let mut output = self.heavy.run(request, cancel, &mut sink)?;
+            output.timings.decode_ms = self.decode_ms.load(std::sync::atomic::Ordering::Relaxed);
+            Ok(output)
+        }
+    }
+
+    struct PhaseSink<'a> {
+        sink: &'a mut dyn Sink,
+        machine: &'a FakeMachine,
+        decode_bytes: Option<u64>,
+    }
+
+    impl Sink for PhaseSink<'_> {
+        fn progress(&mut self, progress: Progress) {
+            if let Some(bytes) = self.decode_bytes.filter(|_| progress.stage == Stage::Decoding) {
+                self.sink.progress(Progress { fraction: 0.94, ..progress });
+                self.machine.take(bytes);
+                self.sink.progress(Progress { fraction: 0.97, ..progress });
+                self.machine.give(bytes);
+            }
+            self.sink.progress(progress);
+        }
+
+        fn preview(&mut self, image: &Pixels) {
+            self.sink.preview(image);
+        }
+    }
+
+    #[test]
+    fn a_poll_during_the_decode_entry_callback_does_not_measure_decode() {
+        struct PollOnEntry<'a>(&'a PeakWatch);
+
+        impl Sink for PollOnEntry<'_> {
+            fn progress(&mut self, progress: Progress) {
+                if progress.stage == Stage::Decoding && progress.fraction < 1.0 {
+                    assert!(matches!(self.0.readings.lock().unwrap().phase, Some(PeakPhase::BeforeDecode)));
+                    self.0.sample_now();
+                }
+            }
+
+            fn preview(&mut self, _image: &Pixels) {}
+        }
+
+        let machine = FakeMachine::new(vec![FakeMachine::card(24 * GIB, 20 * GIB)], 64 * GIB);
+        let watch = PeakWatch {
+            stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            readings: Arc::new(Mutex::new(PeakReadings { phase: Some(PeakPhase::BeforeDecode), ..PeakReadings::default() })),
+            probe: machine.clone(),
+            thread: None,
+        };
+        let entered = Progress { stage: Stage::Decoding, step: 4, steps: 4, fraction: 0.94 };
+        let mut sink = PollOnEntry(&watch);
+        let mut clock = StepClock::new(&mut sink, machine.as_ref(), Some(&watch));
+        clock.progress(entered);
+        clock.progress(Progress { fraction: 1.0, ..entered });
+        let (_, phases) = watch.finish(0);
+        assert_eq!(phases.pre_decode_peak_bytes, Some(4 * GIB));
+        assert_eq!(phases.decode_peak_bytes, None);
+    }
+
+    #[test]
+    fn ordinary_creations_still_raise_resident_plans_after_timing_only_calibration() {
+        let bench = bench_with(4 * GIB, Rules::default(), vec![FakeMachine::card(24 * GIB, 24 * GIB)], |engine| engine.beside_budget = 2 * GIB);
+        let request = megapixel(&bench.model);
+        let calibration = bench.engines.calibrate(&bench.model, &bench.model.set.family, &CancelFlag::new(), &|_| {}).unwrap().unwrap();
+        assert!(!calibration.applied);
+        assert_eq!(bench.engines.plan(&bench.model, &request).unwrap().plan.vram_bytes, 5 * GIB);
+        let output = bench.engines.run(&bench.model, &request, &CancelFlag::new(), &mut Quiet).unwrap();
+        let peak = output.peak_vram_bytes.unwrap();
+        assert_eq!(peak, 7 * GIB);
+        assert_eq!(bench.engines.plan(&bench.model, &request).unwrap().plan.vram_bytes, (peak as f64 * 1.05) as u64);
+    }
+
+    #[test]
+    fn calibration_persists_decode_peaks_without_using_the_loading_peak_for_the_reserve() {
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("calibration.json");
+        let machine = FakeMachine::new(vec![FakeMachine::card(24 * GIB, 24 * GIB)], 64 * GIB);
+        let mut heavy = Heavy::new(machine.clone(), 4 * GIB);
+        heavy.own_peak = false;
+        let engine = Arc::new(PhaseEngine {
+            heavy, machine: machine.clone(), loading: AtomicBool::new(false), report_decode: AtomicBool::new(true), decode_ms: AtomicU64::new(0),
+        });
+        let mut set = art_engine_mock::MockEngine::set();
+        set.id = HEAVY.into();
+        let entry = Entry { id: HEAVY.into(), engine: engine.clone(), own_sets: vec![set.clone()] };
+        let mut engines = Engines::on_machine(entry, machine, Rules::default);
+        engines.calibration = Calibration::open(&file);
+        let model = Model { engine: HEAVY.into(), set };
+        let family = &model.set.family;
+        let full = engines.calibrate(&model, family, &CancelFlag::new(), &|_| {}).unwrap().unwrap();
+        assert!(full.applied);
+        assert_eq!(full.runs[0].peak_bytes, Some(14 * GIB));
+        assert_eq!(full.runs[0].phase_peaks.unwrap().pre_decode_peak_bytes, Some(14 * GIB));
+        let saved = Calibration::open(&file).entries();
+        assert_eq!(saved[0].samples, full.runs);
+        for (sample, (side, decode)) in saved[0].samples.iter().zip([(512, 6 * GIB), (768, 7 * GIB), (1024, 8 * GIB)]) {
+            assert_eq!(sample.pixels, side as u64 * side as u64);
+            assert_eq!(sample.phase_peaks.unwrap().decode_peak_bytes, Some(decode));
+            let request = Request::new(family, Operation::Create, "a red kite", side, side, 4, 7);
+            let advised = engines.plan(&model, &request).unwrap();
+            assert_eq!(advised.plan.vram_bytes, (decode as f64 * 1.05) as u64);
+            assert_eq!(advised.plan.seconds, Some(4.0));
+        }
+
+        let cancel = CancelFlag::new();
+        let cancelled = engines.calibrate(&model, family, &cancel, &|at| {
+            if at.run == 2 && matches!(at.doing, Doing::Engine(progress) if progress.stage == Stage::Decoding) {
+                cancel.request(art_engine_api::CancelKind::Abandon);
+            }
+        });
+        assert_eq!(cancelled.unwrap().unwrap_err(), EngineError::Cancelled);
+        assert_eq!(Calibration::open(&file).entries(), saved);
+
+        engine.report_decode.store(false, Ordering::Relaxed);
+        engine.machine.machine.lock().unwrap().cards[0].live = false;
+        engines.driver = Box::new(|| Some("a newer driver".into()));
+        engine.decode_ms.store(2000, Ordering::Relaxed);
+        let incomplete = engines.calibrate(&model, family, &CancelFlag::new(), &|_| {}).unwrap().unwrap();
+        assert!(!incomplete.applied);
+        assert!(incomplete.runs.iter().all(|sample| sample.phase_peaks.unwrap().decode_peak_bytes.is_none()));
+        let refreshed = Calibration::open(&file).entries();
+        assert_eq!(refreshed[0].samples, incomplete.runs);
+        assert!(refreshed[0].stale(Some("a newer driver")), "the retained decode peaks are from the old driver");
+        assert_eq!(engines.memory()["measures"][0]["stale"], true);
+        let advised = engines.plan(&model, &megapixel(&model)).unwrap();
+        assert!(!advised.time_stale, "the new driver measured the timing");
+        assert_eq!(advised.plan.seconds, Some(6.0));
+        assert_eq!(advised.plan.vram_bytes, (8.0 * GIB as f64 * 1.05) as u64);
     }
 
     /// Regression check 3 on the card: the real engine (`ART_SDCPP_RUNTIME`: the CUDA 12 build's folder, then
