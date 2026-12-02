@@ -93,6 +93,152 @@ fn installing_needs_an_offer_and_a_shell() {
     assert_eq!(live().progress, None);
 }
 
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn switching_offline_during_an_installer_download_cancels_it_and_reopening_shows_why() {
+    use axum::body::{Body, Bytes};
+    use axum::http::{header, Request, StatusCode};
+    use serde_json::{json, Value};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+    use tokio::sync::{mpsc, Semaphore};
+    use tower::ServiceExt;
+
+    let _policy = crate::netpolicy::TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let _alone = alone();
+    let root = tempfile::tempdir().unwrap();
+    let app = crate::build_router(crate::AppState::new(root.path()));
+    let call = |method: &'static str, path: &'static str, body: Body| {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, "127.0.0.1:8798")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(body)
+            .unwrap();
+        let app = app.clone();
+        async move {
+            let response = app.oneshot(request).await.unwrap();
+            let status = response.status();
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            (status, serde_json::from_slice::<Value>(&body).unwrap())
+        }
+    };
+    let select = |value| call("POST", "/engine/select", Body::from(json!({ "key": "offline", "value": value }).to_string()));
+
+    let requests = Arc::new(AtomicUsize::new(0));
+    let release = Arc::new(Semaphore::new(0));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/installer", listener.local_addr().unwrap());
+    let installer = axum::Router::new().route("/installer", axum::routing::get({
+        let (requests, release) = (requests.clone(), release.clone());
+        move || {
+            let release = release.clone();
+            let hold_second_chunk = requests.fetch_add(1, Ordering::SeqCst) == 0;
+            async move {
+                Body::from_stream(async_stream::stream! {
+                    yield Ok::<_, std::convert::Infallible>(Bytes::from_static(b"first"));
+                    if hold_second_chunk {
+                        release.acquire().await.unwrap().forget();
+                    }
+                    yield Ok(Bytes::from_static(b"second"));
+                })
+            }
+        }
+    }));
+    let server = tokio::spawn(async move { axum::serve(listener, installer).await.unwrap() });
+
+    let installs = Arc::new(AtomicUsize::new(0));
+    let (progress, mut received) = mpsc::unbounded_channel();
+    let (finished, mut outcomes) = mpsc::unbounded_channel();
+    let repo_root = root.path().to_path_buf();
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    offer("999.0.0", None, true);
+    set_hooks(|| {}, {
+        let installs = installs.clone();
+        move || {
+            let (root, url, client) = (repo_root.clone(), url.clone(), client.clone());
+            let (installs, progress, finished) = (installs.clone(), progress.clone(), finished.clone());
+            tokio::spawn(async move {
+                let installed = crate::AppState::download_and_install_update(&root, async move {
+                    let mut response = client.get(url).send().await?.error_for_status()?;
+                    let mut bytes = Vec::new();
+                    while let Some(chunk) = response.chunk().await? {
+                        bytes.extend_from_slice(&chunk);
+                        report_progress(bytes.len() as u64, None);
+                        progress.send(bytes.len()).unwrap();
+                    }
+                    assert_eq!(bytes.as_slice(), b"firstsecond");
+                    crate::AppState::commit_update_install();
+                    installs.fetch_add(1, Ordering::SeqCst);
+                    Ok::<_, reqwest::Error>(())
+                }).await;
+                finished.send(installed).unwrap();
+            });
+        }
+    });
+
+    tokio::time::timeout(Duration::from_secs(10), async {
+        assert_eq!(select("on").await.0, StatusCode::OK);
+        let (status, refused) = call("POST", "/updates/install", Body::empty()).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(refused["code"], "offline");
+        assert!(request_install(), "an already dispatched shell hook also checks the policy");
+        assert_eq!(outcomes.recv().await, Some(false));
+        assert_eq!(requests.load(Ordering::SeqCst), 0);
+
+        assert_eq!(select("off").await.0, StatusCode::OK);
+        assert_eq!(call("POST", "/updates/install", Body::empty()).await.0, StatusCode::ACCEPTED);
+        assert_eq!(received.recv().await, Some(5));
+        let (_, view) = call("GET", "/updates", Body::empty()).await;
+        assert_eq!(view["progress"], json!({ "state": "downloading", "done": 5, "total": null }));
+        assert_eq!(select("on").await.0, StatusCode::OK);
+        assert_eq!(outcomes.recv().await, Some(false));
+        release.add_permits(1);
+        assert_eq!(received.try_recv(), Err(mpsc::error::TryRecvError::Empty));
+        assert_eq!(installs.load(Ordering::SeqCst), 0);
+
+        let (status, reopened) = call("GET", "/updates", Body::empty()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(reopened["progress"]["state"], "failed");
+        assert_eq!(reopened["progress"]["code"], "offline");
+        assert!(reopened["progress"]["detail"].as_str().is_some_and(|detail| !detail.is_empty()));
+
+        assert_eq!(select("off").await.0, StatusCode::OK);
+        assert_eq!(call("POST", "/updates/install", Body::empty()).await.0, StatusCode::ACCEPTED);
+        assert_eq!(outcomes.recv().await, Some(true));
+        assert_eq!(requests.load(Ordering::SeqCst), 2);
+        assert_eq!(installs.load(Ordering::SeqCst), 1);
+    }).await.expect("installer requests and policy changes finished");
+    server.abort();
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn a_brief_offline_period_during_installer_preparation_vetoes_launch() {
+    use crate::engines::selection::set_selection;
+    use crate::netpolicy::{follow, OFFLINE_KEY, TEST_LOCK};
+
+    let _policy = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let _alone = alone();
+    let root = tempfile::tempdir().unwrap();
+    let models_root = crate::app::models_root(root.path());
+    let mut launched = false;
+    let installed = crate::AppState::download_and_install_update(root.path(), async {
+        set_selection(&models_root, OFFLINE_KEY, "on").unwrap();
+        follow(&models_root);
+        set_selection(&models_root, OFFLINE_KEY, "off").unwrap();
+        follow(&models_root);
+
+        crate::AppState::commit_update_install();
+        launched = true;
+        Ok::<_, std::io::Error>(())
+    }).await;
+    assert!(!installed);
+    assert!(!launched);
+    assert!(matches!(live().progress, Some(Progress::Failed { ref code, .. }) if code == "offline"));
+}
+
 #[test]
 fn an_asked_check_is_checking_before_the_shell_runs_and_each_answer_ends_its_round() {
     let _alone = alone();
