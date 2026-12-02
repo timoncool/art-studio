@@ -18,8 +18,9 @@ function SearchPending() {
   </p>;
 }
 
-export function SearchFeedback({ store, projectName, modelName }: {
+export function SearchFeedback({ store, projectName, modelName, hiddenCount = 0 }: {
   store: WorksSearch; projectName: string | null; modelName: (id: string) => string;
+  hiddenCount?: number;
 }) {
   const { t, i18n } = useTranslation();
   const state = store((current) => current.state);
@@ -41,9 +42,10 @@ export function SearchFeedback({ store, projectName, modelName }: {
   }
   if (total === undefined) return null;
   if (total > 0) {
-    const formatted = new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language).format(total);
+    const count = Math.max(0, total - hiddenCount);
+    const formatted = new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language).format(count);
     return <p role="status" className="cr-note">
-      {t("create.search.found", { count: total, formatted })}
+      {t("create.search.found", { count, formatted })}
       {state.scope === "project" && projectName && t("create.search.inProject", { name: projectName })}
     </p>;
   }

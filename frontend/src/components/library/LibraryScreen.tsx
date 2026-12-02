@@ -1,6 +1,6 @@
 import { type CSSProperties, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { Images, Loader2, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
+import { Images, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
 import { art, type WorkSummary } from "../../lib/art";
 import { useChanged, WORKS_CHANGED } from "../../lib/mcpBridge";
 import { useStore } from "../../store";
@@ -18,7 +18,8 @@ import { SearchFeedback, SearchMore } from "../create/search/SearchResults";
 import { searchOperationLabel } from "../create/search/searchLabels";
 import { isFiltered } from "../create/search/worksQuery";
 import { useLibraryNav } from "./libraryNav";
-import { useLibrarySearch } from "./librarySearch";
+import { subscribeLibraryTrash, useLibrarySearch, useLibraryTrash } from "./librarySearch";
+import LibraryTrashNotice from "./LibraryTrashNotice";
 import { GALLERY_SIZES, galleryThumbWidth, storedGalleryPreferences, storeGalleryPreferences, type GalleryPreferences } from "./galleryPreferences";
 import { askPromptFocus } from "../create/promptFocus";
 import Lightbox from "../viewer/Lightbox";
@@ -43,11 +44,9 @@ function wideLibrary() {
 
 type Viewing = { id: string; works: WorkSummary[]; awaitsFirstPage?: boolean };
 
-function LibraryActions({ work, onGone }: { work: WorkSummary; onGone: (id: string) => void }) {
+function LibraryActions({ work }: { work: WorkSummary }) {
   const { t } = useTranslation();
   const setSection = useStore((s) => s.setSection);
-  const [removing, setRemoving] = useState(false);
-  const [removeFault, setRemoveFault] = useState<Fault | null>(null);
   const [recallFault, setRecallFault] = useState<Fault | null>(null);
   const again = () => {
     const mine = (recalls += 1);
@@ -73,23 +72,15 @@ function LibraryActions({ work, onGone }: { work: WorkSummary; onGone: (id: stri
       if (mine === recalls) setRecallFault(faultOf(error));
     });
   };
-  const remove = () => {
-    if (removing) return;
-    setRemoving(true);
-    setRemoveFault(null);
-    art.deleteWork(work.id).then(() => onGone(work.id), (error: unknown) => {
-      setRemoveFault(faultOf(error));
-      setRemoving(false);
-    });
-  };
   return (
     <>
-      {removeFault && <p className="lb-problem" role="alert">{t("create.feed.deleteFailed", { count: 1 })} <span className="mono">[{removeFault.code}]</span></p>}
       {recallFault && <FaultNote fault={recallFault} what={t("library.recallFailed", { detail: recallFault.detail })} why={t("prompts.fix.other")} action={{ label: t("create.prompt.retry"), run: again }} />}
       {work.prompt && <button type="button" className="lb-act" onClick={again}><Sparkles size={16} />{t("library.again")}</button>}
-      <button type="button" className="lb-act" disabled={removing} onClick={remove}>
-        {removing ? <Loader2 size={16} className="lb-spinner" /> : <Trash2 size={16} />}
-        {t(removing ? "models.loading" : "library.delete")}
+      <button type="button" className="lb-act" onClick={(event) => {
+        event.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus();
+        useLibraryTrash.getState().remove([work.id]);
+      }}>
+        <Trash2 size={16} aria-hidden="true" />{t("library.delete")}
       </button>
     </>
   );
@@ -102,6 +93,9 @@ export default function LibraryScreen() {
   const dimensionPrefix = useId();
   const thumbWidth = galleryThumbWidth(preferences.size, window.devicePixelRatio);
   const works = useLibrarySearch((state) => state.found);
+  const hidden = useLibraryTrash((state) => state.hidden);
+  const hiddenIds = useMemo(() => new Set(hidden), [hidden]);
+  const visibleWorks = useMemo(() => works.filter(({ id }) => !hiddenIds.has(id)), [works, hiddenIds]);
   const phase = useLibrarySearch((state) => state.phase);
   const filtered = useLibrarySearch((state) => isFiltered(state.state));
   const project = useProjects((state) => state.current);
@@ -122,6 +116,7 @@ export default function LibraryScreen() {
   const filterDialog = useRef<HTMLDialogElement>(null);
   const pressingScrim = useRef(false);
   const opener = useRef<HTMLButtonElement | null>(null);
+  const restoreFocus = useRef(false);
   const setSection = useStore((s) => s.setSection);
   const [askFault, setAskFault] = useState<{ id: string; fault: Fault } | null>(null);
   const openRequest = useRef(0);
@@ -129,9 +124,14 @@ export default function LibraryScreen() {
   if (viewing?.awaitsFirstPage && phase === "ready") {
     const extra = viewing.works.filter((one) => !works.some((work) => work.id === one.id));
     setViewing({ id: viewing.id, works: [...extra, ...works] });
+  } else if (viewing && hiddenIds.has(viewing.id)) {
+    const index = viewing.works.findIndex(({ id }) => id === viewing.id);
+    const next = viewing.works.slice(index + 1).find(({ id }) => !hiddenIds.has(id))
+      ?? viewing.works.slice(0, index).findLast(({ id }) => !hiddenIds.has(id));
+    setViewing(next ? { ...viewing, id: next.id } : null);
   }
   const viewingWorks = viewing?.works;
-  const items = useMemo(() => viewingWorks ? viewingWorks.map(itemOfWork) : [], [viewingWorks]);
+  const items = useMemo(() => (viewingWorks ?? []).filter(({ id }) => !hiddenIds.has(id)).map(itemOfWork), [viewingWorks, hiddenIds]);
   useLayoutEffect(() => {
     const search = useLibrarySearch.getState();
     const projectStartsSearch = search.projectId !== projectId && search.state.scope === "project";
@@ -146,6 +146,7 @@ export default function LibraryScreen() {
       setAskFault(null);
       const gallery = useLibrarySearch.getState().found;
       const works = gallery.some((work) => work.id === id) ? gallery : [summaryOf(found), ...gallery];
+      restoreFocus.current = true;
       setViewing({ id, works, awaitsFirstPage: gallery.length === 0 });
     }, (error: unknown) => {
       if (read === openRequest.current) setAskFault({ id, fault: faultOf(error) });
@@ -159,8 +160,9 @@ export default function LibraryScreen() {
   const openWork = (id: string, button: HTMLButtonElement) => {
     openRequest.current += 1;
     opener.current = button;
+    restoreFocus.current = true;
     setAskFault(null);
-    setViewing({ id, works });
+    setViewing({ id, works: visibleWorks });
   };
   const selectWork = (id: string) => {
     setViewing((current) => current ? { ...current, id } : current);
@@ -170,26 +172,43 @@ export default function LibraryScreen() {
     setAskFault(null);
     setViewing(null);
   }, []);
-  const gone = (id: string) => {
-    useLibrarySearch.getState().forget([id]);
+  const forgetViewed = useCallback((ids: string[]) => {
+    const gone = new Set(ids);
     setViewing((current) => {
       if (!current) return current;
-      const index = current.works.findIndex((work) => work.id === id);
-      if (index < 0) return current;
-      const remaining = current.works.filter((work) => work.id !== id);
-      const selected = current.id === id ? (remaining[index] ?? remaining[index - 1])?.id : current.id;
+      const remaining = current.works.filter(({ id }) => !gone.has(id));
+      if (remaining.length === current.works.length) return current;
+      const index = current.works.findIndex(({ id }) => id === current.id);
+      const selected = gone.has(current.id)
+        ? (current.works.slice(index + 1).find(({ id }) => !gone.has(id))
+          ?? current.works.slice(0, index).findLast(({ id }) => !gone.has(id)))?.id
+        : current.id;
       return selected === undefined ? null : { ...current, id: selected, works: remaining };
     });
-  };
+  }, []);
+  useEffect(() => {
+    const unsubscribe = subscribeLibraryTrash(forgetViewed);
+    const flush = () => { void useLibraryTrash.getState().flush(true); };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [forgetViewed]);
   useChanged(WORKS_CHANGED, (notice) => {
-    if (notice?.deleted && notice.work) gone(notice.work);
+    if (notice?.deleted && notice.work) {
+      useLibrarySearch.getState().forget([notice.work]);
+      forgetViewed([notice.work]);
+    }
     else useLibrarySearch.getState().reread();
   });
   useEffect(() => {
-    if (viewing || !opener.current) return;
+    if (viewing || !restoreFocus.current) return;
+    restoreFocus.current = false;
     const button = opener.current;
     opener.current = null;
-    const target = button.isConnected ? button : screen.current?.querySelector<HTMLButtonElement>(".lb-tile") ?? screen.current;
+    const target = button?.isConnected ? button : screen.current?.querySelector<HTMLButtonElement>(".lb-tile") ?? input.current;
     target?.focus();
   }, [viewing]);
   useLayoutEffect(() => {
@@ -205,8 +224,8 @@ export default function LibraryScreen() {
     setPreferences(changed);
     storeGalleryPreferences(changed);
   };
-  const empty = works.length === 0;
-  const blankLibrary = empty && phase === "ready" && !filtered;
+  const empty = visibleWorks.length === 0;
+  const blankLibrary = works.length === 0 && phase === "ready" && !filtered;
   const groups = <SearchFilterGroups store={useLibrarySearch} projectName={projectName} mode="sidebar"
     modelName={modelName} operationName={(id) => searchOperationLabel(t, id)} />;
   const readFeedback = askFault && <div className="lb-feedback">
@@ -258,9 +277,11 @@ export default function LibraryScreen() {
           <div className="lb-filter-groups">{groups}</div>
         </aside>}
         <div className="lb-search-results">
-          {!blankLibrary && <SearchFeedback store={useLibrarySearch} projectName={projectName} modelName={modelName} />}
+          {!blankLibrary && <SearchFeedback store={useLibrarySearch} projectName={projectName} modelName={modelName}
+            hiddenCount={works.length - visibleWorks.length} />}
+          {!viewing && <LibraryTrashNotice store={useLibraryTrash} beforeAction={() => input.current?.focus()} />}
           {!empty && <div className="lb-grid" ref={grid} data-aspect={preferences.aspect} style={{ "--lb-tile-size": `${preferences.size}px` } as CSSProperties}>
-            {works.map((work) => {
+            {visibleWorks.map((work) => {
               const dimensionId = `${dimensionPrefix}-${encodeURIComponent(work.id)}`;
               return (
                 <button key={work.id} type="button" className="lb-tile" data-work-id={work.id} title={work.prompt}
@@ -306,11 +327,15 @@ export default function LibraryScreen() {
           currentId={viewing.id}
           onChange={selectWork}
           onClose={close}
-          feedback={readFeedback}
+          feedback={<div className="px-3">
+            {readFeedback}
+            <LibraryTrashNotice store={useLibraryTrash}
+              beforeAction={() => document.activeElement?.closest<HTMLElement>('[role="dialog"]')?.focus()} />
+          </div>}
           steps={{ repeat: async (work, part) => { const reason = await repeatSettings(work, part); if (reason === null) { close(); setSection("create"); } return reason; } }}
           actions={(item) => {
             const work = viewing.works.find((one) => one.id === item.id);
-            return work ? <LibraryActions key={work.id} work={work} onGone={gone} /> : null;
+            return work ? <LibraryActions key={work.id} work={work} /> : null;
           }}
         />
       )}
