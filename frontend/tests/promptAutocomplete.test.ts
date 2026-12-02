@@ -59,13 +59,14 @@ describe("accept", () => {
   });
 });
 
-const card = (negative: boolean): ModelCard => ({ id: "m", family: "krea2-raw", caps: { negative_prompt: negative } }) as ModelCard;
+const card = (negative: boolean): ModelCard => ({ id: "m", family: "krea2-raw", caps: { negative_prompt: negative }, defaults: { guidance: 4 } }) as ModelCard;
 
 describe("avoidState", () => {
   it("follows the capability of the service for the chosen model", () => {
-    expect(avoidState(card(true))).toEqual({ usable: true });
-    expect(avoidState(card(false))).toEqual({ usable: false, reason: "unused" });
-    expect(avoidState(undefined)).toEqual({ usable: false, reason: "noModel" });
+    expect(avoidState(card(true), 4)).toEqual({ usable: true });
+    expect(avoidState(card(true), 1)).toEqual({ usable: false, reason: "cfgOne" });
+    expect(avoidState(card(false), 4)).toEqual({ usable: false, reason: "unused" });
+    expect(avoidState(undefined, undefined)).toEqual({ usable: false, reason: "noModel" });
   });
   it("keeps the text typed in Avoid when another model is chosen", () => {
     useCreate.setState({ negative: "" });

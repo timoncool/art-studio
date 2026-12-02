@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelCard, Recipe } from "../src/lib/art";
 import { useCreate, type TaskView } from "../src/components/create/createStore";
+import { useKept } from "../src/components/create/form/kept";
 
 const card = (id: string, negative: boolean): ModelCard => ({
   id, name: id, engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
@@ -43,6 +44,26 @@ describe("press sends the prompt without its comments", () => {
     await useCreate.getState().press();
     expect(sent[0].operation).toBe("extend");
     expect(sent[0].prompt).toBe("a sea");
+  });
+
+  it("keeps the typed negative while effective guidance is one and sends it again when guidance changes", async () => {
+    const model = card("guided", true);
+    model.defaults.guidance = 1;
+    useCreate.setState({ models: [model], modelId: model.id, prompt: "a sea", negative: "blur" });
+    try {
+      await useCreate.getState().press();
+      expect(sent[0]).not.toHaveProperty("negative");
+      expect(useCreate.getState().negative).toBe("blur");
+      useKept.getState().keepDefault(model, "guidance", 4);
+      await useCreate.getState().press();
+      expect(sent[1]).toMatchObject({ guidance: 4, negative: "blur" });
+      useCreate.getState().setForm({ guidance: "1,0" });
+      await useCreate.getState().press();
+      expect(sent[2]).not.toHaveProperty("negative");
+      expect(useCreate.getState().negative).toBe("blur");
+    } finally {
+      useKept.getState().followDefault(model, "guidance");
+    }
   });
 
   it("falls back to the task's prompt when the extension prompt is only a comment", async () => {

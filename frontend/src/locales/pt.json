@@ -567,6 +567,7 @@
       "avoidPlaceholder": "O que não deve aparecer na imagem",
       "avoidNoModel": "Escolha primeiro um modelo.",
       "avoidUnused": "Este modelo não usa prompt negativo.",
+      "avoidCfgOne": "Com a orientação em 1 (CFG 1), o motor ignora o prompt negativo. Altere a orientação para usá-lo.",
       "avoidKept": "O texto é mantido, mas não é enviado.",
       "avoidFilled": "Preenchido"
     },

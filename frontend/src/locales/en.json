@@ -566,6 +566,7 @@
       "avoidPlaceholder": "What must not be in the picture",
       "avoidNoModel": "Pick a model first.",
       "avoidUnused": "This model does not use a negative prompt.",
+      "avoidCfgOne": "At guidance 1 (CFG 1), the engine ignores the negative prompt. Change guidance to use it.",
       "avoidKept": "The text is kept but not sent.",
       "avoidFilled": "Filled in"
     },

@@ -4,7 +4,6 @@ import { Dices } from "lucide-react";
 import { art, type Composed, type ModelCard } from "../../../lib/art";
 import { useStyle } from "../sections/style/store";
 import { useCreate } from "../createStore";
-import { avoidState } from "./avoid";
 import FaultNote from "./FaultNote";
 import { faultOf, marked, refusesText, styleWords, type Fault } from "./faults";
 import { locate } from "./variantsStore";
@@ -21,7 +20,7 @@ function Words({ text, ranges }: { text: string; ranges: [number, number][] }) {
 }
 
 /** The text as it will run: the prompt expanded for a seed with the styles around it, the words the styles added marked. */
-export default function EyePanel({ anchor, model, onClose }: { anchor: RefObject<HTMLElement | null>; model: ModelCard | undefined; onClose: () => void }) {
+export default function EyePanel({ anchor, model, avoidUsable, onClose }: { anchor: RefObject<HTMLElement | null>; model: ModelCard | undefined; avoidUsable: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const prompt = useCreate((s) => s.prompt);
   const negative = useCreate((s) => s.negative);
@@ -31,8 +30,7 @@ export default function EyePanel({ anchor, model, onClose }: { anchor: RefObject
   const [round, setRound] = useState(0);
   const [result, setResult] = useState<{ key: string; shown: Composed | null; fault: Fault | null } | null>(null);
   useAway(anchor, ".pf-eye", onClose);
-  const usable = avoidState(model).usable;
-  const asked = { prompt, negative: usable && negative.trim() ? negative : undefined, styles: chosen, model: model?.id, seed };
+  const asked = { prompt, negative: avoidUsable && negative.trim() ? negative : undefined, styles: chosen, model: model?.id, seed };
   const key = JSON.stringify(asked);
   useEffect(() => {
     let alive = true;

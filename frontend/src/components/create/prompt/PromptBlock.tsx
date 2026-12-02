@@ -6,7 +6,7 @@ import { useCommands } from "../../../lib/commands";
 import LazyPart from "../../LazyPart";
 import { useStyle } from "../sections/style/store";
 import AvoidRow from "./AvoidRow";
-import { avoidState } from "./avoid";
+import { avoidReasonKey } from "./avoid";
 import { EmptyPromptError, bundledSource, rollWithBundled, serviceSource } from "./dice";
 import FaultNote from "./FaultNote";
 import { countBadge, errorRange } from "./faults";
@@ -56,8 +56,7 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
   const guideButton = useRef<HTMLButtonElement>(null);
   const historyButton = useRef<HTMLButtonElement>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const avoid = avoidState(model);
-  const wildcards = usePromptTools(model, mode, value);
+  const { wildcards, avoid } = usePromptTools(model, mode, value);
   const stylesOpen = useStyle((s) => s.picker);
   const chosenCount = useStyle((s) => s.chosen.length);
   const queuing = useStyle((s) => s.queuing);
@@ -122,7 +121,7 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
     { id: "prompt.history", label: t("create.history.title"), group, run: () => setHistoryOpen(true) },
     {
       id: "prompt.avoid", group, run: toggleAvoid, disabled: !avoid.usable,
-      label: avoid.usable ? t("create.prompt.avoid") : `${t("create.prompt.avoid")}: ${t(avoid.reason === "noModel" ? "create.prompt.avoidNoModel" : "create.prompt.avoidUnused")}`,
+      label: avoid.usable ? t("create.prompt.avoid") : `${t("create.prompt.avoid")}: ${t(avoidReasonKey[avoid.reason])}`,
     },
     { id: "prompt.view.text", label: t("create.prompt.viewText"), group, run: () => setView("text") },
     { id: "prompt.view.frame", label: t("create.prompt.viewFrame"), group, run: () => setView("frame") },
@@ -208,12 +207,12 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
           <button type="button" className="cr-chip cr-small" onClick={() => usePromptHistory.getState().recorded(undefined)}>{t("projects.dismiss")}</button>
         </div>
       )}
-      <AvoidRow model={model} />
+      <AvoidRow state={avoid} />
       {guideOpen && <GuidePanel anchor={guideButton} model={model} onClose={closeGuide} onUse={replaceAll} />}
       {historyOpen && <HistoryPanel anchor={historyButton} onClose={() => setHistoryOpen(false)} onUse={replaceAll} />}
       {stylesOpen && <LazyPart floating onClose={closeStyles}><Picker anchor={stylesButton} onClose={closeStyles} /></LazyPart>}
       {variantsOpen && <LazyPart floating onClose={closeVariants}><VariantsPanel anchor={variantsButton} onClose={closeVariants} onUse={replaceAll} /></LazyPart>}
-      {eyeOpen && <LazyPart floating onClose={closeEye}><EyePanel anchor={eyeButton} model={model} onClose={closeEye} /></LazyPart>}
+      {eyeOpen && <LazyPart floating onClose={closeEye}><EyePanel anchor={eyeButton} model={model} avoidUsable={avoid.usable} onClose={closeEye} /></LazyPart>}
       {wildcardsOpen && <LazyPart floating onClose={closeWildcards}><WildcardsPanel anchor={wildcardsButton} onClose={closeWildcards} /></LazyPart>}
     </>
   );

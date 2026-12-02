@@ -565,6 +565,7 @@
       "avoidPlaceholder": "画面中不应出现的内容",
       "avoidNoModel": "请先选择模型。",
       "avoidUnused": "此模型不使用负面提示词。",
+      "avoidCfgOne": "引导强度为 1（CFG 1）时，引擎会忽略负面提示词。请调整引导强度以使用负面提示词。",
       "avoidKept": "文字已保留，但不会发送。",
       "avoidFilled": "已填写"
     },
