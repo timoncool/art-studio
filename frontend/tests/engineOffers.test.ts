@@ -23,6 +23,10 @@ const setup = (active: DownloadJob | null): SetupStatus => ({
   gpu: { nvidia: false, cuda13Ok: false, minDriver: 0, minCompute: "", cards: [] },
   firstRun: { passed: true, how: null, lowMemory: false, waitsForExit: false },
 });
+const installedCuda: SetupStatus["components"][number] = {
+  id: cuda.id, name: cuda.name, purpose: "", requirement: "optional", delivery: "download",
+  size: cuda.bytes, installed: true, bytesOnDisk: cuda.bytes, spaceNeeded: 0, missing: [],
+};
 
 function deferredResponse() {
   let resolve!: (response: Response) => void;
@@ -43,8 +47,9 @@ describe("engine offers", () => {
     const running = setup(job("job-new", cuda.id, "downloading"));
     expect(engineStep(started, { offers, status: running, fresh: true }).start).toBeNull();
     expect(engineStep(started, { offers: [vulkan], status: running, fresh: true }).start).toBeNull();
-    const completed = setup(job("job-new", cuda.id, "completed"));
-    expect(engineStep(started, { offers: null, status: completed, fresh: true }).state).toBe(started);
+    const completed = { ...setup(job("job-new", cuda.id, "completed")), components: [installedCuda] };
+    const awaitingOffers = engineStep(started, { offers: null, status: completed, fresh: true });
+    expect(awaitingOffers).toEqual({ start: null, state: { ...started, current: null } });
     const installed = engineStep(started, { offers: [vulkan], status: completed, fresh: true });
     expect(installed.start).toBe(vulkan.id);
     expect(installed.state.refused).toEqual({});
@@ -83,16 +88,19 @@ describe("engine offers", () => {
     }
   });
 
-  it("releases a missing or replaced job only after a fresh offer read and reports an unconfirmed build", () => {
+  it("uses installation status rather than visibility when a job is replaced", () => {
     const replacement = setup(job("model-job", "model", "downloading"));
-    expect(engineStep(started, { offers: null, status: replacement, fresh: true }).state).toBe(started);
-    const result = engineStep(started, { offers, status: replacement, fresh: true });
+    const result = engineStep(started, { offers: null, status: replacement, fresh: true });
     expect(result.start).toBeNull();
     expect(result.state.current).toBeNull();
     expect(result.state.refused[cuda.id].code).toBe("download_unconfirmed");
     const missing = setup(null);
     expect(engineStep(started, { offers, status: missing, fresh: true }).start).toBe(vulkan.id);
-    expect(engineStep(started, { offers: [vulkan], status: missing, fresh: true }).state.refused).toEqual({});
+    for (const available of [[vulkan], [{ ...cuda, postponed: true }, vulkan]]) {
+      expect(engineStep(started, { offers: available, status: missing, fresh: true }).state.refused[cuda.id].code).toBe("download_unconfirmed");
+      const installed = { ...missing, components: [installedCuda] };
+      expect(engineStep(started, { offers: available, status: installed, fresh: true }).state.refused).toEqual({});
+    }
   });
 
   it("uses a distinct one-build message and sums the sizes of multiple builds", () => {
@@ -144,7 +152,7 @@ describe("the shell engine strip", () => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
     useEngineOffers.setState({ queue: [], current: null, refused: {}, waiting: null });
-    useUpdateCheck.setState({ asked: null, round: null, checking: false, problem: null });
+    useUpdateCheck.setState({ asked: null, round: null, checking: false, problem: null, refusalBaseline: null });
   });
 
   it("serializes program and engine postponements even when the first write fails", async () => {
@@ -220,6 +228,7 @@ describe("the shell engine strip", () => {
       if (path.endsWith("/updates")) return readable
         ? Response.json(view(offers))
         : Response.json({ error: "io", detail: "Could not read offers." }, { status: 500 });
+      if (path.endsWith("/updates/postpone")) return Response.json({ error: "io", detail: "Could not save postponement." }, { status: 500 });
       if (path.endsWith("/diagnostics/crash")) return Response.json({ last: null });
       if (path.endsWith("/network")) return Response.json({ offline: false });
       if (path.endsWith("/settings/ui-lang")) return Response.json({});
@@ -234,6 +243,8 @@ describe("the shell engine strip", () => {
       throw new Error(`Unexpected request: ${path}`);
     });
     const { host, button } = await mount();
+    await act(async () => button("shell.update.later")?.click());
+    expect(host.textContent).toContain("Could not save postponement.");
     await act(async () => button("shell.update.download")?.click());
     expect(posts).toEqual([cuda.id]);
     expect(host.textContent).toContain("Could not read offers.");
@@ -251,6 +262,40 @@ describe("the shell engine strip", () => {
     readable = true;
     await act(async () => shellChanged());
     expect(posts).toEqual([cuda.id, vulkan.id]);
+  });
+
+  it.each([false, true])("preserves a paused catalogue download and respects Later (clicked: %s)", async (postpone) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const catalogue = { ...job("catalogue-job", "catalog:model", "downloading"), label: "Catalogue model" };
+    let active: DownloadJob | null = catalogue;
+    const posts: string[] = [];
+    vi.stubGlobal("fetch", async (path: string) => {
+      if (path.endsWith("/setup/status")) return Response.json(setup(active));
+      if (path.endsWith("/updates")) return Response.json(view([cuda]));
+      if (path.endsWith("/updates/postpone")) return Response.json({ error: "io", detail: "Could not save postponement." }, { status: 500 });
+      if (path.endsWith("/diagnostics/crash")) return Response.json({ last: null });
+      if (path.endsWith("/network")) return Response.json({ offline: false });
+      if (path.endsWith("/engines/components/update")) {
+        posts.push(cuda.id);
+        active = job("engine-job", cuda.id, "downloading");
+        return Response.json({ download: active, kept_previous: true });
+      }
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    const { host, button } = await mount();
+    await act(async () => button("shell.update.afterOther")?.click());
+    active = { ...catalogue, status: "paused" };
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(posts).toEqual([]);
+    expect(host.textContent).toContain(i18n.t("shell.update.otherDownloadPending"));
+    if (postpone) {
+      await act(async () => button("shell.update.later")?.click());
+      expect(host.textContent).toContain("Could not save postponement.");
+      expect(useEngineOffers.getState().queue).toEqual([]);
+    }
+    active = null;
+    await act(async () => shellChanged());
+    expect(posts).toEqual(postpone ? [] : [cuda.id]);
   });
 
   it("waits for a post-settlement offer read and honors an external deferral without changing job progress", async () => {
@@ -470,7 +515,7 @@ describe("the shell engine strip", () => {
     const initial = deferredResponse();
     const checkReply = deferredResponse();
     vi.stubGlobal("fetch", async (path: string) => {
-      if (path.endsWith("/updates")) return initial.promise;
+      if (path.endsWith("/updates")) return (await initial.promise).clone();
       if (path.endsWith("/diagnostics/crash")) return Response.json({ last: null });
       if (path.endsWith("/network")) return Response.json({ offline: false });
       if (path.endsWith("/updates/check")) return checkReply.promise;
@@ -512,17 +557,24 @@ describe("the shell engine strip", () => {
 
   it("replaces a local refusal with the failure from a newer external check", async () => {
     let answer = { ...view([]), check: { round: 2, state: "done" as const } } as UpdatesView;
+    let holdRead = false;
+    const late = deferredResponse();
     vi.stubGlobal("fetch", async (path: string) => {
-      if (path.endsWith("/updates")) return Response.json(answer);
+      if (path.endsWith("/updates")) return holdRead ? late.promise : Response.json(answer);
       if (path.endsWith("/diagnostics/crash")) return Response.json({ last: null });
       if (path.endsWith("/network")) return Response.json({ offline: false });
       if (path.endsWith("/updates/check")) return Response.json({ error: "offline" }, { status: 409 });
       throw new Error(`Unexpected request: ${path}`);
     });
     const { host, button } = await mount();
+    holdRead = true;
+    await act(async () => shellChanged());
+    holdRead = false;
+    answer = { ...answer, check: { round: 3, state: "done" } };
     await act(async () => { await expect(checkProgram()).rejects.toMatchObject({ code: "offline" }); });
+    await act(async () => late.resolve(Response.json(answer)));
     expect(host.textContent).toContain(i18n.t("shell.update.checkOffline"));
-    answer = { ...answer, check: { round: 3, state: "failed" }, progress: { state: "check_failed", detail: "Could not reach the release server." } };
+    answer = { ...answer, check: { round: 4, state: "failed" }, progress: { state: "check_failed", detail: "Could not reach the release server." } };
     await act(async () => shellChanged());
     expect(host.textContent).not.toContain(i18n.t("shell.update.checkOffline"));
     expect(host.textContent).toContain("Could not reach the release server.");

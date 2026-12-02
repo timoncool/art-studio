@@ -33,7 +33,11 @@ export type ProgramOffer = { version: string; notes: string | null; in_place: bo
 export type EngineOffer = { id: string; name: string; reason: string; bytes: number; postponed: boolean };
 export type UpdateCheck = { round: number; state: "idle" | "checking" | "done" | "failed" };
 export type UpdatesView = { current: string; checked: boolean; check: UpdateCheck; program: ProgramOffer | null; engines: EngineOffer[]; whats_new: string | null; progress: UpdateProgress };
-export const updatesView = () => polled<UpdatesView>("/updates");
+let updateReads = 0;
+export const updatesView = () => {
+  const read = ++updateReads;
+  return polled<UpdatesView>("/updates").then((view) => ({ ...view, read }));
+};
 export const checkUpdates = () => postCoded<{ checking: boolean; round: number }>("/updates/check", {});
 
 export const useUpdateCheck = create<{
@@ -41,32 +45,40 @@ export const useUpdateCheck = create<{
   round: number | null;
   checking: boolean;
   problem: Shown | null;
+  refusalBaseline: { afterRead: number; round: number | null } | null;
   setAsked: (asked: number | null) => void;
-  observeRound: (round: number) => void;
+  observeRound: (round: number, read: number) => void;
 }>((set) => ({
   asked: null,
   round: null,
   checking: false,
   problem: null,
+  refusalBaseline: null,
   setAsked: (asked) => set({ asked }),
-  observeRound: (round) => set((state) => state.round === round ? state : {
-    round,
-    problem: state.round !== null && round > state.round ? null : state.problem,
+  observeRound: (round, read) => set((state) => {
+    const baseline = state.refusalBaseline;
+    if (baseline && read > baseline.afterRead) {
+      // A refused POST does not create a round; only a read begun after it can establish the baseline.
+      if (baseline.round === null || round < baseline.round) return { round, refusalBaseline: { ...baseline, round } };
+      if (round > baseline.round) return { round, problem: null, refusalBaseline: null };
+    }
+    return state.round === round ? state : { round };
   }),
 }));
 
 let programCheck: Promise<void> | null = null;
 export async function checkProgram(): Promise<void> {
   if (programCheck) return programCheck;
-  const { round: previousRound } = useUpdateCheck.getState();
-  useUpdateCheck.setState({ checking: true, problem: null });
+  useUpdateCheck.setState({ checking: true, problem: null, refusalBaseline: null });
   programCheck = checkUpdates().then(
     ({ round }) => { useUpdateCheck.getState().setAsked(round); shellChanged(); },
     (error: unknown) => {
-      useUpdateCheck.setState(({ round }) => ({
+      useUpdateCheck.setState({
         asked: null,
-        problem: round !== null && previousRound !== null && round > previousRound ? null : shown(error),
-      }));
+        problem: shown(error),
+        refusalBaseline: { afterRead: updateReads, round: null },
+      });
+      shellChanged();
       throw error;
     },
   ).finally(() => {
@@ -79,10 +91,11 @@ export async function checkProgram(): Promise<void> {
 export const useEngineOffers = create<OfferQueue & {
   waiting: string | null;
   enqueue: (ids: string[]) => void;
-  claim: (id: string, before: OfferQueue, next: OfferQueue) => boolean;
+  claim: (id: string, name: string, before: OfferQueue, next: OfferQueue) => boolean;
   started: (id: string, downloadId: string) => void;
   wait: (id: string) => void;
   refuse: (id: string, problem: EngineRefusal) => void;
+  cancelQueued: (ids: string[]) => void;
   drop: (id: string) => void;
 }>((set, get) => ({
   queue: [],
@@ -95,17 +108,21 @@ export const useEngineOffers = create<OfferQueue & {
     const queue = [...new Set([...state.queue, ...ids])].filter((id) => id !== state.current?.id);
     return { queue, refused };
   }),
-  claim: (id, before, next) => {
+  claim: (id, name, before, next) => {
     if (get() !== before || next.current?.id !== id) return false;
-    set({ ...next, waiting: null });
+    set({ ...next, current: { ...next.current, name }, waiting: null });
     return true;
   },
   started: (id, downloadId) => set((state) =>
-    state.current?.id === id ? { current: { id, downloadId } } : state),
+    state.current?.id === id ? { current: { ...state.current, downloadId } } : state),
   wait: (id) => set((state) =>
     state.current?.id === id ? { current: null, queue: [id, ...state.queue], waiting: id } : state),
   refuse: (id, problem) => set((state) =>
     state.current?.id === id ? { current: null, refused: { ...state.refused, [id]: problem } } : state),
+  cancelQueued: (ids) => set(({ queue, waiting }) => ({
+    queue: queue.filter((id) => !ids.includes(id)),
+    waiting: waiting !== null && ids.includes(waiting) ? null : waiting,
+  })),
   drop: (id) => set((state) => {
     const refused = { ...state.refused };
     delete refused[id];
