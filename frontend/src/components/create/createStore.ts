@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import { art, ArtError, followJob, nextWorkMarkGeneration, type MemoryProblem, type ModelCard, type Recipe, type Refusal, type Sides, type Size, type Work, type WorkSummary } from "../../lib/art";
+import i18n from "../../lib/i18n";
+import { useStore } from "../../store";
 import { sizeAccepted } from "../models/modelsLogic";
 import { contributed, recallSections, switchSections, touchSections, type Words } from "./sections";
 import { budgetFor, settingsLines, settingsOf, useSwitchNotice } from "./modelSwitch";
@@ -226,7 +228,12 @@ export const useCreate = create<State>((set, get) => {
       latestMarkReads.set(id, reading);
       set((state) => ({ marks: { ...state.marks, [id]: { favorite, disliked } } }));
     } catch (problem) {
-      if (isCurrent()) set({ submitError: message(problem) });
+      if (isCurrent()) {
+        const like = i18n.t("create.feed.batchAction.like");
+        const dislike = i18n.t("create.feed.batchAction.dislike");
+        const detail = i18n.t("create.feed.readFailed");
+        useStore.getState().pushActivity(`${like} / ${dislike}: ${detail} (${message(problem)})`, "error");
+      }
     } finally {
       if (write.reconciling === settled) write.reconciling = null;
     }
@@ -523,7 +530,7 @@ export const useCreate = create<State>((set, get) => {
       } finally {
         write.settled = nextWorkMarkGeneration();
         write.pending -= 1;
-        await reconcileMarks(work, write);
+        void reconcileMarks(work, write);
       }
     },
     select: (task, unit = 0) => {
