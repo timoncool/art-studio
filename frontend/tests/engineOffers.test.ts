@@ -39,14 +39,22 @@ describe("engine offers", () => {
     expect(engineStep(first.state, { offers, status: setup(null), fresh: true }).start).toBeNull();
   });
 
-  it("waits through a download and for the settled build to leave the offers", () => {
+  it("waits through a download and checks fresh offers before starting the next build", () => {
     const running = setup(job("job-new", cuda.id, "downloading"));
     expect(engineStep(started, { offers, status: running, fresh: true }).start).toBeNull();
     expect(engineStep(started, { offers: [vulkan], status: running, fresh: true }).start).toBeNull();
     const completed = setup(job("job-new", cuda.id, "completed"));
     expect(engineStep(started, { offers: null, status: completed, fresh: true }).state).toBe(started);
-    expect(engineStep(started, { offers, status: completed, fresh: true }).start).toBeNull();
-    expect(engineStep(started, { offers: [vulkan], status: completed, fresh: true }).start).toBe(vulkan.id);
+    const installed = engineStep(started, { offers: [vulkan], status: completed, fresh: true });
+    expect(installed.start).toBe(vulkan.id);
+    expect(installed.state.refused).toEqual({});
+  });
+
+  it("reports an unconfirmed installation and advances if a completed build is still offered", () => {
+    const completed = setup(job("job-new", cuda.id, "completed"));
+    const result = engineStep(started, { offers, status: completed, fresh: true });
+    expect(result.start).toBe(vulkan.id);
+    expect(result.state.refused[cuda.id].code).toBe("download_unconfirmed");
   });
 
   it("waits for an unrelated download but its terminal snapshots are not busy", () => {
@@ -136,7 +144,7 @@ describe("the shell engine strip", () => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
     useEngineOffers.setState({ queue: [], current: null, refused: {}, waiting: null });
-    useUpdateCheck.setState({ asked: null, round: 0, checking: false, problem: null });
+    useUpdateCheck.setState({ asked: null, round: null, checking: false, problem: null });
   });
 
   it("waits for a post-settlement offer read and honors an external deferral without changing job progress", async () => {
@@ -184,7 +192,7 @@ describe("the shell engine strip", () => {
     }
   });
 
-  it("reports the replaced download as unconfirmed and broadcasts start and settlement", async () => {
+  it.each(["replaced", "completed"] as const)("reports an unconfirmed installation after a %s download", async (outcome) => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     let active: DownloadJob | null = null;
     const posts: string[] = [];
@@ -200,18 +208,24 @@ describe("the shell engine strip", () => {
           const { id } = JSON.parse(String(init?.body));
           posts.push(id);
           const download = job(`job-${id}`, id, "downloading");
-          active = id === cuda.id ? job("model-job", "model", "downloading") : download;
+          active = download;
+          if (id === cuda.id) active = outcome === "replaced"
+            ? job("model-job", "model", "downloading")
+            : { ...download, status: "completed" };
           return Response.json({ download, kept_previous: true });
         }
         throw new Error(`Unexpected request: ${path}`);
       });
       const { host, button } = await mount();
       await act(async () => button("shell.update.download")?.click());
-      expect(posts).toEqual([cuda.id]);
-      expect(changed).toHaveBeenCalledTimes(2);
       expect(host.textContent).toContain(i18n.t("shell.update.engineUnconfirmed", { name: cuda.name }));
-      active = null;
-      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(button("shell.problem.retry")).toBeDefined();
+      if (outcome === "replaced") {
+        expect(posts).toEqual([cuda.id]);
+        expect(changed).toHaveBeenCalledTimes(2);
+        active = null;
+        await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      }
       expect(posts).toEqual([cuda.id, vulkan.id]);
       expect(changed).toHaveBeenCalledTimes(3);
     } finally {
@@ -221,11 +235,12 @@ describe("the shell engine strip", () => {
 
   it("keeps a busy refusal at the head without repeating the POST before a fresh setup read", async () => {
     const posts: string[] = [];
+    let offered = offers;
     let afterBusy: ((response: Response) => void) | undefined;
     const refresh = new Promise<Response>((resolve) => { afterBusy = resolve; });
     vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
       if (path.endsWith("/setup/status")) return posts.length === 1 ? refresh : Response.json(setup(null));
-      if (path.endsWith("/updates")) return Response.json(view(offers));
+      if (path.endsWith("/updates")) return Response.json(view(offered));
       if (path.endsWith("/diagnostics/crash")) return Response.json({ last: null });
       if (path.endsWith("/network")) return Response.json({ offline: false });
       if (path.endsWith("/engines/components/update")) {
@@ -248,9 +263,20 @@ describe("the shell engine strip", () => {
     expect(posts).toEqual([cuda.id, cuda.id, vulkan.id]);
     expect(host.textContent).toContain("Wait for the picture, then retry.");
     expect(Object.keys(useEngineOffers.getState().refused)).toEqual([cuda.id, vulkan.id]);
+    const retries = () => [...host.querySelectorAll("button")].filter((item) => item.textContent === i18n.t("shell.problem.retry"));
+    expect(retries()).toHaveLength(2);
+
+    offered = [{ ...cuda, postponed: true }, vulkan];
+    await act(async () => shellChanged());
+    expect(retries()).toHaveLength(1);
+    expect(posts).toEqual([cuda.id, cuda.id, vulkan.id]);
   });
 
-  it.each([false, true])("keeps a failed postpone and restores focus only if it stayed on the action (moved: %s)", async (moveFocus) => {
+  it.each([
+    { moveFocus: false, retryFails: false },
+    { moveFocus: true, retryFails: false },
+    { moveFocus: false, retryFails: true },
+  ])("restores focus after a postpone retry (moved: $moveFocus, failed: $retryFails)", async ({ moveFocus, retryFails }) => {
     const pending = new Set([cuda.id, vulkan.id]);
     const posts: string[] = [];
     const retryReply = deferredResponse();
@@ -263,7 +289,7 @@ describe("the shell engine strip", () => {
         const { id } = JSON.parse(String(init?.body));
         posts.push(id);
         if (id === vulkan.id && posts.length === 2) return Response.json({ error: "io", detail: "Could not save. Retry." }, { status: 500 });
-        pending.delete(id);
+        if (posts.length !== 3 || !retryFails) pending.delete(id);
         return posts.length === 3 ? retryReply.promise : Response.json({});
       }
       throw new Error(`Unexpected request: ${path}`);
@@ -284,10 +310,18 @@ describe("the shell engine strip", () => {
       retry?.click();
       if (moveFocus) elsewhere.focus();
     });
-    await act(async () => retryReply.resolve(Response.json({})));
+    await act(async () => retryReply.resolve(retryFails
+      ? Response.json({ error: "io", detail: "Still could not save." }, { status: 500 })
+      : Response.json({})));
     expect(posts).toEqual([cuda.id, vulkan.id, vulkan.id]);
-    expect(host.textContent).not.toContain("Vulkan");
-    expect(document.activeElement).toBe(moveFocus ? elsewhere : main);
+    if (retryFails) {
+      expect(host.textContent).toContain("Still could not save.");
+      expect(host.textContent).toContain("Vulkan");
+      expect(document.activeElement).toBe(button("shell.update.download"));
+    } else {
+      expect(host.textContent).not.toContain("Vulkan");
+      expect(document.activeElement).toBe(moveFocus ? elsewhere : main);
+    }
   });
 
   it("lets the user dismiss a postpone error for a build removed from the offers elsewhere", async () => {
@@ -324,6 +358,50 @@ describe("the shell engine strip", () => {
     await act(async () => { await expect(checkProgram()).rejects.toMatchObject({ code: "no_shell" }); });
     expect(host.textContent).toContain(i18n.t("shell.update.noShell"));
     expect(button("shell.update.open")).toBeDefined();
+  });
+
+  it.each([false, true])("keeps a check refusal when the first round snapshot arrives (before refusal: %s)", async (baselineFirst) => {
+    const initial = deferredResponse();
+    const checkReply = deferredResponse();
+    vi.stubGlobal("fetch", async (path: string) => {
+      if (path.endsWith("/updates")) return initial.promise;
+      if (path.endsWith("/diagnostics/crash")) return Response.json({ last: null });
+      if (path.endsWith("/network")) return Response.json({ offline: false });
+      if (path.endsWith("/updates/check")) return checkReply.promise;
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    const { host } = await mount();
+    let attempt: Promise<void> | undefined;
+    await act(() => { attempt = checkProgram(); });
+    const baseline = () => initial.resolve(Response.json({ ...view([]), check: { round: 4, state: "done" } }));
+    if (baselineFirst) await act(async () => baseline());
+    await act(async () => {
+      checkReply.resolve(Response.json({ error: "offline" }, { status: 409 }));
+      await expect(attempt).rejects.toMatchObject({ code: "offline" });
+    });
+    if (!baselineFirst) await act(async () => baseline());
+    expect(host.textContent).toContain(i18n.t("shell.update.checkOffline"));
+    expect(useUpdateCheck.getState().round).toBe(4);
+  });
+
+  it("shows a setup status failure's explanation and code without exposing its JSON", async () => {
+    let readable = false;
+    vi.stubGlobal("fetch", async (path: string) => {
+      if (path.endsWith("/setup/status")) return readable
+        ? Response.json(setup(null))
+        : Response.json({ code: "internal", detail: "The download state is unreadable." }, { status: 500 });
+      if (path.endsWith("/updates")) return Response.json(view(offers));
+      if (path.endsWith("/diagnostics/crash")) return Response.json({ last: null });
+      if (path.endsWith("/network")) return Response.json({ offline: false });
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    const { host, button } = await mount();
+    expect(host.textContent).toContain(i18n.t("shell.update.setupUnread", { detail: "The download state is unreadable." }));
+    expect(host.textContent).toContain("(internal)");
+    expect(host.textContent).not.toContain('"code"');
+    readable = true;
+    await act(async () => button("shell.problem.retry")?.click());
+    expect(host.textContent).not.toContain("(internal)");
   });
 
   it("replaces a local refusal with the failure from a newer external check", async () => {

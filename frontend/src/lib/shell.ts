@@ -1,12 +1,21 @@
 import type { TFunction } from "i18next";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
-import { BASE, coded, postCoded, sendCoded, type DownloadJob } from "./api";
+import { ApiError, BASE, coded, postCoded, sendCoded, type DownloadJob, type SetupStatus } from "./api";
 import type { OfferQueue } from "./engineOffers";
 import { shown, type Shown } from "./errorText";
 
 /** A read the window makes by itself to keep a screen current: the hub counts it as no feature. */
-const polled = <T>(path: string): Promise<T> => fetch(`${BASE}${path}`, { headers: { "x-hub-skip": "1" } }).then(coded<T>);
+const polled = <T>(path: string, decode: (response: Response) => Promise<T> = coded<T>): Promise<T> =>
+  fetch(`${BASE}${path}`, { headers: { "x-hub-skip": "1" } }).then(decode);
+
+export const setupStatusView = () => polled<SetupStatus>("/setup/status", async (response) => {
+  if (response.ok) return coded<SetupStatus>(response);
+  const failure: { code?: unknown; detail?: unknown } | null = await response.json().catch(() => null);
+  const code = typeof failure?.code === "string" ? failure.code : `http_${response.status}`;
+  const detail = typeof failure?.detail === "string" ? failure.detail : response.statusText;
+  throw new ApiError(code, detail);
+});
 
 /** The window's own event: the settings that the shell's sections read were changed here or by an agent. */
 export const SHELL_CHANGED = "art:shell-changed";
@@ -29,20 +38,20 @@ export const checkUpdates = () => postCoded<{ checking: boolean; round: number }
 
 export const useUpdateCheck = create<{
   asked: number | null;
-  round: number;
+  round: number | null;
   checking: boolean;
   problem: Shown | null;
   setAsked: (asked: number | null) => void;
   observeRound: (round: number) => void;
 }>((set) => ({
   asked: null,
-  round: 0,
+  round: null,
   checking: false,
   problem: null,
   setAsked: (asked) => set({ asked }),
   observeRound: (round) => set((state) => state.round === round ? state : {
     round,
-    problem: round > state.round ? null : state.problem,
+    problem: state.round !== null && round > state.round ? null : state.problem,
   }),
 }));
 
@@ -54,7 +63,10 @@ export async function checkProgram(): Promise<void> {
   programCheck = checkUpdates().then(
     ({ round }) => { useUpdateCheck.getState().setAsked(round); shellChanged(); },
     (error: unknown) => {
-      useUpdateCheck.setState(({ round }) => ({ asked: null, problem: round > previousRound ? null : shown(error) }));
+      useUpdateCheck.setState(({ round }) => ({
+        asked: null,
+        problem: round !== null && previousRound !== null && round > previousRound ? null : shown(error),
+      }));
       throw error;
     },
   ).finally(() => {
