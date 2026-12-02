@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { art, nextWorkMarkGeneration, type IndexedWork, type WorksFacets, type WorksPage } from "../src/lib/art";
+import i18n from "../src/lib/i18n";
+import { useStore } from "../src/store";
 import { useCreate } from "../src/components/create/createStore";
+import { useFeed } from "../src/components/create/feedStore";
 import { createWorksSearch } from "../src/components/create/search/searchStore";
 import { chipsOf, DEFAULTS, facetValues, filterCount, isFiltered, queueOperationKey, ratingCounts, worksQuery } from "../src/components/create/search/worksQuery";
 import en from "../src/locales/en.json";
@@ -699,6 +702,7 @@ it("coalesces suppressed reads and ignores reconciliation superseded by a later 
     expect(useCreate.getState().marks[original.id]).toEqual(local);
     finishNewRead(json(remote));
     await later;
+    await vi.advanceTimersByTimeAsync(0);
     expect(useCreate.getState()).toMatchObject({ marks: { [original.id]: remote }, submitError: "mark write failed" });
     expect(fetchMock).toHaveBeenCalledTimes(4);
   } finally {
@@ -706,22 +710,72 @@ it("coalesces suppressed reads and ignores reconciliation superseded by a later 
   }
 });
 
-it("reports a failed authoritative mark read without reverting a confirmed write", async () => {
+it("continues marking the batch while the first work's authoritative read is pending", async () => {
   const previous = useCreate.getState();
-  const { knowMarks, mark } = previous;
+  const first = work("batch-first");
+  const second = work("batch-second");
+  const liked = { favorite: true, disliked: false };
+  const reconciled = { favorite: false, disliked: true };
+  useCreate.setState({ marks: {} });
+  const finishFirstWrite = pendingPage();
+  const marking = useFeed.getState().markWorks([first.id, second.id], "favorite");
+  previous.knowMarks([first], nextWorkMarkGeneration());
+  const finishRead = pendingPage();
+  fetchMock.mockResolvedValueOnce(json(liked));
+  finishFirstWrite(json(liked));
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock.mock.calls.map(([url, init]) => [new URL(url, "http://localhost").pathname, init.method ?? "GET"])).toEqual([
+      [`/works/${first.id}`, "PATCH"], [`/works/${first.id}`, "GET"], [`/works/${second.id}`, "PATCH"],
+    ]);
+    await marking;
+    expect(useCreate.getState().marks).toEqual({ [first.id]: liked, [second.id]: liked });
+  } finally {
+    finishRead(json(reconciled));
+    await marking;
+    await vi.advanceTimersByTimeAsync(0);
+    useCreate.setState(previous);
+  }
+});
+
+it("reports a failed authoritative mark read without replacing a creation refusal or confirmed mark", async () => {
+  const previous = useCreate.getState();
+  const activities = useStore.getState().activities;
+  const { enqueue, knowMarks, mark } = previous;
   const original = work("reconciliation-failed");
   const local = { favorite: true, disliked: false };
   const reading = nextWorkMarkGeneration();
-  useCreate.setState({ marks: {}, submitError: null });
+  const requested = { width: 128, height: 128 };
+  const alternative = { width: 256, height: 256 };
+  useCreate.setState({ marks: {}, submitting: false, modelId: "m" });
+  useStore.setState({ activities: [] });
   try {
-    fetchMock.mockResolvedValueOnce(json(local)).mockRejectedValueOnce(new Error("mark read failed"));
+    fetchMock.mockResolvedValueOnce(json(local));
     await mark(original.id, "favorite");
+    const finishRead = pendingPage();
     knowMarks([original], reading);
+    fetchMock.mockResolvedValueOnce(json({ error: "geometry_refused", detail: "size refused", requested, alternative }, 422));
+    expect(await enqueue({ model: "m", prompt: "test" })).toBe(false);
+    fetchMock.mockResolvedValueOnce(json({}));
+    finishRead(json({ error: "library_index", detail: "mark read failed" }, 500));
     await vi.advanceTimersByTimeAsync(0);
-    expect(useCreate.getState()).toMatchObject({ marks: { [original.id]: local }, submitError: "mark read failed" });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(useCreate.getState()).toMatchObject({
+      marks: { [original.id]: local },
+      submitError: "size refused",
+      submitRefusal: { code: "geometry_refused", requested, alternative },
+      submitRefusalModel: "m",
+    });
+    const like = i18n.t("create.feed.batchAction.like");
+    const dislike = i18n.t("create.feed.batchAction.dislike");
+    const detail = i18n.t("create.feed.readFailed");
+    expect(useStore.getState().activities).toEqual([
+      { t: expect.any(Number), kind: "error", text: `${like} / ${dislike}: ${detail} (mark read failed)` },
+    ]);
+    expect(request(3).url.pathname).toBe("/journal");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   } finally {
     useCreate.setState(previous);
+    useStore.setState({ activities });
   }
 });
 
