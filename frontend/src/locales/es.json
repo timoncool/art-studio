@@ -1712,6 +1712,20 @@
     "streamLost": "Se perdió la conexión con el flujo de eventos"
   },
   "canvas": {
+    "adjustment": {
+      "add": "Añadir ajuste",
+      "edit": "Editar ajuste",
+      "title": "Brillo y contraste",
+      "brightness": "Brillo",
+      "contrast": "Contraste",
+      "preview": "Vista previa de la capa",
+      "apply": "Aplicar",
+      "chooseRaster": "Selecciona una capa ráster para añadir un ajuste.",
+      "locked": "Desbloquea la capa y su ajuste para hacer cambios.",
+      "hidden": "Muestra la capa ráster para hacer cambios.",
+      "conflict": "Esta capa ya tiene otro ajuste activo.",
+      "failed": "No se pudo preparar o aplicar el ajuste."
+    },
     "windowCloseStroke": "Termina el trazo y vuelve a cerrar la ventana.",
     "windowClosePending": "Todavía hay una operación en curso en el lienzo. Espera a que termine y vuelve a cerrar la ventana.",
     "windowCloseSave": "No se pudo confirmar que se guardaran los cambios. Resuelve el problema al guardar y vuelve a cerrar la ventana.",

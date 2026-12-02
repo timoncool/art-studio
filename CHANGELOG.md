@@ -10,6 +10,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **Reference sizing:** Choose Fit to scale a reference to the selected size, or Extend canvas to keep its scale at full detail and add plain margins.
 - **Effective prompt length:** See the character count of a composed sample with the active styles and LoRA triggers. The prompt panel shows when the encoder's token budget is unavailable.
 - **Project canvases:** Open a library image in a layered editor, return to earlier revisions and import or export layered OpenRaster files. The library image stays intact.
+- **Brightness and contrast:** Preview an adjustment and save it on a separate layer. The original layer stays intact.
 - **Studio status:** The status bar shows the number of gallery works and the open project's save state. Select the gallery count to open the Library.
 - **Library gallery preferences:** Choose a thumbnail size and switch between square crops and original proportions. The Library remembers your choices.
 - **Source work:** Open a result's original picture from the viewer details.

@@ -482,6 +482,13 @@ describe("revisioned canvas documents", () => {
     expect(store.getState().tabs[key]).toBe(before);
     state.patchLayer(key, parent.id, { opacity: 0.5, op: "svg:multiply" });
     state.patchLayer(key, filter.id, { visible: false });
+    state.patchLayer(key, filter.id, { png: png(), meta: { adjustment: { brightness: 8 } } });
+    expect(store.getState().tabs[key].layers.find((layer) => layer.id === filter.id)).toMatchObject({
+      visible: false, meta: { parentId: parent.id, adjustment: { brightness: 8 } },
+    });
+    state.patchLayer(key, parent.id, { locked: true });
+    expect(() => state.patchLayer(key, filter.id, { png: png() }))
+      .toThrow(expect.objectContaining({ code: "canvas_invalid_layer" }));
     expect(await state.flush(key)).toBe(true);
   });
 

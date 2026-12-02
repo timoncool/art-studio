@@ -1695,6 +1695,20 @@
     "streamLost": "Event stream connection lost"
   },
   "canvas": {
+    "adjustment": {
+      "add": "Add adjustment",
+      "edit": "Edit adjustment",
+      "title": "Brightness and contrast",
+      "brightness": "Brightness",
+      "contrast": "Contrast",
+      "preview": "Layer preview",
+      "apply": "Apply",
+      "chooseRaster": "Select a raster layer to add an adjustment.",
+      "locked": "Unlock the layer and its adjustment to make changes.",
+      "hidden": "Show the raster layer to make changes.",
+      "conflict": "This layer already has another active adjustment.",
+      "failed": "Could not prepare or apply the adjustment."
+    },
     "windowCloseStroke": "Finish the current stroke, then close the window again.",
     "windowClosePending": "Canvas work is still in progress. Wait for it to finish, then close the window again.",
     "windowCloseSave": "Canvas changes could not be confirmed. Resolve the save issue, then close the window again.",

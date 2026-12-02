@@ -606,13 +606,17 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         const layer = locate(tab, id);
         const { locked, png, meta, x, y, ...style } = patch;
         const nextMeta = meta ? { ...layer.meta, ...meta } : undefined;
-        const altersPixels = png !== undefined || x !== undefined || y !== undefined || style.opacity !== undefined
+        const replacesRaster = png !== undefined || x !== undefined || y !== undefined;
+        const adjustsHiddenFilter = replacesRaster && !layer.visible && !layer.locked && !layer.inheritedLock
+          && isAttachedFilter(layer) && typeof layer.meta.parentId === "string" && meta?.parentId === undefined
+          && tab.layers.some((parent) => parent.id === layer.meta.parentId && parent.siblings === layer.siblings && parent.editable);
+        const altersPixels = replacesRaster || style.opacity !== undefined
           || style.visible !== undefined || style.op !== undefined || meta?.parentId !== undefined;
         if (((layer.locked || layer.inheritedLock) && (meta !== undefined || style.name !== undefined || style.opacity !== undefined || style.op !== undefined))
           || (isAttachedFilter({ kind: layer.kind, meta: nextMeta ?? layer.meta }) && (style.opacity !== undefined || style.op !== undefined))
           || (layer.inheritedLock && (locked !== undefined || style.visible !== undefined))
-          || (layer.node.kind === "stack" && (png || x !== undefined || y !== undefined))
-          || (!layer.editable && (png || x !== undefined || y !== undefined))) throw canvasError("canvas_invalid_layer", id);
+          || (layer.node.kind === "stack" && replacesRaster)
+          || (replacesRaster && !layer.editable && !adjustsHiddenFilter)) throw canvasError("canvas_invalid_layer", id);
         if (meta?.parentId !== undefined) {
           if (typeof meta.parentId !== "string" || meta.parentId === id || locate(tab, meta.parentId).siblings !== layer.siblings) {
             throw canvasError("canvas_invalid_layer", id);

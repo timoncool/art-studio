@@ -1678,6 +1678,20 @@
     "streamLost": "事件流连接已断开"
   },
   "canvas": {
+    "adjustment": {
+      "add": "添加调整",
+      "edit": "编辑调整",
+      "title": "亮度和对比度",
+      "brightness": "亮度",
+      "contrast": "对比度",
+      "preview": "图层预览",
+      "apply": "应用",
+      "chooseRaster": "请选择一个栅格图层以添加调整。",
+      "locked": "请解锁图层及其调整后再修改。",
+      "hidden": "请显示栅格图层后再修改。",
+      "conflict": "此图层已有其他启用的调整。",
+      "failed": "无法准备或应用调整。"
+    },
     "windowCloseStroke": "请完成当前笔画，然后再次关闭窗口。",
     "windowClosePending": "画布操作仍在进行。请等待操作完成后再次关闭窗口。",
     "windowCloseSave": "无法确认画布修改已保存。请解决保存问题后再次关闭窗口。",

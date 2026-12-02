@@ -1712,6 +1712,20 @@
     "streamLost": "Connexion au flux d'événements perdue"
   },
   "canvas": {
+    "adjustment": {
+      "add": "Ajouter un réglage",
+      "edit": "Modifier le réglage",
+      "title": "Luminosité et contraste",
+      "brightness": "Luminosité",
+      "contrast": "Contraste",
+      "preview": "Aperçu du calque",
+      "apply": "Appliquer",
+      "chooseRaster": "Sélectionnez un calque raster pour ajouter un réglage.",
+      "locked": "Déverrouillez le calque et son réglage pour les modifier.",
+      "hidden": "Affichez le calque raster pour le modifier.",
+      "conflict": "Ce calque possède déjà un autre réglage actif.",
+      "failed": "Impossible de préparer ou d’appliquer le réglage."
+    },
     "windowCloseStroke": "Terminez le trait, puis fermez de nouveau la fenêtre.",
     "windowClosePending": "Une opération est en cours sur la toile. Attendez sa fin, puis fermez de nouveau la fenêtre.",
     "windowCloseSave": "Impossible de confirmer l’enregistrement des modifications. Résolvez le problème, puis fermez de nouveau la fenêtre.",
