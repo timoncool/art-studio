@@ -314,6 +314,29 @@ says `history_error` when a history could not be written; the pictures are made 
   `project_get` refuses it with the same code. `project_delete` still takes it to the bin.
 - `project_delete` refuses a project whose pictures are being made (`project_busy`).
 
+A project can keep editable canvases. `document_open` takes, for example, `{"work_id":"<work-id>"}` or
+`{"pid":"<project-id>","ora_base64":"<base64>" }` (exactly one source). Opening a loose work for editing
+creates a project if needed; opening the same work in that project reuses its canvas without changing the work.
+`document_get` takes `{"pid":"<project-id>","id":"<document-id>"}` and optionally `step`. It returns the
+head, retained steps and recovery points, and an editable descriptor. Retrieve its PNGs or step previews
+with `document_media` using `pid`, `id`, and a reachable `hash`.
+
+When a large `document_get` reply has `chunk` instead of `document`, request its remaining zero-based parts
+with `part` and the same `step` (use the returned `active` if it was omitted). Concatenate the chunks in order
+and parse the JSON. Only combine chunks with the same `digest`; restart at part 0 if it changes.
+Project responses show canvas IDs and heads, not the retained snapshots.
+
+To edit, pass that full descriptor as `document` to `document_save` with `pid`, `id`, `base_step` set to
+the current head, and `reason` set to `edit`, `clear`, or `discard`. For new PNGs, use `{"input_id":"<input-id>"}`;
+unchanged media use `{"hash":"<hash>"}`. A stale base is refused; read again before retrying. With `autosave:true`,
+the call acknowledges a durable save or returns `document_superseded` if replaced by a newer pending save.
+`document_checkout` takes `pid`, `id`, and a retained `step` to move the head without erasing other branches.
+If the project reaches the storage limit, pass `prune_history:true` explicitly to keep only the selected
+snapshot in that canvas. This drops its other steps and recovery points and reclaims media no other canvas uses.
+Clear and discard keep the pre-action snapshot among the five most recent recovery points.
+`document_export` takes `pid`, `id`, an absolute new `.ora` file `path`, and optionally `step`. It refuses
+to overwrite an existing file. Project duplication and project archives preserve retained canvas history.
+
 ## The queue
 
 - One picture runs at a time. A job's `stage` names what it is doing from its first moment (`preparing`,

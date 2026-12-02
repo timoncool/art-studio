@@ -2188,6 +2188,7 @@
   "journal": {
     "line": "{{verb}}: {{kind}}{{target}}",
     "verb": {
+      "open": "Открытие",
       "create": "Создание",
       "update": "Изменение",
       "delete": "Удаление",
