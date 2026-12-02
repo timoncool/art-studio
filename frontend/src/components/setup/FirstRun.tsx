@@ -7,7 +7,8 @@ import { useSetupStatus } from "../../lib/useSetupStatus";
 import { useDownloadErrorText } from "../../lib/setupText";
 import { hubChanged, setTelemetry, statsBoxValue, statsToRecord, useHubState } from "../../lib/studioHub";
 import { openSettings } from "../../lib/settingsNav";
-import { fmtBytes } from "../../lib/format";
+import { fmtEngineBytes } from "../../lib/engineOffers";
+import { setSizes } from "../../lib/families";
 import { howInstalled } from "../../lib/firstRunPlan";
 import { playSfx } from "../../lib/sfx";
 import GpuNotice from "../GpuNotice";
@@ -225,19 +226,29 @@ export default function FirstRun() {
       <section aria-label={t("firstRun.setsTitle")}>
         <div className="text-[13px] font-semibold">{t("firstRun.setsTitle")}</div>
         <ul className="mt-2 space-y-1.5">
-          {report.sets.map((set) => (
-            <li key={set.id} className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-[13px]">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold">{set.name}</span>
-                {set.recommended && <span className="text-[10px] px-1.5 py-0.5 rounded uppercase tracking-wide bg-[color-mix(in_oklab,var(--color-accent)_16%,transparent)] text-[var(--color-accent)]">{t("firstRun.setRecommended")}</span>}
-                <span className={`inline-flex items-center gap-1 text-[12px] ${set.compat.state === "works" ? "text-[var(--color-accent)]" : "text-[var(--color-muted)]"}`}>
-                  {set.compat.state === "works" && <Check size={12} strokeWidth={3} />}{set.compat.state === "works" ? t("firstRun.setWorks") : t("firstRun.setWontRun")}
-                </span>
-                <span className="mono text-[11px] text-[var(--color-muted)] ml-auto">{t("firstRun.setFor", { gb: set.for_gb.from })}{set.missing_bytes > 0 ? ` · ${fmtBytes(set.missing_bytes)}` : ""}</span>
-              </div>
-              <div className="text-[12px] text-[var(--color-muted)]">{set.role_text}</div>
-            </li>
-          ))}
+          {report.sets.map((set) => {
+            const { total, missing, blockedText } = setSizes(set);
+            return (
+              <li key={set.id} className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-[13px]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold">{set.name}</span>
+                  {set.recommended && <span className="text-[10px] px-1.5 py-0.5 rounded uppercase tracking-wide bg-[color-mix(in_oklab,var(--color-accent)_16%,transparent)] text-[var(--color-accent)]">{t("firstRun.setRecommended")}</span>}
+                  <span className={`inline-flex items-center gap-1 text-[12px] ${set.compat.state === "works" ? "text-[var(--color-accent)]" : "text-[var(--color-muted)]"}`}>
+                    {set.compat.state === "works" && <Check size={12} strokeWidth={3} />}{set.compat.state === "works" ? t("firstRun.setWorks") : t("firstRun.setWontRun")}
+                  </span>
+                  <span className="mono text-[11px] text-[var(--color-muted)] ml-auto">{t("firstRun.setFor", { gb: set.for_gb.from })}</span>
+                </div>
+                <div className="text-[12px] text-[var(--color-muted)]">{set.role_text}</div>
+                {(total !== null || missing !== null) && (
+                  <div className="mt-1 flex flex-wrap gap-x-3 text-[12px] text-[var(--color-muted)]">
+                    {total !== null && <span>{t("firstRun.total", { size: fmtEngineBytes(total, i18n.language, t) })}</span>}
+                    {missing !== null && <span>{missing === 0 ? t("models.families.consentEmpty") : t("home.library.size", { size: fmtEngineBytes(missing, i18n.language, t) })}</span>}
+                  </div>
+                )}
+                {blockedText && <p className="mt-1 text-[12px]">{blockedText}</p>}
+              </li>
+            );
+          })}
         </ul>
       </section>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[var(--color-muted)]">

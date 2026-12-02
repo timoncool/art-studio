@@ -348,6 +348,54 @@ fn under_a_memory_limit_the_catalogue_picks_what_runs_and_judges_its_fit_on_the_
 }
 
 #[test]
+fn a_sets_full_size_counts_each_chosen_file_once_and_keeps_the_remaining_download_separate() {
+    let _language = crate::i18n::test_language("en");
+    let loaded = store().current();
+    let doc = loaded.doc;
+    let runs = Engines(&[], &[]);
+    let view = |disk: &dyn Disk| overview(store().current(), Default::default(), 24 * GIB, disk, &runs, &|_| None);
+    let main_set = |overview: super::view::Overview| overview.sets.into_iter().find(|set| set.id == "qwen-image-21").unwrap();
+
+    let empty = view(&Lengths::default());
+    let members = &doc.set("qwen-image-21").unwrap().families;
+    let member_files: Vec<_> = empty.families.iter().filter(|family| members.contains(&family.id))
+        .flat_map(|family| family.files.iter().cloned()).collect();
+    let unique: HashMap<_, _> = member_files.iter().map(|file| (file.id.as_str(), file.bytes)).collect();
+    assert_eq!(unique.len(), 6);
+    assert!(member_files.len() > unique.len(), "the encoder, projector and decoders must be shared");
+    let total: u64 = unique.values().sum();
+    let install = sets::plan(&member_files, None, false);
+    assert_eq!(install.bytes, total);
+
+    let empty = main_set(empty);
+    assert_eq!((empty.total_bytes, empty.missing_bytes, empty.files_on_disk), (Some(total), total, 0));
+    assert_eq!(serde_json::to_value(&empty).unwrap()["total_bytes"].as_u64(), Some(total));
+
+    let shared = "image-vae-qwen-image-21";
+    let partial = main_set(view(&Lengths::with(doc, &[shared])));
+    assert_eq!((partial.total_bytes, partial.missing_bytes, partial.files_on_disk), (Some(total), total - unique[shared], 1));
+    assert!(!partial.complete);
+
+    let ids: Vec<_> = install.ids.iter().map(String::as_str).collect();
+    let installed = main_set(view(&Lengths::with(doc, &ids)));
+    assert_eq!((installed.total_bytes, installed.missing_bytes, installed.files_on_disk), (Some(total), 0, 6));
+    assert!(installed.complete);
+    assert_eq!(serde_json::to_value(&installed).unwrap().get("unrecognised_text"), Some(&serde_json::Value::Null));
+
+    let file = doc.file(shared).unwrap();
+    let mut wrong_length = Lengths::with(doc, &ids);
+    wrong_length.0.insert(file.dest.clone(), 1);
+    let mut wrong_hash = Lengths::with(doc, &ids);
+    wrong_hash.1.insert(file.dest.clone(), "0".repeat(64));
+    for disk in [&wrong_length, &wrong_hash] {
+        let blocked = main_set(view(disk));
+        assert_eq!((blocked.total_bytes, blocked.missing_bytes, blocked.files_on_disk), (Some(total), 0, 6));
+        let message = t!("families-unrecognised-file", files = file.dest.clone());
+        assert_eq!(serde_json::to_value(&blocked).unwrap()["unrecognised_text"].as_str(), Some(message.as_str()));
+    }
+}
+
+#[test]
 fn a_set_that_will_not_run_is_never_the_one_recommended_and_says_why() {
     let doc = shipped();
     let nothing = Lengths::default();

@@ -104,11 +104,14 @@ pub(crate) struct SetView {
     pub(crate) recommended: bool,
     /// The best fit among the set's models; none when none of them lists files.
     pub(crate) fit: Option<Fit>,
+    /// Size of the chosen model files, each once. None if a member has no installable file list.
+    pub(crate) total_bytes: Option<u64>,
     pub(crate) files_total: usize,
     pub(crate) files_on_disk: usize,
     pub(crate) complete: bool,
     pub(crate) missing: Vec<PartFile>,
     pub(crate) missing_bytes: u64,
+    pub(crate) unrecognised_text: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -244,6 +247,10 @@ fn set(doc: &Doc, set: &Set, families: &[FamilyView], recommended: Option<&str>,
     let members: Vec<&FamilyView> = set.families.iter().filter_map(|id| families.iter().find(|family| &family.id == id)).collect();
     let files = sets::union(members.iter().map(|family| family.files.clone()));
     let lacking = missing(&files);
+    let unrecognised: Vec<&str> = files.iter()
+        .filter(|file| file.presence == Presence::Unrecognised)
+        .map(|file| file.file.as_str())
+        .collect();
     let order = |fit: &Fit| match fit {
         Fit::Fits => 4,
         Fit::FitsWithSwap => 3,
@@ -262,10 +269,13 @@ fn set(doc: &Doc, set: &Set, families: &[FamilyView], recommended: Option<&str>,
         wont_run: members.iter().filter(|family| family.compat.state != compat::State::Works).map(|family| family.id.clone()).collect(),
         recommended: recommended == Some(set.id.as_str()),
         fit: members.iter().filter_map(|family| family.pick.as_ref().map(|pick| pick.fit)).max_by_key(order),
+        total_bytes: (!files.is_empty() && members.len() == set.families.len() && members.iter().all(|family| !family.files.is_empty()))
+            .then(|| files.iter().map(|file| file.bytes).sum()),
         files_total: files.len(),
         files_on_disk: on_disk(&files),
         complete: !files.is_empty() && lacking.is_empty(),
         missing_bytes: lacking.iter().map(|file| file.bytes).sum(),
+        unrecognised_text: (!unrecognised.is_empty()).then(|| t!("families-unrecognised-file", files = unrecognised.join(", "))),
         missing: lacking,
     }
 }

@@ -39,8 +39,20 @@ export type FamilyView = {
 export type SetView = {
   id: string; name: string; role: string; role_text: string; families: string[]; for_gb: { from: number; with_swap_from: number };
   compat: Compat; wont_run: string[]; recommended: boolean; fit: Fit | null;
+  total_bytes?: number | null; // Older servers omit this field; null means the set is not fully listed.
   files_total: number; files_on_disk: number; complete: boolean; missing: PartFile[]; missing_bytes: number;
+  unrecognised_text?: string | null;
 };
+
+export function setSizes(set: { total_bytes?: number | null; missing_bytes: number; complete: boolean; unrecognised_text?: string | null }) {
+  const { total_bytes, missing_bytes, unrecognised_text } = set;
+  const total = typeof total_bytes === "number" && Number.isSafeInteger(total_bytes) && total_bytes > 0 ? total_bytes : null;
+  const missing = (total_bytes === undefined || total !== null) && Number.isSafeInteger(missing_bytes)
+    && (missing_bytes > 0 || (missing_bytes === 0 && set.complete && unrecognised_text === null))
+    && (total === null || missing_bytes <= total) ? missing_bytes : null;
+  return { total, missing, blockedText: unrecognised_text };
+}
+
 export type FormatView = { id: FormatId; text: string };
 export type Overview = {
   schema_version: number; revision: number; updated: string | null; origin: "shipped" | "fetched"; checked_at: number | null;
