@@ -1,4 +1,5 @@
 import type { ParseKeys } from "i18next";
+import type { SaveStatus } from "../components/projects/autosave";
 
 /** What the status line is told; a part nothing reports yet is absent and gets no chip. */
 export type StatusFacts = {
@@ -18,6 +19,12 @@ export type StatusFacts = {
   gallery?: number;
 };
 
+export function autosaveOf(project: { current: object | null; status: SaveStatus; conflict: object | null }): StatusFacts["autosave"] {
+  if (!project.current) return undefined;
+  if (project.conflict || project.status === "conflict" || project.status === "failed") return "failed";
+  return project.status === "saved" ? "saved" : "saving";
+}
+
 export type ChipTone = "plain" | "work" | "warn" | "bad";
 export type ChipId = "connection" | "device" | "runMode" | "model" | "queue" | "gallery" | "autosave" | "notices";
 /** Where a click on the chip leads; absent: the chip only tells. */
@@ -33,8 +40,7 @@ export type Chip = {
 const GIB = 1024 ** 3;
 const DEVICE_NAMES: Record<string, string> = { gpu: "GPU (CUDA)", vulkan: "Vulkan", cpu: "CPU" };
 
-/** The chips of the status line, left to right. Nothing is said about what is normal: a lost connection, a waiting
- * queue, a failed save and unseen errors get a chip, their quiet states do not. */
+/** A lost connection takes the whole line. An empty queue and a fully seen journal get no chips. */
 export function chipsOf(facts: StatusFacts): Chip[] {
   if (!facts.online) return [{ id: "connection", tone: "bad", key: "frame.chip.offline", action: "retry" }];
   const chips: Chip[] = [];

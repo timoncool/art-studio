@@ -2,12 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ParseKeys } from "i18next";
 import { api, SELECTION_CHANGED, slot } from "../../lib/api";
-import { frameApi, type EnginesStatus, type QueueState } from "../../lib/art";
+import { art, frameApi, type EnginesStatus, type QueueState } from "../../lib/art";
 import { useFrame } from "../../lib/frame";
-import { JOBS_CHANGED, SETTINGS_CHANGED, useChanged } from "../../lib/mcpBridge";
-import { chipsOf, type Chip, type ChipAction, type ChipId, type ChipTone } from "../../lib/statusChips";
+import { JOBS_CHANGED, SETTINGS_CHANGED, WORKS_CHANGED, useChanged } from "../../lib/mcpBridge";
+import { autosaveOf, chipsOf, type Chip, type ChipAction, type ChipId, type ChipTone } from "../../lib/statusChips";
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
+import { useProjects } from "../projects/projectStore";
 
 const POLL_MS = 5000;
 
@@ -61,6 +62,8 @@ export default function StatusChips({ ready = true }: { ready?: boolean }) {
   const { t } = useTranslation();
   const [read, setRead] = useState<Read>({ online: true, engines: null, queue: null });
   const [setup, setSetup] = useState<Setup | null>(null);
+  const [gallery, setGallery] = useState<number>();
+  const autosave = useProjects(autosaveOf);
   const models = useCreate((s) => s.models);
   const seenAt = useFrame((s) => s.journalSeenAt);
   const unseenErrors = useStore((s) => s.activities.filter((line) => line.kind === "error" && line.t > seenAt).length);
@@ -92,6 +95,26 @@ export default function StatusChips({ ready = true }: { ready?: boolean }) {
   useChanged(JOBS_CHANGED, () => void load());
   useChanged(SETTINGS_CHANGED, () => void loadDevice());
 
+  const galleryAsked = useRef(0);
+  const loadGallery = useCallback(async () => {
+    const mine = ++galleryAsked.current;
+    try {
+      const page = await art.works({ limit: 1, facets: true }, true);
+      if (mine === galleryAsked.current) setGallery(page.facets?.total);
+    } catch (problem) {
+      if (mine !== galleryAsked.current) return;
+      setGallery(undefined);
+      if (!(problem instanceof TypeError)) console.error("[ERROR] the gallery count could not be read:", problem);
+    }
+  }, []);
+  const galleryReady = ready && read.online;
+  useEffect(() => {
+    if (!galleryReady) return;
+    void loadGallery();
+    return () => { galleryAsked.current += 1; };
+  }, [galleryReady, loadGallery]);
+  useChanged(WORKS_CHANGED, () => { if (galleryReady) void loadGallery(); });
+
   const held = read.engines?.loaded ?? null;
   const card = held ? models.find((model) => model.id === held.set) ?? models.find((model) => model.family === held.family) : undefined;
   const chips = chipsOf({
@@ -100,6 +123,8 @@ export default function StatusChips({ ready = true }: { ready?: boolean }) {
     runMode: setup?.runMode ?? null,
     loaded: held ? { name: card?.name ?? held.set, vramBytes: held.vram_bytes } : null,
     queue: ready ? read.queue : null,
+    gallery: ready ? gallery : undefined,
+    autosave: ready ? autosave : undefined,
     unseenErrors: ready ? unseenErrors : 0,
   });
   const act = (action: ChipAction) => {

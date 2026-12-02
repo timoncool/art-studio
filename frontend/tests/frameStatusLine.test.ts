@@ -15,12 +15,25 @@ const snapshot: HwSnapshot = {
 type Answers = { selection: Record<string, string>; loaded: unknown; queue: unknown; down: boolean; broken: boolean; hardware: HwSnapshot };
 const answers: Answers = { selection: { local_backend: "gpu" }, loaded: null, queue: { paused: false, running: null, cancelling: false, waiting: 0, removed: 0 }, down: false, broken: false, hardware: snapshot };
 const asked: string[] = [];
+const worksQueries: string[] = [];
+const worksReplies: Promise<Response>[] = [];
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const worksReply = (total?: number) => json({ works: [{ id: "only-one-in-page" }], next: 1, facets: total === undefined ? undefined : { total } });
+const deferWorks = () => {
+  let resolve!: (response: Response) => void;
+  worksReplies.push(new Promise<Response>((accept) => { resolve = accept; }));
+  return resolve;
+};
 
 vi.stubGlobal("fetch", async (input: string) => {
-  const path = new URL(input, "http://x.test").pathname;
+  const url = new URL(input, "http://x.test");
+  const path = url.pathname;
   asked.push(path);
   if (answers.down) throw new TypeError("Failed to fetch");
-  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  if (path === "/works") {
+    worksQueries.push(url.search);
+    return worksReplies.shift() ?? worksReply();
+  }
   if (answers.broken && path === "/queue") return json({ error: "boom", detail: "the queue is broken" }, 500);
   if (path === "/engine/settings") return json({ selection: answers.selection, choices: { local_backend: [], run_mode: [] }, version: "0" });
   if (path === "/engines") return json({ engines: [], loaded: { busy: false, loaded: answers.loaded } });
@@ -33,6 +46,12 @@ const { default: StatusChips } = await import("../src/components/shell/StatusChi
 const { default: ResourceMonitor } = await import("../src/components/ResourceMonitor");
 const { useFrame } = await import("../src/lib/frame");
 const { useStore } = await import("../src/store");
+const { useProjects } = await import("../src/components/projects/projectStore");
+const { default: KeysChip } = await import("../src/components/shell/KeysChip");
+const { WORKS_CHANGED } = await import("../src/lib/mcpBridge");
+
+const project = (id: string) => ({ id, name: id, revision: 1, pinned: false, boards: [] });
+const worksChanged = (deleted = false) => window.dispatchEvent(new CustomEvent(WORKS_CHANGED, { detail: { changed: "works", work: "new-work", deleted } }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -55,6 +74,9 @@ const chips = () => Array.from(document.querySelectorAll("[data-chip]")).map((ch
 beforeEach(() => {
   Object.assign(answers, { selection: { local_backend: "gpu" }, loaded: null, queue: { paused: false, running: null, cancelling: false, waiting: 0, removed: 0 }, down: false, broken: false, hardware: snapshot });
   asked.length = 0;
+  worksQueries.length = 0;
+  worksReplies.length = 0;
+  useProjects.setState({ current: null, status: "saved", conflict: null, failure: null });
   localStorage.removeItem("fl:monitor:on");
   useStore.setState({ activities: [], section: "create", overlay: null });
 });
@@ -98,8 +120,84 @@ describe("the status line from the service's answers", () => {
   it("keeps the setup line focused on the device and model", async () => {
     answers.loaded = { engine: "sdcpp", set: "flux3-klein-q4", family: "flux3", vram_bytes: 6.5 * GIB, idle_seconds: 4 };
     answers.queue = { paused: true, waiting: 3 };
+    useProjects.setState({ current: project("first") });
     await mount(createElement(StatusChips, { ready: false }));
+    await act(async () => { worksChanged(); });
+    expect(worksQueries).toEqual([]);
     expect(chips()).toEqual(["device: GPU (CUDA)", "model: flux3-klein-q4 · 6.5 GB"]);
+  });
+
+  it("reads the global total and refreshes it after works are added or deleted", async () => {
+    answers.queue = { paused: false, waiting: 3 };
+    useProjects.setState({ current: project("first") });
+    worksReplies.push(Promise.resolve(worksReply(7)));
+    await mount(createElement("footer", null, createElement(StatusChips), createElement(KeysChip)));
+    const [queueButton, galleryButton, keysButton] = document.querySelectorAll<HTMLButtonElement>("footer button");
+    const keysText = keysButton.textContent;
+    expect(chips()).toEqual(["device: GPU (CUDA)", "queue: queue 3", "gallery: gallery 7", "autosave: saved"]);
+
+    worksReplies.push(Promise.resolve(worksReply(8)));
+    await act(async () => { worksChanged(); });
+    expect(galleryButton.textContent).toBe("gallery 8");
+
+    worksReplies.push(Promise.resolve(worksReply(7)));
+    await act(async () => { worksChanged(true); });
+    expect(galleryButton.textContent).toBe("gallery 7");
+    expect(worksQueries).toEqual(Array(3).fill("?limit=1&facets=1"));
+    expect(asked.filter((path) => path === "/queue")).toHaveLength(1);
+    expect(queueButton.textContent).toBe("queue 3");
+    expect(document.querySelector("footer > button")).toBe(keysButton);
+    expect(keysButton.textContent).toBe(keysText);
+
+    await act(async () => { galleryButton.click(); });
+    expect(useStore.getState().section).toBe("library");
+  });
+
+  it("accepts zero, ignores older replies and drops the count when the latest read fails or has no facets", async () => {
+    const older = deferWorks();
+    const newer = deferWorks();
+    await mount();
+    await act(async () => { worksChanged(); });
+    await act(async () => { newer(worksReply(0)); });
+    expect(chips()).toContain("gallery: gallery 0");
+    await act(async () => { older(worksReply(7)); });
+    expect(chips()).toContain("gallery: gallery 0");
+
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    worksReplies.push(Promise.resolve(json({ error: "boom", detail: "the gallery is broken" }, 500)));
+    await act(async () => { worksChanged(); });
+    expect(chips()).toEqual(["device: GPU (CUDA)"]);
+    expect(logged).toHaveBeenCalledWith("[ERROR] the gallery count could not be read:", expect.any(Error));
+    worksReplies.push(Promise.resolve(worksReply(9)), Promise.resolve(worksReply()));
+    await act(async () => { worksChanged(); });
+    expect(chips()).toContain("gallery: gallery 9");
+    await act(async () => { worksChanged(); });
+    expect(chips()).toEqual(["device: GPU (CUDA)"]);
+  });
+
+  it("shows only the current project's autosave state", async () => {
+    await mount();
+    expect(chips()).toEqual(["device: GPU (CUDA)"]);
+    const state = async (patch: Partial<ReturnType<typeof useProjects.getState>>) => {
+      await act(async () => { useProjects.setState(patch); });
+    };
+    await state({ current: project("first"), status: "pending" });
+    expect(chips()).toContain("autosave: saving…");
+    await state({ status: "saving" });
+    expect(chips()).toContain("autosave: saving…");
+    await state({ status: "saved" });
+    expect(chips()).toContain("autosave: saved");
+    await state({ status: "failed", failure: "cannot write first" });
+    expect(chips()).toContain("autosave: not saved");
+
+    await state({ current: project("second"), status: "saved", failure: null });
+    expect(chips()).toContain("autosave: saved");
+    await state({ status: "pending", conflict: { revision: 2, changedBy: null } });
+    expect(chips()).toContain("autosave: not saved");
+    await state({ status: "conflict", conflict: null });
+    expect(chips()).toContain("autosave: not saved");
+    await state({ current: null });
+    expect(chips()).toEqual(["device: GPU (CUDA)"]);
   });
 
   it("leads from the queue chip to the queue", async () => {
