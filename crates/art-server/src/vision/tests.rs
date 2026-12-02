@@ -333,3 +333,158 @@ fn no_live_graphs_does_not_implicitly_enable_the_fixture() {
     assert!(live.status().capabilities.text);
     assert_eq!(live.text(&library, &source, "cat").unwrap_err().code, "vision_unavailable");
 }
+
+#[cfg(any(unix, windows))]
+fn depth_link_tempdir() -> tempfile::TempDir {
+    let base = std::env::temp_dir();
+    #[cfg(windows)]
+    let base = {
+        use std::path::{Component, Path, PathBuf, Prefix};
+
+        // cmd.exe can discard a UNC working directory before running mklink.
+        let is_local_drive = |path: &Path| {
+            path.is_absolute()
+                && matches!(path.components().next(), Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::Disk(_)))
+                && matches!(std::fs::canonicalize(path).unwrap().components().next(),
+                    Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::VerbatimDisk(_)))
+        };
+        if is_local_drive(&base) {
+            base
+        } else {
+            let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("junction fixture requires a local directory"));
+            assert!(is_local_drive(&local), "junction fixture requires a local drive: {}", local.display());
+            local
+        }
+    };
+    tempfile::Builder::new().prefix("depth-cache %TEMP% & ").tempdir_in(base).unwrap()
+}
+
+#[cfg(any(unix, windows))]
+fn link_depth_fixture(project: &std::path::Path, target: &std::path::Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, project.join("vision")).unwrap();
+    #[cfg(windows)]
+    {
+        let output = std::process::Command::new("cmd.exe")
+            .current_dir(project)
+            .args(["/D", "/C", "mklink", "/J", "vision"])
+            .arg(target)
+            .output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    }
+    assert_eq!(
+        std::fs::canonicalize(project.join("vision")).unwrap(),
+        std::fs::canonicalize(project.join(target)).unwrap(),
+    );
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn depth_cache_rejects_a_linked_project_directory_before_read() {
+    use std::{fs, path::Path};
+    let root = depth_link_tempdir();
+    let project = root.path().join("selected");
+    let other = root.path().join("independent");
+    fs::create_dir(&project).unwrap();
+    fs::create_dir(&other).unwrap();
+    let cache = DepthCache::default();
+    let key = blake3::hash(b"same image and backend");
+    let size = (2, 1);
+    let bytes = depth_png(DepthScores {
+        grid: Grid { width: 2, height: 1, values: vec![0.0, 1.0] },
+        near_is_high: true,
+    }, size).unwrap();
+    assert_eq!(cache.get(&other, key, size, || Ok(bytes.clone())).unwrap(), (bytes.clone(), false));
+    let foreign = other.join("vision");
+    link_depth_fixture(&project, &Path::new("..").join("independent").join("vision"));
+    let error = cache.get(&project, key, size, || panic!("invalid cache must not render")).unwrap_err();
+    assert_eq!(error.code, "vision_failed");
+    assert_eq!(error.detail, "depth cache directory");
+    assert_eq!(cache.get(&other, key, size, || panic!("independent cache must still hit")).unwrap(), (bytes, true));
+    assert_eq!(fs::read_dir(&foreign).unwrap().count(), 1);
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn depth_cache_revalidates_a_directory_that_changes_during_render() {
+    use std::{fs, path::Path};
+    let root = depth_link_tempdir();
+    let project = root.path().join("selected");
+    let other = root.path().join("independent");
+    fs::create_dir(&project).unwrap();
+    fs::create_dir(&other).unwrap();
+    let result = DepthCache::default().get(&project, blake3::hash(b"rendered"), (2, 1), || {
+        link_depth_fixture(&project, &Path::new("..").join("independent"));
+        Ok(vec![1, 2, 3])
+    });
+    assert_eq!(result.unwrap_err().detail, "depth cache directory");
+    assert_eq!(fs::read_dir(&other).unwrap().count(), 0);
+}
+
+#[cfg(windows)]
+#[test]
+fn depth_cache_accepts_case_equivalent_directory_and_entry_names() {
+    use std::fs;
+    let project = tempfile::tempdir().unwrap();
+    let directory = project.path().join("Vision");
+    fs::create_dir(&directory).unwrap();
+    let cache = DepthCache::default();
+    let key = blake3::hash(b"case-equivalent entry");
+    let size = (2, 1);
+    let bytes = depth_png(DepthScores {
+        grid: Grid { width: 2, height: 1, values: vec![0.0, 1.0] },
+        near_is_high: true,
+    }, size).unwrap();
+    assert_eq!(cache.get(project.path(), key, size, || Ok(bytes.clone())).unwrap(), (bytes.clone(), false));
+
+    let filename = format!("depth-v1-{}.png", key.to_hex());
+    let original = directory.join(&filename);
+    assert_eq!(fs::read(&original).unwrap(), bytes);
+    fs::remove_file(original).unwrap();
+    let uppercase = directory.join(filename.to_ascii_uppercase());
+    fs::write(uppercase, &bytes).unwrap();
+    let hit = cache.get(project.path(), key, size, || panic!("case-equivalent cache must hit")).unwrap();
+    assert_eq!(hit, (bytes, true));
+}
+
+#[test]
+fn depth_cache_rejects_broken_entries_without_staging() {
+    use std::fs;
+    let root = tempfile::tempdir().unwrap();
+    let directory = root.path().join("vision");
+    fs::create_dir(&directory).unwrap();
+    let cache = DepthCache::default();
+    let key = blake3::hash(b"broken entry");
+    let path = directory.join(format!("depth-v1-{}.png", key.to_hex()));
+    let result = cache.get(root.path(), key, (2, 1), || {
+        fs::create_dir(&path).unwrap();
+        Ok(vec![1, 2, 3])
+    });
+    assert_eq!(result.unwrap_err().detail, "depth cache entry");
+    let error = cache.get(root.path(), key, (2, 1), || panic!("invalid entry must not render")).unwrap_err();
+    assert_eq!(error.code, "vision_failed");
+    assert_eq!(error.detail, "depth cache entry");
+    let entries: Vec<_> = fs::read_dir(directory).unwrap().map(|entry| entry.unwrap().path()).collect();
+    assert_eq!(entries, vec![path]);
+}
+
+#[cfg(unix)]
+#[test]
+fn depth_cache_never_publishes_to_a_sibling_entry_target() {
+    use std::fs;
+    let project = tempfile::tempdir().unwrap();
+    let directory = project.path().join("vision");
+    fs::create_dir(&directory).unwrap();
+    let sibling = directory.join("keep.png");
+    fs::write(&sibling, b"unchanged").unwrap();
+    let key = blake3::hash(b"linked entry");
+    let path = directory.join(format!("depth-v1-{}.png", key.to_hex()));
+    let result = DepthCache::default().get(project.path(), key, (2, 1), || {
+        std::os::unix::fs::symlink("keep.png", &path).unwrap();
+        Ok(vec![1, 2, 3])
+    });
+    assert_eq!(result.unwrap_err().detail, "depth cache entry");
+    assert_eq!(fs::read(&sibling).unwrap(), b"unchanged");
+    assert_eq!(fs::read_link(&path).unwrap(), std::path::Path::new("keep.png"));
+    assert_eq!(fs::read_dir(directory).unwrap().count(), 2);
+}
