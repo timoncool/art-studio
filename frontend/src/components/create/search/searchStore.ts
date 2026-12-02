@@ -52,19 +52,67 @@ function searchError(problem: unknown, kind: ReadKind): SearchError {
   };
 }
 
-async function readPage(query: WorksQuery, polled: boolean): Promise<WorksPage> {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isNonnegativeInteger(value: unknown): boolean {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+function invalidPage(field: string): never {
+  throw new ArtError("works_invalid_page", field, {});
+}
+
+function validateFacets(facets: unknown) {
+  if (!isRecord(facets)) invalidPage("facets");
+  if (!isNonnegativeInteger(facets.total)) invalidPage("facets.total");
+  for (const key of ["model", "operation", "project", "favorite", "disliked"] as const) {
+    const counts = facets[key];
+    if (!Array.isArray(counts)) invalidPage(`facets.${key}`);
+    for (const [index, entry] of counts.entries()) {
+      const field = `facets.${key}.${index}`;
+      if (!isRecord(entry)) invalidPage(field);
+      if (!isNonnegativeInteger(entry.count)) invalidPage(`${field}.count`);
+      const valueType = key === "favorite" || key === "disliked" ? "boolean" : "string";
+      if (typeof entry.value !== valueType && !(key === "project" && entry.value === null)) invalidPage(`${field}.value`);
+    }
+  }
+}
+
+async function readPage(query: WorksQuery, polled: boolean): Promise<WorksPage & { generation: number }> {
+  const generation = nextWorkMarkGeneration();
   const page = await art.works(query, polled);
+  if (!isRecord(page)) invalidPage("page");
+  if (!Array.isArray(page.works)) invalidPage("works");
   let previous = query.before ?? Infinity;
-  for (const { n } of page.works) {
-    if (!Number.isSafeInteger(n) || n <= 0 || n >= previous) {
-      throw new ArtError("works_invalid_cursor", `n=${n}, before=${previous}`, {});
+  for (const [index, work] of page.works.entries()) {
+    const field = `works.${index}`;
+    if (!isRecord(work)) invalidPage(field);
+    const { n } = work;
+    if (typeof n !== "number" || !Number.isSafeInteger(n) || n <= 0 || n >= previous) {
+      throw new ArtError("works_invalid_cursor", `${field}.n`, {});
+    }
+    for (const key of ["id", "prompt", "operation", "model"] as const) {
+      if (typeof work[key] !== "string") invalidPage(`${field}.${key}`);
+    }
+    for (const key of ["created_at", "width", "height", "seed"] as const) {
+      if (!isNonnegativeInteger(work[key])) invalidPage(`${field}.${key}`);
+    }
+    for (const key of ["parent", "task", "project"] as const) {
+      const value = work[key];
+      if (typeof value !== "string" && value !== null && !(key === "project" && value === undefined)) invalidPage(`${field}.${key}`);
+    }
+    for (const key of ["favorite", "disliked"] as const) {
+      if (typeof work[key] !== "boolean") invalidPage(`${field}.${key}`);
     }
     previous = n;
   }
   if (page.next !== null && (!page.works.length || page.next !== previous)) {
-    throw new ArtError("works_invalid_cursor", `next=${page.next}, last=${page.works.at(-1)?.n}`, {});
+    throw new ArtError("works_invalid_cursor", "next", {});
   }
-  return page;
+  if (page.facets !== undefined) validateFacets(page.facets);
+  return { ...page, generation };
 }
 
 function uniqueWorks(first: WorkSummary[], rest: WorkSummary[]): WorkSummary[] {
@@ -119,7 +167,6 @@ export function createWorksSearch({ alwaysOpen, onPage }: { alwaysOpen: boolean;
 
     const read = (kind: ReadKind, base: WorksQuery): Promise<boolean> => {
       const mine = ++requestId;
-      const readGeneration = nextWorkMarkGeneration();
       const marks = new Map<string, WorkMarks>();
       const current = get();
       const polled = kind === "refresh";
@@ -139,21 +186,23 @@ export function createWorksSearch({ alwaysOpen, onPage }: { alwaysOpen: boolean;
           return { error: { kind: "indexFailed", code: "works_missing_facets", detail: null } } as const;
         }
         const works = [...first.works];
+        const batches = [{ end: works.length, generation: first.generation }];
         let next = first.next;
         while (mine === requestId && next !== null) {
           if (revalidate ? boundary !== null && next <= boundary : works.length >= loaded) break;
           const remaining = loaded - works.length;
           const page = await readPage({ ...base, limit: remaining > 0 ? Math.min(MAX_PAGE_SIZE, remaining) : WORKS_PAGE_SIZE, before: next }, polled);
           works.push(...page.works);
+          batches.push({ end: works.length, generation: page.generation });
           next = page.next;
         }
         if (boundary !== null) {
           // A missing boundary row still divides the refreshed range from older results.
           const end = works.findLastIndex(({ n }) => n >= boundary) + 1;
           const older = end < works.length || next !== null;
-          return { works: works.slice(0, end), facets: first.facets, next: older ? boundary : null };
+          return { works: works.slice(0, end), facets: first.facets, next: older ? boundary : null, batches };
         }
-        return { works, facets: first.facets, next };
+        return { works, facets: first.facets, next, batches };
       };
       const done = readRange().then((page) => {
         if (mine !== requestId) return false;
@@ -170,7 +219,13 @@ export function createWorksSearch({ alwaysOpen, onPage }: { alwaysOpen: boolean;
           found: works, next: page.next, facets: page.facets ?? facets, phase: "ready", error: null,
           viewing: kind === "more" ? viewing : viewingAfter(viewing, found, works),
         });
-        if (mine === requestId) onPage?.(receivedWorks, readGeneration);
+        let start = 0;
+        for (const { end, generation } of page.batches) {
+          if (mine !== requestId) break;
+          onPage?.(receivedWorks.slice(start, end), generation);
+          start = end;
+          if (start >= receivedWorks.length) break;
+        }
         return true;
       }, (problem: unknown) => {
         return mine === requestId && fail(searchError(problem, kind));
