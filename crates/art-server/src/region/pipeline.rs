@@ -270,7 +270,8 @@ fn region_request(source: &Pixels, patch: &PatchArea, spec: &RegionSpec, model: 
     let cut = &patch.cut;
     let cropped = crop(source, cut)?;
     let (width, height) = cut.target;
-    let data = cropped.data.chunks_exact(4).flat_map(|pixel| pixel[..3].iter().copied()).collect();
+    let (rgba_pixels, _) = cropped.data.as_chunks::<4>();
+    let data = rgba_pixels.iter().flat_map(|&[r, g, b, _]| [r, g, b]).collect();
     let canonical = Pixels { width, height, channels: 3, data };
     let native = matches!(step, Step::NativeMask);
     let (operation, prompt) = if native { (Operation::Fill, options.prompt.clone()) } else { (Operation::Edit, marked_prompt(spec)) };
@@ -282,7 +283,8 @@ fn region_request(source: &Pixels, patch: &PatchArea, spec: &RegionSpec, model: 
         request.mask = Some(EngineMask { image: mask });
     } else {
         let mut marked = canonical.clone();
-        for (pixel, covered) in marked.data.chunks_exact_mut(3).zip(mask.data) {
+        let (marked_pixels, _) = marked.data.as_chunks_mut::<3>();
+        for (pixel, covered) in marked_pixels.iter_mut().zip(mask.data) {
             if covered != 0 {
                 pixel.copy_from_slice(&MARK);
             }
@@ -310,7 +312,8 @@ fn redraw_pixels(mut generated: Pixels, cut: &Cut, bounds: Rect) -> Result<Pixel
         if generated.data.len() != generated.width as usize * generated.height as usize * 3 {
             return Err(RegionError::failed("engine output: RGB byte count"));
         }
-        generated.data = generated.data.chunks_exact(3).flat_map(|pixel| [pixel[0], pixel[1], pixel[2], 255]).collect();
+        let (rgb_pixels, _) = generated.data.as_chunks::<3>();
+        generated.data = rgb_pixels.iter().flat_map(|&[r, g, b]| [r, g, b, 255]).collect();
         generated.channels = 4;
     }
     let fragment = uncrop(&generated, cut).map_err(|error| RegionError::failed(error.detail))?;
@@ -339,7 +342,8 @@ fn match_patch_colour(source: &Pixels, mut generated: Pixels, redraw: &Mask, pic
     // A flat source ring only supplies a mean; zero contrast gain would erase the generated subject.
     let background = background.ok_or_else(|| RegionError::too_small("area: redraw ring"))?;
     let shifts: [f64; 3] = std::array::from_fn(|channel| f64::from(background[channel]) - sums[channel] as f64 / f64::from(count));
-    for (pixel, &covered) in generated.data.chunks_exact_mut(4).zip(redraw.data()) {
+    let (generated_pixels, _) = generated.data.as_chunks_mut::<4>();
+    for (pixel, &covered) in generated_pixels.iter_mut().zip(redraw.data()) {
         if covered != 0 {
             for (channel, shift) in pixel.iter_mut().zip(shifts) {
                 *channel = (f64::from(*channel) + shift).round().clamp(0.0, 255.0) as u8;

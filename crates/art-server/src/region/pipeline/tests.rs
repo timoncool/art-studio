@@ -72,12 +72,14 @@ impl Engine for LadderEngine {
             assert!(request.mask.is_none());
             assert_eq!(request.references.len(), 1);
             let marked = &request.references[0].image;
-            for (pixel, note) in picture.data.chunks_exact_mut(3).zip(marked.data.chunks_exact(3)) {
-                if note == MARK {
-                    assert_ne!(&*pixel, &MARK, "mark must never be painted onto the canonical source");
+            let (picture_pixels, _) = picture.data.as_chunks_mut::<3>();
+            let (marked_pixels, _) = marked.data.as_chunks::<3>();
+            for (pixel, note) in picture_pixels.iter_mut().zip(marked_pixels) {
+                if *note == MARK {
+                    assert_ne!(*pixel, MARK, "mark must never be painted onto the canonical source");
                     pixel.copy_from_slice(&[64; 3]);
                 } else {
-                    assert_eq!(pixel, note, "unmarked reference is a copy of the source");
+                    assert_eq!(*pixel, *note, "unmarked reference is a copy of the source");
                 }
             }
         } else {
@@ -86,7 +88,8 @@ impl Engine for LadderEngine {
             assert!(mask.data.contains(&255));
             assert!(request.references.is_empty());
             if request.prompt == "two contrasting panes" {
-                for (index, (pixel, &covered)) in picture.data.chunks_exact_mut(3).zip(&mask.data).enumerate() {
+                let (picture_pixels, _) = picture.data.as_chunks_mut::<3>();
+                for (index, (pixel, &covered)) in picture_pixels.iter_mut().zip(&mask.data).enumerate() {
                     if covered != 0 {
                         let shade = if index % (request.width as usize) < request.width as usize / 2 { 125 } else { 210 };
                         pixel.fill(shade);

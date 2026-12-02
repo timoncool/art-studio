@@ -74,7 +74,8 @@ async fn http_and_mcp_queue_text_without_editing_the_source_or_project() {
     let original_project = std::fs::read(&project_file).unwrap();
     let mut work = library::tests::new_work("source", 7);
     let mut original = Pixels::filled(128, 128, 4, 64);
-    for (index, pixel) in original.data.chunks_exact_mut(4).enumerate() {
+    let (original_pixels, _) = original.data.as_chunks_mut::<4>();
+    for (index, pixel) in original_pixels.iter_mut().enumerate() {
         let alpha = if index % 2 == 0 { 0 } else { 255 };
         pixel.copy_from_slice(&[32, 64, 96, alpha]);
     }
@@ -174,7 +175,8 @@ async fn http_and_mcp_queue_text_without_editing_the_source_or_project() {
     let guide = library::read_pixels(&guide_path, 3).unwrap();
     assert!(mask.iter().step_by(2).any(|coverage| (1..255).contains(coverage)),
         "the guide test must include partially covered, fully transparent source pixels");
-    for (rgb, &coverage) in guide.data.chunks_exact(3).zip(&mask) {
+    let (guide_pixels, _) = guide.data.as_chunks::<3>();
+    for (rgb, &coverage) in guide_pixels.iter().zip(&mask) {
         for (&channel, source) in rgb.iter().zip([32u32, 64, 96]) {
             let expected = source + (255 - source) * u32::from(coverage) / 255;
             assert!(u32::from(channel).abs_diff(expected) <= 1, "{rgb:?}, {coverage}");
@@ -204,7 +206,9 @@ async fn http_and_mcp_queue_text_without_editing_the_source_or_project() {
     assert_eq!(redrawn.recipe["mask_input"], mask_id);
     let filled = library::read_pixels(&state.library.image(&redrawn.id).unwrap(), 4).unwrap();
     let mut changed_inside = false;
-    for ((before, after), &coverage) in original.data.chunks_exact(4).zip(filled.data.chunks_exact(4)).zip(&mask) {
+    let (original_pixels, _) = original.data.as_chunks::<4>();
+    let (filled_pixels, _) = filled.data.as_chunks::<4>();
+    for ((before, after), &coverage) in original_pixels.iter().zip(filled_pixels).zip(&mask) {
         if coverage == 0 {
             assert_eq!(after, before);
         } else if after != before {

@@ -24,12 +24,14 @@ fn shaping_aligns_both_lines_and_clips_to_the_canvas() {
     let right = raster(text).unwrap();
     assert_eq!(center.size(), (128, 96));
     assert_eq!(center.data()[95 * 128 + 127], 0);
-    assert!(left.data().chunks_exact(128).any(|row| row[0] != 0));
+    let (left_rows, _) = left.data().as_chunks::<128>();
+    assert!(left_rows.iter().any(|row| row[0] != 0));
     assert!(center.data().iter().any(|&coverage| (1..255).contains(&coverage)));
     assert!(center.data().contains(&255));
     for rows in [0..28, 30..62] {
         let first_ink = |mask: &Mask| {
-            mask.data().chunks_exact(128).skip(rows.start).take(rows.len())
+            let (mask_rows, _) = mask.data().as_chunks::<128>();
+            mask_rows.iter().skip(rows.start).take(rows.len())
                 .filter_map(|row| row.iter().position(|&coverage| coverage != 0)).min().unwrap()
         };
         assert!(first_ink(&left) < first_ink(&center) && first_ink(&center) < first_ink(&right));
