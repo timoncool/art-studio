@@ -1148,7 +1148,46 @@
     "search": {
       "field": "Rechercher dans le texte de la consigne",
       "placeholder": "Mots de la consigne",
-      "clear": "Effacer les mots"
+      "clear": "Effacer les mots",
+      "chips": "Filtres appliqués",
+      "removeChip": "Retirer le filtre {{name}}",
+      "reset": "Réinitialiser les filtres",
+      "chip": {
+        "liked": "Aimé",
+        "disliked": "Non aimé",
+        "today": "Aujourd’hui",
+        "week": "7 jours",
+        "month": "30 jours",
+        "allWorks": "Toutes les œuvres"
+      },
+      "group": {
+        "rating": "Évaluation",
+        "model": "Modèle",
+        "operation": "Action",
+        "when": "Date",
+        "project": "Projet"
+      },
+      "rating": {
+        "any": "Toutes",
+        "liked": "Aimé",
+        "disliked": "Non aimé"
+      },
+      "when": {
+        "all": "Toutes les dates",
+        "today": "Aujourd’hui",
+        "week": "7 jours",
+        "month": "30 jours"
+      },
+      "more": "Voir {{formatted}} de plus",
+      "less": "Voir moins",
+      "thisProject": "Ce projet « {{name}} »",
+      "allWorks": "Toutes les œuvres",
+      "operationLabels": {
+        "add": "Ajout",
+        "remove": "Suppression",
+        "replace": "Remplacement"
+      },
+      "unknownOperation": "Action inconnue ({{id}})"
     },
     "feed": {
       "madeFrom": "Créée à partir d'une autre image",

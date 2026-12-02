@@ -1134,7 +1134,46 @@
     "search": {
       "field": "搜索提示词文本",
       "placeholder": "提示词中的文字",
-      "clear": "清除文字"
+      "clear": "清除文字",
+      "chips": "已应用的筛选条件",
+      "removeChip": "移除筛选条件 {{name}}",
+      "reset": "重置筛选条件",
+      "chip": {
+        "liked": "喜欢",
+        "disliked": "不喜欢",
+        "today": "今天",
+        "week": "7 天",
+        "month": "30 天",
+        "allWorks": "所有作品"
+      },
+      "group": {
+        "rating": "评价",
+        "model": "模型",
+        "operation": "操作",
+        "when": "时间",
+        "project": "项目"
+      },
+      "rating": {
+        "any": "不限",
+        "liked": "喜欢",
+        "disliked": "不喜欢"
+      },
+      "when": {
+        "all": "全部时间",
+        "today": "今天",
+        "week": "7 天",
+        "month": "30 天"
+      },
+      "more": "再显示 {{formatted}} 项",
+      "less": "收起",
+      "thisProject": "此项目「{{name}}」",
+      "allWorks": "所有作品",
+      "operationLabels": {
+        "add": "添加",
+        "remove": "移除",
+        "replace": "替换"
+      },
+      "unknownOperation": "未知操作（{{id}}）"
     },
     "feed": {
       "madeFrom": "由另一张图片生成",
