@@ -7,6 +7,7 @@
 //! `portable.flag` marker next to the exe) has no fallback: an unwritable folder is an explicit error.
 
 use std::fs;
+use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 pub const DATA_DIRECTORY_NAME: &str = "Art Studio";
@@ -41,15 +42,10 @@ pub fn is_portable() -> bool {
 
 /// Реальная запись и удаление пробного файла: права каталога по атрибутам не определить.
 pub fn directory_is_writable(dir: &Path) -> bool {
-    if fs::create_dir_all(dir).is_err() {
-        return false;
-    }
-    let probe = dir.join(".write-probe");
-    if fs::write(&probe, b"").is_err() {
-        return false;
-    }
-    let _ = fs::remove_file(&probe);
-    true
+    fs::create_dir_all(dir)
+        .and_then(|()| tempfile::NamedTempFile::new_in(dir))
+        .and_then(|probe| probe.close())
+        .is_ok()
 }
 
 /// Каталог данных при установленной/портативной раскладке. Чистая функция: все входы явные.
@@ -86,8 +82,34 @@ pub fn choose_data_directory(
     Ok(data)
 }
 
-/// Копирует файл, если его нет в приёмнике, размер другой или источник новее. Ошибка копирования —
-/// явная: без поставляемого фронта и VC++-рантайма студия всё равно не заработает.
+fn same_contents(src: &Path, dst: &Path) -> io::Result<bool> {
+    let dest = match fs::File::open(dst) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    let source = fs::File::open(src)?;
+    if source.metadata()?.len() != dest.metadata()?.len() {
+        return Ok(false);
+    }
+    let mut source = BufReader::new(source);
+    let mut dest = BufReader::new(dest);
+    loop {
+        let left = source.fill_buf()?;
+        let right = dest.fill_buf()?;
+        let n = left.len().min(right.len());
+        if n == 0 {
+            return Ok(left.is_empty() && right.is_empty());
+        }
+        if left[..n] != right[..n] {
+            return Ok(false);
+        }
+        source.consume(n);
+        dest.consume(n);
+    }
+}
+
+/// Packaged files may have reproducible timestamps that predate the user's last upgrade.
 fn copy_tree_if_changed(src: &Path, dst: &Path) -> Result<(), String> {
     fs::create_dir_all(dst).map_err(|e| format!("{}: {e}", dst.display()))?;
     let entries = fs::read_dir(src).map_err(|e| format!("{}: {e}", src.display()))?;
@@ -100,19 +122,13 @@ fn copy_tree_if_changed(src: &Path, dst: &Path) -> Result<(), String> {
             copy_tree_if_changed(&from, &to)?;
             continue;
         }
-        let up_to_date = match fs::metadata(&to) {
-            Ok(existing) => {
-                existing.len() == meta.len()
-                    && match (existing.modified(), meta.modified()) {
-                        (Ok(d), Ok(s)) => d >= s,
-                        _ => false,
-                    }
-            }
-            Err(_) => false,
-        };
-        if !up_to_date {
-            fs::copy(&from, &to)
+        if !same_contents(&from, &to).map_err(|e| format!("{} <-> {}: {e}", from.display(), to.display()))? {
+            let staged = tempfile::NamedTempFile::new_in(dst)
+                .map_err(|e| format!("{}: {e}", dst.display()))?
+                .into_temp_path();
+            fs::copy(&from, &staged)
                 .map_err(|e| format!("{} -> {}: {e}", from.display(), to.display()))?;
+            staged.persist(&to).map_err(|e| format!("{}: {e}", to.display()))?;
         }
     }
     Ok(())
@@ -281,9 +297,11 @@ mod tests {
     #[test]
     fn writable_directory_is_kept() {
         let exe = scratch("writable");
+        fs::write(exe.join(".write-probe"), b"already here").unwrap();
         let chosen = choose_data_directory(&exe, false, None).unwrap();
         assert_eq!(chosen, exe);
-        assert!(!exe.join(".write-probe").exists());
+        assert_eq!(fs::read(exe.join(".write-probe")).unwrap(), b"already here");
+        assert_eq!(fs::read_dir(&exe).unwrap().count(), 1);
         let _ = fs::remove_dir_all(&exe);
     }
 
@@ -338,7 +356,12 @@ mod tests {
         // downloaded file next to bundled ones survives
         fs::write(data.join("models/engine/engine.dll"), b"downloaded").unwrap();
         fs::write(exe.join("models/engine/VCRUNTIME140.dll"), b"second").unwrap();
+        let index = exe.join("frontend/dist/index.html");
+        fs::write(&index, b"next").unwrap();
+        fs::File::options().write(true).open(index).unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000)).unwrap();
         stage_bundled_resources(&exe, &data).unwrap();
+        assert_eq!(fs::read(data.join("frontend/dist/index.html")).unwrap(), b"next");
         assert_eq!(fs::read(data.join("models/engine/VCRUNTIME140.dll")).unwrap(), b"second");
         assert_eq!(fs::read(data.join("models/engine/engine.dll")).unwrap(), b"downloaded");
         let _ = fs::remove_dir_all(&base);
