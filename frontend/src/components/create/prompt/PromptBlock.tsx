@@ -15,7 +15,7 @@ import { replaceWith as replace, takeBack } from "./replace";
 import FrameCard from "./FrameCard";
 import GuidePanel from "./GuidePanel";
 import HistoryPanel from "./HistoryPanel";
-import PromptField from "./PromptField";
+import PromptField, { PromptBudget } from "./PromptField";
 import { usePromptUi } from "./promptUi";
 import { usePromptHistory } from "../../projects/historyStore";
 import { usePromptTools } from "./usePromptTools";
@@ -56,7 +56,7 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
   const guideButton = useRef<HTMLButtonElement>(null);
   const historyButton = useRef<HTMLButtonElement>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const { wildcards, avoid, guidance } = usePromptTools(model, mode, value);
+  const { wildcards, avoid } = usePromptTools(model, mode, value);
   const stylesOpen = useStyle((s) => s.picker);
   const chosenCount = useStyle((s) => s.chosen.length);
   const queuing = useStyle((s) => s.queuing);
@@ -174,6 +174,7 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
       </div>
       {view === "frame" && <FrameCard value={value} onChange={fromCard} />}
       <PromptField boxRef={boxRef} value={value} onChange={onChange} placeholder={placeholder} wildcards={wildcards.names} fault={fault?.field === "prompt" ? fault : null} />
+      {model && <PromptBudget model={model} value={value} />}
       {fault && <FaultNote fault={fault} action={{ label: t(syntaxFix(fault.field).words.key), run: syntaxFix(fault.field).run }} />}
       {failure && <FaultNote fault={failure} what={t("prompts.problem.unchecked", { detail: failure.detail })} why={t("prompts.fix.other")} action={{ label: t("prompts.fix.recheck"), run: () => useVariants.getState().retry() }} />}
       {wildcards.failure && (
@@ -212,7 +213,7 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
       {historyOpen && <HistoryPanel anchor={historyButton} onClose={() => setHistoryOpen(false)} onUse={replaceAll} />}
       {stylesOpen && <LazyPart floating onClose={closeStyles}><Picker anchor={stylesButton} onClose={closeStyles} /></LazyPart>}
       {variantsOpen && <LazyPart floating onClose={closeVariants}><VariantsPanel anchor={variantsButton} onClose={closeVariants} onUse={replaceAll} /></LazyPart>}
-      {eyeOpen && <LazyPart floating onClose={closeEye}><EyePanel anchor={eyeButton} model={model} avoidUsable={avoid.usable} guidance={guidance} onClose={closeEye} /></LazyPart>}
+      {eyeOpen && <LazyPart floating onClose={closeEye}><EyePanel anchor={eyeButton} model={model} onClose={closeEye} /></LazyPart>}
       {wildcardsOpen && <LazyPart floating onClose={closeWildcards}><WildcardsPanel anchor={wildcardsButton} onClose={closeWildcards} /></LazyPart>}
     </>
   );

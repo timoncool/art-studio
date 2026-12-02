@@ -245,6 +245,37 @@ async fn compose_variants_and_task_use_the_same_effective_guidance_for_negatives
 }
 
 #[tokio::test]
+async fn the_composed_length_sample_uses_the_text_that_is_sent_for_a_picture() {
+    let root = tempfile::tempdir().unwrap();
+    let app = app(root.path());
+    let (status, style) = call(&app, local("POST", "/prompts/styles", Some(json!({
+        "name": "Ink", "prompt": "ink {prompt}"
+    })))).await;
+    assert_eq!(status, StatusCode::OK, "{style}");
+    let (status, plain) = call(&app, local("POST", "/prompts/compose", Some(json!({
+        "model": "mock", "prompt": "kite # private note", "seed": 3
+    })))).await;
+    assert_eq!(status, StatusCode::OK, "{plain}");
+    assert_eq!(plain["prompt"], "kite");
+
+    // The form already inserts the enabled LoRA's trigger into the submitted prompt.
+    let mut recipe = json!({ "model": "mock", "prompt": "kite, iris # private note", "styles": [style["id"]], "seed": 3 });
+    let (status, composed) = call(&app, local("POST", "/prompts/compose", Some(recipe.clone()))).await;
+    assert_eq!(status, StatusCode::OK, "{composed}");
+    assert_eq!(composed["prompt"], "ink kite, iris");
+
+    recipe["width"] = json!(64);
+    recipe["height"] = json!(64);
+    recipe["steps"] = json!(1);
+    let (status, task) = call(&app, local("POST", "/tasks", Some(recipe))).await;
+    assert_eq!(status, StatusCode::OK, "{task}");
+    let work = work_of_job(&app, task["units"][0]["job_id"].as_str().unwrap()).await;
+    let (status, kept) = call(&app, local("GET", &format!("/works/{work}"), None)).await;
+    assert_eq!(status, StatusCode::OK, "{kept}");
+    assert_eq!(kept["recipe"]["prompt"], composed["prompt"]);
+}
+
+#[tokio::test]
 async fn replaying_a_resolved_recipe_omits_its_negative_at_cfg_one_without_changing_the_source() {
     let root = tempfile::tempdir().unwrap();
     let app = app(root.path());

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelCard } from "../src/lib/art";
 import { formRecipe, useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
 import {
-  applyPreset, chooseAspect, chooseQuality, chooseSeedMode, fixSize, followAllDefault, followDefault, followLaunches, makeAllDefault, makeDefault, resetSettings, resetSize,
+  applyPreset, chooseAspect, chooseFamilySize, chooseQuality, chooseSeedMode, fixSize, followAllDefault, followDefault, followLaunches, makeAllDefault, makeDefault, resetSettings, resetSize,
   lockShownSeed, savePreset, setField, setLoop, stepCount, swapSides, takeSeed, toggleSizeLock,
 } from "../src/components/create/form/actions";
 import { examplesOf, MAX_EXAMPLES, useModelPick, viewOf } from "../src/components/create/modelPick";
@@ -13,7 +13,7 @@ import {
   changedFields, dropDefault, fieldsOf, guidanceWord, isChanged, isTuned, keepDefault, NO_SETTINGS, QUALITIES, qualityNow, qualityOf, qualitySteps, settingsFrom, settingsPart, typedNumber, valueOf, withField,
 } from "../src/components/create/form/settings";
 import {
-  accepts, budgetsFor, canonicalSizes, choiceOf, MAX_OWN_ASPECTS, megapixels, nearest, ratioOf, reduced, reproportioned, size2k, sizeAt, sizeNow, swapped, typedSide, withOwnAspect, type OwnAspect,
+  accepts, budgetsFor, canonicalSizes, choiceOf, familySizePresets, MAX_OWN_ASPECTS, megapixels, nearest, ratioOf, reduced, reproportioned, size2k, sizeAt, sizeNow, swapped, typedSide, withOwnAspect, type OwnAspect,
 } from "../src/components/create/form/size";
 
 const card = (id: string, change: Partial<ModelCard> = {}): ModelCard => ({
@@ -94,7 +94,16 @@ describe("size", () => {
     expect(typedSide(model.size, { width: 1360, height: 768 }, "height", 1000, false)).toEqual({ width: 1360, height: 1000 });
   });
 
-  it("lists the model's own sizes first and finds the choice that gives a size", () => {
+  it("keeps the published order and exact sizes of each family's presets", () => {
+    const pairsFor = (family: string) => familySizePresets(card("catalogued", { family }))
+      .map(({ size }) => [size.width, size.height]);
+    expect(pairsFor("krea2-turbo")).toEqual([[1024, 1024], [832, 1216], [1216, 832], [2048, 2048]]);
+    expect(pairsFor("flux3-klein")).toEqual([[1024, 1024], [1184, 880], [880, 1184], [1248, 832], [832, 1248], [1360, 768], [768, 1360]]);
+    expect(familySizePresets({ ...small, family: "krea2-turbo" }).some(({ size }) => size.width === 2048)).toBe(false);
+  });
+
+  it("falls back to the default and computed aspects for an unknown family", () => {
+    expect(familySizePresets(model)).toEqual([]);
     const sizes = canonicalSizes(model);
     expect(sizes[0]).toEqual({ aspect: "1:1", size: { width: 1024, height: 1024 } });
     expect(sizes.map((one) => one.aspect)).toEqual(["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"]);
@@ -314,6 +323,19 @@ describe("the form in the store", () => {
     expect(formRecipe(useCreate.getState(), model)).toEqual({ model: "m", prompt: "a cat", negative: undefined, width: 1360, height: 768, count: 1, seed: undefined, steps: 30, raw: { detail: 6 } });
     useKept.getState().keepDefault(model, "guidance", 4);
     expect(formRecipe(useCreate.getState(), model).guidance).toBe(4);
+  });
+
+  it("sends a selected family preset exactly and keeps the current lock and swap behavior", () => {
+    const krea = card("krea", { family: "krea2-turbo" });
+    const [, portrait] = familySizePresets(krea);
+    useCreate.setState({ models: [krea], modelId: krea.id, sizeLock: true });
+    chooseFamilySize(portrait.aspect, portrait.size);
+    expect(formRecipe(useCreate.getState(), krea)).toMatchObject({ width: 832, height: 1216 });
+    swapSides();
+    expect(formRecipe(useCreate.getState(), krea)).toMatchObject({ width: 1216, height: 832 });
+    chooseFamilySize("1:1", { width: 4097, height: 4097 });
+    expect(formRecipe(useCreate.getState(), krea)).toMatchObject({ width: 1216, height: 832 });
+    expect(useCreate.getState().sizeLock).toBe(true);
   });
 
   it("swaps the sides, resets the size three ways and applies a quality preset", () => {

@@ -190,6 +190,15 @@
       "dropped": "Ce modèle n'a pas de prompt négatif ; la partie négative de {{names}} est donc omise.",
       "marked": "Les mots marqués viennent des styles. Votre texte dans le champ ne change pas."
     },
+    "budget": {
+      "loading": "Mesure de la longueur de l’exemple de prompt…",
+      "unavailable": "Longueur de l’exemple de prompt indisponible",
+      "characters_one": "Exemple de prompt · {{length}} caractère",
+      "characters_other": "Exemple de prompt · {{length}} caractères",
+      "characters_many": "Exemple de prompt · {{length}} caractères",
+      "encoder": "Budget de jetons de l’encodeur indisponible",
+      "encoderDetail": "Le moteur ne fournit ni le nombre de jetons, ni les limites des blocs, ni l’emplacement où le prompt est tronqué."
+    },
     "cmd": {
       "styles": "Choisir des styles",
       "stylesClear": "Retirer tous les styles",
@@ -1844,6 +1853,8 @@
     "errHash": "La somme de contrôle ne correspond pas : le fichier endommagé a été supprimé ; réessayez pour le retélécharger",
     "errSize": "La taille du fichier diffère de celle épinglée : la source a changé",
     "errRateLimited": "Le serveur a refusé les requêtes pendant 20 minutes ; réessayez plus tard",
+    "errOffline": "Le téléchargement s’est arrêté en mode hors ligne.",
+    "openNetworkSettings": "Ouvrir les paramètres réseau",
     "errNetwork": "Erreur réseau : vérifiez la connexion ou le proxy",
     "errHttp": "Le serveur a renvoyé une erreur",
     "errIo": "Erreur de lecture ou d'écriture sur le disque",

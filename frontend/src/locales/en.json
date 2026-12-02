@@ -189,6 +189,14 @@
       "dropped": "This model takes no negative prompt, so the negative part of {{names}} is left out.",
       "marked": "The marked words come from the styles. Your own text in the field is not changed."
     },
+    "budget": {
+      "loading": "Measuring the prompt sample…",
+      "unavailable": "Prompt sample length unavailable",
+      "characters_one": "Prompt sample · {{length}} character",
+      "characters_other": "Prompt sample · {{length}} characters",
+      "encoder": "Encoder token budget unavailable",
+      "encoderDetail": "The engine does not report token counts, block boundaries or where it truncates the prompt."
+    },
     "cmd": {
       "styles": "Choose styles",
       "stylesClear": "Take off all styles",
@@ -1829,6 +1837,8 @@
     "errHash": "Checksum mismatch — the damaged file was deleted; retry to download it again",
     "errSize": "The file size differs from the pinned one — the source has changed",
     "errRateLimited": "The server kept refusing for 20 minutes — try again later",
+    "errOffline": "The download stopped in offline mode.",
+    "openNetworkSettings": "Open network settings",
     "errNetwork": "Network error — check the connection or the proxy",
     "errHttp": "The server returned an error",
     "errIo": "Disk read/write error",

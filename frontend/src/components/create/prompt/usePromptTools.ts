@@ -1,14 +1,34 @@
 import { useEffect } from "react";
 import type { ModelCard } from "../../../lib/art";
 import { PROMPTS_CHANGED, useChanged } from "../../../lib/mcpBridge";
-import { useCreate } from "../createStore";
+import { formRecipe, useCreate } from "../createStore";
 import { useKept } from "../form/kept";
+import { useSections } from "../sections";
 import { useStyle } from "../sections/style/store";
 import { avoidState, guidanceOverride, type AvoidState } from "./avoid";
 import { useVariants } from "./variantsStore";
 import { useWildcardNames, type WildcardNames } from "./wildcardNames";
 
 const RENDER_POLL_MS = 2500;
+
+/** The preview and length sample use the generation recipe, including the reference aliases, styles and enabled LoRAs. */
+export function useEffectivePromptRequest(model: ModelCard | undefined, prompt: string, sampleSeed?: number): string {
+  useSections((s) => s.revision);
+  const chosen = useStyle((s) => s.chosen);
+  useKept((s) => model && s.defaults[model.id]);
+  return useCreate((state) => {
+    if (!model) return JSON.stringify({ prompt, styles: chosen, seed: sampleSeed ?? 0 });
+    const recipe = formRecipe({ ...state, prompt }, model);
+    return JSON.stringify({
+      prompt: recipe.prompt,
+      negative: recipe.negative,
+      styles: recipe.styles,
+      model: recipe.model,
+      guidance: recipe.guidance,
+      seed: sampleSeed ?? recipe.seed ?? 0,
+    });
+  });
+}
 
 /** What keeps the prompt's tools current while the prompt is on screen: the lists of styles and wildcards, the count of variants, the pictures being made for styles; gives the names of the lists the field offers. */
 export function usePromptTools(model: ModelCard | undefined, mode: boolean, value: string): { wildcards: WildcardNames; avoid: AvoidState; guidance: number | undefined } {

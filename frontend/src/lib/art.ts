@@ -295,7 +295,9 @@ export const art = {
   styleCoverUrl: (style: Pick<PromptStyle, "id" | "cover">, revision = 0) => `${BASE}/prompts/styles/${encodeURIComponent(style.id)}/cover?rev=${encodeURIComponent(`${style.cover?.model ?? ""}|${style.cover?.subject ?? ""}|${revision}`)}`,
   previewStyle: (id: string, ask: { model: string; subject?: string; seed?: number }) =>
     post<{ style: string; task: Task }>(`/prompts/styles/${encodeURIComponent(id)}/preview`, ask),
-  compose: (ask: PromptAsk) => post<Composed>("/prompts/compose", ask),
+  compose: (ask: PromptAsk, options?: { automatic: boolean }) => call<Composed>("/prompts/compose", {
+    method: "POST", body: JSON.stringify(ask), ...(options?.automatic ? POLLED : undefined),
+  }),
   variants: (ask: PromptAsk & { mode?: "all" | "random"; first?: number; count?: number }) => post<VariantList>("/prompts/variants", ask),
 };
 

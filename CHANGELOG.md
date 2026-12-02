@@ -8,6 +8,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 ### Added
 
 - **Reference sizing:** Choose Fit to scale a reference to the selected size, or Extend canvas to keep its scale at full detail and add plain margins.
+- **Effective prompt length:** See the character count of a composed sample with the active styles and LoRA triggers. The prompt panel shows when the encoder's token budget is unavailable.
 
 - **Vision tools for offline editing:** Select objects by clicks, a box or text, create background masks, and reuse a project's relative depth map. Available in debug builds with the CPU fixture enabled; live vision models are not yet available.
 - **Measured runs and live activity:** See generation times, measured peak VRAM, and the settings the engine actually used. Compare medians by model, quantization and installed engine build, or filter live activity by source and level. New pictures and runs record the build that made them.
@@ -17,6 +18,8 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 ### Fixed
 
 - **Missing model files:** After restoring a missing file, retry the generation check with the same prompt.
+- **Interrupted downloads:** Open Network settings from a download stopped by offline mode and resume the same download.
+- **Image sizing:** The size menu starts with published Krea 2 Turbo and FLUX.3 Klein presets. Whole-image edits without an explicit size keep source proportions within about 4 MP and the model limits.
 
 - **Library viewer:** Keep the open image during refresh. After deletion, move to the next available image.
 - **Fullscreen through MCP:** The desktop shortcut and MCP control the same window. MCP reports the fullscreen state after the switch.
