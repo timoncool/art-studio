@@ -1,18 +1,25 @@
-import { useState } from "react";
+import { useState, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowUp, Eye, EyeOff, Lock, Redo2, Undo2, Unlock } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { documentApi } from "./canvasApi";
 import { compositeOps, isAttachedFilter } from "./canvasPixels";
-import { useCanvas, type CanvasTab } from "./canvasStore";
+import { canMoveLayer, useCanvas, type CanvasTab, type LayerInsertion } from "./canvasStore";
 import type { HistoryStep } from "./canvasTypes";
 
 const LAYER_DRAG = "application/x-art-canvas-layer";
 const REASONS = ["open", "import", "edit", "clear", "discard", "recovery"] as const;
 
+function insertionAt(event: DragEvent<HTMLLIElement>): LayerInsertion {
+  const { top, height } = event.currentTarget.getBoundingClientRect();
+  return event.clientY < top + height / 2 ? "before" : "after";
+}
+
 export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; properties: (element: HTMLElement | null) => void }) {
   const { t, i18n } = useTranslation();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const [dragged, setDragged] = useState<{ id: string; incarnation: CanvasTab["incarnation"] } | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ id: string; insertion: LayerInsertion } | null>(null);
   const store = useCanvas.getState();
   const editingLocked = tab.transitioning || !!tab.pendingStroke;
   const active = tab.layers.find((one) => one.id === tab.activeLayerId);
@@ -22,7 +29,12 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
     try { edit(); store.clearNotice(tab.key); }
     catch (error) { store.report(tab.key, error); }
   };
-  const move = (id: string, to: string) => run(() => store.moveLayer(tab.key, id, to));
+  const move = (id: string, to: string, insertion: LayerInsertion) => run(() => store.moveLayer(tab.key, id, to, insertion));
+  const dragSource = dragged?.incarnation === tab.incarnation ? dragged.id : null;
+  const endDrag = () => {
+    setDragged(null);
+    setDropTarget(null);
+  };
   const patch = (id: string, change: Parameters<typeof store.patchLayer>[2]) => run(() => store.patchLayer(tab.key, id, change));
   const choose = (step: string) => void store.checkout(tab.key, step).catch((error: unknown) => store.report(tab.key, error));
   const parent = tab.history.steps.find((step) => step.id === tab.head)?.parent;
@@ -53,6 +65,18 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
     hiddenDepth = collapsed.has(layer.id) ? layer.depth : null;
     rows.push(layer);
   }
+  let markerIndex = -1;
+  let markerDepth = 0;
+  if (dragSource && dropTarget && canMoveLayer(tab, dragSource, dropTarget.id, dropTarget.insertion)) {
+    markerIndex = rows.findIndex((layer) => layer.id === dropTarget.id);
+    if (markerIndex !== -1) {
+      markerDepth = rows[markerIndex].depth;
+      if (dropTarget.insertion === "after") {
+        // A group occupies one sibling position, including its visible descendants.
+        while (markerIndex + 1 < rows.length && rows[markerIndex + 1].depth > markerDepth) markerIndex++;
+      }
+    }
+  }
   return (
     <aside className="cv-inspector" aria-label={t("canvas.inspector")}>
       <section className="cv-pane" aria-label={t("canvas.layers")}>
@@ -60,27 +84,48 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
           <h2>{t("canvas.layers")}</h2>
           <button type="button" className="cr-chip cr-small" {...named(t("canvas.up"))}
             disabled={!active || !siblings || active.locked || active.inheritedLock || position < 1 || editingLocked}
-            onClick={() => { if (active && siblings) move(active.id, siblings[position - 1]); }}><ArrowUp size={14} /></button>
+            onClick={() => { if (active && siblings) move(active.id, siblings[position - 1], "before"); }}><ArrowUp size={14} /></button>
           <button type="button" className="cr-chip cr-small" {...named(t("canvas.down"))}
             disabled={!active || !siblings || active.locked || active.inheritedLock || position >= siblings.length - 1 || editingLocked}
-            onClick={() => { if (active && siblings) move(active.id, siblings[position + 1]); }}><ArrowDown size={14} /></button>
+            onClick={() => { if (active && siblings) move(active.id, siblings[position + 1], "after"); }}><ArrowDown size={14} /></button>
         </div>
         <ul className="cv-layer-list">
-          {rows.map((layer) => (
+          {rows.map((layer, index) => (
             <li key={layer.id} className="cv-layer" data-current={tab.activeLayerId === layer.id}
               style={{ paddingInlineStart: `${layer.depth * 12}px` }}
               draggable={!layer.locked && !layer.inheritedLock && !editingLocked}
               onDragStart={(event) => {
+                setDragged({ id: layer.id, incarnation: tab.incarnation });
+                setDropTarget(null);
                 event.dataTransfer.setData(LAYER_DRAG, layer.id);
                 event.dataTransfer.effectAllowed = "move";
               }}
+              onDragEnd={endDrag}
               onDragOver={(event) => {
-                if (event.dataTransfer.types.includes(LAYER_DRAG)) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }
+                const insertion = insertionAt(event);
+                if (!dragSource || !event.dataTransfer.types.includes(LAYER_DRAG) || !canMoveLayer(tab, dragSource, layer.id, insertion)) {
+                  setDropTarget(null);
+                  return;
+                }
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "move";
+                setDropTarget((previous) => previous?.id === layer.id && previous.insertion === insertion
+                  ? previous : { id: layer.id, insertion });
+              }}
+              onDragLeave={(event) => {
+                if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+                setDropTarget((previous) => previous?.id === layer.id ? null : previous);
               }}
               onDrop={(event) => {
                 const source = event.dataTransfer.getData(LAYER_DRAG);
-                if (source) { event.preventDefault(); move(source, layer.id); }
+                const insertion = insertionAt(event);
+                endDrag();
+                if (dragSource !== source || !canMoveLayer(tab, source, layer.id, insertion)) return;
+                event.preventDefault();
+                move(source, layer.id, insertion);
               }}>
+              {index === markerIndex && dropTarget && <span aria-hidden="true" className="cv-layer-insertion"
+                data-edge={dropTarget.insertion} style={{ insetInlineStart: `${markerDepth * 12}px` }} />}
               <button type="button" className="cv-icon" {...named(t(layer.visible ? "canvas.hide" : "canvas.show", { name: layer.name }))}
                 disabled={layer.inheritedLock || editingLocked} onClick={() => patch(layer.id, { visible: !layer.visible })}>
                 {layer.visible ? <Eye size={14} /> : <EyeOff size={14} />}

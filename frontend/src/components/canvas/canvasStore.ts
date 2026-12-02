@@ -29,6 +29,7 @@ export type CanvasTab = {
 };
 
 type EditPatch = LayerPatch & { locked?: boolean; op?: string };
+export type LayerInsertion = "before" | "after";
 type State = {
   tabs: Record<string, CanvasTab>; order: string[]; active: string | null;
   tools: ReadonlySet<string> | null; discoveryProblem: Problem | null; openProblem: Problem | null;
@@ -51,7 +52,7 @@ type State = {
   layerPixels(key: string, id: string): Promise<Blob>;
   addLayer(key: string, draft: NewCanvasLayer, placement?: LayerPlacement): { id: string; generation: number };
   patchLayer(key: string, id: string, patch: EditPatch): number;
-  moveLayer(key: string, id: string, target: string): void;
+  moveLayer(key: string, id: string, target: string, insertion?: LayerInsertion): void;
   flush(key: string, retry?: boolean): Promise<boolean>;
   checkout(key: string, step: string): Promise<void>;
   undoEdit(key: string, generation: number): Promise<void>;
@@ -134,6 +135,21 @@ function locate(tab: CanvasTab, id: string): CanvasLayer {
   const layer = tab.layers.find((one) => one.id === id);
   if (!layer) throw canvasError("canvas_invalid_layer", id);
   return layer;
+}
+
+function layerInsertionIndex(layer: CanvasLayer, target: CanvasLayer, insertion?: LayerInsertion): number {
+  const from = layer.siblings.indexOf(layer.id);
+  const to = layer.siblings.indexOf(target.id);
+  if (!insertion) return to;
+  return to + Number(insertion === "after") - Number(from < to);
+}
+
+export function canMoveLayer(tab: CanvasTab, id: string, targetId: string, insertion: LayerInsertion): boolean {
+  if (id === targetId || tab.transitioning || tab.pendingStroke) return false;
+  const layer = tab.layers.find((one) => one.id === id);
+  const target = tab.layers.find((one) => one.id === targetId);
+  return !!layer && !!target && !layer.locked && !layer.inheritedLock && layer.siblings === target.siblings
+    && layerInsertionIndex(layer, target, insertion) !== layer.siblings.indexOf(id);
 }
 
 type Siblings = (nodes: EditorDescriptor["stack"], tags: LayerTag[], index: number) => void;
@@ -611,13 +627,15 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         });
         return applyEdit(tab, { ...tab.descriptor, stack }, { ...tab.tags, layers }, tab.activeLayerId, altersPixels);
       },
-      moveLayer: (key, id, target) => {
+      moveLayer: (key, id, targetId, insertion) => {
         const tab = writable(key);
         const layer = locate(tab, id);
-        if (layer.siblings !== locate(tab, target).siblings || layer.locked || layer.inheritedLock) throw canvasError("canvas_invalid_layer", id);
-        if (id === target) return;
+        const target = locate(tab, targetId);
+        if (layer.siblings !== target.siblings || layer.locked || layer.inheritedLock) throw canvasError("canvas_invalid_layer", id);
+        if (id === targetId) return;
+        const to = layerInsertionIndex(layer, target, insertion);
+        if (to === layer.siblings.indexOf(id)) return;
         const [stack, layers] = changeSiblings(tab.descriptor, tab.tags, id, (nodes, entries, at) => {
-          const to = entries.findIndex((tag) => tag.id === target);
           const [node] = nodes.splice(at, 1);
           const [entry] = entries.splice(at, 1);
           nodes.splice(to, 0, node);
