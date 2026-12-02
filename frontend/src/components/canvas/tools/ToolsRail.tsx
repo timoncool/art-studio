@@ -55,6 +55,7 @@ type Status = (typeof STATUS)[keyof typeof STATUS];
 type BrushField = keyof typeof brushRange;
 const BRUSH_FIELDS: readonly BrushField[] = ["size", "hardness", "opacity"];
 const COLORS = ["foreground", "background"] as const;
+const CONTROLS = "button,input,select,textarea,a,[contenteditable],[role=button],[data-canvas-tools-ui]";
 
 function ToolButton({ tool: { id, action, Icon }, host }: { tool: ManualTool; host: CanvasHost }) {
   const { t } = useTranslation();
@@ -87,6 +88,10 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
   const { tool, temporaryPan, viewport } = host;
   const { rail, options } = slots;
   useLayoutEffect(() => { latest.current = host; });
+  useLayoutEffect(() => {
+    const requests = versions.current;
+    return () => { requests.selection++; };
+  }, [width, height]);
 
   function updateBrush(field: BrushField, value: number) {
     const clamped = brushValue(field, value);
@@ -138,36 +143,40 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
   });
 
   useLayoutEffect(() => {
-    let releasePan: (() => void) | null = null;
-    const canvasFocus = (focus: EventTarget | null) => {
-      if (!(focus instanceof Element) || typingIn(focus) || focus instanceof HTMLSelectElement) return false;
-      const area = focus.closest('[data-key-area]');
-      return area?.getAttribute("data-key-area") === "canvas" && [viewport, rail, options].some((slot) => area.contains(slot) || slot.contains(focus));
-    };
+    let heldPan: { key: string; release: () => void } | null = null;
+    const viewportFocus = (focus: EventTarget | null) => focus instanceof Element && viewport.contains(focus)
+      && !typingIn(focus) && !focus.closest(CONTROLS)
+      && focus.closest("[data-key-area]")?.getAttribute("data-key-area") === "canvas";
     const stop = () => {
-      releasePan?.();
-      releasePan = null;
+      const held = heldPan;
+      heldPan = null;
+      held?.release();
     };
     const down = (event: KeyboardEvent) => {
-      if (event.code !== "Space" && event.key !== " ") return;
       if (event.defaultPrevented || event.isComposing || isRecording() || isPaletteOpen() || modalOpen() || document.querySelector(".lx-overlay")) return;
-      if (!canvasFocus(document.activeElement)) return;
+      if (!viewportFocus(document.activeElement)) return;
+      const physicalKey = event.code || event.key;
+      if (heldPan?.key === physicalKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       const combo = comboOf(event);
       const action = combo && resolveKey(combo, { area: "canvas", typing: false }, currentOverrides(), (id) => id === "canvas-pan" || hasHandler(id));
-      if (!releasePan && (!action || action.id !== "canvas-pan")) return;
+      if (!action || action.id !== "canvas-pan") return;
       event.preventDefault();
       event.stopPropagation();
-      if (event.repeat || releasePan) return;
+      if (event.repeat || heldPan) return;
       const current = latest.current;
       cancelGesture.current?.();
       versions.current.sample++;
-      releasePan = () => current.setTemporaryPan(false);
+      heldPan = { key: physicalKey, release: () => current.setTemporaryPan(false) };
       current.setTemporaryPan(true);
     };
     const up = (event: KeyboardEvent) => {
-      if (event.code === "Space" || event.key === " ") stop();
+      if (heldPan?.key === (event.code || event.key)) stop();
     };
-    const focusout = (event: FocusEvent) => { if (!canvasFocus(event.relatedTarget)) stop(); };
+    const focusout = (event: FocusEvent) => { if (!viewportFocus(event.relatedTarget)) stop(); };
     window.addEventListener("keydown", down, true);
     window.addEventListener("keyup", up, true);
     window.addEventListener("blur", stop);
@@ -179,11 +188,11 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
       window.removeEventListener("blur", stop);
       document.removeEventListener("focusout", focusout);
     };
-  }, [viewport, rail, options]);
+  }, [viewport]);
 
   useLayoutEffect(() => {
     const requests = versions.current;
-    let active: { pointerId: number; tool: GestureTool; points: Point[]; selection: CanvasSelection | null } | null = null;
+    let active: { pointerId: number; tool: GestureTool; points: Point[] } | null = null;
     const clear = () => {
       if (!active) return;
       const { pointerId } = active;
@@ -196,19 +205,16 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
     const down = (event: PointerEvent) => {
       if (tool !== "rect" && tool !== "lasso" && tool !== "eyedropper") return;
       if (active || temporaryPan || event.defaultPrevented || event.button !== 0 || !event.isPrimary) return;
-      if (event.target instanceof Element && event.target.closest("button,input,select,textarea,a,[contenteditable],[role=button],[data-canvas-tools-ui]")) return;
+      if (event.target instanceof Element && event.target.closest(CONTROLS)) return;
       if (document.activeElement !== viewport) viewport.focus({ preventScroll: true });
       event.preventDefault();
       const current = latest.current;
       const point = current.toDocument(event.clientX, event.clientY);
       viewport.setPointerCapture(event.pointerId);
-      active = { pointerId: event.pointerId, tool, points: [point], selection: current.selection };
+      active = { pointerId: event.pointerId, tool, points: [point] };
       setStatus(null);
       if (tool === "eyedropper") requests.sample++;
-      else {
-        requests.selection++;
-        setPreview({ tool, points: [point] });
-      }
+      else setPreview({ tool, points: [point] });
     };
     const move = (event: PointerEvent) => {
       if (!active || active.pointerId !== event.pointerId || active.tool === "eyedropper") return;
@@ -243,7 +249,7 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
       }
 
       const request = ++requests.selection;
-      const matches = () => request === requests.selection && latest.current.selection?.mask === gesture.selection?.mask;
+      const matches = () => request === requests.selection && latest.current.selection?.mask === current.selection?.mask;
       try {
         const result = gesture.tool === "rect"
           ? await rectSelection(gesture.points[0], point, width, height)
@@ -265,7 +271,6 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
       clear();
       cancelGesture.current = null;
       requests.sample++;
-      requests.selection++;
       viewport.removeEventListener("pointerdown", down);
       viewport.removeEventListener("pointermove", move);
       viewport.removeEventListener("pointerup", up);
@@ -344,7 +349,7 @@ function SelectionPreview({ preview, toViewport }: { preview: Preview; toViewpor
   return (
     <svg className="canvas-manual-preview" aria-hidden="true">
       {preview.tool === "rect" ? <rect x={Math.min(from.x, to.x)} y={Math.min(from.y, to.y)} width={Math.abs(from.x - to.x)} height={Math.abs(from.y - to.y)} />
-        : <polygon points={points.map(({ x, y }) => `${x},${y}`).join(" ")} />}
+        : <polygon fillRule="evenodd" points={points.map(({ x, y }) => `${x},${y}`).join(" ")} />}
     </svg>
   );
 }
