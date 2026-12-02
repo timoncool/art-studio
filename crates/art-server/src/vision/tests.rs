@@ -87,6 +87,70 @@ fn selectors_keep_instance_order_exclude_negatives_and_do_not_invent_matches() {
     assert_eq!(vision.background(&library, &source, BackgroundMode::Text, None).unwrap_err().code, "vision_invalid");
 }
 
+#[test]
+fn vision_composites_transparent_works_over_black_before_selecting() {
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::new(root.path().join("data"));
+    let mut work = new_work("transparent", 0);
+    work.image = Pixels::new(3, 1, 4, vec![255, 0, 0, 0, 0, 255, 0, 64, 0, 255, 0, 255]).unwrap();
+    let source = library.add(work).unwrap().id;
+    let vision = Vision::configured(None, true);
+    let select = |x| vision.select(&library, &source, &[Point { x, y: 0, label: PointLabel::Positive }], None).unwrap();
+    assert!(select(0).masks.is_empty());
+    assert_eq!(select(1).masks[0].bounds, BoxPrompt { x: 1, y: 0, width: 1, height: 1 });
+    for (mode, expected) in [
+        (BackgroundMode::Fast, [255, 255, 0]),
+        (BackgroundMode::Precise, [255, 0, 0]),
+    ] {
+        let background = vision.background(&library, &source, mode, None).unwrap();
+        assert_eq!(mask(&library, background.union_input_id.as_deref().unwrap()).into_raw(), expected);
+    }
+}
+
+#[test]
+fn fixture_box_selections_respect_the_count_and_dense_grid_budgets() {
+    for (width, height, limit) in [(64, 1, MAX_MASKS), (2048, 1024, 16)] {
+        let mut values = vec![0.0; (width * height) as usize];
+        for (index, value) in values.iter_mut().take(limit + 1).enumerate() {
+            *value = (index + 1) as f32;
+        }
+        let embedding = Embedding { source_size: (width, height), width, height, values: values.into_boxed_slice() };
+        let point = Point { x: 0, y: 0, label: PointLabel::Positive };
+        let area = BoxPrompt { x: 1, y: 0, width: width - 1, height: 1 };
+        assert!(matches!(FixtureBackend.select(&embedding, &[point], Some(area)), Err(error) if error.code == "vision_failed"));
+    }
+}
+
+#[test]
+fn rejected_vision_prompts_explain_how_to_correct_each_problem() {
+    let _language = crate::i18n::test_language("en");
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::new(root.path().join("data"));
+    let source = sample(&library, 64);
+    let vision = Vision::configured(None, true);
+    let long = "猫".repeat(MAX_TEXT_BYTES / "猫".len() + 1);
+    let limit = MAX_TEXT_BYTES.to_string();
+    for (text, reason) in [
+        (" \t", "more than whitespace"),
+        ("cat\0", "Remove the NUL"),
+        (long.as_str(), limit.as_str()),
+    ] {
+        for error in [
+            vision.text(&library, &source, text).unwrap_err(),
+            vision.background(&library, &source, BackgroundMode::Text, Some(text)).unwrap_err(),
+        ] {
+            assert_eq!(error.code, "vision_invalid");
+            let detail = error.localize();
+            assert!(detail.contains(reason), "{detail}");
+            if text == long {
+                assert!(detail.contains("UTF-8 bytes"), "{detail}");
+            }
+        }
+    }
+    let exact = "é".repeat(MAX_TEXT_BYTES / "é".len());
+    assert!(vision.text(&library, &source, &exact).is_ok());
+}
+
 struct CountedFixture {
     encodes: Arc<AtomicUsize>,
     revision: &'static str,

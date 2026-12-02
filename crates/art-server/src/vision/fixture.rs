@@ -59,19 +59,23 @@ impl VisionBackend for FixtureBackend {
             .map(|point| label_at(point.x, point.y)).collect();
         seen.insert(0);
         let mut labels = Vec::new();
-        for point in points.iter().filter(|point| point.label == PointLabel::Positive) {
-            let label = label_at(point.x, point.y);
+        let limit = mask_limit(embedding);
+        let mut collect_label = |label| {
             if seen.insert(label) {
+                if labels.len() == limit {
+                    return Err(VisionError::failed("fixture mask count or size"));
+                }
                 labels.push(label);
             }
+            Ok(())
+        };
+        for point in points.iter().filter(|point| point.label == PointLabel::Positive) {
+            collect_label(label_at(point.x, point.y))?;
         }
         if let Some(area) = area {
             for y in area.y..area.y + area.height {
                 for x in area.x..area.x + area.width {
-                    let label = label_at(x, y);
-                    if seen.insert(label) {
-                        labels.push(label);
-                    }
+                    collect_label(label_at(x, y))?;
                 }
             }
         }
@@ -104,10 +108,13 @@ impl VisionBackend for FixtureBackend {
     }
 }
 
+fn mask_limit(embedding: &Embedding) -> usize {
+    // Score grids are dense: each instance costs a full grid even when only one pixel is selected.
+    MAX_MASKS.min(2 * MAX_PIXELS / embedding.values.len())
+}
+
 fn masks(embedding: &Embedding, labels: impl ExactSizeIterator<Item = u32>) -> Result<Vec<MaskScores>, VisionError> {
-    let count = labels.len();
-    // Score grids are dense; bound their total size before allocating them.
-    if count > MAX_MASKS || count * embedding.values.len() > 2 * MAX_PIXELS {
+    if labels.len() > mask_limit(embedding) {
         return Err(VisionError::failed("fixture mask count or size"));
     }
     Ok(labels.map(|label| {
