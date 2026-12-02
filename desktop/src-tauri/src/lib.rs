@@ -10,6 +10,8 @@
 
 mod layout;
 
+use std::io::{self, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
@@ -18,9 +20,17 @@ use std::time::{Duration, Instant};
 use art_server::service::{self, Claim};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
+const SERVICE_START_TIMEOUT: Duration = Duration::from_secs(30);
+const PORT_RELEASE_TIMEOUT: Duration = Duration::from_secs(20);
+const BUNDLED_RESOURCE_STAGING_GRACE: Duration = Duration::from_secs(120);
+const PORT_RETRY_INTERVAL: Duration = Duration::from_millis(400);
+const STARTUP_PROBE_TIMEOUT: Duration = Duration::from_millis(250);
+const STAGING_RESPONSE: &[u8] =
+    b"HTTP/1.1 503 Service Unavailable\r\nX-Art-Studio-Startup: staging\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+
 /// Ждать, пока встроенный сервер ответит на /health, или его поток не сообщит, что остановился.
 fn wait_for_own_service(port: u16, stopped: &Receiver<Result<(), String>>) -> Result<(), String> {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + SERVICE_START_TIMEOUT;
     loop {
         if service::wait_until_serving(port, Duration::from_millis(500)) {
             return Ok(());
@@ -35,7 +45,8 @@ fn wait_for_own_service(port: u16, stopped: &Receiver<Result<(), String>>) -> Re
         }
         if Instant::now() >= deadline {
             return Err(format!(
-                "Встроенный сервер Art Studio не ответил на 127.0.0.1:{port} за 30 с."
+                "Встроенный сервер Art Studio не ответил на 127.0.0.1:{port} за {} с.",
+                SERVICE_START_TIMEOUT.as_secs()
             ));
         }
     }
@@ -68,24 +79,136 @@ fn single_instance_wanted() -> bool {
     !cfg!(debug_assertions) && !service::port_is_explicit()
 }
 
-/// Поднять встроенный сервис на порту или найти уже работающий. Err — текст для пользователя.
-fn start_or_reuse_service(repo_root: &std::path::Path) -> Result<u16, String> {
-    let port = service::listen_port()?;
-    match service::claim_port(port, Duration::from_secs(20)).map_err(|busy| busy.to_string())? {
-        Claim::Bound(listener) => {
-            let root = repo_root.to_path_buf();
-            let (tx, rx) = std::sync::mpsc::channel();
-            std::thread::Builder::new()
-                .name("art-server".into())
-                .spawn(move || {
-                    let result = art_server::serve_blocking(&root, listener).map_err(|e| format!("{e:#}"));
-                    if let Err(e) = &result {
-                        eprintln!("[ERROR] встроенный art-server остановился: {e}");
+fn owner_is_staging(port: u16) -> io::Result<bool> {
+    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let mut stream = TcpStream::connect_timeout(&addr, STARTUP_PROBE_TIMEOUT)?;
+    stream.set_write_timeout(Some(STARTUP_PROBE_TIMEOUT))?;
+    stream.write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?;
+    let deadline = Instant::now() + STARTUP_PROBE_TIMEOUT;
+    let mut response = [0; STAGING_RESPONSE.len()];
+    let mut received = 0;
+    while received < response.len() {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Ok(false);
+        }
+        stream.set_read_timeout(Some(remaining))?;
+        let end = received + stream.read(&mut response[received..])?;
+        if end == received || response[received..end] != STAGING_RESPONSE[received..end] {
+            return Ok(false);
+        }
+        received = end;
+    }
+    Ok(true)
+}
+
+fn claim_desktop_port(port: u16, patience: Duration) -> Result<Claim, service::PortBusy> {
+    let started = Instant::now();
+    let normal_deadline = started + patience;
+    let startup_limit = normal_deadline + BUNDLED_RESOURCE_STAGING_GRACE + SERVICE_START_TIMEOUT;
+    let mut deadline = normal_deadline;
+    loop {
+        let mut busy = match service::claim_port(port, Duration::ZERO) {
+            Ok(claim) => return Ok(claim),
+            Err(busy) => busy,
+        };
+        if matches!(busy.occupant, service::Occupant::Other(_))
+            && matches!(owner_is_staging(port), Ok(true))
+        {
+            // Only an identified owner renews the wait; reserve time for its service to become healthy.
+            deadline = deadline.max((Instant::now() + SERVICE_START_TIMEOUT).min(startup_limit));
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            busy.waited = now - started;
+            return Err(busy);
+        }
+        std::thread::sleep(PORT_RETRY_INTERVAL.min(deadline - now));
+    }
+}
+
+fn retry_staging_accept(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock
+            | io::ErrorKind::Interrupted
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::ConnectionReset
+    )
+}
+
+fn announce_while_staging(
+    listener: &TcpListener,
+    stage: impl FnOnce() -> Result<(), String> + Send,
+) -> Result<(), String> {
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    std::thread::scope(|scope| {
+        let staging = std::thread::Builder::new()
+            .name("resource-staging".into())
+            .spawn_scoped(scope, stage)
+            .map_err(|e| e.to_string())?;
+        while !staging.is_finished() {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let sent = (|| -> io::Result<()> {
+                        stream.set_nonblocking(false)?;
+                        stream.set_read_timeout(Some(STARTUP_PROBE_TIMEOUT))?;
+                        stream.set_write_timeout(Some(STARTUP_PROBE_TIMEOUT))?;
+                        // Consume the request before closing; unread bytes can reset the TCP connection.
+                        if stream.read(&mut [0; 1024])? == 0 {
+                            return Ok(());
+                        }
+                        stream.write_all(STAGING_RESPONSE)
+                    })();
+                    if let Err(error) = sent {
+                        eprintln!("[ERROR] could not report Art Studio startup: {error}");
                     }
-                    let _ = tx.send(result);
-                })
-                .map_err(|e| format!("Не удалось запустить поток сервера Art Studio: {e}"))?;
-            wait_for_own_service(port, &rx)?;
+                }
+                Err(error) if retry_staging_accept(&error) => {
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                Err(error) => return Err(error.to_string()),
+            }
+        }
+        staging.join().map_err(|_| "Packaged resource staging panicked".to_string())?
+    })?;
+    listener.set_nonblocking(false).map_err(|e| e.to_string())
+}
+
+/// Поднять встроенный сервис на порту или найти уже работающий. Err — текст для пользователя.
+fn start_or_reuse_service(layout: &layout::Layout) -> Result<u16, String> {
+    let port = service::listen_port()?;
+    let claim = claim_desktop_port(port, PORT_RELEASE_TIMEOUT).map_err(|busy| busy.to_string())?;
+    with_service_claim(layout, port, claim, |listener| {
+        let root = layout.server_root.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name("art-server".into())
+            .spawn(move || {
+                let result = art_server::serve_blocking(&root, listener).map_err(|e| format!("{e:#}"));
+                if let Err(e) = &result {
+                    eprintln!("[ERROR] встроенный art-server остановился: {e}");
+                }
+                let _ = tx.send(result);
+            })
+            .map_err(|e| format!("Не удалось запустить поток сервера Art Studio: {e}"))?;
+        wait_for_own_service(port, &rx)
+    })?;
+    Ok(port)
+}
+
+fn with_service_claim(
+    layout: &layout::Layout,
+    port: u16,
+    claim: Claim,
+    start: impl FnOnce(TcpListener) -> Result<(), String>,
+) -> Result<(), String> {
+    match claim {
+        Claim::Bound(listener) => {
+            if layout.has_bundled_resources_to_stage() {
+                announce_while_staging(&listener, || layout.stage_bundled_resources())?;
+            }
+            start(listener)?;
         }
         Claim::AlreadyRunning(running) => {
             eprintln!(
@@ -94,7 +217,7 @@ fn start_or_reuse_service(repo_root: &std::path::Path) -> Result<u16, String> {
             );
         }
     }
-    Ok(port)
+    Ok(())
 }
 
 /// Окружение сервера до старта: путь к onnxruntime 1.31.1 (PATH под движок/инструменты добавит
@@ -520,16 +643,15 @@ pub fn run() {
         Ok(Some(words)) => layout::fatal(&words),
         Err(e) => layout::fatal(&e),
     }
-    let placed = match layout::apply_environment(&resolved).map(|_| resolved) {
-        Ok(l) => l,
-        Err(e) => layout::fatal(&e),
-    };
-    let repo_root = placed.server_root;
-    art_server::diagnostics::log_to_file(&repo_root);
-    art_server::ensure_library_path(&repo_root);
-    setup_server_env(&repo_root);
+    if let Err(e) = layout::apply_environment(&resolved) {
+        layout::fatal(&e);
+    }
+    let repo_root = &resolved.server_root;
+    art_server::diagnostics::log_to_file(repo_root);
+    art_server::ensure_library_path(repo_root);
+    setup_server_env(repo_root);
     // Маршрут прокси до проверки обновлений: сервер ставит его в своём потоке, без гарантии, что раньше.
-    art_server::init_proxy_route(&repo_root);
+    art_server::init_proxy_route(repo_root);
 
     let context = tauri::generate_context!();
     service::set_app_version(context.package_info().version.to_string());
@@ -550,7 +672,7 @@ pub fn run() {
         .setup(move |app| {
             // axum-бэкенд поднимается В ЭТОМ ЖЕ процессе на фоновом потоке — ОДИН exe, без art-server.exe-сайдкара.
             // Окно открывается только после ответа /health, чтобы не встать на пустую страницу.
-            let port = match start_or_reuse_service(&repo_root) {
+            let port = match start_or_reuse_service(&resolved) {
                 Ok(p) => p,
                 Err(message) => {
                     fatal(&message);
@@ -596,7 +718,7 @@ pub fn run() {
                 let _ = win.set_icon(ic);
             }
             // авто-обновление: проверка на GitHub-релизе в фоне, установка по согласию (см. spawn_update_check)
-            spawn_update_check(app.handle().clone(), layout::is_portable(), repo_root.clone());
+            spawn_update_check(app.handle().clone(), layout::is_portable(), resolved.server_root.clone());
             Ok(())
         })
         .build(context)
@@ -623,6 +745,96 @@ pub fn run() {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn layout_port_claim_extends_wait_only_for_the_staging_owner() {
+        let unrelated = b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let body = json!({
+            "app": service::APP_ID,
+            "version": "fixture",
+            "service_executable": "fixture",
+            "repo_root": "fixture",
+        }).to_string();
+        let ready = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let cases: [(&[&[u8]], bool); 2] = [
+            (&[unrelated, unrelated], false),
+            (&[STAGING_RESPONSE, STAGING_RESPONSE, ready.as_bytes()], true),
+        ];
+
+        for (responses, expect_reuse) in cases {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            listener.set_nonblocking(true).unwrap();
+            std::thread::scope(|scope| {
+                let fixture = scope.spawn(move || {
+                    let deadline = Instant::now() + Duration::from_secs(5);
+                    for response in responses {
+                        let mut stream = loop {
+                            match listener.accept() {
+                                Ok((stream, _)) => break stream,
+                                Err(error) if error.kind() == io::ErrorKind::WouldBlock
+                                    && Instant::now() < deadline =>
+                                {
+                                    std::thread::sleep(Duration::from_millis(10));
+                                }
+                                Err(error) => panic!("fixture could not accept a probe: {error}"),
+                            }
+                        };
+                        stream.set_nonblocking(false).unwrap();
+                        stream.set_read_timeout(Some(STARTUP_PROBE_TIMEOUT)).unwrap();
+                        assert_ne!(stream.read(&mut [0; 1024]).unwrap(), 0);
+                        stream.write_all(response).unwrap();
+                    }
+                });
+                let claim = claim_desktop_port(port, Duration::ZERO);
+                fixture.join().unwrap();
+                if expect_reuse {
+                    assert!(matches!(claim, Ok(Claim::AlreadyRunning(_))), "{claim:?}");
+                } else {
+                    assert!(claim.is_err(), "{claim:?}");
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn layout_staging_retries_transient_accept_errors() {
+        for kind in [
+            io::ErrorKind::WouldBlock,
+            io::ErrorKind::Interrupted,
+            io::ErrorKind::ConnectionAborted,
+            io::ErrorKind::ConnectionReset,
+        ] {
+            assert!(retry_staging_accept(&io::Error::from(kind)));
+        }
+        #[cfg(windows)]
+        {
+            const WSAECONNRESET: i32 = 10054;
+            assert!(retry_staging_accept(&io::Error::from_raw_os_error(WSAECONNRESET)));
+        }
+        assert!(!retry_staging_accept(&io::Error::from(io::ErrorKind::InvalidInput)));
+    }
+
+    #[test]
+    fn layout_staging_announces_startup_on_the_owned_port() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (finish, staged) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let owner = scope.spawn(|| {
+                announce_while_staging(&listener, move || {
+                    staged.recv_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())
+                })
+            });
+            let announced = owner_is_staging(port);
+            finish.send(()).unwrap();
+            owner.join().unwrap().unwrap();
+            assert!(announced.unwrap());
+        });
+    }
 
     #[test]
     fn work_goes_on_while_a_job_runs_or_jobs_wait_in_a_queue_not_paused() {
