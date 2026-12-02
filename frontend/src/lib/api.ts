@@ -46,7 +46,7 @@ export type SetupComponent = {
   missing: string[]; detail?: string | null; externalUrl?: string | null; vram?: number; fitsVram?: boolean | null; takenFrom?: string | null;
 };
 export type DownloadStatus = "downloading" | "completed" | "paused" | "interrupted" | "failed";
-export type DownloadPhase = "" | "waiting" | "verify" | "download" | "extract";
+export type DownloadPhase = "" | "waiting" | "verify" | "download" | "extract" | "metadata";
 export type DownloadJob = {
   id: string; ids: string[];
   /** What a download of files of the sites fetches; absent for the program's components. */
@@ -214,7 +214,7 @@ export const api = {
   engineSettings: () => getJson<EngineSettings>("/engine/settings"),
   setupStatus: () => getPolled<SetupStatus>("/setup/status"),
   setupDownload: (ids: string[]) => setupPost<{ download: DownloadJob }>("/setup/download", { ids }),
-  setupCancel: () => setupPost<{ paused: boolean }>("/setup/cancel", {}),
+  setupCancel: (expectedJobId?: string) => setupPost<{ paused: boolean }>("/setup/cancel", { expectedJobId }),
   setupRemove: (ids: string[]) => setupPost<{ removed: string[]; freedBytes: number; errors: string[]; status: SetupStatus }>("/setup/remove", { ids }),
   setupOpenModels: () => setupPost<{ path: string }>("/setup/open-models", {}),
   hwSnapshot: () => getPolled<HwSnapshot>("/hw/snapshot"),

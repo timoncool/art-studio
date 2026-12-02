@@ -1312,6 +1312,10 @@
     "delete": "移到回收站"
   },
   "viewer": {
+    "slideshow": {
+      "start": "开始幻灯片放映",
+      "pause": "暂停幻灯片放映"
+    },
     "parent": {
       "title": "源作品",
       "open": "打开源作品",
@@ -2008,6 +2012,7 @@
     "cloudHint": "选择了<b>云端</b>并填写了密钥？下方的大型本地模型可以不下载：任务将通过 OpenRouter 进行。"
   },
   "downloads": {
+    "phaseMetadata": "正在保存模型信息…",
     "errDiskSpace": "模型文件夹所在磁盘空间不足",
     "errHash": "校验和不匹配 —— 已删除损坏的文件，请重试以重新下载",
     "errSize": "文件大小与固定版本不一致 —— 来源已更改",
@@ -2588,6 +2593,8 @@
       "failed": "文件未删除：{{why}}"
     },
     "bar": {
+      "cancelQueue": "取消下载（{{count}}）",
+      "cancelQueueConfirm": "正在进行的下载将停止。已完成的下载将保留在列表中。",
       "title": "下载",
       "program": "工作室的组件",
       "sum": "{{count}} · {{done}} / {{total}}",

@@ -1340,6 +1340,10 @@
     "delete": "Mover para a lixeira"
   },
   "viewer": {
+    "slideshow": {
+      "start": "Iniciar apresentação de slides",
+      "pause": "Pausar apresentação de slides"
+    },
     "parent": {
       "title": "Obra original",
       "open": "Abrir a obra original",
@@ -2042,6 +2046,7 @@
     "cloudHint": "Escolheu <b>Nuvem</b> e informou a chave? Pode pular os modelos locais pesados abaixo: o trabalho passará pelo OpenRouter."
   },
   "downloads": {
+    "phaseMetadata": "Salvando informações do modelo…",
     "errDiskSpace": "Não há espaço livre suficiente na pasta de modelos",
     "errHash": "A soma de verificação não confere: o arquivo danificado foi excluído; tente novamente para baixá-lo de novo",
     "errSize": "O tamanho do arquivo difere do fixado: a fonte mudou",
@@ -2636,6 +2641,8 @@
       "failed": "O arquivo não foi excluído: {{why}}"
     },
     "bar": {
+      "cancelQueue": "Cancelar downloads ({{count}})",
+      "cancelQueueConfirm": "O download em andamento será interrompido. Os downloads concluídos permanecerão na lista.",
       "title": "Fila de downloads",
       "program": "Partes do estúdio",
       "sum": "{{count}} · {{done}} de {{total}}",

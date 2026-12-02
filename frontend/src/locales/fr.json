@@ -1340,6 +1340,10 @@
     "delete": "Mettre à la corbeille"
   },
   "viewer": {
+    "slideshow": {
+      "start": "Lancer le diaporama",
+      "pause": "Mettre le diaporama en pause"
+    },
     "parent": {
       "title": "Œuvre source",
       "open": "Ouvrir l’œuvre source",
@@ -2042,6 +2046,7 @@
     "cloudHint": "Vous avez choisi <b>Cloud</b> et saisi la clé ? Inutile de télécharger les gros modèles locaux ci-dessous : le travail passera par OpenRouter."
   },
   "downloads": {
+    "phaseMetadata": "Enregistrement des informations du modèle…",
     "errDiskSpace": "Espace libre insuffisant dans le dossier des modèles",
     "errHash": "La somme de contrôle ne correspond pas : le fichier endommagé a été supprimé ; réessayez pour le retélécharger",
     "errSize": "La taille du fichier diffère de celle épinglée : la source a changé",
@@ -2636,6 +2641,8 @@
       "failed": "Le fichier n'a pas été supprimé : {{why}}"
     },
     "bar": {
+      "cancelQueue": "Annuler les téléchargements ({{count}})",
+      "cancelQueueConfirm": "Le téléchargement en cours s’arrêtera. Les téléchargements terminés resteront dans la liste.",
       "title": "Téléchargements",
       "program": "Composants du studio",
       "sum": "{{count}} · {{done}} sur {{total}}",

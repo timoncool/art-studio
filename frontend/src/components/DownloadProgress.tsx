@@ -21,6 +21,7 @@ export default function DownloadProgress({ job, onPause, onResume }: {
     verify: t("downloads.phaseVerify"),
     download: t("downloads.phaseDownload"),
     extract: t("downloads.phaseExtract"),
+    metadata: t("downloads.phaseMetadata"),
     "": t("downloads.phaseStarting"),
   };
   const title = running

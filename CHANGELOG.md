@@ -13,6 +13,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **Studio status:** The status bar shows the number of gallery works and the open project's save state. Select the gallery count to open the Library.
 - **Library gallery preferences:** Choose a thumbnail size and switch between square crops and original proportions. The Library remembers your choices.
 - **Source work:** Open a result's original picture from the viewer details.
+- **Library slideshow:** Play the open set of local pictures in order and pause from the viewer toolbar.
 - **Model-specific settings:** Create shows the controls declared by the selected model and identifies required references and masks before launch.
 - **Region editing on the canvas:** Select an area, choose a contextual edit and review the generated variants before accepting one as a new layer.
 
@@ -28,6 +29,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **Closing the studio window:** Art Studio waits for canvas changes to be saved. If the current stroke or a save needs attention, the window stays open.
 - **Generation progress:** See available time estimates in the viewer, launch control and queue. A failed or cancelled next result leaves the previous picture available.
 - **Interrupted downloads:** Open Network settings from a download stopped by offline mode and resume the same download.
+- **Model download queue:** Stop active and queued downloads as a group. Models keeps completed entries and shows when it is saving model information.
 - **Image sizing:** The size menu starts with published Krea 2 Turbo and FLUX.3 Klein presets. Whole-image edits without an explicit size keep source proportions within about 4 MP and the model limits.
 
 - **Library viewer:** Keep the open image during refresh. After deletion, move to the next available image. When the window narrows, the image stays centered and the details panel folds away.

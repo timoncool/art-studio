@@ -1326,6 +1326,10 @@
     "delete": "Move to the trash"
   },
   "viewer": {
+    "slideshow": {
+      "start": "Start slideshow",
+      "pause": "Pause slideshow"
+    },
     "parent": {
       "title": "Source work",
       "open": "Open source work",
@@ -2025,6 +2029,7 @@
     "cloudHint": "Picked <b>Cloud</b> and entered the key? You can skip the heavy local models below: the work will go through OpenRouter."
   },
   "downloads": {
+    "phaseMetadata": "Saving model information…",
     "errDiskSpace": "Not enough free space in the models folder",
     "errHash": "Checksum mismatch — the damaged file was deleted; retry to download it again",
     "errSize": "The file size differs from the pinned one — the source has changed",
@@ -2612,6 +2617,8 @@
       "failed": "The file was not deleted: {{why}}"
     },
     "bar": {
+      "cancelQueue": "Cancel downloads ({{count}})",
+      "cancelQueueConfirm": "The active download will stop. Finished downloads will stay in the list.",
       "title": "Downloads",
       "program": "Parts of the studio",
       "sum": "{{count}} · {{done}} of {{total}}",

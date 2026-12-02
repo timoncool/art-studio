@@ -1,5 +1,6 @@
 use super::files::open_folder;
 use crate::{app, setup, AppState};
+use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
@@ -164,9 +165,23 @@ pub(super) async fn setup_download(State(st): State<AppState>, Json(body): Json<
     }
 }
 
-/// POST /setup/cancel — пауза фоновой закачки: скачанное остаётся и докачивается следующим /setup/download.
-pub(super) async fn setup_cancel(State(st): State<AppState>) -> Json<Value> {
-    Json(json!({ "paused": st.downloads.pause() }))
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PauseDownload {
+    expected_job_id: Option<String>,
+}
+
+/// POST /setup/cancel pauses the active download, optionally only if its job ID still matches.
+pub(super) async fn setup_cancel(State(st): State<AppState>, body: Bytes) -> Response {
+    let expected = if body.is_empty() {
+        None
+    } else {
+        match serde_json::from_slice::<PauseDownload>(&body) {
+            Ok(request) => request.expected_job_id,
+            Err(error) => return dl_error_response(setup::DlError::new("bad_request", t!("engine-bad-request", field = "expectedJobId".to_string(), detail = error.to_string()))),
+        }
+    };
+    Json(json!({ "paused": st.downloads.pause(expected.as_deref()) })).into_response()
 }
 
 /// POST /setup/remove {ids:[...]} — удалить скачанные компоненты: {removed, freedBytes, errors, status}.

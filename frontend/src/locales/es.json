@@ -1340,6 +1340,10 @@
     "delete": "Mover a la papelera"
   },
   "viewer": {
+    "slideshow": {
+      "start": "Iniciar presentación",
+      "pause": "Pausar presentación"
+    },
     "parent": {
       "title": "Obra original",
       "open": "Abrir la obra original",
@@ -2042,6 +2046,7 @@
     "cloudHint": "¿Elegiste <b>Nube</b> e introdujiste la clave? Puedes no descargar los modelos locales pesados de abajo: el trabajo irá por OpenRouter."
   },
   "downloads": {
+    "phaseMetadata": "Guardando la información del modelo…",
     "errDiskSpace": "No hay suficiente espacio libre en la carpeta de modelos",
     "errHash": "La suma de verificación no coincide: el archivo dañado se eliminó; reintenta para descargarlo de nuevo",
     "errSize": "El tamaño del archivo difiere del fijado: la fuente ha cambiado",
@@ -2636,6 +2641,8 @@
       "failed": "El archivo no se eliminó: {{why}}"
     },
     "bar": {
+      "cancelQueue": "Cancelar descargas ({{count}})",
+      "cancelQueueConfirm": "La descarga activa se detendrá. Las descargas terminadas seguirán en la lista.",
       "title": "Descargas",
       "program": "Partes del estudio",
       "sum": "{{count}} · {{done}} de {{total}}",

@@ -43,7 +43,7 @@ pub struct DownloadJob {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     pub status: DownloadStatus,
-    /// Что делается сейчас: waiting (эти компоненты качает кто-то ещё) | verify (SHA-256) | download | extract.
+    /// Current phase: waiting, verify, download, extract, or metadata for verified catalogue files.
     pub phase: String,
     pub downloaded: u64,
     pub total: u64,
@@ -66,6 +66,9 @@ struct PersistentState {
     /// or a restart. Empty for a download of components.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     files: Vec<LooseFile>,
+    /// Verified files still waiting for their metadata, even if another job becomes active.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    metadata: Vec<LooseFile>,
 }
 
 /// What the owner of loose files does around their download.
@@ -203,9 +206,11 @@ impl Downloads {
     /// на томе моделей — отказ «disk_space» до первого байта. The ids of a stopped download of files outside the
     /// manifest continue that download: "continue" sends a job's ids whatever it fetches.
     pub fn start(&self, ids: Vec<String>) -> Result<DownloadJob, DlError> {
-        if let Some((label, files)) = self.stopped_files(&ids) {
-            return self.start_files(label, files);
+        let state = lock(&self.inner.state);
+        if let Some((label, files)) = Self::stopped_files(&state, &ids) {
+            return self.start_files_locked(state, label, files);
         }
+        drop(state);
         self.start_after(ids, || Ok(()))
     }
 
@@ -248,11 +253,17 @@ impl Downloads {
     /// Starts a download of files that are not manifest components, through the same thread, state, pause and
     /// resume as components. `label` is what the job is called where it shows.
     pub(crate) fn start_files(&self, label: String, files: Vec<LooseFile>) -> Result<DownloadJob, DlError> {
+        self.start_files_locked(lock(&self.inner.state), label, files)
+    }
+
+    fn start_files_locked(&self, state: MutexGuard<'_, PersistentState>, label: String, files: Vec<LooseFile>) -> Result<DownloadJob, DlError> {
         if files.is_empty() {
             return Err(DlError::new("nothing_to_download", t!("downloads-nothing-to-download")));
         }
-        let state = lock(&self.inner.state);
         if state.active.as_ref().is_some_and(|j| j.status == DownloadStatus::Downloading) {
+            return Err(DlError::new("busy", t!("downloads-busy")));
+        }
+        if lock(&self.inner.alive).iter().any(|(_, ids)| files.iter().any(|file| ids.contains(&file.id))) {
             return Err(DlError::new("busy", t!("downloads-busy")));
         }
         setup::check_space_files(&self.inner.repo_root, &files)?;
@@ -265,11 +276,18 @@ impl Downloads {
     }
 
     /// The files of the stopped download that `ids` name, with its label.
-    fn stopped_files(&self, ids: &[String]) -> Option<(String, Vec<LooseFile>)> {
-        let state = lock(&self.inner.state);
-        let job = state.active.as_ref().filter(|job| job.status != DownloadStatus::Downloading && !state.files.is_empty())?;
-        let same = job.ids.len() == ids.len() && job.ids.iter().all(|id| ids.contains(id));
-        same.then(|| (job.label.clone().unwrap_or_default(), state.files.clone()))
+    fn stopped_files(state: &PersistentState, ids: &[String]) -> Option<(String, Vec<LooseFile>)> {
+        if let Some(job) = state.active.as_ref().filter(|job| job.status != DownloadStatus::Downloading && !state.files.is_empty()) {
+            if job.ids.len() == ids.len() && job.ids.iter().all(|id| ids.contains(id)) {
+                return Some((job.label.clone().unwrap_or_default(), state.files.clone()));
+            }
+        }
+        let files: Vec<_> = state.metadata.iter().filter(|file| ids.contains(&file.id)).cloned().collect();
+        if files.is_empty() || files.len() != ids.len() {
+            return None;
+        }
+        let label = files[0].meta.get("name").and_then(Value::as_str).unwrap_or(&files[0].dest_rel).to_string();
+        Some((label, files))
     }
 
     fn begin(&self, mut state: MutexGuard<'_, PersistentState>, ids: Vec<String>, label: Option<String>, files: Vec<LooseFile>, work: Work) -> Result<DownloadJob, DlError> {
@@ -295,10 +313,10 @@ impl Downloads {
         state.active = Some(job.clone());
         state.files = files;
         self.save(&state);
+        lock(&self.inner.alive).push((job.id.clone(), job.ids.clone()));
         drop(state);
         let me = self.clone();
         let id = job.id.clone();
-        lock(&self.inner.alive).push((job.id.clone(), job.ids.clone()));
         std::thread::Builder::new()
             .name("setup-download".into())
             .spawn(move || {
@@ -308,7 +326,7 @@ impl Downloads {
             .map_err(|e| {
                 self.thread_ended(&job.id);
                 let mut state = lock(&self.inner.state);
-                if let Some(j) = state.active.as_mut() {
+                if let Some(j) = state.active.as_mut().filter(|active| active.id == job.id) {
                     j.status = DownloadStatus::Failed;
                     j.error_code = Some("io".into());
                     j.error = Some(t!("downloads-thread-failed", error = e.to_string()));
@@ -329,7 +347,7 @@ impl Downloads {
                 setup::import_from_neighbors(&self.inner.repo_root, &crate::app::hub::neighbors(), true);
                 super::engine_setup::download_components(&self.inner.repo_root, ids, &stop, &on_progress).map(|_| ())
             }
-            Work::Files(files) => self.fetch_files(files, &stop, &on_progress),
+            Work::Files(files) => self.fetch_files(id, files, &stop, &on_progress),
         }))
         .unwrap_or_else(|panic| {
             let why = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
@@ -378,7 +396,7 @@ impl Downloads {
         self.save(&state);
     }
 
-    fn fetch_files(&self, files: &[LooseFile], stop: &dyn Fn() -> bool, progress: &setup::ProgressCb) -> Result<(), DlError> {
+    fn fetch_files(&self, job_id: &str, files: &[LooseFile], stop: &dyn Fn() -> bool, progress: &setup::ProgressCb) -> Result<(), DlError> {
         let hooks = lock(&self.inner.hooks).clone();
         let bearer = |file: &LooseFile| hooks.as_ref().and_then(|hooks| hooks.bearer(file));
         #[cfg(not(test))]
@@ -411,16 +429,52 @@ impl Downloads {
             }
             renewals += 1;
             let mut state = lock(&self.inner.state);
+            if state.active.as_ref().is_some_and(|job| job.id == job_id) {
+                state.files = files.clone();
+                self.save(&state);
+            }
+        };
+        let Some(hooks) = hooks else { return Ok(()) };
+        let cancelled = || DlError::new(setup::CANCELLED, t!("setup-paused"));
+        {
+            let mut state = lock(&self.inner.state);
+            if !state.active.as_ref().is_some_and(|job| job.id == job_id) {
+                return Err(cancelled());
+            }
+            for (file, verified) in files.iter_mut().zip(&fetched) {
+                file.size = Some(verified.bytes);
+                file.sha256 = Some(verified.sha256.clone());
+                state.metadata.retain(|pending| pending.id != file.id);
+                state.metadata.push(file.clone());
+            }
             state.files = files.clone();
             self.save(&state);
-        };
-        if let Some(hooks) = &hooks {
-            progress(serde_json::json!({ "phase": "metadata" }));
-            for (file, fetched) in files.iter().zip(&fetched) {
-                hooks.fetched(file, fetched)?;
+        }
+        let bytes: u64 = fetched.iter().map(|file| file.bytes).sum();
+        let parts: Vec<_> = files.iter().zip(&fetched).map(|(file, verified)| {
+            serde_json::json!({ "component": file.id, "done": verified.bytes, "total": verified.bytes })
+        }).collect();
+        progress(serde_json::json!({
+            "phase": "metadata", "downloaded": bytes, "total": bytes, "parts": parts, "speed_bps": 0, "waiting_s": 0
+        }));
+        let mut failed = None;
+        for (file, verified) in files.iter().zip(&fetched) {
+            if stop() {
+                return Err(cancelled());
+            }
+            match hooks.fetched(file, verified) {
+                Ok(()) => {
+                    let mut state = lock(&self.inner.state);
+                    if state.active.as_ref().is_some_and(|job| job.id == job_id) {
+                        state.files.retain(|pending| pending.id != file.id);
+                    }
+                    state.metadata.retain(|pending| pending.id != file.id);
+                    self.save(&state);
+                }
+                Err(error) => { failed.get_or_insert(error); }
             }
         }
-        Ok(())
+        failed.map_or(Ok(()), Err)
     }
 
     fn apply_progress(&self, id: &str, ev: &Value) {
@@ -461,9 +515,11 @@ impl Downloads {
 
     /// Поставить закачку на паузу: статус «пауза» сразу, воркеры останавливаются на ближайшем чтении, скачанное
     /// остаётся. Поток, дочитывающий кусок, держит компоненты занятыми — следующий старт их подождёт.
-    pub fn pause(&self) -> bool {
+    pub fn pause(&self, expected_job_id: Option<&str>) -> bool {
         let mut state = lock(&self.inner.state);
-        let Some(job) = state.active.as_mut().filter(|j| j.status == DownloadStatus::Downloading) else { return false };
+        let Some(job) = state.active.as_mut().filter(|job| {
+            job.status == DownloadStatus::Downloading && expected_job_id.is_none_or(|id| job.id == id)
+        }) else { return false };
         lock(&self.inner.pause).store(true, Ordering::SeqCst);
         job.status = DownloadStatus::Paused;
         job.speed_bps = 0;
@@ -529,7 +585,7 @@ mod tests {
         persist(&root.join("models/.setup-download.json"), &PersistentState { active: Some(job(DownloadStatus::Downloading)), ..Default::default() }).unwrap();
         let d = Downloads::open(&root);
         assert_eq!(d.active().unwrap().status, DownloadStatus::Interrupted);
-        assert!(!d.pause(), "пауза без идущей закачки ничего не делает");
+        assert!(!d.pause(None), "пауза без идущей закачки ничего не делает");
         d.forget_covering(&["model-b".into()]);
         assert!(d.active().is_some(), "чужие компоненты не забываются");
         d.forget_covering(&["model-a-q8_0".into()]);
@@ -545,7 +601,9 @@ mod tests {
         let flag = Arc::new(AtomicBool::new(false));
         *lock(&d.inner.pause) = flag.clone();
         lock(&d.inner.state).active = Some(job(DownloadStatus::Downloading));
-        assert!(d.pause());
+        assert!(!d.pause(Some("old")));
+        assert!(!flag.load(Ordering::SeqCst));
+        assert!(d.pause(Some("x")));
         assert!(flag.load(Ordering::SeqCst), "воркеры получают стоп");
         let j = d.active().unwrap();
         assert_eq!((j.status, j.speed_bps), (DownloadStatus::Paused, 0), "статус «пауза» сразу");
@@ -664,7 +722,7 @@ mod tests {
         let mut interrupted = job.clone();
         interrupted.ids = vec!["catalog:two.safetensors".into()];
         interrupted.status = DownloadStatus::Downloading;
-        persist(&root.path().join("models/.setup-download.json"), &PersistentState { active: Some(interrupted), files: vec![file("two.safetensors")] }).unwrap();
+        persist(&root.path().join("models/.setup-download.json"), &PersistentState { active: Some(interrupted), files: vec![file("two.safetensors")], ..Default::default() }).unwrap();
         let reopened = Downloads::open(root.path());
         reopened.set_file_hooks(seen.clone());
         assert_eq!(reopened.active().unwrap().status, DownloadStatus::Interrupted);
@@ -676,6 +734,61 @@ mod tests {
         assert_eq!(d.start_files("nothing".into(), Vec::new()).unwrap_err().code, "nothing_to_download");
     }
 
+
+    struct FailsMetadataOnce(Mutex<Vec<String>>);
+
+    impl FileHooks for FailsMetadataOnce {
+        fn bearer(&self, _file: &LooseFile) -> Option<String> {
+            None
+        }
+
+        fn fetched(&self, file: &LooseFile, _fetched: &Fetched) -> Result<(), DlError> {
+            let mut calls = lock(&self.0);
+            let fail = file.id == "catalog:b" && !calls.contains(&file.id);
+            calls.push(file.id.clone());
+            if fail { Err(DlError::new("io", "metadata write failed")) } else { Ok(()) }
+        }
+    }
+
+    #[test]
+    fn only_failed_metadata_is_retried_after_the_active_job_changes() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("models")).unwrap();
+        let file = |name: &str| {
+            let dest_rel = format!("models/{name}.safetensors");
+            std::fs::write(root.path().join(&dest_rel), name.as_bytes()).unwrap();
+            LooseFile {
+                id: format!("catalog:{name}"),
+                url: "http://127.0.0.1:1/unused".into(),
+                dest_rel,
+                size: Some(name.len() as u64),
+                sha256: Some(sha_of(name.as_bytes())),
+                key_of: None,
+                meta: serde_json::json!({ "name": name }),
+            }
+        };
+        let downloads = Downloads::open(root.path());
+        let hooks = Arc::new(FailsMetadataOnce(Mutex::new(Vec::new())));
+        downloads.set_file_hooks(hooks.clone());
+        downloads.start_files("models".into(), vec![file("a"), file("b"), file("c")]).unwrap();
+        let failed = ended(&downloads);
+        assert_eq!((failed.status, failed.phase.as_str()), (DownloadStatus::Failed, "metadata"));
+        assert_eq!(*lock(&hooks.0), ["catalog:a", "catalog:b", "catalog:c"]);
+
+        {
+            let mut state = lock(&downloads.inner.state);
+            state.active = Some(job(DownloadStatus::Completed));
+            state.files.clear();
+            downloads.save(&state);
+        }
+        let reopened = Downloads::open(root.path());
+        reopened.set_file_hooks(hooks.clone());
+        assert_eq!(reopened.start(vec!["catalog:a".into()]).unwrap_err().code, "nothing_to_download");
+        let resumed = reopened.start(vec!["catalog:b".into()]).unwrap();
+        assert_eq!(resumed.ids, ["catalog:b"]);
+        assert_eq!(ended(&reopened).status, DownloadStatus::Completed);
+        assert_eq!(*lock(&hooks.0), ["catalog:a", "catalog:b", "catalog:c", "catalog:b"]);
+    }
 
     struct Renewing {
         fresh: String,

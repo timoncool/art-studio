@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DownloadJob } from "../src/lib/api";
 import { CatalogFailure, type Asset, type FileAsk } from "../src/lib/catalog";
-import { UNDO_MS } from "../src/components/models/modelsLogic";
+import { fileJobId, UNDO_MS } from "../src/components/models/modelsLogic";
 
 const install = vi.fn();
 const deleteAsset = vi.fn();
@@ -9,7 +9,12 @@ const assets = vi.fn();
 const scan = vi.fn();
 vi.mock("../src/lib/catalogClient", () => ({ catalog: { install: (ask: FileAsk) => install(ask), deleteAsset: (id: string, keepalive: boolean) => deleteAsset(id, keepalive), assets: () => assets(), scan: () => scan() } }));
 const setupStatus = vi.fn();
-vi.mock("../src/lib/api", () => ({ api: { setupStatus: () => setupStatus() } }));
+const setupCancel = vi.fn();
+const setupDownload = vi.fn();
+vi.mock("../src/lib/api", async (original) => ({
+  ...await original<typeof import("../src/lib/api")>(),
+  api: { setupStatus: () => setupStatus(), setupCancel: (expected: string) => setupCancel(expected), setupDownload: (ids: string[]) => setupDownload(ids) },
+}));
 
 const { useAssets, LOST } = await import("../src/components/models/assetsStore");
 
@@ -26,11 +31,13 @@ beforeEach(() => {
   deleteAsset.mockReset();
   assets.mockReset();
   assets.mockResolvedValue([]);
+  setupCancel.mockReset();
+  setupDownload.mockReset();
   setupStatus.mockReset();
   setupStatus.mockResolvedValue({ active: job("downloading") });
   scan.mockReset();
   localStorage.clear();
-  useAssets.setState({ assets: [], waiting: [], movedJob: null, staged: [], placed: {}, aside: null, flying: null, finished: [], earlier: [], job: null, deleteProblem: null, asking: null, opened: null, starts: 0, chosen: [], anchor: null, several: false, driveProblem: null, phase: "idle", problem: null, scanning: false });
+  useAssets.setState({ assets: [], waiting: [], movedJob: null, staged: [], placed: {}, aside: null, flying: null, flyingJob: null, metadataRetries: [], cancelling: false, cancelProblem: null, finished: [], earlier: [], job: null, deleteProblem: null, asking: null, opened: null, starts: 0, chosen: [], anchor: null, several: false, driveProblem: null, phase: "idle", problem: null, scanning: false });
   // With nothing to follow this only forgets the timer of the test before, which the fake clock dropped.
   void useAssets.getState().drive();
 });
@@ -419,6 +426,120 @@ describe("a download that ended", () => {
     const asked = setupStatus.mock.calls.length;
     await vi.advanceTimersByTimeAsync(10000);
     expect(setupStatus).toHaveBeenCalledTimes(asked);
+  });
+});
+
+describe("cancelling a batch", () => {
+  it("waits for the target's stop, skips the queued snapshot and keeps finished and later requests", async () => {
+    const state = useAssets.getState();
+    state.seen(fileJob("cancel-z", "z.safetensors", "completed"));
+    const active = fileJob("cancel-a", "a.safetensors", "downloading", { downloaded: 20 });
+    setupStatus.mockResolvedValue({ active });
+    state.seen(active);
+    state.enqueue(ask("b.safetensors"), "B", 100, null);
+    let acknowledge: (result: { paused: boolean }) => void = () => undefined;
+    setupCancel.mockReturnValue(new Promise<{ paused: boolean }>((resolve) => { acknowledge = resolve; }));
+    const cancelling = state.cancelDownloads(active, true);
+    expect(setupCancel).toHaveBeenCalledWith("cancel-a");
+    state.enqueue(ask("c.safetensors"), "C", 100, null);
+    expect(await state.pump(null)).toBe(false);
+    expect(install).not.toHaveBeenCalled();
+
+    const next = fileJob("cancel-c", "c.safetensors", "downloading");
+    install.mockResolvedValue({ download: next, file: "models/c.safetensors" });
+    setupStatus.mockResolvedValue({ active: { ...active, status: "paused" } });
+    acknowledge({ paused: true });
+    await cancelling;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(install.mock.calls).toEqual([[ask("c.safetensors")]]);
+    state.seen({ ...active, status: "completed" });
+    expect(useAssets.getState().job?.id).toBe("cancel-c");
+    expect(useAssets.getState().flying?.name).toBe("C");
+    expect(useAssets.getState().finished.map((one) => one.ask.file)).toEqual(["z.safetensors"]);
+  });
+
+  it("keeps the rows when the stop fails and never sets a replacement job aside", async () => {
+    const state = useAssets.getState();
+    const active = fileJob("stop-a", "a.safetensors", "downloading");
+    setupStatus.mockResolvedValue({ active });
+    state.seen(active);
+    state.enqueue(ask("b.safetensors"), "B", 100, null);
+    setupCancel.mockRejectedValueOnce(new Error("stop refused"));
+    await state.cancelDownloads(active, true);
+    expect(useAssets.getState().waiting.map((row) => row.name)).toEqual(["B"]);
+    expect(useAssets.getState().aside).toBeNull();
+    expect(useAssets.getState().cancelProblem).toBe("stop refused");
+
+    const replacement = fileJob("stop-c", "c.safetensors", "downloading");
+    setupStatus.mockResolvedValue({ active: replacement });
+    setupCancel.mockResolvedValueOnce({ paused: false });
+    await state.cancelDownloads(active, true);
+    expect(setupCancel.mock.calls).toEqual([["stop-a"], ["stop-a"]]);
+    expect(useAssets.getState().job?.id).toBe("stop-c");
+    expect(useAssets.getState().aside).toBeNull();
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  it("stops the file whose start response was outstanding at confirmation", async () => {
+    const state = useAssets.getState();
+    let started: (result: { download: DownloadJob; file: string }) => void = () => undefined;
+    install.mockReturnValue(new Promise((resolve) => { started = resolve; }));
+    setupStatus.mockResolvedValue({ active: null });
+    state.enqueue(ask("a.safetensors"), "A", 100, null);
+    await vi.advanceTimersByTimeAsync(0);
+    state.enqueue(ask("b.safetensors"), "B", 100, null);
+    const cancelling = state.cancelDownloads(null, true);
+    expect(setupCancel).not.toHaveBeenCalled();
+
+    const active = fileJob("starting-a", "a.safetensors", "downloading");
+    setupCancel.mockResolvedValue({ paused: true });
+    setupStatus.mockResolvedValue({ active: { ...active, status: "paused" } });
+    started({ download: active, file: "models/a.safetensors" });
+    await cancelling;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setupCancel).toHaveBeenCalledWith(active.id);
+    expect(install.mock.calls).toEqual([[ask("a.safetensors")]]);
+    expect(useAssets.getState().waiting).toEqual([]);
+    expect(useAssets.getState().flying).toBeNull();
+    expect(useAssets.getState().aside).toBe(active.id);
+  });
+
+  it("keeps a paused file attached to its resumed job and rejects the old job's late result", async () => {
+    const state = useAssets.getState();
+    const first = fileJob("resume-a", "a.safetensors", "downloading");
+    setupStatus.mockResolvedValue({ active: null });
+    install.mockResolvedValue({ download: first, file: "models/a.safetensors" });
+    state.enqueue(ask("a.safetensors"), "A", 100, null);
+    await vi.advanceTimersByTimeAsync(0);
+    state.seen({ ...first, status: "paused", downloaded: 25 });
+    const resumed = { ...first, id: "resume-b", downloaded: 25 };
+    state.seen(resumed);
+    state.seen({ ...first, status: "failed", errorCode: "network" });
+    expect(useAssets.getState().flyingJob).toBe(resumed.id);
+    expect(useAssets.getState().waiting).toEqual([]);
+    state.seen({ ...resumed, status: "completed" });
+    expect(useAssets.getState().flying).toBeNull();
+    expect(useAssets.getState().finished.map((row) => row.name)).toEqual(["A"]);
+  });
+
+  it("retries a metadata failure by file ID, leaving a healthy queued entry alone", async () => {
+    const state = useAssets.getState();
+    const metadata = fileJob("metadata-a", "a.safetensors", "downloading", { phase: "metadata", downloaded: 100 });
+    state.seen(metadata);
+    state.seen({ ...metadata, phase: undefined } as unknown as DownloadJob);
+    expect(useAssets.getState().job?.phase).toBe("metadata");
+    state.seen({ ...metadata, status: "failed", errorCode: "io", error: "metadata write failed" });
+    const retry = fileJob("metadata-retry", "a.safetensors", "downloading", { phase: "metadata" });
+    setupStatus.mockResolvedValue({ active: { ...metadata, status: "failed" } });
+    setupDownload.mockResolvedValue({ download: retry });
+    state.enqueue(ask("b.safetensors"), "B", 100, null);
+    const queued = useAssets.getState().waiting.find((row) => row.name === "B");
+    state.retryFailed();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setupDownload.mock.calls).toEqual([[[fileJobId(ask("a.safetensors"))]]]);
+    expect(install).not.toHaveBeenCalled();
+    expect(useAssets.getState().waiting).toEqual([queued]);
+    expect(useAssets.getState().flyingJob).toBe(retry.id);
   });
 });
 
