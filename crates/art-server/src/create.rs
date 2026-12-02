@@ -79,6 +79,7 @@ impl CreateError {
             CreateError::LoraUnsupported { .. } => "lora_unsupported",
             CreateError::LoraNotMatching { .. } => "lora_not_matching",
             CreateError::LoraNotApplied { .. } => "lora_not_applied",
+            CreateError::Engine(EngineError::Backend { code, .. }) if code == jobs::ENGINE_PROCESS_EXITED => jobs::ENGINE_PROCESS_EXITED,
             CreateError::Engine(error) => error.code(),
             CreateError::Library(error) => error.code(),
             CreateError::Assets(error) => error.code(),
@@ -588,50 +589,99 @@ mod tests {
         ended
     }
 
-    struct InstalledMock(MockEngine);
+    const ENGINE_EXIT_CHILD: &str = "ART_TEST_ENGINE_EXIT_CHILD";
+
+    struct InstalledMock {
+        engine: MockEngine,
+        exit_at_seed: Option<u64>,
+    }
 
     impl Engine for InstalledMock {
         fn describe(&self) -> EngineManifest {
-            let mut manifest = self.0.describe();
+            let mut manifest = self.engine.describe();
             manifest.pin = Some("compiled-pin".into());
-            manifest.version = if self.0.loaded().is_some() { "" } else { "compiled-pin" }.into();
+            manifest.version = if self.engine.loaded().is_some() { "" } else { "compiled-pin" }.into();
             manifest
         }
 
         fn probe(&self, path: &Path) -> Result<ModelFile, EngineError> {
-            self.0.probe(path)
+            self.engine.probe(path)
         }
 
         fn plan(&self, set: &ModelSet, request: &Request, budget: &MemoryBudget) -> Result<Plan, EngineError> {
-            self.0.plan(set, request, budget)
+            self.engine.plan(set, request, budget)
         }
 
         fn load(&self, set: &ModelSet, budget: &MemoryBudget) -> Result<(), EngineError> {
-            self.0.load(set, budget)
+            self.engine.load(set, budget)
         }
 
         fn unload(&self) {
-            self.0.unload();
+            self.engine.unload();
         }
 
         fn loaded(&self) -> Option<Loaded> {
-            self.0.loaded()
+            self.engine.loaded()
         }
 
         fn run(&self, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Output, EngineError> {
-            self.0.run(request, cancel, sink)
+            if self.exit_at_seed == Some(request.seed) {
+                let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+                child.args(["--exact", "create::tests::exiting_engine_process", "--ignored"]).env(ENGINE_EXIT_CHILD, "1");
+                let output = dub_core::proc::output(&mut child).unwrap();
+                if cancel.abandoned() {
+                    return Err(EngineError::Cancelled);
+                }
+                assert_eq!(output.status.code(), Some(19));
+                return Err(EngineError::Backend { code: jobs::ENGINE_PROCESS_EXITED.into(), detail: output.status.to_string() });
+            }
+            self.engine.run(request, cancel, sink)
         }
 
         fn run_build(&self, _output: &Output) -> Option<String> {
-            self.0.loaded().map(|_| "loaded-revision".into())
+            self.engine.loaded().map(|_| "loaded-revision".into())
         }
+    }
+
+    #[test]
+    #[ignore = "run only as an engine subprocess"]
+    fn exiting_engine_process() {
+        if std::env::var(ENGINE_EXIT_CHILD).as_deref() == Ok("1") {
+            std::process::exit(19);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_supervised_engine_exit_fails_only_its_picture_and_keeps_the_previous_result() {
+        let root = tempfile::tempdir().unwrap();
+        let mut before = deps(root.path());
+        let engine = InstalledMock { engine: MockEngine::new(Duration::ZERO), exit_at_seed: Some(42) };
+        before.engines = Arc::new(Engines::bare().with_replaced(Entry {
+            id: engine.describe().id, engine: Arc::new(engine), own_sets: vec![MockEngine::set()],
+        }));
+        let task = submit(&before, recipe(json!({ "model": "mock", "prompt": "batch", "width": 64, "height": 64, "steps": 2, "seed": 41, "count": 2 }))).await.unwrap();
+        let ended = finished(&before, &task).await;
+        assert_eq!(ended[0]["status"], "done");
+        let work = ended[0]["result"]["work"].as_str().unwrap();
+        assert_eq!(ended[1]["status"], "error");
+        assert_eq!(ended[1]["error_details"]["code"], jobs::ENGINE_PROCESS_EXITED);
+        assert!(ended[1]["eta_s"].is_null());
+        let pixels = before.library.pixels(work).unwrap();
+
+        let after = deps(root.path());
+        let view = task_view(&after, &task.id).await.unwrap();
+        assert_eq!(view["status"], "failed");
+        assert_eq!(view["units"][0]["work"], work);
+        assert_eq!(view["units"][1]["error"], jobs::ENGINE_PROCESS_EXITED);
+        assert_eq!(view["counts"]["interrupted"], Value::Null);
+        assert_eq!(after.library.pixels(work).unwrap(), pixels);
     }
 
     #[tokio::test]
     async fn a_picture_and_its_run_record_the_loaded_revision_without_a_display_version() {
         let root = tempfile::tempdir().unwrap();
         let mut deps = deps(root.path());
-        let engine = InstalledMock(MockEngine::new(Duration::ZERO));
+        let engine = InstalledMock { engine: MockEngine::new(Duration::ZERO), exit_at_seed: None };
         assert_eq!(engine.describe().version, "compiled-pin");
         deps.engines = Arc::new(Engines::bare().with_replaced(Entry {
             id: engine.describe().id, engine: Arc::new(engine), own_sets: vec![MockEngine::set()],
@@ -893,6 +943,8 @@ mod tests {
         let view = task_view(&after, &task.id).await.unwrap();
         assert_eq!((view["status"].as_str(), view["counts"]["done"].as_u64(), view["counts"]["interrupted"].as_u64()), (Some("interrupted"), Some(2), Some(2)));
         assert_eq!(view["units"][2]["seed"], 12);
+        assert_ne!(view["units"][2]["error"], jobs::ENGINE_PROCESS_EXITED);
+        assert!(view["units"][2]["error_text"].is_null());
         let resumed = resume_task(&after, &task.id).await.unwrap();
         assert_eq!(resumed["units"][0]["status"], "done");
         until_unit(&after, &task.id, 3, "done").await;
@@ -1308,12 +1360,15 @@ mod tests {
             let event = tokio::time::timeout(std::time::Duration::from_secs(20), events.recv()).await.unwrap().unwrap();
             if crate::jobs::is_terminal_event(&event) {
                 assert_eq!(event["type"], "done", "{event}");
+                assert_eq!(event["eta_s"], 0);
                 break;
             }
             if event["type"] != "progress" {
                 continue;
             }
             let stage = event["stage"].as_str().unwrap().to_string();
+            assert_ne!(event["eta_s"], 0, "zero before the work was saved: {event}");
+            assert!(event["asset_read_bps"].is_null(), "the mock reads no weights: {event}");
             if stages.last() != Some(&stage) {
                 stages.push(stage.clone());
             }

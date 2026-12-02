@@ -38,6 +38,9 @@ pub const CANCELLED: &str = "job cancelled";
 /// The stable code of a job the watchdog stopped.
 pub const STALLED: &str = "engine_stalled";
 
+/// A supervisor observed an unexpected exit, not the exit of a process it was asked to stop.
+pub(crate) const ENGINE_PROCESS_EXITED: &str = "engine_process_exited";
+
 /// How long a running job may say nothing before it is stopped as stalled. A model load reports once and is then
 /// silent until its first step, so the default outlasts the slowest read of a large model from a hard disk.
 pub const DEFAULT_STALL: Duration = Duration::from_secs(600);
@@ -431,11 +434,21 @@ impl JobCtl {
         let now = Instant::now();
         *self.last_word.lock().unwrap_or_else(|p| p.into_inner()) = now;
         let stage = obj.get("stage").and_then(Value::as_str).map(str::to_string);
+        let loading = stage.as_deref() == Some("loading");
+        if !loading || obj.get("asset_read_bytes").and_then(Value::as_u64).is_none() {
+            obj.remove("asset_read_bytes");
+        }
+        if !loading || !obj.get("asset_read_bps").and_then(Value::as_f64).is_some_and(|rate| rate.is_finite() && rate >= 0.0) {
+            obj.remove("asset_read_bps");
+        }
+        if !obj.get("eta_s").and_then(Value::as_u64).is_some_and(|eta| eta > 0) {
+            obj.remove("eta_s");
+        }
         if stage.as_deref() == Some("sampling") {
             let count = |key: &str| obj.get(key).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
             if let (Some(step), Some(steps)) = (count("step"), count("steps")) {
                 let eta = self.eta.lock().unwrap_or_else(|p| p.into_inner()).observe(step, steps, now);
-                if let Some(eta) = eta {
+                if let Some(eta) = eta.filter(|eta| *eta > 0.0) {
                     obj.insert("eta_s".into(), json!(eta.ceil() as u64));
                 }
             }
@@ -720,11 +733,23 @@ impl Inner {
             "stage": field("stage"),
             "msg": field("msg"),
             "pct": field("pct"),
-            "eta_s": field("eta_s"),
+            "eta_s": match j.status {
+                JobStatus::Done => json!(0),
+                JobStatus::Running => field("eta_s"),
+                _ => Value::Null,
+            },
             "created_at": j.created_at,
             "started_at": j.started_at,
             "finished_at": j.finished_at,
         });
+        if j.status == JobStatus::Running {
+            for key in ["asset_read_bytes", "asset_read_bps"] {
+                let measured = field(key);
+                if !measured.is_null() {
+                    v[key] = measured;
+                }
+            }
+        }
         if j.status == JobStatus::Queued && !j.removed {
             v["position"] = json!(self.position(id));
         }
@@ -746,7 +771,7 @@ impl Inner {
     fn terminal_event(&self, id: &str) -> Option<Value> {
         let j = self.jobs.get(id)?;
         match j.status {
-            JobStatus::Done => Some(json!({ "type": "done", "result": j.result })),
+            JobStatus::Done => Some(json!({ "type": "done", "result": j.result, "eta_s": 0 })),
             JobStatus::Error => {
                 let mut ev = json!({ "type": "error", "error": j.error.clone().unwrap_or_default() });
                 if let Some(details) = &j.error_details {
@@ -918,12 +943,13 @@ impl JobQueue {
                         },
                     }
                 };
-                let stalled = ctl.stalled() && res.is_err();
-                let cancelled = !stalled && ctl.is_cancelled() && res.is_err();
-
-                let (completion, sender) = {
+                let (completion, sender, stopped) = {
                     let mut g = worker_inner.lock().await;
                     g.running = None;
+                    let failure = ctl.failure.lock().unwrap_or_else(|p| p.into_inner()).take();
+                    let exited = failure.as_ref().is_some_and(|details| details["code"] == ENGINE_PROCESS_EXITED);
+                    let stalled = res.is_err() && ctl.stalled() && !exited;
+                    let cancelled = res.is_err() && ctl.is_cancelled() && !stalled && !exited;
                     if let Some(j) = g.jobs.get_mut(&job_id) {
                         j.finished_at = Some(now_ms());
                         j.finished = Some(Instant::now());
@@ -945,12 +971,12 @@ impl JobQueue {
                             match &res {
                                 Ok(v) => {
                                     j.result = Some(v.clone());
-                                    (JobStatus::Done, None, json!({ "type": "done", "result": v }))
+                                    (JobStatus::Done, None, json!({ "type": "done", "result": v, "eta_s": 0 }))
                                 }
                                 Err(e) => {
                                     tracing::warn!("[ERROR] job {job_id} ({kind:?}) failed: {e}");
                                     j.error = Some(e.clone());
-                                    j.error_details = ctl.failure.lock().unwrap_or_else(|p| p.into_inner()).take();
+                                    j.error_details = failure;
                                     code = j.error_details.as_ref().and_then(|d| d.get("code")).and_then(Value::as_str).map(str::to_string);
                                     let mut ev = json!({ "type": "error", "error": e });
                                     if let Some(details) = &j.error_details {
@@ -982,16 +1008,16 @@ impl JobQueue {
                         if let Some(unit) = &unit {
                             tell_units(&worker_units, std::slice::from_ref(unit));
                         }
-                        (Some(completion), sender)
+                        (Some(completion), sender, cancelled || stalled)
                     } else {
-                        (None, None)
+                        (None, None, false)
                     }
                 };
                 if let Some(completion) = &completion {
                     notify_completion(observer.as_ref(), completion);
                 }
                 if let Some(sender) = sender {
-                    let _ = if cancelled || stalled { sender.send(Err(CANCELLED.to_string())) } else { sender.send(res) };
+                    let _ = if stopped { sender.send(Err(CANCELLED.to_string())) } else { sender.send(res) };
                 }
                 let mut g = worker_inner.lock().await;
                 g.announce_positions();
@@ -1908,6 +1934,43 @@ mod tests {
         assert!(q.snapshot(&id).await.unwrap()["eta_s"].is_number());
         tx.send(()).unwrap();
         until_status(&q, &id, "done").await;
+        assert_eq!(q.snapshot(&id).await.unwrap()["eta_s"], 0);
+    }
+
+    #[tokio::test]
+    async fn only_loading_progress_keeps_measured_asset_reads() {
+        let q = JobQueue::new();
+        q.set_paused(true).await;
+        let body: JobFn = Box::new(|progress| {
+            progress(json!({ "stage": "loading" }));
+            progress(json!({ "stage": "loading", "asset_read_bytes": 2_000_000, "asset_read_bps": 1_000_000.0 }));
+            progress(json!({ "stage": "encoding", "asset_read_bytes": 2_000_000, "asset_read_bps": 1_000_000.0, "eta_s": 0 }));
+            Ok(json!(1))
+        });
+        let id = q.enqueue(JobMeta::new(JobKind::Image, None), body).await.unwrap();
+        let mut events = q.subscribe(&id).await.unwrap().rx;
+        q.set_paused(false).await;
+        let mut progress = Vec::new();
+        loop {
+            let event = tokio::time::timeout(Duration::from_secs(5), events.recv()).await.unwrap().unwrap();
+            if event["type"] == "progress" {
+                progress.push(event);
+            } else if is_terminal_event(&event) {
+                assert_eq!(event["type"], "done");
+                assert_eq!(event["eta_s"], 0);
+                break;
+            }
+        }
+        assert_eq!(progress.len(), 3);
+        assert!(progress[0]["asset_read_bps"].is_null());
+        assert_eq!(progress[1]["asset_read_bps"], 1_000_000.0);
+        assert_eq!(progress[1]["asset_read_bytes"], 2_000_000);
+        assert!(progress[2]["asset_read_bps"].is_null());
+        assert!(progress[2]["asset_read_bytes"].is_null());
+        assert!(progress[2]["eta_s"].is_null());
+        let done = q.snapshot(&id).await.unwrap();
+        assert!(done["asset_read_bps"].is_null());
+        assert!(done["asset_read_bytes"].is_null());
     }
 
     #[tokio::test]

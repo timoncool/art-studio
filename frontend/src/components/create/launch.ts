@@ -198,12 +198,29 @@ export function span(seconds: number): Words {
 
 
 /** What is left as a rounded estimate in a person's units: up to the next 5 s below a minute, whole minutes below an hour, hours with minutes above. */
-export function remaining(seconds: number): Words {
+export function remaining(seconds: number, exactSeconds = false): Words {
   const whole = Math.max(0, seconds);
-  if (whole <= 55) return { key: "create.launch.leftSeconds", values: { value: Math.max(5, Math.ceil(whole / 5) * 5) } };
+  if (whole <= 55) {
+    const value = exactSeconds ? Math.max(1, Math.ceil(whole)) : Math.max(5, Math.ceil(whole / 5) * 5);
+    return { key: "create.launch.leftSeconds", values: { value } };
+  }
   const minutes = Math.max(1, Math.round(whole / 60));
   if (minutes < 60) return { key: "create.launch.leftMinutes", values: { value: minutes } };
   return { key: "create.launch.leftHours", values: { hours: Math.floor(minutes / 60), minutes: minutes % 60 } };
+}
+
+export function countdown(eta: number | null | undefined, at: number | undefined, now: number): number | null {
+  if (eta == null || at == null || !Number.isFinite(eta)) return null;
+  const left = Math.ceil(eta - Math.max(0, now - at) / 1000);
+  return left > 0 ? left : null;
+}
+
+export function loadingSpeed(rate: number | null | undefined, language: string): string | null {
+  if (rate == null || !Number.isFinite(rate) || rate < 0) return null;
+  const megabytes = rate >= 1_000_000;
+  return new Intl.NumberFormat(language, {
+    style: "unit", unit: megabytes ? "megabyte-per-second" : "byte-per-second", maximumFractionDigits: 2,
+  }).format(megabytes ? rate / 1_000_000 : rate);
 }
 
 type Paced = Pick<UnitView, "step" | "pace" | "stepAt">;
@@ -262,7 +279,7 @@ export function stageKey(stage: string | null): ParseKeys {
 }
 
 /** The progress of the picture on screen: "Picture 2/4 · Step 7/20 · 1.23 s/step · ~40 s left", or its phase and how long it lasts. */
-export function progressLine(task: TaskView, unit: UnitView, now: number, decimal: (value: number) => string): Words[] {
+export function progressLine(task: TaskView, unit: UnitView, now: number, decimal: (value: number) => string, includeEstimate = true): Words[] {
   if (unit.status === "queued") return [unit.position ? { key: "create.queued", values: { position: unit.position } } : { key: "create.waiting" }];
   const parts: Words[] = [];
   if (task.units.length > 1) parts.push({ key: "create.launch.picture", values: { index: unit.index + 1, total: task.units.length } });
@@ -274,7 +291,7 @@ export function progressLine(task: TaskView, unit: UnitView, now: number, decima
     const lasted = unit.stageAt == null ? 0 : (now - unit.stageAt) / 1000;
     if (lasted >= 3) parts.push({ key: "create.launch.elapsed", values: { time: clock(lasted) } });
   }
-  const left = estimateOf(task, now);
+  const left = includeEstimate ? estimateOf(task, now) : null;
   if (left) parts.push(left);
   return parts;
 }

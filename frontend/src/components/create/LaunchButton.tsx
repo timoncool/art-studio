@@ -5,7 +5,7 @@ import type { ModelCard } from "../../lib/art";
 import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
 import { useCreate } from "./createStore";
 import { useSize } from "./form/hooks";
-import { buttonMenu, estimateOf, ownsRecipe, routeOf, span, type MenuEntry } from "./launch";
+import { buttonMenu, countdown, ownsRecipe, remaining, routeOf, span, type MenuEntry } from "./launch";
 import { fourVariants, openVariations, refineShown, shownWork } from "./launchActions";
 import { launchPlanOf, useVariants } from "./prompt/variantsStore";
 import { shownOf } from "./taskViews";
@@ -136,16 +136,24 @@ function ModeMenu({ off }: { off: boolean }) {
 
 /** The main button: a click launches, Shift+click launches first in the queue, and a blocked button opens the list of reasons. */
 export function MainButton({ launch }: { launch: Launch }) {
+  const { t } = useTranslation();
   const submitting = useCreate((s) => s.submitting);
+  const running = useCreate((s) => s.tasks.find((task) => task.units.some((unit) => unit.status === "running"))
+    ?.units.find((unit) => unit.status === "running"));
+  const now = useNow(running !== undefined);
+  const left = countdown(running?.eta, running?.etaAt, now);
+  const words = left === null ? null : remaining(left, true);
+  const time = words ? t(words.key, words.values ?? {}) : null;
   const [shown, swapping] = useSwap(launch.label);
   const off = launch.stops.length > 0;
   return (
     <span className="cr-split">
       <button
-        type="button" className={`cr-main${off ? " off" : ""}`} disabled={submitting} aria-label={launch.name}
+        type="button" className={`cr-main gap-2${off ? " off" : ""}`} disabled={submitting} aria-label={time ? `${launch.name} · ${time}` : launch.name}
         aria-expanded={off ? launch.listOpen : undefined} onClick={(event) => launch.go({ ahead: event.shiftKey })}
       >
         <span className={swapping ? "sw" : ""}>{shown}</span>
+        {time && <span className="mono" role="timer">{time}</span>}
       </button>
       <ModeMenu off={off} />
     </span>
@@ -166,17 +174,14 @@ export function RouteLine({ model, busy }: { model: ModelCard | undefined; busy:
   const start = useCreate((s) => s.start);
   const notice = useCreate((s) => s.notice);
   const shown = useCreate((s) => shownOf(s).unit);
-  const making = useCreate((s) => s.tasks.find((task) => task.units.some((unit) => unit.status === "running")) ?? s.tasks.find((task) => task.units.some((unit) => unit.status === "queued")));
   const variation = useCreate((s) => s.variation);
   const pictureModel = useCreate((s) => { const id = shownOf(s).task?.model; return id ? s.models.find((card) => card.id === id)?.name ?? id : null; });
-  const now = useNow(busy);
   useKeymap();
   const createKeys = ["create-go", "create-first"].map(keyLabel).filter(Boolean).join(" · ");
   const route = routeOf({
     mode, model, size, count, plan, factor, sides,
     shown: mode === "refine" && start ? start.size : shown?.status === "done" ? shown.size : null,
   });
-  const left = busy && making ? estimateOf(making, now) : null;
   const gridPlan = useGrid((s) => (s.on && !mode ? s.plan : null));
   useSections((s) => s.revision);
   const gridCells = gridPlan ? gridCellsNow(model) : null;
@@ -188,7 +193,6 @@ export function RouteLine({ model, busy }: { model: ModelCard | undefined; busy:
       {notice && <span className="cr-route-note">{t(notice.key, notice.values ?? {})}</span>}
       <span className="cr-grow" />
       {busy && <span className="cr-route-part">{t("create.launch.firstHint")}</span>}
-      {left && <span className="cr-route-part mono" role="timer">{t(left.key, left.values ?? {})}</span>}
       <span className="cr-route-part">{(ownsRecipe(mode, variation) ? pictureModel : route.model) ?? t("create.noModel")}</span>
       {route.size && <span className="cr-route-part mono">{route.size.width} × {route.size.height}</span>}
       <span className="cr-route-part">{t("create.launch.formula", { count: pictures })}</span>
