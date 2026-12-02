@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Hotkeys from "../src/components/shell/Hotkeys";
 import TopBar from "../src/components/shell/TopBar";
 import { useCommands } from "../src/lib/commands";
+import { openSettings } from "../src/lib/settingsNav";
 import { useStore } from "../src/store";
 import en from "../src/locales/en.json";
 
@@ -13,6 +14,19 @@ vi.mock("../src/components/projects/ProjectChip", () => ({ default: () => null }
 vi.mock("../src/components/models/DownloadsMark", () => ({ default: () => null }));
 vi.mock("../src/components/shell/MemoryPin", () => ({ default: () => null }));
 vi.mock("../src/components/WhatsNew", () => ({ default: () => null }));
+const about = vi.hoisted(() => ({ pending: null as Promise<void> | null, dirty: false }));
+vi.mock("../src/components/settings/AboutSection", async () => {
+  const { useUnsaved } = await import("../src/lib/unsaved");
+  function AboutPart() {
+    useUnsaved("test-about", about.dirty);
+    return createElement("div", { "data-settings-part": "compat" },
+      createElement("button", { type: "button" }, "Test compatibility"));
+  }
+  return { default: function AboutSection() {
+    if (about.pending) throw about.pending;
+    return createElement(AboutPart);
+  } };
+});
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -22,12 +36,23 @@ const toggle = (target: Element) => press(target, "k", { code: "KeyK", ctrlKey: 
 const search = () => document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
 const commandsButton = () => document.querySelector<HTMLButtonElement>(`header button[aria-label="${en.palette.title}"]`)!;
 
+function selectCommand(label: string) {
+  const input = search();
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, label);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(document.querySelector('[role="option"]')?.textContent).toContain(label);
+  press(document.activeElement!, "Enter");
+}
+
 function Fixture() {
   const [newField, setNewField] = useState(false);
   useCommands("focus-test", [
     { id: "test-focus", label: "Focus an existing field", group: "Fixture", run: () => document.getElementById("focus-test-existing")?.focus() },
     { id: "test-open", label: "Open a new field", group: "Fixture", run: () => setNewField(true) },
     { id: "test-noop", label: "Leave focus alone", group: "Fixture", run: () => undefined },
+    { id: "test-settings-part", label: "Open compatibility part", group: "Fixture", run: () => openSettings("about:compat") },
   ]);
   return createElement(
     "main", null,
@@ -59,6 +84,8 @@ describe("command palette focus", () => {
 
   afterEach(() => {
     act(() => root.unmount());
+    about.pending = null;
+    about.dirty = false;
     host.remove();
     vi.unstubAllGlobals();
   });
@@ -85,6 +112,33 @@ describe("command palette focus", () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it("restores the opener on Escape after focus moves outside the palette", () => {
+    toggle(prompt);
+    const outside = host.querySelector<HTMLInputElement>("#focus-test-existing")!;
+    act(() => outside.focus());
+    expect(document.activeElement).toBe(outside);
+    press(outside, "Escape");
+    expect(search()).toBeNull();
+    expect(document.activeElement).toBe(prompt);
+  });
+
+  it("keeps the focused field when a selected command focuses that same field", () => {
+    act(() => commandsButton().click());
+    const outside = host.querySelector<HTMLInputElement>("#focus-test-existing")!;
+    act(() => outside.focus());
+    selectCommand("Focus an existing field");
+    expect(search()).toBeNull();
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it("restores the opener when a command leaves escaped focus alone", () => {
+    toggle(prompt);
+    act(() => host.querySelector<HTMLInputElement>("#focus-test-existing")!.focus());
+    selectCommand("Leave focus alone");
+    expect(search()).toBeNull();
+    expect(document.activeElement).toBe(prompt);
+  });
+
   it("returns focus when the same shortcut closes the palette", () => {
     toggle(prompt);
     toggle(search());
@@ -107,14 +161,70 @@ describe("command palette focus", () => {
     ["Leave focus alone", "Prompt"],
   ])("leaves focus on %s's destination after Enter", (label, destination) => {
     toggle(prompt);
-    const input = search();
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, label);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    expect(document.querySelector('[role="option"]')?.textContent).toContain(label);
-    press(input, "Enter");
+    selectCommand(label);
     expect(search()).toBeNull();
     expect(document.activeElement).toBe(host.querySelector(`[aria-label="${destination}"]`));
+  });
+
+  it("keeps focus in the palette when pending Settings finishes loading behind it", async () => {
+    let release!: () => void;
+    about.pending = new Promise<void>((resolve) => { release = resolve; });
+    act(() => openSettings("about"));
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    toggle(prompt);
+    await act(async () => {
+      about.pending = null;
+      release();
+      await vi.dynamicImportSettled();
+    });
+    expect(host.querySelector(`[role="dialog"] button[aria-label="${en.prefs.close}"]`)).not.toBeNull();
+    expect(document.activeElement).toBe(search());
+  });
+
+  it("focuses Settings opened outside the palette and restores its opener on Escape", async () => {
+    act(() => openSettings("about"));
+    await act(async () => { await vi.dynamicImportSettled(); });
+    const close = host.querySelector(`[role="dialog"] button[aria-label="${en.prefs.close}"]`)!;
+    expect(close).not.toBeNull();
+    expect(document.activeElement).toBe(close);
+    press(close, "Escape");
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(prompt);
+  });
+
+  it("focuses the Settings dialog opened by the About command", async () => {
+    toggle(prompt);
+    selectCommand(`${en.prefs.title}: ${en.prefs.sections.about}`);
+    await act(async () => { await vi.dynamicImportSettled(); });
+    const close = host.querySelector(`[role="dialog"] button[aria-label="${en.prefs.close}"]`);
+    expect(close).not.toBeNull();
+    expect(document.activeElement).toBe(close);
+    press(close!, "Escape");
+    expect(document.activeElement).toBe(prompt);
+  });
+
+  it("restores the original field when Settings opens directly at a part", async () => {
+    toggle(prompt);
+    selectCommand("Open compatibility part");
+    await act(async () => { await vi.dynamicImportSettled(); });
+    const focused = document.activeElement!;
+    expect(focused.textContent).toBe("Test compatibility");
+    press(focused, "Escape");
+    expect(document.activeElement).toBe(prompt);
+  });
+
+  it("keeps focus in the unsaved confirmation when a command requests the current Settings section", async () => {
+    about.dirty = true;
+    act(() => openSettings("about"));
+    await act(async () => { await vi.dynamicImportSettled(); });
+    press(document.activeElement!, "Escape");
+    const confirmation = host.querySelector('[role="alertdialog"]')!;
+    const confirm = document.activeElement!;
+    expect(confirmation.contains(confirm)).toBe(true);
+    toggle(confirm);
+    selectCommand(`${en.prefs.title}: ${en.prefs.sections.about}`);
+    await act(async () => {});
+    expect(confirmation.isConnected).toBe(true);
+    expect(document.activeElement).toBe(confirm);
   });
 });

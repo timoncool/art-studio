@@ -23,6 +23,40 @@ import LazyPart from "../LazyPart";
 
 const SettingsHost = lazy(() => import("../settings/SettingsHost"));
 
+type SettingsRequest = { target: string; request: number; opener: HTMLElement | null };
+
+function FocusedSettings({ target, request, opener, onClose }: SettingsRequest & { onClose: () => void }) {
+  const { t } = useTranslation();
+  const root = useRef<HTMLDivElement>(null);
+  const closeLabel = t("prefs.close");
+  useEffect(() => {
+    const dialog = root.current?.querySelector('[role="dialog"]');
+    // A requested part gets the first chance to take focus.
+    queueMicrotask(() => {
+      if (!dialog?.isConnected || document.querySelector("[data-command-palette]")) return;
+      const focused = document.activeElement;
+      if (dialog.contains(focused) || root.current?.querySelector('[role="alertdialog"][aria-modal="true"]') ||
+          focused?.closest('[aria-modal="true"]')) return;
+      dialog.querySelector<HTMLButtonElement>(`button[aria-label="${CSS.escape(closeLabel)}"]`)?.focus({ preventScroll: true });
+    });
+  }, [closeLabel, request]);
+  useEffect(() => {
+    const surface = root.current;
+    return () => {
+      const focused = document.activeElement;
+      if (opener?.isConnected && (focused === document.body || surface?.contains(focused))) {
+        opener.focus({ preventScroll: true });
+      }
+    };
+  }, [opener]);
+
+  return (
+    <div ref={root}>
+      <SettingsHost target={target} request={request} onClose={onClose} />
+    </div>
+  );
+}
+
 // The status line in the header: the app's current action, expanding on click into the full journal.
 function StatusBar() {
   const { t } = useTranslation();
@@ -118,7 +152,13 @@ function StatusBar() {
   );
 }
 
-const settingsRequest = (target: string) => (cur: { request: number } | null) => ({ target, request: (cur?.request ?? 0) + 1 });
+function settingsRequest(target: string) {
+  const focused = document.activeElement;
+  const opener = focused instanceof HTMLElement && focused !== document.body ? focused : null;
+  return (current: SettingsRequest | null): SettingsRequest => current
+    ? { ...current, target, request: current.request + 1 }
+    : { target, request: 1, opener };
+}
 
 /** The header's actions on a narrow screen, in one menu: the bar keeps the logo, the mode and the status. */
 function MoreMenu({ onHelp, onSettings }: { onHelp: () => void; onSettings: () => void }) {
@@ -158,7 +198,7 @@ export default function TopBar() {
   const ready = useStore((s) => s.stage === "ready");
   useKeymap();
   // The open settings: the target "section[:part]" and a request number, so asking for the same target again leads to it again.
-  const [settings, setSettings] = useState<{ target: string; request: number } | null>(null);
+  const [settings, setSettings] = useState<SettingsRequest | null>(null);
   const setOverlay = useStore((s) => s.setOverlay);
   const settingsOpen = settings !== null;
   useEffect(() => { setOverlay(settingsOpen ? "settings" : null); }, [settingsOpen, setOverlay]);
@@ -247,7 +287,7 @@ export default function TopBar() {
       {inMenu(level).length > 0 && <MoreMenu onHelp={showHelp} onSettings={() => openSettingsAt("models")} />}
       {settings !== null && (
         <LazyPart floating onClose={() => setSettings(null)}>
-          <SettingsHost target={settings.target} request={settings.request} onClose={() => setSettings(null)} />
+          <FocusedSettings {...settings} onClose={() => setSettings(null)} />
         </LazyPart>
       )}
     </header>
