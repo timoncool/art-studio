@@ -6,7 +6,7 @@ use axum::{
 };
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::{carry, http::refuse, projects_api, Localize};
+use super::{carry, fail::Fail, http::refuse, projects_api, Localize};
 use crate::{
     projects::ProjectError,
     vision::{BackgroundMode, BoxPrompt, Point, VisionError},
@@ -69,7 +69,7 @@ fn failed(error: VisionError) -> Response {
 async fn run<Request: Send + 'static, Answer: Serialize + Send + 'static>(
     state: AppState,
     body: Result<Json<Request>, JsonRejection>,
-    work: impl FnOnce(AppState, Request) -> Result<Answer, Response> + Send + 'static,
+    work: impl FnOnce(AppState, Request) -> Result<Answer, Fail> + Send + 'static,
 ) -> Response {
     let request = match body {
         Ok(Json(request)) => request,
@@ -87,7 +87,7 @@ async fn run<Request: Send + 'static, Answer: Serialize + Send + 'static>(
     }));
     match work.await {
         Ok(Ok(answer)) => Json(answer).into_response(),
-        Ok(Err(response)) => response,
+        Ok(Err(error)) => error.into_response(),
         Err(_) => failed(VisionError::failed("vision worker")),
     }
 }
@@ -98,19 +98,22 @@ pub(super) async fn status(State(state): State<AppState>) -> Response {
 
 pub(super) async fn select(State(state): State<AppState>, body: Result<Json<Select>, JsonRejection>) -> Response {
     run(state, body, |state, request| {
-        state.vision.select(&state.library, &request.source_work, &request.points, request.area).map_err(failed)
+        state.vision.select(&state.library, &request.source_work, &request.points, request.area)
+            .map_err(|error| Fail::of(failed(error)))
     }).await
 }
 
 pub(super) async fn text(State(state): State<AppState>, body: Result<Json<Text>, JsonRejection>) -> Response {
     run(state, body, |state, request| {
-        state.vision.text(&state.library, &request.source_work, &request.text).map_err(failed)
+        state.vision.text(&state.library, &request.source_work, &request.text)
+            .map_err(|error| Fail::of(failed(error)))
     }).await
 }
 
 pub(super) async fn background(State(state): State<AppState>, body: Result<Json<Background>, JsonRejection>) -> Response {
     run(state, body, |state, request| {
-        state.vision.background(&state.library, &request.source_work, request.mode, request.text.as_deref()).map_err(failed)
+        state.vision.background(&state.library, &request.source_work, request.mode, request.text.as_deref())
+            .map_err(|error| Fail::of(failed(error)))
     }).await
 }
 
@@ -120,9 +123,10 @@ pub(super) async fn depth(State(state): State<AppState>, body: Result<Json<Depth
             if let ProjectError::Broken { why, .. } = &mut error {
                 why.path = "project.json".into();
             }
-            projects_api::failed(&error)
+            Fail::of(projects_api::failed(&error))
         })?;
-        state.vision.depth(&state.library, &request.source_work, &state.workspace.join(request.pid)).map_err(failed)
+        state.vision.depth(&state.library, &request.source_work, &state.workspace.join(request.pid))
+            .map_err(|error| Fail::of(failed(error)))
     }).await
 }
 

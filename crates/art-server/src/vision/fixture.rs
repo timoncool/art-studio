@@ -96,7 +96,8 @@ impl VisionBackend for FixtureBackend {
             BackgroundMode::Precise => 1,
             BackgroundMode::Text => return Err(VisionError::invalid("mode")),
         };
-        let values = pixels.data.chunks_exact(3).map(|rgb| f32::from(u8::from(rgb.iter().any(|&value| value >= threshold)))).collect();
+        let (pixels_rgb, _) = pixels.data.as_chunks::<3>();
+        let values = pixels_rgb.iter().map(|rgb| f32::from(u8::from(rgb.iter().any(|&value| value >= threshold)))).collect();
         Ok(MaskScores(Grid { width: pixels.width, height: pixels.height, values }))
     }
 

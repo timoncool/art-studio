@@ -6,10 +6,12 @@ use super::{fixture::FixtureBackend, pipeline::{depth_png, store_masks, validate
 
 fn sample(library: &Library, variant: u8) -> String {
     let mut work = new_work("components", 0);
+    let (rows, _) = work.image.data.as_chunks_mut::<{ 16 * 3 }>();
     for (x, color) in [(1, [255, 0, 0]), (4, [0, 255, 0]), (8, [0, 0, variant])] {
-        for row in work.image.data.chunks_exact_mut(16 * 3).skip(2).take(2) {
-            for pixel in row.chunks_exact_mut(3).skip(x).take(2) {
-                pixel.copy_from_slice(&color);
+        for row in rows.iter_mut().skip(2).take(2) {
+            let (pixels, _) = row.as_chunks_mut::<3>();
+            for pixel in pixels.iter_mut().skip(x).take(2) {
+                *pixel = color;
             }
         }
     }
