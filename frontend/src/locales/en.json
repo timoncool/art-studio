@@ -1141,7 +1141,46 @@
     "search": {
       "field": "Search prompt text",
       "placeholder": "Words from the prompt",
-      "clear": "Clear words"
+      "clear": "Clear words",
+      "chips": "Applied filters",
+      "removeChip": "Remove filter {{name}}",
+      "reset": "Reset filters",
+      "chip": {
+        "liked": "Liked",
+        "disliked": "Disliked",
+        "today": "Today",
+        "week": "7 days",
+        "month": "30 days",
+        "allWorks": "All works"
+      },
+      "group": {
+        "rating": "Rating",
+        "model": "Model",
+        "operation": "Action",
+        "when": "Date",
+        "project": "Project"
+      },
+      "rating": {
+        "any": "Any",
+        "liked": "Liked",
+        "disliked": "Disliked"
+      },
+      "when": {
+        "all": "All time",
+        "today": "Today",
+        "week": "7 days",
+        "month": "30 days"
+      },
+      "more": "Show {{formatted}} more",
+      "less": "Show fewer",
+      "thisProject": "This project “{{name}}”",
+      "allWorks": "All works",
+      "operationLabels": {
+        "add": "Add",
+        "remove": "Remove",
+        "replace": "Replace"
+      },
+      "unknownOperation": "Unknown action ({{id}})"
     },
     "feed": {
       "madeFrom": "Made from another picture",
