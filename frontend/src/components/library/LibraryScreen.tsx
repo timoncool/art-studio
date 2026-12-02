@@ -1,6 +1,6 @@
-import { type CSSProperties, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { Images, Loader2, Sparkles, Trash2 } from "lucide-react";
+import { Images, Loader2, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
 import { art, type WorkSummary } from "../../lib/art";
 import { useChanged, WORKS_CHANGED } from "../../lib/mcpBridge";
 import { useStore } from "../../store";
@@ -28,6 +28,18 @@ import "./library.css";
 
 // Only the latest "use its prompt" press of any row may fill the form.
 let recalls = 0;
+
+const WIDE_LIBRARY = "(min-width: 1280px)";
+
+function subscribeLibraryWidth(onChange: () => void) {
+  const query = window.matchMedia(WIDE_LIBRARY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+function wideLibrary() {
+  return window.matchMedia(WIDE_LIBRARY).matches;
+}
 
 type Viewing = { id: string; works: WorkSummary[]; awaitsFirstPage?: boolean };
 
@@ -103,7 +115,12 @@ export default function LibraryScreen() {
   const grid = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const initialized = useRef(false);
-  const [filtersOpen, setFiltersOpen] = useState(() => window.matchMedia("(min-width: 1280px)").matches);
+  const wide = useSyncExternalStore(subscribeLibraryWidth, wideLibrary);
+  const [desktopFiltersOpen, setDesktopFiltersOpen] = useState(true);
+  const filterId = useId();
+  const filterTrigger = useRef<HTMLButtonElement>(null);
+  const filterDialog = useRef<HTMLDialogElement>(null);
+  const pressingScrim = useRef(false);
   const opener = useRef<HTMLButtonElement | null>(null);
   const setSection = useStore((s) => s.setSection);
   const [askFault, setAskFault] = useState<{ id: string; fault: Fault } | null>(null);
@@ -181,12 +198,17 @@ export default function LibraryScreen() {
       .find((button) => button.dataset.workId === added.id);
     tile?.focus();
   }, [added]);
+  useLayoutEffect(() => {
+    if (wide && filterDialog.current?.open) filterDialog.current.close();
+  }, [wide]);
   const changePreferences = (changed: GalleryPreferences) => {
     setPreferences(changed);
     storeGalleryPreferences(changed);
   };
   const empty = works.length === 0;
   const blankLibrary = empty && phase === "ready" && !filtered;
+  const groups = <SearchFilterGroups store={useLibrarySearch} projectName={projectName} mode="sidebar"
+    modelName={modelName} operationName={(id) => searchOperationLabel(t, id)} />;
   const readFeedback = askFault && <div className="lb-feedback">
     <p className="lb-problem" role="alert">{t("library.readFailed")} <span className="mono">[{askFault.fault.code}]</span></p>
     <button type="button" className="lb-act" onClick={() => readWork(askFault.id)}>{t("models.error.retry")}</button>
@@ -197,6 +219,14 @@ export default function LibraryScreen() {
       <div className="lb-search-toolbar">
         <SearchField store={useLibrarySearch} inputRef={input}
           onDown={empty ? undefined : () => grid.current?.querySelector<HTMLButtonElement>(".lb-tile")?.focus()} />
+        <button type="button" ref={filterTrigger} className="cr-chip lb-filter-trigger"
+          aria-controls={filterId} aria-expanded={wide ? desktopFiltersOpen : undefined} aria-haspopup={wide ? undefined : "dialog"}
+          onClick={() => {
+            if (wide) setDesktopFiltersOpen((open) => !open);
+            else filterDialog.current?.showModal();
+          }}>
+          <SlidersHorizontal size={16} aria-hidden="true" />{t("create.search.filters")}
+        </button>
         <details className="lb-gallery-settings">
           <summary>{t("library.gallery.settings")}</summary>
           <div className="lb-gallery-fields">
@@ -224,13 +254,9 @@ export default function LibraryScreen() {
       </div>
       <SearchChips store={useLibrarySearch} modelName={modelName} onCleared={() => input.current?.focus()} />
       <div className="lb-search-layout">
-        <details className="lb-filters" open={filtersOpen} onToggle={(event) => setFiltersOpen(event.currentTarget.open)}>
-          <summary>{t("create.search.filters")}</summary>
-          <div className="lb-filter-groups">
-            <SearchFilterGroups store={useLibrarySearch} projectName={projectName} mode="sidebar"
-              modelName={modelName} operationName={(id) => searchOperationLabel(t, id)} />
-          </div>
-        </details>
+        {wide && <aside id={filterId} className="lb-filters" aria-label={t("create.search.filters")} hidden={!desktopFiltersOpen}>
+          <div className="lb-filter-groups">{groups}</div>
+        </aside>}
         <div className="lb-search-results">
           {!blankLibrary && <SearchFeedback store={useLibrarySearch} projectName={projectName} modelName={modelName} />}
           {!empty && <div className="lb-grid" ref={grid} data-aspect={preferences.aspect} style={{ "--lb-tile-size": `${preferences.size}px` } as CSSProperties}>
@@ -257,6 +283,23 @@ export default function LibraryScreen() {
           <SearchMore store={useLibrarySearch} onAdded={(id) => setAdded({ id })} />
         </div>
       </div>
+      <dialog id={wide ? undefined : filterId} ref={filterDialog} className="lb-filter-dialog"
+        aria-labelledby={`${filterId}-title`}
+        onClose={() => filterTrigger.current?.focus()}
+        onPointerDown={(event) => { pressingScrim.current = event.target === event.currentTarget; }}
+        onClick={(event) => {
+          if (pressingScrim.current && event.target === event.currentTarget) event.currentTarget.close();
+          pressingScrim.current = false;
+        }}>
+        {!wide && <div className="lb-filter-drawer">
+          <div className="lb-filter-heading">
+            <h2 id={`${filterId}-title`}>{t("create.search.filters")}</h2>
+            <button type="button" className="cr-icon" aria-label={t("prefs.close")} autoFocus
+              onClick={() => filterDialog.current?.close()}><X size={18} aria-hidden="true" /></button>
+          </div>
+          <div className="lb-filter-groups">{groups}</div>
+        </div>}
+      </dialog>
       {viewing && (
         <Lightbox
           items={items}
