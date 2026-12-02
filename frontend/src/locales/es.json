@@ -1694,6 +1694,10 @@
     "streamLost": "Se perdió la conexión con el flujo de eventos"
   },
   "canvas": {
+    "windowCloseStroke": "Termina el trazo y vuelve a cerrar la ventana.",
+    "windowClosePending": "Todavía hay una operación en curso en el lienzo. Espera a que termine y vuelve a cerrar la ventana.",
+    "windowCloseSave": "No se pudo confirmar que se guardaran los cambios. Resuelve el problema al guardar y vuelve a cerrar la ventana.",
+    "windowCloseTimeout": "No se pudo comprobar que el lienzo se guardara. Espera a que se guarde y vuelve a cerrar la ventana.",
     "reloadSaved": "Volver a cargar el documento guardado",
     "reloadConfirm": "¿Descartar los cambios sin guardar en el lienzo y volver a cargar el documento guardado?",
     "discardClose": "Cerrar sin guardar",

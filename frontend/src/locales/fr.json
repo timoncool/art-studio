@@ -1694,6 +1694,10 @@
     "streamLost": "Connexion au flux d'événements perdue"
   },
   "canvas": {
+    "windowCloseStroke": "Terminez le trait, puis fermez de nouveau la fenêtre.",
+    "windowClosePending": "Une opération est en cours sur la toile. Attendez sa fin, puis fermez de nouveau la fenêtre.",
+    "windowCloseSave": "Impossible de confirmer l’enregistrement des modifications. Résolvez le problème, puis fermez de nouveau la fenêtre.",
+    "windowCloseTimeout": "Impossible de vérifier l’enregistrement de la toile. Attendez la fin de l’enregistrement, puis fermez de nouveau la fenêtre.",
     "reloadSaved": "Recharger le document enregistré",
     "reloadConfirm": "Abandonner les modifications non enregistrées du canevas et recharger le document enregistré ?",
     "discardClose": "Fermer sans enregistrer",

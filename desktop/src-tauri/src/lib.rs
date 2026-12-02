@@ -13,7 +13,8 @@ mod layout;
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -398,14 +399,74 @@ fn hide_console_window() {
 
 /// The DOM event the window answers by showing the task that runs: `RETURN_TO_TASK` of `frontend/src/lib/frame.ts`.
 const RETURN_TO_TASK: &str = "art:return-to-task";
+const CANVAS_CLOSE_REQUEST: &str = "art:canvas-close-request";
+const CANVAS_CLOSE_TIMED_OUT: &str = "art:canvas-close-timeout";
+const CANVAS_CLOSE_TIMEOUT: Duration = Duration::from_secs(30);
+type CanvasCloseCompletion = tauri::async_runtime::Sender<()>;
+type CanvasCloseReply = Sender<Option<CanvasCloseCompletion>>;
 
-/// The port of the studio's own service, whether a close of the window is being decided, and which work the window
-/// is hidden for (`Work::code`, 0 when it is not hidden for work).
+/// The studio service port, the running close decision and the work the window is hidden for (`Work::code`, or 0).
 #[derive(Default)]
 struct Shell {
     port: std::sync::atomic::AtomicU16,
     asking: std::sync::atomic::AtomicBool,
     hidden_for: std::sync::atomic::AtomicU8,
+    next_canvas_close: AtomicU64,
+    canvas_close: Mutex<Option<(u64, CanvasCloseReply)>>,
+}
+
+fn take_canvas_close(shell: &Shell, id: u64) -> Option<CanvasCloseReply> {
+    let mut pending = shell.canvas_close.lock().ok()?;
+    if pending.as_ref()?.0 != id {
+        return None;
+    }
+    pending.take().map(|(_, reply)| reply)
+}
+
+#[tauri::command]
+async fn canvas_close_reply(win: tauri::WebviewWindow, id: String, ready: bool) -> Option<bool> {
+    if win.label() != "main" {
+        return Some(false);
+    }
+    let Some(reply) = id.parse().ok().and_then(|id| take_canvas_close(&win.state::<Shell>(), id)) else {
+        return Some(false);
+    };
+    if !ready {
+        return Some(reply.send(None).is_ok());
+    }
+    let (done, mut completion) = tauri::async_runtime::channel(1);
+    if reply.send(Some(done)).is_err() {
+        return Some(false);
+    }
+    // A queued process exit keeps the renderer's input held until it disappears.
+    completion.recv().await.map(|()| true)
+}
+
+fn check_canvas_close(win: &tauri::WebviewWindow, shell: &Shell) -> Option<CanvasCloseCompletion> {
+    let id = shell.next_canvas_close.fetch_add(1, Ordering::Relaxed);
+    let (send, receive) = mpsc::channel();
+    *shell.canvas_close.lock().ok()? = Some((id, send));
+    let request = win.eval(format!(
+        "window.dispatchEvent(new CustomEvent({CANVAS_CLOSE_REQUEST:?}, {{ detail: '{id}' }}))"
+    ));
+    let ready = match request {
+        Ok(()) => receive.recv_timeout(CANVAS_CLOSE_TIMEOUT).ok(),
+        Err(error) => {
+            eprintln!("[ERROR] Could not request the Art Studio canvas close check: {error}");
+            None
+        }
+    };
+    drop(receive);
+    drop(take_canvas_close(shell, id));
+    if ready.is_none() {
+        eprintln!("[ERROR] Art Studio stays open because its canvas close check could not be confirmed");
+        if let Err(error) = win.eval(format!(
+            "window.dispatchEvent(new CustomEvent({CANVAS_CLOSE_TIMED_OUT:?}, {{ detail: '{id}' }}))"
+        )) {
+            eprintln!("[ERROR] Could not report the Art Studio canvas close timeout: {error}");
+        }
+    }
+    ready.flatten()
 }
 
 /// Whether the queue has work going: a job that runs, or jobs that wait in a queue that is not paused. A paused queue
@@ -508,32 +569,34 @@ fn work_in_service(port: u16) -> Option<Option<Work>> {
 /// cannot say whether work goes on: the studio closes and says so in the log, since a hidden window would then have
 /// no end to wait for.
 fn close_or_hide(app: &tauri::AppHandle) {
-    use std::sync::atomic::Ordering;
     let shell = app.state::<Shell>();
     if shell.asking.swap(true, Ordering::SeqCst) {
         return;
     }
-    let port = shell.port.load(Ordering::SeqCst);
-    let working = work_in_service(port);
-    shell.asking.store(false, Ordering::SeqCst);
-    match working {
-        Some(None) => app.exit(0),
-        Some(Some(work)) => match app.get_webview_window("main") {
-            Some(win) => match win.hide() {
-                Ok(()) => {
-                    shell.hidden_for.store(work.code(), Ordering::SeqCst);
-                    let app = app.clone();
-                    std::thread::spawn(move || close_when_work_ends(&app, port));
+    if let Some(win) = app.get_webview_window("main") {
+        if let Some(completion) = check_canvas_close(&win, &shell) {
+            let port = shell.port.load(Ordering::SeqCst);
+            match work_in_service(port) {
+                Some(None) => app.exit(0),
+                Some(Some(work)) => {
+                    match win.hide() {
+                        Ok(()) => {
+                            shell.hidden_for.store(work.code(), Ordering::SeqCst);
+                            let app = app.clone();
+                            std::thread::spawn(move || close_when_work_ends(&app, port));
+                        }
+                        Err(e) => eprintln!("[ERROR] the window of Art Studio could not be hidden, it stays open: {e}"),
+                    }
+                    let _ = completion.try_send(());
                 }
-                Err(e) => eprintln!("[ERROR] the window of Art Studio could not be hidden, it stays open: {e}"),
-            },
-            None => app.exit(0),
-        },
-        None => {
-            eprintln!("[ERROR] the service did not say whether work goes on (port {port}); the studio closes");
-            app.exit(0);
+                None => {
+                    eprintln!("[ERROR] the service did not say whether work goes on (port {port}); the studio closes");
+                    app.exit(0);
+                }
+            }
         }
     }
+    shell.asking.store(false, Ordering::SeqCst);
 }
 
 fn close_when_work_ends(app: &tauri::AppHandle, port: u16) {
@@ -670,6 +733,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .invoke_handler(tauri::generate_handler![canvas_close_reply])
         .setup(move |app| {
             // axum-бэкенд поднимается В ЭТОМ ЖЕ процессе на фоновом потоке — ОДИН exe, без art-server.exe-сайдкара.
             // Окно открывается только после ответа /health, чтобы не встать на пустую страницу.
@@ -690,7 +754,8 @@ pub fn run() {
                     .local(false)
                     .remote(url.clone())
                     .permission("core:window:allow-is-fullscreen")
-                    .permission("core:window:allow-set-fullscreen"),
+                    .permission("core:window:allow-set-fullscreen")
+                    .permission("allow-canvas-close-reply"),
             )?;
             // Иконка бандла для GUI-окна: без явной установки окно оставалось пустым в ALT+TAB/панели задач
             // (иконка висела на консольном окне). Ставим её на само GUI-окно.
@@ -754,6 +819,17 @@ pub fn run() {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn canvas_close_ignores_unmatched_and_duplicate_replies() {
+        let shell = Shell::default();
+        let (send, receive) = mpsc::channel();
+        *shell.canvas_close.lock().unwrap() = Some((9, send));
+        assert!(take_canvas_close(&shell, 8).is_none());
+        take_canvas_close(&shell, 9).unwrap().send(None).unwrap();
+        assert!(receive.recv().unwrap().is_none());
+        assert!(take_canvas_close(&shell, 9).is_none());
+    }
 
     #[test]
     fn layout_port_claim_extends_wait_only_for_the_staging_owner() {

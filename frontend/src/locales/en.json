@@ -1677,6 +1677,10 @@
     "streamLost": "Event stream connection lost"
   },
   "canvas": {
+    "windowCloseStroke": "Finish the current stroke, then close the window again.",
+    "windowClosePending": "Canvas work is still in progress. Wait for it to finish, then close the window again.",
+    "windowCloseSave": "Canvas changes could not be confirmed. Resolve the save issue, then close the window again.",
+    "windowCloseTimeout": "The window could not confirm that canvas work was saved. Close it again once saving has finished.",
     "reloadSaved": "Reload saved document",
     "reloadConfirm": "Discard any unsaved canvas changes and reload the saved document?",
     "discardClose": "Close without saving",
