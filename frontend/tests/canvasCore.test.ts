@@ -683,6 +683,35 @@ describe("revisioned canvas documents", () => {
     expect(await editor.flush(key)).toBe(true);
   });
 
+  it("expands a composited result around the original layers in one undoable revision", async () => {
+    const { port, store } = service("one");
+    const state = store.getState();
+    await state.openProject("project", "one");
+    const key = store.getState().active!;
+    const before = store.getState().tabs[key];
+    const draft: CompositeResultDraft = {
+      name: "Extended result", knockoutName: "Clear expanded canvas", png: png(), workId: "result",
+      incarnation: before.incarnation, generation: before.generation, width: before.doc.width, height: before.doc.height,
+    };
+    expect(() => state.addCompositeResult(key, draft, png(), { width: 23, height: 26, offsetX: 4, offsetY: 2 }))
+      .toThrow(expect.objectContaining({ code: "canvas_invalid_resize" }));
+    expect(store.getState().tabs[key]).toBe(before);
+    const result = state.addCompositeResult(key, draft, png(), { width: 28, height: 26, offsetX: 4, offsetY: 2 });
+    const expanded = store.getState().tabs[key];
+    expect(expanded.doc).toMatchObject({ width: 28, height: 26 });
+    expect(expanded.descriptor.work_ids).toEqual(["one", "result"]);
+    expect(expanded.layers.find((layer) => layer.id === before.layers[1].id)).toMatchObject({
+      x: 2, y: 5, visible: true,
+    });
+    expect(expanded.layers.filter((layer) => layer.id !== result.id).slice(0, 2))
+      .toMatchObject([{ x: 0, y: 0, visible: true }, { x: 0, y: 0, visible: true }]);
+    expect(await state.flush(key)).toBe(true);
+    expect(port.save).toHaveBeenCalledTimes(1);
+    await state.undoEdit(key, result.generation);
+    expect(store.getState().tabs[key].descriptor).toEqual(before.descriptor);
+    expect(store.getState().tabs[key].tags).toEqual(before.tags);
+  });
+
   it("refuses invalid composite media and stale geometry without changing the tab", async () => {
     const { port, store } = service("one");
     const state = store.getState();

@@ -57,7 +57,7 @@ type State = {
   layerPixels(key: string, id: string): Promise<Blob>;
   compositePixels(key: string): Promise<Blob>;
   addLayer(key: string, draft: NewCanvasLayer, placement?: LayerPlacement): { id: string; generation: number };
-  addCompositeResult(key: string, draft: CompositeResultDraft, knockoutPng: Blob): { id: string; generation: number };
+  addCompositeResult(key: string, draft: CompositeResultDraft, knockoutPng: Blob, resize?: LayerPlacement["resize"]): { id: string; generation: number };
   patchLayer(key: string, id: string, patch: EditPatch): number;
   moveLayer(key: string, id: string, target: string, insertion?: LayerInsertion): void;
   flush(key: string, retry?: boolean): Promise<boolean>;
@@ -624,7 +624,7 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         const generation = applyEdit(tab, { ...descriptor, stack, work_ids: workIds }, { ...tab.tags, layers }, id, true);
         return { id, generation };
       },
-      addCompositeResult: (key, draft, knockoutPng) => {
+      addCompositeResult: (key, draft, knockoutPng, resize) => {
         const tab = writable(key);
         const descriptor = tab.descriptor;
         if (get().active !== key || tab.incarnation !== draft.incarnation || tab.generation !== draft.generation
@@ -637,6 +637,18 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         }
         validatePng(draft.png);
         validatePng(knockoutPng);
+        if (resize && (
+          ![resize.width, resize.height].every((value) => Number.isSafeInteger(value) && value >= 1 && value <= 32768)
+          || ![resize.offsetX, resize.offsetY].every((value) => Number.isSafeInteger(value) && value >= 0)
+          || resize.offsetX + descriptor.width > resize.width || resize.offsetY + descriptor.height > resize.height
+          || (resize.width === descriptor.width && resize.height === descriptor.height)
+          || tab.layers.some((layer) => layer.kind !== "group" &&
+            [layer.x + resize.offsetX, layer.y + resize.offsetY].some((value) => value > 2147483647))
+        )) {
+          throw canvasError("canvas_invalid_resize");
+        }
+        const bounds = resize ? { width: resize.width, height: resize.height } : descriptor;
+        const backdrop = resize ? shiftNodes(descriptor.stack, resize.offsetX, resize.offsetY) : descriptor.stack;
 
         const id = crypto.randomUUID();
         const { name, visible = true, workId } = draft;
@@ -655,7 +667,7 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
           ],
         };
         const workIds = workId && !descriptor.work_ids.includes(workId) ? [...descriptor.work_ids, workId] : descriptor.work_ids;
-        const generation = applyEdit(tab, { ...descriptor, stack: [group, ...descriptor.stack], work_ids: workIds },
+        const generation = applyEdit(tab, { ...descriptor, width: bounds.width, height: bounds.height, stack: [group, ...backdrop], work_ids: workIds },
           { ...tab.tags, layers: [tag, ...tab.tags.layers] }, id, true);
         return { id, generation };
       },

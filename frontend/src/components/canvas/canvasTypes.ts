@@ -26,7 +26,7 @@ export type CanvasHost = {
   activeLayerId: string | null; temporaryPan: boolean; tools: ReadonlySet<string>;
   layerPixels(id: string): Promise<Blob>;
   captureComposite(): Promise<{ png: Blob; stamp: CompositeStamp }>;
-  acceptComposite(stamp: CompositeStamp, draft: CompositeResult, signal?: AbortSignal): Promise<string>;
+  acceptComposite(stamp: CompositeStamp, draft: CompositeResult, signal?: AbortSignal, options?: Pick<LayerPlacement, "resize">): Promise<string>;
   setLayerPreview(id: string, png: Blob | null): void;
   setTool(id: string): void;
   setBrush(patch: Partial<BrushSettings>): void;
