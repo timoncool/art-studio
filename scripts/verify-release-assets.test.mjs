@@ -224,6 +224,14 @@ const invalidCases = [
   ['wrong detached signature', async ({ path }) => writeFile(path(installer + '.sig'), 'different signature'), /signature differs/],
 ];
 
+test('accepts a standard ZIP with an end-of-directory comment and only the required entries', async (t) => {
+  const { directory, path } = await fixture(t);
+  await writeFile(path(portable), portableZip(portableEntries, { comment: 'Portable release fixture' }));
+  verifySuccess(run(directory, '--write-checksums'));
+  verifySuccess(run(directory, '--check'));
+  assert.ok((await readFile(path(sumsName), 'utf8')).includes(await line(path, portable)));
+});
+
 for (const marker of ['', 'portable']) {
   test('accepts ZIP64 metadata, deflate and UTF-8 filenames with a ' + (marker ? 'populated' : 'zero-byte') + ' marker', async (t) => {
     const { directory, path } = await fixture(t);
