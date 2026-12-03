@@ -106,6 +106,23 @@ test('stages the Apple Silicon DMG under the verifier name', async (t) => {
   assert.deepEqual(await readFile(join(staging, dmgName)), await readFile(dmg));
 });
 
+test('refuses a staging directory alias and permits a retry with the real directory', async (t) => {
+  const { root, staging, dmg, run } = await fixture(t);
+  const alias = join(root, 'release alias');
+  await symlink(staging, alias, process.platform === 'win32' ? 'junction' : 'dir');
+
+  const failed = spawnSync(process.execPath, [script, '--staging', alias, '--version', version, '--dmg', dmg],
+    { encoding: 'utf8' });
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /expected an existing directory/);
+  assert.deepEqual(await readdir(staging), []);
+
+  const retried = run('--dmg', dmg);
+  assert.equal(retried.status, 0, retried.stderr);
+  assert.deepEqual(await readdir(staging), [dmgName]);
+  assert.deepEqual(await readFile(join(staging, dmgName)), await readFile(dmg));
+});
+
 test('the release verifier writes and checks sums for staged Unix assets', async (t) => {
   const { staging, deb, appimage, dmg, run } = await fixture(t);
   for (const args of [['--deb', deb, '--appimage', appimage], ['--dmg', dmg]]) {
