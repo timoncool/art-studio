@@ -19,7 +19,7 @@ pub struct NativeCheckpointConfirmation(NativeCheckpointClaim);
 
 impl NativeCheckpointConfirmation {
     /// Create this only after verifying the artifact for this run position.
-    pub fn for_verified_artifact(generation: u64, sequence: u64, step: u64) -> Self {
+    pub(crate) fn for_verified_artifact(generation: u64, sequence: u64, step: u64) -> Self {
         Self(NativeCheckpointClaim {
             generation,
             sequence,

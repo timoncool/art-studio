@@ -1,7 +1,7 @@
 use std::collections::{btree_map::Entry, BTreeMap};
 use std::fmt;
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, Read, Seek};
 use std::marker::PhantomData;
 use std::path::Path;
 
@@ -71,14 +71,38 @@ impl<'de, V: Deserialize<'de>> Deserialize<'de> for UniqueObject<V> {
 }
 
 pub fn read_checkpoint_metadata(path: &Path) -> Result<CheckpointMetadata, TrainerError> {
+    let mut file = File::open(path)
+        .map_err(|error| TrainerError::io("open checkpoint", path, error))?;
+    read_header(&mut file, path, None)
+}
+
+pub(crate) fn verify_open_checkpoint(file: &mut File, path: &Path) -> Result<(), TrainerError> {
+    let metadata = file
+        .metadata()
+        .map_err(|error| TrainerError::io("inspect checkpoint", path, error))?;
+    if !metadata.is_file() {
+        return Err(TrainerError::InvalidCheckpoint {
+            path: path.to_owned(),
+            reason: "checkpoint is not a regular file".into(),
+        });
+    }
+    file.rewind()
+        .map_err(|error| TrainerError::io("rewind checkpoint", path, error))?;
+    read_header(file, path, Some(metadata.len()))?;
+    Ok(())
+}
+
+fn read_header(
+    file: &mut File,
+    path: &Path,
+    file_length: Option<u64>,
+) -> Result<CheckpointMetadata, TrainerError> {
     let invalid = |reason: String| TrainerError::InvalidCheckpoint {
         path: path.to_owned(),
         reason,
     };
-    let mut file = File::open(path)
-        .map_err(|error| TrainerError::io("open checkpoint", path, error))?;
     let mut prefix = [0; 8];
-    read_header_part(&mut file, path, &mut prefix, "read checkpoint header length")?;
+    read_header_part(file, path, &mut prefix, "read checkpoint header length")?;
     let header_bytes = u64::from_le_bytes(prefix);
     if !(1..=MAX_HEADER_BYTES).contains(&header_bytes) {
         return Err(invalid(format!(
@@ -87,7 +111,7 @@ pub fn read_checkpoint_metadata(path: &Path) -> Result<CheckpointMetadata, Train
     }
 
     let mut header = vec![0; header_bytes as usize];
-    read_header_part(&mut file, path, &mut header, "read checkpoint header")?;
+    read_header_part(file, path, &mut header, "read checkpoint header")?;
     let text = std::str::from_utf8(&header)
         .map_err(|error| invalid(format!("header must be UTF-8: {error}")))?;
     let UniqueObject(mut entries) = serde_json::from_str::<UniqueObject<UniqueObject<Value>>>(text)
@@ -116,7 +140,7 @@ pub fn read_checkpoint_metadata(path: &Path) -> Result<CheckpointMetadata, Train
         if start > end {
             return Err(invalid(format!("tensor entry {name:?} has reversed data offsets")));
         }
-        if start < end {
+        if start < end || file_length.is_some() {
             ranges.push((start, end));
         }
         tensor_names.push(name);
@@ -129,6 +153,18 @@ pub fn read_checkpoint_metadata(path: &Path) -> Result<CheckpointMetadata, Train
             return Err(invalid(format!(
                 "tensor ranges [{first_start}, {first_end}) and [{second_start}, {second_end}) overlap"
             )));
+        }
+    }
+    if let Some(file_length) = file_length {
+        let mut payload_bytes = 0;
+        for (start, end) in ranges {
+            if start != payload_bytes {
+                return Err(invalid("tensor offsets do not cover the payload contiguously".into()));
+            }
+            payload_bytes = end;
+        }
+        if file_length.checked_sub(8 + header_bytes) != Some(payload_bytes) {
+            return Err(invalid("file length does not match the tensor offsets".into()));
         }
     }
     Ok(CheckpointMetadata {
