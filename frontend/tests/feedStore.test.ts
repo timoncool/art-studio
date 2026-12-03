@@ -3,6 +3,7 @@ import { art, ArtError, followJob, nextWorkMarkGeneration, type ArtJobEvent, typ
 import { useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
 import { summaryOf, UNDO_MS } from "../src/components/create/feedLogic";
 import { useFeed } from "../src/components/create/feedStore";
+import { useFeedSearch } from "../src/components/create/search/feedSearch";
 import { shownOf } from "../src/components/create/taskViews";
 
 vi.mock("../src/lib/art", async (original) => {
@@ -101,7 +102,41 @@ describe("a new task while a saved work is on screen", () => {
 });
 afterEach(async () => {
   await useFeed.getState().flush();
+  useFeedSearch.getState().closeSearch();
   vi.useRealTimers();
+});
+
+describe("feed search updates", () => {
+  function seedSearch() {
+    const { state } = useFeedSearch.getInitialState();
+    useFeedSearch.setState({
+      open: true, state: { ...state, words: "test" }, phase: "ready",
+      found: ["w1", "w2"].map((id) => ({
+        id, created_at: 1, width: 512, height: 512, prompt: "test", operation: "create",
+        model: "m", seed: 42, parent: null, task: "t1", favorite: false, disliked: false,
+      })),
+    });
+  }
+
+  it("removes only a confirmed deletion from search results before releasing the hidden cards", async () => {
+    seedSearch();
+    deleteWork.mockImplementation(async (id) => {
+      if (id === "w2") throw new ArtError("io_error", "", {});
+      return { deleted: id };
+    });
+    useFeed.getState().removeWorks(["w1", "w2"]);
+    await useFeed.getState().flush();
+    expect(useFeedSearch.getState().found.map(({ id }) => id)).toEqual(["w2"]);
+    expect(useFeed.getState().hidden).toEqual([]);
+  });
+
+  it("updates a found work from the server response to a batch mark", async () => {
+    seedSearch();
+    markWorkMock.mockResolvedValue({ favorite: true, disliked: false });
+    await useFeed.getState().markWorks(["w1"], "favorite");
+    expect(markWorkMock).toHaveBeenCalledExactlyOnceWith("w1", { favorite: true });
+    expect(useFeedSearch.getState().found.map(({ favorite }) => favorite)).toEqual([true, false]);
+  });
 });
 
 describe("deferred delete with Undo", () => {

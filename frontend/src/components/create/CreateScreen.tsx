@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { SlidersHorizontal } from "lucide-react";
 import { FAMILIES_CHANGED, GRIDS_CHANGED, QUEUE_CHANGED, useChanged, WORKS_CHANGED, type ChangeNotice } from "../../lib/mcpBridge";
@@ -22,6 +22,7 @@ import { useReplanOnSettings } from "./useReplan";
 import { shownOf } from "./taskViews";
 import { withoutWorks, WORK_DRAG } from "./feedLogic";
 import { useFeed } from "./feedStore";
+import { useFeedSearch } from "./search/feedSearch";
 import BatchBar from "./BatchBar";
 import FeedCommands from "./FeedCommands";
 import { PictureContext } from "./PictureMenu";
@@ -64,6 +65,7 @@ export default function CreateScreen() {
   const stored = useCreate((s) => s.tasks);
   const hidden = useFeed((s) => s.hidden);
   const project = useProjects((s) => s.current?.id ?? null);
+  useLayoutEffect(() => { useFeedSearch.getState().setProject(project); }, [project]);
   const gridList = useGrids((s) => s.list);
   const owner = useMemo(() => gridTasks(gridList), [gridList]);
   const grids = useMemo(() => gridList.filter((grid) => (grid.project ?? null) === project), [gridList, project]);
@@ -107,7 +109,12 @@ export default function CreateScreen() {
     const known = useCreate.getState().tasks.some((one) => one.id === notice.task || one.units.some((made) => made.work === notice.work));
     if (!known && !notice.deleted) void load();
   };
-  useChanged(WORKS_CHANGED, madeElsewhere);
+  useChanged(WORKS_CHANGED, (notice) => {
+    const search = useFeedSearch.getState();
+    if (notice.deleted && notice.work) search.forget([notice.work]);
+    else search.reread();
+    madeElsewhere(notice);
+  });
   useChanged(QUEUE_CHANGED, madeElsewhere);
   useChanged(FAMILIES_CHANGED, () => void load());
   usePlanAsk();
