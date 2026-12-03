@@ -1384,6 +1384,17 @@
       "failedTitle": "图片未能生成"
     }
   },
+  "scenarios": {
+    "listLoading": "正在加载场景…",
+    "listFailed": "无法加载场景。",
+    "empty": "尚无已保存的场景。",
+    "back": "返回场景列表",
+    "detailLoading": "正在加载场景…",
+    "detailFailed": "无法打开此场景。",
+    "steps": "步骤",
+    "noSteps": "此场景没有步骤。",
+    "retry": "重试"
+  },
   "library": {
     "savedViews": {
       "label": "已保存的搜索",

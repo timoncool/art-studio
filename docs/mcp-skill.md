@@ -36,6 +36,10 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
     `facets: true` includes the total and counts by model, operation, project and both marks, independently of
     the page. Each facet excludes its own filter but keeps the rest. Counts are lists of `{value, count}`; a
     project value of `null` means no project. Style preview pictures are left out unless `purpose: "all"`.
+- Saved scenarios: `pipelines_list`, `pipeline_get`, `pipeline_create` and `pipeline_update`. Updates require the current
+  revision. Definitions store steps and pins and have no execution command.
+- Profile policy: `cloud_policy_get` and `cloud_policy_set` store the chosen routes for Create, Edit and Upscale.
+  Actual cloud dispatch and consent are separate. An unset policy defaults to local for each stage.
 - Models on the sites (Civitai, Hugging Face): `catalog_sources` (what each site can answer), `catalog_search`
   (cards with a cover, base and the studio's family, adult level, access), `catalog_entry` (a model's page:
   description, licence, versions with files, sizes and hashes, examples with prompts), `catalog_keys`,
@@ -265,6 +269,7 @@ a point inside the selection and is refused with `region_detector_unavailable` u
 To replay a region work from `work_get`, pass its recipe's `source_work`, `mask_input`, `operation`, `options`,
 `area`, and, when present, `point` and `ladder_lora` to `region_edit`. Leave out review and attempt metadata.
 
+Use `text_fonts_list` to list the font families visible to the renderer. The reply contains family names only.
 Use `text_mask_render` to make a reusable grayscale PNG; inspect the returned `input_id` with `input_image`.
 For example:
 

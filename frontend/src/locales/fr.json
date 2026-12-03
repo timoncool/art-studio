@@ -1412,6 +1412,17 @@
       "failedTitle": "L'image n'a pas pu être créée"
     }
   },
+  "scenarios": {
+    "listLoading": "Chargement des scénarios…",
+    "listFailed": "Impossible de charger les scénarios.",
+    "empty": "Aucun scénario enregistré.",
+    "back": "Retour aux scénarios",
+    "detailLoading": "Chargement du scénario…",
+    "detailFailed": "Impossible d’ouvrir ce scénario.",
+    "steps": "Étapes",
+    "noSteps": "Ce scénario ne contient aucune étape.",
+    "retry": "Réessayer"
+  },
   "library": {
     "savedViews": {
       "label": "Recherches enregistrées",

@@ -1398,6 +1398,17 @@
       "failedTitle": "The picture was not made"
     }
   },
+  "scenarios": {
+    "listLoading": "Loading scenarios…",
+    "listFailed": "Could not load scenarios.",
+    "empty": "No saved scenarios yet.",
+    "back": "Back to scenarios",
+    "detailLoading": "Loading scenario…",
+    "detailFailed": "Could not open this scenario.",
+    "steps": "Steps",
+    "noSteps": "This scenario has no steps.",
+    "retry": "Try again"
+  },
   "library": {
     "savedViews": {
       "label": "Saved searches",

@@ -40,6 +40,7 @@ import { applyUiScale, scaleForKey, setUiScale, storedUiScale, UI_SCALE_EVENT } 
 
 const FirstRun = lazy(() => import("./components/setup/FirstRun"));
 const LibraryScreen = lazy(() => import("./components/library/LibraryScreen"));
+const PipelineIndex = lazy(() => import("./components/scenarios/PipelineIndex"));
 const ModelsScreen = lazy(() => import("./components/models/ModelsScreen"));
 const QueueScreen = lazy(() => import("./components/queue/QueueScreen"));
 const HelpPanel = lazy(() => import("./components/shell/HelpPanel"));
@@ -161,7 +162,7 @@ export default function App() {
             <main data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
               <ProjectBars />
               <GettingStarted />
-              {section === "home" ? <HomeScreen /> : section === "create" ? <CreateScreen /> : section === "library" ? <LazyPart><LibraryScreen /></LazyPart> : section === "models" ? <LazyPart><ModelsScreen /></LazyPart> : section === "queue" ? <LazyPart><QueueScreen /></LazyPart> : (
+              {section === "home" ? <HomeScreen /> : section === "create" ? <CreateScreen /> : section === "library" ? <LazyPart><LibraryScreen /></LazyPart> : section === "models" ? <LazyPart><ModelsScreen /></LazyPart> : section === "queue" ? <LazyPart><QueueScreen /></LazyPart> : section === "scenarios" ? <LazyPart><PipelineIndex /></LazyPart> : (
                 <div className="flex-1 grid place-items-center text-center text-[var(--color-muted)]">
                   <div>
                     <div className="text-base font-semibold text-[var(--color-text)]">{t(`rail.${section}`)}</div>
