@@ -21,7 +21,9 @@ struct LadderEngine {
     native: bool,
     reference: bool,
     fault: AtomicBool,
+    wrong_size: AtomicBool,
     calls: Mutex<Vec<Operation>>,
+    requests: Mutex<Vec<Request>>,
 }
 
 impl Engine for LadderEngine {
@@ -62,6 +64,7 @@ impl Engine for LadderEngine {
 
     fn run(&self, request: &Request, _: &CancelFlag, _: &mut dyn Sink) -> Result<Output, EngineError> {
         self.calls.lock().unwrap().push(request.operation);
+        self.requests.lock().unwrap().push(request.clone());
         if self.fault.load(Ordering::SeqCst) {
             return Err(EngineError::Backend { code: "canned_failure".into(), detail: "failure".into() });
         }
@@ -97,6 +100,9 @@ impl Engine for LadderEngine {
                 }
             }
         }
+        if self.wrong_size.load(Ordering::SeqCst) {
+            picture = Pixels::filled(picture.width - 8, picture.height, picture.channels, 64);
+        }
         Ok(Output {
             image: picture, seed: request.seed, timings: Timings { load_ms: 1, steps_ms: 2, decode_ms: 3 },
             peak_vram_bytes: None, peak_source: None, settings: Default::default(),
@@ -108,6 +114,7 @@ fn deps(root: &Path, native: bool, reference: bool) -> (Deps, Arc<LadderEngine>)
     let engine = Arc::new(LadderEngine {
         mock: MockEngine::new(Duration::ZERO), native, reference,
         fault: AtomicBool::new(false), calls: Mutex::new(Vec::new()),
+        wrong_size: AtomicBool::new(false), requests: Mutex::new(Vec::new()),
     });
     let data = root.join("data");
     let mut set = MockEngine::set();
@@ -147,6 +154,91 @@ fn spec(operation: RegionOperation, softness: u32) -> RegionSpec {
 
 fn progress() -> ProgressFn {
     Arc::new(|_| {})
+}
+
+#[tokio::test]
+async fn region_crop_request_and_stitch_keep_full_canvas_private() {
+    let root = tempfile::tempdir().unwrap();
+    let (deps, engine) = deps(root.path(), true, false);
+    let mut source = Pixels::filled(384, SIDE, 4, 64);
+    let mut coverage = Vec::new();
+    for y in 0..source.height {
+        for x in 0..source.width {
+            let offset = ((y * source.width + x) * 4) as usize;
+            source.data[offset..offset + 4].copy_from_slice(&[
+                64 + (x % 5) as u8,
+                64 + (y % 5) as u8,
+                64 + ((x + y) % 5) as u8,
+                7 + ((x + 3 * y) % 200) as u8,
+            ]);
+            let selected = (168..376).contains(&x) && (48..144).contains(&y)
+                && (x < 200 || y >= 112);
+            coverage.push(if selected { 255 } else { 0 });
+        }
+    }
+    let selection = Mask::new(source.width, source.height, coverage).unwrap();
+    let mut fill = spec(RegionOperation::Fill, 0);
+    fill.settings.expansion = 0;
+    fill.settings.blend = 0;
+
+    let run = super::run_region(&deps, &source, &selection, &fill, &progress()).unwrap();
+    assert!(run.accepted, "{:?}", run.attempts);
+    {
+        let requests = engine.requests.lock().unwrap();
+        let [request] = requests.as_slice() else { panic!("expected one native request") };
+        assert_eq!(request.operation, Operation::Fill);
+        assert_eq!((request.width, request.height), (224, 112));
+        assert!(request.references.is_empty());
+        let rgb = &request.source.as_ref().unwrap().image;
+        let mask = &request.mask.as_ref().unwrap().image;
+        assert_eq!((rgb.width, rgb.height, rgb.channels), (224, 112, 3));
+        assert_eq!((mask.width, mask.height, mask.channels), (224, 112, 1));
+
+        let mut expected_rgb = Vec::new();
+        let mut expected_mask = Vec::new();
+        for y in 40..152 {
+            for x in 160..384 {
+                expected_rgb.extend_from_slice(&source.pixel(x, y)[..3]);
+                expected_mask.push(selection.data()[(y * source.width + x) as usize]);
+            }
+        }
+        assert_eq!(rgb.data, expected_rgb);
+        assert_eq!(mask.data, expected_mask);
+    }
+
+    // With no expansion, blend or softness, the selection alone has nonzero weight.
+    assert_eq!((run.image.width, run.image.height, run.image.channels), (384, SIDE, 4));
+    for (index, &selected) in selection.data().iter().enumerate() {
+        let offset = index * 4;
+        if selected == 0 {
+            assert_eq!(
+                run.image.data[offset..offset + 4],
+                source.data[offset..offset + 4],
+                "zero-weight pixel {index}",
+            );
+        } else {
+            assert_eq!(run.image.data[offset + 3], 255, "selected pixel {index}");
+        }
+    }
+
+    let parent = deps.library.add(NewWork {
+        image: source, shared_text: String::new(), recipe: json!({ "model": MODEL }), prompt: "source".into(),
+        operation: "create".into(), origin: Origin {
+            engine: ENGINE.into(), engine_version: "test".into(), model: MODEL.into(), family: "mock".into(),
+            place: "local".into(), seed: 7, settings: Default::default(),
+        },
+        timings: Timings::default(), parent: None, task: None, project: None, purpose: None,
+    }).unwrap();
+    engine.wrong_size.store(true, Ordering::SeqCst);
+    let job = enqueue_region(&deps, parent.id.clone(), None, selection, fill).await.unwrap();
+    let done = deps.jobs.wait(&job, 10).await.unwrap();
+    assert_eq!(done["status"], "error", "{done}");
+    assert_eq!(done["error_details"]["code"], "region_failed", "{done}");
+    assert!(done.get("result").is_none(), "{done}");
+    assert_eq!(*engine.calls.lock().unwrap(), [Operation::Fill, Operation::Fill]);
+    let works = deps.library.list(&Query { limit: 10, with_purposes: true, ..Default::default() }).unwrap().works;
+    assert_eq!(works.len(), 1);
+    assert_eq!(works[0].id, parent.id);
 }
 
 #[tokio::test]

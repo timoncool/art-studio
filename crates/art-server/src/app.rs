@@ -22,6 +22,7 @@ mod memory_api;
 mod network_api;
 pub(crate) mod cloud_policy;
 mod cloud_policy_api;
+mod cloud_quote;
 mod pipelines_api;
 mod plugins_api;
 mod pose_api;
