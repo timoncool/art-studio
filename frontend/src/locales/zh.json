@@ -903,6 +903,7 @@
       "diagnosisOneOf": "需要一个兼容的组件。",
       "diagnosisSummary": "缺少组件",
       "downloadPart": "下载 {{name}} · {{size}}",
+      "downloadPlanChanged": "下载计划已更改。请重新打开组件面板查看。",
       "diagnosisReason": {
         "missing_file": "缺少 {{name}}。",
         "unrecognised": "无法识别 {{name}} 的文件。",

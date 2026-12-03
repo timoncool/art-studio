@@ -912,6 +912,7 @@
       "diagnosisOneOf": "Нужен один из совместимых компонентов.",
       "diagnosisSummary": "Не хватает компонентов",
       "downloadPart": "Скачать {{name}} · {{size}}",
+      "downloadPlanChanged": "План скачивания изменился. Откройте «Части» снова, чтобы его проверить.",
       "diagnosisReason": {
         "missing_file": "Нет файла для компонента «{{name}}».",
         "unrecognised": "Файл компонента «{{name}}» не распознан.",

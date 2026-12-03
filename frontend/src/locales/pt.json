@@ -909,6 +909,7 @@
       "diagnosisOneOf": "É necessário um componente compatível.",
       "diagnosisSummary": "Componentes ausentes",
       "downloadPart": "Baixar {{name}} · {{size}}",
+      "downloadPlanChanged": "O plano de download mudou. Abra Componentes novamente para conferi-lo.",
       "diagnosisReason": {
         "missing_file": "Falta {{name}}.",
         "unrecognised": "O arquivo de {{name}} não foi reconhecido.",
