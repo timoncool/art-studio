@@ -900,6 +900,17 @@
       "choiceMissingOption": "Unavailable component",
       "choiceFailed": "Could not save the component choice. Try again.",
       "choiceReadFailed": "Could not read the saved component choices.",
+      "diagnosisQuant": "Components for {{quant}}",
+      "diagnosisRequired": "Required components",
+      "diagnosisOptional": "Optional components",
+      "diagnosisOneOf": "One compatible component is required.",
+      "diagnosisSummary": "Missing components",
+      "diagnosisReason": {
+        "missing_file": "{{name}} is missing.",
+        "unrecognised": "The file for {{name}} is unrecognised.",
+        "saved_choice_unavailable": "The saved choice for {{name}} is unavailable.",
+        "no_catalogue_file": "No file is listed for {{name}}."
+      },
       "choiceSaving": "Saving…",
       "unlisted": "The catalogue lists no files for {{name}}.",
       "loading": "Reading the catalogue of files",

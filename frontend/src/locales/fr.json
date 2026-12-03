@@ -903,6 +903,17 @@
       "choiceMissingOption": "Composant indisponible",
       "choiceFailed": "Impossible d’enregistrer le choix du composant. Réessayez.",
       "choiceReadFailed": "Impossible de lire les choix de composants enregistrés.",
+      "diagnosisQuant": "Composants pour {{quant}}",
+      "diagnosisRequired": "Composants requis",
+      "diagnosisOptional": "Composants facultatifs",
+      "diagnosisOneOf": "Un composant compatible est nécessaire.",
+      "diagnosisSummary": "Composants manquants",
+      "diagnosisReason": {
+        "missing_file": "Il manque {{name}}.",
+        "unrecognised": "Le fichier de {{name}} n’est pas reconnu.",
+        "saved_choice_unavailable": "Le choix enregistré pour {{name}} est indisponible.",
+        "no_catalogue_file": "Aucun fichier pour {{name}} dans le catalogue."
+      },
       "choiceSaving": "Enregistrement…",
       "unlisted": "Le catalogue ne liste aucun fichier pour {{name}}.",
       "loading": "Lecture du catalogue de fichiers",

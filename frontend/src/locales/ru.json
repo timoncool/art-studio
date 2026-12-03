@@ -906,6 +906,17 @@
       "choiceMissingOption": "Недоступный компонент",
       "choiceFailed": "Не удалось сохранить выбор компонента. Попробуйте ещё раз.",
       "choiceReadFailed": "Не удалось прочитать сохранённый выбор компонентов.",
+      "diagnosisQuant": "Компоненты для {{quant}}",
+      "diagnosisRequired": "Обязательные компоненты",
+      "diagnosisOptional": "Необязательные компоненты",
+      "diagnosisOneOf": "Нужен один из совместимых компонентов.",
+      "diagnosisSummary": "Не хватает компонентов",
+      "diagnosisReason": {
+        "missing_file": "Нет файла для компонента «{{name}}».",
+        "unrecognised": "Файл компонента «{{name}}» не распознан.",
+        "saved_choice_unavailable": "Сохранённый выбор для компонента «{{name}}» недоступен.",
+        "no_catalogue_file": "Для компонента «{{name}}» нет файла в каталоге."
+      },
       "choiceSaving": "Сохранение…",
       "unlisted": "В каталоге нет файлов для {{name}}.",
       "loading": "Читаю каталог файлов",
