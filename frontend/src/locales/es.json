@@ -2756,6 +2756,32 @@
     }
   },
   "models": {
+    "recipe": {
+      "title": "Importar receta",
+      "failed": "No se pudo importar la receta. {{detail}}",
+      "clipboardUnavailable": "Aquí no se pueden leer imágenes del portapapeles. Elige un archivo de imagen.",
+      "clipboardEmpty": "No hay ninguna imagen en el portapapeles. Copia una imagen o elige un archivo.",
+      "badUrl": "Introduce una URL de imagen válida, sin nombre de usuario ni contraseña.",
+      "url": "URL de la imagen",
+      "fromUrl": "Desde una URL",
+      "fromFile": "Elegir imagen",
+      "fromClipboard": "Pegar imagen",
+      "resourcesUnavailable": "La fuente no proporcionó la lista de LoRA.",
+      "noLoras": "Esta receta no usa ningún LoRA.",
+      "bindingUnavailable": "El LoRA seleccionado no se puede usar aquí. Elige otra coincidencia.",
+      "rebind": "Selecciona una coincidencia para {{name}}",
+      "status": {
+        "installed": "Instalado",
+        "missing": "No instalado",
+        "removed": "Retirado de la fuente",
+        "unknown_hash": "Hash no disponible"
+      },
+      "match": {
+        "hash": "{{name}} — hash idéntico",
+        "version": "{{name}} — misma versión",
+        "name": "{{name}} — nombre similar"
+      }
+    },
     "duplicates": "Duplicados",
     "duplicateCopies": "Archivos coincidentes ({{count}})",
     "filters": {

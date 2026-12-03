@@ -2756,6 +2756,32 @@
     }
   },
   "models": {
+    "recipe": {
+      "title": "Importer une recette",
+      "failed": "Impossible d’importer la recette. {{detail}}",
+      "clipboardUnavailable": "Impossible de lire les images du presse-papiers ici. Choisissez un fichier image.",
+      "clipboardEmpty": "Le presse-papiers ne contient aucune image. Copiez une image ou choisissez un fichier.",
+      "badUrl": "Saisissez une URL d’image valide, sans nom d’utilisateur ni mot de passe.",
+      "url": "URL de l’image",
+      "fromUrl": "Depuis une URL",
+      "fromFile": "Choisir une image",
+      "fromClipboard": "Coller une image",
+      "resourcesUnavailable": "La source n’a pas fourni la liste des LoRA.",
+      "noLoras": "Cette recette n’utilise aucun LoRA.",
+      "bindingUnavailable": "Le LoRA sélectionné ne peut pas être utilisé ici. Choisissez une autre correspondance.",
+      "rebind": "Sélectionnez une correspondance pour {{name}}",
+      "status": {
+        "installed": "Installé",
+        "missing": "Non installé",
+        "removed": "Retiré de la source",
+        "unknown_hash": "Empreinte indisponible"
+      },
+      "match": {
+        "hash": "{{name}} — empreinte identique",
+        "version": "{{name}} — même version",
+        "name": "{{name}} — nom similaire"
+      }
+    },
     "duplicates": "Doublons",
     "duplicateCopies": "Fichiers identiques ({{count}})",
     "filters": {

@@ -2716,6 +2716,32 @@
     }
   },
   "models": {
+    "recipe": {
+      "title": "导入配方",
+      "failed": "无法导入配方。{{detail}}",
+      "clipboardUnavailable": "此处无法读取剪贴板中的图片，请改为选择图片文件。",
+      "clipboardEmpty": "剪贴板中没有图片。请复制一张图片或选择文件。",
+      "badUrl": "请输入有效的图片网址，网址中不能包含用户名或密码。",
+      "url": "图片网址",
+      "fromUrl": "从网址导入",
+      "fromFile": "选择图片",
+      "fromClipboard": "粘贴图片",
+      "resourcesUnavailable": "来源未提供 LoRA 列表。",
+      "noLoras": "此配方未使用 LoRA。",
+      "bindingUnavailable": "所选 LoRA 无法在此处使用，请选择其他匹配项。",
+      "rebind": "为 {{name}} 选择匹配项",
+      "status": {
+        "installed": "已安装",
+        "missing": "未安装",
+        "removed": "已从来源移除",
+        "unknown_hash": "哈希值不可用"
+      },
+      "match": {
+        "hash": "{{name}} — 哈希值一致",
+        "version": "{{name}} — 版本一致",
+        "name": "{{name}} — 名称相似"
+      }
+    },
     "duplicates": "重复项",
     "duplicateCopies": "相同文件（{{count}}）",
     "filters": {

@@ -2736,6 +2736,32 @@
     }
   },
   "models": {
+    "recipe": {
+      "title": "Import recipe",
+      "failed": "Could not import the recipe. {{detail}}",
+      "clipboardUnavailable": "Reading images from the clipboard is not available here. Choose an image file instead.",
+      "clipboardEmpty": "The clipboard has no image. Copy an image or choose a file.",
+      "badUrl": "Enter a valid image URL without a username or password.",
+      "url": "Image URL",
+      "fromUrl": "From URL",
+      "fromFile": "Choose image",
+      "fromClipboard": "Paste image",
+      "resourcesUnavailable": "The source did not provide the LoRA list.",
+      "noLoras": "This recipe does not use LoRAs.",
+      "bindingUnavailable": "The selected LoRA cannot be used here. Choose another match.",
+      "rebind": "Select a match for {{name}}",
+      "status": {
+        "installed": "Installed",
+        "missing": "Not installed",
+        "removed": "Removed from source",
+        "unknown_hash": "Hash unavailable"
+      },
+      "match": {
+        "hash": "{{name}} — matching hash",
+        "version": "{{name}} — matching version",
+        "name": "{{name}} — similar name"
+      }
+    },
     "duplicates": "Duplicates",
     "duplicateCopies": "Matching files ({{count}})",
     "filters": {
