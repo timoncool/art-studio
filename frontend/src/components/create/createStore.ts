@@ -64,7 +64,8 @@ export type PlanLine =
   | { state: "ok"; fit: "fits" | "with_offload" | "does_not_fit"; seconds: number | null; otherStart: boolean; width: number; height: number; problems: MemoryProblem[] }
   | { state: "refused"; text: string; refusal: Refusal };
 
-type FormField = "aspect" | "exactSize" | "budget" | "sizeLock" | "steps" | "guidance" | "sampler" | "scheduler" | "raw" | "seed" | "seedMode" | "loop";
+type FormField = "aspect" | "exactSize" | "budget" | "sizeLock" | "steps" | "guidance" | "sampler" | "scheduler" | "raw" | "seed" | "seedMode" | "loop" | "loopbackCount";
+export const MAX_LOOPBACK_COUNT = 64;
 type WorkMarks = Pick<WorkSummary, "id" | "favorite" | "disliked">;
 type MarkWrite = { pending: number; settled: number; overlap: boolean; reconciling: number | null };
 
@@ -95,6 +96,7 @@ type State = {
   seedMode: SeedMode;
   /** "Until I stop": a new task starts from the form as it is each time the last one ends. */
   loop: boolean;
+  loopbackCount: number;
   setForm: (patch: Partial<Pick<State, FormField>>) => void;
   tasks: TaskView[];
   activeTask: string | null;
@@ -403,7 +405,7 @@ export const useCreate = create<State>((set, get) => {
   };
   return {
     models: [], loaded: false, loadError: null, modelId: null, prompt: "", aspect: "1:1", count: 1, steps: "", seed: "", negative: "", exactSize: null,
-    budget: null, sizeLock: true, guidance: "", sampler: "", scheduler: "", raw: {}, seedMode: "random", loop: false,
+    budget: null, sizeLock: true, guidance: "", sampler: "", scheduler: "", raw: {}, seedMode: "random", loop: false, loopbackCount: 1,
     setForm: (patch) => { set(patch); touchSections(); },
     tasks: [], activeTask: null, activeUnit: 0, plan: { state: "idle" }, submitting: false, submitError: null, submitRefusal: {}, submitRefusalModel: null, panelOpen: false,
     tasksOpen: savedTasksOpen(), mode: null, upscaleRestore: null, modePrompt: "", factor: 2, extendAspect: "16:9", sides: { left: 0, right: 0, top: 0, bottom: 0 },
@@ -500,9 +502,14 @@ export const useCreate = create<State>((set, get) => {
           return sent(await queue(async () => withNewSeeds(await art.work(work), count, typed), unit.size, { ahead }));
         }
         if (!model || (!work && !start)) return false;
+        const refine = (source: { work: string } | { input: string }, strength: number, words: string) => {
+          const base = refineRecipe(formRecipe({ ...state, prompt: words }, model), source, strength, words);
+          if (state.mode !== "refine" || state.loopbackCount === 1) return base;
+          return { ...base, count: 1, loopback_count: state.loopbackCount };
+        };
         if (start) {
           const words = typed || stripComments(state.prompt).trim();
-          return sent(await queue(refineRecipe(formRecipe({ ...state, prompt: words }, model), { input: start.input }, heldStrength(state.strength, model) / 100, words), start.size, { ahead }));
+          return sent(await queue(refine({ input: start.input }, heldStrength(state.strength, model) / 100, words), start.size, { ahead }));
         }
         if (!work || !unit) return false;
         const source = { work };
@@ -516,7 +523,7 @@ export const useCreate = create<State>((set, get) => {
         const strength = state.mode === "vary"
           ? Math.min(VARIATION_STRENGTH[state.variation === "strong" ? "strong" : "slight"], refineMax(model) / 100)
           : heldStrength(state.strength, model) / 100;
-        return sent(await queue(refineRecipe(formRecipe({ ...state, prompt: words }, model), source, strength, words), unit.size, { ahead }));
+        return sent(await queue(refine(source, strength, words), unit.size, { ahead }));
       }
       const recipe = recipeOf(state);
       if (!recipe) return false;

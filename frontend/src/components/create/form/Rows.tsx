@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Dices, Lock, Plus, Scaling, X } from "lucide-react";
+import { Dices, Lock, Minus, Plus, Scaling, X } from "lucide-react";
 import { art, type ModelCard, type ParamSpec } from "../../../lib/art";
 import Hint from "../../Hint";
-import { useCreate } from "../createStore";
+import { MAX_LOOPBACK_COUNT, useCreate } from "../createStore";
 import CompareButton from "../sections/grid/CompareButton";
 import { whole, type Rect } from "../sections/references/logic";
 import { shownOf } from "../taskViews";
@@ -386,9 +386,26 @@ export function AdvancedRow({ model }: { model: ModelCard | undefined }) {
 
 /** "Until I stop": while on, the next task starts from the panel as it stands each time the last one ends. */
 export function LoopRow() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const loop = useCreate((s) => s.loop);
   const mode = useCreate((s) => s.mode);
+  const canRefine = useCreate((s) => s.models.find((model) => model.id === s.modelId)?.caps.refine === true);
+  const count = useCreate((s) => s.loopbackCount);
+  const setForm = useCreate((s) => s.setForm);
+  if (mode === "refine" && canRefine) {
+    const label = t("create.feed.step.repeat");
+    const flow = `${t("viewer.previous")} → ${t("create.launch.startPicture")}`;
+    return (
+      <div className="cr-loop">
+        <div className="cr-label">{label} <Hint text={flow} /></div>
+        <div className="cr-stepper mono" role="group" aria-label={label}>
+          <button type="button" aria-label={t("create.fewer")} disabled={count <= 1} onClick={() => setForm({ loopbackCount: count - 1 })}><Minus size={15} /></button>
+          <span>{new Intl.NumberFormat(i18n.language).format(count)}</span>
+          <button type="button" aria-label={t("create.oneMore")} disabled={count >= MAX_LOOPBACK_COUNT} onClick={() => setForm({ loopbackCount: count + 1 })}><Plus size={15} /></button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="cr-loop">
       <button type="button" className="cr-layer" role="switch" aria-checked={loop} disabled={!!mode && !loop} title={mode && !loop ? t("create.form.loopNotInMode") : undefined} onClick={() => setLoop(!loop)}>

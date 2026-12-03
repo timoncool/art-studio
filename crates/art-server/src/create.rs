@@ -293,18 +293,25 @@ pub(crate) async fn withdraw(deps: &Deps, task: &Task) {
 
 async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first: bool, purpose: Option<&'static str>, grid: Option<String>) -> Result<Task, CreateError> {
     let (library, engines, assets, prompts) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone(), deps.prompts.clone());
-    let (mut prepared, written) = tokio::task::spawn_blocking(move || {
-        let prepared = prepare(prompting::with_style_params(asked, &prompts)?, &library, &engines, &assets)?;
-        let written = prompting::texts(&prepared, &prompts, &seeds_of(&prepared.recipe))?;
-        Ok::<_, CreateError>((prepared, written))
+    let (mut prepared, written, negative_dropped) = tokio::task::spawn_blocking(move || {
+        let mut prepared = prepare(prompting::with_style_params(asked, &prompts)?, &library, &engines, &assets)?;
+        let mut written = prompting::texts(&prepared, &prompts, &seeds_of(&prepared.recipe))?;
+        let negative_dropped = written.first().map(|launch| launch.negative_dropped.clone()).unwrap_or_default();
+        if prepared.recipe.loopback_count > 1 {
+            let launch = written.first_mut().ok_or_else(|| CreateError::Queue("the loopback prompt was not prepared".into()))?;
+            launch.template.get_or_insert_with(|| prepared.recipe.prompt.clone());
+            let launch = launch.clone();
+            prompting::apply(&mut prepared, launch.clone());
+            written.resize(prepared.recipe.unit_count() as usize, launch);
+        }
+        Ok::<_, CreateError>((prepared, written, negative_dropped))
     })
     .await
     .map_err(|error| CreateError::Queue(error.to_string()))??;
     prepared.purpose = purpose.map(str::to_string);
-    let negative_dropped = written.first().map(|launch| launch.negative_dropped.clone()).unwrap_or_default();
     let task = crate::platform::ids::new_id();
     let first_seed = prepared.recipe.seed.expect("a prepared recipe has its seed");
-    let count = prepared.recipe.count;
+    let count = prepared.recipe.unit_count();
     let mut batch = tasks::new_batch(&task, prepared.recipe.clone(), project.clone(), first || prepared.recipe.source.is_some(), first_seed, count);
     batch.purpose = prepared.purpose.clone();
     batch.grid = grid;
@@ -435,7 +442,7 @@ fn memory_details(deps: &Deps, prepared: &Prepared, request: &art_engine_api::Re
 }
 
 /// Makes one picture of a task and keeps it as a work.
-fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>, index: u32, slot: &preview::Slot, progress: ProgressFn) -> Result<Value, String> {
+fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>, index: u32, slot: &preview::Slot, progress: ProgressFn, loopback: bool) -> Result<Value, String> {
     let recipe = &prepared.recipe;
     let cancel = CancelFlag::new();
     let told = cancel.clone();
@@ -495,6 +502,9 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
     let applied = output.settings.clone();
     let mut kept = recipe.clone();
     kept.seed = Some(output.seed);
+    if loopback && cancel.abandoned() {
+        return Err(jobs::CANCELLED.to_string());
+    }
     let work = deps
         .library
         .add(NewWork {
@@ -556,6 +566,9 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
         answer["run_journal_error"] = json!({ "code": "run_journal_unwritable", "detail": detail });
     }
     crate::app::publish(json!({ "changed": "works", "work": work.id, "task": task, "purpose": work.purpose }));
+    if loopback && cancel.abandoned() {
+        return Err(jobs::CANCELLED.to_string());
+    }
     Ok(answer)
 }
 
@@ -564,7 +577,9 @@ mod tests {
     use super::*;
     use art_engine_api::{Engine, EngineManifest, Loaded, MemoryBudget, ModelFile, ModelSet, Output, Plan, Request};
     use art_engine_mock::MockEngine;
+    use axum::{body::{to_bytes, Body}, http::{header, StatusCode}, Router};
     use std::{path::Path, time::Duration};
+    use tower::ServiceExt;
     use crate::engines::Entry;
     use crate::library::Query;
 
@@ -597,6 +612,9 @@ mod tests {
     struct InstalledMock {
         engine: MockEngine,
         exit_at_seed: Option<u64>,
+        wait_for_cancel: Option<(u64, tokio::sync::mpsc::UnboundedSender<()>)>,
+        text_only: bool,
+        ran_seeds: Arc<std::sync::Mutex<Vec<u64>>>,
     }
 
     impl Engine for InstalledMock {
@@ -604,6 +622,9 @@ mod tests {
             let mut manifest = self.engine.describe();
             manifest.pin = Some("compiled-pin".into());
             manifest.version = if self.engine.loaded().is_some() { "" } else { "compiled-pin" }.into();
+            if self.text_only {
+                manifest.families[0].caps.refine = false;
+            }
             manifest
         }
 
@@ -628,6 +649,16 @@ mod tests {
         }
 
         fn run(&self, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Output, EngineError> {
+            self.ran_seeds.lock().unwrap().push(request.seed);
+            if let Some((_, ready)) = self.wait_for_cancel.as_ref().filter(|(seed, _)| *seed == request.seed) {
+                ready.send(()).unwrap();
+                let deadline = std::time::Instant::now() + Duration::from_secs(10);
+                while !cancel.abandoned() {
+                    assert!(std::time::Instant::now() < deadline, "the test did not cancel the stage");
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                return Err(EngineError::Cancelled);
+            }
             if self.exit_at_seed == Some(request.seed) {
                 let mut child = std::process::Command::new(std::env::current_exe().unwrap());
                 child.args(["--exact", "create::tests::exiting_engine_process", "--ignored"]).env(ENGINE_EXIT_CHILD, "1");
@@ -658,7 +689,7 @@ mod tests {
     async fn a_supervised_engine_exit_fails_only_its_picture_and_keeps_the_previous_result() {
         let root = tempfile::tempdir().unwrap();
         let mut before = deps(root.path());
-        let engine = InstalledMock { engine: MockEngine::new(Duration::ZERO), exit_at_seed: Some(42) };
+        let engine = InstalledMock { engine: MockEngine::new(Duration::ZERO), exit_at_seed: Some(42), wait_for_cancel: None, text_only: false, ran_seeds: Default::default() };
         before.engines = Arc::new(Engines::bare().with_replaced(Entry {
             id: engine.describe().id, engine: Arc::new(engine), own_sets: vec![MockEngine::set()],
         }));
@@ -684,7 +715,7 @@ mod tests {
     async fn a_picture_and_its_run_record_the_loaded_revision_without_a_display_version() {
         let root = tempfile::tempdir().unwrap();
         let mut deps = deps(root.path());
-        let engine = InstalledMock { engine: MockEngine::new(Duration::ZERO), exit_at_seed: None };
+        let engine = InstalledMock { engine: MockEngine::new(Duration::ZERO), exit_at_seed: None, wait_for_cancel: None, text_only: false, ran_seeds: Default::default() };
         assert_eq!(engine.describe().version, "compiled-pin");
         deps.engines = Arc::new(Engines::bare().with_replaced(Entry {
             id: engine.describe().id, engine: Arc::new(engine), own_sets: vec![MockEngine::set()],
@@ -720,6 +751,117 @@ mod tests {
         let ended = finished(&deps, &again).await;
         let second = ended[0]["result"]["work"].as_str().unwrap();
         assert_eq!(deps.library.pixels(second).unwrap(), deps.library.pixels(&first.id).unwrap());
+    }
+
+    #[tokio::test]
+    async fn loopback_uses_the_completed_work_as_the_next_source() {
+        let root = tempfile::tempdir().unwrap();
+        let mut state = crate::app::AppState::new(root.path());
+        state.set_engines(Arc::new(Engines::bare()));
+        let app = crate::build_router(state.clone());
+        let original = state.library.add(crate::library::tests::new_work("source", 7)).unwrap().id;
+        let asked = |count| json!({
+            "model": "mock", "operation": "refine", "source": { "work": original, "strength": 0.5 },
+            "width": 64, "height": 64, "steps": 1, "seed": 41, "prompt": "{red|blue} kite",
+            "loopback_count": count,
+        });
+        for count in [1, 3] {
+            let (status, answer) = post(&app, "/tasks", asked(count)).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            let units = answer["units"].as_array().unwrap();
+            assert_eq!(units.len(), count);
+            let mut parent = original.clone();
+            let mut first_prompt = None;
+            for unit in units {
+                let end = state.jobs.wait(unit["job_id"].as_str().unwrap(), 10).await.unwrap();
+                assert_eq!(end["status"], "done", "{end}");
+                let id = end["result"]["work"].as_str().unwrap();
+                let work = state.library.get(id).unwrap().work;
+                assert_eq!(work.recipe["source"]["work"], parent);
+                assert_eq!(work.parent.unwrap().work, parent);
+                assert!(work.recipe.get("loopback_count").is_none());
+                assert_eq!(*first_prompt.get_or_insert_with(|| work.prompt.clone()), work.prompt);
+                parent = id.to_string();
+            }
+        }
+    }
+
+    async fn post(app: &Router, path: &str, body: Value) -> (StatusCode, Value) {
+        let response = app.clone().oneshot(axum::http::Request::post(path)
+            .header(header::HOST, "127.0.0.1:8798")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string())).unwrap()).await.unwrap();
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        (status, serde_json::from_slice(&body).unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_failed_or_cancelled_second_stage_does_not_generate_a_third() {
+        for cancel in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let mut state = crate::app::AppState::new(root.path());
+            let (ready, mut running) = tokio::sync::mpsc::unbounded_channel();
+            let ran_seeds = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let engine = InstalledMock {
+                engine: MockEngine::new(Duration::ZERO),
+                exit_at_seed: (!cancel).then_some(42),
+                wait_for_cancel: cancel.then_some((42, ready)),
+                text_only: false,
+                ran_seeds: ran_seeds.clone(),
+            };
+            state.set_engines(Arc::new(Engines::bare().with_replaced(Entry {
+                id: engine.describe().id, engine: Arc::new(engine), own_sets: vec![MockEngine::set()],
+            })));
+            let app = crate::build_router(state.clone());
+            let original = state.library.add(crate::library::tests::new_work("source", 7)).unwrap().id;
+            let (status, answer) = post(&app, "/tasks", json!({
+                "model": "mock", "operation": "refine", "source": { "work": original }, "prompt": "chain",
+                "width": 64, "height": 64, "steps": 1, "seed": 41, "loopback_count": 3,
+            })).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            let job = |index: usize| answer["units"][index]["job_id"].as_str().unwrap();
+            if cancel {
+                assert_eq!(tokio::time::timeout(Duration::from_secs(10), running.recv()).await.unwrap(), Some(()));
+                let (status, response) = post(&app, &format!("/jobs/{}/cancel", job(1)), json!({})).await;
+                assert_eq!(status, StatusCode::OK, "{response}");
+            }
+            let first = state.jobs.wait(job(0), 10).await.unwrap();
+            let second = state.jobs.wait(job(1), 10).await.unwrap();
+            let third = state.jobs.wait(job(2), 10).await.unwrap();
+            assert_eq!(first["status"], "done", "{first}");
+            assert_eq!(second["status"], if cancel { "cancelled" } else { "error" }, "{second}");
+            assert_eq!(third["status"], "error", "{third}");
+            assert_eq!(third["error_details"]["field"], "source.work");
+            assert_eq!(*ran_seeds.lock().unwrap(), [41, 42]);
+            let page = state.library.list(&Query { limit: 3, task: Some(answer["id"].as_str().unwrap().to_string()), ..Default::default() }).unwrap();
+            assert_eq!(page.works.len(), 1);
+            let first_id = first["result"]["work"].as_str().unwrap();
+            assert_eq!(page.works[0].id, first_id);
+            let saved = state.library.get(first_id).unwrap().work;
+            assert_eq!(saved.parent.unwrap().work, original);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_invalid_loopback_is_refused_before_enqueue() {
+        let root = tempfile::tempdir().unwrap();
+        let mut state = crate::app::AppState::new(root.path());
+        let engine = InstalledMock { engine: MockEngine::new(Duration::ZERO), exit_at_seed: None, wait_for_cancel: None, text_only: true, ran_seeds: Default::default() };
+        state.set_engines(Arc::new(Engines::bare().with_replaced(Entry {
+            id: engine.describe().id, engine: Arc::new(engine), own_sets: vec![MockEngine::set()],
+        })));
+        let app = crate::build_router(state.clone());
+        let original = state.library.add(crate::library::tests::new_work("source", 7)).unwrap().id;
+        for (count, code) in [(0, "bad_count"), (65, "bad_count"), (3, "unsupported")] {
+            let (status, answer) = post(&app, "/tasks", json!({
+                "model": "mock", "operation": "refine", "source": { "work": original },
+                "width": 64, "height": 64, "steps": 1, "prompt": "chain", "loopback_count": count,
+            })).await;
+            assert!(status.is_client_error(), "{status}: {answer}");
+            assert_eq!(answer["error"], code, "{answer}");
+        }
+        assert!(state.jobs.list(None).await.is_empty());
     }
 
     #[tokio::test]

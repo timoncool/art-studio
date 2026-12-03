@@ -103,6 +103,8 @@ pub(crate) struct Recipe {
     pub(crate) scheduler: Option<String>,
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub(crate) count: u32,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub(crate) loopback_count: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) source: Option<SourceRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -130,6 +132,12 @@ pub(crate) struct Recipe {
     /// (and `negative`) are final: a recipe that has it is repeated as it is, not expanded or styled again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) template: Option<String>,
+}
+
+impl Recipe {
+    pub(super) fn unit_count(&self) -> u32 {
+        self.count.max(self.loopback_count)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -400,8 +408,16 @@ pub(crate) fn prepare(recipe: Recipe, library: &Library, engines: &Engines, asse
 
 fn prepare_for(mut recipe: Recipe, model: Resolved, library: &Library, assets: &Assets) -> Result<Prepared, CreateError> {
     let family = &model.family;
-    if !(1..=MAX_COUNT).contains(&recipe.count) {
+    if !(1..=MAX_COUNT).contains(&recipe.count) || !(1..=MAX_COUNT).contains(&recipe.loopback_count) {
         return Err(CreateError::BadCount);
+    }
+    if recipe.loopback_count > 1 {
+        if recipe.count != 1 {
+            return Err(bad("loopback_count", "a loopback chain cannot be combined with a picture batch"));
+        }
+        if !matches!(recipe.operation, Op::Refine | Op::Edit) || recipe.source.is_none() {
+            return Err(bad("loopback_count", "a loopback chain needs a refinement or edit with a source picture"));
+        }
     }
     check_raw(&recipe.raw, family)?;
     let alpha_path = alpha_extend_path(&recipe, library)?;
