@@ -10,6 +10,7 @@ art-engine-api = { path = "../art-engine-api" }
 vs-providers = { git = "https://github.com/timoncool/videosos", rev = "03eabb3d4dbcaa345d81ce196e9c8b7ec7264c8a" }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
+sha2 = "0.11"
 thiserror.workspace = true
 tokio.workspace = true
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
