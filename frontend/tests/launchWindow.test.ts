@@ -8,11 +8,12 @@ import Strip from "../src/components/create/Strip";
 import { shownOf } from "../src/components/create/taskViews";
 import { useReferences } from "../src/components/create/sections/references/store";
 import { MainButton } from "../src/components/create/LaunchButton";
-import { StrengthField } from "../src/components/create/LaunchParts";
+import { LaunchMenuItems, StrengthField } from "../src/components/create/LaunchParts";
 import LaunchWatch from "../src/components/create/LaunchWatch";
 import { useLaunch, useLaunchKeys, useNow, type Launch } from "../src/components/create/useLaunch";
 import { useStore } from "../src/store";
 import { art, type ArtJobEvent, type ModelCard, type Work } from "../src/lib/art";
+import i18n from "../src/lib/i18n";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -255,7 +256,35 @@ describe("the stage and the action row while a new result is being made", () => 
     jobId: null, index: 0, seed: 1, status: "done", position: null, stage: null, step: 0, steps: 0, pct: 100, frame: 0,
     work: "original", size: { width: 768, height: 512 }, error: null, refusal: {},
   };
-  const original: TaskView = { id: "a", model: "m", prompt: "original", operation: "create", units: [saved, { ...saved, index: 1, work: "neighbor" }] };
+  const original: TaskView = { id: "a", model: "m", prompt: "original", operation: "create", units: [saved, { ...saved, index: 1, seed: 2, work: "neighbor" }] };
+  const workFixture = (id: string, prompt: string, seed: number, settings: Work["recipe"]): Work => ({
+    id, ...saved.size, prompt, recipe: { ...settings, prompt, seed }, operation: "create",
+    created_at: 0, file: `${id}.png`, task: original.id, favorite: false, disliked: false,
+    origin: { engine: "mock", engine_version: "1", model: settings.model, family: "f", place: "local", seed, settings: {} },
+    timings: { load_ms: 0, steps_ms: 0, decode_ms: 0 },
+  });
+  const originalWork = workFixture("original", "original", 1, { model: "m", steps: 20 });
+  const neighbor = workFixture("neighbor", "neighbor prompt", 2, { model: "m", steps: 99, raw: { hires_scale: 1 } });
+  const hiResModel: ModelCard = {
+    id: "m", name: "M", engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
+    caps: { create: true, refine: true, mask: "none", edit_by_words: false, references: 0, lora: false, negative_prompt: false, preview: false, cancel: true, upscale: true },
+    defaults: { width: 1024, height: 1024, steps: 20, guidance: null, sampler: null, scheduler: null },
+    size: { min_side: 256, max_side: 2048, multiple: 16, max_pixels: 1024 * 1024 },
+    params: [
+      { key: "hires_scale", kind: "float", min: 1, max: 2, step: 0.05, default: 1, choices: [] },
+      { key: "hires_denoise", kind: "float", min: 0.05, max: 1, step: 0.05, default: 0.35, choices: [] },
+      { key: "hires_steps", kind: "int", min: 0, max: 60, step: 1, default: 7, choices: [] },
+    ],
+  };
+  const pickHiRes = async () => {
+    const onPick = vi.fn();
+    show(createElement(LaunchMenuItems, { work: neighbor.id, onPick }));
+    const item = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+      .find((button) => button.textContent === i18n.t("upscale.mode.detail"));
+    if (!item) throw new Error("Missing Hi-res menu item");
+    await act(async () => { item.click(); });
+    expect(onPick).toHaveBeenCalledTimes(1);
+  };
   const answer = (id: string) => ({
     id, recipe,
     units: [{ job_id: `${id}-0`, index: 0, seed: 1 }, { job_id: `${id}-1`, index: 1, seed: 2 }],
@@ -317,7 +346,7 @@ describe("the stage and the action row while a new result is being made", () => 
     const prior = useReferences.getState();
     useReferences.setState({ slots: [] });
     useCreate.setState({ modelId: "m", models: [model] });
-    const read = vi.spyOn(art, "work").mockResolvedValue({ id: "neighbor", width: 768, height: 512 } as Work);
+    const read = vi.spyOn(art, "work").mockResolvedValue(neighbor);
     show(createElement(Session));
     try {
       await act(async () => { button(".cr-thumbs .cr-cell:nth-child(2) .cr-cell-acts button:last-child").click(); });
@@ -327,6 +356,53 @@ describe("the stage and the action row while a new result is being made", () => 
     } finally {
       act(() => useReferences.setState(prior));
     }
+  });
+
+  it("queues one Hi-res Refine for the menu's work without changing the original batch", async () => {
+    useCreate.setState({
+      models: [hiResModel, { ...hiResModel, id: "other", params: [] }], modelId: "other",
+      count: 4, loopbackCount: 3, raw: { hires_scale: 2 }, submitting: false,
+    });
+    const before = structuredClone(original);
+    const read = vi.spyOn(art, "work").mockImplementation(async (id) => {
+      if (id === neighbor.id) return neighbor;
+      if (id === originalWork.id) return originalWork;
+      throw new Error(`Unknown fixture: ${id}`);
+    });
+    const create = vi.spyOn(art, "create").mockImplementation(async (recipe) => ({
+      id: "hires", recipe, units: [{ job_id: "hires-0", index: 0, seed: 3 }],
+    }));
+
+    await pickHiRes();
+
+    expect(read).toHaveBeenCalledExactlyOnceWith("neighbor");
+    expect(create).toHaveBeenCalledTimes(1);
+    const request = create.mock.calls[0][0];
+    expect(request).toEqual({
+      model: "m", operation: "refine", count: 1, prompt: "neighbor prompt", ...saved.size,
+      source: { work: "neighbor", strength: 0.6 }, raw: { hires_scale: 1.5, hires_denoise: 0.35, hires_steps: 7 },
+    });
+    expect(request.raw?.hires_scale).toBeGreaterThan(1);
+    const state = useCreate.getState();
+    expect(state).toMatchObject({ modelId: "other", mode: null, submitError: null });
+    expect(state.tasks.find((task) => task.id === before.id)).toEqual(before);
+  });
+
+  it.each([
+    { reason: "missing profile", model: { ...hiResModel, params: [] }, message: () => i18n.t("canvasRegion.reason.unsupported") },
+    { reason: "unavailable model", model: { ...hiResModel, unavailable: { code: "not_installed", detail: "Missing" } }, message: () => i18n.t("canvasRegion.reason.modelUnavailable") },
+    { reason: "unsupported target size", model: { ...hiResModel, size: { ...hiResModel.size, max_side: 1024 } }, message: () => i18n.t("create.form.sizeRefused", { width: 1152, height: 768, multiple: 16 }) },
+  ])("shows a Hi-res refusal without queuing another operation ($reason)", async ({ model, message }) => {
+    useCreate.setState({ models: [model], modelId: model.id, submitting: false });
+    vi.spyOn(art, "work").mockResolvedValue(neighbor);
+    const create = vi.spyOn(art, "create");
+    const upscale = vi.spyOn(art, "createUpscale");
+
+    await pickHiRes();
+
+    expect(useCreate.getState()).toMatchObject({ submitError: message(), mode: null, submitting: false, tasks: [original] });
+    expect(create).not.toHaveBeenCalled();
+    expect(upscale).not.toHaveBeenCalled();
   });
 
   it("keeps the old picture and its live actions while Stop and Retry apply to the new task", async () => {

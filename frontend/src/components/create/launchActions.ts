@@ -3,7 +3,9 @@ import i18n from "../../lib/i18n";
 import { isAdvancedUpscaleRecipe } from "../upscale/upscaleState";
 import { useCreate } from "./createStore";
 import { restoreStyleGuidanceWhenReady, useKept } from "./form/kept";
-import { exactRecipe, repeatedSettings, withNewSeeds, type Variation } from "./launch";
+import { modelDefault } from "./form/settings";
+import { accepts } from "./form/size";
+import { exactRecipe, heldStrength, REFINE, refineRecipe, repeatedSettings, withNewSeeds, type Variation } from "./launch";
 import { recallSections } from "./sections";
 import { useStyle } from "./sections/style/store";
 import { shownOf } from "./taskViews";
@@ -82,6 +84,42 @@ export async function varyNow(kind: Variation, options: { ahead?: boolean } = {}
 export function refineShown(): void {
   useCreate.setState({ start: null });
   useCreate.getState().setMode("refine");
+}
+
+export async function refineHiRes(work: string): Promise<void> {
+  await useCreate.getState().queue(async () => {
+    const saved = await art.work(work);
+    const model = useCreate.getState().models.find((card) => card.id === saved.recipe.model);
+    if (!model || model.unavailable) throw new Error(i18n.t("canvasRegion.reason.modelUnavailable"));
+
+    const scaleParam = model.params.find((param) => param.key === "hires_scale");
+    const denoise = modelDefault(model, "raw.hires_denoise");
+    const steps = modelDefault(model, "raw.hires_steps");
+    const publishedScale = scaleParam?.default;
+    // The manifest's neutral value leaves the second pass off for ordinary recipes.
+    const scale = publishedScale === 1 ? 1.5 : publishedScale;
+    if (!model.caps.refine || !scaleParam || typeof scale !== "number" || !Number.isFinite(scale) || scale <= 1 ||
+      (scaleParam.min !== null && scale < scaleParam.min) || (scaleParam.max !== null && scale > scaleParam.max) ||
+      typeof denoise !== "number" || !Number.isFinite(denoise) || typeof steps !== "number" || !Number.isInteger(steps)) {
+      throw new Error(i18n.t("canvasRegion.reason.unsupported"));
+    }
+
+    const sourceSize = { width: saved.width, height: saved.height };
+    const multiple = Math.max(1, model.size.multiple);
+    const scaledSide = (side: number) => Math.max(1, Math.round(side * scale / multiple)) * multiple;
+    const targetSize = { width: scaledSide(saved.width), height: scaledSide(saved.height) };
+    for (const size of [sourceSize, targetSize]) {
+      if (!accepts(model.size, size)) throw new Error(i18n.t("create.form.sizeRefused", { ...size, multiple }));
+    }
+    if (targetSize.width === sourceSize.width && targetSize.height === sourceSize.height) {
+      throw new Error(i18n.t("canvasRegion.reason.unsupported"));
+    }
+
+    const base = { model: model.id, count: 1, raw: { hires_scale: scale, hires_denoise: denoise, hires_steps: steps } };
+    const strength = heldStrength(REFINE.initial, model) / 100;
+    // Without an explicit canvas, ordinary Refine can shrink the source before sampling.
+    return { ...refineRecipe(base, { work }, strength, saved.prompt), ...sourceSize };
+  });
 }
 
 /** Asks for a picture file and opens its refinement. */

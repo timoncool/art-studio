@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Copy, Dices, ImageUp, ListRestart, Shuffle, SlidersHorizontal } from "lucide-react";
+import { Copy, Dices, ImageUp, ListRestart, Shuffle, SlidersHorizontal, Sparkles } from "lucide-react";
 import { art, type ModelCard } from "../../lib/art";
 import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
 import { useCreate } from "./createStore";
 import { connectLaunchInputs, fillMaskRequirement, isModelInput, keptStrength, REFINE, refineMax, typedStrength, VARIATIONS, wordsStops } from "./launch";
-import { fourVariants, openVariations, pickStartFile, refineShown, repeatExactly, repeatSettings } from "./launchActions";
+import { fourVariants, openVariations, pickStartFile, refineHiRes, refineShown, repeatExactly, repeatSettings } from "./launchActions";
 import { contributed, openSection, useSections } from "./sections";
 import { shownOf } from "./taskViews";
 
@@ -100,6 +100,7 @@ export function LaunchMenuItems({ work, onPick }: { work: string; onPick: () => 
     <>
       {item(Shuffle, t("create.launch.vary"), () => openVariations(), "create-vary")}
       {item(SlidersHorizontal, t("create.launch.refine"), refineShown)}
+      {item(Sparkles, t("upscale.mode.detail"), () => void refineHiRes(work))}
       {item(Dices, t("create.launch.fourVariants"), () => void fourVariants(work))}
       {item(Copy, t("create.launch.repeatExactly"), () => void repeatExactly(work))}
       {item(ListRestart, t("create.launch.repeatSettings"), () => void repeatSettings(work))}
