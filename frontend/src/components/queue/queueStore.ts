@@ -11,6 +11,8 @@ import { useFeed } from "../create/feedStore";
 import { withoutWorks } from "../create/feedLogic";
 import type { RecallFailure } from "../create/createLogic";
 import { showInLibrary } from "../library/libraryNav";
+import { currentProjectId } from "../projects/current";
+import { isAdvancedUpscaleRecipe, restoreUpscaleRecipe } from "../upscale/upscaleState";
 import { endedBetween, livingUndo, paceWorks, placeFor, ranLong, rowsOf, startOfDay, startsOf, statusesOf, UNDO_MS, type Live, type Paces, type QueueProblem, type QueueRow, type Slot, type Starts, type Undo } from "./queueLogic";
 
 /** What waits for the person's yes; a stop is asked about only when it cancels pictures that wait, since a cancelled task cannot be put back. */
@@ -197,6 +199,7 @@ const two = (n: number): string => String(n).padStart(2, "0");
 const stampOf = (at: Date): string => `${at.getFullYear()}${two(at.getMonth() + 1)}${two(at.getDate())}-${two(at.getHours())}${two(at.getMinutes())}${two(at.getSeconds())}`;
 
 export const useQueue = create<State>((set, get) => {
+  let recallRequest = 0;
   /** The outcome of an order the person gave: off the Queue section the panel slides out, so it is seen where the order was given. */
   const tell = (patch: Partial<State>) => set(useStore.getState().section === "queue" ? patch : { ...patch, panelOpen: true });
   const attempt = async (order: () => Promise<unknown>): Promise<boolean> => {
@@ -313,16 +316,39 @@ export const useQueue = create<State>((set, get) => {
       if (!readFailed) set({ problem: null });
     },
     duplicate: async (id) => {
+      const mine = ++recallRequest;
       const recipe = rowOf(id)?.recipe;
       if (!recipe) return false;
+      const advanced = isAdvancedUpscaleRecipe(recipe);
+      const restore = advanced ? restoreUpscaleRecipe(recipe) : null;
+      if (advanced && !restore) {
+        tell({ problem: windowProblem("form_upscale_recipe", i18n.t("queue.noForm")) });
+        return false;
+      }
+      const section = useStore.getState().section;
+      const project = currentProjectId();
+      const stillHere = () => mine === recallRequest && section === useStore.getState().section && project === currentProjectId();
       const unread = await readCreate();
+      if (advanced && !stillHere()) return false;
       if (unread) {
         tell({ problem: unread });
         return false;
       }
       const form = useCreate.getState();
-      const failure: RecallFailure | null = form.models.length === 0 && recipe.operation !== "upscale"
-        ? { why: "operation", operation: recipe.operation ?? "create" } : form.recallRecipe(recipe);
+      let failure: RecallFailure | null = null;
+      if (restore) {
+        const hidden = () => useFeed.getState().hidden.includes(restore.workId);
+        if (hidden()) failure = { why: "source" };
+        else if (!form.recallUpscale(restore)) {
+          const source = await art.work(restore.workId).catch(() => null);
+          const current = useCreate.getState();
+          if (!stillHere() || current.activeTask !== form.activeTask || current.activeUnit !== form.activeUnit) return false;
+          if (hidden() || !source || !current.recallUpscale(restore, source)) failure = { why: "source" };
+        }
+      } else {
+        failure = form.models.length === 0 && recipe.operation !== "upscale"
+          ? { why: "operation", operation: recipe.operation ?? "create" } : form.recallRecipe(recipe);
+      }
       if (failure) {
         tell({ problem: windowProblem(`form_${failure.why}`, i18n.t(FORM_FAILS[failure.why], { model: "model" in failure ? failure.model : "" })) });
         return false;

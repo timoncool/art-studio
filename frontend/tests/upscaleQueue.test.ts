@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { art, ArtError, followJob, type ArtJobEvent } from "../src/lib/art";
+import { art, ArtError, followJob, type ArtJobEvent, type QueueTask, type Work } from "../src/lib/art";
 import { useCreate, type TaskView } from "../src/components/create/createStore";
 import { shownOf } from "../src/components/create/taskViews";
 import { currentProjectId, setCurrentProjectId } from "../src/components/projects/current";
+import { useQueue } from "../src/components/queue/queueStore";
 import type { UpscaleRequest } from "../src/components/upscale/upscaleState";
+import { useStore } from "../src/store";
 
 vi.mock(import("../src/lib/art"), async (original) => ({
   ...await original(),
@@ -45,7 +47,7 @@ beforeEach(() => {
   setCurrentProjectId(project);
   useCreate.setState({
     tasks: [source, next], activeTask: source.id, activeUnit: 0, held: null, viewing: null,
-    submitting: false, submitError: null, lineage: {}, marks: {},
+    submitting: false, submitError: null, lineage: {}, marks: {}, mode: null, upscaleRestore: null,
   });
   vi.mocked(followJob).mockClear();
   vi.spyOn(art, "createUpscale").mockResolvedValue(answer);
@@ -123,5 +125,122 @@ describe("the upscale job in the Create queue", () => {
     expect(await pending).toBe(true);
     expect(art.createUpscale).toHaveBeenCalledTimes(1);
     expect(useCreate.getState().tasks.filter((task) => task.id === answer.id)).toHaveLength(1);
+  });
+});
+
+const saved = {
+  kind: "image_upscale", operation: "upscale", source_work: request.source_work, source: { work: request.source_work },
+  mode: "huge", scale: { kind: "factor", factor: 4 }, tile: 1024, overlap: 96,
+  options: {
+    model: "recorded-refiner", strength: 0.625, prompt: "", negative: null, steps: null, seed: null,
+    guidance: null, sampler: null, scheduler: null, loras: [], raw: {},
+  },
+};
+
+function queued(recipe: unknown): QueueTask {
+  // The queue's wire recipe can contain the tagged Upscale shape rather than a Create recipe.
+  return { id: "old-upscale", status: "done", count: 1, units: [], recipe: recipe as QueueTask["recipe"] };
+}
+
+describe("opening a queued Upscale in Create", () => {
+  let previousQueue: ReturnType<typeof useQueue.getState>;
+  let previousSection: ReturnType<typeof useStore.getState>["section"];
+
+  beforeEach(() => {
+    previousQueue = useQueue.getState();
+    previousSection = useStore.getState().section;
+    useStore.setState({ section: "queue" });
+    useCreate.setState({ loaded: true, loadError: null, models: [], modelId: null, prompt: "Draft to keep", activeTask: next.id });
+    useQueue.setState({ tasks: [queued(saved)], asked: {}, problem: null });
+  });
+
+  afterEach(() => {
+    useQueue.setState(previousQueue, true);
+    useStore.setState({ section: previousSection });
+  });
+
+  it("restores a canonical ×4 Huge recipe with defaults in the server record without submitting", async () => {
+    const legacySend = vi.spyOn(art, "create");
+    expect(await useQueue.getState().duplicate("old-upscale")).toBe(true);
+    expect(useStore.getState().section).toBe("create");
+    expect(useCreate.getState()).toMatchObject({
+      mode: "upscale", activeTask: source.id, activeUnit: 0, prompt: "Draft to keep",
+      upscaleRestore: {
+        workId: request.source_work, partial: false,
+        draft: {
+          mode: "huge", scale: { kind: "factor", factor: 4 }, model: "recorded-refiner", strength: 0.625, tile: 1024, overlap: 96,
+        },
+      },
+    });
+    expect(legacySend).not.toHaveBeenCalled();
+    expect(art.createUpscale).not.toHaveBeenCalled();
+    useCreate.getState().setMode(null);
+    expect(useCreate.getState().upscaleRestore).toBeNull();
+  });
+
+  it("restores an explicit resize box and discloses unsupported recorded options", async () => {
+    useQueue.setState({ tasks: [queued({
+      ...saved, mode: "detail", scale: { kind: "size", width: 3072, height: 2048 }, tile: null, overlap: null,
+      options: { ...saved.options, steps: 5, seed: 23, prompt: "recorded redraw prompt" },
+    })] });
+    expect(await useQueue.getState().duplicate("old-upscale")).toBe(true);
+    expect(useCreate.getState().upscaleRestore).toMatchObject({
+      partial: true,
+      draft: { mode: "detail", scale: { kind: "size", width: 3072, height: 2048 }, model: "recorded-refiner", strength: 0.625 },
+    });
+    expect(useCreate.getState().prompt).toBe("Draft to keep");
+  });
+
+  it.each([
+    { ...saved, scale: null },
+    { ...saved, scale: { kind: "source_size", width: 512, height: 384 } },
+    { ...saved, scale: { kind: "factor", factor: 3 } },
+    { ...saved, options: null },
+    { ...saved, source: { work: "different-work" } },
+  ])("refuses an incomplete or unsupported saved recipe without a legacy fallback", async (recipe) => {
+    useQueue.setState({ tasks: [queued(recipe)] });
+    expect(await useQueue.getState().duplicate("old-upscale")).toBe(false);
+    expect(useQueue.getState().problem?.code).toBe("form_upscale_recipe");
+    expect(useStore.getState().section).toBe("queue");
+    expect(useCreate.getState()).toMatchObject({ mode: null, upscaleRestore: null, activeTask: next.id, prompt: "Draft to keep" });
+    expect(art.createUpscale).not.toHaveBeenCalled();
+  });
+
+  const librarySource: Work = {
+    id: request.source_work, created_at: 1, file: "source.png", width: 512, height: 384, recipe: { model: "old" },
+    origin: { engine: "test", engine_version: "1", model: "old", family: "test", place: "local", seed: 1, settings: {} },
+    prompt: "Stored prompt", operation: "create", timings: { load_ms: 0, steps_ms: 0, decode_ms: 0 },
+    favorite: false, disliked: false, project,
+  };
+
+  it("can load the exact source from the Library beyond the Create history", async () => {
+    useCreate.setState({ tasks: [next] });
+    const read = vi.spyOn(art, "work").mockResolvedValue(librarySource);
+    expect(await useQueue.getState().duplicate("old-upscale")).toBe(true);
+    expect(read).toHaveBeenCalledExactlyOnceWith(request.source_work);
+    expect(shownOf(useCreate.getState()).unit?.work).toBe(request.source_work);
+    expect(useCreate.getState().prompt).toBe("Draft to keep");
+  });
+
+  it("refuses a missing source and does not substitute the work on screen", async () => {
+    useCreate.setState({ tasks: [next] });
+    vi.spyOn(art, "work").mockRejectedValue(new TypeError("No original"));
+    expect(await useQueue.getState().duplicate("old-upscale")).toBe(false);
+    expect(useQueue.getState().problem?.code).toBe("form_source");
+    expect(shownOf(useCreate.getState()).unit?.work).toBe("next-work");
+    expect(useCreate.getState().upscaleRestore).toBeNull();
+  });
+
+  it("ignores the older source read if the project changes during restore", async () => {
+    useCreate.setState({ tasks: [next] });
+    const reply = deferred<Work>();
+    const read = vi.spyOn(art, "work").mockReturnValue(reply.promise);
+    const pending = useQueue.getState().duplicate("old-upscale");
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    setCurrentProjectId("next-project");
+    reply.resolve(librarySource);
+    expect(await pending).toBe(false);
+    expect(useStore.getState().section).toBe("queue");
+    expect(useCreate.getState()).toMatchObject({ tasks: [next], mode: null, upscaleRestore: null });
   });
 });
