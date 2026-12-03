@@ -66,9 +66,13 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "plugin_enable",
-            description: "Enable an installed plugin only with explicit user instruction approving exactly its declared permissions. Ask the user for approval before calling this tool.",
+            description: "Enable an installed plugin only with explicit user instruction approving exactly its declared permissions. Ask the user for approval before calling this tool. Read the installed version, permissions and sha256 with plugin_get, then pass that sha256 as expected_sha256 to bind approval to the package version the user reviewed.",
             schema: || strict(object(json!({
                 "id": {"type": "string"},
+                "expected_sha256": {
+                    "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$",
+                    "description": "Installed sha256 from plugin_get for the package version the user reviewed."
+                },
                 "approved_permissions": {
                     "type": "object",
                     "additionalProperties": false,
@@ -89,4 +93,45 @@ pub(super) fn tools() -> Vec<Tool> {
             call: |args| post(format!("/plugins/{}/disable", segment(&text(args, "id")?)), body_without(args, &["id"])),
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Payload;
+    use super::*;
+
+    #[test]
+    fn plugin_enable_approval_pin_schema_matches_optional_rest_body() {
+        let tools = tools();
+        let enable = tools
+            .iter()
+            .find(|tool| tool.name == "plugin_enable")
+            .unwrap();
+        let schema = (enable.schema)();
+        assert_eq!(schema["required"], json!(["id", "approved_permissions"]));
+        assert_eq!(schema["additionalProperties"], false);
+        let pin = &schema["properties"]["expected_sha256"];
+        assert_eq!(pin["type"], "string");
+        assert_eq!(pin["minLength"], 64);
+        assert_eq!(pin["maxLength"], 64);
+        assert_eq!(pin["pattern"], "^[a-f0-9]{64}$");
+        assert!(enable.description.contains("explicit user instruction"));
+        assert!(enable.description.contains("plugin_get"));
+
+        let permissions = json!({"network": ["loopback"], "folders": [], "processes": false});
+        let sha256 = "a".repeat(64);
+        let legacy = json!({"approved_permissions": permissions});
+        let pinned = json!({"approved_permissions": permissions, "expected_sha256": sha256});
+        for body in [legacy, pinned] {
+            let mut supplied = body.clone();
+            supplied["id"] = json!("animation");
+            let call = (enable.call)(&supplied).unwrap();
+            assert_eq!(call.method, Method::POST);
+            assert_eq!(call.path, "/plugins/animation/enable");
+            match call.payload {
+                Payload::Json(payload) => assert_eq!(payload, body),
+                _ => panic!("plugin_enable must send a JSON body"),
+            }
+        }
+    }
 }
