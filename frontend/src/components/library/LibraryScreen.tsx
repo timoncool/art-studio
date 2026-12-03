@@ -22,6 +22,7 @@ import { useLibraryNav } from "./libraryNav";
 import { libraryQuery, subscribeLibraryTrash, useLibraryBatch, useLibrarySearch, useLibraryTrash } from "./librarySearch";
 import LibrarySavedViews from "./LibrarySavedViews";
 import LibraryPromptGroups from "./LibraryPromptGroups";
+import LibraryDuplicates from "./LibraryDuplicates";
 import LibrarySearchHelp from "./LibrarySearchHelp";
 import LibraryTrashNotice from "./LibraryTrashNotice";
 import LibraryGrid from "./LibraryGrid";
@@ -96,7 +97,7 @@ export default function LibraryScreen() {
   const [preferences, setPreferences] = useState(storedGalleryPreferences);
   const number = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
   const thumbWidth = galleryThumbWidth(preferences.size, window.devicePixelRatio);
-  const [mode, setMode] = useState<"works" | "prompts">("works");
+  const [mode, setMode] = useState<"works" | "prompts" | "duplicates">("works");
   const works = useLibrarySearch((state) => state.found);
   const searchState = useLibrarySearch((state) => state.state);
   const { promptExact } = searchState;
@@ -165,16 +166,19 @@ export default function LibraryScreen() {
     if (!initialized.current && !projectStartsSearch) void search.search();
     initialized.current = true;
   }, [projectId]);
-  const readWork = useCallback((id: string) => {
+  const readWork = useCallback((id: string, fromDuplicates = false) => {
+    const projectAtOpen = useProjects.getState().current?.id;
     const read = ++openRequest.current;
     art.work(id).then((found) => {
-      if (read !== openRequest.current) return;
+      if (read !== openRequest.current || (fromDuplicates && useProjects.getState().current?.id !== projectAtOpen)) return;
       setAskFault(null);
       const gallery = useLibrarySearch.getState().found;
       const works = gallery.some((work) => work.id === id) ? gallery : [summaryOf(found), ...gallery];
       restoreFocus.current = true;
-      setMode("works");
-      setViewing({ id, works, awaitsFirstPage: gallery.length === 0 });
+      if (!fromDuplicates) setMode("works");
+      setViewing(fromDuplicates
+        ? { id, works: [gallery.find((work) => work.id === id) ?? summaryOf(found)] }
+        : { id, works, awaitsFirstPage: gallery.length === 0 });
     }, (error: unknown) => {
       if (read === openRequest.current) setAskFault({ id, fault: faultOf(error) });
     });
@@ -267,6 +271,7 @@ export default function LibraryScreen() {
   const groupQuery = mode === "prompts" && !queryIssue
     ? libraryQuery({ ...searchState, promptExact: undefined }, projectId)
     : null;
+  const duplicateQuery = mode === "duplicates" && !queryIssue ? libraryQuery(searchState, projectId) : null;
   const changeExactPrompt = (prompt: string | undefined) => {
     const search = useLibrarySearch.getState();
     if (search.state.promptExact !== prompt) search.applyState({ ...search.state, promptExact: prompt });
@@ -299,7 +304,7 @@ export default function LibraryScreen() {
       <div className="lb-search-toolbar">
         <SearchField store={useLibrarySearch} inputRef={input} invalid={queryIssue !== null}
           describedBy={queryIssue ? searchIssueId : undefined}
-          onDown={mode === "prompts" || empty ? undefined : () => grid.current?.querySelector<HTMLButtonElement>(".lb-tile")?.focus()} />
+          onDown={mode !== "works" || empty ? undefined : () => grid.current?.querySelector<HTMLButtonElement>(".lb-tile")?.focus()} />
         <button type="button" ref={filterTrigger} className="cr-chip lb-filter-trigger"
           aria-controls={filterId} aria-expanded={wide ? desktopFiltersOpen : undefined} aria-haspopup={wide ? undefined : "dialog"}
           onClick={() => {
@@ -308,7 +313,7 @@ export default function LibraryScreen() {
           }}>
           <SlidersHorizontal size={16} aria-hidden="true" />{t("create.search.filters")}
         </button>
-        <details className="lb-gallery-settings" hidden={mode === "prompts"}>
+        <details className="lb-gallery-settings" hidden={mode !== "works"}>
           <summary>{t("library.gallery.settings")}</summary>
           <div className="lb-gallery-fields">
             <label>
@@ -337,12 +342,16 @@ export default function LibraryScreen() {
       <div className="flex min-w-0 flex-wrap items-start gap-3">
         <div className="flex flex-wrap gap-1" role="group" aria-label={t("library.promptGroups.viewLabel")}>
           <button type="button" className="cr-chip min-h-11! aria-pressed:border-[var(--color-accent)]!"
-            ref={worksModeButton} aria-pressed={mode === "works"} onClick={() => setMode("works")}>
+            ref={worksModeButton} aria-pressed={mode === "works"} onClick={() => { openRequest.current += 1; setMode("works"); }}>
             {t("library.promptGroups.works")}
           </button>
           <button type="button" className="cr-chip min-h-11! aria-pressed:border-[var(--color-accent)]!"
-            ref={promptsModeButton} aria-pressed={mode === "prompts"} onClick={() => setMode("prompts")}>
+            ref={promptsModeButton} aria-pressed={mode === "prompts"} onClick={() => { openRequest.current += 1; setMode("prompts"); }}>
             {t("library.promptGroups.prompts")}
+          </button>
+          <button type="button" className="cr-chip min-h-11! aria-pressed:border-[var(--color-accent)]!"
+            aria-pressed={mode === "duplicates"} onClick={() => setMode("duplicates")}>
+            {t("library.duplicates.heading")}
           </button>
         </div>
         <LibrarySavedViews state={searchState} onApply={applySearchState} canSave={!queryIssue} />
@@ -362,7 +371,7 @@ export default function LibraryScreen() {
         </p>
       )}
       <SearchChips store={useLibrarySearch} modelName={modelName} onCleared={() => input.current?.focus()} />
-      {mode === "works" && promptExact !== undefined && (
+      {mode !== "prompts" && promptExact !== undefined && (
         <button type="button" className="cr-chip min-h-11! max-w-full self-start" aria-label={t("library.promptGroups.clearExact")}
           aria-describedby={exactPromptId} onClick={() => {
             changeExactPrompt(undefined);
@@ -389,6 +398,23 @@ export default function LibraryScreen() {
               setSelection(NO_SELECTION);
               worksModeButton.current?.focus();
             }} />
+          )}
+          {duplicateQuery && !("issue" in duplicateQuery) && (
+            <div hidden={viewing !== null}>
+              <LibraryDuplicates query={duplicateQuery} load={art.workDuplicates} onOpen={(id) => {
+              opener.current = Array.from(screen.current?.querySelectorAll<HTMLButtonElement>("[data-work-id]") ?? [])
+                .find((button) => button.dataset.workId === id) ?? null;
+              readWork(id, true);
+            }} labels={{
+              heading: t("library.duplicates.heading"),
+              loading: t("library.duplicates.loading"),
+              empty: t("library.duplicates.empty"),
+              failed: t("library.duplicates.failed"),
+              retry: t("create.search.retry"),
+              loadMore: t("library.duplicates.more"),
+              thumbnail: (index, count) => t("library.duplicates.thumbnail", { index, count }),
+              }} />
+            </div>
           )}
           {mode === "works" && (
             <>

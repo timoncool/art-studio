@@ -7,6 +7,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Added
 
+- **Exact image duplicates:** Review groups of pixel-identical images by project in the Library, using the current search and filters.
 - **Saved Library searches:** Save a search and restore its query and filters together. The field includes examples for expressions, dates, seeds and sizes.
 - **Canvas text fonts:** Choose from the families the renderer can use. Open an existing text layer with its original family name intact.
 - **Saved scenario definitions:** Browse saved scenarios and their steps. Create and update definitions through REST and MCP.

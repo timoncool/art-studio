@@ -1466,6 +1466,14 @@
     "retry": "Reintentar"
   },
   "library": {
+    "duplicates": {
+      "heading": "Duplicados",
+      "loading": "Buscando duplicados…",
+      "empty": "No hay duplicados exactos con estos filtros.",
+      "failed": "No se pudieron cargar los duplicados.",
+      "more": "Mostrar más",
+      "thumbnail": "Imagen {{index}} de {{count}} del grupo"
+    },
     "promptGroups": {
       "similarAction": "Peticiones similares",
       "similarBack": "Volver a las peticiones",

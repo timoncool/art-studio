@@ -147,6 +147,10 @@ export type WorksFacets = {
   disliked: WorkFacet<boolean>[];
 };
 export type IndexedWork = WorkSummary & { n: number };
+export type DuplicateWorksPage = {
+  groups: { project: string | null; digest: string; work_ids: string[] }[];
+  next_cursor: string | null;
+};
 export type WorksPage = { works: IndexedWork[]; next: number | null; facets?: WorksFacets };
 
 let workMarkGeneration = 0;
@@ -235,6 +239,19 @@ export type QueueTask = {
   id: string; status: QueueTaskStatus; count: number; units: QueueUnit[]; created_at?: number; stopping?: boolean; partial?: boolean;
   counts?: Record<string, number>; eta_s?: number | null; recipe?: Recipe; code?: string; error_text?: string;
 };
+function workSearchParams(query: WorksQuery): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value == null) continue;
+    if (Array.isArray(value)) {
+      if (value.length) params.set(key, value.join(","));
+    } else {
+      params.set(key, String(typeof value === "boolean" ? Number(value) : value));
+    }
+  }
+  return params;
+}
+
 export const art = {
   models: () => call<{ models: ModelCard[] }>("/models").then((answer) => answer.models),
   plan: (recipe: Recipe) => post<Planned>("/tasks/plan", recipe),
@@ -266,17 +283,17 @@ export const art = {
     }),
   /** `polled`: the window asks by itself to keep a screen current, which the hub counts as no feature. */
   works: (query: WorksQuery = {}, polled = false): Promise<WorksPage> => {
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(query)) {
-      if (value == null) continue;
-      if (Array.isArray(value)) {
-        if (value.length) params.set(key, value.join(","));
-      } else {
-        params.set(key, String(typeof value === "boolean" ? Number(value) : value));
-      }
-    }
-    const encoded = params.toString();
+    const encoded = workSearchParams(query).toString();
     return call<WorksPage>(encoded ? `/works?${encoded}` : "/works", polled ? POLLED : {});
+  },
+  workDuplicates: (query: WorksQuery, cursor: string | null, signal: AbortSignal) => {
+    const params = workSearchParams(query);
+    params.delete("before");
+    params.delete("facets");
+    params.delete("purpose");
+    if (cursor !== null) params.set("cursor", cursor);
+    const encoded = params.toString();
+    return call<DuplicateWorksPage>(encoded ? `/works/duplicates?${encoded}` : "/works/duplicates", { signal });
   },
   work: (id: string, polled = false) => call<Work>(`/works/${encodeURIComponent(id)}`, polled ? POLLED : {}),
   deleteWork: (id: string, keepalive = false) => call<{ deleted: string }>(`/works/${encodeURIComponent(id)}`, { method: "DELETE", keepalive }),

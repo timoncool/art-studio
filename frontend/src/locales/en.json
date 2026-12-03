@@ -1452,6 +1452,14 @@
     "retry": "Try again"
   },
   "library": {
+    "duplicates": {
+      "heading": "Duplicates",
+      "loading": "Looking for duplicates…",
+      "empty": "No exact duplicates match these filters.",
+      "failed": "Couldn’t load duplicates.",
+      "more": "Show more",
+      "thumbnail": "Image {{index}} of {{count}} in this group"
+    },
     "promptGroups": {
       "similarAction": "Similar prompts",
       "similarBack": "Back to prompts",

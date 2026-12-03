@@ -1438,6 +1438,14 @@
     "retry": "重试"
   },
   "library": {
+    "duplicates": {
+      "heading": "重复图片",
+      "loading": "正在查找重复图片…",
+      "empty": "没有符合这些筛选条件的完全相同图片。",
+      "failed": "无法加载重复图片。",
+      "more": "显示更多",
+      "thumbnail": "组内第 {{index}} 张图片，共 {{count}} 张"
+    },
     "promptGroups": {
       "similarAction": "相似提示词",
       "similarBack": "返回提示词列表",
