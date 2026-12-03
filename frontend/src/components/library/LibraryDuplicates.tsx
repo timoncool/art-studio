@@ -104,18 +104,7 @@ function DuplicateResults({ query, onOpen, load, labels }: Props) {
   return <div className="grid min-w-0 gap-3">
     {results.groups.length > 0 && <ul ref={list} className="grid min-w-0 gap-3" aria-busy={pending}>
       {results.groups.map((group) => (
-        <li key={groupKey(group)} className="border-b border-border pb-3">
-          <ul className="lb-grid" style={tileStyle}>
-            {group.work_ids.map((id, index) => (
-              <li className="lb-cell" key={id}>
-                <button type="button" className="lb-tile" data-work-id={id} aria-label={labels.thumbnail(index + 1, group.work_ids.length)}
-                  onClick={() => onOpen(id)}>
-                  <img src={art.thumbUrl(id, 192)} alt="" loading="lazy" width={96} height={96} />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </li>
+        <DuplicateGroupRow key={groupKey(group)} group={group} onOpen={onOpen} labels={labels} />
       ))}
     </ul>}
     {pending && <p className="cr-note" role="status">{labels.loading}</p>}
@@ -130,4 +119,45 @@ function DuplicateResults({ query, onOpen, load, labels }: Props) {
       {failed || results.cursor === null ? labels.retry : labels.loadMore}
     </button>}
   </div>;
+}
+
+const thumbnailsPerReveal = 12;
+
+function DuplicateGroupRow({ group, onOpen, labels }: Pick<Props, "onOpen" | "labels"> & { group: DuplicateGroup }) {
+  const { work_ids: ids } = group;
+  const [visible, setVisible] = useState(thumbnailsPerReveal);
+  const gridId = useId();
+  const grid = useRef<HTMLUListElement>(null);
+  const focus = useRef<{ index: number; trigger: HTMLButtonElement } | null>(null);
+
+  useLayoutEffect(() => {
+    const target = focus.current;
+    if (!target) return;
+    focus.current = null;
+    const { activeElement, body } = target.trigger.ownerDocument;
+    if (activeElement !== target.trigger && activeElement !== body) return;
+    grid.current?.children[target.index]?.querySelector("button")?.focus();
+  }, [visible]);
+
+  return <li className="border-b border-border pb-3">
+    <ul id={gridId} ref={grid} className="lb-grid" style={tileStyle}>
+      {ids.slice(0, visible).map((id, index) => (
+        <li className="lb-cell" key={id}>
+          <button type="button" className="lb-tile" data-work-id={id} aria-label={labels.thumbnail(index + 1, ids.length)}
+            onClick={() => onOpen(id)}>
+            <img src={art.thumbUrl(id, 192)} alt="" loading="lazy" width={96} height={96} />
+          </button>
+        </li>
+      ))}
+    </ul>
+    {visible < ids.length && <button type="button" className="lb-act mt-2" aria-controls={gridId}
+      onClick={({ currentTarget }) => {
+        if (currentTarget.ownerDocument.activeElement === currentTarget) {
+          focus.current = { index: visible, trigger: currentTarget };
+        }
+        setVisible(visible + thumbnailsPerReveal);
+      }}>
+      {labels.loadMore}
+    </button>}
+  </li>;
 }
