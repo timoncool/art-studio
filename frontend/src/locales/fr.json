@@ -1418,6 +1418,7 @@
       "placeholderVary": "Facultatif : quoi changer. Vide reprend la demande de l'image.",
       "placeholderRefine": "Que doit devenir l'image ? Vide reprend sa demande.",
       "startPicture": "Image de départ",
+      "firstPreview": "En attente du premier aperçu",
       "otherPicture": "Une autre image…",
       "strength": "Force",
       "needsPicture": "a besoin de votre image",
