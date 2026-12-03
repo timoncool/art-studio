@@ -1183,6 +1183,9 @@
       "indexFailed": "作品库无法完成搜索。",
       "offline": "工作室服务未响应。请确认服务正在运行。",
       "retry": "重试",
+      "open": "搜索作品",
+      "close": "关闭作品搜索",
+      "foundTitle": "找到的作品",
       "operationLabels": {
         "add": "添加",
         "remove": "移除",

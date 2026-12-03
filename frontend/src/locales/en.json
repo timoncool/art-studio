@@ -1190,6 +1190,9 @@
       "indexFailed": "The library couldn’t complete the search.",
       "offline": "The studio service didn’t respond. Check that it’s running.",
       "retry": "Try again",
+      "open": "Search works",
+      "close": "Close work search",
+      "foundTitle": "Matching works",
       "operationLabels": {
         "add": "Add",
         "remove": "Remove",

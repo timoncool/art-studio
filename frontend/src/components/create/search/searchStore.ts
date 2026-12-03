@@ -125,7 +125,7 @@ function uniqueWorks(first: WorkSummary[], rest: WorkSummary[]): WorkSummary[] {
   });
 }
 
-function viewingAfter(viewing: string | null, before: WorkSummary[], after: WorkSummary[]): string | null {
+export function viewingAfter(viewing: string | null, before: WorkSummary[], after: WorkSummary[]): string | null {
   if (viewing === null || after.some(({ id }) => id === viewing)) return viewing;
   const visible = new Set(after.map(({ id }) => id));
   const index = before.findIndex(({ id }) => id === viewing);

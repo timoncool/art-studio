@@ -1,8 +1,20 @@
 import { showInLibrary } from "../library/libraryNav";
 import { canvasOpenAvailable, openCanvasWork } from "../canvas/canvasStore";
 import { useCreate } from "./createStore";
-import { menuFor, type MenuItemId } from "./feedLogic";
+import { menuFor, shownWork, type MenuItemId } from "./feedLogic";
 import { referencesReady, useFeed } from "./feedStore";
+import { useFeedSearch } from "./search/feedSearch";
+import { isFiltered } from "./search/worksQuery";
+
+let openRequest = 0;
+
+function foundWork(work: string) {
+  const search = useFeedSearch.getState();
+  if (!search.open || !isFiltered(search.state) || useFeed.getState().hidden.includes(work)) return undefined;
+  const represented = useCreate.getState().tasks.some((task) =>
+    shownWork(task) === work && task.units.some(({ status }) => status === "running" || status === "queued"));
+  return represented ? undefined : search.found.find(({ id }) => id === work);
+}
 
 /** The facts about the picture on screen that decide what its menu offers. */
 export function menuFacts(work: string) {
@@ -10,9 +22,11 @@ export function menuFacts(work: string) {
   const model = create.models.find((card) => card.id === create.modelId);
   const task = create.tasks.find((one) => one.units.some((unit) => unit.work === work));
   const unit = task?.units.find((one) => one.work === work);
+  const found = foundWork(work);
   return {
-    canUpscale: !!model?.caps.upscale, canExtend: !!model && model.caps.mask !== "none", referencesReady, fromWords: task?.operation === "create",
-    sizeKnown: !!unit && unit.size.width > 0 && unit.size.height > 0,
+    canUpscale: !!model?.caps.upscale, canExtend: !!model && model.caps.mask !== "none", referencesReady,
+    fromWords: (found?.operation ?? task?.operation) === "create",
+    sizeKnown: found ? found.width > 0 && found.height > 0 : !!unit && unit.size.width > 0 && unit.size.height > 0,
     canEdit: !!work && canvasOpenAvailable(),
   };
 }
@@ -23,8 +37,10 @@ export const menuOf = (work: string) => menuFor(menuFacts(work));
 export function runMenuItem(item: MenuItemId, work: string): void {
   const create = useCreate.getState();
   const feed = useFeed.getState();
+  if (feed.hidden.includes(work)) return;
   const available = menuOf(work).flatMap((group) => group.items).find((one) => one.id === item)?.enabled;
   if (!available) return;
+  const found = foundWork(work);
   switch (item) {
     case "upscale": void feed.showWork(work).then((task) => { if (task) create.setMode("upscale"); }); break;
     case "extend": void feed.showWork(work).then((task) => { if (task) create.setMode("extend"); }); break;
@@ -32,20 +48,37 @@ export function runMenuItem(item: MenuItemId, work: string): void {
     case "reference": feed.takeAsReference([work]); break;
     case "similar": void feed.similar(work); break;
     case "prompt": void feed.branchFrom(work); break;
-    case "open": void feed.showWork(work).then((task) => { if (task) create.set({ viewing: work }); }); break;
+    case "open": {
+      const request = ++openRequest;
+      if (found) {
+        create.set({ viewing: null, viewingCompare: false });
+        useFeedSearch.getState().view(work);
+      } else {
+        void feed.showWork(work).then((task) => {
+          if (task && request === openRequest) create.set({ viewing: work });
+        });
+      }
+      break;
+    }
     case "download": feed.saveWorks([work]); break;
     case "remove": feed.removeWorks([work]); break;
     case "promptOnly": {
+      if (found) { create.set({ prompt: found.prompt }); break; }
       const task = create.tasks.find((one) => one.units.some((unit) => unit.work === work));
       if (task) create.set({ prompt: task.prompt });
       break;
     }
     case "seed": {
+      if (found) { create.set({ seed: String(found.seed) }); break; }
       const unit = create.tasks.flatMap((one) => one.units).find((one) => one.work === work);
       if (unit) create.set({ seed: String(unit.seed) });
       break;
     }
     case "size": {
+      if (found) {
+        useCreate.setState({ exactSize: { width: found.width, height: found.height } });
+        break;
+      }
       const unit = create.tasks.flatMap((one) => one.units).find((one) => one.work === work);
       if (unit) useCreate.setState({ exactSize: { width: unit.size.width, height: unit.size.height } });
       break;

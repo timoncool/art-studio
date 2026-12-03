@@ -1197,6 +1197,9 @@
       "indexFailed": "La bibliothèque n’a pas pu effectuer la recherche.",
       "offline": "Le service du studio ne répond pas. Vérifiez qu’il est lancé.",
       "retry": "Réessayer",
+      "open": "Rechercher des œuvres",
+      "close": "Fermer la recherche d’œuvres",
+      "foundTitle": "Œuvres trouvées",
       "operationLabels": {
         "add": "Ajout",
         "remove": "Suppression",
