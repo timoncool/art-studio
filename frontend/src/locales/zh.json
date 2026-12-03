@@ -889,6 +889,12 @@
       "unrecorded": "上一条提示词未加入历史：{{detail}}。图片仍在照常生成。"
     },
     "parts": {
+      "auto": "自动",
+      "choiceMissing": "所选组件不可用。请选择自动模式或其他文件。",
+      "choiceMissingOption": "组件不可用",
+      "choiceFailed": "无法保存组件选择，请重试。",
+      "choiceReadFailed": "无法读取已保存的组件选择。",
+      "choiceSaving": "正在保存…",
       "unlisted": "目录中没有 {{name}} 的文件。",
       "loading": "正在读取文件目录",
       "summaryDone_other": "磁盘上有 {{count}} 个文件",
@@ -1755,6 +1761,9 @@
     "visionUnavailable": "智能选择不可用：{{detail}}",
     "instances_other": "匹配到 {{number}} 个物体",
     "area": {
+      "useLayerAlpha": "使用图层蒙版",
+      "clearLayerAlpha": "移除图层蒙版",
+      "layerAlphaActive": "蒙版来源：{{name}}",
       "title": "蒙版与区域",
       "changed": "已修改：{{expansion}} / {{blend}} / {{softness}} 像素 · {{contextLabel}}",
       "useLayer": "使用图层作为选区",

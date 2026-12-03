@@ -895,6 +895,12 @@
       "unrecorded": "O último prompt não entrou no histórico: {{detail}}. As imagens são criadas mesmo assim."
     },
     "parts": {
+      "auto": "Auto",
+      "choiceMissing": "O componente selecionado não está disponível. Escolha Auto ou outro arquivo.",
+      "choiceMissingOption": "Componente indisponível",
+      "choiceFailed": "Não foi possível salvar o componente selecionado. Tente novamente.",
+      "choiceReadFailed": "Não foi possível ler as escolhas de componentes salvas.",
+      "choiceSaving": "Salvando…",
       "unlisted": "O catálogo não lista arquivos para {{name}}.",
       "loading": "Lendo o catálogo de arquivos",
       "summaryDone_one": "{{count}} arquivo no disco",
@@ -1789,6 +1795,9 @@
     "instances_many": "{{number}} objetos correspondentes",
     "instances_other": "{{number}} objetos correspondentes",
     "area": {
+      "useLayerAlpha": "Máscara da camada",
+      "clearLayerAlpha": "Remover máscara da camada",
+      "layerAlphaActive": "Origem da máscara: {{name}}",
       "title": "Máscara e região",
       "changed": "Alterações: {{expansion}} / {{blend}} / {{softness}} px · {{contextLabel}}",
       "useLayer": "Usar camada como seleção",
