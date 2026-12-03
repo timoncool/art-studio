@@ -2,6 +2,7 @@
 //! beside it and a row of the index. Nothing here is overwritten: a new result is a new work.
 
 mod exact_duplicate_fingerprint;
+mod exact_duplicates;
 mod files;
 #[cfg_attr(not(test), expect(dead_code, reason = "wired by art-library-svc"))]
 mod foreign;
@@ -19,6 +20,7 @@ use art_engine_api::Pixels;
 use rusqlite::Connection;
 use serde::Serialize;
 
+pub(crate) use exact_duplicates::ExactDuplicateGroupsPage;
 pub(crate) use files::read_pixels;
 pub(crate) use index::{Facets, Query};
 pub(crate) use inputs::Input;
@@ -226,6 +228,11 @@ impl Library {
     pub(crate) fn prompt_groups(&self, query: &Query, after: Option<&PromptGroup>) -> Result<PromptGroupsPage, LibraryError> {
         let guard = self.index()?;
         index::prompt_groups(guard.as_ref().expect("opened above"), query, after)
+    }
+
+    pub(crate) fn exact_duplicate_groups(&self, query: &Query) -> Result<ExactDuplicateGroupsPage, LibraryError> {
+        let guard = self.index()?;
+        index::exact_duplicate_groups(guard.as_ref().expect("opened above"), query)
     }
 
     pub(crate) fn similar_prompt_groups(

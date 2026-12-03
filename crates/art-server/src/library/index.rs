@@ -10,6 +10,7 @@ use rusqlite::types::{FromSql, Value};
 use rusqlite::{ffi, params, params_from_iter, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
+use super::exact_duplicates::{ExactDuplicateGroup, ExactDuplicateGroupsPage};
 use super::files;
 use super::work::{LibraryError, Summary, Work};
 use super::{PromptGroup, PromptGroupsPage, PromptSimilarityError, WorksExpression};
@@ -633,6 +634,43 @@ fn prompt_group_source(query: &Query) -> Result<(String, Vec<Value>), LibraryErr
     let (conditions, mut values) = conditions(query, None, None)?;
     values.push(WHITESPACE.to_owned().into());
     Ok((format!("FROM (SELECT prompt FROM works{conditions}) WHERE trim(prompt, ?) <> ''"), values))
+}
+
+pub(super) fn exact_duplicate_groups(
+    conn: &Connection,
+    query: &Query,
+) -> Result<ExactDuplicateGroupsPage, LibraryError> {
+    let (conditions, mut values) = conditions(query, None, None)?;
+    let limit = query.limit.clamp(1, 100) as usize;
+    values.push((limit as i64 + 1).into());
+    // A works row is unique by ID. Count only eligible rows inside each project and digest.
+    let mut statement = conn.prepare_cached(&format!(
+        "WITH filtered AS (
+            SELECT id, project, purpose, exact_pixel_digest FROM works{conditions}
+         )
+         SELECT project, exact_pixel_digest, json_group_array(id ORDER BY id COLLATE BINARY)
+         FROM filtered
+         WHERE purpose IS NULL AND exact_pixel_digest IS NOT NULL
+         GROUP BY project COLLATE BINARY, exact_pixel_digest COLLATE BINARY
+         HAVING count(*) > 1
+         ORDER BY project COLLATE BINARY, exact_pixel_digest COLLATE BINARY
+         LIMIT ?"
+    )).map_err(failed)?;
+    let mut rows = statement.query(params_from_iter(values)).map_err(failed)?;
+    let mut groups = Vec::new();
+    while let Some(row) = rows.next().map_err(failed)? {
+        if groups.len() == limit {
+            return Ok(ExactDuplicateGroupsPage { groups, has_more: true });
+        }
+        let ids: String = row.get(2).map_err(failed)?;
+        let work_ids = serde_json::from_str(&ids).map_err(|error| LibraryError::Index(error.to_string()))?;
+        groups.push(ExactDuplicateGroup {
+            project: row.get(0).map_err(failed)?,
+            digest: row.get(1).map_err(failed)?,
+            work_ids,
+        });
+    }
+    Ok(ExactDuplicateGroupsPage { groups, has_more: false })
 }
 
 pub(super) fn prompt_groups(

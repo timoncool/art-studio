@@ -1,116 +1,150 @@
-//! Groups library works whose verified full-content digests match.
+//! Exact decoded-pixel duplicate groups returned by the library index.
 
-use std::collections::{BTreeMap, BTreeSet};
+use serde::Serialize;
 
-pub(crate) struct ExactDuplicateCandidate<'a> {
-    /// Identifies the caller's filtered scope. Only candidates within a scope can match.
-    pub(crate) namespace: &'a str,
-    /// Stable library work identifier.
-    pub(crate) work_id: &'a str,
-    /// Canonical digest of the full content, verified by the caller.
-    pub(crate) digest: Option<&'a str>,
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct ExactDuplicateGroup {
+    pub(crate) project: Option<String>,
+    pub(crate) digest: String,
+    pub(crate) work_ids: Vec<String>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct ExactDuplicateGroup<'a> {
-    pub(crate) namespace: &'a str,
-    pub(crate) digest: &'a str,
-    pub(crate) work_ids: Vec<&'a str>,
-}
-
-/// Returns groups ordered by namespace and digest, with distinct IDs in ascending order.
-pub(crate) fn group_exact_duplicates<'a>(
-    candidates: impl IntoIterator<Item = ExactDuplicateCandidate<'a>>,
-) -> Vec<ExactDuplicateGroup<'a>> {
-    let mut groups = BTreeMap::<_, BTreeSet<_>>::new();
-    for candidate in candidates {
-        if let Some(digest) = candidate.digest {
-            groups
-                .entry((candidate.namespace, digest))
-                .or_default()
-                .insert(candidate.work_id);
-        }
-    }
-
-    groups
-        .into_iter()
-        .filter(|(_, work_ids)| work_ids.len() > 1)
-        .map(|((namespace, digest), work_ids)| ExactDuplicateGroup {
-            namespace,
-            digest,
-            work_ids: work_ids.into_iter().collect(),
-        })
-        .collect()
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct ExactDuplicateGroupsPage {
+    pub(crate) groups: Vec<ExactDuplicateGroup>,
+    pub(crate) has_more: bool,
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use art_engine_api::Pixels;
+    use rusqlite::params;
 
-    fn candidate<'a>(
-        namespace: &'a str,
-        work_id: &'a str,
-        digest: Option<&'a str>,
-    ) -> ExactDuplicateCandidate<'a> {
-        ExactDuplicateCandidate {
-            namespace,
-            work_id,
-            digest,
+    use super::super::{index, tests::new_work, Library, NewWork, Query};
+
+    fn work(project: Option<&str>, seed: u64, width: u32, height: u32, color: u8) -> NewWork {
+        let mut new = new_work("a fox in the forest", seed);
+        new.project = project.map(str::to_owned);
+        new.image = Pixels::filled(width, height, 3, color);
+        new
+    }
+
+    #[test]
+    fn index_groups_by_project_and_digest_before_limiting() {
+        let root = tempfile::tempdir().unwrap();
+        let library = Library::new(root.path().join("data"));
+        for _ in 0..2 {
+            for (project, color) in [(Some("b"), 7), (Some("a"), 8), (Some("a"), 7), (None, 7)] {
+                library.add(work(project, 10, 2, 1, color)).unwrap();
+            }
         }
+        // Matching a different project's digest does not make this singleton a duplicate.
+        library.add(work(Some("c"), 10, 2, 1, 7)).unwrap();
+
+        let all = library
+            .exact_duplicate_groups(&Query {
+                limit: 100,
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(!all.has_more);
+        assert_eq!(
+            all.groups
+                .iter()
+                .map(|group| group.project.as_deref())
+                .collect::<Vec<_>>(),
+            [None, Some("a"), Some("a"), Some("b")]
+        );
+        assert_eq!(all.groups[0].digest, all.groups[3].digest);
+        assert!(all.groups[1].digest < all.groups[2].digest);
+        assert!(all
+            .groups
+            .iter()
+            .all(|group| { group.work_ids.len() == 2 && group.work_ids[0] < group.work_ids[1] }));
+
+        let limited = library
+            .exact_duplicate_groups(&Query {
+                limit: 1,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(limited.groups, all.groups[..1]);
+        assert!(limited.has_more);
+
+        let project = library
+            .exact_duplicate_groups(&Query {
+                project: Some("a".into()),
+                limit: 2,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(project.groups, all.groups[1..3]);
+        assert!(!project.has_more);
     }
 
     #[test]
-    fn groups_distinct_works_once_in_deterministic_order() {
-        let candidates = [
-            ("archive", "w6", Some("a")),
-            ("active", "w3", Some("b")),
-            ("active", "w2", Some("a")),
-            ("archive", "w5", Some("a")),
-            ("active", "w4", Some("b")),
-            ("active", "w1", Some("a")),
-            ("active", "w2", Some("a")),
-        ];
-        let as_candidate = |(namespace, work_id, digest)| candidate(namespace, work_id, digest);
-        let expected = [
-            ExactDuplicateGroup {
-                namespace: "active",
-                digest: "a",
-                work_ids: vec!["w1", "w2"],
-            },
-            ExactDuplicateGroup {
-                namespace: "active",
-                digest: "b",
-                work_ids: vec!["w3", "w4"],
-            },
-            ExactDuplicateGroup {
-                namespace: "archive",
-                digest: "a",
-                work_ids: vec!["w5", "w6"],
-            },
-        ];
+    fn applies_seed_text_and_crop_filters_before_counting_eligible_work_ids() {
+        let root = tempfile::tempdir().unwrap();
+        let library = Library::new(root.path().join("data"));
+        let a = library.add(work(Some("a"), 10, 2, 1, 7)).unwrap();
+        let b = library.add(work(Some("a"), 10, 2, 1, 7)).unwrap();
+        // Same content with a different seed matches until a seed filter is applied.
+        let different_seed = library.add(work(Some("a"), 11, 2, 1, 7)).unwrap();
+        // Same sample bytes with different dimensions must form a separate group.
+        let different_crop = library.add(work(Some("a"), 10, 1, 2, 7)).unwrap();
+        library.add(work(Some("a"), 10, 1, 2, 7)).unwrap();
+        let mut different_text = work(Some("a"), 10, 2, 1, 7);
+        different_text.prompt = "a heron beside a lake".into();
+        library.add(different_text).unwrap();
 
-        assert_eq!(
-            group_exact_duplicates(candidates.into_iter().map(as_candidate)),
-            expected
-        );
-        assert_eq!(
-            group_exact_duplicates(candidates.into_iter().rev().map(as_candidate)),
-            expected
-        );
-    }
+        let mut hidden = work(Some("a"), 10, 2, 1, 7);
+        hidden.purpose = Some("style_preview".into());
+        library.add(hidden).unwrap();
+        let removed = library.add(work(Some("a"), 10, 2, 1, 7)).unwrap();
+        let old_one = library.add(work(Some("a"), 10, 2, 1, 7)).unwrap();
+        let old_two = library.add(work(Some("a"), 10, 2, 1, 7)).unwrap();
+        {
+            let guard = library.index().unwrap();
+            let conn = guard.as_ref().unwrap();
+            index::remove(conn, &removed.id).unwrap();
+            conn.execute(
+                "UPDATE works SET exact_pixel_digest = NULL WHERE id = ?1 OR id = ?2",
+                params![old_one.id, old_two.id],
+            )
+            .unwrap();
+        }
 
-    #[test]
-    fn omits_missing_digests_singletons_and_matches_across_namespaces() {
-        let candidates = [
-            candidate("active", "w1", None),
-            candidate("active", "w2", None),
-            candidate("active", "w3", Some("solo")),
-            candidate("active", "w3", Some("solo")),
-            candidate("active", "w4", Some("shared")),
-            candidate("archive", "w5", Some("shared")),
-            candidate("archive", "w6", Some("unique")),
-        ];
+        let unfiltered = library
+            .exact_duplicate_groups(&Query {
+                limit: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(unfiltered.groups.len(), 2);
+        let group_with_seed_variant = unfiltered
+            .groups
+            .iter()
+            .find(|group| group.work_ids.contains(&different_seed.id))
+            .unwrap();
+        assert_eq!(group_with_seed_variant.work_ids.len(), 4);
+        assert!(!group_with_seed_variant
+            .work_ids
+            .contains(&different_crop.id));
 
-        assert!(group_exact_duplicates(candidates).is_empty());
+        let mut expected = [a.id, b.id];
+        expected.sort();
+        let filtered = library
+            .exact_duplicate_groups(&Query {
+                project: Some("a".into()),
+                seed: Some(10),
+                text: Some("fox".into()),
+                size: Query::parse_size_filter("2x1"),
+                with_purposes: true,
+                limit: 10,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(filtered.groups.len(), 1);
+        assert_eq!(filtered.groups[0].work_ids, expected);
     }
 }
