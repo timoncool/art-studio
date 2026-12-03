@@ -27,11 +27,11 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
   return (
     <div className="cr-under">
       {work ? <Lineage work={work} /> : <div className="cr-steps" aria-hidden="true" />}
-      <div className={`cr-actions${showResult || canStop ? " on" : ""}`} style={{ position: "relative" }}>
+      <div className={`cr-actions${showResult || canStop ? " on" : ""}`}>
         {canStop && (
-          <button type="button" className="cr-act" style={{ position: "absolute", ...(showResult ? { right: "calc(100% + 8px)" } : { left: "50%", translate: "-50%" }) }} onClick={() => void stop(activityTask.id, activity.index)}><Square size={15} />{t("create.stop")}</button>
+          <button type="button" className={`cr-act cr-stop-action${showResult ? " beside-result" : ""}`} onClick={() => void stop(activityTask.id, activity.index)}><Square size={15} />{t("create.stop")}</button>
         )}
-        <div inert={!showResult} aria-hidden={!showResult} style={{ display: "contents", visibility: showResult ? undefined : "hidden" }}>
+        <div className="cr-result-actions" inert={!showResult} aria-hidden={!showResult}>
           <button type="button" className={`cr-act cr-like${marks.favorite ? " on" : ""}`} disabled={!showResult} aria-pressed={marks.favorite} onClick={() => { if (work) void mark(work, "favorite"); }}><Heart size={16} />{t("create.like")}</button>
           <button type="button" className={`cr-icon cr-dislike${marks.disliked ? " on" : ""}`} disabled={!showResult} aria-pressed={marks.disliked} title={t("create.dislike")} aria-label={t("create.dislike")} onClick={() => { if (work) void mark(work, "disliked"); }}><ThumbsDown size={16} /></button>
           <span className="cr-sp" />
