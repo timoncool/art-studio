@@ -236,6 +236,43 @@ async fn http_and_mcp_enlarge_library_work_and_serve_the_fixture() {
             assert_eq!(copy.project.as_deref(), Some(project.as_str()));
             assert_eq!(copy.task.as_deref(), again["id"].as_str());
             assert_eq!(state.library.pixels(copy_id).unwrap(), state.library.pixels(repeated).unwrap());
+
+            let duplicate_path = format!("/tasks/{}/duplicate", task["id"].as_str().unwrap());
+            let (status, duplicate) = request(&router, Method::POST, &duplicate_path, Some(json!({ "patch": {} }))).await;
+            assert_eq!(status, StatusCode::OK, "{duplicate}");
+            assert_ne!(duplicate["id"], task["id"]);
+            assert_ne!(duplicate["units"][0]["job_id"], task["units"][0]["job_id"]);
+            assert_eq!(duplicate["units"][0]["seed"], saved.origin.seed);
+            assert_eq!(duplicate["recipe"], again["recipe"]);
+            let finished = state.jobs.wait(duplicate["units"][0]["job_id"].as_str().unwrap(), 30).await.unwrap();
+            assert_eq!(finished["status"], "done", "{finished}");
+
+            let (_, before) = request(&router, Method::GET, "/tasks", None).await;
+            for patch in [
+                Value::Null,
+                json!({ "source_work": "other" }),
+                json!({ "mode": "fast" }),
+                json!({ "scale": { "factor": 3 } }),
+                json!({ "options": { "model": "unknown" } }),
+                json!({ "options": { "strength": 2 } }),
+                json!({ "tile": 64, "overlap": 64 }),
+            ] {
+                let (status, error) = request(&router, Method::POST, &duplicate_path, Some(json!({ "patch": patch }))).await;
+                assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+                assert_eq!(error["error"], "bad_patch");
+            }
+            let (_, after) = request(&router, Method::GET, "/tasks", None).await;
+            assert_eq!(after["tasks"], before["tasks"]);
+
+            let patch = json!({ "scale": { "factor": 4 }, "options": { "strength": 0.5 }, "tile": 128 });
+            let (status, changed) = request(&router, Method::POST, &duplicate_path, Some(json!({ "patch": patch }))).await;
+            assert_eq!(status, StatusCode::OK, "{changed}");
+            assert_eq!(changed["recipe"]["source"]["work"], source);
+            assert_eq!(changed["recipe"]["tile"], 128);
+            assert_eq!(changed["recipe"]["options"]["strength"], 0.5);
+            let done = state.jobs.wait(changed["units"][0]["job_id"].as_str().unwrap(), 30).await.unwrap();
+            assert_eq!(done["status"], "done", "{done}");
+            assert_eq!((done["result"]["width"].as_u64(), done["result"]["height"].as_u64()), (Some(256), Some(256)));
         } else {
             assert_eq!(task["recipe"]["operation"], "refine");
             assert_eq!(made.operation, "refine");

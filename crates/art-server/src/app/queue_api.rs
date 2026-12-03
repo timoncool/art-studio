@@ -157,7 +157,14 @@ pub(super) async fn task_repeat(State(st): State<AppState>, AxPath(id): AxPath<S
 }
 
 pub(super) async fn task_duplicate(State(st): State<AppState>, AxPath(id): AxPath<String>, Json(body): Json<Value>) -> Response {
-    match create::duplicate_task(&deps(&st), &id, &body["patch"]).await {
+    let deps = deps(&st);
+    let patch = &body["patch"];
+    match deps.duplicate_upscale(&id, patch).await {
+        Ok(Some(task)) => return Json(task).into_response(),
+        Ok(None) => {}
+        Err(error) => return failed(&error),
+    }
+    match create::duplicate_task(&deps, &id, patch).await {
         Ok(task) => Json(task).into_response(),
         Err(error) => failed(&error),
     }
