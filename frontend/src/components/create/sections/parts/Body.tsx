@@ -2,10 +2,19 @@ import { useTranslation } from "react-i18next";
 import { Download } from "lucide-react";
 import type { ModelCard } from "../../../../lib/art";
 import { fmtBytes } from "../../../../lib/format";
+import type { FamilyView } from "../../../../lib/families";
 import { engineBytes, engineNeed, familyOf, fitOf, leastGb, slotChoices, wantedOf } from "../../../models/familiesLogic";
 import { useFamilies } from "../../../models/familiesStore";
 import { CatalogueState, PartsList } from "../../../models/FamilyBits";
 import StatusLine from "../../../models/StatusLine";
+
+function partChoicesOf(family: FamilyView) {
+  return slotChoices(family).map((choice) => ({
+    ...choice,
+    taken: choice.taken?.presence === "unrecognised" ? null : choice.taken,
+    others: choice.others.filter((file) => file.presence !== "unrecognised"),
+  })).filter((choice) => choice.others.length > 0);
+}
 
 export default function Body({ model }: { model: ModelCard | undefined }) {
   const { t } = useTranslation();
@@ -18,7 +27,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
   if (!family) return phase === "ready" ? <p className="cr-note">{t("create.parts.unlisted", { name: model.name })}</p> : <CatalogueState />;
   const wanted = wantedOf(family, null);
   const gb = leastGb(family.memory_min_bytes);
-  const choices = slotChoices(family);
+  const choices = partChoicesOf(family);
   return (
     <div className="fm-fit">
       <CatalogueState />
@@ -27,6 +36,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
         {gb !== null && <span className="cr-muted">{t("models.families.memory", { gb })}</span>}
       </div>
       <PartsList files={wanted.files} />
+      {family.blocking.map((part) => <p key={part.slot} className="cr-note bad">{t("create.parts.problem", { text: part.text })}</p>)}
       {choices.map((choice) => (
         <p key={choice.slot} className="cr-note">{choice.taken
           ? t("models.families.choices", { slot: choice.label, taken: choice.taken.name, others: choice.others.map((file) => file.name).join(", ") })

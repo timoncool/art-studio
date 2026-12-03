@@ -6,6 +6,7 @@ use std::path::Path;
 
 use art_engine_api::{Capabilities, Defaults, EngineManifest, Family, ModelPart, ModelSet, ParamSpec, Place, Role, SizeRule, Unavailable};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 
 use crate::engines::{Engines, Entry, Model};
 use crate::families::{self, Doc, PartFile, PartRole, Presence};
@@ -139,17 +140,16 @@ fn running<'a>(doc: &'a Doc, listed: &'a families::Family, vram: u64, disk: &dyn
 /// A family of the catalogue as a model: the quantization chosen for it once on disk, else the one on disk,
 /// else the one chosen for a card of `vram` bytes, with a file for each slot. None when no engine of this build
 /// offers the family or it lists no files.
-fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, root: &Path, vram: u64, chosen: Option<&str>) -> Option<(Card, Resolved)> {
+fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, root: &Path, disk: &dyn families::Disk, vram: u64, chosen: Option<&str>) -> Option<(Card, Resolved)> {
     let entry = engines.entries().iter().find(|entry| entry.id == listed.engine)?;
     let manifest = entry.engine.describe();
     let family = manifest.family(&listed.id)?;
-    let disk = families::Folder::new(root);
-    let picked = running(doc, listed, vram, &disk, chosen, engines.rules().weights == crate::engines::rules::Weights::Full)?;
+    let picked = running(doc, listed, vram, disk, chosen, engines.rules().weights == crate::engines::rules::Weights::Full)?;
     // a file of the set that takes no slot of the engine is not a part of the model
-    let files: Vec<PartFile> = families::files_of(doc, listed, &picked.chosen, &disk).into_iter().filter(|file| file.slot.is_some()).collect();
+    let files: Vec<PartFile> = families::files_of(doc, listed, &picked.chosen, disk).into_iter().filter(|file| file.slot.is_some()).collect();
     let mut missing: Vec<String> = families::blocking(listed, &files)
         .iter()
-        .filter_map(|slot| files.iter().find(|file| file.slot.as_deref() == Some(slot)).map(|file| file.file.clone()))
+        .map(|slot| files.iter().find(|file| file.slot.as_deref() == Some(slot)).map_or_else(|| slot.clone(), |file| file.file.clone()))
         .collect();
     // The engine's library is a download of the model like its weights: without it the model is not installed.
     let engine = engine_unavailable(&manifest);
@@ -158,25 +158,61 @@ fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, root: &Pat
     }
     let unavailable = if missing.is_empty() { engine } else { Some(Unavailable { code: "not_installed".into(), detail: missing.join(", ") }) };
     let set = ModelSet {
-        id: listed.id.clone(),
+        id: set_id(listed, &files, root),
         family: listed.id.clone(),
-        parts: files
-            .iter()
-            .filter(|file| file.presence != Presence::Missing)
-            .map(|file| ModelPart { role: engine_role(file.role), slot: file.slot.clone().unwrap_or_default(), path: root.join(&file.file) })
-            .collect(),
+        parts: resolved_parts(listed, &files, root),
     };
     let mut components = engine_downloads(&listed.engine);
-    components.extend(files.iter().map(|file| file.id.as_str()));
+    components.extend(files.iter().filter(|file| doc.file(&file.id).is_some()).map(|file| file.id.as_str()));
     Some((card(&listed.id, &listed.name, &manifest, family, unavailable, &components), resolved(&manifest, family, set, Some(picked.chosen.variant.quant.clone()))))
+}
+
+fn resolved_parts(listed: &families::Family, files: &[PartFile], root: &Path) -> Vec<ModelPart> {
+    files.iter().filter_map(|file| {
+        let slot = file.slot.as_ref()?;
+        let profiled = listed.slots.iter().any(|part| &part.slot == slot && part.encoder.is_some());
+        if file.presence == Presence::Missing || (profiled && file.presence == Presence::Unrecognised) {
+            return None;
+        }
+        Some(ModelPart { role: engine_role(file.role), slot: slot.clone(), path: root.join(&file.file) })
+    }).collect()
+}
+
+fn set_id(listed: &families::Family, files: &[PartFile], root: &Path) -> String {
+    let mut stamp = Sha256::new();
+    let mut different = false;
+    let replacements = files.iter().filter(|file| {
+        matches!(file.presence, Presence::Installed | Presence::Outdated) && listed.slots.iter().any(|slot| {
+            file.slot.as_deref() == Some(slot.slot.as_str()) && slot.encoder.is_some() && slot.files.first() != Some(&file.id)
+        })
+    });
+    for file in replacements {
+        different = true;
+        stamp.update((file.id.len() as u64).to_le_bytes());
+        stamp.update(file.id.as_bytes());
+        stamp.update(file.bytes.to_le_bytes());
+        if let Ok(modified) = std::fs::metadata(root.join(&file.file)).and_then(|meta| meta.modified()) {
+            if let Ok(modified) = modified.duration_since(std::time::UNIX_EPOCH) {
+                stamp.update(modified.as_nanos().to_le_bytes());
+            }
+        }
+    }
+    if different {
+        // A replacement must also replace the prepared context, even at the same file size.
+        let fingerprint = stamp.finalize();
+        format!("{}@{:x}", listed.id, fingerprint)
+    } else {
+        listed.id.clone()
+    }
 }
 
 fn all(engines: &Engines) -> Vec<(Card, Resolved)> {
     let (root, doc, vram) = (engines.root(), families::doc(), engines.card_for_choice());
+    let disk = families::Folder::new(root);
     let selection = crate::engines::selection::load_selection(&crate::app::models_root(root));
     doc.families
         .iter()
-        .filter_map(|listed| of_listed(doc, listed, engines, root, vram, chosen_quant(&selection, &listed.id).as_deref()))
+        .filter_map(|listed| of_listed(doc, listed, engines, root, &disk, vram, chosen_quant(&selection, &listed.id).as_deref()))
         .chain(engines.entries().iter().flat_map(of_entry))
         .collect()
 }
@@ -243,6 +279,32 @@ pub(crate) fn with_smaller_quant(problems: &mut [crate::engines::Problem], quant
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn generation_drops_an_unrecognised_encoder_and_uses_the_resolved_local_part() {
+        let doc = families::doc();
+        let family = doc.family("flux3-klein").unwrap();
+        let part = PartFile {
+            id: "occupied".into(), name: "occupied".into(), role: PartRole::TextEncoder, slot: Some("llm".into()),
+            quant: None, bytes: 500, file: "models/image/occupied.gguf".into(), presence: Presence::Unrecognised, required: true,
+        };
+        let root = std::path::Path::new("root");
+        assert!(resolved_parts(family, std::slice::from_ref(&part), root).is_empty());
+
+        let matched = PartFile { id: "local:models/image/matched.safetensors".into(), file: "models/image/matched.safetensors".into(), presence: Presence::Installed, ..part };
+        let files = std::slice::from_ref(&matched);
+        let parts = resolved_parts(family, files, root);
+        assert_eq!(parts.len(), 1);
+        assert_eq!((parts[0].role, parts[0].slot.as_str()), (Role::TextEncoder, "llm"));
+        assert_eq!(parts[0].path, root.join(&matched.file));
+        let local_id = set_id(family, files, root);
+        let slot = family.slots.iter().find(|slot| slot.slot == "llm").unwrap();
+        let registered = |index: usize| PartFile { id: slot.files[index].clone(), ..matched.clone() };
+        assert_eq!(set_id(family, &[registered(0)], root), family.id);
+        let alternate = set_id(family, &[registered(1)], root);
+        assert_ne!(alternate, family.id);
+        assert_ne!(alternate, local_id);
+    }
+
     use super::*;
 
     #[test]
@@ -274,7 +336,7 @@ mod tests {
         let doc = families::doc();
         for id in ["krea2-turbo", "flux3-klein"] {
             let listed = doc.family(id).unwrap();
-            let (card, _) = of_listed(doc, listed, &engines, engines.root(), 0, None).unwrap_or_else(|| panic!("{id}: no engine {} offers it", listed.engine));
+            let (card, _) = of_listed(doc, listed, &engines, engines.root(), &families::Folder::new(engines.root()), 0, None).unwrap_or_else(|| panic!("{id}: no engine {} offers it", listed.engine));
             for component in &card.components {
                 assert!(!cfg!(windows) && component.starts_with("sd-engine") || downloads.contains(&component.as_str()), "{id}: {component} is not in the manifest of downloads");
             }
@@ -297,16 +359,16 @@ mod tests {
             std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
             std::fs::write(dest, vec![0u8; bytes as usize]).unwrap();
         }
-        let parts = |doc: &Doc| of_listed(doc, &listed, &engines, root.path(), 0, None).unwrap().1.model.set.parts.len();
+        let parts = |doc: &Doc| of_listed(doc, &listed, &engines, root.path(), &families::Folder::new(root.path()), 0, None).unwrap().1.model.set.parts.len();
         assert_eq!(parts(&doc), 3);
         // the next revision of the catalogue pins another build of the model: the file on disk is still the model
         small(&mut doc, "image-krea2-turbo", 9);
-        let (card, resolved) = of_listed(&doc, &listed, &engines, root.path(), 0, None).unwrap();
+        let (card, resolved) = of_listed(&doc, &listed, &engines, root.path(), &families::Folder::new(root.path()), 0, None).unwrap();
         assert_eq!(resolved.model.set.parts.len(), 3);
         assert!(card.unavailable.as_ref().is_none_or(|reason| !reason.detail.contains("krea2-turbo-Q4_K_M.gguf")), "{:?}", card.unavailable);
         // a model whose file is not there at all still says so
         std::fs::remove_file(root.path().join("models/image/krea2-turbo-Q4_K_M.gguf")).unwrap();
-        let (card, _) = of_listed(&doc, &listed, &engines, root.path(), 0, None).unwrap();
+        let (card, _) = of_listed(&doc, &listed, &engines, root.path(), &families::Folder::new(root.path()), 0, None).unwrap();
         assert!(card.unavailable.is_some_and(|reason| reason.code == "not_installed" && reason.detail.contains("krea2-turbo-Q4_K_M.gguf")));
     }
 

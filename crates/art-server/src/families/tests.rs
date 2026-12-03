@@ -939,3 +939,62 @@ fn a_file_of_the_pinned_length_is_told_by_its_hash_once_it_was_read_whole() {
     assert_eq!(presence(vae, &Folder::reading(root.path())), Presence::Installed, "and by its hash once it is");
     assert_eq!(crate::setup::kept_sha256(root.path(), &vae.dest), Some(sha_of(&right)));
 }
+
+
+#[test]
+fn a_local_encoder_must_match_the_slot_profile_and_width_before_it_can_replace_a_missing_file() {
+    use serde_json::json;
+    let root = tempfile::tempdir().unwrap();
+    let local = root.path().join("models/image");
+    std::fs::create_dir_all(&local).unwrap();
+    let write_header = |name: &str, header: serde_json::Value| {
+        let body = serde_json::to_vec(&header).unwrap();
+        let mut file = (body.len() as u64).to_le_bytes().to_vec();
+        file.extend(body);
+        std::fs::write(local.join(name), file).unwrap();
+    };
+    let qwen = |width| json!({
+        "model.language_model.embed_tokens.weight": { "shape": [4, width] },
+        "model.language_model.layers.0.input_layernorm.weight": { "shape": [width] },
+        "model.language_model.layers.0.self_attn.q_proj.weight": { "shape": [width, width] },
+        "model.visual.patch_embed.proj.weight": { "shape": [16, 3, 2, 16, 16] },
+        "model.visual.deepstack_merger_list.0.linear_fc2.weight": { "shape": [width, 16] }
+    });
+    write_header("encoder-b.safetensors", qwen(2560));
+    write_header("wrong-width.safetensors", qwen(4096));
+    write_header("same-width-other-kind.safetensors", json!({
+        "text_model.embeddings.token_embedding.weight": { "shape": [4, 2560] },
+        "text_model.encoder.layers.0.layer_norm1.weight": { "shape": [2560] }
+    }));
+    let doc = shipped();
+    let family = doc.family("flux3-klein").unwrap();
+    let slot = family.slots.iter().find(|slot| slot.slot == "llm").unwrap();
+    let expected = slot.files.len();
+    let named = |folder: &sets::Folder<'_>| {
+        let pick = sets::pick(&doc, family, 0, folder, None).unwrap();
+        sets::files_of(&doc, family, &pick.chosen, folder)
+    };
+    let folder = sets::Folder::new(root.path());
+    let choices = sets::slot_choices(&doc, slot, &folder);
+    assert_eq!(choices.len(), expected + 1);
+    let compatible = &choices[expected];
+    assert_eq!((compatible.name.as_str(), compatible.presence), ("encoder-b.safetensors", Presence::Installed));
+    assert_eq!(compatible.role, PartRole::TextEncoder);
+    let offered = super::view::family(&doc, family, 0u64, &folder, &Engines(&["flux3-klein"], &[]), None);
+    let available = offered.slots.iter().find(|slot| slot.slot == "llm").unwrap();
+    assert_eq!(available.choices, choices);
+    assert!(!sets::blocking(family, &named(&folder)).iter().any(|slot| slot == "llm"));
+
+    write_header("fallback.safetensors", qwen(2560));
+    std::fs::remove_file(local.join("encoder-b.safetensors")).unwrap();
+    let replacement = named(&sets::Folder::new(root.path()));
+    let encoder = replacement.iter().find(|part| part.slot.as_deref() == Some("llm")).unwrap();
+    assert_eq!((encoder.name.as_str(), encoder.presence), ("fallback.safetensors", Presence::Installed));
+
+    std::fs::remove_file(local.join("fallback.safetensors")).unwrap();
+    let files = named(&sets::Folder::new(root.path()));
+    assert!(sets::blocking(family, &files).iter().any(|slot| slot == "llm"));
+    let encoder = files.iter().find(|part| part.slot.as_deref() == Some("llm")).unwrap();
+    assert_eq!(encoder.presence, Presence::Missing);
+    assert!(slot.files.contains(&encoder.id));
+}

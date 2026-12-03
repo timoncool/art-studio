@@ -22,6 +22,10 @@ pub(crate) trait Disk {
     fn len(&self, dest: &str) -> Option<u64>;
     /// The SHA-256 of the file at `dest`; none while the file was never read whole.
     fn sha256(&self, dest: &str) -> Option<String>;
+
+    fn local_encoders(&self, _slot: &Slot) -> Vec<PartFile> {
+        Vec::new()
+    }
 }
 
 /// The data folder. The hash of a file is the one kept when it was last read whole (`setup::kept_sha256`);
@@ -30,17 +34,48 @@ pub(crate) struct Folder<'a> {
     root: &'a Path,
     read_unknown: bool,
     hashes: std::cell::RefCell<BTreeMap<String, Option<String>>>,
+    encoders: std::cell::OnceCell<Vec<LocalEncoder>>,
+}
+
+struct LocalEncoder {
+    file: String,
+    name: String,
+    kind: &'static str,
+    width: u64,
+    bytes: u64,
 }
 
 impl<'a> Folder<'a> {
     pub(crate) fn new(root: &'a Path) -> Self {
-        Folder { root, read_unknown: false, hashes: Default::default() }
+        Folder { root, read_unknown: false, hashes: Default::default(), encoders: Default::default() }
     }
 
     /// For a step that may write over a file: a file of a pinned length that was never read is read now,
     /// which takes as long as the file is large.
     pub(crate) fn reading(root: &'a Path) -> Self {
         Folder { read_unknown: true, ..Folder::new(root) }
+    }
+
+    fn scan_encoders(&self) -> Vec<LocalEncoder> {
+        let Ok(root) = self.root.canonicalize() else { return Vec::new() };
+        let Ok(dir) = root.join("models/image").canonicalize() else { return Vec::new() };
+        if !dir.starts_with(&root) {
+            return Vec::new();
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+        let mut files: Vec<_> = entries.filter_map(|entry| {
+            let entry = entry.ok()?;
+            if !entry.file_type().ok()?.is_file() {
+                return None;
+            }
+            let name = entry.file_name().into_string().ok()?;
+            let path = entry.path();
+            let (kind, width) = crate::assets::Assets::encoder_fingerprint(&path)?;
+            let bytes = entry.metadata().ok()?.len();
+            Some(LocalEncoder { file: format!("models/image/{name}"), name, kind, width, bytes })
+        }).collect();
+        files.sort_by(|a, b| a.file.cmp(&b.file));
+        files
     }
 
     fn hash_of(&self, dest: &str) -> Option<String> {
@@ -67,6 +102,24 @@ impl Disk for Folder<'_> {
         let hash = self.hash_of(dest);
         self.hashes.borrow_mut().insert(dest.to_string(), hash.clone());
         hash
+    }
+
+    fn local_encoders(&self, slot: &Slot) -> Vec<PartFile> {
+        let Some(expected) = slot.encoder.as_ref().filter(|_| slot.role == PartRole::TextEncoder) else { return Vec::new() };
+        self.encoders.get_or_init(|| self.scan_encoders()).iter()
+            .filter(|file| file.kind == expected.kind && file.width == expected.width)
+            .map(|file| PartFile {
+                id: format!("local:{}", file.file),
+                name: file.name.clone(),
+                role: slot.role,
+                slot: Some(slot.slot.clone()),
+                quant: None,
+                bytes: file.bytes,
+                file: file.file.clone(),
+                presence: Presence::Installed,
+                required: slot.required,
+            })
+            .collect()
     }
 }
 
@@ -203,7 +256,7 @@ pub(crate) struct Chosen<'a> {
     pub(crate) variant: &'a Variant,
     /// The slots that list their files, with the file taken for each; a slot that is neither required, nor
     /// fetched by default, nor on disk has no entry.
-    pub(crate) parts: Vec<(&'a Slot, &'a FileEntry)>,
+    pub(crate) parts: Vec<(&'a Slot, PartFile)>,
 }
 
 impl<'a> Chosen<'a> {
@@ -254,23 +307,31 @@ fn variant_on_disk(doc: &Doc, variant: &Variant, disk: &dyn Disk) -> bool {
 
 /// The files a slot may be filled with for a choice: the one on disk when there is one (the largest of
 /// several), else every file of the slot when an install fetches it, else none.
-fn candidates<'a>(doc: &'a Doc, slot: &'a Slot, disk: &dyn Disk) -> Vec<&'a FileEntry> {
-    let files: Vec<&FileEntry> = slot.files.iter().filter_map(|id| doc.file(id)).collect();
-    match files.iter().filter(|file| on_disk(file, disk)).max_by_key(|file| file.bytes) {
-        Some(installed) => vec![installed],
-        None if slot.required || slot.default => files,
-        None => Vec::new(),
+fn candidates(doc: &Doc, slot: &Slot, disk: &dyn Disk) -> Vec<PartFile> {
+    let files = slot_choices(doc, slot, disk);
+    let best = |local: bool| files.iter()
+        .filter(|file| file.id.starts_with("local:") == local && runnable(slot, file))
+        .max_by_key(|file| file.bytes);
+    if let Some(installed) = best(false).or_else(|| best(true)) {
+        return vec![installed.clone()];
     }
+    if !slot.required && !slot.default {
+        return Vec::new();
+    }
+    if files.iter().any(|file| file.presence == Presence::Missing) {
+        return files.into_iter().filter(|file| file.presence == Presence::Missing).collect();
+    }
+    files
 }
 
-fn combinations<'a>(doc: &'a Doc, family: &'a Family, disk: &dyn Disk) -> Vec<Vec<(&'a Slot, &'a FileEntry)>> {
-    let mut all: Vec<Vec<(&Slot, &FileEntry)>> = vec![Vec::new()];
+fn combinations<'a>(doc: &'a Doc, family: &'a Family, disk: &dyn Disk) -> Vec<Vec<(&'a Slot, PartFile)>> {
+    let mut all: Vec<Vec<(&Slot, PartFile)>> = vec![Vec::new()];
     for slot in family.slots.iter().filter(|slot| !slot.files.is_empty()) {
         let files = candidates(doc, slot, disk);
         if files.is_empty() {
             continue;
         }
-        all = all.iter().flat_map(|parts| files.iter().map(move |file| parts.iter().copied().chain([(slot, *file)]).collect())).collect();
+        all = all.iter().flat_map(|parts| files.iter().map(move |file| parts.iter().cloned().chain([(slot, file.clone())]).collect())).collect();
     }
     all
 }
@@ -379,6 +440,24 @@ pub(crate) fn part_file(file: &FileEntry, slot: Option<&str>, required: bool, di
     }
 }
 
+/// Catalogue alternatives remain visible even when their destination is occupied by an unknown file.
+pub(crate) fn slot_choices(doc: &Doc, slot: &Slot, disk: &dyn Disk) -> Vec<PartFile> {
+    let mut files: Vec<_> = slot.files.iter().filter_map(|id| doc.file(id)).filter(|file| file.role == slot.role)
+        .map(|file| part_file(file, Some(&slot.slot), slot.required, disk)).collect();
+    let local: Vec<_> = disk.local_encoders(slot).into_iter()
+        .filter(|file| !files.iter().any(|known| known.file == file.file && runnable(slot, known))).collect();
+    files.extend(local);
+    files
+}
+
+fn runnable(slot: &Slot, file: &PartFile) -> bool {
+    match file.presence {
+        Presence::Installed | Presence::Outdated => true,
+        Presence::Unrecognised => slot.encoder.is_none(),
+        Presence::Missing => false,
+    }
+}
+
 /// The files an install of the model puts on disk, for the choice made: the variant, a file for every slot
 /// that is required or fetched by default, and the set's own extras.
 pub(crate) fn files_of(doc: &Doc, family: &Family, chosen: &Chosen<'_>, disk: &dyn Disk) -> Vec<PartFile> {
@@ -386,7 +465,7 @@ pub(crate) fn files_of(doc: &Doc, family: &Family, chosen: &Chosen<'_>, disk: &d
         let required = family.slots.iter().find(|declared| &declared.slot == slot).is_some_and(|declared| declared.required);
         Some(part_file(doc.file(id)?, Some(slot), required, disk))
     });
-    let by_slot = chosen.parts.iter().map(|(slot, file)| part_file(file, Some(&slot.slot), slot.required, disk));
+    let by_slot = chosen.parts.iter().map(|(_, file)| file.clone());
     let extras = family.extras.iter().filter(|extra| extra.default || doc.file(&extra.file).is_some_and(|file| on_disk(file, disk))).filter_map(|extra| Some(part_file(doc.file(&extra.file)?, None, false, disk)));
     by_variant.chain(by_slot).chain(extras).collect()
 }
@@ -394,7 +473,7 @@ pub(crate) fn files_of(doc: &Doc, family: &Family, chosen: &Chosen<'_>, disk: &d
 /// The slots the model cannot run without and has no file for: a required one, and the first of a group of
 /// which one is needed and none is there.
 pub(crate) fn blocking(family: &Family, files: &[PartFile]) -> Vec<String> {
-    let there = |slot: &Slot| files.iter().any(|file| file.slot.as_deref() == Some(&slot.slot) && file.presence != Presence::Missing);
+    let there = |slot: &Slot| files.iter().any(|file| file.slot.as_deref() == Some(&slot.slot) && runnable(slot, file));
     let mut blocking: Vec<String> = family.slots.iter().filter(|slot| slot.required && !there(slot)).map(|slot| slot.slot.clone()).collect();
     let mut groups: Vec<&str> = Vec::new();
     for slot in &family.slots {
