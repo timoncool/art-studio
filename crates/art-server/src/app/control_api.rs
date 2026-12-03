@@ -75,12 +75,25 @@ pub(super) struct EditAsk {
     project: Option<String>,
 }
 
+fn control_label(name: &str) -> String {
+    match name {
+        "pose" => t!("control-kind-pose"),
+        "face" => t!("control-kind-face"),
+        "depth" => t!("control-kind-depth"),
+        "soft edges" => t!("control-kind-soft-edges"),
+        "Canny edges" => t!("control-kind-canny"),
+        "lines" => t!("control-kind-lines"),
+        "color" => t!("control-kind-color"),
+        value => value.to_owned(),
+    }
+}
+
 fn rejected(error: ControlError) -> Response {
     let (status, detail) = match error {
         ControlError::Invalid(detail) => (StatusCode::BAD_REQUEST, t!("control-invalid", detail = detail)),
-        ControlError::Unavailable(kind) => (StatusCode::SERVICE_UNAVAILABLE, t!("control-unavailable", kind = kind.name())),
+        ControlError::Unavailable(kind) => (StatusCode::SERVICE_UNAVAILABLE, t!("control-unavailable", kind = control_label(kind.name()))),
         ControlError::Unsupported(field) => (StatusCode::UNPROCESSABLE_ENTITY, t!("control-unsupported", field = field)),
-        ControlError::Failed(detail) => (StatusCode::INTERNAL_SERVER_ERROR, t!("control-failed", detail = detail)),
+        ControlError::Failed(detail) => (StatusCode::INTERNAL_SERVER_ERROR, t!("control-failed", detail = control_label(detail))),
     };
     refuse(status, error.code(), detail)
 }
