@@ -1385,6 +1385,8 @@
     }
   },
   "library": {
+    "searchDateInvalid": "请输入有效的 YYYY-MM-DD 日期，或使用 date:today 或 to:yesterday。",
+    "searchDateRange": "日期范围没有交集。请检查搜索词和日期筛选。",
     "markFailed": "无法保存评价。",
     "marking": "正在保存评价…",
     "downloading": "正在下载作品…",

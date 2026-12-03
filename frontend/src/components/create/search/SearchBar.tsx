@@ -8,9 +8,11 @@ type SearchFieldProps = {
   inputRef: RefObject<HTMLInputElement | null>;
   onDown?: () => void;
   onEscape?: () => void;
+  invalid?: boolean;
+  describedBy?: string;
 };
 
-export function SearchField({ store, inputRef, onDown, onEscape }: SearchFieldProps) {
+export function SearchField({ store, inputRef, onDown, onEscape, invalid, describedBy }: SearchFieldProps) {
   const { t } = useTranslation();
   const words = store((current) => current.state.words);
   const setWords = store((current) => current.setWords);
@@ -43,6 +45,8 @@ export function SearchField({ store, inputRef, onDown, onEscape }: SearchFieldPr
         role="searchbox"
         className="cr-input min-w-0 flex-1"
         aria-label={t("create.search.field")}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
         placeholder={t("create.search.placeholder")}
         value={words}
         onChange={(event) => setWords(event.currentTarget.value)}

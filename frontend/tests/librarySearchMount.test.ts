@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { showInLibrary } from "../src/components/library/libraryNav";
 import LibraryScreen from "../src/components/library/LibraryScreen";
 import { useLibrarySearch } from "../src/components/library/librarySearch";
+import { createWorksSearch } from "../src/components/create/search/searchStore";
 import { useProjects } from "../src/components/projects/projectStore";
 import type { LightboxProps } from "../src/components/viewer/Lightbox";
 import { art, type IndexedWork, type WorksPage } from "../src/lib/art";
@@ -74,6 +75,8 @@ function typeWords(words: string) {
     input().dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
+const midnight = (day: number) => new Date(2026, 6, day).getTime() / 1000;
 
 describe("work search mounted in Library", () => {
   it("loads once under StrictMode, searches immediately with the same filters and restores viewer focus", async () => {
@@ -161,5 +164,99 @@ describe("work search mounted in Library", () => {
     expect(read).toHaveBeenLastCalledWith({ facets: true, limit: 60, project: "new" }, false);
     await act(async () => finishOld(page([work("old hit", 2)])));
     expect(tiles().map((button) => button.dataset.workId)).toEqual(["new hit"]);
+  });
+
+  it("sends residual words and date bounds intersected with the current day filter", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 6, 16, 12));
+    const read = vi.spyOn(art, "works").mockResolvedValue(page([work("kept", 1)]));
+    await mount();
+    await act(async () => useLibrarySearch.getState().setFilters({ when: "today" }));
+    typeWords("fox from:2026-07-10 to:2026-07-18");
+    await keys(input(), "Enter");
+    expect(read).toHaveBeenLastCalledWith({
+      q: "fox", since: midnight(16), until: midnight(19) - 1, facets: true, limit: 60,
+    }, false);
+    expect(input().value).toBe("fox from:2026-07-10 to:2026-07-18");
+    const callsBeforeConflict = read.mock.calls.length;
+    typeWords("fox to:yesterday");
+    await keys(input(), "Enter");
+    expect(read).toHaveBeenCalledTimes(callsBeforeConflict);
+    expect(input().getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(input().getAttribute("aria-describedby")!)?.textContent)
+      .toBe(en.library.searchDateRange);
+    expect(tiles().map((button) => button.dataset.workId)).toEqual(["kept"]);
+  });
+
+  it("shows the offending token and retains tiles while an older answer arrives", async () => {
+    vi.useFakeTimers();
+    const previous = work("previous tile", 4);
+    let finishOld!: (value: WorksPage) => void;
+    const old = new Promise<WorksPage>((resolve) => { finishOld = resolve; });
+    const read = vi.spyOn(art, "works").mockResolvedValueOnce(page([previous], 4))
+      .mockReturnValueOnce(old).mockResolvedValueOnce(page([work("correct tile", 2)]));
+    await mount();
+    typeWords("fox");
+    await keys(input(), "Enter");
+    typeWords("fox from:2026-02-31");
+    await keys(input(), "Enter");
+    await act(async () => {
+      finishOld(page([work("obsolete tile", 3)]));
+      window.dispatchEvent(new CustomEvent(WORKS_CHANGED, { detail: { changed: "works" } }));
+      await vi.advanceTimersByTimeAsync(750);
+    });
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(tiles().map((button) => button.dataset.workId)).toEqual([previous.id]);
+    expect(action(en.create.search.showMore)).toBeUndefined();
+    expect(input().getAttribute("aria-invalid")).toBe("true");
+    const description = document.getElementById(input().getAttribute("aria-describedby")!)!;
+    expect(description.textContent).toContain(en.library.searchDateInvalid);
+    expect(description.querySelector("mark")?.textContent).toBe("from:2026-02-31");
+
+    typeWords("fox from:2026-07-14");
+    await keys(input(), "Enter");
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(read).toHaveBeenLastCalledWith({ q: "fox", since: midnight(14), facets: true, limit: 60 }, false);
+    expect(input().hasAttribute("aria-invalid")).toBe(false);
+    expect(tiles().map((button) => button.dataset.workId)).toEqual(["correct tile"]);
+  });
+
+  it("preserves both bounds for more and refresh, and drops the old cursor when only until changes", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 6, 16, 12));
+    const first = work("first dated work", 4);
+    const second = work("second dated work", 3);
+    const read = vi.spyOn(art, "works").mockResolvedValueOnce(page([]))
+      .mockResolvedValueOnce(page([first], 4))
+      .mockResolvedValueOnce({ works: [second], next: 3 })
+      .mockResolvedValueOnce(page([first, second], 3))
+      .mockResolvedValueOnce(page([work("after midnight", 5)]));
+    await mount();
+    typeWords("fox from:2026-07-01 to:yesterday");
+    await keys(input(), "Enter");
+    await click(action(en.create.search.showMore));
+    const bounds = { q: "fox", since: midnight(1), until: midnight(16) - 1 };
+    expect(read).toHaveBeenLastCalledWith({ ...bounds, limit: 60, before: 4 }, false);
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent(WORKS_CHANGED, { detail: { changed: "works" } }));
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(read).toHaveBeenLastCalledWith({ ...bounds, facets: true, limit: 2 }, true);
+    vi.setSystemTime(new Date(2026, 6, 17, 1));
+    await click(action(en.create.search.showMore));
+    expect(read).toHaveBeenCalledTimes(5);
+    expect(read).toHaveBeenLastCalledWith({ ...bounds, until: midnight(17) - 1, facets: true, limit: 2 }, true);
+    expect(tiles().map((button) => button.dataset.workId)).toEqual(["after midnight"]);
+  });
+
+  it("does not interpret dates with the default Create search builder", async () => {
+    const read = vi.spyOn(art, "works").mockResolvedValue(page([]));
+    const createSearch = createWorksSearch({ alwaysOpen: false });
+    createSearch.getState().openSearch();
+    createSearch.getState().setWords("fox from:2026-07-14");
+    await createSearch.getState().search();
+    expect(read).toHaveBeenCalledExactlyOnceWith({ q: "fox from:2026-07-14", facets: true, limit: 60 }, false);
   });
 });
