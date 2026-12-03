@@ -284,4 +284,31 @@ describe("viewing work through gallery updates", () => {
     expect(markWork.mock.calls).toEqual([["a", { favorite: true }], ["b", { favorite: true }], ["b", { favorite: true }]]);
     expect(action("Like")?.getAttribute("aria-pressed")).toBe("true");
   });
+
+  it("offers downloaded images by MIME type and retries only the refused file", async () => {
+    const a = work("a", 2);
+    const b = work("b", 1);
+    vi.spyOn(art, "works").mockResolvedValue(searchPage([a, b]));
+    const png = () => new Response("fixture bytes", { headers: { "Content-Type": "image/png" } });
+    const fetch = vi.spyOn(window, "fetch").mockResolvedValueOnce(png())
+      .mockResolvedValueOnce(new Response(null, { status: 503 })).mockResolvedValueOnce(png());
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:library-fixture");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const offered: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      expect(this.isConnected).toBe(true);
+      offered.push(this.download);
+    });
+    await mount();
+    await act(async () => {
+      tile("a")!.dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true }));
+    });
+    await click(action("Download"));
+    expect(offered).toEqual(["a.png"]);
+    await click(action("Try again"));
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([art.fileUrl("a"), art.fileUrl("b"), art.fileUrl("b")]);
+    expect(offered).toEqual(["a.png", "b.png"]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(revoke).toHaveBeenCalledTimes(2);
+  });
 });
