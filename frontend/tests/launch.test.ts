@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import "../src/lib/i18n";
+import i18n from "../src/lib/i18n";
 import { art, ArtError, type ModelCard, type Planned, type Recipe, type Work } from "../src/lib/art";
 import Composer from "../src/components/create/Composer";
 import { mainLabel } from "../src/components/create/createLogic";
@@ -598,16 +598,27 @@ describe("launches from a finished picture", () => {
 
 describe("the press", () => {
   const bodies: { url: string; body: Record<string, unknown> }[] = [];
+  let workBody: string;
+  const upscale = (originSeed: string, savedSeed: string) => `{
+    "id":"w1","recipe":{
+      "kind":"image_upscale","source_work":"original-image","mode":"detail","scale":{"kind":"factor","factor":4},
+      "options":{"model":"recorded-refiner","strength":0.5,"seed":${savedSeed}}
+    },"origin":{"seed":${originSeed}}
+  }`;
   beforeEach(() => {
     bodies.length = 0;
+    workBody = JSON.stringify({
+      id: "w1", recipe: { model: "m1", prompt: "a lake", width: 1024, height: 1024, steps: 20, seed: 50, count: 2 },
+      origin: { seed: 51 }, prompt: "a lake",
+    });
     vi.stubGlobal("EventSource", class { onmessage: unknown = null; close() {} });
     vi.stubGlobal("fetch", (url: string, init: RequestInit = {}) => {
       if (init.method === "POST") bodies.push({ url, body: JSON.parse(init.body as string) as Record<string, unknown> });
       const recipe = init.body ? (JSON.parse(init.body as string) as Recipe) : { model: "m1" };
       const answer = url.endsWith("/tasks")
-        ? { id: `t${bodies.length}`, recipe, units: [{ index: 0, job_id: `j${bodies.length}`, seed: 1 }] }
-        : { id: "w1", recipe: { model: "m1", prompt: "a lake", width: 1024, height: 1024, steps: 20, seed: 50, count: 2 }, origin: { seed: 51 }, prompt: "a lake" };
-      return Promise.resolve(new Response(JSON.stringify(answer), { status: 200 }));
+        ? JSON.stringify({ id: `t${bodies.length}`, recipe, units: [{ index: 0, job_id: `j${bodies.length}`, seed: 1 }] })
+        : workBody;
+      return Promise.resolve(new Response(answer, { status: 200 }));
     });
     const shown: TaskView = task([unit({ jobId: null, status: "done", work: "w1" })], { id: "shown" });
     useCreate.setState({
@@ -710,6 +721,28 @@ describe("the press", () => {
     await repeatExactly("w1");
     expect(useCreate.getState().submitting).toBe(false);
     expect(useCreate.getState().submitError).toBeTruthy();
+  });
+  it.each([
+    ["unsafe origin", "18446744073709551615", "42"],
+    ["unsafe saved option", "42", "18446744073709551615"],
+    ["negative origin", "-1", "42"],
+    ["fractional saved option", "42", "0.5"],
+  ])("refuses exact Upscale repeat before POST for %s seed", async (_kind, originSeed, savedSeed) => {
+    workBody = upscale(originSeed, savedSeed);
+    await repeatExactly("w1");
+    expect(bodies).toHaveLength(0);
+    expect(useCreate.getState()).toMatchObject({ submitting: false, submitError: i18n.t("viewer.steps.cannotRepeat") });
+  });
+
+  it("submits the saved Upscale with the maximum safe seed and its original source", async () => {
+    const seed = Number.MAX_SAFE_INTEGER;
+    workBody = upscale(String(seed), String(seed));
+    await repeatExactly("w1");
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].body).toMatchObject({
+      kind: "image_upscale", source_work: "original-image", mode: "detail", scale: { kind: "factor", factor: 4 },
+      seed, count: 1, options: { model: "recorded-refiner", strength: 0.5, seed },
+    });
   });
 });
 
