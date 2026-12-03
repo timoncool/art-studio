@@ -1827,6 +1827,7 @@
     "moveFirst": "Mover al principio de la cola",
     "cancelled": "Cancelado. El lienzo no ha cambiado.",
     "layerName": "Resultado de región",
+    "compositeKnockout": "Máscara de sustitución",
     "visionUnavailable": "La selección inteligente no está disponible: {{detail}}",
     "instances_one": "{{number}} objeto coincidente",
     "instances_many": "{{number}} objetos coincidentes",

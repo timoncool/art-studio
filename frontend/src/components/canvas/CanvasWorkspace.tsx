@@ -8,6 +8,7 @@ import { currentProjectId } from "../projects/current";
 import CanvasLayers from "./CanvasLayers";
 import CanvasSurface, { type SurfaceApi } from "./CanvasSurface";
 import { canvasError } from "./canvasApi";
+import { drawing, encodePng } from "./canvasPixels";
 import { isCanvasConflict, useCanvas, useCanvasAvailability, type CanvasTab } from "./canvasStore";
 import type { CanvasAddonProps, CanvasHost } from "./canvasTypes";
 import "./canvas.css";
@@ -33,9 +34,10 @@ function CanvasProblem({ problem }: { problem: Problem }) {
 
 function Addon({ Component, base, slots, tab, setBusy }: {
   Component: ComponentType<CanvasAddonProps>;
-  base: Omit<CanvasHost, "addLayer" | "patchLayer" | "undoLastEdit" | "setBusy">;
+  base: Omit<CanvasHost, "addLayer" | "patchLayer" | "undoLastEdit" | "setBusy" | "captureComposite" | "acceptComposite">;
   slots: Slots; tab: CanvasTab; setBusy(active: boolean): void;
 }) {
+  const { t } = useTranslation();
   const receipt = useRef<number | null>(null);
   const live = useRef(false);
   useLayoutEffect(() => {
@@ -50,6 +52,36 @@ function Addon({ Component, base, slots, tab, setBusy }: {
       return store;
     };
     return {
+      captureComposite: (async () => {
+        const store = check();
+        const start = store.tabs[key];
+        if (start.previews.size) throw canvasError("canvas_stale_action");
+        const { generation, doc: { width, height } } = start;
+        const png = await store.compositePixels(key);
+        if (check().tabs[key].generation !== generation) throw canvasError("canvas_stale_action");
+        return { png, stamp: { incarnation, generation, width, height } };
+      }) satisfies CanvasHost["captureComposite"],
+      acceptComposite: (async (stamp, draft, signal) => {
+        signal?.throwIfAborted();
+        const checkStamp = () => {
+          const store = check();
+          const current = store.tabs[key];
+          if (stamp.incarnation !== incarnation || stamp.generation !== current.generation || current.previews.size ||
+            stamp.width !== current.doc.width || stamp.height !== current.doc.height) throw canvasError("canvas_stale_action");
+          return store;
+        };
+        const store = checkStamp();
+        const mask = drawing(stamp.width, stamp.height);
+        mask.fillRect(0, 0, stamp.width, stamp.height);
+        const png = await encodePng(mask.canvas);
+        signal?.throwIfAborted();
+        if (!await store.flush(key)) throw canvasError("canvas_unsaved");
+        signal?.throwIfAborted();
+        const result = checkStamp().addCompositeResult(key,
+          { ...draft, ...stamp, knockoutName: t("canvasRegion.compositeKnockout") }, png);
+        receipt.current = result.generation;
+        return result.id;
+      }) satisfies CanvasHost["acceptComposite"],
       addLayer: (async (draft, placement) => {
         const store = check();
         if (!await store.flush(key)) throw canvasError("canvas_unsaved");
@@ -67,7 +99,7 @@ function Addon({ Component, base, slots, tab, setBusy }: {
         await check().undoEdit(key, receipt.current);
       },
     };
-  }, [key, incarnation]);
+  }, [key, incarnation, t]);
   useEffect(() => () => setBusy(false), [setBusy]);
   return <Component host={{ ...base, ...methods, setBusy }} slots={slots} />;
 }
@@ -143,7 +175,7 @@ function CanvasEditor({ tab, tools, panelId, surface }: {
       toViewport: (point) => getSurface().toViewport(point),
       sample: (point) => getSurface().sample(point),
     } satisfies Omit<CanvasHost, "doc" | "viewport" | "selection" | "tool" | "settings" | "activeLayerId" | "temporaryPan" | "tools"
-      | "addLayer" | "patchLayer" | "undoLastEdit" | "setBusy">;
+      | "addLayer" | "patchLayer" | "undoLastEdit" | "setBusy" | "captureComposite" | "acceptComposite">;
   }, [key, incarnation, surface]);
 
   const { rail, options, viewport, properties, results, finishing } = slots;

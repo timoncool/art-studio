@@ -1827,6 +1827,7 @@
     "moveFirst": "Placer en tête de file",
     "cancelled": "Annulé. La toile n’a pas changé.",
     "layerName": "Résultat de la retouche de zone",
+    "compositeKnockout": "Masque de remplacement",
     "visionUnavailable": "La sélection intelligente est indisponible : {{detail}}",
     "instances_one": "{{number}} objet correspondant",
     "instances_many": "{{number}} objets correspondants",

@@ -1827,6 +1827,7 @@
     "moveFirst": "Mover para o início da fila",
     "cancelled": "Cancelado. A tela não foi alterada.",
     "layerName": "Resultado da edição de região",
+    "compositeKnockout": "Máscara de substituição",
     "visionUnavailable": "A seleção inteligente não está disponível: {{detail}}",
     "instances_one": "{{number}} objeto correspondente",
     "instances_many": "{{number}} objetos correspondentes",

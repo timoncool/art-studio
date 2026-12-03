@@ -1793,6 +1793,7 @@
     "moveFirst": "移至队首",
     "cancelled": "已取消，画布未更改。",
     "layerName": "区域编辑结果",
+    "compositeKnockout": "替换蒙版",
     "visionUnavailable": "智能选择不可用：{{detail}}",
     "instances_other": "匹配到 {{number}} 个物体",
     "area": {
