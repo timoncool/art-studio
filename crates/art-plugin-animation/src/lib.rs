@@ -3,6 +3,8 @@
 mod deforum;
 mod mcp;
 mod parseq;
+pub(crate) mod preview_sequence;
+pub(crate) mod render_plan;
 mod schedule;
 
 pub use deforum::parse_deforum;

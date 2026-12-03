@@ -3,6 +3,8 @@ use std::io::{self, BufRead, Write};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
+use crate::preview_sequence::{PreviewFrame, PreviewSequence};
+use crate::render_plan::{FrameRate, RenderPlan};
 use crate::{parse_deforum, parse_parseq, sample, Schedule};
 
 const LINE_LIMIT: usize = 1024 * 1024;
@@ -74,6 +76,30 @@ struct SampleArgs {
     frame: u32,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PreviewArgs {
+    schedule: Map<String, Value>,
+    frame: u32,
+    fps_numerator: u32,
+    fps_denominator: u32,
+    width: u32,
+    height: u32,
+}
+
+fn preview(args: PreviewArgs) -> Result<PreviewFrame, String> {
+    let schedule: Schedule =
+        serde_json::from_value(Value::Object(args.schedule)).map_err(|error| error.to_string())?;
+    let rate = FrameRate::new(args.fps_numerator, args.fps_denominator)
+        .map_err(|error| error.to_string())?;
+    let plan = RenderPlan::new(&schedule, rate, args.width, args.height)
+        .map_err(|error| error.to_string())?;
+    PreviewSequence::new(&schedule, plan)
+        .map_err(|error| error.to_string())?
+        .frame(args.frame)
+        .map_err(|error| error.to_string())
+}
+
 fn tools() -> Value {
     let keyframe = json!({
         "type": "object", "required": ["frame", "value"], "additionalProperties": false,
@@ -96,6 +122,32 @@ fn tools() -> Value {
             }
         }
     });
+    let schedule = json!({
+        "type": "object", "required": ["max_frames", "tracks", "prompts"], "additionalProperties": false,
+        "properties": {
+            "max_frames": {"type": "integer", "minimum": 1, "maximum": 10000},
+            "tracks": {
+                "type": "object",
+                "propertyNames": {"enum": [
+                    "translation_x", "translation_y", "translation_z", "rotation_3d_x",
+                    "rotation_3d_y", "rotation_3d_z", "angle", "zoom"
+                ]},
+                "additionalProperties": {"type": "array", "minItems": 1, "maxItems": 10000, "items": keyframe}
+            },
+            "prompts": {
+                "type": "array", "maxItems": 10000,
+                "items": {
+                    "type": "object", "required": ["frame", "prompt"], "additionalProperties": false,
+                    "properties": {
+                        "frame": {"type": "integer", "minimum": 0, "maximum": 9999},
+                        "prompt": {"type": "string", "minLength": 1, "maxLength": 4096}
+                    }
+                }
+            }
+        }
+    });
+    let frame = json!({"type": "integer", "minimum": 0, "maximum": 9999});
+    let positive_u32 = json!({"type": "integer", "minimum": 1, "maximum": u32::MAX});
     json!({"tools": [
         {
             "name": "animation_schedule_parse",
@@ -114,31 +166,26 @@ fn tools() -> Value {
             "inputSchema": {
                 "type": "object", "required": ["schedule", "frame"], "additionalProperties": false,
                 "properties": {
-                    "frame": {"type": "integer", "minimum": 0, "maximum": 9999},
-                    "schedule": {
-                        "type": "object", "required": ["max_frames", "tracks", "prompts"], "additionalProperties": false,
-                        "properties": {
-                            "max_frames": {"type": "integer", "minimum": 1, "maximum": 10000},
-                            "tracks": {
-                                "type": "object",
-                                "propertyNames": {"enum": [
-                                    "translation_x", "translation_y", "translation_z", "rotation_3d_x",
-                                    "rotation_3d_y", "rotation_3d_z", "angle", "zoom"
-                                ]},
-                                "additionalProperties": {"type": "array", "minItems": 1, "maxItems": 10000, "items": keyframe}
-                            },
-                            "prompts": {
-                                "type": "array", "maxItems": 10000,
-                                "items": {
-                                    "type": "object", "required": ["frame", "prompt"], "additionalProperties": false,
-                                    "properties": {
-                                        "frame": {"type": "integer", "minimum": 0, "maximum": 9999},
-                                        "prompt": {"type": "string", "minLength": 1, "maxLength": 4096}
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    "frame": frame,
+                    "schedule": schedule
+                }
+            }
+        },
+        {
+            "name": "animation_schedule_preview",
+            "description": "Preview one scheduled frame and its exact playback extent in seconds.",
+            "annotations": {"readOnlyHint": true},
+            "inputSchema": {
+                "type": "object",
+                "required": ["schedule", "frame", "fps_numerator", "fps_denominator", "width", "height"],
+                "additionalProperties": false,
+                "properties": {
+                    "schedule": schedule,
+                    "frame": frame,
+                    "fps_numerator": positive_u32,
+                    "fps_denominator": positive_u32,
+                    "width": positive_u32,
+                    "height": positive_u32
                 }
             }
         }
@@ -227,6 +274,14 @@ fn dispatch(message: Value) -> Option<Value> {
                             sample(&schedule, args.frame).map_err(|error| error.to_string())
                         });
                     content(result)
+                }
+                "animation_schedule_preview" => {
+                    let Ok(args) =
+                        serde_json::from_value::<PreviewArgs>(Value::Object(call.arguments))
+                    else {
+                        return Some(invalid_params());
+                    };
+                    content(preview(args))
                 }
                 _ => return Some(invalid_params()),
             }
