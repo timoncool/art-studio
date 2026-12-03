@@ -1428,6 +1428,7 @@
       "writeFailed": "No se pudieron guardar los cambios."
     },
     "searchDateInvalid": "Escribe una fecha válida con formato AAAA-MM-DD o usa date:today o to:yesterday.",
+    "searchExpressionInvalid": "Revisa las comas, el signo |, las comillas y los paréntesis de la búsqueda.",
     "searchDateRange": "No hay días en común. Comprueba la búsqueda y el filtro de fecha.",
     "markFailed": "No se pudo guardar la valoración.",
     "marking": "Guardando valoraciones…",

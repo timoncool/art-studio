@@ -1428,6 +1428,7 @@
       "writeFailed": "Não foi possível salvar as alterações."
     },
     "searchDateInvalid": "Informe uma data válida no formato AAAA-MM-DD ou use date:today ou to:yesterday.",
+    "searchExpressionInvalid": "Verifique as vírgulas, o sinal |, as aspas e os parênteses da busca.",
     "searchDateRange": "As datas não coincidem. Verifique a pesquisa e o filtro de data.",
     "markFailed": "Não foi possível salvar a avaliação.",
     "marking": "Salvando avaliações…",
