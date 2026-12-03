@@ -3,6 +3,8 @@ import { art, ArtError, nextWorkMarkGeneration, type WorkSummary, type WorksFace
 import { chipsOf, DEFAULTS, isFiltered, WORKS_PAGE_SIZE, worksQuery, type SearchFilters, type SearchState } from "./worksQuery";
 
 export type SearchError = { kind: "badQuery" | "indexFailed" | "offline" | "moreFailed"; code: string | null; detail: string | null };
+type SearchQueryIssue = { reason: "date" | "range"; span?: { start: number; end: number } };
+type BuildQuery = (state: SearchState, projectId: string | null) => WorksQuery | { issue: SearchQueryIssue };
 
 type SearchStore = {
   open: boolean;
@@ -13,6 +15,7 @@ type SearchStore = {
   next: number | null;
   phase: "idle" | "loading" | "ready" | "more" | "failed";
   error: SearchError | null;
+  queryIssue: SearchQueryIssue | null;
   viewing: string | null;
   chipOrder: string[];
   openSearch: () => void;
@@ -31,8 +34,8 @@ type SearchStore = {
 
 const MAX_PAGE_SIZE = 200;
 const defaultFilters = (): SearchFilters => ({ rating: DEFAULTS.rating, models: [], operations: [], when: DEFAULTS.when, scope: DEFAULTS.scope });
-const emptyResults = (): Pick<SearchStore, "found" | "facets" | "next" | "error" | "phase" | "viewing"> =>
-  ({ found: [], facets: null, next: null, error: null, phase: "idle", viewing: null });
+const emptyResults = (): Pick<SearchStore, "found" | "facets" | "next" | "error" | "queryIssue" | "phase" | "viewing"> =>
+  ({ found: [], facets: null, next: null, error: null, queryIssue: null, phase: "idle", viewing: null });
 type ReadKind = "search" | "more" | "refresh";
 type WorkMarks = Pick<WorkSummary, "favorite" | "disliked">;
 type MarkPatch = { marks: WorkMarks; generation: number };
@@ -134,7 +137,15 @@ export function viewingAfter(viewing: string | null, before: WorkSummary[], afte
   return (next ?? previous)?.id ?? null;
 }
 
-export function createWorksSearch({ alwaysOpen, onPage }: { alwaysOpen: boolean; onPage?: (works: WorkSummary[], readGeneration: number) => void }) {
+function boundsChanged(before: WorksQuery | null, after: WorksQuery): boolean {
+  return before?.since !== after.since || before?.until !== after.until;
+}
+
+export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery }: {
+  alwaysOpen: boolean;
+  onPage?: (works: WorkSummary[], readGeneration: number) => void;
+  buildQuery?: BuildQuery;
+}) {
   return create<SearchStore>((set, get) => {
     let typing: ReturnType<typeof setTimeout> | undefined;
     let rereading: ReturnType<typeof setTimeout> | undefined;
@@ -149,21 +160,39 @@ export function createWorksSearch({ alwaysOpen, onPage }: { alwaysOpen: boolean;
     const cancelTyping = () => { clearTimeout(typing); typing = undefined; };
     const cancelRefresh = () => { clearTimeout(rereading); rereading = undefined; refreshDue = false; };
     const invalidateRequest = () => { requestId += 1; active = null; };
-
-    const changeQuery = (patch: Partial<SearchStore>) => {
-      const current = get();
-      const changed = { ...current, ...patch };
-      const projectBefore = current.state.scope === "project" ? current.projectId : null;
-      const projectAfter = changed.state.scope === "project" ? changed.projectId : null;
+    const invalidateQuery = () => {
       queryVersion += 1;
       invalidateRequest();
       cancelTyping();
       cancelRefresh();
       query = null;
       hasRange = false;
-      if (!enabled(changed)) set({ ...patch, ...emptyResults() });
-      else if (projectBefore !== projectAfter) set({ ...patch, ...emptyResults(), phase: "loading" });
-      else set({ ...patch, facets: null, next: null, error: null, phase: "loading" });
+    };
+
+    const changeQuery = (patch: Partial<SearchStore>) => {
+      const current = get();
+      const changed = { ...current, ...patch };
+      const projectBefore = current.state.scope === "project" ? current.projectId : null;
+      const projectAfter = changed.state.scope === "project" ? changed.projectId : null;
+      invalidateQuery();
+      if (!enabled(changed)) {
+        set({ ...patch, ...emptyResults() });
+        return false;
+      }
+      const built = buildQuery(changed.state, changed.projectId);
+      const queryIssue = "issue" in built ? built.issue : null;
+      const reset = projectBefore !== projectAfter ? emptyResults() : {};
+      set({ ...patch, ...reset, ...(!queryIssue && { facets: null }), next: null, error: null, queryIssue,
+        phase: queryIssue ? "idle" : "loading" });
+      return queryIssue === null;
+    };
+
+    const checkedQuery = (current: SearchStore): WorksQuery | null => {
+      const built = buildQuery(current.state, current.projectId);
+      if (!("issue" in built)) return built;
+      invalidateQuery();
+      set({ next: null, error: null, queryIssue: built.issue, phase: "idle" });
+      return null;
     };
 
     const read = (kind: ReadKind, base: WorksQuery): Promise<boolean> => {
@@ -172,7 +201,7 @@ export function createWorksSearch({ alwaysOpen, onPage }: { alwaysOpen: boolean;
       const current = get();
       const polled = kind === "refresh";
       const loaded = polled && hasRange ? current.found.length : 0;
-      const cutoffChanged = polled && base.since !== query?.since;
+      const cutoffChanged = polled && boundsChanged(query, base);
       const revalidate = polled && hasRange && !cutoffChanged && (loaded > 0 || current.next !== null);
       const boundary = revalidate ? current.next : null;
       const limit = loaded > MAX_PAGE_SIZE || loaded === 0 ? WORKS_PAGE_SIZE : loaded;
@@ -238,7 +267,9 @@ export function createWorksSearch({ alwaysOpen, onPage }: { alwaysOpen: boolean;
       });
       active = { kind, done, marks };
       const phase = kind === "more" ? "more" : "loading";
-      set(kind === "search" || cutoffChanged ? { phase, error: null, next: null, facets: null } : { phase, error: null });
+      set(kind === "search" || cutoffChanged
+        ? { phase, error: null, queryIssue: null, next: null, facets: null }
+        : { phase, error: null, queryIssue: null });
       return done;
     };
 
@@ -247,7 +278,8 @@ export function createWorksSearch({ alwaysOpen, onPage }: { alwaysOpen: boolean;
       if (!enabled(current) || typing !== undefined) return;
       if (active) { refreshDue = true; return; }
       refreshDue = false;
-      await read("refresh", worksQuery(current.state, current.projectId));
+      const built = checkedQuery(current);
+      if (built) await read("refresh", built);
     };
 
     const search = async () => {
@@ -258,11 +290,13 @@ export function createWorksSearch({ alwaysOpen, onPage }: { alwaysOpen: boolean;
         await active.done;
         return;
       }
+      const built = checkedQuery(current);
+      if (!built) return;
       cancelRefresh();
       queryVersion += 1;
       query = null;
       hasRange = false;
-      await read("search", worksQuery(current.state, current.projectId));
+      await read("search", built);
     };
 
     const setFilters = (patch: Partial<SearchFilters>) => {
@@ -305,8 +339,7 @@ export function createWorksSearch({ alwaysOpen, onPage }: { alwaysOpen: boolean;
       },
       setWords: (words) => {
         if (words === get().state.words) return;
-        changeQuery({ state: { ...get().state, words } });
-        if (!enabled(get())) return;
+        if (!changeQuery({ state: { ...get().state, words } })) return;
         typing = setTimeout(() => { typing = undefined; void search(); }, 250);
       },
       setFilters,
@@ -321,14 +354,15 @@ export function createWorksSearch({ alwaysOpen, onPage }: { alwaysOpen: boolean;
             continue;
           }
           if (active || !query) return;
-          const { next, state, projectId } = get();
-          const current = worksQuery(state, projectId);
-          if (current.since !== query.since) {
+          const state = get();
+          const current = checkedQuery(state);
+          if (!current || !query) return;
+          if (boundsChanged(query, current)) {
             const refreshed = await read("refresh", current);
             if (!refreshed) return;
             continue;
           }
-          if (next !== null) await read("more", { ...query, before: next });
+          if (state.next !== null) await read("more", { ...query, before: state.next });
           return;
         }
       },

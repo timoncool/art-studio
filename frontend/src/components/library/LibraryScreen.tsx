@@ -106,6 +106,8 @@ export default function LibraryScreen() {
   const selectedIds = new Set(visibleSelection.cells);
   const selectedWorks = visibleWorks.filter(({ id }) => selectedIds.has(id));
   const phase = useLibrarySearch((state) => state.phase);
+  const queryIssue = useLibrarySearch((state) => state.queryIssue);
+  const invalidWords = useLibrarySearch((state) => state.queryIssue ? state.state.words : "");
   const filtered = useLibrarySearch((state) => isFiltered(state.state));
   const project = useProjects((state) => state.current);
   const projectId = project?.id ?? null;
@@ -121,6 +123,7 @@ export default function LibraryScreen() {
   const wide = useSyncExternalStore(subscribeLibraryWidth, wideLibrary);
   const [desktopFiltersOpen, setDesktopFiltersOpen] = useState(true);
   const filterId = useId();
+  const dateIssueId = useId();
   const filterTrigger = useRef<HTMLButtonElement>(null);
   const filterDialog = useRef<HTMLDialogElement>(null);
   const pressingScrim = useRef(false);
@@ -275,7 +278,8 @@ export default function LibraryScreen() {
       else markSelected(selectedWorks.length ? selectedWorks : visibleWorks.filter((work) => work.id === id), "favorite");
     }}>
       <div className="lb-search-toolbar">
-        <SearchField store={useLibrarySearch} inputRef={input}
+        <SearchField store={useLibrarySearch} inputRef={input} invalid={queryIssue !== null}
+          describedBy={queryIssue ? dateIssueId : undefined}
           onDown={empty ? undefined : () => grid.current?.querySelector<HTMLButtonElement>(".lb-tile")?.focus()} />
         <button type="button" ref={filterTrigger} className="cr-chip lb-filter-trigger"
           aria-controls={filterId} aria-expanded={wide ? desktopFiltersOpen : undefined} aria-haspopup={wide ? undefined : "dialog"}
@@ -310,13 +314,21 @@ export default function LibraryScreen() {
           </div>
         </details>
       </div>
+      {queryIssue && (
+        <p id={dateIssueId} role="alert" className="cr-note warn wrap-anywhere">
+          {t(queryIssue.reason === "date" ? "library.searchDateInvalid" : "library.searchDateRange")}
+          {queryIssue.span && <>{" "}<mark className="bg-transparent font-semibold text-[var(--color-bad)]">
+            <bdi>{invalidWords.slice(queryIssue.span.start, queryIssue.span.end)}</bdi>
+          </mark></>}
+        </p>
+      )}
       <SearchChips store={useLibrarySearch} modelName={modelName} onCleared={() => input.current?.focus()} />
       <div className="lb-search-layout">
         {wide && <aside id={filterId} className="lb-filters" aria-label={t("create.search.filters")} hidden={!desktopFiltersOpen}>
           <div className="lb-filter-groups">{groups}</div>
         </aside>}
         <div className="lb-search-results">
-          {!blankLibrary && <SearchFeedback store={useLibrarySearch} projectName={projectName} modelName={modelName}
+          {!blankLibrary && !queryIssue && <SearchFeedback store={useLibrarySearch} projectName={projectName} modelName={modelName}
             hiddenCount={works.length - visibleWorks.length} />}
           {!viewing && <LibraryTrashNotice store={useLibraryTrash} beforeAction={() => input.current?.focus()} />}
           {batchBusy && <p className="cr-note" role="status">
@@ -342,7 +354,7 @@ export default function LibraryScreen() {
               <p>{t("library.empty.hint")}</p>
             </div>
           )}
-          <SearchMore store={useLibrarySearch} onAdded={(id) => setAdded({ id })} />
+          {!queryIssue && <SearchMore store={useLibrarySearch} onAdded={(id) => setAdded({ id })} />}
           {visibleSelection.cells.length > 0 && <div className="cr-batch lb-batch">
             <b role="status">{t("create.feed.selected", { count: visibleSelection.cells.length })}</b>
             <button type="button" className="cr-chip cr-small" disabled={batchBusy !== null} aria-pressed={markPressed("favorite")}

@@ -1,10 +1,25 @@
 import { createWorksSearch } from "../create/search/searchStore";
+import { worksQuery, type SearchState } from "../create/search/worksQuery";
 import { extensionOf } from "../create/feedLogic";
 import { art, ArtError } from "../../lib/art";
 import { createLibraryBatch } from "./libraryBatch";
 import { createLibraryTrash } from "./libraryTrash";
+import { parseLibraryDateQuery } from "./libraryDateQuery";
 
-export const useLibrarySearch = createWorksSearch({ alwaysOpen: true });
+function libraryQuery(state: SearchState, projectId: string | null) {
+  const now = new Date();
+  const parsed = parseLibraryDateQuery(state.words, now);
+  if ("error" in parsed) return { issue: { reason: parsed.error, span: { start: parsed.start, end: parsed.end } } };
+  const query = worksQuery({ ...state, words: parsed.q }, projectId, { now });
+  if (parsed.since !== undefined) query.since = Math.max(query.since ?? parsed.since, parsed.since);
+  if (parsed.until !== undefined) query.until = parsed.until;
+  if (query.since !== undefined && query.until !== undefined && query.since > query.until) {
+    return { issue: { reason: "range" as const } };
+  }
+  return query;
+}
+
+export const useLibrarySearch = createWorksSearch({ alwaysOpen: true, buildQuery: libraryQuery });
 
 async function saveWork(id: string) {
   const response = await fetch(art.fileUrl(id));

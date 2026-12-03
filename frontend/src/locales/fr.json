@@ -1413,6 +1413,8 @@
     }
   },
   "library": {
+    "searchDateInvalid": "Saisissez une date valide au format AAAA-MM-JJ ou utilisez date:today ou to:yesterday.",
+    "searchDateRange": "Les plages ne se recoupent pas. Vérifiez la recherche et le filtre de date.",
     "markFailed": "Impossible d’enregistrer l’évaluation.",
     "marking": "Enregistrement des évaluations…",
     "downloading": "Téléchargement des œuvres…",
