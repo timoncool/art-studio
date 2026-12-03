@@ -4,7 +4,8 @@ import { chipsOf, DEFAULTS, isFiltered, WORKS_PAGE_SIZE, worksQuery, type Search
 
 export type SearchError = { kind: "badQuery" | "indexFailed" | "offline" | "moreFailed"; code: string | null; detail: string | null };
 type SearchQueryIssue = (
-  { reason: "date" | "range" | "seed" | "size" } | { reason: "expression"; parserReason: string | null }
+  { reason: "date" | "range" | "seed" | "size" | "steps" | "sampler" | "cfg" }
+  | { reason: "expression"; parserReason: string | null }
 ) & { span?: { start: number; end: number } };
 type BuildQuery = (state: SearchState, projectId: string | null) => WorksQuery | { issue: SearchQueryIssue };
 type QueryErrorHandler = (problem: unknown) => SearchQueryIssue | null;
