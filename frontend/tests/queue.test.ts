@@ -284,6 +284,20 @@ describe("the orders of the window", () => {
     await useQueue.getState().load();
   };
 
+  it("keeps a retry refusal when the queue recovers from an earlier read failure", async () => {
+    const failed = task("f", "failed", [unit(0, "error")]);
+    vi.spyOn(art, "queueTasks").mockResolvedValue(answer([failed]))
+      .mockRejectedValueOnce(new Error("Queue unavailable"));
+    vi.spyOn(art, "taskRetry").mockRejectedValue(new ArtError("queue_refused", "The retry was refused.", {}));
+    await useQueue.getState().load();
+    expect(useQueue.getState().problem).toMatchObject({ kind: "unreachable" });
+
+    await useQueue.getState().retry("f");
+
+    expect(useQueue.getState().tasks).toEqual([failed]);
+    expect(useQueue.getState().problem).toMatchObject({ kind: "refused", code: "queue_refused" });
+  });
+
   it("shows measured loading speed only during loading and replaces the spinner with a known countdown", async () => {
     const { createElement, act } = await import("react");
     const { createRoot } = await import("react-dom/client");
