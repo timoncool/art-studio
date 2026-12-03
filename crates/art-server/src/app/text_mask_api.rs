@@ -126,6 +126,7 @@ pub(super) async fn refine(State(state): State<AppState>, asked: Result<Json<Ref
     }
     let recipe = serde_json::from_value::<Recipe>(json!({
         "operation": "refine", "source": { "work": source_work, "strength": options.strength },
+        "width": text.width, "height": text.height,
         "model": options.model, "prompt": options.prompt, "negative": options.negative, "steps": options.steps,
         "seed": options.seed, "guidance": options.guidance, "sampler": options.sampler, "scheduler": options.scheduler,
         "loras": options.loras, "raw": options.raw,
@@ -137,7 +138,7 @@ pub(super) async fn refine(State(state): State<AppState>, asked: Result<Json<Ref
     let (work, project, layer) = (source_work.clone(), pid.clone(), text_layer_id.clone());
     let (_permit, recipe) = match prepare(move || {
         let path = source_picture(&disk, &work, project.as_deref(), &layer, &text)?;
-        // The source work and guide have the same geometry; preflight without creating an input.
+        // Canvas inserts the result into the source grid, so preflight the exact guide size.
         let mut recipe = create::plan(recipe, &disk.library, &disk.engines, &disk.assets, &disk.prompts)
             .map_err(|error| Box::new(create_api::refused(&error)))?.recipe;
         let source = recipe.source.as_mut().expect("Refine was planned with a source");
