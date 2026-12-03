@@ -2,6 +2,7 @@
 
 #[macro_use]
 pub mod i18n;
+mod animation;
 mod app;
 mod plugins;
 mod assets;
