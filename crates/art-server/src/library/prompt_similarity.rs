@@ -7,7 +7,7 @@ type Trigram = [u32; 3];
 // Unicode scalar values end at U+10FFFF. These markers cannot occur in user text.
 const START: u32 = 0x11_0000;
 const END: u32 = 0x11_0001;
-const FULL_SCORE: u16 = 10_000;
+pub(crate) const MAX_PROMPT_SIMILARITY_SCORE: u16 = 10_000;
 
 pub(crate) struct PromptSimilarity {
     anchor: HashMap<Trigram, usize>,
@@ -71,7 +71,7 @@ fn trigrams(text: &str) -> impl Iterator<Item = Trigram> + '_ {
 fn dice_score(overlap: usize, anchor_len: usize, candidate_len: usize) -> u16 {
     let total = anchor_len as u128 + candidate_len as u128;
     // Multiset intersection is bounded by both input lengths. Widen before summing or scaling.
-    (2 * u128::from(FULL_SCORE) * overlap as u128 / total) as u16
+    (2 * u128::from(MAX_PROMPT_SIMILARITY_SCORE) * overlap as u128 / total) as u16
 }
 
 #[cfg(test)]
