@@ -28,7 +28,7 @@ function normalizedValues(value: unknown): string[] | null {
 
 function savedSearch(value: unknown): SearchState | null {
   if (!record(value)) return null;
-  const { words, rating, when, scope, promptExact } = value;
+  const { words, rating, when, scope, promptExact, sort, randomSeed } = value;
   if (typeof words !== "string" || (rating !== "any" && rating !== "liked" && rating !== "disliked")) return null;
   if (when !== "all" && when !== "today" && when !== "week" && when !== "month") return null;
   if (scope !== "project" && scope !== "all") return null;
@@ -41,14 +41,18 @@ function savedSearch(value: unknown): SearchState | null {
     const encoded = new URLSearchParams({ limit: String(WORKS_PAGE_SIZE), facets: "1", prompt_exact: promptExact });
     if ("/works?".length + encoded.toString().length > 65_534) return null;
   }
-  return { words: words.trim(), rating, models, operations, when, scope,
+  const filters: Omit<SearchState, "sort" | "randomSeed"> = { words: words.trim(), rating, models, operations, when, scope,
     ...(promptExact !== undefined && { promptExact }) };
+  if (sort === "random") {
+    if (typeof randomSeed !== "number" || !Number.isInteger(randomSeed) || randomSeed < 0 || randomSeed > 0xffff_ffff) return null;
+    return { ...filters, sort, randomSeed };
+  }
+  if ((sort !== undefined && sort !== "recent") || randomSeed !== undefined) return null;
+  return { ...filters, sort: "recent" };
 }
 
 export function copySavedSearch(state: SearchState): SearchState {
-  const { words, rating, models, operations, when, scope, promptExact } = state;
-  return { words, rating, models: [...models], operations: [...operations], when, scope,
-    ...(promptExact !== undefined && { promptExact }) };
+  return { ...state, models: [...state.models], operations: [...state.operations] };
 }
 
 export function readLibrarySavedViews(): ReadResult {

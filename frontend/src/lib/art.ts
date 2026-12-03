@@ -136,6 +136,7 @@ export type WorksQuery = {
   prompt_exact?: string;
   seed?: string; size?: string;
   steps?: string; sampler?: string; cfg?: string;
+  sort?: "random"; random_seed?: number; cursor?: string;
 };
 export type WorkFacet<T> = { value: T; count: number };
 export type WorksFacets = {
@@ -151,7 +152,7 @@ export type DuplicateWorksPage = {
   groups: { project: string | null; digest: string; work_ids: string[] }[];
   next_cursor: string | null;
 };
-export type WorksPage = { works: IndexedWork[]; next: number | null; facets?: WorksFacets };
+export type WorksPage = { works: IndexedWork[]; next: number | null; next_cursor?: string | null; facets?: WorksFacets };
 
 let workMarkGeneration = 0;
 export const nextWorkMarkGeneration = () => ++workMarkGeneration;

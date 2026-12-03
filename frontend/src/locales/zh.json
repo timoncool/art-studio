@@ -1453,6 +1453,11 @@
     "retry": "重试"
   },
   "library": {
+    "sort": {
+      "label": "排序",
+      "recent": "最新优先",
+      "random": "随机"
+    },
     "duplicateMaintenance": {
       "run": "检查旧作品",
       "disclosure": "Art Studio 每次读取最多 32 张图片以查找完全相同的作品。图片文件保持不变。",

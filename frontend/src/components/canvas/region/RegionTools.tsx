@@ -76,10 +76,10 @@ function MaskOutline({ host, mask, preview }: { host: Host; mask: Blob; preview:
 
 type SmartMatch = Awaited<ReturnType<typeof registeredMask>>;
 
-function SmartSelect({ live, host, status, port, opted, working, setWorking, setObject, requireSelection, report }: {
+function SmartSelect({ live, host, status, port, opted, working, setWorking, regionBusy, setObject, requireSelection, report }: {
   live: RefObject<Host>; host: Host; status: VisionStatus; port: VisionPort; opted: AddonProps["slots"];
   working: RefObject<boolean>; setWorking: (pending: boolean) => void;
-  setObject: (mask: Blob | null) => void; requireSelection: () => void; report: (error: unknown) => void;
+  regionBusy: () => boolean; setObject: (mask: Blob | null) => void; requireSelection: () => void; report: (error: unknown) => void;
 }) {
   const { t, i18n } = useTranslation();
   const doc = host.doc;
@@ -126,7 +126,7 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, set
         cancelRequests();
       }
     });
-    return () => { unsubscribe(); cancelRequests(); };
+    return () => { unsubscribe(); prompts.current = null; cancelRequests(); };
   }, [cancelRequests, doc]);
   useEffect(() => {
     const controller = new AbortController();
@@ -158,6 +158,7 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, set
     reporter.current(error);
   };
   const run = (request: (signal: AbortSignal) => Promise<SmartMatch>) => {
+    if (regionBusy()) return;
     setWorking(true);
     requireSelection();
     if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
@@ -170,8 +171,8 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, set
   const actions = useRef({ run });
   useLayoutEffect(() => { actions.current = { run }; });
 
-  useEffect(() => {
-    if (!source || !usable) return;
+  useLayoutEffect(() => {
+    if (!status.points || !source || !usable) return;
     let gesture: { id: number; at: Point; client: Point; shift: boolean; alt: boolean } | null = null;
     const point = (event: PointerEvent): Point => {
       const at = live.current.toDocument(event.clientX, event.clientY);
@@ -183,6 +184,7 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, set
       (event.target instanceof Element && event.target.closest("[data-region-ui]") !== null);
     const clearHover = () => {
       if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
+      hoverTimer.current = null;
       hover.cancel();
       setGhost(null);
     };
@@ -231,7 +233,8 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, set
     viewport.addEventListener("lostpointercapture", cancel);
     viewport.addEventListener("pointerleave", clearHover);
     return () => {
-      if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
+      clearHover();
+      setBox(null);
       viewport.removeEventListener("pointerdown", down);
       viewport.removeEventListener("pointermove", move);
       viewport.removeEventListener("pointerup", up);
@@ -240,13 +243,13 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, set
       viewport.removeEventListener("pointerleave", clearHover);
       if (gesture && viewport.hasPointerCapture(gesture.id)) viewport.releasePointerCapture(gesture.id);
     };
-  }, [doc, hover, live, port, source, usable, viewport, working]);
+  }, [doc, hover, live, port, source, status.points, usable, viewport, working]);
 
   const selected = host.selection?.mask === match?.selection.mask ? match : null;
   const count = new Intl.NumberFormat(i18n.resolvedLanguage);
   return <>
     {createPortal(<div className="region-options" data-key-area="canvas" data-region-ui>
-      <span>{t("canvasRegion.smartHint")}</span>
+      {status.points && <span>{t("canvasRegion.smartHint")}</span>}
       {checking && <span role="status">{t("canvasRegion.checkingSource")}</span>}
       {status.text && <form onSubmit={(event) => {
         event.preventDefault();
@@ -264,6 +267,7 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, set
         prompts.current = null;
         run(async (signal) => {
           const answer = await port.depth({ source_work: source, pid: doc.pid }, signal);
+          signal.throwIfAborted();
           requireSize(answer, doc);
           const values = await depthPixels(await port.input(answer.input_id, signal), doc);
           const mask = Uint8Array.from(values, (value) => value >= low && value <= high ? 255 : 0);
@@ -280,11 +284,11 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, set
       {!!selected?.instances && <span role="status">{t("canvasRegion.instances", { count: selected.instances, number: count.format(selected.instances) })}</span>}
     </div>, opted.options)}
     {createPortal(<>
-      {usable && ghost && <MaskOutline host={host} mask={ghost} preview />}
+      {status.points && usable && ghost && <MaskOutline host={host} mask={ghost} preview />}
       {selected?.boxes.map((item, i) => selected.boxes.length > 1 &&
         <Projected key={i} host={host} bounds={item} className="region-instance"
           label={t("canvasRegion.instance", { index: count.format(i + 1) })} />)}
-      {usable && box && <Projected host={host} bounds={box} className="region-result-outline" label={t("canvasRegion.box")} />}
+      {status.points && usable && box && <Projected host={host} bounds={box} className="region-result-outline" label={t("canvasRegion.box")} />}
     </>, opted.viewport)}
   </>;
 }
@@ -400,7 +404,7 @@ function DocumentRegion({ host, slots, docKey }: AddonProps & { docKey: string }
   const reason = !source ? "sourceMissing" : needsSelection ? "needSelection" :
     !outside && band(draft.area) > MAX_BAND ? "areaLimit" : operationReason(operation, model, draft.words, outside, frame);
   const busy = state.preparing || state.waiting !== null || acting;
-  const smart = !!source && visionStatus?.points === true;
+  const smart = source && visionStatus && (visionStatus.points || visionStatus.text || visionStatus.depth) ? visionStatus : null;
   const change = (next: Partial<Draft>) => patch(docKey, { draft: { ...read().draft, ...next } });
 
   useEffect(() => useCanvas.subscribe((current, previous) => {
@@ -467,13 +471,27 @@ function DocumentRegion({ host, slots, docKey }: AddonProps & { docKey: string }
   }, [docKey, patch]);
   useEffect(() => {
     if (!source) return;
-    const controller = new AbortController();
-    void vision.status(controller.signal).then((status) => {
-      if (!controller.signal.aborted) setVisionStatus(status);
-    }, (error: unknown) => {
-      if (!controller.signal.aborted) setVisionError(error);
-    });
-    return () => controller.abort();
+    let pending: AbortController | undefined;
+    const load = () => {
+      pending?.abort();
+      const controller = new AbortController();
+      pending = controller;
+      void vision.status(controller.signal).then((status) => {
+        if (controller.signal.aborted) return;
+        setVisionStatus(status);
+        setVisionError(null);
+      }, (error: unknown) => {
+        if (controller.signal.aborted) return;
+        setVisionStatus(null);
+        setVisionError(error);
+      });
+    };
+    load();
+    window.addEventListener(SETTINGS_CHANGED, load);
+    return () => {
+      pending?.abort();
+      window.removeEventListener(SETTINGS_CHANGED, load);
+    };
   }, [source]);
   useEffect(() => {
     const visible = doc.layers.filter((layer) => layer.visible && layer.opacity > 0);
@@ -540,7 +558,7 @@ function DocumentRegion({ host, slots, docKey }: AddonProps & { docKey: string }
     getRun: (signal: AbortSignal, mask?: ReturnType<typeof watchLayerMask>) => Promise<Run>, sourceMask?: LayerMaskSource,
   ) => {
     const current = read();
-    if (current.preparing || current.waiting || action.current) return;
+    if (smartWorking.current || current.preparing || current.waiting || action.current) return;
     const controller = new AbortController();
     const signal = controller.signal;
     preparing.current = controller;
@@ -753,8 +771,10 @@ function DocumentRegion({ host, slots, docKey }: AddonProps & { docKey: string }
         title={withKey(t("canvasRegion.frame"), "tool-frame")} aria-pressed={host.tool === "frame"}
         onClick={() => host.setTool("frame")}><Crop size={18} aria-hidden /></button>
     </div>, slots.rail)}
-    {smart && host.tool === "smart" && <SmartSelect live={live} host={host} status={visionStatus} port={vision} opted={slots}
+    {smart && host.tool === "smart" && <SmartSelect key={`${smart.points}:${smart.text}:${smart.depth}`}
+      live={live} host={host} status={smart} port={vision} opted={slots}
       working={smartWorking} setWorking={setSmartWorking}
+      regionBusy={() => !!(read().preparing || read().waiting || action.current)}
       setObject={(mask) => {
         setObjectMask(mask);
         if (mask) patch(docKey, { requireSelection: false });
