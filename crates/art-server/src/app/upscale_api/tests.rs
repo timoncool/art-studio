@@ -177,6 +177,10 @@ async fn http_and_mcp_enlarge_library_work_and_serve_the_fixture() {
     assert_eq!(end["status"], "done", "{end}");
     let huge_work = end["result"]["work_id"].as_str().unwrap();
 
+    let (status, error) = request(&router, Method::POST, "/tasks/missing/repeat", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
+    assert_eq!(error["error"], "not_found");
+
     for (original, legacy_zone) in [(huge_work, false), (&direct_work, false), (&direct_work, true)] {
         let saved = state.library.get(original).unwrap().work;
         let mut recipe = saved.recipe;
@@ -212,6 +216,26 @@ async fn http_and_mcp_enlarge_library_work_and_serve_the_fixture() {
             assert_eq!(task["recipe"]["operation"], "upscale");
             assert_eq!(made.recipe["tile"], 64);
             assert_eq!(made.recipe["overlap"], 0);
+
+            let repeat_path = format!("/tasks/{}/repeat", task["id"].as_str().unwrap());
+            let (status, again) = request(&router, Method::POST, &repeat_path, None).await;
+            assert_eq!(status, StatusCode::OK, "{again}");
+            assert_ne!(again["id"], task["id"]);
+            assert_ne!(again["units"][0]["job_id"], task["units"][0]["job_id"]);
+            assert_eq!(again["units"][0]["seed"], saved.origin.seed);
+            assert_eq!(again["recipe"]["source"]["work"], source);
+            assert_eq!(again["recipe"]["mode"], "huge");
+            assert_eq!(again["recipe"]["scale"], task["recipe"]["scale"]);
+            let finished = state.jobs.wait(again["units"][0]["job_id"].as_str().unwrap(), 30).await.unwrap();
+            assert_eq!(finished["status"], "done", "{finished}");
+            let copy_id = finished["result"]["work_id"].as_str().unwrap();
+            let copy = state.library.get(copy_id).unwrap().work;
+            assert_ne!(copy_id, repeated);
+            assert_eq!((copy.width, copy.height), (made.width, made.height));
+            assert_eq!(copy.origin.seed, saved.origin.seed);
+            assert_eq!(copy.project.as_deref(), Some(project.as_str()));
+            assert_eq!(copy.task.as_deref(), again["id"].as_str());
+            assert_eq!(state.library.pixels(copy_id).unwrap(), state.library.pixels(repeated).unwrap());
         } else {
             assert_eq!(task["recipe"]["operation"], "refine");
             assert_eq!(made.operation, "refine");

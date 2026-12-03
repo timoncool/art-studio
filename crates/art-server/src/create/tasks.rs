@@ -789,6 +789,25 @@ pub(crate) async fn repeat(deps: &Deps, id: &str) -> Result<super::Task, TaskErr
     Ok(super::submit_in(deps, batch.recipe.image()?, batch.project, false).await?)
 }
 
+impl Deps {
+    pub(crate) async fn repeat_upscale(&self, id: &str) -> Result<Option<Value>, TaskError> {
+        let batch = known(self, id)?;
+        let BatchRecipe::Upscale(record) = batch.recipe else { return Ok(None) };
+        let [unit] = batch.units.as_slice() else {
+            return Err(TaskError::Broken(id.to_owned(), "Upscale task must have one unit".into()));
+        };
+        let fresh = uuid::Uuid::new_v4().simple().to_string();
+        let job_id = upscale::enqueue(self.clone(), record.request(batch.project), Some((fresh.clone(), false)))
+            .await
+            .map_err(|error| CreateError::Queue(error.detail))?;
+        Ok(Some(json!({
+            "id": fresh,
+            "recipe": record.recipe(),
+            "units": [{ "index": 0, "job_id": job_id, "seed": unit.seed }],
+        })))
+    }
+}
+
 /// A task made from this one's recipe with changes: `patch` is a JSON merge patch (a null removes a field, so a
 /// removed seed asks for new ones).
 pub(crate) async fn duplicate(deps: &Deps, id: &str, patch: &Value) -> Result<super::Task, TaskError> {
