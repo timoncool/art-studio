@@ -475,7 +475,8 @@ impl PartFile {
             hash.update(item);
         }
         hash.update(self.bytes.to_le_bytes());
-        format!("part:{:x}", hash.finalize())
+        let digest: String = hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+        format!("part:{digest}")
     }
 }
 

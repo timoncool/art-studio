@@ -414,8 +414,8 @@ fn set_id(listed: &families::Family, files: &[PartFile], root: &Path, local: &[L
     }
     if different {
         // A replacement must also replace the prepared context, even at the same file size.
-        let fingerprint = stamp.finalize();
-        format!("{}@{:x}", listed.id, fingerprint)
+        let fingerprint: String = stamp.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+        format!("{}@{fingerprint}", listed.id)
     } else {
         listed.id.clone()
     }
