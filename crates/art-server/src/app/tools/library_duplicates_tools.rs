@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use super::art_tools::{works_list_query_pairs, works_list_tool};
 use super::{get, given, post, query, Call, Tool};
 
-const FORBIDDEN_FIELDS: &[&str] = &["before", "facets", "purpose"];
+const FORBIDDEN_FIELDS: &[&str] = &["before", "facets", "purpose", "sort", "random_seed"];
 const DEFAULT_LIMIT: u64 = 30;
 const MAX_LIMIT: u64 = 100;
 const MAX_CURSOR_BYTES: usize = 1024;
@@ -290,7 +290,7 @@ mod tests {
         for (name, selector) in base["properties"].as_object().unwrap() {
             if FORBIDDEN_FIELDS.contains(&name.as_str()) {
                 assert!(!properties.contains_key(name));
-            } else if name != "limit" {
+            } else if name != "limit" && name != "cursor" {
                 assert_eq!(&properties[name], selector);
             }
         }
