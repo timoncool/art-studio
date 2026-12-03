@@ -482,8 +482,25 @@ pub(super) async fn work_mark(State(state): State<AppState>, AxPath(id): AxPath<
     }
 }
 
-pub(super) async fn work_file(State(state): State<AppState>, AxPath(id): AxPath<String>, request: Request<Body>) -> Response {
+#[derive(serde::Deserialize)]
+pub(super) struct WorkFileQuery {
+    with_params: Option<bool>,
+}
+
+pub(super) async fn work_file(
+    State(state): State<AppState>,
+    AxPath(id): AxPath<String>,
+    Query(asked): Query<WorkFileQuery>,
+    request: Request<Body>,
+) -> Response {
     let library = state.library.clone();
+    if asked.with_params == Some(false) {
+        return match joined(tokio::task::spawn_blocking(move || library.clean_png(&id)).await) {
+            Ok(Ok(png)) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], png).into_response(),
+            Ok(Err(error)) => lost(error),
+            Err(response) => response,
+        };
+    }
     match joined(tokio::task::spawn_blocking(move || library.image(&id)).await) {
         Ok(Ok(path)) => serve_file_range(&path, request, None).await,
         Ok(Err(error)) => lost(error),
@@ -645,6 +662,38 @@ mod library_tests {
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         assert_eq!(status, StatusCode::OK, "{uri}: {body:?}");
         serde_json::from_slice(&body).unwrap()
+    }
+
+    #[tokio::test]
+    async fn work_file_can_return_clean_png_without_changing_the_recorded_file() {
+        let root = tempfile::tempdir().unwrap();
+        let state = AppState::new(root.path());
+        let work = state.library.add(library::tests::new_work("private prompt", 7)).unwrap();
+        let path = state.library.image(&work.id).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        let app = crate::build_router(state);
+        let get = |uri: String| app.clone().oneshot(
+            Request::builder().uri(uri).header(header::HOST, "127.0.0.1:8798").body(Body::empty()).unwrap(),
+        );
+        let url = format!("/works/{}/file", work.id);
+        let clean = get(format!("{url}?with_params=false")).await.unwrap();
+        assert_eq!(clean.status(), StatusCode::OK);
+        assert_eq!(clean.headers()[header::CONTENT_TYPE], "image/png");
+        assert_eq!(clean.headers()[header::CACHE_CONTROL], "no-store");
+        let clean = axum::body::to_bytes(clean.into_body(), 64 * 1024).await.unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(clean)).read_info().unwrap();
+        reader.finish().unwrap();
+        assert!(reader.info().utf8_text.is_empty());
+        assert!(reader.info().uncompressed_latin1_text.is_empty());
+        assert!(reader.info().compressed_latin1_text.is_empty());
+        for suffix in ["", "?with_params=true"] {
+            let recorded = get(format!("{url}{suffix}")).await.unwrap();
+            assert_eq!(recorded.status(), StatusCode::OK);
+            assert_eq!(axum::body::to_bytes(recorded.into_body(), 64 * 1024).await.unwrap().as_ref(), original.as_slice());
+        }
+        assert_eq!(std::fs::read(path).unwrap(), original);
+        assert_eq!(get(format!("{url}?with_params=maybe")).await.unwrap().status(), StatusCode::BAD_REQUEST);
+        assert_eq!(get("/works/unknown/file?with_params=false".into()).await.unwrap().status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
