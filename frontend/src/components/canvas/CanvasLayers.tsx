@@ -54,7 +54,7 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
               const live = useCanvas.getState();
               if (live.active === tab.key && live.tabs[tab.key]?.incarnation === tab.incarnation) store.report(tab.key, new Error(t("canvas.thumbnailFailed")));
             }} />}
-          <span>
+          <span className={state === "undone" ? "italic" : undefined}>
             {t("canvas.historyStep", { reason: reason ? t(`canvas.reason.${reason}`) : step.reason,
               date: date.format(new Date(step.timestamp * 1000)) })}
             {(state === "ancestor" || state === "undone") &&
