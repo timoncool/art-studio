@@ -203,6 +203,15 @@ impl Library {
         self.image_of(guard.as_ref().expect("opened above"), id)
     }
 
+    /// Produces a new PNG from the managed raster without copying the recorded recipe.
+    pub(crate) fn clean_png(&self, id: &str) -> Result<Vec<u8>, LibraryError> {
+        let image = self.image(id)?;
+        let file = std::fs::File::open(&image)
+            .map_err(|error| LibraryError::Io(format!("{}: {error}", image.display())))?;
+        let pixels = files::decode_managed_png(file, id)?;
+        files::encode_clean_png(&pixels)
+    }
+
     pub(crate) fn get(&self, id: &str) -> Result<Shown, LibraryError> {
         let guard = self.index()?;
         let conn = guard.as_ref().expect("opened above");
@@ -470,6 +479,28 @@ pub(crate) mod tests {
         let shown = library.get(&work.id).unwrap();
         assert_eq!(shown.work, work);
         assert_eq!(library.pixels(&work.id).unwrap().pixel(0, 0), &[7, 0, 0]);
+    }
+
+    #[test]
+    fn clean_png_uses_the_correct_managed_work_without_altering_its_file() {
+        let root = tempfile::tempdir().unwrap();
+        let library = Library::new(root.path().join("data"));
+        let mut draft = new_work("private text", 7);
+        draft.image = Pixels::new(2, 1, 1, vec![64, 255]).unwrap();
+        let work = library.add(draft).unwrap();
+        let image = library.image(&work.id).unwrap();
+        let before = std::fs::read(&image).unwrap();
+        let clean = library.clean_png(&work.id).unwrap();
+        let (pixels, shared_text) = files::decode_png(&clean).unwrap();
+        assert_eq!((pixels.width, pixels.height, pixels.channels), (2, 1, 1));
+        assert_eq!(pixels.data, [64, 255]);
+        assert!(shared_text.is_empty());
+        assert_eq!(std::fs::read(&image).unwrap(), before);
+        assert!(matches!(library.clean_png("missing"), Err(LibraryError::NotFound(_))));
+
+        let different = library.add(new_work("different work", 8)).unwrap();
+        std::fs::copy(library.image(&different.id).unwrap(), &image).unwrap();
+        assert!(matches!(library.clean_png(&work.id), Err(LibraryError::NotPicture(_))));
     }
 
     #[test]

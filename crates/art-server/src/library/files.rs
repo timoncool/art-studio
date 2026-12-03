@@ -60,6 +60,29 @@ pub(super) const SHARED_KEYWORD: &str = "parameters";
 
 /// Both text chunks go before the image data: readers of other programs stop collecting text there.
 pub(super) fn encode_png(image: &Pixels, shared_text: &str, embedded: &Value) -> Result<Vec<u8>, LibraryError> {
+    encode_png_with_metadata(image, Some((shared_text, embedded)))
+}
+
+pub(super) fn encode_clean_png(image: &Pixels) -> Result<Vec<u8>, LibraryError> {
+    if !matches!(image.channels, 1 | 3 | 4) {
+        return Err(LibraryError::Image("clean PNG requires grayscale, RGB or RGBA pixels".into()));
+    }
+    let size = (image.width as usize)
+        .checked_mul(image.height as usize)
+        .and_then(|area| area.checked_mul(image.channels as usize));
+    if !matches!(size, Some(1..=DECODED_MAX_BYTES)) {
+        return Err(LibraryError::Image("clean PNG dimensions are empty or too large".into()));
+    }
+    if size != Some(image.data.len()) {
+        return Err(LibraryError::Image("clean PNG pixel length does not match its dimensions".into()));
+    }
+    encode_png_with_metadata(image, None)
+}
+
+fn encode_png_with_metadata(
+    image: &Pixels,
+    metadata: Option<(&str, &Value)>,
+) -> Result<Vec<u8>, LibraryError> {
     let color = match image.channels {
         1 => png::ColorType::Grayscale,
         3 => png::ColorType::Rgb,
@@ -70,8 +93,10 @@ pub(super) fn encode_png(image: &Pixels, shared_text: &str, embedded: &Value) ->
     let mut encoder = png::Encoder::new(&mut bytes, image.width, image.height);
     encoder.set_color(color);
     encoder.set_depth(png::BitDepth::Eight);
-    encoder.add_itxt_chunk(SHARED_KEYWORD.to_string(), shared_text.to_string()).map_err(|error| LibraryError::Image(error.to_string()))?;
-    encoder.add_itxt_chunk(RECIPE_KEYWORD.to_string(), embedded.to_string()).map_err(|error| LibraryError::Image(error.to_string()))?;
+    if let Some((shared_text, embedded)) = metadata {
+        encoder.add_itxt_chunk(SHARED_KEYWORD.to_string(), shared_text.to_string()).map_err(|error| LibraryError::Image(error.to_string()))?;
+        encoder.add_itxt_chunk(RECIPE_KEYWORD.to_string(), embedded.to_string()).map_err(|error| LibraryError::Image(error.to_string()))?;
+    }
     let mut writer = encoder.write_header().map_err(|error| LibraryError::Image(error.to_string()))?;
     writer.write_image_data(&image.data).map_err(|error| LibraryError::Image(error.to_string()))?;
     writer.finish().map_err(|error| LibraryError::Image(error.to_string()))?;
@@ -216,6 +241,57 @@ fn decode_png_reader(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clean_png_preserves_grayscale_rgb_and_rgba_pixels_without_text() {
+        for (channels, data) in [
+            (1, vec![64, 255]),
+            (3, vec![17, 42, 91, 200, 50, 1]),
+            (4, vec![17, 42, 91, 0, 200, 50, 1, 127]),
+        ] {
+            let pixels = Pixels::new(2, 1, channels, data).unwrap();
+            let bytes = encode_clean_png(&pixels).unwrap();
+            let (decoded, _) = decode_png(&bytes).unwrap();
+            assert_eq!((decoded.width, decoded.height, decoded.channels), (2, 1, channels));
+            assert_eq!(decoded.data, pixels.data);
+
+            let mut reader = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().unwrap();
+            reader.finish().unwrap();
+            let info = reader.info();
+            assert!(info.utf8_text.is_empty());
+            assert!(info.uncompressed_latin1_text.is_empty());
+            assert!(info.compressed_latin1_text.is_empty());
+        }
+    }
+
+    #[test]
+    fn recorded_png_preserves_both_original_text_chunks() {
+        let pixels = Pixels::filled(1, 1, 4, 255);
+        let shared_text = "A red kite\nSteps: 20";
+        let recipe = json!({ "id": "work-1", "recipe": { "prompt": "Рыжий кот" } });
+        let bytes = encode_png(&pixels, shared_text, &recipe).unwrap();
+        let reader = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().unwrap();
+        let chunks = &reader.info().utf8_text;
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks[0].keyword, SHARED_KEYWORD);
+        assert_eq!(chunks[0].get_text().unwrap(), shared_text);
+        assert_eq!(chunks[1].keyword, RECIPE_KEYWORD);
+        assert_eq!(chunks[1].get_text().unwrap(), recipe.to_string());
+    }
+
+    #[test]
+    fn clean_png_refuses_invalid_or_oversized_pixels() {
+        for (width, height, channels, data, expected) in [
+            (1, 1, 2, vec![0, 0], "clean PNG requires grayscale, RGB or RGBA pixels"),
+            (0, 1, 4, vec![], "clean PNG dimensions are empty or too large"),
+            (16_384, 8_193, 4, vec![], "clean PNG dimensions are empty or too large"),
+            (u32::MAX, u32::MAX, 4, vec![], "clean PNG dimensions are empty or too large"),
+            (1, 1, 4, vec![0; 3], "clean PNG pixel length does not match its dimensions"),
+        ] {
+            let pixels = Pixels { width, height, channels, data };
+            assert!(matches!(encode_clean_png(&pixels), Err(LibraryError::Image(detail)) if detail == expected));
+        }
+    }
 
     #[test]
     fn a_slug_keeps_the_words_of_any_script_and_drops_the_rest() {
