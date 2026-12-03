@@ -2,6 +2,7 @@ import { BASE, WINDOW_ID } from "./api";
 import type { UpscaleRequest } from "../components/upscale/upscaleState";
 import type { TimingStep } from "./runPeak";
 import type { GridOrder, GridPlan, GridSummary, GridView } from "./grids";
+import type { Role } from "./families";
 
 /** What a model family can do through its engine: the zero value can do nothing. */
 export type Caps = {
@@ -13,9 +14,19 @@ export type Caps = {
   lora: boolean; negative_prompt: boolean; preview: boolean; cancel: boolean; upscale: boolean;
 };
 export type SizeRule = { min_side: number; max_side: number; multiple: number; max_pixels: number };
+export type MissingModelPart = {
+  slot: string;
+  label: string;
+  role: Role;
+  requirement: "required" | "one_of" | "optional";
+  reason: "missing_file" | "unrecognised" | "saved_choice_unavailable" | "no_catalogue_file";
+  download: { family: string; quant: string; only: [string]; bytes: number } | null;
+};
 export type ModelCard = {
   id: string; name: string; engine: string; engine_name: string; family: string; place: "local" | "cloud";
   unavailable: { code: string; detail: string } | null;
+  /** Missing parts of the effective quantization on this card. Older services omit this field. */
+  model_parts?: { quant: string; missing: MissingModelPart[] };
   /** Ids of the downloads (components of /setup/status) the model consists of. */
   components: string[];
   caps: Caps;

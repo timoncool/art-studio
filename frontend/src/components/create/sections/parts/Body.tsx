@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Download } from "lucide-react";
 import { api, SELECTION_CHANGED, slot, type Selection } from "../../../../lib/api";
-import { art, type ModelCard } from "../../../../lib/art";
+import { art, type MissingModelPart, type ModelCard } from "../../../../lib/art";
 import { fmtBytes } from "../../../../lib/format";
 import type { FamilyView, PartFile } from "../../../../lib/families";
 import { absent, engineBytes, engineNeed, familyOf, fitOf, leastGb, slotChoices, sumBytes, wantedOf } from "../../../models/familiesLogic";
@@ -10,6 +10,7 @@ import { useFamilies } from "../../../models/familiesStore";
 import { CatalogueState, PartsList } from "../../../models/FamilyBits";
 import StatusLine from "../../../models/StatusLine";
 import { useCreate } from "../../createStore";
+import { unavailableKey } from "../../modelDownload";
 
 function partChoicesOf(family: FamilyView) {
   return slotChoices(family).map((choice) => ({
@@ -23,6 +24,8 @@ const isPickable = (file: PartFile): file is PartFile & { selection_id: string }
   !!file.selection_id && /^part:[a-f0-9]{64}$/.test(file.selection_id)
   && (file.presence === "installed" || file.presence === "outdated");
 
+type SlotChange = "pending" | "failed" | { value: string; previousDiagnostics: ModelCard["model_parts"] };
+
 let modelRead = 0;
 async function refreshModelCards() {
   if (!useCreate.getState().loaded) return;
@@ -31,12 +34,41 @@ async function refreshModelCards() {
   if (request === modelRead) useCreate.setState({ models });
 }
 
-function PartPickers({ family, files, engine }: { family: FamilyView; files: PartFile[]; engine: number }) {
+function MissingParts({ parts }: { parts: NonNullable<ModelCard["model_parts"]> }) {
+  const { t } = useTranslation();
+  const id = useId();
+  const required = parts.missing.filter((part) => part.requirement !== "optional");
+  const optional = parts.missing.filter((part) => part.requirement === "optional");
+  const rows = (items: MissingModelPart[], heading: "diagnosisRequired" | "diagnosisOptional") => items.length > 0 && (
+    <section className="fm-section" aria-labelledby={`${id}-${heading}`}>
+      <h4 className="cr-note" id={`${id}-${heading}`}>{t(`create.parts.${heading}`)}</h4>
+      {items.some((part) => part.requirement === "one_of") && <p className="cr-note">{t("create.parts.diagnosisOneOf")}</p>}
+      <ul className="fm-parts">
+        {items.map((part) => (
+          <li key={part.slot} className="absent">{t(`create.parts.diagnosisReason.${part.reason}`, { name: part.label })}</li>
+        ))}
+      </ul>
+    </section>
+  );
+  return (
+    <>
+      <p className="cr-note">{t("create.parts.diagnosisQuant", { quant: parts.quant })}</p>
+      {rows(required, "diagnosisRequired")}
+      {rows(optional, "diagnosisOptional")}
+    </>
+  );
+}
+
+function PartPickers({ family, catalogue, diagnostics }: {
+  family: FamilyView;
+  catalogue?: { files: PartFile[]; engine: number };
+  diagnostics?: ModelCard["model_parts"];
+}) {
   const { t } = useTranslation();
   const id = useId();
   const [selection, setSelection] = useState<Selection>();
   const [readFailed, setReadFailed] = useState(false);
-  const [changes, setChanges] = useState<Record<string, "pending" | "failed" | undefined>>({});
+  const [changes, setChanges] = useState<Record<string, SlotChange | undefined>>({});
   const mounted = useRef(false);
 
   useEffect(() => {
@@ -68,7 +100,7 @@ function PartPickers({ family, files, engine }: { family: FamilyView; files: Par
       if (mounted.current) {
         // A POST reply updates only its own slot. A newer GET reconciles the full selection.
         setSelection((before) => ({ ...before, [key]: slot(saved, key) }));
-        setChanges((before) => ({ ...before, [key]: undefined }));
+        setChanges((before) => ({ ...before, [key]: { value, previousDiagnostics: diagnostics } }));
       }
       void refreshModelCards().catch(() => undefined);
     } catch {
@@ -78,24 +110,27 @@ function PartPickers({ family, files, engine }: { family: FamilyView; files: Par
 
   const slots = family.slots.map((part) => {
     const key = `part.${family.id}.${part.slot}`;
-    const choices = part.choices.filter(isPickable);
     const value = slot(selection, key) ?? "auto";
     const explicit = value !== "auto";
+    const change = changes[key];
+    const savedSinceDiagnosis = typeof change === "object" && change.value === value && change.previousDiagnostics === diagnostics;
+    const savedMissing = !savedSinceDiagnosis && diagnostics?.missing.some((one) => one.slot === part.slot && one.reason === "saved_choice_unavailable");
+    const choices = part.choices.filter(isPickable).filter((file) => !savedMissing || file.selection_id !== value);
     const picked = explicit ? choices.find((file) => file.selection_id === value) : undefined;
-    return { part, key, choices, value, explicit, picked };
+    return { part, key, choices, value, explicit, picked, status: typeof change === "string" ? change : undefined };
   });
   const manual = slots.filter((one) => one.explicit);
   const isManual = (slotId: string | null) => manual.some(({ part }) => part.slot === slotId);
-  const shown = files.filter((file) => !isManual(file.slot)).concat(manual.flatMap(({ picked }) => picked ? [picked] : []));
+  const shown = catalogue ? catalogue.files.filter((file) => !isManual(file.slot)).concat(manual.flatMap(({ picked }) => picked ? [picked] : [])) : [];
   const missing = absent(shown);
-  const skipPinned = files.some((file) => file.presence === "missing" && isManual(file.slot));
-  const legacy = partChoicesOf(family).filter((choice) => !slots.some(({ part, choices, explicit }) =>
-    part.slot === choice.slot && (choices.length > 0 || explicit)));
+  const skipPinned = catalogue?.files.some((file) => file.presence === "missing" && isManual(file.slot));
+  const legacy = catalogue ? partChoicesOf(family).filter((choice) => !slots.some(({ part, choices, explicit }) =>
+    part.slot === choice.slot && (choices.length > 0 || explicit))) : [];
 
   return (
     <>
-      <PartsList files={shown} />
-      {family.blocking.filter((part) => !isManual(part.slot)).map((part) => (
+      {catalogue && <PartsList files={shown} />}
+      {catalogue && family.blocking.filter((part) => !isManual(part.slot)).map((part) => (
         <p key={part.slot} className="cr-note bad">{t("create.parts.problem", { text: part.text })}</p>
       ))}
       {legacy.map((choice) => (
@@ -107,16 +142,15 @@ function PartPickers({ family, files, engine }: { family: FamilyView; files: Par
       {!selection && !readFailed && slots.some(({ choices }) => choices.length > 0) && (
         <p className="cr-note" role="status">{t("create.parts.loading")}</p>
       )}
-      {selection && slots.filter(({ choices, explicit }) => choices.length > 0 || explicit).map(({ part, key, choices, value, explicit, picked }) => {
+      {selection && slots.filter(({ choices, explicit }) => choices.length > 0 || explicit).map(({ part, key, choices, value, explicit, picked, status }) => {
         const unavailable = explicit && !picked;
-        const change = changes[key];
         const fieldId = `${id}-${part.slot}`;
-        const description = unavailable || change ? `${fieldId}-status` : undefined;
+        const description = unavailable || status ? `${fieldId}-status` : undefined;
         return (
           <div key={key}>
             <label className="fm-fit-line" htmlFor={fieldId}>
               <span className="cr-muted">{part.label}</span>
-              <select id={fieldId} className="cr-input min-w-0" value={value} aria-describedby={description} disabled={change === "pending"}
+              <select id={fieldId} className="cr-input min-w-0" value={value} aria-describedby={description} disabled={status === "pending"}
                 onChange={(event) => { void save(key, event.target.value); }}>
                 <option value="auto">{t("create.parts.auto")}</option>
                 {unavailable && <option value={value} disabled>{t("create.parts.choiceMissingOption")}</option>}
@@ -126,16 +160,16 @@ function PartPickers({ family, files, engine }: { family: FamilyView; files: Par
             {description && (
               <div id={description} aria-live="polite">
                 {unavailable && <p className="cr-note bad">{t("create.parts.choiceMissing")}</p>}
-                {change === "pending" && <p className="cr-note">{t("create.parts.choiceSaving")}</p>}
-                {change === "failed" && <p className="cr-note bad">{t("create.parts.choiceFailed")}</p>}
+                {status === "pending" && <p className="cr-note">{t("create.parts.choiceSaving")}</p>}
+                {status === "failed" && <p className="cr-note bad">{t("create.parts.choiceFailed")}</p>}
               </div>
             )}
           </div>
         );
       })}
-      {missing.length > 0 && (
+      {catalogue && missing.length > 0 && (
         <button type="button" className="cr-chip" onClick={() => useFamilies.getState().askFamily(family.id, skipPinned ? missing.map((file) => file.id) : undefined, true)}>
-          <Download size={14} />{t("models.families.getAll", { size: fmtBytes(sumBytes(missing) + (skipPinned ? 0 : engine)) })}
+          <Download size={14} />{t("models.families.getAll", { size: fmtBytes(sumBytes(missing) + (skipPinned ? 0 : catalogue.engine)) })}
         </button>
       )}
     </>
@@ -150,17 +184,27 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
   const engine = useFamilies((s) => (family ? engineBytes(engineNeed(family, s.cards, s.components)) : 0));
   if (!model) return <p className="cr-note">{t("create.noModel")}</p>;
   if (model.place !== "local") return null;
-  if (!family) return phase === "ready" ? <p className="cr-note">{t("create.parts.unlisted", { name: model.name })}</p> : <CatalogueState />;
-  const wanted = wantedOf(family, null);
-  const gb = leastGb(family.memory_min_bytes);
+  const diagnostics = model.model_parts;
+  const code = model.unavailable?.code;
+  const engineReason = code?.startsWith("engine_") ? unavailableKey(code) : null;
+  if (!family && !diagnostics && !engineReason) {
+    return phase === "ready" ? <p className="cr-note">{t("create.parts.unlisted", { name: model.name })}</p> : <CatalogueState />;
+  }
+  const wanted = family && !diagnostics ? wantedOf(family, null) : null;
+  const variant = diagnostics ? family?.variants.find((one) => one.quant === diagnostics.quant) : wanted?.variant;
+  const gb = family ? leastGb(family.memory_min_bytes) : null;
   return (
     <div className="fm-fit">
       <CatalogueState />
-      <div className="fm-fit-line">
-        <StatusLine view={fitOf(family, wanted.variant)} />
-        {gb !== null && <span className="cr-muted">{t("models.families.memory", { gb })}</span>}
-      </div>
-      <PartPickers key={family.id} family={family} files={wanted.files} engine={engine} />
+      {family && (variant || wanted || gb !== null) && (
+        <div className="fm-fit-line">
+          {(variant || wanted) && <StatusLine view={fitOf(family, variant ?? null)} />}
+          {gb !== null && <span className="cr-muted">{t("models.families.memory", { gb })}</span>}
+        </div>
+      )}
+      {engineReason && <p className="cr-note bad">{t(engineReason)}</p>}
+      {diagnostics && <MissingParts parts={diagnostics} />}
+      {family && <PartPickers key={family.id} family={family} diagnostics={diagnostics} catalogue={wanted ? { files: wanted.files, engine } : undefined} />}
     </div>
   );
 }

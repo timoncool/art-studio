@@ -10,26 +10,23 @@ useFamilies.subscribe((state, before) => {
   if (state.overview !== before.overview) touchSections();
 });
 
-function missingSelectedSlots(family: NonNullable<ReturnType<typeof familyOf>>, model: ModelCard | undefined) {
-  const detail = model?.unavailable?.detail;
-  if (model?.unavailable?.code !== "not_installed" || !detail) return [];
-  const parts = new Set(detail.split(",").map((one) => one.trim()));
-  return family.slots.filter(({ slot }) => parts.has(`part.${family.id}.${slot}`));
-}
-
 /** /models decides whether a model can run: a part is named here only while that card says "not installed", never from the catalogue alone. */
 function problems(model: ModelCard | undefined): Problem[] {
+  if (!model || model.place !== "local" || !isNotInstalled(model)) return [];
+  if (model.model_parts) {
+    return model.model_parts.missing
+      .filter((part) => part.requirement !== "optional" || part.reason === "saved_choice_unavailable")
+      .map((part) => ({
+        id: "parts." + part.slot,
+        blocks: true,
+        words: { key: `create.parts.diagnosisReason.${part.reason}`, values: { name: part.label } },
+        fix: { words: { key: "create.layer.parts" }, run: () => openSection("parts") },
+      }));
+  }
   const { overview, cards, components } = useFamilies.getState();
-  const family = model && model.place === "local" && isNotInstalled(model) ? familyOf(overview, model.family) : null;
+  const family = familyOf(overview, model.family);
   if (!overview || !family) return [];
-  const selected = missingSelectedSlots(family, model);
-  const unavailable: Problem[] = selected.map(({ slot }) => ({
-    id: "parts." + slot,
-    blocks: true,
-    words: { key: "create.parts.choiceMissing" },
-    fix: { words: { key: "create.layer.parts" }, run: () => openSection("parts") },
-  }));
-  return unavailable.concat(stopsOf(family).filter((stop) => !selected.some(({ slot }) => slot === stop.slot)).map((stop) => {
+  return stopsOf(family).map((stop) => {
     const problem: Problem = { id: "parts." + stop.slot, blocks: true, words: { key: "create.parts.problem", values: { text: stop.text } } };
     const occupied = family.files.some((file) => file.slot === stop.slot && file.presence === "unrecognised");
     if (occupied && stop.ids.length === 0) return problem;
@@ -43,7 +40,7 @@ function problems(model: ModelCard | undefined): Problem[] {
         run: () => useFamilies.getState().askFamily(family.id, stop.ids.length === 0 ? undefined : stop.ids, true),
       },
     };
-  }));
+  });
 }
 
 export const section: Section = {
@@ -51,9 +48,11 @@ export const section: Section = {
   order: 25,
   contribute: (recipe: Recipe) => recipe,
   summary: (model): Words | null => {
+    if (model?.model_parts && model.place === "local") {
+      return model.model_parts.missing.length ? { key: "create.parts.diagnosisSummary" } : null;
+    }
     const family = familyOf(useFamilies.getState().overview, model?.family);
     if (!family) return null;
-    if (missingSelectedSlots(family, model).length > 0) return { key: "create.parts.choiceMissingOption" };
     if (family.files_total === 0) return null;
     const wanted = wantedOf(family, null);
     if (wanted.complete && family.blocking.length === 0) return { key: "create.parts.summaryDone", values: { count: wanted.total } };
