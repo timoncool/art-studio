@@ -1,4 +1,5 @@
 import type { Asset, ModelCard, Refusal } from "../../../../lib/art";
+import { exampleLoras } from "../../../models/modelsLogic";
 
 export const DEFAULT_WEIGHT = 0.75;
 export const WEIGHT_MIN = -4;
@@ -46,7 +47,18 @@ export function clampWeight(value: number): number {
   return Math.round(Math.min(WEIGHT_MAX, Math.max(WEIGHT_MIN, value)) * 100) / 100;
 }
 
-export const weightText = (weight: number): string => String(Math.round(weight * 100) / 100);
+export const weightText = (weight: number): string => String(weight);
+
+export function recommendedWeight(asset: Asset | undefined, familyWeight?: number): number {
+  if (asset) {
+    const name = asset.name.trim().toLocaleLowerCase();
+    for (const example of asset.examples) {
+      const own = exampleLoras(example).find((lora) => lora.name.toLocaleLowerCase() === name && lora.weight !== null);
+      if (own?.weight != null) return clampWeight(own.weight);
+    }
+  }
+  return familyWeight !== undefined && Number.isFinite(familyWeight) ? clampWeight(familyWeight) : DEFAULT_WEIGHT;
+}
 
 export function entryOf(asset: Asset, weight = DEFAULT_WEIGHT): Entry {
   return { asset: asset.id, name: asset.name, family: asset.family, base: asset.base, triggers: asset.triggers.map((one) => one.word), weight, enabled: true, autoOff: false };
@@ -135,7 +147,7 @@ const matches = (asset: Asset, text: string): boolean => {
   return needle === "" || [asset.name, asset.base ?? "", ...asset.triggers.map((one) => one.word)].some((part) => part.toLowerCase().includes(needle));
 };
 
-/** The picker's order: what the model takes first, the recent ones ahead, what it cannot take last and grey. */
+/** The picker's order: compatible LoRAs, with the recent ones ahead. */
 export function pickerItems(assets: Asset[], model: ModelCard | undefined, text: string, recent: string[]): Pick[] {
   return pickerGroups(assets, model, text, recent).flatMap((group) => group.picks);
 }
@@ -150,18 +162,18 @@ export function folderOf(asset: Asset): string {
 /** A run of the picker: the recent LoRAs, or the LoRAs of one folder. */
 export type Group = { id: string; recent: boolean; folder: string; picks: Pick[] };
 
-/** The picker's groups in the order they are walked: the recent ones first, then the folders; in each, what the model takes comes before what it cannot take. */
+/** The picker's groups in the order they are walked: the recent ones first, then the folders. */
 export function pickerGroups(assets: Asset[], model: ModelCard | undefined, text: string, recent: string[]): Group[] {
-  const picks: Pick[] = assets.filter((asset) => matches(asset, text)).map((asset) => ({ asset, fit: fitOf(model, asset.family) }));
-  const ordered = (list: Pick[], by: (a: Pick, b: Pick) => number) => [...list].sort((a, b) => Number(stops(a.fit)) - Number(stops(b.fit)) || by(a, b));
-  const byName = (a: Pick, b: Pick) => a.asset.name.localeCompare(b.asset.name);
+  const picks: Pick[] = assets.filter((asset) => fitOf(model, asset.family) === "ok" && matches(asset, text)).map((asset) => ({ asset, fit: "ok" }));
   const groups: Group[] = [];
   const recentPicks = recent.flatMap((id) => picks.filter((pick) => pick.asset.id === id));
-  if (recentPicks.length > 0) groups.push({ id: "recent", recent: true, folder: "", picks: ordered(recentPicks, (a, b) => recent.indexOf(a.asset.id) - recent.indexOf(b.asset.id)) });
+  if (recentPicks.length > 0) groups.push({ id: "recent", recent: true, folder: "", picks: recentPicks });
   const rest = picks.filter((pick) => !recent.includes(pick.asset.id));
-  const folders = [...new Set(rest.map((pick) => folderOf(pick.asset)))];
-  const folderGroups = folders.map((folder): Group => ({ id: `folder:${folder}`, recent: false, folder, picks: ordered(rest.filter((pick) => folderOf(pick.asset) === folder), byName) }));
-  folderGroups.sort((a, b) => Number(a.picks.every((pick) => stops(pick.fit))) - Number(b.picks.every((pick) => stops(pick.fit))) || a.folder.localeCompare(b.folder));
+  const folders = [...new Set(rest.map((pick) => folderOf(pick.asset)))].sort((a, b) => a.localeCompare(b));
+  const folderGroups = folders.map((folder): Group => ({
+    id: `folder:${folder}`, recent: false, folder,
+    picks: rest.filter((pick) => folderOf(pick.asset) === folder).sort((a, b) => a.asset.name.localeCompare(b.asset.name)),
+  }));
   return [...groups, ...folderGroups];
 }
 

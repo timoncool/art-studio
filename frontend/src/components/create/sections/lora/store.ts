@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import { art, type Asset, type ModelCard, type Recipe } from "../../../../lib/art";
+import { useFamilies } from "../../../models/familiesStore";
 import { touchSections, type SwitchChange, type SwitchLine } from "../../sections";
-import { clampWeight, DEFAULT_WEIGHT, entryOf, reconcile, refreshed, type Entry } from "./logic";
+import { clampWeight, DEFAULT_WEIGHT, entryOf, recommendedWeight, reconcile, refreshed, type Entry } from "./logic";
 
 const RECENT_KEY = "art-studio:lora-recent";
 const RECENT_KEPT = 12;
@@ -13,7 +14,7 @@ export type Phase = "idle" | "loading" | "ready" | "error";
 
 type State = {
   entries: Entry[];
-  /** The installed LoRAs of every family: what is grey in the picker needs them as much as what is not. */
+  /** The installed LoRAs of every family; saved rows still need their assets after a model switch. */
   assets: Asset[];
   phase: Phase;
   error: string | null;
@@ -40,7 +41,7 @@ type State = {
   dismiss: () => void;
   open: (quick: boolean) => void;
   close: () => void;
-  recall: (recipe: Recipe) => void;
+  recall: (recipe: Recipe, installed?: Asset[]) => void;
 };
 
 let noticeId = 0;
@@ -91,7 +92,8 @@ export const useLora = create<State>((set, get) => ({
   add: (asset) => {
     const recent = [asset.id, ...get().recent.filter((id) => id !== asset.id)].slice(0, RECENT_KEPT);
     try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch (problem) { console.warn("[lora] the recent LoRAs were not kept:", problem); }
-    set((state) => ({ recent, entries: state.entries.some((entry) => entry.asset === asset.id) ? state.entries : [...state.entries, entryOf(asset)] }));
+    const family = useFamilies.getState().overview?.families.find((one) => one.id === asset.family);
+    set((state) => ({ recent, entries: state.entries.some((entry) => entry.asset === asset.id) ? state.entries : [...state.entries, entryOf(asset, recommendedWeight(asset, family?.lora_weight))] }));
   },
   toggle: (id) => set((state) => ({ entries: patch(state.entries, id, (entry) => ({ ...entry, enabled: !entry.enabled, autoOff: false })) })),
   setWeight: (id, weight) => set((state) => ({ entries: patch(state.entries, id, (entry) => ({ ...entry, weight: clampWeight(weight) })) })),
@@ -156,12 +158,17 @@ export const useLora = create<State>((set, get) => ({
     });
   },
   dismiss: () => set({ notice: null }),
-  open: (quick) => set({ picker: { quick } }),
+  open: (quick) => {
+    set({ picker: { quick } });
+    if (useFamilies.getState().phase === "idle") void useFamilies.getState().load();
+  },
   close: () => set({ picker: null }),
-  recall: (recipe) => {
-    const known = get().assets;
+  recall: (recipe, installed) => {
+    const cached = get().assets;
+    const known = installed?.length ? [...cached.filter((asset) => !installed.some((one) => one.id === asset.id)), ...installed] : cached;
     const asked = recipe.loras ? recipe.loras : [];
     set({
+      assets: known,
       notice: null,
       entries: asked.map((ref) => {
         const asset = known.find((one) => one.id === ref.asset);

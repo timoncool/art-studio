@@ -1,10 +1,21 @@
+import { act, createElement, Fragment } from "react";
+import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { art, type Asset, type ModelCard, type Recipe } from "../src/lib/art";
+import type { Overview } from "../src/lib/families";
+import { useCreate } from "../src/components/create/createStore";
 import { contributed, problemsOf, recallSections, SECTIONS } from "../src/components/create/sections";
+import Body from "../src/components/create/sections/lora/Body";
 import { entryOf, fitOf, folderOf, groupJump, hasWord, pickerGroups, pickerItems, reconcile, withoutWord, withTriggers } from "../src/components/create/sections/lora/logic";
+import Picker from "../src/components/create/sections/lora/Picker";
 import { useLora } from "../src/components/create/sections/lora/store";
+import { useFamilies } from "../src/components/models/familiesStore";
+import en from "../src/locales/en.json";
+import "../src/lib/i18n";
 
 vi.mock("../src/components/create/sections/lora/watch", () => ({ start: vi.fn() }));
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const model = (id: string, family: string, lora = true): ModelCard => ({
   id, name: id, engine: "mock", engine_name: "Mock", family, place: "local", unavailable: null, components: [],
@@ -29,6 +40,7 @@ const section = SECTIONS.find((one) => one.id === "lora");
 if (!section) throw new Error("the LoRA section is not found in the sections folder");
 
 beforeEach(() => {
+  useFamilies.setState({ phase: "ready" });
   useLora.setState({ entries: [], assets: [detail, style, other, unknown], phase: "ready", error: null, notice: null, recent: [], picker: null, modelKey: null });
 });
 
@@ -268,12 +280,12 @@ describe("what is removed can be taken back", () => {
 });
 
 describe("the picker's list", () => {
-  it("puts what the model takes first with the recent ones ahead, and the others last", () => {
+  it("lists only the model's family, with compatible recent ones ahead", () => {
     const names = (recent: string[], text = "") => pickerItems([other, detail, style, unknown], krea, text, recent).map((pick) => [pick.asset.id, pick.fit]);
-    expect(names([])).toEqual([["detail", "ok"], ["style", "ok"], ["unknown", "unknown"], ["other", "wrong_family"]]);
-    expect(names(["style"]).map(([id]) => id)).toEqual(["style", "detail", "unknown", "other"]);
+    expect(names([])).toEqual([["detail", "ok"], ["style", "ok"]]);
+    expect(names(["other", "style"]).map(([id]) => id)).toEqual(["style", "detail"]);
     expect(names([], "inkwash")).toEqual([["style", "ok"]]);
-    expect(pickerItems([detail], plain, "", [])[0].fit).toBe("unsupported");
+    expect(pickerItems([detail], plain, "", [])).toEqual([]);
   });
 
   it("groups by folder under a labelled recent group and walks the groups", () => {
@@ -286,14 +298,60 @@ describe("the picker's list", () => {
       ["recent", true, ["style"]],
       ["folder:", false, ["loose"]],
       ["folder:krea2", false, ["detail"]],
-      ["folder:other", false, ["unknown"]],
-      ["folder:flux3", false, ["other"]],
     ]);
     expect(groupJump(groups, 0, 1)).toBe(1);
-    expect(groupJump(groups, 2, 1)).toBe(3);
-    expect(groupJump(groups, 3, -1)).toBe(2);
+    expect(groupJump(groups, 1, 1)).toBe(2);
+    expect(groupJump(groups, 2, -1)).toBe(1);
     expect(groupJump(groups, 0, -1)).toBe(0);
-    expect(groupJump(groups, 4, 1)).toBe(4);
+    expect(groupJump(groups, 2, 1)).toBe(2);
+  });
+
+  it("keeps a saved stack row visible after a base switch and after its file disappears", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    function Form() {
+      const picked = useCreate((s) => s.models.find((card) => card.id === s.modelId));
+      return createElement(Fragment, null, createElement(Body, { model: picked }), createElement(Picker, { quick: true }));
+    }
+    const choices = () => [...host.querySelectorAll('[role="option"] b')].map((one) => one.textContent);
+    const stack = () => host.querySelector(".lr-stack")?.textContent;
+    try {
+      useCreate.setState({ models: [krea, flux], modelId: krea.id });
+      useLora.getState().recall({ model: krea.id, loras: [{ asset: detail.id, weight: 0.64 }] });
+      await act(async () => root.render(createElement(Form)));
+      expect(choices()).toEqual(["Detail", "Style"]);
+      act(() => useCreate.getState().set({ modelId: flux.id }));
+      expect(choices()).toEqual(["Other"]);
+      expect(stack()).toContain(en.lora.badge.incompatible);
+      expect(useLora.getState().entries[0]).toMatchObject({ asset: detail.id, weight: 0.64, enabled: false });
+      act(() => useCreate.getState().set({ modelId: krea.id }));
+      expect(choices()).toEqual(["Detail", "Style"]);
+      expect(useLora.getState().entries[0].enabled).toBe(true);
+      act(() => useLora.setState({ assets: [style, other] }));
+      expect(choices()).toEqual(["Style"]);
+      expect(stack()).toContain(en.lora.badge.missing);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
+  it("starts new rows at the item, family, or fallback weight in that order", () => {
+    const overview = useFamilies.getState().overview;
+    const own: Asset = { ...detail, examples: [{
+      n: 0, url: "https://example.test/example.png", prompt: null, negative: null, width: null, height: null, adult_level: 0,
+      params: { loras: [{ name: "Style", weight: 2 }, { name: "Detail", weight: 0.52 }] },
+    }] };
+    try {
+      useFamilies.setState({ overview: { families: [{ id: krea.family, lora_weight: 1.5 }] } as Overview });
+      useLora.getState().add(own);
+      useLora.getState().add(style);
+      useLora.getState().add(other);
+      expect(useLora.getState().entries.map((one) => one.weight)).toEqual([0.52, 1.5, 0.75]);
+    } finally {
+      useFamilies.setState({ overview });
+    }
   });
 
   it("reads the stand of a LoRA to a model as the service does", () => {

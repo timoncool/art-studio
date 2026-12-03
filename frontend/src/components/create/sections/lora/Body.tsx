@@ -5,12 +5,13 @@ import type { Asset, ModelCard } from "../../../../lib/art";
 import { fmtBytes } from "../../../../lib/format";
 import { useKeymap, withKey } from "../../../../lib/keyStore";
 import Cover from "../../../models/Cover";
+import { useFamilies } from "../../../models/familiesStore";
 import { blurRadius } from "../../../models/modelsLogic";
 import { useModels } from "../../../models/modelsStore";
 import { useCreate } from "../../createStore";
 import { coverOf } from "./cover";
 import { shownOf } from "../../taskViews";
-import { clampWeight, DEFAULT_WEIGHT, enabledOf, fitOf, hasWord, refusalOf, stops, triggersOf, weightText, withoutWord, withTriggers, type Entry, type Heard } from "./logic";
+import { enabledOf, fitOf, hasWord, recommendedWeight, refusalOf, stops, triggersOf, weightText, withoutWord, withTriggers, type Entry, type Heard } from "./logic";
 import { useLora } from "./store";
 import CompareButton from "../grid/CompareButton";
 import "./lora.css";
@@ -18,7 +19,7 @@ import "./lora.css";
 const SLIDER_MIN = -2;
 const SLIDER_MAX = 2;
 
-function Weight({ entry }: { entry: Entry }) {
+function Weight({ entry, asset }: { entry: Entry; asset: Asset | undefined }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<string | null>(null);
   const setWeight = useLora((s) => s.setWeight);
@@ -26,7 +27,9 @@ function Weight({ entry }: { entry: Entry }) {
     if (draft !== null && draft.trim() !== "" && Number.isFinite(Number(draft))) setWeight(entry.asset, Number(draft));
     setDraft(null);
   };
-  const atDefault = entry.weight === DEFAULT_WEIGHT;
+  const familyWeight = useFamilies((s) => s.overview?.families.find((one) => one.id === entry.family)?.lora_weight);
+  const recommended = recommendedWeight(asset, familyWeight);
+  const atDefault = entry.weight === recommended;
   return (
     <div className="lr-weight">
       <input type="range" min={SLIDER_MIN} max={SLIDER_MAX} step={0.05} value={Math.min(SLIDER_MAX, Math.max(SLIDER_MIN, entry.weight))}
@@ -34,8 +37,8 @@ function Weight({ entry }: { entry: Entry }) {
       <input type="number" className="cr-input mono lr-number" min={-4} max={4} step={0.05} value={draft === null ? weightText(entry.weight) : draft}
         aria-label={t("lora.weight")} onChange={(event) => setDraft(event.target.value)} onBlur={commit}
         onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commit(); } }} />
-      <button type="button" className={`cr-chip lr-reco${atDefault ? " on" : ""}`} aria-pressed={atDefault} title={t("lora.defaultWeightHint")} onClick={() => setWeight(entry.asset, clampWeight(DEFAULT_WEIGHT))}>
-        <RotateCcw size={12} />{t("lora.defaultWeight", { value: weightText(DEFAULT_WEIGHT) })}
+      <button type="button" className={`cr-chip lr-reco${atDefault ? " on" : ""}`} aria-pressed={atDefault} title={t("lora.defaultWeightHint")} onClick={() => setWeight(entry.asset, recommended)}>
+        <RotateCcw size={12} />{t("lora.defaultWeight", { value: weightText(recommended) })}
       </button>
       <CompareButton what="lora_weight" asset={entry.asset} name={`${t("lora.weight")} · ${entry.name}`} />
     </div>
@@ -91,7 +94,7 @@ function EntryCard({ entry, model, asset, ready, refusal }: { entry: Entry; mode
         <button type="button" className="cr-icon lr-x" title={t("lora.remove", { name: entry.name })} aria-label={t("lora.remove", { name: entry.name })} onClick={() => remove(entry.asset)}><X size={14} /></button>
       </div>
       {refusal !== null && <p className="lr-reason bad" role="alert">{refusal}</p>}
-      <Weight entry={entry} />
+      <Weight entry={entry} asset={asset} />
       <div className="lr-scope">
         <span className="cr-seg" role="group" aria-label={t("lora.scopeLabel")}>
           <button type="button" className="on" aria-pressed="true">{t("lora.scope.whole")}</button>
