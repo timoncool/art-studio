@@ -5,6 +5,7 @@ members = [
     "crates/art-engine-mock",
     "crates/art-engine-sdcpp",
     "crates/art-engine-testkit",
+    "crates/art-plugin-animation",
     "crates/art-server",
 ]
 # The Tauri shell and the LoRA trainer are build units of their own.
