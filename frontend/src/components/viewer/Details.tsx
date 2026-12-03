@@ -131,10 +131,15 @@ export type DetailsProps = {
   /** The place of the picture among the variants of its batch, 1-based. */
   variant: { n: number; total: number } | null;
   actions?: (item: LightboxItem) => ReactNode;
+  dockHandle?: {
+    onDock: (side: "left" | "right") => void;
+    onDrop: (startX: number, endX: number) => void;
+  };
 };
 
-export default function Details({ item, compared, info, variant, actions }: DetailsProps) {
+export default function Details({ item, compared, info, variant, actions, dockHandle }: DetailsProps) {
   const { t, i18n } = useTranslation();
+  const drag = useRef<{ id: number; startX: number } | null>(null);
   const readError = item.remote ? null : info.error;
   const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" });
   const number = new Intl.NumberFormat(i18n.language);
@@ -150,6 +155,36 @@ export default function Details({ item, compared, info, variant, actions }: Deta
   const parent = !item.remote && info.work?.id === item.id ? info.work.parent : undefined;
   return (
     <aside className="lx-panel" aria-label={t("viewer.parameters")}>
+      <h2
+        className={dockHandle ? "lx-label lx-dock-handle" : "lx-label lx-panel-heading"}
+        tabIndex={dockHandle ? 0 : undefined}
+        aria-keyshortcuts={dockHandle ? "ArrowLeft ArrowRight" : undefined}
+        onKeyDown={dockHandle && ((event) => {
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+          event.preventDefault();
+          event.stopPropagation();
+          dockHandle.onDock(event.key === "ArrowLeft" ? "left" : "right");
+        })}
+        onPointerDown={dockHandle && ((event) => {
+          if (event.button !== 0 || drag.current !== null) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = { id: event.pointerId, startX: event.clientX };
+        })}
+        onPointerUp={dockHandle && ((event) => {
+          const started = drag.current;
+          if (!started || started.id !== event.pointerId) return;
+          drag.current = null;
+          if (Math.abs(event.clientX - started.startX) >= 6) {
+            dockHandle.onDrop(started.startX, event.clientX);
+          }
+        })}
+        onPointerCancel={dockHandle && ((event) => {
+          if (drag.current?.id === event.pointerId) drag.current = null;
+        })}
+        onLostPointerCapture={dockHandle && ((event) => {
+          if (drag.current?.id === event.pointerId) drag.current = null;
+        })}
+      >{t("viewer.parameters")}</h2>
       {variant && variant.total > 1 && <p className="lx-note">{t("viewer.variant", { n: variant.n, total: variant.total })}</p>}
       {compared && (
         <>

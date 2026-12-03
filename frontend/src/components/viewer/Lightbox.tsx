@@ -290,6 +290,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   const slideshowButton = useRef<HTMLButtonElement>(null);
   const [narrow, setNarrow] = useState(() => window.matchMedia(DETAILS_OVERLAY).matches);
   const [widePanel, setWidePanel] = useState(true);
+  const [dock, setDock] = useState<"left" | "right">("right");
   const [narrowPanel, setNarrowPanel] = useState(false);
   const panel = narrow ? narrowPanel : widePanel;
   const [full, setFull] = useState(false);
@@ -357,8 +358,12 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   useEscapeLayer(() => {
     setPlayingFrom(null);
     if (document.fullscreenElement === root.current) toggleFull();
-    else if (compare) setCompare(false);
-    else onClose();
+    else if (compare) {
+      if (root.current?.querySelector(".lx-stage > .lx-cmp")?.contains(document.activeElement)) {
+        compareButton.current?.focus({ preventScroll: true });
+      }
+      setCompare(false);
+    } else onClose();
   });
 
   useEffect(() => {
@@ -549,7 +554,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
     : say;
   const refuse = (reason: string) => (event: { preventDefault: () => void }) => { event.preventDefault(); setSay(reason); };
   return createPortal(
-    <div ref={root} className={`lx-overlay${panel ? " with-panel" : ""}`} role="dialog" aria-modal="true" aria-label={item.prompt || t("viewer.title")} tabIndex={-1}>
+    <div ref={root} className={`lx-overlay${panel ? " with-panel" : ""}${!narrow && dock === "left" ? " lx-dock-left" : ""}`} role="dialog" aria-modal="true" aria-label={item.prompt || t("viewer.title")} tabIndex={-1}>
       <div className="lx-column">
         {feedback}
         <div className="lx-stage">
@@ -614,7 +619,18 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
         </div>
         {strip && items.length > 1 && <Filmstrip items={items} current={item.id} onPick={selectFrame} />}
       </div>
-      {panel && <Details key={item.id} item={item} compared={compared} info={info} variant={variant} actions={actions} />}
+      {panel && <Details key={item.id} item={item} compared={compared} info={info} variant={variant} actions={actions}
+        dockHandle={narrow ? undefined : {
+          onDock: setDock,
+          onDrop: (startX, endX) => {
+            if (!root.current) return;
+            const { left, width } = root.current.getBoundingClientRect();
+            const midpoint = left + width / 2;
+            if (startX >= midpoint && endX < midpoint) setDock("left");
+            if (startX <= midpoint && endX > midpoint) setDock("right");
+          },
+        }}
+      />}
     </div>,
     document.body,
   );
