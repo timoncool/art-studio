@@ -26,7 +26,12 @@ const LARGE_OUTPUT_PIXELS = 50_000_000;
 type Scale = keyof typeof FACTORS | "width" | "size";
 const numberOf = (words: string) => words.trim() ? Number(words) : NaN;
 
-export default function UpscalePopover({ workId, models, initialModel, initialFactor = 2, restore, onSubmit, onClose }: Props) {
+export default function UpscalePopover(props: Props) {
+  const hasMatchingRestore = props.restore?.workId === props.workId;
+  return <UpscaleDialog key={JSON.stringify([props.workId, hasMatchingRestore])} {...props} />;
+}
+
+function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restore, onSubmit, onClose }: Props) {
   const { t, i18n } = useTranslation();
   const title = useId();
   const dialog = useRef<HTMLFormElement>(null);
@@ -34,7 +39,9 @@ export default function UpscalePopover({ workId, models, initialModel, initialFa
   const [read, setRead] = useState<SourceRead | null>(null);
   const [submission, setSubmission] = useState<Submission | null>(null);
   const ticket = useRef<object | null>(null);
-  const saved = restore?.draft;
+  const matchingRestore = restore?.workId === workId ? restore : undefined;
+  const mismatchedRestore = Boolean(restore && !matchingRestore);
+  const saved = matchingRestore?.draft;
   const savedScale = saved?.scale;
   const [mode, setMode] = useState<UpscaleDraft["mode"]>(saved?.mode ?? "fast");
   const [scale, setScale] = useState<Scale>(() => {
@@ -73,9 +80,9 @@ export default function UpscalePopover({ workId, models, initialModel, initialFa
   const refused = submission?.id === workId && submission.status === "refused";
   const card = models.find(({ id }) => id === selectedModel);
   const maxStrength = card?.maxStrength ?? 1;
-  const selectedStrength = restore ? strength : Math.min(strength, maxStrength);
-  const exceedsCurrentStrength = restore && mode !== "fast" && card && strength > maxStrength;
-  const missingSavedModel = Boolean(restore && selectedModel && !card);
+  const selectedStrength = matchingRestore ? strength : Math.min(strength, maxStrength);
+  const exceedsCurrentStrength = matchingRestore && mode !== "fast" && card && strength > maxStrength;
+  const missingSavedModel = Boolean(matchingRestore && selectedModel && !card);
   const draft: UpscaleDraft = {
     mode, model: card?.id ?? "", strength: selectedStrength, tile: numberOf(tile), overlap: numberOf(overlap),
     scale: scale === "width" ? { kind: "width", width: numberOf(width) }
@@ -91,6 +98,7 @@ export default function UpscalePopover({ workId, models, initialModel, initialFa
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const format = new Intl.NumberFormat(locale);
   const formatMegapixels = new Intl.NumberFormat(locale, { maximumFractionDigits: 6 });
+  const cannotSubmit = pending || mismatchedRestore || !plan || "error" in plan || Boolean(exceedsCurrentStrength);
   const close = () => { if (!ticket.current) onClose(); };
   useEscapeLayer(close);
 
@@ -115,7 +123,7 @@ export default function UpscalePopover({ workId, models, initialModel, initialFa
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!plan || "error" in plan || exceedsCurrentStrength || pending || ticket.current) return;
+    if (cannotSubmit || ticket.current) return;
     const sent = {};
     ticket.current = sent;
     setSubmission({ id: workId, status: "submitting" });
@@ -150,7 +158,8 @@ export default function UpscalePopover({ workId, models, initialModel, initialFa
             }}>{t("create.prompt.retry")}</button>
           </div>
         )}
-        {source && restore?.partial && <p role="status" className="upscale-note">{t("upscale.restorePartial")}</p>}
+        {mismatchedRestore && <p role="alert" className="upscale-feedback">{t("viewer.steps.cannotRepeat")}</p>}
+        {source && matchingRestore?.partial && <p role="status" className="upscale-note">{t("upscale.restorePartial")}</p>}
         {source && (
           <fieldset className="upscale-fields" disabled={pending}>
             <div className="upscale-pair">
@@ -231,7 +240,7 @@ export default function UpscalePopover({ workId, models, initialModel, initialFa
         {refused && <p role="alert" className="upscale-feedback">{t("upscale.refused")}</p>}
         <div data-resource-monitor-slot className="upscale-actions">
           <button type="button" className="cr-chip" disabled={pending} onClick={close}>{t("common.cancel")}</button>
-          <button type="submit" className="cr-main" disabled={pending || !plan || "error" in plan || Boolean(exceedsCurrentStrength)}>
+          <button type="submit" className="cr-main" disabled={cannotSubmit}>
             {pending && <Loader2 size={14} className="motion-safe:animate-spin" aria-hidden="true" />}
             {t(pending ? "upscale.submitting" : "upscale.enqueue")}
           </button>

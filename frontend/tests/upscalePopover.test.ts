@@ -2,6 +2,7 @@ import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import UpscalePopover from "../src/components/upscale/UpscalePopover";
+import { restoreUpscaleRecipe } from "../src/components/upscale/upscaleState";
 import { art, type Work } from "../src/lib/art";
 
 vi.mock("react-i18next", async (importOriginal) => ({
@@ -21,6 +22,12 @@ const work = (id: string, width = 101, height = 51): Work => ({
   origin: { engine: "test", engine_version: "1", model: "generator", family: "fixture", place: "local", seed: 1, settings: {} },
   timings: { load_ms: 0, steps_ms: 0, decode_ms: 0 },
 });
+
+const hugeRestore = restoreUpscaleRecipe({
+  kind: "image_upscale", source_work: "selected", mode: "huge", scale: { kind: "width", width: 404 },
+  options: { model: "saved-refiner", strength: 0.8, prompt: "Restore fine details" }, tile: 256, overlap: 32,
+});
+if (!hugeRestore) throw new Error("The Huge receipt fixture must be restorable");
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -79,6 +86,80 @@ describe("the advanced Upscale dialog", () => {
     expect(form().querySelector('[role="status"]')?.textContent).toBe(line);
     await act(async () => old.resolve(work("selected")));
     expect(form().querySelector('[role="status"]')?.textContent).toBe(line);
+  });
+
+  it("does not seed or submit a receipt after replacing its source with another pending work", async () => {
+    const old = deferred<Work>();
+    const next = deferred<Work>();
+    const read = vi.spyOn(art, "work").mockReturnValueOnce(old.promise).mockReturnValueOnce(next.promise);
+    const onSubmit = vi.fn<Props["onSubmit"]>();
+    const onClose = vi.fn();
+    await mount({ restore: hugeRestore, onSubmit, onClose });
+    await mount({ workId: "next", restore: hugeRestore, onSubmit, onClose });
+    expect(read.mock.calls).toEqual([["selected"], ["next"]]);
+    await act(async () => old.resolve(work("selected")));
+    expect(form().querySelector('[role="status"]')?.textContent).toBe("upscale.loading");
+    expect(enqueue().disabled).toBe(true);
+    act(() => { submit(); });
+
+    await act(async () => next.resolve(work("next", 201, 79)));
+    const [mode, scale] = form().querySelectorAll("select");
+    expect(mode.value).toBe("fast");
+    expect(scale.value).toBe("2");
+    expect(form().textContent).toContain("201 × 79 → 402 × 158");
+    expect(form().textContent).not.toContain("upscale.restorePartial");
+    expect(form().querySelector('[role="alert"]')?.textContent).toBe("viewer.steps.cannotRepeat");
+    expect(enqueue().disabled).toBe(true);
+    act(() => { submit(); });
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("restores a Huge receipt without substituting an unavailable model or clamping saved strength", async () => {
+    const read = vi.spyOn(art, "work").mockResolvedValue(work("selected"));
+    const result = deferred<boolean>();
+    const onSubmit = vi.fn<Props["onSubmit"]>().mockReturnValue(result.promise);
+    const onClose = vi.fn();
+    await mount({ restore: hugeRestore, models: [{ id: "available-refiner", name: "Refiner", maxStrength: 0.5 }], onSubmit, onClose });
+
+    expect(read).toHaveBeenCalledExactlyOnceWith("selected");
+    const [mode, scale, model] = form().querySelectorAll("select");
+    const [width, tile, overlap] = form().querySelectorAll<HTMLInputElement>('input[type="number"]');
+    const strength = form().querySelector<HTMLInputElement>('input[type="range"]')!;
+    expect([mode.value, scale.value, width.value, tile.value, overlap.value]).toEqual(["huge", "width", "404", "256", "32"]);
+    expect(model.value).toBe("saved-refiner");
+    expect(model.selectedOptions[0].disabled).toBe(true);
+    expect(strength.value).toBe("0.8");
+    expect(form().textContent).toContain("101 × 51 → 404 × 204");
+    expect(form().textContent).toContain("upscale.restorePartial");
+    expect(form().textContent).toContain("upscale.restoreMissingModel");
+    expect(enqueue().disabled).toBe(true);
+    act(() => { submit(); });
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    act(() => {
+      model.value = "available-refiner";
+      model.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(strength.value).toBe("0.8");
+    expect(form().textContent).toContain("upscale.restoreStrength");
+    expect(enqueue().disabled).toBe(true);
+    act(() => { submit(); });
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(strength, "0.45");
+      strength.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(enqueue().disabled).toBe(false);
+    act(() => { submit(); });
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({
+      kind: "image_upscale", source_work: "selected", mode: "huge", scale: { kind: "width", width: 404 },
+      options: { model: "available-refiner", strength: 0.45 }, tile: 256, overlap: 32,
+    }, { width: 404, height: 204 }, false);
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => result.resolve(true));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it("queues Fast once without a refiner and closes after acceptance", async () => {

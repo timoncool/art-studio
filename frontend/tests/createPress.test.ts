@@ -1,10 +1,15 @@
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { art, type ModelCard, type PromptStyle, type Recipe } from "../src/lib/art";
+import type { GridPlan } from "../src/lib/grids";
 import { useCreate, type TaskView } from "../src/components/create/createStore";
+import { usePlanAsk } from "../src/components/create/usePlanAsk";
 import { presetOf, useKept } from "../src/components/create/form/kept";
 import { PENDING_STYLE_GUIDANCE } from "../src/components/create/form/settings";
 import { repeatSettings } from "../src/components/create/launchActions";
 import { problemsOf } from "../src/components/create/sections";
+import { useGrid } from "../src/components/create/sections/grid/store";
 import { useStyle } from "../src/components/create/sections/style/store";
 import { applyPreset, applyRecipe, resetSettings, savePreset, setField, snapshot } from "../src/components/create/form/actions";
 
@@ -291,6 +296,75 @@ describe("press sends the prompt without its comments", () => {
     await useCreate.getState().press();
     expect(sent[0].prompt).toBe("the first picture");
   });
+});
+
+it("replans after editing and clearing retained Avoid", async () => {
+  function PlanProbe() {
+    usePlanAsk();
+    return null;
+  }
+
+  vi.useFakeTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const previousCreate = useCreate.getState();
+  const previousGrid = useGrid.getState();
+  const root = createRoot(document.createElement("div"));
+  const pending: Array<(plan: GridPlan) => void> = [];
+  const gridPlan = vi.spyOn(art, "gridPlan").mockImplementation(
+    () => new Promise((resolve) => { pending.push(resolve); }),
+  );
+  const normalPlan = vi.spyOn(art, "plan").mockImplementation(async (recipe) => ({
+    recipe, plan: { fit: "fits", vram_bytes: 0, ram_bytes: 0, seconds: null, strategy: "" },
+    problems: [], time_source: "unknown", time_stale: false,
+  }));
+  const plan: GridPlan = {
+    cells: 2, labels: [["8", "16"]], reset: [], seed: 1, seconds: 0, seconds_unknown: 2,
+    vram_bytes: 0, ram_bytes: 0, model_loads: 1, blocked: [],
+  };
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+  try {
+    useCreate.setState(useCreate.getInitialState(), true);
+    useGrid.setState(useGrid.getInitialState(), true);
+    useCreate.setState({ loaded: true, models: [card("m", false)], modelId: "m", prompt: "a sea", negative: "blur" });
+    useGrid.getState().add("value", "seed", ["8", "16"]);
+    act(() => root.render(createElement(PlanProbe)));
+    await advance(320);
+    expect(gridPlan).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      useGrid.getState().focused();
+      useCreate.getState().set({ panelOpen: true, negative: " blur " });
+    });
+    await advance(320);
+    expect(gridPlan).toHaveBeenCalledTimes(1);
+
+    act(() => useCreate.getState().set({ negative: "noise" }));
+    await advance(319);
+    expect(gridPlan).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(gridPlan).toHaveBeenCalledTimes(2);
+
+    act(() => useCreate.getState().set({ negative: "" }));
+    await advance(320);
+    expect(gridPlan).toHaveBeenCalledTimes(3);
+    expect(normalPlan).toHaveBeenCalledTimes(3);
+    for (const [recipe] of normalPlan.mock.calls) expect(recipe.negative).toBeUndefined();
+
+    await act(async () => {
+      pending[2](plan);
+      pending[1]({ ...plan, seed: 2 });
+      pending[0]({ ...plan, seed: 3 });
+    });
+    expect(useGrid.getState().plan).toEqual({ state: "ok", plan });
+  } finally {
+    act(() => root.unmount());
+    useGrid.setState(previousGrid, true);
+    useCreate.setState(previousCreate, true);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
 });
 
 describe("four lights on one seed (queueSameSeed)", () => {

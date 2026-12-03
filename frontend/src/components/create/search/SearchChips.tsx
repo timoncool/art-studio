@@ -20,7 +20,7 @@ export function SearchChips({ store, modelName, onCleared }: SearchChipsProps) {
 
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5" role="group" aria-label={t("create.search.chips")}>
-      {chips.map((chip) => {
+      {chips.map((chip, index) => {
         const label = searchChipLabel(t, chip, modelName);
         return (
           <button
@@ -32,8 +32,10 @@ export function SearchChips({ store, modelName, onCleared }: SearchChipsProps) {
               if (chips.length === 1) {
                 onCleared();
               } else {
-                const next = currentTarget.nextElementSibling;
-                if (next instanceof HTMLButtonElement) next.focus();
+                const survivor = index === chips.length - 1
+                  ? currentTarget.previousElementSibling
+                  : currentTarget.nextElementSibling;
+                if (survivor instanceof HTMLButtonElement) survivor.focus();
               }
               setFilters(chip.remove);
             }}
