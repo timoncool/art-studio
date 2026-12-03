@@ -134,9 +134,14 @@ async fn pose_rest_and_mcp_share_the_assembled_router() {
 
     let mut keypoints = vec![0.0; 54];
     keypoints[..3].copy_from_slice(&[1.0, 1.0, 1.0]);
+    let mut hand_keypoints = vec![0.0; 63];
+    hand_keypoints[..6].copy_from_slice(&[1.0, 1.0, 0.5, 0.1259765625, 0.251953125, 1.0]);
     let mut normalized = json!({
         "format": "openpose", "width": 512, "height": 256, "keypoint_scale": 3,
-        "document": { "version": 1.3, "people": [{ "pose_keypoints_2d": keypoints }] },
+        "document": { "version": 1.3, "people": [{
+            "pose_keypoints_2d": keypoints,
+            "hand_left_keypoints_2d": hand_keypoints,
+        }] },
     });
     let rest_normalized = response_json(
         post("/pose/import", normalized.clone()).await.unwrap(),
@@ -147,6 +152,8 @@ async fn pose_rest_and_mcp_share_the_assembled_router() {
         json!({ "x": 1.0, "y": 1.0, "z": 0.0, "confidence": 1.0 })
     );
     normalized["keypoint_scale"] = json!(4);
+    normalized["document"]["people"][0]["hand_left_keypoints_2d"][3] = json!(-0.748046875);
+    normalized["document"]["people"][0]["hand_left_keypoints_2d"][4] = json!(-0.49609375);
     let tool_normalized = response_json(
         rpc("tools/call", json!({ "name": "pose_import", "arguments": normalized })).await.unwrap(),
         StatusCode::OK,
@@ -158,12 +165,45 @@ async fn pose_rest_and_mcp_share_the_assembled_router() {
     let image = image::load_from_memory(&bytes).unwrap().to_rgb8();
     assert_ne!(image.get_pixel(511, 255).0, [0, 0, 0]);
 
+    let arguments = json!({ "format": "openpose", "scene": rest_normalized });
     let corner_export = response_json(
-        post("/pose/export", json!({ "format": "openpose", "scene": rest_normalized })).await.unwrap(),
+        post("/pose/export", arguments.clone()).await.unwrap(),
         StatusCode::OK,
     ).await;
-    let pixels = corner_export["document"]["people"][0]["pose_keypoints_2d"].as_array().unwrap();
-    assert_eq!(&pixels[..3], &[json!(512.0), json!(256.0), json!(1.0)]);
+    let person = &corner_export["document"]["people"][0];
+    let body = person["pose_keypoints_2d"].as_array().unwrap();
+    assert_eq!(&body[..3], &[json!(511.0), json!(255.0), json!(1.0)]);
+    let hand = person["hand_left_keypoints_2d"].as_array().unwrap();
+    assert_eq!(&hand[..3], &[json!(511.0), json!(255.0), json!(0.5)]);
+    assert_eq!(&hand[3..6], &[json!(64.5), json!(64.5), json!(1.0)]);
+    let tool_export = response_json(
+        rpc("tools/call", json!({ "name": "pose_export", "arguments": arguments })).await.unwrap(),
+        StatusCode::OK,
+    ).await;
+    assert_eq!(tool_export["result"]["structuredContent"], corner_export);
+
+    let midpoint = json!({ "x": 0.5, "y": 1.0, "z": 0.0, "confidence": 1.0 });
+    let origin = json!({ "x": 0.0, "y": 0.0, "z": 0.0, "confidence": 1.0 });
+    let invisible = json!({ "x": 1.0, "y": 0.5, "z": 0.0, "confidence": 0.0 });
+    let mut hand = vec![Value::Null; 21];
+    hand[0] = midpoint.clone();
+    hand[1] = origin.clone();
+    hand[2] = invisible.clone();
+    let one_pixel = response_json(
+        post("/pose/export", json!({
+            "format": "openpose",
+            "scene": { "width": 1, "height": 1, "people": [{
+                "joints": { "nose": midpoint, "neck": origin, "right_shoulder": invisible },
+                "left_hand": hand,
+            }] },
+        })).await.unwrap(),
+        StatusCode::OK,
+    ).await;
+    let person = &one_pixel["document"]["people"][0];
+    let expected = json!([0.5, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
+    for key in ["pose_keypoints_2d", "hand_left_keypoints_2d"] {
+        assert_eq!(&person[key].as_array().unwrap()[..9], expected.as_array().unwrap().as_slice());
+    }
 
     let mut unsupported_scale = normalized;
     unsupported_scale["keypoint_scale"] = json!(5);

@@ -157,10 +157,17 @@ fn keypoints<const N: usize>(
 }
 
 fn export_openpose(scene: &PoseScene) -> Value {
+    let pixel = |coordinate: f64, size: u32| {
+        if coordinate == 1.0 {
+            f64::from(size - 1)
+        } else {
+            coordinate * f64::from(size)
+        }
+    };
     let pixels = |point: Option<Point>| match point.filter(|point| point.visible()) {
         Some(point) => [
-            point.x * f64::from(scene.width),
-            point.y * f64::from(scene.height),
+            pixel(point.x, scene.width),
+            pixel(point.y, scene.height),
             point.confidence,
         ],
         None => [0.0; 3],
