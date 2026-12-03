@@ -61,6 +61,7 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
   const modePrompt = useCreate((s) => s.modePrompt);
   const mode = useCreate((s) => s.mode);
   const factor = useCreate((s) => s.factor);
+  const upscaleRestore = useCreate((s) => s.upscaleRestore);
   const aspect = useCreate((s) => s.aspect);
   const exactSize = useCreate((s) => s.exactSize);
   const count = useCreate((s) => s.count);
@@ -121,7 +122,9 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
     return () => window.removeEventListener("keydown", onKey);
   }, [setMode]);
   if (mode === "upscale" && shown) {
-    return <ResultUpscale key={shown} workId={shown} models={refiners} initialModel={model?.id} initialFactor={factor}
+    const restore = upscaleRestore?.workId === shown ? upscaleRestore : undefined;
+    const dialogKey = restore ? JSON.stringify(restore) : shown;
+    return <ResultUpscale key={dialogKey} workId={shown} models={refiners} initialModel={model?.id} initialFactor={factor} restore={restore}
       onClose={() => {
         setMode(null);
         requestAnimationFrame(() => (upscaleButton.current ?? box.current)?.focus());

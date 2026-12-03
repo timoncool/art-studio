@@ -585,6 +585,9 @@
     "dimensions": "Original {{width}} × {{height}} → resultado {{targetWidth}} × {{targetHeight}} px",
     "loading": "Lendo a imagem original…",
     "sourceFailed": "Não foi possível ler a imagem original.",
+    "restorePartial": "Algumas configurações salvas não puderam ser restauradas. Revise-as antes de enfileirar.",
+    "restoreMissingModel": "{{model}} (indisponível)",
+    "restoreStrength": "Para este modelo, ajuste a intensidade para {{limit}} ou menos.",
     "error": {
       "size": "Escolha um tamanho maior dentro dos limites aceitos.",
       "model": "Escolha um modelo de refinamento disponível.",

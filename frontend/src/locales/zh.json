@@ -581,6 +581,9 @@
     "dimensions": "原图 {{width}} × {{height}} → 结果 {{targetWidth}} × {{targetHeight}} 像素",
     "loading": "正在读取源图像…",
     "sourceFailed": "无法读取源图像。",
+    "restorePartial": "部分已保存的设置无法恢复。加入队列前请检查参数。",
+    "restoreMissingModel": "{{model}}（不可用）",
+    "restoreStrength": "请将此模型的强度设为 {{limit}} 或更低。",
     "error": {
       "size": "请选择在支持范围内且大于源图像的尺寸。",
       "model": "请选择可用的细化模型。",
