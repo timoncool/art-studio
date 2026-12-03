@@ -189,7 +189,12 @@ export function mergeEngines(needs: EngineNeed[]): EngineNeed {
 }
 
 /** `exact` is false when the service still chooses some files (a quantization other than the program's pick): `bytes` and `files` are then a lower bound. */
-export type Consent = { modelTerms: ModelTerms[]; ask: InstallAsk; name: string; bytes: number; free: number | null; fits: boolean | null; files: string[]; exact: boolean };
+export type Consent = {
+  modelTerms: ModelTerms[]; ask: InstallAsk; name: string; bytes: number; free: number | null;
+  fits: boolean | null; files: string[]; exact: boolean;
+  /** Local guard for a question tied to a particular view. It is never sent to the service. */
+  canConfirm?: (ask: InstallAsk) => boolean;
+};
 
 export const isEmpty = (consent: Pick<Consent, "files">): boolean => consent.files.length === 0;
 
