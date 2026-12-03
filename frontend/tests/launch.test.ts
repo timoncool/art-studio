@@ -15,6 +15,7 @@ import { ModelNeeds } from "../src/components/create/LaunchParts";
 import type { Problem } from "../src/components/create/sections";
 import { useReferences } from "../src/components/create/sections/references/store";
 import { applied } from "../src/components/create/taskViews";
+import { currentProjectId, setCurrentProjectId } from "../src/components/projects/current";
 
 const card = (id: string, change: Partial<ModelCard> = {}, caps: Partial<ModelCard["caps"]> = {}): ModelCard => ({
   id, name: id.toUpperCase(), engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [], params: [],
@@ -599,6 +600,7 @@ describe("launches from a finished picture", () => {
 describe("the press", () => {
   const bodies: { url: string; body: Record<string, unknown> }[] = [];
   let workBody: string;
+  let previousProject: string | null;
   const upscale = (originSeed: string, savedSeed: string) => `{
     "id":"w1","recipe":{
       "kind":"image_upscale","source_work":"original-image","mode":"detail","scale":{"kind":"factor","factor":4},
@@ -607,6 +609,8 @@ describe("the press", () => {
   }`;
   beforeEach(() => {
     bodies.length = 0;
+    previousProject = currentProjectId();
+    setCurrentProjectId(null);
     workBody = JSON.stringify({
       id: "w1", recipe: { model: "m1", prompt: "a lake", width: 1024, height: 1024, steps: 20, seed: 50, count: 2 },
       origin: { seed: 51 }, prompt: "a lake",
@@ -626,7 +630,10 @@ describe("the press", () => {
       mode: null, modePrompt: "", plan: fits, start: null, held: null, variation: "slight", strength: 60, submitError: null,
     });
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    setCurrentProjectId(previousProject);
+    vi.unstubAllGlobals();
+  });
 
   it("sends a plain creation without the queue option and keeps the plan's time for one picture", async () => {
     expect(await useCreate.getState().press()).toBe(true);
@@ -727,22 +734,69 @@ describe("the press", () => {
     ["unsafe saved option", "42", "18446744073709551615"],
     ["negative origin", "-1", "42"],
     ["fractional saved option", "42", "0.5"],
-  ])("refuses exact Upscale repeat before POST for %s seed", async (_kind, originSeed, savedSeed) => {
-    workBody = upscale(originSeed, savedSeed);
+  ])("rejects %s seed when converting a tagged Upscale into a browser recipe", (_kind, originSeed, savedSeed) => {
+    expect(exactRecipe(JSON.parse(upscale(originSeed, savedSeed)) as Work)).toBeNull();
+  });
+
+  it("queues a saved Upscale by result ID once and keeps the project from the click", async () => {
+    const seed = "18446744073709551615";
+    workBody = upscale(seed, seed);
+    expect(Number.isSafeInteger((JSON.parse(workBody) as Work).origin.seed)).toBe(false);
+    let answerWork!: (response: Response) => void;
+    const lookup = new Promise<Response>((resolve) => { answerWork = resolve; });
+    const requests = vi.fn((url: string, init: RequestInit = {}) => {
+      if (url.endsWith("/works/w1") && !init.method) return lookup;
+      if (url.endsWith("/tasks") && init.method === "POST") {
+        bodies.push({ url, body: JSON.parse(init.body as string) as Record<string, unknown> });
+        return Promise.resolve(Response.json({
+          id: "replay", recipe: { operation: "upscale", source: { work: "original-image" }, options: { model: "recorded-refiner" } },
+          units: [{ index: 0, job_id: "replayed-job", seed: Number(seed) }],
+        }));
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    vi.stubGlobal("fetch", requests);
+    setCurrentProjectId("on-click");
+    const first = repeatExactly("w1", { ahead: true });
+    expect(useCreate.getState().submitting).toBe(true);
+    setCurrentProjectId("after-click");
+    await repeatExactly("w1");
+    answerWork(new Response(workBody));
+    await first;
+    expect(requests).toHaveBeenCalledTimes(2);
+    expect(bodies.map(({ body }) => body)).toEqual([
+      { kind: "image_upscale_replay", work_id: "w1", project: "on-click", first: true },
+    ]);
+    expect(useCreate.getState().tasks[0]).toMatchObject({
+      id: "replay", operation: "upscale", model: "recorded-refiner", source: "original-image", project: "on-click",
+    });
+    expect(useCreate.getState()).toMatchObject({ activeTask: "shown", prompt: "a lake", submitError: null });
+  });
+
+  it("refuses a tagged Upscale whose lookup returned a different result ID", async () => {
+    workBody = upscale("42", "42").replace('"id":"w1"', '"id":"other-result"');
     await repeatExactly("w1");
     expect(bodies).toHaveLength(0);
     expect(useCreate.getState()).toMatchObject({ submitting: false, submitError: i18n.t("viewer.steps.cannotRepeat") });
   });
 
-  it("submits the saved Upscale with the maximum safe seed and its original source", async () => {
-    const seed = Number.MAX_SAFE_INTEGER;
-    workBody = upscale(String(seed), String(seed));
-    await repeatExactly("w1");
-    expect(bodies).toHaveLength(1);
-    expect(bodies[0].body).toMatchObject({
-      kind: "image_upscale", source_work: "original-image", mode: "detail", scale: { kind: "factor", factor: 4 },
-      seed, count: 1, options: { model: "recorded-refiner", strength: 0.5, seed },
+  it("reports unsupported ID-only replay without retrying with a browser recipe", async () => {
+    workBody = upscale("42", "42");
+    const requests = vi.fn((_url: string, init: RequestInit = {}) => {
+      if (init.method !== "POST") return Promise.resolve(new Response(workBody));
+      return Promise.resolve(Response.json({ error: "bad_recipe", detail: "missing field model" }, { status: 400 }));
     });
+    vi.stubGlobal("fetch", requests);
+    await repeatExactly("w1");
+    expect(requests.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+    expect(useCreate.getState()).toMatchObject({ submitting: false, submitError: i18n.t("viewer.steps.cannotRepeat") });
+  });
+
+  it("sends the whole recipe with the result seed for a legacy Create repeat", async () => {
+    await repeatExactly("w1");
+    expect(bodies.map(({ body }) => body)).toEqual([
+      { model: "m1", prompt: "a lake", width: 1024, height: 1024, steps: 20, seed: 51, count: 1 },
+    ]);
   });
 });
 
