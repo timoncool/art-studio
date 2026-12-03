@@ -129,6 +129,27 @@ test('accepts real Docker export names and expands a matching Windows builder ch
   for (const [, exported] of exports) assert.ok(computed.includes(' *' + exported + '\n'));
 });
 
+test('a UTF-8 BOM in latest.json cannot promote Windows-only checksums', async (t) => {
+  const { directory, path, updates } = await fixture(t);
+  updates.notes = 'Обновление Art Studio';
+  const manifest = JSON.stringify(updates);
+  const previous = Buffer.from(await line(path, installer) + await line(path, portable));
+  await writeFile(path(sumsName), previous);
+  await writeFile(path('latest.json'), '\uFEFF' + manifest);
+
+  for (const mode of ['--check', '--write-checksums']) {
+    const result = run(directory, mode);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /JSON/);
+    assert.deepEqual(await readFile(path(sumsName)), previous);
+  }
+
+  await writeFile(path('latest.json'), manifest);
+  verifySuccess(run(directory, '--write-checksums'));
+  verifySuccess(run(directory, '--check'));
+  assert.ok((await readFile(path(sumsName), 'utf8')).includes(await line(path, 'latest.json')));
+});
+
 const invalidCases = [
   ['plain text portable ZIP', async ({ path }) => writeFile(path(portable), 'text instead of ZIP'), /missing ZIP end/],
   ['missing portable marker', async ({ path }) =>
@@ -177,6 +198,10 @@ const invalidCases = [
     updates.platforms['windows-x86_64-nsis'].url += '.other';
     await writeUpdater();
   }, /windows-x86_64-nsis URL must name/],
+  ['missing NSIS updater entry', async ({ updates, writeUpdater }) => {
+    delete updates.platforms['windows-x86_64-nsis'];
+    await writeUpdater();
+  }, /missing or invalid URL for windows-x86_64-nsis/],
   ['wrong updater version', async ({ updates, writeUpdater }) => {
     updates.version = '1.0.1';
     await writeUpdater();
