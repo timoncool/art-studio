@@ -1020,10 +1020,9 @@ mod tests {
     #[test]
     fn reads_and_saves_in_a_dataset_below_an_unlistable_ancestor() {
         use std::ffi::c_void;
-        use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle};
+        use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
 
         const FILE_PERSISTENT_ACLS: u32 = 0x0000_0008;
-        const FILE_LIST_DIRECTORY: u32 = 0x0000_0001;
 
         #[repr(C)]
         struct SecurityAttributes {
@@ -1111,8 +1110,11 @@ mod tests {
         let dataset = ancestor.join("dataset");
         fs::create_dir(&dataset).unwrap();
         image(&dataset, "sample.png", ImageFormat::Png);
-        let list_access = no_follow_options().access_mode(FILE_LIST_DIRECTORY).open(&ancestor);
-        assert_eq!(list_access.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        // Directory enumeration requests FILE_LIST_DIRECTORY without backup intent.
+        match fs::read_dir(&ancestor) {
+            Err(error) => assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{error}"),
+            Ok(_) => panic!("ACL fixture granted FILE_LIST_DIRECTORY to the test process"),
+        }
         assert_eq!(scan_dataset(&dataset).unwrap().samples.len(), 1);
         write_caption(&dataset, Path::new("sample.png"), "Caption").unwrap();
         assert_eq!(fs::read(dataset.join("sample.txt")).unwrap(), b"Caption");
