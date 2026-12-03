@@ -65,7 +65,12 @@ export default function CreateScreen() {
   const stored = useCreate((s) => s.tasks);
   const hidden = useFeed((s) => s.hidden);
   const project = useProjects((s) => s.current?.id ?? null);
-  useLayoutEffect(() => { useFeedSearch.getState().setProject(project); }, [project]);
+  useLayoutEffect(() => {
+    const search = useFeedSearch.getState();
+    const sameQuery = search.projectId === project || search.state.scope === "all";
+    search.setProject(project);
+    if (sameQuery) search.reread();
+  }, [project]);
   const gridList = useGrids((s) => s.list);
   const owner = useMemo(() => gridTasks(gridList), [gridList]);
   const grids = useMemo(() => gridList.filter((grid) => (grid.project ?? null) === project), [gridList, project]);
