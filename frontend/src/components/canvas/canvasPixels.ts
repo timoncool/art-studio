@@ -209,8 +209,13 @@ export function renderDocument(
   }
 }
 
+export function brushPressure(pointerType: string, pressure: number): number {
+  return pointerType === "pen" && Number.isFinite(pressure) ? Math.max(0, Math.min(1, pressure)) : 1;
+}
+
 export function drawBrush(
   context: CanvasRenderingContext2D, from: Point, to: Point, brush: BrushSettings, eraser: boolean, bounds: CanvasBounds,
+  fromPressure = 1, toPressure = fromPressure,
 ): void {
   const radius = brush.size / 2;
   const distance = Math.hypot(to.x - from.x, to.y - from.y);
@@ -220,10 +225,13 @@ export function drawBrush(
   context.rect(bounds.x, bounds.y, bounds.width, bounds.height);
   context.clip();
   context.globalCompositeOperation = eraser ? "destination-out" : "source-over";
-  context.globalAlpha = brush.opacity;
   for (let step = distance === 0 ? 0 : 1; step <= (distance === 0 ? 0 : steps); step++) {
+    const fraction = step / steps;
+    const pressure = distance === 0 ? toPressure : fromPressure + (toPressure - fromPressure) * fraction;
+    if (pressure === 0) continue;
     const x = from.x + (to.x - from.x) * step / steps;
     const y = from.y + (to.y - from.y) * step / steps;
+    context.globalAlpha = brush.opacity * pressure;
     if (brush.hardness === 1) {
       context.fillStyle = brush.foreground;
     } else {
