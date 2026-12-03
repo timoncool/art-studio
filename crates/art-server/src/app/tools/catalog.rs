@@ -210,6 +210,7 @@ pub(super) fn tools() -> &'static [Tool] {
         ];
         all.extend(window::tools());
         all.extend(art_tools::tools());
+        all.extend(prompt_groups_tools::tools());
         all.extend(control_tools::tools());
         all.extend(cloud_policy_tools::tools());
         all.extend(first_run_tools::tools());
