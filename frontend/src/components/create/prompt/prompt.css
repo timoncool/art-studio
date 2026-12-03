@@ -84,3 +84,10 @@
 .st-muted { color: var(--color-muted); font-size: 12.5px; margin: 0; }
 .st-search { flex: 1; display: flex; align-items: center; gap: 8px; color: var(--color-muted); }
 .st-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+
+@media (max-height: 800px) {
+  .cr-composer .pf { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .cr-composer .pf textarea { grid-area: 1 / 1; max-height: 72px; }
+  .cr-composer .pf-back { grid-area: 1 / 1; }
+  .cr-composer .pf-avoid textarea { max-height: 64px; }
+}
