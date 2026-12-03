@@ -561,6 +561,41 @@
       "keys": "Haut et bas choisissent, gauche et droite sautent d'un groupe à l'autre, Entrée ajoute ou bascule, Échap ferme"
     }
   },
+  "upscale": {
+    "title": "Agrandir l’image",
+    "method": "Méthode",
+    "mode": {
+      "fast": "Rapide",
+      "detail": "Détaillé",
+      "huge": "Par tuiles"
+    },
+    "scaleLabel": "Échelle",
+    "scaleMode": {
+      "factor": "Facteur",
+      "width": "Largeur",
+      "size": "Ajuster"
+    },
+    "width": "Largeur, px",
+    "height": "Hauteur, px",
+    "model": "Modèle d’affinage",
+    "chooseModel": "Choisir un modèle",
+    "strength": "Intensité de l’affinage",
+    "tile": "Tuile, px",
+    "overlap": "Chevauchement, px",
+    "dimensions": "Source {{width}} × {{height}} → résultat {{targetWidth}} × {{targetHeight}} px",
+    "loading": "Lecture de l’image source…",
+    "sourceFailed": "Impossible de lire l’image source.",
+    "error": {
+      "size": "Choisissez une taille supérieure dans les limites prises en charge.",
+      "model": "Choisissez un modèle d’affinage disponible.",
+      "strength": "Saisissez une intensité supérieure à 0 et au plus égale à 1.",
+      "tiles": "Vérifiez la taille et le chevauchement des tuiles."
+    },
+    "ahead": "Placer en tête de file",
+    "enqueue": "Mettre en file",
+    "submitting": "Mise en file de l’agrandissement…",
+    "refused": "Impossible de mettre l’agrandissement en file."
+  },
   "create": {
     "prompt": {
       "group": "Prompt",

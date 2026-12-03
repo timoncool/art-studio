@@ -557,6 +557,41 @@
       "keys": "上下键选择，左右键在分组间跳转，Enter 添加或切换，Esc 关闭"
     }
   },
+  "upscale": {
+    "title": "放大图像",
+    "method": "模式",
+    "mode": {
+      "fast": "快速",
+      "detail": "细节增强",
+      "huge": "分块放大"
+    },
+    "scaleLabel": "缩放",
+    "scaleMode": {
+      "factor": "倍率",
+      "width": "按宽度",
+      "size": "适应尺寸"
+    },
+    "width": "宽度（像素）",
+    "height": "高度（像素）",
+    "model": "细化模型",
+    "chooseModel": "选择模型",
+    "strength": "细化强度",
+    "tile": "分块大小（像素）",
+    "overlap": "重叠（像素）",
+    "dimensions": "原图 {{width}} × {{height}} → 结果 {{targetWidth}} × {{targetHeight}} 像素",
+    "loading": "正在读取源图像…",
+    "sourceFailed": "无法读取源图像。",
+    "error": {
+      "size": "请选择在支持范围内且大于源图像的尺寸。",
+      "model": "请选择可用的细化模型。",
+      "strength": "请输入大于 0 且不超过 1 的强度。",
+      "tiles": "请检查分块大小和重叠。"
+    },
+    "ahead": "放到队列首位",
+    "enqueue": "加入队列",
+    "submitting": "正在加入队列…",
+    "refused": "无法将放大任务加入队列。"
+  },
   "create": {
     "prompt": {
       "group": "提示词",

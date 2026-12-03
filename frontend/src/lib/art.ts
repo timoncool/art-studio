@@ -1,4 +1,5 @@
 import { BASE, WINDOW_ID } from "./api";
+import type { UpscaleRequest } from "../components/upscale/upscaleState";
 import type { TimingStep } from "./runPeak";
 import type { GridOrder, GridPlan, GridSummary, GridView } from "./grids";
 
@@ -235,6 +236,8 @@ export const art = {
   /** `ahead` asks for the first place in the queue: the service reads it as `first`. */
   create: (recipe: Recipe, options: { ahead?: boolean; project?: string | null } = {}) =>
     post<Task>("/tasks", { ...recipe, ...(options.ahead ? { first: true } : {}), ...(options.project ? { project: options.project } : {}) }),
+  createUpscale: (request: UpscaleRequest, options: { ahead: boolean; project: string | null }) =>
+    post<Pick<Task, "id" | "units">>("/tasks", { ...request, ...(options.ahead ? { first: true } : {}), ...(options.project ? { project: options.project } : {}) }),
   /** `polled`: the window asks by itself to keep a screen current, which the hub counts as no feature. */
   works: (query: WorksQuery = {}, polled = false): Promise<WorksPage> => {
     const params = new URLSearchParams();

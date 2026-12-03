@@ -1,0 +1,210 @@
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Loader2 } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { art } from "../../lib/art";
+import { useEscapeLayer } from "../../lib/escape";
+import { planUpscale, type UpscaleDraft, type UpscaleRequest, type UpscaleSize } from "./upscaleState";
+import "./upscale.css";
+
+type Props = {
+  workId: string;
+  models: ReadonlyArray<{ id: string; name: string; maxStrength?: number }>;
+  initialModel?: string;
+  onSubmit: (request: UpscaleRequest, size: UpscaleSize, ahead: boolean) => Promise<boolean>;
+  onClose: () => void;
+};
+
+type Source = UpscaleSize & { id: string };
+type SourceRead = { id: string; attempt: number; source: Source | null };
+type Submission = { id: string; status: "submitting" | "refused" };
+const MODES = ["fast", "detail", "huge"] as const;
+const FACTORS = { "1.5": 1.5, "2": 2, "4": 4 } as const;
+type Scale = keyof typeof FACTORS | "width" | "size";
+const numberOf = (words: string) => words.trim() ? Number(words) : NaN;
+
+export default function UpscalePopover({ workId, models, initialModel, onSubmit, onClose }: Props) {
+  const { t, i18n } = useTranslation();
+  const title = useId();
+  const dialog = useRef<HTMLFormElement>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [read, setRead] = useState<SourceRead | null>(null);
+  const [submission, setSubmission] = useState<Submission | null>(null);
+  const ticket = useRef<object | null>(null);
+  const [mode, setMode] = useState<UpscaleDraft["mode"]>("fast");
+  const [scale, setScale] = useState<Scale>("2");
+  const [width, setWidth] = useState("");
+  const [height, setHeight] = useState("");
+  const [selectedModel, setSelectedModel] = useState(initialModel ?? "");
+  const [strength, setStrength] = useState(0.35);
+  const [tile, setTile] = useState("512");
+  const [overlap, setOverlap] = useState("64");
+  const [ahead, setAhead] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    void art.work(workId).then((work) => {
+      if (!current) return;
+      const valid = work?.id === workId && Number.isSafeInteger(work.width) && Number.isSafeInteger(work.height) &&
+        work.width > 0 && work.height > 0;
+      setRead({ id: workId, attempt, source: valid ? { id: work.id, width: work.width, height: work.height } : null });
+    }, () => {
+      if (current) setRead({ id: workId, attempt, source: null });
+    });
+    return () => { current = false; };
+  }, [workId, attempt]);
+
+  useEffect(() => {
+    dialog.current?.focus();
+    return () => { ticket.current = null; };
+  }, [workId]);
+
+  const currentRead = read?.id === workId && read.attempt === attempt ? read : null;
+  const source = currentRead?.source;
+  const pending = submission?.id === workId && submission.status === "submitting";
+  const refused = submission?.id === workId && submission.status === "refused";
+  const card = models.find(({ id }) => id === selectedModel);
+  const maxStrength = card?.maxStrength ?? 1;
+  const selectedStrength = Math.min(strength, maxStrength);
+  const draft: UpscaleDraft = {
+    mode, model: card?.id ?? "", strength: selectedStrength, tile: numberOf(tile), overlap: numberOf(overlap),
+    scale: scale === "width" ? { kind: "width", width: numberOf(width) }
+      : scale === "size" ? { kind: "size", width: numberOf(width), height: numberOf(height) }
+      : { kind: "factor", factor: FACTORS[scale] },
+  };
+  const plan = source ? planUpscale(source, draft) : null;
+  const geometry = source && plan && "error" in plan && plan.error !== "size"
+    ? planUpscale(source, { ...draft, mode: "fast" })
+    : plan;
+  const target = geometry && "size" in geometry ? geometry.size : null;
+  const format = new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language);
+  const close = () => { if (!ticket.current) onClose(); };
+  useEscapeLayer(close);
+
+  function keepFocus(event: KeyboardEvent<HTMLFormElement>) {
+    if (event.key !== "Tab") return;
+    const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+      "button:not(:disabled), input:not(:disabled), select:not(:disabled)",
+    ));
+    const first = controls[0];
+    const last = controls.at(-1);
+    if (!first || !last) {
+      event.preventDefault();
+      event.currentTarget.focus();
+      return;
+    }
+    const current = document.activeElement;
+    if (event.shiftKey ? current === first || current === event.currentTarget : current === last || current === event.currentTarget) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    }
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!plan || "error" in plan || pending || ticket.current) return;
+    const sent = {};
+    ticket.current = sent;
+    setSubmission({ id: workId, status: "submitting" });
+    dialog.current?.focus();
+    let accepted: boolean;
+    try {
+      accepted = await onSubmit(plan.request, plan.size, ahead);
+    } catch {
+      accepted = false;
+    }
+    if (ticket.current !== sent) return;
+    ticket.current = null;
+    if (accepted) onClose();
+    else setSubmission({ id: workId, status: "refused" });
+  }
+
+  return (
+    <div className="fixed inset-0 z-[70] grid place-items-center glass-scrim anim-fade" onClick={(event) => {
+      if (event.target === event.currentTarget) close();
+    }}>
+      <form ref={dialog} role="dialog" aria-modal="true" aria-labelledby={title} tabIndex={-1} noValidate
+        className="upscale-popover glass-panel anim-pop" onKeyDown={keepFocus} onSubmit={(event) => void submit(event)}
+        onChange={() => { if (refused) setSubmission(null); }}>
+        <h2 id={title} className="font-semibold">{t("upscale.title")}</h2>
+        {!currentRead && <p role="status" className="upscale-note">{t("upscale.loading")}</p>}
+        {currentRead && !source && (
+          <div className="upscale-feedback">
+            <p role="alert">{t("upscale.sourceFailed")}</p>
+            <button type="button" className="cr-chip" onClick={() => {
+              dialog.current?.focus();
+              setAttempt((one) => one + 1);
+            }}>{t("create.prompt.retry")}</button>
+          </div>
+        )}
+        {source && (
+          <fieldset className="upscale-fields" disabled={pending}>
+            <div className="upscale-pair">
+              <label>
+                {t("upscale.method")}
+                <select className="cr-input" value={mode} onChange={(event) => setMode(event.target.value as UpscaleDraft["mode"])}>
+                  {MODES.map((one) => <option key={one} value={one}>{t(`upscale.mode.${one}`)}</option>)}
+                </select>
+              </label>
+              <label>
+                {t("upscale.scaleLabel")}
+                <select className="cr-input" value={scale} onChange={(event) => setScale(event.target.value as Scale)}>
+                  <optgroup label={t("upscale.scaleMode.factor")}>
+                    {Object.entries(FACTORS).map(([key, factor]) => <option key={key} value={key}>{format.format(factor) + "×"}</option>)}
+                  </optgroup>
+                  <option value="width">{t("upscale.scaleMode.width")}</option>
+                  <option value="size">{t("upscale.scaleMode.size")}</option>
+                </select>
+              </label>
+            </div>
+            {(scale === "width" || scale === "size") && (
+              <div className="upscale-pair">
+                <label>{t("upscale.width")}<input className="cr-input" type="number" min={1} value={width} onChange={(event) => setWidth(event.target.value)} /></label>
+                {scale === "size" && <label>{t("upscale.height")}<input className="cr-input" type="number" min={1} value={height} onChange={(event) => setHeight(event.target.value)} /></label>}
+              </div>
+            )}
+            {mode !== "fast" && (
+              <div className="upscale-pair">
+                <label>
+                  {t("upscale.model")}
+                  <select className="cr-input" value={card?.id ?? ""} onChange={(event) => setSelectedModel(event.target.value)}>
+                    <option value="">{t("upscale.chooseModel")}</option>
+                    {models.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
+                  </select>
+                </label>
+                <label>
+                  {t("upscale.strength")} <span className="mono">{format.format(selectedStrength)}</span>
+                  <input type="range" min={Math.min(0.01, maxStrength)} max={maxStrength} step="any" value={selectedStrength}
+                    aria-label={t("upscale.strength")} onChange={(event) => setStrength(event.target.valueAsNumber)} />
+                </label>
+              </div>
+            )}
+            {mode === "huge" && (
+              <div className="upscale-pair">
+                <label>{t("upscale.tile")}<input className="cr-input" type="number" min={1} max={2048} value={tile} onChange={(event) => setTile(event.target.value)} /></label>
+                <label>{t("upscale.overlap")}<input className="cr-input" type="number" min={0} value={overlap} onChange={(event) => setOverlap(event.target.value)} /></label>
+              </div>
+            )}
+            <label className="upscale-ahead"><input type="checkbox" checked={ahead} onChange={(event) => setAhead(event.target.checked)} />{t("upscale.ahead")}</label>
+          </fieldset>
+        )}
+        {source && target && (
+          <p role="status" className="upscale-note">
+            {t("upscale.dimensions", {
+              width: format.format(source.width), height: format.format(source.height),
+              targetWidth: format.format(target.width), targetHeight: format.format(target.height),
+            })}
+          </p>
+        )}
+        {plan && "error" in plan && <p role="status" className="upscale-feedback">{t(`upscale.error.${plan.error}`)}</p>}
+        {refused && <p role="alert" className="upscale-feedback">{t("upscale.refused")}</p>}
+        <div data-resource-monitor-slot className="upscale-actions">
+          <button type="button" className="cr-chip" disabled={pending} onClick={close}>{t("common.cancel")}</button>
+          <button type="submit" className="cr-main" disabled={pending || !plan || "error" in plan}>
+            {pending && <Loader2 size={14} className="motion-safe:animate-spin" aria-hidden="true" />}
+            {t(pending ? "upscale.submitting" : "upscale.enqueue")}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

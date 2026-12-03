@@ -13,13 +13,14 @@ import { sizeNow, type Budget } from "./form/size";
 import { guidanceOverride } from "./prompt/avoid";
 import { stripComments } from "./prompt/syntax";
 import { NO_MARKS, modelCan, recalled, recalledOfRecipe, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallFailure, type RecallPart } from "./createLogic";
-import { applied, fromTask, fromWorks, lineageOf, shownOf } from "./taskViews";
+import { applied, fromTask, fromWorks, lineageOf, queuedUnit, shownOf } from "./taskViews";
 import { currentProjectId } from "../projects/current";
 import { usePromptHistory } from "../projects/historyStore";
 import { useGrid } from "./sections/grid/store";
 import { fieldsNow, promptNow } from "./sections/grid/fields";
 import { axesOf, baseOf } from "./sections/grid/logic";
 import { useGrids } from "./grid/gridsStore";
+import type { UpscaleRequest } from "../upscale/upscaleState";
 
 export type UnitView = {
   jobId: string | null;
@@ -141,6 +142,7 @@ type State = {
    * A recipe that has to be fetched first is given as a function, so `submitting` covers the fetch and a second press starts nothing.
    */
   queue: (recipe: Recipe | (() => Promise<Recipe>), expected?: Size, options?: QueueOptions) => Promise<boolean>;
+  queueUpscale: (request: UpscaleRequest, expected: Size, project: string | null, ahead: boolean) => Promise<boolean>;
   /** Takes a picture file as the start of a refinement and opens that mode. */
   startFrom: (file: Blob) => Promise<void>;
   /** Takes an example's recipe from the Models screen: the prompt and the settings it carries replace the screen's. */
@@ -291,20 +293,15 @@ export const useCreate = create<State>((set, get) => {
       });
     }
   };
-  const queue = async (recipe: Recipe | (() => Promise<Recipe>), expected?: Size, options: QueueOptions = {}) => {
+  const submitTask = async (project: string | null, make: () => Promise<TaskView>, source?: string) => {
     if (get().submitting) return false;
-    // read before the first wait: the pictures go to the project the press was made in
-    const project = currentProjectId();
     const { unit: shown } = shownOf(get());
     const revision = selectionRevision;
     const showingGrid = useGrids.getState().shown !== null;
     set({ submitting: true, submitError: null, submitRefusal: {}, notice: null });
     try {
-      const made = typeof recipe === "function" ? await recipe() : recipe;
-      const answer = await art.create(made, { ahead: options.ahead, project });
-      usePromptHistory.getState().recorded(answer.history_error);
-      const view: TaskView = { ...fromTask(answer, expected), planned: options.planned ?? null, project };
-      const followOnStage = revision === selectionRevision && project === currentProjectId();
+      const view = await make();
+      const followOnStage = revision === selectionRevision && project === currentProjectId() && (source === undefined || shown?.work === source);
       const held = !showingGrid && shown?.status === "done" && shown.work ? { task: view.id, work: shown.work, size: shown.size } : null;
       set((state) => {
         const queued = { tasks: [view, ...state.tasks], submitting: false };
@@ -319,6 +316,28 @@ export const useCreate = create<State>((set, get) => {
       return false;
     }
   };
+  const queue = (recipe: Recipe | (() => Promise<Recipe>), expected?: Size, options: QueueOptions = {}) => {
+    const project = currentProjectId();
+    return submitTask(project, async () => {
+      const made = typeof recipe === "function" ? await recipe() : recipe;
+      const answer = await art.create(made, { ahead: options.ahead, project });
+      usePromptHistory.getState().recorded(answer.history_error);
+      return { ...fromTask(answer, expected), planned: options.planned ?? null, project };
+    });
+  };
+  const queueUpscale: State["queueUpscale"] = (request, expected, project, ahead) =>
+    submitTask(project, async () => {
+      const answer = await art.createUpscale(request, { ahead, project });
+      const unit = answer?.units?.[0];
+      if (typeof answer?.id !== "string" || !answer.id || answer.units?.length !== 1 ||
+        unit?.index !== 0 || typeof unit.job_id !== "string" || !unit.job_id || !Number.isFinite(unit.seed)) {
+        throw new Error(i18n.t("upscale.refused"));
+      }
+      return {
+        id: answer.id, prompt: "", model: request.options?.model ?? "", operation: "upscale",
+        source: request.source_work, units: [queuedUnit(unit, expected)], project,
+      };
+    }, request.source_work);
   let recallAsk = 0;
   const modelOf = (state: State) => state.models.find((card) => card.id === state.modelId);
   const switchModel = (before: State, patch: Partial<State>, quiet: boolean) => {
@@ -368,6 +387,7 @@ export const useCreate = create<State>((set, get) => {
     marks: {}, lineage: {}, viewing: null, viewingCompare: false,
     variation: "slight", strength: REFINE.initial, start: null, held: null, notice: null,
     queue,
+    queueUpscale,
     startFrom: async (file) => {
       set({ submitError: null });
       try {

@@ -559,6 +559,41 @@
       "keys": "Up and Down choose, Left and Right jump between groups, Enter adds or switches, Esc closes"
     }
   },
+  "upscale": {
+    "title": "Upscale image",
+    "method": "Method",
+    "mode": {
+      "fast": "Fast",
+      "detail": "Detail",
+      "huge": "Tiled"
+    },
+    "scaleLabel": "Scale",
+    "scaleMode": {
+      "factor": "Factor",
+      "width": "Width",
+      "size": "Fit inside"
+    },
+    "width": "Width, px",
+    "height": "Height, px",
+    "model": "Refinement model",
+    "chooseModel": "Choose a model",
+    "strength": "Refinement strength",
+    "tile": "Tile, px",
+    "overlap": "Overlap, px",
+    "dimensions": "Source {{width}} × {{height}} → output {{targetWidth}} × {{targetHeight}} px",
+    "loading": "Reading the source image…",
+    "sourceFailed": "Could not read the source image.",
+    "error": {
+      "size": "Choose a larger size within the supported limits.",
+      "model": "Choose an available refinement model.",
+      "strength": "Enter a strength greater than 0 and at most 1.",
+      "tiles": "Check the tile size and overlap."
+    },
+    "ahead": "Put first in queue",
+    "enqueue": "Queue upscale",
+    "submitting": "Queuing upscale…",
+    "refused": "Could not queue the upscale."
+  },
   "create": {
     "prompt": {
       "group": "Prompt",
