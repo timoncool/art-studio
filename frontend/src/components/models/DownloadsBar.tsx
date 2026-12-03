@@ -8,7 +8,7 @@ import { fmtBytes } from "../../lib/format";
 import { useDownloadErrorText } from "../../lib/setupText";
 import type { ModelInstall } from "../create/useModelInstall";
 import { LOST, useAssets } from "./assetsStore";
-import { assetOf, downloadsSum, fileJobId, oldFiles, shownJob, wantsKey } from "./modelsLogic";
+import { askOfJob, assetOf, downloadsSum, fileJobId, oldFiles, shownJob, wantsKey } from "./modelsLogic";
 import { MINE, useModels } from "./modelsStore";
 
 /** A removal that leaves a part of a file on the disk, while it is being confirmed. */
@@ -26,6 +26,7 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
   const errText = useDownloadErrorText();
   const waiting = useAssets((s) => s.waiting);
   const finished = useAssets((s) => s.finished);
+  const cancelled = useAssets((s) => s.cancelled);
   const assets = useAssets((s) => s.assets);
   const aside = useAssets((s) => s.aside);
   const placed = useAssets((s) => s.placed);
@@ -43,7 +44,7 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
   const unread = install.statusError ?? driveProblem;
   const refused = waiting.filter((one) => one.problem).length;
   const actionProblem = cancelProblem ?? install.error;
-  if (sum.count === 0 && refused === 0 && finished.length === 0 && !actionProblem && !unread && !dropping && !headingFocused) return null;
+  if (sum.count === 0 && refused === 0 && finished.length === 0 && cancelled.length === 0 && !actionProblem && !unread && !dropping && !headingFocused) return null;
 
   const running = job?.status === "downloading";
   const place = job ? placed[job.ids[0]] : undefined;
@@ -53,16 +54,12 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
   /** Runs a removal at once, or after a confirmation when it leaves `size` bytes of an unfinished file on the disk. */
   const removing = (trigger: HTMLButtonElement, title: string, label: string, size: number, run: () => void) => (size > 0 ? setDropping({ title, label, message: t("models.bar.dropPart", { size: fmtBytes(size) }), run, trigger }) : run());
   const dropTitle = (name: string) => t("models.bar.dropTitle", { name });
-  const batchCount = waiting.length - refused + (job ? 1 : 0);
+  const activeId = job?.ids[0];
+  const extraActive = activeId && askOfJob(activeId) && !waiting.some((one) => !one.problem && fileJobId(one.ask) === activeId);
+  const batchCount = waiting.length - refused + (extraActive ? 1 : 0);
   const cancelBatch = (trigger: HTMLButtonElement) => {
     const label = t("models.bar.cancelQueue", { count: batchCount });
     setDropping({ title: label, label, message: t("models.bar.cancelQueueConfirm"), trigger, queueJobId: job?.id ?? null, run: () => cancellingDownload(job, true) });
-  };
-  const canConfirm = (removal: Dropping) => {
-    if (!removal.trigger.isConnected || removal.trigger.disabled) return false;
-    if (removal.queueJobId === undefined) return true;
-    const { job: current, aside: currentAside } = useAssets.getState();
-    return removal.queueJobId === (shownJob(current, currentAside)?.id ?? null);
   };
   const toMine = (asset: string) => {
     useModels.getState().setTab(MINE);
@@ -156,6 +153,15 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
             </li>
           );
         })}
+        {cancelled.map((one) => (
+          <li key={`cancelled:${fileJobId(one.ask)}`} className="md-bar-row">
+            <span className="md-bar-text">
+              <b title={one.name}>{one.name}</b>
+              <small>{t("models.bar.cancelledMember")}</small>
+            </span>
+            <button type="button" className="md-icon" {...named(t("models.done.drop"))} onClick={() => useAssets.getState().dropCancelled(one.ask)}><X size={16} /></button>
+          </li>
+        ))}
         {finished.map((one) => {
           const made = assetOf(one.ask, assets);
           const old = oldFiles(one, assets);
@@ -189,7 +195,11 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
         <ConfirmDialog danger title={dropping.title} message={dropping.message}
           confirmLabel={dropping.label}
           onConfirm={() => {
-            if (canConfirm(dropping)) dropping.run();
+            const triggerAvailable = dropping.trigger.isConnected && !dropping.trigger.disabled;
+            const current = useAssets.getState();
+            const queueJobId = shownJob(current.job, current.aside)?.id ?? null;
+            const sameTarget = dropping.queueJobId === undefined || dropping.queueJobId === queueJobId;
+            if (triggerAvailable && sameTarget) dropping.run();
             else heading.current?.focus();
             setDropping(null);
           }}

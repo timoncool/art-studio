@@ -1,27 +1,48 @@
 import { useTranslation } from "react-i18next";
 import { Download, Pause, Play } from "lucide-react";
-import DownloadConfirm from "../DownloadConfirm";
-import type { InstallView, ModelInstall } from "./useModelInstall";
+import { fmtBytes } from "../../lib/format";
+import ConfirmDialog from "../ConfirmDialog";
+import { missingFor } from "./modelDownload";
+import { installIssue, type InstallView, type ModelInstall } from "./useModelInstall";
 import "./create.css";
 
 /** The question before a set's download, while one is being asked. */
 export function InstallConfirm({ install }: { install: ModelInstall }) {
-  const { asking, status } = install;
-  if (!asking || !status) return null;
-  return <DownloadConfirm ids={asking} status={status} onConfirm={() => install.start(asking)} onCancel={() => install.ask(null)} />;
+  const { t } = useTranslation();
+  const { asking, status, statusError } = install;
+  if (!asking) return null;
+  const need = missingFor({ components: asking }, statusError === null ? status : null);
+  const free = status?.freeBytes;
+  const fits = need.kind === "missing" && (free == null || need.space <= free);
+  const canConfirm = fits && !install.downloading;
+  const names = (need.kind === "missing" ? need.ids : asking)
+    .map((id) => status?.components?.find((part) => part.id === id)?.name ?? id).join(", ");
+  const message = need.kind === "unresolved" ? installIssue(t, need, status, statusError)
+    : need.kind === "ready" ? t("setup.installed")
+    : [
+      t("create.install.expectedBytes", { total: fmtBytes(need.total), download: fmtBytes(need.bytes), disk: fmtBytes(need.space) }),
+      free != null ? t(fits ? "settings.dlFree" : "settings.dlNoSpace", { free: fmtBytes(free) }) : "",
+      need.vram > 0 ? t("settings.dlVram", { vram: fmtBytes(need.vram) }) : "",
+    ].filter(Boolean).join(" ");
+  return <ConfirmDialog title={t("settings.dlTitle", { name: names })} message={message} confirmLabel={t("setup.downloadOne")}
+    disabled={!canConfirm} onConfirm={() => { if (canConfirm && need.kind === "missing") return install.start(need.ids); }}
+    onCancel={() => install.ask(null)} />;
 }
 
 /** Download, resume or pause of one set. */
 export function InstallButton({ install, view }: { install: ModelInstall; view: InstallView }) {
   const { t } = useTranslation();
-  if (view.job?.status === "downloading") {
-    const { id } = view.job;
-    return <button type="button" className="cr-chip" onClick={() => install.pause(id)}><Pause size={14} />{t("downloads.pause")}</button>;
-  }
+  const { resolution, job } = view;
   return (
-    <button type="button" className="cr-chip" disabled={install.downloading || view.need.ids.length === 0} onClick={() => install.ask(view.need.ids)}>
-      {view.paused ? <Play size={14} /> : <Download size={14} />}{view.paused ? t("downloads.resume") : t("setup.downloadOne")}
-    </button>
+    <>
+      {resolution?.kind === "unresolved" && <small role="status" className="md-status-text">{installIssue(t, resolution, install.status, install.statusError)}</small>}
+      {job?.status === "downloading"
+        ? <button type="button" className="cr-chip" onClick={() => install.pause(job.id)}><Pause size={14} />{t("downloads.pause")}</button>
+        : <button type="button" className="cr-chip" disabled={install.downloading || resolution?.kind !== "missing"}
+          onClick={() => { if (resolution?.kind === "missing") install.ask(resolution.requiredIds); }}>
+          {view.paused ? <Play size={14} /> : <Download size={14} />}{view.paused ? t("downloads.resume") : t("setup.downloadOne")}
+        </button>}
+    </>
   );
 }
 

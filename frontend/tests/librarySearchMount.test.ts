@@ -1,5 +1,5 @@
 import { createInstance } from "i18next";
-import { act, createElement, StrictMode } from "react";
+import { act, createElement, StrictMode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,8 +8,10 @@ import LibraryScreen from "../src/components/library/LibraryScreen";
 import { useLibrarySearch } from "../src/components/library/librarySearch";
 import { SAVED_VIEWS_KEY, saveLibraryView } from "../src/components/library/savedViewsStorage";
 import { createWorksSearch } from "../src/components/create/search/searchStore";
+import { SearchMore } from "../src/components/create/search/SearchResults";
 import type { SearchState } from "../src/components/create/search/worksQuery";
 import { useProjects } from "../src/components/projects/projectStore";
+import CommandPalette from "../src/components/shell/CommandPalette";
 import type { LightboxProps } from "../src/components/viewer/Lightbox";
 import { art, ArtError, type IndexedWork, type WorksPage } from "../src/lib/art";
 import { WORKS_CHANGED } from "../src/lib/mcpBridge";
@@ -53,14 +55,24 @@ function page(works: IndexedWork[], next: number | null = null): WorksPage {
   } };
 }
 
-async function mount() {
+function PaletteFixture() {
+  const [open, setOpen] = useState(false);
+  const [library, setLibrary] = useState(true);
+  return createElement("div", null,
+    createElement("button", { type: "button", onClick: () => setOpen(true) }, en.palette.title),
+    createElement("button", { type: "button", onClick: () => setLibrary(false) }, "Unmount Library"),
+    library ? createElement(LibraryScreen) : createElement(SearchMore, { store: useLibrarySearch }),
+    open && createElement(CommandPalette, { onClose: () => setOpen(false) }));
+}
+
+async function mount(screen = LibraryScreen) {
   const i18n = createInstance();
   await i18n.init({ resources: { en: { translation: en } }, lng: "en" });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(async () => root!.render(createElement(StrictMode, null,
-    createElement(I18nextProvider, { i18n }, createElement(LibraryScreen)))));
+    createElement(I18nextProvider, { i18n }, createElement(screen)))));
 }
 
 const input = () => host.querySelector<HTMLInputElement>('[role="searchbox"]')!;
@@ -71,6 +83,16 @@ const keys = (target: Element, key: string) =>
 const click = (element?: HTMLElement) => act(async () => { element!.click(); });
 const viewer = () => host.querySelector<HTMLElement>("[data-viewing]");
 const slides = () => [...(viewer()?.querySelectorAll<HTMLElement>("[data-slide-id]") ?? [])].map((entry) => entry.dataset.slideId);
+const paletteInput = () => host.querySelector<HTMLInputElement>("[data-command-palette] input")!;
+const paletteOption = () => host.querySelector<HTMLElement>('[data-command-palette] [role="option"]');
+
+async function openPalette(label: string) {
+  await click(action(en.palette.title));
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(paletteInput(), label);
+    paletteInput().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
 
 function typeWords(words: string) {
   act(() => {
@@ -338,6 +360,84 @@ describe("work search mounted in Library", () => {
     expect(tiles()[0]).toBe(original);
     expect(tiles()[1].dataset.workId).toBe(later.id);
     expect(document.activeElement).toBe(tiles()[1]);
+  });
+
+  it("pages the current Library search from the palette only while a cursor is available", async () => {
+    useProjects.setState({ current: { id: "project-a", name: "Alpha", revision: 1, pinned: false, boards: [] } });
+    const first = work("first", 4);
+    const older = work('work["older"]', 3);
+    const oldest = work("oldest", 2);
+    let finish!: (value: WorksPage) => void;
+    const pending = new Promise<WorksPage>((resolve) => { finish = resolve; });
+    const read = vi.spyOn(art, "works").mockResolvedValueOnce(page([]))
+      .mockResolvedValueOnce(page([first], first.n)).mockReturnValueOnce(pending);
+    await mount(PaletteFixture);
+    typeWords("fox from:2026-07-14 to:2026-07-18");
+    await keys(input(), "Enter");
+    input().focus();
+    const label = en.create.search.showMore;
+
+    await openPalette(label);
+    expect(paletteOption()?.textContent).toContain(label);
+    expect(paletteOption()?.querySelector("kbd")).toBeNull();
+    await keys(paletteInput(), "Enter");
+    expect(read.mock.calls.slice(2)).toEqual([[{
+      q: "fox", since: midnight(14), until: midnight(19) - 1, project: "project-a", limit: 60, before: first.n,
+    }, false]]);
+
+    await openPalette(label);
+    expect(paletteOption()).toBeNull();
+    await keys(paletteInput(), "Enter");
+    expect(read).toHaveBeenCalledTimes(3);
+    await keys(paletteInput(), "Escape");
+    await act(async () => finish({ works: [older, oldest], next: null }));
+    expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([first.id, older.id, oldest.id]);
+    expect(document.activeElement).toBe(tiles()[1]);
+
+    await openPalette(label);
+    expect(paletteOption()).toBeNull();
+    await keys(paletteInput(), "Enter");
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it("retries from the palette without stealing focus after a project change and unregisters on unmount", async () => {
+    const project = { id: "project-a", name: "Alpha", revision: 1, pinned: false, boards: [] };
+    useProjects.setState({ current: project });
+    const first = work("project A first", 4);
+    const secondProject = work("project B first", 3);
+    let finishRetry!: (value: WorksPage) => void;
+    const retry = new Promise<WorksPage>((resolve) => { finishRetry = resolve; });
+    const read = vi.spyOn(art, "works").mockResolvedValueOnce(page([first], first.n))
+      .mockRejectedValueOnce(new ArtError("index_failed", "Index unavailable", {}, {}, 500))
+      .mockReturnValueOnce(retry).mockResolvedValueOnce(page([secondProject], secondProject.n));
+    await mount(PaletteFixture);
+
+    await openPalette(en.create.search.showMore);
+    expect(paletteOption()).not.toBeNull();
+    await keys(paletteInput(), "Enter");
+    expect(action(en.create.search.retry)).toBeDefined();
+    await openPalette(en.create.search.retry);
+    expect(paletteOption()?.textContent).toContain(en.create.search.retry);
+    await keys(paletteInput(), "Enter");
+    const continuation = { project: project.id, limit: 60, before: first.n };
+    expect(read.mock.calls.slice(1)).toEqual([[continuation, false], [continuation, false]]);
+
+    await act(async () => useProjects.setState({ current: { ...project, id: "project-b", name: "Beta" } }));
+    expect(read).toHaveBeenLastCalledWith({ project: "project-b", facets: true, limit: 60 }, false);
+    input().focus();
+    await act(async () => finishRetry({ works: [secondProject, work("late result", 2)], next: null }));
+    expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([secondProject.id]);
+    expect(document.activeElement).toBe(input());
+
+    await openPalette(en.create.search.showMore);
+    expect(paletteOption()).not.toBeNull();
+    await keys(paletteInput(), "Escape");
+    await click(action("Unmount Library"));
+    expect(action(en.create.search.showMore)).toBeDefined();
+    await openPalette(en.create.search.showMore);
+    expect(paletteOption()).toBeNull();
+    await keys(paletteInput(), "Enter");
+    expect(read).toHaveBeenCalledTimes(4);
   });
 
   it("opens a direct work only inside the viewer and keeps its snapshots through a refresh", async () => {

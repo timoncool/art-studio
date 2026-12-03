@@ -37,7 +37,7 @@ beforeEach(() => {
   setupStatus.mockResolvedValue({ active: job("downloading") });
   scan.mockReset();
   localStorage.clear();
-  useAssets.setState({ assets: [], waiting: [], movedJob: null, staged: [], placed: {}, aside: null, flying: null, flyingJob: null, metadataRetries: [], cancelling: false, cancelProblem: null, finished: [], earlier: [], job: null, deleteProblem: null, asking: null, opened: null, starts: 0, chosen: [], anchor: null, several: false, driveProblem: null, phase: "idle", problem: null, scanning: false });
+  useAssets.setState({ assets: [], waiting: [], cancelled: [], movedJob: null, staged: [], placed: {}, aside: null, flying: null, flyingJob: null, metadataRetries: [], cancelling: false, cancelProblem: null, finished: [], earlier: [], job: null, deleteProblem: null, asking: null, opened: null, starts: 0, chosen: [], anchor: null, several: false, driveProblem: null, phase: "idle", problem: null, scanning: false });
   // With nothing to follow this only forgets the timer of the test before, which the fake clock dropped.
   void useAssets.getState().drive();
 });
@@ -430,53 +430,65 @@ describe("a download that ended", () => {
 });
 
 describe("cancelling a batch", () => {
-  it("waits for the target's stop, skips the queued snapshot and keeps finished and later requests", async () => {
+  it("retains terminal rows for the confirmed snapshot, preserving verified and later requests", async () => {
     const state = useAssets.getState();
-    state.seen(fileJob("cancel-z", "z.safetensors", "completed"));
+    const completed = fileJob("cancel-c", "c.safetensors", "completed", { downloaded: 100, label: "C" });
+    state.seen(completed);
+    const verified = useAssets.getState().finished[0];
     const active = fileJob("cancel-a", "a.safetensors", "downloading", { downloaded: 20 });
-    setupStatus.mockResolvedValue({ active });
-    state.seen(active);
+    setupStatus.mockResolvedValue({ active: completed });
+    install.mockResolvedValueOnce({ download: active, file: "models/a.safetensors" });
+    state.enqueue(ask("a.safetensors"), "A", 100, null);
     state.enqueue(ask("b.safetensors"), "B", 100, null);
+    await vi.advanceTimersByTimeAsync(0);
     let acknowledge: (result: { paused: boolean }) => void = () => undefined;
     setupCancel.mockReturnValue(new Promise<{ paused: boolean }>((resolve) => { acknowledge = resolve; }));
-    const cancelling = state.cancelDownloads(active, true);
-    expect(setupCancel).toHaveBeenCalledWith("cancel-a");
-    state.enqueue(ask("c.safetensors"), "C", 100, null);
+    const cancelling = state.cancelDownloads(null, true);
+    expect(setupCancel.mock.calls).toEqual([["cancel-a"]]);
+    expect(useAssets.getState().cancelled.map((row) => row.name)).toEqual(["B"]);
+    state.enqueue(ask("d.safetensors"), "D", 100, null);
     expect(await state.pump(null)).toBe(false);
-    expect(install).not.toHaveBeenCalled();
+    expect(install.mock.calls).toEqual([[ask("a.safetensors")]]);
 
-    const next = fileJob("cancel-c", "c.safetensors", "downloading");
-    install.mockResolvedValue({ download: next, file: "models/c.safetensors" });
+    const next = fileJob("cancel-d", "d.safetensors", "downloading");
+    install.mockResolvedValue({ download: next, file: "models/d.safetensors" });
     setupStatus.mockResolvedValue({ active: { ...active, status: "paused" } });
     acknowledge({ paused: true });
     await cancelling;
     await vi.advanceTimersByTimeAsync(0);
-    expect(install.mock.calls).toEqual([[ask("c.safetensors")]]);
+    expect(setupCancel.mock.calls).toEqual([["cancel-a"]]);
+    expect(install.mock.calls).toEqual([[ask("a.safetensors")], [ask("d.safetensors")]]);
     state.seen({ ...active, status: "completed" });
-    expect(useAssets.getState().job?.id).toBe("cancel-c");
-    expect(useAssets.getState().flying?.name).toBe("C");
-    expect(useAssets.getState().finished.map((one) => one.ask.file)).toEqual(["z.safetensors"]);
+    expect(useAssets.getState().job?.id).toBe(next.id);
+    expect(useAssets.getState().flying?.name).toBe("D");
+    expect(useAssets.getState().finished).toEqual([verified]);
+    expect(verified.name).toBe("C");
+    expect(useAssets.getState().cancelled.map((row) => [row.name, row.part])).toEqual([["B", 0], ["A", 20]]);
   });
 
-  it("keeps the rows when the stop fails and never sets a replacement job aside", async () => {
+  it("keeps the active job when the stop fails and never sets a replacement job aside", async () => {
     const state = useAssets.getState();
     const active = fileJob("stop-a", "a.safetensors", "downloading");
     setupStatus.mockResolvedValue({ active });
     state.seen(active);
     state.enqueue(ask("b.safetensors"), "B", 100, null);
     setupCancel.mockRejectedValueOnce(new Error("stop refused"));
-    await state.cancelDownloads(active, true);
-    expect(useAssets.getState().waiting.map((row) => row.name)).toEqual(["B"]);
+    await state.cancelDownloads(null, true);
+    expect(useAssets.getState().waiting).toEqual([]);
+    expect(useAssets.getState().cancelled.map((row) => row.name)).toEqual(["B"]);
+    expect(useAssets.getState().job?.status).toBe("downloading");
     expect(useAssets.getState().aside).toBeNull();
     expect(useAssets.getState().cancelProblem).toBe("stop refused");
 
     const replacement = fileJob("stop-c", "c.safetensors", "downloading");
     setupStatus.mockResolvedValue({ active: replacement });
     setupCancel.mockResolvedValueOnce({ paused: false });
-    await state.cancelDownloads(active, true);
+    await state.cancelDownloads(null, true);
     expect(setupCancel.mock.calls).toEqual([["stop-a"], ["stop-a"]]);
     expect(useAssets.getState().job?.id).toBe("stop-c");
     expect(useAssets.getState().aside).toBeNull();
+    expect(useAssets.getState().cancelProblem).toContain("paused=false");
+    expect(useAssets.getState().cancelled.map((row) => row.name)).toEqual(["B"]);
     expect(install).not.toHaveBeenCalled();
   });
 
@@ -500,6 +512,7 @@ describe("cancelling a batch", () => {
     expect(setupCancel).toHaveBeenCalledWith(active.id);
     expect(install.mock.calls).toEqual([[ask("a.safetensors")]]);
     expect(useAssets.getState().waiting).toEqual([]);
+    expect(useAssets.getState().cancelled.map((row) => row.name)).toEqual(["B", "A"]);
     expect(useAssets.getState().flying).toBeNull();
     expect(useAssets.getState().aside).toBe(active.id);
   });
@@ -540,6 +553,18 @@ describe("cancelling a batch", () => {
     expect(install).not.toHaveBeenCalled();
     expect(useAssets.getState().waiting).toEqual([queued]);
     expect(useAssets.getState().flyingJob).toBe(retry.id);
+    setupCancel.mockResolvedValue({ paused: true });
+    setupStatus.mockResolvedValue({ active: { ...retry, status: "paused" } });
+    await state.cancelDownloads(null, true);
+    expect(useAssets.getState().cancelled.map((row) => row.ask.file)).toEqual(["b.safetensors", "a.safetensors"]);
+
+    const resumed = { ...retry, id: "metadata-resumed" };
+    setupDownload.mockResolvedValue({ download: resumed });
+    state.enqueue(ask("a.safetensors"), "A", 100, null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setupDownload.mock.calls).toEqual([[[fileJobId(ask("a.safetensors"))]], [[fileJobId(ask("a.safetensors"))]]]);
+    expect(install).not.toHaveBeenCalled();
+    expect(useAssets.getState().job).toMatchObject({ id: resumed.id, phase: "metadata" });
   });
 });
 

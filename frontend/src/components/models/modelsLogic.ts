@@ -508,6 +508,26 @@ export function plainText(markup: string): string {
 export const ASSET_SORTS = ["date", "name", "size"] as const;
 export type AssetSort = (typeof ASSET_SORTS)[number];
 
+export function duplicateCopyCounts(assets: readonly Pick<Asset, "id" | "sha256" | "file" | "copies">[], hidden: ReadonlySet<string>): ReadonlyMap<string, number> {
+  const pathsByDigest = new Map<string, Set<string>>();
+  for (const asset of assets) {
+    if (!asset.sha256 || hidden.has(asset.id)) continue;
+    let paths = pathsByDigest.get(asset.sha256);
+    if (!paths) {
+      paths = new Set();
+      pathsByDigest.set(asset.sha256, paths);
+    }
+    for (const path of [asset.file, ...asset.copies]) {
+      if (path) paths.add(path);
+    }
+  }
+  const counts = new Map<string, number>();
+  for (const [digest, paths] of pathsByDigest) {
+    if (paths.size > 1) counts.set(digest, paths.size);
+  }
+  return counts;
+}
+
 /**
  * The installed files a grid shows: of one kind, with the word in the name, without the ones being deleted, in the chosen order.
  * With `family`, only the files for that family and the ones whose family is not known, which suit any.

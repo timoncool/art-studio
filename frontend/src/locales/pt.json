@@ -562,6 +562,8 @@
     }
   },
   "upscale": {
+    "megapixels": "{{value}} MP",
+    "largeOutput": "50 MP ou mais",
     "title": "Ampliar imagem",
     "method": "Método",
     "mode": {
@@ -600,6 +602,12 @@
     "refused": "Não foi possível colocar a ampliação na fila."
   },
   "create": {
+    "install": {
+      "expectedBytes": "Total {{total}}. Download {{download}}. Requer {{disk}} no disco.",
+      "unknownPart": "O arquivo obrigatório {{id}} não consta na lista de componentes.",
+      "unknownSize": "O tamanho do download de {{id}} é desconhecido.",
+      "unknownParts": "Os arquivos obrigatórios do modelo são desconhecidos."
+    },
     "prompt": {
       "group": "Prompt",
       "view": "Vista do prompt",
@@ -2728,6 +2736,8 @@
     }
   },
   "models": {
+    "duplicates": "Duplicatas",
+    "duplicateCopies": "Arquivos idênticos ({{count}})",
     "filters": {
       "more": "Filtros",
       "moreCount": "Filtros ({{count}})"
@@ -2966,6 +2976,7 @@
       "failed": "O arquivo não foi excluído: {{why}}"
     },
     "bar": {
+      "cancelledMember": "Cancelado",
       "cancelQueue": "Cancelar downloads ({{count}})",
       "cancelQueueConfirm": "O download em andamento será interrompido. Os downloads concluídos permanecerão na lista.",
       "title": "Fila de downloads",

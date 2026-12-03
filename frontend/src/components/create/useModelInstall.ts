@@ -1,16 +1,28 @@
 import { useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { api, SetupError, type DownloadJob, type SetupStatus } from "../../lib/api";
-import type { ModelCard } from "../../lib/art";
 import { fmtBytes } from "../../lib/format";
 import { useDownloadErrorText } from "../../lib/setupText";
 import { useSetupStatus } from "../../lib/useSetupStatus";
-import { jobOf, missingFor, percentOf, type ModelNeed } from "./modelDownload";
+import { jobOf, missingFor, percentOf, type InstallCard, type ModelNeed, type UnresolvedNeed } from "./modelDownload";
+
+export function installIssue(t: TFunction, need: UnresolvedNeed, status: SetupStatus | null, statusError: string | null): string {
+  return need.issues.map((issue) => {
+    if (issue.reason === "status") {
+      if (statusError !== null) return t("models.alert.unreadWhat", { why: statusError });
+      return status ? t("models.alert.unread") : t("models.loading");
+    }
+    if ("id" in issue) return t(`create.install.${issue.reason}`, { id: issue.id });
+    return t("create.install.unknownParts");
+  }).join(" ");
+}
 
 /** How a set that is not installed stands now: what is missing, the download that touches it and the line under its name. */
 export type InstallView = {
-  need: ModelNeed; job: DownloadJob | null; running: boolean; paused: boolean; failed: boolean; pct: number;
+  need: { ids: string[]; bytes: number }; job: DownloadJob | null; running: boolean; paused: boolean; failed: boolean; pct: number;
   line: string;
+  resolution?: ModelNeed;
   /** The download's own error words, for a hover. */
   cause: string | undefined;
 };
@@ -29,7 +41,7 @@ export type ModelInstall = {
   ask: (ids: string[] | null) => void;
   start: (ids: string[]) => Promise<void>;
   pause: (jobId: string) => void;
-  view: (card: Pick<ModelCard, "components">) => InstallView;
+  view: (card: InstallCard) => InstallView;
 };
 
 /** Downloading the program's sets from a list of models: the status with its polling, the question, start, pause and each set's state. */
@@ -52,8 +64,8 @@ export function useModelInstall(onSettled: () => void): ModelInstall {
     }
   };
   const pause = (jobId: string) => { api.setupCancel(jobId).then(() => refresh()).catch(fail); };
-  const view = (card: Pick<ModelCard, "components">): InstallView => {
-    const need = missingFor(card, status);
+  const view = (card: InstallCard): InstallView => {
+    const need = missingFor(card, statusError === null ? status : null);
     const job = jobOf(card, status?.active);
     const running = job?.status === "downloading";
     const paused = job?.status === "paused" || job?.status === "interrupted";
@@ -62,8 +74,14 @@ export function useModelInstall(onSettled: () => void): ModelInstall {
     const line = running ? `${t("downloads.phaseDownload")} ${pct}%`
       : failed ? errText(job.errorCode)
       : paused ? t("downloads.paused")
-      : `${t("create.notInstalled")}${need.bytes > 0 ? ` · ${fmtBytes(need.bytes)}` : ""}`;
-    return { need, job, running, paused, failed, pct, line, cause: failed ? job.error ?? undefined : undefined };
+      : `${t("create.notInstalled")}${need.kind === "missing" && need.bytes > 0 ? ` · ${fmtBytes(need.bytes)}` : ""}`;
+    const remainingInJob = need.kind === "unresolved" && running && job
+      ? job.parts.filter((part) => card.components?.includes(part.id)).reduce((sum, part) => sum + Math.max(0, part.total - part.done), 0)
+      : 0;
+    return {
+      need: { ids: need.ids, bytes: need.kind === "unresolved" ? remainingInJob : need.bytes },
+      resolution: need, job, running, paused, failed, pct, line, cause: failed ? job.error ?? undefined : undefined,
+    };
   };
   return { status, downloading, asking, error, clearError: () => setError(null), statusError, reload, ask: setAsking, start, pause, view };
 }

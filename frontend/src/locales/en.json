@@ -560,6 +560,8 @@
     }
   },
   "upscale": {
+    "megapixels": "{{value}} MP",
+    "largeOutput": "50 MP or more",
     "title": "Upscale image",
     "method": "Method",
     "mode": {
@@ -598,6 +600,12 @@
     "refused": "Could not queue the upscale."
   },
   "create": {
+    "install": {
+      "expectedBytes": "Total {{total}}. Download {{download}}. Needs {{disk}} on disk.",
+      "unknownPart": "Required file {{id}} was not found in the component list.",
+      "unknownSize": "Download size for {{id}} is unknown.",
+      "unknownParts": "The model’s required files are unknown."
+    },
     "prompt": {
       "group": "Prompt",
       "view": "Prompt view",
@@ -2708,6 +2716,8 @@
     }
   },
   "models": {
+    "duplicates": "Duplicates",
+    "duplicateCopies": "Matching files ({{count}})",
     "filters": {
       "more": "Filters",
       "moreCount": "Filters ({{count}})"
@@ -2941,6 +2951,7 @@
       "failed": "The file was not deleted: {{why}}"
     },
     "bar": {
+      "cancelledMember": "Cancelled",
       "cancelQueue": "Cancel downloads ({{count}})",
       "cancelQueueConfirm": "The active download will stop. Finished downloads will stay in the list.",
       "title": "Downloads",
