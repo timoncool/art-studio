@@ -257,6 +257,47 @@ describe("the advanced Upscale dialog", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it("requests notification permission during launch before moving focus and queues without waiting", async () => {
+    vi.spyOn(art, "work").mockResolvedValue(work("selected"));
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const permission = deferred<NotificationPermission>();
+    const requestPermission = vi.fn().mockReturnValue(permission.promise);
+    vi.stubGlobal("Notification", { permission: "default", requestPermission });
+    const onSubmit = vi.fn<Props["onSubmit"]>().mockResolvedValue(true);
+    const onClose = vi.fn();
+    await mount({ onSubmit, onClose });
+    const button = enqueue();
+    button.focus();
+    const focus = vi.spyOn(form(), "focus");
+    expect(requestPermission).not.toHaveBeenCalled();
+
+    await act(async () => {
+      button.click();
+      expect(requestPermission).toHaveBeenCalledOnce();
+      expect(requestPermission).toHaveBeenCalledBefore(focus);
+      expect(requestPermission).toHaveBeenCalledBefore(onSubmit);
+      expect(onSubmit).toHaveBeenCalledOnce();
+    });
+    expect(onClose).toHaveBeenCalledOnce();
+
+    await act(async () => permission.resolve("denied"));
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it.each(["denied", "granted", undefined])("queues without prompting when Notification permission is %s", async (permission) => {
+    vi.spyOn(art, "work").mockResolvedValue(work("selected"));
+    const requestPermission = vi.fn();
+    vi.stubGlobal("Notification", permission === undefined ? undefined : { permission, requestPermission });
+    const onSubmit = vi.fn<Props["onSubmit"]>().mockResolvedValue(true);
+    const onClose = vi.fn();
+    await mount({ onSubmit, onClose });
+
+    await act(async () => enqueue().click());
+    expect(requestPermission).not.toHaveBeenCalled();
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it("keeps geometry visible while Detail still needs a refiner", async () => {
     vi.spyOn(art, "work").mockResolvedValue(work("selected"));
     await mount();

@@ -3,6 +3,7 @@ import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { art, type Work } from "../../lib/art";
 import { useEscapeLayer } from "../../lib/escape";
+import { askToNotify } from "../create/useLaunch";
 import { planUpscale, type UpscaleDraft, type UpscaleRequest, type UpscaleRestore, type UpscaleSize } from "./upscaleState";
 import "./upscale.css";
 
@@ -149,6 +150,7 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (cannotSubmit || ticket.current) return;
+    askToNotify();
     const sent = {};
     ticket.current = sent;
     setSubmission({ id: workId, status: "submitting" });

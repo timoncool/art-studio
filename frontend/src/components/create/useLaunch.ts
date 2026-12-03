@@ -41,7 +41,7 @@ export function useNow(active: boolean): number {
 }
 
 /** The end of a task is told by a system notification only when the person let the window show them; asked once, at a launch. */
-function askToNotify() {
+export function askToNotify() {
   if (typeof Notification === "undefined" || Notification.permission !== "default") return;
   Notification.requestPermission().catch((problem: unknown) => console.warn("[create] the notification permission was not asked:", problem));
 }
