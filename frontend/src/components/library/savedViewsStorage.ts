@@ -1,4 +1,4 @@
-import type { SearchState } from "../create/search/worksQuery";
+import { WORKS_PAGE_SIZE, type SearchState } from "../create/search/worksQuery";
 
 export const SAVED_VIEWS_KEY = "art-studio:librarySavedViews";
 export const SAVED_VIEW_NAME_LIMIT = 80;
@@ -28,19 +28,27 @@ function normalizedValues(value: unknown): string[] | null {
 
 function savedSearch(value: unknown): SearchState | null {
   if (!record(value)) return null;
-  const { words, rating, when, scope } = value;
+  const { words, rating, when, scope, promptExact } = value;
   if (typeof words !== "string" || (rating !== "any" && rating !== "liked" && rating !== "disliked")) return null;
   if (when !== "all" && when !== "today" && when !== "week" && when !== "month") return null;
   if (scope !== "project" && scope !== "all") return null;
   const models = normalizedValues(value.models);
   const operations = normalizedValues(value.operations);
   if (!models || !operations) return null;
-  return { words: words.trim(), rating, models, operations, when, scope };
+  if (promptExact !== undefined) {
+    if (typeof promptExact !== "string" || !/[^\p{White_Space}]/u.test(promptExact)
+      || promptExact.includes("\0") || /[\uD800-\uDFFF]/u.test(promptExact)) return null;
+    const encoded = new URLSearchParams({ limit: String(WORKS_PAGE_SIZE), facets: "1", prompt_exact: promptExact });
+    if ("/works?".length + encoded.toString().length > 65_534) return null;
+  }
+  return { words: words.trim(), rating, models, operations, when, scope,
+    ...(promptExact !== undefined && { promptExact }) };
 }
 
 export function copySavedSearch(state: SearchState): SearchState {
-  const { words, rating, models, operations, when, scope } = state;
-  return { words, rating, models: [...models], operations: [...operations], when, scope };
+  const { words, rating, models, operations, when, scope, promptExact } = state;
+  return { words, rating, models: [...models], operations: [...operations], when, scope,
+    ...(promptExact !== undefined && { promptExact }) };
 }
 
 export function readLibrarySavedViews(): ReadResult {

@@ -6,12 +6,13 @@ import { createLibraryBatch } from "./libraryBatch";
 import { createLibraryTrash } from "./libraryTrash";
 import { originalSpan, parseLibraryDateQueryWithSourceMap } from "./libraryDateQuery";
 
-function libraryQuery(state: SearchState, projectId: string | null) {
+export function libraryQuery(state: SearchState, projectId: string | null) {
   const now = new Date();
   const parsed = parseLibraryDateQueryWithSourceMap(state.words, now);
   if ("error" in parsed) return { issue: { reason: parsed.error, span: { start: parsed.start, end: parsed.end } } };
   const query = worksQuery({ ...state, words: parsed.q }, projectId, { now });
   if (/[,|()"]/u.test(parsed.q)) query.syntax = "expression";
+  if (state.promptExact !== undefined) query.prompt_exact = state.promptExact;
   if (parsed.seed !== undefined) query.seed = parsed.seed;
   if (parsed.size !== undefined) query.size = parsed.size;
   if (parsed.steps !== undefined) query.steps = parsed.steps;

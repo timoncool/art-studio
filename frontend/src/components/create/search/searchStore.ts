@@ -355,7 +355,10 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery,
       },
       applyState,
       setFilters,
-      resetFilters: () => setFilters(defaultFilters()),
+      resetFilters: () => setFilters({
+        ...defaultFilters(),
+        ...(get().state.promptExact !== undefined && { promptExact: undefined }),
+      }),
       search,
       more: async () => {
         const version = queryVersion;
