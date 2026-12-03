@@ -187,33 +187,53 @@ mod tests {
     }
 
     #[test]
-    fn running_becomes_interrupted_on_startup() {
-        let ws = tmp_dir("recover");
-        let running = ws.join("aaa");
-        let done = ws.join("bbb");
-        let queued = ws.join("ccc");
-        for d in [&running, &done, &queued] {
-            std::fs::create_dir_all(d).unwrap();
+    fn batch_recovery_preserves_exact_unit_identities_and_results() {
+        let root = tempfile::tempdir().unwrap();
+        let batch = root.path().join("tasks").join("t1");
+        let units = [
+            (0, "j1", STATE_DONE, "saving", Some(json!({ "work": "w1", "seed": 50 })), STATE_DONE),
+            (1, "j2", STATE_RUNNING, "sampling", None, STATE_INTERRUPTED),
+            (2, "j3", STATE_DONE, "saving", Some(json!({ "work": "w3", "seed": 52 })), STATE_DONE),
+            (3, "j4", STATE_QUEUED, "", None, STATE_INTERRUPTED),
+        ];
+        for (index, job_id, state, stage, result, _) in &units {
+            let dir = batch.join(index.to_string());
+            std::fs::create_dir_all(&dir).unwrap();
+            let args = json!({ "task": "t1", "index": index, "recipe": { "seed": 50 + index } });
+            write_queued(&dir, "image", &args, job_id).unwrap();
+            if *state != STATE_QUEUED {
+                update(&dir, |record| {
+                    record.state = (*state).into();
+                    record.stage = (*stage).into();
+                    record.result = result.clone();
+                })
+                .unwrap();
+            }
         }
-        write_queued(&running, "render", &json!({}), "j1").unwrap();
-        update(&running, |r| {
-            r.state = STATE_RUNNING.into();
-            r.stage = "render".into();
-        })
-        .unwrap();
-        write_queued(&done, "analyze", &json!({"tgt_lang":"ru"}), "j2").unwrap();
-        update(&done, |r| r.state = STATE_DONE.into()).unwrap();
-        write_queued(&queued, "remix", &json!({"instruction":"x"}), "j3").unwrap();
 
-        assert_eq!(recover(&ws), 2);
-        let r = read(&running).unwrap().unwrap();
-        assert_eq!(r.state, STATE_INTERRUPTED);
-        assert_eq!(r.stage, "render");
-        assert_eq!(r.error.unwrap().code, "interrupted");
-        assert!(read(&running).unwrap().map(|r| r.resumable()).unwrap());
-        assert_eq!(read(&done).unwrap().unwrap().state, STATE_DONE);
-        assert_eq!(read(&queued).unwrap().unwrap().state, STATE_INTERRUPTED);
-        let _ = std::fs::remove_dir_all(&ws);
+        for expected_count in [2, 0] {
+            assert_eq!(recover(&batch), expected_count);
+            for (index, job_id, _, stage, result, expected_state) in &units {
+                let record = read(&batch.join(index.to_string())).unwrap().unwrap();
+                assert_eq!(record.job_id, *job_id, "unit {index}");
+                assert_eq!(record.kind, "image", "unit {index}");
+                assert_eq!(
+                    record.args,
+                    json!({ "task": "t1", "index": index, "recipe": { "seed": 50 + index } }),
+                    "unit {index}"
+                );
+                assert_eq!(record.state, *expected_state, "unit {index}");
+                assert_eq!(record.stage, *stage, "unit {index}");
+                assert_eq!(record.result.as_ref(), result.as_ref(), "unit {index}");
+                let interrupted = *expected_state == STATE_INTERRUPTED;
+                assert_eq!(record.resumable(), interrupted, "unit {index}");
+                assert_eq!(
+                    record.error,
+                    interrupted.then(|| JobError { code: "interrupted".into(), text: String::new() }),
+                    "unit {index}"
+                );
+            }
+        }
     }
 
     #[test]
