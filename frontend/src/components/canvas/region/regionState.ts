@@ -5,7 +5,7 @@ import { useCanvas } from "../canvasStore";
 import { layerCoverage } from "./layerCoverage";
 import {
   coverage, maskPng, outcome, pixels, png, regionApi, requireSize, surface,
-  type Area, type Bounds, type ExtendRun, type Host, type Operation, type Point, type Progress,
+  type Area, type Bounds, type CompositeStamp, type ExtendRun, type Host, type Operation, type Point, type Progress,
   type RegionRun, type Review, type Run, type Selection, type Ticket, type VisionAsk, type VisionPoint,
   type VisionPort, type VisionResult,
 } from "./regionApi";
@@ -214,8 +214,9 @@ export async function verifySource(host: Host, signal: AbortSignal): Promise<str
 }
 
 export type LayerMaskSource = { layerId: string; incarnation: string };
-type LayerMaskRun = Omit<RegionRun, "mask"> & { layerMask: LayerMaskSource };
-export type RepeatableRun = Run | LayerMaskRun;
+type RememberedRegionRun = Omit<RegionRun, "composite"> & { composite?: never };
+type LayerMaskRun = Omit<RememberedRegionRun, "mask"> & { layerMask: LayerMaskSource };
+export type RepeatableRun = ExtendRun | RememberedRegionRun | LayerMaskRun;
 
 function activeCanvasTab(host: Host) {
   const { active, tabs } = useCanvas.getState();
@@ -282,20 +283,61 @@ export function watchLayerMask(host: Host, source: LayerMaskSource, controller: 
 }
 
 export function rememberRun(run: Run, layerMask?: LayerMaskSource): RepeatableRun {
-  if (!layerMask || run.kind !== "region") return run;
+  if (run.kind !== "region") return run;
   const { kind, source_work, pid, operation, options, area, size, bounds } = run;
-  return { kind, source_work, pid, operation, options, area, size, bounds, layerMask };
+  const remembered = { kind, source_work, pid, operation, options, area, size, bounds,
+    ...(run.compositeStamp ? { compositeStamp: run.compositeStamp } : {}) };
+  if (layerMask) return { ...remembered, layerMask };
+  return { ...remembered, mask: run.mask, ...(run.point ? { point: run.point } : {}) };
+}
+
+function validStamp(stamp: CompositeStamp, size: Size): boolean {
+  return sameSize(stamp, size) && typeof stamp.incarnation === "string" && stamp.incarnation.length > 0 &&
+    Number.isSafeInteger(stamp.generation) && stamp.generation >= 0;
+}
+
+async function verifyImageSize(blob: Blob, size: Size, signal: AbortSignal) {
+  const bitmap = await createImageBitmap(blob);
+  try {
+    signal.throwIfAborted();
+    requireSize(bitmap, size);
+  } finally {
+    bitmap.close();
+  }
+}
+
+export async function captureRegionSource(host: Host, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const { doc } = host;
+  if (!host.captureComposite) throw new ApiError("source_changed", "");
+  if (!doc.sourceWork) throw new ApiError("source_missing", "");
+  if (doc.width > MAX_FRAME_SIDE || doc.height > MAX_FRAME_SIDE || doc.width * doc.height > MAX_FRAME_PIXELS) {
+    throw new ApiError("area_limits", "");
+  }
+  const source = await regionApi.work(doc.sourceWork);
+  signal.throwIfAborted();
+  if (source.id !== doc.sourceWork) throw new ApiError("source_changed", "");
+  requireSize(source, doc);
+  const { png, stamp } = await host.captureComposite();
+  signal.throwIfAborted();
+  if (!validStamp(stamp, doc)) throw new ApiError("source_changed", "");
+  const compositeStamp = Object.freeze({ ...stamp });
+  if (!png.size || png.type !== "image/png") throw new ApiError("result_invalid", "");
+  await verifyImageSize(png, doc, signal);
+  signal.throwIfAborted();
+  return { source_work: doc.sourceWork, composite: png, compositeStamp };
 }
 
 export async function prepareRun(
   host: Host, operation: Operation, options: RegionRun["options"], area: Area,
   frame: Bounds | null, useWholeImage: boolean, signal: AbortSignal, readLayerMask?: () => Promise<Uint8Array>,
 ): Promise<Run> {
+  signal.throwIfAborted();
   const { doc, selection } = host;
   if (!frame && !selection && !useWholeImage && !readLayerMask) throw new ApiError("region_empty_selection", "");
-  const source_work = await verifySource(host, signal);
   const size = { width: doc.width, height: doc.height };
   if (frame) {
+    const source_work = await verifySource(host, signal);
     const resize = resizeFor(size, frame);
     return {
       kind: "extend", source_work, pid: doc.pid, size, bounds: frame, resize,
@@ -305,16 +347,21 @@ export async function prepareRun(
   if (band(area) > MAX_BAND || size.width > MAX_FRAME_SIDE || size.height > MAX_FRAME_SIDE || size.width * size.height > MAX_FRAME_PIXELS) {
     throw new ApiError("area_limits", "");
   }
+  const source = host.captureComposite ? await captureRegionSource(host, signal) : { source_work: await verifySource(host, signal) };
+  signal.throwIfAborted();
   const mask = readLayerMask ? await readLayerMask()
     : selection ? coverage(await pixels(selection.mask, size)) : new Uint8Array(size.width * size.height).fill(255);
+  signal.throwIfAborted();
   const summary = summarizeMask(mask, size);
   if (!summary) throw new ApiError("region_empty_selection", "");
   const each_area = area.each_area && summary.areas >= 2;
   if (each_area && summary.areas > 8) throw new ApiError("area_limits", "");
   const point = operation === "remove" ? mask.findIndex((pixel) => pixel > 0) : -1;
+  const encoded = await maskPng(size, mask);
+  signal.throwIfAborted();
   return {
-    kind: "region", source_work, pid: doc.pid, operation, options, area: { ...area, each_area }, size,
-    bounds: readLayerMask ? summary.bounds : selection?.bounds ?? fullBounds(size), mask: await maskPng(size, mask),
+    kind: "region", ...source, pid: doc.pid, operation, options, area: { ...area, each_area }, size,
+    bounds: readLayerMask ? summary.bounds : selection?.bounds ?? fullBounds(size), mask: encoded,
     ...(point >= 0 ? { point: [point % size.width, Math.floor(point / size.width)] } : {}),
   };
 }
@@ -387,25 +434,41 @@ export async function stageJob(key: string, pending: Pending, signal: AbortSigna
 }
 
 export async function insertResult(host: Host, staged: Staged, name: string, hidden: boolean, signal: AbortSignal, current: () => Host): Promise<string> {
+  signal.throwIfAborted();
   if (staged.status !== "accepted") throw new ApiError("review_no_candidate", "");
   // A staged full-size image must never cover edits made after its immutable input was chosen.
   if (staged.source !== host.doc.sourceWork || !sameSize(host.doc, staged.size)) throw new ApiError("source_changed", "");
   if (host.doc.layers.some((layer) => layer.meta.regionWork === staged.id)) throw new ApiError("result_invalid", "");
-  const source = await verifySource(host, signal);
+  const stamp = staged.run?.kind === "region" ? staged.run.compositeStamp : undefined;
+  if (stamp && (!host.acceptComposite || !validStamp(stamp, host.doc) || staged.run?.source_work !== staged.source)) {
+    throw new ApiError("source_changed", "");
+  }
+  const source = staged.source;
   const work = await regionApi.work(staged.id);
+  signal.throwIfAborted();
   if (work.id !== staged.id || work.parent?.work !== source || work.id === source) throw new ApiError("result_invalid", "");
+  const recordedComposite = Boolean(work.recipe?.source_input);
+  if (recordedComposite && !stamp) throw new ApiError("source_changed", "");
+  if (stamp && !recordedComposite) throw new ApiError("result_invalid", "");
+  if (!stamp) await verifySource(host, signal);
   const resize = staged.run?.kind === "extend" ? staged.run.resize : undefined;
   requireSize(work, resize ?? staged.size);
   const blob = await regionApi.file(staged.id, signal);
-  await pixels(blob, resize ?? staged.size);
   signal.throwIfAborted();
-  if (current().doc !== host.doc) throw new ApiError("source_changed", "");
-  const top = host.doc.layers.at(-1)?.id;
-  return host.addLayer({
-    name, kind: "region", png: blob.slice(0, blob.size, "image/png"), x: 0, y: 0,
-    workId: staged.id, visible: !hidden,
+  await verifyImageSize(blob, resize ?? staged.size, signal);
+  signal.throwIfAborted();
+  const live = current();
+  if (live.doc !== host.doc) throw new ApiError("source_changed", "");
+  const draft = {
+    name, png: blob.slice(0, blob.size, "image/png"), workId: staged.id, visible: !hidden,
     meta: { sourceWork: source, regionWork: staged.id, bounds: staged.bounds, status: staged.status },
-  }, { above: top, resize });
+  };
+  if (stamp) {
+    if (!live.acceptComposite) throw new ApiError("source_changed", "");
+    return live.acceptComposite(stamp, draft, signal);
+  }
+  const top = host.doc.layers.at(-1)?.id;
+  return host.addLayer({ ...draft, kind: "region", x: 0, y: 0 }, { above: top, resize });
 }
 
 export const DISCARD_MS = 8000;
@@ -426,12 +489,20 @@ export function deferDiscard(id: string, source: string, done: () => void, faile
 
 export function exactInsertion(before: Host["doc"], after: Host["doc"], id: string, item: Staged): boolean {
   const resize = item.run?.kind === "extend" ? item.run.resize : undefined;
+  const composite = item.run?.kind === "region" && Boolean(item.run.compositeStamp);
   const layer = after.layers.find((layer) => layer.id === id);
   if (before.id !== after.id || before.pid !== after.pid || before.name !== after.name || before.sourceWork !== after.sourceWork ||
       !sameSize(after, resize ?? before) || (!resize && JSON.stringify(before.frame) !== JSON.stringify(after.frame)) ||
-      after.layers.length !== before.layers.length + 1 ||
+      after.layers.length !== before.layers.length + (composite ? 3 : 1) ||
       layer?.meta.regionWork !== item.id) return false;
-  const unchanged = after.layers.filter((layer) => layer.id !== id);
+  if (composite) {
+    const [group, result, knockout] = after.layers;
+    if (group.id !== id || group.kind !== "group" || group.meta.compositeResult !== true || group.meta.sourceWork !== item.source ||
+        group.locked || result.kind !== "region" || result.locked || knockout.kind !== "mask" || !knockout.locked ||
+        !result.visible || !knockout.visible || [group, result, knockout].some(({ x, y, opacity }) => x !== 0 || y !== 0 || opacity !== 1)) return false;
+  }
+  const unchanged = composite ? after.layers.slice(3) : after.layers.filter((layer) => layer.id !== id);
+  if (unchanged.length !== before.layers.length) return false;
   return before.layers.every((layer, i) => unchanged[i].id === layer.id &&
     unchanged[i].x === layer.x + (resize?.offsetX ?? 0) && unchanged[i].y === layer.y + (resize?.offsetY ?? 0) &&
     unchanged[i].visible === layer.visible && unchanged[i].opacity === layer.opacity &&
