@@ -317,8 +317,8 @@ export default function LibraryScreen() {
             </label>
           </div>
         </details>
+        <LibrarySearchHelp />
       </div>
-      <LibrarySearchHelp />
       <LibrarySavedViews state={searchState} onApply={applySearchState} canSave={!queryIssue} />
       {queryIssue && (
         <p id={searchIssueId} role="alert" className="cr-note warn wrap-anywhere">

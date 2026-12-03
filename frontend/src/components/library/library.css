@@ -1,5 +1,5 @@
 .lb-screen { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: clamp(12px, 2.2vw, 32px); scroll-padding: 12px; display: flex; flex-direction: column; gap: clamp(12px, 1.7vw, 24px); }
-.lb-search-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: start; gap: 8px 16px; }
+.lb-search-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: start; gap: 8px 16px; }
 .lb-search-layout { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; gap: 12px 24px; }
 .lb-search-results { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .lb-filters { min-width: 0; align-self: start; font-size: 13px; }
@@ -25,7 +25,7 @@
   .lb-search-layout:has(.lb-filters:not([hidden])) { grid-template-columns: 260px minmax(0, 1fr); }
 }
 @media (max-width: 540px) {
-  .lb-search-toolbar { grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; }
+  .lb-search-toolbar { grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 8px; }
   .lb-search-toolbar > :first-child { grid-column: 1 / -1; }
   .lb-screen .lb-filter-trigger, .lb-screen .lb-gallery-settings summary { min-height: 44px; }
   .lb-filter-groups label, .lb-filter-groups button { min-height: 44px; }
