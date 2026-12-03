@@ -3,8 +3,11 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../src/lib/api";
 import { art, type ModelCard, type Size } from "../src/lib/art";
+import CanvasWorkspace from "../src/components/canvas/CanvasWorkspace";
+import { documentApi, documentTools } from "../src/components/canvas/canvasApi";
+import { useCanvas } from "../src/components/canvas/canvasStore";
 import {
-  outcome, regionApi, vision, type Host, type RegionRun, type Run, type VisionPort,
+  outcome, regionApi, vision, type Host, type RegionRun, type Run, type VisionPort, type VisionResult,
 } from "../src/components/canvas/region/regionApi";
 import RegionTools from "../src/components/canvas/region/RegionTools";
 import {
@@ -21,6 +24,16 @@ const full = raster([9, 9, 9, 9, 9, 9]);
 const mask = raster([0, 255, 0, 0, 255, 0]);
 const bounds = { x: 1, y: 0, width: 1, height: 2 };
 const options = { model: "m", prompt: "blue", strength: 0.7 };
+const model: ModelCard = {
+  id: "m", name: "Model", engine: "mock", engine_name: "Mock", family: "m", place: "local",
+  unavailable: null, components: [], params: [],
+  caps: {
+    create: true, refine: true, mask: "native", edit_by_words: false, references: 0,
+    lora: false, negative_prompt: false, preview: false, cancel: true, upscale: false,
+  },
+  defaults: { ...size, steps: 4, guidance: null, sampler: null, scheduler: null },
+  size: { min_side: 1, max_side: 8, multiple: 1, max_pixels: 64 },
+};
 const sourceLayer: Host["doc"]["layers"][number] = {
   id: "base", name: "base", kind: "raster", x: 0, y: 0, opacity: 1, visible: true, locked: false, meta: {},
 };
@@ -316,16 +329,6 @@ describe("Smart Select", () => {
   it("requires a deliberate whole-image choice after a miss and leaves result buttons in the Tab order", async () => {
     drawing();
     const fetch = serve();
-    const model: ModelCard = {
-      id: "m", name: "Model", engine: "mock", engine_name: "Mock", family: "m", place: "local",
-      unavailable: null, components: [], params: [],
-      caps: {
-        create: true, refine: true, mask: "native", edit_by_words: false, references: 0,
-        lora: false, negative_prompt: false, preview: false, cancel: true, upscale: false,
-      },
-      defaults: { ...size, steps: 4, guidance: null, sampler: null, scheduler: null },
-      size: { min_side: 1, max_side: 8, multiple: 1, max_pixels: 64 },
-    };
     vi.spyOn(art, "models").mockResolvedValue([model]);
     vi.spyOn(vision, "status").mockResolvedValue({ backend: "fixture", points: true, text: true, background: false, depth: false });
     const text = vi.spyOn(vision, "text").mockResolvedValue({ ...size, masks: [], union_input_id: null });
@@ -377,6 +380,124 @@ describe("Smart Select", () => {
       expect(document.activeElement).toBe(slots.viewport.querySelector(".region-words"));
     } finally {
       await act(async () => { root.unmount(); });
+      mount.remove();
+    }
+  });
+
+  it("blocks Run during a committed ask, clears only the current miss, and previews without counting areas", async () => {
+    drawing();
+    const fetch = serve();
+    const result = { ...size, union_input_id: "union", masks: [0, 2].map((x) => ({
+      input_id: `instance-${x}`, bounds: { x, y: 0, width: 1, height: 1 },
+    })) };
+    const miss = { ...size, union_input_id: null, masks: [] };
+    const union = raster([255, 0, 255, 0, 0, 0]);
+    vi.spyOn(art, "models").mockResolvedValue([model]);
+    vi.spyOn(vision, "status").mockResolvedValue({ backend: "fixture", points: true, text: false, background: false, depth: false });
+    vi.spyOn(vision, "input").mockResolvedValue(union);
+    const select = vi.spyOn(vision, "select").mockResolvedValue(result);
+    vi.spyOn(documentApi, "media").mockResolvedValue(full);
+    vi.spyOn(documentApi, "get").mockImplementation(async (pid, id) => ({
+      pid, id, head: "root", active: "root", revision: 1, steps: [], points: [],
+      document: { ...size, merged: { hash: "base" }, work_ids: ["source"], stack: [{
+        kind: "layer", name: id, x: 0, y: 0, visible: true, opacity: 1, op: "svg:src-over", png: { hash: "base" },
+      }] },
+    }));
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const previous = useCanvas.getState();
+    const mount = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(mount);
+    try {
+      useCanvas.setState({ tools: new Set(documentTools) });
+      await previous.openProject("project", "other");
+      const other = useCanvas.getState().active!;
+      const otherSelection = { mask, bounds, areas: 1 };
+      previous.changeView(other, { selection: otherSelection });
+      await previous.openProject("project", "tab");
+      const tab = useCanvas.getState().active!;
+      previous.changeView(tab, { tool: "smart" });
+      useRegion.getState().patch(JSON.stringify(["project", "tab", "source"]), {
+        draft: { ...initialState.draft, model: model.id, words: "blue" },
+      });
+      await act(async () => root.render(createElement(CanvasWorkspace)));
+      const viewport = mount.querySelector<HTMLDivElement>(".cv-viewport")!;
+      const primary = () => mount.querySelector<HTMLButtonElement>(".region-primary")!;
+      const selection = () => useCanvas.getState().tabs[tab].selection;
+      const attemptRun = () => {
+        primary().click();
+        const prompt = mount.querySelector(".region-words")!;
+        for (const ctrlKey of [true, false]) {
+          prompt.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey, bubbles: true, cancelable: true }));
+        }
+      };
+      let measuring = false;
+      Object.defineProperties(viewport, {
+        clientWidth: { get: () => measuring ? size.width : 0 },
+        clientHeight: { get: () => measuring ? size.height : 0 },
+      });
+      vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, size.width, size.height));
+      Object.assign(viewport, { setPointerCapture: vi.fn() });
+      const pointer = (type: string, x: number, altKey = false) => {
+        measuring = true;
+        try {
+          viewport.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX: x, altKey, bubbles: true }));
+        } finally {
+          measuring = false;
+        }
+      };
+      const clickCanvas = (x: number, altKey = false) => { pointer("pointerdown", x, altKey); pointer("pointerup", x, altKey); };
+
+      const areaQueue = vi.fn();
+      vi.stubGlobal("Uint32Array", new Proxy(Uint32Array, {
+        construct(target, args) {
+          if (args[0] === size.width * size.height) areaQueue();
+          return Reflect.construct(target, args);
+        },
+      }));
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await act(async () => {
+        pointer("pointermove", 1);
+        await vi.advanceTimersByTimeAsync(140);
+      });
+      vi.useRealTimers();
+      expect(viewport.querySelector(".region-ghost .region-ants")).not.toBeNull();
+      expect(areaQueue).not.toHaveBeenCalled();
+      expect(selection()).toBeNull();
+
+      await act(async () => clickCanvas(0));
+      expect(selection()).toMatchObject({ mask: union, areas: 2 });
+      expect(areaQueue).toHaveBeenCalledOnce();
+      expect(viewport.querySelectorAll(".region-instance")).toHaveLength(2);
+      expect(primary().disabled).toBe(false);
+
+      let finish!: (answer: VisionResult) => void;
+      select.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+      await act(async () => { clickCanvas(2, true); attemptRun(); });
+      expect(select.mock.lastCall?.[0].points).toEqual([
+        { x: 0, y: 0, label: "positive" }, { x: 2, y: 0, label: "negative" },
+      ]);
+      expect(primary().disabled).toBe(true);
+      expect(selection()?.mask).toBe(union);
+      expect(fetch.mock.calls.filter(([, request]) => request?.method === "POST")).toEqual([]);
+      await act(async () => finish(miss));
+      expect(selection()).toBeNull();
+      expect(viewport.querySelector(".region-selection, .region-instance")).toBeNull();
+      expect(primary().disabled).toBe(true);
+      await act(async () => { attemptRun(); clickCanvas(2, true); });
+      expect(select).toHaveBeenCalledTimes(3);
+      expect(fetch.mock.calls.filter(([, request]) => request?.method === "POST")).toEqual([]);
+
+      await act(async () => clickCanvas(0));
+      select.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+      await act(async () => clickCanvas(2));
+      const oldRequest = select.mock.lastCall![1];
+      await act(async () => { previous.focus(other); finish(miss); });
+      expect(oldRequest.aborted).toBe(true);
+      expect(selection()?.mask).toBe(union);
+      expect(useCanvas.getState().tabs[other].selection).toBe(otherSelection);
+    } finally {
+      await act(async () => root.unmount());
+      useCanvas.setState(previous, true);
       mount.remove();
     }
   });
