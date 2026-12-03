@@ -1375,6 +1375,9 @@
     }
   },
   "library": {
+    "markFailed": "Não foi possível salvar a avaliação.",
+    "marking": "Salvando avaliações…",
+    "downloading": "Baixando trabalhos…",
     "pick": "Selecionar: {{title}}",
     "gallery": {
       "settings": "Configurações da galeria",

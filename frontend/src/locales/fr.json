@@ -1375,6 +1375,9 @@
     }
   },
   "library": {
+    "markFailed": "Impossible d’enregistrer l’évaluation.",
+    "marking": "Enregistrement des évaluations…",
+    "downloading": "Téléchargement des œuvres…",
     "pick": "Sélectionner : {{title}}",
     "gallery": {
       "settings": "Paramètres de la galerie",

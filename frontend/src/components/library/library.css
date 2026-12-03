@@ -49,6 +49,7 @@
 @media (hover: none) { .lb-pick { opacity: 1; } }
 .lb-batch { position: sticky; bottom: 0; align-self: start; max-width: 100%; z-index: 1; flex-wrap: wrap; }
 .lb-batch .cr-chip { min-height: 44px; }
+.lb-batch .cr-chip[aria-pressed="true"], .lb-batch .cr-chip[aria-pressed="mixed"] { border-color: var(--color-accent); }
 .lb-tile { display: block; border-radius: 12px; overflow: hidden; background: var(--color-surface-2); outline: 2px solid transparent; outline-offset: 2px; transition: transform 200ms var(--ease-out), outline-color 200ms; }
 .lb-tile:hover { transform: translateY(-2px); outline-color: var(--color-accent); }
 .lb-tile img { display: block; width: 100%; height: auto; object-fit: contain; }

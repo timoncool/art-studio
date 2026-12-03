@@ -5,7 +5,7 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LibraryScreen from "../src/components/library/LibraryScreen";
 import { showInLibrary, useLibraryNav } from "../src/components/library/libraryNav";
-import { useLibrarySearch, useLibraryTrash } from "../src/components/library/librarySearch";
+import { useLibraryBatch, useLibrarySearch, useLibraryTrash } from "../src/components/library/librarySearch";
 import { UNDO_MS } from "../src/components/create/feedLogic";
 import type { LightboxProps } from "../src/components/viewer/Lightbox";
 import { art, type IndexedWork, type WorksPage } from "../src/lib/art";
@@ -62,6 +62,7 @@ const action = (name: string) => Array.from(host.querySelectorAll("button")).fin
 beforeEach(() => {
   useLibrarySearch.setState(useLibrarySearch.getInitialState());
   useLibraryTrash.setState(useLibraryTrash.getInitialState());
+  useLibraryBatch.setState(useLibraryBatch.getInitialState());
   vi.useFakeTimers();
 });
 
@@ -261,5 +262,26 @@ describe("viewing work through gallery updates", () => {
     await triggerDelete(tile("a")!);
     expect(gallery()).toEqual(["b"]);
     await click(action("Undo"));
+  });
+
+  it("applies a selected batch rating and retries only the refused work", async () => {
+    const a = work("a", 2);
+    const b = work("b", 1);
+    vi.spyOn(art, "works").mockResolvedValue(searchPage([a, b]));
+    const markWork = vi.spyOn(art, "markWork")
+      .mockResolvedValueOnce({ favorite: true, disliked: false })
+      .mockRejectedValueOnce(new Error("not saved"))
+      .mockResolvedValueOnce({ favorite: true, disliked: false });
+    await mount();
+    await act(async () => {
+      tile("a")!.focus();
+      tile("a")!.dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true }));
+    });
+    await click(action("Like"));
+    expect(action("Like")?.getAttribute("aria-pressed")).toBe("mixed");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("save the rating");
+    await click(action("Try again"));
+    expect(markWork.mock.calls).toEqual([["a", { favorite: true }], ["b", { favorite: true }], ["b", { favorite: true }]]);
+    expect(action("Like")?.getAttribute("aria-pressed")).toBe("true");
   });
 });

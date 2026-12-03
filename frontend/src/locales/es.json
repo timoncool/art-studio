@@ -1375,6 +1375,9 @@
     }
   },
   "library": {
+    "markFailed": "No se pudo guardar la valoración.",
+    "marking": "Guardando valoraciones…",
+    "downloading": "Descargando obras…",
     "pick": "Seleccionar: {{title}}",
     "gallery": {
       "settings": "Ajustes de la galería",

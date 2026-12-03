@@ -1347,6 +1347,9 @@
     }
   },
   "library": {
+    "markFailed": "无法保存评价。",
+    "marking": "正在保存评价…",
+    "downloading": "正在下载作品…",
     "pick": "选择：{{title}}",
     "gallery": {
       "settings": "图库设置",

@@ -144,7 +144,7 @@ export const ACTIONS: readonly ActionDef[] = [
   a("pose", "pose-save", ["Enter"]),
   a("pose", "pose-cancel", ["Escape"]),
 
-  a("library", "library-favourite", ["F"]),
+  a("library", "library-favourite", ["F"], true),
   a("library", "library-search", ["/"], true),
   a("library", "library-delete", ["Delete"], true),
   a("library", "library-rate-1", ["1"]),
