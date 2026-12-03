@@ -1,6 +1,7 @@
 //! Remote image generation through the Art Studio engine contract.
 
 mod catalog;
+mod payload_identity;
 mod spend;
 #[cfg(test)]
 mod test_tls;
@@ -27,6 +28,7 @@ use vs_providers::{fal, openrouter, runware, Field, FieldKind, MediaPayload, Pro
 
 pub use art_engine_api::Operation;
 pub use catalog::{Balance, CloudCatalog, CloudForm};
+pub use payload_identity::provider_payload_digest;
 pub use spend::{Quote, SpendEntry, SpendLedger, SpendStatus};
 pub use vs_providers::Provider;
 
