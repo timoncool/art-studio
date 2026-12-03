@@ -10,7 +10,7 @@ use vs_providers::schema_form::{fields_of_object, resolve, role_of, size_presets
 use vs_providers::{fal, openrouter, price, runware, Field, FieldKind, MediaKind, ModelEntry, ModelForm, PriceRule, Rate, Role, Task};
 
 use crate::{
-    bounded_json, media_value, runware_task, secure_url, CloudError, Provider, Quote,
+    bounded_json_bytes, media_value, runware_task, secure_url, CloudError, Provider, Quote, SubmitError,
     MAX_CATALOG_JSON_BYTES, MAX_SIDE, VALIDATION_TASK_ID,
 };
 
@@ -54,6 +54,40 @@ struct SnapshotModel {
     fixed_size: Option<[u32; 2]>,
     #[serde(default)]
     openrouter_uniform_price: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    exact_tariff: Option<ExactTariff>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExactTariff {
+    provider: Provider,
+    model: String,
+    usd_per_output: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    usd_per_input_image: Option<String>,
+}
+
+impl ExactTariff {
+    fn new(
+        provider: Provider, model: &str, usd_per_output: String, usd_per_input_image: Option<String>,
+    ) -> Self {
+        Self { provider, model: model.to_owned(), usd_per_output, usd_per_input_image }
+    }
+
+    fn valid_for(&self, form: &ModelForm) -> bool {
+        let valid_rate = |rate: &str| {
+            crate::spend::Decimal::parse(rate).and_then(crate::spend::Decimal::microusd).is_some()
+        };
+        self.provider == form.provider && self.model == form.id
+            && match self.provider {
+                Provider::Fal => self.usd_per_input_image.is_none(),
+                Provider::Openrouter | Provider::Runware => true,
+                Provider::Local => false,
+            }
+            && valid_rate(&self.usd_per_output)
+            && self.usd_per_input_image.as_deref().is_none_or(valid_rate)
+    }
 }
 
 #[derive(Clone, Default)]
@@ -118,20 +152,23 @@ pub(crate) fn valid_model_id(provider: Provider, id: &str) -> bool {
 impl CloudCatalog {
     pub fn from_snapshot(bytes: &[u8]) -> Result<Self, CloudError> {
         let snapshot: Snapshot = serde_json::from_slice(bytes).map_err(|_| CloudError::Invalid)?;
-        if snapshot.version != 1 {
+        if !matches!(snapshot.version, 1 | 2) {
             return Err(CloudError::Invalid);
         }
         let mut catalog = Self::default();
-        for model in snapshot.models {
+        for mut model in snapshot.models {
+            if snapshot.version == 1 {
+                model.exact_tariff = None;
+            }
             catalog.insert(model)?;
         }
         Ok(catalog)
     }
 
-    /// Version 1 snapshots contain each model's normalized form and only the schema needed to validate it.
+    /// Version 2 stores verified decimal tariffs alongside the normalized form and schema.
     pub fn to_snapshot(&self) -> Result<Vec<u8>, CloudError> {
         serde_json::to_vec(&Snapshot {
-            version: 1,
+            version: 2,
             models: self.models.values().map(|model| model.snapshot.clone()).collect(),
         }).map_err(|_| CloudError::Invalid)
     }
@@ -278,6 +315,9 @@ impl CloudCatalog {
         if snapshot.form.price.rates.iter().any(|rate| !rate.amount.is_finite() || rate.amount < 0.0) {
             return Err(CloudError::Invalid);
         }
+        if snapshot.exact_tariff.as_ref().is_some_and(|rate| !rate.valid_for(&snapshot.form)) {
+            snapshot.exact_tariff = None;
+        }
         let mut model = Model {
             snapshot, family: None, geometry: None, size_validator: compiled_size, fal_validator, runware_limits, output_counts,
         };
@@ -317,13 +357,19 @@ impl CloudCatalog {
                 return Err(CloudError::Invalid);
             }
             let error = |error| CloudError::provider(provider, &error);
+            let mut exact_tariff = None;
             let (schema, description) = match provider {
                 Provider::Openrouter => (None, entry.description.clone()),
                 Provider::Runware => {
                     let url = entry.source["schema"].as_str().and_then(secure_url).filter(|url| {
                         url.host_str() == Some("runware.ai") && url.path().starts_with("/docs/models/")
                     }).ok_or(CloudError::Invalid)?;
-                    let schema = catalog_json(http, provider, url.as_str(), None).await?;
+                    let (schema, tariff) = catalog_document(http, provider, url.as_str(), None, |bytes| {
+                        verified_runware_tariff(bytes, 0)
+                    }).await?;
+                    exact_tariff = tariff.map(|rate| ExactTariff::new(
+                        provider, &entry.id, rate.usd_per_output, rate.usd_per_input,
+                    ));
                     let description = runware::details(&schema).2.unwrap_or_else(|| entry.description.clone());
                     (Some(schema), description)
                 }
@@ -370,17 +416,22 @@ impl CloudCatalog {
                         required: false, advanced: false, role: Some(Role::Size),
                     });
                 }
-                (form.price, openrouter_uniform_price) = openrouter_prices(http, &entry.id).await?;
+                (form.price, openrouter_uniform_price, exact_tariff) = openrouter_prices(http, &entry.id).await?;
                 form
             } else {
                 let price = match (provider, fal_price_key) {
-                    (Provider::Fal, Some(key)) => fal_prices(http, key, &entry.id).await?,
+                    (Provider::Fal, Some(key)) => {
+                        let (price, tariff) = fal_prices(http, key, &entry.id).await?;
+                        exact_tariff = tariff;
+                        price
+                    }
                     _ => PriceRule::default(),
                 };
                 ModelForm { provider, id: entry.id, fields: Vec::new(), price, delivery: String::new(), source: Value::Null }
             };
             catalog.insert(SnapshotModel {
-                name: entry.name, description, operations, form, schema, fixed_size: None, openrouter_uniform_price,
+                name: entry.name, description, operations, form, schema, fixed_size: None,
+                openrouter_uniform_price, exact_tariff,
             })?;
         }
         if !catalog.models.values().any(|model| model.provider() == provider) {
@@ -390,15 +441,104 @@ impl CloudCatalog {
     }
 }
 
+#[cfg(test)]
+mod exact_tariff_snapshot_tests {
+    use super::*;
+
+    const FAMILY: &str = "cloud:openrouter:fixture/paint";
+
+    fn document(version: u32) -> Value {
+        json!({"version":version,"models":[{
+            "name":"Fixture","description":"","operations":["create"],"openrouter_uniform_price":true,
+            "form":{"provider":"openrouter","id":"fixture/paint","delivery":"sync","fields":[
+                {"key":"prompt","label":"Prompt","type":"text","required":true,"role":"prompt"},
+                {"key":"size","label":"Size","type":"select","options":[{"label":"64x64","value":"64x64"}],"role":"aspect"},
+                {"key":"seed","label":"Seed","type":"integer","min":0,"max":100,"role":"seed"}
+            ],"price":{"rates":[{"unit":"output","amount":0.01}]}}
+        }]})
+    }
+
+    fn read(document: &Value) -> CloudCatalog {
+        CloudCatalog::from_snapshot(&serde_json::to_vec(document).unwrap()).unwrap()
+    }
+
+    fn approximate(catalog: &CloudCatalog) -> Quote {
+        let model = catalog.model(FAMILY).unwrap();
+        let request = Request::new(FAMILY, Operation::Create, "fixture", 64, 64, 1, 1);
+        model.quote(&Map::new(), &request).unwrap()
+    }
+
+    #[test]
+    fn v1_preserves_legacy_estimates_without_inheriting_exact_tariffs() {
+        let mut old = document(1);
+        old["models"][0]["exact_tariff"] = json!({
+            "provider":"openrouter","model":"fixture/paint","usd_per_output":"0.0001231"
+        });
+        let catalog = read(&old);
+        assert!(catalog.model(FAMILY).unwrap().snapshot.exact_tariff.is_none());
+        assert_eq!(approximate(&catalog).estimated_microusd, Some(10_000));
+        let saved: Value = serde_json::from_slice(&catalog.to_snapshot().unwrap()).unwrap();
+        assert_eq!(saved["version"], 2);
+        assert!(saved["models"][0].get("exact_tariff").is_none());
+    }
+
+    #[test]
+    fn v2_round_trips_the_raw_decimals_without_affecting_legacy_estimates() {
+        let mut v2 = document(2);
+        let rate = verified_openrouter_tariff(br#"{"endpoints":[{"pricing":[
+            {"billable":"output_image","unit":"image","cost_usd":0.000123100},
+            {"billable":"input_image","unit":"image","cost_usd":"5e-7"}
+        ]}]}"#, 0).unwrap();
+        let tariff = ExactTariff::new(Provider::Openrouter, "fixture/paint", rate.usd_per_output, rate.usd_per_input);
+        v2["models"][0]["exact_tariff"] = serde_json::to_value(&tariff).unwrap();
+        let catalog = read(&v2);
+        let restored = CloudCatalog::from_snapshot(&catalog.to_snapshot().unwrap()).unwrap();
+        assert_eq!(restored.model(FAMILY).unwrap().snapshot.exact_tariff, Some(tariff));
+        assert_eq!(approximate(&restored), approximate(&read(&document(1))));
+    }
+
+    #[test]
+    fn invalid_tariff_is_dropped_without_changing_the_model_estimate() {
+        let old = read(&document(1));
+        let absent_wire_tariff = verified_openrouter_tariff(br#"{"endpoints":[{"pricing":[
+            {"billable":"output_image","unit":"megapixel","cost_usd":0.01}
+        ]}]}"#, 0);
+        assert!(absent_wire_tariff.is_none());
+
+        for tariff in [
+            json!({"provider":"openrouter","model":"other","usd_per_output":"0.01"}),
+            json!({"provider":"fal","model":"fixture/paint","usd_per_output":"0.01"}),
+            json!({"provider":"openrouter","model":"fixture/paint","usd_per_output":"-0.01"}),
+            json!({"provider":"openrouter","model":"fixture/paint","usd_per_output":"1e30"}),
+        ] {
+            let mut v2 = document(2);
+            v2["models"][0]["exact_tariff"] = tariff;
+            let catalog = read(&v2);
+            assert!(catalog.model(FAMILY).unwrap().snapshot.exact_tariff.is_none());
+            assert_eq!(approximate(&catalog), approximate(&old));
+        }
+    }
+}
+
 async fn catalog_json(http: &Http, provider: Provider, url: &str, key: Option<&str>) -> Result<Value, CloudError> {
+    catalog_document(http, provider, url, key, |_| ()).await.map(|(body, ())| body)
+}
+
+async fn catalog_document<T>(
+    http: &Http, provider: Provider, url: &str, key: Option<&str>,
+    inspect: impl FnOnce(&[u8]) -> T,
+) -> Result<(Value, T), CloudError> {
     let mut backoff = Duration::from_secs(1);
     loop {
         let mut request = http.client.get(url).timeout(Duration::from_secs(90));
         if let Some(key) = key {
             request = request.header(reqwest::header::AUTHORIZATION, format!("Key {key}"));
         }
-        let error = match bounded_json(request, MAX_CATALOG_JSON_BYTES).await {
-            Ok(body) => return Ok(body),
+        let error = match bounded_json_bytes(request, MAX_CATALOG_JSON_BYTES).await {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(body) => return Ok((body, inspect(&bytes))),
+                Err(_) => SubmitError::Malformed,
+            },
             Err(error) => error,
         };
         let Some(delay) = error.retry_delay(backoff)
@@ -501,10 +641,15 @@ async fn image_catalogue(http: &Http, provider: Provider) -> Result<Vec<ModelEnt
     Ok(entries)
 }
 
-async fn openrouter_prices(http: &Http, id: &str) -> Result<(PriceRule, bool), CloudError> {
+async fn openrouter_prices(http: &Http, id: &str) -> Result<(PriceRule, bool, Option<ExactTariff>), CloudError> {
     let provider = Provider::Openrouter;
     let url = format!("https://openrouter.ai/api/v1/images/models/{id}/endpoints");
-    let body = catalog_json(http, provider, &url, None).await?;
+    let (body, tariff) = catalog_document(http, provider, &url, None, |bytes| {
+        verified_openrouter_tariff(bytes, 0)
+    }).await?;
+    let exact_tariff = tariff.map(|rate| ExactTariff::new(
+        provider, id, rate.usd_per_output, rate.usd_per_input,
+    ));
     let endpoints = body["endpoints"].as_array().ok_or(CloudError::ProviderFailed(provider, "invalid endpoint pricing"))?;
     let mut rules = endpoints.iter().map(|endpoint| {
         let mut rule = PriceRule::default();
@@ -529,17 +674,20 @@ async fn openrouter_prices(http: &Http, id: &str) -> Result<(PriceRule, bool), C
     if !uniform {
         listed.note = Some("The price depends on which endpoint serves the request.".into());
     }
-    Ok((listed, uniform))
+    Ok((listed, uniform, exact_tariff))
 }
 
-async fn fal_prices(http: &Http, key: &str, id: &str) -> Result<PriceRule, CloudError> {
+async fn fal_prices(http: &Http, key: &str, id: &str) -> Result<(PriceRule, Option<ExactTariff>), CloudError> {
     const UNKNOWN: &str = "The provider did not establish a price and billing unit.";
     let url = format!("https://api.fal.ai/v1/models/pricing?endpoint_id={id}");
-    let body = catalog_json(http, Provider::Fal, &url, Some(key)).await?;
+    let (body, tariff) = catalog_document(http, Provider::Fal, &url, Some(key), verified_fal_tariff).await?;
+    let exact_tariff = tariff.map(|rate| ExactTariff::new(
+        Provider::Fal, id, rate.usd_per_output, None,
+    ));
     let mut rule = PriceRule::default();
     let Some(prices) = body["prices"].as_array() else {
         rule.note = Some(UNKNOWN.into());
-        return Ok(rule);
+        return Ok((rule, exact_tariff));
     };
     for raw in prices {
         let units = raw["unit"].as_str().and_then(|label| fal_billing_unit(label).map(|unit| (unit, label)));
@@ -551,7 +699,7 @@ async fn fal_prices(http: &Http, key: &str, id: &str) -> Result<PriceRule, Cloud
             _ => rule.note = Some(UNKNOWN.into()),
         }
     }
-    Ok(rule)
+    Ok((rule, exact_tariff))
 }
 
 fn fal_billing_unit(label: &str) -> Option<&'static str> {
