@@ -55,6 +55,9 @@ export default function Picker({ anchor, onClose }: { anchor: RefObject<HTMLElem
   const shown = useMemo(() => listed(list, text, liked), [list, text, liked]);
   const pending = toRender(list, model?.id, subject.trim() || undefined).length;
   const rendering = list.filter((style) => style.preview_job).length;
+  const renderPreviews = (all = false) => {
+    if (model) void useStyle.getState().render(model.id, all, () => useCreate.getState().modelId);
+  };
   const last = useRef<(() => Promise<string | null>) | null>(null);
   const run = async (work: () => Promise<string | null>) => {
     last.current = work;
@@ -116,8 +119,8 @@ export default function Picker({ anchor, onClose }: { anchor: RefObject<HTMLElem
           </ul>
           <div className="st-acts">
             <button type="button" className="cr-chip cr-small" disabled={!model || pending === 0 || queuing} title={model ? t("prompts.style.renderHint", { model: model.name }) : t("create.noModel")}
-              onClick={() => model && void useStyle.getState().render(model.id)}><ImagePlus size={14} />{t("prompts.style.render", { n: pending })}</button>
-            <button type="button" className="cr-chip cr-small" disabled={!model || list.length === 0 || queuing} onClick={() => model && void useStyle.getState().render(model.id, true)}>
+              onClick={() => renderPreviews()}><ImagePlus size={14} />{t("prompts.style.render", { n: pending })}</button>
+            <button type="button" className="cr-chip cr-small" disabled={!model || list.length === 0 || queuing} onClick={() => renderPreviews(true)}>
               <ImagePlus size={14} />{t("prompts.style.renderAll", { n: list.length })}</button>
             {rendering > 0 && <span className="st-muted" role="status">{t("prompts.style.rendering", { n: rendering })}</span>}
             <button type="button" className="cr-chip cr-small" onClick={() => setEditing("new")}><Plus size={14} />{t("prompts.style.new")}</button>
@@ -126,7 +129,7 @@ export default function Picker({ anchor, onClose }: { anchor: RefObject<HTMLElem
           </div>
           {renderError && (
             <FaultNote fault={renderError} what={t("prompts.style.renderFailed", { detail: renderError.detail })} why={t("prompts.fix.other")}
-              action={model ? { label: t("create.prompt.retry"), run: () => void useStyle.getState().render(model.id) } : undefined} />
+              action={model ? { label: t("create.prompt.retry"), run: () => renderPreviews() } : undefined} />
           )}
           <label className="st-subject">{t("prompts.style.subject")}
             <input className="cr-input" value={subject} placeholder={t("prompts.style.subjectPlaceholder")} onChange={(event) => useStyle.getState().setSubject(event.target.value)} />

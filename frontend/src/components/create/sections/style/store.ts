@@ -29,7 +29,7 @@ type State = {
   recall: (recipe: Recipe) => void;
   open: () => void;
   close: () => void;
-  render: (modelId: string, all?: boolean) => Promise<void>;
+  render: (modelId: string, all?: boolean, liveModelId?: () => string | null) => Promise<void>;
 };
 
 /** The counts of finished previews after a new listing: a style whose preview job was running and is gone counts one more. */
@@ -75,7 +75,7 @@ export const useStyle = create<State>((set, get) => ({
   open: () => set({ picker: true }),
   close: () => set({ picker: false }),
   setSubject: (subject) => set({ subject }),
-  render: async (modelId, all = false) => {
+  render: async (modelId, all = false, liveModelId) => {
     if (get().queuing) return;
     set({ queuing: true, renderError: null });
     try {
@@ -83,6 +83,7 @@ export const useStyle = create<State>((set, get) => ({
       const wanted = all ? get().list : toRender(get().list, modelId, subject);
       const queued: string[] = [];
       for (const style of wanted) {
+        if (liveModelId && liveModelId() !== modelId) break;
         try {
           await art.previewStyle(style.id, { model: modelId, subject });
           queued.push(style.id);
