@@ -3,8 +3,11 @@ import { art, ArtError, nextWorkMarkGeneration, type WorkSummary, type WorksFace
 import { chipsOf, DEFAULTS, isFiltered, WORKS_PAGE_SIZE, worksQuery, type SearchFilters, type SearchState } from "./worksQuery";
 
 export type SearchError = { kind: "badQuery" | "indexFailed" | "offline" | "moreFailed"; code: string | null; detail: string | null };
-type SearchQueryIssue = { reason: "date" | "range"; span?: { start: number; end: number } };
+type SearchQueryIssue = (
+  { reason: "date" | "range" } | { reason: "expression"; parserReason: string | null }
+) & { span?: { start: number; end: number } };
 type BuildQuery = (state: SearchState, projectId: string | null) => WorksQuery | { issue: SearchQueryIssue };
+type QueryErrorHandler = (problem: unknown) => SearchQueryIssue | null;
 
 type SearchStore = {
   open: boolean;
@@ -142,10 +145,11 @@ function boundsChanged(before: WorksQuery | null, after: WorksQuery): boolean {
   return before?.since !== after.since || before?.until !== after.until;
 }
 
-export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery }: {
+export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery, explainQueryError }: {
   alwaysOpen: boolean;
   onPage?: (works: WorkSummary[], readGeneration: number) => void;
   buildQuery?: BuildQuery;
+  explainQueryError?: (state: SearchState, query: WorksQuery) => QueryErrorHandler | undefined;
 }) {
   return create<SearchStore>((set, get) => {
     let typing: ReturnType<typeof setTimeout> | undefined;
@@ -207,6 +211,7 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery 
       const boundary = revalidate ? current.next : null;
       const limit = loaded > MAX_PAGE_SIZE || loaded === 0 ? WORKS_PAGE_SIZE : loaded;
       const asked = kind === "more" ? base : { ...base, limit, facets: true as const };
+      const explain = explainQueryError?.(current.state, asked);
       const fail = (error: SearchError) => {
         set({ phase: "failed", error });
         return false;
@@ -260,7 +265,11 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery 
         }
         return true;
       }, (problem: unknown) => {
-        return mine === requestId && fail(searchError(problem, kind));
+        if (mine !== requestId) return false;
+        const issue = explain?.(problem);
+        if (!issue) return fail(searchError(problem, kind));
+        set({ queryIssue: issue, next: null, error: null, phase: "idle" });
+        return false;
       }).finally(() => {
         if (mine !== requestId) return;
         active = null;
@@ -276,7 +285,7 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery 
 
     const refresh = async () => {
       const current = get();
-      if (!enabled(current) || typing !== undefined) return;
+      if (!enabled(current) || typing !== undefined || current.queryIssue?.reason === "expression") return;
       if (active) { refreshDue = true; return; }
       refreshDue = false;
       const built = checkedQuery(current);
