@@ -1,6 +1,6 @@
 import type { ParseKeys } from "i18next";
 import type { Work } from "../../lib/art";
-import { modelCan, type RecallPart } from "../create/createLogic";
+import type { RecallPart } from "../create/createLogic";
 import { useCreate } from "../create/createStore";
 import type { ViewerSteps } from "./Lightbox";
 
@@ -30,10 +30,8 @@ const unitOf = (workId: string) => {
 
 /** The key of the reason the upscale step cannot run on a picture now, or null when it can. */
 export function upscaleRefusal(workId: string): ParseKeys | null {
-  const state = useCreate.getState();
   const { unit } = unitOf(workId);
-  if (!unit || unit.status !== "done") return "viewer.steps.cannotUpscale";
-  return modelCan(state.models.find((card) => card.id === state.modelId), "upscale") ? null : "viewer.steps.modelCannotUpscale";
+  return unit?.status === "done" ? null : "viewer.steps.cannotUpscale";
 }
 
 /** Opens the upscale step of the Create screen on a finished picture; the key of the reason when it cannot, with the viewer left open. */

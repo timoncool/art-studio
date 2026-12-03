@@ -530,9 +530,8 @@ export const useCreate = create<State>((set, get) => {
       const picture = unit?.status === "done" && !!unit.work;
       // a refinement may open with no picture yet: the main button then asks for one
       if (mode && mode !== "refine" && !picture) return;
-      if ((mode === "upscale" || mode === "extend") && !modelCan(model, mode)) {
-        const cannot = mode === "upscale" ? "create.launch.problem.cantUpscale" : "create.launch.problem.cantExtend";
-        set({ notice: model ? { key: cannot, values: { name: model.name } } : { key: "create.launch.problem.noModel" } });
+      if (mode === "extend" && !modelCan(model, mode)) {
+        set({ notice: model ? { key: "create.launch.problem.cantExtend", values: { name: model.name } } : { key: "create.launch.problem.noModel" } });
         return;
       }
       const sides = mode === "extend" && unit && model ? sidesFor(unit.size, state.extendAspect, model.size) : state.sides;
@@ -597,20 +596,30 @@ export const useCreate = create<State>((set, get) => {
     },
     recallRecipe: (recipe) => {
       const operation = recipe.operation ?? "create";
+      if (operation === "upscale") {
+        const work = recipe.source?.work;
+        const owner = work ? get().tasks.find((task) => task.units.some((unit) => unit.work === work && unit.status === "done")) : undefined;
+        const picture = owner?.units.find((unit) => unit.work === work && unit.status === "done");
+        if (!owner || !picture) return { why: "source" };
+        get().select(owner.id, picture.index);
+        set({ factor: recipe.upscale?.factor === 4 ? 4 : 2 });
+        get().setMode("upscale");
+        return null;
+      }
       const card = get().models.find((one) => one.id === recipe.model);
       if (!card) return { why: "model", model: recipe.model };
       if (operation === "create") {
         take(recalledOfRecipe(recipe, get().models), recipe);
         return null;
       }
-      if (operation !== "refine" && operation !== "upscale" && operation !== "extend") return { why: "operation", operation };
+      if (operation !== "refine" && operation !== "extend") return { why: "operation", operation };
       const input = operation === "refine" ? recipe.source?.input : undefined;
       const work = recipe.source?.work;
       const owner = work ? get().tasks.find((task) => task.units.some((unit) => unit.work === work)) : undefined;
       const picture = owner?.units.find((unit) => unit.work === work);
       const start = input && recipe.width != null && recipe.height != null ? { input, size: { width: recipe.width, height: recipe.height } } : null;
       if (!start && (!owner || !picture)) return { why: "source" };
-      if ((operation === "upscale" || operation === "extend") && !modelCan(card, operation)) return { why: "mode", model: card.name };
+      if (operation === "extend" && !modelCan(card, operation)) return { why: "mode", model: card.name };
       if (owner && picture && !start) get().select(owner.id, picture.index);
       if (operation === "refine") take(recalledOfRecipe(recipe, get().models), recipe);
       else get().moveTo({ modelId: card.id }, true);
@@ -620,8 +629,7 @@ export const useCreate = create<State>((set, get) => {
       if (operation === "refine") {
         const percent = Math.round((recipe.source?.strength ?? REFINE.initial / 100) * 100);
         set({ strength: Math.min(REFINE.max, Math.max(REFINE.min, percent)) });
-      } else if (operation === "upscale") set({ factor: recipe.upscale?.factor === 4 ? 4 : 2 });
-      else if (recipe.extend) set({ sides: recipe.extend });
+      } else if (recipe.extend) set({ sides: recipe.extend });
       return null;
     },
     recallWork: (work, part) => {

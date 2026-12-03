@@ -321,7 +321,8 @@ export const useQueue = create<State>((set, get) => {
         return false;
       }
       const form = useCreate.getState();
-      const failure: RecallFailure | null = form.models.length === 0 ? { why: "operation", operation: recipe.operation ?? "create" } : form.recallRecipe(recipe);
+      const failure: RecallFailure | null = form.models.length === 0 && recipe.operation !== "upscale"
+        ? { why: "operation", operation: recipe.operation ?? "create" } : form.recallRecipe(recipe);
       if (failure) {
         tell({ problem: windowProblem(`form_${failure.why}`, i18n.t(FORM_FAILS[failure.why], { model: "model" in failure ? failure.model : "" })) });
         return false;

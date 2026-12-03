@@ -80,25 +80,30 @@ describe("the Create form from the viewer", () => {
     expect(useCreate.getState().prompt).toBe("typed");
   });
 
-  it("refuses to enlarge with a model that cannot, and keeps the viewer and the selection", () => {
-    expect(upscaleInCreate("w-a")).toBe("viewer.steps.modelCannotUpscale");
+  it("opens on the exact finished picture with a model that cannot upscale by itself", () => {
+    expect(upscaleInCreate("w-a")).toBeNull();
     const state = useCreate.getState();
-    expect({ viewing: state.viewing, active: state.activeTask, mode: state.mode }).toEqual({ viewing: "w-a", active: "failed", mode: null });
+    expect({ viewing: state.viewing, active: state.activeTask, mode: state.mode }).toEqual({ viewing: null, active: "a", mode: "upscale" });
+    expect(state.modelId).toBe("m1");
   });
   it("refuses a picture the screen does not know", () => {
     expect(upscaleInCreate("elsewhere")).toBe("viewer.steps.cannotUpscale");
     expect(useCreate.getState().viewing).toBe("w-a");
   });
-  it("opens the upscale step and closes the viewer when the model can", () => {
-    useCreate.setState({ modelId: "m2" });
+  it("opens the upscale step and closes the viewer with no models", () => {
+    useCreate.setState({ modelId: null, models: [] });
     expect(upscaleInCreate("w-a")).toBeNull();
     const state = useCreate.getState();
     expect({ viewing: state.viewing, active: state.activeTask, mode: state.mode }).toEqual({ viewing: null, active: "a", mode: "upscale" });
   });
-  it("lets no caller set the upscale mode for a model that cannot", () => {
-    useCreate.getState().select("a");
+  it("requires a finished work but keeps the model gate for extension", () => {
     useCreate.getState().setMode("upscale");
     expect(useCreate.getState().mode).toBeNull();
+    useCreate.getState().select("a");
+    useCreate.getState().setMode("extend");
+    expect(useCreate.getState().mode).toBeNull();
+    useCreate.getState().setMode("upscale");
+    expect(useCreate.getState().mode).toBe("upscale");
   });
 });
 

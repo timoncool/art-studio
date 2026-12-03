@@ -523,14 +523,19 @@ describe("the orders of the window", () => {
     expect([useCreate.getState().prompt, useCreate.getState().modelId, useStore.getState().section]).toEqual(["typed", "m1", "queue"]);
   });
 
-  it("opens an enlargement on its source picture with the task's factor", async () => {
-    const canUpscale = { ...model, caps: { ...model.caps, upscale: true } } as ModelCard;
+  it.each([
+    { modelId: "m1", models: [model], savedModel: "m1", factor: 4 },
+    { modelId: null, models: [], savedModel: "gone-model", factor: 2 },
+  ])("opens a legacy enlargement on its source at $factor× without a model requirement", async ({ modelId, models, savedModel, factor }) => {
     const shownTask = { id: "src", prompt: "p", model: "m1", operation: "create", units: [{ jobId: null, index: 0, seed: 1, status: "done", position: null, stage: null, step: 0, steps: 0, pct: 100, frame: 0, work: "w-src", size: { width: 512, height: 512 }, error: null, refusal: {} }] } as never;
-    await given([task("up", "done", [unit(0, "done", { work: "w-up" })], { recipe: recipe({ operation: "upscale", source: { work: "w-src" }, upscale: { factor: 4 } }) })]);
-    useCreate.setState({ loaded: true, models: [canUpscale], modelId: "m1", tasks: [shownTask], activeTask: null, activeUnit: 0, mode: null });
+    await given([task("up", "done", [unit(0, "done", { work: "w-up" })], {
+      recipe: recipe({ model: savedModel, operation: "upscale", source: { work: "w-src" }, upscale: { factor } }),
+    })]);
+    useCreate.setState({ loaded: true, models, modelId, tasks: [shownTask], activeTask: null, activeUnit: 0, mode: null });
     useStore.setState({ section: "queue" });
     expect(await useQueue.getState().duplicate("up")).toBe(true);
-    expect([useCreate.getState().mode, useCreate.getState().factor, useCreate.getState().activeTask, useStore.getState().section]).toEqual(["upscale", 4, "src", "create"]);
+    expect([useCreate.getState().mode, useCreate.getState().factor, useCreate.getState().activeTask, useStore.getState().section]).toEqual(["upscale", factor, "src", "create"]);
+    expect(useCreate.getState().modelId).toBe(modelId);
   });
 
   it("says why when the source picture of an extension is not on Create, and when the model cannot extend", async () => {
