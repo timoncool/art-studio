@@ -258,7 +258,7 @@ describe("the queue across a restart of the window", () => {
 
 describe("a download that ended", () => {
   const origin = (file: string) => ({ source: "civitai", entry: "5", version: "9", file, url: "u" });
-  const made = (id: string, file: string) => ({ id, name: id, bytes: 10, file: `models/lora/${file}`, origin: origin(file) }) as Asset;
+  const made = (id: string, file: string, verified = true) => ({ id, name: id, bytes: 10, file: `models/lora/${file}`, origin: origin(file), verified }) as Asset;
 
   it("is followed to its end with nothing else waiting, and stays in the bar as a finished row with its place", async () => {
     setupStatus.mockResolvedValue({ active: null });
@@ -317,7 +317,7 @@ describe("a download that ended", () => {
     useAssets.setState({ assets: [asset("old")], phase: "ready" });
     useAssets.getState().enqueue(ask("a.safetensors"), "A", 100, null, ["old"], "bin");
     await vi.advanceTimersByTimeAsync(0);
-    assets.mockResolvedValue([asset("old"), made("new", "a.safetensors")]);
+    assets.mockResolvedValue([asset("old"), asset("unselected"), made("new", "a.safetensors")]);
     setupStatus.mockResolvedValue({ active: fileJob("g1", "a.safetensors", "completed") });
     await vi.advanceTimersByTimeAsync(2000);
     expect(useAssets.getState().staged.map((one) => one.asset.id)).toEqual(["old"]);
@@ -328,20 +328,42 @@ describe("a download that ended", () => {
     expect(deleteAsset).not.toHaveBeenCalled();
   });
 
-  it("deletes no old file when the new one is not in the library, when the download failed, or when a person was to be asked", async () => {
-    useAssets.setState({ assets: [asset("old")], phase: "ready", flying: { ask: ask("a.safetensors"), name: "A", bytes: 100, url: null, problem: null, ran: false, part: 0, old: ["old"], then: "bin" } });
-    assets.mockResolvedValue([asset("old")]);
-    useAssets.getState().seen(fileJob("h1", "a.safetensors", "completed"));
+  it.each([
+    { result: "unverified", verified: false, acceptUnverified: false },
+    { result: "unchecked request", verified: true, acceptUnverified: true },
+    { result: "missing", verified: null, acceptUnverified: false },
+    { result: "failed", verified: true, acceptUnverified: false },
+  ])("does not stage a persisted replacement without a verified result ($result)", async ({ result, verified, acceptUnverified }) => {
+    const file = "a.safetensors";
+    const active = fileJob(`replacement-${result}`, file, "downloading");
+    setupStatus.mockResolvedValue({ active: null });
+    install.mockResolvedValue({ download: active, file: "f" });
+    useAssets.getState().enqueue({ ...ask(file), accept_unverified: acceptUnverified }, "A", 100, null, ["old"], "bin");
     await vi.advanceTimersByTimeAsync(0);
-    expect(useAssets.getState().staged).toEqual([]);
-    expect(useAssets.getState().finished[0].old).toEqual(["old"]);
+    expect(JSON.parse(localStorage.getItem(QUEUE_KEY)!).flying).toMatchObject({
+      ask: { accept_unverified: acceptUnverified }, old: ["old"], then: "bin",
+    });
 
-    useAssets.setState({ finished: [], flying: { ask: ask("b.safetensors"), name: "B", bytes: 100, url: null, problem: null, ran: false, part: 0, old: ["old"], then: "bin" } });
-    useAssets.getState().seen(fileJob("h2", "b.safetensors", "failed", { errorCode: "network", error: "reset" }));
+    assets.mockResolvedValue(verified === null ? [asset("old")] : [asset("old"), made("new", file, verified)]);
+    const ended = result === "failed"
+      ? fileJob(active.id, file, "failed", { errorCode: "network", error: "reset" })
+      : fileJob(active.id, file, "completed");
+    setupStatus.mockResolvedValue({ active: ended });
+    vi.resetModules();
+    const { useAssets: restored } = await import("../src/components/models/assetsStore");
     await vi.advanceTimersByTimeAsync(0);
-    expect(useAssets.getState().staged).toEqual([]);
-    expect(useAssets.getState().waiting.map((one) => [one.name, one.old, one.then])).toEqual([["B", ["old"], "bin"]]);
+    expect(restored.getState().flying).toBeNull();
+    expect(restored.getState().staged).toEqual([]);
+    if (result === "failed") {
+      expect(restored.getState().finished).toEqual([]);
+      expect(restored.getState().waiting[0].problem?.code).toBe("network");
+    } else {
+      expect(restored.getState().finished).toMatchObject([{ old: [] }]);
+    }
+    expect(deleteAsset).not.toHaveBeenCalled();
+  });
 
+  it("does not automatically retire the old file when a person was to be asked", async () => {
     useAssets.setState({ waiting: [], flying: { ask: ask("c.safetensors"), name: "C", bytes: 100, url: null, problem: null, ran: false, part: 0, old: ["old"], then: "ask" } });
     assets.mockResolvedValue([asset("old"), made("new", "c.safetensors")]);
     useAssets.getState().seen(fileJob("h3", "c.safetensors", "completed"));
@@ -359,6 +381,7 @@ describe("a download that ended", () => {
     useAssets.getState().seen(fileJob("k1", "a.safetensors", "completed"));
     await vi.advanceTimersByTimeAsync(0);
     expect(useAssets.getState().finished[0].old).toEqual([]);
+    useAssets.setState({ assets: [asset("old"), made("new", "b.safetensors")] });
     useAssets.setState({ finished: [{ ask: origin("b.safetensors"), name: "B", bytes: 1, path: null, old: ["old"], then: "ask" }] });
     useAssets.getState().answerOld(origin("b.safetensors"), true);
     expect(useAssets.getState().staged.map((one) => one.asset.id)).toEqual(["old"]);
