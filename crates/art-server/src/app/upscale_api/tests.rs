@@ -69,6 +69,17 @@ async fn http_and_mcp_enlarge_library_work_and_serve_the_fixture() {
 
     state.jobs.set_paused(true).await;
     let batch = state.jobs.enqueue(JobMeta::new(JobKind::Image, None), Box::new(|_| Ok(json!({})))).await.unwrap();
+    let mut oversized = body.clone();
+    oversized["unrecognized"] = json!("");
+    let padding = UPSCALE_BODY_LIMIT + 1 - oversized.to_string().len();
+    oversized["unrecognized"] = json!("x".repeat(padding));
+    assert_eq!(oversized.to_string().len(), UPSCALE_BODY_LIMIT + 1);
+    let (status, error) = request(&router, Method::POST, "/upscale", Some(oversized)).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{error}");
+    assert_eq!(error["error"], "upscale_request_invalid");
+    assert_eq!(state.jobs.list(None).await.len(), 1);
+    assert_eq!(state.jobs.snapshot(&batch).await.unwrap()["position"], 0);
+
     let (status, fast) = request(&router, Method::POST, "/upscale", Some(body)).await;
     assert_eq!(status, StatusCode::ACCEPTED, "{fast}");
     assert_eq!(fast["project_id"], project);
