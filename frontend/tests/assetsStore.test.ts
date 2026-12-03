@@ -147,6 +147,17 @@ describe("the queue of installs", () => {
     expect(install).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps a verified request refused without asking for an unchecked transfer", async () => {
+    const request = ask("unstated.safetensors");
+    const url = "https://civitai.com/models/5";
+    install.mockRejectedValue(new CatalogFailure("unverified_file", "No valid SHA-256", { missing: ["sha256"] }));
+    useAssets.getState().enqueue(request, "Unstated", 100, url);
+    expect(await useAssets.getState().pump(null)).toBe(false);
+    expect(install).toHaveBeenCalledExactlyOnceWith(request);
+    expect(useAssets.getState().waiting[0].problem).toMatchObject({ code: "unverified_file", url });
+    expect(useAssets.getState()).toMatchObject({ flying: null, finished: [], assets: [] });
+  });
+
   it("lets a file wait on when another download took the downloader first", async () => {
     install.mockRejectedValue(new CatalogFailure("busy", "A download is already running", {}));
     useAssets.getState().enqueue(ask("a.safetensors"), "A", 100, null);
@@ -290,11 +301,14 @@ describe("a download that ended", () => {
 
   it("makes a finished row of a file that was in the library already", async () => {
     install.mockResolvedValue({ installed: "asset-1" });
-    assets.mockResolvedValue([{ ...asset("asset-1"), file: "models/lora/have.safetensors", origin: null } as Asset]);
-    useAssets.getState().enqueue(ask("a.safetensors"), "A", 100, null);
+    const local = { ...asset("asset-1"), file: "models/lora/have.safetensors", sha256: "a".repeat(64), origin: null };
+    assets.mockResolvedValue([made("older", "a.safetensors"), local]);
+    useAssets.getState().enqueue(ask("a.safetensors"), "A", 100, null, ["asset-1"], "bin");
     expect(await useAssets.getState().pump(null)).toBe(false);
     expect(useAssets.getState().finished.map((one) => [one.name, one.path])).toEqual([["A", "models/lora/have.safetensors"]]);
     expect(useAssets.getState().flying).toBeNull();
+    expect(useAssets.getState().assets[1].sha256).toBe(local.sha256);
+    expect(useAssets.getState().staged).toEqual([]);
   });
 
   it("sends the old file to the bin only when a person chose so and the new file is in the library, with Undo", async () => {

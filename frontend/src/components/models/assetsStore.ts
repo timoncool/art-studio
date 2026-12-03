@@ -96,7 +96,7 @@ type State = {
   cancelProblem: string | null;
   cancelled: Waiting[];
   dropCancelled: (ask: FileAsk) => void;
-  cancelDownloads: (job: DownloadJob | null, batch: boolean) => Promise<void>;
+  cancelDownloads: (job: DownloadJob | null, batch: boolean, consent?: ReadonlySet<Waiting>) => Promise<void>;
   /** The files that were downloaded, oldest first, until a person clears them. */
   finished: Finished[];
   clearFinished: () => void;
@@ -170,14 +170,14 @@ export const useAssets = create<State>((set, get) => {
    * A file is downloaded: its row, its version among the ones downloaded before, the library read again. The installed files it replaces
    * go to the bin only when a person chose so and the new file is in the library; when they are to stay, nothing is asked.
    */
-  const done = async (row: Finished) => {
+  const done = async (row: Finished, installedId?: string) => {
     const version = earlierKey(row.ask);
     set((state) => ({ finished: withFinished(state.finished, row.then === "keep" ? { ...row, old: [] } : row), earlier: state.earlier.includes(version) ? state.earlier : [...state.earlier, version] }));
     await get().load();
     const { assets, phase } = get();
     if (phase !== "ready") return;
-    const old = oldFiles(row, assets);
-    const made = assetOf(row.ask, assets);
+    const made = installedId === undefined ? assetOf(row.ask, assets) : assets.find((asset) => asset.id === installedId);
+    const old = oldFiles(row, assets).filter((asset) => asset.id !== made?.id);
     if (made && row.path === null) patchFinished(row.ask, { path: made.file });
     if (row.then === "bin" && old.length > 0 && made) {
       get().stage(old);
@@ -221,14 +221,16 @@ export const useAssets = create<State>((set, get) => {
       void get().drive();
     },
     dropCancelled: (ask) => set((state) => ({ cancelled: state.cancelled.filter((one) => !same(one.ask, ask)) })),
-    cancelDownloads: async (selected, batch) => {
+    cancelDownloads: async (selected, batch, consent) => {
       const snapshot = get();
       if (snapshot.cancelling) return;
-      const start = batch ? starting : null;
-      const startId = start ? fileJobId(start.row.ask) : null;
       let target = batch ? shownJob(snapshot.job, snapshot.aside) : selected;
+      if (consent && (target?.id ?? null) !== (selected?.id ?? null)) return;
+      const approved = (row: Waiting) => !row.problem && (consent === undefined || consent.has(row));
+      const start = batch && starting && approved(starting.row) ? starting : null;
+      const startId = start ? fileJobId(start.row.ask) : null;
       const targetFile = target?.ids[0];
-      const activeWaiting = batch ? snapshot.waiting.find((one) => !one.problem && fileJobId(one.ask) === targetFile) : undefined;
+      const activeWaiting = batch ? snapshot.waiting.find((one) => approved(one) && fileJobId(one.ask) === targetFile) : undefined;
       const flying = snapshot.flying;
       const activeRow = flying && fileJobId(flying.ask) === targetFile ? flying : activeWaiting;
       let owned = batch && target ? failedRow(target, activeRow) : null;
@@ -236,11 +238,11 @@ export const useAssets = create<State>((set, get) => {
       const activeId = target?.ids[0];
       const unsent = batch ? snapshot.waiting.filter((one) => {
         const id = fileJobId(one.ask);
-        return !one.problem && id !== startId && id !== activeId;
+        return approved(one) && id !== startId && id !== activeId;
       }) : [];
-      const unsentIds = new Set(unsent.map((one) => fileJobId(one.ask)));
+      const unsentRows = new Set(unsent);
       set({ cancelling: true, cancelProblem: null, ...(unsent.length > 0 ? {
-        waiting: snapshot.waiting.filter((one) => !unsentIds.has(fileJobId(one.ask))),
+        waiting: snapshot.waiting.filter((one) => !unsentRows.has(one)),
         cancelled: unsent.reduce(withRow, snapshot.cancelled),
       } : {}) });
       try {
@@ -436,9 +438,8 @@ export const useAssets = create<State>((set, get) => {
           const answer = await request;
           if (get().waiting.includes(next)) get().drop(next.ask);
           if ("installed" in answer) {
-            await done({ ask: next.ask, name: next.name, bytes: next.bytes, path: null, old: next.old, then: next.then });
-            const made = get().assets.find((asset) => asset.id === answer.installed);
-            if (made) patchFinished(next.ask, { path: made.file });
+            const old = next.old.filter((id) => id !== answer.installed);
+            await done({ ask: next.ask, name: next.name, bytes: next.bytes, path: null, old, then: next.then }, answer.installed);
             return false;
           }
           if (moved.has(answer.download.id)) return false;
@@ -454,7 +455,7 @@ export const useAssets = create<State>((set, get) => {
         } catch (problem) {
           const view = problem instanceof SetupError ? { code: problem.code, text: problem.detail, seconds: null, keyOf: null, url: next.url } : failureView(problem);
           // Another download took the downloader between the check and the start: the file keeps waiting.
-          if (view.code !== "busy") set((state) => ({ waiting: state.waiting.map((one) => (one === next ? { ...one, problem: view } : one)) }));
+          if (view.code !== "busy") set((state) => ({ waiting: state.waiting.map((one) => (one === next ? { ...one, problem: { ...view, url: view.url ?? one.url } } : one)) }));
           return false;
         }
       })();

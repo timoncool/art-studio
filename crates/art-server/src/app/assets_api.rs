@@ -17,7 +17,7 @@ use super::http::joined;
 use super::setup_api::install_error_response;
 use super::{serve_file_range, Localize};
 use crate::assets::{self, AssetError, Assets, Filter, Install, InstalledIndex, Origin, Picture, Pictures, Place};
-use crate::catalog::{Catalog, CatalogError, Example, FileFormat, Kind, MediaKind, Picked};
+use crate::catalog::{Catalog, CatalogError, Example, Kind, MediaKind, Picked};
 use crate::setup::{DlError, Fetched, LooseFile};
 use crate::AppState;
 
@@ -126,16 +126,17 @@ enum Planned {
     Download { label: String, file: Box<LooseFile> },
 }
 
-/// Where the picked file goes and what is kept about it. A file the site stated no size or hash for is refused
-/// unless the person confirmed it.
+/// Where the picked file goes and what is kept about it.
 fn plan(assets: &Assets, source: &str, picked: &Picked, accept_unverified: bool) -> Result<Planned, AssetError> {
     let (entry, version, file) = (&picked.entry, picked.version(), picked.file());
-    let missing: Vec<&'static str> = [("size", file.bytes == 0), ("sha256", file.sha256.is_none())].into_iter().filter(|(_, absent)| *absent).map(|(what, _)| what).collect();
+    let size = (file.bytes > 0).then_some(file.bytes);
+    let sha256 = file.normalized_sha256();
+    let missing: Vec<&'static str> = [("size", size.is_none()), ("sha256", sha256.is_none())].into_iter().filter(|(_, absent)| *absent).map(|(what, _)| what).collect();
     if !missing.is_empty() && !accept_unverified {
         return Err(AssetError::Unverified { file: file.name.clone(), missing });
     }
     let family = version.family.clone().or_else(|| entry.card.family.clone());
-    let dest_rel = match assets.place(entry.card.kind, family.as_deref(), &file.name, file.sha256.as_deref())? {
+    let dest_rel = match assets.place(entry.card.kind, family.as_deref(), &file.name, sha256.as_deref())? {
         Place::Installed(id) => return Ok(Planned::Installed(id)),
         Place::Free(dest_rel) => dest_rel,
     };
@@ -159,7 +160,7 @@ fn plan(assets: &Assets, source: &str, picked: &Picked, accept_unverified: bool)
         origin: Origin { source: source.to_string(), entry: entry.card.id.clone(), version: version.id.clone(), file: file.name.clone(), url: entry.card.url.clone() },
         triggers: version.triggers.clone(),
         licence: Some(entry.licence.clone()),
-        verified: file.sha256.is_some(),
+        verified: missing.is_empty(),
         cover: cover.or_else(|| shown.first().cloned()),
         examples: shown.into_iter().take(KEPT_EXAMPLES).collect(),
     };
@@ -170,8 +171,8 @@ fn plan(assets: &Assets, source: &str, picked: &Picked, accept_unverified: bool)
             id: format!("catalog:{source}:{}:{}:{}", entry.card.id, version.id, file.name),
             url: file.url.clone(),
             dest_rel,
-            size: (file.bytes > 0).then_some(file.bytes),
-            sha256: file.sha256.clone(),
+            size,
+            sha256,
             key_of: Some(source.to_string()),
             meta,
         }),
@@ -350,10 +351,10 @@ pub(super) async fn peek(State(state): State<AppState>, Query(pairs): Query<Hash
         Err(error) => return site_failed(&error),
     };
     let (version, file) = (picked.version(), picked.file());
-    if file.format != FileFormat::Safetensors {
+    if !file.can_peek() {
         return failed(&AssetError::NotSafetensors(file.name.clone()));
     }
-    let bytes = match state.catalog.prefix(&asked.source, &file.url, assets::MOST_HEADER + 8, assets::header_complete).await {
+    let bytes = match state.catalog.prefix(&asked.source, file, assets::MOST_HEADER + 8, assets::header_complete).await {
         Ok(bytes) => bytes,
         Err(error) => return site_failed(&error),
     };
@@ -468,3 +469,90 @@ pub(super) async fn scan(State(state): State<AppState>) -> Response {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[tokio::test]
+async fn catalogue_install_refuses_unverifiable_metadata_and_does_not_publish_bad_bytes() {
+    use sha2::{Digest, Sha256};
+    use tower::ServiceExt;
+
+    let root = tempfile::tempdir().unwrap();
+    let expected = assets::tests::tiny_safetensors(json!({ "ss_network_module": "networks.lora" }));
+    let mut wrong = expected.clone();
+    *wrong.last_mut().unwrap() ^= 1;
+    let served = crate::setup::testserver::serve(wrong, true);
+    let good_hash = Sha256::digest(&expected).iter().map(|byte| format!("{byte:02X}")).collect::<String>();
+    let file = |name: &str, size: f64, hash: Value| json!({
+        "name": name, "sizeKB": size, "metadata": { "format": "SafeTensor" },
+        "hashes": hash, "downloadUrl": served.url,
+    });
+    let size = expected.len() as f64 / 1024.0;
+    let page = json!({
+        "id": 1, "name": "Ink", "type": "LORA", "modelVersions": [{
+            "id": 2, "name": "v1", "baseModel": "Krea 2 Turbo", "files": [
+                file("missing.safetensors", size, json!({})),
+                file("malformed.safetensors", size, json!({ "SHA256": "z".repeat(64) })),
+                file("zero.safetensors", 0.0, json!({ "SHA256": good_hash })),
+                file("complete.safetensors", size, json!({ "SHA256": good_hash })),
+                file("unsupported.bin", size, json!({ "SHA256": good_hash })),
+            ],
+        }],
+    });
+    let mut partial = crate::catalog::Reply::status(206, "");
+    partial.body = expected;
+    let fake = crate::catalog::Fake::new(vec![
+        ("/api/v1/models/1", vec![Ok(crate::catalog::Reply::ok(&page.to_string()))]),
+        ("/api/v1/model-versions/mini/2", vec![Ok(crate::catalog::Reply::ok(r#"{"requireAuth":false}"#))]),
+        ("/api/v1/images?modelVersionId=2", vec![Ok(crate::catalog::Reply::ok(r#"{"items":[]}"#))]),
+        (&served.url, vec![Ok(partial)]),
+    ]);
+    let mut state = AppState::new(root.path());
+    state.set_catalog(Catalog::with_transport(fake.clone(), None));
+    let downloads = state.downloads.clone();
+    let app = crate::build_router(state);
+    let install_request = |file: &str| {
+        Request::post("/catalog/install").header("host", "127.0.0.1:8798").header("content-type", "application/json")
+            .body(Body::from(json!({ "source": "civitai", "entry": "1", "version": "2", "file": file }).to_string())).unwrap()
+    };
+    for (file, missing) in [("missing.safetensors", "sha256"), ("malformed.safetensors", "sha256"), ("zero.safetensors", "size")] {
+        let response = app.clone().oneshot(install_request(file)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["details"]["missing"], json!([missing]));
+    }
+    assert!(downloads.active().is_none());
+    assert!(served.heads().is_empty());
+
+    let peek_request = |file: &str| Request::get(format!("/catalog/peek?source=civitai&entry=1&version=2&file={file}"))
+        .header("host", "127.0.0.1:8798").body(Body::empty()).unwrap();
+    let response = app.clone().oneshot(peek_request("unsupported.bin")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let response = app.clone().oneshot(peek_request("complete.safetensors")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let preview: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(preview["header"]["network"], "networks.lora");
+    assert_eq!(preview["sha256"], json!(good_hash.to_ascii_lowercase()));
+    assert_eq!(fake.spans.lock().unwrap().iter().flatten().copied().collect::<Vec<_>>(), [(0, assets::MOST_HEADER + 7)]);
+    assert!(downloads.active().is_none());
+
+    let response = app.clone().oneshot(install_request("complete.safetensors")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let job = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        loop {
+            let job = downloads.active().unwrap();
+            if job.status != super::downloads::DownloadStatus::Downloading {
+                break job;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+    }).await.unwrap();
+    assert_eq!(job.status, super::downloads::DownloadStatus::Failed);
+    assert_eq!(job.error_code.as_deref(), Some("hash_mismatch"));
+    assert!(!root.path().join("models/lora/krea2-turbo/complete.safetensors").exists());
+    let request = Request::get("/assets").header("host", "127.0.0.1:8798").body(Body::empty()).unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["assets"], json!([]));
+}

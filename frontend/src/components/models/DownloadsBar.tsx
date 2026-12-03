@@ -8,7 +8,7 @@ import { fmtBytes } from "../../lib/format";
 import { useDownloadErrorText } from "../../lib/setupText";
 import type { ModelInstall } from "../create/useModelInstall";
 import { LOST, useAssets } from "./assetsStore";
-import { askOfJob, assetOf, downloadsSum, fileJobId, oldFiles, shownJob, wantsKey } from "./modelsLogic";
+import { askOfJob, assetOf, downloadsSum, fileJobId, oldFiles, shownJob, wantsKey, type Waiting } from "./modelsLogic";
 import { MINE, useModels } from "./modelsStore";
 
 /** A removal that leaves a part of a file on the disk, while it is being confirmed. */
@@ -48,8 +48,8 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
 
   const running = job?.status === "downloading";
   const place = job ? placed[job.ids[0]] : undefined;
-  const cancellingDownload = (one: DownloadJob | null, batch: boolean) => {
-    void useAssets.getState().cancelDownloads(one, batch).then(install.reload);
+  const cancellingDownload = (one: DownloadJob | null, batch: boolean, consent?: ReadonlySet<Waiting>) => {
+    void useAssets.getState().cancelDownloads(one, batch, consent).then(install.reload);
   };
   /** Runs a removal at once, or after a confirmation when it leaves `size` bytes of an unfinished file on the disk. */
   const removing = (trigger: HTMLButtonElement, title: string, label: string, size: number, run: () => void) => (size > 0 ? setDropping({ title, label, message: t("models.bar.dropPart", { size: fmtBytes(size) }), run, trigger }) : run());
@@ -59,7 +59,8 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
   const batchCount = waiting.length - refused + (extraActive ? 1 : 0);
   const cancelBatch = (trigger: HTMLButtonElement) => {
     const label = t("models.bar.cancelQueue", { count: batchCount });
-    setDropping({ title: label, label, message: t("models.bar.cancelQueueConfirm"), trigger, queueJobId: job?.id ?? null, run: () => cancellingDownload(job, true) });
+    const consent = new Set(waiting.filter((one) => !one.problem));
+    setDropping({ title: label, label, message: t("models.bar.cancelQueueConfirm"), trigger, queueJobId: job?.id ?? null, run: () => cancellingDownload(job, true, consent) });
   };
   const toMine = (asset: string) => {
     useModels.getState().setTab(MINE);
