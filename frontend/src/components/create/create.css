@@ -385,6 +385,24 @@
 
 @media (max-width: 600px) {
   .cr-center { padding-inline: 12px; }
+  .panel-open .cr-panel:not(.cr-float) {
+    position: fixed;
+    z-index: 45;
+    inset: auto 8px 8px;
+    width: auto;
+    height: min(68dvh, 560px);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    box-shadow: var(--panel-shadow);
+    transition: none;
+  }
+  .cr-panel:not(.cr-float) .cr-pin {
+    width: 100%;
+    padding: 16px;
+    overscroll-behavior: contain;
+  }
+  .cr-panel:not(.cr-float) .cr-panel-head { margin: -4px -4px -4px 0; }
+  .cr-panel:not(.cr-float) .cr-panel-head > button { min-width: 44px; min-height: 44px; }
   .cr-under { align-self: stretch; min-width: 0; position: relative; }
   .cr-under .cr-steps,
   .cr-under .cr-actions { max-width: 100%; flex-wrap: wrap; justify-content: center; }
