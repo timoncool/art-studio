@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PluginsScreen from "../src/components/plugins/PluginsScreen";
-import type { MarketplacePlatform } from "../src/components/plugins/client";
+import { cachedMarketplace, type MarketplacePlatform } from "../src/components/plugins/client";
 import { BASE } from "../src/lib/api";
 import en from "../src/locales/en.json";
 
@@ -47,6 +47,9 @@ const index = {
   ],
   blocked_ids: ["beta"],
 };
+
+const screenshot = "https://raw.githubusercontent.com/owner/plugin/main/screenshot.png";
+const uploadedScreenshot = "https://user-images.githubusercontent.com/123/screenshot.png";
 
 const api = vi.fn<typeof fetch>();
 const market = vi.fn<(signal: AbortSignal) => Promise<Response>>();
@@ -111,6 +114,39 @@ afterEach(async () => {
 });
 
 describe("cached plugin marketplace", () => {
+  it("passes optional metadata through the client without adding it to old entries", async () => {
+    const extended = {
+      ...index,
+      entries: [
+        { ...index.entries[0], tags: ["color", "color-grading"], screenshots: [screenshot, uploadedScreenshot] },
+        { ...index.entries[1], tags: ["batch"] },
+        index.entries[2],
+      ],
+    };
+    market.mockResolvedValueOnce(response(extended));
+    await expect(cachedMarketplace(new AbortController().signal)).resolves.toStrictEqual(extended);
+  });
+
+  it.each([
+    ["null tags", { tags: null }],
+    ["invalid tag", { tags: ["bad tag"] }],
+    ["duplicate tags", { tags: ["color", "color"] }],
+    ["too many tags", { tags: Array.from({ length: 13 }, (_, i) => "tag-" + i) }],
+    ["long tag", { tags: ["a".repeat(33)] }],
+    ["non-array screenshots", { screenshots: screenshot }],
+    ["duplicate screenshots", { screenshots: [screenshot, screenshot] }],
+    ["forbidden screenshot scheme", { screenshots: ["data:image/png;base64,AAAA"] }],
+    ["unlisted screenshot host", { screenshots: ["https://raw.githubusercontent.com.example.org/shot.png"] }],
+    ["credentials in screenshot URL", { screenshots: ["https://raw.githubusercontent.com@example.org/shot.png"] }],
+    ["explicit port in screenshot URL", { screenshots: ["https://raw.githubusercontent.com:443/shot.png"] }],
+    ["control character in screenshot URL", { screenshots: [screenshot + "\n"] }],
+    ["long screenshot URL in UTF-8", { screenshots: [screenshot + "я".repeat(1024)] }],
+    ["too many screenshots", { screenshots: Array.from({ length: 9 }, (_, i) => screenshot + "?image=" + i) }],
+  ] as const)("rejects %s in the client", async (_problem, metadata) => {
+    market.mockResolvedValueOnce(response({ ...index, entries: [{ ...index.entries[0], ...metadata }] }));
+    await expect(cachedMarketplace(new AbortController().signal)).rejects.toMatchObject({ code: "plugins_invalid_response" });
+  });
+
   it("opens by keyboard, sorts and searches index metadata, and restores detail focus", async () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
     market.mockResolvedValueOnce(response(index));

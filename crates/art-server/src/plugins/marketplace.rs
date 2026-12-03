@@ -8,6 +8,14 @@ use super::PluginError;
 
 pub(crate) const MAX_INDEX_BYTES: usize = 1024 * 1024;
 const MAX_ASSET_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_TAGS: usize = 12;
+const MAX_TAG_BYTES: usize = 32;
+const MAX_SCREENSHOTS: usize = 8;
+const MAX_SCREENSHOT_URL_BYTES: usize = 2048;
+const SCREENSHOT_SOURCES: [&str; 2] = [
+    "https://raw.githubusercontent.com/",
+    "https://user-images.githubusercontent.com/",
+];
 
 #[derive(Debug, Serialize)]
 pub(crate) struct MarketplaceIndex {
@@ -32,6 +40,10 @@ pub(crate) struct MarketplaceEntry {
     pub(crate) stars: u64,
     pub(crate) updated_at: String,
     pub(crate) tier: MarketplaceTier,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) screenshots: Vec<String>,
     pub(crate) releases: Vec<MarketplaceRelease>,
 }
 
@@ -130,6 +142,34 @@ fn validate_entry(entry: &MarketplaceEntry) -> Result<(), PluginError> {
     let manifest = &entry.manifest;
     validate_manifest(manifest)
         .map_err(|error| invalid(format!("entry {}: {error}", manifest.id)))?;
+    let mut tags = BTreeSet::new();
+    if entry.tags.len() > MAX_TAGS
+        || entry
+            .tags
+            .iter()
+            .any(|tag| tag.len() > MAX_TAG_BYTES || !valid_id(tag) || !tags.insert(tag.as_str()))
+    {
+        return Err(invalid(format!("entry {} has invalid tags", manifest.id)));
+    }
+    let mut screenshots = BTreeSet::new();
+    if entry.screenshots.len() > MAX_SCREENSHOTS
+        || entry.screenshots.iter().any(|url| {
+            url.len() > MAX_SCREENSHOT_URL_BYTES
+                || !SCREENSHOT_SOURCES.iter().any(|&source| {
+                    url.strip_prefix(source)
+                        .is_some_and(|path| !path.is_empty() && !path.starts_with(['?', '#']))
+                })
+                || url
+                    .chars()
+                    .any(|ch| ch.is_whitespace() || ch.is_control() || ch == '\\')
+                || !screenshots.insert(url.as_str())
+        })
+    {
+        return Err(invalid(format!(
+            "entry {} has invalid screenshots",
+            manifest.id
+        )));
+    }
     let mut platforms = BTreeSet::new();
     let mut assets = BTreeSet::new();
     for release in &entry.releases {

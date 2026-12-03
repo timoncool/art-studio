@@ -24,6 +24,8 @@ export type MarketplaceEntry = {
   stars: number;
   updated_at: string;
   tier: "community" | "verified";
+  tags?: string[];
+  screenshots?: string[];
   releases: { platform: MarketplacePlatform; size: number; sha256: string; asset_id: string }[];
 };
 
@@ -66,10 +68,16 @@ function isMarketplaceRelease(value: unknown): value is MarketplaceEntry["releas
     && isDigest(value.sha256) && typeof value.asset_id === "string" && /^[a-z0-9-]{1,64}$/.test(value.asset_id);
 }
 
+function isScreenshotUrl(value: unknown): value is string {
+  return typeof value === "string" && new TextEncoder().encode(value).length <= 2048
+    && /^https:\/\/(?:raw|user-images)\.githubusercontent\.com\/[^?#]/.test(value)
+    && !/[\p{White_Space}\p{Cc}\\]/u.test(value);
+}
+
 function isMarketplaceEntry(value: unknown): value is MarketplaceEntry {
   if (!isRecord(value) || !isRecord(value.manifest)) return false;
   const { id, name, author, version, permissions, platforms } = value.manifest;
-  const { releases } = value;
+  const { releases, tags, screenshots } = value;
   return isPluginId(id) && typeof name === "string" && !!name.trim() && typeof author === "string" && !!author.trim()
     && typeof version === "string" && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)
     && version.split(".").every((part) => Number(part) <= 0xffff_ffff)
@@ -78,6 +86,10 @@ function isMarketplaceEntry(value: unknown): value is MarketplaceEntry {
     && typeof value.description === "string" && typeof value.updated_at === "string"
     && typeof value.stars === "number" && Number.isSafeInteger(value.stars) && value.stars >= 0
     && (value.tier === "community" || value.tier === "verified")
+    && (tags === undefined || (Array.isArray(tags) && tags.length <= 12
+      && tags.every((tag: unknown) => isPluginId(tag) && tag.length <= 32) && new Set(tags).size === tags.length))
+    && (screenshots === undefined || (Array.isArray(screenshots) && screenshots.length <= 8
+      && screenshots.every(isScreenshotUrl) && new Set(screenshots).size === screenshots.length))
     && Array.isArray(releases) && releases.length === platforms.length && releases.every(isMarketplaceRelease)
     && releases.every(({ platform }) => platforms.includes(platform))
     && new Set(releases.map(({ platform }) => platform)).size === releases.length

@@ -1,4 +1,5 @@
 use super::*;
+use crate::plugins::PluginService;
 use serde_json::{json, Value};
 
 const ANIMATION: &str = include_str!("../../../art-plugin-animation/plugin.json");
@@ -64,6 +65,91 @@ fn sorts_entries_and_looks_up_the_existing_animation_manifest_by_exact_tuple() {
         .lookup("animation", "0.1.1", Platform::LinuxX86_64)
         .is_none());
     assert_eq!(index.entries()[1].tier, MarketplaceTier::Verified);
+}
+
+#[test]
+fn cached_v1_round_trips_optional_metadata_and_rejects_invalid_refreshes() {
+    let root = tempfile::tempdir().unwrap();
+    let service = PluginService::new(root.path().to_path_buf());
+    let legacy = fixture();
+    service
+        .refresh_index(&serde_json::to_vec(&legacy).unwrap())
+        .unwrap();
+    let cached = serde_json::to_value(service.cached_index().unwrap()).unwrap();
+    assert_eq!(cached, legacy);
+
+    let raw = "https://raw.githubusercontent.com/owner/plugin/main/screenshot.png";
+    let uploaded = "https://user-images.githubusercontent.com/123/screenshot.png";
+    let mut extended = legacy;
+    extended["entries"][0]["tags"] = json!(["animation", "frame-by-frame"]);
+    extended["entries"][0]["screenshots"] = json!([raw, uploaded]);
+    service
+        .refresh_index(&serde_json::to_vec(&extended).unwrap())
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(service.cached_index().unwrap()).unwrap(),
+        extended
+    );
+
+    for (field, invalid_metadata) in [
+        ("tags", json!(null)),
+        ("tags", json!([""])),
+        ("tags", json!(["bad tag"])),
+        ("tags", json!(["a".repeat(33)])),
+        (
+            "tags",
+            json!((0..13).map(|i| format!("tag-{i}")).collect::<Vec<_>>()),
+        ),
+        ("tags", json!(["animation", "animation"])),
+        ("screenshots", json!(null)),
+        ("screenshots", json!([123])),
+        ("screenshots", json!([raw, raw])),
+        (
+            "screenshots",
+            json!(["http://raw.githubusercontent.com/owner/screenshot.png"]),
+        ),
+        ("screenshots", json!(["data:image/png;base64,AAAA"])),
+        (
+            "screenshots",
+            json!(["https://raw.githubusercontent.com.example.org/shot.png"]),
+        ),
+        (
+            "screenshots",
+            json!(["https://raw.githubusercontent.com@example.org/shot.png"]),
+        ),
+        (
+            "screenshots",
+            json!(["https://raw.githubusercontent.com:443/shot.png"]),
+        ),
+        (
+            "screenshots",
+            json!(["https://raw.githubusercontent.com/#shot.png"]),
+        ),
+        ("screenshots", json!([format!("{raw}\n")])),
+        ("screenshots", json!([format!("{raw}{}", "я".repeat(1024))])),
+        (
+            "screenshots",
+            json!((0..9)
+                .map(|i| format!("{raw}?image={i}"))
+                .collect::<Vec<_>>()),
+        ),
+    ] {
+        let mut candidate = extended.clone();
+        candidate["blocked_ids"] = json!(["animation"]);
+        candidate["entries"][0][field] = invalid_metadata;
+        assert!(
+            matches!(
+                service.refresh_index(&serde_json::to_vec(&candidate).unwrap()),
+                Err(PluginError::InvalidIndex(_))
+            ),
+            "{}",
+            candidate["entries"][0][field]
+        );
+        assert_eq!(
+            serde_json::to_value(service.cached_index().unwrap()).unwrap(),
+            extended
+        );
+    }
 }
 
 #[test]
