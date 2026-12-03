@@ -7,6 +7,9 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Added
 
+- **Saved Library searches:** Save a search and restore its query and filters together. The field includes examples for expressions, dates, seeds and sizes.
+- **Canvas text fonts:** Choose from the families the renderer can use. Open an existing text layer with its original family name intact.
+- **Saved scenario definitions:** Browse saved scenarios and their steps. Create and update definitions through REST and MCP.
 - **Upscale tools:** Queue Fast, Detail or tiled Huge enlargement through the service and MCP. Detail selected regions from precomputed YOLO detections and keep the source work intact.
 - **Reference sizing:** Choose Fit to scale a reference to the selected size, or Extend canvas to keep its scale at full detail and add plain margins.
 - **Effective prompt length:** See the character count of a composed sample with the active styles and LoRA triggers. The prompt panel shows when the encoder's token budget is unavailable.
