@@ -242,6 +242,25 @@ for (const marker of ['', 'portable']) {
   });
 }
 
+test('rejects an overflowing ZIP64 compressed marker size and preserves checksums', async (t) => {
+  const { directory, path } = await fixture(t);
+  const entries = [...portableEntries.slice(0, 2), ['portable.flag', 'portable']];
+  const encoding = { zip64: true, deflate: true };
+  await writeFile(path(portable), portableZip(entries, encoding));
+  verifySuccess(run(directory, '--write-checksums'));
+  verifySuccess(run(directory, '--check'));
+  const previous = await readFile(path(sumsName));
+
+  const overflowingMarker = [...entries[2], 0, BigInt(Number.MAX_SAFE_INTEGER) + 1n];
+  await writeFile(path(portable), portableZip([...entries.slice(0, 2), overflowingMarker], encoding));
+  for (const mode of ['--check', '--write-checksums']) {
+    const result = run(directory, mode);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /ZIP64 value exceeds safe integer range/);
+    assert.deepEqual(await readFile(path(sumsName)), previous);
+  }
+});
+
 test('write mode refuses an invalid portable ZIP before creating checksums', async (t) => {
   const { directory, path } = await fixture(t);
   await writeFile(path(portable), 'invalid archive');
