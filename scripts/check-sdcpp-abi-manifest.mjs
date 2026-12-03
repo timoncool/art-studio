@@ -42,7 +42,7 @@ sd_upscale: unsafe extern "C" fn(*mut Upscaler, *const Opt, *mut *mut Outcome) -
 sd_upscaler_probe_scale: unsafe extern "C" fn(*const c_char) -> c_int
 sd_commit: unsafe extern "C" fn() -> *const c_char
 sd_version: unsafe extern "C" fn() -> *const c_char`;
-const conditional = 'ggml_backend_load_all_from_path';
+export const conditional = 'ggml_backend_load_all_from_path';
 const libraryPath = new URL('../crates/art-engine-sdcpp/src/library.rs', import.meta.url);
 const declaration = /^([a-z]\w*)\s*:\s*(.+?)(?:,)?$/;
 
@@ -53,6 +53,9 @@ function manifest(lines) {
     }));
 }
 
+const expected = manifest(required.split('\n'));
+export const requiredExportNames = Object.freeze([...expected.keys()]);
+
 export function checkSdcppAbi(source) {
     const errors = [];
     const blocks = [...source.matchAll(/^api!\s*\{([\s\S]*?)^\}/gm)];
@@ -60,7 +63,6 @@ export function checkSdcppAbi(source) {
         return ['Expected exactly one top-level api! declaration block'];
     }
 
-    const expected = manifest(required.split('\n'));
     const seen = new Set();
     // Declarations in this macro occupy one line each. Fail on unrecognized syntax
     // so a grammar change cannot hide missing or unexpected exports.
