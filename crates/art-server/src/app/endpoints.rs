@@ -116,6 +116,22 @@ pub async fn select_model(State(st): State<AppState>, Json(body): Json<Value>) -
     if let (Some(key), Some(val)) =
         (body.get("key").and_then(Value::as_str), body.get("value").and_then(Value::as_str))
     {
+        if key.starts_with("part.") {
+            use crate::engines::selection::{public_selection, set_part_selection, PartSelectionError};
+            let key = key.to_string();
+            let value = val.to_string();
+            let result = tokio::task::spawn_blocking(move || {
+                set_part_selection(&st.repo_root, &st.models_root, &key, &value)?;
+                Ok(public_selection(&st.models_root))
+            }).await;
+            return match result {
+                Ok(Ok(settings)) => Json(settings).into_response(),
+                Ok(Err(PartSelectionError::Slot)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid_part_slot", "code": "invalid_part_slot" }))).into_response(),
+                Ok(Err(PartSelectionError::Candidate)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid_part_candidate", "code": "invalid_part_candidate" }))).into_response(),
+                Ok(Err(PartSelectionError::Write(error))) => super::setup_api::internal_error(error.to_string()),
+                Err(error) => super::setup_api::internal_error(error.to_string()),
+            };
+        }
         if !crate::engines::selection::is_selection_key(key) {
             return (StatusCode::BAD_REQUEST, format!("unknown selection key: {key:?}")).into_response();
         }

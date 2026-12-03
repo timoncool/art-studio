@@ -89,7 +89,7 @@ fn read_local_encoder(root: &Path, relative: &Path) -> Result<EncoderStamp, Engi
     if name.next().is_some() {
         return Err(untrusted());
     }
-    let parent = root.canonicalize().map_err(io)?.join(ENCODER_FOLDER);
+    let parent = root.canonicalize().map_err(io)?.join("models").join("image");
     if parent.canonicalize().map_err(io)? != parent {
         return Err(untrusted());
     }
@@ -210,10 +210,12 @@ fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, root: &Pat
     // a file of the set that takes no slot of the engine is not a part of the model
     let mut files: Vec<PartFile> = families::files_of(doc, listed, &picked.chosen, disk).into_iter().filter(|file| file.slot.is_some()).collect();
     let local = local_expectations(listed, &mut files, root);
+    let explicitly_missing = missing_selected_parts(listed, &files, disk);
     let mut missing: Vec<String> = families::blocking(listed, &files)
         .iter()
         .map(|slot| files.iter().find(|file| file.slot.as_deref() == Some(slot)).map_or_else(|| slot.clone(), |file| file.file.clone()))
         .collect();
+    missing.extend(explicitly_missing.iter().cloned());
     // The engine's library is a download of the model like its weights: without it the model is not installed.
     let engine = engine_unavailable(&manifest);
     if let Some(reason) = engine.as_ref().filter(|reason| reason.code == "engine_library_missing") {
@@ -227,19 +229,34 @@ fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, root: &Pat
     };
     let mut components = engine_downloads(&listed.engine);
     components.extend(files.iter().filter(|file| doc.file(&file.id).is_some()).map(|file| file.id.as_str()));
-    let model = Model::new(manifest.id.clone(), set).with_local_encoders(local);
+    let model = Model::new(manifest.id.clone(), set).with_local_encoders(local)
+        .with_missing_part(explicitly_missing.into_iter().next());
     Some((card(&listed.id, &listed.name, &manifest, family, unavailable, &components), resolved(&manifest, family, model, Some(picked.chosen.variant.quant.clone()))))
+}
+
+fn missing_selected_parts(listed: &families::Family, files: &[PartFile], disk: &dyn families::Disk) -> Vec<String> {
+    listed.slots.iter().filter_map(|slot| {
+        let selected = disk.chosen_part(&listed.id, &slot.slot)?;
+        let present = files.iter().any(|file| {
+            file.slot.as_deref() == Some(slot.slot.as_str()) && file.selection_id.as_deref() == Some(selected)
+                && matches!(file.presence, Presence::Installed | Presence::Outdated)
+        });
+        (!present).then(|| format!("part.{}.{}", listed.id, slot.slot))
+    }).collect()
 }
 
 fn local_expectations(listed: &families::Family, files: &mut [PartFile], root: &Path) -> Vec<LocalEncoder> {
     files.iter_mut().filter(|file| file.id.starts_with("local:")).filter_map(|file| {
         let expected = listed.slots.iter().find(|slot| file.slot.as_deref() == Some(slot.slot.as_str()))
             .filter(|slot| slot.role == PartRole::TextEncoder)
-            .and_then(|slot| slot.encoder.as_ref());
+            .and_then(|slot| Some((&slot.slot, slot.encoder.as_ref()?)));
         let relative = PathBuf::from(&file.file);
         if let Some(stamp) = read_local_encoder(root, &relative).ok().filter(|actual| {
             file.role == PartRole::TextEncoder && actual.bytes == file.bytes
-                && expected.is_some_and(|expected| expected.kind == actual.kind && expected.width == actual.width)
+                && expected.is_some_and(|(slot, expected)| {
+                    expected.kind == actual.kind && expected.width == actual.width && file.selection_id.as_deref()
+                        .is_none_or(|token| token == file.token(&listed.id, slot, &actual.header_sha256))
+                })
         }) {
             return Some(LocalEncoder { relative, slot: file.slot.clone().expect("an encoder names its slot"), role: Role::TextEncoder, stamp });
         }
@@ -264,7 +281,8 @@ fn set_id(listed: &families::Family, files: &[PartFile], root: &Path, local: &[L
     let mut different = false;
     let replacements = files.iter().filter(|file| {
         matches!(file.presence, Presence::Installed | Presence::Outdated) && listed.slots.iter().any(|slot| {
-            file.slot.as_deref() == Some(slot.slot.as_str()) && slot.encoder.is_some() && slot.files.first() != Some(&file.id)
+            file.slot.as_deref() == Some(slot.slot.as_str()) && (slot.encoder.is_some() || file.selection_id.is_some())
+                && slot.files.first() != Some(&file.id)
         })
     });
     for file in replacements {
@@ -292,8 +310,8 @@ fn set_id(listed: &families::Family, files: &[PartFile], root: &Path, local: &[L
 
 fn all(engines: &Engines) -> Vec<(Card, Resolved)> {
     let (root, doc, vram) = (engines.root(), families::doc(), engines.card_for_choice());
-    let disk = families::Folder::new(root);
     let selection = crate::engines::selection::load_selection(&crate::app::models_root(root));
+    let disk = families::Folder::new(root).with_selection(&selection);
     doc.families
         .iter()
         .filter_map(|listed| of_listed(doc, listed, engines, root, &disk, vram, chosen_quant(&selection, &listed.id).as_deref()))
@@ -317,7 +335,8 @@ pub(crate) fn smaller_quant(engines: &Engines, family: &str) -> Option<crate::en
     let listed = doc.family(family)?;
     let selection = crate::engines::selection::load_selection(&crate::app::models_root(engines.root()));
     let chosen = chosen_quant(&selection, family);
-    smaller_quant_of(doc, listed, &families::Folder::new(engines.root()), engines.card_for_choice(), engines.card_for_fit(), chosen.as_deref(), engines.rules().weights == crate::engines::rules::Weights::Full)
+    let disk = families::Folder::new(engines.root()).with_selection(&selection);
+    smaller_quant_of(doc, listed, &disk, engines.card_for_choice(), engines.card_for_fit(), chosen.as_deref(), engines.rules().weights == crate::engines::rules::Weights::Full)
 }
 
 /// `smaller_quant` on a catalogue `doc`: the weights in use are the ones the model runs with (`running` with
@@ -378,6 +397,123 @@ mod tests {
         file
     }
 
+    #[tokio::test]
+    async fn a_part_choice_is_checked_against_the_exact_slot_kept_after_reopen_and_reset_by_auto() {
+        use axum::{body::Body, http::{header, Request, StatusCode}};
+        use serde_json::{json, Value};
+        use tower::ServiceExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("models/image");
+        std::fs::create_dir_all(&dir).unwrap();
+        let chosen_path = dir.join("selected.safetensors");
+        let alternative = dir.join("alternative.safetensors");
+        std::fs::write(&chosen_path, encoder_bytes("A")).unwrap();
+        std::fs::write(&alternative, encoder_bytes("much larger header")).unwrap();
+        let untrusted = serde_json::to_vec(&json!({
+            "text_model.embeddings.token_embedding.weight": { "shape": [4, 2560] },
+            "text_model.encoder.layers.0.layer_norm1.weight": { "shape": [2560] }
+        })).unwrap();
+        std::fs::write(dir.join("same-width-other-kind.safetensors"), [(untrusted.len() as u64).to_le_bytes().as_slice(), &untrusted].concat()).unwrap();
+
+        let state = crate::AppState::new(root.path());
+        let models_root = state.models_root.clone();
+        crate::engines::selection::set_selection(&models_root, "quant.flux3-klein", "Q4_K_M").unwrap();
+        let app = crate::build_router(state);
+        let call = |method: &'static str, path: &'static str, value: Option<Value>| {
+            let app = app.clone();
+            async move {
+                let builder = Request::builder().method(method).uri(path).header(header::HOST, "127.0.0.1:8798");
+                let request = match value {
+                    Some(value) => builder.header(header::CONTENT_TYPE, "application/json").body(Body::from(value.to_string())),
+                    None => builder.body(Body::empty()),
+                }.unwrap();
+                let response = app.oneshot(request).await.unwrap();
+                let status = response.status();
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                (status, serde_json::from_slice::<Value>(&body).unwrap())
+            }
+        };
+        let (status, catalogue) = call("GET", "/families", None).await;
+        assert_eq!(status, StatusCode::OK);
+        let family = catalogue["families"].as_array().unwrap().iter().find(|family| family["id"] == "flux3-klein").unwrap();
+        let choices = family["slots"].as_array().unwrap().iter().find(|slot| slot["slot"] == "llm").unwrap()["choices"].as_array().unwrap();
+        assert!(!choices.iter().any(|part| part["name"] == "same-width-other-kind.safetensors"));
+        let selected = choices.iter().find(|part| part["name"] == "selected.safetensors").unwrap()["selection_id"].as_str().unwrap();
+        assert!(selected.starts_with("part:") && !selected.contains("selected"));
+        let key = "part.flux3-klein.llm";
+        for (key, value, code) in [
+            ("part.fictitious.llm", selected, "invalid_part_slot"),
+            ("part.flux3-klein.diffusion_model", "auto", "invalid_part_slot"),
+            ("part.flux3-klein.tae", selected, "invalid_part_candidate"),
+            ("part.krea2-turbo.llm", selected, "invalid_part_candidate"),
+            (key, "models/image/selected.safetensors", "invalid_part_candidate"),
+            (key, "part:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", "invalid_part_candidate"),
+        ] {
+            let (status, refusal) = call("POST", "/engine/select", Some(json!({ "key": key, "value": value }))).await;
+            assert_eq!((status, refusal["code"].as_str()), (StatusCode::BAD_REQUEST, Some(code)), "{refusal}");
+            assert!(crate::engines::selection::load_selection(&models_root).get(key).is_none());
+        }
+        let (status, settings) = call("POST", "/engine/select", Some(json!({ "key": key, "value": selected }))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(settings[key], selected);
+        assert_eq!(settings["quant.flux3-klein"], "Q4_K_M");
+        let reopened = Engines::new(root.path());
+        assert_eq!(crate::engines::selection::load_selection(&models_root)[key], selected);
+        let used = |engines: &Engines| {
+            resolve(engines, "flux3-klein").unwrap().model.set.parts.into_iter().find(|part| part.slot == "llm").map(|part| part.path)
+        };
+        assert_eq!(used(&reopened), Some(chosen_path.clone()));
+
+        std::fs::remove_file(chosen_path).unwrap();
+        assert!(used(&reopened).is_none());
+        let missing = resolve(&reopened, "flux3-klein").unwrap().model;
+        let request = art_engine_api::Request::new("flux3-klein", art_engine_api::Operation::Create, "a red kite", 1024, 1024, 2, 7);
+        assert!(matches!(reopened.plan(&missing, &request), Err(EngineError::MissingFile { path }) if path == key));
+        assert_eq!(crate::engines::selection::load_selection(&models_root)[key], selected);
+        let (status, settings) = call("POST", "/engine/select", Some(json!({ "key": key, "value": "auto" }))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(settings[key], "auto");
+        assert_eq!(used(&reopened), Some(alternative));
+    }
+
+    #[test]
+    fn an_explicit_optional_decoder_disappearance_is_distinct_from_auto() {
+        let root = tempfile::tempdir().unwrap();
+        let mut doc = families::doc().clone();
+        let family = doc.family("flux3-klein").unwrap().clone();
+        let slot = family.slots.iter().find(|slot| slot.slot == "tae").unwrap();
+        assert!(!slot.required);
+        let key = "part.flux3-klein.tae";
+        let entry = doc.files.iter_mut().find(|entry| entry.id == slot.files[0]).unwrap();
+        let dest = root.path().join(&entry.dest);
+        let sample = b"fixture";
+        std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        std::fs::write(&dest, sample).unwrap();
+        entry.bytes = sample.len() as u64;
+        entry.sha256 = crate::setup::read_and_keep_sha256(root.path(), &entry.dest, "").unwrap();
+        let engine = Engines::bare();
+        let auto = families::Folder::new(root.path());
+        let (_, present) = of_listed(&doc, &family, &engine, root.path(), &auto, 0, None).unwrap();
+        assert!(present.model.set.parts.iter().any(|part| part.slot == "tae"));
+        let selected_file = crate::families::files_of(&doc, &family, &families::pick(&doc, &family, 0, &auto, None).unwrap().chosen, &auto)
+            .into_iter().find(|part| part.slot.as_deref() == Some("tae")).unwrap();
+        let token = selected_file.selection_id.unwrap();
+        let prefs = serde_json::json!({ (key): token });
+        let selected = families::Folder::new(root.path()).with_selection(&prefs);
+        let (_, present) = of_listed(&doc, &family, &engine, root.path(), &selected, 0, None).unwrap();
+        assert!(present.model.set.parts.iter().any(|part| part.slot == "tae"));
+
+        std::fs::remove_file(dest).unwrap();
+        let selected = families::Folder::new(root.path()).with_selection(&prefs);
+        let (card, gone) = of_listed(&doc, &family, &engine, root.path(), &selected, 0, None).unwrap();
+        assert!(card.unavailable.is_some_and(|reason| reason.detail.contains(key)));
+        let request = art_engine_api::Request::new("flux3-klein", art_engine_api::Operation::Create, "a kite", 1024, 1024, 2, 7);
+        assert!(matches!(engine.plan(&gone.model, &request), Err(EngineError::MissingFile { path }) if path == key));
+        let (_, auto) = of_listed(&doc, &family, &engine, root.path(), &families::Folder::new(root.path()), 0, None).unwrap();
+        assert!(!matches!(engine.plan(&auto.model, &request), Err(EngineError::MissingFile { path }) if path == key));
+    }
+
     #[test]
     fn a_queued_run_rejects_a_same_length_header_replacement_even_with_a_warm_model() {
         use art_engine_api::{CancelFlag, Operation, Pixels, Progress, Request, Sink};
@@ -404,7 +540,7 @@ mod tests {
         let part = PartFile {
             id: format!("local:{relative}"), file: relative.into(), name: "encoder.safetensors".into(),
             bytes: after.len() as u64, role: PartRole::TextEncoder, slot: Some("llm".into()), quant: None,
-            presence: Presence::Installed, required: true,
+            presence: Presence::Installed, required: true, selection_id: None,
         };
         let family = families::doc().family("flux3-klein").unwrap();
         let local = local_expectations(family, &mut [part], root.path());
@@ -458,7 +594,7 @@ mod tests {
         let family = doc.family("flux3-klein").unwrap();
         let part = PartFile {
             id: "occupied".into(), name: "occupied".into(), role: PartRole::TextEncoder, slot: Some("llm".into()),
-            quant: None, bytes: 500, file: "models/image/occupied.gguf".into(), presence: Presence::Unrecognised, required: true,
+            quant: None, bytes: 500, file: "models/image/occupied.gguf".into(), presence: Presence::Unrecognised, required: true, selection_id: None,
         };
         let root = std::path::Path::new("root");
         assert!(resolved_parts(family, std::slice::from_ref(&part), root).is_empty());

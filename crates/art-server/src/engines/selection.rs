@@ -15,9 +15,40 @@ pub fn load_selection(mroot: &Path) -> Value {
 
 pub fn set_selection(mroot: &Path, key: &str, value: &str) -> std::io::Result<()> {
     let _held = selection_writes();
+    store_selection(mroot, key, value)
+}
+
+fn store_selection(mroot: &Path, key: &str, value: &str) -> std::io::Result<()> {
     let mut v = load_selection(mroot);
     v.as_object_mut().expect("load_selection returns object").insert(key.to_string(), Value::String(value.to_string()));
     write_selection(mroot, &v)
+}
+
+#[derive(Debug)]
+pub(crate) enum PartSelectionError {
+    Slot,
+    Candidate,
+    Write(std::io::Error),
+}
+
+fn part_target<'a>(doc: &'a crate::families::Doc, key: &'a str) -> Option<(&'a crate::families::Family, &'a str)> {
+    let (family, slot) = key.strip_prefix("part.")?.split_once('.')?;
+    let family = doc.family(family)?;
+    family.slots.iter().any(|part| part.slot == slot && !part.files.is_empty()).then_some((family, slot))
+}
+
+pub(crate) fn set_part_selection(root: &Path, models: &Path, key: &str, value: &str) -> Result<(), PartSelectionError> {
+    let _held = selection_writes();
+    let doc = crate::families::doc();
+    let (family, slot) = part_target(doc, key).ok_or(PartSelectionError::Slot)?;
+    if value != "auto" {
+        let valid_token = value.strip_prefix("part:")
+            .is_some_and(|token| token.len() == 64 && token.bytes().all(|digit| digit.is_ascii_hexdigit()));
+        if !valid_token || !crate::families::Folder::new(root).accepts_part(doc, family, slot, value) {
+            return Err(PartSelectionError::Candidate);
+        }
+    }
+    store_selection(models, key, value).map_err(PartSelectionError::Write)
 }
 
 /// Held from reading active.json to writing it back: the settings routes, an agent and jobs write it at once and
@@ -85,6 +116,7 @@ pub fn is_selection_key(key: &str) -> bool {
     matches!(key, "local_backend" | "gpu_index" | "run_mode" | "cloud_daily_limit_usd" | "stall_seconds" | "offline" | "families_url" | "download_limit_kbps")
         || super::rules::is_key(key)
         || quant_family(key).is_some()
+        || part_target(crate::families::doc(), key).is_some()
 }
 
 /// The family of the catalogue a `quant.<family>` slot names.

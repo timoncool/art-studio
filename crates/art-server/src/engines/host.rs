@@ -24,15 +24,21 @@ pub(crate) struct Model {
     pub(crate) engine: String,
     pub(crate) set: ModelSet,
     local_encoders: Vec<LocalEncoder>,
+    missing_part: Option<String>,
 }
 
 impl Model {
     pub(crate) fn new(engine: String, set: ModelSet) -> Self {
-        Self { engine, set, local_encoders: Vec::new() }
+        Self { engine, set, local_encoders: Vec::new(), missing_part: None }
     }
 
     pub(crate) fn with_local_encoders(mut self, encoders: Vec<LocalEncoder>) -> Self {
         self.local_encoders = encoders;
+        self
+    }
+
+    pub(crate) fn with_missing_part(mut self, missing: Option<String>) -> Self {
+        self.missing_part = missing;
         self
     }
 }
@@ -593,6 +599,9 @@ impl Engines {
     }
 
     fn checked(&self, model: &Model, request: &Request) -> Result<Checked<'_>, EngineError> {
+        if let Some(path) = &model.missing_part {
+            return Err(EngineError::MissingFile { path: path.clone() });
+        }
         let entry = self
             .entry(&model.engine)
             .ok_or_else(|| EngineError::Unavailable { code: "engine_not_registered".into(), detail: model.engine.clone() })?;

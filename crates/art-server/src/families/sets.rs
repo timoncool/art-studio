@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::Serialize;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use super::compat::{self, Runs, State};
 use super::doc::{Doc, Family, FileEntry, PartRole, Set, Slot, Variant};
@@ -26,6 +28,14 @@ pub(crate) trait Disk {
     fn local_encoders(&self, _slot: &Slot) -> Vec<PartFile> {
         Vec::new()
     }
+
+    fn chosen_part(&self, _family: &str, _slot: &str) -> Option<&str> {
+        None
+    }
+
+    fn local_header_sha256(&self, _path: &str) -> Option<[u8; 32]> {
+        None
+    }
 }
 
 /// The data folder. The hash of a file is the one kept when it was last read whole (`setup::kept_sha256`);
@@ -35,6 +45,7 @@ pub(crate) struct Folder<'a> {
     read_unknown: bool,
     hashes: std::cell::RefCell<BTreeMap<String, Option<String>>>,
     encoders: std::cell::OnceCell<Vec<LocalEncoder>>,
+    selection: Option<&'a Value>,
 }
 
 struct LocalEncoder {
@@ -43,11 +54,12 @@ struct LocalEncoder {
     kind: &'static str,
     width: u64,
     bytes: u64,
+    header_sha256: [u8; 32],
 }
 
 impl<'a> Folder<'a> {
     pub(crate) fn new(root: &'a Path) -> Self {
-        Folder { root, read_unknown: false, hashes: Default::default(), encoders: Default::default() }
+        Folder { root, read_unknown: false, hashes: Default::default(), encoders: Default::default(), selection: None }
     }
 
     /// For a step that may write over a file: a file of a pinned length that was never read is read now,
@@ -56,10 +68,21 @@ impl<'a> Folder<'a> {
         Folder { read_unknown: true, ..Folder::new(root) }
     }
 
+    pub(crate) fn with_selection(mut self, selection: &'a Value) -> Self {
+        self.selection = Some(selection);
+        self
+    }
+
+    pub(crate) fn accepts_part(&self, doc: &Doc, family: &Family, slot: &str, selection: &str) -> bool {
+        family.slots.iter().find(|part| part.slot == slot).is_some_and(|slot| {
+            slot_choices(doc, family, slot, self).iter().any(|file| file.selection_id.as_deref() == Some(selection))
+        })
+    }
+
     fn scan_encoders(&self) -> Vec<LocalEncoder> {
         let Ok(root) = self.root.canonicalize() else { return Vec::new() };
-        let Ok(dir) = root.join("models/image").canonicalize() else { return Vec::new() };
-        if !dir.starts_with(&root) {
+        let dir = root.join("models").join("image");
+        if dir.canonicalize().ok().as_ref() != Some(&dir) {
             return Vec::new();
         }
         let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
@@ -70,9 +93,12 @@ impl<'a> Folder<'a> {
             }
             let name = entry.file_name().into_string().ok()?;
             let path = entry.path();
-            let (kind, width) = crate::assets::Assets::encoder_fingerprint(&path)?;
-            let bytes = entry.metadata().ok()?.len();
-            Some(LocalEncoder { file: format!("models/image/{name}"), name, kind, width, bytes })
+            if path.canonicalize().ok().as_ref() != Some(&path) {
+                return None;
+            }
+            let opened = std::fs::File::open(&path).ok()?;
+            let (kind, width, bytes, header_sha256) = crate::assets::Assets::encoder_stamp(&opened, &path)?;
+            Some(LocalEncoder { file: format!("models/image/{name}"), name, kind, width, bytes, header_sha256 })
         }).collect();
         files.sort_by(|a, b| a.file.cmp(&b.file));
         files
@@ -104,6 +130,14 @@ impl Disk for Folder<'_> {
         hash
     }
 
+    fn chosen_part(&self, family: &str, slot: &str) -> Option<&str> {
+        self.selection?.get(format!("part.{family}.{slot}"))?.as_str().filter(|choice| *choice != "auto")
+    }
+
+    fn local_header_sha256(&self, path: &str) -> Option<[u8; 32]> {
+        self.encoders.get_or_init(|| self.scan_encoders()).iter().find(|file| file.file == path).map(|file| file.header_sha256)
+    }
+
     fn local_encoders(&self, slot: &Slot) -> Vec<PartFile> {
         let Some(expected) = slot.encoder.as_ref().filter(|_| slot.role == PartRole::TextEncoder) else { return Vec::new() };
         self.encoders.get_or_init(|| self.scan_encoders()).iter()
@@ -118,6 +152,7 @@ impl Disk for Folder<'_> {
                 file: file.file.clone(),
                 presence: Presence::Installed,
                 required: slot.required,
+                selection_id: None,
             })
             .collect()
     }
@@ -307,8 +342,11 @@ fn variant_on_disk(doc: &Doc, variant: &Variant, disk: &dyn Disk) -> bool {
 
 /// The files a slot may be filled with for a choice: the one on disk when there is one (the largest of
 /// several), else every file of the slot when an install fetches it, else none.
-fn candidates(doc: &Doc, slot: &Slot, disk: &dyn Disk) -> Vec<PartFile> {
-    let files = slot_choices(doc, slot, disk);
+fn candidates(doc: &Doc, family: &Family, slot: &Slot, disk: &dyn Disk) -> Vec<PartFile> {
+    let files = slot_choices(doc, family, slot, disk);
+    if let Some(wanted) = disk.chosen_part(&family.id, &slot.slot) {
+        return files.into_iter().filter(|file| file.selection_id.as_deref() == Some(wanted)).collect();
+    }
     let best = |local: bool| files.iter()
         .filter(|file| file.id.starts_with("local:") == local && runnable(slot, file))
         .max_by_key(|file| file.bytes);
@@ -327,7 +365,7 @@ fn candidates(doc: &Doc, slot: &Slot, disk: &dyn Disk) -> Vec<PartFile> {
 fn combinations<'a>(doc: &'a Doc, family: &'a Family, disk: &dyn Disk) -> Vec<Vec<(&'a Slot, PartFile)>> {
     let mut all: Vec<Vec<(&Slot, PartFile)>> = vec![Vec::new()];
     for slot in family.slots.iter().filter(|slot| !slot.files.is_empty()) {
-        let files = candidates(doc, slot, disk);
+        let files = candidates(doc, family, slot, disk);
         if files.is_empty() {
             continue;
         }
@@ -424,6 +462,21 @@ pub(crate) struct PartFile {
     pub(crate) presence: Presence,
     /// Whether the model does not run without it.
     pub(crate) required: bool,
+    /// An installed candidate's identity in this family and slot, never a filesystem path.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) selection_id: Option<String>,
+}
+
+impl PartFile {
+    pub(crate) fn token(&self, family: &str, slot: &str, identity: &[u8]) -> String {
+        let mut hash = Sha256::new();
+        for item in [family.as_bytes(), slot.as_bytes(), self.id.as_bytes(), identity] {
+            hash.update((item.len() as u64).to_le_bytes());
+            hash.update(item);
+        }
+        hash.update(self.bytes.to_le_bytes());
+        format!("part:{:x}", hash.finalize())
+    }
 }
 
 pub(crate) fn part_file(file: &FileEntry, slot: Option<&str>, required: bool, disk: &dyn Disk) -> PartFile {
@@ -437,16 +490,30 @@ pub(crate) fn part_file(file: &FileEntry, slot: Option<&str>, required: bool, di
         file: file.dest.clone(),
         presence: presence(file, disk),
         required,
+        selection_id: None,
     }
 }
 
 /// Catalogue alternatives remain visible even when their destination is occupied by an unknown file.
-pub(crate) fn slot_choices(doc: &Doc, slot: &Slot, disk: &dyn Disk) -> Vec<PartFile> {
+pub(crate) fn slot_choices(doc: &Doc, family: &Family, slot: &Slot, disk: &dyn Disk) -> Vec<PartFile> {
     let mut files: Vec<_> = slot.files.iter().filter_map(|id| doc.file(id)).filter(|file| file.role == slot.role)
         .map(|file| part_file(file, Some(&slot.slot), slot.required, disk)).collect();
     let local: Vec<_> = disk.local_encoders(slot).into_iter()
         .filter(|file| !files.iter().any(|known| known.file == file.file && runnable(slot, known))).collect();
     files.extend(local);
+    for file in &mut files {
+        if !matches!(file.presence, Presence::Installed | Presence::Outdated) {
+            continue;
+        }
+        let identity = if file.id.starts_with("local:") {
+            disk.local_header_sha256(&file.file).map(|hash| hash.to_vec())
+        } else {
+            disk.sha256(&file.file).map(String::into_bytes)
+        };
+        if let Some(identity) = identity {
+            file.selection_id = Some(file.token(&family.id, &slot.slot, &identity));
+        }
+    }
     files
 }
 
