@@ -1,6 +1,9 @@
 type DateQuery = { q: string; since?: number; until?: number };
-type DateQueryError = { error: "date" | "range"; start: number; end: number };
-const invalid = (error: DateQueryError["error"], span: Pick<DateQueryError, "start" | "end">): DateQueryError => ({ error, ...span });
+type Span = { start: number; end: number };
+type DateQueryError = Span & { error: "date" | "range" };
+type SourceSegment = Span & { queryStart: number; queryEnd: number };
+type MappedDateQuery = DateQuery & { sourceMap: { sourceLength: number; segments: SourceSegment[] } };
+const invalid = (error: DateQueryError["error"], span: Span): DateQueryError => ({ error, ...span });
 
 const RELATIVE_DAYS = new Map([["7d", 7], ["2w", 14], ["1m", 30]]);
 
@@ -49,8 +52,7 @@ function parseDay(kind: string, value: string, now: Date): Date | null {
   return explicitDay(value);
 }
 
-/** Returns inclusive Unix seconds and a half-open UTF-16 span for an invalid token. */
-export function parseLibraryDateQuery(text: string, now: Date): DateQuery | DateQueryError {
+function parseDateQuery(text: string, now: Date, segments?: SourceSegment[]): DateQuery | DateQueryError {
   const words: string[] = [];
   let since: number | undefined;
   let until: number | undefined;
@@ -59,6 +61,10 @@ export function parseLibraryDateQuery(text: string, now: Date): DateQuery | Date
     const days = RELATIVE_DAYS.get(token);
     const match = /^(from|to|date):([\s\S]*)$/u.exec(token);
     if (!match && days === undefined) {
+      if (segments) {
+        const queryStart = (segments.at(-1)?.queryEnd ?? -1) + 1;
+        segments.push({ ...span, queryStart, queryEnd: queryStart + token.length });
+      }
       words.push(token);
       continue;
     }
@@ -77,4 +83,49 @@ export function parseLibraryDateQuery(text: string, now: Date): DateQuery | Date
     if (since !== undefined && until !== undefined && since > until) return invalid("range", span);
   }
   return { q: words.join(" "), ...(since === undefined ? {} : { since }), ...(until === undefined ? {} : { until }) };
+}
+
+/** Returns inclusive Unix seconds and a half-open UTF-16 span for an invalid token. */
+export function parseLibraryDateQuery(text: string, now: Date): DateQuery | DateQueryError {
+  return parseDateQuery(text, now);
+}
+
+/** Records the source and normalized UTF-16 bounds of each retained token. */
+export function parseLibraryDateQueryWithSourceMap(text: string, now: Date): MappedDateQuery | DateQueryError {
+  const segments: SourceSegment[] = [];
+  const parsed = parseDateQuery(text, now, segments);
+  return "error" in parsed ? parsed : { ...parsed, sourceMap: { sourceLength: text.length, segments } };
+}
+
+function splitsSurrogatePair(text: string, at: number): boolean {
+  const high = text.charCodeAt(at - 1);
+  const low = text.charCodeAt(at);
+  return high >= 0xd800 && high <= 0xdbff && low >= 0xdc00 && low <= 0xdfff;
+}
+
+/** Projects a half-open UTF-16 span in q onto the original search field. */
+export function originalSpan(parsed: MappedDateQuery, span: unknown): Span | null {
+  if (!span || typeof span !== "object" || !("start" in span) || !("end" in span)) return null;
+  const { start, end } = span;
+  if (typeof start !== "number" || typeof end !== "number" ||
+    !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start > end || end > parsed.q.length) {
+    return null;
+  }
+
+  function sourceIndex(queryIndex: number): number {
+    const { segments, sourceLength } = parsed.sourceMap;
+    let previousEnd = sourceLength;
+    for (const segment of segments) {
+      // Each generated space maps to the first delimiter following the preceding retained token.
+      if (queryIndex < segment.queryStart) return previousEnd;
+      if (queryIndex < segment.queryEnd) return segment.start + queryIndex - segment.queryStart;
+      previousEnd = segment.end;
+    }
+    return previousEnd;
+  }
+
+  const sourceStart = sourceIndex(splitsSurrogatePair(parsed.q, start) ? start - 1 : start);
+  if (start === end) return { start: sourceStart, end: sourceStart };
+  const finalCharacter = splitsSurrogatePair(parsed.q, end) ? end : end - 1;
+  return { start: sourceStart, end: sourceIndex(finalCharacter) + 1 };
 }
