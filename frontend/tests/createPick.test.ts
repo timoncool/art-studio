@@ -184,7 +184,7 @@ describe("an install that failed", () => {
   });
 
   it("says the service refused when it answered with a code and no words, and asks the same question again", async () => {
-    const consent: Consent = { ask: { family: "fam" }, name: "Fam", files: [vae.name], bytes: 300, free: 100_000, fits: true, exact: true };
+    const consent: Consent = { modelTerms: [], ask: { family: "fam" }, name: "Fam", files: [vae.name], bytes: 300, free: 100_000, fits: true, exact: true };
     await act(async () => { root.render(createElement(InstallTrouble)); });
     act(() => { useFamilies.setState({ installProblem: { code: "engine_busy", text: null, seconds: null, keyOf: null, url: null }, failed: consent }); });
     const note = host.querySelector("[role='alert']");

@@ -2556,6 +2556,8 @@
       "licenceOpen": "Abrir a licença",
       "open": "Acesso aberto",
       "onRequest": "É preciso aceitar os termos no site antes de baixar",
+      "originalOpen": "Os pesos originais estão disponíveis para download direto",
+      "originalOnRequest": "Aceite os termos no site para baixar os pesos originais",
       "consentTitle": "Baixar {{name}}",
       "consentSize_one": "{{count}} arquivo, {{size}} para baixar.",
       "consentSize_many": "{{count}} de arquivos, {{size}} para baixar.",
