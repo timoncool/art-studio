@@ -54,7 +54,7 @@ fn signed_yaw_and_pitch_move_the_center_sample() {
     let source = source(5, 3);
     let mut meters = vec![1e-8; 15];
     meters[7] = 2.0;
-    for (yaw_deg, pitch_deg, target) in [(60.0, 0.0, 8), (-60.0, 0.0, 6), (0.0, 45.0, 2), (0.0, -45.0, 12)] {
+    for (yaw_deg, pitch_deg, target) in [(60.0, 0.0, 8), (-60.0, 0.0, 6), (0.0, 60.0, 2), (0.0, -30.0, 12)] {
         let projection = project_grid(&source, meters.clone(), Camera { yaw_deg, pitch_deg, distance_m: -0.6, ..CAMERA });
         let mut expected_rgb = vec![0; 45];
         let mut expected_mask = vec![255; 15];
@@ -64,6 +64,40 @@ fn signed_yaw_and_pitch_move_the_center_sample() {
         expected_depth[target] = 1;
         assert_eq!(decode(&projection), (expected_rgb, expected_mask, expected_depth));
         assert_eq!(projection.hole_pixels, 14);
+    }
+}
+
+#[test]
+fn rear_azimuth_endpoints_encode_identical_projections() {
+    let source = source(9, 1);
+    let negative = project_grid(&source, vec![1.0; 9], Camera { yaw_deg: -180.0, distance_m: 1.0, ..CAMERA });
+    let positive = project_grid(&source, vec![1.0; 9], Camera { yaw_deg: 180.0, distance_m: 1.0, ..CAMERA });
+    assert_eq!(negative.rough_png, positive.rough_png);
+    assert_eq!(negative.holes_png, positive.holes_png);
+    assert_eq!(negative.depth_png, positive.depth_png);
+    assert_eq!(negative.depth_min_m, positive.depth_min_m);
+    assert_eq!(negative.depth_max_m, positive.depth_max_m);
+    assert_eq!(negative.hole_pixels, positive.hole_pixels);
+}
+
+#[test]
+fn rear_view_at_elevation_limits_keeps_unsampled_pixels_masked() {
+    let source = source(5, 5);
+    let mut meters = vec![8.0; 25];
+    meters[12] = 0.125;
+    for (pitch_deg, target) in [(-30.0, 17), (60.0, 7)] {
+        let mut expected_rgb = vec![0; 75];
+        let mut expected_mask = vec![255; 25];
+        let mut expected_depth = vec![0; 25];
+        expected_rgb[target * 3] = 13;
+        expected_mask[target] = 0;
+        expected_depth[target] = 1;
+        let expected = (expected_rgb, expected_mask, expected_depth);
+        for yaw_deg in [-180.0, 180.0] {
+            let projection = project_grid(&source, meters.clone(), Camera { yaw_deg, pitch_deg, ..CAMERA });
+            assert_eq!(decode(&projection), expected);
+            assert_eq!(projection.hole_pixels, 24);
+        }
     }
 }
 
@@ -96,6 +130,31 @@ fn rejects_invalid_source_depth_and_camera_or_empty_projection() {
     assert!(matches!(project(&source, valid_depth(), invalid_camera), Err(ProjectionError::Invalid("camera.pivot_m"))));
     let clipped_camera = Camera { distance_m: -1.0, ..CAMERA };
     assert!(matches!(project(&source, valid_depth(), clipped_camera), Err(ProjectionError::Empty)));
+}
+
+#[test]
+fn rejects_out_of_range_or_nonfinite_radar_coordinates() {
+    let source = source(1, 1);
+    for yaw_deg in [-180.01, 180.01, f64::NAN, f64::INFINITY] {
+        let depth = DepthMap::new(1, 1, vec![1.0]).unwrap();
+        let camera = Camera { yaw_deg, ..CAMERA };
+        assert!(matches!(project(&source, depth, camera), Err(ProjectionError::Invalid("camera.yaw_deg"))));
+    }
+    for pitch_deg in [-30.01, 60.01, f64::NAN, f64::NEG_INFINITY] {
+        let depth = DepthMap::new(1, 1, vec![1.0]).unwrap();
+        let camera = Camera { pitch_deg, ..CAMERA };
+        assert!(matches!(project(&source, depth, camera), Err(ProjectionError::Invalid("camera.pitch_deg"))));
+    }
+}
+
+#[test]
+fn rear_view_is_empty_when_all_samples_are_behind_the_camera() {
+    let source = source(2, 2);
+    for yaw_deg in [-180.0, 180.0] {
+        let depth = DepthMap::new(2, 2, vec![4.0; 4]).unwrap();
+        let camera = Camera { yaw_deg, ..CAMERA };
+        assert!(matches!(project(&source, depth, camera), Err(ProjectionError::Empty)));
+    }
 }
 
 #[test]

@@ -17,8 +17,8 @@ pub(crate) struct Camera {
 }
 
 impl Camera {
-    pub(crate) const YAW: [f64; 2] = [-60.0, 60.0];
-    pub(crate) const PITCH: [f64; 2] = [-45.0, 45.0];
+    pub(crate) const YAW: [f64; 2] = [-180.0, 180.0];
+    pub(crate) const PITCH: [f64; 2] = [-30.0, 60.0];
     pub(crate) const FOV_Y: [f64; 2] = [15.0, 120.0];
     pub(crate) const PIVOT_MAX: f64 = 10_000.0;
     pub(crate) const DISTANCE: [f64; 2] = [-10_000.0, 10_000.0];
@@ -77,7 +77,12 @@ pub(crate) fn project(
 
     let (cx, cy) = (f64::from(width - 1) / 2.0, f64::from(height - 1) / 2.0);
     let focal = f64::from(height) / (2.0 * (camera.fov_y_deg.to_radians() / 2.0).tan());
-    let (sin_yaw, cos_yaw) = camera.yaw_deg.to_radians().sin_cos();
+    let yaw_deg = if camera.yaw_deg == Camera::YAW[0] {
+        Camera::YAW[1]
+    } else {
+        camera.yaw_deg
+    };
+    let (sin_yaw, cos_yaw) = yaw_deg.to_radians().sin_cos();
     let (sin_pitch, cos_pitch) = camera.pitch_deg.to_radians().sin_cos();
     let cos_z = cos_yaw * cos_pitch;
     let mut rough = vec![0; count * 3];
@@ -91,11 +96,12 @@ pub(crate) fn project(
         let px = x * z / focal;
         let py = y * z / focal;
         let relative_z = z - camera.pivot_m;
-        let qx = cos_yaw * px + sin_yaw * (sin_pitch * py + cos_pitch * relative_z);
-        let qy = cos_pitch * py - sin_pitch * relative_z;
+        let qx = cos_yaw * px + sin_yaw * relative_z;
+        // Apply pitch after yaw so positive elevation keeps the camera above the pivot (image Y points down).
+        let qy = cos_pitch * py - sin_pitch * (cos_yaw * relative_z - sin_yaw * px);
         // Expand the pivot contribution so an identity rotation preserves Z even at tiny depths.
         let qz = cos_z * z + (1.0 - cos_z) * camera.pivot_m
-            + cos_yaw * sin_pitch * py - sin_yaw * px + camera.distance_m;
+            + sin_pitch * py - cos_pitch * sin_yaw * px + camera.distance_m;
         if qz <= 1e-6 {
             continue;
         }
