@@ -4,7 +4,7 @@ import { I18nextProvider } from "react-i18next";
 import { createInstance } from "i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../src/locales/en.json";
-import type { HwSnapshot } from "../src/lib/api";
+import type { FirstRunReport, HwSnapshot } from "../src/lib/api";
 
 const GIB = 1024 ** 3;
 const snapshot: HwSnapshot = {
@@ -15,6 +15,11 @@ const snapshot: HwSnapshot = {
 type Answers = { selection: Record<string, string>; loaded: unknown; queue: unknown; down: boolean; broken: boolean; hardware: HwSnapshot };
 const answers: Answers = { selection: { local_backend: "gpu" }, loaded: null, queue: { paused: false, running: null, cancelling: false, waiting: 0, removed: 0 }, down: false, broken: false, hardware: snapshot };
 const asked: string[] = [];
+const firstRun: FirstRunReport = {
+  passed: false, how: null, low_memory: false, mode: "local", gpu: { name: snapshot.gpuName, vram_bytes: snapshot.totalVram },
+  ram_bytes: snapshot.totalRam, verdict: "ready", reason: "", exits: [], recommended_set: null, free_bytes: null,
+  minimum: null, sets: [],
+};
 const worksQueries: string[] = [];
 const worksReplies: Promise<Response>[] = [];
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -39,9 +44,18 @@ vi.stubGlobal("fetch", async (input: string) => {
   if (path === "/engines") return json({ engines: [], loaded: { busy: false, loaded: answers.loaded } });
   if (path === "/queue") return json(answers.queue);
   if (path === "/hw/snapshot") return json(answers.hardware);
+  if (path === "/first-run") return json(firstRun);
+  if (path === "/first-run/finish") return json({ passed: true, how: "look_around" });
   return new Promise<Response>(() => {});
 });
 
+vi.stubGlobal("EventSource", class { close() {} });
+vi.stubGlobal("__APP_VERSION__", "0.0.0");
+vi.mock("../src/components/WhatsNew", () => ({ default: () => null }));
+
+const { default: App } = await import("../src/App");
+const { MotionGlobalConfig } = await import("motion/react");
+MotionGlobalConfig.skipAnimations = true;
 const { default: StatusChips } = await import("../src/components/shell/StatusChips");
 const { default: ResourceMonitor } = await import("../src/components/ResourceMonitor");
 const { useFrame } = await import("../src/lib/frame");
@@ -78,7 +92,8 @@ beforeEach(() => {
   worksReplies.length = 0;
   useProjects.setState({ current: null, status: "saved", conflict: null, failure: null });
   localStorage.removeItem("fl:monitor:on");
-  useStore.setState({ activities: [], section: "create", overlay: null });
+  useStore.setState({ activities: [], stage: "boot", section: "create", overlay: null });
+  useFrame.setState({ width: null });
 });
 afterEach(() => {
   act(() => root?.unmount());
@@ -247,6 +262,35 @@ describe("the resource monitor", () => {
   const tick = (ms = 1000) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
   const mountMonitor = () => mount(createElement(StrictMode, null,
     createElement("header", null, createElement("div", { id: "dock-slot" }), createElement(ResourceMonitor))), true);
+
+  it("keeps the same monitor and polling subscription from first run through Home and Create", async () => {
+    useStore.setState({ stage: "setup", section: "home" });
+    await mount(createElement(StrictMode, null, createElement(App)), true);
+    await act(async () => { await import("../src/components/setup/FirstRun"); });
+    expect(document.querySelector("h1")?.textContent).toBe(en.firstRun.machineTitle);
+    const button = monitor();
+    expect(button?.closest("#dock-slot")).not.toBeNull();
+    expect(samples()).toBe(1);
+
+    const skip = Array.from(document.querySelectorAll("button")).find(button => button.textContent === en.firstRun.skip);
+    expect(skip).toBeDefined();
+    await act(async () => { skip!.click(); });
+    expect(document.querySelector('main[data-section="home"]')).not.toBeNull();
+    expect(monitor()).toBe(button);
+    await tick();
+    expect(samples()).toBe(2);
+
+    await act(async () => {
+      useStore.setState({ section: "create" });
+      useFrame.getState().setWidth(360);
+    });
+    expect(document.querySelector('main[data-section="create"]')).not.toBeNull();
+    expect(document.querySelector("header")?.dataset.headerLevel).toBe("narrow");
+    expect(monitor()).toBe(button);
+    expect(button.getAttribute("aria-label")).toContain("GPU 42%");
+    await tick();
+    expect(samples()).toBe(3);
+  });
 
   it("moves one focusable chip into settings and its nested dialog without restarting the sampler", async () => {
     await mountMonitor();
