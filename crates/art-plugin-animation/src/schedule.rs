@@ -195,8 +195,18 @@ fn track_value(keys: &[Keyframe], frame: u32) -> f64 {
     let right = &keys[after];
     let time = f64::from(frame - left.frame) / f64::from(right.frame - left.frame);
     let weight = left.interpolation.weight(time);
-    if weight <= 0.5 {
-        left.value + (right.value - left.value) * weight
+    if weight == 0.0 {
+        return left.value;
+    }
+    if weight == 1.0 {
+        return right.value;
+    }
+    let span = right.value - left.value;
+    if !span.is_finite() {
+        // Opposite-sign endpoints can have a span larger than f64::MAX.
+        left.value * (1.0 - weight) + right.value * weight
+    } else if weight <= 0.5 {
+        left.value + span * weight
     } else {
         right.value + (left.value - right.value) * (1.0 - weight)
     }
@@ -205,7 +215,12 @@ fn track_value(keys: &[Keyframe], frame: u32) -> f64 {
 fn camera([x, y, z]: [f64; 3], [rx, ry, rz]: [f64; 3], angle: f64, zoom: f64) -> [[f64; 4]; 4] {
     let (sx, cx) = rx.to_radians().sin_cos();
     let (sy, cy) = ry.to_radians().sin_cos();
-    let (sz, cz) = (rz + angle).to_radians().sin_cos();
+    let z_degrees = if rz.abs() > MAX_VALUE || angle.abs() > MAX_VALUE {
+        rz % 360.0 + angle % 360.0
+    } else {
+        rz + angle
+    };
+    let (sz, cz) = z_degrees.to_radians().sin_cos();
     // T * Rz * Ry * Rx * diag(zoom, zoom, 1, 1): zoom scales the first two columns only.
     [
         [
@@ -268,4 +283,68 @@ pub fn sample(schedule: &Schedule, frame: u32) -> Result<FrameSample, ScheduleEr
         camera: camera(translation, rotation_degrees, angle_degrees, zoom),
         prompt,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn step_keeps_exact_values_between_keys_and_at_endpoints() {
+        let keys = [
+            Keyframe {
+                frame: 1,
+                value: -0.0,
+                interpolation: Interpolation::Step,
+            },
+            Keyframe {
+                frame: 3,
+                value: 1.0,
+                interpolation: Interpolation::Linear,
+            },
+        ];
+        for frame in 0..=2 {
+            assert_eq!(track_value(&keys, frame).to_bits(), (-0.0_f64).to_bits());
+        }
+        assert_eq!(track_value(&keys, 3), 1.0);
+        assert_eq!(track_value(&keys, 4), 1.0);
+    }
+
+    #[test]
+    fn opposite_finite_endpoints_blend_without_overflow() {
+        let mut keys = [
+            Keyframe {
+                frame: 0,
+                value: -1e308,
+                interpolation: Interpolation::Linear,
+            },
+            Keyframe {
+                frame: 4,
+                value: 1e308,
+                interpolation: Interpolation::Linear,
+            },
+        ];
+        assert_eq!(track_value(&keys, 0), -1e308);
+        assert_eq!(track_value(&keys, 1), -5e307);
+        assert_eq!(track_value(&keys, 2), 0.0);
+        assert_eq!(track_value(&keys, 3), 5e307);
+        assert_eq!(track_value(&keys, 4), 1e308);
+        keys[0].interpolation = Interpolation::Step;
+        assert_eq!(track_value(&keys, 2), -1e308);
+        keys[0].interpolation = Interpolation::Bezier {
+            x1: 0.25,
+            y1: 0.25,
+            x2: 0.75,
+            y2: 0.75,
+        };
+        assert!(track_value(&keys, 2).abs() < 1e294);
+    }
+
+    #[test]
+    fn camera_reduces_large_z_rotations_before_adding() {
+        let degrees = 1e308;
+        let combined = degrees % 360.0 + degrees % 360.0;
+        let result = camera([0.0; 3], [0.0, 0.0, degrees], degrees, 1.0);
+        assert_eq!(result, camera([0.0; 3], [0.0; 3], combined, 1.0));
+    }
 }
