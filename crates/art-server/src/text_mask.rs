@@ -4,7 +4,7 @@ mod render;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use render::render;
+pub(crate) use render::{installed_families, render};
 
 use serde::Deserialize;
 
