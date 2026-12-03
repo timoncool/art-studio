@@ -94,13 +94,19 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
   }, [mode]);
   const launch = useLaunch({ model, task, busy, focusPrompt: () => box.current?.focus(), shake: () => setShaking(true) });
   useLaunchCommands(launch);
-  const goRef = useRef(launch.go);
-  useEffect(() => { goRef.current = launch.go; });
+  const launchRef = useRef(launch);
+  useEffect(() => { launchRef.current = launch; });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (document.querySelector('[aria-modal="true"]')) return;
+      if (event.defaultPrevented || event.repeat || event.isComposing || document.querySelector('[aria-modal="true"]')) return;
+      const { go, context, cancelContext } = launchRef.current;
       const inMode = useCreate.getState().mode;
-      if (event.key === "Escape" && inMode) {
+      if (event.key === "Escape" && cancelContext) {
+        event.preventDefault();
+        cancelContext();
+        return;
+      }
+      if (event.key === "Escape" && inMode && !context) {
         event.preventDefault();
         setMode(null);
         return;
@@ -108,20 +114,20 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
       const ahead = heard(event, "create-first");
       if (ahead || heard(event, "create-go") || heard(event, "prompt-create")) {
         event.preventDefault();
-        goRef.current({ ahead });
+        go({ ahead });
         return;
       }
       if (event.key !== "Enter" || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const onControl = event.target instanceof HTMLButtonElement || event.target instanceof HTMLAnchorElement;
-      if (inMode && !onControl) {
+      if (context ? event.target === box.current : inMode && !onControl) {
         event.preventDefault();
-        goRef.current({ ahead: false });
+        go({ ahead: false });
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [setMode]);
-  if (mode === "upscale" && shown) {
+  if (mode === "upscale" && shown && !launch.context) {
     const restore = upscaleRestore?.workId === shown ? upscaleRestore : undefined;
     const dialogKey = restore ? JSON.stringify(restore) : shown;
     return <ResultUpscale key={dialogKey} workId={shown} models={refiners} initialModel={model?.id} initialFactor={factor} restore={restore}
@@ -130,26 +136,29 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
         requestAnimationFrame(() => (upscaleButton.current ?? box.current)?.focus());
       }} />;
   }
-  const placeholder = t(mode ? PLACEHOLDER_KEYS[mode] : "create.placeholder");
+  const formMode = launch.context ? null : mode;
+  const placeholder = t(formMode ? PLACEHOLDER_KEYS[formMode] : "create.placeholder");
   return (
-    <div className={`cr-composer${shaking ? " shake" : ""}${mode ? " editing" : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setShaking(false); }}>
+    <div className={`cr-composer${shaking ? " shake" : ""}${formMode ? " editing" : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setShaking(false); }}>
       {busyPct != null && <div className="cr-composer-clip"><div className="cr-composer-progress" style={{ width: `${busyPct}%` }} /></div>}
-      <ModeRow />
+      {!launch.context && <ModeRow />}
       <PromptBlock
         boxRef={box}
         model={model}
-        mode={!!mode}
-        value={mode ? modePrompt : prompt}
+        mode={!!formMode}
+        value={formMode ? modePrompt : prompt}
         placeholder={placeholder}
-        onChange={(text) => set(mode ? { modePrompt: text } : { prompt: text })}
+        onChange={(text) => set(formMode ? { modePrompt: text } : { prompt: text })}
       />
       <ReferencesHost box={box} model={model} />
-      {submitError && <div className="cr-failure">{submitError}</div>}
+      {(launch.context ? launch.contextError : submitError) && <div className="cr-failure" role="alert">
+        {launch.context ? launch.contextError : submitError}
+      </div>}
       <ProblemList launch={launch} />
       <div className="cr-row cr-launch-row">
         <div className="cr-prompt-actions">
           <ReferenceButton />
-          {shown && !mode && (
+          {shown && !mode && !launch.context && (
             <button ref={upscaleButton} type="button" className="cr-chip" aria-haspopup="dialog" aria-expanded={upscale !== null}
               onClick={() => setUpscale({ workId: shown, project: currentProjectId() })}>
               <Maximize2 size={16} aria-hidden="true" />{t("create.upscale")}
@@ -158,16 +167,17 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
           <button type="button" className="cr-chip gh" disabled title={t("create.soon")}><WandSparkles size={16} />{t("create.improve")}</button>
           <button type="button" className="cr-icon" disabled title={t("create.soon")} aria-label={t("create.dictation")}><Mic size={16} /></button>
         </div>
-        <div className={`cr-sum${panelOpen || mode ? " off" : ""}`} inert={panelOpen || !!mode}>
+        <div className={`cr-sum${panelOpen || formMode ? " off" : ""}`} inert={panelOpen || !!formMode}>
           <button type="button" className="cr-chip" title={t("create.openSettings")} aria-expanded={panelOpen} onClick={() => set({ panelOpen: true })}>
             <Box size={16} aria-hidden="true" />
             <span>{model?.name ?? t("create.noModel")}</span>
-            <span className="cr-muted mono">· {exactSize ? `${exactSize.width}×${exactSize.height}` : aspect} · ×{count}</span>
+            {!launch.context && <span className="cr-muted mono">· {exactSize ? `${exactSize.width}×${exactSize.height}` : aspect} · ×{count}</span>}
           </button>
         </div>
         <MainButton launch={launch} />
+        {launch.cancelContext && <button type="button" className="cr-chip" onClick={launch.cancelContext}>{t("common.cancel")}</button>}
       </div>
-      <RouteLine model={model} busy={busy} />
+      {!launch.context && <RouteLine model={model} busy={busy} />}
       {upscale && (
         <UpscalePopover key={upscale.workId} workId={upscale.workId} models={refiners} initialModel={model?.id}
           onSubmit={(request, size, ahead) => useCreate.getState().queueUpscale(request, size, upscale.project, ahead)}
