@@ -1,12 +1,12 @@
 network-offline = 离线模式已开启：不会下载任何内容，也不会访问任何网址。请在“设置 > 网络”中关闭该模式。
-updates-no-shell = 更新由桌面外壳完成，而此服务未带外壳运行。请用安装程序更新软件。
+updates-no-shell = 当前仅运行 Art Studio 服务。请使用安装程序更新应用。
 update-check-timeout = 发布站点在 { $seconds } 秒内没有响应
-updates-nothing-offered =目前没有可用的程序更新。请先检查更新。
-updates-unknown-offer = 没有可推迟的更新项 { $id }。
+updates-nothing-offered = 请先检查更新。
+updates-unknown-offer = 无法推迟更新 { $id }。请重新检查更新。
 launch-temp = Art Studio 正从临时文件夹（{ $path }）运行。系统会清理这类文件夹，您的作品和更新都会丢失。请把程序移到它自己的文件夹，然后重新启动。
-launch-archive = Art Studio 正从压缩包内部（{ $path }）运行。在那里打开的内容位于会被删除的临时文件夹中。请把整个压缩包解压到它自己的文件夹，再从那里启动程序。
+launch-archive = Art Studio 正从压缩包（{ $path }）运行。临时文件夹中的文件可能会被删除。请将整个压缩包解压到单独的文件夹，然后从该文件夹启动 Art Studio。
 engines-unknown-build = 没有名为 { $id } 的引擎版本。
-engines-update-busy =目前正在生成图片，这期间无法替换引擎文件。请在生成完成后再更新。
+engines-update-busy = 请等待图片生成完成，然后重试引擎更新。
 engines-in-use =本次运行的工作室正在使用引擎库，而运行中程序的文件无法被替换。请关闭工作室，重新启动，并在生成第一张图片之前更新。
 engines-install-busy = 目前正在生成图片，而引擎的构建只能在两张图片之间添加。请在图片生成完成后下载此构建。
 engines-install-in-use = 本次运行的工作室已加载该引擎，而它的构建只能在引擎首次加载之前添加。请关闭工作室，重新启动，并在生成第一张图片之前下载此构建。

@@ -1,12 +1,12 @@
 network-offline = The mode without the network is on: nothing is downloaded and no address is asked. Turn the mode off in Settings > Network.
-updates-no-shell = Updates are made by the desktop shell, and this service runs without it. Update the program with its installer.
+updates-no-shell = Only the Art Studio service is running. Use the installer to update the app.
 update-check-timeout = the release site gave no answer within { $seconds } seconds
-updates-nothing-offered =No update of the program is offered now. Check for updates first.
-updates-unknown-offer = There is no update offer { $id } to put off.
+updates-nothing-offered = Check for updates first.
+updates-unknown-offer = Update { $id } is no longer available to postpone. Check for updates again.
 launch-temp = Art Studio runs from a temporary folder ({ $path }). The system clears such folders, and your work and the updates would be lost. Move the program to a folder of its own, then start it again.
-launch-archive = Art Studio runs from inside an archive ({ $path }). What is opened there lives in a temporary folder that is deleted. Extract the whole archive to a folder of its own and start the program from there.
+launch-archive = Art Studio is running from an archive ({ $path }). Files in the temporary folder may be deleted. Extract the entire archive to a separate folder and start Art Studio there.
 engines-unknown-build = No engine build is called { $id }.
-engines-update-busy =A picture is being made right now, and the engine's files cannot be replaced while it is. Update when it has finished.
+engines-update-busy = Wait for image generation to finish, then retry the engine update.
 engines-in-use =The engine's library is in use by this run of the studio, and a running program cannot have its files replaced. Close the studio, start it again and update before the first picture.
 engines-install-busy = A picture is being made right now, and a build of its engine is added only between pictures. Download this build when the picture has finished.
 engines-install-in-use = The engine is already loaded in this run of the studio, and a build of it can be added only before the engine is first loaded. Close the studio, start it again and download this build before the first picture.
