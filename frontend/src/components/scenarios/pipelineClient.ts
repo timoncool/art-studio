@@ -45,3 +45,14 @@ export async function getPipeline(id: string, signal?: AbortSignal): Promise<Pip
   if (!pipeline(value) || value.id !== id) throw new ApiError("pipelines_invalid_response", "");
   return value;
 }
+
+export async function createPipelineDraft(name: string, signal?: AbortSignal): Promise<Pipeline> {
+  const headers = { "x-art-window": WINDOW_ID, "Content-Type": "application/json" };
+  const body = JSON.stringify({ name, steps: [], pins: [] });
+  const response = await fetch(`${BASE}/pipelines`, { method: "POST", signal, headers, body });
+  const value = await coded<unknown>(response);
+  if (response.status !== 201 || !pipeline(value) || value.revision !== 1 || value.steps.length || value.pins.length) {
+    throw new ApiError("pipelines_invalid_response", "");
+  }
+  return value;
+}
