@@ -56,6 +56,7 @@ export type TaskView = {
   project?: string | null;
 };
 export type QueueOptions = { ahead?: boolean; planned?: number | null };
+type SavedUpscaleReplay = { replayUpscaleWork: string };
 export type PlanLine =
   | { state: "idle" }
   | { state: "asking" }
@@ -141,10 +142,10 @@ type State = {
    */
   moveTo: (patch: Partial<State>, quiet?: boolean) => void;
   /**
-   * Sends a recipe as a new task and follows it; a refusal lands in `submitError` and the answer is false.
-   * A recipe that has to be fetched first is given as a function, so `submitting` covers the fetch and a second press starts nothing.
+   * Sends a recipe or saved Upscale replay as a new task and follows it; a refusal lands in `submitError` and the answer is false.
+   * Work lookup runs inside the submit guard when given as a function.
    */
-  queue: (recipe: Recipe | (() => Promise<Recipe>), expected?: Size, options?: QueueOptions) => Promise<boolean>;
+  queue: (recipe: Recipe | (() => Promise<Recipe | SavedUpscaleReplay>), expected?: Size, options?: QueueOptions) => Promise<boolean>;
   queueUpscale: (request: UpscaleRequest, expected: Size, project: string | null, ahead: boolean) => Promise<boolean>;
   /** Takes a picture file as the start of a refinement and opens that mode. */
   startFrom: (file: Blob) => Promise<void>;
@@ -320,10 +321,20 @@ export const useCreate = create<State>((set, get) => {
       return false;
     }
   };
-  const queue = (recipe: Recipe | (() => Promise<Recipe>), expected?: Size, options: QueueOptions = {}) => {
+  const queue: State["queue"] = (recipe, expected, options = {}) => {
     const project = currentProjectId();
     return submitTask(project, async () => {
       const made = typeof recipe === "function" ? await recipe() : recipe;
+      if ("replayUpscaleWork" in made) {
+        try {
+          const answer = await art.replayUpscale(made.replayUpscaleWork, { ahead: options.ahead, project });
+          return { ...fromTask(answer, expected), model: answer.recipe.options?.model ?? "", project };
+        } catch (problem) {
+          // Older servers try to decode the replay request as a Create recipe.
+          if (problem instanceof ArtError && problem.code === "bad_recipe") throw new Error(i18n.t("viewer.steps.cannotRepeat"), { cause: problem });
+          throw problem;
+        }
+      }
       const answer = await art.create(made, { ahead: options.ahead, project });
       usePromptHistory.getState().recorded(answer.history_error);
       return { ...fromTask(answer, expected), planned: options.planned ?? null, project };

@@ -259,6 +259,11 @@ export const art = {
     post<Task>("/tasks", { ...recipe, ...(options.ahead ? { first: true } : {}), ...(options.project ? { project: options.project } : {}) }),
   createUpscale: (request: UpscaleRequest, options: { ahead: boolean; project: string | null }) =>
     post<Pick<Task, "id" | "units">>("/tasks", { ...request, ...(options.ahead ? { first: true } : {}), ...(options.project ? { project: options.project } : {}) }),
+  replayUpscale: (workId: string, options: { ahead?: boolean; project: string | null }) =>
+    post<Task & { recipe: { options?: { model: string } } }>("/tasks", {
+      kind: "image_upscale_replay", work_id: workId,
+      ...(options.ahead ? { first: true } : {}), ...(options.project ? { project: options.project } : {}),
+    }),
   /** `polled`: the window asks by itself to keep a screen current, which the hub counts as no feature. */
   works: (query: WorksQuery = {}, polled = false): Promise<WorksPage> => {
     const params = new URLSearchParams();
