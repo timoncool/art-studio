@@ -18,6 +18,7 @@ mod grids;
 mod jobs;
 pub mod launch;
 mod library;
+pub mod manual_update_manifest;
 mod mcp;
 mod models;
 mod netpolicy;
