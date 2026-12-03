@@ -1588,6 +1588,7 @@
     "steps": {
       "title": "Próximos passos", "editCanvas": "Editar na tela", "asReference": "Como referência", "asControl": "Como controle", "repeat": "Repetir ajustes",
       "repeatAll": "Repetir tudo", "repeatNoSeed": "Repetir sem a semente", "repeatPrompt": "Repetir o prompt", "repeatSeed": "Repetir a semente", "repeatSize": "Repetir o tamanho",
+      "replayUpscalePending": "Adicionando a ampliação salva à fila…", "replayUpscaleQueued": "A ampliação salva foi adicionada à fila.", "replayUpscaleFailed": "Não foi possível adicionar a ampliação salva à fila.",
       "repeated": "Os ajustes estão no formulário.", "cannotRepeat": "Esta imagem não tem esse ajuste para repetir.", "cannotUpscale": "Esta imagem não pode ser ampliada agora.",
       "openInCreate": "Abra a imagem em Criar para ampliá-la.", "stage5": "Chega junto com a tela de edição.", "stage6": "Chega junto com o controle por imagem.",
       "referenceSoon": "A seção de referências ainda não está pronta.", "repeatWait": "O registro da imagem ainda está sendo lido.",
