@@ -12,6 +12,7 @@ pub struct OpenedCheckpoint<'a> {
     pub position: NativeCheckpointClaim,
     /// Used for diagnostics. Verification reads the supplied handle.
     pub path: &'a Path,
+    /// Open handle to the published artifact, whose contents must remain stable.
     pub file: &'a mut File,
 }
 
@@ -100,6 +101,70 @@ mod tests {
                 file: file.as_file_mut(),
             }),
         )
+    }
+
+    #[test]
+    fn verifies_the_open_file_even_if_its_name_is_replaced() {
+        let plan = plan();
+        let mut state = JobState::new(RunSchedule::from_plan(&plan).unwrap());
+        state.apply(1, 1, JobEvent::Started).unwrap();
+        state.apply(1, 2, JobEvent::StepCompleted(1)).unwrap();
+        let before = state.apply(1, 3, JobEvent::StepCompleted(2)).unwrap();
+        let event = NativeEvent::parse(
+            br#"{"version":1,"generation":1,"sequence":4,"event":{"type":"checkpoint_saved","step":2}}"#,
+        ).unwrap();
+        let position = NativeCheckpointClaim {
+            generation: 1,
+            sequence: 4,
+            step: 2,
+        };
+        let fixture = checkpoint_header();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("checkpoint.safetensors");
+        let retired = dir.path().join("retired.safetensors");
+        let ready = dir.path().join("ready.safetensors");
+        std::fs::copy(fixture.path(), &path).unwrap();
+        std::fs::copy(fixture.path(), &ready).unwrap();
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&ready)
+            .unwrap()
+            .write_all(&[0; 4])
+            .unwrap();
+
+        let mut truncated = File::open(&path).unwrap();
+        std::fs::rename(&path, &retired).unwrap();
+        std::fs::rename(&ready, &path).unwrap();
+        assert!(matches!(
+            apply_checkpoint_event(
+                &mut state,
+                &event,
+                Some(OpenedCheckpoint {
+                    position,
+                    path: &path,
+                    file: &mut truncated,
+                }),
+            ),
+            Err(CheckpointEventError::Artifact(
+                TrainerError::InvalidCheckpoint { .. }
+            ))
+        ));
+        assert_eq!(state.snapshot(), before);
+
+        let mut complete = File::open(&path).unwrap();
+        std::fs::rename(&path, &ready).unwrap();
+        std::fs::rename(&retired, &path).unwrap();
+        let saved = apply_checkpoint_event(
+            &mut state,
+            &event,
+            Some(OpenedCheckpoint {
+                position,
+                path: &path,
+                file: &mut complete,
+            }),
+        )
+        .unwrap();
+        assert_eq!((saved.sequence, saved.last_checkpoint), (4, Some(2)));
     }
 
     #[test]
