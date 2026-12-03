@@ -165,7 +165,7 @@ describe("comparing intermediate frames on Stage", () => {
   let failedFrame: number | null;
   const sources = new Map<string, (event: ArtJobEvent) => void>();
   const present = (...frames: number[]): PreviewFrames => ({
-    job_id: job, frames: frames.map((frame) => ({ frame, width: 2, height: 1 })),
+    frames: frames.map((number) => ({ number, width: 2, height: 1 })),
   });
   const identity = (frame: number) => JSON.stringify([job, frame, 2, 1]);
   const fetchFixture = vi.fn(async (url: string) => {
@@ -176,7 +176,9 @@ describe("comparing intermediate frames on Stage", () => {
     if (url.endsWith("/works/final")) return Response.json(work({ id: "final", width: 2, height: 1 }));
     if (url.endsWith("/mcp/status")) return Response.json({ document_tools: [] });
     const frame = new URL(url).searchParams.get("frame");
-    if (frame !== null) return Number(frame) === failedFrame ? new Response(null, { status: 410 }) : new Response(frame);
+    if (frame !== null) return Number(frame) === failedFrame
+      ? Response.json({ error: "no_preview", detail: job }, { status: 404 })
+      : new Response(frame, { headers: { "Content-Type": "image/jpeg" } });
     throw new Error(`Unexpected request: ${url}`);
   });
   const render = () => root.render(createElement(I18nextProvider, { i18n },
@@ -199,6 +201,8 @@ describe("comparing intermediate frames on Stage", () => {
     select.dispatchEvent(new Event("change", { bubbles: true }));
   });
   const images = () => [...host.querySelectorAll(".lx-cmp-frame img")].map((image) => image.getAttribute("src"));
+  const previewReads = () => fetchFixture.mock.calls.map(([url]) => url)
+    .filter((url) => new URL(url).pathname.endsWith("/preview") && !url.endsWith("?frames=true"));
 
   beforeEach(async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -286,7 +290,7 @@ describe("comparing intermediate frames on Stage", () => {
     expect([...picks()[0].options].map((option) => option.value)).toContain(identity(3));
     expect(host.querySelector(".lx-diff")).toBe(canvas);
     expect(putImageData).toHaveBeenCalledTimes(1);
-    expect(fetchFixture.mock.calls.map(([url]) => url).filter((url) => url.includes("preview?frame="))).toEqual(urls);
+    expect(previewReads()).toEqual(urls);
     act(() => mode("Flicker").click());
     expect(images()).toEqual(urls);
     act(() => emit({ type: "done", result: { work: "final", seed: 7, width: 2, height: 1 } }));
@@ -348,9 +352,28 @@ describe("comparing intermediate frames on Stage", () => {
     expect(host.querySelector('[role="alert"]')?.textContent).toBe("Frame 2 is unavailable");
     expect(host.querySelector(".lx-diff")).toBeNull();
     expect(mode("Curtain").disabled).toBe(true);
+    expect(previewReads()).toEqual([art.previewUrl(job, 3), art.previewUrl(job, 2)]);
     act(() => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(trigger());
+  });
+
+  it.each([
+    { description: "duplicate frame numbers", invalidList: present(1, 1) },
+    { description: "an unsafe frame number", invalidList: present(1, Number.MAX_SAFE_INTEGER + 1) },
+    { description: "an invalid dimension", invalidList: { frames: [{ number: 1, width: 0, height: 1 }] } },
+  ])("refuses a list with $description without offering any frames", async ({ invalidList }) => {
+    await progress(2, [1, 2]);
+    list = invalidList;
+    await act(async () => trigger().click());
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(en.viewer.error.unexpected);
+    expect(picks()).toHaveLength(2);
+    for (const select of picks()) {
+      expect(select.disabled).toBe(true);
+      expect([...select.options].map((option) => option.value)).toEqual([""]);
+    }
+    expect(images()).toEqual([]);
+    expect(previewReads()).toEqual([]);
   });
 
   it("discards a late response after switching jobs and reports an expired list", async () => {
@@ -360,7 +383,7 @@ describe("comparing intermediate frames on Stage", () => {
     readList = () => new Promise((resolve) => { release = resolve; });
     act(() => trigger().click());
     job = "next-job";
-    readList = () => Response.json({ error: "preview_expired", detail: "Preview frames expired" }, { status: 410 });
+    readList = () => Response.json({ error: "no_preview", detail: job }, { status: 404 });
     await act(async () => { await useCreate.getState().enqueue({ model: plain.id }); });
     await progress(1, [1]);
     expect(host.querySelector('[role="dialog"]')).toBeNull();
@@ -368,8 +391,9 @@ describe("comparing intermediate frames on Stage", () => {
       trigger().click();
       release(Response.json(oldList));
     });
-    expect(host.querySelector('[role="alert"]')?.textContent).toBe("Preview frames expired");
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(job);
     expect(picks().every((select) => select.disabled)).toBe(true);
     expect(images()).toEqual([]);
+    expect(previewReads()).toEqual([]);
   });
 });

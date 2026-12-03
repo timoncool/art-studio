@@ -157,12 +157,13 @@ function PreviewComparison({ jobId, frame, onClose }: { jobId: string; frame: nu
       try {
         const answer = await art.previewFrames(jobId, controller.signal);
         if (controller.signal.aborted) return;
-        if (answer.job_id !== jobId || !Array.isArray(answer.frames) ||
-            !answer.frames.every((one) => one && [one.frame, one.width, one.height].every((value) => Number.isSafeInteger(value) && value > 0)) ||
-            new Set(answer.frames.map((one) => one.frame)).size !== answer.frames.length) {
+        if (!Array.isArray(answer?.frames) ||
+            !answer.frames.every((one) => one && [one.number, one.width, one.height].every((value) => Number.isSafeInteger(value) && value > 0)) ||
+            new Set(answer.frames.map((one) => one.number)).size !== answer.frames.length) {
           throw new ViewerError("viewer.error.unexpected");
         }
-        setList({ items: answer.frames.map((one) => itemOfPreview(jobId, one)).sort((a, b) => a.frame - b.frame) });
+        const items = answer.frames.map(({ number, width, height }) => itemOfPreview(jobId, { frame: number, width, height }));
+        setList({ items: items.sort((a, b) => a.frame - b.frame) });
       } catch (error) {
         if (!controller.signal.aborted) setList({ error });
       }
