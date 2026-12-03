@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planUpscale, type UpscaleDraft } from "../src/components/upscale/upscaleState";
+import { planUpscale, restoreUpscaleRecipe, type UpscaleDraft } from "../src/components/upscale/upscaleState";
 
 const source = { id: "work-one", width: 101, height: 51 };
 const draft: UpscaleDraft = {
@@ -12,6 +12,29 @@ const draft: UpscaleDraft = {
 };
 
 describe("planUpscale", () => {
+  it("uses only the exact bounded reference for a restored source_size", () => {
+    const child = { id: source.id, width: 80, height: 50 };
+    const reference = { width: 160, height: 104 };
+    const request = {
+      kind: "image_upscale", source_work: child.id, mode: "fast",
+      scale: { kind: "source_size", ...reference },
+    };
+    const restore = restoreUpscaleRecipe(request);
+    expect(restore?.draft.scale).toEqual(request.scale);
+    expect(planUpscale(child, restore!.draft, reference)).toEqual({ request, size: reference });
+    expect(planUpscale(child, restore!.draft, child)).toEqual({ error: "size" });
+    expect(planUpscale(child, restore!.draft)).toEqual({ error: "size" });
+    const oversized = { width: 8193, height: 8192 };
+    expect(planUpscale(child, { ...draft, scale: { kind: "source_size", ...oversized } }, oversized)).toEqual({ error: "size" });
+  });
+
+  it("allows an unchanged standalone size only for source_size", () => {
+    const size = { width: source.width, height: source.height };
+    const scale = { kind: "source_size", ...size } as const;
+    expect(planUpscale(source, { ...draft, scale }, size)).toMatchObject({ request: { scale }, size });
+    expect(planUpscale(source, { ...draft, scale: { kind: "size", ...size } })).toEqual({ error: "size" });
+  });
+
   it("rounds positive halves up and omits inactive Fast fields", () => {
     expect(planUpscale(source, { ...draft, strength: NaN, tile: 0, overlap: -1 })).toEqual({
       request: { kind: "image_upscale", source_work: source.id, mode: "fast", scale: draft.scale },

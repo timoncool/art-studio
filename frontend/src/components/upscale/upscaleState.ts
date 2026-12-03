@@ -5,7 +5,8 @@ export type UpscaleDraft = {
   scale:
     | { kind: "factor"; factor: 1.5 | 2 | 4 }
     | { kind: "width"; width: number }
-    | { kind: "size"; width: number; height: number };
+    | { kind: "size"; width: number; height: number }
+    | { kind: "source_size"; width: number; height: number };
   model: string;
   strength: number;
   tile: number;
@@ -47,8 +48,9 @@ function savedScale(value: unknown): UpscaleDraft["scale"] | null {
   }
   if (typeof value.width !== "number" || !positiveU32(value.width)) return null;
   if (value.kind === "width") return { kind: "width", width: value.width };
-  if (value.kind === "size" && typeof value.height === "number" && positiveU32(value.height)) {
-    return { kind: "size", width: value.width, height: value.height };
+  if ((value.kind === "size" || value.kind === "source_size") &&
+    typeof value.height === "number" && positiveU32(value.height)) {
+    return { kind: value.kind, width: value.width, height: value.height };
   }
   return null;
 }
@@ -104,7 +106,7 @@ function bounded({ width, height }: UpscaleSize): boolean {
   return positiveU32(width) && positiveU32(height) && width <= MAX_SIDE && height <= MAX_SIDE && width * height <= MAX_PIXELS;
 }
 
-function targetSize(source: UpscaleSize, scale: UpscaleDraft["scale"]): UpscaleSize | undefined {
+function targetSize(source: UpscaleSize, scale: Exclude<UpscaleDraft["scale"], { kind: "source_size" }>): UpscaleSize | undefined {
   const { width, height } = source;
   switch (scale.kind) {
     case "factor":
@@ -141,14 +143,21 @@ const invalid = (error: UpscaleError): { error: UpscaleError } => ({ error });
 export function planUpscale(
   source: { id: string; width: number; height: number },
   draft: UpscaleDraft,
+  reference?: UpscaleSize,
 ): { request: UpscaleRequest; size: UpscaleSize } | { error: UpscaleError } {
   if (!bounded(source)) return invalid("size");
-  const target = targetSize(source, draft.scale);
-  if (!target) return invalid("size");
-  const size = { width: Math.max(1, Math.round(target.width)), height: Math.max(1, Math.round(target.height)) };
-  if (!bounded(size) || size.width < source.width || size.height < source.height ||
-    (size.width === source.width && size.height === source.height)) {
-    return invalid("size");
+  const { scale } = draft;
+  let size: UpscaleSize;
+  if (scale.kind === "source_size") {
+    if (!reference || !bounded(reference) || reference.width < source.width || reference.height < source.height ||
+      scale.width !== reference.width || scale.height !== reference.height) return invalid("size");
+    size = { width: reference.width, height: reference.height };
+  } else {
+    const target = targetSize(source, scale);
+    if (!target) return invalid("size");
+    size = { width: Math.max(1, Math.round(target.width)), height: Math.max(1, Math.round(target.height)) };
+    if (!bounded(size) || size.width < source.width || size.height < source.height ||
+      (size.width === source.width && size.height === source.height)) return invalid("size");
   }
 
   const request: UpscaleRequest = { kind: "image_upscale", source_work: source.id, mode: draft.mode, scale: draft.scale };
