@@ -6,7 +6,7 @@ use super::*;
 
 /// The router the tools call.
 pub(super) fn studio_api() -> Result<Router, String> {
-    API.get().cloned().ok_or_else(|| "the studio is still starting".to_string())
+    API.try_with(Router::clone).map_err(|_| "the current request has no studio API".to_string())
 }
 
 /// A route's answer as it came.

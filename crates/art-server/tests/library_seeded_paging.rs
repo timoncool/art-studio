@@ -174,7 +174,12 @@ async fn random_cursors_accept_normalized_filters_but_reject_other_queries() {
 
 #[tokio::test]
 async fn seeded_result_pages_match_through_rest_and_mcp() {
+    let (_other_root, other_router, other_index) = fixture().await;
+    other_index.execute("DELETE FROM works", []).unwrap();
     let (_root, router, _index) = fixture().await;
+    let other = mcp(&other_router, json!({ "sort": "random", "random_seed": 0x1234_5678u32, "limit": 2 })).await;
+    assert_eq!(other["isError"], false, "{other}");
+    assert_eq!(other["structuredContent"]["works"], json!([]));
     let head = get(&router, RANDOM, StatusCode::OK).await;
     let first = mcp(&router, json!({ "sort": "random", "random_seed": 0x1234_5678u32, "limit": 2 })).await;
     assert_eq!(first["isError"], false, "{first}");

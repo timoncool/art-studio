@@ -209,8 +209,12 @@ pub fn build_router(state: AppState) -> Router {
         .with_state(state);
     // counted before the MCP tools take the router, so an agent's calls count as the features they use
     let api = hub::track(api);
-    tools::install(api.clone());
-    api.route("/mcp", post(mcp::handle).layer(axum::extract::DefaultBodyLimit::max(documents_api::MCP_BODY_LIMIT)))
+    let mcp_api = api.clone();
+    let mcp = post(move |headers: axum::http::HeaderMap, body: axum::body::Bytes| {
+        let api = mcp_api.clone();
+        tools::with_api(api, mcp::handle(headers, body))
+    });
+    api.route("/mcp", mcp.layer(axum::extract::DefaultBodyLimit::max(documents_api::MCP_BODY_LIMIT)))
         .route("/mcp/status", get(tools::status))
         .route("/mcp/window", get(tools::window_events))
         .route(
