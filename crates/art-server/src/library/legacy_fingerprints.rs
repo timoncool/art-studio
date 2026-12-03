@@ -18,6 +18,12 @@ pub(crate) struct LegacyFingerprintPage {
     pub(crate) next: Option<String>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct LegacyFingerprintReadiness {
+    pub(crate) remaining: u16,
+    pub(crate) has_more: bool,
+}
+
 struct Candidate {
     row: i64,
     id: String,
@@ -28,10 +34,45 @@ struct Candidate {
 }
 
 impl Library {
+    /// Counts up to the limit in the same project scope as exact duplicate groups.
+    pub(crate) fn legacy_fingerprint_readiness(
+        &self,
+        project: Option<&str>,
+        max: NonZeroU16,
+    ) -> Result<LegacyFingerprintReadiness, LibraryError> {
+        self.with_current_index(|conn| {
+            let count: u32 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM (
+                    SELECT 1 FROM works
+                    WHERE exact_pixel_digest IS NULL AND purpose IS NULL
+                      AND (?1 IS NULL OR project = ?1)
+                    LIMIT ?2
+                )",
+                    params![project, u32::from(max.get()) + 1],
+                    |row| row.get(0),
+                )
+                .map_err(index::failed)?;
+            Ok(LegacyFingerprintReadiness {
+                remaining: count.min(u32::from(max.get())) as u16,
+                has_more: count > u32::from(max.get()),
+            })
+        })
+    }
+
     /// Run one explicitly requested page against the current index and managed works.
     /// Advance with the last examined ID, even when some rows could not be updated.
     pub(crate) fn backfill_legacy_fingerprints(
         &self,
+        max: NonZeroU16,
+        after: Option<&str>,
+    ) -> Result<LegacyFingerprintPage, LibraryError> {
+        self.with_current_index(|conn| self.backfill_page(conn, max, after))
+    }
+
+    fn backfill_page(
+        &self,
+        conn: &Connection,
         max: NonZeroU16,
         after: Option<&str>,
     ) -> Result<LegacyFingerprintPage, LibraryError> {
@@ -40,18 +81,6 @@ impl Library {
             updated: 0,
             skipped: 0,
             next: None,
-        };
-        let guard = self
-            .index
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let reopened;
-        let conn = match guard.as_ref() {
-            Some(conn) => conn,
-            None => {
-                reopened = index::open_for_maintenance(&self.data)?;
-                &reopened
-            }
         };
         let mut candidates = {
             let mut query = conn
@@ -100,6 +129,25 @@ impl Library {
             }
         }
         Ok(page)
+    }
+
+    fn with_current_index<T>(
+        &self,
+        action: impl FnOnce(&Connection) -> Result<T, LibraryError>,
+    ) -> Result<T, LibraryError> {
+        let guard = self
+            .index
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let reopened;
+        let conn = match guard.as_ref() {
+            Some(conn) => conn,
+            None => {
+                reopened = index::open_for_maintenance(&self.data)?;
+                &reopened
+            }
+        };
+        action(conn)
     }
 
     fn backfill_candidate(
@@ -391,6 +439,78 @@ mod tests {
         assert_eq!(
             fs::read(files::sidecar_of(&applied)).unwrap(),
             updated_sidecar
+        );
+    }
+
+    #[test]
+    fn readiness_counts_only_unfingerprinted_ordinary_works_in_the_project_scope() {
+        let root = tempfile::tempdir().unwrap();
+        let library = Library::new(root.path().join("data"));
+        for (project, purpose, legacy) in [
+            (Some("a"), None, true),
+            (Some("a"), None, true),
+            (Some("a"), Some("style_preview"), true),
+            (Some("a"), None, false),
+            (Some("b"), None, true),
+            (Some("A"), None, true),
+            (None, None, true),
+        ] {
+            let mut new = new_work("shadow work", 3);
+            new.project = project.map(str::to_owned);
+            new.purpose = purpose.map(str::to_owned);
+            let work = library.add(new).unwrap();
+            if legacy {
+                let (image, _, _) = mark_legacy(&library, &work);
+                fs::remove_file(files::sidecar_of(&image)).unwrap();
+                fs::remove_file(image).unwrap();
+            }
+        }
+        let count = |project, max| {
+            library
+                .legacy_fingerprint_readiness(project, NonZeroU16::new(max).unwrap())
+                .unwrap()
+        };
+        assert_eq!(
+            count(Some("a"), 1),
+            LegacyFingerprintReadiness {
+                remaining: 1,
+                has_more: true
+            }
+        );
+        assert_eq!(
+            count(Some("a"), 2),
+            LegacyFingerprintReadiness {
+                remaining: 2,
+                has_more: false
+            }
+        );
+        assert_eq!(
+            count(Some("b"), 9),
+            LegacyFingerprintReadiness {
+                remaining: 1,
+                has_more: false
+            }
+        );
+        assert_eq!(
+            count(Some("A"), 9),
+            LegacyFingerprintReadiness {
+                remaining: 1,
+                has_more: false
+            }
+        );
+        assert_eq!(
+            count(Some("absent"), 9),
+            LegacyFingerprintReadiness {
+                remaining: 0,
+                has_more: false
+            }
+        );
+        assert_eq!(
+            count(None, 9),
+            LegacyFingerprintReadiness {
+                remaining: 5,
+                has_more: false
+            }
         );
     }
 
