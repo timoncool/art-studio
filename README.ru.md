@@ -2,7 +2,9 @@
 
 <img src="frontend/public/favicon.png" alt="" width="96" height="96" />
 
-# Art Studio
+# Art Studio — WIP (В РАЗРАБОТКЕ)
+
+**НЕ УСТАНАВЛИВАЙТЕ ART STUDIO, ЕСЛИ НЕ ПОНИМАЕТЕ, ЧТО ДЕЛАЕТЕ.**
 
 [English](README.md) · **Русский** · [简体中文](README.zh.md) · [Español](README.es.md) · [Français](README.fr.md) · [Português](README.pt.md)
 
@@ -15,10 +17,6 @@
 [![В разработке](https://img.shields.io/badge/status-work_in_progress-f59e0b?style=flat-square)](#состояние-проекта)
 
 </div>
-
-## WIP — ПРОЕКТ В РАЗРАБОТКЕ
-
-**НЕ УСТАНАВЛИВАЙТЕ ART STUDIO, ЕСЛИ НЕ ПОНИМАЕТЕ, ЧТО ДЕЛАЕТЕ.**
 
 > Art Studio ещё не готова: разработка идёт открыто, код меняется каждый день, релизов пока не было.
 > Не используйте студию для рабочих задач до первого релиза. На скриншоте — сборка для разработки с русским интерфейсом.
